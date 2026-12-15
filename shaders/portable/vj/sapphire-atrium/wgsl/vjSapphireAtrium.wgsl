@@ -46,6 +46,12 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var cornice: f32 = max(radius - 0.407, 0.31 - crown);
     var pillar: f32 = min(shaft, min(drum, cornice));
     var beam: f32 = max(abs(v.y) - 0.134, 1.26 - height);
+    // Staggered ribs support a clerestory above the moving rows of columns.
+    var arch: f32 = length(vec2f(atPoint.x * 0.86, max(0.0, atPoint.y - 0.438))) - 0.823;
+    var archRib: f32 = max(abs(arch) - 0.041, abs(v.y) - 0.066);
+    var lantern: f32 = length(vec3f(atPoint.x, atPoint.y - 1.093, gallery.y)) - 0.114;
+    var chain: f32 = max(length(vec2f(atPoint.x, gallery.y)) - 0.019, 1.1 - atPoint.y);
+    beam = min(beam, min(max(archRib, 0.618 - atPoint.y), min(chain, lantern)));
     var floorGap: f32 = 1.37 - height;
     var d: f32 = min(pillar, min(beam, floorGap)) - 0.023;
     var mark: f32 = 14.0 * angleOf(fluteOrigin) / TAU;
@@ -82,7 +88,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var fog: f32 = exp(-0.235 * travel);
     var shaftLight: f32 = bell(4.8 * view.x) * bell(2.9 * view.y);
     col = pigment(0.087) * (0.043 + 0.48 * haze * glow);
-    col += (vec3f(0.5) + pigment(-0.016)) * 1.4 * shaftLight * (1.0 - fog);
+    col += (vec3f(0.5) + pigment(-0.016)) * 0.89 * shaftLight * (1.0 - fog);
     col += pigment(0.15) * (1.0 - fog) * bell(5.0 * view.y) * 0.27;
     if (travel < 11.0 && hit.x < 1.34 * pixel) {
         var coverage: f32 = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
@@ -134,6 +140,17 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         surface += imageLight * reflectedPillar * (1.0 - material) * bell(0.44 * reach);
         var channel: f32 = bell(36.0 * (abs(pos.x) - 0.68));
         surface += (pigment(-0.389) + vec3f(0.17)) * channel * (1.0 - material) * (0.46 + 0.54 * lamp);
+        var vault: vec2f = vec2f(pos.x, cell(pos.z - 0.5));
+        var lampShell: f32 = length(vec3f(vault, pos.y - 1.093));
+        var lantern: f32 = (1.0 - smoothstep(0.132, 0.189, lampShell)) * smoothstep(0.73, 1.01, pos.y);
+        var dome: f32 = smoothstep(0.717, 1.25, pos.y) * (1.0 - material);
+        var stars: f32 = ridge(cos(39.0 * pos.x + 1.29 * sin(TAU * pos.z * 4.0)));
+        var grout: f32 = bell(39.0 * (length(vault) - 0.29));
+        var galleryShadow: f32 = smoothstep(0.67, 1.4, abs(pos.x));
+        surface *= 0.89 - 0.22 * galleryShadow;
+        surface += pigment(-0.389) * (0.36 * stars + 0.69 * grout) * dome;
+        surface += (pigment(-0.41) + vec3f(0.65)) * lantern * (0.73 + 0.76 * lamp);
+        surface += (pigment(-0.391) + vec3f(0.38)) * (1.0 - material) * bell(7.7 * length(vault)) * 0.46;
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 

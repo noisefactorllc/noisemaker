@@ -109,16 +109,16 @@ void main() {
     float fan = bell(edge * 11.0) * (0.27 + 0.96 * pulse(5.0 * a - 4.0 * t)) * (0.39 + 1.54 * pulse(2.0 * a + t));
     float haze = 0.149 * cos(5.3 * p.x - 11.0 * p.y + 2.0 * t) + 0.091 * sin(7.5 * p.x + 19.0 * p.y + 5.0 * t);
     col += pigment(0.248 - 0.168 * r + 0.061 * sin(4.0 * a)) * (fan * (0.61 + wisps) + 0.314 + haze) * bell(r * 1.21);
-    col += vec3(3.61 * bell(6.0 * r));
+    col += vec3(2.71 * bell(6.9 * r));
     col += neon(r - radius * 0.36, 0.005, 0.29);
     col += pigment(0.43) * bell(27.0 * moon.y) * bell(1.84 * moon.x);
     float flare = length(p + 0.75 * moon) - 0.18;
     col += pigment(0.87) * bell(49.0 * flare) * 0.207;
-    col += sunlit * (0.64 + 2.26 * lightReach) * (0.18 + threadLight) * thinAir;
+    col += sunlit * (0.47 + 1.37 * lightReach) * (0.18 + threadLight) * thinAir;
     col += vec3(0.43 * bell(46.2 * moon.y) * bell(0.91 * moon.x));
 
     // Progressively faster ridges pass in front of one another.
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 3; i++) {
         float k = float(i);
         float x = p.x * (1.81 + k * 0.337) + 3.14 * k + (1.0 + floor(0.5 * k)) * t + 0.171 * k * sin(t);
         vec2 torus = vec2(cos(x), sin(x));
@@ -127,7 +127,7 @@ void main() {
         float chips = grit(rockPos * 11.67);
         float bluff = smoothstep(0.57, 1.93, abs(p.x + 0.132 * sin(t + k)));
         float hill = (0.39 + 0.103 * bass) * slope + 0.127 * bluff + (chips - 0.5) * 0.034;
-        float d = p.y + 0.249 + k * 0.175 - hill;
+        float d = p.y + 0.232 + k * 0.218 - hill;
         vec2 faceUV = rockPos * 3.07 + vec2(5.3, -11.4) * p.y;
         float rock = relief(faceUV);
         float facetsLit = grit(rockPos * 19.07 + vec2(p.y * 27.4));
@@ -149,6 +149,33 @@ void main() {
         col += sunlit * bell(93.0 * d) * (0.143 + 0.419 * lightReach) * (0.17 + facet + 0.46 * treble);
         col += coldSky * bell(21.1 * d) * (0.111 + 0.198 * density) * (0.32 + wisps);
     }
+    // The express curves across a stone viaduct on the near slope.
+    float dust = relief(vec2(5.79 * p.x + 0.61 * cos(t), 14.27 * p.y + 0.21 * sin(t)));
+    float bridgeX = p.x + 0.43 * cos(t);
+    float deckY = p.y + 0.664 + 0.136 * sin(2.21 * bridgeX);
+    float bay = cell(1.92 * bridgeX);
+    float masonry = length(vec2(bay, 2.91 * max(deckY + 0.249, 0.0))) - 0.423;
+    float wall = min(max(-masonry, deckY + 0.057), abs(deckY) - 0.061);
+    float bricks = min(abs(cell(18.11 * deckY)), abs(cell(14.91 * bridgeX + 0.47 * floor(18.11 * deckY))));
+    vec3 pier = coldSky * (0.034 + 0.107 * dust) * (0.67 + 0.37 * smoothstep(0.007, 0.084, bricks));
+    pier += sunlit * (0.17 + 0.48 * dust) * bell(119.19 * wall);
+    float stone = relief(vec2(31.7 * bridgeX, 26.19 * p.y));
+    float rib = max(abs(masonry - 0.036) - 0.024, deckY + 0.089);
+    float bridgeEdge = max(abs(deckY + 0.033) - 0.009, abs(bay) - 0.437);
+    pier += coldSky * stone * (0.19 + 0.731 * bell(57.17 * rib)) * (0.33 + 0.49 * smoothstep(0.013, 0.129, bricks));
+    pier += sunlit * (0.28 + 0.33 * stone) * (bell(141.9 * bridgeEdge) + 0.43 * bell(163.2 * (deckY - 0.051)));
+    col = mix(col, pier, 1.0 - smoothstep(-0.009, 0.006, wall));
+    float express = 4.51 * cell(bridgeX / 4.51 - 2.0 * t / TAU);
+    float trainY = deckY - 0.111;
+    float coach = max(abs(trainY) - 0.057, abs(express) + 0.71 * abs(trainY) - 0.919);
+    float joint = abs(cell(3.19 * express));
+    float panes = max(0.026 - joint, abs(trainY - 0.011) - 0.021);
+    vec3 trainColor = pigment(0.231) * (0.147 + 0.38 * dust) * smoothstep(0.0, 0.07, joint);
+    trainColor += sunlit * (1.41 + treble) * (1.0 - smoothstep(-0.009, 0.003, panes)) * smoothstep(0.04, 0.21, abs(cell(17.74 * express)));
+    col = mix(col, trainColor, 1.0 - smoothstep(-0.007, 0.004, coach));
+    col += vec3(2.61, 1.79, 0.97) * bell(31.8 * length(vec2(express - 0.892, trainY)));
+    col += sunlit * (0.21 + 0.71 * dust) * bell(17.7 * (trainY - 0.039)) * bell(4.21 * (express + 0.917));
+
     col *= 0.73;
 
     // Carry linear light and coverage separately until the final resolve.

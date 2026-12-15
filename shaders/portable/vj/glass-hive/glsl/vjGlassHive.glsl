@@ -130,7 +130,10 @@ void main() {
         col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.026 + 0.021 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.16 + 0.63 * spark);
         col += weight * pigment(tint) * (1.0 - smoothstep(-0.025, 0.0, d)) * (0.09 + 0.22 * pulse(4.0 * q.x - t));
-        weight *= 0.84;
+        float bezel = bell(47.0 * (d + 0.061));
+        float cut = ridge(cos(6.0 * s + t + 0.4 * k));
+        col += weight * pigment(tint - 0.13) * bezel * (0.13 + cut);
+        weight *= 0.74 * (0.38 + 0.62 * smoothstep(0.031, 0.131, abs(d)));
     }
     float portal = fold(qBase, 6.0).x - 0.204 - 0.071 * sin(3.0 * t) - 0.047 * bass;
     col *= smoothstep(0.0, 0.046, portal);
@@ -140,6 +143,18 @@ void main() {
     float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
     col += gallery(rot(windowUV, 0.35), t, 0.052, 6.0) * transmission;
     col *= 0.66;
+
+    vec2 gem = rot(qBase, -3.0 * t) / max(0.02, fold(qBase, 6.0).x - portal);
+    vec2 face = fold(gem, 6.0);
+    float sector = angleOf(gem);
+    float facet = cos(sector * 6.0 + 3.2 * face.x);
+    float crown = face.x + 0.51 * face.y;
+    float split = step(0.38, crown);
+    float shine = ridge(cos(3.0 * sector - t + 0.71 * split));
+    vec3 jewel = pigment(0.37 + 0.13 * facet + 0.27 * split) * (0.19 + 1.62 * shine);
+    jewel += (vec3(0.32) + pigment(0.16)) * (bell(61.0 * face.y) + 2.1 * bell(48.0 * (crown - 0.38))) * (0.108 + shine);
+    col = mix(jewel, col, smoothstep(0.56, 0.63, face.x));
+    col += pigment(0.32) * bell(22.0 * (face.x - 0.61));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

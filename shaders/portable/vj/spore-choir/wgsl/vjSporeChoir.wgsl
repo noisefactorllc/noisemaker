@@ -107,6 +107,27 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return light;
 }
 
+fn cell(x: f32) -> f32 {
+    return fract(x + 0.5) - 0.5;
+}
+
+// A spherical surface with a moving band of reflected light and a dark limb.
+fn pearlLight(st: vec2f, tint: f32, t: f32) -> vec3f {
+    var r2: f32 = dot(st, st);
+    var z: f32 = sqrt(max(0.0, 1.0 - r2));
+    var n: vec3f = vec3f(st, z);
+    var lamp: vec3f = normalize(vec3f(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    var incidence: f32 = max(dot(n, lamp), 0.0);
+    var reflected: vec3f = 2.0 * z * n - vec3f(0.0, 0.0, 1.0);
+    var band: f32 = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    var spec: f32 = max(dot(reflected, lamp), 0.0);
+    var rim: f32 = 1.0 - z;
+    var body: vec3f = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3f(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -131,12 +152,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.023 + 0.015 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * (1.0 - smoothstep(-0.04, 0.0, d)) * pigment(tint) * (0.26 + 0.66 * spark);
-        weight *= 0.77;
+        var coat: f32 = bell(66.0 * (d - 0.035));
+        col += weight * pigment(tint - 0.18) * coat * (0.21 + 0.85 * spark);
+        weight *= 0.72 * (0.16 + 0.84 * smoothstep(-0.015, 0.14, d));
     }
     col *= (1.0 - smoothstep(0.78, 1.15, length(colony))) * smoothstep(0.0, 0.12, abs(p.x));
-    col += 1.53 * neon(length(colony) - 0.09, 0.016, 0.08);
+    var kernel: f32 = 0.149 + 0.034 * cos(3.0 * t) + 0.053 * bass;
+    col = mix(pearlLight(colony / kernel, 0.41, t), col, smoothstep(-0.023, 0.021, length(colony) - kernel));
+    col += 0.83 * neon(length(colony) - kernel, 0.012, 0.08);
 
     var halo: f32 = length(colony);
+    var envelope: f32 = halo - 0.77 - 0.078 * cos(5.0 * angleOf(colony) - 2.0 * t) - 0.07 * bass;
+    var bubble: f32 = length(vec2f(envelope, 0.25 * cell(23.0 * angleOf(colony) / TAU + 2.0 * t / TAU)));
+    col += pigment(0.3) * (0.4 + 1.25 * treble) * (0.46 * bell(88.0 * envelope) + bell(135.0 * (bubble - 0.031)));
     var seeds: f32 = 7.0 * angleOf(colony) + 2.0 * t - 2.3 * halo;
     col += pigment(0.38) * (0.17 + 0.99 * ridge(cos(seeds))) * bell(7.0 * (halo - 0.24));
     col += pigment(0.12) * 0.38 * bell(9.0 * (halo - 1.0)) * ridge(cos(3.0 * seeds));

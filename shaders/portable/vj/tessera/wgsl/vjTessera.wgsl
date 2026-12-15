@@ -89,7 +89,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var hinge: f32 = 2.4 * p.x + 1.4 * p.y - 2.0 * t;
     p.y += 0.16 * cos(hinge);
     p.x += 0.23 * sin(hinge);
-    col = pigment(0.44) * (0.08 + 0.61 * ridge(cos(hinge + 0.7)));
+    col = pigment(0.44) * (0.015 + 0.12 * ridge(cos(hinge + 0.7)));
 
     var q: vec2f = p * (0.87 + 0.25 * sin(t));
     var weight: f32 = 1.0;
@@ -102,10 +102,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.53 + 1.15 * spark + 0.37 * treble) * neon(d, 0.032 + 0.028 * treble, tint);
+        col += weight * (0.53 + 1.15 * spark + 0.37 * treble) * neon(d, 0.02 + 0.015 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
-        col += weight * pigment(tint + 0.14 * sin(q.y)) * (0.17 + 0.67 * ridge(cos(4.0 * q.x + 2.0 * q.y - 3.0 * t))) * (1.0 - smoothstep(-0.04, 0.0, d));
-        weight *= 0.84;
+        col += weight * pigment(tint + 0.14 * sin(q.y)) * (0.038 + 0.64 * ridge(cos(4.0 * q.x + 2.0 * q.y - 3.0 * t))) * (1.0 - smoothstep(-0.04, 0.0, d));
+        var lip: f32 = bell(49.0 * (d + 0.09));
+        var glint: f32 = ridge(cos(2.0 * q.x + q.y * 4.0 + 2.0 * t - k));
+        col += weight * (0.16 + 0.94 * glint) * (pigment(tint + 0.35) + vec3f(0.11)) * lip;
+        col += weight * pigment(tint - 0.085) * bell(76.0 * (d + 0.142)) * (0.24 + 1.6 * spark);
+        var shadow: f32 = box(q + vec2f(0.064, -0.073), vec2f(0.92 - bass * 0.24, 0.36 - bass * 0.083)) - 0.17;
+        weight *= 0.83 * (0.1 + 0.9 * smoothstep(-0.097, 0.077, shadow));
     }
     col *= 0.74 + 0.26 * pulse(4.0 * p.x + 3.0 * p.y - t);
 

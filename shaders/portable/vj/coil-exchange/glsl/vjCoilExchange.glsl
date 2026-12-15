@@ -118,13 +118,14 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
     vec3 air = pigment(tint) * (0.028 + 0.52 * bell(2.76 * sky.y) * (0.38 + wisps));
     air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
     air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
-    for (int j = 0; j < 4; j++) {
+    if (sky.y > 0.84) { return air; }
+    for (int j = 0; j < 4; j += 3) {
         float z = float(j) / 3.0;
         float x = uv.x + (0.21 + z * z) * path + 18.16 * z;
         float stepX = 15.0 - z * 10.0;
         float hill = 0.0;
         float amp = 0.31 + 0.13 * z;
-        for (int k = 0; k < 6; k++) {
+        for (int k = 0; k < 5; k++) {
             hill += amp * abs(2.0 * densityAt(vec2(x, z + 0.57)) - 1.0);
             x = x * 2.13 + 9.14;
             amp *= 0.54;
@@ -136,7 +137,7 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
         float cut = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
         float fade = 0.72 - 0.63 * z;
         float edge = bell(112.0 * cut);
-        float strata = densityAt(vec2(x * 0.041, y * 87.0));
+        float strata = densityAt(vec2((x * 2.13 + 9.14) * 0.041, y * 87.0));
         vec3 rock = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
         rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
         float lit = smoothstep(0.84, 0.93, seedAt(floor(vec2(column * 12.0, sky.y * 123.0))));
@@ -147,49 +148,120 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
     return air;
 }
 
+// Stepped transformers are silhouetted against the discharge.
+vec3 pylon(vec3 sky, vec2 uv, float t, float tint) {
+    float h = uv.y;
+    float width = 0.044 + 0.084 * smoothstep(0.41, 0.01 + 0.77, 1.0 - h);
+    float x = abs(uv.x);
+    float head = max(x - 0.133, abs(h - 0.86) - 0.029);
+    float edge = max(x - width, h - 0.86);
+    float tooth = cos(53.0 * h);
+    float fin = max(x - width - 0.053 - 0.028 * tooth, abs(h - 0.63) - 0.18);
+    float d = min(min(edge, head), fin);
+    float shine = bell(123.0 * d);
+    vec3 iron = pigment(tint - 0.12) * (0.066 + 0.29 * bell(41.0 * (uv.x + 0.041)));
+    float coil = bell(21.0 * (tooth - 0.24)) * smoothstep(0.43, 0.61, h);
+    iron += pigment(tint + 0.041) * (0.37 * shine + 2.12 * coil);
+    float flash = ridge(cos(6.0 * t));
+    float spark = length(vec2(x, h - 0.946));
+    float light = bell(spark * 8.22) + 3.8 * bell(spark * 34.0);
+    return mix(sky, iron, 1.0 - smoothstep(-0.003, 0.004, d)) + pigment(tint) * light * (0.34 + flash);
+}
+
+// Fractures in the obsidian pavement catch glancing light from above.
+vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
+    if (uv.y >= 0.0) { return sky; }
+    float z = 1.0 / (max(-uv.y, 0.0) + 0.17);
+    vec2 p = vec2(uv.x * z + 0.61 * sin(t), 1.52 * z + 0.45 * cos(2.0 * t));
+    vec2 id = floor(p);
+    float v = seedAt(id);
+    vec2 gap = fract(p) - vec2(0.5);
+    float cut = abs(gap.y - (v * 1.36 - 0.68) * gap.x - 0.17 * v);
+    float d = min(0.5 - max(abs(gap.x), abs(gap.y)), cut);
+    float aa = max(0.013, 1.32 * z * z / (resolution.y * zoom));
+    float groove = bell(d / aa) * min(1.0, 0.037 / aa);
+    float spec = bell(4.3 * (uv.x - lamp + 0.28 * (v - 0.5)));
+    float wave = ridge(cos(3.56 * length(p) - 5.0 * t));
+    float shine = 0.04 + 0.47 * spec + 0.37 * wave;
+    vec3 glass = pigment(tint - 0.162 + 0.12 * v) * (0.035 + 0.4 * spec + 0.18 * v * v);
+    glass += pigment(tint) * (0.28 + 2.01 * shine) * groove;
+    glass += (vec3(0.18) + pigment(tint + 0.09)) * shine * bell(47.0 * (d - 0.056));
+    return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
     windowUV.x = windowUV.x * 1.07;
 
     vec2 drift = vec2(0.153 * cos(t), 0.084 * sin(2.0 * t));
     p -= drift;
-    float lens = 3.5 + 0.21 * sin(4.0 * t);
+    float lens = 3.11 + 0.144 * sin(4.0 * t);
     vec3 ray = normalize(vec3(p, -lens));
     vec3 origin = vec3(0.0, 0.0, 3.55);
-    float reach = 1.74;
+    // Clip against the coil envelope in its rotated cross-section.
+    float tilt = 0.227 * sin(3.0 * t) + 0.11 * cos(2.0 * t);
+    float swivel = 0.41 * sin(2.0 * t);
+    vec2 slope = rot(ray.xy, tilt);
+    vec2 axisRay = vec2(rot(vec2(slope.x, ray.z), swivel).y, slope.y);
+    vec2 axisStart = vec2(origin.z * cos(swivel), 0.0);
+    float projected = -dot(axisStart, axisRay);
+    float raySquare = max(0.000001, dot(axisRay, axisRay));
+    float cylinder = projected * projected - raySquare * (dot(axisStart, axisStart) - 0.81 * 0.81);
+    float halfSpan = sqrt(max(0.0, cylinder));
+    float reach = 1.56;
     float aim = -dot(origin, ray);
     float entry = reach * reach - dot(origin, origin) + aim * aim;
-    float travel = aim - sqrt(max(0.0, entry));
+    float globe = sqrt(max(0.0, entry));
+    float travel = max(aim - globe, (projected - halfSpan) / raySquare);
+    float farSide = min(aim + globe, (projected + halfSpan) / raySquare);
+    float envelope = smoothstep(0.0, 0.094, cylinder) * smoothstep(0.0, 0.17, farSide - travel);
     float cone = 1.0 / (lens * zoom * resolution.y);
     float closest = 1.0;
     vec3 pos = origin;
     vec2 hit = vec2(1.0);
     for (int i = 0; i < 66; i++) {
-        if (entry < 0.0) { break; }
+        if (entry < 0.0 || cylinder < 0.0 || travel > farSide) { break; }
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
-        if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
+        if (hit.x < max(0.00045, 0.56 * cone * travel)) { break; }
         travel += hit.x * 0.92;
     }
     float pixel = max(0.0005, cone * travel);
     float radius = length(pos);
     float coverage = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
     // Wide standing waves meet an electrical discharge behind the coils.
-    vec2 wall = p + 0.7 * drift;
-    float arc = wall.y - 0.15 * sin(4.0 * wall.x + 3.0 * t);
-    float hum = sin(14.0 * wall.x - 6.0 * t) + 0.47 * sin(31.0 * wall.x + 5.0 * t);
-    float spark = ridge(cos(4.0 * wall.x - 7.0 * t));
-    float wave = abs(arc - 0.037 * hum) - 0.48 - 0.21 * cos(3.0 * wall.x + 4.0 * t);
-    col = pigment(-0.096) * (0.042 + 0.26 * bell(2.02 * arc));
-    col += pigment(0.16) * (0.098 + 0.72 * spark) * bell(6.8 * wave);
-    col += pigment(0.42) * (0.25 + 1.29 * spark) * bell(27.0 * (arc - 0.086 * hum));
-    col += vec3(0.28 * spark * bell(58.0 * (arc - 0.086 * hum)));
-    col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    col = 0.52 * col + 0.79 * basin(windowUV, t, 0.43, -0.34, 0.7);
+    // The opaque part of a hit replaces the environment completely.
+    if (coverage < 1.0 || hit.x >= 2.0 * pixel) {
+        vec2 wall = p + 0.7 * drift;
+        float arc = wall.y - 0.15 * sin(4.0 * wall.x + 3.0 * t);
+        float hum = sin(14.0 * wall.x - 6.0 * t) + 0.47 * sin(31.0 * wall.x + 5.0 * t);
+        float spark = ridge(cos(4.0 * wall.x - 7.0 * t));
+        float wave = abs(arc - 0.037 * hum) - 0.48 - 0.21 * cos(3.0 * wall.x + 4.0 * t);
+        col = pigment(-0.096) * (0.042 + 0.26 * bell(2.02 * arc));
+        col += pigment(0.16) * (0.098 + 0.72 * spark) * bell(6.8 * wave);
+        col += pigment(0.42) * (0.25 + 1.29 * spark) * bell(27.0 * (arc - 0.086 * hum));
+        col += vec3(0.28 * spark * bell(58.0 * (arc - 0.086 * hum)));
+        col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * envelope * smoothstep(0.0, 0.24, entry);
+        col = 0.52 * col + 0.79 * basin(windowUV, t, 0.43, -0.34, 0.7);
+        vec2 gridUV = vista + vec2(0.08 * cos(t), 0.81);
+        float corona = 0.52 + 0.41 * sin(t * 4.0);
+        float lightning = abs(gridUV.y - 0.84 + 0.33 * sin(1.8 * gridUV.x + t) + 0.14 * sin(8.0 * gridUV.x + 3.0 * t) + 0.29 * vaporAt(9.0 * gridUV + vec2(cos(t), sin(t))));
+        col += pigment(-0.13) * (0.09 + 0.32 * corona) * bell(2.0 * (gridUV.y - 0.8));
+        col += (pigment(-0.11) + vec3(0.26)) * corona * (2.16 * bell(177.0 * lightning) + 0.77 * bell(14.0 * lightning));
+        float wire = gridUV.y - 0.641 - gridUV.x * gridUV.x * 0.259;
+        float rope = min(abs(wire), abs(wire + 0.042));
+        float clamps = abs(fract(8.0 * gridUV.x) - 0.5);
+        float power = ridge(cos(gridUV.x * 6.31 - 5.0 * t));
+        col = mix(col, pigment(0.458) * (0.062 + 0.27 * power), 1.0 - smoothstep(0.004, 0.011, rope));
+        col += pigment(0.472) * bell(34.0 * length(vec2(0.155 * clamps, wire))) * (0.31 + 1.86 * power);
+        col = pylon(col, vec2(abs(gridUV.x) - 1.31, gridUV.y) * 0.76, t, -0.12);
+        col = tessellate(col, gridUV, t, 0.39, -drift.x);
+    }
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -236,8 +308,12 @@ void main() {
         col = mix(col, pigment(0.479) * (0.35 + 1.8 * sheen + 1.43 * diffuse), collar);
         col += joint * (vec3(0.41) + pigment(0.461) * (0.57 + 3.43 * surge));
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        float arcSkin = 0.18 + 0.82 * ridge(cos(67.0 * pos.x + 35.0 * pos.y - t * 6.0));
+        col += pigment(-0.097) * arcSkin * (rim + 0.53 * specular);
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col = pylon(col, (vista + vec2(1.79, 1.15)) * 0.52, -t, 0.41);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

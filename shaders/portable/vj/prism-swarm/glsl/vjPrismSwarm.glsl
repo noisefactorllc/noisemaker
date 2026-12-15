@@ -55,7 +55,7 @@ void main() {
     vec2 v = rot(p, 0.42 * sin(2.0 * t));
     vec2 grid = vec2(v.x + v.y * 0.57735, v.y * 1.1547) * (2.04 + 0.52 * cos(t));
     vec2 pane = fract(grid) - vec2(0.5);
-    float side = sign(pane.x + pane.y);
+    float side = 2.0 * step(0.0, pane.x + pane.y) - 1.0;
     float wave = sin(dot(floor(grid), vec2(1.37, 2.71)) - 3.0 * t);
     vec2 q = p + (0.23 + 0.42 * bass) * rot(pane, t + side * mid * 1.4);
     q += side * vec2(0.18, 0.117) * wave;
@@ -72,7 +72,7 @@ void main() {
     col += pigment(tint) * ink * (0.079 + 0.16 * treble);
     col *= 0.84 + 0.21 * side + 0.14 * wave;
     col += pigment(0.12 * side) * 0.126 * ridge(cos(8.0 * pane.x - t)) * pulse(wave * 3.0);
-    col += neon(boundary, 0.018 + 0.019 * treble, 0.175 * side + 0.15 * wave) * (0.172 + 0.82 * luma);
+    col += neon(boundary, 0.009 + 0.009 * treble, 0.175 * side + 0.15 * wave) * (0.172 + 0.82 * luma);
 
     // A second virtual facet is visible through the bevel.
     vec2 faceUV = sourceUV + vec2(wave, -side) * ratio * 0.083;
@@ -80,6 +80,16 @@ void main() {
     float bevel = bell(17.0 * (boundary - 0.093));
     float vis = min(1.0, face.a / max(sampleColor.a, 0.000001));
     col = mix(col, face.rgb * (1.92 / max(face.a, 0.000001)), bevel * 0.51 * vis);
+
+    float plane = min(0.5 - abs(pane.x), 0.5 - abs(pane.y));
+    float diagonal = abs(pane.x + pane.y) * 0.707;
+    float facet = min(plane, diagonal);
+    float chamfer = 0.032 + 0.011 * wave;
+    float rake = ridge(cos(3.3 * pane.y - 1.98 * pane.x + 4.0 * t + 2.2 * wave + side));
+    float rim = bell(134.0 * (facet - chamfer));
+    float catchLight = bell(47.0 * (plane - diagonal)) * bell(6.1 * (plane - 0.041));
+    col *= 0.29 + 0.71 * smoothstep(0.0, chamfer, facet);
+    col += (pigment(0.23 * side - 0.12 * wave) + vec3(0.27)) * (rim + 2.5 * catchLight) * (0.064 + rake * (1.62 + treble));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);

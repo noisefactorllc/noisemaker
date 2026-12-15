@@ -67,27 +67,6 @@ float seedAt(vec2 id) {
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-float densityAt(vec2 p) {
-    vec2 a = floor(p);
-    vec2 uv = fract(p);
-    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
-    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
-    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
-    return mix(b, c, u.y);
-}
-
-float vaporAt(vec2 p) {
-    vec2 q = p;
-    float density = 0.0;
-    float scale = 0.53;
-    for (int j = 0; j < 5; j++) {
-        density += scale * densityAt(q);
-        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
-        scale *= 0.51;
-    }
-    return density;
-}
-
 // Glints remain inside their cells. The two planes share a camera and drift at different depths.
 vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     vec2 q = uv * scale;
@@ -110,38 +89,55 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
 }
 
-// Individual reed crowns pass the camera faster than the illuminated mist.
-vec3 bank(vec2 uv, float t, float tint) {
-    float sway = 0.48 * sin(t + 6.20) + 0.22 * sin(2.0 * t);
-    vec2 rays = vec2(uv.x + 0.38 * uv.y + 0.34 * sway, uv.y);
-    float shaft = vaporAt(rays * vec2(4.35, 0.52));
-    vec3 light = pigment(tint + 0.18 * shaft) * smoothstep(0.12, 0.87, shaft) * (0.32 + 0.37 * uv.y);
-    for (int j = 0; j < 4; j++) {
-        float z = float(j) * 0.33;
-        float x = uv.x + sway * (0.17 + 0.51 * z * z);
-        float lift = smoothstep(0.29, 1.92, abs(uv.x + 0.31 * sway));
-        float h = uv.y + 0.91 - 0.56 * lift + 0.28 * z;
-        float density = 23.0 - 14.0 * z;
-        float phaseX = (x + 0.09 * h * sin(3.1 * h + 3.7 * x + 2.0 * t)) * density;
-        float age = seedAt(vec2(floor(phaseX), float(j)));
-        float height = 0.12 + (0.42 + 0.46 * lift) * age * age;
-        float v = clamp(h / height, 0.0, 1.0);
-        float u = abs(fract(phaseX) - 0.5);
-        float blade = u - 0.049 - (0.093 + 0.31 * age) * sin(3.14 * v);
-        float ribs = ridge(cos(55.0 * h - 9.0 * u + 1.2 * sin(t + x)));
-        float edge = max(blade, (h - height) * 2.2);
-        vec3 stem = pigment(tint - 0.13 * z) * (0.14 * (1.0 - z) + 0.28 * ribs) * v;
-        stem += pigment(tint + 0.18) * 0.53 * bell(15.0 * edge) * v;
-        light = mix(light, stem, 1.0 - smoothstep(0.01, 0.055, edge));
-        light += (pigment(tint + 0.39) + vec3(0.12)) * age * age * 1.54 * bell(29.0 * length(vec2(u, 3.0 * (h - height))));
-    }
-    return max(light, vec3(0.0));
+// Repeated stone bays, lit keystones and the narrow windows above the arches.
+vec3 arcade(vec3 sky, vec2 uv, float t, float tint, float density) {
+    float x = uv.x * density;
+    float u = abs(fract(x) - 0.5);
+    float y = uv.y * density;
+    float key = seedAt(vec2(floor(x), 37.0));
+    float vault = length(vec2(u, max(0.0, y - 0.49))) - 0.381;
+    float door = min(vault, y + 0.083);
+    float cap = 0.98 + 0.091 * (1.0 - smoothstep(0.21, 0.46, u)) + 0.052 * key;
+    float top = max(y - cap, -door);
+    float base = top;
+    float angle = atan(y - 0.49, u + 0.000001);
+    float rib = bell(7.0 * sin(13.0 * angle)) * smoothstep(0.48, 0.61, y);
+    float pillar = bell(69.0 * (u - 0.421)) + 0.67 * bell(121.0 * (u - 0.481));
+    float lamp = bell(23.0 * length(vec2(u, y - 0.942)));
+    float light = 0.18 + 0.85 * ridge(cos(2.0 * t + 6.3 * key));
+    float edge = bell(92.0 * vault) + bell(79.0 * (vault - 0.071));
+    vec3 brick = pigment(tint - 0.122 + 0.09 * key) * (0.057 + 0.17 * rib + 0.26 * pillar);
+    float mask = 1.0 - smoothstep(-0.005, 0.005, base);
+    vec3 col = mix(sky, brick + sky * 0.07, mask);
+    col += pigment(tint) * (light * edge * 0.72 + 0.35 * pillar) * smoothstep(-0.09, 0.03, y) * (1.0 - smoothstep(1.01, 1.04, y));
+    return col + (pigment(tint + 0.12) + vec3(0.36)) * (3.2 * light * lamp + 0.32 * bell(79.0 * (y - cap)));
+}
+
+// Fractures in the obsidian pavement catch glancing light from above.
+vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
+    float z = 1.0 / (max(-uv.y, 0.0) + 0.17);
+    vec2 p = vec2(uv.x * z + 0.61 * sin(t), 1.52 * z + 0.45 * cos(2.0 * t));
+    vec2 id = floor(p);
+    float v = seedAt(id);
+    vec2 gap = fract(p) - vec2(0.5);
+    float cut = abs(gap.y - (v * 1.36 - 0.68) * gap.x - 0.17 * v);
+    float d = min(0.5 - max(abs(gap.x), abs(gap.y)), cut);
+    float aa = max(0.013, 1.32 * z * z / (resolution.y * zoom));
+    float groove = bell(d / aa) * min(1.0, 0.037 / aa);
+    float spec = bell(4.3 * (uv.x - lamp + 0.28 * (v - 0.5)));
+    float wave = ridge(cos(3.56 * length(p) - 5.0 * t));
+    float shine = 0.04 + 0.47 * spec + 0.37 * wave;
+    vec3 glass = pigment(tint - 0.162 + 0.12 * v) * (0.035 + 0.4 * spec + 0.18 * v * v);
+    glass += pigment(tint) * (0.28 + 2.01 * shine) * groove;
+    glass += (vec3(0.18) + pigment(tint + 0.09)) * shine * bell(47.0 * (d - 0.056));
+    return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
 }
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
     windowUV.x = windowUV.x * -1.14;
 
@@ -179,7 +175,15 @@ void main() {
     col += pigment(0.15) * (0.09 + 0.74 * spill) * bell(16.0 * (edge + 0.19));
     col += pigment(0.045) * 0.29 * bell(3.5 * velvet.y);
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    col = 0.79 * col + 1.04 * bank(windowUV, t, -0.21);
+    // The suspended discs and the rotating dance floor share the same spotlights.
+    vec2 room = vista + vec2(0.1 * sin(2.0 * t), 0.56);
+    float shafts = abs(room.x - (0.86 + 0.39 * sin(3.0 * t)) * (room.y - 0.43));
+    float fan = bell(6.9 * shafts);
+    float chandelier = length(vec2(room.x, 2.71 * (room.y - 1.462)));
+    vec3 stage = pigment(-0.19) * (0.13 + 0.48 * fan + 0.213 * curtain);
+    stage = arcade(stage, vec2(room.x, room.y * 0.72), t, 0.089, 0.846);
+    stage += pigment(0.174) * 1.27 * bell(39.0 * (chandelier - 0.92));
+    col = tessellate(stage, vista + vec2(0.0, 0.43), t, -0.126, drift.x) + col * 0.36;
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -227,8 +231,21 @@ void main() {
         col += pigment(0.57) * lacquer * (0.12 + 1.26 * band);
         col += vec3(0.5 * lacquer * glint + 1.13 * band * glint);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        col *= 0.52 + 0.44 * smoothstep(-0.34, 0.63, n.y);
+        col += pigment(-0.119) * (0.66 + 1.73 * fan) * lacquer * (rim + 0.4);
         col = mix(haze, col * 0.72, coverage);
     }
+
+    vec2 disc = vec2(vista.x - drift.x, 6.87 * (vista.y + 0.887));
+    float platter = length(disc);
+    float rimTop = bell(47.0 * (platter - 0.887));
+    float rimFoot = bell(52.0 * (length(disc + vec2(0.0, 0.35)) - 0.887));
+    float album = bell(9.4 * sin(35.7 * platter));
+    vec3 vinyl = pigment(-0.243) * (0.087 + album * 0.33 + 0.85 * fan + 0.114 * cos(3.6 * disc.x - 2.0 * t));
+    float distanceToDisc = min(platter, length(disc + vec2(0.0, 0.31)));
+    float visibility = 1.0 - smoothstep(-0.087, 0.19, disc.y);
+    col = mix(col, vinyl, visibility * (1.0 - smoothstep(0.873, 0.907, distanceToDisc)));
+    col += pigment(0.084) * (rimTop * (0.51 + 1.79 * fan) + 0.67 * rimFoot) * visibility;
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

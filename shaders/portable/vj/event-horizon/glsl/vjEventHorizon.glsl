@@ -119,13 +119,50 @@ vec3 nebula(vec2 uv, float t, float tint) {
     return light;
 }
 
+// Oblique light exposes only a sliver of the marbled satellite.
+vec3 satellite(vec3 sky, vec2 uv, float t, float tint) {
+    float r = length(uv);
+    float z = sqrt(max(0.0, 1.0 - r * r));
+    vec3 n = vec3(uv, z);
+    float sun = dot(n, vec3(-0.77, 0.53, -0.27));
+    float light = smoothstep(-0.11, 0.74, sun);
+    float lat = uv.y + 0.28 * uv.x + 0.059 * cos(4.75 * uv.x + 6.28 * z + t);
+    float grain = 0.5 + 0.5 * cos(24.0 * lat + 2.5 * sin(11.0 * lat + sin(1.7 * uv.x + t)));
+    vec3 rock = pigment(tint - 0.11 + 0.18 * grain) * (0.021 + light * (0.37 + 0.64 * grain));
+    float air = bell(18.0 * (r - 1.0)) + 0.37 * bell(5.1 * (r - 1.0));
+    float glare = 0.14 + 1.82 * smoothstep(-0.6, 1.0, sun);
+    return mix(sky, rock, 1.0 - smoothstep(0.984, 1.006, r)) + pigment(tint + 0.086) * air * glare;
+}
+
+// Parallax separates long glowing splinters from the soft lights behind.
+vec3 fragments(vec2 view, float t, float tint) {
+    vec3 result = vec3(0.0);
+    for (int j = 0; j < 2; j++) {
+        float depth = float(j);
+        vec2 v = view * (5.42 - 2.02 * depth) + vec2(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
+        vec2 id = floor(v);
+        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
+        float r = seedAt(id);
+        float q = seedAt(id - vec2(3.0, 23.0));
+        vec2 delta = fract(v) - vec2(0.22 + 0.56 * q, 0.37 + 0.25 * r);
+        vec2 shard = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
+        float d = abs(shard.x) + 0.27 * abs(shard.y);
+        float pulse = ridge(cos(3.0 * t + 6.28 * r));
+        float flare = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
+        float core = 1.0 - smoothstep(0.019, 0.032, d);
+        result += (pigment(tint + 0.19 * r) + vec3(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
+    }
+    return result;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
 
-    p = (p - vec2(0.37 * sin(t), 0.19 * sin(2.0 * t))) * (1.01 + 0.16 * cos(2.0 * t));
+    p = (p - vec2(0.37 * sin(t), 0.11 * sin(2.0 * t))) * (1.12 + 0.113 * cos(2.0 * t));
 
     vec3 ray = normalize(vec3(p, -2.96));
     vec3 origin = vec3(0.0, 0.0, 3.55);
@@ -160,6 +197,13 @@ void main() {
     col += pigment(0.57 - 0.13 * clouds) * (0.07 + 0.64 * clouds + 0.42 * filaments) * disk;
     col += pigment(0.04) * (0.16 * filaments + dust * (0.78 + 2.0 * treble)) * disk;
     col = 0.79 * col + 1.04 * nebula(rot(windowUV, 0.0), t, 0.41);
+    vec2 warped = rot(vista, 0.41 / (0.19 + dot(vista, vista)));
+    vec2 eclipse = warped + vec2(1.45 + 0.14 * sin(t), -0.24 + 0.16 * cos(t));
+    col = satellite(col, eclipse * 1.78, t, 0.11);
+    float dustArc = length(warped * vec2(0.63, 1.26)) - 0.95;
+    float burn = 0.34 + 0.66 * vaporAt(7.15 * warped + vec2(sin(t), cos(t)));
+    col += pigment(0.042) * burn * (1.31 * bell(84.0 * dustArc) + 0.64 * bell(11.0 * dustArc));
+    col += fragments(warped, t, 0.086) * smoothstep(0.56, 1.34, ring);
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -186,8 +230,14 @@ void main() {
         col += vec3(1.16 * specular * specular + 0.33 * sheen * sheen + 0.31 * line * line);
         if (radius < 0.45) { col = pigment(0.17) * (3.6 * rim * rim * rim + 0.01 * sheen) + vec3(0.47 * ridge(v.y) * diffuse); }
         col *= (0.2 + 0.88 * shade) * (0.32 + 0.9 * contact) * (0.8 + 0.56 * glow);
+        if (radius > 0.45) {
+            col *= 0.56 + 0.31 * diffuse;
+            col += pigment(0.11) * (0.24 + rim) * ridge(cos(hit.y * TAU * 14.0 - 6.0 * t));
+        }
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col += pigment(0.08) * bell(124.0 * (ring - 0.87)) * 0.37 * filaments;
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

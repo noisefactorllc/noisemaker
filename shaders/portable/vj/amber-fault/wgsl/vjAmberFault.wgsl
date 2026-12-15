@@ -53,7 +53,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var vein: f32 = 0.04 * sin(7.2 * eye.x + 2.0 * t) + 0.017 * cos(16.0 * eye.x - 3.0 * t);
     var y: f32 = eye.y - vein;
     var side: f32 = 2.0 * smoothstep(-0.04, 0.04, y) - 1.0;
-    var fault: f32 = abs(y) - 0.092 - 0.126 * bass - 0.046 * cos(5.1 * eye.x - 3.0 * t);
+    var fault: f32 = abs(y) - 0.102 - 0.139 * bass - 0.046 * cos(5.1 * eye.x - 3.0 * t);
     col = pigment(0.636) * (0.026 + 0.072 * bell(8.0 * y));
     col += pigment(0.065) * 0.35 * bell(32.0 * (fault + 0.043));
     for (var i: i32 = 0; i < 4; i++) {
@@ -79,6 +79,42 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col = mix(col, stone, cap * (0.83 + 0.14 * z));
         col += neon(bank, 0.005 + 0.003 * treble, 0.149) * (0.22 + 0.47 * flare + 0.38 * fleck);
     }
+
+    // A winged inclusion drifts under the resin surface. Veins meet the leading edges.
+    var center: vec2f = vec2f(0.324 * cos(t), 0.067 + 0.143 * sin(2.0 * t));
+    var local: vec2f = eye - center;
+    var roll: f32 = 0.391 * cos(2.0 * t) + 0.21 * mid;
+    var bug: vec2f = local * cos(roll) + vec2f(-local.y, local.x) * sin(roll);
+    var wingBeat: f32 = 0.96 + 0.15 * sin(4.0 * t);
+    var xWing: f32 = abs(bug.x) / wingBeat;
+    var yWing: f32 = bug.y - 0.283 * xWing + 0.014 * sin(17.0 * xWing - 2.0 * t);
+    var fore: f32 = length(vec2f((xWing - 0.392) * 0.292, yWing - 0.041)) - 0.113;
+    var hind: f32 = length(vec2f((xWing - 0.316) * 0.328, (yWing + 0.149 + 0.148 * xWing) * 0.946)) - 0.104;
+    var wings: f32 = min(fore, hind);
+    var venation: f32 = bell(28.0 * cell(xWing * 9.0 - yWing * 3.1 + 0.43 * sin(7.8 * xWing)));
+    var membrane: f32 = smoothstep(-0.004, 0.005, -wings);
+    var lace: f32 = cell(23.0 * xWing + 8.4 * yWing) + 0.13 * sin(41.7 * yWing);
+    var cellWall: f32 = bell(17.0 * lace) + bell(29.0 * cell(13.0 * yWing - 0.48 * abs(lace)));
+    var wingFilm: f32 = pulse(23.0 * yWing + 0.43 * sin(18.0 * xWing) - 2.0 * t);
+    var resin: vec3f = pigment(0.137) * (0.11 + 0.34 * wingFilm);
+    col = mix(col, (0.37 * col + resin * (1.0 - 0.28 * cellWall)) * (1.0 - 0.74 * venation), membrane);
+    col *= 1.0 - 0.81 * bell(132.0 * wings);
+    col += pigment(0.187) * 0.37 * bell(114.0 * (wings - 0.011));
+    var crossVein: f32 = min(abs(fore + 0.084), abs(hind + 0.073));
+    col += pigment(0.126) * membrane * 0.36 * bell(181.0 * crossVein);
+    var tip: f32 = length(vec2f(xWing - 0.683, yWing - 0.059));
+    col += vec3f(0.71, 0.48, 0.29) * bell(64.0 * tip);
+    var abdomen: f32 = length(vec2f(bug.x, 0.143 * (bug.y + 0.202))) - 0.049;
+    var head: f32 = length(bug - vec2f(0.0, 0.183)) - 0.074;
+    var body: f32 = min(head, min(abdomen, length(bug - vec2f(0.0, 0.044)) - 0.084));
+    var segment: f32 = bell(16.0 * cell(22.0 * bug.y + 8.1 * bug.x * bug.x));
+    var fossil: vec3f = pigment(0.076) * (0.034 + 0.137 * segment);
+    fossil += pigment(0.132) * (0.11 + 0.24 * wingFilm) * bell(68.0 * (bug.x + 0.021));
+    fossil += vec3f(0.83, 0.52, 0.18) * bell(72.0 * length(vec2f(abs(bug.x) - 0.042, bug.y - 0.207)));
+    col = mix(fossil, col, smoothstep(-0.006, 0.002, body));
+    col += neon(body, 0.004, 0.142) * 0.36;
+    var filmLight: f32 = bell(21.0 * (bug.y + 0.57 * xWing * xWing + 0.16 * sin(2.0 * t)));
+    col += vec3f(0.54, 0.31, 0.131) * filmLight * bell(2.58 * length(bug));
 
     // Flecks in the foreground drift at a different speed from the surface.
     for (var j: i32 = 0; j < 3; j++) {

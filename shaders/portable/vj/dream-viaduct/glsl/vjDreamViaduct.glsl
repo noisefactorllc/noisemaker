@@ -55,6 +55,13 @@ vec3 field(vec3 atPoint, float t) {
     float plane = abs(cell(atPoint.z)) - 0.072 - 0.044 * bass;
     float plate = max(opening, plane);
     float d = min(plate, 1.75 - max(v.x, v.y)) - 0.021;
+    // The floating panels ride on continuous shafts with cast circular bearing plates.
+    vec2 mount = v - vec2(0.99, 0.709);
+    float radius = length(mount);
+    float rail = radius - 0.067;
+    float bearing = max(radius - 0.147, abs(cell(atPoint.z)) - 0.186);
+    float cable = length(v - vec2(0.173, 0.751)) - 0.027;
+    d = min(d, min(cable, min(rail, bearing - 0.008)));
     float mark = v.x + v.y * 0.63;
     return vec3(d, mark, opening);
 }
@@ -133,6 +140,19 @@ void main() {
         float seams = smoothstep(0.32, 0.49, max(tile.x, tile.y));
         surface *= 1.0 - panelGate * (0.41 * seams + 0.19 * lamp);
         surface += (pigment(0.16) + vec3(0.59)) * slot * lamp * panelGate;
+        float phaseZ = TAU * pos.z / 16.0;
+        vec2 axisXY = pos.xy - vec2(0.21 * cos(2.0 * phaseZ), 0.126 * sin(phaseZ));
+        vec2 plane = abs(rot(axisXY, phaseZ + 0.43 * sin(3.0 * phaseZ - 2.0 * t) + 0.36 * mid));
+        float hub = length(plane - vec2(0.99, 0.709));
+        float nut = 1.0 - smoothstep(0.145, 0.171, hub);
+        float bearing = bell(97.0 * (hub - 0.116));
+        float railLight = bell(126.0 * (length(plane - vec2(0.173, 0.751)) - 0.027));
+        float fastener = ridge(cos(27.0 * plane.x + 18.0 * plane.y));
+        float sweep = ridge(cos(TAU * pos.z / 4.0 + 2.0 * t));
+        surface *= 0.66 - 0.37 * nut;
+        surface += (pigment(0.194) + vec3(0.39)) * (0.59 * nut * fastener + 0.91 * bearing);
+        surface += pigment(-0.417) * (0.34 + 1.66 * sweep) * railLight;
+        surface += vec3(0.42) * (bearing + nut * rim);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 

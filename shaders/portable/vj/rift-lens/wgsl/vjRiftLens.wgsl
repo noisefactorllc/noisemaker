@@ -44,6 +44,10 @@ fn neon(d: f32, width: f32, tint: f32) -> vec3f {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
 }
 
+fn cell(x: f32) -> f32 {
+    return fract(x + 0.5) - 0.5;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -75,8 +79,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     var facet: f32 = 0.62 + 0.38 * cos(16.0 * glint + 2.0 * t);
     var edge: f32 = bell((boundary + 0.03) * 14.0);
-    col += pigment(0.46 + 0.19 * cos(glint)) * (0.27 + 1.47 * facet) * edge;
+    col += pigment(0.46 + 0.19 * cos(glint)) * (0.12 + 0.82 * facet) * edge;
     col += vec3f(0.82 * ridge(cos(glint + 2.47)) * bell(14.0 * (boundary + 0.22)));
+
+    var bezel: f32 = abs(boundary - 0.045) - 0.038;
+    var groove: f32 = abs(cell(54.0 * glint / TAU)) - 0.24;
+    var knurl: f32 = max(0.066 * groove, abs(boundary - 0.041) - 0.018);
+    var sweep: f32 = ridge(cos(2.0 * glint + t));
+    col *= 0.071 + 0.929 * smoothstep(-0.004, 0.017, bezel);
+    col += pigment(0.12) * bell(173.0 * knurl) * (0.09 + 0.94 * sweep);
+    col += (vec3f(0.22) + pigment(0.38)) * bell(124.0 * bezel) * (0.16 + 1.49 * sweep);
+    var dome: f32 = sqrt(max(0.0, 1.0 - dot(v,v) / (radius * radius)));
+    var arc: f32 = v.y / radius - 0.51 * dome - 0.127 * cos(t) + v.x * 0.17;
+    col += vec3f(0.57 * bell(29.0 * arc) * mask * sweep);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);

@@ -40,6 +40,12 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+float ridge(float x) {
+    float v = max(0.0, x);
+    float v2 = v * v;
+    return v2 * v2 * v2;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -65,12 +71,22 @@ void main() {
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     float eye = r - 0.17 - 0.061 * sin(3.0 * t) - 0.048 * bass;
     col *= 0.71 + 0.29 * cos(3.0 * log(r) + t);
-    col += neon(boundary, 0.017 + 0.019 * treble, 0.21 * sin(a)) * (0.5 + luma);
+    col += neon(abs(boundary), 0.017 + 0.019 * treble, 0.21 * sin(a)) * (0.5 + luma);
     col *= smoothstep(0.0, 0.124, eye);
     col += 0.61 * neon(eye, 0.009, 0.18);
 
     float run = cell(3.0 * u + 0.082 * sin(12.0 * a + t));
     col += pigment(0.48) * smoothstep(0.0, 0.15, eye) * bell(23.0 * run) * (0.15 + 0.33 * luma);
+
+    float spiral = cell(u - angleOf(p) / TAU);
+    float strip = abs(spiral) - 0.398;
+    float border = abs(strip) - 0.067;
+    float holes = max(abs(cell(23.0 * angleOf(p) / TAU + 4.0 * t / TAU)) - 0.267, 6.0 * abs(strip) - 0.19);
+    float show = smoothstep(0.03, 0.174, eye);
+    float glint = ridge(cos(4.0 * a - t));
+    col *= 1.0 - 0.89 * show * (1.0 - smoothstep(-0.019, 0.014, border));
+    col += pigment(0.49 + 0.19 * cos(a)) * bell(96.0 * border) * show * (0.19 + glint);
+    col += (vec3(0.17) + pigment(0.124)) * (0.21 + 1.1 * glint) * (1.0 - smoothstep(-0.09, 0.076, holes)) * show;
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);

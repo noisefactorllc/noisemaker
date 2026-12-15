@@ -38,6 +38,12 @@ fn neon(d: f32, width: f32, tint: f32) -> vec3f {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
 }
 
+fn ridge(x: f32) -> f32 {
+    var v: f32 = max(0.0, x);
+    var v2: f32 = v * v;
+    return v2 * v2 * v2;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -64,12 +70,22 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     var eye: f32 = r - 0.17 - 0.061 * sin(3.0 * t) - 0.048 * bass;
     col *= 0.71 + 0.29 * cos(3.0 * log(r) + t);
-    col += neon(boundary, 0.017 + 0.019 * treble, 0.21 * sin(a)) * (0.5 + luma);
+    col += neon(abs(boundary), 0.017 + 0.019 * treble, 0.21 * sin(a)) * (0.5 + luma);
     col *= smoothstep(0.0, 0.124, eye);
     col += 0.61 * neon(eye, 0.009, 0.18);
 
     var run: f32 = cell(3.0 * u + 0.082 * sin(12.0 * a + t));
     col += pigment(0.48) * smoothstep(0.0, 0.15, eye) * bell(23.0 * run) * (0.15 + 0.33 * luma);
+
+    var spiral: f32 = cell(u - angleOf(p) / TAU);
+    var strip: f32 = abs(spiral) - 0.398;
+    var border: f32 = abs(strip) - 0.067;
+    var holes: f32 = max(abs(cell(23.0 * angleOf(p) / TAU + 4.0 * t / TAU)) - 0.267, 6.0 * abs(strip) - 0.19);
+    var show: f32 = smoothstep(0.03, 0.174, eye);
+    var glint: f32 = ridge(cos(4.0 * a - t));
+    col *= 1.0 - 0.89 * show * (1.0 - smoothstep(-0.019, 0.014, border));
+    col += pigment(0.49 + 0.19 * cos(a)) * bell(96.0 * border) * show * (0.19 + glint);
+    col += (vec3f(0.17) + pigment(0.124)) * (0.21 + 1.1 * glint) * (1.0 - smoothstep(-0.09, 0.076, holes)) * show;
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);

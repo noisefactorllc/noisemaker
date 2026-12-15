@@ -113,11 +113,38 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return light;
 }
 
+// Layered glass cells, each with a nucleus and a thin reflected membrane.
+fn vesicles(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
+    var result: vec3f = sky;
+    for (var j: i32 = 0; j < 3; j++) {
+        var z: f32 = f32(j);
+        var grid: vec2f = uv * (4.1 - 1.18 * z) + vec2f(0.43 * sin(t + z), -(3.0 - z) * t / TAU);
+        var id: vec2f = vec2f(floor(grid.x), floor(fract(grid.y / (3.0 - z)) * (3.0 - z) + 0.0001));
+        var angle: f32 = TAU * seedAt(id + vec2f(z, 4.0));
+        var growth: f32 = seedAt(id + vec2f(z, 13.0));
+        var drift: vec2f = vec2f(cos(t + angle), sin(2.0 * t + angle));
+        var local: vec2f = fract(grid) - vec2f(0.5) + 0.127 * drift;
+        var radius: f32 = 0.067 + 0.26 * growth * growth;
+        var r: f32 = length(local) / radius;
+        var body: f32 = sqrt(max(0.0, 1.0 - r * r));
+        var edge: f32 = bell((r - 0.92) * 13.0);
+        var fleck: f32 = bell(5.4 * length(local / radius - vec2f(0.31, 0.47)));
+        var core: f32 = bell(6.7 * length(local / radius - 0.38 * drift));
+        var spin: f32 = ridge(cos(angle + 2.0 * t));
+        var transmission: f32 = 1.0 - 0.66 * body;
+        var bead: vec3f = pigment(tint + 0.16 * growth) * (0.43 * edge + 1.87 * core) * (0.23 + spin);
+        bead += vec3f(0.54 * fleck + 0.23 * edge * fleck);
+        result = mix(result, transmission * result + bead, smoothstep(0.26, 0.69, growth) * (1.0 - smoothstep(1.0, 1.107, r)));
+    }
+    return result;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
+    var vista: vec2f = p;
     var windowUV: vec2f = p;
     p *= 1.13;
 
@@ -156,6 +183,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.092) * 0.54 * bell(5.0 * (length(p) - 0.62));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
     col = 0.79 * col + 1.04 * nebula(rot(windowUV, 2.35), t, 0.19);
+    var serum: vec2f = vista * 2.17 + vec2f(0.19 * cos(t), 0.33 * sin(t));
+    var capillary: f32 = sin(serum.x * 4.46 + 2.3 * sin(serum.y + t) + 9.21 * vaporAt(serum));
+    var cells: f32 = cos(serum.y * 3.28 + 4.02 * sin(serum.x - t) + 4.38 * densityAt(serum * 5.15));
+    var membrane: f32 = abs(capillary - cells);
+    col = 0.57 * col + pigment(0.59) * (0.081 + 0.17 * bell(6.5 * membrane) + 0.29 * bell(64.0 * membrane));
+    col = vesicles(col, vista + vec2f(0.16 * cos(t), 0.0), t, -0.13);
     var haze: vec3f = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -203,8 +236,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += vec3f(0.56 * jewel * line) * (1.0 - shell);
         col *= 1.0 - 0.41 * shell * (1.0 - rim);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        var tissue: f32 = sin(19.0 * pos.x + 11.0 * sin(4.0 * pos.y + t) + 17.0 * pos.z);
+        col += pigment(0.04) * (0.212 + rim) * bell(7.8 * tissue);
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col = vesicles(col, vista * 0.43, -t, 0.54);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

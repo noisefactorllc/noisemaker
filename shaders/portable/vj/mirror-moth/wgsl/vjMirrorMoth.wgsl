@@ -94,7 +94,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Drift through a field of silk. Wing coordinates follow the projected hinge.
     var stream: f32 = p.y + 0.23 * sin(2.9 * p.x - 2.0 * t) + 0.2 * cos(4.1 * p.x + t);
     var silk: f32 = cell(4.2 * stream + 0.16 * sin(3.5 * stream + p.x - t));
-    col = (pigment(0.22) * (0.023 + 0.14 * bell(2.6 * stream)) + pigment(0.73) * bell(4.4 * (stream - 0.43)) * (0.53 + 0.8 * bell(11.0 * silk)));
+    col = (pigment(0.22) * (0.023 + 0.14 * bell(2.6 * stream)) + pigment(0.73) * bell(4.4 * (stream - 0.43)) * (0.249 + 0.58 * bell(11.0 * silk)));
     var pollenUV: vec2f = p * vec2f(2.41, 1.69) + vec2f(0.38 * sin(t), 0.29 * cos(t));
     var pollen: f32 = relief(pollenUV);
     var sunSpot: f32 = relief(vec2f(6.37 * p.x + 1.59 * p.y + 0.67 * cos(t), 0.77 * p.y + pollen));
@@ -131,6 +131,23 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var rayLight: f32 = bell(3.11 * (p.y - 0.667 - 0.26 * p.x)) * smoothstep(0.268, 0.801, sunSpot);
     canopy += honey * rayLight * (0.22 + pollen);
     col += canopy;
+    // Moonlit honesty pods turn translucent along the screen edges.
+    for (var bough: i32 = 0; bough < 3; bough++) {
+        var m: f32 = f32(bough);
+        var petal: vec2f = p - vec2f(0.19 * sin(t) + 1.36 * cos(3.51 * m + 0.41), 0.62 * cos(4.19 * m) - 0.11 * sin(t + m));
+        var turn: f32 = angleOf(petal) + 0.147 * cos(t + m);
+        var cycle: f32 = 5.0 * turn + 0.69 * sin(3.0 * turn - 2.0 * t);
+        var size: f32 = length(petal);
+        var radius: f32 = 0.213 + 0.169 * pulse(cycle) - 0.016 * m;
+        var veinsLeaf: f32 = ridge(cos(17.0 * cycle + 2.17 * sin(13.0 * size)));
+        var petalShell: f32 = size - radius + 0.031 * leafDust;
+        var flesh: f32 = smoothstep(-0.24, -0.016, petalShell);
+        var flower: vec3f = mix(forest, honey, 0.41 * flesh) * (0.17 + 0.35 * flesh + 0.37 * veinsLeaf);
+        flower += honey * (0.39 * bell(27.0 * (size - 0.092)) + 1.61 * bell(83.1 * size));
+        col = mix(col, flower, 0.81 * (1.0 - smoothstep(-0.01, 0.011, petalShell)));
+        col += honey * bell(144.0 * petalShell) * (0.31 + 0.42 * sunSpot);
+    }
+    col *= 0.74 + 0.22 * sunSpot;
     var stroke: f32 = 9.0 * t + 0.57 * sin(3.0 * t);
     var bodySpace: vec2f = rot(p - vec2f(0.23 * sin(2.0 * t), 0.11 * cos(3.0 * t) - 0.042 * sin(stroke)), 0.14 * sin(2.0 * t + 1.4));
     var q: vec2f = vec2f(abs(bodySpace.x), bodySpace.y);
@@ -159,6 +176,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     wingColor += honey * (brilliant + stripe * (0.23 + 0.64 * spread));
     wingColor += pigment(0.421) * 0.82 * bell(21.36 * (hind + 0.123));
     col *= 1.0 - 0.41 * bell(7.61 * shell);
+    // Rust and charcoal bands separate scales from the pale pearl spots.
+    var rimChord: f32 = cell(angleOf(wing) * 6.37 + 0.31 * length(wing));
+    var spot: f32 = length(vec2f(rimChord * 0.144, shell + 0.058));
+    var fleck: f32 = 1.0 - smoothstep(0.013, 0.024, spot);
+    wingColor *= 0.19 + 0.81 * smoothstep(0.068, 0.143, -shell);
+    wingColor += (honey + vec3f(0.94, 0.83, 0.63)) * fleck * (0.36 + 0.77 * spread);
+    var subEye: f32 = length((lower + vec2f(0.064, 0.061)) * vec2f(1.21, 0.91));
+    wingColor *= smoothstep(0.057, 0.102, subEye);
+    wingColor += forest * 1.31 * bell(83.2 * (subEye - 0.089)) + honey * bell(127.1 * (subEye - 0.133));
     col = mix(col, wingColor, inside);
     col += enamel(shell, 0.012, 0.16, 5.0 * a - 4.0 * t);
     var lens: vec2f = (v - vec2f(0.14, 0.055)) * vec2f(0.83, 1.0);

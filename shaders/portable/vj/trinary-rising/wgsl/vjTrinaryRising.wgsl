@@ -140,7 +140,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var band: i32 = 0; band < 3; band++) {
         var rank: f32 = f32(band);
         var span: f32 = abs(p.x - 0.084 * sin(t));
-        var finGrid: f32 = (span + (0.079 + 0.069 * rank) * cos(t + 0.17 * rank) - 0.22 * p.y) * (10.1 - 3.16 * rank);
+        var lean: f32 = 0.27 * sin(1.94 * span + t + rank * 1.91);
+        var finGrid: f32 = (span + (0.079 + 0.069 * rank) * cos(t + 0.17 * rank) - lean * p.y) * (10.1 - 3.16 * rank);
         var seedFin: f32 = grit(vec2f(floor(finGrid + 0.5), rank * 8.31));
         var facet: f32 = cell(finGrid);
         var crown: f32 = (0.23 + seedFin * 0.77) * smoothstep(0.09, 1.93, span);
@@ -151,6 +152,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var glass: vec3f = coldSky * face * (0.23 + 0.74 * fog);
         glass += sunlit * (0.33 * fog + 0.817 * bell(67.0 * (facet + 0.136))) * (0.33 + chip);
         glass += pigment(0.117 + 0.29 * seedFin) * (0.33 + 0.76 * chip) * bell(146.0 * edge);
+        var fracture: f32 = bell(17.4 * cell(facet * 1.14 + 1.37 * p.y + chip * 0.247));
+        var internalLight: f32 = sin(2.27 * finGrid + 21.71 * p.y - 3.0 * t);
+        glass *= 0.59 + 0.64 * smoothstep(-0.67, 0.44, internalLight);
+        glass += sunlit * 0.67 * fracture * (0.19 + chip);
         col = mix(col, glass, 1.0 - smoothstep(-0.013, 0.003, edge));
     }
     var z: f32 = 1.0 / (0.086 + max(0.0, h));
@@ -167,8 +172,34 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var mirrored: vec3f = mix(coldSky, sunlit, (0.5 + 0.5 * cos(3.17 * x - 2.0 * t)));
     floorLight += mirrored * (0.131 + 0.61 * glassEdge) * (0.18 + 1.17 * wet) * distant;
     floorLight += (coldSky + 0.58 * sunlit) * bell(6.1 * h) * (0.22 + 0.39 * wisps);
+    // The grid sits beneath broken obsidian sheets with bevelled seams.
+    var plates: vec2f = vec2f(1.77 * x + 0.71 * z, 2.31 * z + 12.0 * t / TAU);
+    var slate: vec2f = fract(plates) - vec2f(0.5);
+    var stoneID: f32 = sin(11.2 * floor(plates.x) + TAU * 5.0 * floor(plates.y) / 12.0);
+    var plane: f32 = abs(slate.x + stoneID * 0.71 * slate.y) - 0.124;
+    var seam: f32 = max(abs(slate.x), abs(slate.y)) - 0.477;
+    var shard: f32 = min(abs(plane), abs(seam));
+    var surface: f32 = 0.19 + 0.34 * step(slate.x, stoneID * slate.y) + wet * 0.21;
+    var border: f32 = smoothstep(0.49, 1.69, abs(x)) * distant;
+    var plateLight: vec3f = mirrored * (surface * 0.47 + 0.51 * bell(33.7 * shard));
+    plateLight += sunlit * 0.91 * ridge(cos(11.17 * z + 9.0 * t + stoneID)) * bell(12.1 * seam);
+    floorLight = mix(floorLight, plateLight, border * smoothstep(-0.61, 0.41, stoneID) * 0.86);
     col = mix(col, floorLight, smoothstep(-0.003, 0.012, h));
     col += pigment(0.23) * 0.38 * bell(h * 14.0);
+
+    // Suspended fragments orbit between the three bodies and their reflections.
+    var band: vec2f = rot(moon, 0.21 * cos(t));
+    var arc: f32 = length(band * vec2f(0.83, 2.23));
+    var track: f32 = angleOf(band * vec2f(0.83, 2.23));
+    // Both the angular seam and the distance traveled span whole runs of the facet pattern.
+    var cycle: f32 = track * 32.0 / TAU - 16.0 * t / TAU;
+    var scale: f32 = cos(TAU * fract(0.375 * floor(cycle + 0.5)));
+    var gem: vec2f = rot(vec2f(cell(cycle) * 0.207, arc - 0.91 - 0.141 * scale), 4.0 * t + 2.67 * scale);
+    var edge: f32 = abs(gem.x) + 0.381 * abs(gem.y) - 0.031 - 0.016 * scale;
+    var inFront: f32 = 1.0 - smoothstep(-0.11, 0.037, band.y);
+    var chipLight: vec3f = coldSky * (0.13 + 0.49 * step(0.0, gem.x)) + sunlit * (0.47 + 0.49 * scale);
+    col = mix(col, chipLight, inFront * (1.0 - smoothstep(-0.013, 0.0, edge)));
+    col += sunlit * inFront * bell(231.0 * edge) * (0.23 + 0.69 * scale * scale);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

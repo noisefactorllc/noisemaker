@@ -42,13 +42,35 @@ vec3 field(vec3 atPoint, float t) {
     float z = atPoint.z * TAU;
     float tide = 0.177 * sin(z / 6.0) + 0.083 * cos(2.7 * atPoint.x + z / 3.0);
     vec2 q = atPoint.xy - vec2(0.0, tide);
-    vec3 v = vec3(4.12 * q.x + 0.62 * sin(t), 4.36 * q.y, z);
-    float pores = dot(sin(v), cos(v.yzx));
+    // Bound the two lips and the highest coral rim before evaluating either surface.
+    float waterGap = 0.453 - abs(q.y);
+    float crownGap = q.y + 0.296;
+    if (waterGap > 0.083 && crownGap > 0.134) {
+        return vec3(min(waterGap, 0.78 * crownGap), 0.0, 0.0);
+    }
     float lip = 0.54 - abs(q.y) + 0.087 * sin(3.26 * q.x + z);
+    float d = 1.0;
+    if (q.y < -0.092) {
+        // A cup and its stem share the same radial profile.
+        vec2 bedCell = vec2(cell(q.x * 1.47 + 0.071 * sin(z + 3.0 * q.y + q.x * 2.1)), cell(atPoint.z));
+        float crown = q.y + 0.429 + 0.061 * cos(3.6 * q.x + z / 3.0);
+        float radius = length(bedCell);
+        float stalk = radius - 0.036 - 0.024 * bell(15.2 * crown);
+        float cup = abs(radius - 0.071 - 0.47 * crown) - 0.017;
+        float polyp = max(cup, abs(crown) - 0.072);
+        float sprout = max(stalk, abs(crown + 0.223) - 0.219);
+        d = 0.55 * min(polyp, sprout);
+        if (d < lip && d > 0.065) { return vec3(d, 0.0, 0.0); }
+    }
+    vec3 v = vec3(4.12 * q.x + 0.62 * sin(t), 4.36 * q.y, z);
+    vec3 s = sin(v);
+    vec3 c = cos(v);
+    float pores = dot(s, c.yzx);
     float cavity = (abs(pores) - 0.32 - 0.194 * bass) * 0.087;
     float bevel = max(0.078 - abs(lip - cavity), 0.0);
-    float d = max(lip, cavity) + 3.2 * bevel * bevel;
-    float mark = 0.36 * q.x + 0.19 * cos(v.z) - 0.21 * sin(v.y) + 0.12 * pores;
+    float reef = max(lip, cavity) + 3.2 * bevel * bevel;
+    d = min(d, reef);
+    float mark = 0.36 * q.x + 0.19 * c.z - 0.21 * s.y + 0.12 * pores;
     return vec3(d, mark, smoothstep(-0.077, 0.03, cavity - lip));
 }
 
@@ -62,28 +84,29 @@ void main() {
     vec3 origin = vec3(swim, run);
     vec2 view = rot(p, 0.32 * cos(2.0 * t) - 0.19 + 0.35 * mid) - 0.28 * swim;
     vec3 rd = normalize(vec3(view, 1.21));
-    float travel = 0.055;
+    // The nearest crown clears the camera by at least 0.133 in tide space.
+    float travel = 0.11;
     float haze = 0.0;
     float pixel = 0.0;
     vec3 pos = vec3(0.0);
     vec3 hit = vec3(1.0);
-    for (int i = 0; i < 67; i++) {
+    for (int i = 0; i < 47; i++) {
         pos = origin + rd * travel;
         pixel = max(0.00078, 1.38 * travel / (resolution.y * zoom));
         hit = field(pos, t);
-        if (hit.x < 0.49 * pixel || travel > 11.0) { break; }
-        float stride = max(0.34 * pixel, hit.x * 0.737);
+        if (hit.x < 0.675 * pixel || travel > 8.96) { break; }
+        float stride = max(0.34 * pixel, hit.x * 0.91);
         // Haze is integrated over distance, independent of local step density.
         haze += stride * bell(hit.x * 18.0) / (0.41 + travel * 0.42);
         travel += stride;
     }
-    float fog = exp(-0.338 * travel);
+    float fog = exp(-0.338 * travel) * (1.0 - smoothstep(7.54, 8.96, travel));
     float shoal = bell(7.8 * view.y);
     float shaft = ridge(cos(13.0 * view.x + 5.0 * view.y + 1.3 * sin(2.0 * t)));
     col = pigment(0.159) * (0.074 + 0.42 * haze * glow);
-    col += pigment(0.065) * (0.54 + shaft * 0.29) * shoal * (1.0 - fog);
-    if (travel < 11.0 && hit.x < 1.34 * pixel) {
-        float coverage = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
+    col += pigment(0.065) * (0.34 + shaft * 0.33) * shoal * (1.0 - fog);
+    if (travel < 8.96 && hit.x < 1.34 * pixel) {
+        float coverage = 1.0 - smoothstep(0.675, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
         vec2 e = vec2(1.0, -1.0) * clamp(1.07 * pixel, 0.0019, 0.019);
         vec3 grad = e.xyy * field(pos + e.xyy, t).x + e.yyx * field(pos + e.yyx, t).x
@@ -126,6 +149,18 @@ void main() {
         float polyp = bell((length(reefCell) - 0.16) / (0.036 + 1.9 * bevelWidth));
         float flash = bell(length(reefCell) * 9.4);
         surface += mineral * (polyp + flash * 1.8) * (0.16 + cellLight) * (1.0 - smoothstep(0.01, 0.027, bevelWidth));
+        float coralZ = TAU * pos.z;
+        float y = pos.y - 0.177 * sin(coralZ / 6.0) - 0.083 * cos(2.7 * pos.x + coralZ / 3.0);
+        vec2 bedCell = vec2(cell(pos.x * 1.47 + 0.071 * sin(coralZ + 3.0 * y + pos.x * 2.1)), cell(pos.z));
+        float crown = y + 0.429 + 0.061 * cos(3.6 * pos.x + coralZ / 3.0);
+        float tip = length(vec3(bedCell, crown));
+        float lamp = 1.0 - smoothstep(0.127, 0.161, tip);
+        float stem = (1.0 - smoothstep(0.061, 0.097, length(bedCell))) * (1.0 - bank);
+        float bristle = ridge(cos(57.0 * bedCell.x + 18.0 * y));
+        float larva = bell(121.0 * (crown - 0.066));
+        surface *= 0.76 - 0.18 * stem - 0.21 * lamp;
+        surface += (pigment(0.209) + vec3(0.31)) * (0.11 + 0.39 * bristle) * stem;
+        surface += (pigment(-0.233) + vec3(0.43)) * lamp * (0.13 + 0.98 * larva + 0.19 * cellLight);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 
@@ -134,6 +169,7 @@ void main() {
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         float depth = planeZ - origin.z;
+        if (depth >= travel * rd.z) { break; }
         float layerIndex = floor(fract((planeZ + 0.25) / 12.0) * 12.0);
         float depthGate = smoothstep(0.17, 0.49, depth) * (1.0 - smoothstep(3.65, 5.0, depth));
         depthGate *= smoothstep(0.0, 0.15, travel * rd.z - depth);
@@ -146,6 +182,7 @@ void main() {
         vec2 speck = (fract(dustGrid) - vec2(0.18) - 0.64 * seed.xy) * 0.143;
         float dustRadius = 0.0044 * (0.53 + 0.92 * seed.z);
         float spread = depth / (resolution.y * zoom) + 0.0044 * abs(depth - 1.58);
+        if (max(abs(speck.x), abs(speck.y)) >= 1.25 * (dustRadius + spread)) { continue; }
         float focus = dustRadius / (dustRadius + spread);
         float dist = (length(speck)) / (dustRadius + spread);
         float mote = (1.0 - smoothstep(0.45, 1.25, dist)) * focus;

@@ -55,6 +55,35 @@ fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
     return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+fn seedAt(id: vec2f) -> f32 {
+    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+fn densityAt(p: vec2f) -> f32 {
+    var a: vec2f = floor(p);
+    var uv: vec2f = fract(p);
+    var u: vec2f = uv * uv * (vec2f(3.0) - 2.0 * uv);
+    var b: f32 = mix(seedAt(a), seedAt(a + vec2f(1.0, 0.0)), u.x);
+    var c: f32 = mix(seedAt(a + vec2f(0.0, 1.0)), seedAt(a + vec2f(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+fn vaporAt(p: vec2f) -> f32 {
+    var q: vec2f = p;
+    var density: f32 = 0.0;
+    var scale: f32 = 0.53;
+    for (var j: i32 = 0; j < 4; j++) {
+        density += scale * densityAt(q);
+        q = vec2f(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2f(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -62,14 +91,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Slip beneath the hanging vaults. The aisle moves with the foot of each pier.
-    var advance: f32 = (14.0 * t + 1.4 * sin(3.0 * t)) / TAU;
+    var advance: f32 = (10.0 * t + 1.4 * sin(3.0 * t)) / TAU;
     var drift: vec2f = vec2f(0.156 * sin(2.0 * t), 0.091 * sin(3.0 * t) + 0.066);
     var eye: vec2f = rot(p - drift, 0.081 * cos(2.0 * t));
     var aisle: f32 = bell(2.9 * eye.x) * bell(13.0 * eye.y);
     col = pigment(0.083) * (0.038 + 0.74 * aisle);
     col += (pigment(-0.448) + vec3f(0.47)) * bell(28.0 * eye.x) * bell(7.4 * eye.y);
-    for (var i: i32 = 0; i < 9; i++) {
-        var z: f32 = (8.0 - f32(i) + fract(-advance)) / 9.0;
+    for (var i: i32 = 0; i < 7; i++) {
+        var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.79, 1.0, z));
         var hinge: f32 = 1.0 + 0.089 * sin(3.0 * t - 7.0 * z) + 0.125 * bass;
         var plane: vec2f = rot(eye, (0.107 + 0.221 * mid) * sin(2.0 * t + 5.7 * z)) * exp(4.45 * z - 1.51);
@@ -98,6 +127,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var fill: f32 = 1.0 - smoothstep(-0.019, 0.0, lancet);
         var lead: f32 = cos(41.0 * pane.x) * cos(33.0 * pane.y);
         var glassLight: vec3f = pigment(0.26 + 0.166 * lead) * (0.35 + 0.43 * shade + 0.29 * lead);
+        frame += glass * pigment(0.15) * bell(17.0 * (rose - 0.118)) * ridge(spoke) * 1.82;
         frame += fill * glassLight * smoothstep(0.05, 0.39, abs(lead));
         frame += 0.46 * neon(lancet, 0.006, -0.478);
         var foot: f32 = max(abs(q.x - 0.674) - 0.139, abs(q.y + 0.589) - 0.047);
@@ -110,21 +140,39 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var housing: f32 = max(glass, 1.0 - smoothstep(0.066, 0.12, abs(arch))) * cutoff;
         col *= 1.0 - gate * 0.93 * housing;
         col += gate * (1.17 - z) * (frame * cutoff + floorLight);
-        // Keep the same glint on each passing layer when the stack recycles.
-        var layerNo: f32 = floor(fract((9.0 * z + advance + 0.25) / 14.0) * 14.0);
-        var dustGrid: vec2f = plane * 6.4 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
-        var tileSeed: vec3f = vec3f(floor(dustGrid), layerNo);
-        var flicker: vec3f = fract(tileSeed * vec3f(0.195, 0.287, 0.417) + vec3f(0.359, 0.73, 0.26));
-        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3f(8.17, 5.9, 12.4)));
-        var speck: vec2f = fract(dustGrid) - vec2f(0.18) - 0.64 * flicker.xy;
-        var radiusDust: f32 = 0.034 * (0.43 + 0.86 * flicker.z);
-        var blur: f32 = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
-        var profile: f32 = (length(speck)) / (radiusDust + blur);
-        var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
-        var twinkle: f32 = smoothstep(0.55, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(-0.46) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        if (z < 0.76) {
+            // Keep the same glint on each passing layer when the stack recycles.
+            var layerNo: f32 = floor(fract((7.0 * z + advance + 0.25) / 10.0) * 10.0);
+            var dustGrid: vec2f = plane * 6.4 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
+            var tileSeed: vec3f = vec3f(floor(dustGrid), layerNo);
+            var flicker: vec3f = fract(tileSeed * vec3f(0.195, 0.287, 0.417) + vec3f(0.359, 0.73, 0.26));
+            flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3f(8.17, 5.9, 12.4)));
+            var speck: vec2f = fract(dustGrid) - vec2f(0.18) - 0.64 * flicker.xy;
+            var radiusDust: f32 = 0.034 * (0.43 + 0.86 * flicker.z);
+            var blur: f32 = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+            var profile: f32 = (length(speck)) / (radiusDust + blur);
+            var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+            var twinkle: f32 = smoothstep(0.55, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+            col += (pigment(-0.46) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        }
     }
     col += pigment(-0.049) * bell(3.5 * eye.x) * bell(3.8 * eye.y) * 0.15;
+
+    // A vanishing point shared with the nave keeps the incandescent tiles under the piers.
+    var run: f32 = 0.57 / max(0.063, -eye.y);
+    var tiles: vec2f = vec2f(eye.x * run, 1.31 * run + advance);
+    var blurFloor: f32 = 1.0 - smoothstep(0.11, 0.63, length(fwidth(tiles)));
+    var edging: vec2f = abs(fract(tiles * vec2f(2.47, 1.0)) - vec2f(0.5));
+    var marble: f32 = densityAt(vec2f(tiles.x * 2.02, 0.9301 * run + 0.5 * cos(2.0 * t)));
+    var reflection: f32 = bell(3.64 * (abs(tiles.x) - 0.69 + 0.083 * sin(43.0 * marble + t)));
+    var gilding: f32 = bell(42.0 * (max(edging.x, edging.y) - 0.42));
+    var beam: f32 = bell(6.9 * tiles.x) * (0.29 + 0.29 * cos(14.0 * marble - 3.0 * t));
+    var glassFloor: vec3f = pigment(-0.45) * (0.039 + 0.56 * reflection + 0.48 * gilding * blurFloor);
+    glassFloor += pigment(0.083) * (beam + 0.26 * marble + (0.09 + 0.2 * treble) * gilding * blurFloor);
+    var pavement: f32 = smoothstep(0.065, 0.28, -eye.y) * (1.0 - smoothstep(0.49, 0.82, abs(tiles.x)));
+    col = mix(col, glassFloor * (0.52 + marble), 0.75 * pavement);
+    var incense: f32 = vaporAt(eye * vec2f(2.0, 1.4) + vec2f(sin(t), 0.41 * cos(2.0 * t)));
+    col += pigment(0.16) * bell(14.0 * (abs(eye.x + 0.092 * sin(t)) + eye.y * 0.4 - 0.41)) * incense * 0.29;
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

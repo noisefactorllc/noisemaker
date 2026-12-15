@@ -57,6 +57,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var amount: f32 = smoothstep(-0.05, 0.05, seam);
     var q: vec2f = mix(p, vec2f(-p.x, p.y) * (1.15 + 0.26 * cos(2.0 * t) + 0.41 * bass), amount);
     q += (0.29 + mid * 0.28) * vec2f(cos(7.0 * seam + t), sin(t)) * bell(6.0 * seam);
+    var curl: f32 = sin(18.0 * p.y + 4.0 * t + 2.1 * sin(7.0 * p.y - t));
+    var veil: f32 = abs(seam) - 0.135 - 0.059 * curl;
+    q += vec2f(curl, 0.71 * cos(t + 12.0 * p.y)) * bell(21.0 * veil) * (0.071 + 0.064 * mid);
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -75,6 +78,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     var bead: f32 = ridge(cos(11.0 * p.y - 7.0 * t + sin(5.0 * p.y + t)));
     col += pigment(0.44) * (0.32 + 1.83 * bead) * bell(25.0 * hair);
+
+    var bank: f32 = abs(veil + 0.031) - 0.021;
+    var mercury: f32 = ridge(cos(15.0 * p.y + t + curl));
+    col *= 0.24 + 0.76 * smoothstep(-0.023, 0.017, bank);
+    col += (pigment(0.51 * amount - 0.11) + vec3f(0.16)) * bell(97.0 * bank) * (0.14 + 1.37 * mercury);
+    col += vec3f(1.53 * bell(74.0 * veil) * bead * bead);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);

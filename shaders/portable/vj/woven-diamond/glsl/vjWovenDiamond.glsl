@@ -118,10 +118,15 @@ void main() {
     }
     float warp = cell(loom.x);
     float weft = cell(loom.y);
-    vec3 gold = enamel(warp, 0.097, 0.01, TAU * loom.y - t);
-    vec3 silk = enamel(weft, 0.097, 0.47, TAU * loom.x + t);
+    vec3 gold = enamel(abs(warp), 0.097, 0.01, TAU * loom.y - t);
+    vec3 silk = enamel(abs(weft), 0.097, 0.47, TAU * loom.x + t);
     float over = smoothstep(-0.18, 0.18, cos(0.5 * TAU * (loom.x + loom.y)));
-    col *= 0.56;
+    float goldPly = 99.0 * warp + 1.04 * sin(TAU * loom.y * 3.0 - t);
+    float bluePly = 99.0 * weft + 1.04 * cos(TAU * loom.x * 3.0 + t);
+    gold += pigment(0.11) * ridge(cos(goldPly)) * (1.0 - smoothstep(0.113, 0.147, abs(warp)));
+    silk += pigment(0.37) * ridge(cos(bluePly)) * (1.0 - smoothstep(0.113, 0.147, abs(weft)));
+    float contact = min(abs(cell(loom.x + 0.034)), abs(cell(loom.y - 0.034)));
+    col *= 0.034 + 0.27 * smoothstep(0.111, 0.24, contact);
     col += gold * mix(smoothstep(0.11, 0.18, abs(weft)), 1.0, over);
     col += silk * mix(1.0, smoothstep(0.11, 0.18, abs(warp)), over);
 

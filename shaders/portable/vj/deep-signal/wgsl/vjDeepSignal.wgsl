@@ -54,15 +54,20 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // The upper and lower wavefronts travel in opposition around a live carrier.
-    var advance: f32 = (16.0 * t + 1.51 * sin(3.0 * t)) / TAU;
+    var advance: f32 = (13.0 * t + 1.51 * sin(3.0 * t)) / TAU;
     var roll: f32 = 0.19 * cos(2.0 * t);
     var eye: vec2f = p * cos(roll) + vec2f(-p.y, p.x) * sin(roll) - vec2f(0.26 * sin(2.0 * t), 0.104 * cos(3.0 * t));
     var impulse: f32 = ridge(cos(4.0 * eye.x - 4.0 * t));
     var carrier: f32 = eye.y - (0.016 + 0.059 * impulse + 0.018 * bass) * sin(21.0 * eye.x - 5.0 * t);
     col = pigment(0.126) * (0.013 + 0.34 * bell(6.0 * carrier));
+    var mast: vec2f = eye - vec2f(0.37 * sin(2.0 * t), 0.0);
+    var orb: f32 = length(mast) - 0.159 - 0.052 * bass;
+    col += (pigment(-0.096) + vec3f(0.39)) * bell(5.86 * orb) * (0.72 + impulse);
+    col *= smoothstep(-0.013, 0.0, orb);
+    col += neon(orb, 0.004, 0.377) * (0.32 + impulse);
     col += neon(carrier, 0.004, -0.113) * (0.21 + 0.95 * impulse);
-    for (var i: i32 = 0; i < 10; i++) {
-        var z: f32 = (9.0 - f32(i) + fract(-advance)) / 10.0;
+    for (var i: i32 = 0; i < 8; i++) {
+        var z: f32 = (7.0 - f32(i) + fract(-advance)) / 8.0;
         var gate: f32 = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.762, 1.0, z));
         var q: vec2f = eye * exp(4.36 * z - 1.53) + vec2f(0.43 * cos(2.0 * t + 9.1 * z), 0.0);
         var bank: f32 = smoothstep(-0.13, 0.13, q.y);
@@ -90,20 +95,27 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var span: f32 = 1.0 - smoothstep(1.9, 3.81, abs(q.x));
         var wall: f32 = smoothstep(-0.065, 0.07, d) * (1.0 - smoothstep(0.23, 0.39, d));
         col *= 1.0 - 0.88 * gate * wall * span;
+        var seam: f32 = cell(12.0 * x);
+        var spire: f32 = d + 0.26 * ridge(cos(5.23 * floor(12.0 * x + 0.5) + 5.72 * z));
+        var basalt: f32 = smoothstep(-0.06, 0.0, spire) * smoothstep(0.46, 0.65, 1.0 - abs(seam)) * bell(5.8 * d);
+        col *= 1.0 - gate * 0.87 * basalt * span;
+        trace = trace * (0.49 + 0.28 * pulseWave) + pigment(tint) * basalt * bell(53.0 * (seam - 0.35));
         col += gate * (1.21 - z) * trace * span;
-        // Keep the same glint on each passing layer when the stack recycles.
-        var layerNo: f32 = floor(fract((10.0 * z + advance + 0.25) / 16.0) * 16.0);
-        var dustGrid: vec2f = q * 5.9 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
-        var tileSeed: vec3f = vec3f(floor(dustGrid), layerNo);
-        var flicker: vec3f = fract(tileSeed * vec3f(0.195, 0.287, 0.417) + vec3f(0.359, 0.73, 0.26));
-        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3f(8.17, 5.9, 12.4)));
-        var speck: vec2f = fract(dustGrid) - vec2f(0.18) - 0.64 * flicker.xy;
-        var radiusDust: f32 = 0.041 * (0.43 + 0.86 * flicker.z);
-        var blur: f32 = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
-        var profile: f32 = (length(speck)) / (radiusDust + blur);
-        var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
-        var twinkle: f32 = smoothstep(0.43, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(-0.125) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        if (z < 0.76) {
+            // Keep the same glint on each passing layer when the stack recycles.
+            var layerNo: f32 = floor(fract((8.0 * z + advance + 0.25) / 13.0) * 13.0);
+            var dustGrid: vec2f = q * 5.9 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
+            var tileSeed: vec3f = vec3f(floor(dustGrid), layerNo);
+            var flicker: vec3f = fract(tileSeed * vec3f(0.195, 0.287, 0.417) + vec3f(0.359, 0.73, 0.26));
+            flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3f(8.17, 5.9, 12.4)));
+            var speck: vec2f = fract(dustGrid) - vec2f(0.18) - 0.64 * flicker.xy;
+            var radiusDust: f32 = 0.041 * (0.43 + 0.86 * flicker.z);
+            var blur: f32 = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+            var profile: f32 = (length(speck)) / (radiusDust + blur);
+            var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+            var twinkle: f32 = smoothstep(0.43, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+            col += (pigment(-0.125) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        }
     }
 
     // Carry linear light and coverage separately until the final resolve.

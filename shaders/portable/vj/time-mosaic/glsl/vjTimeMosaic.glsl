@@ -41,6 +41,12 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+float ridge(float x) {
+    float v = max(0.0, x);
+    float v2 = v * v;
+    return v2 * v2 * v2;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -64,11 +70,21 @@ void main() {
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     float face = 1.0 - smoothstep(-0.017, 0.0, boundary);
     col *= face * (0.83 + 0.33 * cos(roll * 2.71));
-    col += (0.39 + 0.42 * treble) * neon(boundary, 0.012, 0.24 * roll);
+    col += (0.21 + 0.32 * treble) * neon(boundary, 0.012, 0.24 * roll);
     col += pigment(0.21) * face * 0.91 * bell((v.y - roll * 0.14 - 0.29) * 16.0);
 
     float edge = box(v, vec2(0.493)) - 0.003;
     col += pigment(0.5) * 0.32 * bell(34.0 * edge) * (1.0 - face);
+
+    float shade = max(0.0, 0.66 * roll + 0.11);
+    float pin = length(vec2(abs(v.x) - 0.449, v.y));
+    float glint = ridge(cos(4.2 * (v.x + v.y) - 3.61 * roll));
+    float bevel = abs(boundary - 0.037) - 0.027;
+    float wall = step(abs(v.y), abs(v.x)) * step(0.0, roll * v.x);
+    col += pigment(0.43 + 0.1 * roll) * (1.0 - smoothstep(-0.011, 0.013, bevel)) * (0.043 + wall * (0.19 + 0.3 * shade));
+    col += (pigment(0.15) + vec3(0.18)) * (0.12 + 0.71 * glint) * bell(139.0 * bevel);
+    col += vec3(0.53, 0.64, 0.75) * bell(152.0 * (pin - 0.023));
+    col += pigment(-0.046) * glint * face * (0.043 + 0.21 * luma);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);

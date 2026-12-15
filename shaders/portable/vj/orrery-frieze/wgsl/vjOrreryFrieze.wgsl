@@ -87,6 +87,23 @@ fn gallery(uv: vec2f, t: f32, tint: f32, corners: f32) -> vec3f {
     return plate * gate;
 }
 
+// A spherical surface with a moving band of reflected light and a dark limb.
+fn pearlLight(st: vec2f, tint: f32, t: f32) -> vec3f {
+    var r2: f32 = dot(st, st);
+    var z: f32 = sqrt(max(0.0, 1.0 - r2));
+    var n: vec3f = vec3f(st, z);
+    var lamp: vec3f = normalize(vec3f(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    var incidence: f32 = max(dot(n, lamp), 0.0);
+    var reflected: vec3f = 2.0 * z * n - vec3f(0.0, 0.0, 1.0);
+    var band: f32 = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    var spec: f32 = max(dot(reflected, lamp), 0.0);
+    var rim: f32 = 1.0 - z;
+    var body: vec3f = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3f(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -119,11 +136,24 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     var axis: f32 = cell(p.x / 1.184) * 1.184;
     var track: f32 = length(vec2f(axis, 0.69 * p.y)) - 0.552;
-    col *= 0.66 * (1.0 - smoothstep(0.89, 1.03, abs(p.y)));
+    col *= 0.38 * (1.0 - smoothstep(0.89, 1.03, abs(p.y)));
     col += enamel(track, 0.031, 0.04, 5.0 * axis - t) + neon(length(vec2f(axis, p.y)) - 0.055, 0.012, 0.29);
 
     var dial: vec2f = vec2f(axis, 0.69 * p.y);
-    var arm: vec2f = rot(dial, 3.0 * t);
+    var wheel: f32 = floor(p.x / 1.184 + 0.5);
+    // The row moves by three wheel pitches per turn.
+    var spin: f32 = 3.0 * t + TAU * (wheel / 3.0);
+    var bearing: f32 = atan2(dial.y, dial.x + 0.00001);
+    var dialRadius: f32 = length(dial);
+    var cut: f32 = cos(36.0 * bearing - 12.0 * spin);
+    var gear: f32 = max(abs(dialRadius - 0.487) - 0.036, 0.012 * (0.13 - cut));
+    var spoke: f32 = max(0.12 * abs(sin(3.0 * bearing + 3.0 * spin)) - 0.017, dialRadius - 0.47);
+    var works: f32 = min(gear, spoke);
+    col *= 0.22 + 0.78 * smoothstep(-0.007, 0.014, works);
+    col += pigment(0.23) * bell(207.0 * works) * (0.16 + ridge(cos(bearing - t)));
+    col = mix(pearlLight(dial / 0.149, 0.45, spin), col, smoothstep(0.144, 0.153, dialRadius));
+    col += enamel(dialRadius - 0.15, 0.008, 0.07, spin + bearing);
+    var arm: vec2f = rot(dial, spin);
     var moon: f32 = length(arm - vec2f(0.38, 0.0));
     col *= smoothstep(0.065, 0.09, moon);
     col += enamel(moon - 0.092, 0.024, 0.53, arm.x * 9.0 - t);

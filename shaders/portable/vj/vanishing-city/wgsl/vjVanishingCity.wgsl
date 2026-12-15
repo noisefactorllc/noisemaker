@@ -153,6 +153,20 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += neon(building, 0.007, tint) * (0.33 + 0.3 * layer);
         col += pigment(tint - 0.112) * (0.082 + smoothstep(0.08, 0.26, win) * (0.13 + 1.63 * lit)) * (1.0 - smoothstep(-0.01, 0.0, building));
     }
+    // Commuter barges cross the skyline above the elevated highway.
+    for (var ship: i32 = 0; ship < 3; ship++) {
+        var rowShip: f32 = f32(ship);
+        var way: f32 = side - 1.97 * sin(t + rowShip * 1.97);
+        var elevation: f32 = p.y - 0.34 - 0.217 * rowShip - 0.054 * sin(3.0 * t + way + rowShip);
+        var barge: f32 = max(abs(way) - 0.181, abs(elevation) + 0.083 * abs(way) - 0.034);
+        var blade: f32 = max(abs(way + 0.039) - 0.066, abs(elevation - 0.041) - 0.018);
+        var porthole: f32 = bell(9.1 * cell(21.0 * way)) * bell(176.4 * elevation);
+        var hull: vec3f = coldSky * 0.136 + sunlit * 1.72 * porthole;
+        col = mix(col, hull, 1.0 - smoothstep(-0.004, 0.004, min(barge, blade)));
+        var wake: f32 = elevation + 0.017;
+        var engine: f32 = way + 0.169 * cos(t + rowShip * 1.97);
+        col += coldSky * (0.39 + 1.41 * pulse(6.0 * t + rowShip)) * bell(78.31 * wake) * bell(12.6 * engine);
+    }
     var transit: f32 = p.y - 0.117 - 0.064 * cos(side * 3.17 + t);
     var abutment: f32 = max(abs(cell(2.47 * side)) - 0.048, transit);
     var duct: f32 = min(abs(transit) - 0.027, abutment);
@@ -169,15 +183,30 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     road += neon(abs(x) - 0.86, 0.009, 0.018);
     var rush: f32 = ridge(cos(4.2 * z + 15.0 * t + 2.9 * floor(abs(x) * 3.3 + 0.5)));
     road += neon(lane, 0.042, -0.195) * rush * smoothstep(0.41, 1.3, abs(x));
-    var asphalt: f32 = relief(vec2f(x * 6.3, z * 31.1 + 1.09 * sin(t)));
+    var asphalt: f32 = relief(vec2f(x * 6.3, z * 18.2 + 1.09 * sin(t)));
     var puddle: f32 = smoothstep(0.27, 0.72, asphalt);
     var reflection: f32 = pulse(49.3 * reflectX + 0.81 * asphalt);
     road *= 0.44 + 0.91 * asphalt;
-    road += mix(sunlit, coldSky, reflection) * puddle * (0.236 + 0.61 * reflection) * bell(1.19 * h);
+    road += mix(sunlit, coldSky, reflection) * puddle * (0.177 + 0.43 * reflection) * bell(1.19 * h);
     var dash: f32 = smoothstep(0.19, 0.36, abs(cell(2.37 * z + 9.0 * t / TAU)));
     road += vec3f(0.69, 0.58, 0.41) * bell(44.4 * (abs(x) - 0.53)) * dash;
     col = mix(col, road, smoothstep(-0.003, 0.014, h));
     col += pigment(0.222) * 0.67 * bell(h * 27.0);
+
+    // Close bridge trusses and the lights racing down the rail.
+    var depth: f32 = max(0.051, abs(side));
+    var railY: f32 = (p.y + 0.161 - 0.061 * bass) / depth;
+    var girder: f32 = 1.33 / depth + 5.0 * t / TAU;
+    var joist: f32 = abs(cell(girder));
+    var girderD: f32 = max(joist - 0.057, abs(railY + 0.06) - 0.204);
+    var railD: f32 = min(abs(railY + 0.236) - 0.039, abs(railY - 0.111) - 0.019);
+    var brace: f32 = max(abs(joist + 1.31 * railY - 0.17) - 0.026, abs(railY + 0.061) - 0.174);
+    var scaffold: f32 = min(railD, min(girderD, brace));
+    var railFade: f32 = smoothstep(0.18, 0.64, depth);
+    var iron: vec3f = coldSky * (0.046 + 0.21 * bell(83.1 * scaffold)) + sunlit * bell(117.1 * (railY - 0.124)) * (0.31 + wisps);
+    col = mix(col, iron, railFade * (1.0 - smoothstep(-0.006, 0.004, scaffold)));
+    var runner: f32 = bell(83.1 * (railY + 0.231)) * ridge(cos(11.63 / depth + 17.0 * t));
+    col += railFade * (2.71 * sunlit * runner + coldSky * bell(139.4 * (railY + 0.191)));
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

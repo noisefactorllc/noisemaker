@@ -133,6 +133,23 @@ fn bank(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return max(light, vec3f(0.0));
 }
 
+// A spherical surface with a moving band of reflected light and a dark limb.
+fn pearlLight(st: vec2f, tint: f32, t: f32) -> vec3f {
+    var r2: f32 = dot(st, st);
+    var z: f32 = sqrt(max(0.0, 1.0 - r2));
+    var n: vec3f = vec3f(st, z);
+    var lamp: vec3f = normalize(vec3f(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    var incidence: f32 = max(dot(n, lamp), 0.0);
+    var reflected: vec3f = 2.0 * z * n - vec3f(0.0, 0.0, 1.0);
+    var band: f32 = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    var spec: f32 = max(dot(reflected, lamp), 0.0);
+    var rim: f32 = 1.0 - z;
+    var body: vec3f = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3f(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -167,6 +184,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // A second whorl opens behind the crown.
     var radius: f32 = length(p);
+    var turn: f32 = atan2(p.y, p.x + 0.00001) - t;
+    var bract: vec2f = fold(rot(p, -t / 3.0 + 0.41 * radius + 0.17 * sin(2.0 * t)), 9.0);
+    var thorn: f32 = bract.y - 0.048 * (1.0 + cos(13.4 * radius + t));
+    var blade: f32 = max(thorn, abs(radius - 0.73) - 0.29);
+    col *= 0.18 + 0.82 * smoothstep(-0.025, 0.013, blade);
+    col += pigment(0.24) * bell(128.0 * blade) * (0.48 + ridge(cos(3.0 * t + 17.0 * radius)));
+    var disk: f32 = 0.207 + 0.037 * sin(3.0 * t) + 0.054 * bass;
+    var spiral: f32 = 8.0 * turn + 32.0 * radius;
+    var bud: f32 = length(vec2f(cell(spiral / TAU), cell(radius * 15.0 - 5.0 * turn / TAU)));
+    var core: vec3f = pearlLight(p / disk, 0.35, t) * 0.35;
+    core += pigment(0.12) * (1.36 + treble) * bell(9.2 * bud) * smoothstep(0.02, 0.1, radius);
+    col = mix(core, col, smoothstep(-0.022, 0.007, radius - disk));
+    col += pigment(0.09) * bell(98.0 * (radius - disk));
     var a: f32 = 9.0 * angleOf(p) - 4.0 * radius + t;
     var leaf: f32 = abs(cos(a)) + 0.6 * abs(radius - 0.92 - 0.14 * sin(3.0 * t - radius));
     col += pigment(0.44 + 0.12 * sin(a)) * bell(6.0 * leaf) * smoothstep(0.18, 0.83, radius);

@@ -46,6 +46,10 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+float cell(float x) {
+    return fract(x + 0.5) - 0.5;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -76,8 +80,19 @@ void main() {
 
     float facet = 0.62 + 0.38 * cos(16.0 * glint + 2.0 * t);
     float edge = bell((boundary + 0.03) * 14.0);
-    col += pigment(0.46 + 0.19 * cos(glint)) * (0.27 + 1.47 * facet) * edge;
+    col += pigment(0.46 + 0.19 * cos(glint)) * (0.12 + 0.82 * facet) * edge;
     col += vec3(0.82 * ridge(cos(glint + 2.47)) * bell(14.0 * (boundary + 0.22)));
+
+    float bezel = abs(boundary - 0.045) - 0.038;
+    float groove = abs(cell(54.0 * glint / TAU)) - 0.24;
+    float knurl = max(0.066 * groove, abs(boundary - 0.041) - 0.018);
+    float sweep = ridge(cos(2.0 * glint + t));
+    col *= 0.071 + 0.929 * smoothstep(-0.004, 0.017, bezel);
+    col += pigment(0.12) * bell(173.0 * knurl) * (0.09 + 0.94 * sweep);
+    col += (vec3(0.22) + pigment(0.38)) * bell(124.0 * bezel) * (0.16 + 1.49 * sweep);
+    float dome = sqrt(max(0.0, 1.0 - dot(v,v) / (radius * radius)));
+    float arc = v.y / radius - 0.51 * dome - 0.127 * cos(t) + v.x * 0.17;
+    col += vec3(0.57 * bell(29.0 * arc) * mask * sweep);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);

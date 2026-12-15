@@ -143,6 +143,32 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = mix(col, sea, smoothstep(-0.004, 0.005, h));
     col += neon(h, 0.003, 0.1) * 0.48;
 
+    // Floating pads turn on the wake. Pale petals open toward the passing light.
+    for (var leaf: i32 = 0; leaf < 2; leaf++) {
+        var bank: f32 = f32(leaf);
+        var pond: vec2f = vec2f(p.x * (1.97 - bank * 0.79) + 0.31 * sin(t + bank), (h - 0.381 - 0.283 * bank) * (5.81 - 2.1 * bank));
+        var id: f32 = floor(pond.x + 0.5);
+        var key: f32 = sin(id * 3.77 + 1.91 * bank + 2.731);
+        var centre: vec2f = vec2f(cell(pond.x), pond.y + 0.19 * key + 0.073 * cos(3.0 * t + id));
+        var pad: vec2f = rot(centre, 2.91 * key + 0.29 * sin(t + id));
+        var disc: f32 = length(pad) - 0.34 - 0.061 * key;
+        var slit: f32 = abs(pad.x) - 0.24 * pad.y;
+        var edge: f32 = max(disc, -slit);
+        var weight: f32 = smoothstep(0.136, 0.713, abs(id * 0.47 + 0.13 * bank));
+        var spine: f32 = bell(9.31 * cell((19.0 / TAU) * atan2(pad.y, pad.x + 0.00001) + 0.17 * surface));
+        var lotus: vec3f = coldSky * (0.071 + 0.33 * surface + 0.21 * spine);
+        lotus += sunlit * (0.31 + mask) * bell(57.0 * edge);
+        col = mix(col, lotus, weight * (1.0 - smoothstep(-0.017, 0.011, edge)));
+        var petals: vec2f = vec2f(centre.x, -centre.y * 0.37 - 0.076);
+        var theta: f32 = atan2(petals.y, petals.x + 0.00001);
+        var petalFold: f32 = pulse(7.0 * theta + 2.0 * t);
+        var bud: f32 = length(petals) - 0.052 - (0.043 + 0.064 * mask) * petalFold;
+        var cover: f32 = smoothstep(-0.11, -0.006, petals.y) * smoothstep(-0.46, 0.31, key) * weight;
+        var bloom: vec3f = mix(pigment(0.781), sunlit, petalFold) * (0.77 + 1.41 * mask);
+        col = mix(col, bloom, cover * (1.0 - smoothstep(-0.014, 0.009, bud)));
+        col += vec3f(1.63 * cover * bell(44.17 * length(petals)));
+    }
+
     // Banks of silver reeds briefly catch the travelling light from the sky.
     for (var grass: i32 = 0; grass < 2; grass++) {
         var k: f32 = f32(grass);
@@ -154,6 +180,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var grassColor: vec3f = coldSky * 0.068 + sunlit * (0.162 + lightReach) * bell(29.6 * (p.y - height + 0.037));
         col = mix(col, grassColor, shore * (1.0 - smoothstep(-0.093, 0.083, stalk)));
     }
+
+    var fireflies: vec2f = p * 4.7 + vec2f(0.41 * sin(2.0 * t + p.y), 0.33 * cos(t + p.x));
+    var flash: f32 = grit(floor(fireflies));
+    var gnat: vec2f = fract(fireflies) - vec2f(0.5) + 0.21 * vec2f(cos(11.4 * flash + t), sin(23.14 * flash + 2.0 * t));
+    col += sunlit * (1.17 + 0.81 * treble) * ridge(cos(4.0 * t + 19.4 * flash)) * bell(length(gnat) * 21.2);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

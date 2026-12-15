@@ -64,6 +64,14 @@ fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
     return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+fn seedAt(id: vec2f) -> f32 {
+    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -110,7 +118,17 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         glass += neon(pearl - 0.137, 0.023, 0.204) * (0.31 + light);
         glass += pigment(0.17) * 1.84 * bell(15.0 * pearl);
         col *= 1.0 - gate * (1.0 - smoothstep(0.97, 1.43, b));
-        col += gate * (mask * glass + 0.55 * neon(b - 1.0, 0.033, tint + 0.12));
+        // Raised septa and enclosed pollen follow the local coordinates of each petal.
+        var septum: f32 = abs(y) - 0.54 + 0.22 * cos(3.21 * x - t);
+        var cavity: f32 = length(vec2f(7.0 * (x + 0.13), 2.42 * septum));
+        var silk: f32 = cos(46.0 * y - 6.7 * x + 4.1 * sin(9.0 * x - t));
+        glass *= (0.35 + 0.14 * silk + 0.14 * flash) * (1.0 - 0.88 * bell(9.0 * septum));
+        var rib: f32 = abs(septum + 0.12) - 0.063;
+        glass *= smoothstep(0.41, 0.99, cavity) * (0.13 + 0.87 * smoothstep(-0.037, 0.024, rib));
+        glass += pigment(0.31) * bell(57.0 * rib) * (0.19 + 1.5 * light);
+        glass += pigment(-0.056) * (1.46 * bell(16.0 * (cavity - 0.75)) + 0.36 * bell(67.0 * (septum - 0.128)));
+        glass += (pigment(-0.11) + vec3f(0.62)) * (1.4 + treble) * bell(6.0 * cavity);
+        col += gate * (mask * glass + 0.28 * neon(b - 1.0, 0.033, tint + 0.12));
         // Keep the same glint on each passing layer when the stack recycles.
         var layerNo: f32 = floor(fract((8.0 * z + advance + 0.25) / 9.0) * 9.0);
         var dustGrid: vec2f = u * 4.6 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
@@ -130,6 +148,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += enamel(r - bud, 0.013, 0.24, 5.0 * iris - 3.0 * t);
     col += (pigment(0.19) + vec3f(0.32)) * 1.78 * bell(2.2 * seed);
     col += vec3f(2.0 * bell(length(lens - vec2f(-0.018, 0.023)) * 93.0));
+
+    var fleck: vec2f = lens * 38.0 + vec2f(2.0 * sin(t), 2.0 * cos(t));
+    var silkDust: f32 = seedAt(floor(fleck));
+    col += (pigment(0.165) + vec3f(0.41)) * silkDust * silkDust * bell(11.0 * length(fract(fleck) - vec2f(0.5))) * (0.23 + treble);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

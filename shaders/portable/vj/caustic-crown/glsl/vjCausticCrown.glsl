@@ -57,27 +57,6 @@ float seedAt(vec2 id) {
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-float densityAt(vec2 p) {
-    vec2 a = floor(p);
-    vec2 uv = fract(p);
-    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
-    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
-    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
-    return mix(b, c, u.y);
-}
-
-float vaporAt(vec2 p) {
-    vec2 q = p;
-    float density = 0.0;
-    float scale = 0.53;
-    for (int j = 0; j < 5; j++) {
-        density += scale * densityAt(q);
-        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
-        scale *= 0.51;
-    }
-    return density;
-}
-
 // Glints remain inside their cells. The two planes share a camera and drift at different depths.
 vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     vec2 q = uv * scale;
@@ -100,51 +79,53 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
 }
 
-// Project a series of ridges through moving haze. Near spires cross the distant light.
-vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
-    float path = 0.67 * sin(t + 3.51) + 0.14 * cos(2.0 * t);
-    vec2 sky = vec2(uv.x + 0.14 * path, uv.y - horizon);
-    vec2 lamp = sky - vec2(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
-    float ray = length(lamp);
-    float wisps = vaporAt(sky * vec2(1.81, 8.14) + vec2(0.32 * cos(t), 0.24 * sin(t)));
-    float sun = 1.0 - smoothstep(0.146, 0.155, ray);
-    vec3 glowColor = pigment(tint + 0.33) + vec3(0.23, 0.12, 0.09);
-    vec3 air = pigment(tint) * (0.028 + 0.52 * bell(2.76 * sky.y) * (0.38 + wisps));
-    air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
-    air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
-    for (int j = 0; j < 3; j++) {
-        float z = float(j) / 2.0;
-        float x = uv.x + (0.21 + z * z) * path + 18.16 * z;
-        float stepX = 15.0 - z * 10.0;
-        float hill = 0.0;
-        float amp = 0.31 + 0.13 * z;
-        for (int k = 0; k < 5; k++) {
-            hill += amp * abs(2.0 * densityAt(vec2(x, z + 0.57)) - 1.0);
-            x = x * 2.13 + 9.14;
-            amp *= 0.54;
-        }
-        float column = (uv.x + path * (0.21 + z * z)) * stepX;
-        float height = seedAt(vec2(floor(column), 17.0 + float(j)));
-        float y = sky.y + 0.23 * z + 0.09 - hill;
-        float tower = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
-        float cut = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
-        float fade = 0.72 - 0.63 * z;
-        float edge = bell(112.0 * cut);
-        float strata = densityAt(vec2(x * 0.041, y * 87.0));
-        vec3 rock = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
-        rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
-        float lit = smoothstep(0.84, 0.93, seedAt(floor(vec2(column * 12.0, sky.y * 123.0))));
-        rock += glowColor * lit * (0.48 + treble) * smoothstep(0.027, 0.04, y);
-        air = mix(air, rock, 1.0 - smoothstep(-0.004, 0.002, cut));
-        air += glowColor * edge * strata * 0.22;
-    }
-    return air;
+// Repeated stone bays, lit keystones and the narrow windows above the arches.
+vec3 arcade(vec3 sky, vec2 uv, float t, float tint, float density) {
+    float x = uv.x * density;
+    float u = abs(fract(x) - 0.5);
+    float y = uv.y * density;
+    float key = seedAt(vec2(floor(x), 37.0));
+    float vault = length(vec2(u, max(0.0, y - 0.49))) - 0.381;
+    float door = min(vault, y + 0.083);
+    float cap = 0.98 + 0.091 * (1.0 - smoothstep(0.21, 0.46, u)) + 0.052 * key;
+    float top = max(y - cap, -door);
+    float base = top;
+    float angle = atan(y - 0.49, u + 0.000001);
+    float rib = bell(7.0 * sin(13.0 * angle)) * smoothstep(0.48, 0.61, y);
+    float pillar = bell(69.0 * (u - 0.421)) + 0.67 * bell(121.0 * (u - 0.481));
+    float lamp = bell(23.0 * length(vec2(u, y - 0.942)));
+    float light = 0.18 + 0.85 * ridge(cos(2.0 * t + 6.3 * key));
+    float edge = bell(92.0 * vault) + bell(79.0 * (vault - 0.071));
+    vec3 brick = pigment(tint - 0.122 + 0.09 * key) * (0.057 + 0.17 * rib + 0.26 * pillar);
+    float mask = 1.0 - smoothstep(-0.005, 0.005, base);
+    vec3 col = mix(sky, brick + sky * 0.07, mask);
+    col += pigment(tint) * (light * edge * 0.72 + 0.35 * pillar) * smoothstep(-0.09, 0.03, y) * (1.0 - smoothstep(1.01, 1.04, y));
+    return col + (pigment(tint + 0.12) + vec3(0.36)) * (3.2 * light * lamp + 0.32 * bell(79.0 * (y - cap)));
+}
+
+// Foreshortened ripples interrupt the pillars of light at the waterline.
+vec3 inlet(vec3 sky, vec2 view, float t, float tint, float lamp) {
+    float sea = max(0.0, -view.y);
+    float z = 1.0 / (0.09 + sea);
+    vec2 p = vec2(view.x * z, z);
+    float swell = sin(3.6 * p.x - 3.0 * t + 4.72 * z) + 0.39 * sin(9.41 * p.x + 7.0 * t);
+    float chop = sin(24.0 * z + 2.3 * swell + 5.0 * t) + 0.58 * sin(33.2 * z + 4.0 * p.x - 4.0 * t);
+    float x = view.x - 0.088 * swell - 0.041 * chop;
+    float caustic = ridge(clamp(0.7 * chop, 0.0, 1.0));
+    float lampPath = bell((x - lamp) * (4.27 + 0.51 * z));
+    float bounce = bell(2.36 * (x + 0.18 * sin(2.0 * t)));
+    float foil = bell(5.64 * (chop - 0.39)) * smoothstep(0.02, 0.18, sea);
+    vec3 surface = pigment(tint - 0.16) * (0.045 + 0.126 * caustic + 0.17 * bounce);
+    surface += pigment(tint) * (0.09 + 1.62 * lampPath + 0.87 * bounce) * (0.14 + foil + 1.14 * caustic);
+    surface += vec3(0.67 * lampPath * caustic);
+    return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
 }
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
     windowUV.x = windowUV.x * 1.41;
 
@@ -163,11 +144,18 @@ void main() {
         vec3 tip = texelFetch(pathTex, ivec2(85 + j, 1), 0).xyz;
         float flare = ridge(cos(3.0 * post + 3.0 * t));
         vec2 jewel = mix(root.xy, tip.xy, 0.49 + 0.39 * cos(4.0 * t + post));
-        col += (0.27 + 0.23 * tip.z) * neon(segment(p, root.xy, tip.xy), 0.012, 0.083);
-        col += (0.6 + 0.41 * tip.z) * neon(length(p - jewel), 0.021, -0.15);
+        col += (0.51 + 0.43 * tip.z) * neon(segment(p, root.xy, tip.xy), 0.026, -0.181);
+        col += (0.6 + 0.41 * tip.z) * neon(length(p - jewel), 0.032, -0.51);
         col += (0.82 + 0.48 * tip.z + flare) * neon(length(p - tip.xy) - 0.042, 0.01, -0.078);
     }
-    col = 0.52 * col + 0.79 * basin(windowUV, t, 0.42, -0.58, 0.17);
+    // A flooded throne room catches the reflected light of the jewels.
+    vec2 temple = vista + vec2(0.13 * cos(t), 0.29);
+    float halo = length(vista - vec2(-0.51, 0.28));
+    vec3 throne = pigment(0.48) * (0.16 + 0.96 * palace);
+    throne += pigment(0.017) * (0.91 * bell(2.52 * halo) + 1.61 * (1.0 - smoothstep(0.176, 0.186, halo)));
+    throne = arcade(throne, temple * vec2(1.0, 0.791), t, -0.112, 0.91);
+    throne = inlet(throne, vista + vec2(0.0, 0.37), t, -0.042, 0.28 * sin(3.0 * t));
+    col = 0.94 * col + throne;
 
     if (abs(p.x) < 1.67) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
@@ -196,11 +184,11 @@ void main() {
                     vec2 offset = p - samplePos.xy;
                     float d = length(offset);
                     float f = (float(i - 1) + along) / float(steps);
-                    float width = (0.038 + 0.011 * bass) * (1.0 + 0.38 * samplePos.z) * (1.27 - side * 0.44);
+                    float width = 1.67 * (0.038 + 0.011 * bass) * (1.0 + 0.38 * samplePos.z) * (1.27 - side * 0.44);
                     float gap = d - width;
                     float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                     aura += max(0.0, falloff * falloff - 0.0144) * length(axis);
-                    float score = gap - (0.013 + 0.056 * (1.0 - smoothstep(-0.014, 0.0, gap))) * samplePos.z;
+                    float score = gap - 0.071 * (1.0 - smoothstep(-0.014, 0.0, gap)) * max(0.0, 1.11 + samplePos.z);
                     // Make a shared endpoint choose the same tangent on both backends.
                     if (score + 0.000001 < nearest) {
                         nearest = score;
@@ -224,7 +212,7 @@ void main() {
         float specular = ridge(min(1.0, key));
         float pulseLight = ridge(cos(TAU * flow * 7.0 - 4.0 * t + 0.5 * TAU * strand));
         float tint = -0.046 + 0.074 * strand + 0.044 * sin(TAU * flow + t) + 0.052 * z;
-        float weight = 0.16 + 1.03 * smoothstep(-0.62, 0.46, z);
+        float weight = 0.21 + 0.83 * smoothstep(-0.62, 0.46, z);
         float grain = ridge(cos(TAU * flow * 14.0 - 8.0 * t + 1.08 * front));
         float edge = bell((radial - 0.9) / max(aa, 0.086));
         vec3 tube = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
@@ -243,12 +231,18 @@ void main() {
         float gold = bell((bank + 0.33 * cos(TAU * flow * 14.0 - 8.0 * t)) / polish);
         tube += pigment(0.044) * gold * (0.41 + 1.47 * jewels);
         tube += vec3(1.63 * jewels * front * strand);
+        tube *= 0.37 + 0.41 * jewels + 0.26 * gold;
+        tube += pigment(-0.084) * (0.42 + 0.83 * jewels) * lip;
+        tube += pigment(-0.046) * (0.25 + 0.63 * ribbon) * front;
         col = mix(col, weight * tube, cover);
         col += weight * pigment(tint + 0.061) * (0.35 + 0.68 * glow) * edge * (1.0 - smoothstep(1.0, 1.92, radial));
         // The halo integrates over arc length, so it remains continuous across joints.
-        col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.21 + 1.17 * glow) * aura;
-        col += pigment(tint) * (0.22 + 0.42 * glow) * (0.17 + 1.12 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
+        col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.13 + 0.69 * glow) * aura;
+        col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
+
+    float rail = abs(vista.y + 0.96 - 0.24 * abs(vista.x));
+    col += pigment(0.023) * 0.67 * bell(112.0 * rail) * smoothstep(0.82, 1.43, abs(vista.x));
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

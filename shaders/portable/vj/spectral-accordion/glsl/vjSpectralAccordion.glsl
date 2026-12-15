@@ -36,6 +36,12 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+float ridge(float x) {
+    float v = max(0.0, x);
+    float v2 = v * v;
+    return v2 * v2 * v2;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -62,6 +68,14 @@ void main() {
 
     float sheen = bell(14.0 * (foldX + 0.26 * tilt));
     col += pigment(0.52) * (0.13 + 0.67 * luma) * sheen;
+
+    float rib = cos(13.0 * TAU * foldX + 1.2 * tilt);
+    float foldShade = smoothstep(-0.394, -0.126, foldX) * (1.0 - smoothstep(0.36, 0.498, foldX));
+    float crest = abs(foldX) - 0.439;
+    float glint = ridge(cos(5.1 * p.y + 2.7 * tilt + 3.0 * t));
+    col *= 0.16 + (0.77 + 0.22 * rib) * foldShade;
+    col += (pigment(0.43 + 0.07 * tilt) + vec3(0.13)) * bell(118.0 * crest) * (0.21 + 1.77 * glint);
+    col += pigment(0.14) * foldShade * ridge(rib) * glint * (0.14 + 0.67 * luma);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);

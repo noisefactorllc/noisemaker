@@ -166,6 +166,25 @@ void main() {
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
 
+    // Intersect the tilted sheet on opposite sides of the eclipse.
+    float radius = length(p) - sun;
+    vec2 orbit = rot(p, 0.32 + 0.41 * sin(t));
+    orbit.y *= 2.72 + 0.81 * cos(2.0 * t);
+    float radial = length(orbit);
+    float azimuth = angleOf(orbit);
+    float filament = sin(35.0 * radial + 4.0 * azimuth - 5.0 * t) + 0.41 * cos(94.0 * radial - 7.0 * azimuth + 8.0 * t);
+    float dust = vaporAt(rot(orbit, -2.0 * t) * 4.0);
+    float plume = 0.27 + dust * dust * (3.7 + 2.12 * filament);
+    float lane = radial - 1.49 * radius;
+    float heat = ridge(cos(azimuth + 1.1 * sin(t)));
+    vec3 ring = (pigment(0.12 + 0.14 * filament + 0.22 * dust) + vec3(0.12 + 0.28 * heat)) * plume;
+    ring *= (0.46 + 1.37 * heat + bass) * (bell(3.2 * lane) + 1.9 * bell(33.0 * lane));
+    ring *= smoothstep(0.03, 0.18, radial - radius);
+    col += ring * smoothstep(-0.01, 0.01, orbit.y);
+    col *= 0.007 + 0.993 * smoothstep(-0.082, 0.001, sun);
+    col += pigment(0.48) * bell(112.0 * (sun + 0.042)) * (0.46 + 1.47 * flare);
+    col += ring * (1.0 - smoothstep(-0.01, 0.01, orbit.y));
+
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

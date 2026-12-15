@@ -132,6 +132,23 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return light;
 }
 
+// A spherical surface with a moving band of reflected light and a dark limb.
+fn pearlLight(st: vec2f, tint: f32, t: f32) -> vec3f {
+    var r2: f32 = dot(st, st);
+    var z: f32 = sqrt(max(0.0, 1.0 - r2));
+    var n: vec3f = vec3f(st, z);
+    var lamp: vec3f = normalize(vec3f(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    var incidence: f32 = max(dot(n, lamp), 0.0);
+    var reflected: vec3f = 2.0 * z * n - vec3f(0.0, 0.0, 1.0);
+    var band: f32 = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    var spec: f32 = max(dot(reflected, lamp), 0.0);
+    var rim: f32 = 1.0 - z;
+    var body: vec3f = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3f(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -163,10 +180,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var stem: f32 = segment(ice, vec2f(0.0), vec2f(0.78, 0.0));
     var fork: f32 = segment(ice, vec2f(0.36, 0.0), vec2f(0.59 + 0.095 * sin(3.0 * t), 0.21));
     var drop: f32 = length(ice - vec2f(0.57 + 0.19 * sin(4.0 * t) + 0.124 * bass, 0.0));
-    col *= 0.29 + 0.39 * bass + 0.18 * smoothstep(0.54, 0.92, ice.x);
+    col *= 0.36 + 0.41 * bass + 0.18 * smoothstep(0.54, 0.92, ice.x);
     col += enamel(min(stem, fork), 0.032, 0.37, 9.0 * ice.x - t) * (2.07 - 1.66 * bass);
     col += neon(drop - 0.047 - 0.054 * bass, 0.016, 0.37);
 
+    var branch: f32 = cell(6.0 * ice.x - 4.4 * ice.y);
+    var width: f32 = 0.079 + 0.17 * ridge(cos(ice.x * 11.0 - t));
+    var frost: f32 = max(abs(branch) * 0.17 - 0.023, max(ice.y - width, abs(ice.x - 0.448) - 0.365));
+    var refraction: f32 = ridge(cos(4.0 * t - 28.0 * ice.x + 13.0 * ice.y));
+    col *= 0.22 + 0.78 * smoothstep(-0.013, 0.004, frost);
+    col += (vec3f(0.16) + pigment(0.21)) * (0.89 + 2.42 * refraction) * bell(119.0 * frost);
+    var cap: vec2f = ice - vec2f(0.57 + 0.19 * sin(4.0 * t) + 0.124 * bass, 0.0);
+    var bead: f32 = 0.045 + 0.054 * bass;
+    col = mix(pearlLight(cap / bead, 0.36, t), col, smoothstep(-0.015, 0.002, drop - bead));
     var runoff: f32 = cell(4.7 * ice.x - 5.0 * t / TAU);
     col += neon(length(vec2f(runoff, 5.0 * ice.y)), 0.049, 0.55) * (1.0 - smoothstep(0.71, 0.84, ice.x));
 
@@ -178,7 +204,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
-    col *= 0.66;
+    col *= 0.86;
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

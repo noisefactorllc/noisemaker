@@ -68,6 +68,14 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+float seedAt(vec2 id) {
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -113,7 +121,17 @@ void main() {
         glass += neon(pearl - 0.137, 0.023, 0.204) * (0.31 + light);
         glass += pigment(0.17) * 1.84 * bell(15.0 * pearl);
         col *= 1.0 - gate * (1.0 - smoothstep(0.97, 1.43, b));
-        col += gate * (mask * glass + 0.55 * neon(b - 1.0, 0.033, tint + 0.12));
+        // Raised septa and enclosed pollen follow the local coordinates of each petal.
+        float septum = abs(y) - 0.54 + 0.22 * cos(3.21 * x - t);
+        float cavity = length(vec2(7.0 * (x + 0.13), 2.42 * septum));
+        float silk = cos(46.0 * y - 6.7 * x + 4.1 * sin(9.0 * x - t));
+        glass *= (0.35 + 0.14 * silk + 0.14 * flash) * (1.0 - 0.88 * bell(9.0 * septum));
+        float rib = abs(septum + 0.12) - 0.063;
+        glass *= smoothstep(0.41, 0.99, cavity) * (0.13 + 0.87 * smoothstep(-0.037, 0.024, rib));
+        glass += pigment(0.31) * bell(57.0 * rib) * (0.19 + 1.5 * light);
+        glass += pigment(-0.056) * (1.46 * bell(16.0 * (cavity - 0.75)) + 0.36 * bell(67.0 * (septum - 0.128)));
+        glass += (pigment(-0.11) + vec3(0.62)) * (1.4 + treble) * bell(6.0 * cavity);
+        col += gate * (mask * glass + 0.28 * neon(b - 1.0, 0.033, tint + 0.12));
         // Keep the same glint on each passing layer when the stack recycles.
         float layerNo = floor(fract((8.0 * z + advance + 0.25) / 9.0) * 9.0);
         vec2 dustGrid = u * 4.6 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
@@ -133,6 +151,10 @@ void main() {
     col += enamel(r - bud, 0.013, 0.24, 5.0 * iris - 3.0 * t);
     col += (pigment(0.19) + vec3(0.32)) * 1.78 * bell(2.2 * seed);
     col += vec3(2.0 * bell(length(lens - vec2(-0.018, 0.023)) * 93.0));
+
+    vec2 fleck = lens * 38.0 + vec2(2.0 * sin(t), 2.0 * cos(t));
+    float silkDust = seedAt(floor(fleck));
+    col += (pigment(0.165) + vec3(0.41)) * silkDust * silkDust * bell(11.0 * length(fract(fleck) - vec2(0.5))) * (0.23 + treble);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

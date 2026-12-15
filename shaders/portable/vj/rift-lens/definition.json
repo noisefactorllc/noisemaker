@@ -176,5 +176,5 @@
             "blend": false
         }
     },
-    "defaultProgram": "search user, synth\n\nnoise(scaleX: 92, scaleY: 94, octaves: 3, speed: 0, seed: 22, colorMode: hsv, hueRotation: 146, hueRange: 18)\n    .vjRiftLens(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"
+    "defaultProgram": "search user, synth\n\nnoise(scaleX: 97, scaleY: 83, octaves: 4, ridges: true, speed: 0, seed: 22, colorMode: hsv, hueRotation: 146, hueRange: 18)\n    .vjRiftLens(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"
 }

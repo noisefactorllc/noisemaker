@@ -14,6 +14,10 @@ fn rot(v: vec2f, a: f32) -> vec2f {
     return cos(a) * v + sin(a) * vec2f(-v.y, v.x);
 }
 
+fn angleOf(v: vec2f) -> f32 {
+    return atan2(v.y, v.x + 0.000001);
+}
+
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
@@ -51,7 +55,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var eye: vec2f = rot(p, t + 0.29 * sin(2.0 * t));
+    var eye: vec2f = rot(p * 1.12, t + 0.29 * sin(2.0 * t));
     var swing: f32 = 0.57 * cos(3.0 * t);
     var bob: vec2f = vec2f(swing, 0.13 * cos(6.0 * t));
     var v: vec2f = eye - bob;
@@ -63,11 +67,29 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var caustic: f32 = sin(4.1 * flow.x) + cos(4.3 * flow.y) + 0.48 * sin(flow.x * 8.0 - t);
     col = pigment(0.177) * (0.14 + 0.39 * bell(5.1 * caustic));
     col += pigment(0.039) * (0.11 + 0.17 * pulse(5.4 * flow.y + t));
+    // A tilted astrolabe is visible through the liquid. The two rings counterturn.
+    var dial: vec2f = rot(p, 0.21 * sin(2.0 * t)) * vec2f(0.757, 1.154 + 0.112 * sin(3.0 * t));
+    var a: f32 = angleOf(dial);
+    var dialRadius: f32 = length(dial);
+    var dialPhase: f32 = a / TAU - t / TAU;
+    var bronze: f32 = 0.31 + 0.69 * pulse(4.0 * a + 2.0 * t);
+    var caseD: f32 = abs(dialRadius - 0.852) - 0.078;
+    var tickLength: f32 = 0.021 + 0.036 * ridge(cos(12.0 * a - 12.0 * t));
+    var indexMark: f32 = max(abs(cell(60.0 * dialPhase)) * 0.088 - 0.003, abs(dialRadius - 0.862) - tickLength);
+    var cap: f32 = length(vec2f(dialRadius - 0.693, cell((a + t) * 12.0 / TAU) * 0.418));
+    var brass: vec3f = pigment(0.652) + vec3f(0.12, 0.064, 0.031);
+    var casing: vec3f = brass * (0.17 + bronze * 0.58) * (0.51 + 0.49 * pulse(71.0 * dialRadius + t));
+    col = mix(casing, col, smoothstep(-0.006, 0.004, caseD));
+    col += neon(caseD, 0.004, 0.683) * 0.51 + neon(indexMark, 0.004, 0.71) * bronze;
+    col += brass * bell(cap * 27.0) * (0.38 + 0.86 * bronze);
+    col += neon(cap - 0.031, 0.004, 0.604) * (0.25 + 0.38 * bronze);
+    var spoke: f32 = max(abs(cell(12.0 * dialPhase)) * dialRadius, abs(dialRadius - 0.505) - 0.239);
+    col += neon(spoke, 0.008, 0.66) * 0.21;
     for (var i: i32 = 0; i < 2; i++) {
         var side: f32 = 1.0 - 2.0 * f32(i);
         var q: vec2f = flow - vec2f(side * (0.49 + 0.167 * sin(2.0 * t)), 0.071 * side * cos(3.0 * t));
         q = rot(q, 0.21 * sin(4.0 * length(q) - t)) + vec2f(q.y * 0.144 * mid, 0.0);
-        var r: f32 = length(q) / (0.744 + 0.082 * bass);
+        var r: f32 = length(q) / (0.744 + 0.061 * bass);
         var dome: f32 = sqrt(max(0.0, 1.0 - r * r));
         var mask: f32 = 1.0 - smoothstep(0.983, 1.016, r);
         var reflected: f32 = 2.0 * dome * (0.63 * q.x + side * 0.74 * q.y);
@@ -77,11 +99,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var pool: vec3f = pigment(0.128 + 0.075 * side + 0.068 * dome) * (0.21 + 0.34 * pulse(8.0 * r - 3.0 * t));
         pool += vec3f(0.42, 0.74, 0.99) * (0.75 * highlight + 0.25 * bell(9.1 * rings));
         pool += pigment(0.646) * bell(24.0 * (r - 0.91)) * bell(11.0 * tick) * (0.71 + treble);
-        col = mix(col, 0.66 * col + pool, mask);
+        col = mix(col, 0.67 * col + 0.73 * pool, mask);
         col += neon(r - 1.0, 0.008, 0.037) * (0.37 + 0.32 * highlight);
         col += neon(r - 0.687, 0.004, 0.694) * (0.26 + 0.27 * treble);
     }
     col += pigment(0.091) * ridge(cos(wave)) * bell(2.3 * distanceToBob) * 0.69;
+    var trail: vec2f = vec2f(0.57 * cos(3.0 * t - 0.259), 0.13 * cos(6.0 * t - 0.518));
+    var beadTrail: f32 = length(eye - trail);
+    col += neon(beadTrail - 0.076, 0.004, 0.638) * 0.41;
+    col += brass * 0.36 * bell(22.0 * distanceToBob);
     var unit: f32 = distanceToBob / (0.102 + 0.019 * bass);
     var glint: f32 = bell(49.0 * length(v - vec2f(-0.031, 0.033)));
     var bead: vec3f = pigment(0.662) * (0.39 + 0.87 * bell(1.84 * unit)) + vec3f(glint * 1.89);

@@ -137,6 +137,23 @@ vec3 bank(vec2 uv, float t, float tint) {
     return max(light, vec3(0.0));
 }
 
+// A spherical surface with a moving band of reflected light and a dark limb.
+vec3 pearlLight(vec2 st, float tint, float t) {
+    float r2 = dot(st, st);
+    float z = sqrt(max(0.0, 1.0 - r2));
+    vec3 n = vec3(st, z);
+    vec3 lamp = normalize(vec3(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    float incidence = max(dot(n, lamp), 0.0);
+    vec3 reflected = 2.0 * z * n - vec3(0.0, 0.0, 1.0);
+    float band = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    float spec = max(dot(reflected, lamp), 0.0);
+    float rim = 1.0 - z;
+    vec3 body = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -170,6 +187,19 @@ void main() {
 
     // A second whorl opens behind the crown.
     float radius = length(p);
+    float turn = atan(p.y, p.x + 0.00001) - t;
+    vec2 bract = fold(rot(p, -t / 3.0 + 0.41 * radius + 0.17 * sin(2.0 * t)), 9.0);
+    float thorn = bract.y - 0.048 * (1.0 + cos(13.4 * radius + t));
+    float blade = max(thorn, abs(radius - 0.73) - 0.29);
+    col *= 0.18 + 0.82 * smoothstep(-0.025, 0.013, blade);
+    col += pigment(0.24) * bell(128.0 * blade) * (0.48 + ridge(cos(3.0 * t + 17.0 * radius)));
+    float disk = 0.207 + 0.037 * sin(3.0 * t) + 0.054 * bass;
+    float spiral = 8.0 * turn + 32.0 * radius;
+    float bud = length(vec2(cell(spiral / TAU), cell(radius * 15.0 - 5.0 * turn / TAU)));
+    vec3 core = pearlLight(p / disk, 0.35, t) * 0.35;
+    core += pigment(0.12) * (1.36 + treble) * bell(9.2 * bud) * smoothstep(0.02, 0.1, radius);
+    col = mix(core, col, smoothstep(-0.022, 0.007, radius - disk));
+    col += pigment(0.09) * bell(98.0 * (radius - disk));
     float a = 9.0 * angleOf(p) - 4.0 * radius + t;
     float leaf = abs(cos(a)) + 0.6 * abs(radius - 0.92 - 0.14 * sin(3.0 * t - radius));
     col += pigment(0.44 + 0.12 * sin(a)) * bell(6.0 * leaf) * smoothstep(0.18, 0.83, radius);

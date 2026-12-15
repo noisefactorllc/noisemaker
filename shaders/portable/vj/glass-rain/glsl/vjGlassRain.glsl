@@ -56,7 +56,9 @@ void main() {
     vec2 trail = (bead - vec2(0.021, r0 + 0.098)) * 2.75;
     vec2 lens = bead;
     if (length(trail) < r) { lens = trail; }
-    float drop = min(r, length(trail));
+    vec2 spray = (bead - vec2(0.26 + 0.067 * size, 0.246 * cos(id + t))) * 4.27;
+    if (length(spray) < min(r, length(trail))) { lens = spray; }
+    float drop = min(min(r, length(trail)), length(spray));
     vec2 q = p - lens * (0.38 + 0.29 * mid) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
@@ -70,13 +72,21 @@ void main() {
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     float spot = length(lens + r0 * vec2(0.41, -0.53));
-    col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.29 + 0.35 * treble);
+    col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.14 + 0.29 * treble);
     col += vec3(1.73 * bell(spot / 0.042)) * (1.0 - smoothstep(-0.03, 0.0, boundary));
 
     // A film of water runs ahead of the suspended drops.
-    float wet = bell(14.0 * bead.x) * smoothstep(0.27, 0.48, bead.y);
+    float wet = bell(14.0 * bead.x) * smoothstep(0.17, 0.32, bead.y) * (1.0 - smoothstep(0.41, 0.5, bead.y));
     float caustic = length(lens - r0 * vec2(0.34, -0.46));
     col += pigment(0.53) * (1.16 * bell(27.0 * caustic) + 0.31 * wet);
+
+    vec2 n = lens / r0;
+    float z = sqrt(max(0.0, 1.0 - dot(n,n)));
+    float highlight = bell(24.0 * (n.y + 0.61 * z + 0.14 * n.x));
+    float edge = abs(drop / r0 - 0.87);
+    float shade = smoothstep(0.23, 0.96, n.y + 0.17) * smoothstep(0.01, 0.34, z);
+    col *= 1.0 - 0.61 * shade - 0.27 * bell(22.0 * edge);
+    col += (pigment(0.11 + size * 0.26) + vec3(0.26)) * highlight * z * (0.33 + 1.79 * luma);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);

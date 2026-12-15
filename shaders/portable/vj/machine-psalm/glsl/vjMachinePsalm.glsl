@@ -51,18 +51,37 @@ vec3 field(vec3 atPoint, float t, float pixel) {
     float cycle = cos(TAU * z / 4.0 + 3.0 * t) * (2.0 * bank - 1.0);
     float wall = 1.15 - max(a.x, a.y) - 0.134 * bass;
     float u = min(a.x, a.y);
-    float d = wall;
-    float s = 1.0;
+    // Test each scale only if its maximum extension can beat the current clearance.
+    float extension = 0.342 + 0.124 * cycle;
     float mark = 1.0;
-    for (int j = 0; j < 3; j++) {
-        vec2 b = vec2(cell(u * s), cell(z * s));
-        float extent = (0.342 + 0.124 * cycle) * (1.0 - smoothstep(0.26, 0.52, s * pixel));
-        float face = box(b, vec2(0.193, 0.163));
-        float cap = max(wall * s - extent, face) - 0.023;
-        mark = mix(mark, face, 1.0 - smoothstep(0.015, 0.043, cap));
-        d = min(d, cap / s);
-        s *= 3.0;
+    vec2 local = vec2(u, z);
+    vec2 b = fract(local + vec2(0.5)) - vec2(0.5);
+    float face = box(b, vec2(0.193, 0.163));
+    float d = min(wall, max(wall - extension, face) - 0.023);
+    if (wall < d + 0.17) {
+        mark = mix(mark, face, 1.0 - smoothstep(0.038, 0.066, max(wall - extension, face)));
+        vec2 detailUV = fract(local * 3.0 + vec2(0.5)) - vec2(0.5);
+        float detail = box(detailUV, vec2(0.193, 0.163));
+        float cap = max(3.0 * wall - extension, detail) - 0.023;
+        d = min(d, cap / 3.0);
+        mark = mix(mark, detail, 1.0 - smoothstep(0.015, 0.043, cap));
+        if (wall < d + 0.057) {
+            vec2 inset = fract(local * 9.0 + vec2(0.5)) - vec2(0.5);
+            float trim = box(inset, vec2(0.193, 0.163));
+            float extent = extension * (1.0 - smoothstep(0.26, 0.52, 9.0 * pixel));
+            float lip = max(9.0 * wall - extent, trim) - 0.023;
+            d = min(d, lip / 9.0);
+            mark = mix(mark, trim, 1.0 - smoothstep(0.015, 0.043, lip));
+        }
+    } else {
+        mark = face;
     }
+    // The pumping blocks slide through paired guide rails with recessed wheel hubs.
+    float track = length(a - vec2(0.667, 0.667)) - 0.038;
+    float collar = max(abs(cell(z - 0.31)) - 0.052, track - 0.056);
+    float hub = length(b);
+    float socket = max(hub - 0.084, 0.271 + 0.124 * cycle - wall);
+    d = min(max(d, 0.0 - socket), min(track, collar));
     return vec3(d, mark, smoothstep(0.045, 0.189, wall));
 }
 
@@ -75,27 +94,28 @@ void main() {
     vec3 origin = vec3(lurch, (16.0 * t + 1.22 * sin(4.0 * t)) / TAU);
     vec2 view = rot(p, 0.38 * sin(2.0 * t) + 0.29 * mid) - 0.78 * lurch;
     vec3 rd = normalize(vec3(view, 1.28));
-    float travel = 0.055;
+    // The tallest cap at full bass still clears this central cylinder.
+    float travel = max(0.143, (0.517 - length(lurch)) / max(0.08, length(rd.xy)));
     float haze = 0.0;
     float pixel = 0.0;
     vec3 pos = vec3(0.0);
     vec3 hit = vec3(1.0);
-    for (int i = 0; i < 67; i++) {
+    for (int i = 0; i < 53; i++) {
         pos = origin + rd * travel;
         pixel = max(0.00078, 1.38 * travel / (resolution.y * zoom));
         hit = field(pos, t, pixel);
-        if (hit.x < 0.49 * pixel || travel > 11.0) { break; }
-        float stride = max(0.34 * pixel, hit.x * 0.61);
+        if (hit.x < 0.675 * pixel || travel > 9.04) { break; }
+        float stride = max(0.34 * pixel, hit.x * 0.773);
         // Haze is integrated over distance, independent of local step density.
         haze += stride * bell(hit.x * 18.0) / (0.41 + travel * 0.42);
         travel += stride;
     }
-    float fog = exp(-0.331 * travel);
+    float fog = exp(-0.331 * travel) * (1.0 - smoothstep(7.7, 9.04, travel));
     float core = bell(22.0 * view.x) * bell(3.8 * view.y) + bell(3.8 * view.x) * bell(22.0 * view.y);
     col = pigment(-0.21) * (0.014 + 0.42 * haze * glow);
     col += pigment(-0.38) * (0.28 + core) * (1.0 - fog);
-    if (travel < 11.0 && hit.x < 1.34 * pixel) {
-        float coverage = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
+    if (travel < 9.04 && hit.x < 1.34 * pixel) {
+        float coverage = 1.0 - smoothstep(0.675, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
         vec2 e = vec2(1.0, -1.0) * clamp(1.07 * pixel, 0.0019, 0.019);
         vec3 grad = e.xyy * field(pos + e.xyy, t, pixel).x + e.yyx * field(pos + e.yyx, t, pixel).x
@@ -138,6 +158,19 @@ void main() {
         float paint = 1.0 - smoothstep(0.009, 0.027, bevelWidth);
         surface *= 1.0 - (0.43 - 0.34 * recess) * paint * (1.0 - material);
         surface += lamp * (0.32 + 1.42 * chase) * slot * paint;
+        vec2 local = abs(rot(pos.xy, (0.24 + 0.24 * mid) * sin(TAU * pos.z / 8.0)));
+        float guide = length(local - vec2(0.667));
+        float runner = 1.0 - smoothstep(0.079, 0.117, guide);
+        float slider = bell(29.0 * cell(pos.z - 0.312));
+        vec2 rotor = vec2(cell(min(local.x, local.y)), cell(pos.z));
+        float recessR = length(rotor);
+        float boss = bell(97.0 * (recessR - 0.11)) * material;
+        float teeth = ridge(cos(54.0 * rotor.x)) + ridge(cos(54.0 * rotor.y));
+        float pin = bell(22.0 * recessR) * material;
+        float rimFlare = 0.41 + 0.59 * ridge(cos(TAU * 0.5 * pos.z + 4.0 * t));
+        surface *= 0.71 - 0.29 * runner;
+        surface += (lamp + vec3(0.33)) * (0.46 + 1.12 * rimFlare) * (boss * (0.61 + teeth) + 1.36 * pin);
+        surface += (pigment(0.245) + vec3(0.31)) * runner * (slider + 0.42 * rimFlare);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 
@@ -146,6 +179,7 @@ void main() {
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         float depth = planeZ - origin.z;
+        if (depth >= travel * rd.z) { break; }
         float layerIndex = floor(fract((planeZ + 0.25) / 16.0) * 16.0);
         float depthGate = smoothstep(0.17, 0.49, depth) * (1.0 - smoothstep(3.65, 5.0, depth));
         depthGate *= smoothstep(0.0, 0.15, travel * rd.z - depth);
@@ -158,6 +192,7 @@ void main() {
         vec2 speck = (fract(dustGrid) - vec2(0.18) - 0.64 * seed.xy) * 0.248;
         float dustRadius = 0.0047 * (0.53 + 0.92 * seed.z);
         float spread = depth / (resolution.y * zoom) + 0.0044 * abs(depth - 1.58);
+        if (max(abs(speck.x), abs(speck.y)) >= 1.25 * (dustRadius + spread)) { continue; }
         float focus = dustRadius / (dustRadius + spread);
         float dist = (max(abs(speck.x), abs(speck.y))) / (dustRadius + spread);
         float mote = (1.0 - smoothstep(0.45, 1.25, dist)) * focus;

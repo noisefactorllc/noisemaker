@@ -130,6 +130,23 @@ vec3 nebula(vec2 uv, float t, float tint) {
     return light;
 }
 
+// A spherical surface with a moving band of reflected light and a dark limb.
+vec3 pearlLight(vec2 st, float tint, float t) {
+    float r2 = dot(st, st);
+    float z = sqrt(max(0.0, 1.0 - r2));
+    vec3 n = vec3(st, z);
+    vec3 lamp = normalize(vec3(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    float incidence = max(dot(n, lamp), 0.0);
+    vec3 reflected = 2.0 * z * n - vec3(0.0, 0.0, 1.0);
+    float band = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    float spec = max(dot(reflected, lamp), 0.0);
+    float rim = 1.0 - z;
+    vec3 body = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -151,7 +168,7 @@ void main() {
         col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * pigment(tint - 0.08) * bell(18.0 * d) * 0.21;
-        weight *= 0.71;
+        weight *= 0.64 * (0.38 + 0.62 * smoothstep(0.03, 0.12, d));
     }
     vec2 star = fold(rot(p, -t + 0.12 * sin(2.0 * t)), 5.0);
     float hole = star.x + 1.79 * star.y - 0.53 - 0.22 * cos(3.0 * t) - 0.14 * bass;
@@ -164,6 +181,15 @@ void main() {
 
     float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
     col += nebula(rot(windowUV, 3.29), t, -0.25) * transmission;
+    float flank = star.x + 1.79 * star.y;
+    float wedge = smoothstep(0.0, 0.045, 0.22 * star.x - star.y);
+    float facet = ridge(cos(8.1 * flank + 3.0 * t + wedge));
+    vec3 onyx = pigment(0.46 + 0.17 * wedge) * (0.069 + 0.53 * facet) * (0.09 + wedge);
+    onyx += pigment(0.083) * bell(86.0 * (hole + 0.082)) * (0.36 + facet);
+    float scale = length(star) - inner;
+    onyx = mix(pearlLight(p / scale, 0.17, t), onyx, smoothstep(-0.013, 0.022, inner));
+    onyx += pigment(0.28) * bell(96.0 * inner) * (0.53 + treble);
+    col = mix(onyx, col, smoothstep(-0.061, 0.012, hole));
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

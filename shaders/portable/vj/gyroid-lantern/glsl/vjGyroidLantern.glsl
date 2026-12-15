@@ -127,10 +127,66 @@ vec3 bank(vec2 uv, float t, float tint) {
     return max(light, vec3(0.0));
 }
 
+// Layered glass cells, each with a nucleus and a thin reflected membrane.
+vec3 vesicles(vec3 sky, vec2 uv, float t, float tint) {
+    vec3 result = sky;
+    for (int j = 0; j < 3; j++) {
+        float z = float(j);
+        vec2 grid = uv * (4.1 - 1.18 * z) + vec2(0.43 * sin(t + z), -(3.0 - z) * t / TAU);
+        vec2 id = vec2(floor(grid.x), floor(fract(grid.y / (3.0 - z)) * (3.0 - z) + 0.0001));
+        float angle = TAU * seedAt(id + vec2(z, 4.0));
+        float growth = seedAt(id + vec2(z, 13.0));
+        vec2 drift = vec2(cos(t + angle), sin(2.0 * t + angle));
+        vec2 local = fract(grid) - vec2(0.5) + 0.127 * drift;
+        float radius = 0.067 + 0.26 * growth * growth;
+        float r = length(local) / radius;
+        float body = sqrt(max(0.0, 1.0 - r * r));
+        float edge = bell((r - 0.92) * 13.0);
+        float fleck = bell(5.4 * length(local / radius - vec2(0.31, 0.47)));
+        float core = bell(6.7 * length(local / radius - 0.38 * drift));
+        float spin = ridge(cos(angle + 2.0 * t));
+        float transmission = 1.0 - 0.66 * body;
+        vec3 bead = pigment(tint + 0.16 * growth) * (0.43 * edge + 1.87 * core) * (0.23 + spin);
+        bead += vec3(0.54 * fleck + 0.23 * edge * fleck);
+        result = mix(result, transmission * result + bead, smoothstep(0.26, 0.69, growth) * (1.0 - smoothstep(1.0, 1.107, r)));
+    }
+    return result;
+}
+
+// Interlocking mineral spires with different facet normals on the lit and shadow sides.
+vec3 crystalBed(vec3 behind, vec2 uv, float t, float tint, float freq, float size) {
+    vec3 result = behind;
+    for (int k = 0; k < 3; k++) {
+        float layer = float(k);
+        float x = (uv.x + 0.092 * sin(t) * (1.0 + layer)) * freq + 3.71 * layer;
+        float id = floor(x);
+        float rnd = seedAt(vec2(id, 9.0 + layer));
+        float grade = seedAt(vec2(id, 28.0 + layer));
+        float height = size * (0.34 + 0.72 * rnd) * (0.29 + 0.87 * smoothstep(0.25, 1.38, abs(uv.x)));
+        float v = (uv.y - 0.13 * layer + 0.12 * grade) / max(0.04, height);
+        float u = fract(x) - 0.5 + (grade - 0.5) * 0.42 * clamp(v, 0.0, 1.0);
+        float width = (0.19 + 0.08 * grade) * min(1.0 + 0.32 * v, 1.97 * (1.0 - v));
+        float edge = max(abs(u) - width, -v - 0.14);
+        float seam = u + 0.14 * width - 0.073 * sin(1.7 * layer);
+        float ridgeLine = max(edge, min(abs(seam), abs(v * 0.39 + u * 0.41 - 0.19)) - 0.008);
+        float aa = max(0.008, 1.17 * freq / (resolution.y * zoom));
+        float front = smoothstep(-aa, aa, seam);
+        float inside = 1.0 - smoothstep(-aa, aa, edge);
+        float reflection = ridge(cos(3.41 * x + 4.0 * v + 2.0 * t + 4.36 * rnd));
+        vec3 gem = pigment(tint + 0.18 * rnd - 0.17 * front) * (0.044 + 0.17 * reflection + 0.31 * front * grade);
+        float rim = bell(edge / aa) + 0.59 * bell(ridgeLine / aa);
+        float glints = bell(21.0 * length(vec2(u, v - 1.0)));
+        result = mix(result, gem * (1.0 - 0.21 * layer), inside);
+        result += (pigment(tint + 0.28 * rnd) + vec3(0.23)) * (rim * (0.21 + 1.41 * reflection) + glints * (1.3 + 2.1 * glow));
+    }
+    return result;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
     windowUV.x = windowUV.x * 1.38;
     p *= 1.13;
@@ -169,7 +225,16 @@ void main() {
     float flare = length(p - vec2(0.18 * cos(3.0 * t), 0.22 * sin(4.0 * t)));
     col += pigment(0.45) * (1.19 + 0.86 * glow) * bell(3.7 * flare) + vec3(1.41 * bell(13.0 * flare));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    col = 0.79 * col + 1.04 * bank(windowUV, t, 0.06);
+    // A glowing membrane in the hollow beneath the reef.
+    vec2 reef = vista + vec2(0.14 * sin(t), 0.91);
+    vec2 cavity = rot(vista, 0.14 * sin(t));
+    float shaft = vaporAt(cavity * vec2(3.94, 0.93) + vec2(0.66 * cos(t), 0.56 * sin(t)));
+    float shoal = smoothstep(-0.51, 1.12, cavity.y - 0.18 * cavity.x);
+    vec3 seaGlow = pigment(0.011) * (0.14 + 1.77 * shaft * shaft) * shoal;
+    seaGlow += pigment(0.18) * 0.48 * bell(2.1 * cavity.y);
+    seaGlow = crystalBed(seaGlow, vec2(reef.x, 1.956 - reef.y), t, -0.15, 5.1, 0.99);
+    col = vesicles(seaGlow, vista, t, 0.22) + 0.63 * col;
+    col += 0.37 * bank(windowUV, t, 0.06);
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -218,8 +283,12 @@ void main() {
         col += pigment(-0.12) * mesh * (0.39 + 2.5 * scaleLight) * (1.0 - lip);
         col += vec3(0.78 * mesh * scaleLight * line);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        col *= 0.63 + 0.36 * lip;
+        col += pigment(0.026) * (1.08 * shaft + 0.31 * shoal) * (rim + mesh);
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col = crystalBed(col, vista + vec2(0.0, 0.98), t, 0.15, 3.5, 0.61);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

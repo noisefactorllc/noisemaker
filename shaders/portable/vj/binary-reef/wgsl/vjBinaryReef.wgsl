@@ -38,13 +38,35 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var z: f32 = atPoint.z * TAU;
     var tide: f32 = 0.177 * sin(z / 6.0) + 0.083 * cos(2.7 * atPoint.x + z / 3.0);
     var q: vec2f = atPoint.xy - vec2f(0.0, tide);
-    var v: vec3f = vec3f(4.12 * q.x + 0.62 * sin(t), 4.36 * q.y, z);
-    var pores: f32 = dot(sin(v), cos(v.yzx));
+    // Bound the two lips and the highest coral rim before evaluating either surface.
+    var waterGap: f32 = 0.453 - abs(q.y);
+    var crownGap: f32 = q.y + 0.296;
+    if (waterGap > 0.083 && crownGap > 0.134) {
+        return vec3f(min(waterGap, 0.78 * crownGap), 0.0, 0.0);
+    }
     var lip: f32 = 0.54 - abs(q.y) + 0.087 * sin(3.26 * q.x + z);
+    var d: f32 = 1.0;
+    if (q.y < -0.092) {
+        // A cup and its stem share the same radial profile.
+        var bedCell: vec2f = vec2f(cell(q.x * 1.47 + 0.071 * sin(z + 3.0 * q.y + q.x * 2.1)), cell(atPoint.z));
+        var crown: f32 = q.y + 0.429 + 0.061 * cos(3.6 * q.x + z / 3.0);
+        var radius: f32 = length(bedCell);
+        var stalk: f32 = radius - 0.036 - 0.024 * bell(15.2 * crown);
+        var cup: f32 = abs(radius - 0.071 - 0.47 * crown) - 0.017;
+        var polyp: f32 = max(cup, abs(crown) - 0.072);
+        var sprout: f32 = max(stalk, abs(crown + 0.223) - 0.219);
+        d = 0.55 * min(polyp, sprout);
+        if (d < lip && d > 0.065) { return vec3f(d, 0.0, 0.0); }
+    }
+    var v: vec3f = vec3f(4.12 * q.x + 0.62 * sin(t), 4.36 * q.y, z);
+    var s: vec3f = sin(v);
+    var c: vec3f = cos(v);
+    var pores: f32 = dot(s, c.yzx);
     var cavity: f32 = (abs(pores) - 0.32 - 0.194 * bass) * 0.087;
     var bevel: f32 = max(0.078 - abs(lip - cavity), 0.0);
-    var d: f32 = max(lip, cavity) + 3.2 * bevel * bevel;
-    var mark: f32 = 0.36 * q.x + 0.19 * cos(v.z) - 0.21 * sin(v.y) + 0.12 * pores;
+    var reef: f32 = max(lip, cavity) + 3.2 * bevel * bevel;
+    d = min(d, reef);
+    var mark: f32 = 0.36 * q.x + 0.19 * c.z - 0.21 * s.y + 0.12 * pores;
     return vec3f(d, mark, smoothstep(-0.077, 0.03, cavity - lip));
 }
 
@@ -59,28 +81,29 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var origin: vec3f = vec3f(swim, run);
     var view: vec2f = rot(p, 0.32 * cos(2.0 * t) - 0.19 + 0.35 * mid) - 0.28 * swim;
     var rd: vec3f = normalize(vec3f(view, 1.21));
-    var travel: f32 = 0.055;
+    // The nearest crown clears the camera by at least 0.133 in tide space.
+    var travel: f32 = 0.11;
     var haze: f32 = 0.0;
     var pixel: f32 = 0.0;
     var pos: vec3f = vec3f(0.0);
     var hit: vec3f = vec3f(1.0);
-    for (var i: i32 = 0; i < 67; i++) {
+    for (var i: i32 = 0; i < 47; i++) {
         pos = origin + rd * travel;
         pixel = max(0.00078, 1.38 * travel / (resolution.y * zoom));
         hit = field(pos, t);
-        if (hit.x < 0.49 * pixel || travel > 11.0) { break; }
-        var stride: f32 = max(0.34 * pixel, hit.x * 0.737);
+        if (hit.x < 0.675 * pixel || travel > 8.96) { break; }
+        var stride: f32 = max(0.34 * pixel, hit.x * 0.91);
         // Haze is integrated over distance, independent of local step density.
         haze += stride * bell(hit.x * 18.0) / (0.41 + travel * 0.42);
         travel += stride;
     }
-    var fog: f32 = exp(-0.338 * travel);
+    var fog: f32 = exp(-0.338 * travel) * (1.0 - smoothstep(7.54, 8.96, travel));
     var shoal: f32 = bell(7.8 * view.y);
     var shaft: f32 = ridge(cos(13.0 * view.x + 5.0 * view.y + 1.3 * sin(2.0 * t)));
     col = pigment(0.159) * (0.074 + 0.42 * haze * glow);
-    col += pigment(0.065) * (0.54 + shaft * 0.29) * shoal * (1.0 - fog);
-    if (travel < 11.0 && hit.x < 1.34 * pixel) {
-        var coverage: f32 = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
+    col += pigment(0.065) * (0.34 + shaft * 0.33) * shoal * (1.0 - fog);
+    if (travel < 8.96 && hit.x < 1.34 * pixel) {
+        var coverage: f32 = 1.0 - smoothstep(0.675, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
         var e: vec2f = vec2f(1.0, -1.0) * clamp(1.07 * pixel, 0.0019, 0.019);
         var grad: vec3f = e.xyy * field(pos + e.xyy, t).x + e.yyx * field(pos + e.yyx, t).x
@@ -123,6 +146,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var polyp: f32 = bell((length(reefCell) - 0.16) / (0.036 + 1.9 * bevelWidth));
         var flash: f32 = bell(length(reefCell) * 9.4);
         surface += mineral * (polyp + flash * 1.8) * (0.16 + cellLight) * (1.0 - smoothstep(0.01, 0.027, bevelWidth));
+        var coralZ: f32 = TAU * pos.z;
+        var y: f32 = pos.y - 0.177 * sin(coralZ / 6.0) - 0.083 * cos(2.7 * pos.x + coralZ / 3.0);
+        var bedCell: vec2f = vec2f(cell(pos.x * 1.47 + 0.071 * sin(coralZ + 3.0 * y + pos.x * 2.1)), cell(pos.z));
+        var crown: f32 = y + 0.429 + 0.061 * cos(3.6 * pos.x + coralZ / 3.0);
+        var tip: f32 = length(vec3f(bedCell, crown));
+        var lamp: f32 = 1.0 - smoothstep(0.127, 0.161, tip);
+        var stem: f32 = (1.0 - smoothstep(0.061, 0.097, length(bedCell))) * (1.0 - bank);
+        var bristle: f32 = ridge(cos(57.0 * bedCell.x + 18.0 * y));
+        var larva: f32 = bell(121.0 * (crown - 0.066));
+        surface *= 0.76 - 0.18 * stem - 0.21 * lamp;
+        surface += (pigment(0.209) + vec3f(0.31)) * (0.11 + 0.39 * bristle) * stem;
+        surface += (pigment(-0.233) + vec3f(0.43)) * lamp * (0.13 + 0.98 * larva + 0.19 * cellLight);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 
@@ -131,6 +166,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         var depth: f32 = planeZ - origin.z;
+        if (depth >= travel * rd.z) { break; }
         var layerIndex: f32 = floor(fract((planeZ + 0.25) / 12.0) * 12.0);
         var depthGate: f32 = smoothstep(0.17, 0.49, depth) * (1.0 - smoothstep(3.65, 5.0, depth));
         depthGate *= smoothstep(0.0, 0.15, travel * rd.z - depth);
@@ -143,6 +179,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var speck: vec2f = (fract(dustGrid) - vec2f(0.18) - 0.64 * seed.xy) * 0.143;
         var dustRadius: f32 = 0.0044 * (0.53 + 0.92 * seed.z);
         var spread: f32 = depth / (resolution.y * zoom) + 0.0044 * abs(depth - 1.58);
+        if (max(abs(speck.x), abs(speck.y)) >= 1.25 * (dustRadius + spread)) { continue; }
         var focus: f32 = dustRadius / (dustRadius + spread);
         var dist: f32 = (length(speck)) / (dustRadius + spread);
         var mote: f32 = (1.0 - smoothstep(0.45, 1.25, dist)) * focus;

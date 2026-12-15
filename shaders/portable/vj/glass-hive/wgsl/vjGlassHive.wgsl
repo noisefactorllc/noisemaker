@@ -127,7 +127,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.026 + 0.021 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.16 + 0.63 * spark);
         col += weight * pigment(tint) * (1.0 - smoothstep(-0.025, 0.0, d)) * (0.09 + 0.22 * pulse(4.0 * q.x - t));
-        weight *= 0.84;
+        var bezel: f32 = bell(47.0 * (d + 0.061));
+        var cut: f32 = ridge(cos(6.0 * s + t + 0.4 * k));
+        col += weight * pigment(tint - 0.13) * bezel * (0.13 + cut);
+        weight *= 0.74 * (0.38 + 0.62 * smoothstep(0.031, 0.131, abs(d)));
     }
     var portal: f32 = fold(qBase, 6.0).x - 0.204 - 0.071 * sin(3.0 * t) - 0.047 * bass;
     col *= smoothstep(0.0, 0.046, portal);
@@ -137,6 +140,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
     col += gallery(rot(windowUV, 0.35), t, 0.052, 6.0) * transmission;
     col *= 0.66;
+
+    var gem: vec2f = rot(qBase, -3.0 * t) / max(0.02, fold(qBase, 6.0).x - portal);
+    var face: vec2f = fold(gem, 6.0);
+    var sector: f32 = angleOf(gem);
+    var facet: f32 = cos(sector * 6.0 + 3.2 * face.x);
+    var crown: f32 = face.x + 0.51 * face.y;
+    var split: f32 = step(0.38, crown);
+    var shine: f32 = ridge(cos(3.0 * sector - t + 0.71 * split));
+    var jewel: vec3f = pigment(0.37 + 0.13 * facet + 0.27 * split) * (0.19 + 1.62 * shine);
+    jewel += (vec3f(0.32) + pigment(0.16)) * (bell(61.0 * face.y) + 2.1 * bell(48.0 * (crown - 0.38))) * (0.108 + shine);
+    col = mix(jewel, col, smoothstep(0.56, 0.63, face.x));
+    col += pigment(0.32) * bell(22.0 * (face.x - 0.61));
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

@@ -57,15 +57,20 @@ void main() {
     vec3 col = vec3(0.0);
 
     // The upper and lower wavefronts travel in opposition around a live carrier.
-    float advance = (16.0 * t + 1.51 * sin(3.0 * t)) / TAU;
+    float advance = (13.0 * t + 1.51 * sin(3.0 * t)) / TAU;
     float roll = 0.19 * cos(2.0 * t);
     vec2 eye = p * cos(roll) + vec2(-p.y, p.x) * sin(roll) - vec2(0.26 * sin(2.0 * t), 0.104 * cos(3.0 * t));
     float impulse = ridge(cos(4.0 * eye.x - 4.0 * t));
     float carrier = eye.y - (0.016 + 0.059 * impulse + 0.018 * bass) * sin(21.0 * eye.x - 5.0 * t);
     col = pigment(0.126) * (0.013 + 0.34 * bell(6.0 * carrier));
+    vec2 mast = eye - vec2(0.37 * sin(2.0 * t), 0.0);
+    float orb = length(mast) - 0.159 - 0.052 * bass;
+    col += (pigment(-0.096) + vec3(0.39)) * bell(5.86 * orb) * (0.72 + impulse);
+    col *= smoothstep(-0.013, 0.0, orb);
+    col += neon(orb, 0.004, 0.377) * (0.32 + impulse);
     col += neon(carrier, 0.004, -0.113) * (0.21 + 0.95 * impulse);
-    for (int i = 0; i < 10; i++) {
-        float z = (9.0 - float(i) + fract(-advance)) / 10.0;
+    for (int i = 0; i < 8; i++) {
+        float z = (7.0 - float(i) + fract(-advance)) / 8.0;
         float gate = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.762, 1.0, z));
         vec2 q = eye * exp(4.36 * z - 1.53) + vec2(0.43 * cos(2.0 * t + 9.1 * z), 0.0);
         float bank = smoothstep(-0.13, 0.13, q.y);
@@ -93,20 +98,27 @@ void main() {
         float span = 1.0 - smoothstep(1.9, 3.81, abs(q.x));
         float wall = smoothstep(-0.065, 0.07, d) * (1.0 - smoothstep(0.23, 0.39, d));
         col *= 1.0 - 0.88 * gate * wall * span;
+        float seam = cell(12.0 * x);
+        float spire = d + 0.26 * ridge(cos(5.23 * floor(12.0 * x + 0.5) + 5.72 * z));
+        float basalt = smoothstep(-0.06, 0.0, spire) * smoothstep(0.46, 0.65, 1.0 - abs(seam)) * bell(5.8 * d);
+        col *= 1.0 - gate * 0.87 * basalt * span;
+        trace = trace * (0.49 + 0.28 * pulseWave) + pigment(tint) * basalt * bell(53.0 * (seam - 0.35));
         col += gate * (1.21 - z) * trace * span;
-        // Keep the same glint on each passing layer when the stack recycles.
-        float layerNo = floor(fract((10.0 * z + advance + 0.25) / 16.0) * 16.0);
-        vec2 dustGrid = q * 5.9 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
-        vec3 tileSeed = vec3(floor(dustGrid), layerNo);
-        vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
-        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
-        vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
-        float radiusDust = 0.041 * (0.43 + 0.86 * flicker.z);
-        float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
-        float profile = (length(speck)) / (radiusDust + blur);
-        float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
-        float twinkle = smoothstep(0.43, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(-0.125) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        if (z < 0.76) {
+            // Keep the same glint on each passing layer when the stack recycles.
+            float layerNo = floor(fract((8.0 * z + advance + 0.25) / 13.0) * 13.0);
+            vec2 dustGrid = q * 5.9 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
+            vec3 tileSeed = vec3(floor(dustGrid), layerNo);
+            vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
+            flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
+            vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
+            float radiusDust = 0.041 * (0.43 + 0.86 * flicker.z);
+            float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+            float profile = (length(speck)) / (radiusDust + blur);
+            float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+            float twinkle = smoothstep(0.43, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+            col += (pigment(-0.125) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        }
     }
 
     // Carry linear light and coverage separately until the final resolve.

@@ -69,6 +69,16 @@ void main() {
     col *= 1.0 - 0.58 * smoothstep(0.03, 0.17, delay - luma) * support;
     col += pigment(0.49) * 0.71 * smoothstep(0.04, 0.32, luma - delay) * support;
 
+    vec2 press = vec2(dot(p, drift), dot(p, vec2(-drift.y, drift.x)));
+    float etch = 19.0 * (press.x + 0.39 * press.y) + 0.34 * plate;
+    float lines = cos(TAU * etch);
+    float halftone = smoothstep(0.53, 0.94, lines * cos(press.y * TAU * 22.0));
+    float darkInk = 1.0 - smoothstep(0.17, 0.59, luma);
+    float registration = max(0.0, tone - delay) * support;
+    col *= 1.0 - darkInk * (0.24 + 0.56 * halftone);
+    col += pigment(0.085) * registration * (0.14 + 1.19 * halftone) * (0.29 + 0.67 * treble);
+    col += pigment(0.19) * bell(56.0 * (boundary - 0.039)) * (0.066 + 0.27 * lines * lines);
+
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

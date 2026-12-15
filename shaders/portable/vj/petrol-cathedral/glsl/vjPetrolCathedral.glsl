@@ -14,6 +14,10 @@ out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
+float angleOf(vec2 v) {
+    return atan(v.y, v.x + 0.000001);
+}
+
 float cell(float x) {
     return fract(x + 0.5) - 0.5;
 }
@@ -59,6 +63,18 @@ void main() {
     float center = bell(8.0 * eye.x) * bell(3.9 * eye.y);
     col = pigment(-0.167) * (0.043 + 0.63 * center);
     col += (pigment(0.391) + vec3(0.39)) * 0.97 * bell(29.0 * eye.x) * bell(5.4 * eye.y);
+    // Chandelier and rosette at the end of the nave, mirrored below its waterline.
+    vec2 window = mirror - vec2(0.0, 0.33 + 0.045 * sin(2.0 * t));
+    float a = angleOf(window);
+    float radius = length(window);
+    float rose = 0.21 + 0.033 * cos(12.0 * a + 2.0 * t);
+    float panes = pulse(12.0 * a + 2.0 * t);
+    float glass = 1.0 - smoothstep(0.222, 0.239, radius);
+    vec3 pane = pigment(0.312 + 0.196 * panes) * (0.19 + 0.36 * pulse(31.0 * radius + t));
+    col = mix(col, pane, glass);
+    col += neon(radius - rose, 0.004, 0.358) * 0.63;
+    col += neon(radius - 0.114 - 0.052 * cos(6.0 * a - t), 0.005, -0.134) * 0.67;
+    col += pigment(0.363) * 0.68 * bell(12.0 * radius);
     float advance = (9.0 * t + 0.8 * sin(3.0 * t)) / TAU;
     for (int i = 0; i < 7; i++) {
         float z = (6.0 - float(i) + fract(-advance)) / 7.0;
@@ -78,9 +94,19 @@ void main() {
         vec3 oil = pigment(tint) * (0.136 + 0.71 * sheen + 0.46 * spark);
         oil += pigment(-0.239) * (0.22 + 0.43 * spark) * bell(11.0 * rib);
         oil += vec3(0.83, 0.79, 0.91) * (0.53 + 0.54 * treble) * sheen * spark;
+        // Paired flutes and suspended lamps mark each arch.
+        float flute = bell(7.7 * sin(69.0 * arch + 0.45 * film));
+        oil += pigment(-0.182) * (0.29 + 0.43 * spark) * flute;
+        vec2 candle = vec2(x - 0.573 - bend * 0.25, q.y - 0.517 - 0.048 * cos(curve));
+        float chain = max(abs(candle.x), abs(candle.y - 0.163) - 0.155);
+        float flame = length(candle * vec2(1.48, 0.84));
+        vec3 lights = neon(chain, 0.003, 0.359) * 0.39;
+        lights += neon(flame - 0.057, 0.004, 0.403) * 0.69;
+        lights += (pigment(0.385) + vec3(0.416)) * (0.93 + 0.64 * spark) * bell(29.0 * flame);
+        col += gate * lights * (1.0 - z);
         float cover = gate * (1.0 - smoothstep(-0.015, 0.012, beam));
         col = mix(col, oil * (1.02 - z), cover);
-        col += gate * neon(beam, 0.006, tint - 0.1) * (0.21 + 0.25 * spark);
+        col += gate * neon(beam, 0.006, tint - 0.1) * (0.31 + 0.25 * spark);
         col += gate * neon(arch + 0.208, 0.005, 0.349) * (0.17 + 0.14 * pulse(film));
     }
     col *= 1.0 - water * (0.51 - 0.13 * wave);

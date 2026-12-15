@@ -66,34 +66,81 @@ float seedAt(vec2 id) {
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-// Recessed wall panels, grilles, and travelling lights at successive depths.
-vec3 gallery(vec2 uv, float t, float tint, float corners) {
-    vec2 ray = rot(uv, 0.19 * sin(t));
-    float a = atan(ray.y, ray.x + 0.000001);
-    float sector = TAU / corners;
-    float local = fract(a / sector + 0.5) - 0.5;
-    float span = max(0.045, length(ray) * cos(sector * local));
-    float travel = 2.6 / span + 0.77 * sin(t);
-    vec2 panel = vec2((local + floor(a / sector + 0.5)) * 5.0, travel);
-    vec2 id = floor(panel);
-    id.x = fract(id.x / (5.0 * corners)) * (5.0 * corners);
-    float depth = seedAt(floor(id + vec2(0.1)));
-    vec2 seam = abs(fract(panel) - vec2(0.5));
-    float gap = max(seam.x, seam.y);
-    float light = ridge(cos(2.0 * travel - 5.0 * t));
-    float gate = smoothstep(0.24, 0.84, span);
-    float groove = bell(71.0 * (gap - 0.435));
-    float slit = bell(131.0 * (seam.x - 0.33)) * step(0.68, depth);
-    vec3 plate = pigment(tint + 0.27 * depth) * (0.046 + 0.28 * depth * depth) * (1.0 - smoothstep(0.43, 0.5, gap));
-    plate += pigment(tint + 0.39) * (0.054 + 0.42 * light) * groove;
-    plate += (pigment(tint + 0.17) + vec3(0.31)) * (0.21 + 1.84 * light) * slit;
-    return plate * gate;
+// Interlocking mineral spires with different facet normals on the lit and shadow sides.
+vec3 crystalBed(vec3 behind, vec2 uv, float t, float tint, float freq, float size) {
+    vec3 result = behind;
+    for (int k = 0; k < 3; k++) {
+        float layer = float(k);
+        float x = (uv.x + 0.092 * sin(t) * (1.0 + layer)) * freq + 3.71 * layer;
+        float id = floor(x);
+        float rnd = seedAt(vec2(id, 9.0 + layer));
+        float grade = seedAt(vec2(id, 28.0 + layer));
+        float height = size * (0.34 + 0.72 * rnd) * (0.29 + 0.87 * smoothstep(0.25, 1.38, abs(uv.x)));
+        float v = (uv.y - 0.13 * layer + 0.12 * grade) / max(0.04, height);
+        float u = fract(x) - 0.5 + (grade - 0.5) * 0.42 * clamp(v, 0.0, 1.0);
+        float width = (0.19 + 0.08 * grade) * min(1.0 + 0.32 * v, 1.97 * (1.0 - v));
+        float edge = max(abs(u) - width, -v - 0.14);
+        float seam = u + 0.14 * width - 0.073 * sin(1.7 * layer);
+        float ridgeLine = max(edge, min(abs(seam), abs(v * 0.39 + u * 0.41 - 0.19)) - 0.008);
+        float aa = max(0.008, 1.17 * freq / (resolution.y * zoom));
+        float front = smoothstep(-aa, aa, seam);
+        float inside = 1.0 - smoothstep(-aa, aa, edge);
+        float reflection = ridge(cos(3.41 * x + 4.0 * v + 2.0 * t + 4.36 * rnd));
+        vec3 gem = pigment(tint + 0.18 * rnd - 0.17 * front) * (0.044 + 0.17 * reflection + 0.31 * front * grade);
+        float rim = bell(edge / aa) + 0.59 * bell(ridgeLine / aa);
+        float glints = bell(21.0 * length(vec2(u, v - 1.0)));
+        result = mix(result, gem * (1.0 - 0.21 * layer), inside);
+        result += (pigment(tint + 0.28 * rnd) + vec3(0.23)) * (rim * (0.21 + 1.41 * reflection) + glints * (1.3 + 2.1 * glow));
+    }
+    return result;
+}
+
+// Fractures in the obsidian pavement catch glancing light from above.
+vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
+    float z = 1.0 / (max(-uv.y, 0.0) + 0.17);
+    vec2 p = vec2(uv.x * z + 0.61 * sin(t), 1.52 * z + 0.45 * cos(2.0 * t));
+    vec2 id = floor(p);
+    float v = seedAt(id);
+    vec2 gap = fract(p) - vec2(0.5);
+    float cut = abs(gap.y - (v * 1.36 - 0.68) * gap.x - 0.17 * v);
+    float d = min(0.5 - max(abs(gap.x), abs(gap.y)), cut);
+    float aa = max(0.013, 1.32 * z * z / (resolution.y * zoom));
+    float groove = bell(d / aa) * min(1.0, 0.037 / aa);
+    float spec = bell(4.3 * (uv.x - lamp + 0.28 * (v - 0.5)));
+    float wave = ridge(cos(3.56 * length(p) - 5.0 * t));
+    float shine = 0.04 + 0.47 * spec + 0.37 * wave;
+    vec3 glass = pigment(tint - 0.162 + 0.12 * v) * (0.035 + 0.4 * spec + 0.18 * v * v);
+    glass += pigment(tint) * (0.28 + 2.01 * shine) * groove;
+    glass += (vec3(0.18) + pigment(tint + 0.09)) * shine * bell(47.0 * (d - 0.056));
+    return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
+}
+
+// Parallax separates long glowing splinters from the soft lights behind.
+vec3 fragments(vec2 view, float t, float tint) {
+    vec3 result = vec3(0.0);
+    for (int j = 0; j < 2; j++) {
+        float depth = float(j);
+        vec2 v = view * (5.42 - 2.02 * depth) + vec2(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
+        vec2 id = floor(v);
+        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
+        float r = seedAt(id);
+        float q = seedAt(id - vec2(3.0, 23.0));
+        vec2 delta = fract(v) - vec2(0.22 + 0.56 * q, 0.37 + 0.25 * r);
+        vec2 shard = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
+        float d = abs(shard.x) + 0.27 * abs(shard.y);
+        float pulse = ridge(cos(3.0 * t + 6.28 * r));
+        float flare = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
+        float core = 1.0 - smoothstep(0.019, 0.032, d);
+        result += (pigment(tint + 0.19 * r) + vec3(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
+    }
+    return result;
 }
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
 
     vec2 drift = vec2(0.29 * sin(2.0 * t), 0.044 * cos(4.0 * t));
@@ -130,7 +177,13 @@ void main() {
     col += pigment(-0.083) * (0.067 + 0.66 * flash) * bell(11.0 * band);
     col += pigment(0.095) * 0.78 * bell(4.1 * length(p));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    col = 0.79 * col + 1.04 * gallery(rot(windowUV, 0.35), t, -0.167, 6.0);
+    vec2 glacier = vista + vec2(0.113 * sin(t), 0.52);
+    float refraction = sin(9.2 * glacier.x + t) + 0.49 * sin(37.5 * glacier.x + 2.0 * t);
+    col = 0.23 * col + pigment(0.64) * (0.28 + 0.11 * refraction) * bell(1.5 * (glacier.y - 0.59));
+    col += pigment(0.42) * bell(2.6 * length(glacier - vec2(0.76, 0.55)));
+    col = crystalBed(col, glacier, t, 0.64, 5.8, 1.43);
+    col = tessellate(col, glacier, t, 0.43, 0.76);
+    col += fragments(vista, t, 0.42);
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -181,8 +234,13 @@ void main() {
         col += pigment(0.473) * (2.79 * planes + 0.42 * glacial) * (0.45 + prismLight);
         col += vec3(0.46 * planes + 0.87 * glacial * stripFlash + 2.3 * specular * specular);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        col *= 0.47 + 0.35 * diffuse;
+        col += pigment(0.62) * (0.13 + 0.92 * rim) * bell(23.0 * (abs(n.y) - 0.47));
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col = crystalBed(col, vec2(vista.x, -vista.y + 1.16), -t, 0.68, 2.76, 0.61);
+    col = crystalBed(col, vista + vec2(0.0, 1.14), t, 0.51, 3.23, 0.87);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

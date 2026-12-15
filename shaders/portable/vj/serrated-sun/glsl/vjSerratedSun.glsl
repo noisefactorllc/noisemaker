@@ -70,6 +70,35 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+float seedAt(vec2 id) {
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float densityAt(vec2 p) {
+    vec2 a = floor(p);
+    vec2 uv = fract(p);
+    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
+    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float vaporAt(vec2 p) {
+    vec2 q = p;
+    float density = 0.0;
+    float scale = 0.53;
+    for (int j = 0; j < 5; j++) {
+        density += scale * densityAt(q);
+        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -114,6 +143,11 @@ void main() {
         blade += neon(slot, 0.004, -0.406) * (0.31 + 0.69 * glint);
         float sparks = bell(24.0 * (v.x - 0.664)) * bell(26.0 * (abs(v.y) - 0.13));
         blade += (pigment(0.003) + vec3(0.62)) * sparks * glint;
+        float cutout = length((v - vec2(0.782, 0.0)) * vec2(4.5, 13.0)) - 0.46;
+        float knurl = ridge(cos(218.0 * v.x + 28.0 * v.y));
+        blade *= 1.0 - mask * (0.24 + 0.63 * (1.0 - smoothstep(-0.093, 0.018, cutout)));
+        blade += mask * pigment(0.062) * (1.89 * bell(32.0 * cutout) + 0.31 * knurl);
+        blade += mask * (pigment(-0.09) + vec3(0.53)) * bell(120.0 * v.y) * glint;
         float cover = 1.0 - smoothstep(0.038, 0.096, min(d, abs(hoop)));
         col *= 1.0 - 0.94 * cover * gate;
         col += gate * (1.16 - z) * blade;
@@ -134,6 +168,12 @@ void main() {
     col += pigment(-0.031) * (0.51 + 0.81 * corona) * bell((r - eclipse) * 18.0);
     col *= smoothstep(eclipse - 0.009, eclipse + 0.006, r);
     col += neon(r - eclipse, 0.004 + 0.003 * treble, 0.028) * corona;
+
+    vec2 solar = vec2(cos(a), sin(a));
+    float plumes = vaporAt(solar * (3.6 + r * 1.46) + vec2(sin(t), cos(t)));
+    float arcs = bell(86.0 * (r - eclipse - 0.108 * plumes));
+    col += (pigment(-0.06) + vec3(0.42)) * arcs * plumes * (1.2 + bass);
+    col *= 0.59 + plumes;
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

@@ -139,13 +139,23 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += sunlit * cover * max(0.0, ice) * (0.57 + 0.67 * debris);
     col += debris * cover * enamel(orbit, 0.137, 0.114, 3.0 * path - 5.0 * t);
     col += cover * neon(orbit - 0.21, 0.007, 0.436) * (0.23 + 0.77 * pulse(6.0 * path + 5.0 * t));
+    // Tumbled ice and silicate fragments share the ring plane.
+    // The half orbit and the full ring both repeat the same facet sequence.
+    var shardTick: f32 = path * 48.0 / TAU - 24.0 * t / TAU;
+    var shardID: f32 = floor(shardTick + 0.5);
+    var facetSeed: f32 = sin(TAU * fract(0.375 * shardID));
+    var axial: f32 = fract(shardTick + 0.5) - 0.5;
+    var fragmentUV: vec2f = rot(vec2f(axial * 0.197, orbit - 0.29 - 0.116 * facetSeed), 2.0 * t + 1.97 * facetSeed);
+    var rockD: f32 = max(abs(fragmentUV.x), 0.31 * abs(fragmentUV.y) + 0.37 * abs(fragmentUV.x)) - 0.021 - 0.011 * facetSeed;
+    var dustLight: vec3f = sunlit * (0.078 + 0.331 * step(fragmentUV.x, 0.0)) + coldSky * bell(174.2 * rockD);
+    col = mix(col, dustLight, cover * (1.0 - smoothstep(-0.007, 0.007, rockD)));
     var satellite: vec2f = ellipse - 1.41 * vec2f(cos(3.0 * t), sin(3.0 * t));
     var rock: f32 = length(satellite * vec2f(1.0, 1.0 / (4.1 - mid + 0.91 * sin(2.0 * t)))) - 0.079;
     col *= 1.0 - cover * (1.0 - smoothstep(-0.012, 0.0, rock));
     col += neon(rock, 0.009, 0.448) * cover;
 
     // Progressively faster ridges pass in front of one another.
-    for (var i: i32 = 0; i < 5; i++) {
+    for (var i: i32 = 0; i < 3; i++) {
         var k: f32 = f32(i);
         var x: f32 = p.x * (1.81 + k * 0.337) + 3.14 * k + (1.0 + floor(0.5 * k)) * t + 0.171 * k * sin(t);
         var torus: vec2f = vec2f(cos(x), sin(x));
@@ -154,7 +164,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var chips: f32 = grit(rockPos * 11.67);
         var bluff: f32 = smoothstep(0.57, 1.93, abs(p.x + 0.132 * sin(t + k)));
         var hill: f32 = (0.56 + 0.103 * bass) * slope + 0.153 * bluff + (chips - 0.5) * 0.034;
-        var d: f32 = p.y + 0.37 + k * 0.175 - hill;
+        var d: f32 = p.y + 0.426 + k * 0.157 - 0.84 * hill - 0.118 * bluff;
         var faceUV: vec2f = rockPos * 3.07 + vec2f(5.3, -11.4) * p.y;
         var rock: f32 = relief(faceUV);
         var facetsLit: f32 = grit(rockPos * 19.07 + vec2f(p.y * 27.4));
@@ -177,6 +187,32 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += sunlit * bell(93.0 * d) * (0.143 + 0.419 * lightReach) * (0.17 + facet + 0.46 * treble);
         col += coldSky * bell(21.1 * d) * (0.111 + 0.198 * density) * (0.32 + wisps);
     }
+
+    // Sulphur pools separate the terraces. Reflections break against the cooling crust.
+    var coast: f32 = p.y + 0.651 - 0.033 * sin(3.17 * p.x + t) - 0.073 * wisps;
+    var poolDepth: f32 = 1.0 / (0.29 + max(-coast, 0.0));
+    var sulphur: vec2f = vec2f(3.57 * p.x * poolDepth + 0.81 * cos(t), 5.73 * poolDepth + 0.49 * sin(t));
+    var lava: f32 = relief(sulphur);
+    var cooling: f32 = relief(sulphur * vec2f(2.71, 1.73) + vec2f(lava * 2.7));
+    var split: f32 = bell(21.11 * (0.71 * lava + 0.29 * cooling - 0.51));
+    var reflected: f32 = bell(3.06 * (moon.x + 0.41 * lava - 0.19));
+    var mirage: vec3f = coldSky * (0.063 + 0.26 * cooling) + sunlit * (0.047 + 1.16 * reflected) * (0.24 + 0.78 * lava);
+    mirage += pigment(0.961) * split * (0.41 + 1.07 * reflected);
+    var slag: f32 = smoothstep(0.19, 0.43, -coast) * smoothstep(0.36, 0.58, lava);
+    mirage = mix(mirage, coldSky * (0.021 + 0.074 * cooling) + sunlit * split, slag);
+    col = mix(col, mirage, 1.0 - smoothstep(-0.021, 0.01, coast));
+    col += sunlit * bell(39.1 * coast) * (0.156 + 0.56 * lava);
+
+    // The cool side of each broken plate falls into silhouette above the lava.
+    var travel: f32 = 0.31 * sin(t) + 0.046 * sin(2.0 * t);
+    var plateUV: vec2f = vec2f((p.x + travel) * 3.17 + 2.71 * p.y, 5.73 * p.y);
+    var stoneGrain: f32 = relief(4.1 * plateUV);
+    var vent: f32 = fract(plateUV.x + 0.14 * stoneGrain + 0.5) - 0.5;
+    var capY: f32 = p.y + 1.083 - 0.207 * smoothstep(0.41, 1.79, abs(p.x)) + 0.11 * vent + 0.191 * (stoneGrain - 0.51);
+    var ledge: f32 = max(capY, 0.083 * (abs(vent) - 0.487));
+    var basalt: vec3f = coldSky * (0.013 + 0.076 * stoneGrain) * (0.48 + 0.49 * step(0.0, vent));
+    basalt += pigment(0.969) * (0.19 + 0.861 * cooling) * bell(112.17 * capY);
+    col = mix(col, basalt, 1.0 - smoothstep(-0.006, 0.003, ledge));
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

@@ -129,35 +129,28 @@ void main() {
     float leafDust = grit(pollenUV * 13.7 + vec2(0.47 * sin(t), 1.33 * cos(t)));
     vec3 honey = mix(pigment(0.826), vec3(1.0, 0.91, 0.79), 0.147);
     vec3 forest = mix(pigment(0.291), vec3(0.83, 0.94, 1.0), 0.093);
-    vec3 canopy = forest * (0.076 + 0.58 * pollen * pollen);
-    canopy += honey * (sunSpot * sunSpot + 1.86 * smoothstep(0.84, 0.97, leafDust)) * (0.117 + pollen);
-    // Swelling leaves overlap in the backlit canopy.
-    for (int leafIndex = 0; leafIndex < 3; leafIndex++) {
-        float rank = float(leafIndex);
-        float bank = 0.071 + 0.058 * rank;
-        float swivel = 0.411 + 0.169 * sin(rank * 4.29 + t) + 0.079 * sin(t + rank);
-        vec2 spray = p + bank * vec2(sin(t + rank), 0.44 * cos(t));
-        spray = cos(swivel) * spray + sin(swivel) * vec2(-spray.y, spray.x);
-        float row = spray.x * (3.7 - 0.61 * rank) + 7.13 * rank + 0.13 * sin(3.74 * spray.y + t + rank);
-        float stalk = cell(row);
-        float variety = sin(floor(row + 0.5) * 13.91 + rank);
-        float grow = (spray.y + 1.34) / (1.69 + 0.79 * variety + 0.34 * cos(2.0 * t + variety));
-        float ear = cell(4.92 * grow - 0.59 * abs(stalk) + 0.19 * variety * sign(stalk));
-        float blade = length(vec2((abs(stalk) - 0.209) * 0.78, ear * 1.53)) - 0.176;
-        float skinD = min(blade, abs(stalk) - 0.021);
-        float skinCover = (1.0 - smoothstep(-0.019, 0.016, skinD)) * (1.0 - smoothstep(0.949, 1.04, grow));
-        float venation = bell(17.5 * cell(34.0 * grow - 3.61 * abs(stalk) - 2.37 * abs(ear)));
-        float glint = ridge(cos(9.73 * stalk + 4.23 * ear - 2.47 * variety + t));
-        vec3 frond = forest * (0.133 + 0.24 * venation + 0.38 * glint + bell(43.2 * ear) * 0.16);
-        frond += honey * bell(48.67 * skinD) * (0.137 + 0.78 * glint);
-        float nectar = length(vec2(stalk, 4.27 * (grow - 0.903)));
-        frond += honey * (0.41 + 1.64 * glint) * bell(9.67 * nectar);
-        float hazeLeaf = 1.0 / (1.0 + 0.28 * rank * rank);
-        frond *= (0.57 + sunSpot) * (0.137 + 0.76 * hazeLeaf);
-        canopy = mix(canopy, frond, 0.83 * skinCover);
+    vec3 canopy = vec3(0.0);
+
+    // A brocade of overlapping scallops hangs behind the live plumage.
+    vec2 velvetUV = p * vec2(1.52, 2.13) + vec2(0.28 * sin(t), 0.11 * cos(t));
+    float pleating = 7.1 * velvetUV.x + 0.57 * cos(2.13 * velvetUV.y - t);
+    float pleat = pulse(pleating + 0.19 * sin(2.0 * pleating));
+    velvetUV += vec2(0.037 * sin(pleating), 0.084 * cos(pleating));
+    vec3 silk = pigment(0.44) * (0.047 + 0.314 * pleat) * (0.341 + pollen);
+    for (int row = 0; row < 2; row++) {
+        float rank = float(row);
+        vec2 panel = velvetUV + vec2(rank * 0.5);
+        vec2 arch = vec2(cell(panel.x), cell(panel.y));
+        float arc = length(arch);
+        float angle = angleOf(arch);
+        float scallop = arc - 0.383 + 0.052 * cos(7.0 * angle) + 0.02 * leafDust;
+        float trim = bell(41.31 * scallop);
+        float threadGold = bell(16.32 * cell(angle * 11.0 / TAU + 0.43 * cos(21.0 * arc)));
+        float cut = bell(24.6 * (arc - 0.21));
+        silk += (honey * (0.31 * trim + 0.22 * cut) + forest * 0.31 * threadGold * cut) * (0.27 + 0.93 * pleat);
     }
-    float rayLight = bell(3.11 * (p.y - 0.667 - 0.26 * p.x)) * smoothstep(0.268, 0.801, sunSpot);
-    canopy += honey * rayLight * (0.22 + pollen);
+    canopy = silk + honey * 0.29 * ridge(cos(5.0 * azimuth + 2.0 * t)) * bell(1.8 * (radius - 1.29));
+
     col += canopy * (1.0 - 0.91 * fan * smoothstep(0.17, 0.36, radius) * (1.0 - smoothstep(1.13, 1.41, radius)));
     float ornament = length(origin) - 0.272;
     float enamelled = relief(origin * 23.74);
@@ -174,31 +167,19 @@ void main() {
     float rays = ridge(cos(21.0 * azimuth - 2.0 * t + 2.7 * radius));
     col += pigment(0.2) * (0.096 + 0.163 * rays) * bell(2.9 * (radius - 0.83));
 
-    // Close leaves drift in front of the subject.
-    for (int leafIndex = 3; leafIndex < 5; leafIndex++) {
-        float rank = float(leafIndex);
-        float bank = 0.071 + 0.058 * rank;
-        float swivel = 0.411 + 0.169 * sin(rank * 4.29 + t) + 0.847 * sin(t + rank);
-        vec2 spray = p + bank * vec2(sin(t + rank), 0.44 * cos(t));
-        spray = cos(swivel) * spray + sin(swivel) * vec2(-spray.y, spray.x);
-        float row = spray.x * (3.7 - 0.61 * rank) + 7.13 * rank + 0.13 * sin(3.74 * spray.y + t + rank);
-        float stalk = cell(row);
-        float variety = sin(floor(row + 0.5) * 13.91 + rank);
-        float grow = (spray.y + 1.34) / (1.69 + 0.79 * variety + 0.34 * cos(2.0 * t + variety));
-        float ear = cell(4.92 * grow - 0.59 * abs(stalk) + 0.19 * variety * sign(stalk));
-        float blade = length(vec2((abs(stalk) - 0.209) * 0.78, ear * 1.53)) - 0.176;
-        float skinD = min(blade, abs(stalk) - 0.021);
-        float skinCover = (1.0 - smoothstep(-0.019, 0.016, skinD)) * (1.0 - smoothstep(0.949, 1.04, grow));
-        float venation = bell(17.5 * cell(34.0 * grow - 3.61 * abs(stalk) - 2.37 * abs(ear)));
-        float glint = ridge(cos(9.73 * stalk + 4.23 * ear - 2.47 * variety + t));
-        vec3 frond = forest * (0.133 + 0.24 * venation + 0.38 * glint + bell(43.2 * ear) * 0.16);
-        frond += honey * bell(48.67 * skinD) * (0.137 + 0.78 * glint);
-        float nectar = length(vec2(stalk, 4.27 * (grow - 0.903)));
-        frond += honey * (0.41 + 1.64 * glint) * bell(9.67 * nectar);
-        float hazeLeaf = 1.0 / (1.0 + 0.28 * rank * rank);
-        frond *= (0.57 + sunSpot) * (0.137 + 0.76 * hazeLeaf);
-        col = mix(col, frond, skinCover * (1.0 - 0.73 * fan * inside) * smoothstep(0.74, 1.33, length(p * vec2(0.82, 0.99))));
-    }
+    // The smaller coverts ripple in front of the long tail feathers.
+    float coverSpread = azimuth + 0.061 * sin(3.0 * t + 3.1 * radius);
+    float fanCell = cell(coverSpread * 21.0 / TAU);
+    float covert = length(vec2(fanCell * radius * 0.32, 0.38 * (radius - 0.43))) - 0.069;
+    float filaments = bell(9.7 * cell(19.71 * radius + abs(fanCell) + 0.27 * sin(4.0 * t)));
+    vec3 covertSkin = mix(honey, forest, 0.48 + 0.39 * cos(2.83 * coverSpread + 3.0 * t)) * (0.37 + 0.61 * filaments);
+    covertSkin += honey * (0.37 + sunSpot) * bell(113.0 * covert);
+    float coverts = smoothstep(0.29, 0.37, radius) * fan * (1.0 - smoothstep(-0.006, 0.004, covert));
+    col = mix(col, covertSkin, coverts);
+    vec2 pointer = vec2(cos(2.0 * t), sin(2.0 * t));
+    float dial = segment(origin, -0.072 * pointer, 0.209 * pointer);
+    col += honey * 1.78 * bell(136.0 * dial);
+
     col *= 0.73;
 
     // Carry linear light and coverage separately until the final resolve.

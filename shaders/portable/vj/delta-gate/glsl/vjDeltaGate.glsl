@@ -85,7 +85,7 @@ float vaporAt(vec2 p) {
     vec2 q = p;
     float density = 0.0;
     float scale = 0.53;
-    for (int j = 0; j < 5; j++) {
+    for (int j = 0; j < 4; j++) {
         density += scale * densityAt(q);
         q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
         scale *= 0.51;
@@ -127,13 +127,17 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
     vec3 air = pigment(tint) * (0.028 + 0.52 * bell(2.76 * sky.y) * (0.38 + wisps));
     air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
     air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
+    // Above the tallest ridge only the sky is visible. Below the front
+    // ridge the nearer rock is opaque, including at the antialiased edge.
+    if (sky.y > 0.78) { return air; }
     for (int j = 0; j < 4; j++) {
+        if (j < 3 && sky.y < -0.33) { continue; }
         float z = float(j) / 3.0;
         float x = uv.x + (0.21 + z * z) * path + 18.16 * z;
         float stepX = 15.0 - z * 10.0;
         float hill = 0.0;
         float amp = 0.31 + 0.13 * z;
-        for (int k = 0; k < 6; k++) {
+        for (int k = 0; k < 5; k++) {
             hill += amp * abs(2.0 * densityAt(vec2(x, z + 0.57)) - 1.0);
             x = x * 2.13 + 9.14;
             amp *= 0.54;
@@ -143,9 +147,10 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
         float y = sky.y + 0.23 * z + 0.09 - hill;
         float tower = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
         float cut = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
+        if (cut > 0.11) { continue; }
         float fade = 0.72 - 0.63 * z;
         float edge = bell(112.0 * cut);
-        float strata = densityAt(vec2(x * 0.041, y * 87.0));
+        float strata = densityAt(vec2((x * 2.13 + 9.14) * 0.041, y * 87.0));
         vec3 rock = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
         rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
         float lit = smoothstep(0.84, 0.93, seedAt(floor(vec2(column * 12.0, sky.y * 123.0))));
@@ -177,10 +182,10 @@ void main() {
         float spark = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.69 + spark + 0.37 * treble) * neon(d, 0.025 + 0.018 * treble, tint);
+        col += weight * (0.69 + spark + 0.37 * treble) * neon(d, 0.017 + 0.012 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * neon(length(q), 0.035, tint + 0.23);
-        weight *= 0.855;
+        weight *= 0.792 * (0.46 + 0.54 * smoothstep(0.009, 0.062, abs(d)));
     }
     float throat = gate.x - 0.194 + 0.098 * sin(3.0 * t) - 0.045 * bass;
     col *= smoothstep(0.0, 0.066, throat) * (1.0 - smoothstep(1.22, 1.52, length(gate)));
@@ -190,7 +195,7 @@ void main() {
     float tunnel = log(max(gate.x, 0.004));
     float lamp = ridge(cos(7.0 * gate.y / (gate.x + 0.003) - 3.0 * t));
     float beam = cell(tunnel * 1.36 - 4.0 * t / TAU);
-    col += pigment(0.55) * (0.16 + 0.91 * lamp) * bell(6.0 * beam) * smoothstep(0.02, 0.06, gate.x);
+    col += pigment(0.55) * (0.081 + 0.76 * lamp) * bell(6.0 * beam) * smoothstep(0.02, 0.06, gate.x);
     col += pigment(0.47) * 0.58 * bell(11.0 * throat);
 
     float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
@@ -202,6 +207,16 @@ void main() {
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
+
+    float jamb = abs(throat - 0.073) - 0.044;
+    float channel = abs(cell(gate.y * 10.0)) - 0.23;
+    float nick = max(abs(throat - 0.071) - 0.026, channel * 0.08);
+    float chase = ridge(cos(13.0 * gate.y + 4.0 * t));
+    col *= 0.081 + 0.919 * smoothstep(-0.013, 0.018, jamb);
+    col += pigment(0.26) * bell(137.0 * jamb) * (0.58 + 1.6 * chase);
+    col += pigment(-0.08) * bell(209.0 * nick) * (0.57 + 2.41 * chase);
+    float distant = 0.41 * bell(16.0 * beam) * (1.0 - smoothstep(-0.05, -0.01, throat));
+    col += (pigment(0.164) + vec3(0.37)) * distant * smoothstep(0.006, 0.06, gate.x);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

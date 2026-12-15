@@ -136,6 +136,10 @@ vec3 bank(vec2 uv, float t, float tint) {
     return max(light, vec3(0.0));
 }
 
+float cell(float x) {
+    return fract(x + 0.5) - 0.5;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -177,6 +181,25 @@ void main() {
 
     float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
     col += bank(windowUV, t, 0.15) * transmission;
+    // Carry the tree light along the water instead of drawing over the trunk.
+    float waterline = windowUV.y + 0.73;
+    float chop = densityAt(vec2(windowUV.x * 13.0 + 1.4 * sin(t), waterline * 134.0 + 3.1 * cos(t)));
+    float wake = windowUV.x + (chop - 0.5) * (0.16 + 1.4 * abs(waterline));
+    vec3 pond = pigment(0.14 + 0.17 * chop) * bell(8.0 * wake) * (0.49 + bass + 1.2 * water);
+    pond += pigment(0.36) * bell(4.0 * wake) * ridge(chop) * 2.6;
+    col = mix(0.29 * col + pond, col, smoothstep(-0.071, 0.01, waterline));
+    for (int j = 0; j < 3; j++) {
+        float h = float(j);
+        float side = sign(windowUV.x);
+        float shoot = windowUV.y + 0.92 - 0.16 * h;
+        float sway = (0.13 + 0.052 * h) * sin(2.0 * t + 3.4 * shoot + h + side);
+        float stalk = abs(windowUV.x) - 1.14 - 0.192 * h - shoot * sway + 0.17 * sin(4.0 * shoot + h);
+        float tip = shoot - 0.82 - 0.127 * sin(t + h + side);
+        float leaf = abs(cell(5.1 * shoot - abs(stalk) * 2.4)) - 0.146;
+        float reed = max(tip, min(abs(stalk) - 0.021, max(0.22 * leaf, abs(stalk) - 0.14 + 0.09 * shoot)));
+        col *= mix(0.06, 1.0, smoothstep(-0.014, 0.018, reed));
+        col += pigment(0.23 + 0.08 * h) * bell(156.0 * reed) * (0.12 + 0.55 * water + 0.47 * ridge(cos(4.7 * tip + 2.0 * t)));
+    }
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

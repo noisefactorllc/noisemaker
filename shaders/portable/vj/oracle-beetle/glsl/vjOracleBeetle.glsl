@@ -107,34 +107,22 @@ void main() {
     vec3 forest = mix(pigment(0.364), vec3(0.83, 0.94, 1.0), 0.093);
     vec3 canopy = forest * (0.076 + 0.58 * pollen * pollen);
     canopy += honey * (sunSpot * sunSpot + 1.86 * smoothstep(0.84, 0.97, leafDust)) * (0.117 + pollen);
-    // Swelling leaves overlap in the backlit canopy.
-    for (int leafIndex = 0; leafIndex < 3; leafIndex++) {
-        float rank = float(leafIndex);
-        float bank = 0.071 + 0.058 * rank;
-        float swivel = 0.538 + 0.169 * sin(rank * 4.29 + t) + 0.079 * sin(t + rank);
-        vec2 spray = p + bank * vec2(sin(t + rank), 0.44 * cos(t));
-        spray = cos(swivel) * spray + sin(swivel) * vec2(-spray.y, spray.x);
-        float row = spray.x * (3.7 - 0.61 * rank) + 7.13 * rank + 0.13 * sin(3.74 * spray.y + t + rank);
-        float stalk = cell(row);
-        float variety = sin(floor(row + 0.5) * 13.91 + rank);
-        float grow = (spray.y + 1.34) / (1.69 + 0.79 * variety + 0.34 * cos(2.0 * t + variety));
-        float ear = cell(4.92 * grow - 0.59 * abs(stalk) + 0.19 * variety * sign(stalk));
-        float blade = length(vec2((abs(stalk) - 0.209) * 0.78, ear * 1.53)) - 0.176;
-        float skinD = min(blade, abs(stalk) - 0.021);
-        float skinCover = (1.0 - smoothstep(-0.019, 0.016, skinD)) * (1.0 - smoothstep(0.949, 1.04, grow));
-        float venation = bell(17.5 * cell(34.0 * grow - 3.61 * abs(stalk) - 2.37 * abs(ear)));
-        float glint = ridge(cos(9.73 * stalk + 4.23 * ear - 2.47 * variety + t));
-        vec3 frond = forest * (0.133 + 0.24 * venation + 0.38 * glint + bell(43.2 * ear) * 0.16);
-        frond += honey * bell(48.67 * skinD) * (0.137 + 0.78 * glint);
-        float nectar = length(vec2(stalk, 4.27 * (grow - 0.903)));
-        frond += honey * (0.41 + 1.64 * glint) * bell(9.67 * nectar);
-        float hazeLeaf = 1.0 / (1.0 + 0.28 * rank * rank);
-        frond *= (0.57 + sunSpot) * (0.137 + 0.76 * hazeLeaf);
-        canopy = mix(canopy, frond, 0.83 * skinCover);
-    }
-    float rayLight = bell(3.11 * (p.y - 0.667 - 0.26 * p.x)) * smoothstep(0.268, 0.801, sunSpot);
-    canopy += honey * rayLight * (0.22 + pollen);
+    // A bark fissure opens beneath the copper beetle and exposes pale sap.
+    vec2 barkUV = vec2(8.01 * p.x - 0.89 * p.y + 0.42 * sin(t), 1.97 * p.y + 0.43 * cos(t));
+    float knot = length((p - vec2(1.17 + 0.28 * sin(t), 0.13)) * vec2(1.0, 0.62));
+    float curl = bell(4.1 * knot);
+    float fissure = barkUV.x + 0.377 * sin(barkUV.y * 4.31 - t) + 0.349 * pollen + 3.63 * curl;
+    float bark = cell(fissure);
+    float grain = relief(vec2(barkUV.x * 2.41 + 2.1 * bark, barkUV.y * 2.73));
+    float resin = bell(16.9 * (bark - 0.156)) * smoothstep(0.46, 0.79, grain);
+    float wood = 0.147 + 0.331 * grain + 0.29 * bell(8.31 * bark);
+    canopy *= 0.18;
+    canopy += wood * mix(pigment(0.906), forest, 0.59 * sunSpot) * (0.19 + 0.41 * pollen);
+    canopy += honey * (1.67 * resin + 0.17 * bell(41.42 * (knot - 0.33)));
+    canopy += honey * 0.24 * bell(21.4 * cell(7.61 * knot + 0.24 * grain)) * curl;
+
     col += canopy;
+    col *= 0.58 + 0.33 * smoothstep(0.31, 0.96, length(p));
     float flight = pulse(3.0 * t - 1.83);
     float flutter = sin(16.0 * t + 0.48 * sin(3.0 * t));
     vec2 frame = rot(p - vec2(0.18 * cos(t), 0.073 * sin(3.0 * t)), 0.136 * sin(2.0 * t));
@@ -162,6 +150,11 @@ void main() {
     skin *= 0.72 + 0.49 * chitin;
     skin += honey * (0.13 + 0.76 * gleam + 0.63 * sockets) * (chitin + 0.36);
     skin += forest * bell(21.62 * (shell + 0.153)) * (1.07 + 0.72 * sockets);
+    float hornLight = ridge(cos(7.1 * v.x + 2.0 * v.y + 0.97 * sin(3.0 * t)));
+    float stripes = bell(14.7 * cell(6.8 * v.x - 1.61 * v.y + 0.11 * chitin));
+    skin *= 0.38 + 0.59 * hornLight;
+    skin += forest * (0.23 + 1.21 * hornLight) * stripes;
+    skin += pigment(0.862) * 1.77 * smoothstep(0.68, 0.83, chitin) * (0.21 + 0.94 * hornLight);
     col *= smoothstep(-0.011, 0.0, shell);
     col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
     col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
@@ -178,10 +171,13 @@ void main() {
         float k = float(i) - 1.0;
         vec2 knee = vec2(0.747 + 0.147 * cos(5.0 * t + k * 2.1), 0.433 * k + 0.088 * sin(5.0 * t + k * 2.1));
         float leg = min(segment(q, vec2(0.16, 0.12 * k), knee), segment(q, knee, vec2(0.927 - k * 0.25 + 0.123 * cos(5.0 * t + 2.1 * k), k * 0.673 - 0.084 + 0.13 * sin(5.0 * t + 2.1 * k))));
-        col += (neon(leg, 0.012, 0.084) + neon(length(q - knee), 0.032, 0.23)) * (1.0 - inside);
+        col += (enamel(leg, 0.017, 0.906, 1.17 * k + q.y) + enamel(length(q - knee) - 0.028, 0.013, 0.184, q.y * 17.8)) * (1.0 - inside);
     }
     col += enamel(length((q - vec2(0.0, 0.53)) * vec2(0.82, 1.27)) - 0.251, 0.04, 0.083, t);
     col += neon(cell(v.x * 11.0 + 0.14 * sin(v.y * 7.0)), 0.043, 0.18) * inside * 0.42;
+    vec2 sensor = vec2(0.389 + 0.073 * sin(4.0 * t), 0.867 + 0.031 * cos(5.0 * t));
+    float antenna = segment(q + vec2(0.079 * cos(9.1 * q.y), 0.0), vec2(0.121, 0.644), sensor);
+    col += honey * (1.24 * bell(126.7 * antenna) + 0.861 * bell(33.7 * length(q - sensor)));
     vec2 lens = q - vec2(0.146, 0.589);
     float iris = length(lens) * 1.37;
     float spoke = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));

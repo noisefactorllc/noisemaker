@@ -120,6 +120,10 @@ void main() {
         cliff += sunlit * (0.24 + 0.79 * detail) * bell(71.0 * bankY);
         float frost = abs(cell(bankX * 5.3 + p.y * 0.39));
         float snow = bell(11.73 * (bankY + frost * 0.221));
+        float iceFault = cell(bankX * 13.1 - 1.38 * p.y + 0.16 * detail);
+        float flake = bell(13.1 * iceFault) * smoothstep(0.38, 0.79, detail);
+        cliff *= 0.53 + 0.49 * detail + 0.37 * smoothstep(-0.14, 0.23, iceFault);
+        cliff += sunlit * (0.096 + 0.84 * flake) * bell(7.17 * bankY);
         float crease = smoothstep(0.1, 0.397, frost) * (detail + 0.17);
         cliff += coldSky * (0.63 * snow + 0.291 * crease) + sunlit * (0.171 + 0.39 * snow) * bell(61.42 * bankY);
         col = mix(col, cliff, 1.0 - smoothstep(-0.011, 0.004, bankY));
@@ -153,11 +157,38 @@ void main() {
     float turn = grit(iceID);
     float slab = max(abs(ice.y) - 0.219, max(abs(ice.x) - 0.374, abs(ice.x + ice.y * (turn - 0.7)) - 0.289));
     float level = slab + 0.084 * surface - 0.036;
+    float hairline = abs(ice.x + 0.211 * ice.y - 0.043 * sin(13.2 * ice.y + turn * 31.4)) - 0.007;
     float upper = smoothstep(-0.173, -0.116, ice.y);
     vec3 floe = coldSky * (0.087 + 0.39 * turn + 0.31 * surface) + sunlit * 0.41 * mask;
-    floe = floe * (0.21 + 0.76 * upper) + sunlit * bell(47.0 * level) * (0.181 + 0.53 * mask);
-    float visibility = smoothstep(0.133, 0.52, h) * smoothstep(0.59, 0.87, turn);
+    floe = floe * (0.21 + 0.76 * upper) * (1.0 - 0.54 * bell(68.1 * hairline)) + sunlit * bell(47.0 * level) * (0.181 + 0.53 * mask);
+    float visibility = smoothstep(0.133, 0.52, h) * smoothstep(0.33, 0.79, turn);
     col = mix(col, floe, visibility * (1.0 - smoothstep(-0.017, 0.034, level)));
+    // Pressure ridges break the foreground floes into tilted, translucent facets.
+    for (int bank = 0; bank < 2; bank++) {
+        float layer = float(bank);
+        float travel = (0.341 + layer * 0.171) * sin(t + 0.37 * layer);
+        float slant = p.x + travel + 0.31 * p.y * sign(p.x);
+        float fracture = slant * (3.71 - 1.73 * layer);
+        float face = cell(fracture);
+        float id = floor(fracture + 0.5);
+        float height = 0.37 + 0.37 * sin(4.81 * id + layer);
+        float altitude = p.y + 0.931 + layer * 0.073 - height * smoothstep(0.46, 1.83, abs(p.x));
+        float apex = altitude + 0.146 * face + 0.611 * abs(face + 0.067);
+        float grain = relief(vec2(12.13 * fracture + 9.41 * altitude, 23.15 * altitude));
+        float cut = max(abs(face) - 0.45 + 0.48 * altitude, apex) + 0.029 * (grain - 0.47);
+        float chill = grit(vec2(7.31 * fracture, 28.7 * p.y));
+        float lineUV = face + 0.067 + 0.11 * altitude;
+        float shine = bell(41.21 * lineUV);
+        float cleave = cell(6.41 * altitude - 1.273 * face + 0.217 * grain);
+        float prism = smoothstep(-0.036, 0.061, lineUV) * bell(3.07 * face);
+        vec3 glacier = coldSky * (0.116 + 0.27 * chill + 0.981 * prism) * (0.37 + height);
+        glacier += sunlit * (0.19 + 0.47 * chill) * (shine + 1.41 * bell(97.2 * apex));
+        glacier += pigment(0.589) * 0.77 * bell(44.16 * (cut + 0.036)) * (chill + 0.13);
+        glacier += pigment(0.587) * (0.47 + prism) * (0.42 * bell(17.3 * cleave) + 0.76 * shine) * (chill + grain);
+        glacier += vec3(0.96, 0.91, 1.0) * bell(68.1 * (cut + 0.019)) * (0.11 + 0.66 * grain);
+        col = mix(col, glacier, smoothstep(0.49, 0.84, abs(p.x)) * (1.0 - smoothstep(-0.011, 0.004, cut)));
+    }
+
     col *= 0.73;
 
     // Carry linear light and coverage separately until the final resolve.

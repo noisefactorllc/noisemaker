@@ -49,6 +49,12 @@ vec3 field(vec3 atPoint, float t) {
     cone = min(cone, barb + 0.34 + depth - abs(atPoint.y));
     float wall = 1.7 - abs(atPoint.x) - 0.22 * abs(cell(z));
     float d = min(cone * 0.31, wall);
+    // Opposing banks of side crystals reach toward the aurora.
+    float stepZ = abs(cell(atPoint.z * 0.5));
+    float rib = abs(atPoint.y + 0.33 * sin(TAU * atPoint.z / 4.0));
+    float shelf = 1.059 + 2.11 * rib + 1.42 * stepZ - abs(atPoint.x);
+    float shard = max(0.42 * shelf, max(rib - 0.163, stepZ - 0.167));
+    d = min(d, shard * 0.68);
     float mark = grid.x - grid.y + 0.37 * atPoint.y;
     return vec3(d, mark, 1.0 - smoothstep(0.01, 0.165, cone));
 }
@@ -81,7 +87,7 @@ void main() {
     float fog = exp(-0.258 * travel);
     float north = bell(9.0 * view.y + 0.66 * sin(7.0 * view.x + t));
     col = pigment(0.047) * (0.012 + 0.42 * haze * glow);
-    col += (pigment(-0.174) + vec3(0.21)) * 0.93 * north * (1.0 - fog);
+    col += (pigment(-0.174) + vec3(0.21)) * 0.682 * north * (1.0 - fog);
     if (travel < 11.0 && hit.x < 1.34 * pixel) {
         float coverage = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
@@ -126,6 +132,18 @@ void main() {
         float fracture = ridge(cos(47.0 * mark - 1.6 * cos(14.0 * mark) + TAU * pos.z));
         surface += caustic * material * (0.41 + 1.13 * rim);
         surface += pigment(0.164) * 0.51 * fracture * (1.0 - smoothstep(0.013, 0.028, bevelWidth));
+        float fineZ = pos.z + 0.48 * smoothstep(-0.25, 0.25, pos.y);
+        float fineX = pos.x + 0.36 * smoothstep(-0.25, 0.25, pos.y) + 0.12 * sin(TAU * fineZ / 8.0);
+        vec2 prism = abs(vec2(cell(1.39 * fineX), cell(fineZ)));
+        float bevel = min(abs(prism.x - prism.y), min(prism.x, prism.y));
+        float edgeLight = bell(bevel / (0.008 + 1.41 * bevelWidth)) * 0.008 / (0.008 + 1.41 * bevelWidth);
+        float ribbon = ridge(cos(11.0 * pos.y + 7.3 * pos.x + TAU * pos.z / 4.0 + 2.0 * t));
+        float slab = smoothstep(0.95, 1.29, abs(pos.x));
+        float crystal = 1.0 - smoothstep(0.12, 0.45, abs(pos.y));
+        surface *= 0.796 - 0.12 * slab;
+        surface += (pigment(-0.098) + vec3(0.59)) * edgeLight * (0.41 + 0.73 * ribbon) * material;
+        surface += pigment(0.161) * slab * (0.162 + 0.56 * crystal) * (0.42 + ribbon);
+        surface += vec3(0.62, 0.83, 1.12) * specular * ribbon * 0.68;
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 

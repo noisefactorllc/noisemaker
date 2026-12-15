@@ -112,23 +112,30 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += sunlight * (0.26 + 1.42 * lensLight) * laceLight * smoothstep(0.31, 1.16, p.y);
     col += pigment(0.935) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * p.y);
 
-    // Suspended particles, eroded shelves and backlit coral in receding layers.
-    for (var bankIndex: i32 = 0; bankIndex < 3; bankIndex++) {
-        var z: f32 = f32(bankIndex);
-        var u: f32 = p.x + (0.051 + 0.08 * z) * sin(t + z * 0.17);
-        var edge: f32 = smoothstep(0.31, 1.89, abs(u + 0.15 * cos(z * 5.0)));
-        var height: f32 = relief(vec2f((4.2 + z) * u, 37.1 * z + 8.9));
-        var ledge: f32 = p.y + 0.23 + z * 0.284 - 0.51 * edge + (0.94 * (0.58 - height));
-        var reefUV: vec2f = vec2f(u * (24.0 - 4.0 * z), p.y * 12.0 + 18.7 * z);
-        var gritLight: f32 = relief(reefUV);
-        var outcrop: f32 = ledge + 0.157 * (0.51 - gritLight);
-        var haze: f32 = (0.37 + lensLight * 0.41) / (1.37 + z * z * 2.8);
-        var ridgeLight: f32 = bell(outcrop * 23.0) * (0.14 + gritLight * gritLight);
-        var rocks: vec3f = pigment(0.935) * (0.19 * gritLight * gritLight + haze);
-        rocks += sunlight * (ridgeLight + 0.46 * haze) * (height + lensLight);
-        var polyps: f32 = smoothstep(0.69, 0.83, grit(reefUV * 3.41)) * ridgeLight;
-        rocks += pigment(0.715) * (2.85 + treble) * polyps;
-        col = mix(col, rocks, 1.0 - smoothstep(-0.023, 0.016, outcrop));
+    var reefMask: f32 = 1.0;
+    // Tube coral forms a receding pipe organ. Light rises through each tube.
+    for (var shelf: i32 = 0; shelf < 3; shelf++) {
+        var tier: f32 = f32(shelf);
+        var tube: f32 = p.x * (11.13 - 3.23 * tier) + 0.41 * cos(t + tier) + 0.27 * sin(3.4 * p.y + t);
+        var stalk: f32 = floor(tube + 0.5);
+        var tone: f32 = grit(vec2f(stalk, 17.21 * tier + 2.8));
+        var swale: f32 = 0.271 + 0.178 * tier + 0.137 * cos(0.73 * stalk + tier);
+        var rimY: f32 = (p.y + swale + 0.29 - 0.433 * tone - 0.057 * cos(4.0 * t + 1.47 * stalk)) * (14.17 - tier * 2.77);
+        var rimX: f32 = cell(tube) / (0.63 + tone * 0.31);
+        var aperture: f32 = length(vec2f(rimX, rimY));
+        var coral: f32 = min(aperture, max(abs(rimX) + 0.043 * sin(rimY * 2.71), rimY)) - 0.418;
+        var ripple: f32 = ridge(cos(rimY * 2.07 - 5.0 * t + 3.1 * stalk));
+        var bladders: f32 = grit(vec2f(13.9 * rimX, rimY * 1.49));
+        var light: f32 = (0.37 + 1.81 * ripple) * (0.24 + 0.74 * tone);
+        var shellColor: vec3f = pigment(0.871 - 0.071 * tone) * (0.043 + 0.31 * bladders + 0.41 * bell(12.7 * (rimX + 0.23)));
+        shellColor += sunlight * (0.23 + 0.43 * lensLight) / (0.91 + tier * tier);
+        shellColor *= (0.16 + 0.84 * smoothstep(0.29, 0.41, aperture)) * (0.52 + 0.24 * cos(6.0 * rimX));
+        shellColor += pigment(0.731 + tone * 0.29) * light * (0.84 * bell(21.0 * (aperture - 0.381)) + 0.39 * bell(24.2 * coral));
+        reefMask *= smoothstep(-0.114, 0.037, coral + 0.11 * (2.0 - tier));
+        shellColor += sunlight * bell(18.3 * (aperture - 0.337)) * (0.17 + 0.63 * bladders);
+        col = mix(col, shellColor, 1.0 - smoothstep(-0.05, 0.02, coral));
+        var bubble: f32 = length(vec2f(rimX, cell(0.29 * rimY - 4.0 * t / TAU + tone)));
+        col += sunlight * 0.67 * bell(32.1 * (bubble - 0.081)) * bell(0.86 * rimY) * smoothstep(0.38, 0.71, rimY);
     }
 
     // Stagger the swim and fin beats between depths. Track the stroke down each arm.
@@ -145,7 +152,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var shell: f32 = length(vec2f(v.x * (1.39 + 0.57 * kick), (v.y - 0.133) * (0.96 - 0.16 * kick))) - 0.274;
         var down: f32 = max(0.0, -v.y - 0.079);
         var tint: f32 = 0.071 * cos(1.9 * id) + 0.111 * layer;
-        var fade: f32 = (0.164 + 0.836 * layer) * (1.0 - smoothstep(0.398, 0.499, abs(cell(lane))));
+        var fade: f32 = (0.189 * reefMask * (1.0 - layer) + layer) * (1.0 - smoothstep(0.398, 0.499, abs(cell(lane))));
         var skin: vec3f = pigment(tint) * (0.21 + 0.91 * ridge(cos(v.x * 19.0 + 3.0 * sin(v.y * 7.0 + cycle))));
         skin += pigment(tint - 0.22) * bell(v.x * 21.0) * pulse(v.y * 36.0 - cycle);
         // A wave of chromatophores fans away from each glowing organ.
@@ -159,6 +166,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += neon(shell, 0.009, tint) * fade;
         var fin: f32 = segment(vec2f(abs(v.x), v.y), vec2f(0.079, 0.313), vec2f(0.161 + 0.104 * kick + 0.06 * bass, 0.082 + 0.122 * sin(cycle)));
         col += enamel(fin, 0.022 + 0.018 * bass, tint + 0.12, cycle) * fade;
+        var web: f32 = max(abs(v.x) - 0.261 - 0.037 * sin(13.41 * v.y + cycle), abs(v.y - 0.194) - 0.137);
+        var feather: f32 = cell(16.37 * v.y + 5.07 * abs(v.x) + 0.34 * cos(cycle + 6.0 * v.y));
+        col += fade * sunlight * smoothstep(0.01, 0.059, shell) * bell(8.1 * feather) * (1.0 - smoothstep(-0.047, 0.004, web));
         var whip: f32 = v.x + (0.143 + 0.09 * mid) * down * cos(7.0 * down - cycle);
         for (var j: i32 = 0; j < 3; j++) {
             var k: f32 = f32(j);
@@ -173,7 +183,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Close sea fans sway across the drifting edge of the reef.
     var fanUV: f32 = p.x + 0.33 * sin(t) + 0.089 * sin(p.y * 6.6 - 2.0 * t);
-    var fanEdge: f32 = smoothstep(0.81, 1.86, abs(p.x));
+    var fanEdge: f32 = smoothstep(1.29, 2.04, abs(p.x));
     for (var fanIndex: i32 = 0; fanIndex < 2; fanIndex++) {
         var zFan: f32 = f32(fanIndex);
         var fanGrid: f32 = fanUV * (4.16 + zFan * 3.1) + 0.08 * sin(5.0 * p.y + 3.0 * t + zFan * 3.2);

@@ -18,6 +18,10 @@ vec2 rot(vec2 v, float a) {
     return cos(a) * v + sin(a) * vec2(-v.y, v.x);
 }
 
+float angleOf(vec2 v) {
+    return atan(v.y, v.x + 0.000001);
+}
+
 float cell(float x) {
     return fract(x + 0.5) - 0.5;
 }
@@ -58,7 +62,19 @@ void main() {
     vec2 eye = rot(p, 0.156 * sin(2.0 * t) + 0.114 * mid);
     float cloud = sin(3.7 * eye.x + t) + cos(4.0 * eye.y - 2.0 * t) + 0.56 * sin(6.6 * eye.y + 3.2 * eye.x);
     col = pigment(0.145) * (0.072 + 0.126 * pulse(cloud * 2.0 + t));
-    col += pigment(-0.054) * (0.18 + 0.136 * sin(cloud)) * bell(1.63 * length(eye));
+    col += pigment(-0.054) * (0.18 + 0.082 * sin(cloud)) * bell(1.63 * length(eye));
+    // Receding chains of cells give the discharges a volume to travel through.
+    for (int j = 0; j < 4; j++) {
+        float row = float(j);
+        vec2 remote = rot(eye, 0.221 * sin(t + row)) + vec2(0.076 * row * sin(t), 0.13 * sin(3.0 * eye.x - t + row));
+        vec2 lanes = remote * vec2(2.0 + 0.74 * row, 2.9 + row) + vec2(0.48 * row, 0.56 * cos(t + row));
+        vec2 indexCell = floor(lanes);
+        float pulseCell = pulse(dot(indexCell, vec2(7.43, 2.387)) - 3.0 * t);
+        vec2 site = fract(lanes) - vec2(0.5) + 0.116 * cos(indexCell.yx * 3.16 + vec2(t));
+        float membraneD = length(site) - 0.149 - 0.082 * pulseCell;
+        float thorn = ridge(cos(9.0 * angleOf(site) + 2.0 * t));
+        col += pigment(0.181 - 0.031 * row) * (0.056 + 0.117 * thorn) * bell(26.0 * membraneD) * pulseCell;
+    }
     for (int i = 0; i < 3; i++) {
         float k = float(i);
         float z = 0.5 * k;
@@ -90,6 +106,14 @@ void main() {
         float radial = node / pulseRadius;
         float core = bell(2.3 * radial);
         float membrane = radial - 1.0 + 0.124 * cos(26.0 * x - 2.0 * t);
+        float polar = angleOf(vec2(x, y));
+        float tentacle = abs(sin(polar * 8.0 + 1.37 * sin(9.0 * node + bend))) * node;
+        float halo = bell(7.34 * (node - 0.17));
+        float tipNode = length(vec2(node - 0.244 - 0.057 * sin(3.0 * polar + bend), 0.274 * sin(8.0 * polar + 1.37 * sin(9.0 * node + bend))));
+        light += neon(tentacle, 0.017, 0.12) * (0.13 + 0.35 * voltage) * halo;
+        light += (pigment(-0.327) + vec3(0.37)) * (0.64 + voltage) * bell(39.0 * tipNode);
+        float bundle = branch - 0.037 - 0.011 * sin(42.0 * x + 3.0 * t);
+        light += neon(bundle, 0.003, -0.081) * (0.18 + 0.27 * charge);
         light *= smoothstep(0.37, 1.18, radial);
         light += pigment(-0.076) * (0.93 + voltage) * bell(radial);
         light += neon(membrane, 0.046, 0.213) * (0.41 + 0.54 * voltage);

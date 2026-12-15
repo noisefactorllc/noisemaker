@@ -117,10 +117,37 @@ vec3 nebula(vec2 uv, float t, float tint) {
     return light;
 }
 
+// Layered glass cells, each with a nucleus and a thin reflected membrane.
+vec3 vesicles(vec3 sky, vec2 uv, float t, float tint) {
+    vec3 result = sky;
+    for (int j = 0; j < 3; j++) {
+        float z = float(j);
+        vec2 grid = uv * (4.1 - 1.18 * z) + vec2(0.43 * sin(t + z), -(3.0 - z) * t / TAU);
+        vec2 id = vec2(floor(grid.x), floor(fract(grid.y / (3.0 - z)) * (3.0 - z) + 0.0001));
+        float angle = TAU * seedAt(id + vec2(z, 4.0));
+        float growth = seedAt(id + vec2(z, 13.0));
+        vec2 drift = vec2(cos(t + angle), sin(2.0 * t + angle));
+        vec2 local = fract(grid) - vec2(0.5) + 0.127 * drift;
+        float radius = 0.067 + 0.26 * growth * growth;
+        float r = length(local) / radius;
+        float body = sqrt(max(0.0, 1.0 - r * r));
+        float edge = bell((r - 0.92) * 13.0);
+        float fleck = bell(5.4 * length(local / radius - vec2(0.31, 0.47)));
+        float core = bell(6.7 * length(local / radius - 0.38 * drift));
+        float spin = ridge(cos(angle + 2.0 * t));
+        float transmission = 1.0 - 0.66 * body;
+        vec3 bead = pigment(tint + 0.16 * growth) * (0.43 * edge + 1.87 * core) * (0.23 + spin);
+        bead += vec3(0.54 * fleck + 0.23 * edge * fleck);
+        result = mix(result, transmission * result + bead, smoothstep(0.26, 0.69, growth) * (1.0 - smoothstep(1.0, 1.107, r)));
+    }
+    return result;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
     p *= 1.13;
 
@@ -159,6 +186,12 @@ void main() {
     col += pigment(0.092) * 0.54 * bell(5.0 * (length(p) - 0.62));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
     col = 0.79 * col + 1.04 * nebula(rot(windowUV, 2.35), t, 0.19);
+    vec2 serum = vista * 2.17 + vec2(0.19 * cos(t), 0.33 * sin(t));
+    float capillary = sin(serum.x * 4.46 + 2.3 * sin(serum.y + t) + 9.21 * vaporAt(serum));
+    float cells = cos(serum.y * 3.28 + 4.02 * sin(serum.x - t) + 4.38 * densityAt(serum * 5.15));
+    float membrane = abs(capillary - cells);
+    col = 0.57 * col + pigment(0.59) * (0.081 + 0.17 * bell(6.5 * membrane) + 0.29 * bell(64.0 * membrane));
+    col = vesicles(col, vista + vec2(0.16 * cos(t), 0.0), t, -0.13);
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -206,8 +239,12 @@ void main() {
         col += vec3(0.56 * jewel * line) * (1.0 - shell);
         col *= 1.0 - 0.41 * shell * (1.0 - rim);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        float tissue = sin(19.0 * pos.x + 11.0 * sin(4.0 * pos.y + t) + 17.0 * pos.z);
+        col += pigment(0.04) * (0.212 + rim) * bell(7.8 * tissue);
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col = vesicles(col, vista * 0.43, -t, 0.54);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

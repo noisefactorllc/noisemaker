@@ -68,6 +68,16 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col *= 1.0 - 0.58 * smoothstep(0.03, 0.17, delay - luma) * support;
     col += pigment(0.49) * 0.71 * smoothstep(0.04, 0.32, luma - delay) * support;
 
+    var press: vec2f = vec2f(dot(p, drift), dot(p, vec2f(-drift.y, drift.x)));
+    var etch: f32 = 19.0 * (press.x + 0.39 * press.y) + 0.34 * plate;
+    var lines: f32 = cos(TAU * etch);
+    var halftone: f32 = smoothstep(0.53, 0.94, lines * cos(press.y * TAU * 22.0));
+    var darkInk: f32 = 1.0 - smoothstep(0.17, 0.59, luma);
+    var registration: f32 = max(0.0, tone - delay) * support;
+    col *= 1.0 - darkInk * (0.24 + 0.56 * halftone);
+    col += pigment(0.085) * registration * (0.14 + 1.19 * halftone) * (0.29 + 0.67 * treble);
+    col += pigment(0.19) * bell(56.0 * (boundary - 0.039)) * (0.066 + 0.27 * lines * lines);
+
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);
 }

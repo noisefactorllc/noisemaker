@@ -79,6 +79,27 @@ fn gallery(uv: vec2f, t: f32, tint: f32, corners: f32) -> vec3f {
     return plate * gate;
 }
 
+fn densityAt(p: vec2f) -> f32 {
+    var a: vec2f = floor(p);
+    var uv: vec2f = fract(p);
+    var u: vec2f = uv * uv * (vec2f(3.0) - 2.0 * uv);
+    var b: f32 = mix(seedAt(a), seedAt(a + vec2f(1.0, 0.0)), u.x);
+    var c: f32 = mix(seedAt(a + vec2f(0.0, 1.0)), seedAt(a + vec2f(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+fn vaporAt(p: vec2f) -> f32 {
+    var q: vec2f = p;
+    var density: f32 = 0.0;
+    var scale: f32 = 0.53;
+    for (var j: i32 = 0; j < 5; j++) {
+        density += scale * densityAt(q);
+        q = vec2f(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2f(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -108,13 +129,30 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var returnPath: f32 = d + 0.098 + 0.024 * sin(5.0 * q.x - light);
         glass += (0.2 + 1.4 * ridge(cos(12.0 * q.x - 8.0 * t + q.y * 5.0))) * neon(returnPath, 0.011, 0.26 + 0.14 * smoothstep(-0.19, 0.19, q.y));
         glass += pigment(0.22 + 0.12 * sin(q.x)) * 0.65 * bell(d * 13.0);
+        var bearing: vec2f = vec2f(abs(q.x) - 0.721, q.y);
+        var teeth: f32 = 0.5 + 0.5 * cos(31.0 * atan2(bearing.y, bearing.x + 0.00001) + 5.0 * t);
+        var stanchion: f32 = max(abs(d - 0.167) - 0.057, 0.137 * (0.42 - teeth));
+        var flange: f32 = abs(d + 0.182) - 0.033;
+        var belt: f32 = abs(d - 0.021) - 0.052;
+        var link: f32 = max(belt, 0.15 * (0.56 - teeth));
+        glass *= (0.48 + 0.33 * teeth) * smoothstep(-0.02, 0.033, belt);
+        glass += pigment(0.087 + 0.19 * z) * bell(194.0 * link) * (0.59 + 1.42 * chase);
+        glass += (pigment(0.23) + vec3f(0.23)) * bell(73.0 * (belt - 0.047)) * (0.19 + chase) * teeth;
+        glass += pigment(0.273) * bell(89.0 * stanchion) * (0.45 + 0.96 * chase);
+        glass += pigment(-0.057) * bell(86.0 * flange) * (0.52 + teeth);
         var housing: f32 = 1.0 - smoothstep(0.095, 0.13, abs(d));
-        col *= 1.0 - 0.94 * housing * gate;
+        col *= 1.0 - 0.94 * max(housing, 1.0 - smoothstep(0.0, 0.02, min(stanchion, flange))) * gate;
         col += gate * (1.18 - 1.04 * z) * glass;
     }
 
     var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
     col += gallery(rot(windowUV, 0.35), t, 0.49, 5.0) * transmission;
+
+    var flux: vec2f = windowUV * 4.01 + vec2f(sin(t),cos(2.0 * t));
+    var filings: f32 = vaporAt(flux);
+    var iron: f32 = ridge(cos(51.0 * filings + 4.0 * t + 17.0 * windowUV.y));
+    col *= 0.52 + 0.69 * filings;
+    col += pigment(0.32) * iron * transmission * 0.066;
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

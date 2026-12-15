@@ -59,6 +59,25 @@ void main() {
     float ray = bell(4.2 * (eye.y - 0.31 * sin(2.2 * eye.x - 2.0 * t)));
     col = pigment(-0.114) * (0.041 + 0.272 * ray);
     col += pigment(0.482) * 0.145 * bell(2.3 * length(p + vec2(0.58, 0.0)));
+    // A distant sun and terraces show through the parted cloth.
+    vec2 sunCenter = vec2(0.269 * cos(t), 0.151 + 0.082 * sin(2.0 * t));
+    vec2 sky = eye - sunCenter;
+    float sun = length(sky) - 0.274;
+    float dustBand = cos(62.0 * sky.y + 0.71 * sin(4.8 * p.x + 2.0 * t));
+    vec3 gold = pigment(0.047) + vec3(0.36, 0.208, 0.056);
+    col += gold * (0.23 + 0.47 * bell(2.1 * sky.y)) * (0.84 + 0.092 * dustBand);
+    col += (gold + vec3(0.85)) * (1.0 - smoothstep(-0.005, 0.006, sun));
+    col += gold * 0.51 * bell(6.1 * sun);
+    for (int j = 0; j < 4; j++) {
+        float row = float(j);
+        float drift = 2.1 * p.x + 0.11 * row * cos(2.0 * t);
+        float ridgeTop = -0.063 - 0.136 * row + 0.121 * sin(1.43 * drift + row) + 0.035 * cos(6.4 * drift + 2.94 * row);
+        float slope = p.y - ridgeTop;
+        float ripple = ridge(cos(76.0 * slope + 1.3 * sin(4.0 * drift)));
+        vec3 dune = pigment(0.011 - 0.021 * row) * (0.38 - 0.089 * row + 0.082 * ripple);
+        col = mix(dune, col, smoothstep(-0.014, 0.018, slope));
+        col += gold * 0.176 * bell(37.0 * slope);
+    }
     for (int i = 0; i < 5; i++) {
         float k = float(i);
         float side = cos(k * TAU * 0.5);
@@ -67,9 +86,10 @@ void main() {
         vec2 q = rot(eye, 0.21 * sin(clock) + 0.17 * mid * side);
         float x = q.x * (1.13 - 0.39 * z) + 0.33 * cos(clock - 0.4 * q.y);
         float pinch = bell(1.91 * (x - 0.61 * cos(2.0 * t - z)));
-        float width = 0.51 - 0.288 * pinch + 0.133 * bass + 0.058 * sin(4.2 * x + clock);
+        float width = 0.338 - 0.14 * pinch + 0.133 * bass + 0.058 * sin(4.2 * x + clock);
         float arc = (0.138 + 0.29 * z) * sin(2.37 * x + clock) + 0.078 * cos(5.0 * x - 3.0 * t);
-        float y = (q.y - arc + side * z * 0.9) / width;
+        float parting = 0.43 * bell(1.34 * (x - sunCenter.x));
+        float y = (q.y - arc + side * (0.408 + 0.49 * z + parting)) / width;
         float d = abs(y) - 1.0;
         float pleat = 6.6 * y + 0.94 * sin(x * 2.77 - 3.0 * t + k) + 0.37 * cos(5.0 * y + clock);
         float trough = pulse(pleat);
@@ -84,6 +104,10 @@ void main() {
         silk *= 0.39 + 0.22 * yarn + 0.51 * foldLight;
         silk += (pigment(0.056) + vec3(0.38, 0.27, 0.16)) * sheen * (0.24 + 0.91 * shuttle);
         silk += vec3(0.72, 0.82, 0.91) * edge * (0.32 + (0.81 + treble) * stitch);
+        float motif = abs(cell(2.6 * x)) + abs(abs(y) - 0.62) * 0.69;
+        float embroidery = bell((motif - 0.227) * 57.0) + 0.48 * bell((motif - 0.143) * 43.0);
+        silk += gold * embroidery * (0.29 + 0.41 * foldLight);
+        silk *= 0.78 + 0.19 * z;
         float cover = 1.0 - smoothstep(-0.012, 0.012, d);
         col *= 0.38 + 0.62 * smoothstep(0.0, 0.25, d);
         col = mix(col, silk * (0.62 + 0.38 * z), cover);

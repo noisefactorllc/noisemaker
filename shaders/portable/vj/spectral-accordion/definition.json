@@ -176,5 +176,5 @@
             "blend": false
         }
     },
-    "defaultProgram": "search user, synth\n\nnoise(scaleX: 98, scaleY: 89, octaves: 3, speed: 0, seed: 19, colorMode: hsv, hueRotation: 49, hueRange: 18)\n    .vjSpectralAccordion(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"
+    "defaultProgram": "search user, synth\n\nnoise(scaleX: 93, scaleY: 93, octaves: 2, type: sine, ridges: true, speed: 0, seed: 19, colorMode: oklab, hueRotation: 49)\n    .vjSpectralAccordion(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"
 }

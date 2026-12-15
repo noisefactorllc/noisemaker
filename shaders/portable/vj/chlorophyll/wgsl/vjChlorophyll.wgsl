@@ -56,6 +56,17 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var back: f32 = bell(1.72 * length(p - light));
     col = pigment(0.192) * (0.064 + 0.17 * back);
     col += pigment(-0.046) * back * (0.24 + 0.27 * pulse(4.74 * p.x - 1.8 * p.y + t));
+    // Out-of-focus seed heads behind the sunlit canopy.
+    for (var j: i32 = 0; j < 5; j++) {
+        var row: f32 = f32(j);
+        var xRear: f32 = p.x - 0.79 * (row - 2.0) + 0.16 * cos(3.22 * p.y + t + row);
+        var sprig: f32 = abs(xRear) - 0.107 * sin(8.0 * p.y - row);
+        var bud: f32 = cell(4.1 * p.y + 0.163 * row);
+        var tuft: f32 = bell(6.47 * length(vec2f(5.5 * sprig, 1.4 * bud)));
+        col += pigment(-0.077) * (0.21 * bell(xRear * 27.0) + 0.37 * tuft);
+    }
+    var flare: f32 = bell(8.0 * length(p - light));
+    col += (pigment(-0.147) + vec3f(0.5)) * flare * 1.47;
     for (var i: i32 = 0; i < 3; i++) {
         var k: f32 = f32(i);
         var z: f32 = 0.5 * k;
@@ -87,6 +98,23 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         leaf *= 0.42 + 0.58 * smoothstep(0.049, 0.076, bead);
         leaf += vec3f(0.47, 0.69, 0.58) * bell(167.0 * (bead - 0.051));
         leaf += vec3f(1.79 * bell(76.0 * length(bubble - vec2f(-0.015, 0.023))));
+        var network: f32 = abs(cell(stem * 2.0)) + abs(cell(y * 13.0 + x));
+        var sapCell: f32 = bell((network - 0.38) * 21.0);
+        leaf *= 0.68 + 0.23 * z + 0.16 * sapCell;
+        leaf += pigment(0.016) * sapCell * 0.21 * link;
+        for (var j: i32 = 0; j < 5; j++) {
+            var id: f32 = f32(j);
+            var dropX: f32 = x + 0.496 - 0.244 * id;
+            var dropY: f32 = y - 0.183 * cos(id * 2.16 + 0.42 * sin(sway));
+            var dropSize: f32 = 0.026 + 0.015 * cos(id * 4.21);
+            var drop: vec2f = vec2f(dropX * 1.31, dropY) / dropSize;
+            var dome: f32 = length(drop);
+            var glint: f32 = bell(4.16 * length(drop + vec2f(0.38, -0.42)));
+            var refracted: f32 = bell(3.0 * length(drop - vec2f(0.28, -0.331)));
+            var sphere: vec3f = 0.29 * leaf + vec3f(1.62 * glint) + pigment(-0.112) * refracted;
+            leaf = mix(sphere, leaf, smoothstep(0.91, 1.08, dome));
+            leaf += vec3f(0.18, 0.44, 0.27) * bell(9.0 * (dome - 1.0));
+        }
         var mask: f32 = 1.0 - smoothstep(-0.009, 0.009, blade);
         col = mix(col, leaf * (0.39 + 0.71 * z), mask);
         col += neon(blade, 0.004, -0.067) * (0.073 + 0.26 * back);

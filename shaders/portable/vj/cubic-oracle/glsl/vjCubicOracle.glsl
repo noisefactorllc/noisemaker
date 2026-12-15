@@ -65,34 +65,59 @@ float seedAt(vec2 id) {
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-// Recessed wall panels, grilles, and travelling lights at successive depths.
-vec3 gallery(vec2 uv, float t, float tint, float corners) {
-    vec2 ray = rot(uv, 0.19 * sin(t));
-    float a = atan(ray.y, ray.x + 0.000001);
-    float sector = TAU / corners;
-    float local = fract(a / sector + 0.5) - 0.5;
-    float span = max(0.045, length(ray) * cos(sector * local));
-    float travel = 2.6 / span + 0.77 * sin(t);
-    vec2 panel = vec2((local + floor(a / sector + 0.5)) * 5.0, travel);
-    vec2 id = floor(panel);
-    id.x = fract(id.x / (5.0 * corners)) * (5.0 * corners);
-    float depth = seedAt(floor(id + vec2(0.1)));
-    vec2 seam = abs(fract(panel) - vec2(0.5));
-    float gap = max(seam.x, seam.y);
-    float light = ridge(cos(2.0 * travel - 5.0 * t));
-    float gate = smoothstep(0.24, 0.84, span);
-    float groove = bell(71.0 * (gap - 0.435));
-    float slit = bell(131.0 * (seam.x - 0.33)) * step(0.68, depth);
-    vec3 plate = pigment(tint + 0.27 * depth) * (0.046 + 0.28 * depth * depth) * (1.0 - smoothstep(0.43, 0.5, gap));
-    plate += pigment(tint + 0.39) * (0.054 + 0.42 * light) * groove;
-    plate += (pigment(tint + 0.17) + vec3(0.31)) * (0.21 + 1.84 * light) * slit;
-    return plate * gate;
+// A broken skyline, recessed floors and scattered windows.
+vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float size) {
+    vec3 scene = sky;
+    for (int k = 0; k < 3; k++) {
+        float depth = float(k);
+        float x = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
+        float id = floor(x);
+        float r = seedAt(vec2(id, depth + 37.0));
+        float q = seedAt(vec2(id, depth + 65.0));
+        float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
+        float y = view.y + 0.135 * depth + 0.028 * q;
+        float u = fract(x) - 0.5;
+        float edge = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
+        float tower = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
+        float shape = min(edge, tower);
+        vec2 cells = vec2(x * 5.0, y * (33.0 - 6.0 * depth));
+        vec2 slot = abs(fract(cells) - vec2(0.5));
+        float windows = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
+        float sideLit = smoothstep(0.08, 0.113, u);
+        vec3 stone = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
+        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
+        float beacon = bell(73.0 * length(vec2((u + 0.138) / columns, y - h - 0.129 * q)));
+        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
+        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+    }
+    return scene;
+}
+
+// Fractures in the obsidian pavement catch glancing light from above.
+vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
+    float z = 1.0 / (max(-uv.y, 0.0) + 0.17);
+    vec2 p = vec2(uv.x * z + 0.61 * sin(t), 1.52 * z + 0.45 * cos(2.0 * t));
+    vec2 id = floor(p);
+    float v = seedAt(id);
+    vec2 gap = fract(p) - vec2(0.5);
+    float cut = abs(gap.y - (v * 1.36 - 0.68) * gap.x - 0.17 * v);
+    float d = min(0.5 - max(abs(gap.x), abs(gap.y)), cut);
+    float aa = max(0.013, 1.32 * z * z / (resolution.y * zoom));
+    float groove = bell(d / aa) * min(1.0, 0.037 / aa);
+    float spec = bell(4.3 * (uv.x - lamp + 0.28 * (v - 0.5)));
+    float wave = ridge(cos(3.56 * length(p) - 5.0 * t));
+    float shine = 0.04 + 0.47 * spec + 0.37 * wave;
+    vec3 glass = pigment(tint - 0.162 + 0.12 * v) * (0.035 + 0.4 * spec + 0.18 * v * v);
+    glass += pigment(tint) * (0.28 + 2.01 * shine) * groove;
+    glass += (vec3(0.18) + pigment(tint + 0.09)) * shine * bell(47.0 * (d - 0.056));
+    return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
 }
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
 
     vec2 drift = vec2(0.34 * sin(2.0 * t), 0.04 * cos(3.0 * t));
@@ -130,7 +155,18 @@ void main() {
     col = pigment(0.43) * (0.087 + 0.48 * pulse + 0.27 * rails);
     col += pigment(0.23) * (0.09 + 0.86 * glow) * (pulse * rails + bell(2.8 * edge));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    col = 0.79 * col + 1.04 * gallery(rot(windowUV, 0.0), t, -0.24, 4.0);
+    // A tilted city block rotates inside a sunlit freight bay.
+    vec2 yard = vista + vec2(0.18 * sin(t), 0.357);
+    float smog = sin(28.0 * yard.y + 1.54 * sin(4.68 * yard.x + t));
+    float sun = length(yard - vec2(-0.81 + 0.21 * sin(t), 0.689));
+    vec3 factory = pigment(-0.171) * (0.39 + 0.14 * smog + 1.78 * bell(2.4 * sun));
+    factory += vec3(1.61, 0.86, 0.31) * (1.0 - smoothstep(0.187, 0.193, sun));
+    factory = district(factory, yard, t, -0.196, 14.0, 1.04);
+    factory = tessellate(factory, vista + vec2(0.0, 0.407), t, -0.079, drift.x);
+    col = 0.18 * col + factory;
+    float cubeShadow = length(vec2(vista.x - drift.x, 4.87 * (vista.y + 0.842)));
+    col *= 1.0 - 0.81 * bell(1.41 * cubeShadow);
+    col += pigment(-0.194) * (0.13 + 0.41 * ridge(cos(3.0 * t))) * bell(16.7 * (cubeShadow - 0.64));
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -181,8 +217,19 @@ void main() {
         col *= 1.0 - 0.61 * tracery;
         col += pigment(0.621) * (0.15 + 2.6 * blink) * (0.43 * tracery + port);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        col *= 0.48 + 0.47 * blink;
+        col += pigment(-0.178) * (0.84 * tracery + 0.56 * port) * (0.58 + diffuse);
         col = mix(haze, col * 0.72, coverage);
     }
+
+    vec2 buttress = abs(vista + vec2(0.141 * cos(t), 0.0));
+    float girder = abs(buttress.x + 0.27 * vista.y - 1.571) - 0.074;
+    float strut = max(girder, abs(fract(4.2 * vista.y) - 0.5) - 0.47);
+    float rivet = bell(115.0 * length(vec2(girder + 0.031, 0.237 * (fract(4.2 * vista.y) - 0.5))));
+    float guide = bell(174.0 * (girder + 0.017));
+    vec3 iron = pigment(-0.133) * (0.026 + 0.43 * bell(112.0 * strut));
+    iron += pigment(-0.141) * ((0.51 + 1.43 * ridge(cos(12.0 * vista.y + t * 3.0))) * rivet + 0.28 * guide);
+    col = mix(col, iron, 1.0 - smoothstep(-0.003, 0.004, strut));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

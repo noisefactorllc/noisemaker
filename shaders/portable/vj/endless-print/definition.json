@@ -176,5 +176,5 @@
             "blend": false
         }
     },
-    "defaultProgram": "search user, synth\n\nnoise(scaleX: 96, scaleY: 84, octaves: 3, speed: 0, seed: 43, colorMode: hsv, hueRotation: 113, hueRange: 18)\n    .vjEndlessPrint(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"
+    "defaultProgram": "search user, synth\n\nnoise(scaleX: 94, scaleY: 95, octaves: 4, ridges: true, speed: 0, seed: 43, colorMode: oklab, hueRotation: 113)\n    .vjEndlessPrint(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"
 }

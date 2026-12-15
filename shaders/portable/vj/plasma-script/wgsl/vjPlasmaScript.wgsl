@@ -16,6 +16,10 @@ fn rot(v: vec2f, a: f32) -> vec2f {
     return cos(a) * v + sin(a) * vec2f(-v.y, v.x);
 }
 
+fn angleOf(v: vec2f) -> f32 {
+    return atan2(v.y, v.x + 0.000001);
+}
+
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
@@ -72,6 +76,30 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var plate: f32 = cell(1.86 * wave);
     col = pigment(0.061 + 0.14 * film) * (0.037 + 0.14 * film + 0.14 * bell(16.0 * plate));
     col += pigment(-0.127) * 0.16 * ridge(cos(1.4 * q.x - 2.1 * q.y + t));
+    // The lit stylus leaves its mark above an engraved ceremonial plate.
+    var table: vec2f = eye + vec2f(0.187 * sin(2.0 * t), 0.086 * cos(t));
+    var a: f32 = angleOf(table) + t;
+    var radius: f32 = length(table);
+    var lip: f32 = abs(radius - 0.771) - 0.073;
+    var tick: f32 = abs(cell(48.0 * a / TAU)) * 0.097;
+    var sigil: f32 = max(tick - 0.011, abs(radius - 0.771) - 0.035 - 0.014 * cos(12.0 * a));
+    var etched: f32 = abs(radius - 0.549 - 0.081 * cos(9.0 * a - 8.0 * t));
+    var back: f32 = 0.38 + 0.55 * pulse(3.0 * a - 4.0 * t);
+    var metal: f32 = 0.135 + 0.28 * pulse(38.0 * radius + 0.43 * sin(4.0 * a));
+    col += pigment(0.135) * metal * (1.0 - smoothstep(0.82, 0.844, radius)) * 0.58;
+    col += enamel(lip, 0.009, 0.459, 4.0 * a) * back * 0.43;
+    col += neon(sigil, 0.004, 0.473) * back * 0.32;
+    col += neon(etched, 0.003, -0.081) * back * 0.29;
+    for (var j: i32 = 0; j < 4; j++) {
+        var colNo: f32 = f32(j);
+        var x: f32 = abs(eye.x + 0.12 * cos(t + colNo)) - 0.99 - 0.208 * colNo - eye.y * 0.18;
+        var groove: f32 = abs(x) - 0.074;
+        var cut: f32 = cell(5.2 * eye.y + 0.33 * colNo + 0.46 * cos(t + colNo));
+        var gate: f32 = 1.0 - smoothstep(-0.007, 0.007, max(groove, abs(cut) - 0.426));
+        var brass: vec3f = pigment(0.157) * (0.057 + 0.23 * ridge(cos(43.0 * x + t)));
+        brass += pigment(0.445) * 0.31 * bell(15.0 * cut);
+        col = mix(col, brass, gate);
+    }
     var prev: vec3f = textureLoad(pathTex, vec2i(0, 0), 0).xyz;
     var best: f32 = 8.0;
     var along: f32 = 0.0;
@@ -100,6 +128,24 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         }
         prev = next;
     }
+    // Refine just the closest span to avoid faceted turns in the broad strokes.
+    var sampleArc: f32 = along * (80.0 / TAU);
+    var idx: i32 = i32(clamp(floor(sampleArc), 0.0, 79.0));
+    var knotA: vec2f = textureLoad(pathTex, vec2i((idx + 79) % 80, 0), 0).xy;
+    var knotB: vec2f = textureLoad(pathTex, vec2i(idx, 0), 0).xy;
+    var knotC: vec2f = textureLoad(pathTex, vec2i(idx + 1, 0), 0).xy;
+    var knotD: vec2f = textureLoad(pathTex, vec2i((idx + 2) % 80, 0), 0).xy;
+    var firstTerm: vec2f = 0.5 * (knotC - knotA);
+    var quadratic: vec2f = knotA - 2.5 * knotB + 2.0 * knotC - 0.5 * knotD;
+    var cubic: vec2f = 0.5 * (knotD - knotA) + 1.5 * (knotB - knotC);
+    var u: f32 = sampleArc - f32(idx);
+    var curve: vec2f = knotB + u * (firstTerm + u * (quadratic + u * cubic));
+    var tangent: vec2f = firstTerm + u * (2.0 * quadratic + 3.0 * u * cubic);
+    u = clamp(u + dot(q - curve, tangent) / max(0.00001, dot(tangent, tangent)), 0.0, 1.0);
+    curve = knotB + u * (firstTerm + u * (quadratic + u * cubic));
+    ink = length(q - curve);
+    along = TAU * (f32(idx) + u) / 80.0;
+    width = 0.014 + 0.046 * pulse(4.0 * along - 3.0 * t) + 0.013 * bass;
     var pen: f32 = ridge(cos(along - 3.0 * t));
     var light: f32 = 7.0 * along - 5.0 * t;
     var head: f32 = ridge(cos(light));
@@ -109,8 +155,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col *= 0.29 + 0.71 * smoothstep(0.0, 0.078, flank);
     var body: vec3f = pigment(tint) * (0.29 + 0.68 * head + 0.47 * pen);
     body += pigment(tint - 0.141) * bell(2.7 * (ink / width - 0.44)) * 0.77;
+    var tip: f32 = ridge(cos(3.0 * along - 9.0 * t)) * pen;
+    body += (vec3f(0.7) + pigment(0.452)) * 1.43 * tip * bell(1.42 * ink / width);
     col += body * mask * (0.78 + 0.41 * lift);
-    col += enamel(flank, 0.006, tint, light) * 0.49;
+    col += enamel(flank, 0.006, tint, light) * 0.39;
+    col += vec3f(0.72, 0.63, 0.74) * bell(7.1 * (ink / width - 0.64)) * (0.27 + 0.34 * head);
     col += neon(ink, 0.005 + 0.003 * treble, 0.506) * (0.38 + 0.57 * pen + 0.28 * head);
     col += neon(flank - 0.039, 0.003, -0.138) * (0.11 + 0.41 * head);
     col += (pigment(0.481) + vec3f(0.43)) * pen * pen * bell(ink * 17.0);

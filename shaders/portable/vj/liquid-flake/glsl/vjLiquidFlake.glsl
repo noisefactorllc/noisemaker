@@ -136,6 +136,23 @@ vec3 nebula(vec2 uv, float t, float tint) {
     return light;
 }
 
+// A spherical surface with a moving band of reflected light and a dark limb.
+vec3 pearlLight(vec2 st, float tint, float t) {
+    float r2 = dot(st, st);
+    float z = sqrt(max(0.0, 1.0 - r2));
+    vec3 n = vec3(st, z);
+    vec3 lamp = normalize(vec3(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    float incidence = max(dot(n, lamp), 0.0);
+    vec3 reflected = 2.0 * z * n - vec3(0.0, 0.0, 1.0);
+    float band = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    float spec = max(dot(reflected, lamp), 0.0);
+    float rim = 1.0 - z;
+    vec3 body = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -166,10 +183,19 @@ void main() {
     float stem = segment(ice, vec2(0.0), vec2(0.78, 0.0));
     float fork = segment(ice, vec2(0.36, 0.0), vec2(0.59 + 0.095 * sin(3.0 * t), 0.21));
     float drop = length(ice - vec2(0.57 + 0.19 * sin(4.0 * t) + 0.124 * bass, 0.0));
-    col *= 0.29 + 0.39 * bass + 0.18 * smoothstep(0.54, 0.92, ice.x);
+    col *= 0.36 + 0.41 * bass + 0.18 * smoothstep(0.54, 0.92, ice.x);
     col += enamel(min(stem, fork), 0.032, 0.37, 9.0 * ice.x - t) * (2.07 - 1.66 * bass);
     col += neon(drop - 0.047 - 0.054 * bass, 0.016, 0.37);
 
+    float branch = cell(6.0 * ice.x - 4.4 * ice.y);
+    float width = 0.079 + 0.17 * ridge(cos(ice.x * 11.0 - t));
+    float frost = max(abs(branch) * 0.17 - 0.023, max(ice.y - width, abs(ice.x - 0.448) - 0.365));
+    float refraction = ridge(cos(4.0 * t - 28.0 * ice.x + 13.0 * ice.y));
+    col *= 0.22 + 0.78 * smoothstep(-0.013, 0.004, frost);
+    col += (vec3(0.16) + pigment(0.21)) * (0.89 + 2.42 * refraction) * bell(119.0 * frost);
+    vec2 cap = ice - vec2(0.57 + 0.19 * sin(4.0 * t) + 0.124 * bass, 0.0);
+    float bead = 0.045 + 0.054 * bass;
+    col = mix(pearlLight(cap / bead, 0.36, t), col, smoothstep(-0.015, 0.002, drop - bead));
     float runoff = cell(4.7 * ice.x - 5.0 * t / TAU);
     col += neon(length(vec2(runoff, 5.0 * ice.y)), 0.049, 0.55) * (1.0 - smoothstep(0.71, 0.84, ice.x));
 
@@ -181,7 +207,7 @@ void main() {
     float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
-    col *= 0.66;
+    col *= 0.86;
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

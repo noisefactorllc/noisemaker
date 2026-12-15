@@ -73,17 +73,17 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    float advance = (12.0 * t + 1.59 * sin(3.0 * t)) / TAU;
+    float advance = (10.0 * t + 1.59 * sin(3.0 * t)) / TAU;
     vec2 eye = p - vec2(0.16 * cos(2.0 * t), 0.14 * sin(3.0 * t));
     float flash = ridge(cos(4.0 * t));
     vec2 jet = rot(eye, t + 0.36 * sin(2.0 * t));
     float streak = bell(62.0 * jet.y) * bell(2.3 * jet.x);
     col = pigment(-0.223) * (0.046 + 0.47 * bell(4.3 * length(eye)));
     col += (vec3(0.62) + pigment(-0.33)) * (0.65 + flash) * bell(16.2 * length(eye));
-    for (int i = 0; i < 8; i++) {
-        float z = (7.0 - float(i) + fract(-advance)) / 8.0;
+    for (int i = 0; i < 7; i++) {
+        float z = (6.0 - float(i) + fract(-advance)) / 7.0;
         float gate = smoothstep(0.0, 0.14, z) * (1.0 - smoothstep(0.795, 1.0, z));
-        float side = cos(0.5 * TAU * (8.0 * z + advance));
+        float side = cos(0.5 * TAU * (7.0 * z + advance));
         float shift = sin(3.0 * t - 7.6 * z);
         float turn = -t + (2.57 + 0.35 * mid) * z + 0.29 * side * shift;
         vec2 q = rot(eye, turn) * exp(4.13 * z - 1.44);
@@ -114,22 +114,31 @@ void main() {
         rail += neon(vent, 0.004, tint + 0.06) * (0.19 + 0.43 * spark);
         float ring = abs(stud - 0.153);
         rail += pigment(-0.312) * bell(ring * 83.0) * (0.26 + fins);
+        float trench = d - split - 0.22;
+        float seam = abs(cell(8.0 * v.y + 0.38 * side));
+        float race = ridge(cos(16.0 * v.y - 6.0 * t + 15.0 * z));
+        float tape = (1.0 - smoothstep(0.074, 0.084, abs(trench))) * (1.0 - smoothstep(0.38, 0.43, seam));
+        rail += tape * (pigment(-0.136) * (0.086 + race) + pigment(0.22) * 0.53 * bell(140.0 * trench));
+        rail += pigment(0.41) * bell(133.0 * (abs(trench) - 0.093)) * (0.18 + 0.56 * race);
+        rail *= 0.69 + 0.28 * ridge(cos(150.0 * d));
         float cover = 1.0 - smoothstep(0.021, 0.082, min(abs(d) - split, stud - 0.082));
-        col *= 1.0 - gate * 0.962 * cover;
+        col *= 1.0 - gate * 0.962 * max(cover, tape);
         col += gate * (1.25 - 1.046 * z) * rail;
-        // Keep the same glint on each passing layer when the stack recycles.
-        float layerNo = floor(fract((8.0 * z + advance + 0.25) / 12.0) * 12.0);
-        vec2 dustGrid = q * 5.2 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
-        vec3 tileSeed = vec3(floor(dustGrid), layerNo);
-        vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
-        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
-        vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
-        float radiusDust = 0.039 * (0.43 + 0.86 * flicker.z);
-        float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
-        float profile = (length(speck)) / (radiusDust + blur);
-        float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
-        float twinkle = smoothstep(0.49, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(-0.343) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        if (z < 0.76) {
+            // Keep the same glint on each passing layer when the stack recycles.
+            float layerNo = floor(fract((7.0 * z + advance + 0.25) / 10.0) * 10.0);
+            vec2 dustGrid = q * 5.2 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
+            vec3 tileSeed = vec3(floor(dustGrid), layerNo);
+            vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
+            flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
+            vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
+            float radiusDust = 0.039 * (0.43 + 0.86 * flicker.z);
+            float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+            float profile = (length(speck)) / (radiusDust + blur);
+            float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+            float twinkle = smoothstep(0.49, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+            col += (pigment(-0.343) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        }
     }
     col += (vec3(0.54) + pigment(-0.289)) * (0.21 + 0.68 * flash + 0.26 * treble) * streak;
 

@@ -62,6 +62,11 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var cable: f32 = length(s - vec2f(1.377, 0.312)) - 0.026;
     var gantry: f32 = max(abs(r - 1.445) - 0.121, abs(dz - 0.461) - 0.024);
     truss = min(truss, min(cable, gantry));
+    // Inset bearing rings narrow the passage at each landing.
+    var bearingZ: f32 = abs(cell(z / 3.0 - 0.5)) * 3.0;
+    var band: f32 = max(abs(r - 0.796) - 0.046, bearingZ - 0.027);
+    var bolt: f32 = length(vec3f(s.x - 0.742, s.y - 0.144, bearingZ)) - 0.056;
+    truss = min(truss, min(band, bolt));
     var d: f32 = min(min(rail, clasp), truss) - 0.009;
     var mark: f32 = min(abs(s.y - 0.039), abs(dz - 0.086));
     var kind: f32 = smoothstep(-0.02, 0.02, rail - clasp);
@@ -98,7 +103,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var vanishing: f32 = length(view);
     var rays: f32 = ridge(cos(9.0 * angleOf(view) + 3.0 * t));
     col = pigment(-0.125) * (0.012 + haze * 0.53 * glow);
-    col += (pigment(-0.19) + vec3f(0.32)) * (0.28 + 1.8 * rays) * bell(vanishing * 6.8) * (1.0 - fog);
+    col += (pigment(-0.19) + vec3f(0.32)) * (0.24 + 0.94 * rays) * bell(vanishing * 6.8) * (1.0 - fog);
     if (travel < 11.0 && hit.x < 1.34 * pixel) {
         var coverage: f32 = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
@@ -148,6 +153,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var internal: f32 = reflection.y - 0.293 * reflection.z + 0.33;
         var split: vec3f = vec3f(internal) + vec3f(-0.041, 0.0, 0.036) * (0.26 + rim);
         surface += exp(-abs(split) * (1.0 / spreadLight)) * (0.19 + 1.2 * sleeve);
+        var r: f32 = length(pos.xy);
+        var deck: f32 = abs(cell(pos.z / 3.0 - 0.5)) * 3.0;
+        var ring: f32 = (1.0 - smoothstep(0.065, 0.119, deck)) * (1.0 - smoothstep(0.846, 0.907, r));
+        var chase: f32 = angleOf(pos.xy) / TAU + t / TAU;
+        var dial: f32 = bell(17.0 * cell(chase * 36.0));
+        var sweep: f32 = ridge(cos(3.0 * TAU * chase));
+        var foundation: f32 = smoothstep(1.09, 1.29, r);
+        var facets: f32 = ridge(cos(69.0 * pos.x - 24.0 * pos.y + 4.0 * TAU * pos.z));
+        surface *= (0.694 - 0.19 * foundation) * (1.0 - 0.82 * ring);
+        surface += (pigment(-0.227) + vec3f(0.63)) * ring * (0.038 + 0.58 * dial + 0.39 * sweep);
+        surface += pigment(0.293) * sleeve * 0.43 * facets * (0.36 + scan);
+        surface += vec3f(0.23, 0.34, 0.49) * foundation * bell(37.0 * cell(pos.z * 8.0));
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 

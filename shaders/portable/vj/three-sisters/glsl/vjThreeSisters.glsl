@@ -119,31 +119,34 @@ void main() {
     vec3 vault = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
     vault += bronze * (0.17 * fume + 0.35 * beam) * (soot + patina * 0.39);
     col = (0.74 + 0.61 * patina) * col + vault * descent;
-    // Engraved concentric brass rings with alternating open slots and stone inlays.
-    for (int ringIndex = 0; ringIndex < 3; ringIndex++) {
-        float rank = float(ringIndex);
-        float rotor = bearing + cos(3.14159 * rank) * t + 1.88 * rank;
-        float steps = 9.0 + 3.0 * rank;
-        float run = cell(rotor * steps / TAU);
-        float arc = radial - 1.071 - rank * 0.289 - 0.133 * sin(3.0 * bearing + rank - 3.0 * t);
-        float groove = abs(arc) - (0.043 + 0.027 * pulse(t + rank));
-        float panel = max(groove, abs(run) - 0.487);
-        float metalGlow = ridge(cos(rotor * 5.0 + 21.0 * arc + 0.671 * patina));
-        float filigree = bell(11.0 * cell(run * 4.0 + 0.53 * cos(63.2 * arc)));
-        vec3 metal = bronze * (0.039 + 0.61 * metalGlow + 0.17 * filigree) * (0.46 + patina);
-        metal += indigo * bell(131.0 * (groove + 0.024)) * (0.48 + 0.55 * beam);
-        metal += bronze * (1.61 + treble) * bell(119.0 * length(vec2(arc, run * 0.37))) * (0.16 + metalGlow);
-        col = mix(col, metal, (1.0 - smoothstep(-0.015, 0.001, panel)));
-        col += bronze * bell(133.0 * panel) * (0.143 + 0.66 * metalGlow);
+    // Feathered eddies and a train of down mark the wake of each orbit.
+    float gyre = 3.0 * (theta + t) - 3.76 * radial + 0.27 * sin(6.0 * theta + 3.0 * t);
+    float vane = ridge(cos(gyre));
+    float spray = cell(8.0 * radial + 0.54 * sin(gyre + 0.871 * soot) - 6.0 * t / TAU);
+    float wake = smoothstep(0.53, 1.39, sun);
+    col *= 1.0 - 0.57 * wake;
+    col += indigo * (vane + 0.17) * (0.137 + 0.86 * bell(11.7 * spray)) * wake * (0.41 + patina);
+    for (int featherIndex = 0; featherIndex < 2; featherIndex++) {
+        float row = float(featherIndex);
+        float u = 2.24 * sun - (2.0 + row) * t / TAU;
+        float flutter = sin(4.0 * t + row * 1.44 + sun * 11.21);
+        vec2 downUV = vec2(cell(u), cell((gyre + row * 2.71) / TAU + 0.051 * flutter));
+        downUV = rot(downUV, 0.063 * flutter + 0.13 * row);
+        float feather = length(downUV * vec2(0.24, 1.23)) - 0.068;
+        float quill = bell(114.21 * downUV.y);
+        float barbs = pulse(73.17 * downUV.x + 127.32 * abs(downUV.y));
+        vec3 down = mix(indigo, bronze, 0.31 + 0.31 * flutter) * (0.344 + 0.94 * barbs + 1.24 * quill);
+        col = mix(col, down, wake * (1.0 - smoothstep(-0.019, 0.002, feather)));
     }
+
     float divide = pulse(3.0 * t + 2.67);
     col += neon(star, 0.016, 0.21) * (1.0 - divide);
     col += pigment(0.134) * (0.38 + 1.65 * divide) * bell(5.9 * sun);
     float beat = 0.47 * sin(2.0 * t) + 0.74 * mid;
     float breath = sin(4.0 * t) * 0.06 + 0.107 * bass;
-    vec2 orbit = rot(p, t + 0.63 * beat);
+    vec2 orbit = rot(p, t + 0.63 * beat) * (1.038 + 0.093 * divide);
     vec2 sector = fold(orbit, 3.0);
-    float wave = 0.257 * divide + 0.07 * bass;
+    float wave = 0.207 * divide + 0.064 * bass;
     // The three creatures pull separate tails of glitter through the chamber.
     vec2 trail = fold(rot(orbit, -0.81 * sun + 0.227 * sin(3.0 * t)), 3.0);
     float filament = cell(8.17 * trail.y + 0.11 * sin(27.0 * sun - 8.0 * t));
@@ -154,9 +157,19 @@ void main() {
     col += bronze * 1.47 * bell(27.0 * dart);
     vec2 v = sector - vec2(0.347 + wave, 0.093 + 0.078 * breath);
     vec2 wing = rot(sector - vec2(0.45 + wave, 0.197), -0.719 - 0.411 * sin(7.0 * t));
-    float span = length((wing - vec2(0.168, 0.0)) * vec2(0.47, 1.0)) - 0.137;
+    float span = length((wing - vec2(0.145, 0.0)) * vec2(0.53, 1.0)) - 0.126;
     float plume = cell(17.0 * wing.x - 5.18 * wing.y + 0.31 * sin(11.0 * wing.x - 4.0 * t));
     col += (neon(span, 0.008, 0.63) + pigment(0.59) * (0.46 + bell(7.0 * plume)) * (1.0 - smoothstep(-0.012, 0.0, span))) * smoothstep(0.06, 0.43, divide);
+    vec2 pinion = rot(wing - vec2(0.127, -0.076), 0.42 + 0.14 * sin(7.0 * t));
+    float blade = length((pinion - vec2(0.134, 0.0)) * vec2(0.47, 1.0)) - 0.086;
+    float flutes = cell(11.74 * pinion.x + 5.39 * abs(pinion.y) - 2.0 * t / TAU);
+    col += (0.39 + divide * 0.61) * (indigo * (0.19 + bell(9.3 * flutes)) * (1.0 - smoothstep(-0.014, 0.002, blade)) + bronze * bell(147.0 * blade));
+    // Primary feather tips emerge as the paired wings unfold.
+    float featherUV = wing.y * 17.3 + 0.71 * wing.x + 0.263 * sin(8.63 * wing.x + 4.0 * t);
+    float lengthUV = wing.x - 0.397 + 3.17 * wing.y * wing.y + 0.11 * abs(cell(featherUV));
+    float fletching = max(abs(cell(featherUV)) - 0.371, max(lengthUV, 0.161 - wing.x));
+    float plumeLight = smoothstep(0.014, 0.117, wing.x) * (1.0 - smoothstep(0.093, 0.166, abs(wing.y)));
+    col += bronze * (0.41 + 0.73 * pulse(11.73 * wing.x + 3.0 * t)) * plumeLight * (1.0 - smoothstep(-0.014, 0.001, fletching));
     float shell = max(length(v) - 0.291 - 0.23 * breath, 0.069 - length(v - vec2(0.093, 0.149)));
     float a = angleOf(v);
     float r = length(v);
@@ -175,6 +188,9 @@ void main() {
     float edge = length(v) - 0.291 - 0.23 * breath;
     col += 0.43 * neon(edge - 0.054, 0.008, 0.35) * pulse(3.0 * a + t);
     col += neon(segment(sector, vec2(0.171, 0.0), vec2(0.38, 0.08)), 0.012, 0.19);
+    float cheek = length(vec2(v.x + 0.084, v.y * 1.13));
+    float fluffy = bell(11.7 * cell(7.1 * cheek + 0.136 * sin(41.0 * a)));
+    col += bronze * (0.19 + 0.71 * fluffy) * bell(43.6 * (cheek - 0.163)) * (1.0 - smoothstep(-0.019, 0.003, shell));
     float pupilOrb = length(v - vec2(0.093, 0.149));
     col += pigment(0.62) * 1.34 * bell(19.1 * pupilOrb);
     col += vec3(1.61 * bell(67.0 * length(v - vec2(0.101, 0.138))));
@@ -184,9 +200,11 @@ void main() {
     float iris = length(lens) * 1.31;
     float spoke = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));
     float pupil = 0.033 + 0.029 * bass;
+    float eyelid = ridge(ridge(cos(4.0 * t + 3.0 * theta + 3.0 * t)));
     col *= smoothstep(0.095, 0.122, iris);
     col += neon(iris - 0.112, 0.007, 0.42) + neon(iris - pupil, 0.004 + 0.004 * treble, 0.21);
     col += pigment(0.37) * (0.21 + 1.1 * spoke) * smoothstep(pupil, pupil + 0.006, iris) * (1.0 - smoothstep(0.086, 0.1, iris));
+    col *= 1.0 - 0.71 * eyelid * (1.0 - smoothstep(0.065, 0.097, iris));
     col += vec3(0.91, 0.93, 0.98) * bell(99.0 * length(lens - vec2(0.016, 0.033)));
     col *= 0.73;
 

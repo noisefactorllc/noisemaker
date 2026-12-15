@@ -91,6 +91,27 @@ vec3 gallery(vec2 uv, float t, float tint, float corners) {
     return plate * gate;
 }
 
+float densityAt(vec2 p) {
+    vec2 a = floor(p);
+    vec2 uv = fract(p);
+    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
+    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float vaporAt(vec2 p) {
+    vec2 q = p;
+    float density = 0.0;
+    float scale = 0.53;
+    for (int j = 0; j < 5; j++) {
+        density += scale * densityAt(q);
+        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -122,13 +143,27 @@ void main() {
         glass += 0.52 * neon(d - 0.129 + veins, 0.009, 0.16);
         glass += pigment(0.03) * (0.18 + 0.28 * pulse(26.0 * angleOf(q) + u)) * bell(8.0 * d);
         glass += 0.82 * neon(length(vec2(q.x + separation, q.y)) - 0.043, 0.011, 0.38);
+        float scallop = 0.5 + 0.5 * cos(42.0 * angleOf(q) + 4.0 * t);
+        float bulb = length(vec2(d - 0.163, 0.11 * sin(light))) - 0.044;
+        float gasket = abs(d + 0.148) - 0.036 - 0.043 * scallop;
+        float inlay = abs(d - 0.022) - 0.054;
+        float flute = max(inlay + 0.011, 0.041 * (0.31 - scallop));
+        glass *= 0.61 * (0.06 + 0.94 * smoothstep(-0.029, 0.021, inlay));
+        glass += (pigment(0.21) + vec3(0.13)) * bell(162.0 * flute) * (0.11 + chase + 0.19 * treble);
+        glass += pigment(0.068 + 0.38 * z) * bell(146.0 * inlay) * (0.38 + 0.37 * scallop);
+        glass += pigment(-0.1) * bell(106.0 * gasket) * (0.46 + 0.47 * scallop);
+        glass += (pigment(0.062) + vec3(0.21)) * bell(93.0 * bulb) * (0.69 + chase);
         float housing = 1.0 - smoothstep(0.085, 0.15, abs(d));
-        col *= 1.0 - 0.94 * housing * gate;
-        col += gate * (1.54 - 1.26 * z) * glass;
+        col *= 1.0 - 0.94 * max(housing, 1.0 - smoothstep(0.0, 0.017, min(bulb, gasket))) * gate;
+        col += gate * (1.41 - 1.17 * z) * glass;
     }
 
     float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
     col += gallery(rot(windowUV, 0.0), t, 0.417, 8.0) * transmission;
+
+    float breath = vaporAt(windowUV * 3.1 + vec2(cos(t),sin(2.0 * t)));
+    col *= 0.39 + 0.74 * breath;
+    col += pigment(-0.08) * 0.26 * breath * bell(6.1 * (throat - 0.21));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

@@ -60,6 +60,35 @@ fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
     return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+fn seedAt(id: vec2f) -> f32 {
+    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+fn densityAt(p: vec2f) -> f32 {
+    var a: vec2f = floor(p);
+    var uv: vec2f = fract(p);
+    var u: vec2f = uv * uv * (vec2f(3.0) - 2.0 * uv);
+    var b: f32 = mix(seedAt(a), seedAt(a + vec2f(1.0, 0.0)), u.x);
+    var c: f32 = mix(seedAt(a + vec2f(0.0, 1.0)), seedAt(a + vec2f(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+fn vaporAt(p: vec2f) -> f32 {
+    var q: vec2f = p;
+    var density: f32 = 0.0;
+    var scale: f32 = 0.53;
+    for (var j: i32 = 0; j < 4; j++) {
+        density += scale * densityAt(q);
+        q = vec2f(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2f(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -67,15 +96,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Alternate the tumblers. A moving reflected stripe joins each throat to its dial.
-    var advance: f32 = (14.0 * t + 1.2 * sin(4.0 * t)) / TAU;
+    var advance: f32 = (12.0 * t + 1.2 * sin(4.0 * t)) / TAU;
     var pivot: vec2f = vec2f(0.181 * cos(2.0 * t), 0.13 * sin(3.0 * t));
     var eye: vec2f = p - pivot;
     col = pigment(0.142) * (0.018 + 0.31 * bell(length(eye) * 4.4));
     col += vec3f(1.48, 0.68, 0.26) * bell(34.0 * length(eye));
-    for (var i: i32 = 0; i < 9; i++) {
-        var z: f32 = (8.0 - f32(i) + fract(-advance)) / 9.0;
+    for (var i: i32 = 0; i < 7; i++) {
+        var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.135, z) * (1.0 - smoothstep(0.8, 1.0, z));
-        var side: f32 = cos(0.5 * TAU * (9.0 * z + advance));
+        var side: f32 = cos(0.5 * TAU * (7.0 * z + advance));
         var turn: f32 = t + 4.2 * z + (0.27 + 0.16 * mid) * sin(3.0 * t + 6.0 * z);
         var plane: vec2f = rot(eye, turn + 0.37 * side) * exp(4.47 * z - 1.61);
         var q: vec2f = plane + vec2f(0.095 * sin(2.0 * t + 7.0 * z), 0.087 * side);
@@ -110,23 +139,38 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         body += neon(cut, 0.004, 0.13) * teethMask * (0.17 + 0.74 * chase);
         var groove: f32 = ridge(cos(81.0 * d - 3.0 * glint));
         body += vec3f(0.35 * groove * foil * chrome);
+        var gauge: vec2f = vec2f(48.0 * (a + 0.2 * side) / TAU, 12.0 * roundCap);
+        var graduation: f32 = cell(gauge.x);
+        var flange: f32 = abs(roundCap - 0.32) - 0.056;
+        var recess: f32 = length(vec2f(graduation, (flange + 0.056) * 7.0));
+        var thread: f32 = 0.5 + 0.5 * cos(197.0 * d + 2.0 * sin(18.0 * a));
+        body *= mix(1.0, 0.52 + 0.32 * thread, chrome);
+        body += pigment(-0.061) * teethMask * (0.3 + 0.27 * glint) * bell(62.0 * flange);
+        body += teethMask * (vec3f(0.32) + pigment(0.12)) * bell(23.0 * (recess - 0.215)) * (0.28 + 1.44 * foil);
+        body += chrome * vec3f(1.65) * bell(71.0 * (d + 0.04 * cos(5.0 * a - 2.0 * t)));
         var cover: f32 = 1.0 - smoothstep(0.123, 0.18, min(abs(d), pin));
         col *= 1.0 - gate * 0.978 * cover;
         col += gate * (1.25 - 1.08 * z) * body;
-        // Keep the same glint on each passing layer when the stack recycles.
-        var layerNo: f32 = floor(fract((9.0 * z + advance + 0.25) / 14.0) * 14.0);
-        var dustGrid: vec2f = q * 4.6 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
-        var tileSeed: vec3f = vec3f(floor(dustGrid), layerNo);
-        var flicker: vec3f = fract(tileSeed * vec3f(0.195, 0.287, 0.417) + vec3f(0.359, 0.73, 0.26));
-        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3f(8.17, 5.9, 12.4)));
-        var speck: vec2f = fract(dustGrid) - vec2f(0.18) - 0.64 * flicker.xy;
-        var radiusDust: f32 = 0.052 * (0.43 + 0.86 * flicker.z);
-        var blur: f32 = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
-        var profile: f32 = (length(speck)) / (radiusDust + blur);
-        var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
-        var twinkle: f32 = smoothstep(0.67, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(-0.05) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        if (z < 0.76) {
+            // Keep the same glint on each passing layer when the stack recycles.
+            var layerNo: f32 = floor(fract((7.0 * z + advance + 0.25) / 12.0) * 12.0);
+            var dustGrid: vec2f = q * 4.6 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
+            var tileSeed: vec3f = vec3f(floor(dustGrid), layerNo);
+            var flicker: vec3f = fract(tileSeed * vec3f(0.195, 0.287, 0.417) + vec3f(0.359, 0.73, 0.26));
+            flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3f(8.17, 5.9, 12.4)));
+            var speck: vec2f = fract(dustGrid) - vec2f(0.18) - 0.64 * flicker.xy;
+            var radiusDust: f32 = 0.052 * (0.43 + 0.86 * flicker.z);
+            var blur: f32 = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+            var profile: f32 = (length(speck)) / (radiusDust + blur);
+            var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+            var twinkle: f32 = smoothstep(0.67, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+            col += (pigment(-0.05) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        }
     }
+
+    var specDust: f32 = vaporAt(2.76 * eye + vec2f(0.17 * sin(2.0 * t), 0.33 * cos(t)));
+    col *= 0.65 + 0.51 * specDust;
+    col += pigment(-0.045) * bell(5.5 * length(eye)) * specDust * 0.32;
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

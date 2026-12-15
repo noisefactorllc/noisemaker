@@ -102,26 +102,28 @@ void main() {
     vec3 vault = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
     vault += bronze * (0.17 * fume + 0.21 * beam) * (soot + patina * 0.39);
     col = (0.74 + 0.61 * patina) * col + vault * descent;
-    // Fluted basalt pillars and hammered gold across the receding halls.
-    for (int wall = 0; wall < 3; wall++) {
-        float plane = float(wall);
-        float run = 0.91 + plane * 0.33 + 0.089 * sin(t + plane);
-        float faceX = abs(p.x + 0.127 * cos(t + plane)) - run;
-        float slopeX = faceX - (0.161) * p.y * p.y;
-        float halfWidth = 0.083 + 0.036 * plane;
-        float surface = slopeX / halfWidth;
-        float level = p.y * (1.91 - plane * 0.239) + 0.622 * plane + 0.037 * cos(2.0 * t + plane);
-        float carving = relief(vec2(surface * 2.47, 16.09 * level));
-        float cut = abs(cell(level)) + 0.066 * abs(surface);
-        float escarpment = abs(surface) - 0.81 - 0.271 * bell(6.9 * cut) + 0.089 * carving;
-        float flute = ridge(cos(13.04 * surface + 0.547 * carving));
-        float low = 1.0 / (1.0 + 2.6 * plane);
-        vec3 stone = indigo * (0.053 + low * 0.13 + flute * 0.15) * (0.38 + carving);
-        stone += bronze * (0.26 + beam + 0.51 * low) * (0.35 * bell(13.7 * (surface + 0.77)) + 0.81 * bell(57.0 * (cut - 0.161))) * carving;
-        float crack = bell(26.1 * (carving - 0.69)) * (0.34 + 0.61 * flute);
-        stone += bronze * crack * (0.271 + 1.16 * beam) * bell(3.21 * surface);
-        col = mix(col, stone, (1.0 - smoothstep(-0.031, 0.047, escarpment)));
-    }
+    // A gold-threaded ceremonial hanging twists on its crossbar.
+    float pennant = p.x - 0.111 * sin(3.0 * t + 2.34 * p.y) - 0.061 * sin(5.1 * p.y - t);
+    float satin = 0.5 + 0.5 * cos(10.51 * pennant + 0.73 * p.y + t);
+    float hem = abs(pennant) - 1.167 - 0.14 * p.y + 0.036 * sin(6.11 * p.y - t);
+    float tassel = 0.73 * abs(cell(pennant * 7.17));
+    float fringe = -p.y - 0.961 + 0.43 * tassel + 0.031 * cos(3.0 * t + 5.04 * pennant);
+    float border = max(hem, fringe);
+    float loom = cell(23.71 * p.y + 0.81 * satin + 0.343 * sin(6.31 * pennant));
+    float laceY = cell(3.41 * p.y + 0.33 * satin);
+    float knot = abs(abs(hem + 0.126) + 0.24 * abs(laceY) - 0.082);
+    vec3 cloth = pigment(0.58 + 0.036 * satin) * (0.051 + 0.21 * satin * satin + 0.073 * bell(8.11 * loom)) * (0.41 + patina);
+    cloth += bronze * (0.29 + 0.57 * satin) * (bell(167.2 * knot) + 0.71 * bell(134.0 * (border + 0.019)));
+    float peacock = length(vec2(pennant * 1.37, p.y));
+    float starburst = ridge(cos(16.0 * bearing + 2.0 * t + 4.1 * peacock));
+    cloth += bronze * (0.21 + 1.07 * starburst) * bell(71.3 * (peacock - 0.681));
+    col = mix(col, cloth + 0.27 * vault, 1.0 - smoothstep(-0.006, 0.004, border));
+    float sideY = p.y - 0.136 * sin(2.0 * t + sign(pennant));
+    float cord = abs(pennant) - 1.497 + 0.11 * cos(2.1 * sideY + t);
+    float bead = length(vec2(cord, cell(6.13 * sideY) / 6.13));
+    col += bronze * (0.61 * bell(149.2 * cord) + (0.26 + 0.81 * fume) * bell(144.1 * (bead - 0.044)));
+    col += indigo * bell(41.41 * bead);
+
     float breath = 0.067 * sin(5.0 * t) + 0.124 * bass;
     float beat = 0.36 * sin(2.0 * t) + 0.276 * mid;
     vec2 braidPoint = p - vec2(0.127 * sin(3.0 * t + 3.8 * min(p.y, 0.31)), 0.103 * cos(3.0 * t));
@@ -154,7 +156,11 @@ void main() {
     float mane = smoothstep(0.21, 0.37, q.y) * (1.0 - smoothstep(0.48, 0.73, q.y));
     float feather = abs(v.x) - hood + 0.063 - 0.131 * mane * pulse(69.0 * q.y - 5.0 * t);
     col += neon(feather, 0.009, 0.63) * mane;
-    col += neon(scales, 0.058, 0.263) * inside;
+    col += neon(scales, 0.044, 0.263) * inside * 0.53;
+    float scute = smoothstep(0.06, 0.24, abs(across));
+    float emeraldGleam = ridge(cos(4.31 * across - 2.0 * t + 1.07 * emerald));
+    col *= 1.0 - inside * (0.48 - 0.26 * emeraldGleam);
+    col += inside * (bronze * bell(17.1 * (abs(across) - 0.78)) + pigment(0.114) * scute * emeraldGleam);
     // Shade each ribbon on its own continuous coordinate. Change which one
     // passes in front while they are apart, before the next overlap.
     float front = smoothstep(-0.62, 0.62, cos(7.6 * q.y - 4.0 * t));
@@ -177,6 +183,9 @@ void main() {
     col += pigment(0.37) * (0.21 + 1.1 * spoke) * smoothstep(pupil, pupil + 0.006, iris) * (1.0 - smoothstep(0.086, 0.1, iris));
     col += vec3(0.91, 0.93, 0.98) * bell(99.0 * length(lens - vec2(0.016, 0.033)));
 
+    float slit = length(lens * vec2(1.671, 0.61));
+    col *= smoothstep(0.027, 0.044, slit);
+    col += vec3(1.71 * bell(97.1 * length(lens - vec2(0.021, 0.031))));
     float fork = abs(v.x - 0.021 * cos(9.0 * t)) - 0.29 * (v.y - 0.31);
     col += neon(fork, 0.006, 0.72) * smoothstep(0.312, 0.361, v.y) * (1.0 - smoothstep(0.412, 0.47, v.y)) * pulse(9.0 * t);
 

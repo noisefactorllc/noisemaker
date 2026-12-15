@@ -105,11 +105,52 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return light;
 }
 
+// Fractures in the obsidian pavement catch glancing light from above.
+fn tessellate(sky: vec3f, uv: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
+    var z: f32 = 1.0 / (max(-uv.y, 0.0) + 0.17);
+    var p: vec2f = vec2f(uv.x * z + 0.61 * sin(t), 1.52 * z + 0.45 * cos(2.0 * t));
+    var id: vec2f = floor(p);
+    var v: f32 = seedAt(id);
+    var gap: vec2f = fract(p) - vec2f(0.5);
+    var cut: f32 = abs(gap.y - (v * 1.36 - 0.68) * gap.x - 0.17 * v);
+    var d: f32 = min(0.5 - max(abs(gap.x), abs(gap.y)), cut);
+    var aa: f32 = max(0.013, 1.32 * z * z / (resolution.y * zoom));
+    var groove: f32 = bell(d / aa) * min(1.0, 0.037 / aa);
+    var spec: f32 = bell(4.3 * (uv.x - lamp + 0.28 * (v - 0.5)));
+    var wave: f32 = ridge(cos(3.56 * length(p) - 5.0 * t));
+    var shine: f32 = 0.04 + 0.47 * spec + 0.37 * wave;
+    var glass: vec3f = pigment(tint - 0.162 + 0.12 * v) * (0.035 + 0.4 * spec + 0.18 * v * v);
+    glass += pigment(tint) * (0.28 + 2.01 * shine) * groove;
+    glass += (vec3f(0.18) + pigment(tint + 0.09)) * shine * bell(47.0 * (d - 0.056));
+    return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
+}
+
+// Each sector has a raised tooth, two brass lips and a small recessed lamp.
+fn cog(sky: vec3f, uv: vec2f, t: f32, tint: f32, sides: f32) -> vec3f {
+    var gear: vec2f = rot(uv, 0.21 * sin(2.0 * t) + t);
+    var r: f32 = length(gear);
+    var a: f32 = atan2(gear.y, gear.x + 0.000001);
+    var u: f32 = abs(fract(a * sides / TAU + 0.5) - 0.5);
+    var d: f32 = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
+    d = min(d, abs(r - 0.928) - 0.023);
+    var ridgeLine: f32 = 0.43 * bell(105.0 * d) + 0.54 * bell(155.0 * (d + 0.026));
+    var lamp: f32 = bell(53.0 * length(vec2f(0.36 * u, r - 1.042)));
+    var shine: f32 = ridge(cos(3.0 * a - 5.0 * t));
+    var key: f32 = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
+    var plate: vec3f = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
+    plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
+    var result: vec3f = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
+    result += (pigment(tint + 0.092) + vec3f(0.34)) * (0.27 + 2.63 * shine) * lamp;
+    result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
+    return result;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
+    var vista: vec2f = p;
     var windowUV: vec2f = p;
 
     var drift: vec2f = vec2f(0.39 * sin(2.0 * t), 0.061 * cos(3.0 * t));
@@ -131,7 +172,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var stitch: f32 = length(latitudeArc) - sqrt(0.673 - h * h);
         col += neon(stitch, 0.011, 0.17 + 0.36 * h) * (0.11 + 0.49 * smoothstep(0.0, 0.2, -latitudeArc.y));
     }
-    col = 0.79 * col + 1.04 * nebula(rot(windowUV, 1.41), t, 0.26);
+    // Atlas markings move across an orrery with a dark side and a visible terminator.
+    var ocean: f32 = vaporAt(3.3 * p + vec2f(1.8 * layer + cos(t), 0.66 * sin(t)));
+    var land: f32 = smoothstep(0.48, 0.54, ocean);
+    var night: f32 = smoothstep(-0.42, 0.21, -p.x + 0.3 * p.y - 0.36 * layer);
+    var lightsUV: vec2f = 31.0 * (p + vec2f(0.076 * layer, 0.044 * cos(t)));
+    var lights: f32 = bell(9.4 * length(fract(lightsUV) - vec2f(0.5))) * smoothstep(0.33, 0.74, seedAt(floor(lightsUV)));
+    var earth: vec3f = pigment(-0.14) * land * (0.16 + 0.79 * night);
+    earth += pigment(0.25) * (0.042 + night * 0.28) * (1.0 - land);
+    earth += pigment(-0.26) * lights * land * (1.0 - night) * 2.07;
+    var galleryLight: vec3f = nebula(rot(windowUV, 1.41), t, 0.26);
+    galleryLight = cog(galleryLight, (vista - 0.41 * drift) * vec2f(0.66, 1.02), -t, -0.221, 38.0);
+    galleryLight = tessellate(galleryLight, vista + vec2f(0.0, 0.54), t, 0.061, drift.x);
+    col = mix(galleryLight, earth, gate) + col * 0.58;
 
     if (length(p) < 1.26) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
@@ -156,11 +209,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 var offset: vec2f = p - samplePos.xy;
                 var d: f32 = length(offset);
                 var f: f32 = (f32(i - 1) + along) / 108.0;
-                var width: f32 = (0.036 + 0.014 * bass) * (1.0 + 0.36 * samplePos.z);
+                var width: f32 = 1.25 * (0.036 + 0.014 * bass) * (1.0 + 0.36 * samplePos.z);
                 var gap: f32 = d - width;
                 var falloff: f32 = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                 aura += max(0.0, falloff * falloff - 0.0144) * length(axis);
-                var score: f32 = gap - (0.013 + 0.056 * (1.0 - smoothstep(-0.014, 0.0, gap))) * samplePos.z;
+                var score: f32 = gap - 0.071 * (1.0 - smoothstep(-0.014, 0.0, gap)) * max(0.0, 1.11 + samplePos.z);
                 // Make a shared endpoint choose the same tangent on both backends.
                 if (score + 0.000001 < nearest) {
                     nearest = score;
@@ -182,7 +235,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var specular: f32 = ridge(min(1.0, key));
         var pulseLight: f32 = ridge(cos(TAU * flow * 5.0 - 6.0 * t));
         var tint: f32 = 0.102 * sin(TAU * flow * 2.0 + 2.0 * t) + 0.073 * z;
-        var weight: f32 = 0.16 + 1.03 * smoothstep(-0.62, 0.46, z);
+        var weight: f32 = 0.21 + 0.83 * smoothstep(-0.62, 0.46, z);
         var grain: f32 = ridge(cos(TAU * flow * 27.0 + 4.0 * t - front));
         var edge: f32 = bell((radial - 0.9) / max(aa, 0.086));
         var tube: vec3f = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
@@ -200,12 +253,25 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var loopThread: f32 = bell((bank - 0.55 * sin(TAU * flow * 20.0 + 3.0 * t)) / polish);
         tube += pigment(0.49) * (0.49 + 1.17 * pulseLight) * loopThread;
         tube += vec3f(0.49 * loopThread * lip);
+        tube *= 0.31 + 0.47 * grain;
+        tube += pigment(-0.211) * (0.43 + 1.12 * pulseLight) * loopThread;
         col = mix(col, weight * tube, cover);
         col += weight * pigment(tint + 0.061) * (0.35 + 0.68 * glow) * edge * (1.0 - smoothstep(1.0, 1.92, radial));
         // The halo integrates over arc length, so it remains continuous across joints.
-        col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.21 + 1.17 * glow) * aura;
-        col += pigment(tint) * (0.22 + 0.42 * glow) * (0.17 + 1.12 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
+        col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.13 + 0.69 * glow) * aura;
+        col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
+
+    var cradle: vec2f = vista - vec2f(drift.x, -0.843);
+    var support: f32 = length(cradle * vec2f(1.0, 4.7));
+    var stem: f32 = length(vec2f(cradle.x, 5.3 * (cradle.y + 0.091)));
+    var brass: f32 = min(support - 0.49, stem - 0.54);
+    var bevel: f32 = bell(97.0 * brass) + 0.51 * bell(57.0 * (brass + 0.071));
+    var seat: f32 = smoothstep(0.0, 0.051, -cradle.y);
+    var shade: f32 = bell(15.0 * (cradle.x + 0.27 + 0.12 * sin(3.0 * t)));
+    var metal: vec3f = pigment(-0.231) * (0.091 + 0.52 * shade + bevel * (1.0 + 1.28 * shade));
+    col = mix(col, metal, seat * (1.0 - smoothstep(-0.018, 0.011, brass)));
+    col += pigment(0.11) * bell(47.0 * (support - 0.47)) * (0.26 + 0.89 * seat);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

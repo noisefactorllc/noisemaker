@@ -156,6 +156,20 @@ void main() {
         col += neon(building, 0.007, tint) * (0.33 + 0.3 * layer);
         col += pigment(tint - 0.112) * (0.082 + smoothstep(0.08, 0.26, win) * (0.13 + 1.63 * lit)) * (1.0 - smoothstep(-0.01, 0.0, building));
     }
+    // Commuter barges cross the skyline above the elevated highway.
+    for (int ship = 0; ship < 3; ship++) {
+        float rowShip = float(ship);
+        float way = side - 1.97 * sin(t + rowShip * 1.97);
+        float elevation = p.y - 0.34 - 0.217 * rowShip - 0.054 * sin(3.0 * t + way + rowShip);
+        float barge = max(abs(way) - 0.181, abs(elevation) + 0.083 * abs(way) - 0.034);
+        float blade = max(abs(way + 0.039) - 0.066, abs(elevation - 0.041) - 0.018);
+        float porthole = bell(9.1 * cell(21.0 * way)) * bell(176.4 * elevation);
+        vec3 hull = coldSky * 0.136 + sunlit * 1.72 * porthole;
+        col = mix(col, hull, 1.0 - smoothstep(-0.004, 0.004, min(barge, blade)));
+        float wake = elevation + 0.017;
+        float engine = way + 0.169 * cos(t + rowShip * 1.97);
+        col += coldSky * (0.39 + 1.41 * pulse(6.0 * t + rowShip)) * bell(78.31 * wake) * bell(12.6 * engine);
+    }
     float transit = p.y - 0.117 - 0.064 * cos(side * 3.17 + t);
     float abutment = max(abs(cell(2.47 * side)) - 0.048, transit);
     float duct = min(abs(transit) - 0.027, abutment);
@@ -172,15 +186,30 @@ void main() {
     road += neon(abs(x) - 0.86, 0.009, 0.018);
     float rush = ridge(cos(4.2 * z + 15.0 * t + 2.9 * floor(abs(x) * 3.3 + 0.5)));
     road += neon(lane, 0.042, -0.195) * rush * smoothstep(0.41, 1.3, abs(x));
-    float asphalt = relief(vec2(x * 6.3, z * 31.1 + 1.09 * sin(t)));
+    float asphalt = relief(vec2(x * 6.3, z * 18.2 + 1.09 * sin(t)));
     float puddle = smoothstep(0.27, 0.72, asphalt);
     float reflection = pulse(49.3 * reflectX + 0.81 * asphalt);
     road *= 0.44 + 0.91 * asphalt;
-    road += mix(sunlit, coldSky, reflection) * puddle * (0.236 + 0.61 * reflection) * bell(1.19 * h);
+    road += mix(sunlit, coldSky, reflection) * puddle * (0.177 + 0.43 * reflection) * bell(1.19 * h);
     float dash = smoothstep(0.19, 0.36, abs(cell(2.37 * z + 9.0 * t / TAU)));
     road += vec3(0.69, 0.58, 0.41) * bell(44.4 * (abs(x) - 0.53)) * dash;
     col = mix(col, road, smoothstep(-0.003, 0.014, h));
     col += pigment(0.222) * 0.67 * bell(h * 27.0);
+
+    // Close bridge trusses and the lights racing down the rail.
+    float depth = max(0.051, abs(side));
+    float railY = (p.y + 0.161 - 0.061 * bass) / depth;
+    float girder = 1.33 / depth + 5.0 * t / TAU;
+    float joist = abs(cell(girder));
+    float girderD = max(joist - 0.057, abs(railY + 0.06) - 0.204);
+    float railD = min(abs(railY + 0.236) - 0.039, abs(railY - 0.111) - 0.019);
+    float brace = max(abs(joist + 1.31 * railY - 0.17) - 0.026, abs(railY + 0.061) - 0.174);
+    float scaffold = min(railD, min(girderD, brace));
+    float railFade = smoothstep(0.18, 0.64, depth);
+    vec3 iron = coldSky * (0.046 + 0.21 * bell(83.1 * scaffold)) + sunlit * bell(117.1 * (railY - 0.124)) * (0.31 + wisps);
+    col = mix(col, iron, railFade * (1.0 - smoothstep(-0.006, 0.004, scaffold)));
+    float runner = bell(83.1 * (railY + 0.231)) * ridge(cos(11.63 / depth + 17.0 * t));
+    col += railFade * (2.71 * sunlit * runner + coldSky * bell(139.4 * (railY + 0.191)));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

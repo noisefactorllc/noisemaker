@@ -50,6 +50,11 @@ vec3 field(vec3 atPoint, float t) {
     float constrict = 0.09 * cos(z / 2.0 - 2.0 * t);
     float lumen = 0.95 - 0.145 * bass + 0.127 * ridgeWave + 0.062 * pulseWave + constrict;
     float d = (lumen - r) * 0.41;
+    // Seed chambers form in the furrows between the turning flutes.
+    vec2 pocket = vec2(cell(curl / TAU - 0.5) * 0.68, cell(atPoint.z + 0.034 * ridgeWave));
+    float chamber = length(vec3(pocket, r - 0.731 + 0.108 * bass)) - 0.107;
+    float halo = length(vec2(length(pocket) - 0.153, r - 0.746 + 0.106 * bass)) - 0.021;
+    d = min(d, min(chamber, halo) * 0.61);
     float mark = 0.53 * ridgeWave + 0.146 * sin(z - curl) + 0.19 * pulseWave;
     return vec3(d, mark, 0.5 + 0.5 * ridgeWave);
 }
@@ -124,6 +129,20 @@ void main() {
         float speckle = ridge(cos(37.0 * pos.y + 13.0 * mark + 1.1 * cos(TAU * rings)));
         surface *= 1.0 - 0.25 * scales;
         surface += pigment(-0.179) * (0.23 + 1.02 * wave) * speckle * (0.32 + 1.2 * scales);
+        float axial = TAU * pos.z;
+        vec2 stalk = pos.xy - vec2(0.244 * cos(axial / 6.0), 0.194 * sin(axial / 6.0));
+        float angle = angleOf(stalk);
+        float trace = 7.0 * angle + axial / 3.0 + (0.74 + 0.88 * mid) * sin(axial / 6.0 + t);
+        vec2 chamber = vec2(cell(trace / TAU - 0.5) * 0.68, cell(pos.z + 0.034 * cos(trace)));
+        float radius = length(chamber);
+        float seamLight = bell(83.0 * (radius - 0.151));
+        float filament = ridge(cos(6.0 * angleOf(chamber) + 13.0 * radius));
+        float heat = 0.63 + 0.37 * cos(axial / 3.0 + 4.0 * t);
+        float vessel = bell(10.6 * radius);
+        surface *= 0.774 - 0.127 * vessel;
+        surface += pigment(-0.277) * (seamLight * 0.86 + vessel * (0.76 + 0.93 * filament)) * heat;
+        surface += (pigment(-0.187) + vec3(0.63)) * bell(32.0 * radius) * (0.61 + 0.86 * heat);
+        surface += pigment(0.158) * 0.37 * rim * (0.34 + filament);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 

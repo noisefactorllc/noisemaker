@@ -89,6 +89,41 @@ void main() {
         col += neon(d - 0.143 - 0.041 * ripple, 0.007, -0.338) * (0.16 + 0.41 * sheen);
     }
 
+    // Twin koi rise through the countercurrents. The curling cloth carries their wakes.
+    for (int j = 0; j < 2; j++) {
+        float side = 1.0 - 2.0 * float(j);
+        vec2 fish = rot(eye - side * pole, -t - 1.37 + 0.187 * sin(3.0 * t)) * side;
+        float lengthwise = fish.x;
+        float curve = fish.y + 0.24 * lengthwise * sin(5.11 * lengthwise + 4.0 * t) + 0.39 * lengthwise * lengthwise;
+        float u = (lengthwise - 0.059) * 2.74;
+        float breadth = 0.112 + 0.047 * clamp(u, -1.0, 1.0);
+        float y = curve / breadth;
+        float body = (length(vec2(u, y)) - 1.0) * breadth;
+        float twin = abs(curve) + 0.59 * (lengthwise + 0.297);
+        float tail = length(vec2((lengthwise + 0.371) * 0.411, twin)) - 0.066;
+        float fin = length(vec2((lengthwise - 0.03) * 0.345, abs(curve) + 0.41 * lengthwise - 0.149)) - 0.041;
+        float web = min(fin, tail);
+        float ray = ridge(cos(78.0 * twin - 31.0 * lengthwise));
+        float tint = 0.092 + 0.128 * side;
+        col = mix(col, 0.41 * col + pigment(tint) * (0.26 + 0.72 * ray), 1.0 - smoothstep(-0.007, 0.004, web));
+        col += neon(web, 0.003, tint) * 0.17;
+        float scale = pulse(114.0 * lengthwise + 1.16 * cos(19.0 * y));
+        float silver = smoothstep(-0.27, 0.26, sin(19.7 * lengthwise + 0.53 * y + 0.62 * sin(22.0 * lengthwise - 3.16 * y)) + 0.46 * sin(3.0 * y));
+        vec3 carp = mix(pigment(tint), vec3(0.75, 0.54, 0.467), silver);
+        carp *= (0.146 + 0.68 * bell(1.37 * y)) * (0.81 + 0.17 * scale);
+        float dorsal = bell(9.7 * (y - 0.04 * sin(7.0 * lengthwise + 2.0 * t)));
+        float caustic = ridge(cos(23.0 * lengthwise + 0.693 * y + 2.0 * t));
+        carp += (pigment(0.183) + vec3(0.36)) * dorsal * (0.21 + 0.51 * caustic);
+        float wake = bell(28.0 * (body - 0.056)) * (1.0 - smoothstep(-0.13, 0.23, lengthwise));
+        col += pigment(-0.152) * wake * (0.17 + 0.28 * caustic);
+        float pupil = length(vec2(lengthwise - 0.296, abs(curve) - 0.061));
+        carp *= smoothstep(0.009, 0.026, pupil);
+        col *= 0.41 + 0.59 * smoothstep(0.0, 0.051, body);
+        col = mix(carp, col, smoothstep(-0.004, 0.005, body));
+        col += neon(body, 0.002, tint + 0.119) * 0.147;
+        col += vec3(0.83 * bell(163.0 * pupil));
+    }
+
     // Flecks in the foreground drift at a different speed from the surface.
     for (int j = 0; j < 3; j++) {
         float depth = 1.0 + float(j);

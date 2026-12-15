@@ -109,10 +109,51 @@ vec3 nebula(vec2 uv, float t, float tint) {
     return light;
 }
 
+// Fractures in the obsidian pavement catch glancing light from above.
+vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
+    float z = 1.0 / (max(-uv.y, 0.0) + 0.17);
+    vec2 p = vec2(uv.x * z + 0.61 * sin(t), 1.52 * z + 0.45 * cos(2.0 * t));
+    vec2 id = floor(p);
+    float v = seedAt(id);
+    vec2 gap = fract(p) - vec2(0.5);
+    float cut = abs(gap.y - (v * 1.36 - 0.68) * gap.x - 0.17 * v);
+    float d = min(0.5 - max(abs(gap.x), abs(gap.y)), cut);
+    float aa = max(0.013, 1.32 * z * z / (resolution.y * zoom));
+    float groove = bell(d / aa) * min(1.0, 0.037 / aa);
+    float spec = bell(4.3 * (uv.x - lamp + 0.28 * (v - 0.5)));
+    float wave = ridge(cos(3.56 * length(p) - 5.0 * t));
+    float shine = 0.04 + 0.47 * spec + 0.37 * wave;
+    vec3 glass = pigment(tint - 0.162 + 0.12 * v) * (0.035 + 0.4 * spec + 0.18 * v * v);
+    glass += pigment(tint) * (0.28 + 2.01 * shine) * groove;
+    glass += (vec3(0.18) + pigment(tint + 0.09)) * shine * bell(47.0 * (d - 0.056));
+    return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
+}
+
+// Each sector has a raised tooth, two brass lips and a small recessed lamp.
+vec3 cog(vec3 sky, vec2 uv, float t, float tint, float sides) {
+    vec2 gear = rot(uv, 0.21 * sin(2.0 * t) + t);
+    float r = length(gear);
+    float a = atan(gear.y, gear.x + 0.000001);
+    float u = abs(fract(a * sides / TAU + 0.5) - 0.5);
+    float d = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
+    d = min(d, abs(r - 0.928) - 0.023);
+    float ridgeLine = 0.43 * bell(105.0 * d) + 0.54 * bell(155.0 * (d + 0.026));
+    float lamp = bell(53.0 * length(vec2(0.36 * u, r - 1.042)));
+    float shine = ridge(cos(3.0 * a - 5.0 * t));
+    float key = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
+    vec3 plate = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
+    plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
+    vec3 result = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
+    result += (pigment(tint + 0.092) + vec3(0.34)) * (0.27 + 2.63 * shine) * lamp;
+    result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
+    return result;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
 
     vec2 drift = vec2(0.39 * sin(2.0 * t), 0.061 * cos(3.0 * t));
@@ -134,7 +175,19 @@ void main() {
         float stitch = length(latitudeArc) - sqrt(0.673 - h * h);
         col += neon(stitch, 0.011, 0.17 + 0.36 * h) * (0.11 + 0.49 * smoothstep(0.0, 0.2, -latitudeArc.y));
     }
-    col = 0.79 * col + 1.04 * nebula(rot(windowUV, 1.41), t, 0.26);
+    // Atlas markings move across an orrery with a dark side and a visible terminator.
+    float ocean = vaporAt(3.3 * p + vec2(1.8 * layer + cos(t), 0.66 * sin(t)));
+    float land = smoothstep(0.48, 0.54, ocean);
+    float night = smoothstep(-0.42, 0.21, -p.x + 0.3 * p.y - 0.36 * layer);
+    vec2 lightsUV = 31.0 * (p + vec2(0.076 * layer, 0.044 * cos(t)));
+    float lights = bell(9.4 * length(fract(lightsUV) - vec2(0.5))) * smoothstep(0.33, 0.74, seedAt(floor(lightsUV)));
+    vec3 earth = pigment(-0.14) * land * (0.16 + 0.79 * night);
+    earth += pigment(0.25) * (0.042 + night * 0.28) * (1.0 - land);
+    earth += pigment(-0.26) * lights * land * (1.0 - night) * 2.07;
+    vec3 galleryLight = nebula(rot(windowUV, 1.41), t, 0.26);
+    galleryLight = cog(galleryLight, (vista - 0.41 * drift) * vec2(0.66, 1.02), -t, -0.221, 38.0);
+    galleryLight = tessellate(galleryLight, vista + vec2(0.0, 0.54), t, 0.061, drift.x);
+    col = mix(galleryLight, earth, gate) + col * 0.58;
 
     if (length(p) < 1.26) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
@@ -159,11 +212,11 @@ void main() {
                 vec2 offset = p - samplePos.xy;
                 float d = length(offset);
                 float f = (float(i - 1) + along) / 108.0;
-                float width = (0.036 + 0.014 * bass) * (1.0 + 0.36 * samplePos.z);
+                float width = 1.25 * (0.036 + 0.014 * bass) * (1.0 + 0.36 * samplePos.z);
                 float gap = d - width;
                 float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                 aura += max(0.0, falloff * falloff - 0.0144) * length(axis);
-                float score = gap - (0.013 + 0.056 * (1.0 - smoothstep(-0.014, 0.0, gap))) * samplePos.z;
+                float score = gap - 0.071 * (1.0 - smoothstep(-0.014, 0.0, gap)) * max(0.0, 1.11 + samplePos.z);
                 // Make a shared endpoint choose the same tangent on both backends.
                 if (score + 0.000001 < nearest) {
                     nearest = score;
@@ -185,7 +238,7 @@ void main() {
         float specular = ridge(min(1.0, key));
         float pulseLight = ridge(cos(TAU * flow * 5.0 - 6.0 * t));
         float tint = 0.102 * sin(TAU * flow * 2.0 + 2.0 * t) + 0.073 * z;
-        float weight = 0.16 + 1.03 * smoothstep(-0.62, 0.46, z);
+        float weight = 0.21 + 0.83 * smoothstep(-0.62, 0.46, z);
         float grain = ridge(cos(TAU * flow * 27.0 + 4.0 * t - front));
         float edge = bell((radial - 0.9) / max(aa, 0.086));
         vec3 tube = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
@@ -203,12 +256,25 @@ void main() {
         float loopThread = bell((bank - 0.55 * sin(TAU * flow * 20.0 + 3.0 * t)) / polish);
         tube += pigment(0.49) * (0.49 + 1.17 * pulseLight) * loopThread;
         tube += vec3(0.49 * loopThread * lip);
+        tube *= 0.31 + 0.47 * grain;
+        tube += pigment(-0.211) * (0.43 + 1.12 * pulseLight) * loopThread;
         col = mix(col, weight * tube, cover);
         col += weight * pigment(tint + 0.061) * (0.35 + 0.68 * glow) * edge * (1.0 - smoothstep(1.0, 1.92, radial));
         // The halo integrates over arc length, so it remains continuous across joints.
-        col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.21 + 1.17 * glow) * aura;
-        col += pigment(tint) * (0.22 + 0.42 * glow) * (0.17 + 1.12 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
+        col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.13 + 0.69 * glow) * aura;
+        col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
+
+    vec2 cradle = vista - vec2(drift.x, -0.843);
+    float support = length(cradle * vec2(1.0, 4.7));
+    float stem = length(vec2(cradle.x, 5.3 * (cradle.y + 0.091)));
+    float brass = min(support - 0.49, stem - 0.54);
+    float bevel = bell(97.0 * brass) + 0.51 * bell(57.0 * (brass + 0.071));
+    float seat = smoothstep(0.0, 0.051, -cradle.y);
+    float shade = bell(15.0 * (cradle.x + 0.27 + 0.12 * sin(3.0 * t)));
+    vec3 metal = pigment(-0.231) * (0.091 + 0.52 * shade + bevel * (1.0 + 1.28 * shade));
+    col = mix(col, metal, seat * (1.0 - smoothstep(-0.018, 0.011, brass)));
+    col += pigment(0.11) * bell(47.0 * (support - 0.47)) * (0.26 + 0.89 * seat);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

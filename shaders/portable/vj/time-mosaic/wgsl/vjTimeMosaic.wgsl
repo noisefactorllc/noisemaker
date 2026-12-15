@@ -39,6 +39,12 @@ fn neon(d: f32, width: f32, tint: f32) -> vec3f {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
 }
 
+fn ridge(x: f32) -> f32 {
+    var v: f32 = max(0.0, x);
+    var v2: f32 = v * v;
+    return v2 * v2 * v2;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -63,11 +69,21 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     var face: f32 = 1.0 - smoothstep(-0.017, 0.0, boundary);
     col *= face * (0.83 + 0.33 * cos(roll * 2.71));
-    col += (0.39 + 0.42 * treble) * neon(boundary, 0.012, 0.24 * roll);
+    col += (0.21 + 0.32 * treble) * neon(boundary, 0.012, 0.24 * roll);
     col += pigment(0.21) * face * 0.91 * bell((v.y - roll * 0.14 - 0.29) * 16.0);
 
     var edge: f32 = box(v, vec2f(0.493)) - 0.003;
     col += pigment(0.5) * 0.32 * bell(34.0 * edge) * (1.0 - face);
+
+    var shade: f32 = max(0.0, 0.66 * roll + 0.11);
+    var pin: f32 = length(vec2f(abs(v.x) - 0.449, v.y));
+    var glint: f32 = ridge(cos(4.2 * (v.x + v.y) - 3.61 * roll));
+    var bevel: f32 = abs(boundary - 0.037) - 0.027;
+    var wall: f32 = step(abs(v.y), abs(v.x)) * step(0.0, roll * v.x);
+    col += pigment(0.43 + 0.1 * roll) * (1.0 - smoothstep(-0.011, 0.013, bevel)) * (0.043 + wall * (0.19 + 0.3 * shade));
+    col += (pigment(0.15) + vec3f(0.18)) * (0.12 + 0.71 * glint) * bell(139.0 * bevel);
+    col += vec3f(0.53, 0.64, 0.75) * bell(152.0 * (pin - 0.023));
+    col += pigment(-0.046) * glint * face * (0.043 + 0.21 * luma);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);

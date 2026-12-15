@@ -104,34 +104,22 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var forest: vec3f = mix(pigment(0.364), vec3f(0.83, 0.94, 1.0), 0.093);
     var canopy: vec3f = forest * (0.076 + 0.58 * pollen * pollen);
     canopy += honey * (sunSpot * sunSpot + 1.86 * smoothstep(0.84, 0.97, leafDust)) * (0.117 + pollen);
-    // Swelling leaves overlap in the backlit canopy.
-    for (var leafIndex: i32 = 0; leafIndex < 3; leafIndex++) {
-        var rank: f32 = f32(leafIndex);
-        var bank: f32 = 0.071 + 0.058 * rank;
-        var swivel: f32 = 0.538 + 0.169 * sin(rank * 4.29 + t) + 0.079 * sin(t + rank);
-        var spray: vec2f = p + bank * vec2f(sin(t + rank), 0.44 * cos(t));
-        spray = cos(swivel) * spray + sin(swivel) * vec2f(-spray.y, spray.x);
-        var row: f32 = spray.x * (3.7 - 0.61 * rank) + 7.13 * rank + 0.13 * sin(3.74 * spray.y + t + rank);
-        var stalk: f32 = cell(row);
-        var variety: f32 = sin(floor(row + 0.5) * 13.91 + rank);
-        var grow: f32 = (spray.y + 1.34) / (1.69 + 0.79 * variety + 0.34 * cos(2.0 * t + variety));
-        var ear: f32 = cell(4.92 * grow - 0.59 * abs(stalk) + 0.19 * variety * sign(stalk));
-        var blade: f32 = length(vec2f((abs(stalk) - 0.209) * 0.78, ear * 1.53)) - 0.176;
-        var skinD: f32 = min(blade, abs(stalk) - 0.021);
-        var skinCover: f32 = (1.0 - smoothstep(-0.019, 0.016, skinD)) * (1.0 - smoothstep(0.949, 1.04, grow));
-        var venation: f32 = bell(17.5 * cell(34.0 * grow - 3.61 * abs(stalk) - 2.37 * abs(ear)));
-        var glint: f32 = ridge(cos(9.73 * stalk + 4.23 * ear - 2.47 * variety + t));
-        var frond: vec3f = forest * (0.133 + 0.24 * venation + 0.38 * glint + bell(43.2 * ear) * 0.16);
-        frond += honey * bell(48.67 * skinD) * (0.137 + 0.78 * glint);
-        var nectar: f32 = length(vec2f(stalk, 4.27 * (grow - 0.903)));
-        frond += honey * (0.41 + 1.64 * glint) * bell(9.67 * nectar);
-        var hazeLeaf: f32 = 1.0 / (1.0 + 0.28 * rank * rank);
-        frond *= (0.57 + sunSpot) * (0.137 + 0.76 * hazeLeaf);
-        canopy = mix(canopy, frond, 0.83 * skinCover);
-    }
-    var rayLight: f32 = bell(3.11 * (p.y - 0.667 - 0.26 * p.x)) * smoothstep(0.268, 0.801, sunSpot);
-    canopy += honey * rayLight * (0.22 + pollen);
+    // A bark fissure opens beneath the copper beetle and exposes pale sap.
+    var barkUV: vec2f = vec2f(8.01 * p.x - 0.89 * p.y + 0.42 * sin(t), 1.97 * p.y + 0.43 * cos(t));
+    var knot: f32 = length((p - vec2f(1.17 + 0.28 * sin(t), 0.13)) * vec2f(1.0, 0.62));
+    var curl: f32 = bell(4.1 * knot);
+    var fissure: f32 = barkUV.x + 0.377 * sin(barkUV.y * 4.31 - t) + 0.349 * pollen + 3.63 * curl;
+    var bark: f32 = cell(fissure);
+    var grain: f32 = relief(vec2f(barkUV.x * 2.41 + 2.1 * bark, barkUV.y * 2.73));
+    var resin: f32 = bell(16.9 * (bark - 0.156)) * smoothstep(0.46, 0.79, grain);
+    var wood: f32 = 0.147 + 0.331 * grain + 0.29 * bell(8.31 * bark);
+    canopy *= 0.18;
+    canopy += wood * mix(pigment(0.906), forest, 0.59 * sunSpot) * (0.19 + 0.41 * pollen);
+    canopy += honey * (1.67 * resin + 0.17 * bell(41.42 * (knot - 0.33)));
+    canopy += honey * 0.24 * bell(21.4 * cell(7.61 * knot + 0.24 * grain)) * curl;
+
     col += canopy;
+    col *= 0.58 + 0.33 * smoothstep(0.31, 0.96, length(p));
     var flight: f32 = pulse(3.0 * t - 1.83);
     var flutter: f32 = sin(16.0 * t + 0.48 * sin(3.0 * t));
     var frame: vec2f = rot(p - vec2f(0.18 * cos(t), 0.073 * sin(3.0 * t)), 0.136 * sin(2.0 * t));
@@ -159,6 +147,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     skin *= 0.72 + 0.49 * chitin;
     skin += honey * (0.13 + 0.76 * gleam + 0.63 * sockets) * (chitin + 0.36);
     skin += forest * bell(21.62 * (shell + 0.153)) * (1.07 + 0.72 * sockets);
+    var hornLight: f32 = ridge(cos(7.1 * v.x + 2.0 * v.y + 0.97 * sin(3.0 * t)));
+    var stripes: f32 = bell(14.7 * cell(6.8 * v.x - 1.61 * v.y + 0.11 * chitin));
+    skin *= 0.38 + 0.59 * hornLight;
+    skin += forest * (0.23 + 1.21 * hornLight) * stripes;
+    skin += pigment(0.862) * 1.77 * smoothstep(0.68, 0.83, chitin) * (0.21 + 0.94 * hornLight);
     col *= smoothstep(-0.011, 0.0, shell);
     col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
     col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
@@ -175,10 +168,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var k: f32 = f32(i) - 1.0;
         var knee: vec2f = vec2f(0.747 + 0.147 * cos(5.0 * t + k * 2.1), 0.433 * k + 0.088 * sin(5.0 * t + k * 2.1));
         var leg: f32 = min(segment(q, vec2f(0.16, 0.12 * k), knee), segment(q, knee, vec2f(0.927 - k * 0.25 + 0.123 * cos(5.0 * t + 2.1 * k), k * 0.673 - 0.084 + 0.13 * sin(5.0 * t + 2.1 * k))));
-        col += (neon(leg, 0.012, 0.084) + neon(length(q - knee), 0.032, 0.23)) * (1.0 - inside);
+        col += (enamel(leg, 0.017, 0.906, 1.17 * k + q.y) + enamel(length(q - knee) - 0.028, 0.013, 0.184, q.y * 17.8)) * (1.0 - inside);
     }
     col += enamel(length((q - vec2f(0.0, 0.53)) * vec2f(0.82, 1.27)) - 0.251, 0.04, 0.083, t);
     col += neon(cell(v.x * 11.0 + 0.14 * sin(v.y * 7.0)), 0.043, 0.18) * inside * 0.42;
+    var sensor: vec2f = vec2f(0.389 + 0.073 * sin(4.0 * t), 0.867 + 0.031 * cos(5.0 * t));
+    var antenna: f32 = segment(q + vec2f(0.079 * cos(9.1 * q.y), 0.0), vec2f(0.121, 0.644), sensor);
+    col += honey * (1.24 * bell(126.7 * antenna) + 0.861 * bell(33.7 * length(q - sensor)));
     var lens: vec2f = q - vec2f(0.146, 0.589);
     var iris: f32 = length(lens) * 1.37;
     var spoke: f32 = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));

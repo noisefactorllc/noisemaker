@@ -91,6 +91,23 @@ vec3 gallery(vec2 uv, float t, float tint, float corners) {
     return plate * gate;
 }
 
+// A spherical surface with a moving band of reflected light and a dark limb.
+vec3 pearlLight(vec2 st, float tint, float t) {
+    float r2 = dot(st, st);
+    float z = sqrt(max(0.0, 1.0 - r2));
+    vec3 n = vec3(st, z);
+    vec3 lamp = normalize(vec3(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    float incidence = max(dot(n, lamp), 0.0);
+    vec3 reflected = 2.0 * z * n - vec3(0.0, 0.0, 1.0);
+    float band = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    float spec = max(dot(reflected, lamp), 0.0);
+    float rim = 1.0 - z;
+    vec3 body = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -122,11 +139,24 @@ void main() {
     }
     float axis = cell(p.x / 1.184) * 1.184;
     float track = length(vec2(axis, 0.69 * p.y)) - 0.552;
-    col *= 0.66 * (1.0 - smoothstep(0.89, 1.03, abs(p.y)));
+    col *= 0.38 * (1.0 - smoothstep(0.89, 1.03, abs(p.y)));
     col += enamel(track, 0.031, 0.04, 5.0 * axis - t) + neon(length(vec2(axis, p.y)) - 0.055, 0.012, 0.29);
 
     vec2 dial = vec2(axis, 0.69 * p.y);
-    vec2 arm = rot(dial, 3.0 * t);
+    float wheel = floor(p.x / 1.184 + 0.5);
+    // The row moves by three wheel pitches per turn.
+    float spin = 3.0 * t + TAU * (wheel / 3.0);
+    float bearing = atan(dial.y, dial.x + 0.00001);
+    float dialRadius = length(dial);
+    float cut = cos(36.0 * bearing - 12.0 * spin);
+    float gear = max(abs(dialRadius - 0.487) - 0.036, 0.012 * (0.13 - cut));
+    float spoke = max(0.12 * abs(sin(3.0 * bearing + 3.0 * spin)) - 0.017, dialRadius - 0.47);
+    float works = min(gear, spoke);
+    col *= 0.22 + 0.78 * smoothstep(-0.007, 0.014, works);
+    col += pigment(0.23) * bell(207.0 * works) * (0.16 + ridge(cos(bearing - t)));
+    col = mix(pearlLight(dial / 0.149, 0.45, spin), col, smoothstep(0.144, 0.153, dialRadius));
+    col += enamel(dialRadius - 0.15, 0.008, 0.07, spin + bearing);
+    vec2 arm = rot(dial, spin);
     float moon = length(arm - vec2(0.38, 0.0));
     col *= smoothstep(0.065, 0.09, moon);
     col += enamel(moon - 0.092, 0.024, 0.53, arm.x * 9.0 - t);

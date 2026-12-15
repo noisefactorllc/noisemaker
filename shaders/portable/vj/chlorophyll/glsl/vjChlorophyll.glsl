@@ -59,6 +59,17 @@ void main() {
     float back = bell(1.72 * length(p - light));
     col = pigment(0.192) * (0.064 + 0.17 * back);
     col += pigment(-0.046) * back * (0.24 + 0.27 * pulse(4.74 * p.x - 1.8 * p.y + t));
+    // Out-of-focus seed heads behind the sunlit canopy.
+    for (int j = 0; j < 5; j++) {
+        float row = float(j);
+        float xRear = p.x - 0.79 * (row - 2.0) + 0.16 * cos(3.22 * p.y + t + row);
+        float sprig = abs(xRear) - 0.107 * sin(8.0 * p.y - row);
+        float bud = cell(4.1 * p.y + 0.163 * row);
+        float tuft = bell(6.47 * length(vec2(5.5 * sprig, 1.4 * bud)));
+        col += pigment(-0.077) * (0.21 * bell(xRear * 27.0) + 0.37 * tuft);
+    }
+    float flare = bell(8.0 * length(p - light));
+    col += (pigment(-0.147) + vec3(0.5)) * flare * 1.47;
     for (int i = 0; i < 3; i++) {
         float k = float(i);
         float z = 0.5 * k;
@@ -90,6 +101,23 @@ void main() {
         leaf *= 0.42 + 0.58 * smoothstep(0.049, 0.076, bead);
         leaf += vec3(0.47, 0.69, 0.58) * bell(167.0 * (bead - 0.051));
         leaf += vec3(1.79 * bell(76.0 * length(bubble - vec2(-0.015, 0.023))));
+        float network = abs(cell(stem * 2.0)) + abs(cell(y * 13.0 + x));
+        float sapCell = bell((network - 0.38) * 21.0);
+        leaf *= 0.68 + 0.23 * z + 0.16 * sapCell;
+        leaf += pigment(0.016) * sapCell * 0.21 * link;
+        for (int j = 0; j < 5; j++) {
+            float id = float(j);
+            float dropX = x + 0.496 - 0.244 * id;
+            float dropY = y - 0.183 * cos(id * 2.16 + 0.42 * sin(sway));
+            float dropSize = 0.026 + 0.015 * cos(id * 4.21);
+            vec2 drop = vec2(dropX * 1.31, dropY) / dropSize;
+            float dome = length(drop);
+            float glint = bell(4.16 * length(drop + vec2(0.38, -0.42)));
+            float refracted = bell(3.0 * length(drop - vec2(0.28, -0.331)));
+            vec3 sphere = 0.29 * leaf + vec3(1.62 * glint) + pigment(-0.112) * refracted;
+            leaf = mix(sphere, leaf, smoothstep(0.91, 1.08, dome));
+            leaf += vec3(0.18, 0.44, 0.27) * bell(9.0 * (dome - 1.0));
+        }
         float mask = 1.0 - smoothstep(-0.009, 0.009, blade);
         col = mix(col, leaf * (0.39 + 0.71 * z), mask);
         col += neon(blade, 0.004, -0.067) * (0.073 + 0.26 * back);

@@ -66,6 +66,35 @@ fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
     return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+fn seedAt(id: vec2f) -> f32 {
+    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+fn densityAt(p: vec2f) -> f32 {
+    var a: vec2f = floor(p);
+    var uv: vec2f = fract(p);
+    var u: vec2f = uv * uv * (vec2f(3.0) - 2.0 * uv);
+    var b: f32 = mix(seedAt(a), seedAt(a + vec2f(1.0, 0.0)), u.x);
+    var c: f32 = mix(seedAt(a + vec2f(0.0, 1.0)), seedAt(a + vec2f(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+fn vaporAt(p: vec2f) -> f32 {
+    var q: vec2f = p;
+    var density: f32 = 0.0;
+    var scale: f32 = 0.53;
+    for (var j: i32 = 0; j < 5; j++) {
+        density += scale * densityAt(q);
+        q = vec2f(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2f(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -111,6 +140,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         blade += neon(slot, 0.004, -0.406) * (0.31 + 0.69 * glint);
         var sparks: f32 = bell(24.0 * (v.x - 0.664)) * bell(26.0 * (abs(v.y) - 0.13));
         blade += (pigment(0.003) + vec3f(0.62)) * sparks * glint;
+        var cutout: f32 = length((v - vec2f(0.782, 0.0)) * vec2f(4.5, 13.0)) - 0.46;
+        var knurl: f32 = ridge(cos(218.0 * v.x + 28.0 * v.y));
+        blade *= 1.0 - mask * (0.24 + 0.63 * (1.0 - smoothstep(-0.093, 0.018, cutout)));
+        blade += mask * pigment(0.062) * (1.89 * bell(32.0 * cutout) + 0.31 * knurl);
+        blade += mask * (pigment(-0.09) + vec3f(0.53)) * bell(120.0 * v.y) * glint;
         var cover: f32 = 1.0 - smoothstep(0.038, 0.096, min(d, abs(hoop)));
         col *= 1.0 - 0.94 * cover * gate;
         col += gate * (1.16 - z) * blade;
@@ -131,6 +165,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(-0.031) * (0.51 + 0.81 * corona) * bell((r - eclipse) * 18.0);
     col *= smoothstep(eclipse - 0.009, eclipse + 0.006, r);
     col += neon(r - eclipse, 0.004 + 0.003 * treble, 0.028) * corona;
+
+    var solar: vec2f = vec2f(cos(a), sin(a));
+    var plumes: f32 = vaporAt(solar * (3.6 + r * 1.46) + vec2f(sin(t), cos(t)));
+    var arcs: f32 = bell(86.0 * (r - eclipse - 0.108 * plumes));
+    col += (pigment(-0.06) + vec3f(0.42)) * arcs * plumes * (1.2 + bass);
+    col *= 0.59 + plumes;
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

@@ -10,6 +10,10 @@
 
 const TAU: f32 = 6.28318530718;
 
+fn angleOf(v: vec2f) -> f32 {
+    return atan2(v.y, v.x + 0.000001);
+}
+
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
@@ -78,12 +82,37 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var mortar: f32 = smoothstep(0.419, 0.495, max(gap.x, gap.y));
     var fleck: f32 = fract(dot(floor(laid), vec2f(0.428, 0.318)));
     col *= 0.72 + 0.39 * fleck - 0.28 * mortar;
+    // A broken compass mosaic sits below the moving caustics.
+    var plate: vec2f = p * 1.097 + 0.18 * tide + vec2f(0.141 * cos(t), 0.144 * sin(2.0 * t));
+    var bearing: f32 = angleOf(plate) + 0.133 * sin(2.0 * t);
+    var radial: f32 = length(plate);
+    var mark: f32 = abs(cell(8.0 * bearing / TAU));
+    var cardinal: f32 = pulse(4.0 * bearing);
+    var spoke: f32 = radial * (0.86 + 3.84 * mark) - 0.386 - 0.177 * cardinal;
+    var rim: f32 = abs(radial - 0.741) - 0.081;
+    var etch: f32 = abs(cell(64.0 * bearing / TAU)) * 0.063;
+    var carve: f32 = max(etch - 0.006, abs(radial - 0.741) - 0.046);
+    var cracks: f32 = sin(11.9 * plate.x + 1.47 * cos(18.1 * plate.y)) + 0.72 * cos(14.2 * plate.y + 2.4 * plate.x);
+    var chip: f32 = smoothstep(-1.3, -1.08, cracks + 0.096 * fleck);
+    var cover: f32 = chip * (1.0 - smoothstep(0.819, 0.832, radial));
+    var facets: f32 = smoothstep(-0.018, 0.018, sin(8.0 * bearing));
+    var copper: vec3f = pigment(-0.266) * (0.49 + 0.26 * facets + 0.18 * fleck);
+    var tileLight: vec3f = pigment(0.194) * (0.18 + 0.29 * fleck);
+    var compass: vec3f = mix(copper, tileLight, smoothstep(-0.006, 0.006, min(rim, spoke)));
+    compass *= 1.0 - 0.44 * mortar;
+    compass += neon(rim, 0.004, -0.249) * 0.39;
+    compass += neon(spoke, 0.004, -0.247) * 0.44;
+    compass += neon(carve, 0.003, 0.192) * 0.33;
+    compass += neon(radial - 0.143, 0.008, -0.216) * 0.42;
+    compass += (pigment(-0.18) + vec3f(0.31)) * bell(radial * 21.0);
+    col = mix(col, compass, cover);
+    col += pigment(0.122) * 0.22 * bell(cracks * 17.0) * shelf;
     var current: f32 = sin(6.72 * water.x + 2.0 * t) + cos(7.71 * water.y - 3.0 * t) + 0.28 * sin(8.0 * water.x + 9.9 * water.y);
     var glint: f32 = bell(7.82 * current);
     var shaft: f32 = ridge(cos(6.7 * p.x + 1.6 * p.y + 0.51 * sin(p.y + 2.0 * t)));
     col += pigment(0.111) * (0.083 + 0.23 * shaft) * (1.0 - 0.66 * sand);
     col += neon(coast, 0.022, -0.182) * (0.16 + 0.33 * foam);
-    col += vec3f(0.44, 0.76, 0.82) * (0.16 + 0.41 * treble + 0.31 * shaft) * glint;
+    col += vec3f(0.44, 0.76, 0.82) * (0.26 + 0.41 * treble + 0.32 * shaft) * glint;
     col += pigment(0.136) * bell(12.0 * cell(coast * 0.77 + t / TAU)) * 0.267 * (1.0 - sand);
 
     // Flecks in the foreground drift at a different speed from the surface.

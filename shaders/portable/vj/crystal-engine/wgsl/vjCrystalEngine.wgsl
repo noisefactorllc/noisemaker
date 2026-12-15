@@ -14,10 +14,6 @@ fn rot(v: vec2f, a: f32) -> vec2f {
     return cos(a) * v + sin(a) * vec2f(-v.y, v.x);
 }
 
-fn angleOf(v: vec2f) -> f32 {
-    return atan2(v.y, v.x + 0.000001);
-}
-
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
@@ -27,9 +23,11 @@ fn box(v: vec2f, extent: vec2f) -> f32 {
     return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0);
 }
 
-fn fold(v: vec2f, count: f32) -> vec2f {
-    var a: f32 = cell(angleOf(v) * count / TAU) * TAU / count;
-    return length(v) * vec2f(cos(a), abs(sin(a)));
+// Map each sextant to its nearest beam by reflecting about a thirty-degree plane.
+fn fold(v: vec2f) -> vec2f {
+    var u: vec2f = abs(v);
+    if (u.y <= u.x * 0.57735026919) { return u; }
+    return vec2f(0.5 * u.x + 0.86602540378 * u.y, abs(0.5 * u.y - 0.86602540378 * u.x));
 }
 
 fn bell(x: f32) -> f32 {
@@ -51,7 +49,7 @@ fn pigment(tint: f32) -> vec3f {
 fn field(point: vec3f, t: f32) -> vec2f {
     var q: vec3f = vec3f(rot(point.xy, mid * 0.34 - 0.6 * cos(t)), point.z);
     q = vec3f(q.x, rot(q.yz, t + 0.44 * sin(3.0 * q.x - 2.0 * t)));
-    var v: vec2f = fold(q.yz, 6.0);
+    var v: vec2f = fold(q.yz);
     var lift: f32 = 0.56 + 0.17 * bass + 0.19 * cos(q.x * 4.0 - 3.0 * t);
     var beam: f32 = box(v - vec2f(lift, 0.0), vec2f(0.11, 0.135));
     var d: f32 = max(max(beam, abs(q.x) - 1.09), 0.049 - abs(cell(q.x * 2.0)) * 0.5) - 0.032;
@@ -111,8 +109,8 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// Project a series of ridges through moving haze. Near spires cross the distant light.
-fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
+// The city obscures the distant terrain. Only the sunset and haze reach its skyline.
+fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32) -> vec3f {
     var path: f32 = 0.67 * sin(t + 5.85) + 0.14 * cos(2.0 * t);
     var sky: vec2f = vec2f(uv.x + 0.14 * path, uv.y - horizon);
     var lamp: vec2f = sky - vec2f(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
@@ -123,33 +121,77 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
     var air: vec3f = pigment(tint) * (0.028 + 0.52 * bell(2.76 * sky.y) * (0.38 + wisps));
     air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
     air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
-    for (var j: i32 = 0; j < 4; j++) {
-        var z: f32 = f32(j) / 3.0;
-        var x: f32 = uv.x + (0.21 + z * z) * path + 18.16 * z;
-        var stepX: f32 = 15.0 - z * 10.0;
-        var hill: f32 = 0.0;
-        var amp: f32 = 0.31 + 0.13 * z;
-        for (var k: i32 = 0; k < 6; k++) {
-            hill += amp * abs(2.0 * densityAt(vec2f(x, z + 0.57)) - 1.0);
-            x = x * 2.13 + 9.14;
-            amp *= 0.54;
-        }
-        var column: f32 = (uv.x + path * (0.21 + z * z)) * stepX;
-        var height: f32 = seedAt(vec2f(floor(column), 17.0 + f32(j)));
-        var y: f32 = sky.y + 0.23 * z + 0.09 - hill;
-        var tower: f32 = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
-        var cut: f32 = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
-        var fade: f32 = 0.72 - 0.63 * z;
-        var edge: f32 = bell(112.0 * cut);
-        var strata: f32 = densityAt(vec2f(x * 0.041, y * 87.0));
-        var rock: vec3f = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
-        rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
-        var lit: f32 = smoothstep(0.84, 0.93, seedAt(floor(vec2f(column * 12.0, sky.y * 123.0))));
-        rock += glowColor * lit * (0.48 + treble) * smoothstep(0.027, 0.04, y);
-        air = mix(air, rock, 1.0 - smoothstep(-0.004, 0.002, cut));
-        air += glowColor * edge * strata * 0.22;
-    }
     return air;
+}
+
+// Each sector has a raised tooth, two brass lips and a small recessed lamp.
+fn cog(sky: vec3f, uv: vec2f, t: f32, tint: f32, sides: f32) -> vec3f {
+    var gear: vec2f = rot(uv, 0.21 * sin(2.0 * t) + t);
+    var r: f32 = length(gear);
+    if (abs(r - 1.0) > 0.46) { return sky; }
+    var a: f32 = atan2(gear.y, gear.x + 0.000001);
+    var u: f32 = abs(fract(a * sides / TAU + 0.5) - 0.5);
+    var d: f32 = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
+    d = min(d, abs(r - 0.928) - 0.023);
+    var ridgeLine: f32 = 0.43 * bell(105.0 * d) + 0.54 * bell(155.0 * (d + 0.026));
+    var lamp: f32 = bell(53.0 * length(vec2f(0.36 * u, r - 1.042)));
+    var shine: f32 = ridge(cos(3.0 * a - 5.0 * t));
+    var key: f32 = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
+    var plate: vec3f = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
+    plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
+    var result: vec3f = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
+    result += (pigment(tint + 0.092) + vec3f(0.34)) * (0.27 + 2.63 * shine) * lamp;
+    result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
+    return result;
+}
+
+// A broken skyline, recessed floors and scattered windows.
+fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32) -> vec3f {
+    var scene: vec3f = sky;
+    for (var k: i32 = 0; k < 3; k++) {
+        var depth: f32 = f32(k);
+        var x: f32 = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
+        var id: f32 = floor(x);
+        var r: f32 = seedAt(vec2f(id, depth + 37.0));
+        var q: f32 = seedAt(vec2f(id, depth + 65.0));
+        var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
+        var y: f32 = view.y + 0.135 * depth + 0.028 * q;
+        var u: f32 = fract(x) - 0.5;
+        var edge: f32 = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
+        var tower: f32 = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
+        var shape: f32 = min(edge, tower);
+        var cells: vec2f = vec2f(x * 5.0, y * (33.0 - 6.0 * depth));
+        var slot: vec2f = abs(fract(cells) - vec2f(0.5));
+        var windows: f32 = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
+        var sideLit: f32 = smoothstep(0.08, 0.113, u);
+        var stone: vec3f = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
+        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
+        var beacon: f32 = bell(73.0 * length(vec2f((u + 0.138) / columns, y - h - 0.129 * q)));
+        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
+        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+    }
+    return scene;
+}
+
+// Fractures in the obsidian pavement catch glancing light from above.
+fn tessellate(sky: vec3f, uv: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
+    if (uv.y >= 0.0) { return sky; }
+    var z: f32 = 1.0 / (max(-uv.y, 0.0) + 0.17);
+    var p: vec2f = vec2f(uv.x * z + 0.61 * sin(t), 1.52 * z + 0.45 * cos(2.0 * t));
+    var id: vec2f = floor(p);
+    var v: f32 = seedAt(id);
+    var gap: vec2f = fract(p) - vec2f(0.5);
+    var cut: f32 = abs(gap.y - (v * 1.36 - 0.68) * gap.x - 0.17 * v);
+    var d: f32 = min(0.5 - max(abs(gap.x), abs(gap.y)), cut);
+    var aa: f32 = max(0.013, 1.32 * z * z / (resolution.y * zoom));
+    var groove: f32 = bell(d / aa) * min(1.0, 0.037 / aa);
+    var spec: f32 = bell(4.3 * (uv.x - lamp + 0.28 * (v - 0.5)));
+    var wave: f32 = ridge(cos(3.56 * length(p) - 5.0 * t));
+    var shine: f32 = 0.04 + 0.47 * spec + 0.37 * wave;
+    var glass: vec3f = pigment(tint - 0.162 + 0.12 * v) * (0.035 + 0.4 * spec + 0.18 * v * v);
+    glass += pigment(tint) * (0.28 + 2.01 * shine) * groove;
+    glass += (vec3f(0.18) + pigment(tint + 0.09)) * shine * bell(47.0 * (d - 0.056));
+    return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
 }
 
 @fragment
@@ -157,9 +199,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
+    var vista: vec2f = p;
     var windowUV: vec2f = p;
     windowUV.x = windowUV.x * -1.14;
-    p *= 1.13;
+    p = (p - vec2f(0.0, 0.052)) * 1.33;
 
     // Orbit the axle so each row of prisms can occlude the next.
     var yaw: f32 = 0.96 * sin(t);
@@ -167,29 +210,51 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var direction: vec2f = rot(view.xz, yaw);
     var ray: vec3f = vec3f(direction.x, view.y, direction.y);
     var origin: vec3f = vec3f(-sin(yaw), 0.0, cos(yaw)) * 3.55;
-    var travel: f32 = 1.94;
+    var aim: f32 = -dot(origin, ray);
+    var entry: f32 = aim * aim + 1.63 * 1.63 - dot(origin, origin);
+    var radiusAlongRay: f32 = sqrt(max(0.0, entry));
+    var travel: f32 = aim - radiusAlongRay;
+    var farSide: f32 = aim + radiusAlongRay;
     var cone: f32 = 1.0 / (2.86 * zoom * resolution.y);
     var closest: f32 = 1.0;
     var pos: vec3f = origin;
     var hit: vec2f = vec2f(1.0);
     for (var i: i32 = 0; i < 66; i++) {
+        if (entry < 0.0 || travel > farSide) { break; }
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
-        if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
+        if (hit.x < max(0.00045, 0.56 * cone * travel)) { break; }
         travel += hit.x * 0.74;
     }
     var pixel: f32 = max(0.0005, cone * travel);
     var radius: f32 = length(pos);
     var coverage: f32 = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
-    col = pigment(0.07) * (0.046 + 0.29 * glow) * bell(closest * 13.0);
-    col += pigment(0.22) * (0.037 + 0.045 * glow) * bell(2.2 * (length(p) - 0.74));
-    var track: vec2f = rot(p, 0.6 * cos(t));
-    var rail: f32 = cell(track.y * 3.5 + 0.31 * sin(4.0 * track.x - 2.0 * t));
-    var flash: f32 = ridge(cos(4.0 * track.x - 6.0 * t));
-    col += pigment(0.38) * (0.04 + 0.34 * flash) * bell(7.0 * rail) * bell(1.5 * track.y);
-    col += pigment(0.05) * (0.13 + 0.62 * flash) * bell(4.0 * track.y);
-    col = 0.52 * col + 0.79 * basin(windowUV, t, 0.08, -0.51, 0.94);
+    // The opaque part of a hit replaces the environment completely.
+    if (coverage < 1.0 || hit.x >= 2.0 * pixel) {
+        col = pigment(0.07) * (0.046 + 0.29 * glow) * bell(closest * 13.0) * smoothstep(0.0, 0.16, entry);
+        col += pigment(0.22) * (0.037 + 0.045 * glow) * bell(2.2 * (length(p) - 0.74));
+        var track: vec2f = rot(p, 0.6 * cos(t));
+        var rail: f32 = cell(track.y * 3.5 + 0.31 * sin(4.0 * track.x - 2.0 * t));
+        var flash: f32 = ridge(cos(4.0 * track.x - 6.0 * t));
+        col += pigment(0.38) * (0.04 + 0.34 * flash) * bell(7.0 * rail) * bell(1.5 * track.y);
+        col += pigment(0.05) * (0.13 + 0.62 * flash) * bell(4.0 * track.y);
+        col = 0.52 * col + 0.79 * basin(windowUV, t, 0.08, -0.51);
+        var dock: vec2f = vista + vec2f(0.11 * sin(t), 0.64);
+        col += pigment(0.46) * 0.69 * bell(1.87 * (dock.y - 0.18));
+        col = district(col, dock, t, 0.45, 9.63, 1.35);
+        col = tessellate(col, dock, t, 0.48, 0.15);
+        var cradle: vec2f = vec2f(abs(dock.x) - 0.861, dock.y - 0.372);
+        var strut: f32 = max(abs(cradle.x - cradle.y * 0.37) - 0.091, abs(cradle.y + 0.19) - 0.43);
+        col = mix(col, pigment(0.41) * (0.048 + 1.17 * bell(83.0 * strut)), 1.0 - smoothstep(-0.003, 0.003, strut));
+        col = cog(col, 2.21 * cradle, t, 0.41, 21.0);
+        var spindle: f32 = max(abs(cradle.y) - 0.076, cradle.x - 0.023);
+        var pinion: f32 = length(cradle);
+        var pipe: vec3f = pigment(0.43) * (0.096 + 0.39 * bell(93.0 * (cradle.y - 0.041)) + 0.94 * bell(122.0 * spindle));
+        col = mix(col, pipe, 1.0 - smoothstep(-0.003, 0.003, spindle));
+        col = mix(col, pigment(0.49) * (0.39 + bell(21.0 * pinion)), 1.0 - smoothstep(0.101, 0.114, pinion));
+        col += pigment(-0.093) * 1.2 * bell(96.0 * (pinion - 0.14));
+    }
     var haze: vec3f = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -216,8 +281,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += vec3f(1.16 * specular * specular + 0.33 * sheen * sheen + 0.31 * line * line);
         col += pigment(0.2) * (0.32 + 0.73 * treble) * ridge(cos(11.0 * hit.y - 3.0 * t));
         col *= (0.2 + 0.88 * shade) * (0.32 + 0.9 * contact) * (0.8 + 0.56 * glow);
+        var seamLight: f32 = cos(24.0 * pos.x + 11.0 * pos.z - t * 4.0);
+        col += pigment(0.48) * (0.15 + 1.31 * rim) * ridge(seamLight) * smoothstep(0.02, 0.62, -v.y);
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col = cog(col, (vista + vec2f(-1.54, 1.34)) * 1.33, -t, 0.42, 30.0);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

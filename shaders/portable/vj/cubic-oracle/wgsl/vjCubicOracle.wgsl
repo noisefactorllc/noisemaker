@@ -61,28 +61,52 @@ fn seedAt(id: vec2f) -> f32 {
     return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-// Recessed wall panels, grilles, and travelling lights at successive depths.
-fn gallery(uv: vec2f, t: f32, tint: f32, corners: f32) -> vec3f {
-    var ray: vec2f = rot(uv, 0.19 * sin(t));
-    var a: f32 = atan2(ray.y, ray.x + 0.000001);
-    var sector: f32 = TAU / corners;
-    var local: f32 = fract(a / sector + 0.5) - 0.5;
-    var span: f32 = max(0.045, length(ray) * cos(sector * local));
-    var travel: f32 = 2.6 / span + 0.77 * sin(t);
-    var panel: vec2f = vec2f((local + floor(a / sector + 0.5)) * 5.0, travel);
-    var id: vec2f = floor(panel);
-    id.x = fract(id.x / (5.0 * corners)) * (5.0 * corners);
-    var depth: f32 = seedAt(floor(id + vec2f(0.1)));
-    var seam: vec2f = abs(fract(panel) - vec2f(0.5));
-    var gap: f32 = max(seam.x, seam.y);
-    var light: f32 = ridge(cos(2.0 * travel - 5.0 * t));
-    var gate: f32 = smoothstep(0.24, 0.84, span);
-    var groove: f32 = bell(71.0 * (gap - 0.435));
-    var slit: f32 = bell(131.0 * (seam.x - 0.33)) * step(0.68, depth);
-    var plate: vec3f = pigment(tint + 0.27 * depth) * (0.046 + 0.28 * depth * depth) * (1.0 - smoothstep(0.43, 0.5, gap));
-    plate += pigment(tint + 0.39) * (0.054 + 0.42 * light) * groove;
-    plate += (pigment(tint + 0.17) + vec3f(0.31)) * (0.21 + 1.84 * light) * slit;
-    return plate * gate;
+// A broken skyline, recessed floors and scattered windows.
+fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32) -> vec3f {
+    var scene: vec3f = sky;
+    for (var k: i32 = 0; k < 3; k++) {
+        var depth: f32 = f32(k);
+        var x: f32 = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
+        var id: f32 = floor(x);
+        var r: f32 = seedAt(vec2f(id, depth + 37.0));
+        var q: f32 = seedAt(vec2f(id, depth + 65.0));
+        var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
+        var y: f32 = view.y + 0.135 * depth + 0.028 * q;
+        var u: f32 = fract(x) - 0.5;
+        var edge: f32 = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
+        var tower: f32 = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
+        var shape: f32 = min(edge, tower);
+        var cells: vec2f = vec2f(x * 5.0, y * (33.0 - 6.0 * depth));
+        var slot: vec2f = abs(fract(cells) - vec2f(0.5));
+        var windows: f32 = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
+        var sideLit: f32 = smoothstep(0.08, 0.113, u);
+        var stone: vec3f = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
+        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
+        var beacon: f32 = bell(73.0 * length(vec2f((u + 0.138) / columns, y - h - 0.129 * q)));
+        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
+        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+    }
+    return scene;
+}
+
+// Fractures in the obsidian pavement catch glancing light from above.
+fn tessellate(sky: vec3f, uv: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
+    var z: f32 = 1.0 / (max(-uv.y, 0.0) + 0.17);
+    var p: vec2f = vec2f(uv.x * z + 0.61 * sin(t), 1.52 * z + 0.45 * cos(2.0 * t));
+    var id: vec2f = floor(p);
+    var v: f32 = seedAt(id);
+    var gap: vec2f = fract(p) - vec2f(0.5);
+    var cut: f32 = abs(gap.y - (v * 1.36 - 0.68) * gap.x - 0.17 * v);
+    var d: f32 = min(0.5 - max(abs(gap.x), abs(gap.y)), cut);
+    var aa: f32 = max(0.013, 1.32 * z * z / (resolution.y * zoom));
+    var groove: f32 = bell(d / aa) * min(1.0, 0.037 / aa);
+    var spec: f32 = bell(4.3 * (uv.x - lamp + 0.28 * (v - 0.5)));
+    var wave: f32 = ridge(cos(3.56 * length(p) - 5.0 * t));
+    var shine: f32 = 0.04 + 0.47 * spec + 0.37 * wave;
+    var glass: vec3f = pigment(tint - 0.162 + 0.12 * v) * (0.035 + 0.4 * spec + 0.18 * v * v);
+    glass += pigment(tint) * (0.28 + 2.01 * shine) * groove;
+    glass += (vec3f(0.18) + pigment(tint + 0.09)) * shine * bell(47.0 * (d - 0.056));
+    return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
 }
 
 @fragment
@@ -90,6 +114,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
+    var vista: vec2f = p;
     var windowUV: vec2f = p;
 
     var drift: vec2f = vec2f(0.34 * sin(2.0 * t), 0.04 * cos(3.0 * t));
@@ -127,7 +152,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = pigment(0.43) * (0.087 + 0.48 * pulse + 0.27 * rails);
     col += pigment(0.23) * (0.09 + 0.86 * glow) * (pulse * rails + bell(2.8 * edge));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    col = 0.79 * col + 1.04 * gallery(rot(windowUV, 0.0), t, -0.24, 4.0);
+    // A tilted city block rotates inside a sunlit freight bay.
+    var yard: vec2f = vista + vec2f(0.18 * sin(t), 0.357);
+    var smog: f32 = sin(28.0 * yard.y + 1.54 * sin(4.68 * yard.x + t));
+    var sun: f32 = length(yard - vec2f(-0.81 + 0.21 * sin(t), 0.689));
+    var factory: vec3f = pigment(-0.171) * (0.39 + 0.14 * smog + 1.78 * bell(2.4 * sun));
+    factory += vec3f(1.61, 0.86, 0.31) * (1.0 - smoothstep(0.187, 0.193, sun));
+    factory = district(factory, yard, t, -0.196, 14.0, 1.04);
+    factory = tessellate(factory, vista + vec2f(0.0, 0.407), t, -0.079, drift.x);
+    col = 0.18 * col + factory;
+    var cubeShadow: f32 = length(vec2f(vista.x - drift.x, 4.87 * (vista.y + 0.842)));
+    col *= 1.0 - 0.81 * bell(1.41 * cubeShadow);
+    col += pigment(-0.194) * (0.13 + 0.41 * ridge(cos(3.0 * t))) * bell(16.7 * (cubeShadow - 0.64));
     var haze: vec3f = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -178,8 +214,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col *= 1.0 - 0.61 * tracery;
         col += pigment(0.621) * (0.15 + 2.6 * blink) * (0.43 * tracery + port);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        col *= 0.48 + 0.47 * blink;
+        col += pigment(-0.178) * (0.84 * tracery + 0.56 * port) * (0.58 + diffuse);
         col = mix(haze, col * 0.72, coverage);
     }
+
+    var buttress: vec2f = abs(vista + vec2f(0.141 * cos(t), 0.0));
+    var girder: f32 = abs(buttress.x + 0.27 * vista.y - 1.571) - 0.074;
+    var strut: f32 = max(girder, abs(fract(4.2 * vista.y) - 0.5) - 0.47);
+    var rivet: f32 = bell(115.0 * length(vec2f(girder + 0.031, 0.237 * (fract(4.2 * vista.y) - 0.5))));
+    var guide: f32 = bell(174.0 * (girder + 0.017));
+    var iron: vec3f = pigment(-0.133) * (0.026 + 0.43 * bell(112.0 * strut));
+    iron += pigment(-0.141) * ((0.51 + 1.43 * ridge(cos(12.0 * vista.y + t * 3.0))) * rivet + 0.28 * guide);
+    col = mix(col, iron, 1.0 - smoothstep(-0.003, 0.004, strut));
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

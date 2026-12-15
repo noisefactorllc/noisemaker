@@ -140,12 +140,21 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col = mix(col, cliff, 1.0 - smoothstep(-0.011, 0.004, bankY));
     }
     var arch: f32 = length(vec2f(mirror.x, max(0.0, mirror.y))) - radius;
+    var pathRadius: f32 = length(vec2f(mirror.x, max(0.0, mirror.y)));
+    var current: f32 = cell(3.19 * pathRadius + 3.0 * t / TAU);
+    var distanceGate: f32 = bell(7.6 * current) * (1.0 - smoothstep(-0.137, 0.007, arch));
+    col *= 0.27 + 0.73 * smoothstep(-0.191, 0.037, arch);
+    col += sunlit * 0.38 * distanceGate;
     var shade: f32 = 1.0 - smoothstep(-0.037, 0.0, arch);
     var stoneUV: f32 = cell(5.48 * angleOf(vec2f(mirror.x, max(0.0, mirror.y))) + mirror.y * 5.7);
-    var lintel: f32 = abs(arch - 0.063) - 0.086 + 0.024 * bell(13.2 * stoneUV);
+    var voussoir: f32 = cell(11.0 * angleOf(vec2f(mirror.x, max(0.0, mirror.y))) / 3.14159265 + min(0.0, mirror.y) * 7.0);
+    var lintel: f32 = abs(arch - 0.083) - 0.107 + 0.019 * bell(26.2 * (abs(voussoir) - 0.483));
     var basalt: f32 = relief(22.14 * mirror);
     var portal: vec3f = coldSky * (0.17 + 0.58 * basalt) * (0.37 + 0.74 * bell(6.83 * stoneUV));
     portal += sunlit * (0.29 + basalt) * (bell(96.27 * lintel) + 0.47 * bell(137.1 * (arch - 0.078)));
+    var bezel: f32 = max(abs(arch - 0.131) - 0.041, 0.117 * (abs(voussoir) - 0.376));
+    portal += sunlit * (0.19 + 0.91 * basalt) * bell(124.71 * bezel);
+    portal *= 0.36 + 0.463 * smoothstep(-0.37, 0.49, voussoir);
     col = mix(col, portal, 1.0 - smoothstep(-0.006, 0.001, lintel));
     col += pigment(0.076) * bell(3.7 * arch) * 0.41;
     for (var i: i32 = 0; i < 3; i++) {
@@ -158,7 +167,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var drop: f32 = ridge(cos(head)) + 0.241 * pulse(head - 1.2);
         var tint: f32 = -0.097 + 0.045 * k;
         col += enamel(gate, 0.022 - 0.005 * k, 0.18 - 0.071 * k, 4.0 * arc + 6.0 * t) * (0.92 - 0.29 * k);
-        col += neon(cell(lane), 0.073, tint) * (0.647 + 0.91 * mid) * drop * shade;
+        col += neon(cell(lane), 0.073, tint) * (0.471 + 0.81 * mid) * drop * shade;
     }
     var pool: f32 = length(vec2f(mirror.x, (h - 0.24) * 4.6));
     var splash: f32 = cell(3.7 * pool - 6.0 * t / TAU);
@@ -168,6 +177,37 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += neon(h, 0.004, 0.121) * 0.48;
     var spray: f32 = relief(vec2f(8.36 * p.x * z + 0.43 * sin(t), 27.14 * z + 1.19 * cos(3.0 * t)));
     col += water * (coldSky * 0.41 + sunlit * ridge(cos(3.19 * p.x - 2.0 * t))) * bell(19.7 * (spray - 0.689)) * bell(1.07 * pool);
+    // Wet stairs disappear into the water, lit along their broken risers.
+    var stairUV: f32 = (h + 0.221) * 6.71;
+    var row: f32 = floor(stairUV);
+    var width: f32 = 0.191 + 0.039 * row;
+    var streamX: f32 = (moon.x + 0.061 * wave) * (1.0 - 0.34 * h);
+    var riser: f32 = abs(streamX) - width + (spray - 0.517) * 0.011;
+    var grout: f32 = abs(cell(streamX * 5.81 + 0.491 * row));
+    var faceY: f32 = fract(stairUV);
+    var top: f32 = smoothstep(0.21, 0.29, faceY);
+    var salt: f32 = grit(vec2f(streamX * 27.3, faceY * 3.14 + row));
+    var stairs: vec3f = coldSky * (0.041 + 0.68 * top * salt) + sunlit * (0.341 + 0.51 * spray) * bell(13.07 * (faceY - 0.23));
+    stairs *= 0.58 + 0.42 * smoothstep(0.007, 0.061, grout);
+    stairs += pigment(0.411) * 0.87 * bell(143.3 * (riser + 0.039)) * top;
+    var landing: f32 = 1.0 - smoothstep(0.17, 0.23, abs(mirror.x));
+    col = mix(col, stairs, water * (1.0 - smoothstep(-0.011, 0.009, riser)) * (0.91 - 0.46 * landing * bell(4.61 * h)));
+    // Worn stone balusters anchor the gate and carry the lights down to the viewer.
+    var depthTick: f32 = floor((h + 0.16) * 3.01);
+    var breadth: f32 = 0.371 + 0.104 * depthTick;
+    var postX: f32 = abs(moon.x) - breadth;
+    var postY: f32 = h - depthTick / 3.01;
+    var postD: f32 = max(abs(postX) - 0.034 - 0.007 * depthTick, abs(postY) - 0.113);
+    var ledge: f32 = max(abs(postX) - 0.067, abs(postY + 0.094) - 0.021);
+    var column: f32 = min(ledge, postD);
+    var rock: vec3f = coldSky * (0.061 + 0.21 * basalt) * (0.31 + 0.43 * smoothstep(-0.013, 0.011, postX));
+    rock += sunlit * 0.76 * bell(101.0 * ledge) * (0.21 + basalt);
+    var cap: f32 = length(vec2f(postX, postY + 0.066));
+    var enabled: f32 = smoothstep(0.19, 0.29, h);
+    col = mix(col, rock, enabled * (1.0 - smoothstep(-0.004, 0.007, column)));
+    col += enabled * sunlit * (0.491 + 1.26 * pulse(4.0 * t - depthTick)) * bell(44.3 * cap);
+    var foamY: f32 = bell(31.27 * (h - 0.067));
+    col += sunlit * (0.11 + 0.73 * ridge(cos(27.1 * mirror.x + 4.0 * t))) * foamY * bell(7.23 * (abs(mirror.x) - 0.479));
     var fineRain: f32 = p.x * 43.71 + p.y * 4.31;
     var drops: f32 = ridge(cos(p.y * 11.21 + 17.0 * t + 25.3 * sin(18.73 * floor(fineRain + 0.5))));
     col += coldSky * bell(15.46 * cell(fineRain)) * drops * (0.39 + 0.73 * treble) * (0.26 + 0.41 * lightReach);

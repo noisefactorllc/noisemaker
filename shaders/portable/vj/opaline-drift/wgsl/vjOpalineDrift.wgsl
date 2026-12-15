@@ -10,6 +10,10 @@
 
 const TAU: f32 = 6.28318530718;
 
+fn angleOf(v: vec2f) -> f32 {
+    return atan2(v.y, v.x + 0.000001);
+}
+
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
@@ -77,9 +81,37 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         sheet += exp(-abs(split) * 26.0) * (0.19 + 0.65 * lamp);
         sheet += vec3f(0.69, 0.75, 0.88) * bell(16.1 * d) * 0.56;
         var mask: f32 = 1.0 - smoothstep(-0.009, 0.011, d);
-        col = mix(col, 0.56 * col + sheet, mask);
+        col = mix(col, 0.52 * col + 0.78 * sheet, mask);
         col += neon(d, 0.006, 0.31) * (0.21 + 0.34 * treble + 0.28 * stripe);
     }
+
+    // A drifting medusa catches the light of the folded film.
+    var bellCenter: vec2f = vec2f(0.48 * sin(2.0 * t), 0.201 + 0.128 * cos(3.0 * t));
+    var jelly: vec2f = eye - bellCenter;
+    var flex: f32 = 0.46 + 0.071 * sin(4.0 * t) + 0.048 * bass;
+    var fan: f32 = abs(jelly.x) / flex;
+    var skirt: f32 = jelly.y + 0.047 * cos(19.0 * jelly.x + 3.0 * t);
+    var dome: f32 = length(vec2f(fan, jelly.y * (2.5 + 0.247 * cos(4.0 * t)))) - 1.0;
+    var rim: f32 = max(dome, -skirt);
+    var depthJelly: f32 = max(0.0, -jelly.y);
+    col *= 1.0 - 0.47 * bell(2.48 * length(jelly * vec2f(1.1, 0.76)));
+    for (var j: i32 = 0; j < 8; j++) {
+        var f: f32 = f32(j) - 3.5;
+        var u: f32 = jelly.x - 0.187 * f * flex;
+        u -= depthJelly * (0.217 * sin(6.8 * depthJelly + 2.0 * t + f) + 0.25 * sin(t + depthJelly));
+        var fade: f32 = smoothstep(0.0, 0.072, -skirt) * (1.0 - smoothstep(0.32 + 0.18 * cos(f), 0.942 + 0.119 * cos(f), depthJelly));
+        var charge: f32 = ridge(cos(19.0 * depthJelly - 4.0 * t + f));
+        col += neon(u, 0.005, -0.137 + 0.018 * f) * fade * (0.26 + 0.69 * charge);
+        col += pigment(0.297) * bell(43.0 * u) * charge * fade * 0.53;
+    }
+    var spokes: f32 = ridge(cos(11.0 * angleOf(vec2f(jelly.x, jelly.y - 0.369)) + 0.48 * sin(4.0 * t)));
+    var pulseRing: f32 = ridge(cos(24.0 * dome + 3.0 * t));
+    var bellLight: vec3f = pigment(0.235) * (0.18 + 0.39 * pulseRing) + pigment(-0.11) * (spokes * 0.63 + 0.17);
+    col = mix(col, col * 0.21 + bellLight, 1.0 - smoothstep(-0.019, 0.01, rim));
+    col += neon(rim, 0.009, -0.144) * (0.41 + 0.42 * spokes);
+    var notch: f32 = length(vec2f(cell(6.8 * jelly.x) * 0.15, skirt));
+    col += (pigment(0.291) + vec3f(0.54)) * bell(49.0 * notch) * (1.0 - smoothstep(0.76, 1.0, fan));
+    col += (pigment(0.368) + vec3f(0.23)) * bell(7.17 * length(jelly - vec2f(0.0, 0.136)));
 
     // Flecks in the foreground drift at a different speed from the surface.
     for (var j: i32 = 0; j < 3; j++) {

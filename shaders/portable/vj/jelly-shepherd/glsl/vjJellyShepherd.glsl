@@ -113,13 +113,14 @@ void main() {
     col += sunlight * (0.26 + 1.42 * lensLight) * laceLight * smoothstep(0.31, 1.16, p.y);
     col += pigment(0.847) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * p.y);
 
+    float reefMask = 1.0;
     // Suspended particles, eroded shelves and backlit coral in receding layers.
     for (int bankIndex = 0; bankIndex < 3; bankIndex++) {
         float z = float(bankIndex);
         float u = p.x + (0.051 + 0.08 * z) * sin(t + z * 0.17);
         float edge = smoothstep(0.31, 1.89, abs(u + 0.15 * cos(z * 5.0)));
         float height = relief(vec2((2.65 + z) * u, 37.1 * z + 8.9));
-        float ledge = p.y + 0.23 + z * 0.284 - 1.04 * edge + (0.94 * (0.58 - height));
+        float ledge = p.y + 0.23 + z * 0.284 - 0.71 * edge + (0.94 * (0.58 - height));
         vec2 reefUV = vec2(u * (24.0 - 4.0 * z), p.y * 12.0 + 18.7 * z);
         float gritLight = relief(reefUV);
         float outcrop = ledge + 0.157 * (0.51 - gritLight);
@@ -129,7 +130,26 @@ void main() {
         rocks += sunlight * (ridgeLight + 0.46 * haze) * (height + lensLight);
         float polyps = smoothstep(0.69, 0.83, grit(reefUV * 3.41)) * ridgeLight;
         rocks += pigment(0.295) * (2.85 + treble) * polyps;
+        reefMask *= smoothstep(-0.109, 0.011, outcrop + 0.081 * (2.0 - z));
         col = mix(col, rocks, 1.0 - smoothstep(-0.023, 0.016, outcrop));
+    }
+
+    // A nursery of smaller medusae follows different currents up the canyon.
+    for (int school = 0; school < 2; school++) {
+        float row = float(school);
+        vec2 eddy = p * vec2(2.27 - 1.06 * row, 1.52 - 0.71 * row);
+        eddy += vec2(0.16 * cos(t + row + p.y), -2.0 * t / TAU);
+        vec2 floatID = floor(eddy + vec2(0.5));
+        float key = sin(4.71 * floatID.x + 3.14159265 * floatID.y + row);
+        float surge = (3.0 + row) * t + 8.4 * key;
+        vec2 bud = vec2(cell(eddy.x), cell(eddy.y)) - vec2(0.146 * key, 0.156 * cos(key * 7.0) + 0.05 * sin(surge));
+        float size = 0.119 + 0.039 * key + 0.031 * cos(surge);
+        vec2 hood = bud / vec2(size, 0.116 - size * 0.221);
+        float edgeBud = max(length(hood) - 1.0, -hood.y - 0.11 * cos(7.0 * hood.x));
+        float tendril = cell(2.09 * hood.x + 0.66 * sin(24.0 * bud.y + surge + hood.x));
+        float fall = (1.0 - smoothstep(0.04, 0.21, -bud.y)) * (1.0 - smoothstep(0.49, 0.77, abs(hood.x))) * smoothstep(0.0, 0.02, -bud.y);
+        float dim = reefMask * smoothstep(0.43, 1.29, abs(p.x)) * (0.29 + row * 0.59) * smoothstep(-0.76, -0.14, key);
+        col += dim * (sunlight * (0.41 * bell(5.7 * edgeBud) + 0.49 * bell(length(hood) * 2.47)) + pigment(0.15) * (0.58 * bell(3.1 * edgeBud) + 0.67 * fall * bell(7.9 * tendril)));
     }
 
     // A short power stroke and longer recovery travel from the rim down the arms.
@@ -161,10 +181,16 @@ void main() {
         float ribbon = tail + 0.026 * sin(47.0 * depth - 4.0 * t + k);
         col += pigment(0.189) * (0.75 + flare) * bell(137.0 * ribbon) * strandWeight * bell(k * 0.86);
     }
+    // Pleated oral arms deform behind the transparent bell.
+    float frillY = 19.0 * depth - 4.0 * t;
+    float frillX = abs(q.x - drift) - 0.119 * reach - 0.071 * sin(frillY * 0.5);
+    float foldArm = frillX - (0.012 + 0.071 * depth) * cos(2.0 * frillY + 10.1 * frillX);
+    float frillWeight = smoothstep(-0.074, 0.069, -q.y) * (1.0 - smoothstep(0.33, 0.797, depth));
+    col += frillWeight * (pigment(0.27) * (0.32 + 1.73 * pulse(frillY)) * bell(foldArm * 27.3) + sunlight * bell(142.0 * (abs(foldArm) - 0.042)));
     float film = 1.0 - smoothstep(-0.041, 0.0, shell);
     float fibre = cell(6.4 * asin(clamp(axis.x / max(0.18, sqrt(max(0.0, 1.0 - axis.y * axis.y))), -1.0, 1.0)) / 3.14159);
     float caustic = ridge(cos(14.0 * r - 4.0 * t + 0.94 * sin(8.0 * axis.x + 2.0 * t)));
-    col += film * (pigment(-0.133 + 0.23 * r) * (0.19 + caustic + 0.82 * bell((r - 0.8) * 7.0)) + neon(fibre, 0.042, -0.216) * 0.52);
+    col += film * (pigment(-0.133 + 0.23 * r) * (0.14 + 0.64 * caustic + 0.57 * bell((r - 0.8) * 7.0)) + neon(fibre, 0.042, -0.216) * 0.52);
     // Backlit gonads sit behind a fluted translucent mantle.
     vec2 medusa = vec2(axis.x, axis.y - 0.32);
     float lobe = length(vec2(abs(medusa.x) - 0.157, abs(medusa.y) - 0.115) * vec2(0.96, 1.33));

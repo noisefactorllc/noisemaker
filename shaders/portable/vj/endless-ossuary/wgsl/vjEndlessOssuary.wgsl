@@ -50,6 +50,12 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var spine: f32 = length(vec2f(v.x, v.y - 1.02)) - 0.127;
     var joint: f32 = length(vec3f(v.x * 0.75, v.y - 0.972, v.z)) - 0.219;
     var d: f32 = min(min(bone, rib), min(joint, spine)) - 0.037 * bell(11.0 * (rib - bone));
+    // A second cage curves around the vertebrae. Bridging spurs join the sockets.
+    var cage: f32 = length(vec2f(ribRadius - 1.248, v.z - 0.372)) - 0.053;
+    var spur: f32 = length(vec2f((v.y - 0.55) * 0.83, v.z - 0.12)) - 0.071;
+    var crossbar: f32 = max(spur, abs(v.x - 1.292) - 0.261);
+    var knuckle: f32 = length(vec3f(v.x - 1.171, v.y - 0.528, v.z - 0.103)) - 0.118;
+    d = min(d, min(cage, min(knuckle, crossbar)));
     var arc: f32 = angleOf(v.xy);
     var mark: f32 = 1.65 * v.z + 0.15 * cos(10.0 * arc) + 0.056 * sin(21.0 * ribRadius);
     return vec3f(d, mark, smoothstep(-0.044, 0.08, min(bone, spine) - min(rib, joint)));
@@ -86,7 +92,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var fog: f32 = exp(-0.27 * travel);
     var ember: f32 = bell(7.4 * length(view));
     col = pigment(-0.084) * (0.023 + (0.48 + glow * 0.45) * haze);
-    col += (pigment(-0.054) + vec3f(0.17, 0.025, 0.01)) * (0.11 + 1.7 * ember) * (1.0 - fog);
+    col += (pigment(-0.054) + vec3f(0.17, 0.025, 0.01)) * (0.056 + 0.95 * ember) * (1.0 - fog);
     if (travel < 11.0 && hit.x < 1.34 * pixel) {
         var coverage: f32 = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
@@ -128,6 +134,17 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var crack: f32 = bell(41.0 * cell(tendon / TAU + 0.043 * pore));
         surface *= 1.0 - (0.17 * pore + 0.28 * crack) * textureAmt;
         surface += pigment(-0.081) * vessel * (0.27 + 1.4 * crack) * (1.0 - material);
+        var axis: f32 = pos.z * TAU / 8.0;
+        var spineXY: vec2f = pos.xy - vec2f((0.29 + 0.19 * mid) * sin(axis), 0.15 * sin(2.0 * axis));
+        var cage: f32 = smoothstep(1.24, 1.49, length(spineXY));
+        var facet: f32 = angleOf(spineXY);
+        var stria: f32 = sin(29.0 * facet + 6.7 * mark + 1.73 * cos(13.0 * facet));
+        var pit: f32 = bell(17.0 * cell(2.0 * mark + 0.17 * stria));
+        var lace: f32 = bell(14.0 * cell(4.0 * pos.z + 0.21 * sin(17.0 * facet)));
+        var scar: f32 = (0.46 * pit + 0.32 * lace) * (1.0 - smoothstep(0.011, 0.042, bevelWidth));
+        surface *= (0.81 - 0.39 * cage) * (1.0 - scar);
+        surface += pigment(-0.46) * (0.19 + 1.3 * cage) * (0.54 * rim + lace * 0.46);
+        surface += vec3f(0.96, 0.78, 0.42) * pit * (0.16 + 0.59 * vessel) * material;
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 

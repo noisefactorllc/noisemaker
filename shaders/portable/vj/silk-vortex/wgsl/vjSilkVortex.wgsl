@@ -86,6 +86,41 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += neon(d - 0.143 - 0.041 * ripple, 0.007, -0.338) * (0.16 + 0.41 * sheen);
     }
 
+    // Twin koi rise through the countercurrents. The curling cloth carries their wakes.
+    for (var j: i32 = 0; j < 2; j++) {
+        var side: f32 = 1.0 - 2.0 * f32(j);
+        var fish: vec2f = rot(eye - side * pole, -t - 1.37 + 0.187 * sin(3.0 * t)) * side;
+        var lengthwise: f32 = fish.x;
+        var curve: f32 = fish.y + 0.24 * lengthwise * sin(5.11 * lengthwise + 4.0 * t) + 0.39 * lengthwise * lengthwise;
+        var u: f32 = (lengthwise - 0.059) * 2.74;
+        var breadth: f32 = 0.112 + 0.047 * clamp(u, -1.0, 1.0);
+        var y: f32 = curve / breadth;
+        var body: f32 = (length(vec2f(u, y)) - 1.0) * breadth;
+        var twin: f32 = abs(curve) + 0.59 * (lengthwise + 0.297);
+        var tail: f32 = length(vec2f((lengthwise + 0.371) * 0.411, twin)) - 0.066;
+        var fin: f32 = length(vec2f((lengthwise - 0.03) * 0.345, abs(curve) + 0.41 * lengthwise - 0.149)) - 0.041;
+        var web: f32 = min(fin, tail);
+        var ray: f32 = ridge(cos(78.0 * twin - 31.0 * lengthwise));
+        var tint: f32 = 0.092 + 0.128 * side;
+        col = mix(col, 0.41 * col + pigment(tint) * (0.26 + 0.72 * ray), 1.0 - smoothstep(-0.007, 0.004, web));
+        col += neon(web, 0.003, tint) * 0.17;
+        var scale: f32 = pulse(114.0 * lengthwise + 1.16 * cos(19.0 * y));
+        var silver: f32 = smoothstep(-0.27, 0.26, sin(19.7 * lengthwise + 0.53 * y + 0.62 * sin(22.0 * lengthwise - 3.16 * y)) + 0.46 * sin(3.0 * y));
+        var carp: vec3f = mix(pigment(tint), vec3f(0.75, 0.54, 0.467), silver);
+        carp *= (0.146 + 0.68 * bell(1.37 * y)) * (0.81 + 0.17 * scale);
+        var dorsal: f32 = bell(9.7 * (y - 0.04 * sin(7.0 * lengthwise + 2.0 * t)));
+        var caustic: f32 = ridge(cos(23.0 * lengthwise + 0.693 * y + 2.0 * t));
+        carp += (pigment(0.183) + vec3f(0.36)) * dorsal * (0.21 + 0.51 * caustic);
+        var wake: f32 = bell(28.0 * (body - 0.056)) * (1.0 - smoothstep(-0.13, 0.23, lengthwise));
+        col += pigment(-0.152) * wake * (0.17 + 0.28 * caustic);
+        var pupil: f32 = length(vec2f(lengthwise - 0.296, abs(curve) - 0.061));
+        carp *= smoothstep(0.009, 0.026, pupil);
+        col *= 0.41 + 0.59 * smoothstep(0.0, 0.051, body);
+        col = mix(carp, col, smoothstep(-0.004, 0.005, body));
+        col += neon(body, 0.002, tint + 0.119) * 0.147;
+        col += vec3f(0.83 * bell(163.0 * pupil));
+    }
+
     // Flecks in the foreground drift at a different speed from the surface.
     for (var j: i32 = 0; j < 3; j++) {
         var depth: f32 = 1.0 + f32(j);

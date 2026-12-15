@@ -146,6 +146,32 @@ void main() {
     col = mix(col, sea, smoothstep(-0.004, 0.005, h));
     col += neon(h, 0.003, 0.1) * 0.48;
 
+    // Floating pads turn on the wake. Pale petals open toward the passing light.
+    for (int leaf = 0; leaf < 2; leaf++) {
+        float bank = float(leaf);
+        vec2 pond = vec2(p.x * (1.97 - bank * 0.79) + 0.31 * sin(t + bank), (h - 0.381 - 0.283 * bank) * (5.81 - 2.1 * bank));
+        float id = floor(pond.x + 0.5);
+        float key = sin(id * 3.77 + 1.91 * bank + 2.731);
+        vec2 centre = vec2(cell(pond.x), pond.y + 0.19 * key + 0.073 * cos(3.0 * t + id));
+        vec2 pad = rot(centre, 2.91 * key + 0.29 * sin(t + id));
+        float disc = length(pad) - 0.34 - 0.061 * key;
+        float slit = abs(pad.x) - 0.24 * pad.y;
+        float edge = max(disc, -slit);
+        float weight = smoothstep(0.136, 0.713, abs(id * 0.47 + 0.13 * bank));
+        float spine = bell(9.31 * cell((19.0 / TAU) * atan(pad.y, pad.x + 0.00001) + 0.17 * surface));
+        vec3 lotus = coldSky * (0.071 + 0.33 * surface + 0.21 * spine);
+        lotus += sunlit * (0.31 + mask) * bell(57.0 * edge);
+        col = mix(col, lotus, weight * (1.0 - smoothstep(-0.017, 0.011, edge)));
+        vec2 petals = vec2(centre.x, -centre.y * 0.37 - 0.076);
+        float theta = atan(petals.y, petals.x + 0.00001);
+        float petalFold = pulse(7.0 * theta + 2.0 * t);
+        float bud = length(petals) - 0.052 - (0.043 + 0.064 * mask) * petalFold;
+        float cover = smoothstep(-0.11, -0.006, petals.y) * smoothstep(-0.46, 0.31, key) * weight;
+        vec3 bloom = mix(pigment(0.781), sunlit, petalFold) * (0.77 + 1.41 * mask);
+        col = mix(col, bloom, cover * (1.0 - smoothstep(-0.014, 0.009, bud)));
+        col += vec3(1.63 * cover * bell(44.17 * length(petals)));
+    }
+
     // Banks of silver reeds briefly catch the travelling light from the sky.
     for (int grass = 0; grass < 2; grass++) {
         float k = float(grass);
@@ -157,6 +183,11 @@ void main() {
         vec3 grassColor = coldSky * 0.068 + sunlit * (0.162 + lightReach) * bell(29.6 * (p.y - height + 0.037));
         col = mix(col, grassColor, shore * (1.0 - smoothstep(-0.093, 0.083, stalk)));
     }
+
+    vec2 fireflies = p * 4.7 + vec2(0.41 * sin(2.0 * t + p.y), 0.33 * cos(t + p.x));
+    float flash = grit(floor(fireflies));
+    vec2 gnat = fract(fireflies) - vec2(0.5) + 0.21 * vec2(cos(11.4 * flash + t), sin(23.14 * flash + 2.0 * t));
+    col += sunlit * (1.17 + 0.81 * treble) * ridge(cos(4.0 * t + 19.4 * flash)) * bell(length(gnat) * 21.2);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

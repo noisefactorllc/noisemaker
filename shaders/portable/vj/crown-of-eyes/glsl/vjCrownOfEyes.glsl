@@ -119,8 +119,16 @@ void main() {
     vec3 vault = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
     vault += bronze * (0.17 * fume + 0.11 * beam) * (soot + patina * 0.39);
     col = (0.74 + 0.61 * patina) * col + vault * descent;
+    // Backlit stained glass. Lead seams and irregular inclusions frame the mechanism.
+    vec2 lancet = rot(p, 0.111 * cos(t)) * vec2(2.31, 1.63);
+    float grid = min(abs(cell(lancet.x + lancet.y)), abs(cell(lancet.x - lancet.y)));
+    float glassSeed = grit(floor(vec2(lancet.x + lancet.y, lancet.x - lancet.y) + vec2(0.5)));
+    float vitreous = relief(lancet * 7.8 + vec2(0.33 * sin(2.0 * t), 0.27 * cos(t)));
+    vec3 windowColor = pigment(0.443 + 0.39 * glassSeed) * (0.131 + 0.73 * vitreous) * (0.19 + 0.94 * beam);
+    windowColor += bronze * (0.079 + glassSeed * 0.19) * bell(37.31 * (grid - 0.061));
+    col = mix(col, windowColor * smoothstep(0.014, 0.041, grid), smoothstep(0.74, 1.26, radial) * 0.86);
     // Engraved concentric brass rings with alternating open slots and stone inlays.
-    for (int ringIndex = 0; ringIndex < 4; ringIndex++) {
+    for (int ringIndex = 0; ringIndex < 3; ringIndex++) {
         float rank = float(ringIndex);
         float rotor = bearing + cos(3.14159 * rank) * t + 1.88 * rank;
         float steps = 21.0 + 3.0 * rank;
@@ -139,6 +147,17 @@ void main() {
     vec2 orbit = rot(p, 0.57 * mid + t + 0.143 * sin(3.0 * t));
     float beat = -t + 0.68 * mid;
     float breath = 0.049 * sin(4.0 * t) + 0.108 * bass;
+    // Turns of the small gears run against the sweep of the long arms.
+    vec2 gearUV = fold(rot(p, beat), 6.0) - vec2(1.237 + 0.13 * cos(3.0 * t), 0.0);
+    float gearR = length(gearUV);
+    float gearA = angleOf(gearUV);
+    float cog = smoothstep(-0.34, 0.24, cos(16.0 * gearA + 9.0 * t));
+    float tooth = max(gearR - 0.216 - 0.039 * cog, 0.152 - gearR);
+    float beamSpoke = max(abs(cell(6.0 * gearA / TAU + 3.0 * t / TAU)) - 0.061, gearR - 0.18);
+    float gearEdge = min(gearR - 0.061, min(tooth, beamSpoke));
+    float brass = ridge(cos(3.1 * gearUV.x + 9.61 * gearUV.y - t));
+    vec3 gear = bronze * (0.087 + 0.34 * vitreous + 0.721 * brass) + indigo * bell(153.1 * gearEdge);
+    col = mix(col, gear, smoothstep(0.69, 1.01, radial) * (1.0 - smoothstep(-0.011, 0.004, gearEdge)));
     float sector = floor(angleOf(orbit) * 12.0 / TAU + 0.5);
     float walk = sector * TAU / 12.0;
     float phasePod = 3.0 * walk - 4.0 * t;
@@ -172,7 +191,10 @@ void main() {
     float spiralLight = ridge(cos(spiral)) * (0.41 + 0.61 * patina);
     vec3 gem = indigo * (0.34 + 1.26 * spiralLight + 0.71 * dome);
     gem += bronze * (0.37 + 0.86 * beam) * bell(16.4 * (globeR - 0.83));
-    float pupilCore = length(p * vec2(1.37, 0.76));
+    vec2 look = p - vec2(0.063 * sin(2.0 * t + 0.37 * cos(5.0 * t)), 0.044 * cos(3.0 * t));
+    float pupilCore = length(look * vec2(1.46, 0.79));
+    float striae = ridge(cos(27.0 * angleOf(look) + 13.7 * pupilCore + 2.0 * t));
+    gem += bronze * (0.29 + 2.13 * striae) * bell(37.4 * (pupilCore - 0.113));
     gem *= smoothstep(0.041 + 0.043 * bass, 0.091 + 0.043 * bass, pupilCore);
     gem += vec3(2.46 * bell(44.6 * length(p - vec2(-0.047, 0.083))));
     col += gem * (1.0 - smoothstep(0.961, 1.0, globeR));

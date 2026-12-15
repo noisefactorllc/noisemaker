@@ -64,21 +64,50 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+float seedAt(vec2 id) {
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float densityAt(vec2 p) {
+    vec2 a = floor(p);
+    vec2 uv = fract(p);
+    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
+    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float vaporAt(vec2 p) {
+    vec2 q = p;
+    float density = 0.0;
+    float scale = 0.53;
+    for (int j = 0; j < 4; j++) {
+        density += scale * densityAt(q);
+        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
     // Alternate the tumblers. A moving reflected stripe joins each throat to its dial.
-    float advance = (14.0 * t + 1.2 * sin(4.0 * t)) / TAU;
+    float advance = (12.0 * t + 1.2 * sin(4.0 * t)) / TAU;
     vec2 pivot = vec2(0.181 * cos(2.0 * t), 0.13 * sin(3.0 * t));
     vec2 eye = p - pivot;
     col = pigment(0.142) * (0.018 + 0.31 * bell(length(eye) * 4.4));
     col += vec3(1.48, 0.68, 0.26) * bell(34.0 * length(eye));
-    for (int i = 0; i < 9; i++) {
-        float z = (8.0 - float(i) + fract(-advance)) / 9.0;
+    for (int i = 0; i < 7; i++) {
+        float z = (6.0 - float(i) + fract(-advance)) / 7.0;
         float gate = smoothstep(0.0, 0.135, z) * (1.0 - smoothstep(0.8, 1.0, z));
-        float side = cos(0.5 * TAU * (9.0 * z + advance));
+        float side = cos(0.5 * TAU * (7.0 * z + advance));
         float turn = t + 4.2 * z + (0.27 + 0.16 * mid) * sin(3.0 * t + 6.0 * z);
         vec2 plane = rot(eye, turn + 0.37 * side) * exp(4.47 * z - 1.61);
         vec2 q = plane + vec2(0.095 * sin(2.0 * t + 7.0 * z), 0.087 * side);
@@ -113,23 +142,38 @@ void main() {
         body += neon(cut, 0.004, 0.13) * teethMask * (0.17 + 0.74 * chase);
         float groove = ridge(cos(81.0 * d - 3.0 * glint));
         body += vec3(0.35 * groove * foil * chrome);
+        vec2 gauge = vec2(48.0 * (a + 0.2 * side) / TAU, 12.0 * roundCap);
+        float graduation = cell(gauge.x);
+        float flange = abs(roundCap - 0.32) - 0.056;
+        float recess = length(vec2(graduation, (flange + 0.056) * 7.0));
+        float thread = 0.5 + 0.5 * cos(197.0 * d + 2.0 * sin(18.0 * a));
+        body *= mix(1.0, 0.52 + 0.32 * thread, chrome);
+        body += pigment(-0.061) * teethMask * (0.3 + 0.27 * glint) * bell(62.0 * flange);
+        body += teethMask * (vec3(0.32) + pigment(0.12)) * bell(23.0 * (recess - 0.215)) * (0.28 + 1.44 * foil);
+        body += chrome * vec3(1.65) * bell(71.0 * (d + 0.04 * cos(5.0 * a - 2.0 * t)));
         float cover = 1.0 - smoothstep(0.123, 0.18, min(abs(d), pin));
         col *= 1.0 - gate * 0.978 * cover;
         col += gate * (1.25 - 1.08 * z) * body;
-        // Keep the same glint on each passing layer when the stack recycles.
-        float layerNo = floor(fract((9.0 * z + advance + 0.25) / 14.0) * 14.0);
-        vec2 dustGrid = q * 4.6 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
-        vec3 tileSeed = vec3(floor(dustGrid), layerNo);
-        vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
-        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
-        vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
-        float radiusDust = 0.052 * (0.43 + 0.86 * flicker.z);
-        float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
-        float profile = (length(speck)) / (radiusDust + blur);
-        float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
-        float twinkle = smoothstep(0.67, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(-0.05) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        if (z < 0.76) {
+            // Keep the same glint on each passing layer when the stack recycles.
+            float layerNo = floor(fract((7.0 * z + advance + 0.25) / 12.0) * 12.0);
+            vec2 dustGrid = q * 4.6 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
+            vec3 tileSeed = vec3(floor(dustGrid), layerNo);
+            vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
+            flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
+            vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
+            float radiusDust = 0.052 * (0.43 + 0.86 * flicker.z);
+            float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+            float profile = (length(speck)) / (radiusDust + blur);
+            float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+            float twinkle = smoothstep(0.67, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+            col += (pigment(-0.05) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        }
     }
+
+    float specDust = vaporAt(2.76 * eye + vec2(0.17 * sin(2.0 * t), 0.33 * cos(t)));
+    col *= 0.65 + 0.51 * specDust;
+    col += pigment(-0.045) * bell(5.5 * length(eye)) * specDust * 0.32;
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

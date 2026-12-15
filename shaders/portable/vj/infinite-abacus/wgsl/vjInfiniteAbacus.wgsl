@@ -14,6 +14,10 @@ fn rot(v: vec2f, a: f32) -> vec2f {
     return cos(a) * v + sin(a) * vec2f(-v.y, v.x);
 }
 
+fn angleOf(v: vec2f) -> f32 {
+    return atan2(v.y, v.x + 0.000001);
+}
+
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
@@ -38,14 +42,30 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var q: vec3f = vec3f(atPoint.xy, atPoint.z + 0.5);
     var local: vec3f = fract(q) - vec3f(0.5);
     var layer: vec3f = floor(q);
-    var swing: f32 = cos(1.57 * layer.y + layer.z * TAU / 4.0 - 3.0 * t);
+    // The grid advances in quarter turns. The indexed phase keeps all trigonometry uniform.
+    var sector: f32 = fract(0.25 * (layer.y + layer.z));
+    var swing: f32 = mix(cos(3.0 * t), sin(3.0 * t), step(0.25, fract(sector * 2.0)));
+    swing *= 1.0 - 2.0 * step(0.5, sector);
     var radius: f32 = 0.121 + 0.068 * bass + 0.024 * swing;
-    var bead: vec3f = local - vec3f(0.181 * swing, 0.0, 0.0);
-    var globe: f32 = length(bead) - radius;
-    var rail: f32 = min(length(local.xz), min(length(local.yz), length(local.xy))) - 0.014;
-    var collar: f32 = length(vec2f(length(bead.yz) - radius, bead.x)) - 0.009;
-    var d: f32 = min(min(globe, collar), rail);
-    var mark: f32 = bead.x / radius;
+    var offset: f32 = local.x - 0.181 * swing;
+    var sq: vec3f = local * local;
+    var yz: f32 = sq.y + sq.z;
+    var rail: f32 = sqrt(min(yz, sq.x + min(sq.y, sq.z))) - 0.014;
+    var stopX: f32 = abs(local.x) - 0.356;
+    var stops: f32 = sqrt(yz + stopX * stopX) - 0.031;
+    var globe: f32 = sqrt(yz + offset * offset) - radius;
+    var inset: f32 = sqrt(yz) - radius;
+    var collar: f32 = sqrt(inset * inset + offset * offset) - 0.009;
+    var d: f32 = min(min(globe, collar), min(rail, stops));
+    // Ring rows have an even depth index, so their tilt only changes sign.
+    if (fract(0.25 * (layer.z + 2.0 * layer.y)) < 0.125) {
+        var tilt: f32 = 0.57 * sin(2.0 * t);
+        var signY: f32 = 1.0 - 2.0 * step(0.5, fract(0.5 * layer.y));
+        var hoop: vec2f = rot(vec2f(local.y, local.z * signY), tilt);
+        var arc: f32 = sqrt(hoop.x * hoop.x + offset * offset) - radius - 0.063;
+        d = min(d, sqrt(arc * arc + hoop.y * hoop.y) - 0.012);
+    }
+    var mark: f32 = offset / radius;
     return vec3f(d, mark, smoothstep(-0.012, 0.01, rail - min(globe, collar)));
 }
 
@@ -60,27 +80,28 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var turn: f32 = 0.43 * sin(2.0 * t) + 0.56 * mid + t;
     var view: vec2f = rot(p, turn) + vec2f(0.19 * cos(t), 0.14 * sin(3.0 * t));
     var rd: vec3f = normalize(vec3f(view, 1.24));
-    var travel: f32 = 0.055;
+    // The camera is in the clear central cell. Skip the guaranteed empty interval.
+    var travel: f32 = 0.171;
     var haze: f32 = 0.0;
     var pixel: f32 = 0.0;
     var pos: vec3f = vec3f(0.0);
     var hit: vec3f = vec3f(1.0);
-    for (var i: i32 = 0; i < 67; i++) {
+    for (var i: i32 = 0; i < 49; i++) {
         pos = origin + rd * travel;
         pixel = max(0.00078, 1.38 * travel / (resolution.y * zoom));
         hit = field(pos, t);
-        if (hit.x < 0.49 * pixel || travel > 11.0) { break; }
-        var stride: f32 = max(0.34 * pixel, hit.x * 0.92);
+        if (hit.x < 0.675 * pixel || travel > 8.74) { break; }
+        var stride: f32 = max(0.34 * pixel, hit.x * 0.998);
         // Haze is integrated over distance, independent of local step density.
         haze += stride * bell(hit.x * 18.0) / (0.41 + travel * 0.42);
         travel += stride;
     }
-    var fog: f32 = exp(-0.375 * travel);
+    var fog: f32 = exp(-0.375 * travel) * (1.0 - smoothstep(7.45, 8.74, travel));
     var silk: f32 = bell(2.7 * length(view));
-    col = pigment(-0.176) * (0.032 + haze * (0.28 + 0.79 * glow) + 0.26 * silk);
+    col = pigment(-0.176) * (0.016 + haze * (0.18 + 0.56 * glow) + 0.13 * silk);
     col += pigment(-0.296) * 0.16 * (1.0 - fog) * silk;
-    if (travel < 11.0 && hit.x < 1.34 * pixel) {
-        var coverage: f32 = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
+    if (travel < 8.74 && hit.x < 1.34 * pixel) {
+        var coverage: f32 = 1.0 - smoothstep(0.675, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
         var e: vec2f = vec2f(1.0, -1.0) * clamp(1.07 * pixel, 0.0019, 0.019);
         var grad: vec3f = e.xyy * field(pos + e.xyy, t).x + e.yyx * field(pos + e.yyx, t).x
@@ -123,6 +144,16 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var web: f32 = bell(min(wire.x, wire.y) * 68.0);
         var node: f32 = bell(length(wire) * 11.0);
         surface += (pigment(tint + 0.357) + vec3f(0.29)) * (0.44 * web + 0.84 * node) * material * (0.27 + rim);
+        var shell: vec3f = pos - cage - vec3f(0.5, 0.5, 0.0);
+        var longitude: f32 = angleOf(shell.yz);
+        var numerals: f32 = bell(9.7 * cell(14.0 * longitude / TAU));
+        var band: f32 = bell(13.0 * (abs(mark) - 0.297));
+        var stopLight: f32 = bell(20.0 * (abs(shell.x) - 0.356));
+        var master: f32 = 0.5 + 0.5 * cos(TAU * cage.z / 4.0 + TAU * cage.y * 0.5);
+        surface *= 0.47 + 0.29 * material + 0.23 * master;
+        surface += (pigment(0.243) + vec3f(0.38)) * (0.56 + 1.05 * numerals) * band * material;
+        surface += pigment(0.166) * 0.43 * stopLight * (1.0 - material);
+        surface += pigment(0.183) * master * rim * ridge(cos(3.0 * longitude + 2.0 * t));
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 
@@ -131,6 +162,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         var depth: f32 = planeZ - origin.z;
+        if (depth >= travel * rd.z) { break; }
         var layerIndex: f32 = floor(fract((planeZ + 0.25) / 16.0) * 16.0);
         var depthGate: f32 = smoothstep(0.17, 0.49, depth) * (1.0 - smoothstep(3.65, 5.0, depth));
         depthGate *= smoothstep(0.0, 0.15, travel * rd.z - depth);
@@ -143,6 +175,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var speck: vec2f = (fract(dustGrid) - vec2f(0.18) - 0.64 * seed.xy) * 0.196;
         var dustRadius: f32 = 0.0039 * (0.53 + 0.92 * seed.z);
         var spread: f32 = depth / (resolution.y * zoom) + 0.0044 * abs(depth - 1.58);
+        if (max(abs(speck.x), abs(speck.y)) >= 1.25 * (dustRadius + spread)) { continue; }
         var focus: f32 = dustRadius / (dustRadius + spread);
         var dist: f32 = (length(speck)) / (dustRadius + spread);
         var mote: f32 = (1.0 - smoothstep(0.45, 1.25, dist)) * focus;

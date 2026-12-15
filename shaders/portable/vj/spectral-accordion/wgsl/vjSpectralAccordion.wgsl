@@ -34,6 +34,12 @@ fn neon(d: f32, width: f32, tint: f32) -> vec3f {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
 }
 
+fn ridge(x: f32) -> f32 {
+    var v: f32 = max(0.0, x);
+    var v2: f32 = v * v;
+    return v2 * v2 * v2;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -61,6 +67,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     var sheen: f32 = bell(14.0 * (foldX + 0.26 * tilt));
     col += pigment(0.52) * (0.13 + 0.67 * luma) * sheen;
+
+    var rib: f32 = cos(13.0 * TAU * foldX + 1.2 * tilt);
+    var foldShade: f32 = smoothstep(-0.394, -0.126, foldX) * (1.0 - smoothstep(0.36, 0.498, foldX));
+    var crest: f32 = abs(foldX) - 0.439;
+    var glint: f32 = ridge(cos(5.1 * p.y + 2.7 * tilt + 3.0 * t));
+    col *= 0.16 + (0.77 + 0.22 * rib) * foldShade;
+    col += (pigment(0.43 + 0.07 * tilt) + vec3f(0.13)) * bell(118.0 * crest) * (0.21 + 1.77 * glint);
+    col += pigment(0.14) * foldShade * ridge(rib) * glint * (0.14 + 0.67 * luma);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);

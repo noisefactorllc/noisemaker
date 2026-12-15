@@ -14,6 +14,10 @@ out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
+float angleOf(vec2 v) {
+    return atan(v.y, v.x + 0.000001);
+}
+
 float cell(float x) {
     return fract(x + 0.5) - 0.5;
 }
@@ -81,12 +85,37 @@ void main() {
     float mortar = smoothstep(0.419, 0.495, max(gap.x, gap.y));
     float fleck = fract(dot(floor(laid), vec2(0.428, 0.318)));
     col *= 0.72 + 0.39 * fleck - 0.28 * mortar;
+    // A broken compass mosaic sits below the moving caustics.
+    vec2 plate = p * 1.097 + 0.18 * tide + vec2(0.141 * cos(t), 0.144 * sin(2.0 * t));
+    float bearing = angleOf(plate) + 0.133 * sin(2.0 * t);
+    float radial = length(plate);
+    float mark = abs(cell(8.0 * bearing / TAU));
+    float cardinal = pulse(4.0 * bearing);
+    float spoke = radial * (0.86 + 3.84 * mark) - 0.386 - 0.177 * cardinal;
+    float rim = abs(radial - 0.741) - 0.081;
+    float etch = abs(cell(64.0 * bearing / TAU)) * 0.063;
+    float carve = max(etch - 0.006, abs(radial - 0.741) - 0.046);
+    float cracks = sin(11.9 * plate.x + 1.47 * cos(18.1 * plate.y)) + 0.72 * cos(14.2 * plate.y + 2.4 * plate.x);
+    float chip = smoothstep(-1.3, -1.08, cracks + 0.096 * fleck);
+    float cover = chip * (1.0 - smoothstep(0.819, 0.832, radial));
+    float facets = smoothstep(-0.018, 0.018, sin(8.0 * bearing));
+    vec3 copper = pigment(-0.266) * (0.49 + 0.26 * facets + 0.18 * fleck);
+    vec3 tileLight = pigment(0.194) * (0.18 + 0.29 * fleck);
+    vec3 compass = mix(copper, tileLight, smoothstep(-0.006, 0.006, min(rim, spoke)));
+    compass *= 1.0 - 0.44 * mortar;
+    compass += neon(rim, 0.004, -0.249) * 0.39;
+    compass += neon(spoke, 0.004, -0.247) * 0.44;
+    compass += neon(carve, 0.003, 0.192) * 0.33;
+    compass += neon(radial - 0.143, 0.008, -0.216) * 0.42;
+    compass += (pigment(-0.18) + vec3(0.31)) * bell(radial * 21.0);
+    col = mix(col, compass, cover);
+    col += pigment(0.122) * 0.22 * bell(cracks * 17.0) * shelf;
     float current = sin(6.72 * water.x + 2.0 * t) + cos(7.71 * water.y - 3.0 * t) + 0.28 * sin(8.0 * water.x + 9.9 * water.y);
     float glint = bell(7.82 * current);
     float shaft = ridge(cos(6.7 * p.x + 1.6 * p.y + 0.51 * sin(p.y + 2.0 * t)));
     col += pigment(0.111) * (0.083 + 0.23 * shaft) * (1.0 - 0.66 * sand);
     col += neon(coast, 0.022, -0.182) * (0.16 + 0.33 * foam);
-    col += vec3(0.44, 0.76, 0.82) * (0.16 + 0.41 * treble + 0.31 * shaft) * glint;
+    col += vec3(0.44, 0.76, 0.82) * (0.26 + 0.41 * treble + 0.32 * shaft) * glint;
     col += pigment(0.136) * bell(12.0 * cell(coast * 0.77 + t / TAU)) * 0.267 * (1.0 - sand);
 
     // Flecks in the foreground drift at a different speed from the surface.

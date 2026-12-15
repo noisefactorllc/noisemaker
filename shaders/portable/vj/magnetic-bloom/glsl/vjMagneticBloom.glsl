@@ -140,10 +140,56 @@ vec3 bank(vec2 uv, float t, float tint) {
     return max(light, vec3(0.0));
 }
 
+// Broad foreground flowers sway on fine stems, with a smaller row behind.
+vec3 lotus(vec3 sky, vec2 uv, float t, float tint, float count) {
+    vec3 result = sky;
+    for (int k = 0; k < 2; k++) {
+        float row = float(k);
+        float x = (uv.x + 0.137 * sin(t + row)) * count / (1.0 + row);
+        float seed = seedAt(vec2(floor(x), 3.0 + row));
+        float height = (0.162 + 0.46 * seed) * smoothstep(0.28, 1.57, abs(uv.x)) + 0.044;
+        float y = uv.y + 0.29 * row - height;
+        float u = fract(x) - 0.5 - 0.094 * sin(4.3 * y + 5.1 * seed + 2.0 * t);
+        vec2 petal = vec2(u, y * count / (row + 1.0));
+        float r = length(petal);
+        float theta = atan(petal.y, petal.x + 0.000001) + 0.37 * sin(2.0 * t + seed);
+        float wing = cos(5.0 * theta);
+        float d = r - 0.174 - 0.089 * wing;
+        float stem = max(abs(u) - 0.023, y);
+        float lit = 0.35 + 0.86 * ridge(cos(4.0 * t + 6.3 * seed));
+        float trace = bell(56.0 * d) + 0.58 * bell(19.0 * (wing - 0.82));
+        vec3 leaf = pigment(tint - 0.29) * (0.046 + 0.25 * bell(79.0 * stem));
+        vec3 flower = pigment(tint + 0.12 * seed) * (0.094 + lit * (0.67 * trace + 0.48 * wing * wing));
+        result = mix(result, leaf, 1.0 - smoothstep(-0.007, 0.017, stem));
+        result = mix(result, flower, 1.0 - smoothstep(-0.009, 0.018, d));
+        result += (vec3(0.42) + pigment(tint + 0.136)) * 1.94 * lit * bell(21.0 * r);
+    }
+    return result;
+}
+
+// Foreshortened ripples interrupt the pillars of light at the waterline.
+vec3 inlet(vec3 sky, vec2 view, float t, float tint, float lamp) {
+    float sea = max(0.0, -view.y);
+    float z = 1.0 / (0.09 + sea);
+    vec2 p = vec2(view.x * z, z);
+    float swell = sin(3.6 * p.x - 3.0 * t + 4.72 * z) + 0.39 * sin(9.41 * p.x + 7.0 * t);
+    float chop = sin(24.0 * z + 2.3 * swell + 5.0 * t) + 0.58 * sin(33.2 * z + 4.0 * p.x - 4.0 * t);
+    float x = view.x - 0.088 * swell - 0.041 * chop;
+    float caustic = ridge(clamp(0.7 * chop, 0.0, 1.0));
+    float lampPath = bell((x - lamp) * (4.27 + 0.51 * z));
+    float bounce = bell(2.36 * (x + 0.18 * sin(2.0 * t)));
+    float foil = bell(5.64 * (chop - 0.39)) * smoothstep(0.02, 0.18, sea);
+    vec3 surface = pigment(tint - 0.16) * (0.045 + 0.126 * caustic + 0.17 * bounce);
+    surface += pigment(tint) * (0.09 + 1.62 * lampPath + 0.87 * bounce) * (0.14 + foil + 1.14 * caustic);
+    surface += vec3(0.67 * lampPath * caustic);
+    return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 vista = p;
     vec2 windowUV = p;
     windowUV.x = windowUV.x * -1.2;
 
@@ -185,6 +231,15 @@ void main() {
     col += pigment(0.064) * 0.48 * light * bell(3.1 * (r - 0.39));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
     col = 0.79 * col + 1.04 * bank(windowUV, t, 0.36);
+    col += pigment(0.25) * 0.67 * bell(2.93 * length(vista + vec2(0.97, -0.39)));
+    col = inlet(col, vista + vec2(0.0, 0.44), t, 0.57, -0.97);
+    float stalk = vista.x - drift.x * (1.0 + vista.y) + 0.122 * sin(3.12 * vista.y + t) * vista.y;
+    float stemEdge = max(abs(stalk) - 0.047, max(vista.y, -0.82 - vista.y));
+    float curl = abs(stalk) - 0.24;
+    float blade = abs(vista.y + 0.66 - 0.69 * abs(stalk) + 0.02 * sin(18.0 * stalk + t));
+    float leafEdge = max(blade + 1.82 * curl * curl - 0.103, abs(curl) - 0.23);
+    vec3 green = pigment(0.51) * (0.108 + 0.39 * bell(131.0 * min(leafEdge, stemEdge)) + 0.36 * bell(75.0 * blade));
+    col = mix(col, green, 1.0 - smoothstep(-0.002, 0.003, min(stemEdge, leafEdge)));
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -234,8 +289,11 @@ void main() {
         col += pigment(0.223) * (0.42 * silk + 0.63 * rib) * (1.0 - heart) * (0.67 + 2.11 * honey);
         col += vec3(0.37 * silk * honey + 1.09 * specular * heart);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        col += pigment(0.231) * rim * ridge(cos(36.0 * pos.y + 9.0 * sin(7.0 * pos.x + t)));
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col = lotus(col, vista + vec2(0.0, 0.74), t, 0.17, 4.61);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

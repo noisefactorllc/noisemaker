@@ -49,6 +49,12 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+float ridge(float x) {
+    float v = max(0.0, x);
+    float v2 = v * v;
+    return v2 * v2 * v2;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -74,12 +80,23 @@ void main() {
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     float cover = smoothstep(0.021, 0.053, boundary);
     col *= 1.0 - cover * (0.39 + blade * 0.69);
-    col += cover * neon(abs(blade) - 0.487, 0.019, 0.41) * (0.49 + treble);
+    col += cover * neon(abs(blade) - 0.487, 0.019, 0.41) * (0.27 + 0.62 * treble);
     col += neon(boundary, 0.014, 0.084) * (0.81 + treble);
 
     float catchLight = bell(29.0 * (blade + 0.21 * cos(6.0 * r - 3.0 * t)));
     col += pigment(0.5 * blade + 0.08) * cover * (0.14 + treble) * catchLight;
     col += pigment(0.53) * bell((boundary - 0.124) * 38.0) * (0.52 + luma);
+
+    float shade = 1.0 - smoothstep(-0.465, -0.147, blade);
+    float swivel = boundary - 0.214 - 0.29 * blade;
+    float pivot = length(vec2(swivel, (blade - 0.19) * max(0.4, r) * 0.698));
+    float seam = abs(blade + 0.41);
+    float shine = ridge(cos(5.0 * r + 2.0 * t + blade));
+    col *= 1.0 - 0.79 * cover * shade;
+    col += pigment(0.14) * cover * bell(63.0 * seam) * (0.13 + 1.23 * shine);
+    col *= 0.079 + 0.921 * smoothstep(0.017, 0.036, pivot);
+    col += (vec3(0.16) + pigment(0.33)) * bell(167.0 * (pivot - 0.034)) * (0.48 + shine);
+    col += vec3(1.12) * bell(289.0 * (pivot - 0.009)) * shine;
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);

@@ -143,7 +143,8 @@ void main() {
     for (int band = 0; band < 3; band++) {
         float rank = float(band);
         float span = abs(p.x - 0.084 * sin(t));
-        float finGrid = (span + (0.079 + 0.069 * rank) * cos(t + 0.17 * rank) - 0.22 * p.y) * (10.1 - 3.16 * rank);
+        float lean = 0.27 * sin(1.94 * span + t + rank * 1.91);
+        float finGrid = (span + (0.079 + 0.069 * rank) * cos(t + 0.17 * rank) - lean * p.y) * (10.1 - 3.16 * rank);
         float seedFin = grit(vec2(floor(finGrid + 0.5), rank * 8.31));
         float facet = cell(finGrid);
         float crown = (0.23 + seedFin * 0.77) * smoothstep(0.09, 1.93, span);
@@ -154,6 +155,10 @@ void main() {
         vec3 glass = coldSky * face * (0.23 + 0.74 * fog);
         glass += sunlit * (0.33 * fog + 0.817 * bell(67.0 * (facet + 0.136))) * (0.33 + chip);
         glass += pigment(0.117 + 0.29 * seedFin) * (0.33 + 0.76 * chip) * bell(146.0 * edge);
+        float fracture = bell(17.4 * cell(facet * 1.14 + 1.37 * p.y + chip * 0.247));
+        float internalLight = sin(2.27 * finGrid + 21.71 * p.y - 3.0 * t);
+        glass *= 0.59 + 0.64 * smoothstep(-0.67, 0.44, internalLight);
+        glass += sunlit * 0.67 * fracture * (0.19 + chip);
         col = mix(col, glass, 1.0 - smoothstep(-0.013, 0.003, edge));
     }
     float z = 1.0 / (0.086 + max(0.0, h));
@@ -170,8 +175,34 @@ void main() {
     vec3 mirrored = mix(coldSky, sunlit, (0.5 + 0.5 * cos(3.17 * x - 2.0 * t)));
     floorLight += mirrored * (0.131 + 0.61 * glassEdge) * (0.18 + 1.17 * wet) * distant;
     floorLight += (coldSky + 0.58 * sunlit) * bell(6.1 * h) * (0.22 + 0.39 * wisps);
+    // The grid sits beneath broken obsidian sheets with bevelled seams.
+    vec2 plates = vec2(1.77 * x + 0.71 * z, 2.31 * z + 12.0 * t / TAU);
+    vec2 slate = fract(plates) - vec2(0.5);
+    float stoneID = sin(11.2 * floor(plates.x) + TAU * 5.0 * floor(plates.y) / 12.0);
+    float plane = abs(slate.x + stoneID * 0.71 * slate.y) - 0.124;
+    float seam = max(abs(slate.x), abs(slate.y)) - 0.477;
+    float shard = min(abs(plane), abs(seam));
+    float surface = 0.19 + 0.34 * step(slate.x, stoneID * slate.y) + wet * 0.21;
+    float border = smoothstep(0.49, 1.69, abs(x)) * distant;
+    vec3 plateLight = mirrored * (surface * 0.47 + 0.51 * bell(33.7 * shard));
+    plateLight += sunlit * 0.91 * ridge(cos(11.17 * z + 9.0 * t + stoneID)) * bell(12.1 * seam);
+    floorLight = mix(floorLight, plateLight, border * smoothstep(-0.61, 0.41, stoneID) * 0.86);
     col = mix(col, floorLight, smoothstep(-0.003, 0.012, h));
     col += pigment(0.23) * 0.38 * bell(h * 14.0);
+
+    // Suspended fragments orbit between the three bodies and their reflections.
+    vec2 band = rot(moon, 0.21 * cos(t));
+    float arc = length(band * vec2(0.83, 2.23));
+    float track = angleOf(band * vec2(0.83, 2.23));
+    // Both the angular seam and the distance traveled span whole runs of the facet pattern.
+    float cycle = track * 32.0 / TAU - 16.0 * t / TAU;
+    float scale = cos(TAU * fract(0.375 * floor(cycle + 0.5)));
+    vec2 gem = rot(vec2(cell(cycle) * 0.207, arc - 0.91 - 0.141 * scale), 4.0 * t + 2.67 * scale);
+    float edge = abs(gem.x) + 0.381 * abs(gem.y) - 0.031 - 0.016 * scale;
+    float inFront = 1.0 - smoothstep(-0.11, 0.037, band.y);
+    vec3 chipLight = coldSky * (0.13 + 0.49 * step(0.0, gem.x)) + sunlit * (0.47 + 0.49 * scale);
+    col = mix(col, chipLight, inFront * (1.0 - smoothstep(-0.013, 0.0, edge)));
+    col += sunlit * inFront * bell(231.0 * edge) * (0.23 + 0.69 * scale * scale);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

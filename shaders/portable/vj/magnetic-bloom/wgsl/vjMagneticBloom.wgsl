@@ -136,11 +136,57 @@ fn bank(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return max(light, vec3f(0.0));
 }
 
+// Broad foreground flowers sway on fine stems, with a smaller row behind.
+fn lotus(sky: vec3f, uv: vec2f, t: f32, tint: f32, count: f32) -> vec3f {
+    var result: vec3f = sky;
+    for (var k: i32 = 0; k < 2; k++) {
+        var row: f32 = f32(k);
+        var x: f32 = (uv.x + 0.137 * sin(t + row)) * count / (1.0 + row);
+        var seed: f32 = seedAt(vec2f(floor(x), 3.0 + row));
+        var height: f32 = (0.162 + 0.46 * seed) * smoothstep(0.28, 1.57, abs(uv.x)) + 0.044;
+        var y: f32 = uv.y + 0.29 * row - height;
+        var u: f32 = fract(x) - 0.5 - 0.094 * sin(4.3 * y + 5.1 * seed + 2.0 * t);
+        var petal: vec2f = vec2f(u, y * count / (row + 1.0));
+        var r: f32 = length(petal);
+        var theta: f32 = atan2(petal.y, petal.x + 0.000001) + 0.37 * sin(2.0 * t + seed);
+        var wing: f32 = cos(5.0 * theta);
+        var d: f32 = r - 0.174 - 0.089 * wing;
+        var stem: f32 = max(abs(u) - 0.023, y);
+        var lit: f32 = 0.35 + 0.86 * ridge(cos(4.0 * t + 6.3 * seed));
+        var trace: f32 = bell(56.0 * d) + 0.58 * bell(19.0 * (wing - 0.82));
+        var leaf: vec3f = pigment(tint - 0.29) * (0.046 + 0.25 * bell(79.0 * stem));
+        var flower: vec3f = pigment(tint + 0.12 * seed) * (0.094 + lit * (0.67 * trace + 0.48 * wing * wing));
+        result = mix(result, leaf, 1.0 - smoothstep(-0.007, 0.017, stem));
+        result = mix(result, flower, 1.0 - smoothstep(-0.009, 0.018, d));
+        result += (vec3f(0.42) + pigment(tint + 0.136)) * 1.94 * lit * bell(21.0 * r);
+    }
+    return result;
+}
+
+// Foreshortened ripples interrupt the pillars of light at the waterline.
+fn inlet(sky: vec3f, view: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
+    var sea: f32 = max(0.0, -view.y);
+    var z: f32 = 1.0 / (0.09 + sea);
+    var p: vec2f = vec2f(view.x * z, z);
+    var swell: f32 = sin(3.6 * p.x - 3.0 * t + 4.72 * z) + 0.39 * sin(9.41 * p.x + 7.0 * t);
+    var chop: f32 = sin(24.0 * z + 2.3 * swell + 5.0 * t) + 0.58 * sin(33.2 * z + 4.0 * p.x - 4.0 * t);
+    var x: f32 = view.x - 0.088 * swell - 0.041 * chop;
+    var caustic: f32 = ridge(clamp(0.7 * chop, 0.0, 1.0));
+    var lampPath: f32 = bell((x - lamp) * (4.27 + 0.51 * z));
+    var bounce: f32 = bell(2.36 * (x + 0.18 * sin(2.0 * t)));
+    var foil: f32 = bell(5.64 * (chop - 0.39)) * smoothstep(0.02, 0.18, sea);
+    var surface: vec3f = pigment(tint - 0.16) * (0.045 + 0.126 * caustic + 0.17 * bounce);
+    surface += pigment(tint) * (0.09 + 1.62 * lampPath + 0.87 * bounce) * (0.14 + foil + 1.14 * caustic);
+    surface += vec3f(0.67 * lampPath * caustic);
+    return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
+    var vista: vec2f = p;
     var windowUV: vec2f = p;
     windowUV.x = windowUV.x * -1.2;
 
@@ -182,6 +228,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.064) * 0.48 * light * bell(3.1 * (r - 0.39));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
     col = 0.79 * col + 1.04 * bank(windowUV, t, 0.36);
+    col += pigment(0.25) * 0.67 * bell(2.93 * length(vista + vec2f(0.97, -0.39)));
+    col = inlet(col, vista + vec2f(0.0, 0.44), t, 0.57, -0.97);
+    var stalk: f32 = vista.x - drift.x * (1.0 + vista.y) + 0.122 * sin(3.12 * vista.y + t) * vista.y;
+    var stemEdge: f32 = max(abs(stalk) - 0.047, max(vista.y, -0.82 - vista.y));
+    var curl: f32 = abs(stalk) - 0.24;
+    var blade: f32 = abs(vista.y + 0.66 - 0.69 * abs(stalk) + 0.02 * sin(18.0 * stalk + t));
+    var leafEdge: f32 = max(blade + 1.82 * curl * curl - 0.103, abs(curl) - 0.23);
+    var green: vec3f = pigment(0.51) * (0.108 + 0.39 * bell(131.0 * min(leafEdge, stemEdge)) + 0.36 * bell(75.0 * blade));
+    col = mix(col, green, 1.0 - smoothstep(-0.002, 0.003, min(stemEdge, leafEdge)));
     var haze: vec3f = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -231,8 +286,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(0.223) * (0.42 * silk + 0.63 * rib) * (1.0 - heart) * (0.67 + 2.11 * honey);
         col += vec3f(0.37 * silk * honey + 1.09 * specular * heart);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        col += pigment(0.231) * rim * ridge(cos(36.0 * pos.y + 9.0 * sin(7.0 * pos.x + t)));
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col = lotus(col, vista + vec2f(0.0, 0.74), t, 0.17, 4.61);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

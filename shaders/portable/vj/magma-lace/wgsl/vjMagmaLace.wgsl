@@ -51,7 +51,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var eye: vec2f = rot(p, -0.37 * sin(2.0 * t) - t);
+    var horizon: f32 = 0.093 + 0.068 * cos(2.0 * t);
+    var ground: f32 = max(0.05, horizon - p.y);
+    var floorUV: vec2f = vec2f(p.x * 0.81, 1.28 + 0.31 * sin(2.0 * t)) / (ground + 0.24);
+    var eye: vec2f = rot(floorUV, -0.12 * sin(2.0 * t));
     var q: vec2f = eye * (1.2 + 0.24 * cos(2.0 * t)) + vec2f(0.43 * cos(2.0 * t), 0.2 * sin(t));
     var amp: f32 = 0.163 + 0.061 * mid;
     for (var i: i32 = 0; i < 5; i++) {
@@ -94,21 +97,67 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += neon(vein - 0.028, 0.011, 0.085) * (0.19 + 0.43 * flare);
     col += pigment(-0.018) * 0.38 * bell(9.7 * vein) * pulse(5.47 * q.x - 3.0 * t);
 
+    // Ash sky behind a river of molten plates and tilted black basalt spires.
+    var coarse: f32 = smoothstep(0.23, 0.71, length(fwidth(grid)));
+    col = mix(col, pigment(0.057) * (0.34 + 0.16 * fire), 0.75 * coarse);
+    col *= 0.46 + 0.47 * smoothstep(0.0, 0.53, ground);
+    var sun: vec2f = p - vec2f(0.34 * cos(t), horizon + 0.297);
+    var disc: f32 = length(sun);
+    var cinder: f32 = sin(p.y * 33.0 + 0.48 * cos(7.0 * p.x + 2.0 * t));
+    var cloud: f32 = 1.06 * sin(9.1 * p.x + 4.62 * sun.y - t) + 0.27 * cos(19.0 * p.x + 3.0 * t);
+    var haze: f32 = pulse(25.0 * sun.y + 1.11 * cloud + 0.28 * sin(71.0 * sun.y + 5.0 * p.x));
+    var sky: vec3f = pigment(0.011) * (0.086 + 0.16 * pulse(7.0 * p.y) + 0.082 * haze + 0.043 * cinder);
+    sky += pigment(0.103) * (0.81 * bell(3.46 * disc) + 0.49 * bell(4.0 * (p.y - horizon)));
+    sky += (pigment(0.084) + vec3f(0.57, 0.337, 0.138)) * (1.0 - smoothstep(0.182, 0.189, disc));
+    sky *= 0.81 + 0.184 * haze;
+    for (var j: i32 = 0; j < 4; j++) {
+        var row: f32 = f32(j);
+        var xRange: f32 = p.x + 0.081 * row * sin(t);
+        var mountain: f32 = 0.074 * sin(5.74 * xRange + row) + 0.026 * sin(17.3 * xRange - row * 3.16);
+        mountain += 0.021 * sin(31.0 * xRange + row) * cos(47.1 * xRange) + 0.008 * cos(113.0 * xRange);
+        var crest: f32 = p.y - horizon - mountain - 0.193 + 0.071 * row;
+        var rangeLight: vec3f = pigment(0.006 + 0.029 * cloud) * (0.42 - 0.107 * row);
+        rangeLight += pigment(0.094) * (0.42 - 0.114 * row) * bell(1.97 * disc);
+        sky = mix(rangeLight, sky, smoothstep(-0.007, 0.009, crest));
+    }
+    col = mix(col, sky, smoothstep(horizon - 0.217, horizon - 0.013, p.y));
+    for (var j: i32 = 0; j < 9; j++) {
+        var row: f32 = f32(j);
+        var side: f32 = cos(0.5 * TAU * row);
+        var phaseRock: f32 = 4.17 * row + 1.11;
+        var base: f32 = -0.139 - 0.095 * row + 0.086 * sin(phaseRock);
+        var h: f32 = 0.267 + 0.162 * cos(phaseRock) + 0.046 * row;
+        var up: f32 = (p.y - base) / h;
+        var width: f32 = 0.139 + 0.027 * row;
+        var x: f32 = side * p.x - 0.352 - 0.154 * row - (p.y - base) * (0.38 + 0.31 * sin(phaseRock)) + 0.149 * sin(t + 0.26 * row);
+        var angle: f32 = x / width;
+        var grit: f32 = 0.027 * cos(angle * 24.0 + phaseRock) + 0.011 * sin(57.0 * angle + 4.66 * up);
+        var facet: f32 = abs(angle - 0.22 * up) + 0.316 * angle + 0.066 * sin(11.8 * angle + phaseRock);
+        var silhouette: f32 = max(abs(angle) - 1.0 + 0.58 * up, up + 0.64 * facet - 1.0);
+        var rockD: f32 = max(silhouette + grit, -up + 0.139 * sin(angle * 3.74 + phaseRock) + grit);
+        var seamLight: f32 = bell(26.0 * cell(2.12 * up + 0.53 * angle + 0.34 * row + 1.45 * grit));
+        var hotFace: f32 = smoothstep(-0.96, 0.77, -angle) * pulse(13.0 * angle + 3.61 * up + 0.11 * cloud);
+        var basalt: vec3f = pigment(0.629) * (0.018 + 0.047 * pulse(41.0 * angle + 6.0 * grit));
+        basalt += pigment(0.056) * (0.39 * seamLight + 0.27 * bell(9.1 * up) + 0.47 * hotFace);
+        col *= 1.0 - bell(1.12 * angle) * bell(3.8 * up) * 0.79;
+        col = mix(basalt, col, smoothstep(-0.052, 0.017, rockD));
+        col += pigment(0.049) * (0.14 + 0.49 * hotFace) * bell(27.0 * rockD);
+    }
     // Flecks in the foreground drift at a different speed from the surface.
     for (var j: i32 = 0; j < 3; j++) {
         var depth: f32 = 1.0 + f32(j);
-        var stream: vec2f = p + vec2f(0.111 * sin(2.0 * t + depth + p.y), 0.45 * cos(t + depth));
+        var stream: vec2f = p + vec2f(0.111 * sin(2.0 * t + depth + p.y), 0.104 * cos(t + depth) + 0.09 * sin(p.x * 4.68 + t));
         var dustGrid: vec2f = stream * (3.17 * depth) - vec2f(0.0, 8.0 * t / TAU);
         var dustTile: vec3f = vec3f(floor(dustGrid.x), floor(fract(dustGrid.y / 8.0) * 8.0), depth);
         var seed: vec3f = fract(dustTile * vec3f(0.28, 0.51, 0.63) + vec3f(0.28, 0.59, 0.13));
         seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3f(3.43, 5.91, 11.7)));
         var dustFleck: vec2f = fract(dustGrid) - vec2f(0.21) - 0.58 * seed.xy;
-        var size: f32 = 0.017 + 0.026 * seed.z;
+        var size: f32 = 0.008 + 0.021 * seed.z;
         var blur: f32 = 0.43 * length(fwidth(dustGrid)) + 0.026 / depth;
         var distanceToFleck: f32 = length(dustFleck * vec2f(1.04, 0.61)) / (size + blur);
         var dust: f32 = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
         var twinkle: f32 = 0.18 + 0.82 * ridge(cos(3.0 * t + 17.0 * seed.x));
-        col += (pigment(0.101) + vec3f(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 2.07;
+        col += (pigment(0.101) + vec3f(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 1.45;
     }
     col *= 0.37 + 0.72 * bell(0.58 * length(p));
 

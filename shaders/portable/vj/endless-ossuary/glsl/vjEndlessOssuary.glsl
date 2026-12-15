@@ -54,6 +54,12 @@ vec3 field(vec3 atPoint, float t) {
     float spine = length(vec2(v.x, v.y - 1.02)) - 0.127;
     float joint = length(vec3(v.x * 0.75, v.y - 0.972, v.z)) - 0.219;
     float d = min(min(bone, rib), min(joint, spine)) - 0.037 * bell(11.0 * (rib - bone));
+    // A second cage curves around the vertebrae. Bridging spurs join the sockets.
+    float cage = length(vec2(ribRadius - 1.248, v.z - 0.372)) - 0.053;
+    float spur = length(vec2((v.y - 0.55) * 0.83, v.z - 0.12)) - 0.071;
+    float crossbar = max(spur, abs(v.x - 1.292) - 0.261);
+    float knuckle = length(vec3(v.x - 1.171, v.y - 0.528, v.z - 0.103)) - 0.118;
+    d = min(d, min(cage, min(knuckle, crossbar)));
     float arc = angleOf(v.xy);
     float mark = 1.65 * v.z + 0.15 * cos(10.0 * arc) + 0.056 * sin(21.0 * ribRadius);
     return vec3(d, mark, smoothstep(-0.044, 0.08, min(bone, spine) - min(rib, joint)));
@@ -89,7 +95,7 @@ void main() {
     float fog = exp(-0.27 * travel);
     float ember = bell(7.4 * length(view));
     col = pigment(-0.084) * (0.023 + (0.48 + glow * 0.45) * haze);
-    col += (pigment(-0.054) + vec3(0.17, 0.025, 0.01)) * (0.11 + 1.7 * ember) * (1.0 - fog);
+    col += (pigment(-0.054) + vec3(0.17, 0.025, 0.01)) * (0.056 + 0.95 * ember) * (1.0 - fog);
     if (travel < 11.0 && hit.x < 1.34 * pixel) {
         float coverage = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
@@ -131,6 +137,17 @@ void main() {
         float crack = bell(41.0 * cell(tendon / TAU + 0.043 * pore));
         surface *= 1.0 - (0.17 * pore + 0.28 * crack) * textureAmt;
         surface += pigment(-0.081) * vessel * (0.27 + 1.4 * crack) * (1.0 - material);
+        float axis = pos.z * TAU / 8.0;
+        vec2 spineXY = pos.xy - vec2((0.29 + 0.19 * mid) * sin(axis), 0.15 * sin(2.0 * axis));
+        float cage = smoothstep(1.24, 1.49, length(spineXY));
+        float facet = angleOf(spineXY);
+        float stria = sin(29.0 * facet + 6.7 * mark + 1.73 * cos(13.0 * facet));
+        float pit = bell(17.0 * cell(2.0 * mark + 0.17 * stria));
+        float lace = bell(14.0 * cell(4.0 * pos.z + 0.21 * sin(17.0 * facet)));
+        float scar = (0.46 * pit + 0.32 * lace) * (1.0 - smoothstep(0.011, 0.042, bevelWidth));
+        surface *= (0.81 - 0.39 * cage) * (1.0 - scar);
+        surface += pigment(-0.46) * (0.19 + 1.3 * cage) * (0.54 * rim + lace * 0.46);
+        surface += vec3(0.96, 0.78, 0.42) * pit * (0.16 + 0.59 * vessel) * material;
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 

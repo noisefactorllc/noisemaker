@@ -66,7 +66,7 @@ float vaporAt(vec2 p) {
     vec2 q = p;
     float density = 0.0;
     float scale = 0.53;
-    for (int j = 0; j < 5; j++) {
+    for (int j = 0; j < 4; j++) {
         density += scale * densityAt(q);
         q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
         scale *= 0.51;
@@ -108,13 +108,17 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
     vec3 air = pigment(tint) * (0.028 + 0.52 * bell(2.76 * sky.y) * (0.38 + wisps));
     air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
     air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
+    // Above the tallest ridge only the sky is visible. Below the front
+    // ridge the nearer rock is opaque, including at the antialiased edge.
+    if (sky.y > 0.78) { return air; }
     for (int j = 0; j < 4; j++) {
+        if (j < 3 && sky.y < -0.33) { continue; }
         float z = float(j) / 3.0;
         float x = uv.x + (0.21 + z * z) * path + 18.16 * z;
         float stepX = 15.0 - z * 10.0;
         float hill = 0.0;
         float amp = 0.31 + 0.13 * z;
-        for (int k = 0; k < 6; k++) {
+        for (int k = 0; k < 5; k++) {
             hill += amp * abs(2.0 * densityAt(vec2(x, z + 0.57)) - 1.0);
             x = x * 2.13 + 9.14;
             amp *= 0.54;
@@ -124,9 +128,10 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
         float y = sky.y + 0.23 * z + 0.09 - hill;
         float tower = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
         float cut = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
+        if (cut > 0.11) { continue; }
         float fade = 0.72 - 0.63 * z;
         float edge = bell(112.0 * cut);
-        float strata = densityAt(vec2(x * 0.041, y * 87.0));
+        float strata = densityAt(vec2((x * 2.13 + 9.14) * 0.041, y * 87.0));
         vec3 rock = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
         rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
         float lit = smoothstep(0.84, 0.93, seedAt(floor(vec2(column * 12.0, sky.y * 123.0))));
@@ -182,6 +187,16 @@ void main() {
     float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+
+    // A nearer ridge cuts across the flashes. Its fissures remain in rock space.
+    vec2 rock = vec2(windowUV.x + 0.32 * sin(t), windowUV.y);
+    float strata = vaporAt(rock * vec2(4.2, 1.48));
+    float height = rock.y + 0.91 - 0.57 * strata - 0.31 * smoothstep(0.6, 1.9, abs(rock.x));
+    float seam = cell(rock.x * 23.0 + 0.72 * sin(4.6 * rock.y + 8.0 * strata));
+    float crack = bell(14.0 * seam) * ridge(cos(14.0 * strata + 2.0 * t));
+    vec3 cliff = pigment(0.21 + 0.23 * strata) * (0.064 * strata + 2.19 * crack) * (0.69 + flash);
+    col = mix(cliff, col, smoothstep(-0.016, 0.006, height));
+    col += pigment(0.15) * (0.19 + 0.7 * flash + 0.34 * treble) * bell(89.0 * height);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

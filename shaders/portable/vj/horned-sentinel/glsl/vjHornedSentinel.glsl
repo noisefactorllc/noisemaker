@@ -138,6 +138,20 @@ void main() {
     vec2 face = rot(p - vec2(0.103 * sin(2.0 * t), 0.062 * sin(3.0 * t)), 0.09 * sin(2.0 * t + 2.0));
     face += vec2(0.137 * sin(2.0 * t) * face.y, 0.0);
     vec2 q = vec2(abs(face.x), face.y);
+    // Articulated shoulder scales slide over the lower colonnade.
+    vec2 mantle = q - vec2(0.19, -0.119 + 0.044 * sin(3.0 * t));
+    float armour = length(mantle * vec2(0.72, 1.0));
+    float sweep = angleOf(vec2(-mantle.y, mantle.x));
+    float lamella = cell(4.21 * sweep + 0.61 * armour);
+    float tier = 4.81 * armour + 0.17 * sin(2.0 * t + sweep) + 0.29 * abs(lamella);
+    float lamina = cell(tier);
+    float guard = max(max(mantle.y + 0.116 + 0.22 * mantle.x, armour - 1.29), abs(sweep) - 1.03);
+    float lip = min(0.5 - abs(lamella), 0.5 - abs(lamina));
+    float polish = ridge(cos(6.43 * sweep + 1.27 * lamina - t));
+    vec3 armourColor = indigo * (0.054 + 0.53 * polish) * (0.261 + patina);
+    armourColor += bronze * (0.19 + 0.86 * polish) * (bell(18.1 * lip) + 1.23 * bell(13.07 * length(vec2(lamella, lamina + 0.29))));
+    col = mix(col, armourColor, 1.0 - smoothstep(-0.02, 0.013, guard));
+    col += bronze * bell(116.0 * guard) * (0.213 + 0.89 * polish);
     float beat = 0.19 * cos(4.0 * t) + 0.29 * bass;
     float hinge = 0.123 * sin(4.0 * t) + 0.103 * bass;
     vec2 horn = rot(q - vec2(0.49, 0.35), -hinge) - vec2(0.38, 0.534);
@@ -165,6 +179,12 @@ void main() {
     lacquer += bronze * (0.174 + 0.64 * spec) * bell(12.0 * wire);
     lacquer += pigment(0.486) * (0.17 + 0.78 * hammered * hammered) * bell(23.0 * (inset - 0.211));
     lacquer += bronze * smoothstep(0.53, 0.89, hammered) * bell(18.3 * (shell + 0.11));
+    float brow = abs(v.y - 0.231 - 0.39 * v.x) - 0.073 + 0.57 * v.x * v.x;
+    float cheekPlate = abs(v.y + 0.23 - 0.211 * v.x) - 0.057 + v.x * v.x * 0.31;
+    float reliefEdge = min(cheekPlate, brow);
+    lacquer *= 0.69 + 0.37 * smoothstep(-0.031, 0.092, reliefEdge);
+    lacquer += bronze * (bell(74.0 * reliefEdge) + 0.31 * bell(39.3 * (reliefEdge + 0.041))) * (0.29 + 1.19 * hammered);
+    lacquer += pigment(0.422) * bell(21.0 * (v.y + 0.131 - 0.45 * v.x)) * (0.36 + 0.39 * hammered);
     col = mix(col, lacquer, inside);
     col += enamel(shell, 0.021, 0.58, t + 9.0 * v.x);
     col += enamel(segment(q, vec2(0.0, 0.185), vec2(0.0, -0.48)) - 0.052, 0.029, 0.59, 4.0 * t + 6.0 * q.y);
@@ -187,6 +207,16 @@ void main() {
     gaze += neon(iris - 0.106, 0.008, 0.09) + vec3(4.0 * bell(84.0 * length(lens - vec2(0.026, 0.047))));
     col = mix(col, gaze, 1.0 - smoothstep(-0.011, 0.002, opening));
     col += neon(opening, 0.009, 0.42);
+
+    // Temple incense curls around two wavering braziers.
+    vec2 coal = vec2(abs(p.x + 0.07 * sin(t)) - 1.36, p.y + 0.61);
+    float flame = relief(vec2(4.8 * coal.x + 0.7 * cos(2.0 * t), 4.3 * coal.y + 0.81 * sin(5.0 * t)));
+    float smoke = coal.x + 0.22 * coal.y * sin(4.0 * t - 9.1 * coal.y) + 0.18 * (flame - 0.57);
+    float torch = bell((10.71 + 10.32 * flame) * smoke) * smoothstep(-0.039, 0.034, coal.y);
+    col += bronze * torch * (4.31 * flame * bell(5.43 * coal.y) + 0.59 * fume);
+    float bowl = max(length(coal * vec2(0.79, 1.21)) - 0.12, coal.y);
+    float stand = min(bowl, max(abs(coal.x) - 0.033, coal.y + 0.041));
+    col = mix(col, indigo * 0.081 + bronze * 0.76 * bell(113.1 * stand), 1.0 - smoothstep(-0.007, 0.006, stand));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

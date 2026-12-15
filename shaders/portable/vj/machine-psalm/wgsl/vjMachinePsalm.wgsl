@@ -47,18 +47,37 @@ fn field(atPoint: vec3f, t: f32, pixel: f32) -> vec3f {
     var cycle: f32 = cos(TAU * z / 4.0 + 3.0 * t) * (2.0 * bank - 1.0);
     var wall: f32 = 1.15 - max(a.x, a.y) - 0.134 * bass;
     var u: f32 = min(a.x, a.y);
-    var d: f32 = wall;
-    var s: f32 = 1.0;
+    // Test each scale only if its maximum extension can beat the current clearance.
+    var extension: f32 = 0.342 + 0.124 * cycle;
     var mark: f32 = 1.0;
-    for (var j: i32 = 0; j < 3; j++) {
-        var b: vec2f = vec2f(cell(u * s), cell(z * s));
-        var extent: f32 = (0.342 + 0.124 * cycle) * (1.0 - smoothstep(0.26, 0.52, s * pixel));
-        var face: f32 = box(b, vec2f(0.193, 0.163));
-        var cap: f32 = max(wall * s - extent, face) - 0.023;
-        mark = mix(mark, face, 1.0 - smoothstep(0.015, 0.043, cap));
-        d = min(d, cap / s);
-        s *= 3.0;
+    var local: vec2f = vec2f(u, z);
+    var b: vec2f = fract(local + vec2f(0.5)) - vec2f(0.5);
+    var face: f32 = box(b, vec2f(0.193, 0.163));
+    var d: f32 = min(wall, max(wall - extension, face) - 0.023);
+    if (wall < d + 0.17) {
+        mark = mix(mark, face, 1.0 - smoothstep(0.038, 0.066, max(wall - extension, face)));
+        var detailUV: vec2f = fract(local * 3.0 + vec2f(0.5)) - vec2f(0.5);
+        var detail: f32 = box(detailUV, vec2f(0.193, 0.163));
+        var cap: f32 = max(3.0 * wall - extension, detail) - 0.023;
+        d = min(d, cap / 3.0);
+        mark = mix(mark, detail, 1.0 - smoothstep(0.015, 0.043, cap));
+        if (wall < d + 0.057) {
+            var inset: vec2f = fract(local * 9.0 + vec2f(0.5)) - vec2f(0.5);
+            var trim: f32 = box(inset, vec2f(0.193, 0.163));
+            var extent: f32 = extension * (1.0 - smoothstep(0.26, 0.52, 9.0 * pixel));
+            var lip: f32 = max(9.0 * wall - extent, trim) - 0.023;
+            d = min(d, lip / 9.0);
+            mark = mix(mark, trim, 1.0 - smoothstep(0.015, 0.043, lip));
+        }
+    } else {
+        mark = face;
     }
+    // The pumping blocks slide through paired guide rails with recessed wheel hubs.
+    var track: f32 = length(a - vec2f(0.667, 0.667)) - 0.038;
+    var collar: f32 = max(abs(cell(z - 0.31)) - 0.052, track - 0.056);
+    var hub: f32 = length(b);
+    var socket: f32 = max(hub - 0.084, 0.271 + 0.124 * cycle - wall);
+    d = min(max(d, 0.0 - socket), min(track, collar));
     return vec3f(d, mark, smoothstep(0.045, 0.189, wall));
 }
 
@@ -72,27 +91,28 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var origin: vec3f = vec3f(lurch, (16.0 * t + 1.22 * sin(4.0 * t)) / TAU);
     var view: vec2f = rot(p, 0.38 * sin(2.0 * t) + 0.29 * mid) - 0.78 * lurch;
     var rd: vec3f = normalize(vec3f(view, 1.28));
-    var travel: f32 = 0.055;
+    // The tallest cap at full bass still clears this central cylinder.
+    var travel: f32 = max(0.143, (0.517 - length(lurch)) / max(0.08, length(rd.xy)));
     var haze: f32 = 0.0;
     var pixel: f32 = 0.0;
     var pos: vec3f = vec3f(0.0);
     var hit: vec3f = vec3f(1.0);
-    for (var i: i32 = 0; i < 67; i++) {
+    for (var i: i32 = 0; i < 53; i++) {
         pos = origin + rd * travel;
         pixel = max(0.00078, 1.38 * travel / (resolution.y * zoom));
         hit = field(pos, t, pixel);
-        if (hit.x < 0.49 * pixel || travel > 11.0) { break; }
-        var stride: f32 = max(0.34 * pixel, hit.x * 0.61);
+        if (hit.x < 0.675 * pixel || travel > 9.04) { break; }
+        var stride: f32 = max(0.34 * pixel, hit.x * 0.773);
         // Haze is integrated over distance, independent of local step density.
         haze += stride * bell(hit.x * 18.0) / (0.41 + travel * 0.42);
         travel += stride;
     }
-    var fog: f32 = exp(-0.331 * travel);
+    var fog: f32 = exp(-0.331 * travel) * (1.0 - smoothstep(7.7, 9.04, travel));
     var core: f32 = bell(22.0 * view.x) * bell(3.8 * view.y) + bell(3.8 * view.x) * bell(22.0 * view.y);
     col = pigment(-0.21) * (0.014 + 0.42 * haze * glow);
     col += pigment(-0.38) * (0.28 + core) * (1.0 - fog);
-    if (travel < 11.0 && hit.x < 1.34 * pixel) {
-        var coverage: f32 = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
+    if (travel < 9.04 && hit.x < 1.34 * pixel) {
+        var coverage: f32 = 1.0 - smoothstep(0.675, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
         var e: vec2f = vec2f(1.0, -1.0) * clamp(1.07 * pixel, 0.0019, 0.019);
         var grad: vec3f = e.xyy * field(pos + e.xyy, t, pixel).x + e.yyx * field(pos + e.yyx, t, pixel).x
@@ -135,6 +155,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var paint: f32 = 1.0 - smoothstep(0.009, 0.027, bevelWidth);
         surface *= 1.0 - (0.43 - 0.34 * recess) * paint * (1.0 - material);
         surface += lamp * (0.32 + 1.42 * chase) * slot * paint;
+        var local: vec2f = abs(rot(pos.xy, (0.24 + 0.24 * mid) * sin(TAU * pos.z / 8.0)));
+        var guide: f32 = length(local - vec2f(0.667));
+        var runner: f32 = 1.0 - smoothstep(0.079, 0.117, guide);
+        var slider: f32 = bell(29.0 * cell(pos.z - 0.312));
+        var rotor: vec2f = vec2f(cell(min(local.x, local.y)), cell(pos.z));
+        var recessR: f32 = length(rotor);
+        var boss: f32 = bell(97.0 * (recessR - 0.11)) * material;
+        var teeth: f32 = ridge(cos(54.0 * rotor.x)) + ridge(cos(54.0 * rotor.y));
+        var pin: f32 = bell(22.0 * recessR) * material;
+        var rimFlare: f32 = 0.41 + 0.59 * ridge(cos(TAU * 0.5 * pos.z + 4.0 * t));
+        surface *= 0.71 - 0.29 * runner;
+        surface += (lamp + vec3f(0.33)) * (0.46 + 1.12 * rimFlare) * (boss * (0.61 + teeth) + 1.36 * pin);
+        surface += (pigment(0.245) + vec3f(0.31)) * runner * (slider + 0.42 * rimFlare);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 
@@ -143,6 +176,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         var depth: f32 = planeZ - origin.z;
+        if (depth >= travel * rd.z) { break; }
         var layerIndex: f32 = floor(fract((planeZ + 0.25) / 16.0) * 16.0);
         var depthGate: f32 = smoothstep(0.17, 0.49, depth) * (1.0 - smoothstep(3.65, 5.0, depth));
         depthGate *= smoothstep(0.0, 0.15, travel * rd.z - depth);
@@ -155,6 +189,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var speck: vec2f = (fract(dustGrid) - vec2f(0.18) - 0.64 * seed.xy) * 0.248;
         var dustRadius: f32 = 0.0047 * (0.53 + 0.92 * seed.z);
         var spread: f32 = depth / (resolution.y * zoom) + 0.0044 * abs(depth - 1.58);
+        if (max(abs(speck.x), abs(speck.y)) >= 1.25 * (dustRadius + spread)) { continue; }
         var focus: f32 = dustRadius / (dustRadius + spread);
         var dist: f32 = (max(abs(speck.x), abs(speck.y))) / (dustRadius + spread);
         var mote: f32 = (1.0 - smoothstep(0.45, 1.25, dist)) * focus;

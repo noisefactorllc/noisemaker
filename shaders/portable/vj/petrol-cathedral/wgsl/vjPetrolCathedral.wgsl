@@ -10,6 +10,10 @@
 
 const TAU: f32 = 6.28318530718;
 
+fn angleOf(v: vec2f) -> f32 {
+    return atan2(v.y, v.x + 0.000001);
+}
+
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
@@ -56,6 +60,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var center: f32 = bell(8.0 * eye.x) * bell(3.9 * eye.y);
     col = pigment(-0.167) * (0.043 + 0.63 * center);
     col += (pigment(0.391) + vec3f(0.39)) * 0.97 * bell(29.0 * eye.x) * bell(5.4 * eye.y);
+    // Chandelier and rosette at the end of the nave, mirrored below its waterline.
+    var window: vec2f = mirror - vec2f(0.0, 0.33 + 0.045 * sin(2.0 * t));
+    var a: f32 = angleOf(window);
+    var radius: f32 = length(window);
+    var rose: f32 = 0.21 + 0.033 * cos(12.0 * a + 2.0 * t);
+    var panes: f32 = pulse(12.0 * a + 2.0 * t);
+    var glass: f32 = 1.0 - smoothstep(0.222, 0.239, radius);
+    var pane: vec3f = pigment(0.312 + 0.196 * panes) * (0.19 + 0.36 * pulse(31.0 * radius + t));
+    col = mix(col, pane, glass);
+    col += neon(radius - rose, 0.004, 0.358) * 0.63;
+    col += neon(radius - 0.114 - 0.052 * cos(6.0 * a - t), 0.005, -0.134) * 0.67;
+    col += pigment(0.363) * 0.68 * bell(12.0 * radius);
     var advance: f32 = (9.0 * t + 0.8 * sin(3.0 * t)) / TAU;
     for (var i: i32 = 0; i < 7; i++) {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
@@ -75,9 +91,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var oil: vec3f = pigment(tint) * (0.136 + 0.71 * sheen + 0.46 * spark);
         oil += pigment(-0.239) * (0.22 + 0.43 * spark) * bell(11.0 * rib);
         oil += vec3f(0.83, 0.79, 0.91) * (0.53 + 0.54 * treble) * sheen * spark;
+        // Paired flutes and suspended lamps mark each arch.
+        var flute: f32 = bell(7.7 * sin(69.0 * arch + 0.45 * film));
+        oil += pigment(-0.182) * (0.29 + 0.43 * spark) * flute;
+        var candle: vec2f = vec2f(x - 0.573 - bend * 0.25, q.y - 0.517 - 0.048 * cos(curve));
+        var chain: f32 = max(abs(candle.x), abs(candle.y - 0.163) - 0.155);
+        var flame: f32 = length(candle * vec2f(1.48, 0.84));
+        var lights: vec3f = neon(chain, 0.003, 0.359) * 0.39;
+        lights += neon(flame - 0.057, 0.004, 0.403) * 0.69;
+        lights += (pigment(0.385) + vec3f(0.416)) * (0.93 + 0.64 * spark) * bell(29.0 * flame);
+        col += gate * lights * (1.0 - z);
         var cover: f32 = gate * (1.0 - smoothstep(-0.015, 0.012, beam));
         col = mix(col, oil * (1.02 - z), cover);
-        col += gate * neon(beam, 0.006, tint - 0.1) * (0.21 + 0.25 * spark);
+        col += gate * neon(beam, 0.006, tint - 0.1) * (0.31 + 0.25 * spark);
         col += gate * neon(arch + 0.208, 0.005, 0.349) * (0.17 + 0.14 * pulse(film));
     }
     col *= 1.0 - water * (0.51 - 0.13 * wave);

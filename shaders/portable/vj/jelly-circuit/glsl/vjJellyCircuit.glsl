@@ -130,6 +130,23 @@ vec3 nebula(vec2 uv, float t, float tint) {
     return light;
 }
 
+// A spherical surface with a moving band of reflected light and a dark limb.
+vec3 pearlLight(vec2 st, float tint, float t) {
+    float r2 = dot(st, st);
+    float z = sqrt(max(0.0, 1.0 - r2));
+    vec3 n = vec3(st, z);
+    vec3 lamp = normalize(vec3(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    float incidence = max(dot(n, lamp), 0.0);
+    vec3 reflected = 2.0 * z * n - vec3(0.0, 0.0, 1.0);
+    float band = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    float spec = max(dot(reflected, lamp), 0.0);
+    float rim = 1.0 - z;
+    vec3 body = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -152,13 +169,19 @@ void main() {
         col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * 0.84 * enamel(d, 0.073, tint + 0.07, s + t);
-        weight *= 0.72;
+        weight *= 0.68 * (0.47 + 0.53 * smoothstep(0.0, 0.13, abs(d)));
     }
     vec2 wire = fold(rot(lens, 0.37 * sin(3.0 * t)), 6.0);
     float joint = wire.y - 0.064 * sin(9.0 * wire.x - 4.0 * t);
     float membrane = length(lens) - 0.28 - 0.11 * bass - 0.092 * cos(3.0 * t);
     col += neon(joint, 0.011, 0.23) * bell(1.44 * wire.x);
     col *= 0.19 + 0.81 * smoothstep(-0.031, 0.01, membrane);
+    vec2 nucleus = lens / max(0.06, length(lens) - membrane);
+    col = mix(pearlLight(nucleus, 0.11, 2.0 * t), col, smoothstep(-0.026, 0.002, membrane));
+    float cilia = atan(nucleus.y, nucleus.x + 0.00001) * 27.0 + 4.0 * t;
+    float whip = 0.077 + 0.032 * cos(5.0 * t + 2.0 * lens.y);
+    float hairs = length(vec2(membrane - whip, 0.041 * sin(cilia + 8.0 * membrane)));
+    col += pigment(0.52) * (0.81 + treble) * bell(82.0 * hairs);
     col += enamel(membrane, 0.054, 0.12, 2.0 * t + lens.x * 9.0) + neon(length(lens + vec2(0.09, -0.12)), 0.041, 0.23);
 
     float cellLight = length(lens - 0.55 * vec2(cos(2.0 * t), sin(2.0 * t)));

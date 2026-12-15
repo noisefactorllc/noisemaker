@@ -97,11 +97,48 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return light;
 }
 
+// Oblique light exposes only a sliver of the marbled satellite.
+fn satellite(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
+    var r: f32 = length(uv);
+    var z: f32 = sqrt(max(0.0, 1.0 - r * r));
+    var n: vec3f = vec3f(uv, z);
+    var sun: f32 = dot(n, vec3f(-0.77, 0.53, -0.27));
+    var light: f32 = smoothstep(-0.11, 0.74, sun);
+    var lat: f32 = uv.y + 0.28 * uv.x + 0.059 * cos(4.75 * uv.x + 6.28 * z + t);
+    var grain: f32 = 0.5 + 0.5 * cos(24.0 * lat + 2.5 * sin(11.0 * lat + sin(1.7 * uv.x + t)));
+    var rock: vec3f = pigment(tint - 0.11 + 0.18 * grain) * (0.021 + light * (0.37 + 0.64 * grain));
+    var air: f32 = bell(18.0 * (r - 1.0)) + 0.37 * bell(5.1 * (r - 1.0));
+    var glare: f32 = 0.14 + 1.82 * smoothstep(-0.6, 1.0, sun);
+    return mix(sky, rock, 1.0 - smoothstep(0.984, 1.006, r)) + pigment(tint + 0.086) * air * glare;
+}
+
+// Parallax separates long glowing splinters from the soft lights behind.
+fn fragments(view: vec2f, t: f32, tint: f32) -> vec3f {
+    var result: vec3f = vec3f(0.0);
+    for (var j: i32 = 0; j < 2; j++) {
+        var depth: f32 = f32(j);
+        var v: vec2f = view * (5.42 - 2.02 * depth) + vec2f(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
+        var id: vec2f = floor(v);
+        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
+        var r: f32 = seedAt(id);
+        var q: f32 = seedAt(id - vec2f(3.0, 23.0));
+        var delta: vec2f = fract(v) - vec2f(0.22 + 0.56 * q, 0.37 + 0.25 * r);
+        var shard: vec2f = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
+        var d: f32 = abs(shard.x) + 0.27 * abs(shard.y);
+        var pulse: f32 = ridge(cos(3.0 * t + 6.28 * r));
+        var flare: f32 = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
+        var core: f32 = 1.0 - smoothstep(0.019, 0.032, d);
+        result += (pigment(tint + 0.19 * r) + vec3f(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
+    }
+    return result;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
+    var vista: vec2f = p;
     var windowUV: vec2f = p;
 
     var drift: vec2f = vec2f(0.267 * sin(2.0 * t), 0.05 * cos(3.0 * t));
@@ -117,7 +154,16 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.65) * (0.29 + beat + glow) * bell(9.0 * ring) * eclipse;
     col += vec3f(1.14 * bell(47.0 * ring));
     col += pigment(0.57) * (0.18 + 2.49 * beat) * bell(8.0 * (r - 0.28)) * beam;
-    col = 0.79 * col + 1.04 * nebula(rot(windowUV, 0.94), t, 0.02);
+    // A plasma eclipse seen across a binary star system.
+    var binary: vec2f = rot(vista, -0.34);
+    var orbitSky: vec3f = nebula(rot(windowUV, 0.94), t, 0.02);
+    orbitSky = satellite(orbitSky, (binary - vec2f(1.47 + 0.13 * cos(t), -0.33)) / 0.79, t, -0.079);
+    orbitSky = satellite(orbitSky, (binary + vec2f(1.18, -0.01 + 0.22 * sin(t))) / 0.31, t, -0.38);
+    var wake: f32 = length(vec2f(binary.x - 1.43, (binary.y + 0.33) * 4.21));
+    var grit: f32 = densityAt(57.0 * binary + vec2f(3.0 * sin(t), 0.0));
+    var belt: f32 = bell(9.0 * (wake - 1.02)) * (0.47 + 0.54 * cos(wake * 61.0));
+    orbitSky += pigment(-0.19) * 2.31 * grit * belt * smoothstep(-0.44, -0.61 + 0.45, -binary.y);
+    col = 0.88 * col + orbitSky * smoothstep(0.21, 0.39, r);
 
     if (length(p) < 1.45) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
@@ -145,11 +191,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                     var offset: vec2f = p - samplePos.xy;
                     var d: f32 = length(offset);
                     var f: f32 = (f32(i - 1) + along) / 67.0;
-                    var width: f32 = (0.043 + 0.013 * bass) * (1.0 + 0.4 * samplePos.z);
+                    var width: f32 = 1.27 * (0.043 + 0.013 * bass) * (1.0 + 0.4 * samplePos.z);
                     var gap: f32 = d - width;
                     var falloff: f32 = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                     aura += max(0.0, falloff * falloff - 0.0144) * length(axis);
-                    var score: f32 = gap - (0.013 + 0.056 * (1.0 - smoothstep(-0.014, 0.0, gap))) * samplePos.z;
+                    var score: f32 = gap - 0.071 * (1.0 - smoothstep(-0.014, 0.0, gap)) * max(0.0, 1.11 + samplePos.z);
                     // Make a shared endpoint choose the same tangent on both backends.
                     if (score + 0.000001 < nearest) {
                         nearest = score;
@@ -173,7 +219,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var specular: f32 = ridge(min(1.0, key));
         var pulseLight: f32 = ridge(cos(TAU * flow * 7.0 + 0.5 * TAU * strand - 9.0 * t));
         var tint: f32 = strand * 0.61 + 0.074 * sin(TAU * flow + 3.0 * t) + 0.056 * z;
-        var weight: f32 = 0.16 + 1.03 * smoothstep(-0.62, 0.46, z);
+        var weight: f32 = 0.21 + 0.83 * smoothstep(-0.62, 0.46, z);
         var grain: f32 = ridge(cos(TAU * flow * 14.0 + 4.0 * t + 2.0 * local.y));
         var edge: f32 = bell((radial - 0.9) / max(aa, 0.086));
         var tube: vec3f = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
@@ -192,12 +238,16 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var coils: f32 = bell(spin / (0.14 + polish));
         tube += pigment(tint + 0.33) * (0.37 + 1.49 * beat) * coils;
         tube += vec3f(0.81 * pulseLight * coils);
+        tube *= 0.15 + 0.46 * coils + 0.27 * grain;
+        tube += pigment(tint + 0.051) * 1.29 * lip * pulseLight;
         col = mix(col, weight * tube, cover);
         col += weight * pigment(tint + 0.061) * (0.35 + 0.68 * glow) * edge * (1.0 - smoothstep(1.0, 1.92, radial));
         // The halo integrates over arc length, so it remains continuous across joints.
-        col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.21 + 1.17 * glow) * aura;
-        col += pigment(tint) * (0.22 + 0.42 * glow) * (0.17 + 1.12 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
+        col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.13 + 0.69 * glow) * aura;
+        col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
+
+    col += fragments(rot(vista, 1.07), t, 0.038) * (0.15 + 0.46 * smoothstep(0.84, 1.51, length(vista)));
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

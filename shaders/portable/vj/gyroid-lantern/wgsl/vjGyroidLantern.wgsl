@@ -123,11 +123,67 @@ fn bank(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return max(light, vec3f(0.0));
 }
 
+// Layered glass cells, each with a nucleus and a thin reflected membrane.
+fn vesicles(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
+    var result: vec3f = sky;
+    for (var j: i32 = 0; j < 3; j++) {
+        var z: f32 = f32(j);
+        var grid: vec2f = uv * (4.1 - 1.18 * z) + vec2f(0.43 * sin(t + z), -(3.0 - z) * t / TAU);
+        var id: vec2f = vec2f(floor(grid.x), floor(fract(grid.y / (3.0 - z)) * (3.0 - z) + 0.0001));
+        var angle: f32 = TAU * seedAt(id + vec2f(z, 4.0));
+        var growth: f32 = seedAt(id + vec2f(z, 13.0));
+        var drift: vec2f = vec2f(cos(t + angle), sin(2.0 * t + angle));
+        var local: vec2f = fract(grid) - vec2f(0.5) + 0.127 * drift;
+        var radius: f32 = 0.067 + 0.26 * growth * growth;
+        var r: f32 = length(local) / radius;
+        var body: f32 = sqrt(max(0.0, 1.0 - r * r));
+        var edge: f32 = bell((r - 0.92) * 13.0);
+        var fleck: f32 = bell(5.4 * length(local / radius - vec2f(0.31, 0.47)));
+        var core: f32 = bell(6.7 * length(local / radius - 0.38 * drift));
+        var spin: f32 = ridge(cos(angle + 2.0 * t));
+        var transmission: f32 = 1.0 - 0.66 * body;
+        var bead: vec3f = pigment(tint + 0.16 * growth) * (0.43 * edge + 1.87 * core) * (0.23 + spin);
+        bead += vec3f(0.54 * fleck + 0.23 * edge * fleck);
+        result = mix(result, transmission * result + bead, smoothstep(0.26, 0.69, growth) * (1.0 - smoothstep(1.0, 1.107, r)));
+    }
+    return result;
+}
+
+// Interlocking mineral spires with different facet normals on the lit and shadow sides.
+fn crystalBed(behind: vec3f, uv: vec2f, t: f32, tint: f32, freq: f32, size: f32) -> vec3f {
+    var result: vec3f = behind;
+    for (var k: i32 = 0; k < 3; k++) {
+        var layer: f32 = f32(k);
+        var x: f32 = (uv.x + 0.092 * sin(t) * (1.0 + layer)) * freq + 3.71 * layer;
+        var id: f32 = floor(x);
+        var rnd: f32 = seedAt(vec2f(id, 9.0 + layer));
+        var grade: f32 = seedAt(vec2f(id, 28.0 + layer));
+        var height: f32 = size * (0.34 + 0.72 * rnd) * (0.29 + 0.87 * smoothstep(0.25, 1.38, abs(uv.x)));
+        var v: f32 = (uv.y - 0.13 * layer + 0.12 * grade) / max(0.04, height);
+        var u: f32 = fract(x) - 0.5 + (grade - 0.5) * 0.42 * clamp(v, 0.0, 1.0);
+        var width: f32 = (0.19 + 0.08 * grade) * min(1.0 + 0.32 * v, 1.97 * (1.0 - v));
+        var edge: f32 = max(abs(u) - width, -v - 0.14);
+        var seam: f32 = u + 0.14 * width - 0.073 * sin(1.7 * layer);
+        var ridgeLine: f32 = max(edge, min(abs(seam), abs(v * 0.39 + u * 0.41 - 0.19)) - 0.008);
+        var aa: f32 = max(0.008, 1.17 * freq / (resolution.y * zoom));
+        var front: f32 = smoothstep(-aa, aa, seam);
+        var inside: f32 = 1.0 - smoothstep(-aa, aa, edge);
+        var reflection: f32 = ridge(cos(3.41 * x + 4.0 * v + 2.0 * t + 4.36 * rnd));
+        var gem: vec3f = pigment(tint + 0.18 * rnd - 0.17 * front) * (0.044 + 0.17 * reflection + 0.31 * front * grade);
+        var rim: f32 = bell(edge / aa) + 0.59 * bell(ridgeLine / aa);
+        var glints: f32 = bell(21.0 * length(vec2f(u, v - 1.0)));
+        result = mix(result, gem * (1.0 - 0.21 * layer), inside);
+        result += (pigment(tint + 0.28 * rnd) + vec3f(0.23)) * (rim * (0.21 + 1.41 * reflection) + glints * (1.3 + 2.1 * glow));
+    }
+    return result;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
+    var vista: vec2f = p;
     var windowUV: vec2f = p;
     windowUV.x = windowUV.x * 1.38;
     p *= 1.13;
@@ -166,7 +222,16 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var flare: f32 = length(p - vec2f(0.18 * cos(3.0 * t), 0.22 * sin(4.0 * t)));
     col += pigment(0.45) * (1.19 + 0.86 * glow) * bell(3.7 * flare) + vec3f(1.41 * bell(13.0 * flare));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    col = 0.79 * col + 1.04 * bank(windowUV, t, 0.06);
+    // A glowing membrane in the hollow beneath the reef.
+    var reef: vec2f = vista + vec2f(0.14 * sin(t), 0.91);
+    var cavity: vec2f = rot(vista, 0.14 * sin(t));
+    var shaft: f32 = vaporAt(cavity * vec2f(3.94, 0.93) + vec2f(0.66 * cos(t), 0.56 * sin(t)));
+    var shoal: f32 = smoothstep(-0.51, 1.12, cavity.y - 0.18 * cavity.x);
+    var seaGlow: vec3f = pigment(0.011) * (0.14 + 1.77 * shaft * shaft) * shoal;
+    seaGlow += pigment(0.18) * 0.48 * bell(2.1 * cavity.y);
+    seaGlow = crystalBed(seaGlow, vec2f(reef.x, 1.956 - reef.y), t, -0.15, 5.1, 0.99);
+    col = vesicles(seaGlow, vista, t, 0.22) + 0.63 * col;
+    col += 0.37 * bank(windowUV, t, 0.06);
     var haze: vec3f = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -215,8 +280,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(-0.12) * mesh * (0.39 + 2.5 * scaleLight) * (1.0 - lip);
         col += vec3f(0.78 * mesh * scaleLight * line);
         col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        col *= 0.63 + 0.36 * lip;
+        col += pigment(0.026) * (1.08 * shaft + 0.31 * shoal) * (rim + mesh);
         col = mix(haze, col * 0.72, coverage);
     }
+
+    col = crystalBed(col, vista + vec2f(0.0, 0.98), t, 0.15, 3.5, 0.61);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

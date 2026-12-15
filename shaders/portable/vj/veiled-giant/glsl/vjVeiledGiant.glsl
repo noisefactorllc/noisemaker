@@ -142,13 +142,23 @@ void main() {
     col += sunlit * cover * max(0.0, ice) * (0.57 + 0.67 * debris);
     col += debris * cover * enamel(orbit, 0.137, 0.114, 3.0 * path - 5.0 * t);
     col += cover * neon(orbit - 0.21, 0.007, 0.436) * (0.23 + 0.77 * pulse(6.0 * path + 5.0 * t));
+    // Tumbled ice and silicate fragments share the ring plane.
+    // The half orbit and the full ring both repeat the same facet sequence.
+    float shardTick = path * 48.0 / TAU - 24.0 * t / TAU;
+    float shardID = floor(shardTick + 0.5);
+    float facetSeed = sin(TAU * fract(0.375 * shardID));
+    float axial = fract(shardTick + 0.5) - 0.5;
+    vec2 fragmentUV = rot(vec2(axial * 0.197, orbit - 0.29 - 0.116 * facetSeed), 2.0 * t + 1.97 * facetSeed);
+    float rockD = max(abs(fragmentUV.x), 0.31 * abs(fragmentUV.y) + 0.37 * abs(fragmentUV.x)) - 0.021 - 0.011 * facetSeed;
+    vec3 dustLight = sunlit * (0.078 + 0.331 * step(fragmentUV.x, 0.0)) + coldSky * bell(174.2 * rockD);
+    col = mix(col, dustLight, cover * (1.0 - smoothstep(-0.007, 0.007, rockD)));
     vec2 satellite = ellipse - 1.41 * vec2(cos(3.0 * t), sin(3.0 * t));
     float rock = length(satellite * vec2(1.0, 1.0 / (4.1 - mid + 0.91 * sin(2.0 * t)))) - 0.079;
     col *= 1.0 - cover * (1.0 - smoothstep(-0.012, 0.0, rock));
     col += neon(rock, 0.009, 0.448) * cover;
 
     // Progressively faster ridges pass in front of one another.
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 3; i++) {
         float k = float(i);
         float x = p.x * (1.81 + k * 0.337) + 3.14 * k + (1.0 + floor(0.5 * k)) * t + 0.171 * k * sin(t);
         vec2 torus = vec2(cos(x), sin(x));
@@ -157,7 +167,7 @@ void main() {
         float chips = grit(rockPos * 11.67);
         float bluff = smoothstep(0.57, 1.93, abs(p.x + 0.132 * sin(t + k)));
         float hill = (0.56 + 0.103 * bass) * slope + 0.153 * bluff + (chips - 0.5) * 0.034;
-        float d = p.y + 0.37 + k * 0.175 - hill;
+        float d = p.y + 0.426 + k * 0.157 - 0.84 * hill - 0.118 * bluff;
         vec2 faceUV = rockPos * 3.07 + vec2(5.3, -11.4) * p.y;
         float rock = relief(faceUV);
         float facetsLit = grit(rockPos * 19.07 + vec2(p.y * 27.4));
@@ -180,6 +190,32 @@ void main() {
         col += sunlit * bell(93.0 * d) * (0.143 + 0.419 * lightReach) * (0.17 + facet + 0.46 * treble);
         col += coldSky * bell(21.1 * d) * (0.111 + 0.198 * density) * (0.32 + wisps);
     }
+
+    // Sulphur pools separate the terraces. Reflections break against the cooling crust.
+    float coast = p.y + 0.651 - 0.033 * sin(3.17 * p.x + t) - 0.073 * wisps;
+    float poolDepth = 1.0 / (0.29 + max(-coast, 0.0));
+    vec2 sulphur = vec2(3.57 * p.x * poolDepth + 0.81 * cos(t), 5.73 * poolDepth + 0.49 * sin(t));
+    float lava = relief(sulphur);
+    float cooling = relief(sulphur * vec2(2.71, 1.73) + vec2(lava * 2.7));
+    float split = bell(21.11 * (0.71 * lava + 0.29 * cooling - 0.51));
+    float reflected = bell(3.06 * (moon.x + 0.41 * lava - 0.19));
+    vec3 mirage = coldSky * (0.063 + 0.26 * cooling) + sunlit * (0.047 + 1.16 * reflected) * (0.24 + 0.78 * lava);
+    mirage += pigment(0.961) * split * (0.41 + 1.07 * reflected);
+    float slag = smoothstep(0.19, 0.43, -coast) * smoothstep(0.36, 0.58, lava);
+    mirage = mix(mirage, coldSky * (0.021 + 0.074 * cooling) + sunlit * split, slag);
+    col = mix(col, mirage, 1.0 - smoothstep(-0.021, 0.01, coast));
+    col += sunlit * bell(39.1 * coast) * (0.156 + 0.56 * lava);
+
+    // The cool side of each broken plate falls into silhouette above the lava.
+    float travel = 0.31 * sin(t) + 0.046 * sin(2.0 * t);
+    vec2 plateUV = vec2((p.x + travel) * 3.17 + 2.71 * p.y, 5.73 * p.y);
+    float stoneGrain = relief(4.1 * plateUV);
+    float vent = fract(plateUV.x + 0.14 * stoneGrain + 0.5) - 0.5;
+    float capY = p.y + 1.083 - 0.207 * smoothstep(0.41, 1.79, abs(p.x)) + 0.11 * vent + 0.191 * (stoneGrain - 0.51);
+    float ledge = max(capY, 0.083 * (abs(vent) - 0.487));
+    vec3 basalt = coldSky * (0.013 + 0.076 * stoneGrain) * (0.48 + 0.49 * step(0.0, vent));
+    basalt += pigment(0.969) * (0.19 + 0.861 * cooling) * bell(112.17 * capY);
+    col = mix(col, basalt, 1.0 - smoothstep(-0.006, 0.003, ledge));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

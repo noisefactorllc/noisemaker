@@ -20,6 +20,10 @@ vec2 rot(vec2 v, float a) {
     return cos(a) * v + sin(a) * vec2(-v.y, v.x);
 }
 
+float angleOf(vec2 v) {
+    return atan(v.y, v.x + 0.000001);
+}
+
 float cell(float x) {
     return fract(x + 0.5) - 0.5;
 }
@@ -75,6 +79,30 @@ void main() {
     float plate = cell(1.86 * wave);
     col = pigment(0.061 + 0.14 * film) * (0.037 + 0.14 * film + 0.14 * bell(16.0 * plate));
     col += pigment(-0.127) * 0.16 * ridge(cos(1.4 * q.x - 2.1 * q.y + t));
+    // The lit stylus leaves its mark above an engraved ceremonial plate.
+    vec2 table = eye + vec2(0.187 * sin(2.0 * t), 0.086 * cos(t));
+    float a = angleOf(table) + t;
+    float radius = length(table);
+    float lip = abs(radius - 0.771) - 0.073;
+    float tick = abs(cell(48.0 * a / TAU)) * 0.097;
+    float sigil = max(tick - 0.011, abs(radius - 0.771) - 0.035 - 0.014 * cos(12.0 * a));
+    float etched = abs(radius - 0.549 - 0.081 * cos(9.0 * a - 8.0 * t));
+    float back = 0.38 + 0.55 * pulse(3.0 * a - 4.0 * t);
+    float metal = 0.135 + 0.28 * pulse(38.0 * radius + 0.43 * sin(4.0 * a));
+    col += pigment(0.135) * metal * (1.0 - smoothstep(0.82, 0.844, radius)) * 0.58;
+    col += enamel(lip, 0.009, 0.459, 4.0 * a) * back * 0.43;
+    col += neon(sigil, 0.004, 0.473) * back * 0.32;
+    col += neon(etched, 0.003, -0.081) * back * 0.29;
+    for (int j = 0; j < 4; j++) {
+        float colNo = float(j);
+        float x = abs(eye.x + 0.12 * cos(t + colNo)) - 0.99 - 0.208 * colNo - eye.y * 0.18;
+        float groove = abs(x) - 0.074;
+        float cut = cell(5.2 * eye.y + 0.33 * colNo + 0.46 * cos(t + colNo));
+        float gate = 1.0 - smoothstep(-0.007, 0.007, max(groove, abs(cut) - 0.426));
+        vec3 brass = pigment(0.157) * (0.057 + 0.23 * ridge(cos(43.0 * x + t)));
+        brass += pigment(0.445) * 0.31 * bell(15.0 * cut);
+        col = mix(col, brass, gate);
+    }
     vec3 prev = texelFetch(pathTex, ivec2(0, 0), 0).xyz;
     float best = 8.0;
     float along = 0.0;
@@ -103,6 +131,24 @@ void main() {
         }
         prev = next;
     }
+    // Refine just the closest span to avoid faceted turns in the broad strokes.
+    float sampleArc = along * (80.0 / TAU);
+    int idx = int(clamp(floor(sampleArc), 0.0, 79.0));
+    vec2 knotA = texelFetch(pathTex, ivec2((idx + 79) % 80, 0), 0).xy;
+    vec2 knotB = texelFetch(pathTex, ivec2(idx, 0), 0).xy;
+    vec2 knotC = texelFetch(pathTex, ivec2(idx + 1, 0), 0).xy;
+    vec2 knotD = texelFetch(pathTex, ivec2((idx + 2) % 80, 0), 0).xy;
+    vec2 firstTerm = 0.5 * (knotC - knotA);
+    vec2 quadratic = knotA - 2.5 * knotB + 2.0 * knotC - 0.5 * knotD;
+    vec2 cubic = 0.5 * (knotD - knotA) + 1.5 * (knotB - knotC);
+    float u = sampleArc - float(idx);
+    vec2 curve = knotB + u * (firstTerm + u * (quadratic + u * cubic));
+    vec2 tangent = firstTerm + u * (2.0 * quadratic + 3.0 * u * cubic);
+    u = clamp(u + dot(q - curve, tangent) / max(0.00001, dot(tangent, tangent)), 0.0, 1.0);
+    curve = knotB + u * (firstTerm + u * (quadratic + u * cubic));
+    ink = length(q - curve);
+    along = TAU * (float(idx) + u) / 80.0;
+    width = 0.014 + 0.046 * pulse(4.0 * along - 3.0 * t) + 0.013 * bass;
     float pen = ridge(cos(along - 3.0 * t));
     float light = 7.0 * along - 5.0 * t;
     float head = ridge(cos(light));
@@ -112,8 +158,11 @@ void main() {
     col *= 0.29 + 0.71 * smoothstep(0.0, 0.078, flank);
     vec3 body = pigment(tint) * (0.29 + 0.68 * head + 0.47 * pen);
     body += pigment(tint - 0.141) * bell(2.7 * (ink / width - 0.44)) * 0.77;
+    float tip = ridge(cos(3.0 * along - 9.0 * t)) * pen;
+    body += (vec3(0.7) + pigment(0.452)) * 1.43 * tip * bell(1.42 * ink / width);
     col += body * mask * (0.78 + 0.41 * lift);
-    col += enamel(flank, 0.006, tint, light) * 0.49;
+    col += enamel(flank, 0.006, tint, light) * 0.39;
+    col += vec3(0.72, 0.63, 0.74) * bell(7.1 * (ink / width - 0.64)) * (0.27 + 0.34 * head);
     col += neon(ink, 0.005 + 0.003 * treble, 0.506) * (0.38 + 0.57 * pen + 0.28 * head);
     col += neon(flank - 0.039, 0.003, -0.138) * (0.11 + 0.41 * head);
     col += (pigment(0.481) + vec3(0.43)) * pen * pen * bell(ink * 17.0);

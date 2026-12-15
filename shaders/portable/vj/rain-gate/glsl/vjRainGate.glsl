@@ -143,12 +143,21 @@ void main() {
         col = mix(col, cliff, 1.0 - smoothstep(-0.011, 0.004, bankY));
     }
     float arch = length(vec2(mirror.x, max(0.0, mirror.y))) - radius;
+    float pathRadius = length(vec2(mirror.x, max(0.0, mirror.y)));
+    float current = cell(3.19 * pathRadius + 3.0 * t / TAU);
+    float distanceGate = bell(7.6 * current) * (1.0 - smoothstep(-0.137, 0.007, arch));
+    col *= 0.27 + 0.73 * smoothstep(-0.191, 0.037, arch);
+    col += sunlit * 0.38 * distanceGate;
     float shade = 1.0 - smoothstep(-0.037, 0.0, arch);
     float stoneUV = cell(5.48 * angleOf(vec2(mirror.x, max(0.0, mirror.y))) + mirror.y * 5.7);
-    float lintel = abs(arch - 0.063) - 0.086 + 0.024 * bell(13.2 * stoneUV);
+    float voussoir = cell(11.0 * angleOf(vec2(mirror.x, max(0.0, mirror.y))) / 3.14159265 + min(0.0, mirror.y) * 7.0);
+    float lintel = abs(arch - 0.083) - 0.107 + 0.019 * bell(26.2 * (abs(voussoir) - 0.483));
     float basalt = relief(22.14 * mirror);
     vec3 portal = coldSky * (0.17 + 0.58 * basalt) * (0.37 + 0.74 * bell(6.83 * stoneUV));
     portal += sunlit * (0.29 + basalt) * (bell(96.27 * lintel) + 0.47 * bell(137.1 * (arch - 0.078)));
+    float bezel = max(abs(arch - 0.131) - 0.041, 0.117 * (abs(voussoir) - 0.376));
+    portal += sunlit * (0.19 + 0.91 * basalt) * bell(124.71 * bezel);
+    portal *= 0.36 + 0.463 * smoothstep(-0.37, 0.49, voussoir);
     col = mix(col, portal, 1.0 - smoothstep(-0.006, 0.001, lintel));
     col += pigment(0.076) * bell(3.7 * arch) * 0.41;
     for (int i = 0; i < 3; i++) {
@@ -161,7 +170,7 @@ void main() {
         float drop = ridge(cos(head)) + 0.241 * pulse(head - 1.2);
         float tint = -0.097 + 0.045 * k;
         col += enamel(gate, 0.022 - 0.005 * k, 0.18 - 0.071 * k, 4.0 * arc + 6.0 * t) * (0.92 - 0.29 * k);
-        col += neon(cell(lane), 0.073, tint) * (0.647 + 0.91 * mid) * drop * shade;
+        col += neon(cell(lane), 0.073, tint) * (0.471 + 0.81 * mid) * drop * shade;
     }
     float pool = length(vec2(mirror.x, (h - 0.24) * 4.6));
     float splash = cell(3.7 * pool - 6.0 * t / TAU);
@@ -171,6 +180,37 @@ void main() {
     col += neon(h, 0.004, 0.121) * 0.48;
     float spray = relief(vec2(8.36 * p.x * z + 0.43 * sin(t), 27.14 * z + 1.19 * cos(3.0 * t)));
     col += water * (coldSky * 0.41 + sunlit * ridge(cos(3.19 * p.x - 2.0 * t))) * bell(19.7 * (spray - 0.689)) * bell(1.07 * pool);
+    // Wet stairs disappear into the water, lit along their broken risers.
+    float stairUV = (h + 0.221) * 6.71;
+    float row = floor(stairUV);
+    float width = 0.191 + 0.039 * row;
+    float streamX = (moon.x + 0.061 * wave) * (1.0 - 0.34 * h);
+    float riser = abs(streamX) - width + (spray - 0.517) * 0.011;
+    float grout = abs(cell(streamX * 5.81 + 0.491 * row));
+    float faceY = fract(stairUV);
+    float top = smoothstep(0.21, 0.29, faceY);
+    float salt = grit(vec2(streamX * 27.3, faceY * 3.14 + row));
+    vec3 stairs = coldSky * (0.041 + 0.68 * top * salt) + sunlit * (0.341 + 0.51 * spray) * bell(13.07 * (faceY - 0.23));
+    stairs *= 0.58 + 0.42 * smoothstep(0.007, 0.061, grout);
+    stairs += pigment(0.411) * 0.87 * bell(143.3 * (riser + 0.039)) * top;
+    float landing = 1.0 - smoothstep(0.17, 0.23, abs(mirror.x));
+    col = mix(col, stairs, water * (1.0 - smoothstep(-0.011, 0.009, riser)) * (0.91 - 0.46 * landing * bell(4.61 * h)));
+    // Worn stone balusters anchor the gate and carry the lights down to the viewer.
+    float depthTick = floor((h + 0.16) * 3.01);
+    float breadth = 0.371 + 0.104 * depthTick;
+    float postX = abs(moon.x) - breadth;
+    float postY = h - depthTick / 3.01;
+    float postD = max(abs(postX) - 0.034 - 0.007 * depthTick, abs(postY) - 0.113);
+    float ledge = max(abs(postX) - 0.067, abs(postY + 0.094) - 0.021);
+    float column = min(ledge, postD);
+    vec3 rock = coldSky * (0.061 + 0.21 * basalt) * (0.31 + 0.43 * smoothstep(-0.013, 0.011, postX));
+    rock += sunlit * 0.76 * bell(101.0 * ledge) * (0.21 + basalt);
+    float cap = length(vec2(postX, postY + 0.066));
+    float enabled = smoothstep(0.19, 0.29, h);
+    col = mix(col, rock, enabled * (1.0 - smoothstep(-0.004, 0.007, column)));
+    col += enabled * sunlit * (0.491 + 1.26 * pulse(4.0 * t - depthTick)) * bell(44.3 * cap);
+    float foamY = bell(31.27 * (h - 0.067));
+    col += sunlit * (0.11 + 0.73 * ridge(cos(27.1 * mirror.x + 4.0 * t))) * foamY * bell(7.23 * (abs(mirror.x) - 0.479));
     float fineRain = p.x * 43.71 + p.y * 4.31;
     float drops = ridge(cos(p.y * 11.21 + 17.0 * t + 25.3 * sin(18.73 * floor(fineRain + 0.5))));
     col += coldSky * bell(15.46 * cell(fineRain)) * drops * (0.39 + 0.73 * treble) * (0.26 + 0.41 * lightReach);

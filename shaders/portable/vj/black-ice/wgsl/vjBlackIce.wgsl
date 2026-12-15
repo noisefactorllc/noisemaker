@@ -43,6 +43,13 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var drift: f32 = 0.081 * cos(z / 4.0 + 1.57 * x);
     var detail: f32 = sin(11.0 * x + 2.0 * z) * cos(7.7 * x - z);
     var d: f32 = (0.635 - abs(atPoint.y - drift) + wave + 0.017 * detail) * 0.331;
+    // Pairs of tilted basalt sentinels break the open horizon.
+    var dz: f32 = cell(atPoint.z / 3.0) * 3.0;
+    var ridgeX: f32 = abs(x) - 1.52 + atPoint.y * 0.237;
+    var taper: f32 = max(abs(ridgeX), abs(dz)) + 0.108 * atPoint.y;
+    var spur: f32 = max(taper - 0.177, atPoint.y - 0.278 + 0.46 * ridgeX);
+    var fin: f32 = max(max(abs(ridgeX - 0.37) - 0.096, abs(dz - 0.33) - 0.089), atPoint.y + 0.076);
+    d = min(d, 0.71 * min(spur, fin));
     var mark: f32 = 0.52 * x + 1.19 * wave + 0.22 * cos(swell) + 0.049 * detail;
     return vec3f(d, mark, smoothstep(-0.028, 0.171, -wave));
 }
@@ -74,12 +81,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         travel += stride;
     }
     var fog: f32 = exp(-0.222 * travel);
+    var outline: f32 = view.y - 0.024 * cos(13.0 * view.x + t) - 0.017 * sin(27.0 * view.x + 2.0 * t);
     var sun: f32 = 0.49 * sin(2.0 * t);
     var sky: f32 = bell(view.y * 18.0);
     var dusk: f32 = bell((view.x - sun) * 4.8);
     col = pigment(0.093) * (0.024 + 0.29 * haze * glow);
     col += sky * (1.0 - fog) * (pigment(-0.016) * 0.41 + (pigment(0.49) + vec3f(0.34)) * 1.48 * dusk);
     col += (pigment(0.51) + vec3f(0.87)) * ridge(sky) * ridge(dusk) * (1.0 - fog);
+    col += pigment(0.076) * bell(122.0 * outline) * (1.0 - fog) * 0.46;
     if (travel < 11.0 && hit.x < 1.34 * pixel) {
         var coverage: f32 = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
@@ -122,6 +131,23 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var spray: f32 = ridge(stria) * (1.0 - smoothstep(0.007, 0.021, bevelWidth));
         surface += (pigment(0.511) + vec3f(0.54)) * lowSun * horizon * (1.43 + 2.57 * spray);
         surface += pigment(-0.053) * spray * (0.078 + 0.83 * crack);
+        var dz: f32 = cell(pos.z / 3.0) * 3.0;
+        var ridgeX: f32 = abs(pos.x) - 1.52 + pos.y * 0.237;
+        var taper: f32 = max(abs(ridgeX), abs(dz)) + 0.108 * pos.y;
+        var spur: f32 = max(taper - 0.177, pos.y - 0.278 + 0.46 * ridgeX);
+        var fin: f32 = max(max(abs(ridgeX - 0.37) - 0.096, abs(dz - 0.33) - 0.089), pos.y + 0.076);
+        var tower: f32 = 1.0 - smoothstep(0.007, 0.036, min(spur, fin));
+        var cracks: f32 = bell(14.0 * cell(7.12 * pos.y + 0.61 * ridgeX));
+        var trim: f32 = bell(134.0 * (abs(dz) - 0.143 + 0.108 * pos.y));
+        var rib: f32 = ridge(cos(79.0 * ridgeX + 31.0 * dz));
+        var pillar: vec3f = pigment(0.099) * (0.031 + 0.18 * diffuse + 0.072 * rib);
+        pillar += (pigment(0.461) + vec3f(0.26)) * (0.76 * trim + 0.43 * cracks) * (0.36 + rim);
+        pillar += pigment(-0.086) * (0.32 * specular + 0.21 * rim);
+        surface = mix(surface, pillar, tower);
+        var returnZ: f32 = dz + 0.23 * reflection.z;
+        var returnX: f32 = ridgeX + 0.23 * reflection.x;
+        var reflectionMask: f32 = bell(5.1 * returnX) * bell(4.9 * returnZ);
+        surface *= 1.0 - 0.71 * reflectionMask * (1.0 - tower);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
     col += (pigment(0.505) + vec3f(0.18)) * bell(86.0 * view.y) * bell(1.8 * (view.x - sun)) * (0.16 + 0.45 * glow);

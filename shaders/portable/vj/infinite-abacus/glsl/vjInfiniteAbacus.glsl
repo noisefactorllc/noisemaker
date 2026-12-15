@@ -18,6 +18,10 @@ vec2 rot(vec2 v, float a) {
     return cos(a) * v + sin(a) * vec2(-v.y, v.x);
 }
 
+float angleOf(vec2 v) {
+    return atan(v.y, v.x + 0.000001);
+}
+
 float cell(float x) {
     return fract(x + 0.5) - 0.5;
 }
@@ -42,14 +46,30 @@ vec3 field(vec3 atPoint, float t) {
     vec3 q = vec3(atPoint.xy, atPoint.z + 0.5);
     vec3 local = fract(q) - vec3(0.5);
     vec3 layer = floor(q);
-    float swing = cos(1.57 * layer.y + layer.z * TAU / 4.0 - 3.0 * t);
+    // The grid advances in quarter turns. The indexed phase keeps all trigonometry uniform.
+    float sector = fract(0.25 * (layer.y + layer.z));
+    float swing = mix(cos(3.0 * t), sin(3.0 * t), step(0.25, fract(sector * 2.0)));
+    swing *= 1.0 - 2.0 * step(0.5, sector);
     float radius = 0.121 + 0.068 * bass + 0.024 * swing;
-    vec3 bead = local - vec3(0.181 * swing, 0.0, 0.0);
-    float globe = length(bead) - radius;
-    float rail = min(length(local.xz), min(length(local.yz), length(local.xy))) - 0.014;
-    float collar = length(vec2(length(bead.yz) - radius, bead.x)) - 0.009;
-    float d = min(min(globe, collar), rail);
-    float mark = bead.x / radius;
+    float offset = local.x - 0.181 * swing;
+    vec3 sq = local * local;
+    float yz = sq.y + sq.z;
+    float rail = sqrt(min(yz, sq.x + min(sq.y, sq.z))) - 0.014;
+    float stopX = abs(local.x) - 0.356;
+    float stops = sqrt(yz + stopX * stopX) - 0.031;
+    float globe = sqrt(yz + offset * offset) - radius;
+    float inset = sqrt(yz) - radius;
+    float collar = sqrt(inset * inset + offset * offset) - 0.009;
+    float d = min(min(globe, collar), min(rail, stops));
+    // Ring rows have an even depth index, so their tilt only changes sign.
+    if (fract(0.25 * (layer.z + 2.0 * layer.y)) < 0.125) {
+        float tilt = 0.57 * sin(2.0 * t);
+        float signY = 1.0 - 2.0 * step(0.5, fract(0.5 * layer.y));
+        vec2 hoop = rot(vec2(local.y, local.z * signY), tilt);
+        float arc = sqrt(hoop.x * hoop.x + offset * offset) - radius - 0.063;
+        d = min(d, sqrt(arc * arc + hoop.y * hoop.y) - 0.012);
+    }
+    float mark = offset / radius;
     return vec3(d, mark, smoothstep(-0.012, 0.01, rail - min(globe, collar)));
 }
 
@@ -63,27 +83,28 @@ void main() {
     float turn = 0.43 * sin(2.0 * t) + 0.56 * mid + t;
     vec2 view = rot(p, turn) + vec2(0.19 * cos(t), 0.14 * sin(3.0 * t));
     vec3 rd = normalize(vec3(view, 1.24));
-    float travel = 0.055;
+    // The camera is in the clear central cell. Skip the guaranteed empty interval.
+    float travel = 0.171;
     float haze = 0.0;
     float pixel = 0.0;
     vec3 pos = vec3(0.0);
     vec3 hit = vec3(1.0);
-    for (int i = 0; i < 67; i++) {
+    for (int i = 0; i < 49; i++) {
         pos = origin + rd * travel;
         pixel = max(0.00078, 1.38 * travel / (resolution.y * zoom));
         hit = field(pos, t);
-        if (hit.x < 0.49 * pixel || travel > 11.0) { break; }
-        float stride = max(0.34 * pixel, hit.x * 0.92);
+        if (hit.x < 0.675 * pixel || travel > 8.74) { break; }
+        float stride = max(0.34 * pixel, hit.x * 0.998);
         // Haze is integrated over distance, independent of local step density.
         haze += stride * bell(hit.x * 18.0) / (0.41 + travel * 0.42);
         travel += stride;
     }
-    float fog = exp(-0.375 * travel);
+    float fog = exp(-0.375 * travel) * (1.0 - smoothstep(7.45, 8.74, travel));
     float silk = bell(2.7 * length(view));
-    col = pigment(-0.176) * (0.032 + haze * (0.28 + 0.79 * glow) + 0.26 * silk);
+    col = pigment(-0.176) * (0.016 + haze * (0.18 + 0.56 * glow) + 0.13 * silk);
     col += pigment(-0.296) * 0.16 * (1.0 - fog) * silk;
-    if (travel < 11.0 && hit.x < 1.34 * pixel) {
-        float coverage = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
+    if (travel < 8.74 && hit.x < 1.34 * pixel) {
+        float coverage = 1.0 - smoothstep(0.675, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
         vec2 e = vec2(1.0, -1.0) * clamp(1.07 * pixel, 0.0019, 0.019);
         vec3 grad = e.xyy * field(pos + e.xyy, t).x + e.yyx * field(pos + e.yyx, t).x
@@ -126,6 +147,16 @@ void main() {
         float web = bell(min(wire.x, wire.y) * 68.0);
         float node = bell(length(wire) * 11.0);
         surface += (pigment(tint + 0.357) + vec3(0.29)) * (0.44 * web + 0.84 * node) * material * (0.27 + rim);
+        vec3 shell = pos - cage - vec3(0.5, 0.5, 0.0);
+        float longitude = angleOf(shell.yz);
+        float numerals = bell(9.7 * cell(14.0 * longitude / TAU));
+        float band = bell(13.0 * (abs(mark) - 0.297));
+        float stopLight = bell(20.0 * (abs(shell.x) - 0.356));
+        float master = 0.5 + 0.5 * cos(TAU * cage.z / 4.0 + TAU * cage.y * 0.5);
+        surface *= 0.47 + 0.29 * material + 0.23 * master;
+        surface += (pigment(0.243) + vec3(0.38)) * (0.56 + 1.05 * numerals) * band * material;
+        surface += pigment(0.166) * 0.43 * stopLight * (1.0 - material);
+        surface += pigment(0.183) * master * rim * ridge(cos(3.0 * longitude + 2.0 * t));
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 
@@ -134,6 +165,7 @@ void main() {
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         float depth = planeZ - origin.z;
+        if (depth >= travel * rd.z) { break; }
         float layerIndex = floor(fract((planeZ + 0.25) / 16.0) * 16.0);
         float depthGate = smoothstep(0.17, 0.49, depth) * (1.0 - smoothstep(3.65, 5.0, depth));
         depthGate *= smoothstep(0.0, 0.15, travel * rd.z - depth);
@@ -146,6 +178,7 @@ void main() {
         vec2 speck = (fract(dustGrid) - vec2(0.18) - 0.64 * seed.xy) * 0.196;
         float dustRadius = 0.0039 * (0.53 + 0.92 * seed.z);
         float spread = depth / (resolution.y * zoom) + 0.0044 * abs(depth - 1.58);
+        if (max(abs(speck.x), abs(speck.y)) >= 1.25 * (dustRadius + spread)) { continue; }
         float focus = dustRadius / (dustRadius + spread);
         float dist = (length(speck)) / (dustRadius + spread);
         float mote = (1.0 - smoothstep(0.45, 1.25, dist)) * focus;

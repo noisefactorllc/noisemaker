@@ -126,6 +126,23 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return light;
 }
 
+// A spherical surface with a moving band of reflected light and a dark limb.
+fn pearlLight(st: vec2f, tint: f32, t: f32) -> vec3f {
+    var r2: f32 = dot(st, st);
+    var z: f32 = sqrt(max(0.0, 1.0 - r2));
+    var n: vec3f = vec3f(st, z);
+    var lamp: vec3f = normalize(vec3f(-0.7 + 0.49 * sin(t), 0.78, 0.6));
+    var incidence: f32 = max(dot(n, lamp), 0.0);
+    var reflected: vec3f = 2.0 * z * n - vec3f(0.0, 0.0, 1.0);
+    var band: f32 = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
+    var spec: f32 = max(dot(reflected, lamp), 0.0);
+    var rim: f32 = 1.0 - z;
+    var body: vec3f = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
+    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
+    body += (vec3f(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
+    return body;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -148,7 +165,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * pigment(tint - 0.08) * bell(18.0 * d) * 0.21;
-        weight *= 0.71;
+        weight *= 0.64 * (0.38 + 0.62 * smoothstep(0.03, 0.12, d));
     }
     var star: vec2f = fold(rot(p, -t + 0.12 * sin(2.0 * t)), 5.0);
     var hole: f32 = star.x + 1.79 * star.y - 0.53 - 0.22 * cos(3.0 * t) - 0.14 * bass;
@@ -161,6 +178,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
     col += nebula(rot(windowUV, 3.29), t, -0.25) * transmission;
+    var flank: f32 = star.x + 1.79 * star.y;
+    var wedge: f32 = smoothstep(0.0, 0.045, 0.22 * star.x - star.y);
+    var facet: f32 = ridge(cos(8.1 * flank + 3.0 * t + wedge));
+    var onyx: vec3f = pigment(0.46 + 0.17 * wedge) * (0.069 + 0.53 * facet) * (0.09 + wedge);
+    onyx += pigment(0.083) * bell(86.0 * (hole + 0.082)) * (0.36 + facet);
+    var scale: f32 = length(star) - inner;
+    onyx = mix(pearlLight(p / scale, 0.17, t), onyx, smoothstep(-0.013, 0.022, inner));
+    onyx += pigment(0.28) * bell(96.0 * inner) * (0.53 + treble);
+    col = mix(onyx, col, smoothstep(-0.061, 0.012, hole));
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

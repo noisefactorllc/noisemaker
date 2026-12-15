@@ -103,7 +103,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var storm: f32 = 11.0 * a + 28.0 * ring - 7.0 * t + 1.68 * sin(4.0 * a + 2.0 * t);
     var corona: f32 = ridge(sin(53.0 * a + 2.0 * sin(storm) + 4.0 * t));
     var plume: f32 = ring - (0.021 + 0.093 * pulse(storm)) * (0.45 + flare + 0.21 * mid);
-    col += pigment(0.044) * (0.43 + 1.56 * corona + 0.44 * sin(storm)) * exp(-abs(ring) * (6.4 - 2.0 * mid));
+    col += pigment(0.044) * (0.43 + 1.17 * corona + 0.44 * sin(storm)) * exp(-abs(ring) * (6.4 - 2.0 * mid));
     col += pigment(0.522) * (0.21 + 2.31 * flare) * bell(34.0 * plume);
     col += vec3f(4.6 * flare * bell(37.0 * ring));
     var eclipse: f32 = length(moon - vec2f(0.037 * sin(3.0 * t), 0.027 * cos(3.0 * t))) - radius;
@@ -114,6 +114,29 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += coldSky * dustBand * (0.114 + 0.55 * flare);
     col += sunlit * (2.1 * flare + 0.196) * threadLight * bell(ring * 3.7);
     col += coldSky * (0.188 * wisps + 0.21 * threadLight) * bell(6.7 * (p.y + 0.008));
+
+    // A segmented armillary crosses the eclipsed rim. Small instruments ride the track.
+    var tilt: vec2f = rot(moon, 0.71 + 0.18 * sin(2.0 * t));
+    var band: vec2f = tilt * vec2f(0.927, 2.21 + 0.39 * cos(t));
+    var path: f32 = angleOf(band);
+    var orbit: f32 = length(band) - 0.791;
+    var panel: f32 = fract(path * 27.0 / TAU - 12.0 * t / TAU + 0.5) - 0.5;
+    var trackBeat: f32 = 0.5 + 0.5 * cos(9.0 * path - 4.0 * t);
+    var tab: f32 = 0.059 + 0.066 * trackBeat;
+    var bezel: f32 = max(abs(orbit) - tab, 0.172 * (abs(panel) - 0.417));
+    var core: f32 = min(bezel, abs(orbit + 0.061) - 0.023);
+    var foreground: f32 = 1.0 - smoothstep(-0.043, 0.031, tilt.y) * (1.0 - smoothstep(-0.013, 0.0, eclipse));
+    var metal: f32 = relief(11.7 * band);
+    var iron: vec3f = coldSky * (0.041 + 0.243 * metal) + sunlit * bell(136.1 * bezel) * (0.319 + 0.67 * flare);
+    var notch: f32 = max(abs(orbit + 0.033) - 0.016, 0.113 * (abs(panel) - 0.19));
+    var rivet: f32 = length(vec2f(abs(panel) * 0.19 - 0.043, orbit - 0.041));
+    iron *= 0.47 + 0.61 * smoothstep(-0.051, 0.023, orbit);
+    iron += vec3f(0.71, 0.87, 1.11) * bell(101.4 * notch) * (0.26 + 1.53 * trackBeat);
+    iron += sunlit * (0.23 + metal) * bell(89.7 * rivet);
+    col = mix(col, iron, foreground * (1.0 - smoothstep(-0.007, 0.004, core)));
+    var marker: f32 = length(vec2f(panel * 0.271, orbit));
+    col += foreground * sunlit * bell(78.3 * marker) * (0.37 + 1.81 * pulse(3.0 * path + t));
+    col += foreground * coldSky * bell(114.1 * (orbit - 0.09)) * (0.331 + 0.741 * metal);
 
     // Progressively faster ridges pass in front of one another.
     for (var i: i32 = 0; i < 5; i++) {
@@ -140,7 +163,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var obeliskID: f32 = floor(lanternGrid + 0.5);
         var obelisk: f32 = fract(lanternGrid + 0.5) - 0.5;
         var spire: f32 = ridge(cos(obeliskID * TAU * 4.0 / 9.0 + 4.7 * k));
-        var towerTop: f32 = 0.097 + 0.36 * spire;
+        var towerTop: f32 = 0.096 + 0.27 * spire;
         var needle: f32 = max(abs(obelisk) - 0.072 + p.y * 0.045, d - towerTop + 0.78 * abs(obelisk));
         var flute: f32 = bell(37.0 * (obelisk - 0.033 * clamp(moon.x * 3.7, -1.0, 1.0)));
         var rune: f32 = ridge(cos(143.0 * p.y + 0.8 * cos(4.0 * t))) * flute;
@@ -150,6 +173,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += sunlit * bell(93.0 * d) * (0.143 + 0.419 * lightReach) * (0.17 + facet + 0.46 * treble);
         col += coldSky * bell(21.1 * d) * (0.111 + 0.198 * density) * (0.32 + wisps);
     }
+
+    // A rocky lip and antennae below the observatory clip the nearest pass.
+    var bluffUV: f32 = p.x + 0.44 * cos(t);
+    var basalt: f32 = relief(vec2f(bluffUV * 4.61, p.y * 9.61));
+    var valley: f32 = p.y + 1.047 - 0.137 * abs(p.x) - 0.31 * (basalt - 0.41);
+    var antennaUV: f32 = fract(3.79 * bluffUV + 0.5) - 0.5;
+    var mast: f32 = max(abs(antennaUV) - 0.021, valley - 0.114);
+    var lip: vec3f = coldSky * (0.013 + 0.073 * basalt) + sunlit * (0.26 + basalt) * bell(166.11 * valley);
+    col = mix(col, lip, 1.0 - smoothstep(-0.013, 0.003, min(valley, mast)));
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
