@@ -1,0 +1,254 @@
+// Exercise the ZIP import and the exact programs a VJ gets on opening a package.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { PNG } from 'pngjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import { withPageDeadline } from '../../scripts/lib/agreement-browser.mjs'
+import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
+import { packageEntries, zipEntries } from '../../scripts/package-portable.mjs'
+import { validatePortable } from '../../scripts/validate-portable.mjs'
+import { acquireServer, releaseServer } from '../../vendor/shade-mcp/harness/index.js'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const collection = path.join(root, 'shaders/portable/vj')
+const output = path.join(root, 'shaders/tests/.artifacts/vj')
+const ids = fs.readdirSync(collection, { withFileTypes: true }).filter(item => item.isDirectory()).map(item => item.name).sort()
+const selection = process.argv.slice(2).filter(arg => !arg.startsWith('--'))
+const capture = process.argv.includes('--capture')
+const width = capture ? 480 : 160
+const height = capture ? 270 : 90
+if (selection.length === 0) assert.equal(ids.length, 100)
+const funcs = new Set()
+const kernels = new Set()
+const jobs = []
+let layout
+for (const id of selection.length ? selection : ids) {
+    assert(ids.includes(id), id)
+    const dir = path.join(collection, id)
+    const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json')))
+    assert.equal(def.namespace, 'user')
+    assert.equal(def.version, 2)
+    assert(!funcs.has(def.func), id)
+    funcs.add(def.func)
+    assert.deepEqual(Object.keys(def.globals), ['zoom', 'phase', 'bass', 'mid', 'treble', 'hue', 'glow', 'backdrop'])
+    const controls = structuredClone(def.globals)
+    delete controls.hue.default
+    layout ??= controls
+    assert.deepEqual(controls, layout, id)
+    for (const backend of ['webgl2', 'webgpu']) assert.deepEqual(await validatePortable(dir, { backend }), [], id)
+    const kernel = fs.readFileSync(path.join(dir, 'glsl', def.func + '.glsl'), 'utf8').split('const float TAU')[1]
+    const structure = kernel.replace(/\/\/[^\n]*|\b\d+(?:\.\d+)?\b|\s+/g, '')
+    assert(structure && !kernels.has(structure), id)
+    kernels.add(structure)
+    const bytes = zipEntries(packageEntries(dir))
+    if (capture) {
+        fs.mkdirSync(output, { recursive: true })
+        fs.writeFileSync(path.join(output, id + '.zip'), bytes)
+    }
+    jobs.push({ id, bytes: Array.from(bytes) })
+}
+
+async function render(page, backend, job) {
+    return withPageDeadline(page, () => page.evaluate(async ({ bytes, backend, width, height, capture }) => {
+        const { CanvasRenderer, loadPortablePackage } = await import('/shaders/src/index.js')
+        const { fileMapFromZip } = await import('/shaders/src/portable/package.js')
+        const { readPresentedCanvas } = await import('/shaders/tests/portable-presented-canvas.js')
+        const { checkPresentedTextureFinite } = await import('/shaders/tests/portable-presented-finite.js')
+        const canvas = document.createElement('canvas')
+        const renderer = new CanvasRenderer({ canvas, width, height, basePath: location.origin + '/shaders', preferWebGPU: backend === 'webgpu' })
+        try {
+            const archive = await fileMapFromZip(new Uint8Array(bytes))
+            const data = loadPortablePackage(archive.files, { backend })
+            if (data.diagnostics.length) throw new Error(JSON.stringify(data.diagnostics))
+            if (!data.definition.starter) {
+                await renderer.loadManifest()
+                await renderer.loadEffects(['synth/noise', 'synth/solid'])
+                if (data.definition.func === 'vjRollerGhost') await renderer.loadEffects(['synth/polygon'])
+            }
+            await renderer.registerPortableEffect({ ...data.definition, shaders: data.shaders })
+            const audio = renderer.setAudioState()
+            let frame, finite
+            const captureProgram = async program => {
+                await renderer.compile(program)
+                renderer.stop()
+                await renderer.pipeline.whenAsyncInitsSettled()
+                const device = renderer.pipeline.backend
+                if (device.getName().toLowerCase() !== backend) throw new Error('Actual backend ' + device.getName())
+                const present = device.present.bind(device)
+                device.present = (...args) => {
+                    const result = present(...args)
+                    frame = readPresentedCanvas(canvas)
+                    finite = checkPresentedTextureFinite(device, args[0])
+                    return result
+                }
+                return () => { device.present = present }
+            }
+            const restore = await captureProgram(data.definition.defaultProgram)
+            const draw = async phase => {
+                frame = null
+                await renderer.render(phase)
+                if (!frame || frame.width !== width || frame.height !== height) throw new Error('Presentation failed')
+                await finite
+                return frame.data
+            }
+            const frames = []
+            const samples = [[0, 0, 0, 0], [0.31, 0, 0, 0], [0.31, 1, 0, 0], [0.31, 0, 1, 0],
+                [0.31, 0, 0, 1], [0.31, 0.64, 0.46, 0.72], [1, 0, 0, 0]]
+            for (const [phase, low, mid, high] of samples) {
+                audio.setBands(low, mid, high)
+                frames.push(await draw(phase))
+            }
+            const delta = (a, b) => a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / (width * height * 3)
+            const change = frames.slice(0, 5).map(f => delta(f, frames[1]))
+            const seam = delta(frames[0], frames.at(-1))
+            // Endpoints alone would miss a non-periodic term hidden by fract(time).
+            let wrap = delta(frames[0], await draw(1 - 1e-5))
+            audio.setBands(0.64, 0.46, 0.72)
+            const start = await draw(0)
+            wrap = Math.max(wrap, delta(start, await draw(1 - 1e-5)), delta(start, await draw(1e-5)))
+            audio.setBands(0, 0, 0)
+            const replay = delta(frames[1], await draw(0.31))
+            // Matched compositions at rest and with successive bands prominent.
+            if (capture) {
+                for (const [phase, low, mid, high] of [[0.037, 0, 0, 0], [0.263, 0.86, 0.19, 0.17],
+                    [0.545, 0.21, 0.87, 0.32], [0.812, 0.56, 0.49, 1]]) {
+                    audio.setBands(low, mid, high)
+                    frames.push(await draw(phase))
+                }
+                audio.setBands(0, 0, 0)
+            }
+            const step = renderer.pipeline.graph.passes.find(pass => pass.effectFunc === data.definition.func).stepIndex
+            for (const backdrop of [0, 0.5]) {
+                renderer.applyStepParameterValues({ ['step_' + step]: { backdrop } })
+                const layer = await draw(0.31)
+                // On the presented canvas RGB is straight. Its premultiplied value must
+                // match the opaque frame when only background opacity changes.
+                const original = frames[1]
+                for (let i = 0; i < layer.length; i += 4) {
+                    const alpha = layer[i + 3]
+                    const peak = Math.max(original[i], original[i + 1], original[i + 2])
+                    if (Math.abs(alpha - (peak + backdrop * (255 - peak))) > 2) throw new Error('Backdrop coverage ' + alpha + ' for peak ' + peak)
+                    for (let c = 0; c < 3; c++) {
+                        if (Math.abs(layer[i + c] * alpha / 255 - original[i + c]) > 2) throw new Error('Layer brightness changed')
+                    }
+                }
+            }
+            restore()
+            if (!data.definition.starter) {
+                // Vary source coverage only. Replace the starter, keeping the same VJ filter.
+                const source = data.definition.defaultProgram.replace(/noise\([^)]*\)/, 'solid(color: #438fec, alpha: 1)')
+                if (source === data.definition.defaultProgram) throw new Error('No replaceable input')
+                const restoreSource = await captureProgram(source)
+                const reference = await draw(0.31)
+                if (delta(reference, frames[1]) < 1) throw new Error('Input replacement had no effect')
+                const inputStep = renderer.pipeline.graph.passes.find(pass => pass.effectFunc === 'solid').stepIndex
+                renderer.applyStepParameterValues({ ['step_' + inputStep]: { alpha: 0.5 } })
+                const layer = await draw(0.31)
+                for (let i = 0; i < layer.length; i += 4) {
+                    if (Math.abs(layer[i + 3] - 127.5) > 1) throw new Error('Input coverage lost')
+                    for (let c = 0; c < 3; c++) {
+                        if (Math.abs(layer[i + c] - reference[i + c]) > 3) throw new Error('Input premultiplied twice')
+                    }
+                }
+                restoreSource()
+                if (data.definition.func === 'vjRollerGhost') {
+                    // A white square with transparent surroundings. At the left edge
+                    // the displaced reflection samples outside the square.
+                    const square = source.replace(/solid\([^)]*\)/, 'polygon(sides: 4, radius: 0.64, smooth: 0, bgAlpha: 0)')
+                    const restoreMask = await captureProgram(square)
+                    const pixels = await draw(0)
+                    const row = Math.floor(height * (0.5 - 0.25 / 1.74))
+                    const x = Math.floor(width * 0.5 - height * 0.166)
+                    const edge = 4 * (row * width + x)
+                    if (pixels[3] !== 0 || pixels[edge + 3] !== 255) throw new Error('Missing transparent edge')
+                    if (Math.min(...pixels.slice(edge, edge + 3)) < 182) throw new Error('Empty reflection darkened the source')
+                    restoreMask()
+                }
+            }
+            // Keep test transport compact when retaining the performed frame.
+            const encoded = []
+            for (const frame of frames) {
+                let data = ''
+                for (let i = 0; i < frame.length; i += 8192) data += String.fromCharCode(...frame.slice(i, i + 8192))
+                encoded.push(btoa(data))
+            }
+            return { change, seam, wrap, replay, encoded }
+        } catch (error) {
+            throw error instanceof Error ? error : new Error(JSON.stringify(error))
+        } finally {
+            await renderer.dispose({ loseContext: backend === 'webgl2' })
+        }
+    }, { bytes: job.bytes, backend, width, height, capture }))
+}
+
+const baseUrl = await acquireServer(0, root, path.join(root, 'shaders/effects'))
+let browser
+const failures = []
+try {
+    browser = await launchShaderTestBrowser()
+    const pages = {}
+    const messages = []
+    for (const backend of ['webgl2', 'webgpu']) {
+        const page = await browser.newPage()
+        pages[backend] = page
+        page.on('console', msg => {
+            if (['error', 'warning'].includes(msg.type()) && !isReadbackPerformanceWarning(msg.type(), msg.text())) messages.push(msg.text())
+        })
+        page.on('pageerror', err => messages.push(err.message))
+        await page.goto(baseUrl + '/shaders/tests/blank.html')
+    }
+    for (const job of jobs) {
+        try {
+            const gl = await render(pages.webgl2, 'webgl2', job)
+            const gpu = await render(pages.webgpu, 'webgpu', job)
+            const a = gl.encoded.map(s => Buffer.from(s, 'base64'))
+            const b = gpu.encoded.map(s => Buffer.from(s, 'base64'))
+            if (capture) {
+                fs.writeFileSync(path.join(output, job.id + '.png'), PNG.sync.write({ width, height, data: a[5] }))
+                const frames = a.slice(-4)
+                const strip = new PNG({ width: width * frames.length, height })
+                const row = width * 4
+                for (const [index, frame] of frames.entries()) {
+                    for (let y = 0; y < height; y++) {
+                        frame.copy(strip.data, (y * frames.length + index) * row, y * row, (y + 1) * row)
+                    }
+                }
+                fs.writeFileSync(path.join(output, job.id + '-strip.png'), PNG.sync.write(strip))
+            }
+            const errors = a.map((data, f) => data.reduce((sum, v, i) => sum + Math.abs(v - b[f][i]), 0) / (width * height * 3))
+            for (const [index, data] of a.entries()) {
+                for (let y = 0; y < height; y += 16) {
+                    for (let x = 0; x < width; x += 16) {
+                        let error = 0
+                        const rows = Math.min(height - y, 16)
+                        const cols = Math.min(width - x, 16)
+                        for (let i = y; i < y + rows; i++) {
+                            const start = 4 * (i * width + x)
+                            for (let j = start; j < start + 4 * cols; j++) error += Math.abs(data[j] - b[index][j])
+                        }
+                        assert(error / (rows * cols * 3) < 2, `Local backend difference at frame ${index}, tile ${x},${y}`)
+                    }
+                }
+            }
+            console.log(job.id, 'motion/bass/mid/treble', gl.change.filter((_, i) => i !== 1).map(n => n.toFixed(3)).join(' '), 'RGB MAE', Math.max(...errors).toFixed(4))
+            for (const result of [gl, gpu]) {
+                assert.equal(result.seam, 0, 'loop endpoints')
+                assert.equal(result.replay, 0, 'seek replay')
+                assert(result.wrap < 1, 'visible seam before wrap ' + result.wrap)
+                assert(result.change.every((n, i) => i === 1 || n > 0.05), 'motion or band unresponsive')
+            }
+            assert(Math.max(...errors) < 1, 'backend mean pixel difference')
+            assert.deepEqual(messages, [])
+        } catch (error) {
+            console.error(job.id, String(error).slice(0, 600), messages.join(' ').slice(0, 400))
+            failures.push(job.id)
+        }
+        messages.length = 0
+    }
+    assert.deepEqual(failures, [])
+} finally {
+    await browser?.close()
+    await releaseServer()
+}

@@ -1085,6 +1085,28 @@ typed arguments, and verify each control changes its intended primitive.
    and lighting. Read the relevant reference instead of loading the entire
    library into a prompt.
 
+### First pass and visual refinement
+
+Start with the image the viewer should recognize and the motion or input
+that changes it. Build a runnable effect with readable large forms, depth
+order, lighting and useful default controls. For a family, keep shared
+controls and surface meanings consistent. Give each effect a distinct
+visual mechanism that remains recognizable without its palette.
+
+Save a baseline strip for each effect at several phases. Include a resting
+state, a demanding pose and, for filters, a recognizable asymmetric input
+with transparent edges. Compare one control at a time at a fixed phase.
+For simulations, replay the same history. For audio, compare silence,
+isolated bands and a representative passage.
+
+Inspect each strip and watch the transitions. Name the weakest frame and
+the visible problem. Check framing, negative space, crossings, occlusion,
+alpha fringes, clipped light and fine detail in motion. Trace the cause
+with a mask, depth or lighting view. Revise the responsible pass in both
+languages, then compare the same frames and a fresh view. Repeat while
+the issue persists. Time the full effect at delivery size and recheck the
+image after optimization. Report what changed and what remains untested.
+
 For a reference video, use the video-to-shader workflow in the app guide.
 This workflow creates procedural interpretations of reference videos. It is
 not intended for photographic-quality reproductions.

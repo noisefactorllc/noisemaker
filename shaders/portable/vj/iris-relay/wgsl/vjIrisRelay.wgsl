@@ -1,0 +1,85 @@
+@group(0) @binding(0) var<uniform> resolution: vec2f;
+@group(0) @binding(1) var<uniform> time: f32;
+@group(0) @binding(2) var<uniform> zoom: f32;
+@group(0) @binding(3) var<uniform> phase: f32;
+@group(0) @binding(4) var<uniform> bass: f32;
+@group(0) @binding(5) var<uniform> mid: f32;
+@group(0) @binding(6) var<uniform> treble: f32;
+@group(0) @binding(7) var<uniform> hue: f32;
+@group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> backdrop: f32;
+
+@group(0) @binding(10) var inputSampler: sampler;
+@group(0) @binding(11) var inputTex: texture_2d<f32>;
+
+const TAU: f32 = 6.28318530718;
+
+fn rot(v: vec2f, a: f32) -> vec2f {
+    return cos(a) * v + sin(a) * vec2f(-v.y, v.x);
+}
+
+fn angleOf(v: vec2f) -> f32 {
+    return atan2(v.y, v.x + 0.000001);
+}
+
+fn cell(x: f32) -> f32 {
+    return fract(x + 0.5) - 0.5;
+}
+
+fn fold(v: vec2f, count: f32) -> vec2f {
+    var a: f32 = cell(angleOf(v) * count / TAU) * TAU / count;
+    return length(v) * vec2f(cos(a), abs(sin(a)));
+}
+
+fn bell(x: f32) -> f32 {
+    return 1.0 / (1.0 + x * x);
+}
+
+fn pigment(tint: f32) -> vec3f {
+    var dye: vec3f = vec3f(0.5) + 0.5 * cos(TAU * (vec3f(hue + tint) + vec3f(0.0, 0.67, 0.33)));
+    return dye * dye + vec3f(0.016, 0.008, 0.028);
+}
+
+// Pixel footprint controls the core. The wider optical halo stays in field units.
+fn neon(d: f32, width: f32, tint: f32) -> vec3f {
+    var span: f32 = max(width, 0.55 * fwidth(d));
+    var core: f32 = bell(d / span) * (width / span);
+    var halo: f32 = bell(d / (span + 4.0 * width)) * (width / span);
+    return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
+}
+
+@fragment
+fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
+    var t: f32 = TAU * fract(time + phase);
+    var col: vec3f = vec3f(0.0);
+
+    // Mirror at the source edges before shading in straight color.
+    var r: f32 = length(p);
+    var ring: f32 = 0.233 + 0.365 * bass;
+    var rotateUV: vec2f = rot(p, 0.27 * sin(t + r * 1.7) + mid);
+    var blade: f32 = cell(angleOf(rotateUV) * 9.0 / TAU);
+    var q: vec2f = fold(rotateUV, 9.0);
+    q = mix(p, (q - vec2f(0.73, 0.08)) * 1.14, smoothstep(ring, ring + 0.076, r));
+    var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
+    var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
+    var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
+    var sampleColor: vec4f = textureSample(inputTex, inputSampler, uv);
+    var base: vec3f = sampleColor.rgb / max(sampleColor.a, 0.000001);
+    var luma: f32 = dot(base, vec3f(0.2126, 0.7152, 0.0722));
+    var boundary: f32 = r - ring;
+    var tint: f32 = 0.169 * luma + 0.067 * sin(t);
+    var ink: f32 = bell(12.0 * boundary);
+    col = base * (1.08 + 0.36 * luma);
+    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    var cover: f32 = smoothstep(0.021, 0.053, boundary);
+    col *= 1.0 - cover * (0.39 + blade * 0.69);
+    col += cover * neon(abs(blade) - 0.487, 0.019, 0.197) * (0.49 + treble);
+    col += neon(boundary, 0.014, 0.084) * (0.81 + treble);
+
+    // Removing the dark field changes coverage while preserving premultiplied radiance.
+    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
+    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
+    var alpha: f32 = mix(peak, 1.0, backdrop);
+    return vec4f(rgb, alpha) * sampleColor.a;
+}
