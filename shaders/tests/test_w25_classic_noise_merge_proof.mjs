@@ -46,11 +46,6 @@ const FEATURE_CASES = [
         migratedEffects: ['synth/noise'],
     },
     {
-        id: 'linearRgb-to-rgb',
-        legacyDsl: 'search classicNoisedeck, synth, filter\nnoise(seed: 1, colorMode: linearRgb).write(o0)\nrender(o0)',
-        migratedEffects: ['synth/noise'],
-    },
-    {
         id: 'srgb-hue-rotate',
         legacyDsl: 'search classicNoisedeck, synth, filter\nnoise(seed: 1, colorMode: srgb, hueRotation: 120).write(o0)\nrender(o0)',
         migratedEffects: ['synth/noise'],

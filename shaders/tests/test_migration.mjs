@@ -890,14 +890,64 @@ test('revision 6 merges classicNoisedeck/noise into synth/noise and leaves synth
         `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(colorMode: mono)).from(filter, refract(amount: 25)).from(filter, kaleido(sides: 4, speed: 0)).from(filter, palette(index: fiveG, rotation: fwd)).write(o0)\nrender(o0)`
     )
 
-    // Off values (refractAmt: 0, kaleido: 1) emit no chained filters; legacy colorMode: 5 maps to hsv with a report note.
+    // Off values (refractAmt: 0, kaleido: 1) emit no chained filters; legacy colorMode: 5 maps to hsv with doubled hueRotation (358 when omitted) and no ridges.
     const offAndLegacy5 = 'search classicNoisedeck, synth, filter\nnoise(palette: seventiesShirt, refractAmt: 0, kaleido: 1, colorMode: 5).write(o0)\nrender(o0)'
     const legacy5Res = migrate(offAndLegacy5)
     assert.equal(
         legacy5Res.source,
-        `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(colorMode: hsv).write(o0)\nrender(o0)`
+        `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(colorMode: hsv, hueRotation: 358).write(o0)\nrender(o0)`
     )
-    assert.ok(legacy5Res.report.some(e => e.kind === 'colorMode' && e.from === '5' && e.to === 'hsv'))
+    assert.ok(legacy5Res.report.some(e => e.kind === 'colorMode' && e.from === '5' && e.to === 'hsv' && e.note.includes('358') && e.note.includes('ridges removed')))
+    assert.equal(migrate(legacy5Res.source).changed, false)
+
+    // Legacy colorMode: 5 doubles literal hueRotation mod 360 and removes ridges.
+    const legacy5Cases = [
+        [
+            'omitted hueRotation with ridges: true',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, ridges: true).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 358).write(o0)\nrender(o0)`,
+        ],
+        [
+            'literal hueRotation: 25 with ridges: true',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: 25, ridges: true).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 50).write(o0)\nrender(o0)`,
+        ],
+        [
+            'literal hueRotation: 179',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: 179).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 358).write(o0)\nrender(o0)`,
+        ],
+        [
+            'literal hueRotation wrap mod 360 (200 -> 40)',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: 200).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 40).write(o0)\nrender(o0)`,
+        ],
+        [
+            'literal hueRotation: 180 -> 0',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: 180).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 0).write(o0)\nrender(o0)`,
+        ],
+        [
+            'fractional literal hueRotation: 25.5 -> 51',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: 25.5).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 51).write(o0)\nrender(o0)`,
+        ],
+        [
+            'out-of-range hueRotation clamped to classic [0, 360] before doubling (-10 -> 0)',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: -10).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 0).write(o0)\nrender(o0)`,
+        ],
+        [
+            'out-of-range hueRotation clamped to classic [0, 360] before doubling (500 -> 0)',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: 500).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 0).write(o0)\nrender(o0)`,
+        ],
+    ]
+    for (const [label, src, expected] of legacy5Cases) {
+        const res = migrate(src)
+        assert.equal(res.source, expected, `${label}: unexpected migrated source`)
+        assert.equal(migrate(res.source).changed, false, `${label}: migration must be idempotent`)
+    }
 
     // Bound refractAmt and bound speed survive migration cleanly.
     const bound = 'search synth, filter, classicNoisedeck\nlet o = osc(type: oscKind.noise, max: 0.3)\nlet a = audio(band: 1, min: 9.5, max: 32.3)\nfrom(classicNoisedeck, noise(refractAmt: o, speed: a, colorMode: srgb)).write(o0)\nrender(o0)'
@@ -927,7 +977,11 @@ test('revision 6 fails classicNoisedeck/noise migration under M3 for unsupported
         ['dynamic colorMode', 'search classicNoisedeck, synth, filter\nnoise(colorMode: pick(mono, palette)).write(o0)\nrender(o0)', 'colorMode'],
         ['non-default paletteMode', 'search classicNoisedeck, synth, filter\nnoise(colorMode: palette, paletteMode: 1).write(o0)\nrender(o0)', 'paletteMode'],
         ['explicit paletteOffset', 'search classicNoisedeck, synth, filter\nnoise(colorMode: palette, paletteOffset: [0.5, 0.5, 0.5]).write(o0)\nrender(o0)', 'paletteOffset'],
-        ['out-of-range numeric palette', 'search classicNoisedeck, synth, filter\nnoise(colorMode: 4, palette: 999).write(o0)\nrender(o0)', 'palette']
+        ['out-of-range numeric palette', 'search classicNoisedeck, synth, filter\nnoise(colorMode: 4, palette: 999).write(o0)\nrender(o0)', 'palette'],
+        ['colorMode 5 with non-literal hueRotation (osc)', 'search classicNoisedeck, synth, filter\nlet o = osc(type: oscKind.sine, min: 0, max: 360)\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: o).write(o0)\nrender(o0)', 'hueRotation'],
+        ['colorMode linearRgb with omitted hueRotation', 'search classicNoisedeck, synth, filter\nnoise(type: linear, octaves: 1, ridges: false, colorMode: linearRgb).write(o0)\nrender(o0)', 'colorMode'],
+        ['colorMode linearRgb with literal hueRotation', 'search classicNoisedeck, synth, filter\nnoise(type: linear, octaves: 1, ridges: false, colorMode: linearRgb, hueRotation: 40).write(o0)\nrender(o0)', 'colorMode'],
+        ['colorMode 1 with non-literal hueRotation', 'search classicNoisedeck, synth, filter\nlet o = osc(type: oscKind.sine, min: 0, max: 360)\nnoise(type: linear, octaves: 1, colorMode: 1, hueRotation: o).write(o0)\nrender(o0)', 'colorMode'],
     ]
     for (const [label, src, expectedInput] of unsupported) {
         const res = migrate(src)

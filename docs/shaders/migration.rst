@@ -1098,9 +1098,17 @@ to ``synth/noise`` untouched:
    * - Omitted ``colorMode``
      - Explicit ``colorMode: hsv`` (preserving classic's default instead of
        ``synth/noise``'s ``rgb`` default)
-   * - ``colorMode: mono``, ``srgb``, ``oklab``, ``hsv`` (and legacy ``5``)
-     - Same mode on ``synth/noise`` (``linearRgb`` maps to ``rgb``; legacy
-       unlisted ``5`` maps to ``hsv`` with a report note)
+   * - ``colorMode: mono``, ``srgb``, ``oklab``, ``hsv``
+     - Same mode on ``synth/noise``
+   * - ``colorMode: 5`` (legacy unlisted)
+     - ``colorMode: hsv`` with ``hueRotation`` doubled mod 360 (``358`` when
+       omitted) and ``ridges`` removed to match the classic shader's second hue
+       rotation and skipped ridge pass; a non-literal ``hueRotation`` fails
+       under M3 and preserves the original program
+   * - ``colorMode: linearRgb`` (``1``)
+     - Fails under M3 and preserves the original program (classic's
+       ``srgbToLinear`` conversion and hue rotation have no ``synth/noise``
+       equivalent)
    * - ``refractAmt`` (non-zero or bound)
      - Chained ``filter/refract``: ``.refract(amount: …)`` (``refractMode`` is
        dropped)

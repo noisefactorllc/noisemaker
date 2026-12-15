@@ -2949,22 +2949,17 @@ function migrateMergeClassicNoise(text) {
         const cmEntry = bound.get('colorMode')
         let resolvedColorMode = 'hsv' // classic default (6)
         let isPaletteMode = false
+        let isLegacyColorMode5 = false
+        let rewrittenHueRotationText = null
         if (cmEntry) {
             const num = plainNumberValue(src, cmEntry.astArg, cmEntry.item)
             const ident = num === null ? enumIdentifierOf(cmEntry.astArg) : null
             if (num === 0 || ident === 'mono') {
                 resolvedColorMode = 'mono'
             } else if (num === 1 || ident === 'linearRgb') {
-                resolvedColorMode = 'rgb'
-                report.push({
-                    kind: 'colorMode',
-                    line,
-                    effect: 'classicNoisedeck/noise',
-                    input: 'colorMode',
-                    from: cmEntry.valueText,
-                    to: 'rgb',
-                    note: 'Mapped classicNoisedeck/noise colorMode linearRgb to synth/noise rgb.'
-                })
+                return failM3(line, 'colorMode', cmEntry.valueText,
+                    'classicNoisedeck/noise colorMode linearRgb -> synth/noise',
+                    `classicNoisedeck/noise colorMode '${cmEntry.valueText}' applies an srgbToLinear conversion and hue rotation with no synth/noise equivalent; the original program is preserved.`)
             } else if (num === 2 || ident === 'srgb') {
                 resolvedColorMode = 'srgb'
             } else if (num === 3 || ident === 'oklab') {
@@ -2973,7 +2968,23 @@ function migrateMergeClassicNoise(text) {
                 resolvedColorMode = 'mono'
                 isPaletteMode = true
             } else if (num === 5) {
+                const hrEntry = bound.get('hueRotation')
+                let doubledHue = 358 // classic default hueRotation is 179 -> (2 * 179) mod 360 = 358
+                if (hrEntry) {
+                    const hrNum = plainNumberValue(src, hrEntry.astArg, hrEntry.item)
+                    if (hrNum === null || !Number.isFinite(hrNum)) {
+                        return failM3(line, 'hueRotation', hrEntry.valueText,
+                            'classicNoisedeck/noise colorMode 5 hueRotation -> synth/noise hsv hueRotation',
+                            `classicNoisedeck/noise colorMode 5 hueRotation '${hrEntry.valueText}' is not a literal number and cannot be statically doubled; the original program is preserved.`)
+                    }
+                    const clampedHr = Math.min(360, Math.max(0, hrNum))
+                    const wrapped = (2 * clampedHr) % 360
+                    const rounded = Number(wrapped.toFixed(10))
+                    doubledHue = (rounded === 360 || Object.is(rounded, -0)) ? 0 : rounded
+                }
+                rewrittenHueRotationText = String(doubledHue)
                 resolvedColorMode = 'hsv'
+                isLegacyColorMode5 = true
                 report.push({
                     kind: 'colorMode',
                     line,
@@ -2981,7 +2992,7 @@ function migrateMergeClassicNoise(text) {
                     input: 'colorMode',
                     from: '5',
                     to: 'hsv',
-                    note: 'Mapped legacy unlisted classicNoisedeck/noise colorMode 5 to synth/noise hsv, matching the classic shader fallback.'
+                    note: `Mapped legacy unlisted classicNoisedeck/noise colorMode 5 to synth/noise hsv with hueRotation ${rewrittenHueRotationText} ((2 * hueRotation) mod 360) and ridges removed to match classic shader behavior.`
                 })
             } else if (num === 6 || ident === 'hsv') {
                 resolvedColorMode = 'hsv'
@@ -3166,8 +3177,12 @@ function migrateMergeClassicNoise(text) {
             'refractMode', 'refractAmt', 'kaleido', 'metric',
             ...CLASSIC_NOISE_PALETTE_PARAMS
         ])
+        if (isLegacyColorMode5) {
+            droppedParams.add('ridges')
+        }
         const argTexts = []
         let wroteColorMode = false
+        let wroteHueRotation = false
         for (const item of span.items) {
             const paramName = itemParamNames.get(item)
             if (droppedParams.has(paramName)) continue
@@ -3195,6 +3210,9 @@ function migrateMergeClassicNoise(text) {
             } else if (paramName === 'colorMode') {
                 argTexts.push(`${lead}colorMode: ${resolvedColorMode}`)
                 wroteColorMode = true
+            } else if (paramName === 'hueRotation' && rewrittenHueRotationText !== null) {
+                argTexts.push(`${lead}hueRotation: ${rewrittenHueRotationText}`)
+                wroteHueRotation = true
             } else if (paramName === 'speed' && coercedSpeedText !== null) {
                 argTexts.push(`${lead}speed: ${coercedSpeedText}`)
             } else if (!item.name) {
@@ -3205,6 +3223,9 @@ function migrateMergeClassicNoise(text) {
         }
         if (!wroteColorMode) {
             argTexts.push(`colorMode: ${resolvedColorMode}`)
+        }
+        if (rewrittenHueRotationText !== null && !wroteHueRotation) {
+            argTexts.push(`hueRotation: ${rewrittenHueRotationText}`)
         }
         if (mayDraw && !bound.has('_drawOp')) {
             argTexts.push('_drawOp: "classicNoisedeck.noise"')
