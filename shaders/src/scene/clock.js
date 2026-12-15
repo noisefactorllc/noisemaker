@@ -37,7 +37,9 @@ export class Clock {
     // the wrap frame instead.
     const delta = diffSeconds(timeMs, this._lastTime)
     this.delta = delta > 0 ? delta : 0
-    this.elapsed = diffSeconds(timeMs, this._startTime)
+    // Keep the first tick as the origin so revisiting a timestamp yields the
+    // same scene time after a seek or wrap. Earlier samples show the start pose.
+    this.elapsed = Math.max(0, diffSeconds(timeMs, this._startTime))
     this._lastTime = timeMs
     this.frame++
   }

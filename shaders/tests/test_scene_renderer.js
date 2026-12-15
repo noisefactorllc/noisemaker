@@ -5,6 +5,7 @@ import { MeshRenderer, invertOrIdentity } from '../src/rendering/mesh-renderer.j
 import { VolumeRenderer } from '../src/rendering/volume-renderer.js'
 
 import { SceneTree } from '../src/scene/tree.js'
+import { Clock } from '../src/scene/clock.js'
 import { CameraNode } from '../src/scene/camera.js'
 import { MeshNode } from '../src/scene/mesh-node.js'
 import { VolumeNode } from '../src/scene/volume-node.js'
@@ -74,6 +75,23 @@ function stubBackend() {
       }
       return { success: true }
     }
+  }
+}
+
+// Wrapped input reaches both scene time and the uniforms on submitted passes.
+for (const type of ['webgl2', 'webgpu']) {
+  const backend = stubBackend()
+  backend.type = type
+  const renderer = new SceneRenderer(backend, null)
+  await renderer.initialize(320, 240)
+  const tree = treeWithLights([])
+  const clock = new Clock()
+  for (const [ms, expected] of [[5000, 0], [6000, 1], [1000, 0], [2000, 0], [6000, 1]]) {
+    clock.tick(ms)
+    backend.lastFrameState = null
+    await renderer.render(tree, clock, 'scene_color')
+    assert.strictEqual(backend.lastFrameState.time, expected)
+    assert.strictEqual(backend.lastFrameState.globalUniforms.u_time, expected)
   }
 }
 

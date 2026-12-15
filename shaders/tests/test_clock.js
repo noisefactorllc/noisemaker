@@ -42,13 +42,11 @@ function approx(a, b, eps = 0.01) {
 {
   const clock = new Clock()
   const loopMs = 10000
-  let lastElapsed = null
   for (let i = 0; i < 25; i++) {
     clock.tick((i * 1500) % loopMs)
     assert.ok(clock.delta >= 0, `delta ${clock.delta} must never be negative`)
-    lastElapsed = clock.elapsed
+    assert.strictEqual(clock.elapsed, ((i * 1500) % loopMs) / 1000)
   }
-  assert.ok(lastElapsed !== null)
 }
 
 // A single hard backwards jump reports zero delta, not a negative one.
@@ -108,8 +106,7 @@ function approx(a, b, eps = 0.01) {
   approx(c2.delta, 1)
 }
 
-// Wide finite timestamps never overflow delta or elapsed to +/-Infinity while
-// preserving existing signed elapsed semantics on backwards seeks.
+// Wide finite timestamps keep delta and elapsed finite and non-negative.
 {
   const wide = new Clock()
   wide.tick(-1e308)
@@ -128,18 +125,33 @@ function approx(a, b, eps = 0.01) {
   reverseWide.tick(1e308)
   reverseWide.tick(-1e308)
   assert.strictEqual(reverseWide.delta, 0)
-  assert.ok(Number.isFinite(reverseWide.elapsed) && reverseWide.elapsed < 0, `expected finite negative elapsed on reverse wide span, got ${reverseWide.elapsed}`)
+  assert.strictEqual(reverseWide.elapsed, 0)
+}
 
+// A seek or wrap before the first tick holds the initial scene time. Revisiting
+// an in-range timestamp must reproduce its earlier value.
+{
   const wrapped = new Clock()
   wrapped.tick(5000)
   wrapped.tick(1000)
   assert.strictEqual(wrapped.frame, 2)
   assert.strictEqual(wrapped.delta, 0)
-  approx(wrapped.elapsed, -4)
+  assert.strictEqual(wrapped.elapsed, 0)
   wrapped.tick(6000)
   assert.strictEqual(wrapped.frame, 3)
   approx(wrapped.delta, 5)
-  approx(wrapped.elapsed, 1)
+  assert.strictEqual(wrapped.elapsed, 1)
+  for (const [ms, elapsed, delta] of [
+    [5500, 0.5, 0], [1000, 0, 0], [2000, 0, 1], [5000, 0, 3], [6000, 1, 1]
+  ]) {
+    wrapped.tick(ms)
+    assert.strictEqual(wrapped.elapsed, elapsed)
+    assert.strictEqual(wrapped.delta, delta)
+  }
+  wrapped.reset()
+  wrapped.tick(1000)
+  wrapped.tick(2000)
+  assert.strictEqual(wrapped.elapsed, 1)
 }
 
 console.log('Clock tests passed')
