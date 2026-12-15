@@ -47,6 +47,15 @@ test('import before registration resolves standard color aliases by their destin
     }
 })
 
+test('migration locates arguments after multiline tokens without rewriting their contents', () => {
+    for (const value of ['() => (1\r\n + 2)', '"a\\\nb"']) {
+        const source = `search synth\nmigration 9\nlet x = ${value}; /*😀*/\tlet wave = osc(type: oscKind.sine)\n`
+        const result = migrate(source)
+        assert.equal(result.source, source.replace('migration 9', `migration ${MIGRATION_REVISION}`).replace('oscKind.sine', 'sine'))
+        assert.equal(migrate(result.source).changed, false)
+    }
+})
+
 // A number as the migration writes it: six decimals, no trailing zeros.
 const six = v => String(Number(v.toFixed(6)))
 // A bound value's remapped min or max for c(x) = a·x + b from the 1.x range

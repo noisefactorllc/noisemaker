@@ -673,8 +673,8 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
 
         const multi = lex('foo(() => (\n1\n))\nbar')
         const bar = multi.find(t => t.lexeme === 'bar')
-        if (!bar || bar.position?.line !== 4 || bar.position?.column !== 1 || bar.line !== 2 || bar.col !== 1) {
-            throw new Error(`Expected bar position line 4 col 1 and legacy line 2 col 1, got line=${bar?.line} col=${bar?.col} pos=${JSON.stringify(bar?.position)}`)
+        if (!bar || bar.position?.line !== 4 || bar.position?.column !== 1 || bar.line !== 4 || bar.col !== 1) {
+            throw new Error(`Expected bar at line 4 col 1, got line=${bar?.line} col=${bar?.col} pos=${JSON.stringify(bar?.position)}`)
         }
     })
 
@@ -682,7 +682,7 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
         const cont = lex('"a\\\nb"\nc')
         const strTok = cont.find(t => t.type === 'STRING')
         const cTok = cont.find(t => t.lexeme === 'c')
-        if (!strTok || strTok.lexeme !== 'a\\\nb' || !cTok || cTok.position?.line !== 3 || cTok.position?.column !== 1) {
+        if (!strTok || strTok.lexeme !== 'a\\\nb' || !cTok || cTok.position?.line !== 3 || cTok.position?.column !== 1 || cTok.line !== 3 || cTok.col !== 1) {
             throw new Error(`Unexpected escaped-LF continuation tokens: str=${JSON.stringify(strTok)} c=${JSON.stringify(cTok)} pos=${JSON.stringify(cTok?.position)}`)
         }
         for (const bad of ['"a\nb"', '\'a\nb\'', '"unterminated\\', 'foo(() => "unterminated\n)', 'foo(() => /* unterminated']) {

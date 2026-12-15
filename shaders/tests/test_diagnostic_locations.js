@@ -45,10 +45,10 @@ registerOp('synth.diagProbe', { name: 'diagProbe', args: [] })
 registerStarterOps(['synth.diagProbe'])
 registerOp('synth.diagFilter', { name: 'diagFilter', args: [] })
 
-test('diagnostics from AST nodes keep source coordinates without changing legacy locations', () => {
+test('AST locations and diagnostics agree after multiline functions', () => {
     const prefix = 'search synth\nlet x = () => (1\n + 2); '
     const program = parse(lex(prefix + 'read(123).write(o0)'))
-    assert.deepEqual(program.plans[0].chain[0].loc, { line: 2, col: 25 })
+    assert.deepEqual(program.plans[0].chain[0].loc, { line: 3, col: 8 })
     assert.deepEqual(validate(program).diagnostics.map(d => d.location), [
         { line: 3, column: 8 }, { line: 3, column: 18 }
     ])
@@ -202,13 +202,13 @@ const lexerFailures = [
     {
         name: 'source coordinates after a multiline function token',
         source: '() => (1\n + 2), @', code: 'L001',
-        message: "Unexpected character '@' at line 1 col 17",
+        message: "Unexpected character '@' at line 2 col 8",
         location: { line: 2, column: 8 }, span: { start: 16, end: 17 }
     },
     {
         name: 'source coordinates after an escaped LF in a string',
         source: '"a\\\nb" @', code: 'L001',
-        message: "Unexpected character '@' at line 1 col 8",
+        message: "Unexpected character '@' at line 2 col 4",
         location: { line: 2, column: 4 }, span: { start: 7, end: 8 }
     }
 ]
@@ -888,23 +888,23 @@ test('valid call forms retain from-override namespaces and mixed automation argu
     assert.equal(mixed.vars[0].expr.channel.value, 2)
 })
 
-const parserDriftFailures = [
+const parserMultilineFailures = [
     {
-        name: 'multiline function token drift',
+        name: 'multiline function token',
         source: 'search synth\nlet x = () => (1\n + 2); render o0',
-        code: 'P001', message: "Expect '(' at line 2 col 32",
+        code: 'P001', message: "Expect '(' at line 3 col 15",
         location: { line: 3, column: 15 }, span: { start: 44, end: 46 }
     },
     {
-        name: 'escaped LF string drift',
+        name: 'escaped LF string',
         source: 'search synth\nlet x = "a\\\nb"; render o0',
-        code: 'P001', message: "Expect '(' at line 2 col 24",
+        code: 'P001', message: "Expect '(' at line 3 col 12",
         location: { line: 3, column: 12 }, span: { start: 36, end: 38 }
     }
 ]
 
-for (const { name, source, code, message, location, span } of parserDriftFailures) {
-    test(`parser diagnostic source coordinates survive legacy scanner drift: ${name}`, () => {
+for (const { name, source, code, message, location, span } of parserMultilineFailures) {
+    test(`parser diagnostics agree with source coordinates: ${name}`, () => {
         for (const entryPoint of [source => parse(lex(source)), compile]) {
             assert.throws(() => entryPoint(source), error => {
                 assert.equal(Object.getPrototypeOf(error), SyntaxError.prototype)
@@ -925,6 +925,7 @@ test('token positions match an independent source-walk oracle across scanner con
         'search synth\nrender o0',
         '// 😀\r\nsearch synth\r\n\tlet x = "a\\\nb"; render o0',
         'search synth\nlet x = () => (1\n + 2); render o0',
+        '() => (1\n + 2), "a\\\nb"; /*😀*/\t() => [0,\n 1]',
         '/* a\nb */ search synth\n"""\nmulti\nline\n""" render(o0)',
         'search synth\nlet x = [1 2]; let y = "😀"; let z = o0',
         'search synth\nread(o0).subchain(name: "s") { .diagFilter() }.write(o1)'
@@ -942,6 +943,7 @@ test('token positions match an independent source-walk oracle across scanner con
                 if (source[offset] === '\n') { oracleLine++; oracleColumn = 1 }
                 else { oracleColumn++ }
             }
+            assert.deepEqual([token.line, token.col], [oracleLine, oracleColumn])
             assert.deepEqual({ line, column }, { line: oracleLine, column: oracleColumn },
                 `${token.type} at ${JSON.stringify(source.slice(start, start + 12))}`)
         }
