@@ -73,13 +73,65 @@ float relief(vec2 p) {
     return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
 }
 
+float bedAt(vec2 q) {
+    float river = q.x - 0.89 * sin(1.32 * q.y);
+    float crest = 0.5 + 0.5 * cos(1.79 * q.x + 0.94 * q.y + 1.6 * sin(1.31 * q.y));
+    float rocks = 0.65 * grit(q * 1.26) + 0.35 * grit(q * 3.78);
+    return (0.172 + 0.47 * crest + 0.61 * rocks) * smoothstep(0.16 + 0.52 * bass, 1.51 + 0.61 * bass, abs(river));
+}
+
+vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
+    vec3 ro = vec3(1.06 * sin(t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * bass, 1.39 * cos(t));
+    vec3 ray = normalize(vec3(p.x, p.y - 0.138, 1.38));
+    if (ray.y > 0.154) { return sky; }
+    float d = 0.16;
+    float prev = 0.0;
+    float gap = 1.0;
+    for (int i = 0; i < 46; i++) {
+        vec3 samplePos = ro + d * ray;
+        gap = samplePos.y - bedAt(samplePos.xz);
+        if (gap <= 0.0 || d > 17.0) { break; }
+        prev = d;
+        d += clamp(0.41 * gap, 0.043 + 0.009 * d, 0.29 + 0.049 * d);
+    }
+    if (gap > 0.0 || d > 17.0) { return sky; }
+    for (int i = 0; i < 5; i++) {
+        float midD = 0.5 * (d + prev);
+        vec3 q = ro + midD * ray;
+        if (q.y > bedAt(q.xz)) { prev = midD; } else { d = midD; }
+    }
+    vec3 hit = ro + d * ray;
+    float stepN = 0.009 + d * 0.0013;
+    vec2 e = vec2(stepN, 0.0);
+    float dx = bedAt(hit.xz + e) - bedAt(hit.xz - e);
+    float dz = bedAt(hit.xz + e.yx) - bedAt(hit.xz - e.yx);
+    vec3 n = normalize(vec3(-dx, 2.0 * stepN, -dz));
+    vec3 sun = normalize(lamp);
+    float shade = smoothstep(-0.17, 0.18, hit.y + 0.71 * sun.y - bedAt(hit.xz + 0.71 * sun.xz));
+    float key = max(dot(sun, n), 0.0) * shade;
+    float hot = ridge(dot(reflect(ray,n), sun));
+    float rim = 1.0 - clamp(dot(n,-ray), 0.0, 1.0);
+    float grain = grit(hit.xz * 19.7 + hit.yy * 3.9);
+    float fissure = bell(17.0 * cell(8.1 * hit.y + 0.18 * grain + 0.31 * sin(3.1 * hit.x)));
+    float river = hit.x - 0.89 * sin(1.32 * hit.z);
+    float width = 0.119 + 0.51 * bass;
+    float run = bell(0.762 * river / width) + (0.286 + 0.61 * bass) * bell(94.0 * (abs(river) - width));
+    float current = ridge(cos(13.0 * river + 5.97 * hit.z - 7.0 * t));
+    vec3 rock = pigment(0.073) * (0.032 + key * (0.118 + grain * 0.367));
+    rock += pigment(0.361) * (0.12 + 0.51 * rim) * (fissure + hot * shade);
+    rock += (vec3(0.63, 0.29, 0.14) + pigment(0.561)) * run * (0.61 + 0.948 * bass + 1.92 * current + treble);
+    float fog = 1.0 - exp(-0.093 * d);
+    vec3 mist = 0.31 * sky + pigment(0.12) * (0.147 + 0.193 * flash);
+    return mix(mix(rock, mist, fog), sky, smoothstep(8.1, 16.5, d));
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-    vec2 moon = p - vec2(0.686 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t));
+    vec2 moon = p - vec2(0.686 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t) + 0.257 * bass);
     float r = length(moon);
-    float radius = 0.36 + 0.066 * bass;
+    float radius = 0.36 + 0.317 * bass;
     float a = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     vec2 stars = rot(p, 0.12 * sin(t)) * 13.0;
@@ -100,7 +152,7 @@ void main() {
     float lightReach = bell(length(moon) * 1.34);
     float thinAir = bell(2.29 * (windPos.y - 0.186));
     vec3 coldSky = mix(pigment(0.121), vec3(0.96, 0.94, 0.93), 0.096);
-    vec3 sunlit = mix(pigment(0.417), vec3(1.0, 0.94, 0.84), 0.13);
+    vec3 sunlit = mix(pigment(0.417 + 0.127 * bass), vec3(1.0, 0.94, 0.84), 0.13);
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
 
@@ -117,66 +169,7 @@ void main() {
     col += sunlit * (0.47 + 1.37 * lightReach) * (0.18 + threadLight) * thinAir;
     col += vec3(0.43 * bell(46.2 * moon.y) * bell(0.91 * moon.x));
 
-    // Progressively faster ridges pass in front of one another.
-    for (int i = 0; i < 3; i++) {
-        float k = float(i);
-        float x = p.x * (1.81 + k * 0.337) + 3.14 * k + (1.0 + floor(0.5 * k)) * t + 0.171 * k * sin(t);
-        vec2 torus = vec2(cos(x), sin(x));
-        vec2 rockPos = (2.21 + 0.32 * k) * torus + vec2(13.73 * k, 7.31 * k);
-        float slope = relief(rockPos) - 0.564;
-        float chips = grit(rockPos * 11.67);
-        float bluff = smoothstep(0.57, 1.93, abs(p.x + 0.132 * sin(t + k)));
-        float hill = (0.39 + 0.103 * bass) * slope + 0.127 * bluff + (chips - 0.5) * 0.034;
-        float d = p.y + 0.232 + k * 0.218 - hill;
-        vec2 faceUV = rockPos * 3.07 + vec2(5.3, -11.4) * p.y;
-        float rock = relief(faceUV);
-        float facetsLit = grit(rockPos * 19.07 + vec2(p.y * 27.4));
-        float facet = smoothstep(0.248, 0.79, rock + (facetsLit - 0.55) * 0.47);
-        float density = 1.0 / (1.0 + k * k * 0.81);
-        float slopeFacing = max(0.0, (grit(rockPos + 0.161 * clamp(moon.x * 3.7, -1.0, 1.0) * vec2(torus.y, -torus.x)) - grit(rockPos)) * 3.94);
-        float litRock = (0.087 + slopeFacing) * (0.27 + 1.51 * facet) * (0.21 + 0.467 * lightReach);
-        vec3 crust = coldSky * (0.055 * rock + 0.35 * density) + sunlit * (litRock * (0.16 + bell(13.3 * d)) + 0.139 * density);
-        crust += mix(coldSky, sunlit, 0.44) * bell(11.3 * (d + 0.182)) * (0.51 + wisps) * density;
-        // Suspended railways, thin viaducts and amber windows across the lower valleys.
-        float rail = p.y + 0.141 + 0.192 * k + 0.083 * cos(x);
-        float pillar = abs(fract(x * 8.0 / TAU + 0.5) - 0.5);
-        float spanRail = max(pillar - 0.034 - 0.072 * bell(26.0 * rail), rail);
-        float bridge = min(spanRail, abs(rail) - 0.012);
-        float train = ridge(cos(12.0 * x - 7.0 * t + k)) * bell(100.0 * (rail - 0.019));
-        col = mix(col, crust * 0.69, 1.0 - smoothstep(-0.006, 0.003, bridge));
-        col += sunlit * (2.1 * train + 0.51 * bell(162.0 * rail)) * pulse(x + 4.17 * k);
-        col = mix(crust, col, smoothstep(-0.009, 0.006, d));
-        col += sunlit * bell(93.0 * d) * (0.143 + 0.419 * lightReach) * (0.17 + facet + 0.46 * treble);
-        col += coldSky * bell(21.1 * d) * (0.111 + 0.198 * density) * (0.32 + wisps);
-    }
-    // The express curves across a stone viaduct on the near slope.
-    float dust = relief(vec2(5.79 * p.x + 0.61 * cos(t), 14.27 * p.y + 0.21 * sin(t)));
-    float bridgeX = p.x + 0.43 * cos(t);
-    float deckY = p.y + 0.664 + 0.136 * sin(2.21 * bridgeX);
-    float bay = cell(1.92 * bridgeX);
-    float masonry = length(vec2(bay, 2.91 * max(deckY + 0.249, 0.0))) - 0.423;
-    float wall = min(max(-masonry, deckY + 0.057), abs(deckY) - 0.061);
-    float bricks = min(abs(cell(18.11 * deckY)), abs(cell(14.91 * bridgeX + 0.47 * floor(18.11 * deckY))));
-    vec3 pier = coldSky * (0.034 + 0.107 * dust) * (0.67 + 0.37 * smoothstep(0.007, 0.084, bricks));
-    pier += sunlit * (0.17 + 0.48 * dust) * bell(119.19 * wall);
-    float stone = relief(vec2(31.7 * bridgeX, 26.19 * p.y));
-    float rib = max(abs(masonry - 0.036) - 0.024, deckY + 0.089);
-    float bridgeEdge = max(abs(deckY + 0.033) - 0.009, abs(bay) - 0.437);
-    pier += coldSky * stone * (0.19 + 0.731 * bell(57.17 * rib)) * (0.33 + 0.49 * smoothstep(0.013, 0.129, bricks));
-    pier += sunlit * (0.28 + 0.33 * stone) * (bell(141.9 * bridgeEdge) + 0.43 * bell(163.2 * (deckY - 0.051)));
-    col = mix(col, pier, 1.0 - smoothstep(-0.009, 0.006, wall));
-    float express = 4.51 * cell(bridgeX / 4.51 - 2.0 * t / TAU);
-    float trainY = deckY - 0.111;
-    float coach = max(abs(trainY) - 0.057, abs(express) + 0.71 * abs(trainY) - 0.919);
-    float joint = abs(cell(3.19 * express));
-    float panes = max(0.026 - joint, abs(trainY - 0.011) - 0.021);
-    vec3 trainColor = pigment(0.231) * (0.147 + 0.38 * dust) * smoothstep(0.0, 0.07, joint);
-    trainColor += sunlit * (1.41 + treble) * (1.0 - smoothstep(-0.009, 0.003, panes)) * smoothstep(0.04, 0.21, abs(cell(17.74 * express)));
-    col = mix(col, trainColor, 1.0 - smoothstep(-0.007, 0.004, coach));
-    col += vec3(2.61, 1.79, 0.97) * bell(31.8 * length(vec2(express - 0.892, trainY)));
-    col += sunlit * (0.21 + 0.71 * dust) * bell(17.7 * (trainY - 0.039)) * bell(4.21 * (express + 0.917));
-
-    col *= 0.73;
+    col = 0.79 * terrain(col, p, t, vec3(-moon.x, 0.44, 1.0), lightReach);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

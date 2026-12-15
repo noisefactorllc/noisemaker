@@ -73,6 +73,22 @@ float relief(vec2 p) {
     return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
 }
 
+// Intersect all three pairs of slab faces in local coordinates.
+vec4 plankHit(vec3 o, vec3 d, vec3 b) {
+    vec3 inv = (2.0*step(vec3(0.0),d)-vec3(1.0))/max(vec3(0.00001),abs(d));
+    vec3 nearPlane = -o*inv-b*abs(inv);
+    vec3 farPlane = -o*inv+b*abs(inv);
+    float nearT = max(max(nearPlane.x,nearPlane.y),nearPlane.z);
+    float farT = min(min(farPlane.x,farPlane.y),farPlane.z);
+    if (nearT<0.0 || nearT>farT) {
+        return vec4(0.0,0.0,0.0,99.0);
+    }
+    return vec4((o+d*nearT)/b,nearT);
+}
+vec3 bevelNormal(vec3 localPoint) {
+    vec3 w = smoothstep(vec3(0.93),vec3(1.0),abs(localPoint));
+    return sign(localPoint)*w/max(length(w),0.00001);
+}
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -103,80 +119,17 @@ void main() {
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
 
-    // Two planes of architecture close around a moving causeway.
+    // Fly toward the moving vanishing point.
     float street = 0.172 * cos(2.0 * t);
     float h = -p.y - 0.16 + 0.061 * bass;
     float z = 1.0 / (0.078 + max(0.0, h));
     float side = p.x - street;
     col += pigment(0.209) * (0.49 + 0.3 * sin(5.0 * p.x + 2.0 * t)) * bell(4.31 * h);
-    // The far canyon holds the stacks of a second city silhouetted against a copper moon.
-    float sunDisc = length(moon - vec2(0.219, 0.051)) - 0.246;
-    float refraction = relief(moon * vec2(5.67, 36.2) + vec2(0.49 * sin(2.0 * t), 0.19 * cos(t)));
-    col += sunlit * (0.846 + 0.97 * refraction) * (1.0 - smoothstep(-0.037, 0.004, sunDisc));
-    col += sunlit * (0.31 + 0.58 * threadLight) * bell(4.11 * sunDisc);
-    for (int row = 0; row < 2; row++) {
-        float rank = float(row);
-        float block = (side + 0.03 * cos(t + rank)) * (29.3 - 8.67 * rank);
-        float offset = floor(block + 0.5);
-        float seedBlock = grit(vec2(offset, rank * 7.11));
-        float height = 0.23 + 0.36 * seedBlock + 0.17 * rank;
-        float tower = max(abs(cell(block)) - 0.463, -h - height * smoothstep(0.017, 1.07, abs(side)));
-        float strip = smoothstep(0.19, 0.47, abs(cell(p.y * 58.63)));
-        float grain = grit(vec2(offset, floor(p.y * 56.01)));
-        vec3 skyline = coldSky * (0.26 + 0.31 * grain) + sunlit * (0.31 + 0.75 * strip * grain) * (0.31 + 0.71 * wisps);
-        col = mix(col, skyline, 1.0 - smoothstep(-0.023, 0.009, tower));
-    }
-    for (int i = 0; i < 2; i++) {
-        float layer = float(i);
-        float block = side * (11.0 - 5.8 * layer) + 0.62 * sin(2.0 * t + layer);
-        float id = floor(block);
-        float wave = id * 5.5 + (3.0 + layer) * t;
-        float height = 0.19 + 0.31 * pulse(wave) + layer * (0.162 + 0.221 * cos(2.71 * id + t)) + 0.16 * mid;
-        height *= smoothstep(0.13, 1.29, abs((id + 0.5) / (11.0 - 5.8 * layer)));
-        float facade = abs(fract(block) - 0.5) - 0.372 - 0.075 * sin(id * 8.16);
-        float building = max(max(facade, p.y - height), 0.145 + 0.214 * layer - abs(side));
-        float pane = floor(p.y * 23.0) + floor(block * 4.0) * 7.77;
-        float lit = smoothstep(0.24 - treble, 0.86, cos(pane * 2.26 + 3.0 * t));
-        float win = min(abs(cell(block * 4.0)), abs(cell(p.y * 23.0)));
-        float tint = 0.134 * sin(id * 5.1) + 0.218 * layer;
-        col *= smoothstep(-0.012, 0.0, building);
-        float margin = fract(block) - 0.5;
-        float vane = max(abs(margin - 0.164) - 0.011, abs(p.y - height) - 0.134);
-        float crown = max(abs(margin + 0.007) - 0.231, p.y - height - 0.057);
-        float antenna = min(crown, vane);
-        float radio = bell(33.8 * (margin - 0.164)) * bell(138.6 * (p.y - height - 0.129));
-        vec2 facadeUV = vec2(block * 4.3, 34.1 * p.y);
-        float streak = relief(facadeUV);
-        float edge = bell(5.3 * (margin + 0.29 * sign(side)));
-        vec3 skin = mix(coldSky, sunlit, edge) * (0.058 + 0.24 * streak);
-        skin += sunlit * (0.083 + 0.51 * edge) * bell(77.0 * (p.y - height - 0.02));
-        float occupied = (1.0 - smoothstep(-0.003, 0.001, antenna)) * smoothstep(0.21 + 0.25 * layer, 0.39 + 0.25 * layer, abs(side));
-        col = mix(col, skin, max(occupied, 1.0 - smoothstep(-0.011, 0.004, building)));
-        col += sunlit * 3.61 * radio * pulse(wave) * occupied;
-        col += neon(building, 0.007, tint) * (0.33 + 0.3 * layer);
-        col += pigment(tint - 0.112) * (0.082 + smoothstep(0.08, 0.26, win) * (0.13 + 1.63 * lit)) * (1.0 - smoothstep(-0.01, 0.0, building));
-    }
-    // Commuter barges cross the skyline above the elevated highway.
-    for (int ship = 0; ship < 3; ship++) {
-        float rowShip = float(ship);
-        float way = side - 1.97 * sin(t + rowShip * 1.97);
-        float elevation = p.y - 0.34 - 0.217 * rowShip - 0.054 * sin(3.0 * t + way + rowShip);
-        float barge = max(abs(way) - 0.181, abs(elevation) + 0.083 * abs(way) - 0.034);
-        float blade = max(abs(way + 0.039) - 0.066, abs(elevation - 0.041) - 0.018);
-        float porthole = bell(9.1 * cell(21.0 * way)) * bell(176.4 * elevation);
-        vec3 hull = coldSky * 0.136 + sunlit * 1.72 * porthole;
-        col = mix(col, hull, 1.0 - smoothstep(-0.004, 0.004, min(barge, blade)));
-        float wake = elevation + 0.017;
-        float engine = way + 0.169 * cos(t + rowShip * 1.97);
-        col += coldSky * (0.39 + 1.41 * pulse(6.0 * t + rowShip)) * bell(78.31 * wake) * bell(12.6 * engine);
-    }
-    float transit = p.y - 0.117 - 0.064 * cos(side * 3.17 + t);
-    float abutment = max(abs(cell(2.47 * side)) - 0.048, transit);
-    float duct = min(abs(transit) - 0.027, abutment);
-    float station = smoothstep(0.089, 0.317, abs(side));
-    col = mix(col, 0.079 * coldSky, station * (1.0 - smoothstep(-0.009, 0.0, duct)));
-    float car = smoothstep(0.15, 0.37, abs(cell(side * 14.1 - 16.0 * t / TAU)));
-    col += sunlit * station * bell(111.0 * (transit - 0.014)) * (0.17 + 1.26 * car);
+    vec2 copper = (moon-vec2(0.219,0.051))/0.274;
+    float dome = sqrt(max(0.0,1.0-dot(copper,copper)));
+    float cloud = relief(copper*vec2(1.62,7.37)+vec2(2.73*dome,0.16*cos(t)));
+    col += sunlit*(0.63+1.41*cloud)*(0.29+1.22*dome)*smoothstep(0.0,0.13,dome);
+    col += sunlit*(0.31+0.58*threadLight)*bell(1.31*(length(copper)-1.0));
     col += coldSky * bell(7.43 * h) * (0.13 + 0.39 * wisps);
     float x = side * z;
     float lane = cell(abs(x) * 3.3);
@@ -196,20 +149,63 @@ void main() {
     col = mix(col, road, smoothstep(-0.003, 0.014, h));
     col += pigment(0.222) * 0.67 * bell(h * 27.0);
 
-    // Close bridge trusses and the lights racing down the rail.
-    float depth = max(0.051, abs(side));
-    float railY = (p.y + 0.161 - 0.061 * bass) / depth;
-    float girder = 1.33 / depth + 5.0 * t / TAU;
-    float joist = abs(cell(girder));
-    float girderD = max(joist - 0.057, abs(railY + 0.06) - 0.204);
-    float railD = min(abs(railY + 0.236) - 0.039, abs(railY - 0.111) - 0.019);
-    float brace = max(abs(joist + 1.31 * railY - 0.17) - 0.026, abs(railY + 0.061) - 0.174);
-    float scaffold = min(railD, min(girderD, brace));
-    float railFade = smoothstep(0.18, 0.64, depth);
-    vec3 iron = coldSky * (0.046 + 0.21 * bell(83.1 * scaffold)) + sunlit * bell(117.1 * (railY - 0.124)) * (0.31 + wisps);
-    col = mix(col, iron, railFade * (1.0 - smoothstep(-0.006, 0.004, scaffold)));
-    float runner = bell(83.1 * (railY + 0.231)) * ridge(cos(11.63 / depth + 17.0 * t));
-    col += railFade * (2.71 * sunlit * runner + coldSky * bell(139.4 * (railY + 0.191)));
+    // Repeating blocks in world space. Advance by one city length per loop.
+    float traverse = 16.0*t/TAU;
+    vec3 rd = normalize(vec3(abs(side),-h,1.4));
+    float nearest = 90.0;
+    vec3 localHit = vec3(0.0);
+    vec3 extent = vec3(0.0);
+    float seedHit = 0.0;
+    vec3 origin = vec3(0.32*sin(t)*sign(side),0.08*sin(3.0*t),fract(traverse));
+    for (int i = 0; i < 22; i++) {
+        float j = float(i);
+        float id = 16.0*fract((j+floor(traverse))/16.0);
+        float u = 0.5+0.5*sin(2.13*id+0.94*sign(side));
+        float v = 0.5+0.5*cos(5.71*id+0.42*sign(side));
+        float height = (1.81+3.66*u+0.61*mid);
+        vec3 dims = vec3(0.53+0.72*v,height*0.5,0.41+0.07*u);
+        vec3 block = vec3(1.62+0.63*v+dims.x,height*0.5-0.97,j+0.51);
+        vec4 building = plankHit(origin-block,rd,dims);
+        if (building.w<nearest) {
+            nearest = building.w;
+            localHit = building.xyz;
+            extent = dims;
+            seedHit = u;
+        }
+    }
+    if (nearest<89.0) {
+        vec3 n = bevelNormal(localHit);
+        vec3 face = localHit*extent;
+        vec3 pos = origin+rd*nearest;
+        vec2 uv = vec2(face.x+face.z,face.y);
+        vec2 panes = uv*vec2(8.0,12.0);
+        vec2 bars = abs(fract(panes)-vec2(0.5));
+        float brick = max(bars.x,bars.y);
+        float lit = smoothstep(0.31-0.32*treble,0.72,grit(floor(panes)+vec2(5.71*seedHit)));
+        float lines = 1.0-smoothstep(0.24,0.47,brick);
+        float bevel = bell(44.0*(abs(localHit.y)-0.96))+bell(72.0*(abs(localHit.x)-abs(localHit.z)));
+        float signLight = bell(15.0*(face.x+face.z+0.17))*pulse(8.0*pos.y-5.0*t);
+        vec3 glass = pigment(0.38*seedHit-0.16)*(0.15+0.39*abs(n.x)+0.11*lit);
+        glass += mix(sunlit,coldSky,seedHit)*(0.32+1.61*lit)*lines;
+        glass += (sunlit+vec3(0.17))*(1.37*bevel+1.73*signLight);
+        glass += coldSky*bell(26.0*(pos.y-0.24))*pulse(3.1*seedHit+4.0*t);
+        vec3 haze = mix(glass,0.65*sunlit+0.36*coldSky,smoothstep(2.1,21.0,nearest));
+        col = mix(haze,col,smoothstep(16.3,20.7,nearest));
+    }
+    // Solid flyover rails mark the point where the towers meet the road.
+    for (int j = 0; j < 2; j++) {
+        float rank = float(j);
+        vec3 railBox = vec3(1.382,-0.54+0.37*rank,11.0);
+        vec4 rail = plankHit(origin-railBox,rd,vec3(0.089,0.058,11.0));
+        if (rail.w<nearest) {
+            vec3 sideN = bevelNormal(rail.xyz);
+            float panelZ = rail.w*rd.z+traverse;
+            float dashLight = ridge(cos(TAU*panelZ+6.0*t));
+            vec3 surface = coldSky*(0.12+0.68*abs(sideN.y))+sunlit*(0.26+1.88*dashLight)*bell(6.2*rail.y);
+            col = mix(surface,col,smoothstep(15.0,20.2,rail.w));
+            nearest = rail.w;
+        }
+    }
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

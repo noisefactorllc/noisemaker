@@ -69,6 +69,22 @@ fn relief(p: vec2f) -> f32 {
     return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
 }
 
+// Intersect all three pairs of slab faces in local coordinates.
+fn plankHit(o: vec3f, d: vec3f, b: vec3f) -> vec4f {
+    var inv: vec3f = (2.0*step(vec3f(0.0),d)-vec3f(1.0))/max(vec3f(0.00001),abs(d));
+    var nearPlane: vec3f = -o*inv-b*abs(inv);
+    var farPlane: vec3f = -o*inv+b*abs(inv);
+    var nearT: f32 = max(max(nearPlane.x,nearPlane.y),nearPlane.z);
+    var farT: f32 = min(min(farPlane.x,farPlane.y),farPlane.z);
+    if (nearT<0.0 || nearT>farT) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    return vec4f((o+d*nearT)/b,nearT);
+}
+fn bevelNormal(localPoint: vec3f) -> vec3f {
+    var w: vec3f = smoothstep(vec3f(0.93),vec3f(1.0),abs(localPoint));
+    return sign(localPoint)*w/max(length(w),0.00001);
+}
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -100,80 +116,17 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
 
-    // Two planes of architecture close around a moving causeway.
+    // Fly toward the moving vanishing point.
     var street: f32 = 0.172 * cos(2.0 * t);
     var h: f32 = -p.y - 0.16 + 0.061 * bass;
     var z: f32 = 1.0 / (0.078 + max(0.0, h));
     var side: f32 = p.x - street;
     col += pigment(0.209) * (0.49 + 0.3 * sin(5.0 * p.x + 2.0 * t)) * bell(4.31 * h);
-    // The far canyon holds the stacks of a second city silhouetted against a copper moon.
-    var sunDisc: f32 = length(moon - vec2f(0.219, 0.051)) - 0.246;
-    var refraction: f32 = relief(moon * vec2f(5.67, 36.2) + vec2f(0.49 * sin(2.0 * t), 0.19 * cos(t)));
-    col += sunlit * (0.846 + 0.97 * refraction) * (1.0 - smoothstep(-0.037, 0.004, sunDisc));
-    col += sunlit * (0.31 + 0.58 * threadLight) * bell(4.11 * sunDisc);
-    for (var row: i32 = 0; row < 2; row++) {
-        var rank: f32 = f32(row);
-        var block: f32 = (side + 0.03 * cos(t + rank)) * (29.3 - 8.67 * rank);
-        var offset: f32 = floor(block + 0.5);
-        var seedBlock: f32 = grit(vec2f(offset, rank * 7.11));
-        var height: f32 = 0.23 + 0.36 * seedBlock + 0.17 * rank;
-        var tower: f32 = max(abs(cell(block)) - 0.463, -h - height * smoothstep(0.017, 1.07, abs(side)));
-        var strip: f32 = smoothstep(0.19, 0.47, abs(cell(p.y * 58.63)));
-        var grain: f32 = grit(vec2f(offset, floor(p.y * 56.01)));
-        var skyline: vec3f = coldSky * (0.26 + 0.31 * grain) + sunlit * (0.31 + 0.75 * strip * grain) * (0.31 + 0.71 * wisps);
-        col = mix(col, skyline, 1.0 - smoothstep(-0.023, 0.009, tower));
-    }
-    for (var i: i32 = 0; i < 2; i++) {
-        var layer: f32 = f32(i);
-        var block: f32 = side * (11.0 - 5.8 * layer) + 0.62 * sin(2.0 * t + layer);
-        var id: f32 = floor(block);
-        var wave: f32 = id * 5.5 + (3.0 + layer) * t;
-        var height: f32 = 0.19 + 0.31 * pulse(wave) + layer * (0.162 + 0.221 * cos(2.71 * id + t)) + 0.16 * mid;
-        height *= smoothstep(0.13, 1.29, abs((id + 0.5) / (11.0 - 5.8 * layer)));
-        var facade: f32 = abs(fract(block) - 0.5) - 0.372 - 0.075 * sin(id * 8.16);
-        var building: f32 = max(max(facade, p.y - height), 0.145 + 0.214 * layer - abs(side));
-        var pane: f32 = floor(p.y * 23.0) + floor(block * 4.0) * 7.77;
-        var lit: f32 = smoothstep(0.24 - treble, 0.86, cos(pane * 2.26 + 3.0 * t));
-        var win: f32 = min(abs(cell(block * 4.0)), abs(cell(p.y * 23.0)));
-        var tint: f32 = 0.134 * sin(id * 5.1) + 0.218 * layer;
-        col *= smoothstep(-0.012, 0.0, building);
-        var margin: f32 = fract(block) - 0.5;
-        var vane: f32 = max(abs(margin - 0.164) - 0.011, abs(p.y - height) - 0.134);
-        var crown: f32 = max(abs(margin + 0.007) - 0.231, p.y - height - 0.057);
-        var antenna: f32 = min(crown, vane);
-        var radio: f32 = bell(33.8 * (margin - 0.164)) * bell(138.6 * (p.y - height - 0.129));
-        var facadeUV: vec2f = vec2f(block * 4.3, 34.1 * p.y);
-        var streak: f32 = relief(facadeUV);
-        var edge: f32 = bell(5.3 * (margin + 0.29 * sign(side)));
-        var skin: vec3f = mix(coldSky, sunlit, edge) * (0.058 + 0.24 * streak);
-        skin += sunlit * (0.083 + 0.51 * edge) * bell(77.0 * (p.y - height - 0.02));
-        var occupied: f32 = (1.0 - smoothstep(-0.003, 0.001, antenna)) * smoothstep(0.21 + 0.25 * layer, 0.39 + 0.25 * layer, abs(side));
-        col = mix(col, skin, max(occupied, 1.0 - smoothstep(-0.011, 0.004, building)));
-        col += sunlit * 3.61 * radio * pulse(wave) * occupied;
-        col += neon(building, 0.007, tint) * (0.33 + 0.3 * layer);
-        col += pigment(tint - 0.112) * (0.082 + smoothstep(0.08, 0.26, win) * (0.13 + 1.63 * lit)) * (1.0 - smoothstep(-0.01, 0.0, building));
-    }
-    // Commuter barges cross the skyline above the elevated highway.
-    for (var ship: i32 = 0; ship < 3; ship++) {
-        var rowShip: f32 = f32(ship);
-        var way: f32 = side - 1.97 * sin(t + rowShip * 1.97);
-        var elevation: f32 = p.y - 0.34 - 0.217 * rowShip - 0.054 * sin(3.0 * t + way + rowShip);
-        var barge: f32 = max(abs(way) - 0.181, abs(elevation) + 0.083 * abs(way) - 0.034);
-        var blade: f32 = max(abs(way + 0.039) - 0.066, abs(elevation - 0.041) - 0.018);
-        var porthole: f32 = bell(9.1 * cell(21.0 * way)) * bell(176.4 * elevation);
-        var hull: vec3f = coldSky * 0.136 + sunlit * 1.72 * porthole;
-        col = mix(col, hull, 1.0 - smoothstep(-0.004, 0.004, min(barge, blade)));
-        var wake: f32 = elevation + 0.017;
-        var engine: f32 = way + 0.169 * cos(t + rowShip * 1.97);
-        col += coldSky * (0.39 + 1.41 * pulse(6.0 * t + rowShip)) * bell(78.31 * wake) * bell(12.6 * engine);
-    }
-    var transit: f32 = p.y - 0.117 - 0.064 * cos(side * 3.17 + t);
-    var abutment: f32 = max(abs(cell(2.47 * side)) - 0.048, transit);
-    var duct: f32 = min(abs(transit) - 0.027, abutment);
-    var station: f32 = smoothstep(0.089, 0.317, abs(side));
-    col = mix(col, 0.079 * coldSky, station * (1.0 - smoothstep(-0.009, 0.0, duct)));
-    var car: f32 = smoothstep(0.15, 0.37, abs(cell(side * 14.1 - 16.0 * t / TAU)));
-    col += sunlit * station * bell(111.0 * (transit - 0.014)) * (0.17 + 1.26 * car);
+    var copper: vec2f = (moon-vec2f(0.219,0.051))/0.274;
+    var dome: f32 = sqrt(max(0.0,1.0-dot(copper,copper)));
+    var cloud: f32 = relief(copper*vec2f(1.62,7.37)+vec2f(2.73*dome,0.16*cos(t)));
+    col += sunlit*(0.63+1.41*cloud)*(0.29+1.22*dome)*smoothstep(0.0,0.13,dome);
+    col += sunlit*(0.31+0.58*threadLight)*bell(1.31*(length(copper)-1.0));
     col += coldSky * bell(7.43 * h) * (0.13 + 0.39 * wisps);
     var x: f32 = side * z;
     var lane: f32 = cell(abs(x) * 3.3);
@@ -193,20 +146,63 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = mix(col, road, smoothstep(-0.003, 0.014, h));
     col += pigment(0.222) * 0.67 * bell(h * 27.0);
 
-    // Close bridge trusses and the lights racing down the rail.
-    var depth: f32 = max(0.051, abs(side));
-    var railY: f32 = (p.y + 0.161 - 0.061 * bass) / depth;
-    var girder: f32 = 1.33 / depth + 5.0 * t / TAU;
-    var joist: f32 = abs(cell(girder));
-    var girderD: f32 = max(joist - 0.057, abs(railY + 0.06) - 0.204);
-    var railD: f32 = min(abs(railY + 0.236) - 0.039, abs(railY - 0.111) - 0.019);
-    var brace: f32 = max(abs(joist + 1.31 * railY - 0.17) - 0.026, abs(railY + 0.061) - 0.174);
-    var scaffold: f32 = min(railD, min(girderD, brace));
-    var railFade: f32 = smoothstep(0.18, 0.64, depth);
-    var iron: vec3f = coldSky * (0.046 + 0.21 * bell(83.1 * scaffold)) + sunlit * bell(117.1 * (railY - 0.124)) * (0.31 + wisps);
-    col = mix(col, iron, railFade * (1.0 - smoothstep(-0.006, 0.004, scaffold)));
-    var runner: f32 = bell(83.1 * (railY + 0.231)) * ridge(cos(11.63 / depth + 17.0 * t));
-    col += railFade * (2.71 * sunlit * runner + coldSky * bell(139.4 * (railY + 0.191)));
+    // Repeating blocks in world space. Advance by one city length per loop.
+    var traverse: f32 = 16.0*t/TAU;
+    var rd: vec3f = normalize(vec3f(abs(side),-h,1.4));
+    var nearest: f32 = 90.0;
+    var localHit: vec3f = vec3f(0.0);
+    var extent: vec3f = vec3f(0.0);
+    var seedHit: f32 = 0.0;
+    var origin: vec3f = vec3f(0.32*sin(t)*sign(side),0.08*sin(3.0*t),fract(traverse));
+    for (var i: i32 = 0; i < 22; i++) {
+        var j: f32 = f32(i);
+        var id: f32 = 16.0*fract((j+floor(traverse))/16.0);
+        var u: f32 = 0.5+0.5*sin(2.13*id+0.94*sign(side));
+        var v: f32 = 0.5+0.5*cos(5.71*id+0.42*sign(side));
+        var height: f32 = (1.81+3.66*u+0.61*mid);
+        var dims: vec3f = vec3f(0.53+0.72*v,height*0.5,0.41+0.07*u);
+        var block: vec3f = vec3f(1.62+0.63*v+dims.x,height*0.5-0.97,j+0.51);
+        var building: vec4f = plankHit(origin-block,rd,dims);
+        if (building.w<nearest) {
+            nearest = building.w;
+            localHit = building.xyz;
+            extent = dims;
+            seedHit = u;
+        }
+    }
+    if (nearest<89.0) {
+        var n: vec3f = bevelNormal(localHit);
+        var face: vec3f = localHit*extent;
+        var pos: vec3f = origin+rd*nearest;
+        var uv: vec2f = vec2f(face.x+face.z,face.y);
+        var panes: vec2f = uv*vec2f(8.0,12.0);
+        var bars: vec2f = abs(fract(panes)-vec2f(0.5));
+        var brick: f32 = max(bars.x,bars.y);
+        var lit: f32 = smoothstep(0.31-0.32*treble,0.72,grit(floor(panes)+vec2f(5.71*seedHit)));
+        var lines: f32 = 1.0-smoothstep(0.24,0.47,brick);
+        var bevel: f32 = bell(44.0*(abs(localHit.y)-0.96))+bell(72.0*(abs(localHit.x)-abs(localHit.z)));
+        var signLight: f32 = bell(15.0*(face.x+face.z+0.17))*pulse(8.0*pos.y-5.0*t);
+        var glass: vec3f = pigment(0.38*seedHit-0.16)*(0.15+0.39*abs(n.x)+0.11*lit);
+        glass += mix(sunlit,coldSky,seedHit)*(0.32+1.61*lit)*lines;
+        glass += (sunlit+vec3f(0.17))*(1.37*bevel+1.73*signLight);
+        glass += coldSky*bell(26.0*(pos.y-0.24))*pulse(3.1*seedHit+4.0*t);
+        var haze: vec3f = mix(glass,0.65*sunlit+0.36*coldSky,smoothstep(2.1,21.0,nearest));
+        col = mix(haze,col,smoothstep(16.3,20.7,nearest));
+    }
+    // Solid flyover rails mark the point where the towers meet the road.
+    for (var j: i32 = 0; j < 2; j++) {
+        var rank: f32 = f32(j);
+        var railBox: vec3f = vec3f(1.382,-0.54+0.37*rank,11.0);
+        var rail: vec4f = plankHit(origin-railBox,rd,vec3f(0.089,0.058,11.0));
+        if (rail.w<nearest) {
+            var sideN: vec3f = bevelNormal(rail.xyz);
+            var panelZ: f32 = rail.w*rd.z+traverse;
+            var dashLight: f32 = ridge(cos(TAU*panelZ+6.0*t));
+            var surface: vec3f = coldSky*(0.12+0.68*abs(sideN.y))+sunlit*(0.26+1.88*dashLight)*bell(6.2*rail.y);
+            col = mix(surface,col,smoothstep(15.0,20.2,rail.w));
+            nearest = rail.w;
+        }
+    }
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

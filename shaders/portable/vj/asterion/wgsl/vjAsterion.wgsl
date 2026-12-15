@@ -167,12 +167,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += weight * pigment(tint - 0.08) * bell(18.0 * d) * 0.21;
         weight *= 0.64 * (0.38 + 0.62 * smoothstep(0.03, 0.12, d));
     }
-    var star: vec2f = fold(rot(p, -t + 0.12 * sin(2.0 * t)), 5.0);
+    var tilt: f32 = 0.623 * sin(t + 0.23);
+    var denom: f32 = max(0.48,cos(tilt) + 0.37 * p.x * sin(tilt));
+    var spin: f32 = -t + 0.12 * sin(2.0 * t);
+    var forward: vec2f = vec2f(p.x, p.y * cos(tilt)) / denom;
+    var back: vec2f = 1.19 * forward + vec2f(0.26 * sin(tilt) / denom,0.0);
+    var star: vec2f = fold(rot(forward,spin),5.0);
+    var rear: vec2f = fold(rot(back,spin),5.0);
     var hole: f32 = star.x + 1.79 * star.y - 0.53 - 0.22 * cos(3.0 * t) - 0.14 * bass;
     col *= smoothstep(0.0, 0.098, hole);
     col += enamel(hole, 0.037, 0.47, 8.0 * star.x + t);
 
-    var inner: f32 = length(star) - 0.22 + 0.079 * cos(3.0 * t);
+    var inner: f32 = length(p) - 0.22 + 0.079 * cos(3.0 * t);
     col += pigment(0.48) * bell(hole * 8.0) * 0.48;
     col += (1.0 - smoothstep(-0.06, 0.01, hole)) * neon(inner, 0.008, 0.28);
 
@@ -183,10 +189,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var facet: f32 = ridge(cos(8.1 * flank + 3.0 * t + wedge));
     var onyx: vec3f = pigment(0.46 + 0.17 * wedge) * (0.069 + 0.53 * facet) * (0.09 + wedge);
     onyx += pigment(0.083) * bell(86.0 * (hole + 0.082)) * (0.36 + facet);
-    var scale: f32 = length(star) - inner;
-    onyx = mix(pearlLight(p / scale, 0.17, t), onyx, smoothstep(-0.013, 0.022, inner));
-    onyx += pigment(0.28) * bell(96.0 * inner) * (0.53 + treble);
-    col = mix(onyx, col, smoothstep(-0.061, 0.012, hole));
+    var endHole: f32 = hole - flank + rear.x + 1.79 * rear.y;
+    var side: f32 = max(min(hole,endHole),-max(hole,endHole));
+    var offset: f32 = abs(hole) / max(0.002,abs(hole - endHole));
+    var ribs: f32 = bell(12.0 * cell(3.0 * offset));
+    var flash: f32 = ridge(cos(8.0 * mix(star.x,rear.x,clamp(offset,0.0,1.0)) + t * 2.0));
+    var rim: vec3f = pigment(0.19 + 0.21 * wedge) * (0.11 + 0.43 * ribs + 0.62 * flash) * (1.0 - 0.79 * clamp(offset,0.0,1.0));
+    var crown: f32 = sqrt(max(0.0,1.0 - 9.0 * star.y * star.y - 2.01 * star.x * star.x));
+    onyx += pigment(0.23) * crown * bell(12.0 * (star.x - 0.28 * crown - 0.13 * cos(t)));
+    col = mix(onyx,col,smoothstep(-0.061,0.012,hole));
+    col = mix(col,rim,1.0 - smoothstep(-0.008,0.016,side));
+    var scale: f32 = length(p) - inner;
+    col = mix(pearlLight(p / scale,0.17,t), col,smoothstep(-0.006,0.007,inner));
+    col += pigment(0.28) * bell(96.0 * inner) * (0.53 + treble);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

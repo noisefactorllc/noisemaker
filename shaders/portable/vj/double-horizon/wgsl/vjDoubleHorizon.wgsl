@@ -107,31 +107,41 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
     air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
     air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
     if (sky.y > 0.84) { return air; }
-    for (var j: i32 = 0; j < 4; j += 3) {
-        var z: f32 = f32(j) / 3.0;
-        var x: f32 = uv.x + (0.21 + z * z) * path + 18.16 * z;
-        var stepX: f32 = 15.0 - z * 10.0;
-        var hill: f32 = 0.0;
-        var amp: f32 = 0.31 + 0.13 * z;
-        for (var k: i32 = 0; k < 5; k++) {
-            hill += amp * abs(2.0 * densityAt(vec2f(x, z + 0.57)) - 1.0);
-            x = x * 2.13 + 9.14;
-            amp *= 0.54;
+    // Follow a viewing ray over the basalt bed, retaining the closest grazing hit.
+    var best: f32 = 1.0;
+    var travel: f32 = 4.0;
+    var prev: f32 = 0.24;
+    var lastZ: f32 = 0.29;
+    var offset: vec2f = vec2f(0.69 * path, 0.17 * sin(t));
+    for (var k: i32 = 0; k < 14; k++) {
+        var depth: f32 = 0.41 + 0.083 * f32(k) + 0.0151 * f32(k * k);
+        var footprint: vec2f = vec2f(uv.x * depth, depth) + offset;
+        var baseRock: f32 = densityAt(footprint * vec2f(2.21, 1.44));
+        var rough: f32 = abs(sin(12.0 * footprint.x + 9.4 * footprint.y + 6.0 * baseRock));
+        var reliefY: f32 = (0.69 + spires * 0.36) * baseRock + 0.129 * rough - 0.531;
+        var gap: f32 = (sky.y + 0.24) * depth - reliefY - 0.36 * smoothstep(0.5, 1.51, depth) + 0.21;
+        if (gap < best) {
+            best = gap;
+            travel = mix(lastZ, depth, clamp(prev / max(0.0001,prev - gap), 0.0, 1.0));
         }
-        var column: f32 = (uv.x + path * (0.21 + z * z)) * stepX;
-        var height: f32 = seedAt(vec2f(floor(column), 17.0 + f32(j)));
-        var y: f32 = sky.y + 0.23 * z + 0.09 - hill;
-        var tower: f32 = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
-        var cut: f32 = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
-        var fade: f32 = 0.72 - 0.63 * z;
-        var edge: f32 = bell(112.0 * cut);
-        var strata: f32 = densityAt(vec2f((x * 2.13 + 9.14) * 0.041, y * 87.0));
-        var rock: vec3f = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
-        rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
-        var lit: f32 = smoothstep(0.84, 0.93, seedAt(floor(vec2f(column * 12.0, sky.y * 123.0))));
-        rock += glowColor * lit * (0.48 + treble) * smoothstep(0.027, 0.04, y);
-        air = mix(air, rock, 1.0 - smoothstep(-0.004, 0.002, cut));
-        air += glowColor * edge * strata * 0.22;
+        if (gap < -0.005) { break; }
+        lastZ = depth;
+        prev = gap;
+    }
+    if (best < 0.03) {
+        var hit: vec2f = vec2f(uv.x * travel,travel) + offset;
+        var mapUV: vec2f = hit * vec2f(2.21, 1.44);
+        var base: f32 = densityAt(mapUV);
+        var slopeX: f32 = densityAt(mapUV + vec2f(0.047,0.0)) - base;
+        var slopeZ: f32 = densityAt(mapUV + vec2f(0.0,0.054)) - base;
+        var normal: vec3f = normalize(vec3f(-slopeX,0.02,-0.69 * slopeZ));
+        var lit: f32 = max(0.0,dot(normal,vec3f(0.75,0.33,0.57)));
+        var strata: f32 = densityAt(hit * 11.2 + vec2f(travel * 6.0,sky.y * travel * 39.0));
+        var fade: f32 = smoothstep(0.47,4.9,travel);
+        var rock: vec3f = pigment(tint + 0.073) * (0.059 + 0.14 * strata + 0.26 * fade);
+        rock += glowColor * (0.13 + 0.93 * bell(2.3 * ray)) * lit * (strata * 0.65 + 0.19);
+        rock += glowColor * 0.35 * bell(91.0 * best) * strata;
+        air = mix(air,rock,(1.0 - 0.56 * fade) * (1.0 - smoothstep(-0.006,0.005,best)));
     }
     return air;
 }
@@ -143,22 +153,32 @@ fn crystalBed(behind: vec3f, uv: vec2f, t: f32, tint: f32, freq: f32, size: f32)
     var result: vec3f = behind;
     for (var k: i32 = 0; k < 3; k++) {
         var layer: f32 = f32(k);
-        var x: f32 = (uv.x + 0.092 * sin(t) * (1.0 + layer)) * freq + 3.71 * layer;
+        var depth: f32 = 1.18 - layer * 0.245;
+        var eyeX: f32 = 0.14 * sin(t);
+        var x: f32 = (uv.x * depth + eyeX) * freq + 3.71 * layer;
         var id: f32 = floor(x);
         var rnd: f32 = seedAt(vec2f(id, 9.0 + layer));
         var grade: f32 = seedAt(vec2f(id, 28.0 + layer));
-        var height: f32 = size * (0.34 + 0.72 * rnd) * (0.29 + 0.87 * smoothstep(0.25, 1.38, abs(uv.x)));
-        var v: f32 = (uv.y - 0.13 * layer + 0.12 * grade) / max(0.04, height);
-        var u: f32 = fract(x) - 0.5 + (grade - 0.5) * 0.42 * clamp(v, 0.0, 1.0);
-        var width: f32 = (0.19 + 0.08 * grade) * min(1.0 + 0.32 * v, 1.97 * (1.0 - v));
+        var center: f32 = (id + 0.5 - 3.71 * layer) / freq;
+        var height: f32 = size * (0.34 + 0.72 * rnd) * (0.29 + 0.87 * smoothstep(0.25, 1.38, abs(center)));
+        var v: f32 = (uv.y * depth - 0.044 * layer + 0.12 * grade) / max(0.04, height);
+        var u: f32 = fract(x) - 0.5 + (grade - 0.5) * 0.28 * clamp(v, 0.0, 1.0);
+        var width: f32 = (0.19 + 0.08 * grade) * min(1.0 + 0.32 * v, 2.34 * (1.0 - v));
         var edge: f32 = max(abs(u) - width, -v - 0.14);
-        var seam: f32 = u + 0.14 * width - 0.073 * sin(1.7 * layer);
+        var seam: f32 = u + width * clamp(0.37 * uv.x - 0.11, -0.79, 0.79);
+        var shoulder: f32 = smoothstep(0.55,0.57,v);
+        var inset: f32 = max(0.0,width - abs(u));
+        var norm: vec3f = normalize(vec3f(sign(seam) * 0.8 + uv.x * 0.36, shoulder, 0.68));
         var ridgeLine: f32 = max(edge, min(abs(seam), abs(v * 0.39 + u * 0.41 - 0.19)) - 0.008);
         var aa: f32 = max(0.008, 1.17 * freq / (resolution.y * zoom));
         var front: f32 = smoothstep(-aa, aa, seam);
         var inside: f32 = 1.0 - smoothstep(-aa, aa, edge);
-        var reflection: f32 = ridge(cos(3.41 * x + 4.0 * v + 2.0 * t + 4.36 * rnd));
-        var gem: vec3f = pigment(tint + 0.18 * rnd - 0.17 * front) * (0.044 + 0.17 * reflection + 0.31 * front * grade);
+        var eye: vec3f = normalize(vec3f(uv.x,uv.y,1.0));
+        var env: vec3f = reflect(eye,vec3f(norm.xy,-norm.z));
+        var reflection: f32 = ridge(cos(8.41 * env.x + 4.0 * env.y + 2.0 * t + 4.36 * rnd));
+        var band: f32 = bell(7.0 * (env.y - 2.41 * inset + 0.46));
+        var gem: vec3f = pigment(tint + 0.18 * rnd - 0.17 * front) * (0.044 + 0.41 * reflection + 0.31 * front * grade + 0.36 * band + 0.24 * shoulder);
+        gem += behind * (0.17 + 0.21 * band);
         var rim: f32 = bell(edge / aa) + 0.59 * bell(ridgeLine / aa);
         var glints: f32 = bell(21.0 * length(vec2f(u, v - 1.0)));
         result = mix(result, gem * (1.0 - 0.21 * layer), inside);

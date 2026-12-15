@@ -39,54 +39,6 @@ fn seedAt(id: vec2f) -> f32 {
     return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-// Each sector has a raised tooth, two brass lips and a small recessed lamp.
-fn cog(sky: vec3f, uv: vec2f, t: f32, tint: f32, sides: f32) -> vec3f {
-    var gear: vec2f = rot(uv, 0.21 * sin(2.0 * t) + t);
-    var r: f32 = length(gear);
-    var a: f32 = atan2(gear.y, gear.x + 0.000001);
-    var u: f32 = abs(fract(a * sides / TAU + 0.5) - 0.5);
-    var d: f32 = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
-    d = min(d, abs(r - 0.928) - 0.023);
-    var ridgeLine: f32 = 0.43 * bell(105.0 * d) + 0.54 * bell(155.0 * (d + 0.026));
-    var lamp: f32 = bell(53.0 * length(vec2f(0.36 * u, r - 1.042)));
-    var shine: f32 = ridge(cos(3.0 * a - 5.0 * t));
-    var key: f32 = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
-    var plate: vec3f = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
-    plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
-    var result: vec3f = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
-    result += (pigment(tint + 0.092) + vec3f(0.34)) * (0.27 + 2.63 * shine) * lamp;
-    result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
-    return result;
-}
-
-// A broken skyline, recessed floors and scattered windows.
-fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32) -> vec3f {
-    var scene: vec3f = sky;
-    for (var k: i32 = 0; k < 3; k++) {
-        var depth: f32 = f32(k);
-        var x: f32 = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        var id: f32 = floor(x);
-        var r: f32 = seedAt(vec2f(id, depth + 37.0));
-        var q: f32 = seedAt(vec2f(id, depth + 65.0));
-        var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        var y: f32 = view.y + 0.135 * depth + 0.028 * q;
-        var u: f32 = fract(x) - 0.5;
-        var edge: f32 = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        var tower: f32 = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        var shape: f32 = min(edge, tower);
-        var cells: vec2f = vec2f(x * 5.0, y * (33.0 - 6.0 * depth));
-        var slot: vec2f = abs(fract(cells) - vec2f(0.5));
-        var windows: f32 = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        var sideLit: f32 = smoothstep(0.08, 0.113, u);
-        var stone: vec3f = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        var beacon: f32 = bell(73.0 * length(vec2f((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
-    }
-    return scene;
-}
-
 // Foreshortened ripples interrupt the pillars of light at the waterline.
 fn inlet(sky: vec3f, view: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
     var sea: f32 = max(0.0, -view.y);
@@ -105,23 +57,45 @@ fn inlet(sky: vec3f, view: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
     return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
 }
 
-// Parallax separates long glowing splinters from the soft lights behind.
-fn fragments(view: vec2f, t: f32, tint: f32) -> vec3f {
-    var result: vec3f = vec3f(0.0);
-    for (var j: i32 = 0; j < 2; j++) {
-        var depth: f32 = f32(j);
-        var v: vec2f = view * (5.42 - 2.02 * depth) + vec2f(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        var id: vec2f = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
-        var r: f32 = seedAt(id);
-        var q: f32 = seedAt(id - vec2f(3.0, 23.0));
-        var delta: vec2f = fract(v) - vec2f(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        var shard: vec2f = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        var d: f32 = abs(shard.x) + 0.27 * abs(shard.y);
-        var pulse: f32 = ridge(cos(3.0 * t + 6.28 * r));
-        var flare: f32 = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        var core: f32 = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3f(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
+fn colonnade(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
+    var eye: vec3f = vec3f(0.513 * sin(t), 0.113 * cos(2.0 * t), 0.39 * sin(2.0 * t));
+    var rd: vec3f = vec3f(uv, 1.62);
+    var dir: vec2f = normalize(rd.xz);
+    var pitch: f32 = 0.51;
+    var nearest: f32 = 128.0;
+    var result: vec3f = sky;
+    for (var row: i32 = 0; row < 4; row++) {
+        var layer: f32 = f32(row);
+        var z: f32 = 2.51 + 1.39 * layer;
+        var x: f32 = eye.x + (z - eye.z) * rd.x / rd.z;
+        var id: f32 = floor(x / pitch + 0.39 * layer);
+        for (var j: i32 = 0; j < 2; j++) {
+            var index: f32 = id + f32(j);
+            var seed: f32 = seedAt(vec2f(index, layer + 13.1));
+            var centre: vec2f = vec2f((index - 0.39 * layer) * pitch, z);
+            var delta: vec2f = centre - eye.xz;
+            var radius: f32 = 0.096 + 0.116 * seed;
+            var proj: f32 = dot(delta, dir);
+            var radial: f32 = dot(delta, vec2f(dir.y,-dir.x));
+            var disc: f32 = radius * radius - radial * radial;
+            if (disc <= 0.0) { continue; }
+            var entry: f32 = (proj - sqrt(disc)) / length(rd.xz);
+            if (entry >= nearest) { continue; }
+            var pos: vec3f = eye + entry * rd;
+            var n: vec2f = (pos.xz - centre) / radius;
+            var a: f32 = atan2(n.x, -n.y + 0.00001);
+            var light: f32 = max(0.0, dot(n, vec2f(-0.76, -0.649)));
+            var spec: f32 = ridge(cos(a - 0.47 * sin(t + layer) + 0.52));
+            var band: f32 = 0.5 + 0.5 * cos(3.19 * pos.y + 2.17 * index - 3.0 * t);
+            var height: f32 = (0.071 + seed * seed) * (0.37 + 0.81 * abs(centre.x)) - 0.61;
+            if (pos.y > height) { continue; }
+            var louvers: f32 = bell(5.0 * sin(pos.y * 26.1 + 0.31 * a));
+            var panes: f32 = 0.5 + 0.5 * cos(6.0 * a);
+            var stone: vec3f = pigment(tint) * (0.039 + 0.277 * spec + 0.123 * light);
+            stone += (pigment(tint + 0.061) + vec3f(0.21)) * panes * louvers * (0.29 + band * 1.44);
+            nearest = entry;
+            result = mix(stone, sky, min(0.79, 0.07 + 0.166 * layer));
+        }
     }
     return result;
 }
@@ -152,9 +126,22 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var arc: f32 = length(furnace);
     var copper: vec3f = pigment(0.052) + vec3f(0.25, 0.094, 0.024);
     col = 0.21 * col + copper * (0.42 + 0.19 * smog) * bell(2.3 * vista.y);
-    col += copper * (3.08 * (1.0 - smoothstep(0.183, 0.194, arc)) + 1.88 * bell(2.8 * arc));
-    col = district(col, vista + vec2f(0.0, 0.34), t, 0.017, 17.0, 0.95);
-    col = cog(col, (vista - 0.51 * drift) * vec2f(0.92, 1.16), t, 0.012, 27.0);
+    col += copper * (2.31 * bell(8.71 * arc) + 1.88 * bell(2.8 * arc));
+    col = colonnade(col, vista, t, 0.062);
+    var tilt: vec2f = rot(vista - 0.51 * drift, 0.267 * sin(t));
+    var bank: f32 = 0.65 * cos(t) + 0.19;
+    var plane: f32 = 1.0 + 0.331 * tilt.y * sin(bank);
+    var rimUV: vec2f = vec2f(tilt.x, tilt.y / cos(bank)) / max(0.19, plane);
+    var theta: f32 = atan2(rimUV.y, rimUV.x + 0.000001);
+    var radius: f32 = length(rimUV);
+    var bevel: f32 = clamp((radius - 1.03) / 0.139, -1.0, 1.0);
+    var face: f32 = sqrt(max(0.0, 1.0 - bevel * bevel));
+    var teeth: f32 = 0.5 + 0.5 * cos(27.0 * (theta - t) + 1.17 * bevel);
+    var normal: vec3f = vec3f(bevel * rimUV / max(0.01, radius), face);
+    var shine: f32 = ridge(dot(normal, normalize(vec3f(0.61, 0.31, 0.83))));
+    var metal: vec3f = copper * (0.031 + 0.16 * teeth + shine * 1.56);
+    metal += pigment(0.1) * bell(56.0 * (teeth - 0.81)) * (0.53 + shine);
+    col = mix(col, metal, smoothstep(0.02, 0.39, face));
     col = inlet(col, vista + vec2f(0.0, 0.61), t, 0.047, 0.71);
 
     if (length(p) < 1.52) {
@@ -234,7 +221,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    col += fragments(rot(vista, 2.86), t, 0.058) * (0.16 + 0.63 * smoothstep(0.5, 1.43, length(vista)));
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

@@ -4,7 +4,7 @@
     "name": "Cathedral Lung",
     "func": "vjCathedralLung",
     "namespace": "user",
-    "description": "A procession of pointed glass vaults breathes forward. Bass opens the nave, mids bend the ribbing and treble runs along the soffits.",
+    "description": "Vaults with glass rosettes sway overhead. Bass widens the nave, mids rock the arches and treble brightens the glass.",
     "starter": true,
     "tags": [
         "audio",

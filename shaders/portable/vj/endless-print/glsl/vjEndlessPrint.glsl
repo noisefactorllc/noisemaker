@@ -46,6 +46,8 @@ float ridge(float x) {
     return v2 * v2 * v2;
 }
 
+
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -57,7 +59,19 @@ void main() {
     float r = max(0.003, length(p));
     float u = log(r) * 0.671 - 2.0 * t / TAU;
     float a = angleOf(p) + u * TAU + (mid + 0.3) * sin(2.46 * log(r) + t);
-    vec2 q = vec2(cos(a), sin(a)) * (0.96 + bass * 0.53) * (0.57 + 0.43 * cos(TAU * u));
+    float incline = 0.517 + 0.247 * cos(2.0 * t);
+    vec2 axis = vec2(cos(t), sin(t));
+    float height = dot(p, axis);
+    float depth = max(0.19, 1.0 + 0.47 * incline * height);
+    vec2 bank = (p + axis * height * (1.0 / cos(incline) - 1.0)) / depth;
+    float sweep = angleOf(bank);
+    float coil = 0.671 * log(0.006 + length(bank)) - 2.0 * t / TAU - sweep / TAU;
+    float roll = 0.981 * sin(3.0 * sweep - 2.0 * t + 0.27 * sin(5.0 * sweep));
+    float strand = cell(coil);
+    float crossSection = strand / (0.271 * cos(roll));
+    float normalZ = sqrt(max(0.0, 1.0 - crossSection * crossSection));
+    float offset = normalZ * (0.23 * sin(roll) + 0.156 * crossSection);
+    vec2 q = vec2(cos(a + offset), sin(a + offset)) * (0.96 + bass * 0.53) * (0.57 + 0.43 * cos(TAU * u));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -78,15 +92,12 @@ void main() {
     float run = cell(3.0 * u + 0.082 * sin(12.0 * a + t));
     col += pigment(0.48) * smoothstep(0.0, 0.15, eye) * bell(23.0 * run) * (0.15 + 0.33 * luma);
 
-    float spiral = cell(u - angleOf(p) / TAU);
-    float strip = abs(spiral) - 0.398;
-    float border = abs(strip) - 0.067;
-    float holes = max(abs(cell(23.0 * angleOf(p) / TAU + 4.0 * t / TAU)) - 0.267, 6.0 * abs(strip) - 0.19);
-    float show = smoothstep(0.03, 0.174, eye);
-    float glint = ridge(cos(4.0 * a - t));
-    col *= 1.0 - 0.89 * show * (1.0 - smoothstep(-0.019, 0.014, border));
-    col += pigment(0.49 + 0.19 * cos(a)) * bell(96.0 * border) * show * (0.19 + glint);
-    col += (vec3(0.17) + pigment(0.124)) * (0.21 + 1.1 * glint) * (1.0 - smoothstep(-0.09, 0.076, holes)) * show;
+    float glint = ridge(max(0.0, 0.629 * crossSection + normalZ * 0.78)) * normalZ;
+    float rail = bell(31.0 * (abs(crossSection) - 0.821));
+    float sheen = normalZ * (0.53 + 0.47 * cos(4.0 * roll - 3.0 * t));
+    float gate = smoothstep(0.031, 0.168, eye);
+    col *= 1.0 - 0.48 * gate * bell(4.9 * (abs(crossSection) - 1.1));
+    col += gate * (pigment(0.351 + 0.217 * sin(roll)) * (0.26 * sheen + 0.66 * rail) + vec3(0.49 * glint));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);

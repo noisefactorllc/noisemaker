@@ -44,6 +44,8 @@ fn ridge(x: f32) -> f32 {
     return v2 * v2 * v2;
 }
 
+
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -56,7 +58,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var r: f32 = max(0.003, length(p));
     var u: f32 = log(r) * 0.671 - 2.0 * t / TAU;
     var a: f32 = angleOf(p) + u * TAU + (mid + 0.3) * sin(2.46 * log(r) + t);
-    var q: vec2f = vec2f(cos(a), sin(a)) * (0.96 + bass * 0.53) * (0.57 + 0.43 * cos(TAU * u));
+    var incline: f32 = 0.517 + 0.247 * cos(2.0 * t);
+    var axis: vec2f = vec2f(cos(t), sin(t));
+    var height: f32 = dot(p, axis);
+    var depth: f32 = max(0.19, 1.0 + 0.47 * incline * height);
+    var bank: vec2f = (p + axis * height * (1.0 / cos(incline) - 1.0)) / depth;
+    var sweep: f32 = angleOf(bank);
+    var coil: f32 = 0.671 * log(0.006 + length(bank)) - 2.0 * t / TAU - sweep / TAU;
+    var roll: f32 = 0.981 * sin(3.0 * sweep - 2.0 * t + 0.27 * sin(5.0 * sweep));
+    var strand: f32 = cell(coil);
+    var crossSection: f32 = strand / (0.271 * cos(roll));
+    var normalZ: f32 = sqrt(max(0.0, 1.0 - crossSection * crossSection));
+    var offset: f32 = normalZ * (0.23 * sin(roll) + 0.156 * crossSection);
+    var q: vec2f = vec2f(cos(a + offset), sin(a + offset)) * (0.96 + bass * 0.53) * (0.57 + 0.43 * cos(TAU * u));
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -77,15 +91,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var run: f32 = cell(3.0 * u + 0.082 * sin(12.0 * a + t));
     col += pigment(0.48) * smoothstep(0.0, 0.15, eye) * bell(23.0 * run) * (0.15 + 0.33 * luma);
 
-    var spiral: f32 = cell(u - angleOf(p) / TAU);
-    var strip: f32 = abs(spiral) - 0.398;
-    var border: f32 = abs(strip) - 0.067;
-    var holes: f32 = max(abs(cell(23.0 * angleOf(p) / TAU + 4.0 * t / TAU)) - 0.267, 6.0 * abs(strip) - 0.19);
-    var show: f32 = smoothstep(0.03, 0.174, eye);
-    var glint: f32 = ridge(cos(4.0 * a - t));
-    col *= 1.0 - 0.89 * show * (1.0 - smoothstep(-0.019, 0.014, border));
-    col += pigment(0.49 + 0.19 * cos(a)) * bell(96.0 * border) * show * (0.19 + glint);
-    col += (vec3f(0.17) + pigment(0.124)) * (0.21 + 1.1 * glint) * (1.0 - smoothstep(-0.09, 0.076, holes)) * show;
+    var glint: f32 = ridge(max(0.0, 0.629 * crossSection + normalZ * 0.78)) * normalZ;
+    var rail: f32 = bell(31.0 * (abs(crossSection) - 0.821));
+    var sheen: f32 = normalZ * (0.53 + 0.47 * cos(4.0 * roll - 3.0 * t));
+    var gate: f32 = smoothstep(0.031, 0.168, eye);
+    col *= 1.0 - 0.48 * gate * bell(4.9 * (abs(crossSection) - 1.1));
+    col += gate * (pigment(0.351 + 0.217 * sin(roll)) * (0.26 * sheen + 0.66 * rail) + vec3f(0.49 * glint));
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);

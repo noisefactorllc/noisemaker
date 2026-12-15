@@ -49,6 +49,36 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+vec4 ovalHit(vec3 rayDir, vec3 center, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 up = cross(axis,flank);
+    vec3 o = -vec3(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    vec3 d = vec3(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    float inv = 1.0/dot(d,d);
+    float closeT = -dot(o,d)*inv;
+    vec3 foot = o+closeT*d;
+    float delta = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4(0.0,0.0,0.0,99.0);
+    }
+    float nearT = closeT-sqrt(delta*inv);
+    return vec4(o+d*nearT,nearT);
+}
+
+vec3 ovalNormal(vec3 localPos, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 v = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+vec3 glazeSurface(vec3 tint, vec3 n, vec3 rayDir, vec3 key, float grain) {
+    vec3 view = reflect(rayDir,n);
+    float rim = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    float lamp = ridge(max(dot(view,key),0.0));
+    float panel = bell(21.0*(view.y+0.29*view.x-0.43));
+    vec3 enamelLight = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3(1.4*lamp*lamp*lamp+0.181*panel);
+}
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -59,31 +89,30 @@ void main() {
     float ray = bell(4.2 * (eye.y - 0.31 * sin(2.2 * eye.x - 2.0 * t)));
     col = pigment(-0.114) * (0.041 + 0.272 * ray);
     col += pigment(0.482) * 0.145 * bell(2.3 * length(p + vec2(0.58, 0.0)));
-    // A distant sun and terraces show through the parted cloth.
-    vec2 sunCenter = vec2(0.269 * cos(t), 0.151 + 0.082 * sin(2.0 * t));
-    vec2 sky = eye - sunCenter;
-    float sun = length(sky) - 0.274;
-    float dustBand = cos(62.0 * sky.y + 0.71 * sin(4.8 * p.x + 2.0 * t));
-    vec3 gold = pigment(0.047) + vec3(0.36, 0.208, 0.056);
-    col += gold * (0.23 + 0.47 * bell(2.1 * sky.y)) * (0.84 + 0.092 * dustBand);
-    col += (gold + vec3(0.85)) * (1.0 - smoothstep(-0.005, 0.006, sun));
-    col += gold * 0.51 * bell(6.1 * sun);
-    for (int j = 0; j < 4; j++) {
-        float row = float(j);
-        float drift = 2.1 * p.x + 0.11 * row * cos(2.0 * t);
-        float ridgeTop = -0.063 - 0.136 * row + 0.121 * sin(1.43 * drift + row) + 0.035 * cos(6.4 * drift + 2.94 * row);
-        float slope = p.y - ridgeTop;
-        float ripple = ridge(cos(76.0 * slope + 1.3 * sin(4.0 * drift)));
-        vec3 dune = pigment(0.011 - 0.021 * row) * (0.38 - 0.089 * row + 0.082 * ripple);
-        col = mix(dune, col, smoothstep(-0.014, 0.018, slope));
-        col += gold * 0.176 * bell(37.0 * slope);
+    vec2 sunCenter = vec2(0.269*cos(t),0.151+0.082*sin(2.0*t));
+    vec2 sky = eye-sunCenter;
+    vec3 gold = pigment(0.047)+vec3(0.36,0.208,0.056);
+    vec3 rd = normalize(vec3(eye,3.0));
+    vec3 key = normalize(vec3(-0.61,0.61,-0.36+0.27*cos(t)));
+    vec3 axis = vec3(cos(t),0.0,sin(t));
+    vec3 flank = vec3(-sin(t)*sin(2.0*t),cos(2.0*t),cos(t)*sin(2.0*t));
+    vec3 extent = vec3(0.396,0.32+0.046*bass,0.36);
+    vec4 gem = ovalHit(rd,vec3(sunCenter,3.0),axis,flank,extent);
+    col += gold*(0.092+0.42*bell(2.1*sky.y)+1.1*bell(9.1*(length(sky)-0.34)));
+    if (gem.w<90.0) {
+        vec3 normal = ovalNormal(gem.xyz,axis,flank,extent);
+        float seam = bell(17.0*sin(15.0*gem.y+2.3*sin(6.0*gem.z+2.0*t)));
+        float spark = ridge(cos(15.0*gem.x+7.0*gem.z));
+        col = glazeSurface(gold*(0.62+0.52*spark),normal,rd,key,seam);
+        col += (gold+vec3(0.41))*seam*(1.61+treble);
     }
     for (int i = 0; i < 5; i++) {
         float k = float(i);
         float side = cos(k * TAU * 0.5);
         float z = k * 0.25;
         float clock = 2.0 * t + 1.53 * k;
-        vec2 q = rot(eye, 0.21 * sin(clock) + 0.17 * mid * side);
+        vec2 planeUV = eye*(1.12-0.26*z)/(1.0+0.33*sin(clock)*eye.x/sqrt(1.0+eye.x*eye.x));
+        vec2 q = rot(planeUV,0.21*sin(clock)+0.17*mid*side);
         float x = q.x * (1.13 - 0.39 * z) + 0.33 * cos(clock - 0.4 * q.y);
         float pinch = bell(1.91 * (x - 0.61 * cos(2.0 * t - z)));
         float width = 0.338 - 0.14 * pinch + 0.133 * bass + 0.058 * sin(4.2 * x + clock);
@@ -107,7 +136,10 @@ void main() {
         float motif = abs(cell(2.6 * x)) + abs(abs(y) - 0.62) * 0.69;
         float embroidery = bell((motif - 0.227) * 57.0) + 0.48 * bell((motif - 0.143) * 43.0);
         silk += gold * embroidery * (0.29 + 0.41 * foldLight);
-        silk *= 0.78 + 0.19 * z;
+        float dome = sqrt(max(0.0,1.0-y*y));
+        vec3 twist = normalize(vec3(0.49*cos(2.37*x+clock),y+0.51*sin(pleat),-0.13-dome));
+        silk *= 0.46+0.2*z+0.67*max(0.0,dot(key,twist));
+        silk += gold*0.71*bell(21.0*(reflect(rd,twist).y-0.52));
         float cover = 1.0 - smoothstep(-0.012, 0.012, d);
         col *= 0.38 + 0.62 * smoothstep(0.0, 0.25, d);
         col = mix(col, silk * (0.62 + 0.38 * z), cover);

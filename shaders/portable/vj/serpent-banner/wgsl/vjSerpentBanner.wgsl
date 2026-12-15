@@ -10,20 +10,12 @@
 
 const TAU: f32 = 6.28318530718;
 
-fn angleOf(v: vec2f) -> f32 {
-    return atan2(v.y, v.x + 0.000001);
-}
-
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
 
 fn bell(x: f32) -> f32 {
     return 1.0 / (1.0 + x * x);
-}
-
-fn pulse(t: f32) -> f32 {
-    return 0.5 + 0.5 * cos(t);
 }
 
 fn ridge(x: f32) -> f32 {
@@ -35,24 +27,6 @@ fn ridge(x: f32) -> f32 {
 fn pigment(tint: f32) -> vec3f {
     var dye: vec3f = vec3f(0.5) + 0.5 * cos(TAU * (vec3f(hue + tint) + vec3f(0.0, 0.67, 0.33)));
     return dye * dye + vec3f(0.016, 0.008, 0.028);
-}
-
-// Pixel footprint controls the core. The wider optical halo stays in field units.
-fn neon(d: f32, width: f32, tint: f32) -> vec3f {
-    var span: f32 = max(width, 0.55 * fwidth(d));
-    var core: f32 = bell(d / span) * (width / span);
-    var halo: f32 = bell(d / (span + 4.0 * width)) * (width / span);
-    return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
-}
-
-// Signed profile of a rounded band with a moving reflection and two cut edges.
-fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
-    var v: f32 = d / width;
-    var aa: f32 = max(fwidth(v), 0.001);
-    var cover: f32 = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, abs(v));
-    var sheen: f32 = ridge(cos(3.6 * v + light)) + 0.22 * ridge(cos(11.0 * v - light));
-    var metal: vec3f = pigment(tint + 0.1 * v) * (0.14 + 0.96 * sheen);
-    return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
 // Smooth lattice field. Integer corner products stay inside exact f32 range.
@@ -75,6 +49,52 @@ fn relief(p: vec2f) -> f32 {
     return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+fn ovalHit(rayDir: vec3f, center: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec4f {
+    var up: vec3f = cross(axis,flank);
+    var o: vec3f = -vec3f(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    var d: vec3f = vec3f(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    var inv: f32 = 1.0/dot(d,d);
+    var closeT: f32 = -dot(o,d)*inv;
+    var foot: vec3f = o+closeT*d;
+    var delta: f32 = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    var nearT: f32 = closeT-sqrt(delta*inv);
+    return vec4f(o+d*nearT,nearT);
+}
+
+fn ovalNormal(localPos: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec3f {
+    var v: vec3f = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+fn glazeSurface(tint: vec3f, n: vec3f, rayDir: vec3f, key: vec3f, grain: f32) -> vec3f {
+    var view: vec3f = reflect(rayDir,n);
+    var rim: f32 = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    var lamp: f32 = ridge(max(dot(view,key),0.0));
+    var panel: f32 = bell(21.0*(view.y+0.29*view.x-0.43));
+    var enamelLight: vec3f = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3f(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3f(1.4*lamp*lamp*lamp+0.181*panel);
+}
+
+// Closest points on the view ray and the moving spine segment.
+fn spineHit(rayDir: vec3f, a: vec3f, b: vec3f, radius: f32) -> vec4f {
+    var path: vec3f = b-a;
+    var crossPath: vec3f = path-rayDir*dot(rayDir,path);
+    var u: f32 = clamp(-dot(crossPath,a)/max(0.000001,dot(crossPath,crossPath)),0.0,1.0);
+    var center: vec3f = a+path*u;
+    var depth: f32 = dot(center,rayDir);
+    var offset: vec3f = depth*rayDir-center;
+    var h: f32 = radius*radius-dot(offset,offset);
+    if (h <= 0.0) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    var z: f32 = sqrt(h);
+    return vec4f((offset-rayDir*z)/radius,depth-z);
+}
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -99,93 +119,75 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var vault: vec3f = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
     vault += bronze * (0.17 * fume + 0.21 * beam) * (soot + patina * 0.39);
     col = (0.74 + 0.61 * patina) * col + vault * descent;
-    // A gold-threaded ceremonial hanging twists on its crossbar.
-    var pennant: f32 = p.x - 0.111 * sin(3.0 * t + 2.34 * p.y) - 0.061 * sin(5.1 * p.y - t);
-    var satin: f32 = 0.5 + 0.5 * cos(10.51 * pennant + 0.73 * p.y + t);
-    var hem: f32 = abs(pennant) - 1.167 - 0.14 * p.y + 0.036 * sin(6.11 * p.y - t);
-    var tassel: f32 = 0.73 * abs(cell(pennant * 7.17));
-    var fringe: f32 = -p.y - 0.961 + 0.43 * tassel + 0.031 * cos(3.0 * t + 5.04 * pennant);
-    var border: f32 = max(hem, fringe);
-    var loom: f32 = cell(23.71 * p.y + 0.81 * satin + 0.343 * sin(6.31 * pennant));
-    var laceY: f32 = cell(3.41 * p.y + 0.33 * satin);
-    var knot: f32 = abs(abs(hem + 0.126) + 0.24 * abs(laceY) - 0.082);
-    var cloth: vec3f = pigment(0.58 + 0.036 * satin) * (0.051 + 0.21 * satin * satin + 0.073 * bell(8.11 * loom)) * (0.41 + patina);
-    cloth += bronze * (0.29 + 0.57 * satin) * (bell(167.2 * knot) + 0.71 * bell(134.0 * (border + 0.019)));
-    var peacock: f32 = length(vec2f(pennant * 1.37, p.y));
-    var starburst: f32 = ridge(cos(16.0 * bearing + 2.0 * t + 4.1 * peacock));
-    cloth += bronze * (0.21 + 1.07 * starburst) * bell(71.3 * (peacock - 0.681));
-    col = mix(col, cloth + 0.27 * vault, 1.0 - smoothstep(-0.006, 0.004, border));
-    var sideY: f32 = p.y - 0.136 * sin(2.0 * t + sign(pennant));
-    var cord: f32 = abs(pennant) - 1.497 + 0.11 * cos(2.1 * sideY + t);
-    var bead: f32 = length(vec2f(cord, cell(6.13 * sideY) / 6.13));
-    col += bronze * (0.61 * bell(149.2 * cord) + (0.26 + 0.81 * fume) * bell(144.1 * (bead - 0.044)));
-    col += indigo * bell(41.41 * bead);
-
-    var breath: f32 = 0.067 * sin(5.0 * t) + 0.124 * bass;
-    var beat: f32 = 0.36 * sin(2.0 * t) + 0.276 * mid;
-    var braidPoint: vec2f = p - vec2f(0.127 * sin(3.0 * t + 3.8 * min(p.y, 0.31)), 0.103 * cos(3.0 * t));
-    var q: vec2f = vec2f(abs(braidPoint.x), braidPoint.y);
-    var wind: f32 = smoothstep(-0.42, 0.169, q.y);
-    var braid: f32 = 0.34 * sin(7.6 * q.y - 4.0 * t);
-    var neckY: f32 = min(q.y, 0.31);
-    var axis: f32 = mix(braid, 0.702 - 0.26 * neckY + (0.219 + mid * 0.116) * sin(3.0 * neckY + 3.0 * t + beat), wind);
-    var taper: f32 = smoothstep(-1.01, -0.31, q.y);
-    var v: vec2f = vec2f(q.x - abs(axis), q.y - 0.423);
-    var hood: f32 = 0.093 * taper + (0.174 + 0.51 * breath) * bell(v.y * 4.4);
-    var shell: f32 = max(abs(v.x) - hood, max(-0.887 - q.y, v.y - 0.338 + 0.83 * abs(v.x)));
-    var a: f32 = angleOf(v);
-    var r: f32 = length(v);
-    var texturePhase: f32 = 4.0 * a - 6.0 * r + 0.9 * sin(6.0 * a + t);
-    var lace: f32 = cell(4.0 * r + 0.36 * cos(texturePhase) + 0.21 * sin(t));
-    var lit: f32 = pulse(9.0 * a + t + 3.0 * r);
-    var skin: vec3f = pigment(0.09 * cos(texturePhase)) * (0.26 + 0.52 * lit);
-    skin += neon(lace, 0.028 + treble * 0.041, 0.17 + 0.16 * lit) * (0.26 + 0.53 * lit);
-    col *= smoothstep(-0.013, 0.0, shell);
-    col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
-    col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
-    var inside: f32 = 1.0 - smoothstep(-0.033, 0.0, shell);
-    var scales: f32 = cell(13.0 * v.y + 0.17 * cos(48.0 * v.x) - 2.0 * t / TAU);
-    var across: f32 = v.x / max(0.033, hood);
-    var plates: f32 = cell(3.13 * across + 0.47 * cos(39.07 * q.y - t));
-    var bevel: f32 = bell(9.7 * (abs(plates) + 0.53 * abs(scales) - 0.441));
-    var emerald: f32 = relief(vec2f(5.41 * across, 38.1 * q.y));
-    col += inside * (bronze * bevel * (0.076 + 0.73 * emerald) + indigo * (0.33 + 0.73 * treble) * bell(5.11 * (across - 0.48)));
-    var mane: f32 = smoothstep(0.21, 0.37, q.y) * (1.0 - smoothstep(0.48, 0.73, q.y));
-    var feather: f32 = abs(v.x) - hood + 0.063 - 0.131 * mane * pulse(69.0 * q.y - 5.0 * t);
-    col += neon(feather, 0.009, 0.63) * mane;
-    col += neon(scales, 0.044, 0.263) * inside * 0.53;
-    var scute: f32 = smoothstep(0.06, 0.24, abs(across));
-    var emeraldGleam: f32 = ridge(cos(4.31 * across - 2.0 * t + 1.07 * emerald));
-    col *= 1.0 - inside * (0.48 - 0.26 * emeraldGleam);
-    col += inside * (bronze * bell(17.1 * (abs(across) - 0.78)) + pigment(0.114) * scute * emeraldGleam);
-    // Shade each ribbon on its own continuous coordinate. Change which one
-    // passes in front while they are apart, before the next overlap.
-    var front: f32 = smoothstep(-0.62, 0.62, cos(7.6 * q.y - 4.0 * t));
-    var crossing: f32 = (1.0 - smoothstep(-0.402, -0.066, q.y)) * smoothstep(-0.98, -0.644, q.y);
-    var right: f32 = braidPoint.x - axis;
-    var left: f32 = braidPoint.x + axis;
-    var rightCover: f32 = 1.0 - smoothstep(hood, hood + 0.034, abs(right));
-    var leftCover: f32 = 1.0 - smoothstep(hood, hood + 0.034, abs(left));
-    var width: f32 = max(0.006, hood);
-    var rightSkin: vec3f = enamel(right, width, 0.144, t + 9.0 * q.y);
-    var leftSkin: vec3f = enamel(left, width, 0.144, t + 9.0 * q.y);
-    var nearSkin: vec3f = mix(leftSkin * leftCover, rightSkin * rightCover, front);
-    col = col * (1.0 - crossing * mix(leftCover, rightCover, front)) + crossing * nearSkin;
-    var lens: vec2f = v - vec2f(0.054 * cos(3.0 * t), 0.093);
-    var iris: f32 = length(lens) * 1.11;
-    var spoke: f32 = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));
-    var pupil: f32 = 0.033 + 0.029 * bass;
-    col *= smoothstep(0.095, 0.122, iris);
-    col += neon(iris - 0.112, 0.007, 0.42) + neon(iris - pupil, 0.004 + 0.004 * treble, 0.21);
-    col += pigment(0.37) * (0.21 + 1.1 * spoke) * smoothstep(pupil, pupil + 0.006, iris) * (1.0 - smoothstep(0.086, 0.1, iris));
-    col += vec3f(0.91, 0.93, 0.98) * bell(99.0 * length(lens - vec2f(0.016, 0.033)));
-
-    var slit: f32 = length(lens * vec2f(1.671, 0.61));
-    col *= smoothstep(0.027, 0.044, slit);
-    col += vec3f(1.71 * bell(97.1 * length(lens - vec2f(0.021, 0.031))));
-    var fork: f32 = abs(v.x - 0.021 * cos(9.0 * t)) - 0.29 * (v.y - 0.31);
-    col += neon(fork, 0.006, 0.72) * smoothstep(0.312, 0.361, v.y) * (1.0 - smoothstep(0.412, 0.47, v.y)) * pulse(9.0 * t);
-
+    // Opposite phases turn the two spines through the same opening.
+    var rd: vec3f = normalize(vec3f(p,3.12));
+    var key: vec3f = normalize(vec3f(-0.48+0.44*cos(2.0*t),0.75,-0.42));
+    var nearT: f32 = 90.0;
+    for (var j: i32 = 0; j < 2; j++) {
+        var side: f32 = 1.0-2.0*f32(j);
+        var cycle: f32 = 3.0*t+side*0.73;
+        var neck: vec3f = vec3f(0.0,-1.42,3.27);
+        var last: vec3f = neck;
+        var tint: f32 = 0.053*side;
+        for (var k: i32 = 0; k < 16; k++) {
+            var f: f32 = f32(k+1)/16.0;
+            var a: f32 = 12.1*f-4.0*t;
+            var spread: f32 = smoothstep(0.53,0.94,f);
+            var lateral: f32 = mix(0.347*sin(a),0.61+(0.206+mid*0.156)*sin(cycle+2.7*f),spread);
+            var deep: f32 = mix(0.46*cos(a),0.59*cos(2.0*t+0.91*f),spread);
+            last = neck;
+            neck = vec3f(side*lateral+0.16*sin(6.0*f+t),-1.42+1.86*f+0.097*f*sin(cycle),3.23+side*deep);
+            var girth: f32 = 0.059+f*0.068+0.024*bass;
+            var h: vec4f = spineHit(rd,last,neck,girth);
+            if (h.w<nearT) {
+                nearT = h.w;
+                var hit: vec3f = rd*h.w;
+                var longitude: f32 = atan2(h.x,h.z+0.00001);
+                var tileY: f32 = hit.y*17.0+0.18*cos(8.0*longitude);
+                var scales: f32 = bell(13.0*(abs(cell(tileY))+0.54*abs(cell(6.0*longitude/TAU))-0.411));
+                var charge: f32 = ridge(cos(hit.y*12.1-5.0*t+side));
+                var jade: vec3f = pigment(tint+0.051*sin(longitude))*0.46+bronze*scales*0.79;
+                col = glazeSurface(jade,h.xyz,rd,key,charge)*0.69+indigo*charge*(0.24+treble);
+            }
+        }
+        var rise: vec3f = normalize(vec3f(0.31*cos(cycle),1.0,-0.31));
+        var widthAxis: vec3f = normalize(cross(rise,vec3f(0.33*sin(cycle),0.0,1.0)));
+        var face: vec3f = cross(rise,widthAxis);
+        var radii: vec3f = vec3f(0.357,0.263+0.064*bass+0.038*cos(4.0*t),0.136);
+        var hood: vec4f = ovalHit(rd,neck,rise,widthAxis,radii);
+        if (hood.w<nearT) {
+            nearT = hood.w;
+            var n: vec3f = ovalNormal(hood.xyz,rise,widthAxis,radii);
+            var ribs: f32 = ridge(cos(45.0*hood.x+8.0*abs(hood.y)));
+            var lace: f32 = bell(22.0*(abs(hood.y)+0.39*abs(hood.x)-0.74));
+            var skin: vec3f = pigment(tint)*(0.33+0.25*ribs)+bronze*(0.21+0.87*lace);
+            col = glazeSurface(skin,n,rd,key,ribs);
+            col += indigo*bell(91.0*(abs(hood.y)-0.676))*treble;
+        }
+        var skull: vec3f = neck+rise*0.096+face*0.128;
+        var size: vec3f = vec3f(0.192,0.148,0.137);
+        var head: vec4f = ovalHit(rd,skull,rise,widthAxis,size);
+        if (head.w<nearT) {
+            nearT = head.w;
+            var n: vec3f = ovalNormal(head.xyz,rise,widthAxis,size);
+            var gem: f32 = ridge(cos(16.0*head.x+3.0*cos(9.0*head.y)));
+            // Slender recesses in the scales catch light along one lip.
+            var lateral: f32 = abs(head.y)-0.548;
+            var furrow: f32 = head.x-0.193-0.46*lateral+0.62*lateral*lateral;
+            var bevel: f32 = abs(furrow)+0.39*abs(lateral);
+            var hollow: f32 = (1.0-smoothstep(0.066,0.164,bevel))*smoothstep(0.17,0.46,head.z);
+            var slope: vec3f = rise*(1.0-0.28*abs(lateral))-widthAxis*sign(head.y)*(0.46-1.24*lateral);
+            var facet: vec3f = normalize(n-0.62*hollow*clamp(furrow*19.0,-1.0,1.0)*slope);
+            var ripple: f32 = ridge(cos(34.0*head.x-4.0*cos(9.0*head.y)));
+            var scales: vec3f = pigment(tint-0.08)*(0.38+0.34*gem+0.17*ripple);
+            col = glazeSurface(scales,facet,rd,key,gem)*(1.0-0.86*hollow);
+            var incision: f32 = bell(44.0*(furrow+0.011))*bell(6.4*lateral);
+            var iridescence: f32 = 0.26+0.51*ridge(cos(7.0*lateral-2.0*t+side));
+            col += (pigment(tint+0.038)+vec3f(0.17))*incision*hollow*(0.67+iridescence+0.42*treble);
+            col += bronze*bell(42.0*(bevel-0.112))*hollow*(0.08+0.18*gem);
+        }
+    }
     // Carry linear light and coverage separately until the final resolve.
+    col *= 0.86 + 0.26 * glow;
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

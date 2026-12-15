@@ -98,7 +98,11 @@ void main() {
         float hinge = cos(0.5 * TAU * (7.0 * z + advance));
         float turn = 0.44 * sin(2.0 * t + 4.0 * z) + (0.63 + 0.6 * mid) * z;
         vec2 stair = vec2(0.33 * sin(3.0 * t - 8.0 * z), 0.19 * cos(2.0 * t + 7.0 * z));
-        vec2 q = rot(eye, turn) * exp(4.52 * z - 1.51) - stair;
+        vec2 view = rot(eye,turn);
+        vec2 tilt = vec2(0.36 * sin(1.03 + t + z * 5.4),0.17 * cos(2.0 * t - z * 4.8));
+        float denom = max(0.48,1.0 + dot(tilt,view));
+        vec2 q = view * exp(4.52 * z - 1.51) / denom - stair;
+        vec2 rear = q + (view + tilt) * 0.246 / denom;
         float rise = 0.5 + 0.5 * sin(3.0 * t - 12.0 * z);
         vec2 size = vec2(1.02 + 0.118 * hinge, 0.618 + 0.095 * rise + 0.096 * bass);
         float d = box(q, size) - 0.021;
@@ -108,7 +112,18 @@ void main() {
         float band = 1.0 - smoothstep(0.044, 0.066, abs(d));
         vec3 frame = pigment(tint) * band * (0.31 + 0.52 * chase);
         frame += enamel(d + 0.046, 0.014, tint, lit);
-        float trail = box(q - 0.31 * stair, size) - 0.111;
+        float endD = box(rear,size) - 0.021;
+        float bound = max(min(d,endD) - 0.058,-max(d,endD) - 0.058);
+        float depth = clamp((abs(d) - 0.058) / max(abs(endD - d),0.00001),0.0,1.0);
+        vec2 hit = mix(q,rear,depth);
+        float alongRail = mix(hit.x,hit.y,step(abs(hit.y) - size.y,abs(hit.x) - size.x));
+        float flutes = bell(14.6 * cell(5.2 * alongRail));
+        float lampRail = bell(24.0 * (depth - 0.73));
+        float inside = 1.0 - smoothstep(-0.004,0.006,bound);
+        vec3 reveal = pigment(tint + 0.185) * (0.087 + 0.29 * flutes + 0.43 * chase) * (1.0 - depth * 0.73);
+        reveal += pigment(tint - 0.13) * lampRail * (0.89 + 1.61 * chase);
+        frame += reveal * inside * (1.0 - band);
+        float trail = endD - 0.071;
         frame += neon(trail, 0.009, tint + 0.24) * (0.23 + 0.47 * chase);
         frame += neon(d - 0.04, 0.006, 0.181) * (0.34 + chase);
         vec2 joint = rot(abs(q) - size, 0.48 * hinge * sin(3.0 * t + 6.0 * z));
@@ -126,7 +141,7 @@ void main() {
         frame += neon(cut, 0.005, tint - 0.137) * (0.17 + 0.32 * chase);
         float etching = ridge(cos(62.0 * q.y + 61.0 * q.x));
         frame += pigment(0.237) * etching * 0.35 * band;
-        float mask = 1.0 - smoothstep(0.063, 0.122, min(abs(d), clasp));
+        float mask = max(inside,1.0 - smoothstep(0.063, 0.122, min(abs(d), clasp)));
         col *= 1.0 - gate * mask * 0.975;
         col += gate * (1.19 - z) * frame;
         if (z < 0.76) {

@@ -4,7 +4,7 @@
     "name": "Double Horizon",
     "func": "vjDoubleHorizon",
     "namespace": "user",
-    "description": "A pair of standing waves pass through each other along a continuous ribbon. The midrange shifts their alignment.",
+    "description": "A continuous ribbon crosses itself above an icy inlet. Bass lifts the crests and mids tilt the ribbon.",
     "starter": true,
     "tags": [
         "audio",

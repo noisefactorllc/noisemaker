@@ -61,15 +61,28 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var carrier: f32 = eye.y - (0.016 + 0.059 * impulse + 0.018 * bass) * sin(21.0 * eye.x - 5.0 * t);
     col = pigment(0.126) * (0.013 + 0.34 * bell(6.0 * carrier));
     var mast: vec2f = eye - vec2f(0.37 * sin(2.0 * t), 0.0);
-    var orb: f32 = length(mast) - 0.159 - 0.052 * bass;
+    var radius: f32 = (0.163 + 0.052 * bass) * (1.0 + 0.218 * sin(t + 0.29));
+    var orb: f32 = length(mast) - radius;
+    var lens: vec2f = mast / radius;
+    var sag: f32 = sqrt(max(0.0,1.0 - dot(lens,lens)));
+    var normal: vec3f = vec3f(lens,sag);
+    var reflected: vec3f = 2.0 * normal * sag - vec3f(0.0,0.0,1.0);
+    var refracted: vec2f = eye - mast * (0.53 + 1.82 * sag);
+    var bent: f32 = refracted.y - (0.016 + 0.059 * impulse + 0.018 * bass) * sin(21.0 * refracted.x - 5.0 * t);
+    var caustic: f32 = bell(11.0 * (reflected.y - 0.22 * sin(6.0 * reflected.x - t * 3.0)));
+    var glint: f32 = ridge(dot(reflected,vec3f(-0.57,0.804,0.161)));
     col += (pigment(-0.096) + vec3f(0.39)) * bell(5.86 * orb) * (0.72 + impulse);
-    col *= smoothstep(-0.013, 0.0, orb);
-    col += neon(orb, 0.004, 0.377) * (0.32 + impulse);
+    var glass: vec3f = pigment(0.39 + 0.13 * sag) * (0.07 + 0.21 * sag + 0.8 * caustic + 0.47 * (1.0 - sag));
+    glass += (pigment(-0.124) + vec3f(0.48)) * (0.63 + impulse) * bell(88.0 * bent) + vec3f(3.2 * glint);
     col += neon(carrier, 0.004, -0.113) * (0.21 + 0.95 * impulse);
+    col = mix(glass,col,smoothstep(-0.005,0.004,orb));
+    col += neon(orb, 0.004, 0.377) * (0.32 + impulse);
     for (var i: i32 = 0; i < 8; i++) {
         var z: f32 = (7.0 - f32(i) + fract(-advance)) / 8.0;
         var gate: f32 = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.762, 1.0, z));
-        var q: vec2f = eye * exp(4.36 * z - 1.53) + vec2f(0.43 * cos(2.0 * t + 9.1 * z), 0.0);
+        var yaw: f32 = 0.271 * sin(t + z * 6.3);
+        var denom: f32 = max(0.41,1.0 + yaw * eye.x);
+        var q: vec2f = eye * exp(4.36 * z - 1.53) / denom + vec2f(0.43 * cos(2.0 * t + 9.1 * z), 0.0);
         var bank: f32 = smoothstep(-0.13, 0.13, q.y);
         var rollPhase: f32 = 3.0 * t + 9.7 * z;
         var x: f32 = q.x * (1.0 - 2.0 * bank);
@@ -99,7 +112,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var spire: f32 = d + 0.26 * ridge(cos(5.23 * floor(12.0 * x + 0.5) + 5.72 * z));
         var basalt: f32 = smoothstep(-0.06, 0.0, spire) * smoothstep(0.46, 0.65, 1.0 - abs(seam)) * bell(5.8 * d);
         col *= 1.0 - gate * 0.87 * basalt * span;
-        trace = trace * (0.49 + 0.28 * pulseWave) + pigment(tint) * basalt * bell(53.0 * (seam - 0.35));
+        var curve: f32 = sqrt(max(0.0,1.0 - 5.12 * seam * seam));
+        var cap: f32 = bell(63.0 * (spire + 0.029 * curve));
+        var hit: f32 = bell(8.0 * (seam - curve * 0.31 + yaw * 0.36));
+        trace = trace * (0.49 + 0.28 * pulseWave) + pigment(tint) * basalt * (hit * 1.16 + 0.15 * curve + 0.86 * cap);
         col += gate * (1.21 - z) * trace * span;
         if (z < 0.76) {
             // Keep the same glint on each passing layer when the stack recycles.

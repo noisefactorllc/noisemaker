@@ -53,6 +53,71 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+vec4 ovalHit(vec3 rayDir, vec3 center, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 up = cross(axis,flank);
+    vec3 o = -vec3(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    vec3 d = vec3(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    float inv = 1.0/dot(d,d);
+    float closeT = -dot(o,d)*inv;
+    vec3 foot = o+closeT*d;
+    float delta = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4(0.0,0.0,0.0,99.0);
+    }
+    float nearT = closeT-sqrt(delta*inv);
+    return vec4(o+d*nearT,nearT);
+}
+
+vec3 ovalNormal(vec3 localPos, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 v = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+vec3 glazeSurface(vec3 tint, vec3 n, vec3 rayDir, vec3 key, float grain) {
+    vec3 view = reflect(rayDir,n);
+    float rim = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    float lamp = ridge(max(dot(view,key),0.0));
+    float panel = bell(21.0*(view.y+0.29*view.x-0.43));
+    vec3 enamelLight = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3(1.4*lamp*lamp*lamp+0.181*panel);
+}
+
+// Intersect a tilted circular rail in its own moving frame.
+vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, float count) {
+    vec2 roll = rot(p, 0.41 * sin(t) + 0.15);
+    vec3 o = vec3(0.0,rot(vec2(0.0,3.8),tilt));
+    vec3 r = normalize(vec3(roll.x,rot(vec2(roll.y,-3.8),tilt)));
+    float depth = -o.z/min(-0.16,r.z);
+    vec3 hit = o+r*depth;
+    float width = 0.082+0.021*bass;
+    for (int i = 0; i < 3; i++) {
+        vec2 axis = hit.xy/max(length(hit.xy),0.00001);
+        depth = dot(vec3(axis*radius,0.0)-o,r);
+        hit = o+r*depth;
+    }
+    float a = atan(hit.y,hit.x+0.000001)+t;
+    float row = fract(count*a/TAU+0.5)-0.5;
+    float notch = smoothstep(0.34,0.44,abs(row));
+    width *= 1.08-0.49*notch;
+    float h = length(vec2(length(hit.xy)-radius,hit.z));
+    float offset = sqrt(max(0.0,width*width-h*h));
+    hit -= offset*r;
+    vec3 axis = vec3(hit.xy/max(length(hit.xy),0.00001),0.0);
+    vec3 n = (hit-axis*radius)/width;
+    float az = atan(hit.y,hit.x+0.000001)+t;
+    float u = fract(count*az/TAU+0.5)-0.5;
+    float crown = 1.0-smoothstep(0.28,0.37,abs(u));
+    float spiral = atan(n.z,dot(n,axis)+0.00001);
+    float inlay = bell(10.0*sin(spiral*5.0+az*count));
+    float lit = max(0.0,dot(n,normalize(vec3(-0.62,0.86,0.61))));
+    float spec = ridge(clamp(dot(n,normalize(vec3(0.24,0.44,0.88))),0.0,1.0));
+    vec3 alloy = pigment(tint)*(0.13+0.82*lit+0.79*inlay)*(0.21+0.79*crown);
+    alloy += (vec3(0.49)+pigment(tint+0.09))*(spec*spec+0.91*bell(24.0*u)*crown);
+    float mask = 1.0-smoothstep(-0.005,0.005,h-width);
+    return mix(base,alloy*(0.57+0.41*cos(az*3.0+t)),mask)+pigment(tint)*0.36*bell(22.0*(h-width));
+}
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -70,24 +135,10 @@ void main() {
     float caustic = sin(4.1 * flow.x) + cos(4.3 * flow.y) + 0.48 * sin(flow.x * 8.0 - t);
     col = pigment(0.177) * (0.14 + 0.39 * bell(5.1 * caustic));
     col += pigment(0.039) * (0.11 + 0.17 * pulse(5.4 * flow.y + t));
-    // A tilted astrolabe is visible through the liquid. The two rings counterturn.
-    vec2 dial = rot(p, 0.21 * sin(2.0 * t)) * vec2(0.757, 1.154 + 0.112 * sin(3.0 * t));
-    float a = angleOf(dial);
-    float dialRadius = length(dial);
-    float dialPhase = a / TAU - t / TAU;
-    float bronze = 0.31 + 0.69 * pulse(4.0 * a + 2.0 * t);
-    float caseD = abs(dialRadius - 0.852) - 0.078;
-    float tickLength = 0.021 + 0.036 * ridge(cos(12.0 * a - 12.0 * t));
-    float indexMark = max(abs(cell(60.0 * dialPhase)) * 0.088 - 0.003, abs(dialRadius - 0.862) - tickLength);
-    float cap = length(vec2(dialRadius - 0.693, cell((a + t) * 12.0 / TAU) * 0.418));
-    vec3 brass = pigment(0.652) + vec3(0.12, 0.064, 0.031);
-    vec3 casing = brass * (0.17 + bronze * 0.58) * (0.51 + 0.49 * pulse(71.0 * dialRadius + t));
-    col = mix(casing, col, smoothstep(-0.006, 0.004, caseD));
-    col += neon(caseD, 0.004, 0.683) * 0.51 + neon(indexMark, 0.004, 0.71) * bronze;
-    col += brass * bell(cap * 27.0) * (0.38 + 0.86 * bronze);
-    col += neon(cap - 0.031, 0.004, 0.604) * (0.25 + 0.38 * bronze);
-    float spoke = max(abs(cell(12.0 * dialPhase)) * dialRadius, abs(dialRadius - 0.505) - 0.239);
-    col += neon(spoke, 0.008, 0.66) * 0.21;
+    vec3 brass = pigment(0.65)+vec3(0.22,0.088,0.03);
+    vec2 dial = p+0.54*v*ripple;
+    col = gimbal(col,dial,t,0.71+0.25*cos(3.0*t),1.13,0.65,60.0);
+    col = gimbal(col,rot(dial,-0.72),-t,-0.43+0.4*cos(2.0*t),0.65,0.71,12.0);
     for (int i = 0; i < 2; i++) {
         float side = 1.0 - 2.0 * float(i);
         vec2 q = flow - vec2(side * (0.49 + 0.167 * sin(2.0 * t)), 0.071 * side * cos(3.0 * t));
@@ -107,16 +158,18 @@ void main() {
         col += neon(r - 0.687, 0.004, 0.694) * (0.26 + 0.27 * treble);
     }
     col += pigment(0.091) * ridge(cos(wave)) * bell(2.3 * distanceToBob) * 0.69;
-    vec2 trail = vec2(0.57 * cos(3.0 * t - 0.259), 0.13 * cos(6.0 * t - 0.518));
-    float beadTrail = length(eye - trail);
-    col += neon(beadTrail - 0.076, 0.004, 0.638) * 0.41;
-    col += brass * 0.36 * bell(22.0 * distanceToBob);
-    float unit = distanceToBob / (0.102 + 0.019 * bass);
-    float glint = bell(49.0 * length(v - vec2(-0.031, 0.033)));
-    vec3 bead = pigment(0.662) * (0.39 + 0.87 * bell(1.84 * unit)) + vec3(glint * 1.89);
-    col = mix(bead, col, smoothstep(0.944, 1.046, unit));
-    col += neon(unit - 1.0, 0.037, 0.695) * 0.66;
-
+    vec3 rd = normalize(vec3(eye,3.0));
+    vec3 key = normalize(vec3(-0.43,0.51,-0.49));
+    vec3 axis = vec3(cos(3.0*t),0.0,sin(3.0*t));
+    vec3 flank = vec3(0.0,1.0,0.0);
+    vec3 extent = vec3(0.157,0.149+0.026*bass,0.165);
+    vec4 bead = ovalHit(rd,vec3(bob,3.0)*(0.94+0.16*sin(3.0*t)),axis,flank,extent);
+    col += brass*0.54*bell(15.0*(distanceToBob-0.142));
+    if (bead.w<90.0) {
+        vec3 n = ovalNormal(bead.xyz,axis,flank,extent);
+        float fluting = bell(9.0*sin(7.0*bead.x+4.0*bead.z));
+        col = glazeSurface(brass,n,rd,key,fluting)+pigment(0.07)*fluting*(0.86+treble);
+    }
     // Flecks in the foreground drift at a different speed from the surface.
     for (int j = 0; j < 3; j++) {
         float depth = 1.0 + float(j);

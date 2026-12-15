@@ -65,30 +65,44 @@ float seedAt(vec2 id) {
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-// A broken skyline, recessed floors and scattered windows.
+// Intersect three rows of box towers. Each street has its own facade depth.
 vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float size) {
     vec3 scene = sky;
+    float truck = 0.187 * sin(t) + 0.041 * cos(2.0 * t);
     for (int k = 0; k < 3; k++) {
-        float depth = float(k);
-        float x = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        float id = floor(x);
-        float r = seedAt(vec2(id, depth + 37.0));
-        float q = seedAt(vec2(id, depth + 65.0));
-        float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        float y = view.y + 0.135 * depth + 0.028 * q;
-        float u = fract(x) - 0.5;
-        float edge = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        float tower = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        float shape = min(edge, tower);
-        vec2 cells = vec2(x * 5.0, y * (33.0 - 6.0 * depth));
-        vec2 slot = abs(fract(cells) - vec2(0.5));
-        float windows = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        float sideLit = smoothstep(0.08, 0.113, u);
-        vec3 stone = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        float beacon = bell(73.0 * length(vec2((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+        float row = float(k);
+        float depth = 1.0 - 0.269 * row;
+        float scale = columns * depth / (1.0 + row * 0.37);
+        float longitude = (view.x * depth + truck) * scale + 17.2 * row;
+        float id = floor(longitude);
+        float u = longitude - id - 0.5;
+        float r = seedAt(vec2(id, row + 37.0));
+        float q = seedAt(vec2(id, row + 65.0));
+        float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs((id + 0.5 - 17.2 * row) / scale)));
+        float slope = view.x * 0.76;
+        float side = 0.254 + 0.076 * q;
+        float reach = (0.088 + 0.051 * q) / (1.0 + abs(slope));
+        float depthIn = clamp((abs(u) - side) / max(0.003, -slope * sign(u)), 0.0, reach);
+        float hitX = u + slope * depthIn;
+        float hitY = (view.y + 0.481) * (depth + 0.76 * depthIn / scale) - 0.481 + 0.04 * q;
+        float edge = max(hitY - h, (abs(hitX) - side) / scale);
+        float roof = max(hitY - h - 0.046 - 0.034 * q, (abs(hitX) - side * 0.61) / scale);
+        float mast = max(hitY - h - 0.131 * r, (abs(hitX + 0.047) - 0.039) / scale);
+        float wall = min(edge, min(roof, mast));
+        float facing = step(side, abs(u)) * step(0.0, -u * slope);
+        float faceU = mix(hitX, depthIn * 2.9, facing);
+        vec2 cells = vec2(faceU * 5.6 + id * 7.0, hitY * 26.0);
+        vec2 slots = abs(fract(cells) - vec2(0.5));
+        float lit = smoothstep(0.43, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.171, 0.44, max(slots.x, slots.y)));
+        vec3 normal = vec3(sign(u) * facing, 0.0, facing - 1.0);
+        float rake = max(0.0, dot(normal, normalize(vec3(0.81, 0.261, -0.27))));
+        vec3 stone = pigment(tint - 0.11) * (0.061 + 0.56 * rake * q + 0.13 * bell(11.0 * (abs(hitX) - side))) * (1.0 - 0.27 * row);
+        stone += pigment(tint + 0.096) * (0.39 + 0.81 * r) * lit;
+        float cover = 1.0 - smoothstep(-0.0027, 0.0027, wall);
+        float flank = smoothstep(0.0, 0.026, reach - depthIn) * step(0.0, -u * slope);
+        cover = max(cover, flank * (1.0 - smoothstep(-0.0027, 0.0027, hitY - h)));
+        scene = mix(scene, stone + sky * (0.32 - 0.134 * row), cover);
+        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + treble);
     }
     return scene;
 }
@@ -222,9 +236,20 @@ void main() {
         col = mix(haze, col * 0.72, coverage);
     }
 
-    vec2 buttress = abs(vista + vec2(0.141 * cos(t), 0.0));
-    float girder = abs(buttress.x + 0.27 * vista.y - 1.571) - 0.074;
+    float truck = 0.211 * cos(t);
+    float railX = abs(vista.x + truck);
+    float slope = railX + 0.27 * vista.y;
+    float gap = 1.571 - slope;
+    float entryZ = clamp((gap - 0.074) / max(0.12, slope), 0.0, 0.104);
+    float sideY = vista.y * (1.0 + entryZ);
+    float sideD = max(gap - 0.074 - 0.104 * slope, -gap - 0.074);
+    float girder = abs(gap) - 0.074;
     float strut = max(girder, abs(fract(4.2 * vista.y) - 0.5) - 0.47);
+    float rail = bell(139.0 * (entryZ - 0.083)) + bell(131.0 * (entryZ - 0.01));
+    float flange = abs(fract(4.2 * sideY) - 0.5);
+    vec3 oxidized = pigment(-0.123) * (0.057 + 0.16 * rail + 0.085 * flange);
+    oxidized += pigment(0.089) * (0.14 + 1.12 * ridge(cos(sideY * 7.9 + 3.0 * t))) * bell(108.0 * (entryZ - 0.041));
+    col = mix(col, oxidized, 1.0 - smoothstep(-0.003,0.004,sideD));
     float rivet = bell(115.0 * length(vec2(girder + 0.031, 0.237 * (fract(4.2 * vista.y) - 0.5))));
     float guide = bell(174.0 * (girder + 0.017));
     vec3 iron = pigment(-0.133) * (0.026 + 0.43 * bell(112.0 * strut));

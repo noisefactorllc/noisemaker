@@ -4,7 +4,7 @@
     "name": "Rain Gate",
     "func": "vjRainGate",
     "namespace": "user",
-    "description": "A suspended gateway drips thin streams of blue glass into a rippling lake.",
+    "description": "Rain falls through a succession of ribbed glass portals. Bass sends ripples through the reflected arches and treble brightens the drops.",
     "starter": true,
     "tags": [
         "audio",

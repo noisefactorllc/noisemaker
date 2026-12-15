@@ -14,26 +14,22 @@ out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
-float angleOf(vec2 v) {
-    return atan(v.y, v.x + 0.000001);
-}
-
-float cell(float x) {
-    return fract(x + 0.5) - 0.5;
+vec2 rot(vec2 v, float a) {
+    return cos(a) * v + sin(a) * vec2(-v.y, v.x);
 }
 
 float bell(float x) {
     return 1.0 / (1.0 + x * x);
 }
 
-float pulse(float t) {
-    return 0.5 + 0.5 * cos(t);
+float cell(float x) {
+    return fract(x + 0.5) - 0.5;
 }
 
-float ridge(float x) {
-    float v = max(0.0, x);
-    float v2 = v * v;
-    return v2 * v2 * v2;
+float crest(float x) {
+    float u = clamp(x, 0.0, 1.0);
+    float q = u * u * u;
+    return q * q;
 }
 
 vec3 pigment(float tint) {
@@ -41,95 +37,120 @@ vec3 pigment(float tint) {
     return dye * dye + vec3(0.016, 0.008, 0.028);
 }
 
-// Pixel footprint controls the core. The wider optical halo stays in field units.
-vec3 neon(float d, float width, float tint) {
-    float span = max(width, 0.55 * fwidth(d));
-    float core = bell(d / span) * (width / span);
-    float halo = bell(d / (span + 4.0 * width)) * (width / span);
-    return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
+// Continuous caustics in world space keep the reflected pattern attached.
+float cascade(vec3 point, float t) {
+    vec3 q = point;
+    float f = 0.0;
+    float a = 0.58;
+    for (int i = 0; i < 4; i++) {
+        q = q.yzx * 1.73 + sin(q.zxy + t) * 0.91 + vec3(0.81, 1.39, 2.62);
+        f += a * dot(sin(q), cos(q.yzx)) * 0.47;
+        a *= 0.56;
+    }
+    return f;
+}
+
+vec3 drift(vec3 d, float t, float tint) {
+    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    float a = cascade(v, t);
+    float b = cascade(v * 1.86 + a, -t);
+    float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
+    vec3 light = pigment(tint + 0.18 * b) * (0.17 + 0.14 * a + 0.48 * dust);
+    light += pigment(tint + 0.41 + 0.13 * a) * (0.21 + 0.55 * dust) * (0.34 + b * b);
+    for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        vec2 grid = d.xy * (31.0 + 46.0 * k) + vec2(sin(k + t), cos(t - k)) * (1.21 + k * 0.81);
+        vec2 id = floor(grid);
+        float seed = fract(dot(id, vec2(0.43521, 0.7813)) + 0.076 * k);
+        vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
+        vec2 q = fract(grid) - off;
+        float sparkle = crest(cos(41.0 * seed - t));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+    }
+    return light;
+}
+
+vec2 vault(vec3 pos, float t) {
+    // Every rim and stud lies outside the inscribed cylinder.
+    float clearance = 1.173 - length(pos.xy);
+    if (clearance > 0.41) { return vec2(clearance, clearance + 0.19); }
+    float k = floor(pos.z / 1.57 + 0.5);
+    float z = pos.z - k * 1.57;
+    vec2 q = rot(pos.xy, 0.174 * sin(0.57 * k - t + mid));
+    float a = atan(q.y, q.x + 0.00001);
+    float radius = length(q);
+    float profile = 2.039 + 0.393 * sin(3.0 * a - t) + 0.13 * cos(8.0 * a + t);
+    float contour = radius - profile;
+    float race = abs(contour) - 0.132 - 0.064 * bass;
+    float hoop = min(max(race, abs(z) - 0.156), length(vec2(race, abs(z) - 0.151)) - 0.036);
+    float lip = length(vec2(contour + 0.294, z + 0.133)) - 0.042;
+    float joint = TAU * cell(a * 12.0 / TAU) / 12.0;
+    float stud = length(vec3(radius * sin(joint), contour + 0.198, z)) - 0.133;
+    float post = length(vec2(joint * radius, contour - 0.27)) - 0.061;
+    post = max(post, abs(z) - 1.57 * 0.427);
+    float surface = min(min(hoop, lip), min(stud, post));
+    float safe = 1.57 * 0.573 - abs(z);
+    vec2 nearby = vec2(min(surface, safe), min(lip, stud));
+    return mix(nearby, vec2(clearance, clearance + 0.19), smoothstep(0.11, 0.41, clearance));
 }
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 col = vec3(0.0);
-
-    // A glossy pool folds the lower part of the nave into a rippled reflection.
-    vec2 eye = p - vec2(0.23 * sin(2.0 * t), 0.09 * cos(3.0 * t) - 0.11);
-    float water = smoothstep(0.038, 0.19, -eye.y);
-    float depthWater = 1.0 / (0.16 + abs(eye.y));
-    float wave = sin(6.8 * eye.x + 22.0 * depthWater - 4.0 * t) + 0.46 * cos(7.2 * eye.x - 11.0 * depthWater + 3.0 * t);
-    vec2 mirror = vec2(eye.x + 0.038 * water * wave, abs(eye.y) + 0.014 * wave * water);
-    float center = bell(8.0 * eye.x) * bell(3.9 * eye.y);
-    col = pigment(-0.167) * (0.043 + 0.63 * center);
-    col += (pigment(0.391) + vec3(0.39)) * 0.97 * bell(29.0 * eye.x) * bell(5.4 * eye.y);
-    // Chandelier and rosette at the end of the nave, mirrored below its waterline.
-    vec2 window = mirror - vec2(0.0, 0.33 + 0.045 * sin(2.0 * t));
-    float a = angleOf(window);
-    float radius = length(window);
-    float rose = 0.21 + 0.033 * cos(12.0 * a + 2.0 * t);
-    float panes = pulse(12.0 * a + 2.0 * t);
-    float glass = 1.0 - smoothstep(0.222, 0.239, radius);
-    vec3 pane = pigment(0.312 + 0.196 * panes) * (0.19 + 0.36 * pulse(31.0 * radius + t));
-    col = mix(col, pane, glass);
-    col += neon(radius - rose, 0.004, 0.358) * 0.63;
-    col += neon(radius - 0.114 - 0.052 * cos(6.0 * a - t), 0.005, -0.134) * 0.67;
-    col += pigment(0.363) * 0.68 * bell(12.0 * radius);
-    float advance = (9.0 * t + 0.8 * sin(3.0 * t)) / TAU;
-    for (int i = 0; i < 7; i++) {
-        float z = (6.0 - float(i) + fract(-advance)) / 7.0;
-        float gate = smoothstep(0.0, 0.18, z) * (1.0 - smoothstep(0.75, 1.0, z));
-        vec2 q = mirror * exp(3.96 * z - 1.294);
-        float curve = 2.0 * t + 6.4 * z;
-        float x = abs(q.x + 0.19 * sin(curve) + 0.082 * mid * sin(4.7 * q.y - curve));
-        float tide = 0.073 * cos(q.y * 7.2 - 3.0 * t + 9.0 * z);
-        float bend = (0.101 + 0.059 * bass) * sin(4.19 * q.y - curve) + tide;
-        float arch = length(vec2(x + 0.16 + bend, max(0.0, q.y - 0.377))) - 0.914;
-        float beam = abs(arch) - 0.111 - 0.029 * cos(6.69 * q.y + curve);
-        float rib = cell(6.0 * arch + 0.164 * sin(5.0 * q.y - 2.0 * t));
-        float film = 13.0 * arch + 1.66 * sin(4.0 * q.y + curve) + 0.43 * cos(9.42 * x - 2.0 * t);
-        float tint = 0.191 * sin(film + t) + 0.043 * z;
-        float sheen = bell(3.26 * sin(film + 0.42));
-        float spark = ridge(cos(6.1 * q.y + 11.0 * z - 4.0 * t));
-        vec3 oil = pigment(tint) * (0.136 + 0.71 * sheen + 0.46 * spark);
-        oil += pigment(-0.239) * (0.22 + 0.43 * spark) * bell(11.0 * rib);
-        oil += vec3(0.83, 0.79, 0.91) * (0.53 + 0.54 * treble) * sheen * spark;
-        // Paired flutes and suspended lamps mark each arch.
-        float flute = bell(7.7 * sin(69.0 * arch + 0.45 * film));
-        oil += pigment(-0.182) * (0.29 + 0.43 * spark) * flute;
-        vec2 candle = vec2(x - 0.573 - bend * 0.25, q.y - 0.517 - 0.048 * cos(curve));
-        float chain = max(abs(candle.x), abs(candle.y - 0.163) - 0.155);
-        float flame = length(candle * vec2(1.48, 0.84));
-        vec3 lights = neon(chain, 0.003, 0.359) * 0.39;
-        lights += neon(flame - 0.057, 0.004, 0.403) * 0.69;
-        lights += (pigment(0.385) + vec3(0.416)) * (0.93 + 0.64 * spark) * bell(29.0 * flame);
-        col += gate * lights * (1.0 - z);
-        float cover = gate * (1.0 - smoothstep(-0.015, 0.012, beam));
-        col = mix(col, oil * (1.02 - z), cover);
-        col += gate * neon(beam, 0.006, tint - 0.1) * (0.31 + 0.25 * spark);
-        col += gate * neon(arch + 0.208, 0.005, 0.349) * (0.17 + 0.14 * pulse(film));
+    vec3 ro = vec3(0.74 * sin(t), 0.23 * cos(t), -0.71 + 0.68 * cos(t));
+    vec3 rd = normalize(vec3(rot(p, 0.138 * sin(t)), 1.31));
+    float pool = 0.0;
+    float water = (ro.y + 0.76) / max(0.00001, -rd.y);
+    float z = 0.026;
+    float mist = 0.0;
+    float light = 0.0;
+    vec2 s = vec2(1.0);
+    float width = 0.001;
+    for (int i = 0; i < 60; i++) {
+        vec3 pos = ro + rd * z;
+        s = vault(pos, t);
+        width = max(0.00092, 0.57 * z / (resolution.y * zoom));
+        if (s.x < width || z > 23.0) { break; }
+        mist += bell(13.0 * s.x) * s.x;
+        light += bell(23.0 * s.y) * s.x;
+        float advance = max(0.0007, s.x * 0.51);
+        // Walk the direct ray before reflecting. An arch in front of
+        // the water must win even on rays aimed below the horizon.
+        if (pool == 0.0 && z + advance >= water) {
+            vec3 impact = ro + water * rd;
+            vec2 q = impact.xz;
+            float ripple = sin(q.x * 8.0 + 11.0 * q.y - 5.0 * t) + 0.51 * cos(35.0 * q.y + 2.0 * t);
+            float rise = max(0.001, -rd.y + (0.052 + 0.08 * bass) * ripple);
+            rd = normalize(vec3(rd.x + 0.052 * ripple, rise, rd.z));
+            ro = impact - water * rd;
+            pool = 1.0;
+            z = water;
+        } else {
+            z += advance;
+        }
     }
-    col *= 1.0 - water * (0.51 - 0.13 * wave);
-    col += pigment(-0.173) * 0.27 * water * ridge(cos(wave * 1.89)) * bell(2.69 * eye.x);
-
-    // Flecks in the foreground drift at a different speed from the surface.
-    for (int j = 0; j < 3; j++) {
-        float depth = 1.0 + float(j);
-        vec2 stream = eye + vec2(0.16 * sin(t + depth), 0.25 * cos(2.0 * t + depth));
-        vec2 grid = stream * (3.17 * depth);
-        vec3 tile = vec3(floor(grid), depth);
-        vec3 seed = fract(tile * vec3(0.28, 0.51, 0.63) + vec3(0.28, 0.59, 0.13));
-        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3(3.43, 5.91, 11.7)));
-        vec2 fleck = fract(grid) - vec2(0.21) - 0.58 * seed.xy;
-        float size = 0.017 + 0.026 * seed.z;
-        float blur = 0.43 * length(fwidth(grid)) + 0.026 / depth;
-        float distanceToFleck = length(fleck * vec2(1.09, 0.61)) / (size + blur);
-        float dust = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
-        float twinkle = 0.18 + 0.82 * ridge(cos(3.0 * t + 17.0 * seed.x));
-        col += (pigment(-0.185) + vec3(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 1.29 * (1.0 - 0.74 * water);
+    vec3 col = drift(rd, t, 0.931) * 0.6 + pigment(0.931 + 0.18) * bell(10.0 * length(rd.xy));
+    if (z < 23.0 && s.x < width) {
+        vec3 pos = ro + rd * z;
+        float eps = max(0.001, width * 0.64);
+        vec2 e = vec2(eps, -eps);
+        vec3 raw = e.xyy * vault(pos + e.xyy, t).x + e.yyx * vault(pos + e.yyx, t).x
+            + e.yxy * vault(pos + e.yxy, t).x + e.xxx * vault(pos + e.xxx, t).x;
+        vec3 n = raw / max(length(raw), 0.0000001);
+        vec3 refl = reflect(rd, n);
+        float a = atan(pos.y, pos.x + 0.00001);
+        float rim = 1.0 - abs(dot(rd, n));
+        float etch = crest(cos(74.0 * a + 11.0 * sin(6.0 * a + 3.0 * pos.z) + 53.0 * pos.z));
+        float fire = crest(cos(5.0 * a - 3.0 * t + pos.z * 0.812));
+        float tint = 0.931 + 0.155 * sin(4.0 * a + t + 0.812 * pos.z);
+        float stamp = 1.0 - smoothstep(0.003, 0.021, s.y);
+        vec3 coat = 0.32 * drift(refl, t, tint);
+        coat += pigment(tint) * (0.19 + etch * 0.48 + 0.16 * n.y + 0.29 * rim);
+        coat += pigment(tint + 0.39) * (0.69 + fire + treble) * stamp;
+        coat += vec3(crest(rim) * 0.36 + crest(cos(5.0 * refl.x + 3.0 * refl.z - t)) * 0.59);
+        col = mix(col, coat, exp(-0.056 * z));
     }
-    col *= 0.37 + 0.72 * bell(0.58 * length(p));
-
-    // Carry linear light and coverage separately until the final resolve.
+    col += pigment(0.931 + 0.16) * mist * 0.163 + pigment(0.931 + 0.39) * light * (0.653 + glow);
+    col *= 1.0 - 0.48 * pool;
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

@@ -4,7 +4,7 @@
     "name": "Caustic Crown",
     "func": "vjCausticCrown",
     "namespace": "user",
-    "description": "A ring of inverted liquid cusps tips toward the crowd. Bass pulls the tips out of the plane.",
+    "description": "A gleaming crown turns above a flooded arcade. Bass raises its points and mids tilt the whole crown.",
     "starter": true,
     "tags": [
         "audio",

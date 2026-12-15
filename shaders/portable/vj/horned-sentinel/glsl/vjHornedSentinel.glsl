@@ -89,6 +89,36 @@ float relief(vec2 p) {
     return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
 }
 
+vec2 sculpture(vec3 pos, float t) {
+    vec3 q = vec3(abs(pos.x), pos.yz);
+    float beat = 0.37 * sin(3.0 * t) + bass;
+    vec3 v = q - vec3(0.0, 0.017, 0.0);
+    float shell = (length(v * vec3(1.29, 1.46, 1.71)) - 1.0) * 0.573;
+    float cheek = max(v.x + 0.37 * v.z - 0.747, -v.y + 0.72 * v.x - 0.708);
+    shell = max(shell, cheek);
+    vec2 orbit = rot(vec2(q.x - 0.311, q.y - 0.06), -0.37);
+    float socket = length(vec3(orbit.x, orbit.y * 1.53, q.z - 0.578)) - 0.251;
+    shell = max(shell, -0.681 * socket);
+    float eye = length(vec3(orbit.x, orbit.y * 1.29, q.z - 0.397)) - 0.143;
+    float brow = length(vec3(orbit.x, (orbit.y - 0.17) * 3.7, (q.z - 0.438) * 1.89)) - 0.276;
+    shell = min(shell, brow * 0.269);
+    float crest = max(abs(q.y + 0.03) - 0.59, length(vec2(q.x, q.z - 0.493 + 0.41 * q.y * q.y)) - 0.111);
+    shell = min(shell, 0.82 * crest);
+    float hinge = 0.178 * beat + 0.098 * sin(2.0 * t);
+    vec2 axis = rot(q.xy - vec2(0.58, 0.37), -hinge) - vec2(0.217, 0.549);
+    float arc = length(axis) - 0.531;
+    float radius = max(0.025, 0.159 - 0.137 * (axis.x + 0.173));
+    float horn = length(vec2(arc, q.z + 0.142 * axis.x)) - radius;
+    horn = max(horn, max(-axis.x - 0.361, axis.y - 0.122 - 0.083 * beat));
+    vec3 plate = q - vec3(0.638, -1.037 + 0.051 * beat, -0.196);
+    float mantle = (length(plate * vec3(1.12, 1.94, 1.53)) - 0.853) * 0.51;
+    float distanceToSkin = min(shell, mantle);
+    float part = 2.0 * step(mantle, shell);
+    if (horn < distanceToSkin) { part = 1.0; distanceToSkin = horn; }
+    if (eye < distanceToSkin) { part = 3.0; distanceToSkin = eye; }
+    return vec2(distanceToSkin, part);
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -115,109 +145,69 @@ void main() {
     vec3 vault = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
     vault += bronze * (0.17 * fume + 0.21 * beam) * (soot + patina * 0.39);
     col = (0.74 + 0.61 * patina) * col + vault * descent;
-    // Fluted basalt pillars and hammered gold across the receding halls.
-    for (int wall = 0; wall < 3; wall++) {
-        float plane = float(wall);
-        float run = 0.91 + plane * 0.33 + 0.089 * sin(t + plane);
-        float faceX = abs(p.x + 0.127 * cos(t + plane)) - run;
-        float slopeX = faceX - (0.09) * p.y * p.y;
-        float halfWidth = 0.083 + 0.036 * plane;
-        float surface = slopeX / halfWidth;
-        float level = p.y * (1.91 - plane * 0.239) + 0.622 * plane + 0.037 * cos(2.0 * t + plane);
-        float carving = relief(vec2(surface * 2.47, 16.09 * level));
-        float cut = abs(cell(level)) + 0.066 * abs(surface);
-        float escarpment = abs(surface) - 0.81 - 0.271 * bell(6.9 * cut) + 0.089 * carving;
-        float flute = ridge(cos(13.04 * surface + 0.547 * carving));
-        float low = 1.0 / (1.0 + 2.6 * plane);
-        vec3 stone = indigo * (0.053 + low * 0.13 + flute * 0.15) * (0.38 + carving);
-        stone += bronze * (0.26 + beam + 0.51 * low) * (0.35 * bell(13.7 * (surface + 0.77)) + 0.81 * bell(57.0 * (cut - 0.161))) * carving;
-        float crack = bell(26.1 * (carving - 0.69)) * (0.34 + 0.61 * flute);
-        stone += bronze * crack * (0.271 + 1.16 * beam) * bell(3.21 * surface);
-        col = mix(col, stone, (1.0 - smoothstep(-0.031, 0.047, escarpment)));
+    float yaw = 0.61 * sin(t) + 0.14 * sin(3.0 * t);
+    float pitch = 0.147 * cos(2.0 * t) - 0.049;
+    vec3 eye = vec3(0.0, 0.0, 3.27);
+    vec3 ray = normalize(vec3(p, -2.798));
+    eye = vec3(rot(eye.xz, yaw).x, eye.y, rot(eye.xz, yaw).y);
+    ray = vec3(rot(ray.xz, yaw).x, ray.y, rot(ray.xz, yaw).y);
+    eye = vec3(eye.x, rot(eye.yz, pitch));
+    ray = vec3(ray.x, rot(ray.yz, pitch));
+    float depth = 1.62;
+    float w = max(0.00073, 1.58 / (resolution.y * zoom));
+    float aura = 0.0;
+    vec2 result = vec2(1.0);
+    for (int i = 0; i < 61; i++) {
+        result = sculpture(eye + ray * depth, t);
+        if (depth > 4.87 || result.x < 0.59 * w) { break; }
+        float stride = 0.79 * result.x;
+        aura += bell(21.1 * result.x) * stride;
+        depth += stride;
     }
-    vec2 face = rot(p - vec2(0.103 * sin(2.0 * t), 0.062 * sin(3.0 * t)), 0.09 * sin(2.0 * t + 2.0));
-    face += vec2(0.137 * sin(2.0 * t) * face.y, 0.0);
-    vec2 q = vec2(abs(face.x), face.y);
-    // Articulated shoulder scales slide over the lower colonnade.
-    vec2 mantle = q - vec2(0.19, -0.119 + 0.044 * sin(3.0 * t));
-    float armour = length(mantle * vec2(0.72, 1.0));
-    float sweep = angleOf(vec2(-mantle.y, mantle.x));
-    float lamella = cell(4.21 * sweep + 0.61 * armour);
-    float tier = 4.81 * armour + 0.17 * sin(2.0 * t + sweep) + 0.29 * abs(lamella);
-    float lamina = cell(tier);
-    float guard = max(max(mantle.y + 0.116 + 0.22 * mantle.x, armour - 1.29), abs(sweep) - 1.03);
-    float lip = min(0.5 - abs(lamella), 0.5 - abs(lamina));
-    float polish = ridge(cos(6.43 * sweep + 1.27 * lamina - t));
-    vec3 armourColor = indigo * (0.054 + 0.53 * polish) * (0.261 + patina);
-    armourColor += bronze * (0.19 + 0.86 * polish) * (bell(18.1 * lip) + 1.23 * bell(13.07 * length(vec2(lamella, lamina + 0.29))));
-    col = mix(col, armourColor, 1.0 - smoothstep(-0.02, 0.013, guard));
-    col += bronze * bell(116.0 * guard) * (0.213 + 0.89 * polish);
-    float beat = 0.19 * cos(4.0 * t) + 0.29 * bass;
-    float hinge = 0.123 * sin(4.0 * t) + 0.103 * bass;
-    vec2 horn = rot(q - vec2(0.49, 0.35), -hinge) - vec2(0.38, 0.534);
-    float hook = length(horn * vec2(1.07, 1.0)) - 0.59;
-    float reach = smoothstep(-0.41, 0.55, horn.x);
-    float spread = 0.021 + 0.121 * (1.0 - reach);
-    float hornEdge = max(abs(hook) - spread, max(-0.409 - horn.x, horn.y + 0.113 + 0.44 * abs(hook)));
-    float rings = 39.0 * angleOf(horn) - 5.0 * t;
-    col *= smoothstep(-0.023, 0.0, hornEdge);
-    col += enamel(hornEdge, 0.009, 0.55, 11.0 * q.x - 4.0 * t);
-    col += pigment(0.56 + 0.043 * cos(rings)) * (0.18 + 0.97 * pulse(rings)) * (1.0 - smoothstep(-0.016, 0.0, hornEdge));
-    vec2 v = vec2(q.x - 0.37 - q.y * 0.25 - 0.32 * q.y * q.y, q.y + 0.09);
-    float shell = max(abs(v.x) + 0.39 * abs(v.y) - 0.444 - 0.09 * beat, abs(v.y) - 0.574 - beat * 0.14);
-    float inside = 1.0 - smoothstep(-0.021, 0.0, shell);
-    float cut = abs(v.x + 0.21 * sin(3.0 * v.y)) - 0.65 * abs(v.y);
-    float spec = ridge(cos(7.0 * cut + 4.0 * v.y - 3.0 * t));
-    vec3 lacquer = pigment(0.154 + 0.1 * sin(10.0 * cut + 2.0 * t)) * (0.12 + 0.75 * spec);
-    lacquer += pigment(0.59) * bell(18.0 * cell(cut * 4.6 + 0.18 * sin(7.0 * q.y - t))) * (0.12 + 0.62 * treble);
-    vec2 maskUV = v * vec2(0.76, 1.21);
-    float hammered = relief(maskUV * 26.73);
-    float cheek = q.x - 0.361 - 0.46 * v.y - 0.19 * sin(5.1 * v.y);
-    float inset = length(vec2(cheek, 0.75 * (v.y + 0.163))) + 0.06 * hammered;
-    float wire = cell(7.81 * inset + 0.215 * cos(16.0 * v.y - 2.0 * t));
-    lacquer *= 0.53 + hammered;
-    lacquer += bronze * (0.174 + 0.64 * spec) * bell(12.0 * wire);
-    lacquer += pigment(0.486) * (0.17 + 0.78 * hammered * hammered) * bell(23.0 * (inset - 0.211));
-    lacquer += bronze * smoothstep(0.53, 0.89, hammered) * bell(18.3 * (shell + 0.11));
-    float brow = abs(v.y - 0.231 - 0.39 * v.x) - 0.073 + 0.57 * v.x * v.x;
-    float cheekPlate = abs(v.y + 0.23 - 0.211 * v.x) - 0.057 + v.x * v.x * 0.31;
-    float reliefEdge = min(cheekPlate, brow);
-    lacquer *= 0.69 + 0.37 * smoothstep(-0.031, 0.092, reliefEdge);
-    lacquer += bronze * (bell(74.0 * reliefEdge) + 0.31 * bell(39.3 * (reliefEdge + 0.041))) * (0.29 + 1.19 * hammered);
-    lacquer += pigment(0.422) * bell(21.0 * (v.y + 0.131 - 0.45 * v.x)) * (0.36 + 0.39 * hammered);
-    col = mix(col, lacquer, inside);
-    col += enamel(shell, 0.021, 0.58, t + 9.0 * v.x);
-    col += enamel(segment(q, vec2(0.0, 0.185), vec2(0.0, -0.48)) - 0.052, 0.029, 0.59, 4.0 * t + 6.0 * q.y);
-    float featherY = -q.y - 0.393 - 0.036 * sin(4.0 * t + q.x * 8.3);
-    float featherX = q.x + 0.093 * featherY * sin(3.0 * t);
-    float tusk = max(abs(cell(featherX * 11.0)) - 0.398 + 1.06 * featherY, max(-featherY, featherY - 0.36 + 0.31 * featherX));
-    float frill = smoothstep(0.056, 0.129, featherX) * (1.0 - smoothstep(0.351, 0.47, featherX));
-    col += bronze * frill * (0.27 + ridge(cos(37.0 * featherY - 4.0 * t))) * (1.0 - smoothstep(0.0, 0.05, tusk));
-    float gem = length(vec2(q.x * 1.27, q.y - 0.347));
-    col *= smoothstep(0.052, 0.098, gem);
-    col += enamel(gem - 0.087, 0.016, 0.587, t + q.y * 12.0) + pigment(0.482) * 1.44 * bell(26.1 * gem);
-    float blink = 1.0 - 0.963 * ridge(ridge(cos(3.0 * t - 2.13)));
-    vec2 lens = rot(v, -0.41) - vec2(0.0, 0.112);
-    float opening = abs(lens.y) + 2.85 * lens.x * lens.x - 0.116 * blink;
-    lens -= vec2(sign(face.x) * (0.057 + 0.056 * mid) * sin(2.0 * t + 0.67 * sin(5.0 * t) + mid), 0.0);
-    float iris = length(lens);
-    float spokes = ridge(cos(32.0 * angleOf(lens) + 17.0 * iris - 3.0 * t));
-    float pupil = length(lens * vec2(1.66, 0.74)) - 0.049 - 0.022 * bass;
-    vec3 gaze = pigment(0.49) * (0.34 + 2.1 * spokes) * bell(13.0 * iris) * smoothstep(-0.003, 0.003, pupil);
-    gaze += neon(iris - 0.106, 0.008, 0.09) + vec3(4.0 * bell(84.0 * length(lens - vec2(0.026, 0.047))));
-    col = mix(col, gaze, 1.0 - smoothstep(-0.011, 0.002, opening));
-    col += neon(opening, 0.009, 0.42);
-
-    // Temple incense curls around two wavering braziers.
-    vec2 coal = vec2(abs(p.x + 0.07 * sin(t)) - 1.36, p.y + 0.61);
-    float flame = relief(vec2(4.8 * coal.x + 0.7 * cos(2.0 * t), 4.3 * coal.y + 0.81 * sin(5.0 * t)));
-    float smoke = coal.x + 0.22 * coal.y * sin(4.0 * t - 9.1 * coal.y) + 0.18 * (flame - 0.57);
-    float torch = bell((10.71 + 10.32 * flame) * smoke) * smoothstep(-0.039, 0.034, coal.y);
-    col += bronze * torch * (4.31 * flame * bell(5.43 * coal.y) + 0.59 * fume);
-    float bowl = max(length(coal * vec2(0.79, 1.21)) - 0.12, coal.y);
-    float stand = min(bowl, max(abs(coal.x) - 0.033, coal.y + 0.041));
-    col = mix(col, indigo * 0.081 + bronze * 0.76 * bell(113.1 * stand), 1.0 - smoothstep(-0.007, 0.006, stand));
-
+    col += pigment(0.139) * (0.48 + glow) * aura;
+    if (depth < 4.87 && result.x < 1.43 * w) {
+        vec3 hit = eye + ray * depth;
+        vec2 e = vec2(1.0, -1.0) * max(0.0018, w);
+        vec3 grad = e.xyy * sculpture(hit + e.xyy, t).x + e.yyx * sculpture(hit + e.yyx, t).x
+            + e.yxy * sculpture(hit + e.yxy, t).x + e.xxx * sculpture(hit + e.xxx, t).x;
+        vec3 n = grad / max(length(grad), 0.000001);
+        vec3 lamp = normalize(vec3(-0.57 + 0.34 * sin(2.0 * t), 0.74, 0.59));
+        float ao = clamp(0.47 * sculpture(hit + 0.09 * n, t).x / 0.09 + 0.53 * sculpture(hit + 0.047 * n, t).x / 0.047, 0.0, 1.0);
+        float occlusion = smoothstep(0.0, 0.13, sculpture(hit + 0.039 * n + 0.21 * lamp,t).x);
+        vec3 mirror = reflect(ray, n);
+        float rim = 1.0 - clamp(dot(n, -ray), 0.0, 1.0);
+        float shine = ridge(dot(mirror, lamp));
+        float strip = bell(13.8 * (mirror.x + 0.31 * mirror.y + 0.19 * cos(t)));
+        float specular = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
+        float diffuse = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
+        vec3 q = vec3(abs(hit.x), hit.yz);
+        float grain = relief(18.2 * (q.xy + 0.61 * q.zz));
+        float crestLine = bell(82.0 * (q.x - 0.074));
+        float mark = cell(7.31 * q.y - 4.5 * q.x + 0.251 * cos(7.1 * q.x + 1.63 * q.z));
+        float engraving = bell(13.0 * mark) * smoothstep(0.073, 0.361, q.x);
+        vec3 body = indigo * (0.076 + 0.16 * grain) + bronze * 0.37 * engraving;
+        vec3 internal = bronze * (0.371 + 1.348 * ridge(cos(7.32 * q.y - 3.0 * t))) * crestLine;
+        if (result.y == 1.0) {
+            float curl = angleOf(q.xy - vec2(0.797, 0.919));
+            float groove = bell(5.27 * sin(17.0 * curl + 0.17 * grain));
+            body = bronze * (0.176 + 0.73 * groove + 0.16 * grain);
+            internal = pigment(0.47) * groove * (0.29 + treble) * ridge(cos(3.0 * curl - 4.0 * t));
+        }
+        if (result.y == 2.0) {
+            float plates = bell(7.0 * sin(31.0 * q.y + 4.9 * q.x + 2.3 * q.z));
+            body = bronze * (0.091 + 0.63 * plates);
+            internal = indigo * (0.02 + plates * 0.131);
+        }
+        if (result.y == 3.0) {
+            vec2 iris = hit.xy - vec2(sign(hit.x) * 0.311 + 0.057 * sin(t + 1.37 * mid), 0.065 + 0.039 * cos(2.0 * t));
+            float pupil = length(iris * vec2(1.82, 0.89));
+            float blink = 0.84 + 0.111 * cos(4.0 * t);
+            internal = pigment(0.33) * smoothstep(0.028, 0.052, pupil) * blink * (1.36 + treble);
+            internal += vec3(2.41 * bell(116.0 * (pupil - 0.071)));
+        }
+        vec3 polished = body * diffuse + (bronze + vec3(0.329)) * specular + indigo * (0.36 + 0.48 * grain) * rim * rim;
+        col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
+    }
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

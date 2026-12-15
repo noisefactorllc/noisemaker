@@ -104,75 +104,80 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
 }
 
-// A broken skyline, recessed floors and scattered windows.
-vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float size) {
-    vec3 scene = sky;
-    for (int k = 0; k < 3; k++) {
-        float depth = float(k);
-        float x = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        float id = floor(x);
-        float r = seedAt(vec2(id, depth + 37.0));
-        float q = seedAt(vec2(id, depth + 65.0));
-        float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        float y = view.y + 0.135 * depth + 0.028 * q;
-        float u = fract(x) - 0.5;
-        float edge = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        float tower = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        float shape = min(edge, tower);
-        vec2 cells = vec2(x * 5.0, y * (33.0 - 6.0 * depth));
-        vec2 slot = abs(fract(cells) - vec2(0.5));
-        float windows = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        float sideLit = smoothstep(0.08, 0.113, u);
-        vec3 stone = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        float beacon = bell(73.0 * length(vec2((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+// Intersect a tilted circular rail in its own moving frame.
+vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, float count) {
+    vec2 roll = rot(p, 0.41 * sin(t) + 0.15);
+    vec3 o = vec3(0.0,rot(vec2(0.0,3.8),tilt));
+    vec3 r = normalize(vec3(roll.x,rot(vec2(roll.y,-3.8),tilt)));
+    float depth = -o.z/min(-0.16,r.z);
+    vec3 hit = o+r*depth;
+    float width = 0.082+0.021*bass;
+    for (int i = 0; i < 3; i++) {
+        vec2 axis = hit.xy/max(length(hit.xy),0.00001);
+        depth = dot(vec3(axis*radius,0.0)-o,r);
+        hit = o+r*depth;
     }
-    return scene;
+    float a = atan(hit.y,hit.x+0.000001)+t;
+    float row = fract(count*a/TAU+0.5)-0.5;
+    float notch = smoothstep(0.34,0.44,abs(row));
+    width *= 1.08-0.49*notch;
+    float h = length(vec2(length(hit.xy)-radius,hit.z));
+    float offset = sqrt(max(0.0,width*width-h*h));
+    hit -= offset*r;
+    vec3 axis = vec3(hit.xy/max(length(hit.xy),0.00001),0.0);
+    vec3 n = (hit-axis*radius)/width;
+    float az = atan(hit.y,hit.x+0.000001)+t;
+    float u = fract(count*az/TAU+0.5)-0.5;
+    float crown = 1.0-smoothstep(0.28,0.37,abs(u));
+    float spiral = atan(n.z,dot(n,axis)+0.00001);
+    float inlay = bell(10.0*sin(spiral*5.0+az*count));
+    float lit = max(0.0,dot(n,normalize(vec3(-0.62,0.86,0.61))));
+    float spec = ridge(clamp(dot(n,normalize(vec3(0.24,0.44,0.88))),0.0,1.0));
+    vec3 alloy = pigment(tint)*(0.13+0.82*lit+0.79*inlay)*(0.21+0.79*crown);
+    alloy += (vec3(0.49)+pigment(tint+0.09))*(spec*spec+0.91*bell(24.0*u)*crown);
+    float viewDepth = 1.0-smoothstep(2.94,4.72,depth);
+    vec3 reflection = reflect(r,n);
+    float panel = bell(13.0*(reflection.y+0.32*reflection.x-0.23));
+    float edge = 1.0-clamp(dot(-r,n),0.0,1.0);
+    alloy *= 0.49+0.93*viewDepth;
+    alloy += (pigment(tint+0.188)+vec3(0.19))*(0.87*panel+0.43*edge*edge)*(0.41+viewDepth);
+    float mask = 1.0-smoothstep(-0.005,0.005,h-width);
+    return mix(base,alloy*(0.71+0.28*cos(az*3.0+t)),mask)+pigment(tint)*0.36*bell(22.0*(h-width));
 }
-
-// Each sector has a raised tooth, two brass lips and a small recessed lamp.
-vec3 cog(vec3 sky, vec2 uv, float t, float tint, float sides) {
-    vec2 gear = rot(uv, 0.21 * sin(2.0 * t) + t);
-    float r = length(gear);
-    float a = atan(gear.y, gear.x + 0.000001);
-    float u = abs(fract(a * sides / TAU + 0.5) - 0.5);
-    float d = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
-    d = min(d, abs(r - 0.928) - 0.023);
-    float ridgeLine = 0.43 * bell(105.0 * d) + 0.54 * bell(155.0 * (d + 0.026));
-    float lamp = bell(53.0 * length(vec2(0.36 * u, r - 1.042)));
-    float shine = ridge(cos(3.0 * a - 5.0 * t));
-    float key = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
-    vec3 plate = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
-    plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
-    vec3 result = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
-    result += (pigment(tint + 0.092) + vec3(0.34)) * (0.27 + 2.63 * shine) * lamp;
-    result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
-    return result;
-}
-
-// Parallax separates long glowing splinters from the soft lights behind.
-vec3 fragments(vec2 view, float t, float tint) {
+// The spherical surface bends a pair of moving furnace lights into a caustic.
+vec3 glassMotes(vec2 view, float t, float tint) {
     vec3 result = vec3(0.0);
     for (int j = 0; j < 2; j++) {
-        float depth = float(j);
-        vec2 v = view * (5.42 - 2.02 * depth) + vec2(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        vec2 id = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
+        float layer = float(j);
+        float count = 3.0+2.0*layer;
+        float density = 4.91-2.83*layer;
+        vec2 v = view*density+vec2(0.47*sin(t+layer),count*t/TAU);
+        vec2 id = vec2(floor(v.x),floor(0.01+fract(floor(v.y)/count)*count));
         float r = seedAt(id);
-        float q = seedAt(id - vec2(3.0, 23.0));
-        vec2 delta = fract(v) - vec2(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        vec2 shard = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        float d = abs(shard.x) + 0.27 * abs(shard.y);
-        float pulse = ridge(cos(3.0 * t + 6.28 * r));
-        float flare = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        float core = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
+        float q = seedAt(id-vec2(3.0,23.0));
+        float orbit = 2.0*t+6.28*r;
+        vec2 center = vec2(0.24+0.52*q,0.24+0.52*r)+0.083*vec2(sin(orbit),cos(orbit));
+        vec2 delta = fract(v)-center;
+        float radius = 0.021+0.043*q*q+0.013*cos(orbit);
+        float span = 1.7*density/(resolution.y*zoom);
+        float d = length(delta);
+        float edge = 1.0-smoothstep(radius-span,radius+span,d);
+        if (edge>0.0) {
+            vec2 xy = delta/max(d,radius);
+            float front = sqrt(max(0.0,1.0-dot(xy,xy)));
+            vec3 normal = vec3(xy,front);
+            vec3 light = normalize(vec3(-0.72,0.68+0.17*sin(orbit),0.71));
+            vec3 bent = refract(vec3(0.0,0.0,-1.0),normal,0.64);
+            float caustic = bell(14.0*(bent.x-bent.y-0.26));
+            float glint = ridge(max(0.0,dot(light,normal)));
+            float fresnel = (1.0-front)*(1.0-front);
+            vec3 glass = pigment(tint+0.17*r+0.29*bent.y)*(0.12+1.78*fresnel+1.43*caustic);
+            glass += vec3(3.14*glint*glint+0.37*caustic);
+            result += glass*edge*(0.24+1.63*ridge(cos(orbit))+0.33*treble)*q*q;
+        }
     }
     return result;
 }
-
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -200,8 +205,21 @@ void main() {
     vec3 day = pigment(-0.071) * (0.59 + 0.67 * bell(1.1 * vista.y));
     float cloud = vaporAt(vec2(1.88 * vista.x + cos(t), 7.0 * vista.y + sin(t)));
     day += pigment(0.064) * (0.68 + 1.06 * cloud) * bell(1.48 * length(vista - drift));
-    day = district(day, vista + vec2(0.0, 0.49), t, -0.023, 11.0, 0.89);
-    day = cog(day, rot(p, -2.0 * t) * vec2(0.93, 1.18), t, -0.047, 31.0);
+    // The hot lining is fixed to the cylindrical wall around the moving cage.
+    vec3 furnaceRay = normalize(vec3(vista-0.44*drift,-1.46));
+    float kilnRange = 1.92/max(length(furnaceRay.xy),0.068);
+    vec3 lining = furnaceRay*kilnRange;
+    float bearing = atan(lining.y,lining.x+0.00001)+0.31*sin(t);
+    float arc = abs(fract(bearing*19.0/TAU+0.5)-0.5);
+    float rib = abs(fract(1.13*lining.z+3.0*t/TAU)-0.5);
+    float shell = min(arc,rib);
+    float heat = densityAt(vec2(4.0*lining.z+sin(2.0*t),8.0*sin(3.0*bearing)));
+    float vent = bell((shell-0.083)*49.0);
+    vec3 crucible = pigment(-0.071)*(0.049+heat*0.27+0.17*vent);
+    crucible += pigment(0.019)*(0.53+treble)*bell(17.0*arc)*(0.24+1.63*heat);
+    crucible += vec3(1.0,0.64,0.35)*bell(55.0*rib)*heat*heat;
+    day = mix(day,crucible,smoothstep(0.046,0.43,length(vista))*smoothstep(0.12,1.09,1.4-kilnRange*0.18));
+    day = gimbal(day,p,t,0.52+0.22*sin(2.0*t),1.163,-0.047,31.0);
     col = day + 0.64 * col;
 
     if (length(p) < 1.39) {
@@ -280,14 +298,8 @@ void main() {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    float root = vista.y + 0.86 - 0.29 * abs(vista.x) + 0.14 * sin(5.32 * vista.x - 0.68 * sin(t));
-    float stone = densityAt(vec2(6.0 * vista.x - sin(t), 19.0 * root));
-    float beach = root + 0.23 * stone;
-    vec3 slag = pigment(-0.127) * (0.047 + 0.21 * stone + 0.92 * bell(54.0 * beach));
-    float lava = sin(13.61 * root + 17.1 * stone + sin(11.0 * vista.x - 2.0 * t));
-    slag += pigment(-0.048) * (0.069 + 1.52 * ridge(cos(11.5 * vista.x + 3.0 * t))) * bell(5.0 * lava);
-    col = mix(slag, col, smoothstep(-0.01, 0.008, beach));
-    col += fragments(rot(vista, 3.41), t, 0.041) * (0.33 + 0.87 * stone);
+    vec3 sparks = glassMotes(rot(vista, 3.41), t, 0.041);
+    col += sparks*(0.43+0.82*heat);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

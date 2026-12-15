@@ -105,47 +105,43 @@ vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
     return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
 }
 
-// Repeated stone bays, lit keystones and the narrow windows above the arches.
-vec3 arcade(vec3 sky, vec2 uv, float t, float tint, float density) {
-    float x = uv.x * density;
-    float u = abs(fract(x) - 0.5);
-    float y = uv.y * density;
-    float key = seedAt(vec2(floor(x), 37.0));
-    float vault = length(vec2(u, max(0.0, y - 0.49))) - 0.381;
-    float door = min(vault, y + 0.083);
-    float cap = 0.98 + 0.091 * (1.0 - smoothstep(0.21, 0.46, u)) + 0.052 * key;
-    float top = max(y - cap, -door);
-    float base = top;
-    float angle = atan(y - 0.49, u + 0.000001);
-    float rib = bell(7.0 * sin(13.0 * angle)) * smoothstep(0.48, 0.61, y);
-    float pillar = bell(69.0 * (u - 0.421)) + 0.67 * bell(121.0 * (u - 0.481));
-    float lamp = bell(23.0 * length(vec2(u, y - 0.942)));
-    float light = 0.18 + 0.85 * ridge(cos(2.0 * t + 6.3 * key));
-    float edge = bell(92.0 * vault) + bell(79.0 * (vault - 0.071));
-    vec3 brick = pigment(tint - 0.122 + 0.09 * key) * (0.057 + 0.17 * rib + 0.26 * pillar);
-    float mask = 1.0 - smoothstep(-0.005, 0.005, base);
-    vec3 col = mix(sky, brick + sky * 0.07, mask);
-    col += pigment(tint) * (light * edge * 0.72 + 0.35 * pillar) * smoothstep(-0.09, 0.03, y) * (1.0 - smoothstep(1.01, 1.04, y));
-    return col + (pigment(tint + 0.12) + vec3(0.36)) * (3.2 * light * lamp + 0.32 * bell(79.0 * (y - cap)));
-}
-
-// Parallax separates long glowing splinters from the soft lights behind.
-vec3 fragments(vec2 view, float t, float tint) {
-    vec3 result = vec3(0.0);
-    for (int j = 0; j < 2; j++) {
-        float depth = float(j);
-        vec2 v = view * (5.42 - 2.02 * depth) + vec2(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        vec2 id = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
-        float r = seedAt(id);
-        float q = seedAt(id - vec2(3.0, 23.0));
-        vec2 delta = fract(v) - vec2(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        vec2 shard = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        float d = abs(shard.x) + 0.27 * abs(shard.y);
-        float pulse = ridge(cos(3.0 * t + 6.28 * r));
-        float flare = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        float core = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
+vec3 colonnade(vec3 sky, vec2 uv, float t, float tint) {
+    vec3 eye = vec3(0.73 * sin(t), 0.113 * cos(2.0 * t), 0.39 * sin(2.0 * t));
+    vec3 rd = vec3(uv, 1.62);
+    vec2 dir = normalize(rd.xz);
+    float pitch = 1.53;
+    float nearest = 128.0;
+    vec3 result = sky;
+    for (int row = 0; row < 4; row++) {
+        float layer = float(row);
+        float z = 2.51 + 1.39 * layer;
+        float x = eye.x + (z - eye.z) * rd.x / rd.z;
+        float id = floor(x / pitch + 0.39 * layer);
+        for (int j = 0; j < 2; j++) {
+            float index = id + float(j);
+            float seed = seedAt(vec2(index, layer + 13.1));
+            vec2 centre = vec2((index - 0.39 * layer) * pitch, z);
+            vec2 delta = centre - eye.xz;
+            float radius = 0.087 + 0.118 * seed;
+            float proj = dot(delta, dir);
+            float radial = dot(delta, vec2(dir.y,-dir.x));
+            float disc = radius * radius - radial * radial;
+            if (disc <= 0.0) { continue; }
+            float entry = (proj - sqrt(disc)) / length(rd.xz);
+            if (entry >= nearest) { continue; }
+            vec3 pos = eye + entry * rd;
+            vec2 n = (pos.xz - centre) / radius;
+            float a = atan(n.x, -n.y + 0.00001);
+            float light = max(0.0, dot(n, vec2(-0.76, -0.649)));
+            float spec = ridge(cos(a - 0.47 * sin(t + layer) + 0.52));
+            float band = 0.5 + 0.5 * cos(3.19 * pos.y + 2.17 * index - 3.0 * t);
+            float groove = bell(6.4 * sin(a * 8.0 + 1.8 * pos.y));
+            float wrap = 0.5 + 0.5 * cos(15.1 * pos.y + 3.0 * a - 4.0 * t);
+            vec3 stone = pigment(tint + 0.17 * seed) * (0.031 + 0.18 * light + 0.13 * groove);
+            stone += (pigment(tint + 0.42) + vec3(0.11)) * (0.19 + band) * (0.33 * spec + groove * wrap);
+            nearest = entry;
+            result = mix(stone, sky, min(0.79, 0.07 + 0.166 * layer));
+        }
     }
     return result;
 }
@@ -175,16 +171,11 @@ void main() {
         col += neon(segment(p, left, right), 0.008, 0.15 + 0.041 * rung) * (0.44 + spark);
         col += neon(length(p - pearl), 0.019 + 0.016 * spark, -0.13) * (0.79 + 0.84 * spark);
     }
-    // A lift suspended between the fluted pillars of a power station.
-    vec2 shaftUV = vista + vec2(0.13 * cos(t), 0.64);
-    vec3 hall = pigment(0.119) * (0.18 + 0.66 * bell(1.8 * shaftUV.x));
+    vec3 hall = pigment(0.119) * (0.18 + 0.66 * bell(1.8 * vista.x));
     hall += gallery(rot(windowUV, 0.0), t, -0.021, 4.0) * 0.31;
-    hall = arcade(hall, shaftUV * vec2(1.41, 0.703), t, -0.122, 0.81);
+    hall = colonnade(hall, rot(vista, 0.137 * sin(t)), t, -0.122);
     hall = tessellate(hall, vista + vec2(0.0, 0.51), t, -0.048, drift.x);
     col = 0.64 * col + hall;
-    vec2 track = vec2(abs(shaftUV.x) - 0.971, shaftUV.y);
-    float strips = bell(112.0 * track.x) + 0.5 * bell(94.0 * (track.x - 0.09));
-    col += pigment(0.376) * strips * (0.17 + 1.52 * ridge(cos(8.0 * track.y - 7.0 * t)));
 
     if (length(p) < 1.59) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
@@ -267,11 +258,6 @@ void main() {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    col += fragments(vec2(vista.x, -vista.y), t, 0.013) * 0.74 * smoothstep(0.44, 1.34, abs(vista.x));
-    float lift = abs(track.x - 0.046) - 0.039;
-    float ribs = bell(5.3 * sin(19.4 * track.y - 5.0 * t));
-    vec3 cable = pigment(0.391) * (0.043 + 0.69 * ribs + 1.71 * bell(152.0 * lift));
-    col = mix(col, cable, 1.0 - smoothstep(-0.002, 0.004, lift));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

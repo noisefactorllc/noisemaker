@@ -115,49 +115,61 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
     air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
     air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
     if (sky.y > 0.84) { return air; }
-    for (var j: i32 = 0; j < 4; j += 3) {
-        var z: f32 = f32(j) / 3.0;
-        var x: f32 = uv.x + (0.21 + z * z) * path + 18.16 * z;
-        var stepX: f32 = 15.0 - z * 10.0;
-        var hill: f32 = 0.0;
-        var amp: f32 = 0.31 + 0.13 * z;
-        for (var k: i32 = 0; k < 5; k++) {
-            hill += amp * abs(2.0 * densityAt(vec2f(x, z + 0.57)) - 1.0);
-            x = x * 2.13 + 9.14;
-            amp *= 0.54;
+    // Follow a viewing ray over the basalt bed, retaining the closest grazing hit.
+    var best: f32 = 1.0;
+    var travel: f32 = 4.0;
+    var prev: f32 = 0.24;
+    var lastZ: f32 = 0.29;
+    var offset: vec2f = vec2f(0.69 * path, 0.17 * sin(t));
+    for (var k: i32 = 0; k < 14; k++) {
+        var depth: f32 = 0.41 + 0.083 * f32(k) + 0.0151 * f32(k * k);
+        var footprint: vec2f = vec2f(uv.x * depth, depth) + offset;
+        var baseRock: f32 = densityAt(footprint * vec2f(2.21, 1.44));
+        var rough: f32 = abs(sin(12.0 * footprint.x + 9.4 * footprint.y + 6.0 * baseRock));
+        var reliefY: f32 = (0.69 + spires * 0.36) * baseRock + 0.129 * rough - 0.531;
+        var gap: f32 = (sky.y + 0.24) * depth - reliefY - 0.36 * smoothstep(0.5, 1.51, depth) + 0.21;
+        if (gap < best) {
+            best = gap;
+            travel = mix(lastZ, depth, clamp(prev / max(0.0001,prev - gap), 0.0, 1.0));
         }
-        var column: f32 = (uv.x + path * (0.21 + z * z)) * stepX;
-        var height: f32 = seedAt(vec2f(floor(column), 17.0 + f32(j)));
-        var y: f32 = sky.y + 0.23 * z + 0.09 - hill;
-        var tower: f32 = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
-        var cut: f32 = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
-        var fade: f32 = 0.72 - 0.63 * z;
-        var edge: f32 = bell(112.0 * cut);
-        var strata: f32 = densityAt(vec2f((x * 2.13 + 9.14) * 0.041, y * 87.0));
-        var rock: vec3f = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
-        rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
-        var lit: f32 = smoothstep(0.84, 0.93, seedAt(floor(vec2f(column * 12.0, sky.y * 123.0))));
-        rock += glowColor * lit * (0.48 + treble) * smoothstep(0.027, 0.04, y);
-        air = mix(air, rock, 1.0 - smoothstep(-0.004, 0.002, cut));
-        air += glowColor * edge * strata * 0.22;
+        if (gap < -0.005) { break; }
+        lastZ = depth;
+        prev = gap;
+    }
+    if (best < 0.03) {
+        var hit: vec2f = vec2f(uv.x * travel,travel) + offset;
+        var mapUV: vec2f = hit * vec2f(2.21, 1.44);
+        var base: f32 = densityAt(mapUV);
+        var slopeX: f32 = densityAt(mapUV + vec2f(0.047,0.0)) - base;
+        var slopeZ: f32 = densityAt(mapUV + vec2f(0.0,0.054)) - base;
+        var normal: vec3f = normalize(vec3f(-slopeX,0.02,-0.69 * slopeZ));
+        var lit: f32 = max(0.0,dot(normal,vec3f(0.75,0.33,0.57)));
+        var strata: f32 = densityAt(hit * 11.2 + vec2f(travel * 6.0,sky.y * travel * 39.0));
+        var fade: f32 = smoothstep(0.47,4.9,travel);
+        var rock: vec3f = pigment(tint + 0.073) * (0.059 + 0.14 * strata + 0.26 * fade);
+        rock += glowColor * (0.13 + 0.93 * bell(2.3 * ray)) * lit * (strata * 0.65 + 0.19);
+        rock += glowColor * 0.35 * bell(91.0 * best) * strata;
+        air = mix(air,rock,(1.0 - 0.56 * fade) * (1.0 - smoothstep(-0.006,0.005,best)));
     }
     return air;
 }
 
-// Stepped transformers are silhouetted against the discharge.
+// A stack of glistening porcelain insulators around the iron core.
 fn pylon(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
-    var h: f32 = uv.y;
-    var width: f32 = 0.044 + 0.084 * smoothstep(0.41, 0.01 + 0.77, 1.0 - h);
     var x: f32 = abs(uv.x);
-    var head: f32 = max(x - 0.133, abs(h - 0.86) - 0.029);
-    var edge: f32 = max(x - width, h - 0.86);
+    var h: f32 = uv.y - (0.18 + 0.11 * sin(t)) * sqrt(max(0.0,0.021 - x * x));
     var tooth: f32 = cos(53.0 * h);
-    var fin: f32 = max(x - width - 0.053 - 0.028 * tooth, abs(h - 0.63) - 0.18);
-    var d: f32 = min(min(edge, head), fin);
-    var shine: f32 = bell(123.0 * d);
-    var iron: vec3f = pigment(tint - 0.12) * (0.066 + 0.29 * bell(41.0 * (uv.x + 0.041)));
-    var coil: f32 = bell(21.0 * (tooth - 0.24)) * smoothstep(0.43, 0.61, h);
-    iron += pigment(tint + 0.041) * (0.37 * shine + 2.12 * coil);
+    var collar: f32 = smoothstep(0.425,0.474,h) * (1.0 - smoothstep(0.795,0.84,h));
+    var width: f32 = 0.044 + 0.084 * smoothstep(0.41, 0.78, 1.0 - h) + collar * (0.046 + 0.029 * tooth) + 0.087 * bell(38.0 * (h - 0.86));
+    var d: f32 = max(x - width, h - 0.89);
+    var head: f32 = length(vec2f(x,uv.y - 0.916));
+    var thick: f32 = sqrt(max(0.0,width * width - x * x));
+    var norm: vec3f = normalize(vec3f(uv.x, width * collar * 1.61 * sin(53.0 * h),thick + 0.0001));
+    var spec: f32 = ridge(dot(norm,vec3f(-0.61,0.43,0.665)));
+    var iron: vec3f = pigment(tint - 0.12) * (0.062 + 0.24 * norm.z + 0.31 * bell(83.0 * d) + 0.143 * collar * tooth);
+    iron += pigment(tint + 0.041) * (2.16 * spec * spec + 1.18 * collar * bell(10.0 * (tooth - 0.24)));
+    iron = mix(iron,pigment(tint) * (0.49 + 1.64 * bell(91.0 * length(uv - vec2f(-0.012,0.94)))),1.0 - smoothstep(0.051,0.058,head));
+    d = min(d,head - 0.054);
     var flash: f32 = ridge(cos(6.0 * t));
     var spark: f32 = length(vec2f(x, h - 0.946));
     var light: f32 = bell(spark * 8.22) + 3.8 * bell(spark * 34.0);
@@ -251,10 +263,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(-0.13) * (0.09 + 0.32 * corona) * bell(2.0 * (gridUV.y - 0.8));
         col += (pigment(-0.11) + vec3f(0.26)) * corona * (2.16 * bell(177.0 * lightning) + 0.77 * bell(14.0 * lightning));
         var wire: f32 = gridUV.y - 0.641 - gridUV.x * gridUV.x * 0.259;
-        var rope: f32 = min(abs(wire), abs(wire + 0.042));
+        var ropeY: f32 = wire + 0.052 * (1.0 - step(-0.026,wire));
+        var rope: f32 = abs(ropeY);
+        var spec: f32 = sqrt(max(0.0,1.0 - rope * rope * 7311.0));
         var clamps: f32 = abs(fract(8.0 * gridUV.x) - 0.5);
         var power: f32 = ridge(cos(gridUV.x * 6.31 - 5.0 * t));
-        col = mix(col, pigment(0.458) * (0.062 + 0.27 * power), 1.0 - smoothstep(0.004, 0.011, rope));
+        col = mix(col, pigment(0.458) * (0.062 + 0.17 * spec + (0.72 + power) * bell(476.0 * (ropeY - 0.008 * spec))), 1.0 - smoothstep(0.008, 0.014, rope));
         col += pigment(0.472) * bell(34.0 * length(vec2f(0.155 * clamps, wire))) * (0.31 + 1.86 * power);
         col = pylon(col, vec2f(abs(gridUV.x) - 1.31, gridUV.y) * 0.76, t, -0.12);
         col = tessellate(col, gridUV, t, 0.39, -drift.x);

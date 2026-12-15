@@ -114,10 +114,18 @@ void main() {
         light += (pigment(-0.327) + vec3(0.37)) * (0.64 + voltage) * bell(39.0 * tipNode);
         float bundle = branch - 0.037 - 0.011 * sin(42.0 * x + 3.0 * t);
         light += neon(bundle, 0.003, -0.081) * (0.18 + 0.27 * charge);
-        light *= smoothstep(0.37, 1.18, radial);
-        light += pigment(-0.076) * (0.93 + voltage) * bell(radial);
+        vec2 uv = vec2(x * sign(q.x),y) / pulseRadius;
+        float gel = sqrt(max(0.0,1.0 - dot(uv,uv)));
+        vec3 norm = vec3(uv,gel);
+        vec3 reflected = 2.0 * norm * gel - vec3(0.0,0.0,1.0);
+        float glint = ridge(dot(reflected,normalize(vec3(-0.75,0.77,0.21 + 0.32 * sin(t)))));
+        float vein = bell(11.0 * (reflected.y - 0.21 * sin(7.0 * reflected.x + bend)));
+        float shell = 1.0 - smoothstep(0.91,1.04,radial);
+        light *= 1.0 - 0.87 * shell;
+        light += pigment(-0.076) * (0.64 + voltage) * bell(radial);
         light += neon(membrane, 0.046, 0.213) * (0.41 + 0.54 * voltage);
-        light += (pigment(-0.417) + vec3(0.87)) * core * (1.49 + voltage);
+        light += (pigment(-0.417) + vec3(0.87)) * core * (0.32 + 0.91 * gel + voltage);
+        light += shell * (pigment(0.143) * (0.77 + voltage) * vein + vec3(3.1 * glint));
         col *= 1.0 - z * 0.79 * bell(0.86 * radial);
         col += light * (0.197 + 0.657 * z);
     }

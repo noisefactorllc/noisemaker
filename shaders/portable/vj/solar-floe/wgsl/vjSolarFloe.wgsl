@@ -65,6 +65,53 @@ fn relief(p: vec2f) -> f32 {
     return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+fn ovalHit(rayDir: vec3f, center: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec4f {
+    var up: vec3f = cross(axis,flank);
+    var o: vec3f = -vec3f(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    var d: vec3f = vec3f(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    var inv: f32 = 1.0/dot(d,d);
+    var closeT: f32 = -dot(o,d)*inv;
+    var foot: vec3f = o+closeT*d;
+    var delta: f32 = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    var nearT: f32 = closeT-sqrt(delta*inv);
+    return vec4f(o+d*nearT,nearT);
+}
+
+fn ovalNormal(localPos: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec3f {
+    var v: vec3f = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+fn glazeSurface(tint: vec3f, n: vec3f, rayDir: vec3f, key: vec3f, grain: f32) -> vec3f {
+    var view: vec3f = reflect(rayDir,n);
+    var rim: f32 = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    var lamp: f32 = ridge(max(dot(view,key),0.0));
+    var panel: f32 = bell(21.0*(view.y+0.29*view.x-0.43));
+    var enamelLight: vec3f = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3f(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3f(1.4*lamp*lamp*lamp+0.181*panel);
+}
+
+// Intersect all three pairs of slab faces in local coordinates.
+fn plankHit(o: vec3f, d: vec3f, b: vec3f) -> vec4f {
+    var inv: vec3f = (2.0*step(vec3f(0.0),d)-vec3f(1.0))/max(vec3f(0.00001),abs(d));
+    var nearPlane: vec3f = -o*inv-b*abs(inv);
+    var farPlane: vec3f = -o*inv+b*abs(inv);
+    var nearT: f32 = max(max(nearPlane.x,nearPlane.y),nearPlane.z);
+    var farT: f32 = min(min(farPlane.x,farPlane.y),farPlane.z);
+    if (nearT<0.0 || nearT>farT) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    return vec4f((o+d*nearT)/b,nearT);
+}
+fn bevelNormal(localPoint: vec3f) -> vec3f {
+    var w: vec3f = smoothstep(vec3f(0.93),vec3f(1.0),abs(localPoint));
+    return sign(localPoint)*w/max(length(w),0.00001);
+}
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -85,11 +132,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tide: f32 = p.y + 0.17 - 0.06 * bass;
     var cirrus: f32 = sin(9.0 * tide + 2.0 * p.x + t) + 0.47 * sin(13.0 * p.x + 8.0 * tide - 3.0 * t);
     col += pigment(0.129) * (0.64 + 0.28 * cirrus) * bell(4.1 * (r - radius));
-    var line: f32 = cell(8.5 * moon.y - 4.0 * t / TAU);
-    var peel: f32 = (0.036 + 0.092 * mid) * sin(11.0 * moon.y + 4.0 * t);
-    var d: f32 = max(length(moon + vec2f(peel, 0.0)) - radius, (abs(line) - 0.402 + mid * 0.193) * 0.117);
-    col *= smoothstep(-0.01, 0.0, d);
-    col += pigment(0.34 * moon.y + 0.064) * 2.07 * (1.0 - smoothstep(-0.01, 0.0, d)) + neon(d, 0.003, 0.14);
+    var sight: vec3f = normalize(vec3f(moon,3.0));
+    var pitch: f32 = 0.31*sin(2.0*t)+0.19*mid;
+    var axis: vec3f = vec3f(cos(t),0.0,sin(t));
+    var flank: vec3f = vec3f(-sin(t)*sin(pitch),cos(pitch),cos(t)*sin(pitch));
+    var starHit: vec4f = ovalHit(sight,vec3f(0.0,0.0,3.0),axis,flank,vec3f(radius));
+    if (starHit.w<90.0) {
+        var n: vec3f = ovalNormal(starHit.xyz,axis,flank,vec3f(radius));
+        var layer: f32 = abs(cell(3.44*starHit.y-4.0*t/TAU+0.092*starHit.z));
+        var fuse: f32 = 1.0-smoothstep(0.31-0.11*mid,0.412,layer);
+        var tint: vec3f = pigment(0.17*starHit.y+0.081);
+        col = glazeSurface(tint,n,sight,normalize(vec3f(0.64,0.47,-0.39)),starHit.x)*fuse;
+        col += tint*(0.18+0.78*fuse)+vec3f(0.94,0.52,0.11)*bell(19.0*(layer-0.31));
+    }
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
     var stratus: vec2f = vec2f(1.8 * windPos.x + 0.42 * windPos.y, 14.1 * windPos.y + 0.12 * sin(4.3 * windPos.x + t));
@@ -103,28 +158,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var sunlit: vec3f = mix(pigment(0.157), vec3f(1.0, 0.94, 0.84), 0.13);
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
-    // The bases of the distant silhouettes disappear into the reflected mist.
-    for (var bankIndex: i32 = 0; bankIndex < 3; bankIndex++) {
-        var rank: f32 = f32(bankIndex);
-        var bankUV: vec2f = p;
-        var bankX: f32 = bankUV.x + (0.101 + 0.12 * rank) * sin(t + 0.14 * rank);
-        var sideWall: f32 = smoothstep(0.44, 1.71, abs(bankUV.x));
-        var peakUV: f32 = relief(vec2f(bankX * 3.141 + rank, 10.81 * rank + 3.16));
-        var detail: f32 = relief(vec2f(bankX * 14.1, bankUV.y * 25.16 + 7.31 * rank));
-        var bankY: f32 = tide + rank * 0.091 - (0.241 + sideWall * 0.66) * (peakUV + detail * 0.164) + 0.087;
-        var density: f32 = (0.66 + 0.31 * lightReach) / (1.16 + rank * rank * 1.63);
-        var cliff: vec3f = coldSky * (0.076 + 0.141 * detail + density) + sunlit * (0.33 + detail) * density;
-        cliff += sunlit * (0.24 + 0.79 * detail) * bell(71.0 * bankY);
-        var frost: f32 = abs(cell(bankX * 5.3 + p.y * 0.39));
-        var snow: f32 = bell(11.73 * (bankY + frost * 0.221));
-        var iceFault: f32 = cell(bankX * 13.1 - 1.38 * p.y + 0.16 * detail);
-        var flake: f32 = bell(13.1 * iceFault) * smoothstep(0.38, 0.79, detail);
-        cliff *= 0.53 + 0.49 * detail + 0.37 * smoothstep(-0.14, 0.23, iceFault);
-        cliff += sunlit * (0.096 + 0.84 * flake) * bell(7.17 * bankY);
-        var crease: f32 = smoothstep(0.1, 0.397, frost) * (detail + 0.17);
-        cliff += coldSky * (0.63 * snow + 0.291 * crease) + sunlit * (0.171 + 0.39 * snow) * bell(61.42 * bankY);
-        col = mix(col, cliff, 1.0 - smoothstep(-0.011, 0.004, bankY));
-    }
     var h: f32 = -tide;
     var z: f32 = 1.0 / (0.21 + max(0.0, h));
     var seaX: f32 = p.x * z;
@@ -147,43 +180,50 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = mix(col, sea, smoothstep(-0.004, 0.005, h));
     col += neon(h, 0.002, 0.1) * 0.48;
 
-    // Slabs drift over the rippled surface. A dark face separates each pair.
-    var iceUV: vec2f = vec2f(2.81 * seaX + 0.211 * cos(t), 5.1 * z + 0.71 * sin(t));
-    var iceID: vec2f = floor(iceUV);
-    var ice: vec2f = fract(iceUV) - vec2f(0.5);
-    var turn: f32 = grit(iceID);
-    var slab: f32 = max(abs(ice.y) - 0.219, max(abs(ice.x) - 0.374, abs(ice.x + ice.y * (turn - 0.7)) - 0.289));
-    var level: f32 = slab + 0.084 * surface - 0.036;
-    var hairline: f32 = abs(ice.x + 0.211 * ice.y - 0.043 * sin(13.2 * ice.y + turn * 31.4)) - 0.007;
-    var upper: f32 = smoothstep(-0.173, -0.116, ice.y);
-    var floe: vec3f = coldSky * (0.087 + 0.39 * turn + 0.31 * surface) + sunlit * 0.41 * mask;
-    floe = floe * (0.21 + 0.76 * upper) * (1.0 - 0.54 * bell(68.1 * hairline)) + sunlit * bell(47.0 * level) * (0.181 + 0.53 * mask);
-    var visibility: f32 = smoothstep(0.133, 0.52, h) * smoothstep(0.33, 0.79, turn);
-    col = mix(col, floe, visibility * (1.0 - smoothstep(-0.017, 0.034, level)));
-    // Pressure ridges break the foreground floes into tilted, translucent facets.
-    for (var bank: i32 = 0; bank < 2; bank++) {
-        var layer: f32 = f32(bank);
-        var travel: f32 = (0.341 + layer * 0.171) * sin(t + 0.37 * layer);
-        var slant: f32 = p.x + travel + 0.31 * p.y * sign(p.x);
-        var fracture: f32 = slant * (3.71 - 1.73 * layer);
-        var face: f32 = cell(fracture);
-        var id: f32 = floor(fracture + 0.5);
-        var height: f32 = 0.37 + 0.37 * sin(4.81 * id + layer);
-        var altitude: f32 = p.y + 0.931 + layer * 0.073 - height * smoothstep(0.46, 1.83, abs(p.x));
-        var apex: f32 = altitude + 0.146 * face + 0.611 * abs(face + 0.067);
-        var grain: f32 = relief(vec2f(12.13 * fracture + 9.41 * altitude, 23.15 * altitude));
-        var cut: f32 = max(abs(face) - 0.45 + 0.48 * altitude, apex) + 0.029 * (grain - 0.47);
-        var chill: f32 = grit(vec2f(7.31 * fracture, 28.7 * p.y));
-        var lineUV: f32 = face + 0.067 + 0.11 * altitude;
-        var shine: f32 = bell(41.21 * lineUV);
-        var cleave: f32 = cell(6.41 * altitude - 1.273 * face + 0.217 * grain);
-        var prism: f32 = smoothstep(-0.036, 0.061, lineUV) * bell(3.07 * face);
-        var glacier: vec3f = coldSky * (0.116 + 0.27 * chill + 0.981 * prism) * (0.37 + height);
-        glacier += sunlit * (0.19 + 0.47 * chill) * (shine + 1.41 * bell(97.2 * apex));
-        glacier += pigment(0.589) * 0.77 * bell(44.16 * (cut + 0.036)) * (chill + 0.13);
-        glacier += pigment(0.587) * (0.47 + prism) * (0.42 * bell(17.3 * cleave) + 0.76 * shine) * (chill + grain);
-        glacier += vec3f(0.96, 0.91, 1.0) * bell(68.1 * (cut + 0.019)) * (0.11 + 0.66 * grain);
-        col = mix(col, glacier, smoothstep(0.49, 0.84, abs(p.x)) * (1.0 - smoothstep(-0.011, 0.004, cut)));
+    var bankRay: vec3f = normalize(vec3f(abs(p.x),tide,1.41));
+    var bankOrigin: vec3f = vec3f(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    var nearest: f32 = 90.0;
+    var localHit: vec3f = vec3f(0.0);
+    var normalHit: vec3f = vec3f(0.0);
+    var tintHit: f32 = 0.0;
+    for (var i: i32 = 0; i < 19; i++) {
+        var j: f32 = f32(i);
+        var u: f32 = 0.5+0.5*sin(4.31*j+2.4*sign(p.x));
+        var v: f32 = 0.5+0.5*cos(j*1.86+u*1.98);
+        var az: f32 = j*0.71+0.21*cos(t);
+        var lean: f32 = -0.32+0.69*v+0.15*sin(2.0*t+j);
+        var sizeY: f32 = 0.24+0.75*u;
+        var halfSize: vec3f = vec3f(0.193+0.26*v,sizeY,0.341);
+        var anchor: vec3f = vec3f(1.49+0.76*v+0.014*j,-0.89+sizeY*0.88+0.05*sin(2.0*t+j),1.04+0.299*j);
+        var base: vec3f = bankOrigin-anchor;
+        var o: vec3f = vec3f(rot(base.xy,lean),base.z);
+        var d: vec3f = vec3f(rot(bankRay.xy,lean),bankRay.z);
+        var oa: vec2f = rot(o.xz,az);
+        var da: vec2f = rot(d.xz,az);
+        var hit: vec4f = plankHit(vec3f(oa.x,o.y,oa.y),vec3f(da.x,d.y,da.y),halfSize);
+        if (hit.w<nearest) {
+            nearest = hit.w;
+            localHit = hit.xyz;
+            tintHit = u;
+            var face: vec3f = bevelNormal(hit.xyz);
+            var flatN: vec2f = rot(face.xz,-az);
+            normalHit = vec3f(rot(vec2f(flatN.x,face.y),-lean),flatN.y);
+        }
+    }
+    if (nearest<89.0) {
+        var world: vec3f = bankRay*nearest+bankOrigin;
+        var uv: vec2f = vec2f(world.x+0.61*world.z,world.y);
+        var rock: f32 = relief(uv*vec2f(7.3,17.0));
+        var nDotL: f32 = max(0.0,dot(normalHit,normalize(vec3f(-0.73,0.68,0.47))));
+        var shade: f32 = 0.19+0.81*smoothstep(-0.99,0.71,world.y);
+        var view: vec3f = reflect(bankRay,normalHit);
+        var rimGlow: f32 = bell(13.0*(view.y+0.32*view.x-0.26));
+        var chip: f32 = bell(27.0*(rock-0.57));
+        var flake: f32 = smoothstep(0.34,0.67,rock+0.42*normalHit.y);
+        var block: vec3f = coldSky*(0.32+0.63*rock+0.87*nDotL);
+        block += sunlit*(0.12+1.87*rimGlow+1.46*flake*nDotL)+vec3f(0.51)*chip;
+        block += pigment(0.571)*(0.28+treble)*bell(11.0*(world.y+0.58));
+        col = mix(block*shade,0.56*sunlit+0.32*coldSky,0.67*smoothstep(2.1,7.41,nearest));
     }
 
     col *= 0.73;

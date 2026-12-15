@@ -4,7 +4,7 @@
     "name": "Root Memory",
     "func": "vjRootMemory",
     "namespace": "user",
-    "description": "The outline of a seed branches through a plane of reflected roots. Bass widens the forks.",
+    "description": "A branching crystal turns above its reflection. Bass opens the forks and treble ignites the buds.",
     "starter": true,
     "tags": [
         "audio",
@@ -131,12 +131,27 @@
             "width": "12.5%",
             "height": "12.5%",
             "format": "rgba16f"
+        },
+        "branches": {
+            "width": 189,
+            "height": 1,
+            "format": "rgba32f"
         }
     },
     "passes": {
+        "grow": {
+            "program": "vjRootMemoryBranches",
+            "inputs": {},
+            "outputs": {
+                "fragColor": "branches"
+            },
+            "blend": false
+        },
         "render": {
             "program": "vjRootMemory",
-            "inputs": {},
+            "inputs": {
+                "branchTex": "branches"
+            },
             "outputs": {
                 "fragColor": "radiance"
             },

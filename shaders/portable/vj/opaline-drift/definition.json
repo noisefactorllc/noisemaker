@@ -4,7 +4,7 @@
     "name": "Opaline Drift",
     "func": "vjOpalineDrift",
     "namespace": "user",
-    "description": "Two sheets of rippling light slide apart like the skin of a soap bubble.",
+    "description": "A transparent bell pumps light through a helical bundle of filaments. Bass opens its rim and treble pulses along the trailing strands.",
     "starter": true,
     "tags": [
         "audio",

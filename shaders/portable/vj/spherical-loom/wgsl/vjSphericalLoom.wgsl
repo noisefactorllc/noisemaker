@@ -125,24 +125,39 @@ fn tessellate(sky: vec3f, uv: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
     return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
 }
 
-// Each sector has a raised tooth, two brass lips and a small recessed lamp.
-fn cog(sky: vec3f, uv: vec2f, t: f32, tint: f32, sides: f32) -> vec3f {
-    var gear: vec2f = rot(uv, 0.21 * sin(2.0 * t) + t);
-    var r: f32 = length(gear);
-    var a: f32 = atan2(gear.y, gear.x + 0.000001);
-    var u: f32 = abs(fract(a * sides / TAU + 0.5) - 0.5);
-    var d: f32 = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
-    d = min(d, abs(r - 0.928) - 0.023);
-    var ridgeLine: f32 = 0.43 * bell(105.0 * d) + 0.54 * bell(155.0 * (d + 0.026));
-    var lamp: f32 = bell(53.0 * length(vec2f(0.36 * u, r - 1.042)));
-    var shine: f32 = ridge(cos(3.0 * a - 5.0 * t));
-    var key: f32 = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
-    var plate: vec3f = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
-    plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
-    var result: vec3f = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
-    result += (pigment(tint + 0.092) + vec3f(0.34)) * (0.27 + 2.63 * shine) * lamp;
-    result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
-    return result;
+// Intersect a tilted circular rail in its own moving frame.
+fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, count: f32) -> vec3f {
+    var roll: vec2f = rot(p, 0.41 * sin(t) + 0.15);
+    var o: vec3f = vec3f(0.0,rot(vec2f(0.0,3.8),tilt));
+    var r: vec3f = normalize(vec3f(roll.x,rot(vec2f(roll.y,-3.8),tilt)));
+    var depth: f32 = -o.z/min(-0.16,r.z);
+    var hit: vec3f = o+r*depth;
+    var width: f32 = 0.082+0.021*bass;
+    for (var i: i32 = 0; i < 3; i++) {
+        var axis: vec2f = hit.xy/max(length(hit.xy),0.00001);
+        depth = dot(vec3f(axis*radius,0.0)-o,r);
+        hit = o+r*depth;
+    }
+    var a: f32 = atan2(hit.y,hit.x+0.000001)+t;
+    var row: f32 = fract(count*a/TAU+0.5)-0.5;
+    var notch: f32 = smoothstep(0.34,0.44,abs(row));
+    width *= 1.08-0.49*notch;
+    var h: f32 = length(vec2f(length(hit.xy)-radius,hit.z));
+    var offset: f32 = sqrt(max(0.0,width*width-h*h));
+    hit -= offset*r;
+    var axis: vec3f = vec3f(hit.xy/max(length(hit.xy),0.00001),0.0);
+    var n: vec3f = (hit-axis*radius)/width;
+    var az: f32 = atan2(hit.y,hit.x+0.000001)+t;
+    var u: f32 = fract(count*az/TAU+0.5)-0.5;
+    var crown: f32 = 1.0-smoothstep(0.28,0.37,abs(u));
+    var spiral: f32 = atan2(n.z,dot(n,axis)+0.00001);
+    var inlay: f32 = bell(10.0*sin(spiral*5.0+az*count));
+    var lit: f32 = max(0.0,dot(n,normalize(vec3f(-0.62,0.86,0.61))));
+    var spec: f32 = ridge(clamp(dot(n,normalize(vec3f(0.24,0.44,0.88))),0.0,1.0));
+    var alloy: vec3f = pigment(tint)*(0.13+0.82*lit+0.79*inlay)*(0.21+0.79*crown);
+    alloy += (vec3f(0.49)+pigment(tint+0.09))*(spec*spec+0.91*bell(24.0*u)*crown);
+    var mask: f32 = 1.0-smoothstep(-0.005,0.005,h-width);
+    return mix(base,alloy*(0.57+0.41*cos(az*3.0+t)),mask)+pigment(tint)*0.36*bell(22.0*(h-width));
 }
 
 @fragment
@@ -182,7 +197,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     earth += pigment(0.25) * (0.042 + night * 0.28) * (1.0 - land);
     earth += pigment(-0.26) * lights * land * (1.0 - night) * 2.07;
     var galleryLight: vec3f = nebula(rot(windowUV, 1.41), t, 0.26);
-    galleryLight = cog(galleryLight, (vista - 0.41 * drift) * vec2f(0.66, 1.02), -t, -0.221, 38.0);
+    galleryLight = gimbal(galleryLight,vista-0.41*drift,-t,0.72+0.21*sin(t),1.39,-0.221,38.0);
     galleryLight = tessellate(galleryLight, vista + vec2f(0.0, 0.54), t, 0.061, drift.x);
     col = mix(galleryLight, earth, gate) + col * 0.58;
 
@@ -262,17 +277,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    var cradle: vec2f = vista - vec2f(drift.x, -0.843);
-    var support: f32 = length(cradle * vec2f(1.0, 4.7));
-    var stem: f32 = length(vec2f(cradle.x, 5.3 * (cradle.y + 0.091)));
-    var brass: f32 = min(support - 0.49, stem - 0.54);
-    var bevel: f32 = bell(97.0 * brass) + 0.51 * bell(57.0 * (brass + 0.071));
-    var seat: f32 = smoothstep(0.0, 0.051, -cradle.y);
-    var shade: f32 = bell(15.0 * (cradle.x + 0.27 + 0.12 * sin(3.0 * t)));
-    var metal: vec3f = pigment(-0.231) * (0.091 + 0.52 * shade + bevel * (1.0 + 1.28 * shade));
-    col = mix(col, metal, seat * (1.0 - smoothstep(-0.018, 0.011, brass)));
-    col += pigment(0.11) * bell(47.0 * (support - 0.47)) * (0.26 + 0.89 * seat);
-
+    // The lower meridian passes in front of the globe.
+    var meridian: vec2f = rot(vista-drift,0.19*cos(t));
+    var rail: vec3f = gimbal(col,meridian,2.0*t,0.86+0.14*mid,1.02,-0.227,24.0);
+    col = mix(col,rail,smoothstep(-0.054,0.084,-meridian.y));
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));
     var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));

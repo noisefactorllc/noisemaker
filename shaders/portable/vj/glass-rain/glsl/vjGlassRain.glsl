@@ -40,25 +40,35 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    float pane = 4.3 * p.x + 0.13 * sin(2.0 * t + 2.3 * p.y);
+    float pane = 4.3 * p.x + 0.15 * sin(2.0 * t + 2.3 * p.y);
     float id = floor(pane);
-    float size = pulse(id * 7.45 + 1.2 * sin(2.0 * t));
-    float stride = 1.57 + 1.41 * pulse(8.16 * id);
-    vec2 bead = vec2(fract(pane) - 0.5, cell(p.y * stride + (3.0 + floor(4.0 * pulse(id * 7.17))) * t / TAU + 0.44 * sin(id * 8.24)));
-    float r = length(bead);
-    float r0 = 0.11 + 0.099 * size + 0.068 * bass;
-    vec2 trail = (bead - vec2(0.021, r0 + 0.098)) * 2.75;
-    vec2 lens = bead;
-    if (length(trail) < r) { lens = trail; }
-    vec2 spray = (bead - vec2(0.26 + 0.067 * size, 0.246 * cos(id + t))) * 4.27;
-    if (length(spray) < min(r, length(trail))) { lens = spray; }
-    float drop = min(min(r, length(trail)), length(spray));
+    float surge = 3.0 * t + 4.13 * id;
+    float stride = 1.73 + 1.26 * pulse(8.16 * id);
+    float flow = (2.0 + floor(4.0 * pulse(id * 7.17))) * t / TAU;
+    float run = p.y * stride + flow + 0.22 * sin(surge) + 0.079 * sin(2.0 * surge);
+    float release = pulse(surge + 1.71 * sin(3.7 * id));
+    float size = pulse(id * 7.45 + 1.38 * sin(2.0 * t));
+    vec2 bead = vec2(fract(pane) - 0.5, cell(run));
+    float r0 = 0.119 + 0.079 * size + 0.069 * bass;
+    float stretch = 0.87 + 0.327 * release + 0.181 * mid;
+    float taper = 1.0 + 0.333 * smoothstep(0.0, r0, bead.y);
+    vec2 lens = vec2(bead.x * stretch * taper, bead.y / stretch);
+    float trailY = 0.138 + 0.227 * release;
+    vec2 trail = (bead - vec2(0.041 * cos(surge), trailY)) * (2.31 + 1.61 * release);
+    vec2 spray = (bead - vec2(0.281 + 0.056 * size, 0.241 * cos(id + t))) * 4.27;
+    float drop = length(lens);
+    float neck = clamp(0.5 + 6.0 * (drop - length(trail)), 0.0, 1.0);
+    drop = mix(drop, length(trail), neck) - 0.082 * neck * (1.0 - neck);
+    lens = mix(lens, trail, neck);
+    if (length(spray) < drop) { lens = spray; drop = length(spray); }
     vec2 q = p - lens * (0.38 + 0.29 * mid) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
@@ -71,7 +81,7 @@ void main() {
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
-    float spot = length(lens + r0 * vec2(0.41, -0.53));
+    float spot = length(lens + r0 * vec2(0.41 + 0.13 * sin(t), -0.53));
     col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.14 + 0.29 * treble);
     col += vec3(1.73 * bell(spot / 0.042)) * (1.0 - smoothstep(-0.03, 0.0, boundary));
 

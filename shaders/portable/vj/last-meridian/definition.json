@@ -4,7 +4,7 @@
     "name": "Last Meridian",
     "func": "vjLastMeridian",
     "namespace": "user",
-    "description": "A total eclipse hangs over banks of luminous mountains. Mids sweep the corona across the horizon.",
+    "description": "A ring of debris crosses an eclipsed planet above luminous mountains. Mids sweep light around the corona.",
     "starter": true,
     "tags": [
         "audio",

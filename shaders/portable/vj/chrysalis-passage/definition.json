@@ -4,7 +4,7 @@
     "name": "Chrysalis Passage",
     "func": "vjChrysalisPassage",
     "namespace": "user",
-    "description": "An opening in woven silk contracts and releases. The midrange slides one membrane through the next.",
+    "description": "An opening in woven silk contracts and releases. Bass widens the opening and mids turn the folds and shift the weave.",
     "starter": true,
     "tags": [
         "audio",

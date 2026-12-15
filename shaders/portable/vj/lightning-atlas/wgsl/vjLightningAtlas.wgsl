@@ -92,50 +92,56 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// Project a series of ridges through moving haze. Near spires cross the distant light.
-fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
-    var path: f32 = 0.67 * sin(t + 8.19) + 0.14 * cos(2.0 * t);
-    var sky: vec2f = vec2f(uv.x + 0.14 * path, uv.y - horizon);
-    var lamp: vec2f = sky - vec2f(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
-    var ray: f32 = length(lamp);
-    var wisps: f32 = vaporAt(sky * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t), 0.24 * sin(t)));
-    var sun: f32 = 1.0 - smoothstep(0.146, 0.155, ray);
-    var glowColor: vec3f = pigment(tint + 0.33) + vec3f(0.23, 0.12, 0.09);
-    var air: vec3f = pigment(tint) * (0.028 + 0.52 * bell(2.76 * sky.y) * (0.38 + wisps));
-    air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
-    air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
-    // Above the tallest ridge only the sky is visible. Below the front
-    // ridge the nearer rock is opaque, including at the antialiased edge.
-    if (sky.y > 0.78) { return air; }
-    for (var j: i32 = 0; j < 4; j++) {
-        if (j < 3 && sky.y < -0.33) { continue; }
-        var z: f32 = f32(j) / 3.0;
-        var x: f32 = uv.x + (0.21 + z * z) * path + 18.16 * z;
-        var stepX: f32 = 15.0 - z * 10.0;
-        var hill: f32 = 0.0;
-        var amp: f32 = 0.31 + 0.13 * z;
-        for (var k: i32 = 0; k < 5; k++) {
-            hill += amp * abs(2.0 * densityAt(vec2f(x, z + 0.57)) - 1.0);
-            x = x * 2.13 + 9.14;
-            amp *= 0.54;
-        }
-        var column: f32 = (uv.x + path * (0.21 + z * z)) * stepX;
-        var height: f32 = seedAt(vec2f(floor(column), 17.0 + f32(j)));
-        var y: f32 = sky.y + 0.23 * z + 0.09 - hill;
-        var tower: f32 = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
-        var cut: f32 = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
-        if (cut > 0.11) { continue; }
-        var fade: f32 = 0.72 - 0.63 * z;
-        var edge: f32 = bell(112.0 * cut);
-        var strata: f32 = densityAt(vec2f((x * 2.13 + 9.14) * 0.041, y * 87.0));
-        var rock: vec3f = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
-        rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
-        var lit: f32 = smoothstep(0.84, 0.93, seedAt(floor(vec2f(column * 12.0, sky.y * 123.0))));
-        rock += glowColor * lit * (0.48 + treble) * smoothstep(0.027, 0.04, y);
-        air = mix(air, rock, 1.0 - smoothstep(-0.004, 0.002, cut));
-        air += glowColor * edge * strata * 0.22;
+fn bedAt(q: vec2f) -> f32 {
+    var u: f32 = q.x + 0.74 * sin(q.y * 0.87);
+    var g: f32 = 0.36 * densityAt(q * 1.341) + 0.191 * densityAt(q * 3.67);
+    var fault: f32 = sin(2.74 * u + 0.271 * q.y + 1.47 * g);
+    var plate: f32 = smoothstep(0.03, 0.62, abs(fault));
+    return g + plate * (0.371 + 0.44 * g + 0.298 * sin(q.y + u));
+}
+
+fn terrain(sky: vec3f, p: vec2f, t: f32, lamp: vec3f, flash: f32) -> vec3f {
+    var ro: vec3f = vec3f(1.149 * cos(t), 1.38 + 0.146 * sin(2.0 * t), 1.37 * sin(t));
+    var ray: vec3f = normalize(vec3f(p.x, p.y - 0.138, 1.38));
+    if (ray.y > 0.154) { return sky; }
+    var d: f32 = 0.16;
+    var prev: f32 = 0.0;
+    var gap: f32 = 1.0;
+    for (var i: i32 = 0; i < 46; i++) {
+        var samplePos: vec3f = ro + d * ray;
+        gap = samplePos.y - bedAt(samplePos.xz);
+        if (gap <= 0.0 || d > 17.0) { break; }
+        prev = d;
+        d += clamp(0.41 * gap, 0.043 + 0.009 * d, 0.29 + 0.049 * d);
     }
-    return air;
+    if (gap > 0.0 || d > 17.0) { return sky; }
+    for (var i: i32 = 0; i < 5; i++) {
+        var midD: f32 = 0.5 * (d + prev);
+        var q: vec3f = ro + midD * ray;
+        if (q.y > bedAt(q.xz)) { prev = midD; } else { d = midD; }
+    }
+    var hit: vec3f = ro + d * ray;
+    var stepN: f32 = 0.009 + d * 0.0013;
+    var e: vec2f = vec2f(stepN, 0.0);
+    var dx: f32 = bedAt(hit.xz + e) - bedAt(hit.xz - e);
+    var dz: f32 = bedAt(hit.xz + e.yx) - bedAt(hit.xz - e.yx);
+    var n: vec3f = normalize(vec3f(-dx, 2.0 * stepN, -dz));
+    var sun: vec3f = normalize(lamp);
+    var shade: f32 = smoothstep(-0.17, 0.18, hit.y + 0.71 * sun.y - bedAt(hit.xz + 0.71 * sun.xz));
+    var key: f32 = max(dot(sun, n), 0.0) * shade;
+    var hot: f32 = ridge(dot(reflect(ray,n), sun));
+    var rim: f32 = 1.0 - clamp(dot(n,-ray), 0.0, 1.0);
+    var grain: f32 = densityAt(hit.xz * 19.7 + hit.yy * 3.9);
+    var fissure: f32 = bell(17.0 * cell(8.1 * hit.y + 0.18 * grain + 0.31 * sin(3.1 * hit.x)));
+    var u: f32 = hit.x + 0.74 * sin(hit.z * 0.87);
+    var crack: f32 = bell(18.0 * (hit.y - 0.27 - 0.093 * grain));
+    var strike: f32 = ridge(cos(1.4 * u + 3.0 * t - 1.03 * hit.z));
+    var rock: vec3f = pigment(0.071) * (0.01 + 0.43 * key + rim * 0.061) * (0.23 + flash * 3.77);
+    rock += pigment(0.295) * (0.076 + 1.74 * strike) * (0.42 * fissure + 0.841 * crack);
+    rock += vec3f(0.63, 0.76, 1.12) * hot * shade * (0.431 + flash * 3.3);
+    var fog: f32 = 1.0 - exp(-0.093 * d);
+    var mist: vec3f = 0.31 * sky + pigment(0.12) * (0.147 + 0.193 * flash);
+    return mix(mix(rock, mist, fog), sky, smoothstep(8.1, 16.5, d));
 }
 
 @fragment
@@ -177,7 +183,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     col *= 0.76;
     var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
-    col += basin(windowUV, t, 0.032, -0.45, 0.11) * transmission;
+    var drift: vec2f = windowUV + vec2f(0.77 * sin(t), 0.57 * cos(t));
+    var storm: f32 = vaporAt(drift * vec2f(2.1, 3.7));
+    col += transmission * pigment(0.013 + 0.31 * storm) * (0.123 + 0.651 * flash) * storm;
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));
@@ -185,15 +193,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
 
-    // A nearer ridge cuts across the flashes. Its fissures remain in rock space.
-    var rock: vec2f = vec2f(windowUV.x + 0.32 * sin(t), windowUV.y);
-    var strata: f32 = vaporAt(rock * vec2f(4.2, 1.48));
-    var height: f32 = rock.y + 0.91 - 0.57 * strata - 0.31 * smoothstep(0.6, 1.9, abs(rock.x));
-    var seam: f32 = cell(rock.x * 23.0 + 0.72 * sin(4.6 * rock.y + 8.0 * strata));
-    var crack: f32 = bell(14.0 * seam) * ridge(cos(14.0 * strata + 2.0 * t));
-    var cliff: vec3f = pigment(0.21 + 0.23 * strata) * (0.064 * strata + 2.19 * crack) * (0.69 + flash);
-    col = mix(cliff, col, smoothstep(-0.016, 0.006, height));
-    col += pigment(0.15) * (0.19 + 0.7 * flash + 0.34 * treble) * bell(89.0 * height);
+    col = terrain(col, p, t, vec3f(0.67 * sin(3.0 * t), 0.67, 0.58), flash);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

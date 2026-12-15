@@ -4,7 +4,7 @@
     "name": "Three Sisters",
     "func": "vjThreeSisters",
     "namespace": "user",
-    "description": "A single star divides into three winged sentries. Bass moves the internal borders and mids turn the whole triad.",
+    "description": "Three winged sentries circle a star. Bass widens their orbit and mids turn the trio.",
     "starter": true,
     "tags": [
         "audio",

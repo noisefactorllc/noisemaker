@@ -130,26 +130,8 @@ fn satellite(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
     return mix(sky, rock, 1.0 - smoothstep(0.984, 1.006, r)) + pigment(tint + 0.086) * air * glare;
 }
 
-// Parallax separates long glowing splinters from the soft lights behind.
-fn fragments(view: vec2f, t: f32, tint: f32) -> vec3f {
-    var result: vec3f = vec3f(0.0);
-    for (var j: i32 = 0; j < 2; j++) {
-        var depth: f32 = f32(j);
-        var v: vec2f = view * (5.42 - 2.02 * depth) + vec2f(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        var id: vec2f = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
-        var r: f32 = seedAt(id);
-        var q: f32 = seedAt(id - vec2f(3.0, 23.0));
-        var delta: vec2f = fract(v) - vec2f(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        var shard: vec2f = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        var d: f32 = abs(shard.x) + 0.27 * abs(shard.y);
-        var pulse: f32 = ridge(cos(3.0 * t + 6.28 * r));
-        var flare: f32 = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        var core: f32 = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3f(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
-    }
-    return result;
-}
+
+
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -197,10 +179,22 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var warped: vec2f = rot(vista, 0.41 / (0.19 + dot(vista, vista)));
     var eclipse: vec2f = warped + vec2f(1.45 + 0.14 * sin(t), -0.24 + 0.16 * cos(t));
     col = satellite(col, eclipse * 1.78, t, 0.11);
-    var dustArc: f32 = length(warped * vec2f(0.63, 1.26)) - 0.95;
-    var burn: f32 = 0.34 + 0.66 * vaporAt(7.15 * warped + vec2f(sin(t), cos(t)));
-    col += pigment(0.042) * burn * (1.31 * bell(84.0 * dustArc) + 0.64 * bell(11.0 * dustArc));
-    col += fragments(warped, t, 0.086) * smoothstep(0.56, 1.34, ring);
+    var incline: f32 = 1.09 + 0.246 * cos(2.0 * t);
+    var disc: vec2f = vec2f(warped.x, warped.y / cos(incline));
+    var dustArc: f32 = length(disc) - 1.39;
+    var orbitA: f32 = angleOf(disc) - 2.0 * t;
+    var pos3: vec3f = vec3f(disc.x, warped.y, disc.y * sin(incline));
+    var driftZ: f32 = pos3.z + 1.4;
+    var burn: f32 = vaporAt(3.17 * rot(disc, t) + vec2f(0.41 * sin(t), cos(t)));
+    var lane: f32 = bell(9.6 * dustArc) * (0.49 + burn);
+    col += pigment(0.053 + 0.171 * burn) * lane * (0.51 + 0.22 * driftZ);
+    var id: f32 = floor(orbitA * 53.0 / TAU + 0.5);
+    var size: f32 = 0.031 + 0.032 * sin(id * 5.0 * TAU / 53.0);
+    var spread: f32 = 0.135 * cos(id * 9.0 * TAU / 53.0 + t);
+    var st: vec2f = vec2f(0.164 * cell(orbitA * 53.0 / TAU), dustArc - spread) / max(0.019, size);
+    var zRock: f32 = sqrt(max(0.0, 1.0 - dot(st,st)));
+    var hot: f32 = max(0.0, dot(vec3f(st,zRock),vec3f(-0.41,-0.61,0.68)));
+    col += (vec3f(0.16) + pigment(0.147)) * (0.48 + 2.09 * hot) * zRock;
     var haze: vec3f = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.

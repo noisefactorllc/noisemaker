@@ -136,21 +136,24 @@ vec3 nebula(vec2 uv, float t, float tint) {
     return light;
 }
 
-// A spherical surface with a moving band of reflected light and a dark limb.
-vec3 pearlLight(vec2 st, float tint, float t) {
-    float r2 = dot(st, st);
-    float z = sqrt(max(0.0, 1.0 - r2));
-    vec3 n = vec3(st, z);
-    vec3 lamp = normalize(vec3(-0.7 + 0.49 * sin(t), 0.78, 0.6));
-    float incidence = max(dot(n, lamp), 0.0);
-    vec3 reflected = 2.0 * z * n - vec3(0.0, 0.0, 1.0);
-    float band = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
-    float spec = max(dot(reflected, lamp), 0.0);
-    float rim = 1.0 - z;
-    vec3 body = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
-    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
-    body += (vec3(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
-    return body;
+vec2 sculpture(vec3 pos, float t) {
+    vec2 q = fold(rot(pos.xy, t + 0.269 * sin(2.0 * t)), 6.0);
+    float lift = 0.151 * sin(2.0 * t + 6.7 * q.x);
+    float stem = max(abs(q.x - 0.519) - 0.521, max(q.y, abs(pos.z - lift)) - 0.059);
+    float reach = 0.31 + 0.137 * sin(3.0 * t) + 0.091 * bass;
+    float arm = segment(q, vec2(0.351,0.0),vec2(0.612,0.796 * reach));
+    float branch = segment(q, vec2(0.622,0.0),vec2(0.881,reach));
+    float twig = segment(q, vec2(0.479,0.131),vec2(0.649,0.102));
+    float skirt = min(arm, min(branch,twig));
+    float frost = max(skirt - 0.041 - 0.019 * mid, abs(pos.z - 0.47 * lift + 0.37 * q.y) - 0.062);
+    float seed = length(vec3(q.x - 0.891 - 0.118 * cos(3.0 * t) - 0.124 * bass, q.y, pos.z - lift)) - 0.113 - 0.054 * bass;
+    float core = max(q.x, abs(pos.z)) - 0.161;
+    float frame = min(core, min(stem,frost));
+    // Melt along the actual branches, revealing the inversion field through the gaps.
+    float edge = 1.39 - 1.53 * smoothstep(0.0, 1.0, bass);
+    float front = length(pos) - edge + 0.049 * sin(23.0 * q.x + 9.0 * pos.z - 3.0 * t);
+    front += 0.034 * cos(17.0 * q.y + 4.0 * t);
+    return vec2(max(min(seed,frame), 0.391 * front), step(seed,frame));
 }
 
 void main() {
@@ -179,25 +182,52 @@ void main() {
         col += weight * pigment(tint) * bell(9.0 * d) * 0.12;
         weight *= 0.74;
     }
-    vec2 ice = fold(rot(p, t / 3.0 + 0.28 * sin(2.0 * t)), 6.0);
-    float stem = segment(ice, vec2(0.0), vec2(0.78, 0.0));
-    float fork = segment(ice, vec2(0.36, 0.0), vec2(0.59 + 0.095 * sin(3.0 * t), 0.21));
-    float drop = length(ice - vec2(0.57 + 0.19 * sin(4.0 * t) + 0.124 * bass, 0.0));
-    col *= 0.36 + 0.41 * bass + 0.18 * smoothstep(0.54, 0.92, ice.x);
-    col += enamel(min(stem, fork), 0.032, 0.37, 9.0 * ice.x - t) * (2.07 - 1.66 * bass);
-    col += neon(drop - 0.047 - 0.054 * bass, 0.016, 0.37);
-
-    float branch = cell(6.0 * ice.x - 4.4 * ice.y);
-    float width = 0.079 + 0.17 * ridge(cos(ice.x * 11.0 - t));
-    float frost = max(abs(branch) * 0.17 - 0.023, max(ice.y - width, abs(ice.x - 0.448) - 0.365));
-    float refraction = ridge(cos(4.0 * t - 28.0 * ice.x + 13.0 * ice.y));
-    col *= 0.22 + 0.78 * smoothstep(-0.013, 0.004, frost);
-    col += (vec3(0.16) + pigment(0.21)) * (0.89 + 2.42 * refraction) * bell(119.0 * frost);
-    vec2 cap = ice - vec2(0.57 + 0.19 * sin(4.0 * t) + 0.124 * bass, 0.0);
-    float bead = 0.045 + 0.054 * bass;
-    col = mix(pearlLight(cap / bead, 0.36, t), col, smoothstep(-0.015, 0.002, drop - bead));
-    float runoff = cell(4.7 * ice.x - 5.0 * t / TAU);
-    col += neon(length(vec2(runoff, 5.0 * ice.y)), 0.049, 0.55) * (1.0 - smoothstep(0.71, 0.84, ice.x));
+    col *= 1.0 + 0.66 * bass;
+    float yaw = 0.867 * sin(t);
+    float pitch = 0.68 * cos(2.0 * t);
+    vec3 eye = vec3(0.0, 0.0, 3.27);
+    vec3 ray = normalize(vec3(p, -2.84));
+    eye = vec3(rot(eye.xz, yaw).x, eye.y, rot(eye.xz, yaw).y);
+    ray = vec3(rot(ray.xz, yaw).x, ray.y, rot(ray.xz, yaw).y);
+    eye = vec3(eye.x, rot(eye.yz, pitch));
+    ray = vec3(ray.x, rot(ray.yz, pitch));
+    float depth = 1.77;
+    float w = max(0.00073, 1.58 / (resolution.y * zoom));
+    float aura = 0.0;
+    vec2 result = vec2(1.0);
+    for (int i = 0; i < 60; i++) {
+        result = sculpture(eye + ray * depth, t);
+        if (depth > 4.76 || result.x < 0.59 * w) { break; }
+        float stride = 0.683 * result.x;
+        aura += bell(21.1 * result.x) * stride;
+        depth += stride;
+    }
+    col += pigment(0.139) * (0.48 + glow) * aura * (1.0 - bass);
+    if (depth < 4.76 && result.x < 1.43 * w) {
+        vec3 hit = eye + ray * depth;
+        vec2 e = vec2(1.0, -1.0) * max(0.0018, w);
+        vec3 grad = e.xyy * sculpture(hit + e.xyy, t).x + e.yyx * sculpture(hit + e.yyx, t).x
+            + e.yxy * sculpture(hit + e.yxy, t).x + e.xxx * sculpture(hit + e.xxx, t).x;
+        vec3 n = grad / max(length(grad), 0.000001);
+        vec3 lamp = normalize(vec3(-0.57 + 0.34 * sin(2.0 * t), 0.74, 0.59));
+        float ao = clamp(0.47 * sculpture(hit + 0.09 * n, t).x / 0.09 + 0.53 * sculpture(hit + 0.047 * n, t).x / 0.047, 0.0, 1.0);
+        float occlusion = smoothstep(0.0, 0.13, sculpture(hit + 0.039 * n + 0.21 * lamp,t).x);
+        vec3 mirror = reflect(ray, n);
+        float rim = 1.0 - clamp(dot(n, -ray), 0.0, 1.0);
+        float shine = ridge(dot(mirror, lamp));
+        float strip = bell(13.8 * (mirror.x + 0.31 * mirror.y + 0.19 * cos(t)));
+        float specular = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
+        float diffuse = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
+        vec2 q = fold(rot(hit.xy, t + 0.269 * sin(2.0 * t)), 6.0);
+        float flash = ridge(cos(24.6 * q.x - 4.0 * t - 9.4 * hit.z));
+        float grain = bell(9.0 * cell(7.1 * q.x - 4.12 * q.y + 2.34 * hit.z));
+        vec3 ice = pigment(0.201 + q.x * 0.24) * (0.23 + 0.56 * diffuse + grain * 0.431);
+        vec3 polished = ice + vec3(specular) + pigment(0.011) * (0.17 + 1.28 * rim);
+        polished += col * 0.213;
+        vec3 internal = pigment(0.281) * (0.21 + 0.62 * treble + flash) * (0.29 + 0.866 * grain);
+        internal += pigment(0.071) * result.y * (0.173 + flash + 0.336 * rim);
+        col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
+    }
 
     float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
     col += nebula(rot(windowUV, 4.7), t, 0.04) * transmission;

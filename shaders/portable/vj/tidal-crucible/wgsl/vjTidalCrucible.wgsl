@@ -101,63 +101,9 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// Project a series of ridges through moving haze. Near spires cross the distant light.
-fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
-    var path: f32 = 0.67 * sin(t + 0.00) + 0.14 * cos(2.0 * t);
-    var sky: vec2f = vec2f(uv.x + 0.14 * path, uv.y - horizon);
-    var lamp: vec2f = sky - vec2f(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
-    var ray: f32 = length(lamp);
-    var wisps: f32 = vaporAt(sky * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t), 0.24 * sin(t)));
-    var sun: f32 = 1.0 - smoothstep(0.146, 0.155, ray);
-    var glowColor: vec3f = pigment(tint + 0.33) + vec3f(0.23, 0.12, 0.09);
-    var air: vec3f = pigment(tint) * (0.028 + 0.52 * bell(2.76 * sky.y) * (0.38 + wisps));
-    air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
-    air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
-    for (var j: i32 = 0; j < 4; j++) {
-        var z: f32 = f32(j) / 3.0;
-        var x: f32 = uv.x + (0.21 + z * z) * path + 18.16 * z;
-        var stepX: f32 = 15.0 - z * 10.0;
-        var hill: f32 = 0.0;
-        var amp: f32 = 0.31 + 0.13 * z;
-        for (var k: i32 = 0; k < 6; k++) {
-            hill += amp * abs(2.0 * densityAt(vec2f(x, z + 0.57)) - 1.0);
-            x = x * 2.13 + 9.14;
-            amp *= 0.54;
-        }
-        var column: f32 = (uv.x + path * (0.21 + z * z)) * stepX;
-        var height: f32 = seedAt(vec2f(floor(column), 17.0 + f32(j)));
-        var y: f32 = sky.y + 0.23 * z + 0.09 - hill;
-        var tower: f32 = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
-        var cut: f32 = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
-        var fade: f32 = 0.72 - 0.63 * z;
-        var edge: f32 = bell(112.0 * cut);
-        var strata: f32 = densityAt(vec2f(x * 0.041, y * 87.0));
-        var rock: vec3f = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
-        rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
-        var lit: f32 = smoothstep(0.84, 0.93, seedAt(floor(vec2f(column * 12.0, sky.y * 123.0))));
-        rock += glowColor * lit * (0.48 + treble) * smoothstep(0.027, 0.04, y);
-        air = mix(air, rock, 1.0 - smoothstep(-0.004, 0.002, cut));
-        air += glowColor * edge * strata * 0.22;
-    }
-    return air;
-}
-
-// Foreshortened ripples interrupt the pillars of light at the waterline.
-fn inlet(sky: vec3f, view: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
-    var sea: f32 = max(0.0, -view.y);
-    var z: f32 = 1.0 / (0.09 + sea);
-    var p: vec2f = vec2f(view.x * z, z);
-    var swell: f32 = sin(3.6 * p.x - 3.0 * t + 4.72 * z) + 0.39 * sin(9.41 * p.x + 7.0 * t);
-    var chop: f32 = sin(24.0 * z + 2.3 * swell + 5.0 * t) + 0.58 * sin(33.2 * z + 4.0 * p.x - 4.0 * t);
-    var x: f32 = view.x - 0.088 * swell - 0.041 * chop;
-    var caustic: f32 = ridge(clamp(0.7 * chop, 0.0, 1.0));
-    var lampPath: f32 = bell((x - lamp) * (4.27 + 0.51 * z));
-    var bounce: f32 = bell(2.36 * (x + 0.18 * sin(2.0 * t)));
-    var foil: f32 = bell(5.64 * (chop - 0.39)) * smoothstep(0.02, 0.18, sea);
-    var surface: vec3f = pigment(tint - 0.16) * (0.045 + 0.126 * caustic + 0.17 * bounce);
-    surface += pigment(tint) * (0.09 + 1.62 * lampPath + 0.87 * bounce) * (0.14 + foil + 1.14 * caustic);
-    surface += vec3f(0.67 * lampPath * caustic);
-    return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
+fn stormWake(q: vec2f, t: f32) -> f32 {
+    var swell: f32 = sin(2.1*q.y+0.78*sin(2.0*q.x-2.0*t)+3.0*t);
+    return (0.082+0.048*bass)*swell+0.047*cos(3.4*q.x+3.71*q.y-4.0*t)+0.018*sin(8.7*q.x-7.1*q.y-6.0*t);
 }
 
 @fragment
@@ -204,29 +150,33 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.07) * (0.15 + 0.64 * glow) * bell(24.0 * tide) * bell(sea.x);
     col += pigment(0.48) * (0.35 + 1.5 * ridge(cos(5.0 * t))) * bell(6.2 * length(p));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    // The molten rings are suspended over a storm surge.
-    var tideSky: vec3f = basin(windowUV, t, 0.116, -0.51, 0.31);
-    var mist: f32 = vaporAt(2.36 * vista + vec2f(0.97 * cos(t), 1.18 * sin(t)));
-    var flash: f32 = ridge(cos(6.0 * t));
-    var lightning: f32 = bell(113.0 * (vista.x + 0.81 + 0.64 * mist - 0.19 * vista.y));
-    tideSky += pigment(0.169) * (0.091 + 0.72 * flash) * mist;
-    tideSky += vec3f((0.32 + 5.4 * flash) * lightning);
-    var beacon: vec2f = vista - vec2f(-1.19 + 0.092 * cos(t), 0.364);
-    var column: f32 = max(abs(beacon.x) - 0.059 + 0.081 * beacon.y, beacon.y);
-    var gallery: f32 = max(abs(beacon.x) - 0.117, abs(beacon.y + 0.049) - 0.013);
-    var roof: f32 = max(abs(beacon.x) + 1.21 * beacon.y - 0.164, 0.051 - beacon.y);
-    var tower: f32 = min(min(column, roof), gallery);
-    var panes: f32 = max(abs(beacon.x) - 0.062, abs(beacon.y - 0.008) - 0.041);
-    var paint: f32 = step(0.52, fract(beacon.y * 4.76 + beacon.x));
-    var glass: f32 = bell(15.0 * sin(71.0 * beacon.x - 0.94));
-    var stone: vec3f = pigment(0.28 - 0.23 * paint) * (0.04 + 0.31 * paint + 0.36 * bell(125.0 * tower)) * smoothstep(-0.138, 0.12, beacon.x);
-    tideSky = mix(tideSky, stone, 1.0 - smoothstep(-0.003, 0.005, tower));
-    var lantern: vec3f = pigment(-0.311) + vec3f(0.33);
-    tideSky += lantern * (1.82 - glass) * (1.0 - smoothstep(-0.003, 0.005, panes));
-    var lampRay: f32 = beacon.y - beacon.x * (0.076 + 0.29 * sin(2.0 * t));
-    var hazeRay: f32 = bell(lampRay / (0.034 + 0.15 * abs(beacon.x))) * smoothstep(0.0, 0.19, beacon.x);
-    tideSky += lantern * (1.52 * bell(9.72 * length(beacon)) + hazeRay * (0.26 + 0.81 * mist) * bell(1.23 * beacon.x));
-    col = inlet(tideSky, vista + vec2f(0.0, 0.28), t, -0.382, drift.x) + 0.48 * col;
+    var mist: f32 = vaporAt(2.36*vista+vec2f(0.97*cos(t),1.18*sin(t)));
+    var flash: f32 = ridge(cos(6.0*t));
+    var lightning: f32 = bell(113.0*(vista.x+0.81+0.64*mist-0.19*vista.y));
+    var tideSky: vec3f = pigment(0.169)*(0.091+0.72*flash)*mist+vec3f((0.32+5.4*flash)*lightning);
+    var elev: f32 = vista.y+0.28+0.035*sin(t);
+    tideSky += pigment(0.074)*(0.13+0.83*mist)*bell(3.0*elev);
+    if (elev<-0.01) {
+        var v: vec2f = vec2f(vista.x,1.57);
+        var d: f32 = -0.64/elev;
+        var hull: vec2f = vec2f(0.32*sin(t),0.57*cos(t));
+        for (var j: i32 = 0; j < 4; j++) {
+            var h: f32 = stormWake(v*d+hull,t)*smoothstep(0.06,0.47,-elev);
+            d = mix(d,(h-0.64)/elev,0.71);
+        }
+        var q: vec2f = v*d+hull;
+        var height: f32 = stormWake(q,t);
+        var grad: vec2f = vec2f(stormWake(q+vec2f(0.03,0.0),t),stormWake(q+vec2f(0.0,0.03),t))-vec2f(height);
+        var n: vec3f = normalize(vec3f(-grad.x,0.03,-grad.y));
+        var reflection: vec3f = reflect(normalize(vec3f(v.x,elev,v.y)),n);
+        var band: f32 = bell(14.0*(length(reflection.xy-vec2f(drift.x,0.71))-0.39));
+        var foam: f32 = smoothstep(0.049,0.135,height)*densityAt(17.1*q);
+        var surface: vec3f = pigment(0.177)*(0.17+0.56*abs(reflection.y));
+        surface += pigment(0.621)*(0.23+2.8*band)*bell(1.44*reflection.x);
+        surface += vec3f(0.46,0.86,0.98)*(1.96+flash)*foam;
+        tideSky = mix(tideSky,surface,smoothstep(0.018,0.21,-elev));
+    }
+    col = tideSky+0.56*col;
     var haze: vec3f = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -278,11 +228,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(0.146) * (0.28 + 1.76 * flash) * (rim * rim + mist * lip);
         col = mix(haze, col * 0.72, coverage);
     }
-
-    var spray: f32 = densityAt(vista * vec2f(6.28, 13.0) + vec2f(sin(t), cos(2.0 * t)));
-    var breakers: f32 = vista.y + 1.107 - 0.31 * spray - 0.12 * sin(9.0 * vista.x + 4.0 * t);
-    col = mix(pigment(0.176) * 0.076, col, smoothstep(-0.007, 0.032, breakers));
-    col += (vec3f(0.28) + pigment(0.054)) * bell(52.0 * breakers) * (0.33 + 1.54 * spray);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

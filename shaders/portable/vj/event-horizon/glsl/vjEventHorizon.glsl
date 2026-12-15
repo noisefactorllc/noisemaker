@@ -134,26 +134,8 @@ vec3 satellite(vec3 sky, vec2 uv, float t, float tint) {
     return mix(sky, rock, 1.0 - smoothstep(0.984, 1.006, r)) + pigment(tint + 0.086) * air * glare;
 }
 
-// Parallax separates long glowing splinters from the soft lights behind.
-vec3 fragments(vec2 view, float t, float tint) {
-    vec3 result = vec3(0.0);
-    for (int j = 0; j < 2; j++) {
-        float depth = float(j);
-        vec2 v = view * (5.42 - 2.02 * depth) + vec2(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        vec2 id = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
-        float r = seedAt(id);
-        float q = seedAt(id - vec2(3.0, 23.0));
-        vec2 delta = fract(v) - vec2(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        vec2 shard = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        float d = abs(shard.x) + 0.27 * abs(shard.y);
-        float pulse = ridge(cos(3.0 * t + 6.28 * r));
-        float flare = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        float core = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
-    }
-    return result;
-}
+
+
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
@@ -200,10 +182,22 @@ void main() {
     vec2 warped = rot(vista, 0.41 / (0.19 + dot(vista, vista)));
     vec2 eclipse = warped + vec2(1.45 + 0.14 * sin(t), -0.24 + 0.16 * cos(t));
     col = satellite(col, eclipse * 1.78, t, 0.11);
-    float dustArc = length(warped * vec2(0.63, 1.26)) - 0.95;
-    float burn = 0.34 + 0.66 * vaporAt(7.15 * warped + vec2(sin(t), cos(t)));
-    col += pigment(0.042) * burn * (1.31 * bell(84.0 * dustArc) + 0.64 * bell(11.0 * dustArc));
-    col += fragments(warped, t, 0.086) * smoothstep(0.56, 1.34, ring);
+    float incline = 1.09 + 0.246 * cos(2.0 * t);
+    vec2 disc = vec2(warped.x, warped.y / cos(incline));
+    float dustArc = length(disc) - 1.39;
+    float orbitA = angleOf(disc) - 2.0 * t;
+    vec3 pos3 = vec3(disc.x, warped.y, disc.y * sin(incline));
+    float driftZ = pos3.z + 1.4;
+    float burn = vaporAt(3.17 * rot(disc, t) + vec2(0.41 * sin(t), cos(t)));
+    float lane = bell(9.6 * dustArc) * (0.49 + burn);
+    col += pigment(0.053 + 0.171 * burn) * lane * (0.51 + 0.22 * driftZ);
+    float id = floor(orbitA * 53.0 / TAU + 0.5);
+    float size = 0.031 + 0.032 * sin(id * 5.0 * TAU / 53.0);
+    float spread = 0.135 * cos(id * 9.0 * TAU / 53.0 + t);
+    vec2 st = vec2(0.164 * cell(orbitA * 53.0 / TAU), dustArc - spread) / max(0.019, size);
+    float zRock = sqrt(max(0.0, 1.0 - dot(st,st)));
+    float hot = max(0.0, dot(vec3(st,zRock),vec3(-0.41,-0.61,0.68)));
+    col += (vec3(0.16) + pigment(0.147)) * (0.48 + 2.09 * hot) * zRock;
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.

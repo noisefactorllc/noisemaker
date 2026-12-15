@@ -4,7 +4,7 @@
     "name": "Magnetic Bloom",
     "func": "vjMagneticBloom",
     "namespace": "user",
-    "description": "Mirrored calla petals orbit a small metal pearl. Bass extends the stamens.",
+    "description": "A double whorl of mirrored petals floats above its reflection. Bass swells the petals, mids turn them and treble lights the ribs.",
     "starter": true,
     "tags": [
         "audio",

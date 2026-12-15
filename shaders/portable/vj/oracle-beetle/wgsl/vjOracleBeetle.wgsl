@@ -14,32 +14,18 @@ fn rot(v: vec2f, a: f32) -> vec2f {
     return cos(a) * v + sin(a) * vec2f(-v.y, v.x);
 }
 
-fn angleOf(v: vec2f) -> f32 {
-    return atan2(v.y, v.x + 0.000001);
+fn bell(x: f32) -> f32 {
+    return 1.0 / (1.0 + x * x);
 }
 
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
 
-fn segment(v: vec2f, a: vec2f, b: vec2f) -> f32 {
-    var axis: vec2f = b - a;
-    var h: f32 = clamp(dot(v - a, axis) / max(0.000001, dot(axis, axis)), 0.0, 1.0);
-    return length(v - a - h * axis);
-}
-
-fn bell(x: f32) -> f32 {
-    return 1.0 / (1.0 + x * x);
-}
-
-fn pulse(t: f32) -> f32 {
-    return 0.5 + 0.5 * cos(t);
-}
-
-fn ridge(x: f32) -> f32 {
-    var v: f32 = max(0.0, x);
-    var v2: f32 = v * v;
-    return v2 * v2 * v2;
+fn crest(x: f32) -> f32 {
+    var u: f32 = clamp(x, 0.0, 1.0);
+    var q: f32 = u * u * u;
+    return q * q;
 }
 
 fn pigment(tint: f32) -> vec3f {
@@ -47,170 +33,164 @@ fn pigment(tint: f32) -> vec3f {
     return dye * dye + vec3f(0.016, 0.008, 0.028);
 }
 
-// Pixel footprint controls the core. The wider optical halo stays in field units.
-fn neon(d: f32, width: f32, tint: f32) -> vec3f {
-    var span: f32 = max(width, 0.55 * fwidth(d));
-    var core: f32 = bell(d / span) * (width / span);
-    var halo: f32 = bell(d / (span + 4.0 * width)) * (width / span);
-    return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
+// Continuous caustics in world space keep the reflected pattern attached.
+fn cascade(point: vec3f, t: f32) -> f32 {
+    var q: vec3f = point;
+    var f: f32 = 0.0;
+    var a: f32 = 0.58;
+    for (var i: i32 = 0; i < 4; i++) {
+        q = q.yzx * 1.73 + sin(q.zxy + t) * 0.91 + vec3f(0.81, 1.39, 2.62);
+        f += a * dot(sin(q), cos(q.yzx)) * 0.47;
+        a *= 0.56;
+    }
+    return f;
 }
 
-// Signed profile of a rounded band with a moving reflection and two cut edges.
-fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
-    var v: f32 = d / width;
-    var aa: f32 = max(fwidth(v), 0.001);
-    var cover: f32 = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, abs(v));
-    var sheen: f32 = ridge(cos(3.6 * v + light)) + 0.22 * ridge(cos(11.0 * v - light));
-    var metal: vec3f = pigment(tint + 0.1 * v) * (0.14 + 0.96 * sheen);
-    return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
+fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
+    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var a: f32 = cascade(v, t);
+    var b: f32 = cascade(v * 1.86 + a, -t);
+    var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
+    var light: vec3f = pigment(tint + 0.18 * b) * (0.17 + 0.14 * a + 0.48 * dust);
+    light += pigment(tint + 0.41 + 0.13 * a) * (0.21 + 0.55 * dust) * (0.34 + b * b);
+    for (var i: i32 = 0; i < 3; i++) {
+        var k: f32 = f32(i);
+        var grid: vec2f = d.xy * (31.0 + 46.0 * k) + vec2f(sin(k + t), cos(t - k)) * (1.21 + k * 0.81);
+        var id: vec2f = floor(grid);
+        var seed: f32 = fract(dot(id, vec2f(0.43521, 0.7813)) + 0.076 * k);
+        var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
+        var q: vec2f = fract(grid) - off;
+        var sparkle: f32 = crest(cos(41.0 * seed - t));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+    }
+    return light;
 }
 
-// Smooth lattice field. Integer corner products stay inside exact f32 range.
-fn grit(p: vec2f) -> f32 {
-    var base: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f * f * (vec2f(3.0) - 2.0 * f);
-    var u: vec4f = vec4f(base.x) + vec4f(0.0, 1.0, 0.0, 1.0);
-    var v: vec4f = vec4f(base.y) + vec4f(0.0, 0.0, 1.0, 1.0);
-    u -= 251.0 * floor(u / 251.0);
-    v -= 241.0 * floor(v / 241.0);
-    var z: vec4f = (u + vec4f(57.0)) * (v + vec4f(83.0)) + u * u + v * v;
-    z -= 257.0 * floor(z / 257.0);
-    z = fract(z * z / 263.0);
-    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+fn turn(q: vec3f, yaw: f32, pitch: f32) -> vec3f {
+    var v: vec2f = rot(q.xz, yaw);
+    return vec3f(v.x, rot(vec2f(q.y, v.y), pitch));
 }
 
-fn relief(p: vec2f) -> f32 {
-    var q: vec2f = vec2f(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
-    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+// A local orthonormal frame gives the same ray parameter for every shell.
+// Intersect the scaled sphere and transform its normal by the inverse radii.
+fn jewel(under: vec4f, origin: vec3f, ray: vec3f, centre: vec3f, axis: vec3f, across: vec3f, radii: vec3f, tint: f32, t: f32, marking: f32) -> vec4f {
+    var w: vec3f = cross(axis, across);
+    var p: vec3f = origin - centre;
+    var ro: vec3f = vec3f(dot(p, axis), dot(p, across), dot(p, w)) / radii;
+    var rd: vec3f = vec3f(dot(ray, axis), dot(ray, across), dot(ray, w)) / radii;
+    var inv: f32 = 1.0 / dot(rd, rd);
+    var along: f32 = -dot(rd, ro) * inv;
+    if (along <= 0.0) { return under; }
+    var foot: vec3f = ro + along * rd;
+    var disc: f32 = 1.0 - dot(foot, foot);
+    if (disc <= 0.0) { return under; }
+    var chord: f32 = sqrt(disc * inv);
+    var depth: f32 = along - chord;
+    if (depth > under.w || depth < 0.0) { return under; }
+    var uv: vec3f = foot - chord * rd;
+    var local: vec3f = uv / radii;
+    var n: vec3f = normalize(local.x * axis + local.y * across + local.z * w);
+    var facing: f32 = max(0.0, -dot(n, ray));
+    var r: vec3f = reflect(ray, n);
+    var view: f32 = 1.0 - facing;
+    var bend: f32 = dot(uv, vec3f(2.73, 6.12, 1.82));
+    var braid: f32 = sin(4.0 * uv.x + 2.76 * sin(bend + t)) + 0.53 * cos(11.0 * uv.y - t);
+    var groove: f32 = bell(9.2 * braid);
+    var lint: f32 = crest(cos(47.0 * uv.x + 4.2 * braid + 11.0 * uv.z));
+    var diffuse: f32 = 0.53 + 0.43 * dot(n, normalize(vec3f(-0.48, 0.83, -0.41)));
+    var lamp: f32 = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
+    var sparks: f32 = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
+    var metal: vec3f = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += vec3f(0.91, 0.88, 1.0) * (0.922 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
+    if (marking > 0.0) {
+        var eye: vec2f = vec2f(1.63 * (uv.x - 0.38), uv.y);
+        var ring: f32 = length(eye) + 0.025 * sin(12.0 * uv.x + t);
+        var radials: f32 = crest(cos(17.0 * atan2(eye.y, eye.x + 0.00001) + 23.0 * ring + t));
+        var spokes: f32 = bell(12.0 * cell(11.0 * (uv.x + 0.34 * abs(uv.y)) + braid * 0.12));
+        var corona: vec3f = pigment(tint + 0.31 + 0.17 * ring) * (0.41 + radials + 0.49 * groove);
+        corona += pigment(tint - 0.16) * (bell(28.0 * (ring - 0.36)) + bell(48.0 * (ring - 0.55))) * 1.51;
+        metal += pigment(tint + 0.08) * spokes * (0.31 + 0.49 * treble);
+        metal = mix(metal, corona * smoothstep(0.09, 0.21, ring) + vec3f(0.92 * lamp), (1.0 - smoothstep(0.45, 0.64, ring)) * marking);
+    }
+    return vec4f(metal, depth);
 }
+
+fn bead(under: vec4f, o: vec3f, d: vec3f, centre: vec3f, radii: vec3f, tint: f32, t: f32) -> vec4f {
+    return jewel(under, o, d, centre, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), radii, tint, t, 0.0);
+}
+
+
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var col: vec3f = vec3f(0.0);
-
-    // The elytra rise from the shoulders. Thin hindwings beat behind them.
-    var trunk: f32 = p.y + 0.148 * sin(3.0 * p.x + t);
-    var leaf: f32 = abs(p.x) + 0.33 * cos(2.0 * trunk - t) + 0.114 * sin(6.0 * trunk + 2.0 * t);
-    var veins: f32 = cell(2.52 * trunk - 1.79 * leaf - 2.0 * t / TAU);
-    col = pigment(0.217 + 0.067 * cos(4.0 * leaf)) * (0.24 + 0.33 * bell(13.0 * veins)) * bell(2.7 * (leaf - 1.19));
-    var pollenUV: vec2f = p * vec2f(2.41, 1.69) + vec2f(0.38 * sin(t), 0.29 * cos(t));
-    var pollen: f32 = relief(pollenUV);
-    var sunSpot: f32 = relief(vec2f(6.37 * p.x + 1.59 * p.y + 0.67 * cos(t), 0.77 * p.y + pollen));
-    var leafDust: f32 = grit(pollenUV * 13.7 + vec2f(0.47 * sin(t), 1.33 * cos(t)));
-    var honey: vec3f = mix(pigment(0.944), vec3f(1.0, 0.91, 0.79), 0.147);
-    var forest: vec3f = mix(pigment(0.364), vec3f(0.83, 0.94, 1.0), 0.093);
-    var canopy: vec3f = forest * (0.076 + 0.58 * pollen * pollen);
-    canopy += honey * (sunSpot * sunSpot + 1.86 * smoothstep(0.84, 0.97, leafDust)) * (0.117 + pollen);
-    // A bark fissure opens beneath the copper beetle and exposes pale sap.
-    var barkUV: vec2f = vec2f(8.01 * p.x - 0.89 * p.y + 0.42 * sin(t), 1.97 * p.y + 0.43 * cos(t));
-    var knot: f32 = length((p - vec2f(1.17 + 0.28 * sin(t), 0.13)) * vec2f(1.0, 0.62));
-    var curl: f32 = bell(4.1 * knot);
-    var fissure: f32 = barkUV.x + 0.377 * sin(barkUV.y * 4.31 - t) + 0.349 * pollen + 3.63 * curl;
-    var bark: f32 = cell(fissure);
-    var grain: f32 = relief(vec2f(barkUV.x * 2.41 + 2.1 * bark, barkUV.y * 2.73));
-    var resin: f32 = bell(16.9 * (bark - 0.156)) * smoothstep(0.46, 0.79, grain);
-    var wood: f32 = 0.147 + 0.331 * grain + 0.29 * bell(8.31 * bark);
-    canopy *= 0.18;
-    canopy += wood * mix(pigment(0.906), forest, 0.59 * sunSpot) * (0.19 + 0.41 * pollen);
-    canopy += honey * (1.67 * resin + 0.17 * bell(41.42 * (knot - 0.33)));
-    canopy += honey * 0.24 * bell(21.4 * cell(7.61 * knot + 0.24 * grain)) * curl;
-
-    col += canopy;
-    col *= 0.58 + 0.33 * smoothstep(0.31, 0.96, length(p));
-    var flight: f32 = pulse(3.0 * t - 1.83);
-    var flutter: f32 = sin(16.0 * t + 0.48 * sin(3.0 * t));
-    var frame: vec2f = rot(p - vec2f(0.18 * cos(t), 0.073 * sin(3.0 * t)), 0.136 * sin(2.0 * t));
-    var q: vec2f = vec2f(abs(frame.x), frame.y);
-    var breath: f32 = sin(4.0 * t) * 0.049 + 0.116 * bass;
-    var beat: f32 = 0.082 + 0.927 * flight + 0.184 * mid;
-    var wing: vec2f = rot(q - vec2f(0.142, 0.237), 0.43 - 0.33 * flutter);
-    wing = vec2f(wing.x / (0.386 + 0.612 * flight), wing.y);
-    var film: f32 = length((wing - vec2f(0.659, 0.0)) * vec2f(0.34, 1.06)) - 0.242;
-    var fibre: f32 = cell(11.0 * wing.y - 1.48 * wing.x);
-    col += flight * (neon(film, 0.011, 0.352) + (1.0 - smoothstep(-0.016, 0.0, film)) * pigment(0.37) * (0.35 + 0.88 * bell(13.0 * fibre)));
-    var v: vec2f = rot(q - vec2f(0.166, 0.407), -1.13 * beat);
-    v += vec2f(-0.096, 0.475);
-    var shell: f32 = length(v * vec2f(1.83, 0.814)) - 0.467 - 0.274 * breath;
-    var a: f32 = angleOf(v);
-    var r: f32 = length(v);
-    var texturePhase: f32 = 4.0 * a - 6.0 * r + 0.9 * sin(6.0 * a + t);
-    var lace: f32 = cell(4.0 * r + 0.36 * cos(texturePhase) + 0.21 * sin(t));
-    var lit: f32 = pulse(9.0 * a + t + 3.0 * r);
-    var skin: vec3f = pigment(0.09 * cos(texturePhase)) * (0.15 + 0.33 * lit);
-    skin += neon(lace, 0.028 + treble * 0.041, 0.17 + 0.16 * lit) * (0.26 + 0.53 * lit);
-    var chitin: f32 = relief(v * vec2f(28.3, 12.7));
-    var gleam: f32 = ridge(cos(13.0 * v.x + 7.8 * v.y + 2.3 * chitin - 2.0 * t));
-    var sockets: f32 = bell(9.57 * cell(11.37 * v.y + 0.14 * sin(19.3 * v.x))) * bell(8.2 * cell(18.3 * v.x));
-    skin *= 0.72 + 0.49 * chitin;
-    skin += honey * (0.13 + 0.76 * gleam + 0.63 * sockets) * (chitin + 0.36);
-    skin += forest * bell(21.62 * (shell + 0.153)) * (1.07 + 0.72 * sockets);
-    var hornLight: f32 = ridge(cos(7.1 * v.x + 2.0 * v.y + 0.97 * sin(3.0 * t)));
-    var stripes: f32 = bell(14.7 * cell(6.8 * v.x - 1.61 * v.y + 0.11 * chitin));
-    skin *= 0.38 + 0.59 * hornLight;
-    skin += forest * (0.23 + 1.21 * hornLight) * stripes;
-    skin += pigment(0.862) * 1.77 * smoothstep(0.68, 0.83, chitin) * (0.21 + 0.94 * hornLight);
-    col *= smoothstep(-0.011, 0.0, shell);
-    col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
-    col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
-    var inside: f32 = 1.0 - smoothstep(-0.033, 0.0, shell);
-    var abdomen: f32 = length((q + vec2f(0.0, 0.094)) * vec2f(1.95, 0.72)) - 0.405;
-    var bead: f32 = length(vec2f(q.x, cell(q.y * 6.0) / 6.0));
-    var scaleY: f32 = cell(q.y * 6.21 + q.x * q.x * 3.37);
-    var groove: f32 = bell(13.1 * scaleY);
-    var gloss: f32 = ridge(cos(17.8 * q.x + 1.23 * scaleY - 3.0 * t));
-    var thorax: vec3f = forest * (0.087 + 0.51 * gloss) + honey * (0.43 * groove + 0.11 * sunSpot);
-    col = mix(col, thorax, (1.0 - inside) * (1.0 - smoothstep(-0.017, 0.0, abdomen)));
-    col += (enamel(abdomen, 0.024, 0.24, q.y + t) + enamel(bead - 0.052, 0.016, 0.29, t + q.y * 9.0) * (1.0 - smoothstep(0.47, 0.59, abs(q.y)))) * (1.0 - inside);
-    for (var i: i32 = 0; i < 3; i++) {
-        var k: f32 = f32(i) - 1.0;
-        var knee: vec2f = vec2f(0.747 + 0.147 * cos(5.0 * t + k * 2.1), 0.433 * k + 0.088 * sin(5.0 * t + k * 2.1));
-        var leg: f32 = min(segment(q, vec2f(0.16, 0.12 * k), knee), segment(q, knee, vec2f(0.927 - k * 0.25 + 0.123 * cos(5.0 * t + 2.1 * k), k * 0.673 - 0.084 + 0.13 * sin(5.0 * t + 2.1 * k))));
-        col += (enamel(leg, 0.017, 0.906, 1.17 * k + q.y) + enamel(length(q - knee) - 0.028, 0.013, 0.184, q.y * 17.8)) * (1.0 - inside);
+    var eye: vec3f = vec3f(0.0, 0.0, -3.31);
+    var ray: vec3f = normalize(vec3f(p, 2.31));
+    var col: vec3f = drift(ray, t, 0.376) * 0.58;
+    for (var j: i32 = 0; j < 14; j++) {
+        var z: f32 = f32(j) * 0.389 + 4.962;
+        var pos: vec3f = eye + z * ray;
+        pos.x += 0.49 * sin(t + z * 0.346);
+        var a: f32 = 3.7 * pos.x + 0.45 * sin(2.31 * pos.y + t);
+        var radial: f32 = 2.91 + sin(pos.x * 2.341 + t) * sin(7.84 * pos.y + z);
+        var f: f32 = radial - 3.67 - 0.937 * cos(5.0 * a + t + z) - 0.476 * cos(8.0 * a + z);
+        var filaments: f32 = 8.0 * a + 3.0 * f - t;
+        var contrast: f32 = 1.0 - smoothstep(0.71, 2.81, fwidth(filaments));
+        var wisp: f32 = mix(0.15625, crest(cos(filaments)), contrast);
+        col += pigment(0.376 + 0.213 + 0.131 * sin(z)) * (0.097 + wisp * 0.438) * bell(4.2 * f);
     }
-    col += enamel(length((q - vec2f(0.0, 0.53)) * vec2f(0.82, 1.27)) - 0.251, 0.04, 0.083, t);
-    col += neon(cell(v.x * 11.0 + 0.14 * sin(v.y * 7.0)), 0.043, 0.18) * inside * 0.42;
-    var sensor: vec2f = vec2f(0.389 + 0.073 * sin(4.0 * t), 0.867 + 0.031 * cos(5.0 * t));
-    var antenna: f32 = segment(q + vec2f(0.079 * cos(9.1 * q.y), 0.0), vec2f(0.121, 0.644), sensor);
-    col += honey * (1.24 * bell(126.7 * antenna) + 0.861 * bell(33.7 * length(q - sensor)));
-    var lens: vec2f = q - vec2f(0.146, 0.589);
-    var iris: f32 = length(lens) * 1.37;
-    var spoke: f32 = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));
-    var pupil: f32 = 0.033 + 0.029 * bass;
-    col *= smoothstep(0.095, 0.122, iris);
-    col += neon(iris - 0.112, 0.007, 0.42) + neon(iris - pupil, 0.004 + 0.004 * treble, 0.21);
-    col += pigment(0.37) * (0.21 + 1.1 * spoke) * smoothstep(pupil, pupil + 0.006, iris) * (1.0 - smoothstep(0.086, 0.1, iris));
-    col += vec3f(0.91, 0.93, 0.98) * bell(99.0 * length(lens - vec2f(0.016, 0.033)));
-
-    // Close leaves drift in front of the subject.
-    for (var leafIndex: i32 = 3; leafIndex < 5; leafIndex++) {
-        var rank: f32 = f32(leafIndex);
-        var bank: f32 = 0.071 + 0.058 * rank;
-        var swivel: f32 = 0.538 + 0.169 * sin(rank * 4.29 + t) + 0.847 * sin(t + rank);
-        var spray: vec2f = p + bank * vec2f(sin(t + rank), 0.44 * cos(t));
-        spray = cos(swivel) * spray + sin(swivel) * vec2f(-spray.y, spray.x);
-        var row: f32 = spray.x * (3.7 - 0.61 * rank) + 7.13 * rank + 0.13 * sin(3.74 * spray.y + t + rank);
-        var stalk: f32 = cell(row);
-        var variety: f32 = sin(floor(row + 0.5) * 13.91 + rank);
-        var grow: f32 = (spray.y + 1.34) / (1.69 + 0.79 * variety + 0.34 * cos(2.0 * t + variety));
-        var ear: f32 = cell(4.92 * grow - 0.59 * abs(stalk) + 0.19 * variety * sign(stalk));
-        var blade: f32 = length(vec2f((abs(stalk) - 0.209) * 0.78, ear * 1.53)) - 0.176;
-        var skinD: f32 = min(blade, abs(stalk) - 0.021);
-        var skinCover: f32 = (1.0 - smoothstep(-0.019, 0.016, skinD)) * (1.0 - smoothstep(0.949, 1.04, grow));
-        var venation: f32 = bell(17.5 * cell(34.0 * grow - 3.61 * abs(stalk) - 2.37 * abs(ear)));
-        var glint: f32 = ridge(cos(9.73 * stalk + 4.23 * ear - 2.47 * variety + t));
-        var frond: vec3f = forest * (0.133 + 0.24 * venation + 0.38 * glint + bell(43.2 * ear) * 0.16);
-        frond += honey * bell(48.67 * skinD) * (0.137 + 0.78 * glint);
-        var nectar: f32 = length(vec2f(stalk, 4.27 * (grow - 0.903)));
-        frond += honey * (0.41 + 1.64 * glint) * bell(9.67 * nectar);
-        var hazeLeaf: f32 = 1.0 / (1.0 + 0.28 * rank * rank);
-        frond *= (0.57 + sunSpot) * (0.137 + 0.76 * hazeLeaf);
-        col = mix(col, frond, skinCover * smoothstep(0.74, 1.33, length(p * vec2f(0.82, 0.99))));
+    var swing: f32 = 0.83 * sin(t - 1.37);
+    var beat: f32 = cos(2.0 * t + 0.83 * sin(t));
+    var hub: vec3f = vec3f(0.37 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.24 * cos(t));
+    var o: vec3f = turn(eye - hub, swing, 0.33 * sin(2.0 * t));
+    var d: vec3f = turn(ray, swing, 0.33 * sin(2.0 * t));
+    var roll: f32 = 0.25 * sin(t - 0.19);
+    o = vec3f(rot(o.xy, roll), o.z);
+    d = vec3f(rot(d.xy, roll), d.z);
+    var hit: vec4f = vec4f(col, 99.0);
+    for (var j: i32 = 0; j < 2; j++) {
+        var s: f32 = 2.0 * f32(j) - 1.0;
+        // The hinge turns through depth. Resolve the far wing against the thorax.
+        for (var i: i32 = 0; i < 3; i++) {
+            var k: f32 = f32(i);
+            var hinge: f32 = 0.092 + 0.22 * k + 0.36 * sin(t + k) - 0.61 * bass;
+            var fan: f32 = -0.811 - 0.263 * k + 0.398 * beat + 0.39 * mid;
+            var span: vec3f = vec3f(s * cos(hinge), 0.0, sin(hinge));
+            var up: vec3f = vec3f(0.0, 1.0, 0.0);
+            var axis: vec3f = span * cos(fan) + up * sin(fan);
+            var rib: vec3f = up * cos(fan) - span * sin(fan);
+            var root: vec3f = vec3f(0.075 * s, 0.316 - k * 0.245, 0.05);
+            var rad: vec3f = vec3f(0.76 - 0.134 * k, 0.291 - 0.048 * k, 0.164 - 0.043 * k);
+            hit = jewel(hit, o, d, root + rad.x * axis * 0.93, axis, rib, rad, 0.342 + 0.144 * k, t, 0.31);
+        }
+        // Three pairs of legs fold under the armour.
+        for (var leg: i32 = 0; leg < 3; leg++) {
+            var k: f32 = f32(leg);
+            var a: f32 = 1.061 - 0.977 * k + 0.27 * cos(2.0 * t + k);
+            var axis: vec3f = normalize(vec3f(s * cos(a), sin(a), 0.35));
+            var root: vec3f = vec3f(0.0, 0.258 - 0.266 * k, 0.26);
+            var toe: vec3f = normalize(vec3f(s * 0.91, sin(a) - 0.71, 0.18 * sin(t + k)));
+            var knee: vec3f = root + axis * 0.78;
+            hit = jewel(hit, o, d, root + axis * 0.39, axis, normalize(cross(axis, vec3f(0.0, 0.0, 1.0))), vec3f(0.42, 0.056, 0.061), 0.316, t, 0.0);
+            hit = jewel(hit, o, d, knee + toe * 0.22, toe, normalize(cross(toe, vec3f(0.0, 0.0, 1.0))), vec3f(0.256, 0.038, 0.03), 0.13, t, 0.0);
+        }
+        for (var i: i32 = 0; i < 5; i++) {
+            var k: f32 = 0.2 * f32(i) + 0.1;
+            var antenna: vec3f = normalize(vec3f(s * k, 0.813, -0.38));
+            var normal: vec3f = normalize(cross(antenna, vec3f(0.0, 0.0, 1.0)));
+            var end: vec3f = vec3f(s * (0.09 + 0.32 * k * k), 0.53 + 0.49 * k, -0.18 - 0.22 * k);
+            hit = jewel(hit, o, d, end, antenna, normal, vec3f(0.091, 0.017, 0.019), 0.123, t, 0.0);
+        }
+        hit = bead(hit, o, d, vec3f(0.414 * s, 1.014, -0.397), vec3f(0.036), 0.123, t);
     }
-    col *= 0.73;
-
-    // Carry linear light and coverage separately until the final resolve.
+    for (var i: i32 = 0; i < 9; i++) {
+        var k: f32 = f32(i);
+        var r: f32 = 0.141 + 0.094 * sin(0.37 * k + 0.51);
+        var centre: vec3f = vec3f(0.047 * sin(1.34 * k - 3.0 * t), 0.526 - 0.161 * k, -0.126 - 0.128 * cos(0.7 * k - t));
+        hit = bead(hit, o, d, centre, vec3f(r, 0.146, r), 0.414 + 0.043 * sin(k + t), t);
+    }
+    col = hit.rgb + pigment(0.376 + 0.5) * (0.157 + 0.24 * bass) * bell(1.63 * length(p));
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

@@ -99,6 +99,36 @@ float vaporAt(vec2 p) {
     return density;
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+vec4 ovalHit(vec3 rayDir, vec3 center, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 up = cross(axis,flank);
+    vec3 o = -vec3(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    vec3 d = vec3(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    float inv = 1.0/dot(d,d);
+    float closeT = -dot(o,d)*inv;
+    vec3 foot = o+closeT*d;
+    float delta = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4(0.0,0.0,0.0,99.0);
+    }
+    float nearT = closeT-sqrt(delta*inv);
+    return vec4(o+d*nearT,nearT);
+}
+
+vec3 ovalNormal(vec3 localPos, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 v = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+vec3 glazeSurface(vec3 tint, vec3 n, vec3 rayDir, vec3 key, float grain) {
+    vec3 view = reflect(rayDir,n);
+    float rim = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    float lamp = ridge(max(dot(view,key),0.0));
+    float panel = bell(21.0*(view.y+0.29*view.x-0.43));
+    vec3 enamelLight = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3(1.4*lamp*lamp*lamp+0.181*panel);
+}
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -116,41 +146,53 @@ void main() {
         float gate = smoothstep(0.0, 0.126, z) * (1.0 - smoothstep(0.78, 1.0, z));
         float side = cos(0.5 * TAU * (7.0 * z + advance));
         float swing = 0.28 * sin(3.0 * t + 6.0 * z);
-        float turn = side * (t + 0.14 * mid + 0.24 * z) + 0.23 * swing;
-        vec2 q = rot(eye, turn) * exp(3.62 * z - 1.41);
+        float turn = side*(t+0.24*mid+0.24*z)+0.23*swing;
+        vec2 roll = rot(eye,turn);
+        float distanceZ = 2.61*exp(3.62*z-1.41);
+        vec3 rd = normalize(vec3(roll,2.61));
+        vec2 rq = rot(rd.yz,swing);
+        vec3 sight = vec3(rd.x,rq);
+        vec2 shift = rot(vec2(0.0,distanceZ),swing);
+        vec3 center = vec3(0.0,shift);
+        vec2 q = sight.xy*(center.z/max(0.063,sight.z))-center.xy;
         float ray = angleOf(q);
-        float spoke = cell(12.0 * ray / TAU);
-        vec2 v = fold(q, 12.0) * vec2(1.0, (2.0 * step(0.0, spoke) - 1.0) * side);
-        float extension = 0.047 * cos(4.0 * t - 7.0 * z) + 0.068 * bass;
-        vec2 tip = vec2(0.473 - extension, -0.079);
-        float vane = segment(v, tip, vec2(0.919, 0.087));
-        float breadth = clamp(0.015 + 0.251 * (v.x - tip.x), 0.016, 0.131);
-        float d = vane - breadth;
-        float hub = length(v - vec2(0.873, 0.073));
-        float hoop = length(v) - 0.946;
-        float glint = ridge(cos(4.0 * ray - 2.0 * t + 6.0 * z));
-        float rake = bell(19.0 * (v.y + 0.059 - 0.36 * (v.x - 0.46)));
-        float mask = 1.0 - smoothstep(-0.004, 0.009, d);
-        vec3 blade = pigment(-0.124) * mask * (0.36 + 0.53 * glint);
-        blade += pigment(0.033) * rake * mask * (0.62 + glint);
-        blade += neon(d, 0.007, -0.023) * (0.51 + 0.86 * glint);
-        blade += enamel(hoop, 0.034, -0.107, ray * 3.0 + t) * 0.74;
-        blade += neon(hub - 0.047, 0.007, -0.389) * (0.32 + 0.83 * glint);
-        blade += neon(length(v - tip), 0.015 + 0.011 * treble, 0.053) * (0.37 + 1.62 * glint);
-        float slot = max(abs(hoop + 0.142) - 0.044, abs(v.y - 0.037) - 0.022);
-        float rakeLight = cos(81.0 * vane) * mask;
-        blade *= 0.84 + 0.16 * rakeLight;
-        blade += neon(slot, 0.004, -0.406) * (0.31 + 0.69 * glint);
-        float sparks = bell(24.0 * (v.x - 0.664)) * bell(26.0 * (abs(v.y) - 0.13));
-        blade += (pigment(0.003) + vec3(0.62)) * sparks * glint;
-        float cutout = length((v - vec2(0.782, 0.0)) * vec2(4.5, 13.0)) - 0.46;
-        float knurl = ridge(cos(218.0 * v.x + 28.0 * v.y));
-        blade *= 1.0 - mask * (0.24 + 0.63 * (1.0 - smoothstep(-0.093, 0.018, cutout)));
-        blade += mask * pigment(0.062) * (1.89 * bell(32.0 * cutout) + 0.31 * knurl);
-        blade += mask * (pigment(-0.09) + vec3(0.53)) * bell(120.0 * v.y) * glint;
-        float cover = 1.0 - smoothstep(0.038, 0.096, min(d, abs(hoop)));
-        col *= 1.0 - 0.94 * cover * gate;
-        col += gate * (1.16 - z) * blade;
+        float az = floor(12.0*ray/TAU+0.5)*TAU/12.0;
+        float rake = az+side*(0.24+0.13*sin(3.0*t+7.0*z));
+        float tilt = 0.42*sin(2.0*t+6.0*z);
+        vec3 axis = vec3(cos(rake)*cos(tilt),sin(rake)*cos(tilt),sin(tilt));
+        vec3 flank = vec3(-sin(rake),cos(rake),0.0);
+        vec3 anchor = center+vec3(0.736*cos(az),0.736*sin(az),0.0);
+        vec3 size = vec3(0.29+0.084*bass,0.097+0.021*mid,0.086);
+        vec4 tooth = ovalHit(sight,anchor,axis,flank,size);
+        // A sweeping tip can overhang the neighboring sector.
+        float adjacent = az+side*(TAU/12.0);
+        vec3 axisB = vec3(rot(axis.xy,side*TAU/12.0),axis.z);
+        vec3 flankB = vec3(rot(flank.xy,side*TAU/12.0),0.0);
+        vec3 anchorB = center+vec3(0.736*cos(adjacent),0.736*sin(adjacent),0.0);
+        vec4 nextHit = ovalHit(sight,anchorB,axisB,flankB,size);
+        if (nextHit.w<tooth.w) {
+            tooth = nextHit;
+            axis = axisB;
+            flank = flankB;
+        }
+        float hoopD = (length(q)-0.946)/0.041;
+        float roundRail = sqrt(max(0.0,1.0-hoopD*hoopD));
+        float tick = bell(8.0*sin(36.0*ray));
+        float glint = ridge(cos(4.0*ray-2.0*t+6.0*z));
+        vec3 rail = pigment(-0.116)*(0.31+0.83*roundRail+0.57*tick);
+        rail += vec3(0.91,0.52,0.16)*bell(9.0*(hoopD-0.42))*(0.52+glint);
+        col = mix(col,rail,gate*smoothstep(0.0,0.42,roundRail));
+        col += gate*neon(hoopD,0.146,-0.09)*0.41;
+        if (tooth.w<90.0) {
+            vec3 n = ovalNormal(tooth.xyz,axis,flank,size);
+            float groove = bell(8.0*sin(21.0*tooth.x+2.31*tooth.z));
+            float slot = bell(11.0*tooth.y);
+            vec3 tint = pigment(-0.096+0.12*tooth.x)*(0.61+0.31*groove);
+            vec3 blade = glazeSurface(tint,n,sight,normalize(vec3(-0.44,0.66,-0.56)),groove);
+            blade += pigment(-0.39)*slot*(0.46+1.68*glint);
+            blade += (vec3(0.81)+pigment(0.081))*bell(13.0*(tooth.x+0.82))*(1.41+treble);
+            col = mix(col,(1.2-z)*blade,gate);
+        }
         // Keep the same glint on each passing layer when the stack recycles.
         float layerNo = floor(fract((7.0 * z + advance + 0.25) / 8.0) * 8.0);
         vec2 dustGrid = q * 4.7 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
@@ -166,7 +208,9 @@ void main() {
         col += (pigment(0.014) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
     }
     col += pigment(-0.031) * (0.51 + 0.81 * corona) * bell((r - eclipse) * 18.0);
-    col *= smoothstep(eclipse - 0.009, eclipse + 0.006, r);
+    float depthSun = sqrt(max(0.0,1.0-r*r/(eclipse*eclipse)));
+    vec3 eclipseSurface = pigment(-0.18)*(0.068+0.26*ridge(cos(36.0*depthSun+11.0*eye.y-2.0*t)));
+    col = mix(eclipseSurface,col,smoothstep(eclipse-0.009,eclipse+0.006,r));
     col += neon(r - eclipse, 0.004 + 0.003 * treble, 0.028) * corona;
 
     vec2 solar = vec2(cos(a), sin(a));

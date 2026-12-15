@@ -4,7 +4,7 @@
     "name": "Veiled Giant",
     "func": "vjVeiledGiant",
     "namespace": "user",
-    "description": "A tilted gas giant rises behind close serrated ridges. Mids move a dense band of orbiting debris.",
+    "description": "A ringed planet drifts above lava pools and basalt columns. Mids tilt the planet and its belt of orbiting debris.",
     "starter": true,
     "tags": [
         "audio",

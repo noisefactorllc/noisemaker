@@ -49,6 +49,71 @@ fn neon(d: f32, width: f32, tint: f32) -> vec3f {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+fn ovalHit(rayDir: vec3f, center: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec4f {
+    var up: vec3f = cross(axis,flank);
+    var o: vec3f = -vec3f(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    var d: vec3f = vec3f(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    var inv: f32 = 1.0/dot(d,d);
+    var closeT: f32 = -dot(o,d)*inv;
+    var foot: vec3f = o+closeT*d;
+    var delta: f32 = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    var nearT: f32 = closeT-sqrt(delta*inv);
+    return vec4f(o+d*nearT,nearT);
+}
+
+fn ovalNormal(localPos: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec3f {
+    var v: vec3f = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+fn glazeSurface(tint: vec3f, n: vec3f, rayDir: vec3f, key: vec3f, grain: f32) -> vec3f {
+    var view: vec3f = reflect(rayDir,n);
+    var rim: f32 = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    var lamp: f32 = ridge(max(dot(view,key),0.0));
+    var panel: f32 = bell(21.0*(view.y+0.29*view.x-0.43));
+    var enamelLight: vec3f = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3f(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3f(1.4*lamp*lamp*lamp+0.181*panel);
+}
+
+// Intersect a tilted circular rail in its own moving frame.
+fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, count: f32) -> vec3f {
+    var roll: vec2f = rot(p, 0.41 * sin(t) + 0.15);
+    var o: vec3f = vec3f(0.0,rot(vec2f(0.0,3.8),tilt));
+    var r: vec3f = normalize(vec3f(roll.x,rot(vec2f(roll.y,-3.8),tilt)));
+    var depth: f32 = -o.z/min(-0.16,r.z);
+    var hit: vec3f = o+r*depth;
+    var width: f32 = 0.082+0.021*bass;
+    for (var i: i32 = 0; i < 3; i++) {
+        var axis: vec2f = hit.xy/max(length(hit.xy),0.00001);
+        depth = dot(vec3f(axis*radius,0.0)-o,r);
+        hit = o+r*depth;
+    }
+    var a: f32 = atan2(hit.y,hit.x+0.000001)+t;
+    var row: f32 = fract(count*a/TAU+0.5)-0.5;
+    var notch: f32 = smoothstep(0.34,0.44,abs(row));
+    width *= 1.08-0.49*notch;
+    var h: f32 = length(vec2f(length(hit.xy)-radius,hit.z));
+    var offset: f32 = sqrt(max(0.0,width*width-h*h));
+    hit -= offset*r;
+    var axis: vec3f = vec3f(hit.xy/max(length(hit.xy),0.00001),0.0);
+    var n: vec3f = (hit-axis*radius)/width;
+    var az: f32 = atan2(hit.y,hit.x+0.000001)+t;
+    var u: f32 = fract(count*az/TAU+0.5)-0.5;
+    var crown: f32 = 1.0-smoothstep(0.28,0.37,abs(u));
+    var spiral: f32 = atan2(n.z,dot(n,axis)+0.00001);
+    var inlay: f32 = bell(10.0*sin(spiral*5.0+az*count));
+    var lit: f32 = max(0.0,dot(n,normalize(vec3f(-0.62,0.86,0.61))));
+    var spec: f32 = ridge(clamp(dot(n,normalize(vec3f(0.24,0.44,0.88))),0.0,1.0));
+    var alloy: vec3f = pigment(tint)*(0.13+0.82*lit+0.79*inlay)*(0.21+0.79*crown);
+    alloy += (vec3f(0.49)+pigment(tint+0.09))*(spec*spec+0.91*bell(24.0*u)*crown);
+    var mask: f32 = 1.0-smoothstep(-0.005,0.005,h-width);
+    return mix(base,alloy*(0.57+0.41*cos(az*3.0+t)),mask)+pigment(tint)*0.36*bell(22.0*(h-width));
+}
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -67,24 +132,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var caustic: f32 = sin(4.1 * flow.x) + cos(4.3 * flow.y) + 0.48 * sin(flow.x * 8.0 - t);
     col = pigment(0.177) * (0.14 + 0.39 * bell(5.1 * caustic));
     col += pigment(0.039) * (0.11 + 0.17 * pulse(5.4 * flow.y + t));
-    // A tilted astrolabe is visible through the liquid. The two rings counterturn.
-    var dial: vec2f = rot(p, 0.21 * sin(2.0 * t)) * vec2f(0.757, 1.154 + 0.112 * sin(3.0 * t));
-    var a: f32 = angleOf(dial);
-    var dialRadius: f32 = length(dial);
-    var dialPhase: f32 = a / TAU - t / TAU;
-    var bronze: f32 = 0.31 + 0.69 * pulse(4.0 * a + 2.0 * t);
-    var caseD: f32 = abs(dialRadius - 0.852) - 0.078;
-    var tickLength: f32 = 0.021 + 0.036 * ridge(cos(12.0 * a - 12.0 * t));
-    var indexMark: f32 = max(abs(cell(60.0 * dialPhase)) * 0.088 - 0.003, abs(dialRadius - 0.862) - tickLength);
-    var cap: f32 = length(vec2f(dialRadius - 0.693, cell((a + t) * 12.0 / TAU) * 0.418));
-    var brass: vec3f = pigment(0.652) + vec3f(0.12, 0.064, 0.031);
-    var casing: vec3f = brass * (0.17 + bronze * 0.58) * (0.51 + 0.49 * pulse(71.0 * dialRadius + t));
-    col = mix(casing, col, smoothstep(-0.006, 0.004, caseD));
-    col += neon(caseD, 0.004, 0.683) * 0.51 + neon(indexMark, 0.004, 0.71) * bronze;
-    col += brass * bell(cap * 27.0) * (0.38 + 0.86 * bronze);
-    col += neon(cap - 0.031, 0.004, 0.604) * (0.25 + 0.38 * bronze);
-    var spoke: f32 = max(abs(cell(12.0 * dialPhase)) * dialRadius, abs(dialRadius - 0.505) - 0.239);
-    col += neon(spoke, 0.008, 0.66) * 0.21;
+    var brass: vec3f = pigment(0.65)+vec3f(0.22,0.088,0.03);
+    var dial: vec2f = p+0.54*v*ripple;
+    col = gimbal(col,dial,t,0.71+0.25*cos(3.0*t),1.13,0.65,60.0);
+    col = gimbal(col,rot(dial,-0.72),-t,-0.43+0.4*cos(2.0*t),0.65,0.71,12.0);
     for (var i: i32 = 0; i < 2; i++) {
         var side: f32 = 1.0 - 2.0 * f32(i);
         var q: vec2f = flow - vec2f(side * (0.49 + 0.167 * sin(2.0 * t)), 0.071 * side * cos(3.0 * t));
@@ -104,16 +155,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += neon(r - 0.687, 0.004, 0.694) * (0.26 + 0.27 * treble);
     }
     col += pigment(0.091) * ridge(cos(wave)) * bell(2.3 * distanceToBob) * 0.69;
-    var trail: vec2f = vec2f(0.57 * cos(3.0 * t - 0.259), 0.13 * cos(6.0 * t - 0.518));
-    var beadTrail: f32 = length(eye - trail);
-    col += neon(beadTrail - 0.076, 0.004, 0.638) * 0.41;
-    col += brass * 0.36 * bell(22.0 * distanceToBob);
-    var unit: f32 = distanceToBob / (0.102 + 0.019 * bass);
-    var glint: f32 = bell(49.0 * length(v - vec2f(-0.031, 0.033)));
-    var bead: vec3f = pigment(0.662) * (0.39 + 0.87 * bell(1.84 * unit)) + vec3f(glint * 1.89);
-    col = mix(bead, col, smoothstep(0.944, 1.046, unit));
-    col += neon(unit - 1.0, 0.037, 0.695) * 0.66;
-
+    var rd: vec3f = normalize(vec3f(eye,3.0));
+    var key: vec3f = normalize(vec3f(-0.43,0.51,-0.49));
+    var axis: vec3f = vec3f(cos(3.0*t),0.0,sin(3.0*t));
+    var flank: vec3f = vec3f(0.0,1.0,0.0);
+    var extent: vec3f = vec3f(0.157,0.149+0.026*bass,0.165);
+    var bead: vec4f = ovalHit(rd,vec3f(bob,3.0)*(0.94+0.16*sin(3.0*t)),axis,flank,extent);
+    col += brass*0.54*bell(15.0*(distanceToBob-0.142));
+    if (bead.w<90.0) {
+        var n: vec3f = ovalNormal(bead.xyz,axis,flank,extent);
+        var fluting: f32 = bell(9.0*sin(7.0*bead.x+4.0*bead.z));
+        col = glazeSurface(brass,n,rd,key,fluting)+pigment(0.07)*fluting*(0.86+treble);
+    }
     // Flecks in the foreground drift at a different speed from the surface.
     for (var j: i32 = 0; j < 3; j++) {
         var depth: f32 = 1.0 + f32(j);

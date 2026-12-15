@@ -38,6 +38,8 @@ fn neon(d: f32, width: f32, tint: f32) -> vec3f {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
 }
 
+
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -45,19 +47,27 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var pane: f32 = 4.3 * p.x + 0.13 * sin(2.0 * t + 2.3 * p.y);
+    var pane: f32 = 4.3 * p.x + 0.15 * sin(2.0 * t + 2.3 * p.y);
     var id: f32 = floor(pane);
-    var size: f32 = pulse(id * 7.45 + 1.2 * sin(2.0 * t));
-    var stride: f32 = 1.57 + 1.41 * pulse(8.16 * id);
-    var bead: vec2f = vec2f(fract(pane) - 0.5, cell(p.y * stride + (3.0 + floor(4.0 * pulse(id * 7.17))) * t / TAU + 0.44 * sin(id * 8.24)));
-    var r: f32 = length(bead);
-    var r0: f32 = 0.11 + 0.099 * size + 0.068 * bass;
-    var trail: vec2f = (bead - vec2f(0.021, r0 + 0.098)) * 2.75;
-    var lens: vec2f = bead;
-    if (length(trail) < r) { lens = trail; }
-    var spray: vec2f = (bead - vec2f(0.26 + 0.067 * size, 0.246 * cos(id + t))) * 4.27;
-    if (length(spray) < min(r, length(trail))) { lens = spray; }
-    var drop: f32 = min(min(r, length(trail)), length(spray));
+    var surge: f32 = 3.0 * t + 4.13 * id;
+    var stride: f32 = 1.73 + 1.26 * pulse(8.16 * id);
+    var flow: f32 = (2.0 + floor(4.0 * pulse(id * 7.17))) * t / TAU;
+    var run: f32 = p.y * stride + flow + 0.22 * sin(surge) + 0.079 * sin(2.0 * surge);
+    var release: f32 = pulse(surge + 1.71 * sin(3.7 * id));
+    var size: f32 = pulse(id * 7.45 + 1.38 * sin(2.0 * t));
+    var bead: vec2f = vec2f(fract(pane) - 0.5, cell(run));
+    var r0: f32 = 0.119 + 0.079 * size + 0.069 * bass;
+    var stretch: f32 = 0.87 + 0.327 * release + 0.181 * mid;
+    var taper: f32 = 1.0 + 0.333 * smoothstep(0.0, r0, bead.y);
+    var lens: vec2f = vec2f(bead.x * stretch * taper, bead.y / stretch);
+    var trailY: f32 = 0.138 + 0.227 * release;
+    var trail: vec2f = (bead - vec2f(0.041 * cos(surge), trailY)) * (2.31 + 1.61 * release);
+    var spray: vec2f = (bead - vec2f(0.281 + 0.056 * size, 0.241 * cos(id + t))) * 4.27;
+    var drop: f32 = length(lens);
+    var neck: f32 = clamp(0.5 + 6.0 * (drop - length(trail)), 0.0, 1.0);
+    drop = mix(drop, length(trail), neck) - 0.082 * neck * (1.0 - neck);
+    lens = mix(lens, trail, neck);
+    if (length(spray) < drop) { lens = spray; drop = length(spray); }
     var q: vec2f = p - lens * (0.38 + 0.29 * mid) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
@@ -70,7 +80,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
-    var spot: f32 = length(lens + r0 * vec2f(0.41, -0.53));
+    var spot: f32 = length(lens + r0 * vec2f(0.41 + 0.13 * sin(t), -0.53));
     col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.14 + 0.29 * treble);
     col += vec3f(1.73 * bell(spot / 0.042)) * (1.0 - smoothstep(-0.03, 0.0, boundary));
 

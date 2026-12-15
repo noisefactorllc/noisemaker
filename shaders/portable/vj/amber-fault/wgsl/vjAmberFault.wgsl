@@ -76,45 +76,99 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         stone *= 0.53 + 0.51 * line + 0.23 * pulse(11.0 * strata);
         stone += pigment(0.133) * bell(16.0 * bank) * (0.28 + 0.66 * flare + 0.43 * fleck);
         stone += vec3f(0.69, 0.43, 0.184) * bell(11.0 * (bank - 0.122)) * (0.23 + flare);
+        var profile: f32 = clamp(bank * 9.3,0.0,1.0);
+        var bevel: f32 = sqrt(max(0.0,profile * (2.0 - profile)));
+        stone *= 0.36 + 0.64 * bevel;
+        stone += pigment(0.137) * bell(11.0 * (bevel - 0.81)) * (0.41 + flare) * cap;
         col = mix(col, stone, cap * (0.83 + 0.14 * z));
         col += neon(bank, 0.005 + 0.003 * treble, 0.149) * (0.22 + 0.47 * flare + 0.38 * fleck);
     }
 
-    // A winged inclusion drifts under the resin surface. Veins meet the leading edges.
-    var center: vec2f = vec2f(0.324 * cos(t), 0.067 + 0.143 * sin(2.0 * t));
-    var local: vec2f = eye - center;
+    // Unproject each membrane onto its own banked spar. The rear pair lags the forewings.
+    var center: vec2f = vec2f(0.29 * cos(t),0.061 + 0.18 * sin(2.0 * t));
+    var local: vec2f = (p - center) * (0.94 + 0.19 * sin(t - 0.48));
     var roll: f32 = 0.391 * cos(2.0 * t) + 0.21 * mid;
     var bug: vec2f = local * cos(roll) + vec2f(-local.y, local.x) * sin(roll);
-    var wingBeat: f32 = 0.96 + 0.15 * sin(4.0 * t);
-    var xWing: f32 = abs(bug.x) / wingBeat;
-    var yWing: f32 = bug.y - 0.283 * xWing + 0.014 * sin(17.0 * xWing - 2.0 * t);
-    var fore: f32 = length(vec2f((xWing - 0.392) * 0.292, yWing - 0.041)) - 0.113;
-    var hind: f32 = length(vec2f((xWing - 0.316) * 0.328, (yWing + 0.149 + 0.148 * xWing) * 0.946)) - 0.104;
-    var wings: f32 = min(fore, hind);
-    var venation: f32 = bell(28.0 * cell(xWing * 9.0 - yWing * 3.1 + 0.43 * sin(7.8 * xWing)));
-    var membrane: f32 = smoothstep(-0.004, 0.005, -wings);
-    var lace: f32 = cell(23.0 * xWing + 8.4 * yWing) + 0.13 * sin(41.7 * yWing);
-    var cellWall: f32 = bell(17.0 * lace) + bell(29.0 * cell(13.0 * yWing - 0.48 * abs(lace)));
-    var wingFilm: f32 = pulse(23.0 * yWing + 0.43 * sin(18.0 * xWing) - 2.0 * t);
-    var resin: vec3f = pigment(0.137) * (0.11 + 0.34 * wingFilm);
-    col = mix(col, (0.37 * col + resin * (1.0 - 0.28 * cellWall)) * (1.0 - 0.74 * venation), membrane);
-    col *= 1.0 - 0.81 * bell(132.0 * wings);
-    col += pigment(0.187) * 0.37 * bell(114.0 * (wings - 0.011));
-    var crossVein: f32 = min(abs(fore + 0.084), abs(hind + 0.073));
-    col += pigment(0.126) * membrane * 0.36 * bell(181.0 * crossVein);
-    var tip: f32 = length(vec2f(xWing - 0.683, yWing - 0.059));
-    col += vec3f(0.71, 0.48, 0.29) * bell(64.0 * tip);
-    var abdomen: f32 = length(vec2f(bug.x, 0.143 * (bug.y + 0.202))) - 0.049;
-    var head: f32 = length(bug - vec2f(0.0, 0.183)) - 0.074;
-    var body: f32 = min(head, min(abdomen, length(bug - vec2f(0.0, 0.044)) - 0.084));
-    var segment: f32 = bell(16.0 * cell(22.0 * bug.y + 8.1 * bug.x * bug.x));
-    var fossil: vec3f = pigment(0.076) * (0.034 + 0.137 * segment);
-    fossil += pigment(0.132) * (0.11 + 0.24 * wingFilm) * bell(68.0 * (bug.x + 0.021));
-    fossil += vec3f(0.83, 0.52, 0.18) * bell(72.0 * length(vec2f(abs(bug.x) - 0.042, bug.y - 0.207)));
-    col = mix(fossil, col, smoothstep(-0.006, 0.002, body));
-    col += neon(body, 0.004, 0.142) * 0.36;
-    var filmLight: f32 = bell(21.0 * (bug.y + 0.57 * xWing * xWing + 0.16 * sin(2.0 * t)));
-    col += vec3f(0.54, 0.31, 0.131) * filmLight * bell(2.58 * length(bug));
+    var bank: f32 = 0.38 * cos(t + 0.1);
+    var pitch: f32 = 0.47 * sin(t - 0.66);
+    var wingSide: f32 = sign(bug.x);
+    var shaft: f32 = abs(bug.x);
+    var light: vec3f = normalize(vec3f(-0.63 + 0.43 * sin(t),0.62,0.68));
+    col *= 1.0 - 0.78 * bell(6.4 * length(vec2f(bug.x - 0.045,0.38 * bug.y + 0.06)));
+    for (var wing: i32 = 0; wing < 2; wing++) {
+        var pairIndex: f32 = f32(wing);
+        var beat: f32 = 4.0 * t - 0.83 * pairIndex;
+        var hinge: f32 = bank * wingSide + 0.26 + (0.49 + 0.13 * bass) * sin(beat);
+        var along: f32 = shaft / max(0.23,cos(hinge) + 0.38 * shaft * sin(hinge));
+        var elevation: f32 = along * sin(hinge);
+        var sag: f32 = 0.053 * along * along * sin(beat + 2.0 * along);
+        var localY: f32 = (bug.y * (1.0 - 0.38 * elevation) + sin(pitch) * (elevation + sag)) / cos(pitch);
+        var span: f32 = 0.337 + 0.052 * pairIndex;
+        var slope: f32 = mix(-0.18,0.26,pairIndex) + 0.073 * sin(beat + 1.94);
+        var chord: f32 = localY - slope * along + 0.077 - 0.139 * pairIndex;
+        var wingUV: vec2f = vec2f((along - span) / span,chord / 0.117);
+        var outline: f32 = length(wingUV) - 1.0;
+        var arch: f32 = sqrt(max(0.0,1.0 - dot(wingUV,wingUV)));
+        var tissue: f32 = chord + 0.023 * arch;
+        var veinU: f32 = cell(10.2 * along - 3.8 * tissue + 0.43 * sin(7.8 * along));
+        var veinV: f32 = cell(19.0 * tissue - 0.47 * abs(veinU) + 0.17 * sin(14.1 * along));
+        var lattice: f32 = bell(21.0 * veinU) + 0.52 * bell(19.0 * veinV);
+        var corrugation: f32 = 0.09 * sin(veinU * TAU);
+        var normal: vec3f = normalize(vec3f(wingSide * (-sin(hinge) + 0.14 * wingUV.x + corrugation),-sin(pitch) + 0.42 * wingUV.y,cos(hinge) * cos(pitch)));
+        var shine: f32 = ridge(clamp(dot(normal, light),0.0,1.0));
+        var membrane: f32 = 1.0 - smoothstep(-0.034,0.038,outline);
+        var film: f32 = pulse(24.0 * tissue + 9.3 * elevation - 3.9 * normal.z - beat);
+        var lead: f32 = bell(14.0 * (outline + 0.114));
+        var resin: vec3f = pigment(0.079 + 0.16 * film) * (0.12 + 0.19 * arch + 0.53 * film + 0.38 * lead);
+        resin += (pigment(0.157) + vec3f(0.3)) * (1.84 + treble) * shine * shine;
+        var shadow: f32 = bell(18.0 * (outline - 0.32 - elevation));
+        col *= 1.0 - 0.34 * shadow;
+        col = mix(col,(0.41 * col + resin) * (1.0 - 0.58 * lattice),membrane);
+        col += vec3f(0.82,0.57,0.33) * (0.19 + 0.75 * shine) * bell(21.0 * outline);
+    }
+    // The abdomen flexes from the thorax. The eye facets take the same light as the wings.
+    var v: f32 = bug.y / cos(pitch);
+    var u: f32 = bug.x + 0.23 * v * v * sin(3.0 * t - 6.0 * v);
+    var bestZ: f32 = -1.0;
+    var lacquer: vec3f = vec3f(0.0);
+    var body: f32 = 1.0;
+    for (var part: i32 = 0; part < 4; part++) {
+        var uv: vec2f = vec2f(u / 0.049,(v + 0.218) / 0.349);
+        var radius: f32 = 0.049;
+        var offset: f32 = 0.0;
+        if (part == 1) {
+            uv = vec2f(u,v - 0.04) / vec2f(0.089,0.126);
+            radius = 0.092;
+        }
+        if (part == 2) {
+            uv = vec2f(u,v - 0.181) / 0.073;
+            radius = 0.073;
+        }
+        if (part == 3) {
+            uv = vec2f(abs(u) - 0.051,v - 0.209) / 0.043;
+            radius = 0.043;
+            offset = 0.046;
+        }
+        var r2: f32 = dot(uv,uv);
+        var z: f32 = sqrt(max(0.0,1.0 - r2));
+        var depth: f32 = radius * z + offset;
+        body = min(body,(sqrt(r2) - 1.0) * radius);
+        if (r2 < 1.28 && depth > bestZ) {
+            bestZ = depth;
+            var n: vec3f = vec3f(uv,z);
+            var reflectance: f32 = ridge(dot(n,light));
+            var band: f32 = bell(12.0 * cell(19.0 * (v + depth * sin(pitch)) + 0.38 * z));
+            lacquer = pigment(0.049) * (0.027 + 0.21 * z + 0.28 * band);
+            if (part == 3) {
+            lacquer = pigment(0.169) * (0.21 + z * 0.62 + 0.16 * cos(19.0 * uv.x) * cos(23.0 * uv.y));
+        }
+            lacquer += vec3f(1.61,1.08,0.59) * reflectance * reflectance;
+        }
+    }
+    col = mix(lacquer,col,smoothstep(-0.006,0.002,body));
+    col += neon(body,0.003,0.142) * 0.19;
+    var filmLight: f32 = bell(21.0 * (bug.y + 0.57 * shaft * shaft + 0.16 * sin(2.0 * t)));
+    col += vec3f(0.54,0.31,0.131) * filmLight * bell(2.58 * length(bug));
 
     // Flecks in the foreground drift at a different speed from the surface.
     for (var j: i32 = 0; j < 3; j++) {

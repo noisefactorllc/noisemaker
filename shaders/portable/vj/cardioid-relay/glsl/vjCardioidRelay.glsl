@@ -65,30 +65,44 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
 }
 
-// A broken skyline, recessed floors and scattered windows.
+// Intersect three rows of box towers. Each street has its own facade depth.
 vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float size) {
     vec3 scene = sky;
+    float truck = 0.187 * sin(t) + 0.041 * cos(2.0 * t);
     for (int k = 0; k < 3; k++) {
-        float depth = float(k);
-        float x = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        float id = floor(x);
-        float r = seedAt(vec2(id, depth + 37.0));
-        float q = seedAt(vec2(id, depth + 65.0));
-        float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        float y = view.y + 0.135 * depth + 0.028 * q;
-        float u = fract(x) - 0.5;
-        float edge = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        float tower = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        float shape = min(edge, tower);
-        vec2 cells = vec2(x * 5.0, y * (33.0 - 6.0 * depth));
-        vec2 slot = abs(fract(cells) - vec2(0.5));
-        float windows = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        float sideLit = smoothstep(0.08, 0.113, u);
-        vec3 stone = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        float beacon = bell(73.0 * length(vec2((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+        float row = float(k);
+        float depth = 1.0 - 0.269 * row;
+        float scale = columns * depth / (1.0 + row * 0.37);
+        float longitude = (view.x * depth + truck) * scale + 17.2 * row;
+        float id = floor(longitude);
+        float u = longitude - id - 0.5;
+        float r = seedAt(vec2(id, row + 37.0));
+        float q = seedAt(vec2(id, row + 65.0));
+        float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs((id + 0.5 - 17.2 * row) / scale)));
+        float slope = view.x * 0.76;
+        float side = 0.254 + 0.076 * q;
+        float reach = (0.088 + 0.051 * q) / (1.0 + abs(slope));
+        float depthIn = clamp((abs(u) - side) / max(0.003, -slope * sign(u)), 0.0, reach);
+        float hitX = u + slope * depthIn;
+        float hitY = (view.y + 0.481) * (depth + 0.76 * depthIn / scale) - 0.481 + 0.04 * q;
+        float edge = max(hitY - h, (abs(hitX) - side) / scale);
+        float roof = max(hitY - h - 0.046 - 0.034 * q, (abs(hitX) - side * 0.61) / scale);
+        float mast = max(hitY - h - 0.131 * r, (abs(hitX + 0.047) - 0.039) / scale);
+        float wall = min(edge, min(roof, mast));
+        float facing = step(side, abs(u)) * step(0.0, -u * slope);
+        float faceU = mix(hitX, depthIn * 2.9, facing);
+        vec2 cells = vec2(faceU * 5.6 + id * 7.0, hitY * 26.0);
+        vec2 slots = abs(fract(cells) - vec2(0.5));
+        float lit = smoothstep(0.43, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.171, 0.44, max(slots.x, slots.y)));
+        vec3 normal = vec3(sign(u) * facing, 0.0, facing - 1.0);
+        float rake = max(0.0, dot(normal, normalize(vec3(0.81, 0.261, -0.27))));
+        vec3 stone = pigment(tint - 0.11) * (0.061 + 0.56 * rake * q + 0.13 * bell(11.0 * (abs(hitX) - side))) * (1.0 - 0.27 * row);
+        stone += pigment(tint + 0.096) * (0.39 + 0.81 * r) * lit;
+        float cover = 1.0 - smoothstep(-0.0027, 0.0027, wall);
+        float flank = smoothstep(0.0, 0.026, reach - depthIn) * step(0.0, -u * slope);
+        cover = max(cover, flank * (1.0 - smoothstep(-0.0027, 0.0027, hitY - h)));
+        scene = mix(scene, stone + sky * (0.32 - 0.134 * row), cover);
+        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + treble);
     }
     return scene;
 }
@@ -116,24 +130,29 @@ vec3 lotus(vec3 sky, vec2 uv, float t, float tint, float count) {
     vec3 result = sky;
     for (int k = 0; k < 2; k++) {
         float row = float(k);
-        float x = (uv.x + 0.137 * sin(t + row)) * count / (1.0 + row);
-        float seed = seedAt(vec2(floor(x), 3.0 + row));
-        float height = (0.162 + 0.46 * seed) * smoothstep(0.28, 1.57, abs(uv.x)) + 0.044;
+        float z = 1.0 - row * 0.43;
+        float grid = (uv.x * z + 0.091 * sin(t)) * count;
+        float seed = seedAt(vec2(floor(grid), 3.0 + row));
+        float height = (0.162 + 0.416 * seed) * smoothstep(0.24, 1.47, abs((floor(grid) + 0.5) / (count * z))) + 0.044;
         float y = uv.y + 0.29 * row - height;
-        float u = fract(x) - 0.5 - 0.094 * sin(4.3 * y + 5.1 * seed + 2.0 * t);
-        vec2 petal = vec2(u, y * count / (row + 1.0));
-        float r = length(petal);
-        float theta = atan(petal.y, petal.x + 0.000001) + 0.37 * sin(2.0 * t + seed);
-        float wing = cos(5.0 * theta);
-        float d = r - 0.174 - 0.089 * wing;
-        float stem = max(abs(u) - 0.023, y);
-        float lit = 0.35 + 0.86 * ridge(cos(4.0 * t + 6.3 * seed));
-        float trace = bell(56.0 * d) + 0.58 * bell(19.0 * (wing - 0.82));
-        vec3 leaf = pigment(tint - 0.29) * (0.046 + 0.25 * bell(79.0 * stem));
-        vec3 flower = pigment(tint + 0.12 * seed) * (0.094 + lit * (0.67 * trace + 0.48 * wing * wing));
-        result = mix(result, leaf, 1.0 - smoothstep(-0.007, 0.017, stem));
-        result = mix(result, flower, 1.0 - smoothstep(-0.009, 0.018, d));
-        result += (vec3(0.42) + pigment(tint + 0.136)) * 1.94 * lit * bell(21.0 * r);
+        float sway = 0.124 * sin(1.3 * y + 5.1 * seed + 2.0 * t);
+        float x = fract(grid) - 0.5 - sway;
+        float stem = max(abs(x) - 0.021, y);
+        float roll = sqrt(max(0.0, 1.0 - x * x * 2230.0));
+        result = mix(result, pigment(tint - 0.28) * (0.071 + 0.43 * roll), 1.0 - smoothstep(-0.011, 0.014, stem));
+        vec2 v = vec2(x, y * count * z);
+        float cup = 0.54 + 0.22 * sin(3.0 * t + seed * TAU);
+        vec2 petal = vec2(v.x, v.y / cup);
+        float a = atan(petal.y, petal.x + 0.00001);
+        float axis = floor(5.0 * a / TAU + 0.5) * TAU / 5.0;
+        vec2 st = (rot(petal, -axis) - vec2(0.114, 0.0)) * vec2(7.13, 13.0);
+        float d = length(st);
+        float bulge = sqrt(max(0.0, 1.0 - d * d));
+        vec3 n = vec3(rot(st, axis), bulge);
+        float lit = max(0.0, dot(n, vec3(0.57, 0.51, 0.64)));
+        vec3 flower = pigment(tint + 0.12 * seed) * (0.23 + 0.66 * lit + 1.137 * ridge(lit));
+        result = mix(result, flower, 1.0 - smoothstep(0.847, 1.126, d));
+        result += (vec3(0.431) + pigment(tint + 0.121)) * (1.7 + treble) * bell(21.0 * length(v));
     }
     return result;
 }
@@ -169,8 +188,10 @@ void main() {
     float lit = seedAt(vec2(floor(lamps.x), floor(2.0 * fract(0.5 * lamps.y))));
     bulb.x += 0.112 * cos(lit * 6.28 + t);
     bulb.y += 0.072 * sin(5.8 * lit + 2.0 * t);
-    float paper = length(bulb * vec2(1.0, 0.82));
-    col += pigment(0.196) * (0.76 + 2.07 * lit) * (bell(11.0 * paper) + 0.53 * (1.0 - smoothstep(0.075, 0.107, paper))) * (1.0 - smoothstep(0.11, 0.31, paper)) * smoothstep(0.17, 0.56, vista.y) * smoothstep(0.46, 0.89, lit);
+    vec2 orb = bulb * vec2(1.0, 0.91);
+    float paper = length(orb);
+    float litFace = sqrt(max(0.0, 1.0 - paper * paper * 109.0));
+    col += pigment(0.196) * (0.76 + 2.07 * lit) * (bell(11.0 * paper) + litFace * (0.51 + 0.37 * sin(58.0 * orb.y))) * (1.0 - smoothstep(0.11, 0.31, paper)) * smoothstep(0.17, 0.56, vista.y) * smoothstep(0.46, 0.89, lit);
 
     // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
     float aura = 0.0;

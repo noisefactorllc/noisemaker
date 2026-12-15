@@ -75,6 +75,53 @@ fn relief(p: vec2f) -> f32 {
     return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+fn ovalHit(rayDir: vec3f, center: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec4f {
+    var up: vec3f = cross(axis,flank);
+    var o: vec3f = -vec3f(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    var d: vec3f = vec3f(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    var inv: f32 = 1.0/dot(d,d);
+    var closeT: f32 = -dot(o,d)*inv;
+    var foot: vec3f = o+closeT*d;
+    var delta: f32 = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    var nearT: f32 = closeT-sqrt(delta*inv);
+    return vec4f(o+d*nearT,nearT);
+}
+
+fn ovalNormal(localPos: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec3f {
+    var v: vec3f = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+fn glazeSurface(tint: vec3f, n: vec3f, rayDir: vec3f, key: vec3f, grain: f32) -> vec3f {
+    var view: vec3f = reflect(rayDir,n);
+    var rim: f32 = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    var lamp: f32 = ridge(max(dot(view,key),0.0));
+    var panel: f32 = bell(21.0*(view.y+0.29*view.x-0.43));
+    var enamelLight: vec3f = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3f(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3f(1.4*lamp*lamp*lamp+0.181*panel);
+}
+
+// Intersect all three pairs of slab faces in local coordinates.
+fn plankHit(o: vec3f, d: vec3f, b: vec3f) -> vec4f {
+    var inv: vec3f = (2.0*step(vec3f(0.0),d)-vec3f(1.0))/max(vec3f(0.00001),abs(d));
+    var nearPlane: vec3f = -o*inv-b*abs(inv);
+    var farPlane: vec3f = -o*inv+b*abs(inv);
+    var nearT: f32 = max(max(nearPlane.x,nearPlane.y),nearPlane.z);
+    var farT: f32 = min(min(farPlane.x,farPlane.y),farPlane.z);
+    if (nearT<0.0 || nearT>farT) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    return vec4f((o+d*nearT)/b,nearT);
+}
+fn bevelNormal(localPoint: vec3f) -> vec3f {
+    var w: vec3f = smoothstep(vec3f(0.93),vec3f(1.0),abs(localPoint));
+    return sign(localPoint)*w/max(length(w),0.00001);
+}
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -136,28 +183,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += vec3f(1.28 * ridge(cos(2.0 * rim)) * bell(76.0 * d));
     }
     var h: f32 = -p.y - 0.172 + 0.07 * bass;
-    // Tilted glass fins cast shadows on one another at the rim of the road.
-    for (var band: i32 = 0; band < 3; band++) {
-        var rank: f32 = f32(band);
-        var span: f32 = abs(p.x - 0.084 * sin(t));
-        var lean: f32 = 0.27 * sin(1.94 * span + t + rank * 1.91);
-        var finGrid: f32 = (span + (0.079 + 0.069 * rank) * cos(t + 0.17 * rank) - lean * p.y) * (10.1 - 3.16 * rank);
-        var seedFin: f32 = grit(vec2f(floor(finGrid + 0.5), rank * 8.31));
-        var facet: f32 = cell(finGrid);
-        var crown: f32 = (0.23 + seedFin * 0.77) * smoothstep(0.09, 1.93, span);
-        var edge: f32 = max(abs(facet) - 0.42 + 0.16 * p.y, -h - crown + rank * 0.13 + (0.179 + rank * 0.093) * abs(facet + 0.136));
-        var chip: f32 = relief(vec2f(4.7 * finGrid, 12.13 * p.y));
-        var face: f32 = 0.161 + 0.423 * step(facet, -0.136) + 0.26 * chip;
-        var fog: f32 = 1.0 / (1.0 + rank * rank);
-        var glass: vec3f = coldSky * face * (0.23 + 0.74 * fog);
-        glass += sunlit * (0.33 * fog + 0.817 * bell(67.0 * (facet + 0.136))) * (0.33 + chip);
-        glass += pigment(0.117 + 0.29 * seedFin) * (0.33 + 0.76 * chip) * bell(146.0 * edge);
-        var fracture: f32 = bell(17.4 * cell(facet * 1.14 + 1.37 * p.y + chip * 0.247));
-        var internalLight: f32 = sin(2.27 * finGrid + 21.71 * p.y - 3.0 * t);
-        glass *= 0.59 + 0.64 * smoothstep(-0.67, 0.44, internalLight);
-        glass += sunlit * 0.67 * fracture * (0.19 + chip);
-        col = mix(col, glass, 1.0 - smoothstep(-0.013, 0.003, edge));
-    }
     var z: f32 = 1.0 / (0.086 + max(0.0, h));
     var x: f32 = p.x * z + 0.66 * cos(1.32 * z + 4.0 * t);
     var grid: f32 = min(abs(cell(x * 0.88)), abs(cell(1.18 * z + 8.0 * t / TAU)));
@@ -187,19 +212,70 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = mix(col, floorLight, smoothstep(-0.003, 0.012, h));
     col += pigment(0.23) * 0.38 * bell(h * 14.0);
 
-    // Suspended fragments orbit between the three bodies and their reflections.
-    var band: vec2f = rot(moon, 0.21 * cos(t));
-    var arc: f32 = length(band * vec2f(0.83, 2.23));
-    var track: f32 = angleOf(band * vec2f(0.83, 2.23));
-    // Both the angular seam and the distance traveled span whole runs of the facet pattern.
-    var cycle: f32 = track * 32.0 / TAU - 16.0 * t / TAU;
-    var scale: f32 = cos(TAU * fract(0.375 * floor(cycle + 0.5)));
-    var gem: vec2f = rot(vec2f(cell(cycle) * 0.207, arc - 0.91 - 0.141 * scale), 4.0 * t + 2.67 * scale);
-    var edge: f32 = abs(gem.x) + 0.381 * abs(gem.y) - 0.031 - 0.016 * scale;
-    var inFront: f32 = 1.0 - smoothstep(-0.11, 0.037, band.y);
-    var chipLight: vec3f = coldSky * (0.13 + 0.49 * step(0.0, gem.x)) + sunlit * (0.47 + 0.49 * scale);
-    col = mix(col, chipLight, inFront * (1.0 - smoothstep(-0.013, 0.0, edge)));
-    col += sunlit * inFront * bell(231.0 * edge) * (0.23 + 0.69 * scale * scale);
+    var sight: vec3f = normalize(vec3f(moon,3.0));
+    var nearestStone: f32 = 90.0;
+    for (var i: i32 = 0; i < 14; i++) {
+        var j: f32 = f32(i);
+        var arc: f32 = 2.0*t+j*TAU/14.0;
+        var wobble: f32 = sin(2.31*j+3.0*t);
+        var spin: f32 = 3.14*j-3.0*t;
+        var axis: vec3f = vec3f(cos(spin),0.0,sin(spin));
+        var flank: vec3f = vec3f(-sin(spin)*sin(arc),cos(arc),cos(spin)*sin(arc));
+        var extent: vec3f = vec3f(0.046,0.096+0.031*wobble,0.053);
+        var place: vec3f = vec3f(1.163*cos(arc),0.39*sin(arc)+0.127*wobble,3.0+0.61*sin(arc));
+        var rock: vec4f = ovalHit(sight,place,axis,flank,extent);
+        if (rock.w<nearestStone && (place.z<3.0 || r>radius*1.19)) {
+            nearestStone = rock.w;
+            var sn: vec3f = ovalNormal(rock.xyz,axis,flank,extent);
+            var material: vec3f = mix(coldSky,sunlit,0.5+0.5*wobble);
+            col = glazeSurface(material,sn,sight,normalize(vec3f(-0.68,0.42,-0.56)),0.66);
+        }
+    }
+    var bankRay: vec3f = normalize(vec3f(abs(p.x),-h,1.41));
+    var bankOrigin: vec3f = vec3f(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    var nearest: f32 = 90.0;
+    var localHit: vec3f = vec3f(0.0);
+    var normalHit: vec3f = vec3f(0.0);
+    var tintHit: f32 = 0.0;
+    for (var i: i32 = 0; i < 19; i++) {
+        var j: f32 = f32(i);
+        var u: f32 = 0.5+0.5*sin(4.31*j+2.4*sign(p.x));
+        var v: f32 = 0.5+0.5*cos(j*1.86+u*1.98);
+        var az: f32 = j*0.71+0.21*cos(t);
+        var lean: f32 = 0.15+0.13*cos(4.0*t+j)+0.13*mid;
+        var sizeY: f32 = 0.521+0.847*v+0.25*mid;
+        var halfSize: vec3f = vec3f(0.078+0.089*u,sizeY,0.171);
+        var anchor: vec3f = vec3f(2.18-0.47*u+0.033*j,-1.11+sizeY*0.84,1.32+0.316*j);
+        var base: vec3f = bankOrigin-anchor;
+        var o: vec3f = vec3f(rot(base.xy,lean),base.z);
+        var d: vec3f = vec3f(rot(bankRay.xy,lean),bankRay.z);
+        var oa: vec2f = rot(o.xz,az);
+        var da: vec2f = rot(d.xz,az);
+        var hit: vec4f = plankHit(vec3f(oa.x,o.y,oa.y),vec3f(da.x,d.y,da.y),halfSize);
+        if (hit.w<nearest) {
+            nearest = hit.w;
+            localHit = hit.xyz;
+            tintHit = u;
+            var face: vec3f = bevelNormal(hit.xyz);
+            var flatN: vec2f = rot(face.xz,-az);
+            normalHit = vec3f(rot(vec2f(flatN.x,face.y),-lean),flatN.y);
+        }
+    }
+    if (nearest<89.0) {
+        var world: vec3f = bankRay*nearest+bankOrigin;
+        var uv: vec2f = vec2f(world.x+0.61*world.z,world.y);
+        var rock: f32 = relief(uv*vec2f(7.3,17.0));
+        var nDotL: f32 = max(0.0,dot(normalHit,normalize(vec3f(-0.73,0.68,0.47))));
+        var shade: f32 = 0.19+0.81*smoothstep(-0.99,0.71,world.y);
+        var view: vec3f = reflect(bankRay,normalHit);
+        var rimGlow: f32 = bell(13.0*(view.y+0.32*view.x-0.26));
+        var chip: f32 = bell(27.0*(rock-0.57));
+        var laser: f32 = bell(7.0*sin(6.31*world.y+2.37*world.z-6.0*t));
+        var block: vec3f = pigment(0.29*tintHit)*(0.17+0.54*nDotL+0.32*rock);
+        block += sunlit*(0.36*nDotL+1.83*laser+0.71*chip)+coldSky*(1.92*rimGlow+0.31);
+        block += vec3f(0.47+treble)*bell(19.0*(localHit.y-0.941));
+        col = mix(block*shade,0.56*sunlit+0.32*coldSky,0.67*smoothstep(2.1,7.41,nearest));
+    }
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

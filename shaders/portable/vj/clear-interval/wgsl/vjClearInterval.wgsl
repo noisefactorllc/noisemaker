@@ -106,24 +106,43 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var sunlit: vec3f = mix(pigment(0.97), vec3f(1.0, 0.94, 0.84), 0.13);
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
-    // The bases of the distant silhouettes disappear into the reflected mist.
-    for (var bankIndex: i32 = 0; bankIndex < 3; bankIndex++) {
-        var rank: f32 = f32(bankIndex);
-        var bankUV: vec2f = p;
-        var bankX: f32 = bankUV.x + (0.101 + 0.12 * rank) * sin(t + 0.14 * rank);
-        var sideWall: f32 = smoothstep(0.44, 1.71, abs(bankUV.x));
-        var peakUV: f32 = relief(vec2f(bankX * 3.141 + rank, 10.81 * rank + 3.16));
-        var detail: f32 = relief(vec2f(bankX * 14.1, bankUV.y * 25.16 + 7.31 * rank));
-        var bankY: f32 = -h + rank * 0.091 - (0.241 + sideWall * 0.66) * (peakUV + detail * 0.164) + 0.087;
-        var density: f32 = (0.66 + 0.31 * lightReach) / (1.16 + rank * rank * 1.63);
-        var cliff: vec3f = coldSky * (0.076 + 0.141 * detail + density) + sunlit * (0.33 + detail) * density;
-        cliff += sunlit * (0.24 + 0.79 * detail) * bell(71.0 * bankY);
-        var trunk: f32 = bankX * 17.8 - p.y * 0.41;
-        var needle: f32 = 0.121 + 0.117 * cos(73.1 * floor(trunk + 0.5));
-        var shrub: f32 = abs(cell(trunk)) - 0.36 + 0.036 * sin(196.0 * bankY) + 0.36 * bankY / needle;
-        bankY = min(bankY, max(shrub, bankY - needle));
-        cliff += sunlit * 0.136 * bell(16.7 * shrub) * detail;
-        col = mix(col, cliff, 1.0 - smoothstep(-0.011, 0.004, bankY));
+    if (h < 0.01 && h > -0.88) {
+        // Follow a viewing ray over the basalt bed, retaining the closest grazing hit.
+        var best: f32 = 1.0;
+        var travel: f32 = 4.0;
+        var prev: f32 = 0.24;
+        var lastZ: f32 = 0.29;
+        var offset: vec2f = vec2f(0.69 * sin(t), 0.17 * sin(t));
+        for (var k: i32 = 0; k < 14; k++) {
+            var depth: f32 = 0.41 + 0.083 * f32(k) + 0.0151 * f32(k * k);
+            var footprint: vec2f = vec2f(p.x * depth, depth) + offset;
+            var baseRock: f32 = grit(footprint * vec2f(2.21, 1.44));
+            var rough: f32 = abs(sin(12.0 * footprint.x + 9.4 * footprint.y + 6.0 * baseRock));
+            var reliefY: f32 = (0.69 + smoothstep(0.17,1.42,abs(footprint.x)) * 0.36) * baseRock + 0.129 * rough - 0.531;
+            var gap: f32 = ((-h) + 0.24) * depth - reliefY - 0.36 * smoothstep(0.5, 1.51, depth) + 0.21;
+            if (gap < best) {
+                best = gap;
+                travel = mix(lastZ, depth, clamp(prev / max(0.0001,prev - gap), 0.0, 1.0));
+            }
+            if (gap < -0.005) { break; }
+            lastZ = depth;
+            prev = gap;
+        }
+        if (best < 0.03) {
+            var hit: vec2f = vec2f(p.x * travel,travel) + offset;
+            var mapUV: vec2f = hit * vec2f(2.21, 1.44);
+            var base: f32 = grit(mapUV);
+            var slopeX: f32 = grit(mapUV + vec2f(0.047,0.0)) - base;
+            var slopeZ: f32 = grit(mapUV + vec2f(0.0,0.054)) - base;
+            var normal: vec3f = normalize(vec3f(-slopeX,0.02,-0.69 * slopeZ));
+            var lit: f32 = max(0.0,dot(normal,vec3f(0.75,0.33,0.57)));
+            var strata: f32 = grit(hit * 11.2 + vec2f(travel * 6.0,(-h) * travel * 39.0));
+            var fade: f32 = smoothstep(0.47,4.9,travel);
+            var rock: vec3f = coldSky * (0.059 + 0.14 * strata + 0.26 * fade);
+            rock += sunlit * (0.13 + 0.93 * bell(1.7 * r)) * lit * (strata * 0.65 + 0.19);
+            rock += sunlit * 0.35 * bell(91.0 * best) * strata;
+            col = mix(col,rock,(1.0 - 0.56 * fade) * (1.0 - smoothstep(-0.006,0.005,best)));
+        }
     }
     var wave: f32 = (0.012 + 0.023 * treble) * sin(17.0 * p.x * z + 7.0 * z + 3.0 * t) + 0.043 * sin(5.1 * p.x * z + 10.0 * z + 7.0 * t);
     var ripple: f32 = cell((z + wave) * 3.1 + 6.0 * t / TAU);
@@ -146,38 +165,66 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Floating pads turn on the wake. Pale petals open toward the passing light.
     for (var leaf: i32 = 0; leaf < 2; leaf++) {
         var bank: f32 = f32(leaf);
-        var pond: vec2f = vec2f(p.x * (1.97 - bank * 0.79) + 0.31 * sin(t + bank), (h - 0.381 - 0.283 * bank) * (5.81 - 2.1 * bank));
+        var depth: f32 = 1.0 / max(0.34,h + 0.11);
+        var pond: vec2f = vec2f(p.x * depth * 0.944 + 0.31 * sin(t + bank), (h - 0.381 - 0.283 * bank) * (5.81 - 2.1 * bank));
         var id: f32 = floor(pond.x + 0.5);
         var key: f32 = sin(id * 3.77 + 1.91 * bank + 2.731);
         var centre: vec2f = vec2f(cell(pond.x), pond.y + 0.19 * key + 0.073 * cos(3.0 * t + id));
-        var pad: vec2f = rot(centre, 2.91 * key + 0.29 * sin(t + id));
-        var disc: f32 = length(pad) - 0.34 - 0.061 * key;
+        var roll: f32 = 2.91 * key + 0.29 * sin(t + id);
+        var rippleZ: f32 = 0.27 * cos(2.0 * t + key);
+        var pad: vec2f = rot(centre + vec2f(0.0,0.313 * centre.x * centre.x + rippleZ * centre.x),roll);
+        var disc: f32 = length(pad) - 0.34 - 0.061 * key - 0.014 * cos(5.0 * atan2(pad.y,pad.x + 0.00001));
         var slit: f32 = abs(pad.x) - 0.24 * pad.y;
         var edge: f32 = max(disc, -slit);
         var weight: f32 = smoothstep(0.136, 0.713, abs(id * 0.47 + 0.13 * bank));
         var spine: f32 = bell(9.31 * cell((19.0 / TAU) * atan2(pad.y, pad.x + 0.00001) + 0.17 * surface));
         var lotus: vec3f = coldSky * (0.071 + 0.33 * surface + 0.21 * spine);
         lotus += sunlit * (0.31 + mask) * bell(57.0 * edge);
-        col = mix(col, lotus, weight * (1.0 - smoothstep(-0.017, 0.011, edge)));
-        var petals: vec2f = vec2f(centre.x, -centre.y * 0.37 - 0.076);
-        var theta: f32 = atan2(petals.y, petals.x + 0.00001);
-        var petalFold: f32 = pulse(7.0 * theta + 2.0 * t);
-        var bud: f32 = length(petals) - 0.052 - (0.043 + 0.064 * mask) * petalFold;
-        var cover: f32 = smoothstep(-0.11, -0.006, petals.y) * smoothstep(-0.46, 0.31, key) * weight;
-        var bloom: vec3f = mix(pigment(0.781), sunlit, petalFold) * (0.77 + 1.41 * mask);
-        col = mix(col, bloom, cover * (1.0 - smoothstep(-0.014, 0.009, bud)));
-        col += vec3f(1.63 * cover * bell(44.17 * length(petals)));
+        var padZ: f32 = sqrt(max(0.0,1.0 - dot(pad,pad) * 6.6));
+        var gloss: f32 = bell(13.0 * (0.73 * pad.x - pad.y + 0.38 * padZ + rippleZ));
+        lotus *= 0.27 + 0.87 * padZ;
+        lotus += sunlit * (0.23 + mask) * gloss;
+        col *= 1.0 - weight * 0.56 * bell(18.0 * (disc - 0.036));
+        col = mix(col,lotus,weight * (1.0 - smoothstep(-0.017,0.011,edge)));
+        var petals: vec2f = vec2f(centre.x,-centre.y * 0.37);
+        var cover: f32 = smoothstep(-0.46,0.31,key) * weight;
+        if (cover > 0.0 && dot(petals,petals) < 0.09) {
+            var nearest: f32 = -1.0;
+            var bloom: vec3f = vec3f(0.0);
+            var contour: f32 = 1.0;
+            for (var petal: i32 = 0; petal < 7; petal++) {
+                var bearing: f32 = TAU * f32(petal) / 7.0 + roll;
+                var spread: f32 = 0.13 + 0.051 * sin(t + key) + 0.034 * mask;
+                var axis: vec2f = vec2f(spread * cos(bearing),0.119 + 0.058 * sin(bearing));
+                var direction: vec2f = normalize(axis);
+                var uv: vec2f = vec2f(dot(petals,vec2f(-direction.y,direction.x)) / 0.041,2.0 * dot(petals,axis) / dot(axis,axis) - 1.0);
+                var thick: f32 = sqrt(max(0.0,1.0 - dot(uv,uv)));
+                var distanceHere: f32 = 0.076 * thick - 0.119 * sin(bearing) * (1.0 + uv.y);
+                var edgeHere: f32 = length(uv) - 1.0;
+                contour = min(contour,edgeHere);
+                if (edgeHere < 0.08 && distanceHere > nearest) {
+                    nearest = distanceHere;
+                    bloom = mix(pigment(0.781),sunlit,0.52 + 0.4 * uv.y) * (0.18 + thick * 0.84 + 0.23 * sin(bearing)) * (0.81 + mask);
+                    bloom += sunlit * bell(7.0 * (uv.x + 0.33 * thick)) * 0.67;
+                }
+            }
+            col = mix(col,bloom,cover * (1.0 - smoothstep(-0.096,0.079,contour)));
+            col += vec3f(1.38 * cover * bell(43.0 * length(petals)));
+        }
     }
 
     // Banks of silver reeds briefly catch the travelling light from the sky.
     for (var grass: i32 = 0; grass < 2; grass++) {
         var k: f32 = f32(grass);
         var shore: f32 = smoothstep(0.64, 1.66, abs(p.x));
-        var reed: f32 = (p.x + 0.212 * sin(t + k) + 0.073 * sin(2.47 * p.y + 2.0 * t + k)) * (21.9 - 11.47 * k);
+        var reed: f32 = (p.x * (0.83 - 0.21 * p.y) + 0.212 * sin(t + k) + 0.073 * sin(2.47 * p.y + 2.0 * t + k)) * (21.9 - 11.47 * k);
         var height: f32 = -0.91 + shore * (0.61 + 0.36 * cos(7.41 * floor(reed + 0.5))) - k * 0.147;
         var stem: f32 = cell(reed) + 0.092 * sin(11.7 * p.y + 2.0 * t);
-        var stalk: f32 = max(abs(stem) - 0.093 - 0.114 * bell(19.0 * (p.y - height + 0.081)), 4.7 * (p.y - height));
-        var grassColor: vec3f = coldSky * 0.068 + sunlit * (0.162 + lightReach) * bell(29.6 * (p.y - height + 0.037));
+        var radius: f32 = 0.101 + 0.141 * bell(19.0 * (p.y - height + 0.081));
+        var stalk: f32 = max(abs(stem) - radius,4.7 * (p.y - height));
+        var arc: f32 = sqrt(max(0.0,radius * radius - stem * stem));
+        var grassColor: vec3f = coldSky * (0.033 + arc) + sunlit * (0.26 + lightReach) * bell(29.6 * (p.y - height + 0.037)) * arc * 5.7;
+        grassColor += sunlit * (0.077 + 0.21 * lightReach) * bell(22.0 * (stem + arc * 0.59));
         col = mix(col, grassColor, shore * (1.0 - smoothstep(-0.093, 0.083, stalk)));
     }
 

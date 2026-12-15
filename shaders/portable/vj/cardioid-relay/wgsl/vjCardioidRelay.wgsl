@@ -61,30 +61,44 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// A broken skyline, recessed floors and scattered windows.
+// Intersect three rows of box towers. Each street has its own facade depth.
 fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32) -> vec3f {
     var scene: vec3f = sky;
+    var truck: f32 = 0.187 * sin(t) + 0.041 * cos(2.0 * t);
     for (var k: i32 = 0; k < 3; k++) {
-        var depth: f32 = f32(k);
-        var x: f32 = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        var id: f32 = floor(x);
-        var r: f32 = seedAt(vec2f(id, depth + 37.0));
-        var q: f32 = seedAt(vec2f(id, depth + 65.0));
-        var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        var y: f32 = view.y + 0.135 * depth + 0.028 * q;
-        var u: f32 = fract(x) - 0.5;
-        var edge: f32 = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        var tower: f32 = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        var shape: f32 = min(edge, tower);
-        var cells: vec2f = vec2f(x * 5.0, y * (33.0 - 6.0 * depth));
-        var slot: vec2f = abs(fract(cells) - vec2f(0.5));
-        var windows: f32 = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        var sideLit: f32 = smoothstep(0.08, 0.113, u);
-        var stone: vec3f = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        var beacon: f32 = bell(73.0 * length(vec2f((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+        var row: f32 = f32(k);
+        var depth: f32 = 1.0 - 0.269 * row;
+        var scale: f32 = columns * depth / (1.0 + row * 0.37);
+        var longitude: f32 = (view.x * depth + truck) * scale + 17.2 * row;
+        var id: f32 = floor(longitude);
+        var u: f32 = longitude - id - 0.5;
+        var r: f32 = seedAt(vec2f(id, row + 37.0));
+        var q: f32 = seedAt(vec2f(id, row + 65.0));
+        var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs((id + 0.5 - 17.2 * row) / scale)));
+        var slope: f32 = view.x * 0.76;
+        var side: f32 = 0.254 + 0.076 * q;
+        var reach: f32 = (0.088 + 0.051 * q) / (1.0 + abs(slope));
+        var depthIn: f32 = clamp((abs(u) - side) / max(0.003, -slope * sign(u)), 0.0, reach);
+        var hitX: f32 = u + slope * depthIn;
+        var hitY: f32 = (view.y + 0.481) * (depth + 0.76 * depthIn / scale) - 0.481 + 0.04 * q;
+        var edge: f32 = max(hitY - h, (abs(hitX) - side) / scale);
+        var roof: f32 = max(hitY - h - 0.046 - 0.034 * q, (abs(hitX) - side * 0.61) / scale);
+        var mast: f32 = max(hitY - h - 0.131 * r, (abs(hitX + 0.047) - 0.039) / scale);
+        var wall: f32 = min(edge, min(roof, mast));
+        var facing: f32 = step(side, abs(u)) * step(0.0, -u * slope);
+        var faceU: f32 = mix(hitX, depthIn * 2.9, facing);
+        var cells: vec2f = vec2f(faceU * 5.6 + id * 7.0, hitY * 26.0);
+        var slots: vec2f = abs(fract(cells) - vec2f(0.5));
+        var lit: f32 = smoothstep(0.43, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.171, 0.44, max(slots.x, slots.y)));
+        var normal: vec3f = vec3f(sign(u) * facing, 0.0, facing - 1.0);
+        var rake: f32 = max(0.0, dot(normal, normalize(vec3f(0.81, 0.261, -0.27))));
+        var stone: vec3f = pigment(tint - 0.11) * (0.061 + 0.56 * rake * q + 0.13 * bell(11.0 * (abs(hitX) - side))) * (1.0 - 0.27 * row);
+        stone += pigment(tint + 0.096) * (0.39 + 0.81 * r) * lit;
+        var cover: f32 = 1.0 - smoothstep(-0.0027, 0.0027, wall);
+        var flank: f32 = smoothstep(0.0, 0.026, reach - depthIn) * step(0.0, -u * slope);
+        cover = max(cover, flank * (1.0 - smoothstep(-0.0027, 0.0027, hitY - h)));
+        scene = mix(scene, stone + sky * (0.32 - 0.134 * row), cover);
+        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + treble);
     }
     return scene;
 }
@@ -112,24 +126,29 @@ fn lotus(sky: vec3f, uv: vec2f, t: f32, tint: f32, count: f32) -> vec3f {
     var result: vec3f = sky;
     for (var k: i32 = 0; k < 2; k++) {
         var row: f32 = f32(k);
-        var x: f32 = (uv.x + 0.137 * sin(t + row)) * count / (1.0 + row);
-        var seed: f32 = seedAt(vec2f(floor(x), 3.0 + row));
-        var height: f32 = (0.162 + 0.46 * seed) * smoothstep(0.28, 1.57, abs(uv.x)) + 0.044;
+        var z: f32 = 1.0 - row * 0.43;
+        var grid: f32 = (uv.x * z + 0.091 * sin(t)) * count;
+        var seed: f32 = seedAt(vec2f(floor(grid), 3.0 + row));
+        var height: f32 = (0.162 + 0.416 * seed) * smoothstep(0.24, 1.47, abs((floor(grid) + 0.5) / (count * z))) + 0.044;
         var y: f32 = uv.y + 0.29 * row - height;
-        var u: f32 = fract(x) - 0.5 - 0.094 * sin(4.3 * y + 5.1 * seed + 2.0 * t);
-        var petal: vec2f = vec2f(u, y * count / (row + 1.0));
-        var r: f32 = length(petal);
-        var theta: f32 = atan2(petal.y, petal.x + 0.000001) + 0.37 * sin(2.0 * t + seed);
-        var wing: f32 = cos(5.0 * theta);
-        var d: f32 = r - 0.174 - 0.089 * wing;
-        var stem: f32 = max(abs(u) - 0.023, y);
-        var lit: f32 = 0.35 + 0.86 * ridge(cos(4.0 * t + 6.3 * seed));
-        var trace: f32 = bell(56.0 * d) + 0.58 * bell(19.0 * (wing - 0.82));
-        var leaf: vec3f = pigment(tint - 0.29) * (0.046 + 0.25 * bell(79.0 * stem));
-        var flower: vec3f = pigment(tint + 0.12 * seed) * (0.094 + lit * (0.67 * trace + 0.48 * wing * wing));
-        result = mix(result, leaf, 1.0 - smoothstep(-0.007, 0.017, stem));
-        result = mix(result, flower, 1.0 - smoothstep(-0.009, 0.018, d));
-        result += (vec3f(0.42) + pigment(tint + 0.136)) * 1.94 * lit * bell(21.0 * r);
+        var sway: f32 = 0.124 * sin(1.3 * y + 5.1 * seed + 2.0 * t);
+        var x: f32 = fract(grid) - 0.5 - sway;
+        var stem: f32 = max(abs(x) - 0.021, y);
+        var roll: f32 = sqrt(max(0.0, 1.0 - x * x * 2230.0));
+        result = mix(result, pigment(tint - 0.28) * (0.071 + 0.43 * roll), 1.0 - smoothstep(-0.011, 0.014, stem));
+        var v: vec2f = vec2f(x, y * count * z);
+        var cup: f32 = 0.54 + 0.22 * sin(3.0 * t + seed * TAU);
+        var petal: vec2f = vec2f(v.x, v.y / cup);
+        var a: f32 = atan2(petal.y, petal.x + 0.00001);
+        var axis: f32 = floor(5.0 * a / TAU + 0.5) * TAU / 5.0;
+        var st: vec2f = (rot(petal, -axis) - vec2f(0.114, 0.0)) * vec2f(7.13, 13.0);
+        var d: f32 = length(st);
+        var bulge: f32 = sqrt(max(0.0, 1.0 - d * d));
+        var n: vec3f = vec3f(rot(st, axis), bulge);
+        var lit: f32 = max(0.0, dot(n, vec3f(0.57, 0.51, 0.64)));
+        var flower: vec3f = pigment(tint + 0.12 * seed) * (0.23 + 0.66 * lit + 1.137 * ridge(lit));
+        result = mix(result, flower, 1.0 - smoothstep(0.847, 1.126, d));
+        result += (vec3f(0.431) + pigment(tint + 0.121)) * (1.7 + treble) * bell(21.0 * length(v));
     }
     return result;
 }
@@ -166,8 +185,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var lit: f32 = seedAt(vec2f(floor(lamps.x), floor(2.0 * fract(0.5 * lamps.y))));
     bulb.x += 0.112 * cos(lit * 6.28 + t);
     bulb.y += 0.072 * sin(5.8 * lit + 2.0 * t);
-    var paper: f32 = length(bulb * vec2f(1.0, 0.82));
-    col += pigment(0.196) * (0.76 + 2.07 * lit) * (bell(11.0 * paper) + 0.53 * (1.0 - smoothstep(0.075, 0.107, paper))) * (1.0 - smoothstep(0.11, 0.31, paper)) * smoothstep(0.17, 0.56, vista.y) * smoothstep(0.46, 0.89, lit);
+    var orb: vec2f = bulb * vec2f(1.0, 0.91);
+    var paper: f32 = length(orb);
+    var litFace: f32 = sqrt(max(0.0, 1.0 - paper * paper * 109.0));
+    col += pigment(0.196) * (0.76 + 2.07 * lit) * (bell(11.0 * paper) + litFace * (0.51 + 0.37 * sin(58.0 * orb.y))) * (1.0 - smoothstep(0.11, 0.31, paper)) * smoothstep(0.17, 0.56, vista.y) * smoothstep(0.46, 0.89, lit);
 
     // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
     var aura: f32 = 0.0;

@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
 
 uniform vec2 resolution;
 uniform float time;
@@ -10,6 +11,7 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
+uniform sampler2D branchTex;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -18,20 +20,18 @@ vec2 rot(vec2 v, float a) {
     return cos(a) * v + sin(a) * vec2(-v.y, v.x);
 }
 
-float segment(vec2 v, vec2 a, vec2 b) {
-    vec2 axis = b - a;
-    float h = clamp(dot(v - a, axis) / max(0.000001, dot(axis, axis)), 0.0, 1.0);
-    return length(v - a - h * axis);
-}
-
 float bell(float x) {
     return 1.0 / (1.0 + x * x);
 }
 
-float ridge(float x) {
-    float v = max(0.0, x);
-    float v2 = v * v;
-    return v2 * v2 * v2;
+float cell(float x) {
+    return fract(x + 0.5) - 0.5;
+}
+
+float crest(float x) {
+    float u = clamp(x, 0.0, 1.0);
+    float q = u * u * u;
+    return q * q;
 }
 
 vec3 pigment(float tint) {
@@ -39,174 +39,121 @@ vec3 pigment(float tint) {
     return dye * dye + vec3(0.016, 0.008, 0.028);
 }
 
-// Pixel footprint controls the core. The wider optical halo stays in field units.
-vec3 neon(float d, float width, float tint) {
-    float span = max(width, 0.55 * fwidth(d));
-    float core = bell(d / span) * (width / span);
-    float halo = bell(d / (span + 4.0 * width)) * (width / span);
-    return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
-}
-
-// Signed profile of a rounded band with a moving reflection and two cut edges.
-vec3 enamel(float d, float width, float tint, float light) {
-    float v = d / width;
-    float aa = max(fwidth(v), 0.001);
-    float cover = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, abs(v));
-    float sheen = ridge(cos(3.6 * v + light)) + 0.22 * ridge(cos(11.0 * v - light));
-    vec3 metal = pigment(tint + 0.1 * v) * (0.14 + 0.96 * sheen);
-    return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
-}
-
-// Integer cell IDs keep the same lights in view when the camera reverses.
-float seedAt(vec2 id) {
-    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
-    x = (x ^ (x >> 16u)) * 2246822519u;
-    x = (x ^ (x >> 13u)) * 3266489917u;
-    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
-}
-
-float densityAt(vec2 p) {
-    vec2 a = floor(p);
-    vec2 uv = fract(p);
-    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
-    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
-    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
-    return mix(b, c, u.y);
-}
-
-float vaporAt(vec2 p) {
-    vec2 q = p;
-    float density = 0.0;
-    float scale = 0.53;
-    for (int j = 0; j < 5; j++) {
-        density += scale * densityAt(q);
-        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
-        scale *= 0.51;
+// Continuous caustics in world space keep the reflected pattern attached.
+float cascade(vec3 point, float t) {
+    vec3 q = point;
+    float f = 0.0;
+    float a = 0.58;
+    for (int i = 0; i < 4; i++) {
+        q = q.yzx * 1.73 + sin(q.zxy + t) * 0.91 + vec3(0.81, 1.39, 2.62);
+        f += a * dot(sin(q), cos(q.yzx)) * 0.47;
+        a *= 0.56;
     }
-    return density;
+    return f;
 }
 
-// Glints remain inside their cells. The two planes share a camera and drift at different depths.
-vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
-    vec2 q = uv * scale;
-    vec2 id = floor(q);
-    float depth = seedAt(id);
-    float orbit = TAU * seedAt(id + vec2(11.0, 27.0));
-    vec2 center = vec2(0.17) + 0.66 * vec2(seedAt(id + vec2(97.0, 0.0)), seedAt(id - vec2(23.0, 79.0)));
-    vec2 wind = vec2(cos(orbit + t), sin(orbit + 2.0 * t));
-    vec2 delta = fract(q) - center - 0.076 * wind;
-    float d = length(delta);
-    float dotSize = 0.013 + 0.012 * depth;
-    float aperture = max(dotSize + defocus * depth, 1.23 * scale / (resolution.y * zoom));
-    float normalized = d / aperture;
-    float transmission = dotSize / aperture;
-    float glint = 0.36 + 0.64 * ridge(cos(orbit - 2.0 * t));
-    float brightness = 8.0 * depth * depth * depth * glint * transmission * transmission;
-    float light = bell(normalized) * (1.0 - smoothstep(0.035, 0.092, d));
-    float rays = bell(110.0 * delta.x) + bell(110.0 * delta.y);
-    light += 0.092 * rays * bell(21.0 * d) * smoothstep(0.8, 1.0, depth);
-    return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
-}
-
-// Individual reed crowns pass the camera faster than the illuminated mist.
-vec3 bank(vec2 uv, float t, float tint) {
-    float sway = 0.48 * sin(t + 2.48) + 0.22 * sin(2.0 * t);
-    vec2 rays = vec2(uv.x + 0.38 * uv.y + 0.34 * sway, uv.y);
-    float shaft = vaporAt(rays * vec2(4.35, 0.52));
-    vec3 light = pigment(tint + 0.18 * shaft) * smoothstep(0.12, 0.87, shaft) * (0.32 + 0.37 * uv.y);
-    for (int j = 0; j < 4; j++) {
-        float z = float(j) * 0.33;
-        float x = uv.x + sway * (0.17 + 0.51 * z * z);
-        float lift = smoothstep(0.29, 1.92, abs(uv.x + 0.31 * sway));
-        float h = uv.y + 0.91 - 0.56 * lift + 0.28 * z;
-        float density = 23.0 - 14.0 * z;
-        float phaseX = (x + 0.09 * h * sin(3.1 * h + 3.7 * x + 2.0 * t)) * density;
-        float age = seedAt(vec2(floor(phaseX), float(j)));
-        float height = 0.12 + (0.42 + 0.46 * lift) * age * age;
-        float v = clamp(h / height, 0.0, 1.0);
-        float u = abs(fract(phaseX) - 0.5);
-        float blade = u - 0.049 - (0.093 + 0.31 * age) * sin(3.14 * v);
-        float ribs = ridge(cos(55.0 * h - 9.0 * u + 1.2 * sin(t + x)));
-        float edge = max(blade, (h - height) * 2.2);
-        vec3 stem = pigment(tint - 0.13 * z) * (0.14 * (1.0 - z) + 0.28 * ribs) * v;
-        stem += pigment(tint + 0.18) * 0.53 * bell(15.0 * edge) * v;
-        light = mix(light, stem, 1.0 - smoothstep(0.01, 0.055, edge));
-        light += (pigment(tint + 0.39) + vec3(0.12)) * age * age * 1.54 * bell(29.0 * length(vec2(u, 3.0 * (h - height))));
+vec3 drift(vec3 d, float t, float tint) {
+    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    float a = cascade(v, t);
+    float b = cascade(v * 1.86 + a, -t);
+    float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
+    vec3 light = pigment(tint + 0.18 * b) * (0.17 + 0.14 * a + 0.48 * dust);
+    light += pigment(tint + 0.41 + 0.13 * a) * (0.21 + 0.55 * dust) * (0.34 + b * b);
+    for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        vec2 grid = d.xy * (31.0 + 46.0 * k) + vec2(sin(k + t), cos(t - k)) * (1.21 + k * 0.81);
+        vec2 id = floor(grid);
+        float seed = fract(dot(id, vec2(0.43521, 0.7813)) + 0.076 * k);
+        vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
+        vec2 q = fract(grid) - off;
+        float sparkle = crest(cos(41.0 * seed - t));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
     }
-    return max(light, vec3(0.0));
+    return light;
 }
 
-float cell(float x) {
-    return fract(x + 0.5) - 0.5;
+// A local orthonormal frame gives the same ray parameter for every shell.
+// Intersect the scaled sphere and transform its normal by the inverse radii.
+vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 across, vec3 radii, float tint, float t) {
+    vec3 w = cross(axis, across);
+    vec3 p = origin - centre;
+    vec3 ro = vec3(dot(p, axis), dot(p, across), dot(p, w)) / radii;
+    vec3 rd = vec3(dot(ray, axis), dot(ray, across), dot(ray, w)) / radii;
+    float inv = 1.0 / dot(rd, rd);
+    float along = -dot(rd, ro) * inv;
+    if (along <= 0.0) { return under; }
+    vec3 foot = ro + along * rd;
+    float disc = 1.0 - dot(foot, foot);
+    if (disc <= 0.0) { return under; }
+    float chord = sqrt(disc * inv);
+    float depth = along - chord;
+    if (depth > under.w || depth < 0.0) { return under; }
+    vec3 uv = foot - chord * rd;
+    vec3 local = uv / radii;
+    vec3 n = normalize(local.x * axis + local.y * across + local.z * w);
+    float facing = max(0.0, -dot(n, ray));
+    vec3 r = reflect(ray, n);
+    float view = 1.0 - facing;
+    float bend = dot(uv, vec3(2.73, 6.12, 1.82));
+    float braid = sin(4.0 * uv.x + 2.76 * sin(bend + t)) + 0.53 * cos(13.0 * uv.y - t);
+    float groove = bell(9.2 * braid);
+    float lint = crest(cos(29.0 * uv.x + 4.2 * braid + 11.0 * uv.z));
+    float diffuse = 0.53 + 0.43 * dot(n, normalize(vec3(-0.48, 0.83, -0.41)));
+    float lamp = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
+    float sparks = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
+    vec3 metal = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += vec3(0.91, 0.88, 1.0) * (0.276 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
+    return vec4(metal, depth);
+}
+
+vec4 bead(vec4 under, vec3 o, vec3 d, vec3 centre, vec3 radii, float tint, float t) {
+    return jewel(under, o, d, centre, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), radii, tint, t);
 }
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 col = vec3(0.0);
-    vec2 windowUV = p;
-    windowUV.x = windowUV.x * 0.85;
-
-    // The canopy leads the trunk. Ripples move away from its root.
-    float ripple = length((p + vec2(0.0, 0.76)) * vec2(1.0, 5.8));
-    float water = ridge(cos(18.0 * ripple - 5.0 * t));
-    col += pigment(0.13) * (0.13 + 0.91 * water) * bell(1.73 * ripple);
-    float altitude = p.y + 0.76;
-    p.x -= 0.24 * altitude * sin(t + 1.5 * altitude);
-    p.y -= 0.12 * altitude * cos(2.0 * t);
-    float pollen = ridge(cos(21.0 * p.x + sin(9.0 * p.y + t))) * ridge(cos(24.0 * p.y - 5.0 * t + 4.0 * sin(p.x * 3.0)));
-    col += pigment(0.4) * (0.022 + pollen * (0.08 + 0.23 * treble)) * bell(p.x * 1.3);
-
-    vec2 q = p + vec2(0.0, 0.753);
-    float weight = 1.0;
-    for (int i = 0; i < 10; i++) {
-        float k = float(i);
-        q = vec2(abs(q.x), q.y - 0.49) * 1.43;
-        q = rot(q, 0.68 + 0.14 * bass + (0.34 + 0.08 * mid) * sin(2.0 * t - 0.81 * k));
-        float d = segment(q, vec2(0.0), vec2(0.0, 0.47));
-        float s = q.y + t;
-        float tint = k * 0.05 + 0.09 * sin(3.0 * t - k) + 0.052 * cos(s);
-        float spark = ridge(cos(7.0 * q.y - 4.0 * t + k * 1.8));
-        // Stop fine recursive detail at the pixel footprint.
-        weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.58 + 2.0 * spark + 0.37 * treble) * neon(d, 0.032 + 0.016 * treble, tint);
-        col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
-        col += weight * (0.78 + 1.5 * treble) * neon(length(q - vec2(0.0, 0.47)), 0.038, tint + 0.16);
-        weight *= 0.939;
+    vec3 ro = vec3(0.0, 1.26, -3.91);
+    vec3 rd = normalize(vec3(p.x, p.y - 0.17, 2.27));
+    vec3 col = drift(rd, t, 0.153) * 0.51;
+    float attenuation = 1.0;
+    if (rd.y < -ro.y * rd.z / 3.91) {
+        float z = -ro.y / rd.y;
+        vec2 wave = ro.xz + z * rd.xz;
+        float ripple = sin(wave.x * 4.51 + wave.y * 17.0 - t) * cos(wave.y * 13.71 + t);
+        attenuation = 0.51 + 0.21 * ripple;
+        ro = vec3(ro.x, -ro.y, ro.z);
+        rd = normalize(vec3(rd.x + 0.04 * ripple, -rd.y + 0.02 * ripple, rd.z));
     }
-    float trunk = segment(p, vec2(0.0, -0.77), vec2(0.0, -0.263));
-    col += enamel(trunk - 0.017, 0.019, 0.04, 6.0 * p.y - t);
-    col += neon(length((p + vec2(0.0, 0.76)) * vec2(1.0, 0.64)) - 0.057, 0.01, 0.17);
-    col += pigment(0.27) * 0.41 * bell(7.0 * length(p + vec2(0.0, 0.76)));
-
-    float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
-    col += bank(windowUV, t, 0.15) * transmission;
-    // Carry the tree light along the water instead of drawing over the trunk.
-    float waterline = windowUV.y + 0.73;
-    float chop = densityAt(vec2(windowUV.x * 13.0 + 1.4 * sin(t), waterline * 134.0 + 3.1 * cos(t)));
-    float wake = windowUV.x + (chop - 0.5) * (0.16 + 1.4 * abs(waterline));
-    vec3 pond = pigment(0.14 + 0.17 * chop) * bell(8.0 * wake) * (0.49 + bass + 1.2 * water);
-    pond += pigment(0.36) * bell(4.0 * wake) * ridge(chop) * 2.6;
-    col = mix(0.29 * col + pond, col, smoothstep(-0.071, 0.01, waterline));
-    for (int j = 0; j < 3; j++) {
-        float h = float(j);
-        float side = sign(windowUV.x);
-        float shoot = windowUV.y + 0.92 - 0.16 * h;
-        float sway = (0.13 + 0.052 * h) * sin(2.0 * t + 3.4 * shoot + h + side);
-        float stalk = abs(windowUV.x) - 1.14 - 0.192 * h - shoot * sway + 0.17 * sin(4.0 * shoot + h);
-        float tip = shoot - 0.82 - 0.127 * sin(t + h + side);
-        float leaf = abs(cell(5.1 * shoot - abs(stalk) * 2.4)) - 0.146;
-        float reed = max(tip, min(abs(stalk) - 0.021, max(0.22 * leaf, abs(stalk) - 0.14 + 0.09 * shoot)));
-        col *= mix(0.06, 1.0, smoothstep(-0.014, 0.018, reed));
-        col += pigment(0.23 + 0.08 * h) * bell(156.0 * reed) * (0.12 + 0.55 * water + 0.47 * ridge(cos(4.7 * tip + 2.0 * t)));
+    vec4 hit = vec4(col, 99.0);
+    vec3 halo = vec3(0.0);
+    for (int i = 0; i < 63; i++) {
+        vec4 bud = texelFetch(branchTex, ivec2(3 * i + 2, 0), 0);
+        vec3 offset = cross(rd, bud.xyz - ro);
+        float gap2 = dot(offset, offset);
+        vec4 origin = texelFetch(branchTex, ivec2(3 * i, 0), 0);
+        vec4 dir = texelFetch(branchTex, ivec2(3 * i + 1, 0), 0);
+        float k = dir.w;
+        halo += pigment(0.063 + 0.061 * k) * bud.w * (1.07 + treble) / (1.0 + 2304.0 * gap2);
+        // A sphere about the bud contains the entire tapered branch.
+        float size = origin.w;
+        if (gap2 > 1.18 * size * size) { continue; }
+        vec3 centre = origin.xyz;
+        vec3 a = dir.xyz;
+        vec3 refAxis = vec3(0.0, 0.0, 1.0);
+        if (abs(a.z) > 0.9999) { refAxis = vec3(1.0, 0.0, 0.0); }
+        vec3 across = normalize(cross(a, refAxis));
+        float r = 0.094 * size;
+        hit = jewel(hit, ro, rd, centre, a, across, vec3(0.58 * size, r, r), 0.058 + 0.051 * k, t);
+        hit = bead(hit, ro, rd, bud.xyz, vec3(0.029 + 0.014 * treble), 0.857, t);
     }
-
-    // Defocus increases as the nearest motes sweep across the focal plane.
-    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
-    col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
-
-    // Carry linear light and coverage separately until the final resolve.
+    vec3 ripples = pigment(0.39) * (0.37 + 0.25 * sin(110.0 * p.y + 2.74 * sin(5.0 * p.x + t) + t));
+    float floorY = p.y + 0.56;
+    float shiver = sin(13.7 * p.x + 2.89 * cos(14.6 * floorY + t));
+    float rings = length(vec2(p.x * 0.661, floorY * 3.89));
+    float rootLight = bell(3.0 * rings) * crest(cos(28.0 * rings + shiver - 3.0 * t));
+    ripples += pigment(0.131) * (0.47 + treble) * rootLight;
+    col = mix(ripples, hit.rgb, attenuation) + halo * attenuation + pigment(0.156) * 0.39 * bell(9.0 * rd.y);
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

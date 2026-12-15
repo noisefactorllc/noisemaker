@@ -163,6 +163,17 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
 
+    // Reconstruct the surface normal before the front half of the ring.
+    var uv: vec2f = p / (length(p) - sun);
+    var n: vec3f = vec3f(uv, sqrt(max(0.0, 1.0 - dot(uv, uv))));
+    var world: vec2f = rot(n.xz, t);
+    var density: f32 = vaporAt(4.27 * vec2f(world.x, n.y) + world.y);
+    var rim: f32 = 1.0 - n.z;
+    var sunrise: f32 = ridge(dot(n, normalize(vec3f(cos(t), 0.52, -0.19))));
+    var obsidian: vec3f = pigment(0.572 + density * 0.22) * (0.013 + 0.193 * density * rim + 0.06 * n.y);
+    obsidian += pigment(0.337) * (0.11 + treble + 1.27 * density) * (ridge(rim) + sunrise);
+    col = mix(col, obsidian, 1.0 - smoothstep(-0.031, -0.008, sun));
+
     // Intersect the tilted sheet on opposite sides of the eclipse.
     var radius: f32 = length(p) - sun;
     var orbit: vec2f = rot(p, 0.32 + 0.41 * sin(t));

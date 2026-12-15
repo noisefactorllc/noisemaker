@@ -10,26 +10,22 @@
 
 const TAU: f32 = 6.28318530718;
 
-fn angleOf(v: vec2f) -> f32 {
-    return atan2(v.y, v.x + 0.000001);
-}
-
-fn cell(x: f32) -> f32 {
-    return fract(x + 0.5) - 0.5;
+fn rot(v: vec2f, a: f32) -> vec2f {
+    return cos(a) * v + sin(a) * vec2f(-v.y, v.x);
 }
 
 fn bell(x: f32) -> f32 {
     return 1.0 / (1.0 + x * x);
 }
 
-fn pulse(t: f32) -> f32 {
-    return 0.5 + 0.5 * cos(t);
+fn cell(x: f32) -> f32 {
+    return fract(x + 0.5) - 0.5;
 }
 
-fn ridge(x: f32) -> f32 {
-    var v: f32 = max(0.0, x);
-    var v2: f32 = v * v;
-    return v2 * v2 * v2;
+fn crest(x: f32) -> f32 {
+    var u: f32 = clamp(x, 0.0, 1.0);
+    var q: f32 = u * u * u;
+    return q * q;
 }
 
 fn pigment(tint: f32) -> vec3f {
@@ -37,96 +33,121 @@ fn pigment(tint: f32) -> vec3f {
     return dye * dye + vec3f(0.016, 0.008, 0.028);
 }
 
-// Pixel footprint controls the core. The wider optical halo stays in field units.
-fn neon(d: f32, width: f32, tint: f32) -> vec3f {
-    var span: f32 = max(width, 0.55 * fwidth(d));
-    var core: f32 = bell(d / span) * (width / span);
-    var halo: f32 = bell(d / (span + 4.0 * width)) * (width / span);
-    return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
+// Continuous caustics in world space keep the reflected pattern attached.
+fn cascade(point: vec3f, t: f32) -> f32 {
+    var q: vec3f = point;
+    var f: f32 = 0.0;
+    var a: f32 = 0.58;
+    for (var i: i32 = 0; i < 4; i++) {
+        q = q.yzx * 1.73 + sin(q.zxy + t) * 0.91 + vec3f(0.81, 1.39, 2.62);
+        f += a * dot(sin(q), cos(q.yzx)) * 0.47;
+        a *= 0.56;
+    }
+    return f;
+}
+
+fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
+    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var a: f32 = cascade(v, t);
+    var b: f32 = cascade(v * 1.86 + a, -t);
+    var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
+    var light: vec3f = pigment(tint + 0.18 * b) * (0.17 + 0.14 * a + 0.48 * dust);
+    light += pigment(tint + 0.41 + 0.13 * a) * (0.21 + 0.55 * dust) * (0.34 + b * b);
+    for (var i: i32 = 0; i < 3; i++) {
+        var k: f32 = f32(i);
+        var grid: vec2f = d.xy * (31.0 + 46.0 * k) + vec2f(sin(k + t), cos(t - k)) * (1.21 + k * 0.81);
+        var id: vec2f = floor(grid);
+        var seed: f32 = fract(dot(id, vec2f(0.43521, 0.7813)) + 0.076 * k);
+        var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
+        var q: vec2f = fract(grid) - off;
+        var sparkle: f32 = crest(cos(41.0 * seed - t));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+    }
+    return light;
+}
+
+fn vault(pos: vec3f, t: f32) -> vec2f {
+    // Every rim and stud lies outside the inscribed cylinder.
+    var clearance: f32 = 1.173 - length(pos.xy);
+    if (clearance > 0.41) { return vec2f(clearance, clearance + 0.19); }
+    var k: f32 = floor(pos.z / 1.57 + 0.5);
+    var z: f32 = pos.z - k * 1.57;
+    var q: vec2f = rot(pos.xy, 0.174 * sin(0.57 * k - t + mid));
+    var a: f32 = atan2(q.y, q.x + 0.00001);
+    var radius: f32 = length(q);
+    var profile: f32 = 2.039 + 0.393 * sin(3.0 * a - t) + 0.13 * cos(8.0 * a + t);
+    var contour: f32 = radius - profile;
+    var race: f32 = abs(contour) - 0.132 - 0.064 * bass;
+    var hoop: f32 = min(max(race, abs(z) - 0.156), length(vec2f(race, abs(z) - 0.151)) - 0.036);
+    var lip: f32 = length(vec2f(contour + 0.294, z + 0.133)) - 0.042;
+    var joint: f32 = TAU * cell(a * 12.0 / TAU) / 12.0;
+    var stud: f32 = length(vec3f(radius * sin(joint), contour + 0.198, z)) - 0.133;
+    var post: f32 = length(vec2f(joint * radius, contour - 0.27)) - 0.061;
+    post = max(post, abs(z) - 1.57 * 0.427);
+    var surface: f32 = min(min(hoop, lip), min(stud, post));
+    var safe: f32 = 1.57 * 0.573 - abs(z);
+    var nearby: vec2f = vec2f(min(surface, safe), min(lip, stud));
+    return mix(nearby, vec2f(clearance, clearance + 0.19), smoothstep(0.11, 0.41, clearance));
 }
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var col: vec3f = vec3f(0.0);
-
-    // A glossy pool folds the lower part of the nave into a rippled reflection.
-    var eye: vec2f = p - vec2f(0.23 * sin(2.0 * t), 0.09 * cos(3.0 * t) - 0.11);
-    var water: f32 = smoothstep(0.038, 0.19, -eye.y);
-    var depthWater: f32 = 1.0 / (0.16 + abs(eye.y));
-    var wave: f32 = sin(6.8 * eye.x + 22.0 * depthWater - 4.0 * t) + 0.46 * cos(7.2 * eye.x - 11.0 * depthWater + 3.0 * t);
-    var mirror: vec2f = vec2f(eye.x + 0.038 * water * wave, abs(eye.y) + 0.014 * wave * water);
-    var center: f32 = bell(8.0 * eye.x) * bell(3.9 * eye.y);
-    col = pigment(-0.167) * (0.043 + 0.63 * center);
-    col += (pigment(0.391) + vec3f(0.39)) * 0.97 * bell(29.0 * eye.x) * bell(5.4 * eye.y);
-    // Chandelier and rosette at the end of the nave, mirrored below its waterline.
-    var window: vec2f = mirror - vec2f(0.0, 0.33 + 0.045 * sin(2.0 * t));
-    var a: f32 = angleOf(window);
-    var radius: f32 = length(window);
-    var rose: f32 = 0.21 + 0.033 * cos(12.0 * a + 2.0 * t);
-    var panes: f32 = pulse(12.0 * a + 2.0 * t);
-    var glass: f32 = 1.0 - smoothstep(0.222, 0.239, radius);
-    var pane: vec3f = pigment(0.312 + 0.196 * panes) * (0.19 + 0.36 * pulse(31.0 * radius + t));
-    col = mix(col, pane, glass);
-    col += neon(radius - rose, 0.004, 0.358) * 0.63;
-    col += neon(radius - 0.114 - 0.052 * cos(6.0 * a - t), 0.005, -0.134) * 0.67;
-    col += pigment(0.363) * 0.68 * bell(12.0 * radius);
-    var advance: f32 = (9.0 * t + 0.8 * sin(3.0 * t)) / TAU;
-    for (var i: i32 = 0; i < 7; i++) {
-        var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
-        var gate: f32 = smoothstep(0.0, 0.18, z) * (1.0 - smoothstep(0.75, 1.0, z));
-        var q: vec2f = mirror * exp(3.96 * z - 1.294);
-        var curve: f32 = 2.0 * t + 6.4 * z;
-        var x: f32 = abs(q.x + 0.19 * sin(curve) + 0.082 * mid * sin(4.7 * q.y - curve));
-        var tide: f32 = 0.073 * cos(q.y * 7.2 - 3.0 * t + 9.0 * z);
-        var bend: f32 = (0.101 + 0.059 * bass) * sin(4.19 * q.y - curve) + tide;
-        var arch: f32 = length(vec2f(x + 0.16 + bend, max(0.0, q.y - 0.377))) - 0.914;
-        var beam: f32 = abs(arch) - 0.111 - 0.029 * cos(6.69 * q.y + curve);
-        var rib: f32 = cell(6.0 * arch + 0.164 * sin(5.0 * q.y - 2.0 * t));
-        var film: f32 = 13.0 * arch + 1.66 * sin(4.0 * q.y + curve) + 0.43 * cos(9.42 * x - 2.0 * t);
-        var tint: f32 = 0.191 * sin(film + t) + 0.043 * z;
-        var sheen: f32 = bell(3.26 * sin(film + 0.42));
-        var spark: f32 = ridge(cos(6.1 * q.y + 11.0 * z - 4.0 * t));
-        var oil: vec3f = pigment(tint) * (0.136 + 0.71 * sheen + 0.46 * spark);
-        oil += pigment(-0.239) * (0.22 + 0.43 * spark) * bell(11.0 * rib);
-        oil += vec3f(0.83, 0.79, 0.91) * (0.53 + 0.54 * treble) * sheen * spark;
-        // Paired flutes and suspended lamps mark each arch.
-        var flute: f32 = bell(7.7 * sin(69.0 * arch + 0.45 * film));
-        oil += pigment(-0.182) * (0.29 + 0.43 * spark) * flute;
-        var candle: vec2f = vec2f(x - 0.573 - bend * 0.25, q.y - 0.517 - 0.048 * cos(curve));
-        var chain: f32 = max(abs(candle.x), abs(candle.y - 0.163) - 0.155);
-        var flame: f32 = length(candle * vec2f(1.48, 0.84));
-        var lights: vec3f = neon(chain, 0.003, 0.359) * 0.39;
-        lights += neon(flame - 0.057, 0.004, 0.403) * 0.69;
-        lights += (pigment(0.385) + vec3f(0.416)) * (0.93 + 0.64 * spark) * bell(29.0 * flame);
-        col += gate * lights * (1.0 - z);
-        var cover: f32 = gate * (1.0 - smoothstep(-0.015, 0.012, beam));
-        col = mix(col, oil * (1.02 - z), cover);
-        col += gate * neon(beam, 0.006, tint - 0.1) * (0.31 + 0.25 * spark);
-        col += gate * neon(arch + 0.208, 0.005, 0.349) * (0.17 + 0.14 * pulse(film));
+    var ro: vec3f = vec3f(0.74 * sin(t), 0.23 * cos(t), -0.71 + 0.68 * cos(t));
+    var rd: vec3f = normalize(vec3f(rot(p, 0.138 * sin(t)), 1.31));
+    var pool: f32 = 0.0;
+    var water: f32 = (ro.y + 0.76) / max(0.00001, -rd.y);
+    var z: f32 = 0.026;
+    var mist: f32 = 0.0;
+    var light: f32 = 0.0;
+    var s: vec2f = vec2f(1.0);
+    var width: f32 = 0.001;
+    for (var i: i32 = 0; i < 60; i++) {
+        var pos: vec3f = ro + rd * z;
+        s = vault(pos, t);
+        width = max(0.00092, 0.57 * z / (resolution.y * zoom));
+        if (s.x < width || z > 23.0) { break; }
+        mist += bell(13.0 * s.x) * s.x;
+        light += bell(23.0 * s.y) * s.x;
+        var advance: f32 = max(0.0007, s.x * 0.51);
+        // Walk the direct ray before reflecting. An arch in front of
+        // the water must win even on rays aimed below the horizon.
+        if (pool == 0.0 && z + advance >= water) {
+            var impact: vec3f = ro + water * rd;
+            var q: vec2f = impact.xz;
+            var ripple: f32 = sin(q.x * 8.0 + 11.0 * q.y - 5.0 * t) + 0.51 * cos(35.0 * q.y + 2.0 * t);
+            var rise: f32 = max(0.001, -rd.y + (0.052 + 0.08 * bass) * ripple);
+            rd = normalize(vec3f(rd.x + 0.052 * ripple, rise, rd.z));
+            ro = impact - water * rd;
+            pool = 1.0;
+            z = water;
+        } else {
+            z += advance;
+        }
     }
-    col *= 1.0 - water * (0.51 - 0.13 * wave);
-    col += pigment(-0.173) * 0.27 * water * ridge(cos(wave * 1.89)) * bell(2.69 * eye.x);
-
-    // Flecks in the foreground drift at a different speed from the surface.
-    for (var j: i32 = 0; j < 3; j++) {
-        var depth: f32 = 1.0 + f32(j);
-        var stream: vec2f = eye + vec2f(0.16 * sin(t + depth), 0.25 * cos(2.0 * t + depth));
-        var grid: vec2f = stream * (3.17 * depth);
-        var tile: vec3f = vec3f(floor(grid), depth);
-        var seed: vec3f = fract(tile * vec3f(0.28, 0.51, 0.63) + vec3f(0.28, 0.59, 0.13));
-        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3f(3.43, 5.91, 11.7)));
-        var fleck: vec2f = fract(grid) - vec2f(0.21) - 0.58 * seed.xy;
-        var size: f32 = 0.017 + 0.026 * seed.z;
-        var blur: f32 = 0.43 * length(fwidth(grid)) + 0.026 / depth;
-        var distanceToFleck: f32 = length(fleck * vec2f(1.09, 0.61)) / (size + blur);
-        var dust: f32 = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
-        var twinkle: f32 = 0.18 + 0.82 * ridge(cos(3.0 * t + 17.0 * seed.x));
-        col += (pigment(-0.185) + vec3f(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 1.29 * (1.0 - 0.74 * water);
+    var col: vec3f = drift(rd, t, 0.931) * 0.6 + pigment(0.931 + 0.18) * bell(10.0 * length(rd.xy));
+    if (z < 23.0 && s.x < width) {
+        var pos: vec3f = ro + rd * z;
+        var eps: f32 = max(0.001, width * 0.64);
+        var e: vec2f = vec2f(eps, -eps);
+        var raw: vec3f = e.xyy * vault(pos + e.xyy, t).x + e.yyx * vault(pos + e.yyx, t).x
+            + e.yxy * vault(pos + e.yxy, t).x + e.xxx * vault(pos + e.xxx, t).x;
+        var n: vec3f = raw / max(length(raw), 0.0000001);
+        var refl: vec3f = reflect(rd, n);
+        var a: f32 = atan2(pos.y, pos.x + 0.00001);
+        var rim: f32 = 1.0 - abs(dot(rd, n));
+        var etch: f32 = crest(cos(74.0 * a + 11.0 * sin(6.0 * a + 3.0 * pos.z) + 53.0 * pos.z));
+        var fire: f32 = crest(cos(5.0 * a - 3.0 * t + pos.z * 0.812));
+        var tint: f32 = 0.931 + 0.155 * sin(4.0 * a + t + 0.812 * pos.z);
+        var stamp: f32 = 1.0 - smoothstep(0.003, 0.021, s.y);
+        var coat: vec3f = 0.32 * drift(refl, t, tint);
+        coat += pigment(tint) * (0.19 + etch * 0.48 + 0.16 * n.y + 0.29 * rim);
+        coat += pigment(tint + 0.39) * (0.69 + fire + treble) * stamp;
+        coat += vec3f(crest(rim) * 0.36 + crest(cos(5.0 * refl.x + 3.0 * refl.z - t)) * 0.59);
+        col = mix(col, coat, exp(-0.056 * z));
     }
-    col *= 0.37 + 0.72 * bell(0.58 * length(p));
-
-    // Carry linear light and coverage separately until the final resolve.
+    col += pigment(0.931 + 0.16) * mist * 0.163 + pigment(0.931 + 0.39) * light * (0.653 + glow);
+    col *= 1.0 - 0.48 * pool;
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

@@ -4,7 +4,7 @@
     "name": "Silk Vortex",
     "func": "vjSilkVortex",
     "namespace": "user",
-    "description": "A pair of counter-rotating vortices combs a floating ribbon into thin filaments.",
+    "description": "Two fish circle through twisting silk ribbons. Bass tightens the swirls and mids tilt the fish as they turn.",
     "starter": true,
     "tags": [
         "audio",

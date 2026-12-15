@@ -100,6 +100,19 @@ vec3 gallery(vec2 uv, float t, float tint, float corners) {
     return plate * gate;
 }
 
+vec2 sculpture(vec3 pos, float t) {
+    vec2 q = fold(rot(pos.xy, t + 0.147 * sin(3.0 * t)), 6.0);
+    float warp = 0.139 * cos(2.0 * t) + 0.11 * bass;
+    float crown = q.x + abs(pos.z) * (0.431 + warp) - 0.691;
+    crown = max(crown, abs(pos.z) - 0.559);
+    float core = max(q.x - 0.262, abs(pos.z) - 0.776);
+    vec2 cellUV = q - vec2(0.493, 0.0);
+    float well = max(cellUV.y, dot(abs(cellUV), vec2(0.8660254,0.5)));
+    float frame = max(crown, 0.144 + 0.051 * mid - well);
+    float rail = length(vec2(q.x - 0.73 - 0.13 * sin(2.0 * t), pos.z)) - 0.061;
+    return vec2(min(core, min(frame,rail)),min(q.x, well));
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -108,13 +121,12 @@ void main() {
 
     // A field of hexagonal baffles turns behind the growing cells.
     vec2 farCell = fold(rot(p, -0.33 * sin(2.0 * t)), 6.0);
-    float depth = log(0.12 + farCell.x);
-    float tier = cell(2.2 * depth + 4.0 * t / TAU);
+    float depthUV = log(0.12 + farCell.x);
+    float tier = cell(2.2 * depthUV + 4.0 * t / TAU);
     float edge = abs(farCell.y) / (farCell.x + 0.01);
     col += pigment(0.51) * (0.06 + 0.78 * bell(12.0 * tier)) * (0.12 + ridge(cos(11.0 * edge))) * smoothstep(0.38, 1.06, farCell.x);
 
-    vec2 q = rot(p * (1.12 + 0.39 * cos(2.0 * t)), t + 0.29 * sin(2.0 * t));
-    vec2 qBase = q;
+    vec2 q = rot(p * (1.12 + 0.27 * cos(2.0 * t)), 0.46 * sin(t)) + 0.32 * vec2(sin(t), cos(t));
     float weight = 1.0;
     for (int i = 0; i < 7; i++) {
         float k = float(i);
@@ -135,27 +147,60 @@ void main() {
         col += weight * pigment(tint - 0.13) * bezel * (0.13 + cut);
         weight *= 0.74 * (0.38 + 0.62 * smoothstep(0.031, 0.131, abs(d)));
     }
-    float portal = fold(qBase, 6.0).x - 0.204 - 0.071 * sin(3.0 * t) - 0.047 * bass;
-    col *= smoothstep(0.0, 0.046, portal);
-    col += enamel(portal, 0.033, 0.31, t + angleOf(qBase) * 6.0);
 
     col *= 0.76;
     float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
     col += gallery(rot(windowUV, 0.35), t, 0.052, 6.0) * transmission;
     col *= 0.66;
 
-    vec2 gem = rot(qBase, -3.0 * t) / max(0.02, fold(qBase, 6.0).x - portal);
-    vec2 face = fold(gem, 6.0);
-    float sector = angleOf(gem);
-    float facet = cos(sector * 6.0 + 3.2 * face.x);
-    float crown = face.x + 0.51 * face.y;
-    float split = step(0.38, crown);
-    float shine = ridge(cos(3.0 * sector - t + 0.71 * split));
-    vec3 jewel = pigment(0.37 + 0.13 * facet + 0.27 * split) * (0.19 + 1.62 * shine);
-    jewel += (vec3(0.32) + pigment(0.16)) * (bell(61.0 * face.y) + 2.1 * bell(48.0 * (crown - 0.38))) * (0.108 + shine);
-    col = mix(jewel, col, smoothstep(0.56, 0.63, face.x));
-    col += pigment(0.32) * bell(22.0 * (face.x - 0.61));
-
+    float yaw = 0.78 * cos(t);
+    float pitch = 0.49 * sin(2.0 * t);
+    vec3 eye = vec3(0.0, 0.0, 3.27);
+    vec3 ray = normalize(vec3(p, -2.83));
+    eye = vec3(rot(eye.xz, yaw).x, eye.y, rot(eye.xz, yaw).y);
+    ray = vec3(rot(ray.xz, yaw).x, ray.y, rot(ray.xz, yaw).y);
+    eye = vec3(eye.x, rot(eye.yz, pitch));
+    ray = vec3(ray.x, rot(ray.yz, pitch));
+    float depth = 1.69;
+    float w = max(0.00073, 1.58 / (resolution.y * zoom));
+    float aura = 0.0;
+    vec2 result = vec2(1.0);
+    for (int i = 0; i < 50; i++) {
+        result = sculpture(eye + ray * depth, t);
+        if (depth > 4.71 || result.x < 0.59 * w) { break; }
+        float stride = 0.793 * result.x;
+        aura += bell(21.1 * result.x) * stride;
+        depth += stride;
+    }
+    col += pigment(0.139) * (0.48 + glow) * aura;
+    if (depth < 4.71 && result.x < 1.43 * w) {
+        vec3 hit = eye + ray * depth;
+        vec2 e = vec2(1.0, -1.0) * max(0.0018, w);
+        vec3 grad = e.xyy * sculpture(hit + e.xyy, t).x + e.yyx * sculpture(hit + e.yyx, t).x
+            + e.yxy * sculpture(hit + e.yxy, t).x + e.xxx * sculpture(hit + e.xxx, t).x;
+        vec3 n = grad / max(length(grad), 0.000001);
+        vec3 lamp = normalize(vec3(-0.57 + 0.34 * sin(2.0 * t), 0.74, 0.59));
+        float ao = clamp(0.47 * sculpture(hit + 0.09 * n, t).x / 0.09 + 0.53 * sculpture(hit + 0.047 * n, t).x / 0.047, 0.0, 1.0);
+        float occlusion = smoothstep(0.0, 0.13, sculpture(hit + 0.039 * n + 0.21 * lamp,t).x);
+        vec3 mirror = reflect(ray, n);
+        float rim = 1.0 - clamp(dot(n, -ray), 0.0, 1.0);
+        float shine = ridge(dot(mirror, lamp));
+        float strip = bell(13.8 * (mirror.x + 0.31 * mirror.y + 0.19 * cos(t)));
+        float specular = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
+        float diffuse = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
+        vec2 q = fold(rot(hit.xy,t + 0.147 * sin(3.0 * t)),6.0);
+        float a = angleOf(hit.xy);
+        float line = bell(12.14 * cell(7.0 * hit.z + 1.26 * q.x));
+        float ridgeLight = bell(113.0 * (q.y - 0.58 * q.x));
+        float tone = 0.23 + 0.131 * cos(6.0 * a + 3.1 * hit.z - 2.0 * t);
+        vec3 glass = pigment(tone) * (0.047 + line * 0.193 + 0.231 * diffuse);
+        float caustic = ridge(cos(6.0 * a - 4.0 * t + 11.1 * hit.z));
+        vec3 polished = mix(0.526 * col,glass,0.39) + specular * (pigment(tone + 0.24) + vec3(0.33));
+        polished += pigment(0.291) * rim * 0.74;
+        vec3 internal = pigment(0.113 + 0.12 * hit.z) * (0.17 + caustic + treble) * (0.13 + ridgeLight + 0.31 * line);
+        internal += pigment(0.391) * bell(81.0 * (result.y - 0.171)) * (0.23 + 0.77 * caustic);
+        col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
+    }
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

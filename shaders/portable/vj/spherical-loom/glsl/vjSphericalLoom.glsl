@@ -129,24 +129,39 @@ vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
     return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
 }
 
-// Each sector has a raised tooth, two brass lips and a small recessed lamp.
-vec3 cog(vec3 sky, vec2 uv, float t, float tint, float sides) {
-    vec2 gear = rot(uv, 0.21 * sin(2.0 * t) + t);
-    float r = length(gear);
-    float a = atan(gear.y, gear.x + 0.000001);
-    float u = abs(fract(a * sides / TAU + 0.5) - 0.5);
-    float d = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
-    d = min(d, abs(r - 0.928) - 0.023);
-    float ridgeLine = 0.43 * bell(105.0 * d) + 0.54 * bell(155.0 * (d + 0.026));
-    float lamp = bell(53.0 * length(vec2(0.36 * u, r - 1.042)));
-    float shine = ridge(cos(3.0 * a - 5.0 * t));
-    float key = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
-    vec3 plate = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
-    plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
-    vec3 result = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
-    result += (pigment(tint + 0.092) + vec3(0.34)) * (0.27 + 2.63 * shine) * lamp;
-    result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
-    return result;
+// Intersect a tilted circular rail in its own moving frame.
+vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, float count) {
+    vec2 roll = rot(p, 0.41 * sin(t) + 0.15);
+    vec3 o = vec3(0.0,rot(vec2(0.0,3.8),tilt));
+    vec3 r = normalize(vec3(roll.x,rot(vec2(roll.y,-3.8),tilt)));
+    float depth = -o.z/min(-0.16,r.z);
+    vec3 hit = o+r*depth;
+    float width = 0.082+0.021*bass;
+    for (int i = 0; i < 3; i++) {
+        vec2 axis = hit.xy/max(length(hit.xy),0.00001);
+        depth = dot(vec3(axis*radius,0.0)-o,r);
+        hit = o+r*depth;
+    }
+    float a = atan(hit.y,hit.x+0.000001)+t;
+    float row = fract(count*a/TAU+0.5)-0.5;
+    float notch = smoothstep(0.34,0.44,abs(row));
+    width *= 1.08-0.49*notch;
+    float h = length(vec2(length(hit.xy)-radius,hit.z));
+    float offset = sqrt(max(0.0,width*width-h*h));
+    hit -= offset*r;
+    vec3 axis = vec3(hit.xy/max(length(hit.xy),0.00001),0.0);
+    vec3 n = (hit-axis*radius)/width;
+    float az = atan(hit.y,hit.x+0.000001)+t;
+    float u = fract(count*az/TAU+0.5)-0.5;
+    float crown = 1.0-smoothstep(0.28,0.37,abs(u));
+    float spiral = atan(n.z,dot(n,axis)+0.00001);
+    float inlay = bell(10.0*sin(spiral*5.0+az*count));
+    float lit = max(0.0,dot(n,normalize(vec3(-0.62,0.86,0.61))));
+    float spec = ridge(clamp(dot(n,normalize(vec3(0.24,0.44,0.88))),0.0,1.0));
+    vec3 alloy = pigment(tint)*(0.13+0.82*lit+0.79*inlay)*(0.21+0.79*crown);
+    alloy += (vec3(0.49)+pigment(tint+0.09))*(spec*spec+0.91*bell(24.0*u)*crown);
+    float mask = 1.0-smoothstep(-0.005,0.005,h-width);
+    return mix(base,alloy*(0.57+0.41*cos(az*3.0+t)),mask)+pigment(tint)*0.36*bell(22.0*(h-width));
 }
 
 void main() {
@@ -185,7 +200,7 @@ void main() {
     earth += pigment(0.25) * (0.042 + night * 0.28) * (1.0 - land);
     earth += pigment(-0.26) * lights * land * (1.0 - night) * 2.07;
     vec3 galleryLight = nebula(rot(windowUV, 1.41), t, 0.26);
-    galleryLight = cog(galleryLight, (vista - 0.41 * drift) * vec2(0.66, 1.02), -t, -0.221, 38.0);
+    galleryLight = gimbal(galleryLight,vista-0.41*drift,-t,0.72+0.21*sin(t),1.39,-0.221,38.0);
     galleryLight = tessellate(galleryLight, vista + vec2(0.0, 0.54), t, 0.061, drift.x);
     col = mix(galleryLight, earth, gate) + col * 0.58;
 
@@ -265,17 +280,10 @@ void main() {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    vec2 cradle = vista - vec2(drift.x, -0.843);
-    float support = length(cradle * vec2(1.0, 4.7));
-    float stem = length(vec2(cradle.x, 5.3 * (cradle.y + 0.091)));
-    float brass = min(support - 0.49, stem - 0.54);
-    float bevel = bell(97.0 * brass) + 0.51 * bell(57.0 * (brass + 0.071));
-    float seat = smoothstep(0.0, 0.051, -cradle.y);
-    float shade = bell(15.0 * (cradle.x + 0.27 + 0.12 * sin(3.0 * t)));
-    vec3 metal = pigment(-0.231) * (0.091 + 0.52 * shade + bevel * (1.0 + 1.28 * shade));
-    col = mix(col, metal, seat * (1.0 - smoothstep(-0.018, 0.011, brass)));
-    col += pigment(0.11) * bell(47.0 * (support - 0.47)) * (0.26 + 0.89 * seat);
-
+    // The lower meridian passes in front of the globe.
+    vec2 meridian = rot(vista-drift,0.19*cos(t));
+    vec3 rail = gimbal(col,meridian,2.0*t,0.86+0.14*mid,1.02,-0.227,24.0);
+    col = mix(col,rail,smoothstep(-0.054,0.084,-meridian.y));
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
     float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));

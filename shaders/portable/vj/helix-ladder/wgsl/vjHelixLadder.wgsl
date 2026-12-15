@@ -101,47 +101,43 @@ fn tessellate(sky: vec3f, uv: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
     return mix(sky, glass, smoothstep(0.0, 0.127, -uv.y));
 }
 
-// Repeated stone bays, lit keystones and the narrow windows above the arches.
-fn arcade(sky: vec3f, uv: vec2f, t: f32, tint: f32, density: f32) -> vec3f {
-    var x: f32 = uv.x * density;
-    var u: f32 = abs(fract(x) - 0.5);
-    var y: f32 = uv.y * density;
-    var key: f32 = seedAt(vec2f(floor(x), 37.0));
-    var vault: f32 = length(vec2f(u, max(0.0, y - 0.49))) - 0.381;
-    var door: f32 = min(vault, y + 0.083);
-    var cap: f32 = 0.98 + 0.091 * (1.0 - smoothstep(0.21, 0.46, u)) + 0.052 * key;
-    var top: f32 = max(y - cap, -door);
-    var base: f32 = top;
-    var angle: f32 = atan2(y - 0.49, u + 0.000001);
-    var rib: f32 = bell(7.0 * sin(13.0 * angle)) * smoothstep(0.48, 0.61, y);
-    var pillar: f32 = bell(69.0 * (u - 0.421)) + 0.67 * bell(121.0 * (u - 0.481));
-    var lamp: f32 = bell(23.0 * length(vec2f(u, y - 0.942)));
-    var light: f32 = 0.18 + 0.85 * ridge(cos(2.0 * t + 6.3 * key));
-    var edge: f32 = bell(92.0 * vault) + bell(79.0 * (vault - 0.071));
-    var brick: vec3f = pigment(tint - 0.122 + 0.09 * key) * (0.057 + 0.17 * rib + 0.26 * pillar);
-    var mask: f32 = 1.0 - smoothstep(-0.005, 0.005, base);
-    var col: vec3f = mix(sky, brick + sky * 0.07, mask);
-    col += pigment(tint) * (light * edge * 0.72 + 0.35 * pillar) * smoothstep(-0.09, 0.03, y) * (1.0 - smoothstep(1.01, 1.04, y));
-    return col + (pigment(tint + 0.12) + vec3f(0.36)) * (3.2 * light * lamp + 0.32 * bell(79.0 * (y - cap)));
-}
-
-// Parallax separates long glowing splinters from the soft lights behind.
-fn fragments(view: vec2f, t: f32, tint: f32) -> vec3f {
-    var result: vec3f = vec3f(0.0);
-    for (var j: i32 = 0; j < 2; j++) {
-        var depth: f32 = f32(j);
-        var v: vec2f = view * (5.42 - 2.02 * depth) + vec2f(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        var id: vec2f = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
-        var r: f32 = seedAt(id);
-        var q: f32 = seedAt(id - vec2f(3.0, 23.0));
-        var delta: vec2f = fract(v) - vec2f(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        var shard: vec2f = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        var d: f32 = abs(shard.x) + 0.27 * abs(shard.y);
-        var pulse: f32 = ridge(cos(3.0 * t + 6.28 * r));
-        var flare: f32 = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        var core: f32 = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3f(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
+fn colonnade(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
+    var eye: vec3f = vec3f(0.73 * sin(t), 0.113 * cos(2.0 * t), 0.39 * sin(2.0 * t));
+    var rd: vec3f = vec3f(uv, 1.62);
+    var dir: vec2f = normalize(rd.xz);
+    var pitch: f32 = 1.53;
+    var nearest: f32 = 128.0;
+    var result: vec3f = sky;
+    for (var row: i32 = 0; row < 4; row++) {
+        var layer: f32 = f32(row);
+        var z: f32 = 2.51 + 1.39 * layer;
+        var x: f32 = eye.x + (z - eye.z) * rd.x / rd.z;
+        var id: f32 = floor(x / pitch + 0.39 * layer);
+        for (var j: i32 = 0; j < 2; j++) {
+            var index: f32 = id + f32(j);
+            var seed: f32 = seedAt(vec2f(index, layer + 13.1));
+            var centre: vec2f = vec2f((index - 0.39 * layer) * pitch, z);
+            var delta: vec2f = centre - eye.xz;
+            var radius: f32 = 0.087 + 0.118 * seed;
+            var proj: f32 = dot(delta, dir);
+            var radial: f32 = dot(delta, vec2f(dir.y,-dir.x));
+            var disc: f32 = radius * radius - radial * radial;
+            if (disc <= 0.0) { continue; }
+            var entry: f32 = (proj - sqrt(disc)) / length(rd.xz);
+            if (entry >= nearest) { continue; }
+            var pos: vec3f = eye + entry * rd;
+            var n: vec2f = (pos.xz - centre) / radius;
+            var a: f32 = atan2(n.x, -n.y + 0.00001);
+            var light: f32 = max(0.0, dot(n, vec2f(-0.76, -0.649)));
+            var spec: f32 = ridge(cos(a - 0.47 * sin(t + layer) + 0.52));
+            var band: f32 = 0.5 + 0.5 * cos(3.19 * pos.y + 2.17 * index - 3.0 * t);
+            var groove: f32 = bell(6.4 * sin(a * 8.0 + 1.8 * pos.y));
+            var wrap: f32 = 0.5 + 0.5 * cos(15.1 * pos.y + 3.0 * a - 4.0 * t);
+            var stone: vec3f = pigment(tint + 0.17 * seed) * (0.031 + 0.18 * light + 0.13 * groove);
+            stone += (pigment(tint + 0.42) + vec3f(0.11)) * (0.19 + band) * (0.33 * spec + groove * wrap);
+            nearest = entry;
+            result = mix(stone, sky, min(0.79, 0.07 + 0.166 * layer));
+        }
     }
     return result;
 }
@@ -172,16 +168,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += neon(segment(p, left, right), 0.008, 0.15 + 0.041 * rung) * (0.44 + spark);
         col += neon(length(p - pearl), 0.019 + 0.016 * spark, -0.13) * (0.79 + 0.84 * spark);
     }
-    // A lift suspended between the fluted pillars of a power station.
-    var shaftUV: vec2f = vista + vec2f(0.13 * cos(t), 0.64);
-    var hall: vec3f = pigment(0.119) * (0.18 + 0.66 * bell(1.8 * shaftUV.x));
+    var hall: vec3f = pigment(0.119) * (0.18 + 0.66 * bell(1.8 * vista.x));
     hall += gallery(rot(windowUV, 0.0), t, -0.021, 4.0) * 0.31;
-    hall = arcade(hall, shaftUV * vec2f(1.41, 0.703), t, -0.122, 0.81);
+    hall = colonnade(hall, rot(vista, 0.137 * sin(t)), t, -0.122);
     hall = tessellate(hall, vista + vec2f(0.0, 0.51), t, -0.048, drift.x);
     col = 0.64 * col + hall;
-    var track: vec2f = vec2f(abs(shaftUV.x) - 0.971, shaftUV.y);
-    var strips: f32 = bell(112.0 * track.x) + 0.5 * bell(94.0 * (track.x - 0.09));
-    col += pigment(0.376) * strips * (0.17 + 1.52 * ridge(cos(8.0 * track.y - 7.0 * t)));
 
     if (length(p) < 1.59) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
@@ -264,11 +255,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    col += fragments(vec2f(vista.x, -vista.y), t, 0.013) * 0.74 * smoothstep(0.44, 1.34, abs(vista.x));
-    var lift: f32 = abs(track.x - 0.046) - 0.039;
-    var ribs: f32 = bell(5.3 * sin(19.4 * track.y - 5.0 * t));
-    var cable: vec3f = pigment(0.391) * (0.043 + 0.69 * ribs + 1.71 * bell(152.0 * lift));
-    col = mix(col, cable, 1.0 - smoothstep(-0.002, 0.004, lift));
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

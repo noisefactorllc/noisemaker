@@ -105,63 +105,9 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
 }
 
-// Project a series of ridges through moving haze. Near spires cross the distant light.
-vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
-    float path = 0.67 * sin(t + 0.00) + 0.14 * cos(2.0 * t);
-    vec2 sky = vec2(uv.x + 0.14 * path, uv.y - horizon);
-    vec2 lamp = sky - vec2(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
-    float ray = length(lamp);
-    float wisps = vaporAt(sky * vec2(1.81, 8.14) + vec2(0.32 * cos(t), 0.24 * sin(t)));
-    float sun = 1.0 - smoothstep(0.146, 0.155, ray);
-    vec3 glowColor = pigment(tint + 0.33) + vec3(0.23, 0.12, 0.09);
-    vec3 air = pigment(tint) * (0.028 + 0.52 * bell(2.76 * sky.y) * (0.38 + wisps));
-    air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
-    air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
-    for (int j = 0; j < 4; j++) {
-        float z = float(j) / 3.0;
-        float x = uv.x + (0.21 + z * z) * path + 18.16 * z;
-        float stepX = 15.0 - z * 10.0;
-        float hill = 0.0;
-        float amp = 0.31 + 0.13 * z;
-        for (int k = 0; k < 6; k++) {
-            hill += amp * abs(2.0 * densityAt(vec2(x, z + 0.57)) - 1.0);
-            x = x * 2.13 + 9.14;
-            amp *= 0.54;
-        }
-        float column = (uv.x + path * (0.21 + z * z)) * stepX;
-        float height = seedAt(vec2(floor(column), 17.0 + float(j)));
-        float y = sky.y + 0.23 * z + 0.09 - hill;
-        float tower = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
-        float cut = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
-        float fade = 0.72 - 0.63 * z;
-        float edge = bell(112.0 * cut);
-        float strata = densityAt(vec2(x * 0.041, y * 87.0));
-        vec3 rock = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
-        rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
-        float lit = smoothstep(0.84, 0.93, seedAt(floor(vec2(column * 12.0, sky.y * 123.0))));
-        rock += glowColor * lit * (0.48 + treble) * smoothstep(0.027, 0.04, y);
-        air = mix(air, rock, 1.0 - smoothstep(-0.004, 0.002, cut));
-        air += glowColor * edge * strata * 0.22;
-    }
-    return air;
-}
-
-// Foreshortened ripples interrupt the pillars of light at the waterline.
-vec3 inlet(vec3 sky, vec2 view, float t, float tint, float lamp) {
-    float sea = max(0.0, -view.y);
-    float z = 1.0 / (0.09 + sea);
-    vec2 p = vec2(view.x * z, z);
-    float swell = sin(3.6 * p.x - 3.0 * t + 4.72 * z) + 0.39 * sin(9.41 * p.x + 7.0 * t);
-    float chop = sin(24.0 * z + 2.3 * swell + 5.0 * t) + 0.58 * sin(33.2 * z + 4.0 * p.x - 4.0 * t);
-    float x = view.x - 0.088 * swell - 0.041 * chop;
-    float caustic = ridge(clamp(0.7 * chop, 0.0, 1.0));
-    float lampPath = bell((x - lamp) * (4.27 + 0.51 * z));
-    float bounce = bell(2.36 * (x + 0.18 * sin(2.0 * t)));
-    float foil = bell(5.64 * (chop - 0.39)) * smoothstep(0.02, 0.18, sea);
-    vec3 surface = pigment(tint - 0.16) * (0.045 + 0.126 * caustic + 0.17 * bounce);
-    surface += pigment(tint) * (0.09 + 1.62 * lampPath + 0.87 * bounce) * (0.14 + foil + 1.14 * caustic);
-    surface += vec3(0.67 * lampPath * caustic);
-    return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
+float stormWake(vec2 q, float t) {
+    float swell = sin(2.1*q.y+0.78*sin(2.0*q.x-2.0*t)+3.0*t);
+    return (0.082+0.048*bass)*swell+0.047*cos(3.4*q.x+3.71*q.y-4.0*t)+0.018*sin(8.7*q.x-7.1*q.y-6.0*t);
 }
 
 void main() {
@@ -207,29 +153,33 @@ void main() {
     col += pigment(0.07) * (0.15 + 0.64 * glow) * bell(24.0 * tide) * bell(sea.x);
     col += pigment(0.48) * (0.35 + 1.5 * ridge(cos(5.0 * t))) * bell(6.2 * length(p));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    // The molten rings are suspended over a storm surge.
-    vec3 tideSky = basin(windowUV, t, 0.116, -0.51, 0.31);
-    float mist = vaporAt(2.36 * vista + vec2(0.97 * cos(t), 1.18 * sin(t)));
-    float flash = ridge(cos(6.0 * t));
-    float lightning = bell(113.0 * (vista.x + 0.81 + 0.64 * mist - 0.19 * vista.y));
-    tideSky += pigment(0.169) * (0.091 + 0.72 * flash) * mist;
-    tideSky += vec3((0.32 + 5.4 * flash) * lightning);
-    vec2 beacon = vista - vec2(-1.19 + 0.092 * cos(t), 0.364);
-    float column = max(abs(beacon.x) - 0.059 + 0.081 * beacon.y, beacon.y);
-    float gallery = max(abs(beacon.x) - 0.117, abs(beacon.y + 0.049) - 0.013);
-    float roof = max(abs(beacon.x) + 1.21 * beacon.y - 0.164, 0.051 - beacon.y);
-    float tower = min(min(column, roof), gallery);
-    float panes = max(abs(beacon.x) - 0.062, abs(beacon.y - 0.008) - 0.041);
-    float paint = step(0.52, fract(beacon.y * 4.76 + beacon.x));
-    float glass = bell(15.0 * sin(71.0 * beacon.x - 0.94));
-    vec3 stone = pigment(0.28 - 0.23 * paint) * (0.04 + 0.31 * paint + 0.36 * bell(125.0 * tower)) * smoothstep(-0.138, 0.12, beacon.x);
-    tideSky = mix(tideSky, stone, 1.0 - smoothstep(-0.003, 0.005, tower));
-    vec3 lantern = pigment(-0.311) + vec3(0.33);
-    tideSky += lantern * (1.82 - glass) * (1.0 - smoothstep(-0.003, 0.005, panes));
-    float lampRay = beacon.y - beacon.x * (0.076 + 0.29 * sin(2.0 * t));
-    float hazeRay = bell(lampRay / (0.034 + 0.15 * abs(beacon.x))) * smoothstep(0.0, 0.19, beacon.x);
-    tideSky += lantern * (1.52 * bell(9.72 * length(beacon)) + hazeRay * (0.26 + 0.81 * mist) * bell(1.23 * beacon.x));
-    col = inlet(tideSky, vista + vec2(0.0, 0.28), t, -0.382, drift.x) + 0.48 * col;
+    float mist = vaporAt(2.36*vista+vec2(0.97*cos(t),1.18*sin(t)));
+    float flash = ridge(cos(6.0*t));
+    float lightning = bell(113.0*(vista.x+0.81+0.64*mist-0.19*vista.y));
+    vec3 tideSky = pigment(0.169)*(0.091+0.72*flash)*mist+vec3((0.32+5.4*flash)*lightning);
+    float elev = vista.y+0.28+0.035*sin(t);
+    tideSky += pigment(0.074)*(0.13+0.83*mist)*bell(3.0*elev);
+    if (elev<-0.01) {
+        vec2 v = vec2(vista.x,1.57);
+        float d = -0.64/elev;
+        vec2 hull = vec2(0.32*sin(t),0.57*cos(t));
+        for (int j = 0; j < 4; j++) {
+            float h = stormWake(v*d+hull,t)*smoothstep(0.06,0.47,-elev);
+            d = mix(d,(h-0.64)/elev,0.71);
+        }
+        vec2 q = v*d+hull;
+        float height = stormWake(q,t);
+        vec2 grad = vec2(stormWake(q+vec2(0.03,0.0),t),stormWake(q+vec2(0.0,0.03),t))-vec2(height);
+        vec3 n = normalize(vec3(-grad.x,0.03,-grad.y));
+        vec3 reflection = reflect(normalize(vec3(v.x,elev,v.y)),n);
+        float band = bell(14.0*(length(reflection.xy-vec2(drift.x,0.71))-0.39));
+        float foam = smoothstep(0.049,0.135,height)*densityAt(17.1*q);
+        vec3 surface = pigment(0.177)*(0.17+0.56*abs(reflection.y));
+        surface += pigment(0.621)*(0.23+2.8*band)*bell(1.44*reflection.x);
+        surface += vec3(0.46,0.86,0.98)*(1.96+flash)*foam;
+        tideSky = mix(tideSky,surface,smoothstep(0.018,0.21,-elev));
+    }
+    col = tideSky+0.56*col;
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -281,11 +231,6 @@ void main() {
         col += pigment(0.146) * (0.28 + 1.76 * flash) * (rim * rim + mist * lip);
         col = mix(haze, col * 0.72, coverage);
     }
-
-    float spray = densityAt(vista * vec2(6.28, 13.0) + vec2(sin(t), cos(2.0 * t)));
-    float breakers = vista.y + 1.107 - 0.31 * spray - 0.12 * sin(9.0 * vista.x + 4.0 * t);
-    col = mix(pigment(0.176) * 0.076, col, smoothstep(-0.007, 0.032, breakers));
-    col += (vec3(0.28) + pigment(0.054)) * bell(52.0 * breakers) * (0.33 + 1.54 * spray);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

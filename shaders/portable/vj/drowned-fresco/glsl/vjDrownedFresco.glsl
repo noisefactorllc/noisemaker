@@ -55,7 +55,9 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Surface ripples refract the submerged tilework at different depths.
-    vec2 eye = p * (1.21 + 0.14 * cos(2.0 * t)) + vec2(0.37 * sin(t), 0.29 * cos(2.0 * t));
+    float yaw = 0.37 * sin(t);
+    float pitch = 0.32 + 0.17 * cos(2.0 * t);
+    vec2 eye = vec2(0.37 * sin(t),0.29 * cos(2.0 * t));
     vec2 water = p;
     float wave = 0.141 + 0.064 * mid;
     for (int i = 0; i < 5; i++) {
@@ -67,7 +69,9 @@ void main() {
         wave *= 0.61;
     }
     vec2 tide = water - p;
-    vec2 q = eye + 0.69 * tide;
+    vec2 sight = p + 0.47 * tide;
+    float depth = 1.0 / max(0.57,1.0 + 0.427 * (sight.x * yaw - sight.y * pitch));
+    vec2 q = eye + sight * depth * (1.16 + 0.14 * cos(2.0 * t)) / vec2(cos(yaw),cos(pitch));
     float cliff = sin(3.46 * q.x + 0.76 * sin(4.0 * q.y)) + 0.83 * cos(5.4 * q.y + 1.48 * cos(2.99 * q.x));
     float reef = 0.29 * cos(9.0 * q.x + 7.0 * q.y) + 0.11 * sin(24.0 * q.y - 4.1 * q.x);
     float coast = cliff + reef + 0.294 * bass - 0.36;
@@ -79,15 +83,15 @@ void main() {
     vec3 earth = pigment(-0.261 + 0.047 * strata) * (0.41 + 0.29 * strata);
     earth += vec3(0.32, 0.23, 0.126) * (0.61 + reef);
     col = mix(sea, earth, sand);
-    vec2 tile = (eye + tide * 0.38) * vec2(8.67, 9.26);
+    vec2 tile = q * vec2(8.67,9.26);
     vec2 laid = tile + vec2(0.36 * floor(tile.y), 0.0);
     vec2 gap = abs(fract(laid) - vec2(0.5));
     float mortar = smoothstep(0.419, 0.495, max(gap.x, gap.y));
     float fleck = fract(dot(floor(laid), vec2(0.428, 0.318)));
     col *= 0.72 + 0.39 * fleck - 0.28 * mortar;
     // A broken compass mosaic sits below the moving caustics.
-    vec2 plate = p * 1.097 + 0.18 * tide + vec2(0.141 * cos(t), 0.144 * sin(2.0 * t));
-    float bearing = angleOf(plate) + 0.133 * sin(2.0 * t);
+    vec2 plate = q * 0.893;
+    float bearing = angleOf(plate);
     float radial = length(plate);
     float mark = abs(cell(8.0 * bearing / TAU));
     float cardinal = pulse(4.0 * bearing);
@@ -107,8 +111,27 @@ void main() {
     compass += neon(spoke, 0.004, -0.247) * 0.44;
     compass += neon(carve, 0.003, 0.192) * 0.33;
     compass += neon(radial - 0.143, 0.008, -0.216) * 0.42;
-    compass += (pigment(-0.18) + vec3(0.31)) * bell(radial * 21.0);
-    col = mix(col, compass, cover);
+    vec3 key = normalize(vec3(-0.36 + yaw,0.52,0.67));
+    float high = sqrt(max(0.0,1.0 - 148.0 * (radial - 0.741) * (radial - 0.741)));
+    vec2 arm = vec2(cos(bearing),sin(bearing));
+    vec3 rimN = normalize(vec3(arm * (radial - 0.741) * 12.1,high + 0.001));
+    vec3 spokeN = normalize(vec3(vec2(-arm.y,arm.x) * (facets - 0.5) * 1.77,0.79));
+    vec3 normal = mix(spokeN,rimN,smoothstep(0.623,0.669,radial));
+    float glimmer = ridge(dot(normal,key));
+    compass *= 0.49 + 0.42 * max(0.0,dot(normal,key)) + 0.38 * high;
+    compass += (pigment(-0.197) + vec3(0.26)) * glimmer * glimmer * (0.66 + 0.79 * fleck);
+    vec2 st = plate / 0.143;
+    float gemZ = sqrt(max(0.0,1.0 - dot(st,st)));
+    float specular = ridge(dot(vec3(st,gemZ),key));
+    vec3 gem = pigment(0.14 - 0.16 * gemZ) * (0.12 + 0.74 * gemZ) + vec3(2.69 * specular * specular);
+    compass = mix(gem,compass,smoothstep(0.139,0.146,radial));
+    col *= 1.0 - 0.71 * bell(17.0 * (length(plate - vec2(0.036,-0.09)) - 0.79)) * chip;
+    col = mix(col,compass,cover);
+    vec2 corner = fract(laid) - vec2(0.5);
+    vec2 lip = vec2(smoothstep(0.28,0.45,gap.x),smoothstep(0.28,0.45,gap.y)) * sign(corner);
+    vec3 ceramic = normalize(vec3(lip + vec2(yaw,-pitch),1.0));
+    float mirror = ridge(dot(key,ceramic));
+    col += vec3(0.44,0.51,0.62) * mirror * mirror * (1.0 - mortar) * (0.23 + fleck);
     col += pigment(0.122) * 0.22 * bell(cracks * 17.0) * shelf;
     float current = sin(6.72 * water.x + 2.0 * t) + cos(7.71 * water.y - 3.0 * t) + 0.28 * sin(8.0 * water.x + 9.9 * water.y);
     float glint = bell(7.82 * current);

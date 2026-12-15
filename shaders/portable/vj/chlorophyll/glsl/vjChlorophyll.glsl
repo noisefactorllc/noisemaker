@@ -77,11 +77,28 @@ void main() {
         float sway = 2.0 * t + 0.98 * k;
         float turn = 0.32 * sin(sway) + 0.31 * mid + 0.73 * (1.0 - z) * side;
         vec2 drift = vec2(0.14 * sin(sway), side * 0.82 * (1.0 - z));
-        vec2 q = rot(p - drift, turn);
+        vec2 view = rot(p - drift,turn);
+        float yaw = 0.29 * cos(sway + 1.2);
+        vec2 q = view / max(0.55,1.0 + yaw * view.x);
         float x = q.x / (1.19 + 0.29 * z + 0.12 * sin(sway));
-        float y = q.y + 0.16 * sin(3.72 * x - 3.0 * t) + 0.082 * sin(5.0 * x + sway);
+        float yAxis = q.y + 0.16 * sin(3.72 * x - 3.0 * t) + 0.082 * sin(5.0 * x + sway);
         float width = 0.546 + 0.081 * cos(sway) + 0.098 * bass;
         float gap = width * (1.0 - x * x) * (1.0 + 0.081 * sin(6.1 * x + sway));
+        // Invert the projected arc of a leaf turning about the central rib.
+        float tilt = 0.58 * sin(3.74 * x + sway) + 0.21 * side;
+        float camber = 0.19 + 0.104 * cos(4.8 * x - sway);
+        float ratio = yAxis / max(0.041,gap);
+        float v = clamp(ratio / cos(tilt),-2.0,2.0);
+        for (int solve = 0; solve < 3; solve++) {
+            float error = v * (cos(tilt) + v * camber * sin(tilt)) - ratio;
+            v = clamp(v - error / max(0.21,cos(tilt) + 2.0 * v * camber * sin(tilt)),-1.63,1.63);
+        }
+        float y = v * max(0.041,gap);
+        float surfaceRoll = tilt - atan(2.0 * camber * v,1.0);
+        float incline = 0.43 * cos(3.72 * x - 3.0 * t) + 0.31 * cos(5.0 * x + sway);
+        vec3 normal = normalize(vec3(yaw + incline * sin(surfaceRoll),-sin(surfaceRoll),cos(surfaceRoll)));
+        vec3 lamp = normalize(vec3(rot(light - p,turn),0.56));
+        float glintBlade = ridge(max(0.0,dot(normal,lamp)));
         float blade = abs(y) - gap + 0.012 * cos(48.0 * x - 1.2 * y);
         float cord = abs(y) / max(0.043, gap);
         float stem = 5.18 * x - 3.09 * abs(y) + 0.33 * cos(5.1 * y + x);
@@ -96,11 +113,21 @@ void main() {
         leaf += pigment(-0.107) * (0.39 + 0.43 * link) * bell(15.0 * rib);
         leaf += pigment(-0.076) * (0.066 + 0.32 * treble) * bell(9.0 * branch);
         leaf += neon(y, 0.007, -0.129) * (0.19 + 0.38 * link);
-        vec2 bubble = vec2(x + 0.247 + 0.149 * cos(sway), y - 0.137);
-        float bead = length(bubble * vec2(1.39, 1.0));
-        leaf *= 0.42 + 0.58 * smoothstep(0.049, 0.076, bead);
-        leaf += vec3(0.47, 0.69, 0.58) * bell(167.0 * (bead - 0.051));
-        leaf += vec3(1.79 * bell(76.0 * length(bubble - vec2(-0.015, 0.023))));
+        leaf *= 0.43 + 0.69 * normal.z + 0.33 * dot(normal,lamp);
+        leaf += (pigment(-0.121) + vec3(0.14)) * glintBlade * (0.3 + 0.61 * tissue);
+        float stemY = clamp(y / 0.033,-1.0,1.0);
+        float stemZ = sqrt(max(0.0,1.0 - stemY * stemY));
+        leaf += pigment(-0.114) * stemZ * (0.19 + 0.71 * bell(6.0 * (stemY - 0.35 * stemZ)));
+        vec2 bubble = vec2(x + 0.247 + 0.149 * cos(sway),y - 0.137);
+        vec2 waterUV = bubble * vec2(1.39,cos(surfaceRoll)) / 0.059;
+        float bead = length(waterUV);
+        float sag = sqrt(max(0.0,1.0 - bead * bead));
+        vec3 lens = vec3(waterUV,sag);
+        vec3 env = 2.0 * sag * lens - vec3(0.0,0.0,1.0);
+        float shine = ridge(dot(env,lamp));
+        float focus = bell(9.0 * (env.y + 0.16 * sin(5.4 * env.x)));
+        vec3 dropLight = 0.39 * leaf + vec3(2.8 * shine) + pigment(-0.104) * (0.51 * focus + 0.36 * (1.0 - sag));
+        leaf = mix(dropLight,leaf,smoothstep(0.94,1.07,bead));
         float network = abs(cell(stem * 2.0)) + abs(cell(y * 13.0 + x));
         float sapCell = bell((network - 0.38) * 21.0);
         leaf *= 0.68 + 0.23 * z + 0.16 * sapCell;
@@ -112,15 +139,19 @@ void main() {
             float dropSize = 0.026 + 0.015 * cos(id * 4.21);
             vec2 drop = vec2(dropX * 1.31, dropY) / dropSize;
             float dome = length(drop);
-            float glint = bell(4.16 * length(drop + vec2(0.38, -0.42)));
-            float refracted = bell(3.0 * length(drop - vec2(0.28, -0.331)));
-            vec3 sphere = 0.29 * leaf + vec3(1.62 * glint) + pigment(-0.112) * refracted;
+            float curvature = sqrt(max(0.0,1.0 - dome * dome));
+            float glint = ridge(dot(vec3(drop,curvature),normalize(lamp + vec3(0.0,0.0,1.0))));
+            float refracted = bell(4.6 * length(drop + lamp.xy * 0.49));
+            vec3 sphere = 0.29 * leaf + vec3(2.18 * glint * glint) + pigment(-0.112) * refracted;
             leaf = mix(sphere, leaf, smoothstep(0.91, 1.08, dome));
             leaf += vec3(0.18, 0.44, 0.27) * bell(9.0 * (dome - 1.0));
         }
+        // Outside the leaf, use the unclamped distance for penumbra and glints.
+        float falloff = abs(yAxis) - gap;
         float mask = 1.0 - smoothstep(-0.009, 0.009, blade);
+        col *= 1.0 - 0.47 * bell(8.3 * (falloff - 0.07)) * (0.29 + 0.69 * z);
         col = mix(col, leaf * (0.39 + 0.71 * z), mask);
-        col += neon(blade, 0.004, -0.067) * (0.073 + 0.26 * back);
+        col += neon(blade, 0.004, -0.067) * (1.0 - smoothstep(0.041, 0.172, falloff)) * (0.073 + 0.26 * back);
     }
 
     // Flecks in the foreground drift at a different speed from the surface.

@@ -112,27 +112,6 @@ fn satellite(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
     return mix(sky, rock, 1.0 - smoothstep(0.984, 1.006, r)) + pigment(tint + 0.086) * air * glare;
 }
 
-// Parallax separates long glowing splinters from the soft lights behind.
-fn fragments(view: vec2f, t: f32, tint: f32) -> vec3f {
-    var result: vec3f = vec3f(0.0);
-    for (var j: i32 = 0; j < 2; j++) {
-        var depth: f32 = f32(j);
-        var v: vec2f = view * (5.42 - 2.02 * depth) + vec2f(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        var id: vec2f = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
-        var r: f32 = seedAt(id);
-        var q: f32 = seedAt(id - vec2f(3.0, 23.0));
-        var delta: vec2f = fract(v) - vec2f(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        var shard: vec2f = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        var d: f32 = abs(shard.x) + 0.27 * abs(shard.y);
-        var pulse: f32 = ridge(cos(3.0 * t + 6.28 * r));
-        var flare: f32 = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        var core: f32 = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3f(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
-    }
-    return result;
-}
-
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -247,7 +226,24 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    col += fragments(rot(vista, 1.07), t, 0.038) * (0.15 + 0.46 * smoothstep(0.84, 1.51, length(vista)));
+    // Scatter a second, inclined belt in front of and behind the braid.
+    var sight: vec3f = normalize(vec3f(vista, 1.67));
+    var nearZ: f32 = 20.0;
+    for (var i: i32 = 0; i < 17; i++) {
+        var k: f32 = f32(i);
+        var angle: f32 = t + k * 2.4;
+        var centre: vec3f = vec3f(2.087 * sin(angle), 1.413 * cos(angle), 2.31 + sin(angle + k));
+        var z: f32 = dot(sight, centre);
+        var r: f32 = 0.041 + 0.028 * sin(31.29 * k);
+        var gap: vec3f = sight * z - centre;
+        var disc: f32 = r * r - dot(gap, gap);
+        if (disc <= 0.0 || z >= nearZ) { continue; }
+        nearZ = z;
+        var n: vec3f = (gap - sight * sqrt(disc)) / r;
+        var iridescence: f32 = ridge(abs(dot(n, sight)));
+        var hueShift: f32 = 0.11 * sin(6.0 * n.x + t);
+        col = pigment(0.253 + hueShift) * (0.71 + 0.46 * n.y) + vec3f(0.81 * iridescence);
+    }
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

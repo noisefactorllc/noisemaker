@@ -79,28 +79,59 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
 }
 
-// Repeated stone bays, lit keystones and the narrow windows above the arches.
+// Each bay cuts the same sight line through successive vaults.
 vec3 arcade(vec3 sky, vec2 uv, float t, float tint, float density) {
-    float x = uv.x * density;
-    float u = abs(fract(x) - 0.5);
-    float y = uv.y * density;
-    float key = seedAt(vec2(floor(x), 37.0));
-    float vault = length(vec2(u, max(0.0, y - 0.49))) - 0.381;
-    float door = min(vault, y + 0.083);
-    float cap = 0.98 + 0.091 * (1.0 - smoothstep(0.21, 0.46, u)) + 0.052 * key;
-    float top = max(y - cap, -door);
-    float base = top;
-    float angle = atan(y - 0.49, u + 0.000001);
-    float rib = bell(7.0 * sin(13.0 * angle)) * smoothstep(0.48, 0.61, y);
-    float pillar = bell(69.0 * (u - 0.421)) + 0.67 * bell(121.0 * (u - 0.481));
-    float lamp = bell(23.0 * length(vec2(u, y - 0.942)));
-    float light = 0.18 + 0.85 * ridge(cos(2.0 * t + 6.3 * key));
-    float edge = bell(92.0 * vault) + bell(79.0 * (vault - 0.071));
-    vec3 brick = pigment(tint - 0.122 + 0.09 * key) * (0.057 + 0.17 * rib + 0.26 * pillar);
-    float mask = 1.0 - smoothstep(-0.005, 0.005, base);
-    vec3 col = mix(sky, brick + sky * 0.07, mask);
-    col += pigment(tint) * (light * edge * 0.72 + 0.35 * pillar) * smoothstep(-0.09, 0.03, y) * (1.0 - smoothstep(1.01, 1.04, y));
-    return col + (pigment(tint + 0.12) + vec3(0.36)) * (3.2 * light * lamp + 0.32 * bell(79.0 * (y - cap)));
+    vec2 ray = vec2(uv.x * density,uv.y * 0.584);
+    vec2 eye = vec2(0.093 * cos(t),0.037 * sin(t * 2.0));
+    vec3 color = sky;
+    float optical = 1.0 + 0.126 * cos(2.0 * t);
+    for (int bay = 0; bay < 4; bay++) {
+        float layer = 3.0 - float(bay);
+        float z = optical * (0.57 + 0.411 * layer + 0.112 * layer * layer);
+        float skew = 0.17 * sin(t + 0.34);
+        float scale = 1.0 / max(0.41,1.0 + skew * ray.x);
+        vec2 hit = eye + ray * z * scale;
+        float id = floor(hit.x + 0.5);
+        vec2 front = vec2(hit.x - id,hit.y - 0.139);
+        vec2 rear = front + vec2(ray.x + skew,ray.y) * 0.136 * scale;
+        float aperture = length(vec2(front.x,max(0.0,front.y))) - 0.386;
+        float soffit = length(vec2(rear.x,max(0.0,rear.y))) - 0.386;
+        float wall = max(aperture,soffit);
+        if (wall < -0.023) { continue; }
+        float k = clamp(-aperture / max(0.0001,soffit - aperture),0.0,1.0);
+        vec2 at = mix(front,rear,k);
+        float depth = smoothstep(0.0,0.011,-aperture);
+        float rib = atan(max(0.0,at.y),at.x + 0.000001) * 34.0 / TAU;
+        float pillar = (0.5 - abs(front.x)) / 0.114;
+        float dome = sqrt(max(0.0,1.0 - pillar * pillar));
+        float shaft = 1.0 - smoothstep(-0.077,0.043,front.y);
+        vec3 below = normalize(vec3(-at.x,-max(0.0,at.y),-0.011));
+        vec3 outside = normalize(vec3(-sign(front.x) * pillar,0.01,-dome));
+        vec3 normal = mix(mix(vec3(0.0,0.0,-1.0),outside,shaft),below,depth);
+        float spark = ridge(cos(t * 2.0 + id * 4.13 + 0.73 * layer));
+        vec3 key = normalize(vec3(-0.79 * (2.0 * smoothstep(-0.42, 0.42, hit.x) - 1.0) + 0.39 * sin(t),-0.43,-0.42));
+        float incidence = max(0.0,dot(normal,key));
+        float arch = min(abs(aperture),abs(aperture - 0.061));
+        float grout = bell(11.0 * sin(3.14159 * rib)) * (1.0 - shaft);
+        float rings = bell(23.0 * sin(19.0 * at.y + 0.24 * dome)) * shaft;
+        float flute = ridge(cos(29.0 * pillar + 4.1 * dome)) * shaft;
+        float grain = seedAt(floor(73.0 * at) + vec2(id,layer));
+        float marble = 0.5 + 0.5 * sin(at.y * 39.0 + 2.21 * sin(22.7 * at.x + 0.373 * grain));
+        float flash = ridge(dot(normal,normalize(key - normalize(vec3(ray,1.0)))));
+        vec3 stone = pigment(tint - 0.052 * layer) * (0.046 + 0.33 * incidence + 0.14 * rings + 0.147 * flute) * (0.66 + 0.26 * marble + 0.21 * grain);
+        stone *= 1.0 - 0.39 * grout - depth * 0.41 * k;
+        stone += pigment(tint + 0.117) * (0.37 + 0.71 * spark + 0.37 * grout) * bell(94.0 * arch);
+        stone += (vec3(0.36) + pigment(tint)) * (depth * bell(18.0 * (k - 0.773)) * (0.31 + spark) + 0.54 * flash * flash);
+        float lamp = length(front - vec2(0.0,0.418));
+        float boss = length(vec2(0.071 * sin(3.14159 * rib),aperture - 0.033));
+        stone += pigment(0.067) * (0.47 + 1.37 * spark) * bell(146.0 * boss) * (1.0 - shaft);
+        float fog = 1.0 / (1.0 + 0.31 * layer * layer);
+        float aa = max(0.002,1.03 * z / (zoom * resolution.y));
+        float cover = smoothstep(-aa,aa,wall);
+        color = mix(color,mix(0.71 * sky,stone,fog),cover);
+        color += pigment(0.137) * (0.67 + 2.17 * spark) * bell(47.1 * lamp) * fog;
+    }
+    return color;
 }
 
 // Foreshortened ripples interrupt the pillars of light at the waterline.
@@ -117,7 +148,7 @@ vec3 inlet(vec3 sky, vec2 view, float t, float tint, float lamp) {
     float foil = bell(5.64 * (chop - 0.39)) * smoothstep(0.02, 0.18, sea);
     vec3 surface = pigment(tint - 0.16) * (0.045 + 0.126 * caustic + 0.17 * bounce);
     surface += pigment(tint) * (0.09 + 1.62 * lampPath + 0.87 * bounce) * (0.14 + foil + 1.14 * caustic);
-    surface += vec3(0.67 * lampPath * caustic);
+    surface += vec3(0.67 * lampPath * caustic) + sky * (0.44 + 0.17 * chop);
     return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
 }
 
@@ -149,11 +180,14 @@ void main() {
         col += (0.82 + 0.48 * tip.z + flare) * neon(length(p - tip.xy) - 0.042, 0.01, -0.078);
     }
     // A flooded throne room catches the reflected light of the jewels.
-    vec2 temple = vista + vec2(0.13 * cos(t), 0.29);
+    vec2 temple = vista + vec2(0.071 * sin(t),0.37);
+    float reflectionY = abs(temple.y);
+    float distortion = smoothstep(0.0,0.18,-temple.y);
+    temple = vec2(temple.x + distortion * 0.071 * sin(77.0 * temple.y - 5.0 * t),reflectionY - 0.251);
     float halo = length(vista - vec2(-0.51, 0.28));
     vec3 throne = pigment(0.48) * (0.16 + 0.96 * palace);
     throne += pigment(0.017) * (0.91 * bell(2.52 * halo) + 1.61 * (1.0 - smoothstep(0.176, 0.186, halo)));
-    throne = arcade(throne, temple * vec2(1.0, 0.791), t, -0.112, 0.91);
+    throne = arcade(throne, temple, t, -0.183, 0.89);
     throne = inlet(throne, vista + vec2(0.0, 0.37), t, -0.042, 0.28 * sin(3.0 * t));
     col = 0.94 * col + throne;
 

@@ -112,6 +112,8 @@ float vaporAt(vec2 p) {
     return density;
 }
 
+
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -129,8 +131,15 @@ void main() {
         float z = (6.0 - float(i) + fract(-8.0 * t / TAU)) / 7.0;
         float gate = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
         float u = TAU * z;
-        vec2 q = p * exp(4.3 * z - 1.7);
+        float bank = 0.79 * sin(u + t) + 0.218 * cos(2.0 * t);
+        vec2 axis = vec2(cos(u + 2.0 * t), sin(u + 2.0 * t));
+        float lateral = dot(p, axis);
+        float projection = 1.0 + 0.31 * lateral * sin(bank);
+        float depth = exp(4.3 * z - 1.7) / max(projection, 0.28);
+        vec2 hit = p * depth;
+        vec2 q = hit + axis * dot(hit, axis) * (1.0 / cos(bank) - 1.0);
         q = rot(q, 0.68 * sin(u + t) - t + 0.18 * sin(3.0 * t));
+        gate *= smoothstep(0.28, 0.53, projection);
         float separation = 0.58 + mid * 0.19 + 0.24 * cos(u - 2.0 * t);
         q.x = abs(q.x) - separation;
         float d = length(q * vec2(1.25, 0.84)) - 0.71;
@@ -153,6 +162,13 @@ void main() {
         glass += pigment(0.068 + 0.38 * z) * bell(146.0 * inlay) * (0.38 + 0.37 * scallop);
         glass += pigment(-0.1) * bell(106.0 * gasket) * (0.46 + 0.47 * scallop);
         glass += (pigment(0.062) + vec3(0.21)) * bell(93.0 * bulb) * (0.69 + chase);
+        float tube = clamp(d / (0.119 + 0.029 * bass), -1.0, 1.0);
+        float side = sqrt(max(0.0, 1.0 - tube * tube));
+        vec3 n = normalize(vec3(normalize(q + vec2(0.000001)) * tube, side));
+        vec3 lamp = normalize(vec3(rot(vec2(0.38,0.86), t + bank), 0.43));
+        float shine = ridge(dot(n, lamp)) * side;
+        float occlusion = 1.0 - smoothstep(0.0, 0.144, abs(d + 0.13));
+        glass = glass * (1.0 - 0.46 * occlusion) + (pigment(z + 0.17) + vec3(0.33)) * (shine + 0.194 * side * side);
         float housing = 1.0 - smoothstep(0.085, 0.15, abs(d));
         col *= 1.0 - 0.94 * max(housing, 1.0 - smoothstep(0.0, 0.017, min(bulb, gasket))) * gate;
         col += gate * (1.41 - 1.17 * z) * glass;

@@ -4,7 +4,7 @@
     "name": "Cardioid Relay",
     "func": "vjCardioidRelay",
     "namespace": "user",
-    "description": "A heart-shaped loop beats against its own reflection. The middle register turns the curl out of plane.",
+    "description": "Two heart-shaped loops pulse past each other above a river. Bass swells both hearts and mids tilt them in depth.",
     "starter": true,
     "tags": [
         "audio",

@@ -105,49 +105,23 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// Individual reed crowns pass the camera faster than the illuminated mist.
-fn bank(uv: vec2f, t: f32, tint: f32) -> vec3f {
-    var sway: f32 = 0.48 * sin(t + 3.72) + 0.22 * sin(2.0 * t);
-    var rays: vec2f = vec2f(uv.x + 0.38 * uv.y + 0.34 * sway, uv.y);
-    var shaft: f32 = vaporAt(rays * vec2f(4.35, 0.52));
-    var light: vec3f = pigment(tint + 0.18 * shaft) * smoothstep(0.12, 0.87, shaft) * (0.32 + 0.37 * uv.y);
-    for (var j: i32 = 0; j < 4; j++) {
-        var z: f32 = f32(j) * 0.33;
-        var x: f32 = uv.x + sway * (0.17 + 0.51 * z * z);
-        var lift: f32 = smoothstep(0.29, 1.92, abs(uv.x + 0.31 * sway));
-        var h: f32 = uv.y + 0.91 - 0.56 * lift + 0.28 * z;
-        var density: f32 = 23.0 - 14.0 * z;
-        var phaseX: f32 = (x + 0.09 * h * sin(3.1 * h + 3.7 * x + 2.0 * t)) * density;
-        var age: f32 = seedAt(vec2f(floor(phaseX), f32(j)));
-        var height: f32 = 0.12 + (0.42 + 0.46 * lift) * age * age;
-        var v: f32 = clamp(h / height, 0.0, 1.0);
-        var u: f32 = abs(fract(phaseX) - 0.5);
-        var blade: f32 = u - 0.049 - (0.093 + 0.31 * age) * sin(3.14 * v);
-        var ribs: f32 = ridge(cos(55.0 * h - 9.0 * u + 1.2 * sin(t + x)));
-        var edge: f32 = max(blade, (h - height) * 2.2);
-        var stem: vec3f = pigment(tint - 0.13 * z) * (0.14 * (1.0 - z) + 0.28 * ribs) * v;
-        stem += pigment(tint + 0.18) * 0.53 * bell(15.0 * edge) * v;
-        light = mix(light, stem, 1.0 - smoothstep(0.01, 0.055, edge));
-        light += (pigment(tint + 0.39) + vec3f(0.12)) * age * age * 1.54 * bell(29.0 * length(vec2f(u, 3.0 * (h - height))));
-    }
-    return max(light, vec3f(0.0));
-}
-
-// A spherical surface with a moving band of reflected light and a dark limb.
-fn pearlLight(st: vec2f, tint: f32, t: f32) -> vec3f {
-    var r2: f32 = dot(st, st);
-    var z: f32 = sqrt(max(0.0, 1.0 - r2));
-    var n: vec3f = vec3f(st, z);
-    var lamp: vec3f = normalize(vec3f(-0.7 + 0.49 * sin(t), 0.78, 0.6));
-    var incidence: f32 = max(dot(n, lamp), 0.0);
-    var reflected: vec3f = 2.0 * z * n - vec3f(0.0, 0.0, 1.0);
-    var band: f32 = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
-    var spec: f32 = max(dot(reflected, lamp), 0.0);
-    var rim: f32 = 1.0 - z;
-    var body: vec3f = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
-    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
-    body += (vec3f(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
-    return body;
+fn sculpture(pos: vec3f, t: f32) -> vec2f {
+    var local: vec2f = rot(pos.xy, -t + 0.371 * pos.z);
+    var q: vec2f = fold(local, 9.0);
+    var petal: f32 = 0.416 * sin(2.0 * t) + 0.331 * bass;
+    var arch: vec2f = rot(vec2f(q.x - 0.537, pos.z - 0.081), petal);
+    var lift: f32 = 0.619 * arch.x * arch.x;
+    var leaf: vec3f = vec3f(arch.x, 2.94 * q.y, 5.72 * (arch.y - lift));
+    var front: f32 = 0.171 * (length(leaf) - 0.462 - 0.041 * mid);
+    var rear: vec2f = fold(rot(local, 0.331 + 0.134 * cos(t)), 9.0);
+    var bend: vec2f = rot(vec2f(rear.x - 0.684, pos.z + 0.173), -0.31 + 0.239 * cos(2.0 * t));
+    var wing: f32 = 0.193 * (length(vec3f(bend.x, rear.y * 3.24, bend.y * 4.81)) - 0.519);
+    var core: f32 = length(pos) - 0.211 - 0.059 * bass;
+    var tip: f32 = length(vec3f(q.x - 0.919, q.y, pos.z - 0.32 - 0.16 * cos(3.0 * t))) - 0.059;
+    var bloom: f32 = min(front, wing);
+    var tier: f32 = step(wing, front);
+    if (min(core, tip) < bloom) { tier = 2.0; }
+    return vec2f(min(bloom,min(core,tip)),tier);
 }
 
 @fragment
@@ -161,49 +135,65 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     p *= 0.82 + 0.19 * cos(2.0 * t);
     p -= vec2f(0.21 * sin(t), 0.13 * cos(t));
 
-    var q: vec2f = fold(rot(1.36 * p, -t / 3.0 + 0.24 * sin(3.0 * t)), 9.0);
-    var weight: f32 = 1.0;
-    for (var i: i32 = 0; i < 8; i++) {
-        var k: f32 = f32(i);
-        q = vec2f(q.x - 0.34 + 0.088 * sin(3.0 * t - k), abs(q.y)) * 1.31;
-        q = rot(q, -0.38 - 0.37 * bass + (0.32 + 0.14 * mid) * sin(3.0 * t - 0.82 * k));
-        var d: f32 = length((q - vec2f(0.24, 0.0)) * vec2f(0.62, 1.84)) - 0.14;
-        var s: f32 = q.x * 2.7 + q.y;
-        var tint: f32 = k * 0.106 + 0.103 * cos(s);
-        var spark: f32 = ridge(cos(5.0 * s - t + k));
-        // Stop fine recursive detail at the pixel footprint.
-        weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.019 + 0.013 * treble, tint);
-        col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
-        col += weight * (0.45 + treble) * neon(length(q - vec2f(0.406, 0.0)), 0.018, tint + 0.19) * pulse(k - 2.0 * t);
-        weight *= 0.85;
+    var mist: f32 = vaporAt(windowUV * vec2f(3.31, 1.41) + vec2f(sin(t), 0.57 * cos(t)));
+    var zoomUV: vec2f = rot(windowUV, 0.51 * cos(t)) * (1.14 + 0.24 * cos(2.0 * t));
+    var ripple: f32 = sin(8.1 * length(zoomUV) + 1.21 * mist - 3.0 * t);
+    col = pigment(0.12 + 0.28 * mist) * (0.071 + 0.24 * ripple * ripple) * mist;
+    col += pigment(0.318) * (0.24 + glow) * bell(2.36 * length(p));
+
+    var yaw: f32 = 0.66 * sin(t);
+    var pitch: f32 = 0.482 * cos(2.0 * t);
+    var eye: vec3f = vec3f(0.0, 0.0, 3.27);
+    var ray: vec3f = normalize(vec3f(p, -2.81));
+    eye = vec3f(rot(eye.xz, yaw).x, eye.y, rot(eye.xz, yaw).y);
+    ray = vec3f(rot(ray.xz, yaw).x, ray.y, rot(ray.xz, yaw).y);
+    eye = vec3f(eye.x, rot(eye.yz, pitch));
+    ray = vec3f(ray.x, rot(ray.yz, pitch));
+    var depth: f32 = 1.73;
+    var w: f32 = max(0.00073, 1.58 / (resolution.y * zoom));
+    var aura: f32 = 0.0;
+    var result: vec2f = vec2f(1.0);
+    for (var i: i32 = 0; i < 58; i++) {
+        result = sculpture(eye + ray * depth, t);
+        if (depth > 4.83 || result.x < 0.59 * w) { break; }
+        var stride: f32 = 0.871 * result.x;
+        aura += bell(21.1 * result.x) * stride;
+        depth += stride;
     }
-    col *= 1.0 - smoothstep(0.841, 1.036, length(p));
-    var pearl: f32 = length(fold(rot(p, -t / 3.0 + 0.24 * sin(3.0 * t)), 9.0) - vec2f(0.858 + 0.128 * cos(3.0 * t), 0.0));
-    col += (1.32 + treble) * neon(pearl - 0.028, 0.009, 0.26);
-
-    // A second whorl opens behind the crown.
-    var radius: f32 = length(p);
-    var turn: f32 = atan2(p.y, p.x + 0.00001) - t;
-    var bract: vec2f = fold(rot(p, -t / 3.0 + 0.41 * radius + 0.17 * sin(2.0 * t)), 9.0);
-    var thorn: f32 = bract.y - 0.048 * (1.0 + cos(13.4 * radius + t));
-    var blade: f32 = max(thorn, abs(radius - 0.73) - 0.29);
-    col *= 0.18 + 0.82 * smoothstep(-0.025, 0.013, blade);
-    col += pigment(0.24) * bell(128.0 * blade) * (0.48 + ridge(cos(3.0 * t + 17.0 * radius)));
-    var disk: f32 = 0.207 + 0.037 * sin(3.0 * t) + 0.054 * bass;
-    var spiral: f32 = 8.0 * turn + 32.0 * radius;
-    var bud: f32 = length(vec2f(cell(spiral / TAU), cell(radius * 15.0 - 5.0 * turn / TAU)));
-    var core: vec3f = pearlLight(p / disk, 0.35, t) * 0.35;
-    core += pigment(0.12) * (1.36 + treble) * bell(9.2 * bud) * smoothstep(0.02, 0.1, radius);
-    col = mix(core, col, smoothstep(-0.022, 0.007, radius - disk));
-    col += pigment(0.09) * bell(98.0 * (radius - disk));
-    var a: f32 = 9.0 * angleOf(p) - 4.0 * radius + t;
-    var leaf: f32 = abs(cos(a)) + 0.6 * abs(radius - 0.92 - 0.14 * sin(3.0 * t - radius));
-    col += pigment(0.44 + 0.12 * sin(a)) * bell(6.0 * leaf) * smoothstep(0.18, 0.83, radius);
-    col += pigment(0.09) * (0.27 + 0.48 * pulse(3.0 * t)) * bell(4.0 * radius);
-
-    var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
-    col += bank(windowUV, t, -0.14) * transmission;
+    col += pigment(0.139) * (0.48 + glow) * aura;
+    if (depth < 4.83 && result.x < 1.43 * w) {
+        var hit: vec3f = eye + ray * depth;
+        var e: vec2f = vec2f(1.0, -1.0) * max(0.0018, w);
+        var grad: vec3f = e.xyy * sculpture(hit + e.xyy, t).x + e.yyx * sculpture(hit + e.yyx, t).x
+            + e.yxy * sculpture(hit + e.yxy, t).x + e.xxx * sculpture(hit + e.xxx, t).x;
+        var n: vec3f = grad / max(length(grad), 0.000001);
+        var lamp: vec3f = normalize(vec3f(-0.57 + 0.34 * sin(2.0 * t), 0.74, 0.59));
+        var ao: f32 = clamp(0.47 * sculpture(hit + 0.09 * n, t).x / 0.09 + 0.53 * sculpture(hit + 0.047 * n, t).x / 0.047, 0.0, 1.0);
+        var occlusion: f32 = smoothstep(0.0, 0.13, sculpture(hit + 0.039 * n + 0.21 * lamp,t).x);
+        var mirror: vec3f = reflect(ray, n);
+        var rim: f32 = 1.0 - clamp(dot(n, -ray), 0.0, 1.0);
+        var shine: f32 = ridge(dot(mirror, lamp));
+        var strip: f32 = bell(13.8 * (mirror.x + 0.31 * mirror.y + 0.19 * cos(t)));
+        var specular: f32 = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
+        var diffuse: f32 = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
+        var r: f32 = length(hit.xy);
+        var q: vec2f = rot(hit.xy, -t + 0.371 * hit.z);
+        var leaf: vec2f = fold(rot(q, (0.331 + 0.134 * cos(t)) * result.y), 9.0);
+        var spine: f32 = bell(96.1 * leaf.y);
+        var ribs: f32 = bell(5.11 * sin(39.71 * leaf.x - 31.3 * leaf.y + 2.17 * hit.z));
+        var tip: f32 = smoothstep(0.49, 0.97, leaf.x);
+        var gold: f32 = 0.296 + 0.207 * tip - 0.126 * result.y;
+        var wave: f32 = ridge(cos(14.7 * r - 5.0 * t + 1.39 * hit.z));
+        var polished: vec3f = pigment(gold) * (0.261 + diffuse) * (0.544 + ribs * 0.573);
+        polished += (pigment(gold + 0.121) + vec3f(0.31)) * (specular + 0.671 * rim * rim);
+        var internal: vec3f = pigment(0.281 - 0.21 * tip) * (0.173 + wave + 0.43 * treble) * (spine + 0.82 * ribs);
+        if (result.y > 1.5) {
+            var weave: f32 = bell(5.71 * sin(42.0 * hit.z + 8.0 * angleOf(hit.xy) - 3.0 * t));
+            polished = pigment(0.119) * (0.417 + diffuse) + vec3f(specular);
+            internal = pigment(0.528) * (0.241 + 1.82 * weave + 0.819 * rim);
+        }
+        col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
+    }
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

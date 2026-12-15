@@ -95,12 +95,20 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
     var windowUV: vec2f = p;
 
-    var q: vec2f = rot(vec2f(0.69, 1.0) * p, t) + vec2f(0.21 * sin(t), -0.17 * cos(2.0 * t));
+    var plane: vec2f = rot(vec2f(0.69, 1.0) * p, t) + vec2f(0.21 * sin(t), -0.17 * cos(2.0 * t));
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 12; i++) {
         var k: f32 = f32(i);
-        q = rot(q - vec2f(0.171 + bass * 0.081, 0.0), 0.4 + 0.14 * mid + 0.29 * cos(2.0 * t)) * 1.22;
-        var d: f32 = abs(box(q, vec2f(1.07 + 0.16 * bass, 0.67)) - 0.08) - 0.056;
+        plane = rot(plane - vec2f(0.171 + bass * 0.081, 0.0), 0.4 + 0.14 * mid + 0.29 * cos(2.0 * t)) * 1.22;
+        var tilt: vec2f = vec2f(0.29 * sin(2.0 * t + 1.13 * k),0.22 * cos(t + 1.61 * k));
+        var denom: f32 = max(0.52, 1.0 + dot(plane,tilt) * 0.56);
+        var q: vec2f = plane / denom;
+        var rear: vec2f = q + (plane * 0.51 + tilt) * 0.278 / denom;
+        var extent: vec2f = vec2f(1.07 + 0.16 * bass, 0.67);
+        var rim: f32 = box(q,extent) - 0.08;
+        var deep: f32 = box(rear,extent) - 0.08;
+        var reveal: f32 = max(min(rim,deep),-max(rim,deep)) - 0.056;
+        var d: f32 = abs(rim) - 0.056;
         var s: f32 = q.x - q.y;
         var tint: f32 = k * 0.075 + 0.052 * cos(s);
         var spark: f32 = ridge(cos(5.0 * s - t + k));
@@ -109,14 +117,20 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.008 + 0.007 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * enamel(d, 0.031, tint + 0.1, 3.0 * t + q.y) * 0.89;
-        var side: f32 = max(abs(q.x) / 1.07, abs(q.y) / 0.67);
+        var side: f32 = mix(q.x,q.y,step(abs(q.y) - extent.y,abs(q.x) - extent.x));
+        var dep: f32 = clamp(d / max(0.001,abs(deep - rim)),0.0,1.0);
+        var shell: f32 = 1.0 - smoothstep(-0.002,0.009,reveal);
+        var brass: f32 = bell(23.0 * (dep - 0.47)) + 0.42 * bell(27.0 * (dep - 0.81));
+        var spec: f32 = ridge(cos(11.0 * side + 4.11 * dep - 3.0 * t));
+        var revealLight: vec3f = pigment(tint + 0.12) * (0.063 + 0.34 * spec + 0.63 * brass) * (1.0 - 0.73 * dep);
+        col += weight * shell * revealLight;
         var rail: f32 = ridge(cos(11.0 * side + 2.0 * t - k));
         col += weight * pigment(tint + 0.21) * (0.052 + 0.19 * rail) * bell(6.0 * d);
         var molding: f32 = abs(d + 0.046);
         var bulbs: f32 = length(vec2f(0.17 * cell(side * 6.0), d + 0.038));
         var chase: f32 = 0.25 + 0.75 * ridge(cos(9.0 * side + 4.0 * t - k));
         col += (vec3f(0.32) + pigment(tint + 0.42)) * weight * (3.2 * chase * bell(59.0 * bulbs) + 0.38 * bell(146.0 * molding));
-        weight *= 0.93 * (0.059 + 0.941 * smoothstep(-0.01, 0.116, d));
+        weight *= 0.93 * (0.059 + 0.941 * smoothstep(-0.01, 0.067, reveal));
     }
     col += 0.44 * pigment(0.19) * bell(2.0 * length(p));
 

@@ -4,7 +4,7 @@
     "name": "Chlorophyll",
     "func": "vjChlorophyll",
     "namespace": "user",
-    "description": "An illuminated leaf grows a ribbed skeleton with translucent cells. Mids swing the central vein.",
+    "description": "Dew catches the light on overlapping leaves. Bass broadens the blades and mids turn them together.",
     "starter": true,
     "tags": [
         "audio",

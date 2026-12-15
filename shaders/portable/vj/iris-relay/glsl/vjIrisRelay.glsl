@@ -55,17 +55,26 @@ float ridge(float x) {
     return v2 * v2 * v2;
 }
 
+
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    float r = length(p);
+    float tilt = 0.71 * sin(t);
+    vec2 turn = rot(p, 0.31 * cos(t));
+    float projection = max(0.34, 1.0 + 0.31 * turn.y * sin(tilt));
+    vec2 disk = vec2(turn.x, turn.y / cos(tilt)) / projection;
+    float r = length(disk);
     float ring = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * bass;
-    vec2 rotateUV = rot(p, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + mid);
+    vec2 rotateUV = rot(disk, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + mid);
     float blade = cell(angleOf(rotateUV) * 9.0 / TAU);
-    vec2 q = fold(rotateUV, 9.0);
+    float curl = blade * 1.82;
+    float bevel = sqrt(max(0.0, 1.0 - curl * curl));
+    float rise = 0.174 * bevel * smoothstep(ring, ring + 0.189, r);
+    vec2 q = fold(rotateUV, 9.0) * (1.0 - rise);
     q = mix(p, (q - vec2(0.72 + 0.26 * sin(3.0 * t), 0.21 * cos(2.0 * t))) * 1.14, smoothstep(ring, ring + 0.076, r));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
@@ -87,16 +96,11 @@ void main() {
     col += pigment(0.5 * blade + 0.08) * cover * (0.14 + treble) * catchLight;
     col += pigment(0.53) * bell((boundary - 0.124) * 38.0) * (0.52 + luma);
 
-    float shade = 1.0 - smoothstep(-0.465, -0.147, blade);
-    float swivel = boundary - 0.214 - 0.29 * blade;
-    float pivot = length(vec2(swivel, (blade - 0.19) * max(0.4, r) * 0.698));
-    float seam = abs(blade + 0.41);
-    float shine = ridge(cos(5.0 * r + 2.0 * t + blade));
-    col *= 1.0 - 0.79 * cover * shade;
-    col += pigment(0.14) * cover * bell(63.0 * seam) * (0.13 + 1.23 * shine);
-    col *= 0.079 + 0.921 * smoothstep(0.017, 0.036, pivot);
-    col += (vec3(0.16) + pigment(0.33)) * bell(167.0 * (pivot - 0.034)) * (0.48 + shine);
-    col += vec3(1.12) * bell(289.0 * (pivot - 0.009)) * shine;
+    vec3 n = normalize(vec3(rot(vec2(curl, 0.19 * sin(4.7 * r)),angleOf(disk)), bevel));
+    float shine = ridge(dot(n, normalize(vec3(0.48, 0.71, 0.59 + 0.2 * sin(t)))));
+    float depth = smoothstep(0.0, 0.324, boundary);
+    col *= 1.0 - cover * (0.671 * (1.0 - bevel) + 0.3 * (1.0 - depth));
+    col += cover * (pigment(0.16) + vec3(0.34)) * shine * (0.316 + 0.83 * depth);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);

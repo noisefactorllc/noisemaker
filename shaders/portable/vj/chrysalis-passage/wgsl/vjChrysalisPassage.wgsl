@@ -93,7 +93,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var curl: f32 = 0.46 * sin(2.0 * t - 6.0 * z) + 0.64 * z;
         var breath: f32 = 0.5 + 0.5 * cos(3.0 * t + 10.0 * z);
         var drift: vec2f = vec2f(0.207 * cos(2.0 * t + 5.8 * z), 0.104 * sin(3.0 * t + 7.0 * z));
-        var q: vec2f = rot(eye, curl + 0.29 * mid) * exp(4.37 * z - 1.49) + drift;
+        var view: vec2f = rot(eye, curl + 0.29 * mid);
+        var incline: vec2f = vec2f(0.227 * cos(t - 6.0 * z),0.169 * sin(t + 9.0 * z));
+        var denom: f32 = max(0.46,1.0 + dot(incline,view));
+        var q: vec2f = view * exp(4.37 * z - 1.49) / denom + drift;
         var rise: f32 = q.y + 0.14 * sin(3.2 * q.x + 3.0 * t - 6.0 * z);
         var opening: f32 = 0.43 + 0.29 * breath + 0.106 * bass;
         var r: f32 = length(vec2f(q.x * 0.88, rise / opening));
@@ -107,7 +110,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var silk: f32 = 0.43 + 0.31 * warp + 0.21 * weft;
         var membrane: f32 = bell(4.6 * (skin - 0.052));
         var tint: f32 = 0.089 + 0.103 * sin(light + 2.4 * skin);
-        var shell: vec3f = pigment(tint) * membrane * (0.12 + silk * 0.62 + 0.71 * glint);
+        var across: f32 = clamp((skin - 0.038) * 5.31,-1.0,1.0);
+        var thickness: f32 = sqrt(max(0.0,1.0 - across * across));
+        var radial: vec2f = vec2f(0.77 * q.x,rise / (opening * opening));
+        var norm: vec3f = normalize(vec3f(across * radial / max(0.04,length(radial)) + incline * thickness,thickness + 0.001));
+        var spec: f32 = ridge(dot(norm,vec3f(-0.57,0.489,0.656)));
+        var shell: vec3f = pigment(tint) * membrane * (0.12 + silk * 0.62 + 0.71 * glint) * (0.54 + 0.56 * thickness);
+        shell += (vec3f(0.35) + pigment(tint + 0.134)) * spec * spec * (1.39 + 1.46 * silk) * thickness;
         shell += pigment(-0.179) * (0.31 + 0.66 * ridge(weft)) * membrane;
         shell += enamel(skin, 0.023 + 0.011 * bass, 0.163, light) * (0.39 + 0.41 * silk);
         shell += neon(d + 0.118 + 0.055 * weft, 0.007, 0.31) * (0.15 + 0.83 * glint);

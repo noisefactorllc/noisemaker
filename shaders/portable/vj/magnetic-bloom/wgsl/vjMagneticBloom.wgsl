@@ -65,27 +65,6 @@ fn seedAt(id: vec2f) -> f32 {
     return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-fn densityAt(p: vec2f) -> f32 {
-    var a: vec2f = floor(p);
-    var uv: vec2f = fract(p);
-    var u: vec2f = uv * uv * (vec2f(3.0) - 2.0 * uv);
-    var b: f32 = mix(seedAt(a), seedAt(a + vec2f(1.0, 0.0)), u.x);
-    var c: f32 = mix(seedAt(a + vec2f(0.0, 1.0)), seedAt(a + vec2f(1.0)), u.x);
-    return mix(b, c, u.y);
-}
-
-fn vaporAt(p: vec2f) -> f32 {
-    var q: vec2f = p;
-    var density: f32 = 0.0;
-    var scale: f32 = 0.53;
-    for (var j: i32 = 0; j < 5; j++) {
-        density += scale * densityAt(q);
-        q = vec2f(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2f(17.87, 8.21);
-        scale *= 0.51;
-    }
-    return density;
-}
-
 // Glints remain inside their cells. The two planes share a camera and drift at different depths.
 fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     var q: vec2f = uv * scale;
@@ -108,59 +87,37 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// Individual reed crowns pass the camera faster than the illuminated mist.
-fn bank(uv: vec2f, t: f32, tint: f32) -> vec3f {
-    var sway: f32 = 0.48 * sin(t + 1.24) + 0.22 * sin(2.0 * t);
-    var rays: vec2f = vec2f(uv.x + 0.38 * uv.y + 0.34 * sway, uv.y);
-    var shaft: f32 = vaporAt(rays * vec2f(4.35, 0.52));
-    var light: vec3f = pigment(tint + 0.18 * shaft) * smoothstep(0.12, 0.87, shaft) * (0.32 + 0.37 * uv.y);
-    for (var j: i32 = 0; j < 4; j++) {
-        var z: f32 = f32(j) * 0.33;
-        var x: f32 = uv.x + sway * (0.17 + 0.51 * z * z);
-        var lift: f32 = smoothstep(0.29, 1.92, abs(uv.x + 0.31 * sway));
-        var h: f32 = uv.y + 0.91 - 0.56 * lift + 0.28 * z;
-        var density: f32 = 23.0 - 14.0 * z;
-        var phaseX: f32 = (x + 0.09 * h * sin(3.1 * h + 3.7 * x + 2.0 * t)) * density;
-        var age: f32 = seedAt(vec2f(floor(phaseX), f32(j)));
-        var height: f32 = 0.12 + (0.42 + 0.46 * lift) * age * age;
-        var v: f32 = clamp(h / height, 0.0, 1.0);
-        var u: f32 = abs(fract(phaseX) - 0.5);
-        var blade: f32 = u - 0.049 - (0.093 + 0.31 * age) * sin(3.14 * v);
-        var ribs: f32 = ridge(cos(55.0 * h - 9.0 * u + 1.2 * sin(t + x)));
-        var edge: f32 = max(blade, (h - height) * 2.2);
-        var stem: vec3f = pigment(tint - 0.13 * z) * (0.14 * (1.0 - z) + 0.28 * ribs) * v;
-        stem += pigment(tint + 0.18) * 0.53 * bell(15.0 * edge) * v;
-        light = mix(light, stem, 1.0 - smoothstep(0.01, 0.055, edge));
-        light += (pigment(tint + 0.39) + vec3f(0.12)) * age * age * 1.54 * bell(29.0 * length(vec2f(u, 3.0 * (h - height))));
+// Continuous caustics in world space keep the reflected pattern attached.
+fn cascade(point: vec3f, t: f32) -> f32 {
+    var q: vec3f = point;
+    var f: f32 = 0.0;
+    var a: f32 = 0.58;
+    for (var i: i32 = 0; i < 4; i++) {
+        q = q.yzx * 1.73 + sin(q.zxy + t) * 0.91 + vec3f(0.81, 1.39, 2.62);
+        f += a * dot(sin(q), cos(q.yzx)) * 0.47;
+        a *= 0.56;
     }
-    return max(light, vec3f(0.0));
+    return f;
 }
 
-// Broad foreground flowers sway on fine stems, with a smaller row behind.
-fn lotus(sky: vec3f, uv: vec2f, t: f32, tint: f32, count: f32) -> vec3f {
-    var result: vec3f = sky;
-    for (var k: i32 = 0; k < 2; k++) {
-        var row: f32 = f32(k);
-        var x: f32 = (uv.x + 0.137 * sin(t + row)) * count / (1.0 + row);
-        var seed: f32 = seedAt(vec2f(floor(x), 3.0 + row));
-        var height: f32 = (0.162 + 0.46 * seed) * smoothstep(0.28, 1.57, abs(uv.x)) + 0.044;
-        var y: f32 = uv.y + 0.29 * row - height;
-        var u: f32 = fract(x) - 0.5 - 0.094 * sin(4.3 * y + 5.1 * seed + 2.0 * t);
-        var petal: vec2f = vec2f(u, y * count / (row + 1.0));
-        var r: f32 = length(petal);
-        var theta: f32 = atan2(petal.y, petal.x + 0.000001) + 0.37 * sin(2.0 * t + seed);
-        var wing: f32 = cos(5.0 * theta);
-        var d: f32 = r - 0.174 - 0.089 * wing;
-        var stem: f32 = max(abs(u) - 0.023, y);
-        var lit: f32 = 0.35 + 0.86 * ridge(cos(4.0 * t + 6.3 * seed));
-        var trace: f32 = bell(56.0 * d) + 0.58 * bell(19.0 * (wing - 0.82));
-        var leaf: vec3f = pigment(tint - 0.29) * (0.046 + 0.25 * bell(79.0 * stem));
-        var flower: vec3f = pigment(tint + 0.12 * seed) * (0.094 + lit * (0.67 * trace + 0.48 * wing * wing));
-        result = mix(result, leaf, 1.0 - smoothstep(-0.007, 0.017, stem));
-        result = mix(result, flower, 1.0 - smoothstep(-0.009, 0.018, d));
-        result += (vec3f(0.42) + pigment(tint + 0.136)) * 1.94 * lit * bell(21.0 * r);
+fn pollenCloud(d: vec3f, t: f32, tint: f32) -> vec3f {
+    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var a: f32 = cascade(v, t);
+    var b: f32 = cascade(v * 1.86 + a, -t);
+    var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
+    var light: vec3f = pigment(tint + 0.18 * b) * (0.17 + 0.14 * a + 0.48 * dust);
+    light += pigment(tint + 0.41 + 0.13 * a) * (0.21 + 0.55 * dust) * (0.34 + b * b);
+    for (var i: i32 = 0; i < 3; i++) {
+        var k: f32 = f32(i);
+        var grid: vec2f = d.xy * (31.0 + 46.0 * k) + vec2f(sin(k + t), cos(t - k)) * (1.21 + k * 0.81);
+        var id: vec2f = floor(grid);
+        var seed: f32 = fract(dot(id, vec2f(0.43521, 0.7813)) + 0.076 * k);
+        var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
+        var q: vec2f = fract(grid) - off;
+        var sparkle: f32 = ridge(cos(41.0 * seed - t));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
     }
-    return result;
+    return light;
 }
 
 // Foreshortened ripples interrupt the pillars of light at the waterline.
@@ -227,16 +184,16 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.21) * (0.43 + 0.31 * glow) * light * edge;
     col += pigment(0.064) * 0.48 * light * bell(3.1 * (r - 0.39));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    col = 0.79 * col + 1.04 * bank(windowUV, t, 0.36);
+    col = 0.79 * col + 0.69 * pollenCloud(normalize(vec3f(windowUV, 1.69)), t, 0.384);
     col += pigment(0.25) * 0.67 * bell(2.93 * length(vista + vec2f(0.97, -0.39)));
     col = inlet(col, vista + vec2f(0.0, 0.44), t, 0.57, -0.97);
-    var stalk: f32 = vista.x - drift.x * (1.0 + vista.y) + 0.122 * sin(3.12 * vista.y + t) * vista.y;
-    var stemEdge: f32 = max(abs(stalk) - 0.047, max(vista.y, -0.82 - vista.y));
-    var curl: f32 = abs(stalk) - 0.24;
-    var blade: f32 = abs(vista.y + 0.66 - 0.69 * abs(stalk) + 0.02 * sin(18.0 * stalk + t));
-    var leafEdge: f32 = max(blade + 1.82 * curl * curl - 0.103, abs(curl) - 0.23);
-    var green: vec3f = pigment(0.51) * (0.108 + 0.39 * bell(131.0 * min(leafEdge, stemEdge)) + 0.36 * bell(75.0 * blade));
-    col = mix(col, green, 1.0 - smoothstep(-0.002, 0.003, min(stemEdge, leafEdge)));
+    // Reflect the corolla in the swell directly beneath its centre.
+    var below: f32 = -vista.y - 0.44;
+    var reflected: vec2f = vec2f(vista.x - drift.x, below - 0.27 - 0.37 * drift.y);
+    var chop: f32 = sin(47.0 * below + 3.2 * sin(8.0 * reflected.x + t) - 3.0 * t);
+    var flicker: f32 = ridge(cos(64.0 * below + 2.6 * chop));
+    var caustic: f32 = bell(3.0 * reflected.x + 0.38 * chop) * bell(3.4 * reflected.y);
+    col += pigment(0.137 + 0.084 * chop) * caustic * (0.19 + 0.94 * flicker) * smoothstep(0.02, 0.121, below);
     var haze: vec3f = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -290,7 +247,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col = mix(haze, col * 0.72, coverage);
     }
 
-    col = lotus(col, vista + vec2f(0.0, 0.74), t, 0.17, 4.61);
+
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

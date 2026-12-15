@@ -111,31 +111,41 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
     air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
     air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
     if (sky.y > 0.84) { return air; }
-    for (int j = 0; j < 4; j += 3) {
-        float z = float(j) / 3.0;
-        float x = uv.x + (0.21 + z * z) * path + 18.16 * z;
-        float stepX = 15.0 - z * 10.0;
-        float hill = 0.0;
-        float amp = 0.31 + 0.13 * z;
-        for (int k = 0; k < 5; k++) {
-            hill += amp * abs(2.0 * densityAt(vec2(x, z + 0.57)) - 1.0);
-            x = x * 2.13 + 9.14;
-            amp *= 0.54;
+    // Follow a viewing ray over the basalt bed, retaining the closest grazing hit.
+    float best = 1.0;
+    float travel = 4.0;
+    float prev = 0.24;
+    float lastZ = 0.29;
+    vec2 offset = vec2(0.69 * path, 0.17 * sin(t));
+    for (int k = 0; k < 14; k++) {
+        float depth = 0.41 + 0.083 * float(k) + 0.0151 * float(k * k);
+        vec2 footprint = vec2(uv.x * depth, depth) + offset;
+        float baseRock = densityAt(footprint * vec2(2.21, 1.44));
+        float rough = abs(sin(12.0 * footprint.x + 9.4 * footprint.y + 6.0 * baseRock));
+        float reliefY = (0.69 + spires * 0.36) * baseRock + 0.129 * rough - 0.531;
+        float gap = (sky.y + 0.24) * depth - reliefY - 0.36 * smoothstep(0.5, 1.51, depth) + 0.21;
+        if (gap < best) {
+            best = gap;
+            travel = mix(lastZ, depth, clamp(prev / max(0.0001,prev - gap), 0.0, 1.0));
         }
-        float column = (uv.x + path * (0.21 + z * z)) * stepX;
-        float height = seedAt(vec2(floor(column), 17.0 + float(j)));
-        float y = sky.y + 0.23 * z + 0.09 - hill;
-        float tower = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
-        float cut = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
-        float fade = 0.72 - 0.63 * z;
-        float edge = bell(112.0 * cut);
-        float strata = densityAt(vec2((x * 2.13 + 9.14) * 0.041, y * 87.0));
-        vec3 rock = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
-        rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
-        float lit = smoothstep(0.84, 0.93, seedAt(floor(vec2(column * 12.0, sky.y * 123.0))));
-        rock += glowColor * lit * (0.48 + treble) * smoothstep(0.027, 0.04, y);
-        air = mix(air, rock, 1.0 - smoothstep(-0.004, 0.002, cut));
-        air += glowColor * edge * strata * 0.22;
+        if (gap < -0.005) { break; }
+        lastZ = depth;
+        prev = gap;
+    }
+    if (best < 0.03) {
+        vec2 hit = vec2(uv.x * travel,travel) + offset;
+        vec2 mapUV = hit * vec2(2.21, 1.44);
+        float base = densityAt(mapUV);
+        float slopeX = densityAt(mapUV + vec2(0.047,0.0)) - base;
+        float slopeZ = densityAt(mapUV + vec2(0.0,0.054)) - base;
+        vec3 normal = normalize(vec3(-slopeX,0.02,-0.69 * slopeZ));
+        float lit = max(0.0,dot(normal,vec3(0.75,0.33,0.57)));
+        float strata = densityAt(hit * 11.2 + vec2(travel * 6.0,sky.y * travel * 39.0));
+        float fade = smoothstep(0.47,4.9,travel);
+        vec3 rock = pigment(tint + 0.073) * (0.059 + 0.14 * strata + 0.26 * fade);
+        rock += glowColor * (0.13 + 0.93 * bell(2.3 * ray)) * lit * (strata * 0.65 + 0.19);
+        rock += glowColor * 0.35 * bell(91.0 * best) * strata;
+        air = mix(air,rock,(1.0 - 0.56 * fade) * (1.0 - smoothstep(-0.006,0.005,best)));
     }
     return air;
 }
@@ -147,22 +157,32 @@ vec3 crystalBed(vec3 behind, vec2 uv, float t, float tint, float freq, float siz
     vec3 result = behind;
     for (int k = 0; k < 3; k++) {
         float layer = float(k);
-        float x = (uv.x + 0.092 * sin(t) * (1.0 + layer)) * freq + 3.71 * layer;
+        float depth = 1.18 - layer * 0.245;
+        float eyeX = 0.14 * sin(t);
+        float x = (uv.x * depth + eyeX) * freq + 3.71 * layer;
         float id = floor(x);
         float rnd = seedAt(vec2(id, 9.0 + layer));
         float grade = seedAt(vec2(id, 28.0 + layer));
-        float height = size * (0.34 + 0.72 * rnd) * (0.29 + 0.87 * smoothstep(0.25, 1.38, abs(uv.x)));
-        float v = (uv.y - 0.13 * layer + 0.12 * grade) / max(0.04, height);
-        float u = fract(x) - 0.5 + (grade - 0.5) * 0.42 * clamp(v, 0.0, 1.0);
-        float width = (0.19 + 0.08 * grade) * min(1.0 + 0.32 * v, 1.97 * (1.0 - v));
+        float center = (id + 0.5 - 3.71 * layer) / freq;
+        float height = size * (0.34 + 0.72 * rnd) * (0.29 + 0.87 * smoothstep(0.25, 1.38, abs(center)));
+        float v = (uv.y * depth - 0.044 * layer + 0.12 * grade) / max(0.04, height);
+        float u = fract(x) - 0.5 + (grade - 0.5) * 0.28 * clamp(v, 0.0, 1.0);
+        float width = (0.19 + 0.08 * grade) * min(1.0 + 0.32 * v, 2.34 * (1.0 - v));
         float edge = max(abs(u) - width, -v - 0.14);
-        float seam = u + 0.14 * width - 0.073 * sin(1.7 * layer);
+        float seam = u + width * clamp(0.37 * uv.x - 0.11, -0.79, 0.79);
+        float shoulder = smoothstep(0.55,0.57,v);
+        float inset = max(0.0,width - abs(u));
+        vec3 norm = normalize(vec3(sign(seam) * 0.8 + uv.x * 0.36, shoulder, 0.68));
         float ridgeLine = max(edge, min(abs(seam), abs(v * 0.39 + u * 0.41 - 0.19)) - 0.008);
         float aa = max(0.008, 1.17 * freq / (resolution.y * zoom));
         float front = smoothstep(-aa, aa, seam);
         float inside = 1.0 - smoothstep(-aa, aa, edge);
-        float reflection = ridge(cos(3.41 * x + 4.0 * v + 2.0 * t + 4.36 * rnd));
-        vec3 gem = pigment(tint + 0.18 * rnd - 0.17 * front) * (0.044 + 0.17 * reflection + 0.31 * front * grade);
+        vec3 eye = normalize(vec3(uv.x,uv.y,1.0));
+        vec3 env = reflect(eye,vec3(norm.xy,-norm.z));
+        float reflection = ridge(cos(8.41 * env.x + 4.0 * env.y + 2.0 * t + 4.36 * rnd));
+        float band = bell(7.0 * (env.y - 2.41 * inset + 0.46));
+        vec3 gem = pigment(tint + 0.18 * rnd - 0.17 * front) * (0.044 + 0.41 * reflection + 0.31 * front * grade + 0.36 * band + 0.24 * shoulder);
+        gem += behind * (0.17 + 0.21 * band);
         float rim = bell(edge / aa) + 0.59 * bell(ridgeLine / aa);
         float glints = bell(21.0 * length(vec2(u, v - 1.0)));
         result = mix(result, gem * (1.0 - 0.21 * layer), inside);

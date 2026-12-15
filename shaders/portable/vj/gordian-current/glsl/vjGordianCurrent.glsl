@@ -43,54 +43,6 @@ float seedAt(vec2 id) {
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-// Each sector has a raised tooth, two brass lips and a small recessed lamp.
-vec3 cog(vec3 sky, vec2 uv, float t, float tint, float sides) {
-    vec2 gear = rot(uv, 0.21 * sin(2.0 * t) + t);
-    float r = length(gear);
-    float a = atan(gear.y, gear.x + 0.000001);
-    float u = abs(fract(a * sides / TAU + 0.5) - 0.5);
-    float d = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
-    d = min(d, abs(r - 0.928) - 0.023);
-    float ridgeLine = 0.43 * bell(105.0 * d) + 0.54 * bell(155.0 * (d + 0.026));
-    float lamp = bell(53.0 * length(vec2(0.36 * u, r - 1.042)));
-    float shine = ridge(cos(3.0 * a - 5.0 * t));
-    float key = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
-    vec3 plate = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
-    plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
-    vec3 result = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
-    result += (pigment(tint + 0.092) + vec3(0.34)) * (0.27 + 2.63 * shine) * lamp;
-    result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
-    return result;
-}
-
-// A broken skyline, recessed floors and scattered windows.
-vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float size) {
-    vec3 scene = sky;
-    for (int k = 0; k < 3; k++) {
-        float depth = float(k);
-        float x = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        float id = floor(x);
-        float r = seedAt(vec2(id, depth + 37.0));
-        float q = seedAt(vec2(id, depth + 65.0));
-        float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        float y = view.y + 0.135 * depth + 0.028 * q;
-        float u = fract(x) - 0.5;
-        float edge = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        float tower = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        float shape = min(edge, tower);
-        vec2 cells = vec2(x * 5.0, y * (33.0 - 6.0 * depth));
-        vec2 slot = abs(fract(cells) - vec2(0.5));
-        float windows = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        float sideLit = smoothstep(0.08, 0.113, u);
-        vec3 stone = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        float beacon = bell(73.0 * length(vec2((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
-    }
-    return scene;
-}
-
 // Foreshortened ripples interrupt the pillars of light at the waterline.
 vec3 inlet(vec3 sky, vec2 view, float t, float tint, float lamp) {
     float sea = max(0.0, -view.y);
@@ -109,23 +61,45 @@ vec3 inlet(vec3 sky, vec2 view, float t, float tint, float lamp) {
     return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
 }
 
-// Parallax separates long glowing splinters from the soft lights behind.
-vec3 fragments(vec2 view, float t, float tint) {
-    vec3 result = vec3(0.0);
-    for (int j = 0; j < 2; j++) {
-        float depth = float(j);
-        vec2 v = view * (5.42 - 2.02 * depth) + vec2(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        vec2 id = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
-        float r = seedAt(id);
-        float q = seedAt(id - vec2(3.0, 23.0));
-        vec2 delta = fract(v) - vec2(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        vec2 shard = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        float d = abs(shard.x) + 0.27 * abs(shard.y);
-        float pulse = ridge(cos(3.0 * t + 6.28 * r));
-        float flare = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        float core = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
+vec3 colonnade(vec3 sky, vec2 uv, float t, float tint) {
+    vec3 eye = vec3(0.513 * sin(t), 0.113 * cos(2.0 * t), 0.39 * sin(2.0 * t));
+    vec3 rd = vec3(uv, 1.62);
+    vec2 dir = normalize(rd.xz);
+    float pitch = 0.51;
+    float nearest = 128.0;
+    vec3 result = sky;
+    for (int row = 0; row < 4; row++) {
+        float layer = float(row);
+        float z = 2.51 + 1.39 * layer;
+        float x = eye.x + (z - eye.z) * rd.x / rd.z;
+        float id = floor(x / pitch + 0.39 * layer);
+        for (int j = 0; j < 2; j++) {
+            float index = id + float(j);
+            float seed = seedAt(vec2(index, layer + 13.1));
+            vec2 centre = vec2((index - 0.39 * layer) * pitch, z);
+            vec2 delta = centre - eye.xz;
+            float radius = 0.096 + 0.116 * seed;
+            float proj = dot(delta, dir);
+            float radial = dot(delta, vec2(dir.y,-dir.x));
+            float disc = radius * radius - radial * radial;
+            if (disc <= 0.0) { continue; }
+            float entry = (proj - sqrt(disc)) / length(rd.xz);
+            if (entry >= nearest) { continue; }
+            vec3 pos = eye + entry * rd;
+            vec2 n = (pos.xz - centre) / radius;
+            float a = atan(n.x, -n.y + 0.00001);
+            float light = max(0.0, dot(n, vec2(-0.76, -0.649)));
+            float spec = ridge(cos(a - 0.47 * sin(t + layer) + 0.52));
+            float band = 0.5 + 0.5 * cos(3.19 * pos.y + 2.17 * index - 3.0 * t);
+            float height = (0.071 + seed * seed) * (0.37 + 0.81 * abs(centre.x)) - 0.61;
+            if (pos.y > height) { continue; }
+            float louvers = bell(5.0 * sin(pos.y * 26.1 + 0.31 * a));
+            float panes = 0.5 + 0.5 * cos(6.0 * a);
+            vec3 stone = pigment(tint) * (0.039 + 0.277 * spec + 0.123 * light);
+            stone += (pigment(tint + 0.061) + vec3(0.21)) * panes * louvers * (0.29 + band * 1.44);
+            nearest = entry;
+            result = mix(stone, sky, min(0.79, 0.07 + 0.166 * layer));
+        }
     }
     return result;
 }
@@ -155,9 +129,22 @@ void main() {
     float arc = length(furnace);
     vec3 copper = pigment(0.052) + vec3(0.25, 0.094, 0.024);
     col = 0.21 * col + copper * (0.42 + 0.19 * smog) * bell(2.3 * vista.y);
-    col += copper * (3.08 * (1.0 - smoothstep(0.183, 0.194, arc)) + 1.88 * bell(2.8 * arc));
-    col = district(col, vista + vec2(0.0, 0.34), t, 0.017, 17.0, 0.95);
-    col = cog(col, (vista - 0.51 * drift) * vec2(0.92, 1.16), t, 0.012, 27.0);
+    col += copper * (2.31 * bell(8.71 * arc) + 1.88 * bell(2.8 * arc));
+    col = colonnade(col, vista, t, 0.062);
+    vec2 tilt = rot(vista - 0.51 * drift, 0.267 * sin(t));
+    float bank = 0.65 * cos(t) + 0.19;
+    float plane = 1.0 + 0.331 * tilt.y * sin(bank);
+    vec2 rimUV = vec2(tilt.x, tilt.y / cos(bank)) / max(0.19, plane);
+    float theta = atan(rimUV.y, rimUV.x + 0.000001);
+    float radius = length(rimUV);
+    float bevel = clamp((radius - 1.03) / 0.139, -1.0, 1.0);
+    float face = sqrt(max(0.0, 1.0 - bevel * bevel));
+    float teeth = 0.5 + 0.5 * cos(27.0 * (theta - t) + 1.17 * bevel);
+    vec3 normal = vec3(bevel * rimUV / max(0.01, radius), face);
+    float shine = ridge(dot(normal, normalize(vec3(0.61, 0.31, 0.83))));
+    vec3 metal = copper * (0.031 + 0.16 * teeth + shine * 1.56);
+    metal += pigment(0.1) * bell(56.0 * (teeth - 0.81)) * (0.53 + shine);
+    col = mix(col, metal, smoothstep(0.02, 0.39, face));
     col = inlet(col, vista + vec2(0.0, 0.61), t, 0.047, 0.71);
 
     if (length(p) < 1.52) {
@@ -237,7 +224,6 @@ void main() {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    col += fragments(rot(vista, 2.86), t, 0.058) * (0.16 + 0.63 * smoothstep(0.5, 1.43, length(vista)));
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

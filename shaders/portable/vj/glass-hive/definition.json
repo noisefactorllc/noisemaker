@@ -4,7 +4,7 @@
     "name": "Glass Hive",
     "func": "vjGlassHive",
     "namespace": "user",
-    "description": "Recursive hexagonal windows open through the interior of a second honeycomb.",
+    "description": "A faceted hive turns over a field of repeating hexagons. Mids open the windows between its crystal walls.",
     "starter": true,
     "tags": [
         "audio",

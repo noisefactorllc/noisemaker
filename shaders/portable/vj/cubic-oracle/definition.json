@@ -4,7 +4,7 @@
     "name": "Cubic Oracle",
     "func": "vjCubicOracle",
     "namespace": "user",
-    "description": "A recursive cube cage folds through solid slats and polished gaps.",
+    "description": "A cube pierced by nested square tunnels tumbles above a city. Bass widens the tunnels and mids tilt the cube.",
     "starter": true,
     "tags": [
         "audio",

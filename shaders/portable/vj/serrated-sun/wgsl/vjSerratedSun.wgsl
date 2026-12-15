@@ -95,6 +95,36 @@ fn vaporAt(p: vec2f) -> f32 {
     return density;
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+fn ovalHit(rayDir: vec3f, center: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec4f {
+    var up: vec3f = cross(axis,flank);
+    var o: vec3f = -vec3f(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    var d: vec3f = vec3f(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    var inv: f32 = 1.0/dot(d,d);
+    var closeT: f32 = -dot(o,d)*inv;
+    var foot: vec3f = o+closeT*d;
+    var delta: f32 = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    var nearT: f32 = closeT-sqrt(delta*inv);
+    return vec4f(o+d*nearT,nearT);
+}
+
+fn ovalNormal(localPos: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec3f {
+    var v: vec3f = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+fn glazeSurface(tint: vec3f, n: vec3f, rayDir: vec3f, key: vec3f, grain: f32) -> vec3f {
+    var view: vec3f = reflect(rayDir,n);
+    var rim: f32 = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    var lamp: f32 = ridge(max(dot(view,key),0.0));
+    var panel: f32 = bell(21.0*(view.y+0.29*view.x-0.43));
+    var enamelLight: vec3f = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3f(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3f(1.4*lamp*lamp*lamp+0.181*panel);
+}
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -113,41 +143,53 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var gate: f32 = smoothstep(0.0, 0.126, z) * (1.0 - smoothstep(0.78, 1.0, z));
         var side: f32 = cos(0.5 * TAU * (7.0 * z + advance));
         var swing: f32 = 0.28 * sin(3.0 * t + 6.0 * z);
-        var turn: f32 = side * (t + 0.14 * mid + 0.24 * z) + 0.23 * swing;
-        var q: vec2f = rot(eye, turn) * exp(3.62 * z - 1.41);
+        var turn: f32 = side*(t+0.24*mid+0.24*z)+0.23*swing;
+        var roll: vec2f = rot(eye,turn);
+        var distanceZ: f32 = 2.61*exp(3.62*z-1.41);
+        var rd: vec3f = normalize(vec3f(roll,2.61));
+        var rq: vec2f = rot(rd.yz,swing);
+        var sight: vec3f = vec3f(rd.x,rq);
+        var shift: vec2f = rot(vec2f(0.0,distanceZ),swing);
+        var center: vec3f = vec3f(0.0,shift);
+        var q: vec2f = sight.xy*(center.z/max(0.063,sight.z))-center.xy;
         var ray: f32 = angleOf(q);
-        var spoke: f32 = cell(12.0 * ray / TAU);
-        var v: vec2f = fold(q, 12.0) * vec2f(1.0, (2.0 * step(0.0, spoke) - 1.0) * side);
-        var extension: f32 = 0.047 * cos(4.0 * t - 7.0 * z) + 0.068 * bass;
-        var tip: vec2f = vec2f(0.473 - extension, -0.079);
-        var vane: f32 = segment(v, tip, vec2f(0.919, 0.087));
-        var breadth: f32 = clamp(0.015 + 0.251 * (v.x - tip.x), 0.016, 0.131);
-        var d: f32 = vane - breadth;
-        var hub: f32 = length(v - vec2f(0.873, 0.073));
-        var hoop: f32 = length(v) - 0.946;
-        var glint: f32 = ridge(cos(4.0 * ray - 2.0 * t + 6.0 * z));
-        var rake: f32 = bell(19.0 * (v.y + 0.059 - 0.36 * (v.x - 0.46)));
-        var mask: f32 = 1.0 - smoothstep(-0.004, 0.009, d);
-        var blade: vec3f = pigment(-0.124) * mask * (0.36 + 0.53 * glint);
-        blade += pigment(0.033) * rake * mask * (0.62 + glint);
-        blade += neon(d, 0.007, -0.023) * (0.51 + 0.86 * glint);
-        blade += enamel(hoop, 0.034, -0.107, ray * 3.0 + t) * 0.74;
-        blade += neon(hub - 0.047, 0.007, -0.389) * (0.32 + 0.83 * glint);
-        blade += neon(length(v - tip), 0.015 + 0.011 * treble, 0.053) * (0.37 + 1.62 * glint);
-        var slot: f32 = max(abs(hoop + 0.142) - 0.044, abs(v.y - 0.037) - 0.022);
-        var rakeLight: f32 = cos(81.0 * vane) * mask;
-        blade *= 0.84 + 0.16 * rakeLight;
-        blade += neon(slot, 0.004, -0.406) * (0.31 + 0.69 * glint);
-        var sparks: f32 = bell(24.0 * (v.x - 0.664)) * bell(26.0 * (abs(v.y) - 0.13));
-        blade += (pigment(0.003) + vec3f(0.62)) * sparks * glint;
-        var cutout: f32 = length((v - vec2f(0.782, 0.0)) * vec2f(4.5, 13.0)) - 0.46;
-        var knurl: f32 = ridge(cos(218.0 * v.x + 28.0 * v.y));
-        blade *= 1.0 - mask * (0.24 + 0.63 * (1.0 - smoothstep(-0.093, 0.018, cutout)));
-        blade += mask * pigment(0.062) * (1.89 * bell(32.0 * cutout) + 0.31 * knurl);
-        blade += mask * (pigment(-0.09) + vec3f(0.53)) * bell(120.0 * v.y) * glint;
-        var cover: f32 = 1.0 - smoothstep(0.038, 0.096, min(d, abs(hoop)));
-        col *= 1.0 - 0.94 * cover * gate;
-        col += gate * (1.16 - z) * blade;
+        var az: f32 = floor(12.0*ray/TAU+0.5)*TAU/12.0;
+        var rake: f32 = az+side*(0.24+0.13*sin(3.0*t+7.0*z));
+        var tilt: f32 = 0.42*sin(2.0*t+6.0*z);
+        var axis: vec3f = vec3f(cos(rake)*cos(tilt),sin(rake)*cos(tilt),sin(tilt));
+        var flank: vec3f = vec3f(-sin(rake),cos(rake),0.0);
+        var anchor: vec3f = center+vec3f(0.736*cos(az),0.736*sin(az),0.0);
+        var size: vec3f = vec3f(0.29+0.084*bass,0.097+0.021*mid,0.086);
+        var tooth: vec4f = ovalHit(sight,anchor,axis,flank,size);
+        // A sweeping tip can overhang the neighboring sector.
+        var adjacent: f32 = az+side*(TAU/12.0);
+        var axisB: vec3f = vec3f(rot(axis.xy,side*TAU/12.0),axis.z);
+        var flankB: vec3f = vec3f(rot(flank.xy,side*TAU/12.0),0.0);
+        var anchorB: vec3f = center+vec3f(0.736*cos(adjacent),0.736*sin(adjacent),0.0);
+        var nextHit: vec4f = ovalHit(sight,anchorB,axisB,flankB,size);
+        if (nextHit.w<tooth.w) {
+            tooth = nextHit;
+            axis = axisB;
+            flank = flankB;
+        }
+        var hoopD: f32 = (length(q)-0.946)/0.041;
+        var roundRail: f32 = sqrt(max(0.0,1.0-hoopD*hoopD));
+        var tick: f32 = bell(8.0*sin(36.0*ray));
+        var glint: f32 = ridge(cos(4.0*ray-2.0*t+6.0*z));
+        var rail: vec3f = pigment(-0.116)*(0.31+0.83*roundRail+0.57*tick);
+        rail += vec3f(0.91,0.52,0.16)*bell(9.0*(hoopD-0.42))*(0.52+glint);
+        col = mix(col,rail,gate*smoothstep(0.0,0.42,roundRail));
+        col += gate*neon(hoopD,0.146,-0.09)*0.41;
+        if (tooth.w<90.0) {
+            var n: vec3f = ovalNormal(tooth.xyz,axis,flank,size);
+            var groove: f32 = bell(8.0*sin(21.0*tooth.x+2.31*tooth.z));
+            var slot: f32 = bell(11.0*tooth.y);
+            var tint: vec3f = pigment(-0.096+0.12*tooth.x)*(0.61+0.31*groove);
+            var blade: vec3f = glazeSurface(tint,n,sight,normalize(vec3f(-0.44,0.66,-0.56)),groove);
+            blade += pigment(-0.39)*slot*(0.46+1.68*glint);
+            blade += (vec3f(0.81)+pigment(0.081))*bell(13.0*(tooth.x+0.82))*(1.41+treble);
+            col = mix(col,(1.2-z)*blade,gate);
+        }
         // Keep the same glint on each passing layer when the stack recycles.
         var layerNo: f32 = floor(fract((7.0 * z + advance + 0.25) / 8.0) * 8.0);
         var dustGrid: vec2f = q * 4.7 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
@@ -163,7 +205,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += (pigment(0.014) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
     }
     col += pigment(-0.031) * (0.51 + 0.81 * corona) * bell((r - eclipse) * 18.0);
-    col *= smoothstep(eclipse - 0.009, eclipse + 0.006, r);
+    var depthSun: f32 = sqrt(max(0.0,1.0-r*r/(eclipse*eclipse)));
+    var eclipseSurface: vec3f = pigment(-0.18)*(0.068+0.26*ridge(cos(36.0*depthSun+11.0*eye.y-2.0*t)));
+    col = mix(eclipseSurface,col,smoothstep(eclipse-0.009,eclipse+0.006,r));
     col += neon(r - eclipse, 0.004 + 0.003 * treble, 0.028) * corona;
 
     var solar: vec2f = vec2f(cos(a), sin(a));

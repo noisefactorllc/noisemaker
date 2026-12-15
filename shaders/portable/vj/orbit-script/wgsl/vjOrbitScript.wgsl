@@ -86,53 +86,44 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// A broken skyline, recessed floors and scattered windows.
-fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32) -> vec3f {
-    var scene: vec3f = sky;
-    for (var k: i32 = 0; k < 3; k++) {
-        var depth: f32 = f32(k);
-        var x: f32 = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        var id: f32 = floor(x);
-        var r: f32 = seedAt(vec2f(id, depth + 37.0));
-        var q: f32 = seedAt(vec2f(id, depth + 65.0));
-        var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        var y: f32 = view.y + 0.135 * depth + 0.028 * q;
-        var u: f32 = fract(x) - 0.5;
-        var edge: f32 = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        var tower: f32 = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        var shape: f32 = min(edge, tower);
-        var cells: vec2f = vec2f(x * 5.0, y * (33.0 - 6.0 * depth));
-        var slot: vec2f = abs(fract(cells) - vec2f(0.5));
-        var windows: f32 = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        var sideLit: f32 = smoothstep(0.08, 0.113, u);
-        var stone: vec3f = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        var beacon: f32 = bell(73.0 * length(vec2f((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+// Traverse the city grid in front-to-back order. The first slab hit
+// gives both the visible face and its floor coordinates.
+fn district(sky: vec3f, view: vec2f, t: f32, tint: f32) -> vec3f {
+    var ro: vec3f = vec3f(1.41 * sin(t), 3.61 + 0.13 * cos(t), -1.63 + 0.62 * cos(t));
+    var d: vec3f = normalize(vec3f(view.x, view.y - 0.127, 1.49));
+    var inv: vec3f = vec3f(1.0) / (mix(vec3f(-1.0), vec3f(1.0), step(vec3f(0.0), d)) * max(abs(d), vec3f(0.00001)));
+    var z: f32 = 0.01;
+    for (var i: i32 = 0; i < 32; i++) {
+        var id: vec2f = floor(ro.xz + z * d.xz);
+        var seed: f32 = seedAt(id);
+        var h: f32 = 0.86 + 3.97 * seed;
+        var centre: vec3f = vec3f(id.x + 0.5, h - 3.0, id.y + 0.5);
+        var extent: vec3f = vec3f(0.241 + 0.178 * seed, 3.0, 0.329);
+        var m: vec3f = (centre - ro) * inv;
+        var f: vec3f = extent * abs(inv);
+        var enter: vec3f = m - f;
+        var leave: vec3f = m + f;
+        var start: f32 = max(enter.x, max(enter.y, enter.z));
+        var end: f32 = min(leave.x, min(leave.y, leave.z));
+        if (start < end && start > 0.0 && id.y > 1.0) {
+            var v: vec3f = ro + d * start - centre;
+            var side: f32 = step(enter.z, enter.x);
+            var panel: vec2f = vec2f(mix(v.x, v.z, side), v.y);
+            var shade: f32 = 0.071 + 0.166 * seed + 0.158 * side;
+            var window: vec2f = panel * vec2f(9.0, 5.0);
+            var lit: f32 = seedAt(floor(window) + id * 17.0);
+            var hole: vec2f = abs(fract(window) - vec2f(0.5));
+            var glowLine: f32 = 1.0 - smoothstep(0.217, 0.321, max(hole.x, hole.y));
+            var surface: vec3f = pigment(tint + 0.482 + 0.1 * seed) * shade;
+            surface += pigment(0.059 + 0.519 * lit) * glowLine * lit * lit * 1.51;
+            surface += pigment(0.92) * (0.39 + treble) * bell(31.0 * (v.y - 3.0));
+            return mix(sky, surface, exp(-0.041 * start));
+        }
+        var exits: vec2f = (id + step(vec2f(0.0), d.xz) - ro.xz) * inv.xz;
+        z = min(exits.x, exits.y) + 0.0004;
+        if (z > 29.0 || ro.y + d.y * z > 5.0) { break; }
     }
-    return scene;
-}
-
-// Parallax separates long glowing splinters from the soft lights behind.
-fn fragments(view: vec2f, t: f32, tint: f32) -> vec3f {
-    var result: vec3f = vec3f(0.0);
-    for (var j: i32 = 0; j < 2; j++) {
-        var depth: f32 = f32(j);
-        var v: vec2f = view * (5.42 - 2.02 * depth) + vec2f(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        var id: vec2f = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
-        var r: f32 = seedAt(id);
-        var q: f32 = seedAt(id - vec2f(3.0, 23.0));
-        var delta: vec2f = fract(v) - vec2f(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        var shard: vec2f = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        var d: f32 = abs(shard.x) + 0.27 * abs(shard.y);
-        var pulse: f32 = ridge(cos(3.0 * t + 6.28 * r));
-        var flare: f32 = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        var core: f32 = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3f(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
-    }
-    return result;
+    return sky;
 }
 
 @fragment
@@ -166,7 +157,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var spray: f32 = vaporAt(city * vec2f(1.62, 4.63) + vec2f(cos(t), 0.71 * sin(t)));
     var inkSky: vec3f = pigment(-0.12 + 0.29 * spray) * (0.42 + 0.67 * spray) * bell(city.y);
     inkSky += pigment(0.25) * (1.27 * trace + 0.52 * bell(2.81 * halo));
-    col = district(inkSky, city, t, 0.32, 18.0, 0.73) + col * 0.81;
+    col = district(inkSky, city, t, 0.32) + col * 0.81;
 
     // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
     var aura: f32 = 0.0;
@@ -242,12 +233,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // The halo integrates over arc length, so it remains continuous across joints.
     col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.13 + 0.69 * glow) * aura;
     col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
-
-    var bridge: vec2f = vista + vec2f(0.57 * sin(t), 0.91);
-    var wire: f32 = bridge.y - 0.076 * cos(4.62 * bridge.x);
-    var cable: f32 = bell(124.0 * wire) + 0.51 * bell(127.0 * (wire + 0.046));
-    col += pigment(0.294) * cable * (0.33 + 1.31 * bell(2.34 * (vista.x - tip.x)));
-    col += fragments(rot(2.26 * (p - tip), 0.3), t, 0.13) * 1.79 * bell(2.1 * halo);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

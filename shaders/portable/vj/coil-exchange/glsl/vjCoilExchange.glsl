@@ -119,49 +119,61 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
     air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
     air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
     if (sky.y > 0.84) { return air; }
-    for (int j = 0; j < 4; j += 3) {
-        float z = float(j) / 3.0;
-        float x = uv.x + (0.21 + z * z) * path + 18.16 * z;
-        float stepX = 15.0 - z * 10.0;
-        float hill = 0.0;
-        float amp = 0.31 + 0.13 * z;
-        for (int k = 0; k < 5; k++) {
-            hill += amp * abs(2.0 * densityAt(vec2(x, z + 0.57)) - 1.0);
-            x = x * 2.13 + 9.14;
-            amp *= 0.54;
+    // Follow a viewing ray over the basalt bed, retaining the closest grazing hit.
+    float best = 1.0;
+    float travel = 4.0;
+    float prev = 0.24;
+    float lastZ = 0.29;
+    vec2 offset = vec2(0.69 * path, 0.17 * sin(t));
+    for (int k = 0; k < 14; k++) {
+        float depth = 0.41 + 0.083 * float(k) + 0.0151 * float(k * k);
+        vec2 footprint = vec2(uv.x * depth, depth) + offset;
+        float baseRock = densityAt(footprint * vec2(2.21, 1.44));
+        float rough = abs(sin(12.0 * footprint.x + 9.4 * footprint.y + 6.0 * baseRock));
+        float reliefY = (0.69 + spires * 0.36) * baseRock + 0.129 * rough - 0.531;
+        float gap = (sky.y + 0.24) * depth - reliefY - 0.36 * smoothstep(0.5, 1.51, depth) + 0.21;
+        if (gap < best) {
+            best = gap;
+            travel = mix(lastZ, depth, clamp(prev / max(0.0001,prev - gap), 0.0, 1.0));
         }
-        float column = (uv.x + path * (0.21 + z * z)) * stepX;
-        float height = seedAt(vec2(floor(column), 17.0 + float(j)));
-        float y = sky.y + 0.23 * z + 0.09 - hill;
-        float tower = abs(fract(column + 0.17 * y) - 0.5) - 0.21 * height;
-        float cut = min(y, max(tower / stepX, sky.y - spires * height * height * height + 0.31 * z));
-        float fade = 0.72 - 0.63 * z;
-        float edge = bell(112.0 * cut);
-        float strata = densityAt(vec2((x * 2.13 + 9.14) * 0.041, y * 87.0));
-        vec3 rock = pigment(tint + 0.073) * (fade * 0.54 + 0.21 * strata * strata + 0.019);
-        rock += glowColor * (0.16 + edge * 0.36) * bell(2.3 * ray) * fade;
-        float lit = smoothstep(0.84, 0.93, seedAt(floor(vec2(column * 12.0, sky.y * 123.0))));
-        rock += glowColor * lit * (0.48 + treble) * smoothstep(0.027, 0.04, y);
-        air = mix(air, rock, 1.0 - smoothstep(-0.004, 0.002, cut));
-        air += glowColor * edge * strata * 0.22;
+        if (gap < -0.005) { break; }
+        lastZ = depth;
+        prev = gap;
+    }
+    if (best < 0.03) {
+        vec2 hit = vec2(uv.x * travel,travel) + offset;
+        vec2 mapUV = hit * vec2(2.21, 1.44);
+        float base = densityAt(mapUV);
+        float slopeX = densityAt(mapUV + vec2(0.047,0.0)) - base;
+        float slopeZ = densityAt(mapUV + vec2(0.0,0.054)) - base;
+        vec3 normal = normalize(vec3(-slopeX,0.02,-0.69 * slopeZ));
+        float lit = max(0.0,dot(normal,vec3(0.75,0.33,0.57)));
+        float strata = densityAt(hit * 11.2 + vec2(travel * 6.0,sky.y * travel * 39.0));
+        float fade = smoothstep(0.47,4.9,travel);
+        vec3 rock = pigment(tint + 0.073) * (0.059 + 0.14 * strata + 0.26 * fade);
+        rock += glowColor * (0.13 + 0.93 * bell(2.3 * ray)) * lit * (strata * 0.65 + 0.19);
+        rock += glowColor * 0.35 * bell(91.0 * best) * strata;
+        air = mix(air,rock,(1.0 - 0.56 * fade) * (1.0 - smoothstep(-0.006,0.005,best)));
     }
     return air;
 }
 
-// Stepped transformers are silhouetted against the discharge.
+// A stack of glistening porcelain insulators around the iron core.
 vec3 pylon(vec3 sky, vec2 uv, float t, float tint) {
-    float h = uv.y;
-    float width = 0.044 + 0.084 * smoothstep(0.41, 0.01 + 0.77, 1.0 - h);
     float x = abs(uv.x);
-    float head = max(x - 0.133, abs(h - 0.86) - 0.029);
-    float edge = max(x - width, h - 0.86);
+    float h = uv.y - (0.18 + 0.11 * sin(t)) * sqrt(max(0.0,0.021 - x * x));
     float tooth = cos(53.0 * h);
-    float fin = max(x - width - 0.053 - 0.028 * tooth, abs(h - 0.63) - 0.18);
-    float d = min(min(edge, head), fin);
-    float shine = bell(123.0 * d);
-    vec3 iron = pigment(tint - 0.12) * (0.066 + 0.29 * bell(41.0 * (uv.x + 0.041)));
-    float coil = bell(21.0 * (tooth - 0.24)) * smoothstep(0.43, 0.61, h);
-    iron += pigment(tint + 0.041) * (0.37 * shine + 2.12 * coil);
+    float collar = smoothstep(0.425,0.474,h) * (1.0 - smoothstep(0.795,0.84,h));
+    float width = 0.044 + 0.084 * smoothstep(0.41, 0.78, 1.0 - h) + collar * (0.046 + 0.029 * tooth) + 0.087 * bell(38.0 * (h - 0.86));
+    float d = max(x - width, h - 0.89);
+    float head = length(vec2(x,uv.y - 0.916));
+    float thick = sqrt(max(0.0,width * width - x * x));
+    vec3 norm = normalize(vec3(uv.x, width * collar * 1.61 * sin(53.0 * h),thick + 0.0001));
+    float spec = ridge(dot(norm,vec3(-0.61,0.43,0.665)));
+    vec3 iron = pigment(tint - 0.12) * (0.062 + 0.24 * norm.z + 0.31 * bell(83.0 * d) + 0.143 * collar * tooth);
+    iron += pigment(tint + 0.041) * (2.16 * spec * spec + 1.18 * collar * bell(10.0 * (tooth - 0.24)));
+    iron = mix(iron,pigment(tint) * (0.49 + 1.64 * bell(91.0 * length(uv - vec2(-0.012,0.94)))),1.0 - smoothstep(0.051,0.058,head));
+    d = min(d,head - 0.054);
     float flash = ridge(cos(6.0 * t));
     float spark = length(vec2(x, h - 0.946));
     float light = bell(spark * 8.22) + 3.8 * bell(spark * 34.0);
@@ -254,10 +266,12 @@ void main() {
         col += pigment(-0.13) * (0.09 + 0.32 * corona) * bell(2.0 * (gridUV.y - 0.8));
         col += (pigment(-0.11) + vec3(0.26)) * corona * (2.16 * bell(177.0 * lightning) + 0.77 * bell(14.0 * lightning));
         float wire = gridUV.y - 0.641 - gridUV.x * gridUV.x * 0.259;
-        float rope = min(abs(wire), abs(wire + 0.042));
+        float ropeY = wire + 0.052 * (1.0 - step(-0.026,wire));
+        float rope = abs(ropeY);
+        float spec = sqrt(max(0.0,1.0 - rope * rope * 7311.0));
         float clamps = abs(fract(8.0 * gridUV.x) - 0.5);
         float power = ridge(cos(gridUV.x * 6.31 - 5.0 * t));
-        col = mix(col, pigment(0.458) * (0.062 + 0.27 * power), 1.0 - smoothstep(0.004, 0.011, rope));
+        col = mix(col, pigment(0.458) * (0.062 + 0.17 * spec + (0.72 + power) * bell(476.0 * (ropeY - 0.008 * spec))), 1.0 - smoothstep(0.008, 0.014, rope));
         col += pigment(0.472) * bell(34.0 * length(vec2(0.155 * clamps, wire))) * (0.31 + 1.86 * power);
         col = pylon(col, vec2(abs(gridUV.x) - 1.31, gridUV.y) * 0.76, t, -0.12);
         col = tessellate(col, gridUV, t, 0.39, -drift.x);

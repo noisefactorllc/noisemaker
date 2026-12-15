@@ -95,7 +95,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var hinge: f32 = cos(0.5 * TAU * (7.0 * z + advance));
         var turn: f32 = 0.44 * sin(2.0 * t + 4.0 * z) + (0.63 + 0.6 * mid) * z;
         var stair: vec2f = vec2f(0.33 * sin(3.0 * t - 8.0 * z), 0.19 * cos(2.0 * t + 7.0 * z));
-        var q: vec2f = rot(eye, turn) * exp(4.52 * z - 1.51) - stair;
+        var view: vec2f = rot(eye,turn);
+        var tilt: vec2f = vec2f(0.36 * sin(1.03 + t + z * 5.4),0.17 * cos(2.0 * t - z * 4.8));
+        var denom: f32 = max(0.48,1.0 + dot(tilt,view));
+        var q: vec2f = view * exp(4.52 * z - 1.51) / denom - stair;
+        var rear: vec2f = q + (view + tilt) * 0.246 / denom;
         var rise: f32 = 0.5 + 0.5 * sin(3.0 * t - 12.0 * z);
         var size: vec2f = vec2f(1.02 + 0.118 * hinge, 0.618 + 0.095 * rise + 0.096 * bass);
         var d: f32 = box(q, size) - 0.021;
@@ -105,7 +109,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var band: f32 = 1.0 - smoothstep(0.044, 0.066, abs(d));
         var frame: vec3f = pigment(tint) * band * (0.31 + 0.52 * chase);
         frame += enamel(d + 0.046, 0.014, tint, lit);
-        var trail: f32 = box(q - 0.31 * stair, size) - 0.111;
+        var endD: f32 = box(rear,size) - 0.021;
+        var bound: f32 = max(min(d,endD) - 0.058,-max(d,endD) - 0.058);
+        var depth: f32 = clamp((abs(d) - 0.058) / max(abs(endD - d),0.00001),0.0,1.0);
+        var hit: vec2f = mix(q,rear,depth);
+        var alongRail: f32 = mix(hit.x,hit.y,step(abs(hit.y) - size.y,abs(hit.x) - size.x));
+        var flutes: f32 = bell(14.6 * cell(5.2 * alongRail));
+        var lampRail: f32 = bell(24.0 * (depth - 0.73));
+        var inside: f32 = 1.0 - smoothstep(-0.004,0.006,bound);
+        var reveal: vec3f = pigment(tint + 0.185) * (0.087 + 0.29 * flutes + 0.43 * chase) * (1.0 - depth * 0.73);
+        reveal += pigment(tint - 0.13) * lampRail * (0.89 + 1.61 * chase);
+        frame += reveal * inside * (1.0 - band);
+        var trail: f32 = endD - 0.071;
         frame += neon(trail, 0.009, tint + 0.24) * (0.23 + 0.47 * chase);
         frame += neon(d - 0.04, 0.006, 0.181) * (0.34 + chase);
         var joint: vec2f = rot(abs(q) - size, 0.48 * hinge * sin(3.0 * t + 6.0 * z));
@@ -123,7 +138,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         frame += neon(cut, 0.005, tint - 0.137) * (0.17 + 0.32 * chase);
         var etching: f32 = ridge(cos(62.0 * q.y + 61.0 * q.x));
         frame += pigment(0.237) * etching * 0.35 * band;
-        var mask: f32 = 1.0 - smoothstep(0.063, 0.122, min(abs(d), clasp));
+        var mask: f32 = max(inside,1.0 - smoothstep(0.063, 0.122, min(abs(d), clasp)));
         col *= 1.0 - gate * mask * 0.975;
         col += gate * (1.19 - z) * frame;
         if (z < 0.76) {

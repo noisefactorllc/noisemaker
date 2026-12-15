@@ -98,12 +98,20 @@ void main() {
     vec3 col = vec3(0.0);
     vec2 windowUV = p;
 
-    vec2 q = rot(vec2(0.69, 1.0) * p, t) + vec2(0.21 * sin(t), -0.17 * cos(2.0 * t));
+    vec2 plane = rot(vec2(0.69, 1.0) * p, t) + vec2(0.21 * sin(t), -0.17 * cos(2.0 * t));
     float weight = 1.0;
     for (int i = 0; i < 12; i++) {
         float k = float(i);
-        q = rot(q - vec2(0.171 + bass * 0.081, 0.0), 0.4 + 0.14 * mid + 0.29 * cos(2.0 * t)) * 1.22;
-        float d = abs(box(q, vec2(1.07 + 0.16 * bass, 0.67)) - 0.08) - 0.056;
+        plane = rot(plane - vec2(0.171 + bass * 0.081, 0.0), 0.4 + 0.14 * mid + 0.29 * cos(2.0 * t)) * 1.22;
+        vec2 tilt = vec2(0.29 * sin(2.0 * t + 1.13 * k),0.22 * cos(t + 1.61 * k));
+        float denom = max(0.52, 1.0 + dot(plane,tilt) * 0.56);
+        vec2 q = plane / denom;
+        vec2 rear = q + (plane * 0.51 + tilt) * 0.278 / denom;
+        vec2 extent = vec2(1.07 + 0.16 * bass, 0.67);
+        float rim = box(q,extent) - 0.08;
+        float deep = box(rear,extent) - 0.08;
+        float reveal = max(min(rim,deep),-max(rim,deep)) - 0.056;
+        float d = abs(rim) - 0.056;
         float s = q.x - q.y;
         float tint = k * 0.075 + 0.052 * cos(s);
         float spark = ridge(cos(5.0 * s - t + k));
@@ -112,14 +120,20 @@ void main() {
         col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.008 + 0.007 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * enamel(d, 0.031, tint + 0.1, 3.0 * t + q.y) * 0.89;
-        float side = max(abs(q.x) / 1.07, abs(q.y) / 0.67);
+        float side = mix(q.x,q.y,step(abs(q.y) - extent.y,abs(q.x) - extent.x));
+        float dep = clamp(d / max(0.001,abs(deep - rim)),0.0,1.0);
+        float shell = 1.0 - smoothstep(-0.002,0.009,reveal);
+        float brass = bell(23.0 * (dep - 0.47)) + 0.42 * bell(27.0 * (dep - 0.81));
+        float spec = ridge(cos(11.0 * side + 4.11 * dep - 3.0 * t));
+        vec3 revealLight = pigment(tint + 0.12) * (0.063 + 0.34 * spec + 0.63 * brass) * (1.0 - 0.73 * dep);
+        col += weight * shell * revealLight;
         float rail = ridge(cos(11.0 * side + 2.0 * t - k));
         col += weight * pigment(tint + 0.21) * (0.052 + 0.19 * rail) * bell(6.0 * d);
         float molding = abs(d + 0.046);
         float bulbs = length(vec2(0.17 * cell(side * 6.0), d + 0.038));
         float chase = 0.25 + 0.75 * ridge(cos(9.0 * side + 4.0 * t - k));
         col += (vec3(0.32) + pigment(tint + 0.42)) * weight * (3.2 * chase * bell(59.0 * bulbs) + 0.38 * bell(146.0 * molding));
-        weight *= 0.93 * (0.059 + 0.941 * smoothstep(-0.01, 0.116, d));
+        weight *= 0.93 * (0.059 + 0.941 * smoothstep(-0.01, 0.067, reveal));
     }
     col += 0.44 * pigment(0.19) * bell(2.0 * length(p));
 

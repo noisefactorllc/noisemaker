@@ -116,54 +116,45 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
 }
 
-// Layered glass cells, each with a nucleus and a thin reflected membrane.
-vec3 vesicles(vec3 sky, vec2 uv, float t, float tint) {
+vec3 colonnade(vec3 sky, vec2 uv, float t, float tint) {
+    vec3 eye = vec3(0.96 * cos(t), 0.113 * cos(2.0 * t), 0.39 * sin(2.0 * t));
+    vec3 rd = vec3(uv, 1.62);
+    vec2 dir = normalize(rd.xz);
+    float pitch = 1.71;
+    float nearest = 128.0;
     vec3 result = sky;
-    for (int j = 0; j < 3; j++) {
-        float z = float(j);
-        vec2 grid = uv * (4.1 - 1.18 * z) + vec2(0.43 * sin(t + z), -(3.0 - z) * t / TAU);
-        vec2 id = vec2(floor(grid.x), floor(fract(grid.y / (3.0 - z)) * (3.0 - z) + 0.0001));
-        float angle = TAU * seedAt(id + vec2(z, 4.0));
-        float growth = seedAt(id + vec2(z, 13.0));
-        vec2 drift = vec2(cos(t + angle), sin(2.0 * t + angle));
-        vec2 local = fract(grid) - vec2(0.5) + 0.127 * drift;
-        float radius = 0.067 + 0.26 * growth * growth;
-        float r = length(local) / radius;
-        float body = sqrt(max(0.0, 1.0 - r * r));
-        float edge = bell((r - 0.92) * 13.0);
-        float fleck = bell(5.4 * length(local / radius - vec2(0.31, 0.47)));
-        float core = bell(6.7 * length(local / radius - 0.38 * drift));
-        float spin = ridge(cos(angle + 2.0 * t));
-        float transmission = 1.0 - 0.66 * body;
-        vec3 bead = pigment(tint + 0.16 * growth) * (0.43 * edge + 1.87 * core) * (0.23 + spin);
-        bead += vec3(0.54 * fleck + 0.23 * edge * fleck);
-        result = mix(result, transmission * result + bead, smoothstep(0.26, 0.69, growth) * (1.0 - smoothstep(1.0, 1.107, r)));
+    for (int row = 0; row < 4; row++) {
+        float layer = float(row);
+        float z = 2.51 + 1.39 * layer;
+        float x = eye.x + (z - eye.z) * rd.x / rd.z;
+        float id = floor(x / pitch + 0.39 * layer);
+        for (int j = 0; j < 2; j++) {
+            float index = id + float(j);
+            float seed = seedAt(vec2(index, layer + 13.1));
+            vec2 centre = vec2((index - 0.39 * layer) * pitch, z);
+            vec2 delta = centre - eye.xz;
+            float radius = 0.23 + 0.146 * seed;
+            float proj = dot(delta, dir);
+            float radial = dot(delta, vec2(dir.y,-dir.x));
+            float disc = radius * radius - radial * radial;
+            if (disc <= 0.0) { continue; }
+            float entry = (proj - sqrt(disc)) / length(rd.xz);
+            if (entry >= nearest) { continue; }
+            vec3 pos = eye + entry * rd;
+            vec2 n = (pos.xz - centre) / radius;
+            float a = atan(n.x, -n.y + 0.00001);
+            float light = max(0.0, dot(n, vec2(-0.76, -0.649)));
+            float spec = ridge(cos(a - 0.47 * sin(t + layer) + 0.52));
+            float band = 0.5 + 0.5 * cos(3.19 * pos.y + 2.17 * index - 3.0 * t);
+            float coral = vaporAt(vec2(3.1 * a, 2.7 * pos.y + 0.69 * sin(3.0 * a + t)));
+            float scale = bell(29.0 * (coral - 0.517));
+            vec3 stone = pigment(tint + 0.269 * coral) * (0.031 + 0.23 * light * coral);
+            stone += pigment(0.193) * (0.063 + 0.587 * spec) * (0.319 + scale) * band;
+            nearest = entry;
+            result = mix(stone, sky, min(0.79, 0.07 + 0.166 * layer));
+        }
     }
     return result;
-}
-
-// Repeated stone bays, lit keystones and the narrow windows above the arches.
-vec3 arcade(vec3 sky, vec2 uv, float t, float tint, float density) {
-    float x = uv.x * density;
-    float u = abs(fract(x) - 0.5);
-    float y = uv.y * density;
-    float key = seedAt(vec2(floor(x), 37.0));
-    float vault = length(vec2(u, max(0.0, y - 0.49))) - 0.381;
-    float door = min(vault, y + 0.083);
-    float cap = 0.98 + 0.091 * (1.0 - smoothstep(0.21, 0.46, u)) + 0.052 * key;
-    float top = max(y - cap, -door);
-    float base = top;
-    float angle = atan(y - 0.49, u + 0.000001);
-    float rib = bell(7.0 * sin(13.0 * angle)) * smoothstep(0.48, 0.61, y);
-    float pillar = bell(69.0 * (u - 0.421)) + 0.67 * bell(121.0 * (u - 0.481));
-    float lamp = bell(23.0 * length(vec2(u, y - 0.942)));
-    float light = 0.18 + 0.85 * ridge(cos(2.0 * t + 6.3 * key));
-    float edge = bell(92.0 * vault) + bell(79.0 * (vault - 0.071));
-    vec3 brick = pigment(tint - 0.122 + 0.09 * key) * (0.057 + 0.17 * rib + 0.26 * pillar);
-    float mask = 1.0 - smoothstep(-0.005, 0.005, base);
-    vec3 col = mix(sky, brick + sky * 0.07, mask);
-    col += pigment(tint) * (light * edge * 0.72 + 0.35 * pillar) * smoothstep(-0.09, 0.03, y) * (1.0 - smoothstep(1.01, 1.04, y));
-    return col + (pigment(tint + 0.12) + vec3(0.36)) * (3.2 * light * lamp + 0.32 * bell(79.0 * (y - cap)));
 }
 
 void main() {
@@ -213,8 +204,8 @@ void main() {
     float shaftLight = smoothstep(-1.22, 1.52, vista.y);
     vec3 grotto = pigment(0.468) * (0.11 + 2.6 * beams * beams * shaftLight);
     grotto += pigment(0.347) * 0.38 * bell(2.4 * (vista.y + 0.41));
-    grotto = arcade(grotto, vista * vec2(0.73, 0.512) + vec2(0.073 * cos(t), 0.369), t, 0.48, 1.038);
-    col = vesicles(grotto, vista * 0.83, t, 0.091) + col * 0.41;
+    grotto = colonnade(grotto, rot(vista, 0.316 * cos(t)), t, 0.37);
+    col = grotto + col * 0.41;
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -267,16 +258,6 @@ void main() {
         col = mix(haze, col * 0.72, coverage);
     }
 
-    float reefLine = vista.y + 0.83 + 0.087 * sin(2.83 * vista.x + t) + 0.107 * sin(7.45 * vista.x - t);
-    float kelp = 0.061 * sin(6.2 * vista.y + t + 4.7 * vista.x);
-    float algae = vaporAt(vec2(30.0 * vista.x + 22.0 * kelp, 3.3 * vista.y));
-    float tips = reefLine - 0.51 * (algae - 0.43);
-    float spray = densityAt(vec2(85.0 * vista.x, 42.0 * tips));
-    float tendril = abs(fract(24.0 * (vista.x + kelp)) - 0.5);
-    float veins = bell(29.0 * tendril) * smoothstep(0.19, 0.74, spray);
-    vec3 coral = pigment(0.287 + 0.29 * spray) * (0.042 + 0.37 * algae * algae + 0.93 * veins);
-    col = mix(coral, col, smoothstep(-0.034, 0.007, tips));
-    col += pigment(0.166) * (0.19 + 1.11 * veins) * bell(71.0 * tips);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

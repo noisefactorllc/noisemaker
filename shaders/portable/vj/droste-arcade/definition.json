@@ -4,7 +4,7 @@
     "name": "Droste Arcade",
     "func": "vjDrosteArcade",
     "namespace": "user",
-    "description": "A spiral gallery winds through nested rectangular doorways. Mids skew the stairs and bass spreads the jambs.",
+    "description": "A spiral gallery winds through nested rectangular doorways. Mids turn each doorway and bass spreads the jambs.",
     "starter": true,
     "tags": [
         "audio",

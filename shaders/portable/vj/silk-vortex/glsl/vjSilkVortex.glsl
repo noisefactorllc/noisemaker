@@ -49,6 +49,36 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+vec4 ovalHit(vec3 rayDir, vec3 center, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 up = cross(axis,flank);
+    vec3 o = -vec3(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    vec3 d = vec3(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    float inv = 1.0/dot(d,d);
+    float closeT = -dot(o,d)*inv;
+    vec3 foot = o+closeT*d;
+    float delta = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4(0.0,0.0,0.0,99.0);
+    }
+    float nearT = closeT-sqrt(delta*inv);
+    return vec4(o+d*nearT,nearT);
+}
+
+vec3 ovalNormal(vec3 localPos, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 v = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+vec3 glazeSurface(vec3 tint, vec3 n, vec3 rayDir, vec3 key, float grain) {
+    vec3 view = reflect(rayDir,n);
+    float rim = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    float lamp = ridge(max(dot(view,key),0.0));
+    float panel = bell(21.0*(view.y+0.29*view.x-0.43));
+    vec3 enamelLight = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3(1.4*lamp*lamp*lamp+0.181*panel);
+}
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -89,39 +119,53 @@ void main() {
         col += neon(d - 0.143 - 0.041 * ripple, 0.007, -0.338) * (0.16 + 0.41 * sheen);
     }
 
-    // Twin koi rise through the countercurrents. The curling cloth carries their wakes.
+    // The two swimmers bank through the cloth, turning the dorsal line away from the lens.
+    vec3 rd = normalize(vec3(eye,3.19));
+    vec3 key = normalize(vec3(-0.59,0.61,-0.57));
+    float nearest = 90.0;
     for (int j = 0; j < 2; j++) {
-        float side = 1.0 - 2.0 * float(j);
-        vec2 fish = rot(eye - side * pole, -t - 1.37 + 0.187 * sin(3.0 * t)) * side;
-        float lengthwise = fish.x;
-        float curve = fish.y + 0.24 * lengthwise * sin(5.11 * lengthwise + 4.0 * t) + 0.39 * lengthwise * lengthwise;
-        float u = (lengthwise - 0.059) * 2.74;
-        float breadth = 0.112 + 0.047 * clamp(u, -1.0, 1.0);
-        float y = curve / breadth;
-        float body = (length(vec2(u, y)) - 1.0) * breadth;
-        float twin = abs(curve) + 0.59 * (lengthwise + 0.297);
-        float tail = length(vec2((lengthwise + 0.371) * 0.411, twin)) - 0.066;
-        float fin = length(vec2((lengthwise - 0.03) * 0.345, abs(curve) + 0.41 * lengthwise - 0.149)) - 0.041;
-        float web = min(fin, tail);
-        float ray = ridge(cos(78.0 * twin - 31.0 * lengthwise));
-        float tint = 0.092 + 0.128 * side;
-        col = mix(col, 0.41 * col + pigment(tint) * (0.26 + 0.72 * ray), 1.0 - smoothstep(-0.007, 0.004, web));
-        col += neon(web, 0.003, tint) * 0.17;
-        float scale = pulse(114.0 * lengthwise + 1.16 * cos(19.0 * y));
-        float silver = smoothstep(-0.27, 0.26, sin(19.7 * lengthwise + 0.53 * y + 0.62 * sin(22.0 * lengthwise - 3.16 * y)) + 0.46 * sin(3.0 * y));
-        vec3 carp = mix(pigment(tint), vec3(0.75, 0.54, 0.467), silver);
-        carp *= (0.146 + 0.68 * bell(1.37 * y)) * (0.81 + 0.17 * scale);
-        float dorsal = bell(9.7 * (y - 0.04 * sin(7.0 * lengthwise + 2.0 * t)));
-        float caustic = ridge(cos(23.0 * lengthwise + 0.693 * y + 2.0 * t));
-        carp += (pigment(0.183) + vec3(0.36)) * dorsal * (0.21 + 0.51 * caustic);
-        float wake = bell(28.0 * (body - 0.056)) * (1.0 - smoothstep(-0.13, 0.23, lengthwise));
-        col += pigment(-0.152) * wake * (0.17 + 0.28 * caustic);
-        float pupil = length(vec2(lengthwise - 0.296, abs(curve) - 0.061));
-        carp *= smoothstep(0.009, 0.026, pupil);
-        col *= 0.41 + 0.59 * smoothstep(0.0, 0.051, body);
-        col = mix(carp, col, smoothstep(-0.004, 0.005, body));
-        col += neon(body, 0.002, tint + 0.119) * 0.147;
-        col += vec3(0.83 * bell(163.0 * pupil));
+        float side = 1.0-2.0*float(j);
+        float beat = 4.0*t+side;
+        vec3 pos = vec3(pole*side,3.18+0.52*side*cos(t));
+        vec3 axis = side*normalize(vec3(-0.65*sin(t),0.51*cos(t),-0.46*sin(t)));
+        vec3 base = normalize(cross(vec3(0.0,0.0,1.0),axis));
+        float roll = 0.61*sin(3.0*t+side)+0.24*mid;
+        vec3 across = base*cos(roll)+cross(axis,base)*sin(roll);
+        vec3 dorsal = -cross(axis,across);
+        float tint = 0.092+0.128*side;
+        vec3 radii = vec3(0.347,0.145+0.016*bass,0.161);
+        vec4 body = ovalHit(rd,pos,axis,across,radii);
+        if (body.w<nearest) {
+            nearest = body.w;
+            vec3 n = ovalNormal(body.xyz,axis,across,radii);
+            float a = atan(body.y,-body.z+0.00001);
+            float scales = ridge(cos(49.0*body.x+1.89*cos(12.0*a)));
+            float cloud = sin(7.31*body.x+sin(a*3.0))+0.37*sin(19.0*body.x+2.0*a);
+            vec3 skin = mix(pigment(tint),vec3(0.96,0.74,0.57),smoothstep(-0.18,0.25,cloud));
+            col = glazeSurface(skin*(0.44+0.23*scales),n,rd,key,scales);
+            col += pigment(0.176)*bell(a*12.0)*(0.31+treble);
+        }
+        for (int k = 0; k < 2; k++) {
+            float signFin = float(k)*2.0-1.0;
+            float swish = 0.47*sin(beat)+0.159*sin(7.0*t);
+            vec3 heel = pos-0.295*axis;
+            vec3 finAxis = normalize(-axis+across*(swish+0.43*signFin));
+            vec3 rib = normalize(cross(dorsal,finAxis));
+            vec3 finSize = vec3(0.157,0.055,0.035);
+            vec4 fin = ovalHit(rd,heel+finAxis*0.126,finAxis,rib,finSize);
+            if (fin.w<nearest) {
+                nearest = fin.w;
+                vec3 n = ovalNormal(fin.xyz,finAxis,rib,finSize);
+                float vein = ridge(cos(18.7*fin.y+1.7*fin.x));
+                col = glazeSurface(pigment(tint)*(0.43+vein),n,rd,key,vein);
+            }
+            vec3 lens = pos+0.238*axis+0.08*across*signFin+0.073*dorsal;
+            vec4 pearl = ovalHit(rd,lens,axis,across,vec3(0.031));
+            if (pearl.w<nearest) {
+                nearest = pearl.w;
+                col = vec3(0.034,0.017,0.053)+vec3(0.82)*bell(length(pearl.xy-vec2(-0.18,0.31))*6.4);
+            }
+        }
     }
 
     // Flecks in the foreground drift at a different speed from the surface.

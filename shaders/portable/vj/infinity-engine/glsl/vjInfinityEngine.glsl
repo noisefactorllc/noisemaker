@@ -104,6 +104,8 @@ float vaporAt(vec2 p) {
     return density;
 }
 
+
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -120,8 +122,15 @@ void main() {
         float z = (5.0 - float(i) + fract(-7.0 * t / TAU)) / 6.0;
         float gate = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
         float u = TAU * z;
-        vec2 q = p * exp(4.3 * z - 1.7);
+        float bank = 0.79 * sin(u + t) + 0.218 * cos(2.0 * t);
+        vec2 axis = vec2(cos(u + 2.0 * t), sin(u + 2.0 * t));
+        float lateral = dot(p, axis);
+        float projection = 1.0 + 0.31 * lateral * sin(bank);
+        float depth = exp(4.3 * z - 1.7) / max(projection, 0.28);
+        vec2 hit = p * depth;
+        vec2 q = hit + axis * dot(hit, axis) * (1.0 / cos(bank) - 1.0);
         q = rot(q, 0.89 * sin(2.0 * t - u) + 0.34 * mid * sin(2.0 * u));
+        gate *= smoothstep(0.28, 0.53, projection);
         q.y *= 1.42;
         float d = length(vec2(q.x * q.x - q.y * q.y - 0.56 - 0.22 * sin(u + 3.0 * t), 2.0 * q.x * q.y)) - 0.648 - 0.052 * cos(u + t);
         d /= max(0.64, 2.0 * length(q));
@@ -143,6 +152,13 @@ void main() {
         glass += (pigment(0.23) + vec3(0.23)) * bell(73.0 * (belt - 0.047)) * (0.19 + chase) * teeth;
         glass += pigment(0.273) * bell(89.0 * stanchion) * (0.45 + 0.96 * chase);
         glass += pigment(-0.057) * bell(86.0 * flange) * (0.52 + teeth);
+        float tube = clamp(d / (0.119 + 0.029 * bass), -1.0, 1.0);
+        float side = sqrt(max(0.0, 1.0 - tube * tube));
+        vec3 n = normalize(vec3(normalize(q + vec2(0.000001)) * tube, side));
+        vec3 lamp = normalize(vec3(rot(vec2(0.38,0.86), t + bank), 0.43));
+        float shine = ridge(dot(n, lamp)) * side;
+        float occlusion = 1.0 - smoothstep(0.0, 0.144, abs(d + 0.13));
+        glass = glass * (1.0 - 0.46 * occlusion) + (pigment(z + 0.17) + vec3(0.33)) * (shine + 0.194 * side * side);
         float housing = 1.0 - smoothstep(0.095, 0.13, abs(d));
         col *= 1.0 - 0.94 * max(housing, 1.0 - smoothstep(0.0, 0.02, min(stanchion, flange))) * gate;
         col += gate * (1.18 - 1.04 * z) * glass;

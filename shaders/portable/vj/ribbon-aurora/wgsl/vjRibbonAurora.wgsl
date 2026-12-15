@@ -10,22 +10,14 @@
 
 const TAU: f32 = 6.28318530718;
 
-fn rot(v: vec2f, a: f32) -> vec2f {
-    return cos(a) * v + sin(a) * vec2f(-v.y, v.x);
-}
-
 fn bell(x: f32) -> f32 {
     return 1.0 / (1.0 + x * x);
 }
 
-fn pulse(t: f32) -> f32 {
-    return 0.5 + 0.5 * cos(t);
-}
-
-fn ridge(x: f32) -> f32 {
-    var v: f32 = max(0.0, x);
-    var v2: f32 = v * v;
-    return v2 * v2 * v2;
+fn crest(x: f32) -> f32 {
+    var u: f32 = clamp(x, 0.0, 1.0);
+    var q: f32 = u * u * u;
+    return q * q;
 }
 
 fn pigment(tint: f32) -> vec3f {
@@ -33,174 +25,104 @@ fn pigment(tint: f32) -> vec3f {
     return dye * dye + vec3f(0.016, 0.008, 0.028);
 }
 
-// Pixel footprint controls the core. The wider optical halo stays in field units.
-fn neon(d: f32, width: f32, tint: f32, footprint: f32) -> vec3f {
-    var span: f32 = max(width, 0.55 * footprint);
-    var core: f32 = bell(d / span) * (width / span);
-    var halo: f32 = bell(d / (span + 4.0 * width)) * (width / span);
-    return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
+// Continuous caustics in world space keep the reflected pattern attached.
+fn cascade(point: vec3f, t: f32) -> f32 {
+    var q: vec3f = point;
+    var f: f32 = 0.0;
+    var a: f32 = 0.58;
+    for (var i: i32 = 0; i < 4; i++) {
+        q = q.yzx * 1.73 + sin(q.zxy + t) * 0.91 + vec3f(0.81, 1.39, 2.62);
+        f += a * dot(sin(q), cos(q.yzx)) * 0.47;
+        a *= 0.56;
+    }
+    return f;
 }
 
-// Smooth lattice field. Integer corner products stay inside exact f32 range.
-fn grit(p: vec2f) -> f32 {
-    var base: vec2f = floor(p);
-    var f: vec2f = fract(p);
-    f = f * f * (vec2f(3.0) - 2.0 * f);
-    var u: vec4f = vec4f(base.x) + vec4f(0.0, 1.0, 0.0, 1.0);
-    var v: vec4f = vec4f(base.y) + vec4f(0.0, 0.0, 1.0, 1.0);
-    u -= 251.0 * floor(u / 251.0);
-    v -= 241.0 * floor(v / 241.0);
-    var z: vec4f = (u + vec4f(57.0)) * (v + vec4f(83.0)) + u * u + v * v;
-    z -= 257.0 * floor(z / 257.0);
-    z = fract(z * z / 263.0);
-    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
+    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var a: f32 = cascade(v, t);
+    var b: f32 = cascade(v * 1.86 + a, -t);
+    var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
+    var light: vec3f = pigment(tint + 0.18 * b) * (0.17 + 0.14 * a + 0.48 * dust);
+    light += pigment(tint + 0.41 + 0.13 * a) * (0.21 + 0.55 * dust) * (0.34 + b * b);
+    for (var i: i32 = 0; i < 3; i++) {
+        var k: f32 = f32(i);
+        var grid: vec2f = d.xy * (31.0 + 46.0 * k) + vec2f(sin(k + t), cos(t - k)) * (1.21 + k * 0.81);
+        var id: vec2f = floor(grid);
+        var seed: f32 = fract(dot(id, vec2f(0.43521, 0.7813)) + 0.076 * k);
+        var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
+        var q: vec2f = fract(grid) - off;
+        var sparkle: f32 = crest(cos(41.0 * seed - t));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+    }
+    return light;
 }
 
-fn relief(p: vec2f) -> f32 {
-    var q: vec2f = vec2f(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
-    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+fn terrain(v: vec2f, t: f32) -> f32 {
+    var q: vec2f = v;
+    var h: f32 = 0.0;
+    var s: f32 = 0.52;
+    for (var i: i32 = 0; i < 5; i++) {
+        var x: f32 = sin(q.x) * cos(q.y) + 0.39 * sin(1.86 * q.y + sin(q.x * 0.74));
+        h += s * (1.0 - abs(x));
+        q = vec2f(1.38 * q.x + 1.12 * q.y, -1.12 * q.x + 1.38 * q.y) + vec2f(10.64, 2.74);
+        s *= 0.499;
+    }
+    var bank: f32 = smoothstep(0.12, 3.49, abs(v.x - 0.86 * sin(v.y * 0.61 + 0.43 * sin(t))));
+    return 0.11 * h + (2.84 + 0.48 * bass) * h * h * bank - 0.17;
 }
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var col: vec3f = vec3f(0.0);
-    var pixelY: f32 = 2.0 / (resolution.y * zoom);
-    var moon: vec2f = p - vec2f(0.25 * sin(t), 0.32 + 0.09 * cos(t));
-    var r: f32 = length(moon);
-    col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    if (p.y > -0.641) {
-        var stars: vec2f = rot(p, 0.12 * sin(t)) * 13.0;
-        var center: vec2f = floor(stars);
-        var seed: vec2f = fract(center * vec2f(0.1317, 0.0931));
-        seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
-        var flicker: f32 = 19.0 * fract((seed.x + seed.y) * seed.y);
-        var star: f32 = length(fract(stars) - vec2f(0.5) - 0.36 * sin(vec2f(flicker, 3.1 * flicker)));
-        col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    var ro: vec3f = vec3f(0.74 * sin(t), 0.84 + 0.113 * cos(t), -3.2 + 1.41 * cos(t));
+    var rd: vec3f = normalize(vec3f(p.x, p.y - 0.117, 1.39));
+    var sun: vec3f = normalize(vec3f(0.39 * cos(t), 0.237 + 0.11 * sin(t), 1.0));
+    var halo: f32 = length(rd - sun);
+    var col: vec3f = drift(rd, t, 0.61) * 0.41;
+    // Trace the folds of a luminous curtain through the sky above the valley.
+    for (var j: i32 = 0; j < 24; j++) {
+        var k: f32 = 1.38 + 0.4 * f32(j);
+        var pos: vec3f = ro + rd * k;
+        var path: f32 = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * mid);
+        var height: f32 = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t);
+        var streak: f32 = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t);
+        var veil: f32 = bell(2.27 * path) * smoothstep(-0.24, 0.113, height) * exp(-max(height, 0.0) * 0.67);
+        col += (pigment(0.071 + height * 0.113) + vec3f(0.047)) * veil * (0.51 + streak * (0.531 + treble));
     }
-    // Wind shears the high cirrus across a slower band of luminous haze.
-    var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
-    var stratus: vec2f = vec2f(5.1 * windPos.x + 0.37 * windPos.y, 4.4 * windPos.y + 0.33 * sin(4.3 * windPos.x + t));
-    var vapour: f32 = relief(stratus + vec2f(0.37 * sin(t), 0.33 * cos(t)));
-    var wisps: f32 = relief(stratus * vec2f(3.76, 3.18) + vec2f(vapour, 3.9 * vapour));
-    var billows: f32 = 0.72 * vapour + 0.28 * wisps;
-    var threadLight: f32 = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
-    var lightReach: f32 = bell(length(moon) * 1.34);
-    var thinAir: f32 = bell(2.29 * (windPos.y - 0.186));
-    var coldSky: vec3f = mix(pigment(0.315), vec3f(0.96, 0.94, 0.93), 0.096);
-    var sunlit: vec3f = mix(pigment(0.128), vec3f(1.0, 0.94, 0.84), 0.13);
-    col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
-    col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
-
-    // A thin lunar crescent is dimly visible through the upper veil.
-    var lunar: vec2f = p - vec2f(-0.86 + 0.29 * sin(t), 0.64 + 0.087 * cos(t));
-    if (p.y > -0.641) {
-        var crescent: f32 = max(length(lunar) - 0.153, 0.161 - length(lunar - vec2f(0.066, 0.016)));
-        col *= 0.42 + 0.39 * vapour;
-        col += vec3f(1.23, 1.57, 1.66) * (1.0 - smoothstep(-0.006, 0.007, crescent));
-        col += coldSky * 0.71 * bell(7.93 * length(lunar));
+    var z: f32 = 0.12;
+    var err: f32 = 1.0;
+    var previous: f32 = z;
+    // The height field cannot rise above the crest. Clip sky rays first.
+    for (var i: i32 = 0; i < 69; i++) {
+        var pos: vec3f = ro + z * rd;
+        if (z > 32.0 || pos.y > 3.69) { break; }
+        err = pos.y - terrain(pos.xz, t);
+        if (err < 0.0) { break; }
+        previous = z;
+        z += max(0.051 + 0.013 * z, 0.39 * err);
     }
-    // Curtains slide at different rates. Capillary rays lean with the folds.
-    for (var i: i32 = 0; i < 4; i++) {
-        var k: f32 = f32(i);
-        var drift: f32 = 3.1 * p.x + 1.85 * k - (1.0 + k) * t;
-        var arc: f32 = 0.141 * p.x * p.x + 0.134 * sin(3.3 * p.x + t);
-        var x: f32 = p.x + 0.14 * p.y * sin(drift) + 0.072 * sin(2.0 * drift - t);
-        var billow: f32 = sin(drift + x) + 0.38 * cos(7.64 * x + k - 3.0 * t);
-        var front: f32 = p.y - 0.024 - arc - 0.068 * k - (0.174 + 0.094 * mid) * billow;
-        var ribbonWidth: f32 = fwidth(front);
-        if (front > -0.17) {
-            var rays: f32 = 0.13 + 0.42 * pulse(31.0 * x - 7.0 * t) + (0.64 + 1.24 * treble) * ridge(cos(x * (73.0 + 4.0 * k) + 3.1 * sin(5.0 * x - t)));
-            var ribbon: f32 = (0.22 + 0.83 * pulse(drift - 4.0 * t)) * (0.46 + 1.17 * relief(vec2f(x * 10.9 + 0.547 * cos(t), 3.7 * front + k * 7.29))) * exp(-abs(front) * (3.41 + 0.68 * k - 1.53 * bass));
-            col += pigment(0.081 * k + 0.38 * front) * ribbon * rays * smoothstep(-0.063, 0.0, front);
-            col += neon(front, 0.0071, 0.038 * k, ribbonWidth) * (0.49 - 0.08 * k) * ribbon * smoothstep(-0.17, -0.081, front);
+    if (err < 0.0) {
+        for (var j: i32 = 0; j < 6; j++) {
+            var probe: f32 = 0.5 * (previous + z);
+            var pos: vec3f = ro + probe * rd;
+            if (pos.y < terrain(pos.xz, t)) { z = probe; } else { previous = probe; }
         }
+        var pos: vec3f = ro + z * rd;
+        var q: vec2f = pos.xz;
+        var ep: vec2f = vec2f(0.003 + 1.12 * z / (resolution.y * zoom), 0.0);
+        var n: vec3f = normalize(vec3f(terrain(q - ep, t) - terrain(q + ep, t), 2.0 * ep.x, terrain(q - ep.yx, t) - terrain(q + ep.yx, t)));
+        var r: vec3f = reflect(rd, n);
+        var light: f32 = max(0.0, dot(n, sun));
+        var spark: f32 = crest(dot(r, sun));
+        var grit: f32 = cascade(pos * 4.6, t);
+        var snow: f32 = smoothstep(0.49, 1.31, n.y * 0.78 + pos.y + grit * 0.24);
+        var ice: f32 = crest(sin(q.x * 7.0 + 6.0 * q.y + 7.18 * grit));
+        var surface: vec3f = pigment(0.28 + 0.051 * grit) * (0.19 + 0.47 * light + 0.213 * snow);
+        surface += vec3f(0.58, 0.81, 0.97) * snow * (0.183 + 0.63 * light);
+        surface += pigment(0.111 + 0.119 * r.y) * (0.93 * spark + 0.29 * ice * (0.36 + treble)) * (1.0 - snow);
+        col = mix(col, surface, exp(-0.053 * z));
     }
-
-    // A snow bank, a lone warm lodge, and its trail of wind-sheared smoke.
-    var nearX: f32 = p.x + 0.69 * sin(t);
-    var snowY: f32 = 1.0;
-    if (p.y < -0.61) {
-        var powder: f32 = relief(vec2f(nearX * 2.93, 4.71));
-        snowY = p.y + 0.788 - 0.247 * (powder - 0.61);
-    }
-    // Cull ridges above their tallest trees and behind the opaque snow bank.
-    // Evaluate the branch slope analytically so the pixel footprint is valid in a partial quad.
-    for (var i: i32 = 0; i < 5; i++) {
-        var k: f32 = f32(i);
-        if (snowY > -0.009 && p.y < 0.483 - 0.108 * k) {
-            var x: f32 = p.x * (1.81 + k * 0.337) + 3.14 * k + (1.0 + floor(0.5 * k)) * t + 0.171 * k * sin(t);
-            var torus: vec2f = vec2f(cos(x), sin(x));
-            var rockPos: vec2f = (2.21 + 0.32 * k) * torus + vec2f(13.73 * k, 7.31 * k);
-            var slope: f32 = relief(rockPos) - 0.564;
-            var chips: f32 = grit(rockPos * 11.67);
-            var bluff: f32 = smoothstep(0.57, 1.93, abs(p.x + 0.132 * sin(t + k)));
-            var hill: f32 = (0.39 + 0.103 * bass) * slope + 0.236 * bluff + (chips - 0.5) * 0.034;
-            var d: f32 = p.y + 0.319 + k * 0.175 - hill;
-            if (d < max(0.327, 0.116 + 0.067 * k)) {
-                var faceUV: vec2f = rockPos * 3.07 + vec2f(5.3, -11.4) * p.y;
-                var rock: f32 = relief(faceUV);
-                var facetsLit: f32 = grit(rockPos * 19.07 + vec2f(p.y * 27.4));
-                var facet: f32 = smoothstep(0.248, 0.79, rock + (facetsLit - 0.55) * 0.47);
-                var density: f32 = 1.0 / (1.0 + k * k * 0.81);
-                var slopeFacing: f32 = max(0.0, (grit(rockPos + 0.161 * clamp(moon.x * 3.7, -1.0, 1.0) * vec2f(torus.y, -torus.x)) - grit(rockPos)) * 3.94);
-                var litRock: f32 = (0.087 + slopeFacing) * (0.27 + 1.51 * facet) * (0.21 + 0.467 * lightReach);
-                var crust: vec3f = coldSky * (0.055 * rock + 0.35 * density) + sunlit * (litRock * (0.16 + bell(13.3 * d)) + 0.139 * density);
-                crust += mix(coldSky, sunlit, 0.44) * bell(11.3 * (d + 0.182)) * (0.51 + wisps) * density;
-                // Sparse firs become tall split boughs as they pass into the foreground.
-                var pineGrid: f32 = x * 25.0 / TAU;
-                var pineID: f32 = floor(pineGrid + 0.5);
-                var pine: f32 = fract(pineGrid + 0.5) - 0.5;
-                var heightTree: f32 = (0.091 + k * 0.057) * (0.63 + 0.36 * cos(pineID * TAU * 11.0 / 25.0 + k));
-                var frond: f32 = d / heightTree;
-                var branch: f32 = 36.0 * frond + 2.3 * pine;
-                var canopy: f32 = abs(pine) + 0.39 * frond + 0.063 * sin(branch) - 0.377;
-                var conifer: f32 = max(min(canopy, abs(pine) - 0.029), frond - 1.0);
-                var needles: vec3f = crust * (0.328 + 0.24 * cos(45.0 * frond)) + sunlit * 0.19 * bell(11.2 * canopy) * facet;
-                var edgeSlope: f32 = abs(0.39 + 2.268 * cos(branch)) / heightTree;
-                var edgeWidth: f32 = clamp(0.6 * pixelY * (edgeSlope + (1.81 + k * 0.337) * 25.0 / TAU), 0.03, 0.16);
-                col = mix(col, needles, 1.0 - smoothstep(-edgeWidth, edgeWidth, conifer));
-                col = mix(crust, col, smoothstep(-0.009, 0.006, d));
-                var rimFade: f32 = 1.0 - smoothstep(0.207, 0.326, d);
-                col += sunlit * rimFade * bell(93.0 * d) * (0.143 + 0.419 * lightReach) * (0.17 + facet + 0.46 * treble);
-                col += coldSky * rimFade * bell(21.1 * d) * (0.111 + 0.198 * density) * (0.32 + wisps);
-            }
-        }
-    }
-
-    var cabin: vec2f = vec2f(nearX - 0.413, p.y + 0.723);
-    var chimney: f32 = max(abs(cabin.x - 0.117) - 0.021, cabin.y - 0.276);
-    var smokeY: f32 = max(0.0, cabin.y - 0.25);
-    var smokeX: f32 = cabin.x - 0.116 + 0.066 * (wisps - 0.5) - smokeY * (0.471 + 0.271 * sin(9.4 * cabin.y - 3.0 * t));
-    var smoke: f32 = bell(smokeX / (0.019 + 0.206 * smokeY)) * bell(2.8 * smokeY) * smoothstep(0.0, 0.076, smokeY);
-    col += vec3f(0.57, 0.69, 0.81) * smoke * (0.29 + 0.77 * wisps);
-    var roof: f32 = cabin.y + 0.718 * abs(cabin.x) - 0.289;
-    var lodge: f32 = max(abs(cabin.x) - 0.213, max(cabin.y - 0.133, -cabin.y - 0.17));
-    var eaves: f32 = max(abs(roof) - 0.017, abs(cabin.x) - 0.262);
-    var hut: f32 = min(max(chimney, -cabin.y), min(lodge, min(eaves, max(roof, -cabin.y + 0.051))));
-    if (hut < 0.01) {
-        var windows: f32 = max(abs(fract(11.31 * cabin.x + 0.5) - 0.5) - 0.288, 10.1 * abs(cabin.y - 0.072) - 0.287);
-        var split: f32 = abs(fract(11.31 * cabin.x + 0.5) - 0.5);
-        var frame: f32 = min(0.069 * split, abs(cabin.y - 0.072));
-        var mullion: f32 = smoothstep(0.001, 0.006, frame) * (1.0 - smoothstep(0.161, 0.187, abs(cabin.x)));
-        var boards: f32 = bell(6.1 * (fract(36.17 * cabin.y) - 0.5));
-        var rafters: f32 = bell(7.17 * (fract(22.37 * cabin.x + 0.5) - 0.5));
-        var shingle: f32 = relief(vec2f(21.61 * cabin.x, 31.17 * cabin.y));
-        var cottage: vec3f = coldSky * (0.061 + 0.27 * boards) * (0.29 + shingle);
-        cottage += pigment(0.757) * (0.13 + 0.41 * rafters) * bell(21.31 * (roof + 0.067));
-        cottage += vec3f(0.49, 0.71, 1.0) * (0.31 + 0.57 * shingle) * bell(79.1 * (roof - 0.006));
-        cottage += pigment(0.767) * mullion * (2.71 + 1.09 * pulse(7.0 * t + 13.17 * cabin.x)) * (1.0 - smoothstep(-0.061, 0.041, windows));
-        var attic: f32 = length(vec2f(cabin.x, cabin.y - 0.191));
-        cottage += pigment(0.761) * (1.07 * bell(83.1 * attic) + 0.71 * bell(161.1 * (attic - 0.029)));
-        col = mix(col, cottage, 1.0 - smoothstep(-0.007, 0.009, hut));
-    }
-    if (snowY < 0.005) {
-        var snowTex: f32 = relief(vec2f(12.4 * nearX, 41.1 * p.y));
-        var snow: vec3f = coldSky * (0.11 + 0.49 * snowTex * snowTex + 0.32 * bell(61.43 * snowY));
-        snow += pigment(0.763) * bell(8.9 * length(cabin)) * (0.71 + snowTex);
-        col = mix(col, snow, 1.0 - smoothstep(-0.009, 0.004, snowY));
-    }
-    // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

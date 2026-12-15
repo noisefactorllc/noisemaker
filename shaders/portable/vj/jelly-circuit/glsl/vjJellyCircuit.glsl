@@ -131,21 +131,7 @@ vec3 nebula(vec2 uv, float t, float tint) {
 }
 
 // A spherical surface with a moving band of reflected light and a dark limb.
-vec3 pearlLight(vec2 st, float tint, float t) {
-    float r2 = dot(st, st);
-    float z = sqrt(max(0.0, 1.0 - r2));
-    vec3 n = vec3(st, z);
-    vec3 lamp = normalize(vec3(-0.7 + 0.49 * sin(t), 0.78, 0.6));
-    float incidence = max(dot(n, lamp), 0.0);
-    vec3 reflected = 2.0 * z * n - vec3(0.0, 0.0, 1.0);
-    float band = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
-    float spec = max(dot(reflected, lamp), 0.0);
-    float rim = 1.0 - z;
-    vec3 body = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
-    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
-    body += (vec3(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
-    return body;
-}
+
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
@@ -171,21 +157,43 @@ void main() {
         col += weight * 0.84 * enamel(d, 0.073, tint + 0.07, s + t);
         weight *= 0.68 * (0.47 + 0.53 * smoothstep(0.0, 0.13, abs(d)));
     }
-    vec2 wire = fold(rot(lens, 0.37 * sin(3.0 * t)), 6.0);
-    float joint = wire.y - 0.064 * sin(9.0 * wire.x - 4.0 * t);
-    float membrane = length(lens) - 0.28 - 0.11 * bass - 0.092 * cos(3.0 * t);
-    col += neon(joint, 0.011, 0.23) * bell(1.44 * wire.x);
-    col *= 0.19 + 0.81 * smoothstep(-0.031, 0.01, membrane);
-    vec2 nucleus = lens / max(0.06, length(lens) - membrane);
-    col = mix(pearlLight(nucleus, 0.11, 2.0 * t), col, smoothstep(-0.026, 0.002, membrane));
-    float cilia = atan(nucleus.y, nucleus.x + 0.00001) * 27.0 + 4.0 * t;
-    float whip = 0.077 + 0.032 * cos(5.0 * t + 2.0 * lens.y);
-    float hairs = length(vec2(membrane - whip, 0.041 * sin(cilia + 8.0 * membrane)));
-    col += pigment(0.52) * (0.81 + treble) * bell(82.0 * hairs);
-    col += enamel(membrane, 0.054, 0.12, 2.0 * t + lens.x * 9.0) + neon(length(lens + vec2(0.09, -0.12)), 0.041, 0.23);
-
-    float cellLight = length(lens - 0.55 * vec2(cos(2.0 * t), sin(2.0 * t)));
-    col += pigment(0.55) * (0.4 + 0.9 * treble) * bell(4.5 * cellLight);
+    col *= 0.38;
+    vec3 ray = normalize(vec3(lens, 2.831));
+    float best = 12.0;
+    vec3 foremost = vec3(0.0);
+    float opacity = 0.0;
+    for (int i = 0; i < 27; i++) {
+        float k = float(i);
+        float orbit = k * 2.399963 + t;
+        float radial = 0.27 * sqrt(k);
+        float incline = 0.63 * sin(2.0 * t + 0.47 * radial);
+        vec2 limb = rot(vec2(radial * sin(orbit), 0.42 * cos(k * 1.31 + 2.0 * t)),incline);
+        vec3 centre = vec3(radial * cos(orbit), limb.x, 2.839 + limb.y);
+        float size = 0.134 + 0.166 * (0.5 + 0.5 * cos(k * 3.91 + 2.0 * t)) + 0.063 * bass;
+        if (i == 0) { size = 0.384 + 0.124 * bass; }
+        float along = dot(centre,ray);
+        vec3 delta = along * ray - centre;
+        float disc = size * size - dot(delta,delta);
+        if (disc > 0.0) {
+            float h = sqrt(disc);
+            vec3 n = (delta - h * ray) / size;
+            vec3 mirror = reflect(ray,n);
+            float rim = 1.0 - h / size;
+            float tint = 0.133 + 0.27 * sin(0.871 * k + t);
+            float spark = ridge(dot(mirror, normalize(vec3(-0.39,0.43,-0.71))));
+            float filament = bell(18.7 * (n.y + 0.11 * sin(7.0 * n.x + 2.37 * n.z - 3.0 * t)));
+            vec3 glass = pigment(tint) * (0.091 + 1.319 * rim * rim + 0.519 * filament);
+            glass += (pigment(tint + 0.231) + vec3(0.34)) * (1.49 * spark + 0.971 * bell(19.0 * mirror.x));
+            glass *= smoothstep(0.0, 0.038, h);
+            if (along - h < best) {
+                col += foremost * 0.263;
+                foremost = glass;
+                best = along - h;
+                opacity = (0.171 + 0.73 * rim) * smoothstep(0.0, 0.024, h);
+            } else { col += glass * 0.261; }
+        }
+    }
+    col = col * (1.0 - opacity) + foremost;
 
     col *= 0.76;
     float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));

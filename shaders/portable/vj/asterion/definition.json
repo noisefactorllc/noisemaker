@@ -4,7 +4,7 @@
     "name": "Asterion",
     "func": "vjAsterion",
     "namespace": "user",
-    "description": "A folded labyrinth grows around an empty central star. Bass opens the passages, mids spiral the outer wall.",
+    "description": "A folded maze surrounds a pearl set in a five-pointed star. Bass expands the star and mids twist the outer passages.",
     "starter": true,
     "tags": [
         "audio",

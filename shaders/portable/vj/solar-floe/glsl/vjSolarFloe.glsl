@@ -69,6 +69,53 @@ float relief(vec2 p) {
     return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+vec4 ovalHit(vec3 rayDir, vec3 center, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 up = cross(axis,flank);
+    vec3 o = -vec3(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    vec3 d = vec3(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    float inv = 1.0/dot(d,d);
+    float closeT = -dot(o,d)*inv;
+    vec3 foot = o+closeT*d;
+    float delta = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4(0.0,0.0,0.0,99.0);
+    }
+    float nearT = closeT-sqrt(delta*inv);
+    return vec4(o+d*nearT,nearT);
+}
+
+vec3 ovalNormal(vec3 localPos, vec3 axis, vec3 flank, vec3 radii) {
+    vec3 v = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+vec3 glazeSurface(vec3 tint, vec3 n, vec3 rayDir, vec3 key, float grain) {
+    vec3 view = reflect(rayDir,n);
+    float rim = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    float lamp = ridge(max(dot(view,key),0.0));
+    float panel = bell(21.0*(view.y+0.29*view.x-0.43));
+    vec3 enamelLight = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3(1.4*lamp*lamp*lamp+0.181*panel);
+}
+
+// Intersect all three pairs of slab faces in local coordinates.
+vec4 plankHit(vec3 o, vec3 d, vec3 b) {
+    vec3 inv = (2.0*step(vec3(0.0),d)-vec3(1.0))/max(vec3(0.00001),abs(d));
+    vec3 nearPlane = -o*inv-b*abs(inv);
+    vec3 farPlane = -o*inv+b*abs(inv);
+    float nearT = max(max(nearPlane.x,nearPlane.y),nearPlane.z);
+    float farT = min(min(farPlane.x,farPlane.y),farPlane.z);
+    if (nearT<0.0 || nearT>farT) {
+        return vec4(0.0,0.0,0.0,99.0);
+    }
+    return vec4((o+d*nearT)/b,nearT);
+}
+vec3 bevelNormal(vec3 localPoint) {
+    vec3 w = smoothstep(vec3(0.93),vec3(1.0),abs(localPoint));
+    return sign(localPoint)*w/max(length(w),0.00001);
+}
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -88,11 +135,19 @@ void main() {
     float tide = p.y + 0.17 - 0.06 * bass;
     float cirrus = sin(9.0 * tide + 2.0 * p.x + t) + 0.47 * sin(13.0 * p.x + 8.0 * tide - 3.0 * t);
     col += pigment(0.129) * (0.64 + 0.28 * cirrus) * bell(4.1 * (r - radius));
-    float line = cell(8.5 * moon.y - 4.0 * t / TAU);
-    float peel = (0.036 + 0.092 * mid) * sin(11.0 * moon.y + 4.0 * t);
-    float d = max(length(moon + vec2(peel, 0.0)) - radius, (abs(line) - 0.402 + mid * 0.193) * 0.117);
-    col *= smoothstep(-0.01, 0.0, d);
-    col += pigment(0.34 * moon.y + 0.064) * 2.07 * (1.0 - smoothstep(-0.01, 0.0, d)) + neon(d, 0.003, 0.14);
+    vec3 sight = normalize(vec3(moon,3.0));
+    float pitch = 0.31*sin(2.0*t)+0.19*mid;
+    vec3 axis = vec3(cos(t),0.0,sin(t));
+    vec3 flank = vec3(-sin(t)*sin(pitch),cos(pitch),cos(t)*sin(pitch));
+    vec4 starHit = ovalHit(sight,vec3(0.0,0.0,3.0),axis,flank,vec3(radius));
+    if (starHit.w<90.0) {
+        vec3 n = ovalNormal(starHit.xyz,axis,flank,vec3(radius));
+        float layer = abs(cell(3.44*starHit.y-4.0*t/TAU+0.092*starHit.z));
+        float fuse = 1.0-smoothstep(0.31-0.11*mid,0.412,layer);
+        vec3 tint = pigment(0.17*starHit.y+0.081);
+        col = glazeSurface(tint,n,sight,normalize(vec3(0.64,0.47,-0.39)),starHit.x)*fuse;
+        col += tint*(0.18+0.78*fuse)+vec3(0.94,0.52,0.11)*bell(19.0*(layer-0.31));
+    }
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
     vec2 stratus = vec2(1.8 * windPos.x + 0.42 * windPos.y, 14.1 * windPos.y + 0.12 * sin(4.3 * windPos.x + t));
@@ -106,28 +161,6 @@ void main() {
     vec3 sunlit = mix(pigment(0.157), vec3(1.0, 0.94, 0.84), 0.13);
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
-    // The bases of the distant silhouettes disappear into the reflected mist.
-    for (int bankIndex = 0; bankIndex < 3; bankIndex++) {
-        float rank = float(bankIndex);
-        vec2 bankUV = p;
-        float bankX = bankUV.x + (0.101 + 0.12 * rank) * sin(t + 0.14 * rank);
-        float sideWall = smoothstep(0.44, 1.71, abs(bankUV.x));
-        float peakUV = relief(vec2(bankX * 3.141 + rank, 10.81 * rank + 3.16));
-        float detail = relief(vec2(bankX * 14.1, bankUV.y * 25.16 + 7.31 * rank));
-        float bankY = tide + rank * 0.091 - (0.241 + sideWall * 0.66) * (peakUV + detail * 0.164) + 0.087;
-        float density = (0.66 + 0.31 * lightReach) / (1.16 + rank * rank * 1.63);
-        vec3 cliff = coldSky * (0.076 + 0.141 * detail + density) + sunlit * (0.33 + detail) * density;
-        cliff += sunlit * (0.24 + 0.79 * detail) * bell(71.0 * bankY);
-        float frost = abs(cell(bankX * 5.3 + p.y * 0.39));
-        float snow = bell(11.73 * (bankY + frost * 0.221));
-        float iceFault = cell(bankX * 13.1 - 1.38 * p.y + 0.16 * detail);
-        float flake = bell(13.1 * iceFault) * smoothstep(0.38, 0.79, detail);
-        cliff *= 0.53 + 0.49 * detail + 0.37 * smoothstep(-0.14, 0.23, iceFault);
-        cliff += sunlit * (0.096 + 0.84 * flake) * bell(7.17 * bankY);
-        float crease = smoothstep(0.1, 0.397, frost) * (detail + 0.17);
-        cliff += coldSky * (0.63 * snow + 0.291 * crease) + sunlit * (0.171 + 0.39 * snow) * bell(61.42 * bankY);
-        col = mix(col, cliff, 1.0 - smoothstep(-0.011, 0.004, bankY));
-    }
     float h = -tide;
     float z = 1.0 / (0.21 + max(0.0, h));
     float seaX = p.x * z;
@@ -150,43 +183,50 @@ void main() {
     col = mix(col, sea, smoothstep(-0.004, 0.005, h));
     col += neon(h, 0.002, 0.1) * 0.48;
 
-    // Slabs drift over the rippled surface. A dark face separates each pair.
-    vec2 iceUV = vec2(2.81 * seaX + 0.211 * cos(t), 5.1 * z + 0.71 * sin(t));
-    vec2 iceID = floor(iceUV);
-    vec2 ice = fract(iceUV) - vec2(0.5);
-    float turn = grit(iceID);
-    float slab = max(abs(ice.y) - 0.219, max(abs(ice.x) - 0.374, abs(ice.x + ice.y * (turn - 0.7)) - 0.289));
-    float level = slab + 0.084 * surface - 0.036;
-    float hairline = abs(ice.x + 0.211 * ice.y - 0.043 * sin(13.2 * ice.y + turn * 31.4)) - 0.007;
-    float upper = smoothstep(-0.173, -0.116, ice.y);
-    vec3 floe = coldSky * (0.087 + 0.39 * turn + 0.31 * surface) + sunlit * 0.41 * mask;
-    floe = floe * (0.21 + 0.76 * upper) * (1.0 - 0.54 * bell(68.1 * hairline)) + sunlit * bell(47.0 * level) * (0.181 + 0.53 * mask);
-    float visibility = smoothstep(0.133, 0.52, h) * smoothstep(0.33, 0.79, turn);
-    col = mix(col, floe, visibility * (1.0 - smoothstep(-0.017, 0.034, level)));
-    // Pressure ridges break the foreground floes into tilted, translucent facets.
-    for (int bank = 0; bank < 2; bank++) {
-        float layer = float(bank);
-        float travel = (0.341 + layer * 0.171) * sin(t + 0.37 * layer);
-        float slant = p.x + travel + 0.31 * p.y * sign(p.x);
-        float fracture = slant * (3.71 - 1.73 * layer);
-        float face = cell(fracture);
-        float id = floor(fracture + 0.5);
-        float height = 0.37 + 0.37 * sin(4.81 * id + layer);
-        float altitude = p.y + 0.931 + layer * 0.073 - height * smoothstep(0.46, 1.83, abs(p.x));
-        float apex = altitude + 0.146 * face + 0.611 * abs(face + 0.067);
-        float grain = relief(vec2(12.13 * fracture + 9.41 * altitude, 23.15 * altitude));
-        float cut = max(abs(face) - 0.45 + 0.48 * altitude, apex) + 0.029 * (grain - 0.47);
-        float chill = grit(vec2(7.31 * fracture, 28.7 * p.y));
-        float lineUV = face + 0.067 + 0.11 * altitude;
-        float shine = bell(41.21 * lineUV);
-        float cleave = cell(6.41 * altitude - 1.273 * face + 0.217 * grain);
-        float prism = smoothstep(-0.036, 0.061, lineUV) * bell(3.07 * face);
-        vec3 glacier = coldSky * (0.116 + 0.27 * chill + 0.981 * prism) * (0.37 + height);
-        glacier += sunlit * (0.19 + 0.47 * chill) * (shine + 1.41 * bell(97.2 * apex));
-        glacier += pigment(0.589) * 0.77 * bell(44.16 * (cut + 0.036)) * (chill + 0.13);
-        glacier += pigment(0.587) * (0.47 + prism) * (0.42 * bell(17.3 * cleave) + 0.76 * shine) * (chill + grain);
-        glacier += vec3(0.96, 0.91, 1.0) * bell(68.1 * (cut + 0.019)) * (0.11 + 0.66 * grain);
-        col = mix(col, glacier, smoothstep(0.49, 0.84, abs(p.x)) * (1.0 - smoothstep(-0.011, 0.004, cut)));
+    vec3 bankRay = normalize(vec3(abs(p.x),tide,1.41));
+    vec3 bankOrigin = vec3(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    float nearest = 90.0;
+    vec3 localHit = vec3(0.0);
+    vec3 normalHit = vec3(0.0);
+    float tintHit = 0.0;
+    for (int i = 0; i < 19; i++) {
+        float j = float(i);
+        float u = 0.5+0.5*sin(4.31*j+2.4*sign(p.x));
+        float v = 0.5+0.5*cos(j*1.86+u*1.98);
+        float az = j*0.71+0.21*cos(t);
+        float lean = -0.32+0.69*v+0.15*sin(2.0*t+j);
+        float sizeY = 0.24+0.75*u;
+        vec3 halfSize = vec3(0.193+0.26*v,sizeY,0.341);
+        vec3 anchor = vec3(1.49+0.76*v+0.014*j,-0.89+sizeY*0.88+0.05*sin(2.0*t+j),1.04+0.299*j);
+        vec3 base = bankOrigin-anchor;
+        vec3 o = vec3(rot(base.xy,lean),base.z);
+        vec3 d = vec3(rot(bankRay.xy,lean),bankRay.z);
+        vec2 oa = rot(o.xz,az);
+        vec2 da = rot(d.xz,az);
+        vec4 hit = plankHit(vec3(oa.x,o.y,oa.y),vec3(da.x,d.y,da.y),halfSize);
+        if (hit.w<nearest) {
+            nearest = hit.w;
+            localHit = hit.xyz;
+            tintHit = u;
+            vec3 face = bevelNormal(hit.xyz);
+            vec2 flatN = rot(face.xz,-az);
+            normalHit = vec3(rot(vec2(flatN.x,face.y),-lean),flatN.y);
+        }
+    }
+    if (nearest<89.0) {
+        vec3 world = bankRay*nearest+bankOrigin;
+        vec2 uv = vec2(world.x+0.61*world.z,world.y);
+        float rock = relief(uv*vec2(7.3,17.0));
+        float nDotL = max(0.0,dot(normalHit,normalize(vec3(-0.73,0.68,0.47))));
+        float shade = 0.19+0.81*smoothstep(-0.99,0.71,world.y);
+        vec3 view = reflect(bankRay,normalHit);
+        float rimGlow = bell(13.0*(view.y+0.32*view.x-0.26));
+        float chip = bell(27.0*(rock-0.57));
+        float flake = smoothstep(0.34,0.67,rock+0.42*normalHit.y);
+        vec3 block = coldSky*(0.32+0.63*rock+0.87*nDotL);
+        block += sunlit*(0.12+1.87*rimGlow+1.46*flake*nDotL)+vec3(0.51)*chip;
+        block += pigment(0.571)*(0.28+treble)*bell(11.0*(world.y+0.58));
+        col = mix(block*shade,0.56*sunlit+0.32*coldSky,0.67*smoothstep(2.1,7.41,nearest));
     }
 
     col *= 0.73;

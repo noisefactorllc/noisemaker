@@ -52,7 +52,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Surface ripples refract the submerged tilework at different depths.
-    var eye: vec2f = p * (1.21 + 0.14 * cos(2.0 * t)) + vec2f(0.37 * sin(t), 0.29 * cos(2.0 * t));
+    var yaw: f32 = 0.37 * sin(t);
+    var pitch: f32 = 0.32 + 0.17 * cos(2.0 * t);
+    var eye: vec2f = vec2f(0.37 * sin(t),0.29 * cos(2.0 * t));
     var water: vec2f = p;
     var wave: f32 = 0.141 + 0.064 * mid;
     for (var i: i32 = 0; i < 5; i++) {
@@ -64,7 +66,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         wave *= 0.61;
     }
     var tide: vec2f = water - p;
-    var q: vec2f = eye + 0.69 * tide;
+    var sight: vec2f = p + 0.47 * tide;
+    var depth: f32 = 1.0 / max(0.57,1.0 + 0.427 * (sight.x * yaw - sight.y * pitch));
+    var q: vec2f = eye + sight * depth * (1.16 + 0.14 * cos(2.0 * t)) / vec2f(cos(yaw),cos(pitch));
     var cliff: f32 = sin(3.46 * q.x + 0.76 * sin(4.0 * q.y)) + 0.83 * cos(5.4 * q.y + 1.48 * cos(2.99 * q.x));
     var reef: f32 = 0.29 * cos(9.0 * q.x + 7.0 * q.y) + 0.11 * sin(24.0 * q.y - 4.1 * q.x);
     var coast: f32 = cliff + reef + 0.294 * bass - 0.36;
@@ -76,15 +80,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var earth: vec3f = pigment(-0.261 + 0.047 * strata) * (0.41 + 0.29 * strata);
     earth += vec3f(0.32, 0.23, 0.126) * (0.61 + reef);
     col = mix(sea, earth, sand);
-    var tile: vec2f = (eye + tide * 0.38) * vec2f(8.67, 9.26);
+    var tile: vec2f = q * vec2f(8.67,9.26);
     var laid: vec2f = tile + vec2f(0.36 * floor(tile.y), 0.0);
     var gap: vec2f = abs(fract(laid) - vec2f(0.5));
     var mortar: f32 = smoothstep(0.419, 0.495, max(gap.x, gap.y));
     var fleck: f32 = fract(dot(floor(laid), vec2f(0.428, 0.318)));
     col *= 0.72 + 0.39 * fleck - 0.28 * mortar;
     // A broken compass mosaic sits below the moving caustics.
-    var plate: vec2f = p * 1.097 + 0.18 * tide + vec2f(0.141 * cos(t), 0.144 * sin(2.0 * t));
-    var bearing: f32 = angleOf(plate) + 0.133 * sin(2.0 * t);
+    var plate: vec2f = q * 0.893;
+    var bearing: f32 = angleOf(plate);
     var radial: f32 = length(plate);
     var mark: f32 = abs(cell(8.0 * bearing / TAU));
     var cardinal: f32 = pulse(4.0 * bearing);
@@ -104,8 +108,27 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     compass += neon(spoke, 0.004, -0.247) * 0.44;
     compass += neon(carve, 0.003, 0.192) * 0.33;
     compass += neon(radial - 0.143, 0.008, -0.216) * 0.42;
-    compass += (pigment(-0.18) + vec3f(0.31)) * bell(radial * 21.0);
-    col = mix(col, compass, cover);
+    var key: vec3f = normalize(vec3f(-0.36 + yaw,0.52,0.67));
+    var high: f32 = sqrt(max(0.0,1.0 - 148.0 * (radial - 0.741) * (radial - 0.741)));
+    var arm: vec2f = vec2f(cos(bearing),sin(bearing));
+    var rimN: vec3f = normalize(vec3f(arm * (radial - 0.741) * 12.1,high + 0.001));
+    var spokeN: vec3f = normalize(vec3f(vec2f(-arm.y,arm.x) * (facets - 0.5) * 1.77,0.79));
+    var normal: vec3f = mix(spokeN,rimN,smoothstep(0.623,0.669,radial));
+    var glimmer: f32 = ridge(dot(normal,key));
+    compass *= 0.49 + 0.42 * max(0.0,dot(normal,key)) + 0.38 * high;
+    compass += (pigment(-0.197) + vec3f(0.26)) * glimmer * glimmer * (0.66 + 0.79 * fleck);
+    var st: vec2f = plate / 0.143;
+    var gemZ: f32 = sqrt(max(0.0,1.0 - dot(st,st)));
+    var specular: f32 = ridge(dot(vec3f(st,gemZ),key));
+    var gem: vec3f = pigment(0.14 - 0.16 * gemZ) * (0.12 + 0.74 * gemZ) + vec3f(2.69 * specular * specular);
+    compass = mix(gem,compass,smoothstep(0.139,0.146,radial));
+    col *= 1.0 - 0.71 * bell(17.0 * (length(plate - vec2f(0.036,-0.09)) - 0.79)) * chip;
+    col = mix(col,compass,cover);
+    var corner: vec2f = fract(laid) - vec2f(0.5);
+    var lip: vec2f = vec2f(smoothstep(0.28,0.45,gap.x),smoothstep(0.28,0.45,gap.y)) * sign(corner);
+    var ceramic: vec3f = normalize(vec3f(lip + vec2f(yaw,-pitch),1.0));
+    var mirror: f32 = ridge(dot(key,ceramic));
+    col += vec3f(0.44,0.51,0.62) * mirror * mirror * (1.0 - mortar) * (0.23 + fleck);
     col += pigment(0.122) * 0.22 * bell(cracks * 17.0) * shelf;
     var current: f32 = sin(6.72 * water.x + 2.0 * t) + cos(7.71 * water.y - 3.0 * t) + 0.28 * sin(8.0 * water.x + 9.9 * water.y);
     var glint: f32 = bell(7.82 * current);

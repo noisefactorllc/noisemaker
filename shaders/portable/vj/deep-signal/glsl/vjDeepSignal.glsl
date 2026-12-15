@@ -64,15 +64,28 @@ void main() {
     float carrier = eye.y - (0.016 + 0.059 * impulse + 0.018 * bass) * sin(21.0 * eye.x - 5.0 * t);
     col = pigment(0.126) * (0.013 + 0.34 * bell(6.0 * carrier));
     vec2 mast = eye - vec2(0.37 * sin(2.0 * t), 0.0);
-    float orb = length(mast) - 0.159 - 0.052 * bass;
+    float radius = (0.163 + 0.052 * bass) * (1.0 + 0.218 * sin(t + 0.29));
+    float orb = length(mast) - radius;
+    vec2 lens = mast / radius;
+    float sag = sqrt(max(0.0,1.0 - dot(lens,lens)));
+    vec3 normal = vec3(lens,sag);
+    vec3 reflected = 2.0 * normal * sag - vec3(0.0,0.0,1.0);
+    vec2 refracted = eye - mast * (0.53 + 1.82 * sag);
+    float bent = refracted.y - (0.016 + 0.059 * impulse + 0.018 * bass) * sin(21.0 * refracted.x - 5.0 * t);
+    float caustic = bell(11.0 * (reflected.y - 0.22 * sin(6.0 * reflected.x - t * 3.0)));
+    float glint = ridge(dot(reflected,vec3(-0.57,0.804,0.161)));
     col += (pigment(-0.096) + vec3(0.39)) * bell(5.86 * orb) * (0.72 + impulse);
-    col *= smoothstep(-0.013, 0.0, orb);
-    col += neon(orb, 0.004, 0.377) * (0.32 + impulse);
+    vec3 glass = pigment(0.39 + 0.13 * sag) * (0.07 + 0.21 * sag + 0.8 * caustic + 0.47 * (1.0 - sag));
+    glass += (pigment(-0.124) + vec3(0.48)) * (0.63 + impulse) * bell(88.0 * bent) + vec3(3.2 * glint);
     col += neon(carrier, 0.004, -0.113) * (0.21 + 0.95 * impulse);
+    col = mix(glass,col,smoothstep(-0.005,0.004,orb));
+    col += neon(orb, 0.004, 0.377) * (0.32 + impulse);
     for (int i = 0; i < 8; i++) {
         float z = (7.0 - float(i) + fract(-advance)) / 8.0;
         float gate = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.762, 1.0, z));
-        vec2 q = eye * exp(4.36 * z - 1.53) + vec2(0.43 * cos(2.0 * t + 9.1 * z), 0.0);
+        float yaw = 0.271 * sin(t + z * 6.3);
+        float denom = max(0.41,1.0 + yaw * eye.x);
+        vec2 q = eye * exp(4.36 * z - 1.53) / denom + vec2(0.43 * cos(2.0 * t + 9.1 * z), 0.0);
         float bank = smoothstep(-0.13, 0.13, q.y);
         float rollPhase = 3.0 * t + 9.7 * z;
         float x = q.x * (1.0 - 2.0 * bank);
@@ -102,7 +115,10 @@ void main() {
         float spire = d + 0.26 * ridge(cos(5.23 * floor(12.0 * x + 0.5) + 5.72 * z));
         float basalt = smoothstep(-0.06, 0.0, spire) * smoothstep(0.46, 0.65, 1.0 - abs(seam)) * bell(5.8 * d);
         col *= 1.0 - gate * 0.87 * basalt * span;
-        trace = trace * (0.49 + 0.28 * pulseWave) + pigment(tint) * basalt * bell(53.0 * (seam - 0.35));
+        float curve = sqrt(max(0.0,1.0 - 5.12 * seam * seam));
+        float cap = bell(63.0 * (spire + 0.029 * curve));
+        float hit = bell(8.0 * (seam - curve * 0.31 + yaw * 0.36));
+        trace = trace * (0.49 + 0.28 * pulseWave) + pigment(tint) * basalt * (hit * 1.16 + 0.15 * curve + 0.86 * cap);
         col += gate * (1.21 - z) * trace * span;
         if (z < 0.76) {
             // Keep the same glint on each passing layer when the stack recycles.

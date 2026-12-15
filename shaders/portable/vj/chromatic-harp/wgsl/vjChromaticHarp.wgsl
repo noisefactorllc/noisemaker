@@ -75,28 +75,59 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// Repeated stone bays, lit keystones and the narrow windows above the arches.
+// Each bay cuts the same sight line through successive vaults.
 fn arcade(sky: vec3f, uv: vec2f, t: f32, tint: f32, density: f32) -> vec3f {
-    var x: f32 = uv.x * density;
-    var u: f32 = abs(fract(x) - 0.5);
-    var y: f32 = uv.y * density;
-    var key: f32 = seedAt(vec2f(floor(x), 37.0));
-    var vault: f32 = length(vec2f(u, max(0.0, y - 0.49))) - 0.381;
-    var door: f32 = min(vault, y + 0.083);
-    var cap: f32 = 0.98 + 0.091 * (1.0 - smoothstep(0.21, 0.46, u)) + 0.052 * key;
-    var top: f32 = max(y - cap, -door);
-    var base: f32 = top;
-    var angle: f32 = atan2(y - 0.49, u + 0.000001);
-    var rib: f32 = bell(7.0 * sin(13.0 * angle)) * smoothstep(0.48, 0.61, y);
-    var pillar: f32 = bell(69.0 * (u - 0.421)) + 0.67 * bell(121.0 * (u - 0.481));
-    var lamp: f32 = bell(23.0 * length(vec2f(u, y - 0.942)));
-    var light: f32 = 0.18 + 0.85 * ridge(cos(2.0 * t + 6.3 * key));
-    var edge: f32 = bell(92.0 * vault) + bell(79.0 * (vault - 0.071));
-    var brick: vec3f = pigment(tint - 0.122 + 0.09 * key) * (0.057 + 0.17 * rib + 0.26 * pillar);
-    var mask: f32 = 1.0 - smoothstep(-0.005, 0.005, base);
-    var col: vec3f = mix(sky, brick + sky * 0.07, mask);
-    col += pigment(tint) * (light * edge * 0.72 + 0.35 * pillar) * smoothstep(-0.09, 0.03, y) * (1.0 - smoothstep(1.01, 1.04, y));
-    return col + (pigment(tint + 0.12) + vec3f(0.36)) * (3.2 * light * lamp + 0.32 * bell(79.0 * (y - cap)));
+    var ray: vec2f = vec2f(uv.x * density,uv.y * 0.584);
+    var eye: vec2f = vec2f(0.093 * cos(t),0.037 * sin(t * 2.0));
+    var color: vec3f = sky;
+    var optical: f32 = 1.0 + 0.126 * cos(2.0 * t);
+    for (var bay: i32 = 0; bay < 4; bay++) {
+        var layer: f32 = 3.0 - f32(bay);
+        var z: f32 = optical * (0.57 + 0.411 * layer + 0.112 * layer * layer);
+        var skew: f32 = 0.17 * sin(t + 0.34);
+        var scale: f32 = 1.0 / max(0.41,1.0 + skew * ray.x);
+        var hit: vec2f = eye + ray * z * scale;
+        var id: f32 = floor(hit.x + 0.5);
+        var front: vec2f = vec2f(hit.x - id,hit.y - 0.139);
+        var rear: vec2f = front + vec2f(ray.x + skew,ray.y) * 0.136 * scale;
+        var aperture: f32 = length(vec2f(front.x,max(0.0,front.y))) - 0.386;
+        var soffit: f32 = length(vec2f(rear.x,max(0.0,rear.y))) - 0.386;
+        var wall: f32 = max(aperture,soffit);
+        if (wall < -0.023) { continue; }
+        var k: f32 = clamp(-aperture / max(0.0001,soffit - aperture),0.0,1.0);
+        var at: vec2f = mix(front,rear,k);
+        var depth: f32 = smoothstep(0.0,0.011,-aperture);
+        var rib: f32 = atan2(max(0.0,at.y),at.x + 0.000001) * 34.0 / TAU;
+        var pillar: f32 = (0.5 - abs(front.x)) / 0.114;
+        var dome: f32 = sqrt(max(0.0,1.0 - pillar * pillar));
+        var shaft: f32 = 1.0 - smoothstep(-0.077,0.043,front.y);
+        var below: vec3f = normalize(vec3f(-at.x,-max(0.0,at.y),-0.011));
+        var outside: vec3f = normalize(vec3f(-sign(front.x) * pillar,0.01,-dome));
+        var normal: vec3f = mix(mix(vec3f(0.0,0.0,-1.0),outside,shaft),below,depth);
+        var spark: f32 = ridge(cos(t * 2.0 + id * 4.13 + 0.73 * layer));
+        var key: vec3f = normalize(vec3f(-0.79 * (2.0 * smoothstep(-0.42, 0.42, hit.x) - 1.0) + 0.39 * sin(t),-0.43,-0.42));
+        var incidence: f32 = max(0.0,dot(normal,key));
+        var arch: f32 = min(abs(aperture),abs(aperture - 0.061));
+        var grout: f32 = bell(11.0 * sin(3.14159 * rib)) * (1.0 - shaft);
+        var rings: f32 = bell(23.0 * sin(19.0 * at.y + 0.24 * dome)) * shaft;
+        var flute: f32 = ridge(cos(29.0 * pillar + 4.1 * dome)) * shaft;
+        var grain: f32 = seedAt(floor(73.0 * at) + vec2f(id,layer));
+        var marble: f32 = 0.5 + 0.5 * sin(at.y * 39.0 + 2.21 * sin(22.7 * at.x + 0.373 * grain));
+        var flash: f32 = ridge(dot(normal,normalize(key - normalize(vec3f(ray,1.0)))));
+        var stone: vec3f = pigment(tint - 0.052 * layer) * (0.046 + 0.33 * incidence + 0.14 * rings + 0.147 * flute) * (0.66 + 0.26 * marble + 0.21 * grain);
+        stone *= 1.0 - 0.39 * grout - depth * 0.41 * k;
+        stone += pigment(tint + 0.117) * (0.37 + 0.71 * spark + 0.37 * grout) * bell(94.0 * arch);
+        stone += (vec3f(0.36) + pigment(tint)) * (depth * bell(18.0 * (k - 0.773)) * (0.31 + spark) + 0.54 * flash * flash);
+        var lamp: f32 = length(front - vec2f(0.0,0.418));
+        var boss: f32 = length(vec2f(0.071 * sin(3.14159 * rib),aperture - 0.033));
+        stone += pigment(0.067) * (0.47 + 1.37 * spark) * bell(146.0 * boss) * (1.0 - shaft);
+        var fog: f32 = 1.0 / (1.0 + 0.31 * layer * layer);
+        var aa: f32 = max(0.002,1.03 * z / (zoom * resolution.y));
+        var cover: f32 = smoothstep(-aa,aa,wall);
+        color = mix(color,mix(0.71 * sky,stone,fog),cover);
+        color += pigment(0.137) * (0.67 + 2.17 * spark) * bell(47.1 * lamp) * fog;
+    }
+    return color;
 }
 
 // Foreshortened ripples interrupt the pillars of light at the waterline.
@@ -113,7 +144,7 @@ fn inlet(sky: vec3f, view: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
     var foil: f32 = bell(5.64 * (chop - 0.39)) * smoothstep(0.02, 0.18, sea);
     var surface: vec3f = pigment(tint - 0.16) * (0.045 + 0.126 * caustic + 0.17 * bounce);
     surface += pigment(tint) * (0.09 + 1.62 * lampPath + 0.87 * bounce) * (0.14 + foil + 1.14 * caustic);
-    surface += vec3f(0.67 * lampPath * caustic);
+    surface += vec3f(0.67 * lampPath * caustic) + sky * (0.44 + 0.17 * chop);
     return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
 }
 
@@ -146,12 +177,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += (0.27 + 1.3 * pluck + 0.72 * note) * neon(stringDist, 0.009, 0.092 * pick);
         col += neon(length(p - tip), 0.023 + 0.012 * pluck, 0.27);
     }
-    // The harp bridges two tiers of balconies.
-    var nave: vec2f = vista + vec2f(0.13 * sin(2.0 * t), 0.58);
+    // The vaults and their reflections recede behind the strings.
+    var nave: vec2f = vista + vec2f(0.069 * sin(2.0 * t),0.56);
+    var reflectionY: f32 = abs(nave.y);
+    var distortion: f32 = smoothstep(0.0,0.18,-nave.y);
+    nave = vec2f(nave.x + distortion * 0.063 * sin(83.0 * nave.y - 5.0 * t),reflectionY - 0.443);
     var hall: vec3f = pigment(0.47 + 0.13 * wash) * (0.12 + 1.14 * wash) * bell(1.39 * vista.y);
     hall += pigment(0.13) * 0.61 * bell(1.73 * vista.x) * fringe;
-    hall = arcade(hall, nave * vec2f(1.0, 0.53) - vec2f(0.0, 0.34), t, -0.245, 1.62);
-    hall = arcade(hall, nave * vec2f(1.0, 0.89), t, 0.09, 1.93);
+    hall = arcade(hall,nave,t,-0.206,0.581);
     hall = inlet(hall, vista + vec2f(0.0, 0.56), t, 0.031, -0.74);
     col = hall + 0.94 * col;
 
@@ -235,10 +268,16 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.13 + 0.69 * glow) * aura;
     col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
 
-    var pier: f32 = abs(abs(vista.x + 0.16 * sin(t)) - 1.44);
-    var pillar: f32 = pier - 0.056 - 0.093 * smoothstep(0.59, 0.94, abs(vista.y));
-    var rings: f32 = ridge(cos(41.0 * vista.y)) * smoothstep(0.61, 0.76, abs(vista.y));
-    col = mix(col, pigment(-0.18) * (0.038 + 0.117 * bell(96.0 * (pier - 0.043)) + 0.47 * rings + 0.47 * bell(129.0 * pillar)), 1.0 - smoothstep(-0.007, 0.007, pillar));
+    var pierX: f32 = abs(vista.x + 0.16 * sin(t)) - 1.44;
+    var foot: f32 = smoothstep(0.59, 0.94, abs(vista.y));
+    var shaft: f32 = 0.058 + 0.091 * foot + 0.009 * foot * sin(41.0 * vista.y);
+    var radiusX: f32 = pierX / shaft;
+    var frontArc: f32 = sqrt(max(0.0, 1.0 - radiusX * radiusX));
+    var rings: f32 = ridge(cos(41.0 * (vista.y + shaft * frontArc * 0.241))) * foot;
+    var flute: f32 = ridge(cos(39.0 * radiusX + 3.4 * frontArc));
+    var post: vec3f = pigment(-0.18) * (0.052 + 0.23 * frontArc + flute * 0.116 + 0.76 * rings);
+    post += pigment(0.193) * (0.231 + treble) * ridge(0.76 * frontArc - 0.65 * radiusX);
+    col = mix(col, post, 1.0 - smoothstep(-0.007, 0.007, abs(pierX) - shaft));
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

@@ -4,7 +4,7 @@
     "name": "Drowned Fresco",
     "func": "vjDrownedFresco",
     "namespace": "user",
-    "description": "Fine ripples bend a painted archipelago into sweeping arcs. Bass pulls the relief into focus.",
+    "description": "Ripples bend a compass rose and a map of islands set in glazed tile. Bass expands the islands and mids deepen the ripples.",
     "starter": true,
     "tags": [
         "audio",

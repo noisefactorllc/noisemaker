@@ -53,6 +53,8 @@ fn ridge(x: f32) -> f32 {
     return v2 * v2 * v2;
 }
 
+
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -60,11 +62,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var r: f32 = length(p);
+    var tilt: f32 = 0.71 * sin(t);
+    var turn: vec2f = rot(p, 0.31 * cos(t));
+    var projection: f32 = max(0.34, 1.0 + 0.31 * turn.y * sin(tilt));
+    var disk: vec2f = vec2f(turn.x, turn.y / cos(tilt)) / projection;
+    var r: f32 = length(disk);
     var ring: f32 = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * bass;
-    var rotateUV: vec2f = rot(p, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + mid);
+    var rotateUV: vec2f = rot(disk, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + mid);
     var blade: f32 = cell(angleOf(rotateUV) * 9.0 / TAU);
-    var q: vec2f = fold(rotateUV, 9.0);
+    var curl: f32 = blade * 1.82;
+    var bevel: f32 = sqrt(max(0.0, 1.0 - curl * curl));
+    var rise: f32 = 0.174 * bevel * smoothstep(ring, ring + 0.189, r);
+    var q: vec2f = fold(rotateUV, 9.0) * (1.0 - rise);
     q = mix(p, (q - vec2f(0.72 + 0.26 * sin(3.0 * t), 0.21 * cos(2.0 * t))) * 1.14, smoothstep(ring, ring + 0.076, r));
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
@@ -86,16 +95,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.5 * blade + 0.08) * cover * (0.14 + treble) * catchLight;
     col += pigment(0.53) * bell((boundary - 0.124) * 38.0) * (0.52 + luma);
 
-    var shade: f32 = 1.0 - smoothstep(-0.465, -0.147, blade);
-    var swivel: f32 = boundary - 0.214 - 0.29 * blade;
-    var pivot: f32 = length(vec2f(swivel, (blade - 0.19) * max(0.4, r) * 0.698));
-    var seam: f32 = abs(blade + 0.41);
-    var shine: f32 = ridge(cos(5.0 * r + 2.0 * t + blade));
-    col *= 1.0 - 0.79 * cover * shade;
-    col += pigment(0.14) * cover * bell(63.0 * seam) * (0.13 + 1.23 * shine);
-    col *= 0.079 + 0.921 * smoothstep(0.017, 0.036, pivot);
-    col += (vec3f(0.16) + pigment(0.33)) * bell(167.0 * (pivot - 0.034)) * (0.48 + shine);
-    col += vec3f(1.12) * bell(289.0 * (pivot - 0.009)) * shine;
+    var n: vec3f = normalize(vec3f(rot(vec2f(curl, 0.19 * sin(4.7 * r)),angleOf(disk)), bevel));
+    var shine: f32 = ridge(dot(n, normalize(vec3f(0.48, 0.71, 0.59 + 0.2 * sin(t)))));
+    var depth: f32 = smoothstep(0.0, 0.324, boundary);
+    col *= 1.0 - cover * (0.671 * (1.0 - bevel) + 0.3 * (1.0 - depth));
+    col += cover * (pigment(0.16) + vec3f(0.34)) * shine * (0.316 + 0.83 * depth);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);

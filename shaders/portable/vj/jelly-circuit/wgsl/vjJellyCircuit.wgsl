@@ -127,21 +127,7 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
 }
 
 // A spherical surface with a moving band of reflected light and a dark limb.
-fn pearlLight(st: vec2f, tint: f32, t: f32) -> vec3f {
-    var r2: f32 = dot(st, st);
-    var z: f32 = sqrt(max(0.0, 1.0 - r2));
-    var n: vec3f = vec3f(st, z);
-    var lamp: vec3f = normalize(vec3f(-0.7 + 0.49 * sin(t), 0.78, 0.6));
-    var incidence: f32 = max(dot(n, lamp), 0.0);
-    var reflected: vec3f = 2.0 * z * n - vec3f(0.0, 0.0, 1.0);
-    var band: f32 = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
-    var spec: f32 = max(dot(reflected, lamp), 0.0);
-    var rim: f32 = 1.0 - z;
-    var body: vec3f = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
-    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
-    body += (vec3f(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
-    return body;
-}
+
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -168,21 +154,43 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += weight * 0.84 * enamel(d, 0.073, tint + 0.07, s + t);
         weight *= 0.68 * (0.47 + 0.53 * smoothstep(0.0, 0.13, abs(d)));
     }
-    var wire: vec2f = fold(rot(lens, 0.37 * sin(3.0 * t)), 6.0);
-    var joint: f32 = wire.y - 0.064 * sin(9.0 * wire.x - 4.0 * t);
-    var membrane: f32 = length(lens) - 0.28 - 0.11 * bass - 0.092 * cos(3.0 * t);
-    col += neon(joint, 0.011, 0.23) * bell(1.44 * wire.x);
-    col *= 0.19 + 0.81 * smoothstep(-0.031, 0.01, membrane);
-    var nucleus: vec2f = lens / max(0.06, length(lens) - membrane);
-    col = mix(pearlLight(nucleus, 0.11, 2.0 * t), col, smoothstep(-0.026, 0.002, membrane));
-    var cilia: f32 = atan2(nucleus.y, nucleus.x + 0.00001) * 27.0 + 4.0 * t;
-    var whip: f32 = 0.077 + 0.032 * cos(5.0 * t + 2.0 * lens.y);
-    var hairs: f32 = length(vec2f(membrane - whip, 0.041 * sin(cilia + 8.0 * membrane)));
-    col += pigment(0.52) * (0.81 + treble) * bell(82.0 * hairs);
-    col += enamel(membrane, 0.054, 0.12, 2.0 * t + lens.x * 9.0) + neon(length(lens + vec2f(0.09, -0.12)), 0.041, 0.23);
-
-    var cellLight: f32 = length(lens - 0.55 * vec2f(cos(2.0 * t), sin(2.0 * t)));
-    col += pigment(0.55) * (0.4 + 0.9 * treble) * bell(4.5 * cellLight);
+    col *= 0.38;
+    var ray: vec3f = normalize(vec3f(lens, 2.831));
+    var best: f32 = 12.0;
+    var foremost: vec3f = vec3f(0.0);
+    var opacity: f32 = 0.0;
+    for (var i: i32 = 0; i < 27; i++) {
+        var k: f32 = f32(i);
+        var orbit: f32 = k * 2.399963 + t;
+        var radial: f32 = 0.27 * sqrt(k);
+        var incline: f32 = 0.63 * sin(2.0 * t + 0.47 * radial);
+        var limb: vec2f = rot(vec2f(radial * sin(orbit), 0.42 * cos(k * 1.31 + 2.0 * t)),incline);
+        var centre: vec3f = vec3f(radial * cos(orbit), limb.x, 2.839 + limb.y);
+        var size: f32 = 0.134 + 0.166 * (0.5 + 0.5 * cos(k * 3.91 + 2.0 * t)) + 0.063 * bass;
+        if (i == 0) { size = 0.384 + 0.124 * bass; }
+        var along: f32 = dot(centre,ray);
+        var delta: vec3f = along * ray - centre;
+        var disc: f32 = size * size - dot(delta,delta);
+        if (disc > 0.0) {
+            var h: f32 = sqrt(disc);
+            var n: vec3f = (delta - h * ray) / size;
+            var mirror: vec3f = reflect(ray,n);
+            var rim: f32 = 1.0 - h / size;
+            var tint: f32 = 0.133 + 0.27 * sin(0.871 * k + t);
+            var spark: f32 = ridge(dot(mirror, normalize(vec3f(-0.39,0.43,-0.71))));
+            var filament: f32 = bell(18.7 * (n.y + 0.11 * sin(7.0 * n.x + 2.37 * n.z - 3.0 * t)));
+            var glass: vec3f = pigment(tint) * (0.091 + 1.319 * rim * rim + 0.519 * filament);
+            glass += (pigment(tint + 0.231) + vec3f(0.34)) * (1.49 * spark + 0.971 * bell(19.0 * mirror.x));
+            glass *= smoothstep(0.0, 0.038, h);
+            if (along - h < best) {
+                col += foremost * 0.263;
+                foremost = glass;
+                best = along - h;
+                opacity = (0.171 + 0.73 * rim) * smoothstep(0.0, 0.024, h);
+            } else { col += glass * 0.261; }
+        }
+    }
+    col = col * (1.0 - opacity) + foremost;
 
     col *= 0.76;
     var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));

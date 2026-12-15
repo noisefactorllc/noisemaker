@@ -4,7 +4,7 @@
     "name": "Serrated Sun",
     "func": "vjSerratedSun",
     "namespace": "user",
-    "description": "Counterturning teeth orbit a dark core. Treble chases the inner cutting edges.",
+    "description": "Rings of rounded teeth turn in opposite directions around a dark sun. Treble lights the inner tips.",
     "starter": true,
     "tags": [
         "audio",

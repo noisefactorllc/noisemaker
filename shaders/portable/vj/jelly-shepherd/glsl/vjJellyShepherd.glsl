@@ -41,24 +41,6 @@ vec3 pigment(float tint) {
     return dye * dye + vec3(0.016, 0.008, 0.028);
 }
 
-// Pixel footprint controls the core. The wider optical halo stays in field units.
-vec3 neon(float d, float width, float tint) {
-    float span = max(width, 0.55 * fwidth(d));
-    float core = bell(d / span) * (width / span);
-    float halo = bell(d / (span + 4.0 * width)) * (width / span);
-    return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
-}
-
-// Signed profile of a rounded band with a moving reflection and two cut edges.
-vec3 enamel(float d, float width, float tint, float light) {
-    float v = d / width;
-    float aa = max(fwidth(v), 0.001);
-    float cover = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, abs(v));
-    float sheen = ridge(cos(3.6 * v + light)) + 0.22 * ridge(cos(11.0 * v - light));
-    vec3 metal = pigment(tint + 0.1 * v) * (0.14 + 0.96 * sheen);
-    return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
-}
-
 // Smooth lattice field. Integer corner products stay inside exact float range.
 float grit(vec2 p) {
     vec2 base = floor(p);
@@ -77,6 +59,54 @@ float grit(vec2 p) {
 float relief(vec2 p) {
     vec2 q = vec2(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
     return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
+float bedAt(vec2 q) {
+    float wall = smoothstep(0.41, 2.16, abs(q.x + 0.34 * sin(2.31 * q.y)));
+    float reef = grit(2.6 * q) + 0.57 * grit(6.9 * q);
+    return (0.213 + wall + 0.12 * sin(q.x)) * (0.197 + 0.639 * reef);
+}
+
+vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
+    vec3 ro = vec3(0.48 * sin(t), 1.48 + 0.12 * cos(t), 0.673 * cos(t));
+    vec3 ray = normalize(vec3(p.x, p.y - 0.138, 1.38));
+    if (ray.y > 0.154) { return sky; }
+    float d = 0.16;
+    float prev = 0.0;
+    float gap = 1.0;
+    for (int i = 0; i < 46; i++) {
+        vec3 samplePos = ro + d * ray;
+        gap = samplePos.y - bedAt(samplePos.xz);
+        if (gap <= 0.0 || d > 17.0) { break; }
+        prev = d;
+        d += clamp(0.41 * gap, 0.043 + 0.009 * d, 0.29 + 0.049 * d);
+    }
+    if (gap > 0.0 || d > 17.0) { return sky; }
+    for (int i = 0; i < 5; i++) {
+        float midD = 0.5 * (d + prev);
+        vec3 q = ro + midD * ray;
+        if (q.y > bedAt(q.xz)) { prev = midD; } else { d = midD; }
+    }
+    vec3 hit = ro + d * ray;
+    float stepN = 0.009 + d * 0.0013;
+    vec2 e = vec2(stepN, 0.0);
+    float dx = bedAt(hit.xz + e) - bedAt(hit.xz - e);
+    float dz = bedAt(hit.xz + e.yx) - bedAt(hit.xz - e.yx);
+    vec3 n = normalize(vec3(-dx, 2.0 * stepN, -dz));
+    vec3 sun = normalize(lamp);
+    float shade = smoothstep(-0.17, 0.18, hit.y + 0.71 * sun.y - bedAt(hit.xz + 0.71 * sun.xz));
+    float key = max(dot(sun, n), 0.0) * shade;
+    float hot = ridge(dot(reflect(ray,n), sun));
+    float rim = 1.0 - clamp(dot(n,-ray), 0.0, 1.0);
+    float grain = grit(hit.xz * 19.7 + hit.yy * 3.9);
+    float fissure = bell(17.0 * cell(8.1 * hit.y + 0.18 * grain + 0.31 * sin(3.1 * hit.x)));
+    float polyps = smoothstep(0.57, 0.804, grain);
+    float sweep = ridge(cos(1.92 * hit.x + 2.32 * hit.z + 3.0 * t));
+    vec3 rock = pigment(0.84) * (0.032 + 0.176 * key + 0.126 * rim) * (0.47 + grain);
+    rock += pigment(0.47) * (0.219 + 0.75 * flash) * polyps * sweep * (0.27 + fissure);
+    float fog = 1.0 - exp(-0.093 * d);
+    vec3 mist = 0.31 * sky + pigment(0.12) * (0.147 + 0.193 * flash);
+    return mix(mix(rock, mist, fog), sky, smoothstep(8.1, 16.5, d));
 }
 
 void main() {
@@ -113,113 +143,68 @@ void main() {
     col += sunlight * (0.26 + 1.42 * lensLight) * laceLight * smoothstep(0.31, 1.16, p.y);
     col += pigment(0.847) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * p.y);
 
-    float reefMask = 1.0;
-    // Suspended particles, eroded shelves and backlit coral in receding layers.
-    for (int bankIndex = 0; bankIndex < 3; bankIndex++) {
-        float z = float(bankIndex);
-        float u = p.x + (0.051 + 0.08 * z) * sin(t + z * 0.17);
-        float edge = smoothstep(0.31, 1.89, abs(u + 0.15 * cos(z * 5.0)));
-        float height = relief(vec2((2.65 + z) * u, 37.1 * z + 8.9));
-        float ledge = p.y + 0.23 + z * 0.284 - 0.71 * edge + (0.94 * (0.58 - height));
-        vec2 reefUV = vec2(u * (24.0 - 4.0 * z), p.y * 12.0 + 18.7 * z);
-        float gritLight = relief(reefUV);
-        float outcrop = ledge + 0.157 * (0.51 - gritLight);
-        float haze = (0.37 + lensLight * 0.41) / (1.37 + z * z * 2.8);
-        float ridgeLight = bell(outcrop * 23.0) * (0.14 + gritLight * gritLight);
-        vec3 rocks = pigment(0.847) * (0.19 * gritLight * gritLight + haze);
-        rocks += sunlight * (ridgeLight + 0.46 * haze) * (height + lensLight);
-        float polyps = smoothstep(0.69, 0.83, grit(reefUV * 3.41)) * ridgeLight;
-        rocks += pigment(0.295) * (2.85 + treble) * polyps;
-        reefMask *= smoothstep(-0.109, 0.011, outcrop + 0.081 * (2.0 - z));
-        col = mix(col, rocks, 1.0 - smoothstep(-0.023, 0.016, outcrop));
+    col = terrain(col, p, t, vec3(0.871 * sin(t), 1.0, 0.47), lensLight);
+    float stroke = 3.0 * t + 0.66 * sin(3.0 * t);
+    float surge = pulse(stroke);
+    float tilt = 0.471 * cos(t) + 0.17 * sin(3.0 * t);
+    vec2 centre = vec2(0.489 * sin(t) - 0.106 * cos(3.0 * t), 0.091 + 0.113 * sin(stroke));
+    vec2 lens = rot(p - centre, -0.29 * cos(t));
+    float span = 0.537 + 0.171 * surge + 0.113 * bass;
+    float crest = 0.574 - 0.236 * surge;
+    vec3 radii = vec3(span, crest, span);
+    vec3 rayBell = vec3(0.0, sin(tilt), cos(tilt));
+    vec3 point = vec3(lens.x, lens.y * cos(tilt), -lens.y * sin(tilt));
+    vec3 scaled = point / radii;
+    vec3 dir = rayBell / radii;
+    float proj = dot(dir, scaled);
+    float disc = proj * proj + dot(dir, dir) * (1.0 - dot(scaled,scaled));
+    float nearRoot = (-proj + sqrt(max(0.0, disc))) / dot(dir,dir);
+    float farRoot = (-proj - sqrt(max(0.0, disc))) / dot(dir,dir);
+    float closest = -2.0;
+    vec3 tentacles = vec3(0.0);
+    for (int i = 0; i < 19; i++) {
+        float a = TAU * float(i) / 19.0 + t;
+        float height = (span * sin(a) * sin(tilt) - lens.y) / cos(tilt);
+        float lengthArm = 0.831 + 0.241 * sin(3.0 * a - 2.0 * t);
+        float reach = height / lengthArm;
+        float wave = 8.0 * height - 5.0 * t + a;
+        float roll = a + (0.71 + 0.41 * mid) * height * sin(wave);
+        float drift = height * (0.224 * cos(4.1 * height - 2.0 * t) + 0.189 * mid);
+        float x = drift + span * (1.0 - 0.611 * reach) * cos(roll);
+        float z = span * sin(roll) - height * sin(tilt);
+        float radial = lens.x - x;
+        float width = (0.011 + 0.007 * sin(4.0 * a)) * (1.0 - 0.73 * reach);
+        float roundZ = sqrt(max(0.0, 1.0 - radial * radial / max(0.000004, width * width)));
+        float gate = smoothstep(-0.082, 0.0, height) * (1.0 - smoothstep(0.69, 1.0, reach));
+        float pulseArm = ridge(cos(wave * 2.0 + a));
+        vec3 fiber = pigment(0.231 + 0.18 * sin(a)) * (0.281 + 1.041 * roundZ + 0.379 * z);
+        fiber += vec3(0.74 + treble) * pulseArm * roundZ;
+        if (z > closest && roundZ * gate > 0.12) {
+            closest = z;
+            tentacles *= 0.41;
+        }
+        tentacles += fiber * gate * (0.41 * bell(39.0 * radial) + roundZ * 0.74);
     }
-
-    // A nursery of smaller medusae follows different currents up the canyon.
-    for (int school = 0; school < 2; school++) {
-        float row = float(school);
-        vec2 eddy = p * vec2(2.27 - 1.06 * row, 1.52 - 0.71 * row);
-        eddy += vec2(0.16 * cos(t + row + p.y), -2.0 * t / TAU);
-        vec2 floatID = floor(eddy + vec2(0.5));
-        float key = sin(4.71 * floatID.x + 3.14159265 * floatID.y + row);
-        float surge = (3.0 + row) * t + 8.4 * key;
-        vec2 bud = vec2(cell(eddy.x), cell(eddy.y)) - vec2(0.146 * key, 0.156 * cos(key * 7.0) + 0.05 * sin(surge));
-        float size = 0.119 + 0.039 * key + 0.031 * cos(surge);
-        vec2 hood = bud / vec2(size, 0.116 - size * 0.221);
-        float edgeBud = max(length(hood) - 1.0, -hood.y - 0.11 * cos(7.0 * hood.x));
-        float tendril = cell(2.09 * hood.x + 0.66 * sin(24.0 * bud.y + surge + hood.x));
-        float fall = (1.0 - smoothstep(0.04, 0.21, -bud.y)) * (1.0 - smoothstep(0.49, 0.77, abs(hood.x))) * smoothstep(0.0, 0.02, -bud.y);
-        float dim = reefMask * smoothstep(0.43, 1.29, abs(p.x)) * (0.29 + row * 0.59) * smoothstep(-0.76, -0.14, key);
-        col += dim * (sunlight * (0.41 * bell(5.7 * edgeBud) + 0.49 * bell(length(hood) * 2.47)) + pigment(0.15) * (0.58 * bell(3.1 * edgeBud) + 0.67 * fall * bell(7.9 * tendril)));
+    col += tentacles;
+    for (int shell = 0; shell < 2; shell++) {
+        float depth = mix(farRoot,nearRoot,float(shell));
+        vec3 hit = point + rayBell * depth;
+        vec3 normal = normalize(hit / (radii * radii) + vec3(0.0,0.0,0.00001));
+        float a = atan(hit.x,hit.z + 0.000001);
+        float v = hit.y / crest;
+        float rim = 0.051 * cos(13.0 * a + 0.631 * sin(stroke));
+        float mask = smoothstep(-0.031, 0.024, v - rim) * smoothstep(-0.041, 0.11, disc);
+        float ribs = bell(5.11 * sin(8.0 * a + 0.29 * sin(7.7 * v + stroke)));
+        float hoop = bell(11.8 * (v - rim));
+        float fresnel = 1.0 - abs(dot(normal,rayBell));
+        float shimmer = ridge(dot(reflect(-rayBell,normal),normalize(vec3(0.37,0.89,0.27))));
+        float vein = bell(9.0 * sin(11.2 * v - 3.0 * t + 0.74 * sin(8.0 * a)));
+        vec3 gel = pigment(0.182 + 0.184 * v) * (0.119 + 0.83 * fresnel + 0.873 * ribs);
+        gel += pigment(0.029) * (0.18 + 0.471 * vein + 0.61 * ribs) * (0.29 + surge);
+        gel += vec3(0.839, 0.728, 1.29) * (hoop + 1.78 * shimmer + fresnel * fresnel * 0.53);
+        col = col * (1.0 - 0.29 * mask) + gel * mask * (0.391 + 0.47 * float(shell));
     }
-
-    // A short power stroke and longer recovery travel from the rim down the arms.
-    float stroke = 5.0 * t + 0.48 * sin(5.0 * t);
-    float squeeze = pulse(stroke - 0.43);
-    vec2 pos = vec2(0.48 * sin(t) - 0.094 * cos(3.0 * t), 0.084 + 0.116 * sin(stroke) + 0.081 * cos(2.0 * t));
-    vec2 q = rot(p - pos, -0.26 * cos(t) + 0.123 * sin(3.0 * t));
-    float span = 0.755 - 0.25 * squeeze + 0.115 * bass;
-    float crest = 0.428 + 0.161 * squeeze;
-    float depth = max(0.0, -q.y);
-    float drift = depth * (0.19 + 0.19 * mid) * sin(6.2 * depth - 3.0 * t);
-    float delay = pulse(stroke - 5.0 * depth - 0.43);
-    float reach = 0.755 - 0.25 * delay + 0.115 * bass;
-    float hem = 0.047 * cos(7.8 * q.x / span) + 0.027 * cos(20.0 * q.x / span - 4.0 * t);
-    vec2 axis = vec2(q.x / span, q.y / crest);
-    float r = length(axis);
-    float shell = max(r - 1.0, (hem - q.y) * 1.9);
-    for (int i = 0; i < 11; i++) {
-        float k = float(i) - 5.0;
-        float pin = 0.169 * k * reach;
-        float along = -q.y + hem;
-        float tip = 0.798 + 0.18 * cos(2.4 * k + t) + 0.13 * cos(k + 5.0 * t);
-        float twist = sin(11.0 * depth - 5.0 * t + 2.41 * k) + 0.43 * cos(19.0 * depth - 7.0 * t + k);
-        float tail = q.x - drift - pin * (1.0 - 0.34 * depth) - depth * (0.13 + 0.11 * mid) * twist;
-        float width = 0.002 + (0.011 + 0.006 * cos(k * 3.1)) * (1.0 - smoothstep(0.0, tip, depth));
-        float flare = ridge(cos(15.0 * depth - 6.0 * t + k));
-        float strandWeight = smoothstep(-0.032, 0.02, along) * (1.0 - smoothstep(tip - 0.23, tip, depth));
-        col += neon(tail, width, 0.153 * sin(k * 1.2) - 0.061 * twist) * (0.34 + (1.15 + treble) * flare) * strandWeight;
-        float ribbon = tail + 0.026 * sin(47.0 * depth - 4.0 * t + k);
-        col += pigment(0.189) * (0.75 + flare) * bell(137.0 * ribbon) * strandWeight * bell(k * 0.86);
-    }
-    // Pleated oral arms deform behind the transparent bell.
-    float frillY = 19.0 * depth - 4.0 * t;
-    float frillX = abs(q.x - drift) - 0.119 * reach - 0.071 * sin(frillY * 0.5);
-    float foldArm = frillX - (0.012 + 0.071 * depth) * cos(2.0 * frillY + 10.1 * frillX);
-    float frillWeight = smoothstep(-0.074, 0.069, -q.y) * (1.0 - smoothstep(0.33, 0.797, depth));
-    col += frillWeight * (pigment(0.27) * (0.32 + 1.73 * pulse(frillY)) * bell(foldArm * 27.3) + sunlight * bell(142.0 * (abs(foldArm) - 0.042)));
-    float film = 1.0 - smoothstep(-0.041, 0.0, shell);
-    float fibre = cell(6.4 * asin(clamp(axis.x / max(0.18, sqrt(max(0.0, 1.0 - axis.y * axis.y))), -1.0, 1.0)) / 3.14159);
-    float caustic = ridge(cos(14.0 * r - 4.0 * t + 0.94 * sin(8.0 * axis.x + 2.0 * t)));
-    col += film * (pigment(-0.133 + 0.23 * r) * (0.14 + 0.64 * caustic + 0.57 * bell((r - 0.8) * 7.0)) + neon(fibre, 0.042, -0.216) * 0.52);
-    // Backlit gonads sit behind a fluted translucent mantle.
-    vec2 medusa = vec2(axis.x, axis.y - 0.32);
-    float lobe = length(vec2(abs(medusa.x) - 0.157, abs(medusa.y) - 0.115) * vec2(0.96, 1.33));
-    float stain = relief(axis * vec2(13.0, 5.8) + vec2(0.23 * cos(t), sin(stroke)));
-    float globule = bell(14.0 * (stain - 0.68)) * bell(3.1 * (r - 0.65));
-    float fringe = bell(48.0 * (q.y - hem - 0.038)) * ridge(cos(81.0 * axis.x + 4.0 * t));
-    col += film * (pigment(0.282) * 1.75 * bell(37.0 * (lobe - 0.101)) + sunlight * (globule + 4.21 * fringe));
-    col += film * pigment(-0.095) * bell(34.0 * (r - 0.881 + 0.15 * stain));
-    col += enamel(shell, 0.025, 0.11, 13.0 * axis.x + 4.0 * t);
-    col += pigment(0.21) * (0.85 + squeeze) * bell(4.9 * length(axis - vec2(0.0, 0.26)));
-    col += vec3(0.81 * bell(8.7 * length(axis - vec2(-0.29, 0.78))));
-
-    // Close sea fans sway across the drifting edge of the reef.
-    float fanUV = p.x + 0.33 * sin(t) + 0.089 * sin(p.y * 6.6 - 2.0 * t);
-    float fanEdge = smoothstep(0.81, 1.86, abs(p.x));
-    for (int fanIndex = 0; fanIndex < 2; fanIndex++) {
-        float zFan = float(fanIndex);
-        float fanGrid = fanUV * (4.16 + zFan * 3.1) + 0.08 * sin(5.0 * p.y + 3.0 * t + zFan * 3.2);
-        float fanSeed = sin(29.83 * floor(fanGrid + 0.5) + 3.14 * zFan);
-        float fanHeight = (p.y + 1.18) / (0.27 + fanEdge * (0.72 + 0.36 * fanSeed) + 0.124 * fanSeed + 0.094 * zFan);
-        float fanStem = abs(cell(fanGrid));
-        float blade = cell(fanHeight * 10.3 - fanStem * 0.87 + 0.117 * sin(fanSeed + t * 3.0));
-        float twig = min(fanStem - 0.043, max(abs(blade) - 0.119, fanStem - 0.346 * (1.0 - fanHeight * fanHeight)));
-        float fanCover = (1.0 - smoothstep(-0.035, 0.044, twig)) * (1.0 - smoothstep(0.86, 1.013, fanHeight));
-        vec3 fanColor = pigment(0.771) * (0.088 + 0.074 * zFan) * (0.24 + fanStem + 0.4 * blade);
-        fanColor += pigment(0.295) * (1.47 + treble) * bell(51.0 * (fanHeight - 0.903)) * bell(7.0 * fanStem);
-        col = mix(col, fanColor, fanCover);
-    }
-
     // Carry linear light and coverage separately until the final resolve.
+    col *= 0.86 + 0.26 * glow;
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

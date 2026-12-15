@@ -116,27 +116,6 @@ vec3 satellite(vec3 sky, vec2 uv, float t, float tint) {
     return mix(sky, rock, 1.0 - smoothstep(0.984, 1.006, r)) + pigment(tint + 0.086) * air * glare;
 }
 
-// Parallax separates long glowing splinters from the soft lights behind.
-vec3 fragments(vec2 view, float t, float tint) {
-    vec3 result = vec3(0.0);
-    for (int j = 0; j < 2; j++) {
-        float depth = float(j);
-        vec2 v = view * (5.42 - 2.02 * depth) + vec2(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        vec2 id = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
-        float r = seedAt(id);
-        float q = seedAt(id - vec2(3.0, 23.0));
-        vec2 delta = fract(v) - vec2(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        vec2 shard = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        float d = abs(shard.x) + 0.27 * abs(shard.y);
-        float pulse = ridge(cos(3.0 * t + 6.28 * r));
-        float flare = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        float core = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
-    }
-    return result;
-}
-
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -250,7 +229,24 @@ void main() {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    col += fragments(rot(vista, 1.07), t, 0.038) * (0.15 + 0.46 * smoothstep(0.84, 1.51, length(vista)));
+    // Scatter a second, inclined belt in front of and behind the braid.
+    vec3 sight = normalize(vec3(vista, 1.67));
+    float nearZ = 20.0;
+    for (int i = 0; i < 17; i++) {
+        float k = float(i);
+        float angle = t + k * 2.4;
+        vec3 centre = vec3(2.087 * sin(angle), 1.413 * cos(angle), 2.31 + sin(angle + k));
+        float z = dot(sight, centre);
+        float r = 0.041 + 0.028 * sin(31.29 * k);
+        vec3 gap = sight * z - centre;
+        float disc = r * r - dot(gap, gap);
+        if (disc <= 0.0 || z >= nearZ) { continue; }
+        nearZ = z;
+        vec3 n = (gap - sight * sqrt(disc)) / r;
+        float iridescence = ridge(abs(dot(n, sight)));
+        float hueShift = 0.11 * sin(6.0 * n.x + t);
+        col = pigment(0.253 + hueShift) * (0.71 + 0.46 * n.y) + vec3(0.81 * iridescence);
+    }
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

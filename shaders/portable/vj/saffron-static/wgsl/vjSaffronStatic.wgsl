@@ -45,6 +45,36 @@ fn neon(d: f32, width: f32, tint: f32) -> vec3f {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3f(0.55 * core * core);
 }
 
+// Ray parameter and local coordinates on the nearest face of an oriented ellipsoid.
+fn ovalHit(rayDir: vec3f, center: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec4f {
+    var up: vec3f = cross(axis,flank);
+    var o: vec3f = -vec3f(dot(center,axis),dot(center,flank),dot(center,up))/radii;
+    var d: vec3f = vec3f(dot(rayDir,axis),dot(rayDir,flank),dot(rayDir,up))/radii;
+    var inv: f32 = 1.0/dot(d,d);
+    var closeT: f32 = -dot(o,d)*inv;
+    var foot: vec3f = o+closeT*d;
+    var delta: f32 = 1.0-dot(foot,foot);
+    if (delta <= 0.0) {
+        return vec4f(0.0,0.0,0.0,99.0);
+    }
+    var nearT: f32 = closeT-sqrt(delta*inv);
+    return vec4f(o+d*nearT,nearT);
+}
+
+fn ovalNormal(localPos: vec3f, axis: vec3f, flank: vec3f, radii: vec3f) -> vec3f {
+    var v: vec3f = localPos/radii;
+    return normalize(axis*v.x+flank*v.y+cross(axis,flank)*v.z);
+}
+
+fn glazeSurface(tint: vec3f, n: vec3f, rayDir: vec3f, key: vec3f, grain: f32) -> vec3f {
+    var view: vec3f = reflect(rayDir,n);
+    var rim: f32 = 1.0-clamp(-dot(rayDir,n),0.0,1.0);
+    var lamp: f32 = ridge(max(dot(view,key),0.0));
+    var panel: f32 = bell(21.0*(view.y+0.29*view.x-0.43));
+    var enamelLight: vec3f = tint*(0.29+0.97*max(0.0,dot(n,key))+0.37*grain);
+    enamelLight += (vec3f(0.22)+tint)*(rim*rim*1.27+0.41*panel);
+    return enamelLight+vec3f(1.4*lamp*lamp*lamp+0.181*panel);
+}
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -56,31 +86,30 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var ray: f32 = bell(4.2 * (eye.y - 0.31 * sin(2.2 * eye.x - 2.0 * t)));
     col = pigment(-0.114) * (0.041 + 0.272 * ray);
     col += pigment(0.482) * 0.145 * bell(2.3 * length(p + vec2f(0.58, 0.0)));
-    // A distant sun and terraces show through the parted cloth.
-    var sunCenter: vec2f = vec2f(0.269 * cos(t), 0.151 + 0.082 * sin(2.0 * t));
-    var sky: vec2f = eye - sunCenter;
-    var sun: f32 = length(sky) - 0.274;
-    var dustBand: f32 = cos(62.0 * sky.y + 0.71 * sin(4.8 * p.x + 2.0 * t));
-    var gold: vec3f = pigment(0.047) + vec3f(0.36, 0.208, 0.056);
-    col += gold * (0.23 + 0.47 * bell(2.1 * sky.y)) * (0.84 + 0.092 * dustBand);
-    col += (gold + vec3f(0.85)) * (1.0 - smoothstep(-0.005, 0.006, sun));
-    col += gold * 0.51 * bell(6.1 * sun);
-    for (var j: i32 = 0; j < 4; j++) {
-        var row: f32 = f32(j);
-        var drift: f32 = 2.1 * p.x + 0.11 * row * cos(2.0 * t);
-        var ridgeTop: f32 = -0.063 - 0.136 * row + 0.121 * sin(1.43 * drift + row) + 0.035 * cos(6.4 * drift + 2.94 * row);
-        var slope: f32 = p.y - ridgeTop;
-        var ripple: f32 = ridge(cos(76.0 * slope + 1.3 * sin(4.0 * drift)));
-        var dune: vec3f = pigment(0.011 - 0.021 * row) * (0.38 - 0.089 * row + 0.082 * ripple);
-        col = mix(dune, col, smoothstep(-0.014, 0.018, slope));
-        col += gold * 0.176 * bell(37.0 * slope);
+    var sunCenter: vec2f = vec2f(0.269*cos(t),0.151+0.082*sin(2.0*t));
+    var sky: vec2f = eye-sunCenter;
+    var gold: vec3f = pigment(0.047)+vec3f(0.36,0.208,0.056);
+    var rd: vec3f = normalize(vec3f(eye,3.0));
+    var key: vec3f = normalize(vec3f(-0.61,0.61,-0.36+0.27*cos(t)));
+    var axis: vec3f = vec3f(cos(t),0.0,sin(t));
+    var flank: vec3f = vec3f(-sin(t)*sin(2.0*t),cos(2.0*t),cos(t)*sin(2.0*t));
+    var extent: vec3f = vec3f(0.396,0.32+0.046*bass,0.36);
+    var gem: vec4f = ovalHit(rd,vec3f(sunCenter,3.0),axis,flank,extent);
+    col += gold*(0.092+0.42*bell(2.1*sky.y)+1.1*bell(9.1*(length(sky)-0.34)));
+    if (gem.w<90.0) {
+        var normal: vec3f = ovalNormal(gem.xyz,axis,flank,extent);
+        var seam: f32 = bell(17.0*sin(15.0*gem.y+2.3*sin(6.0*gem.z+2.0*t)));
+        var spark: f32 = ridge(cos(15.0*gem.x+7.0*gem.z));
+        col = glazeSurface(gold*(0.62+0.52*spark),normal,rd,key,seam);
+        col += (gold+vec3f(0.41))*seam*(1.61+treble);
     }
     for (var i: i32 = 0; i < 5; i++) {
         var k: f32 = f32(i);
         var side: f32 = cos(k * TAU * 0.5);
         var z: f32 = k * 0.25;
         var clock: f32 = 2.0 * t + 1.53 * k;
-        var q: vec2f = rot(eye, 0.21 * sin(clock) + 0.17 * mid * side);
+        var planeUV: vec2f = eye*(1.12-0.26*z)/(1.0+0.33*sin(clock)*eye.x/sqrt(1.0+eye.x*eye.x));
+        var q: vec2f = rot(planeUV,0.21*sin(clock)+0.17*mid*side);
         var x: f32 = q.x * (1.13 - 0.39 * z) + 0.33 * cos(clock - 0.4 * q.y);
         var pinch: f32 = bell(1.91 * (x - 0.61 * cos(2.0 * t - z)));
         var width: f32 = 0.338 - 0.14 * pinch + 0.133 * bass + 0.058 * sin(4.2 * x + clock);
@@ -104,7 +133,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var motif: f32 = abs(cell(2.6 * x)) + abs(abs(y) - 0.62) * 0.69;
         var embroidery: f32 = bell((motif - 0.227) * 57.0) + 0.48 * bell((motif - 0.143) * 43.0);
         silk += gold * embroidery * (0.29 + 0.41 * foldLight);
-        silk *= 0.78 + 0.19 * z;
+        var dome: f32 = sqrt(max(0.0,1.0-y*y));
+        var twist: vec3f = normalize(vec3f(0.49*cos(2.37*x+clock),y+0.51*sin(pleat),-0.13-dome));
+        silk *= 0.46+0.2*z+0.67*max(0.0,dot(key,twist));
+        silk += gold*0.71*bell(21.0*(reflect(rd,twist).y-0.52));
         var cover: f32 = 1.0 - smoothstep(-0.012, 0.012, d);
         col *= 0.38 + 0.62 * smoothstep(0.0, 0.25, d);
         col = mix(col, silk * (0.62 + 0.38 * z), cover);

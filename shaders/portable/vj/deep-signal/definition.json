@@ -4,7 +4,7 @@
     "name": "Deep Signal",
     "func": "vjDeepSignal",
     "namespace": "user",
-    "description": "A pulse travels down a soft phosphor oscilloscope canyon. Midrange motion lifts and separates the walls.",
+    "description": "A glass sphere bends a pulse between two glowing waveforms. Bass enlarges the sphere and mids spread the waves apart.",
     "starter": true,
     "tags": [
         "audio",

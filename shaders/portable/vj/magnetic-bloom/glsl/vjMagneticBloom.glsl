@@ -69,27 +69,6 @@ float seedAt(vec2 id) {
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
-float densityAt(vec2 p) {
-    vec2 a = floor(p);
-    vec2 uv = fract(p);
-    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
-    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
-    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
-    return mix(b, c, u.y);
-}
-
-float vaporAt(vec2 p) {
-    vec2 q = p;
-    float density = 0.0;
-    float scale = 0.53;
-    for (int j = 0; j < 5; j++) {
-        density += scale * densityAt(q);
-        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
-        scale *= 0.51;
-    }
-    return density;
-}
-
 // Glints remain inside their cells. The two planes share a camera and drift at different depths.
 vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     vec2 q = uv * scale;
@@ -112,59 +91,37 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
     return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
 }
 
-// Individual reed crowns pass the camera faster than the illuminated mist.
-vec3 bank(vec2 uv, float t, float tint) {
-    float sway = 0.48 * sin(t + 1.24) + 0.22 * sin(2.0 * t);
-    vec2 rays = vec2(uv.x + 0.38 * uv.y + 0.34 * sway, uv.y);
-    float shaft = vaporAt(rays * vec2(4.35, 0.52));
-    vec3 light = pigment(tint + 0.18 * shaft) * smoothstep(0.12, 0.87, shaft) * (0.32 + 0.37 * uv.y);
-    for (int j = 0; j < 4; j++) {
-        float z = float(j) * 0.33;
-        float x = uv.x + sway * (0.17 + 0.51 * z * z);
-        float lift = smoothstep(0.29, 1.92, abs(uv.x + 0.31 * sway));
-        float h = uv.y + 0.91 - 0.56 * lift + 0.28 * z;
-        float density = 23.0 - 14.0 * z;
-        float phaseX = (x + 0.09 * h * sin(3.1 * h + 3.7 * x + 2.0 * t)) * density;
-        float age = seedAt(vec2(floor(phaseX), float(j)));
-        float height = 0.12 + (0.42 + 0.46 * lift) * age * age;
-        float v = clamp(h / height, 0.0, 1.0);
-        float u = abs(fract(phaseX) - 0.5);
-        float blade = u - 0.049 - (0.093 + 0.31 * age) * sin(3.14 * v);
-        float ribs = ridge(cos(55.0 * h - 9.0 * u + 1.2 * sin(t + x)));
-        float edge = max(blade, (h - height) * 2.2);
-        vec3 stem = pigment(tint - 0.13 * z) * (0.14 * (1.0 - z) + 0.28 * ribs) * v;
-        stem += pigment(tint + 0.18) * 0.53 * bell(15.0 * edge) * v;
-        light = mix(light, stem, 1.0 - smoothstep(0.01, 0.055, edge));
-        light += (pigment(tint + 0.39) + vec3(0.12)) * age * age * 1.54 * bell(29.0 * length(vec2(u, 3.0 * (h - height))));
+// Continuous caustics in world space keep the reflected pattern attached.
+float cascade(vec3 point, float t) {
+    vec3 q = point;
+    float f = 0.0;
+    float a = 0.58;
+    for (int i = 0; i < 4; i++) {
+        q = q.yzx * 1.73 + sin(q.zxy + t) * 0.91 + vec3(0.81, 1.39, 2.62);
+        f += a * dot(sin(q), cos(q.yzx)) * 0.47;
+        a *= 0.56;
     }
-    return max(light, vec3(0.0));
+    return f;
 }
 
-// Broad foreground flowers sway on fine stems, with a smaller row behind.
-vec3 lotus(vec3 sky, vec2 uv, float t, float tint, float count) {
-    vec3 result = sky;
-    for (int k = 0; k < 2; k++) {
-        float row = float(k);
-        float x = (uv.x + 0.137 * sin(t + row)) * count / (1.0 + row);
-        float seed = seedAt(vec2(floor(x), 3.0 + row));
-        float height = (0.162 + 0.46 * seed) * smoothstep(0.28, 1.57, abs(uv.x)) + 0.044;
-        float y = uv.y + 0.29 * row - height;
-        float u = fract(x) - 0.5 - 0.094 * sin(4.3 * y + 5.1 * seed + 2.0 * t);
-        vec2 petal = vec2(u, y * count / (row + 1.0));
-        float r = length(petal);
-        float theta = atan(petal.y, petal.x + 0.000001) + 0.37 * sin(2.0 * t + seed);
-        float wing = cos(5.0 * theta);
-        float d = r - 0.174 - 0.089 * wing;
-        float stem = max(abs(u) - 0.023, y);
-        float lit = 0.35 + 0.86 * ridge(cos(4.0 * t + 6.3 * seed));
-        float trace = bell(56.0 * d) + 0.58 * bell(19.0 * (wing - 0.82));
-        vec3 leaf = pigment(tint - 0.29) * (0.046 + 0.25 * bell(79.0 * stem));
-        vec3 flower = pigment(tint + 0.12 * seed) * (0.094 + lit * (0.67 * trace + 0.48 * wing * wing));
-        result = mix(result, leaf, 1.0 - smoothstep(-0.007, 0.017, stem));
-        result = mix(result, flower, 1.0 - smoothstep(-0.009, 0.018, d));
-        result += (vec3(0.42) + pigment(tint + 0.136)) * 1.94 * lit * bell(21.0 * r);
+vec3 pollenCloud(vec3 d, float t, float tint) {
+    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    float a = cascade(v, t);
+    float b = cascade(v * 1.86 + a, -t);
+    float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
+    vec3 light = pigment(tint + 0.18 * b) * (0.17 + 0.14 * a + 0.48 * dust);
+    light += pigment(tint + 0.41 + 0.13 * a) * (0.21 + 0.55 * dust) * (0.34 + b * b);
+    for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        vec2 grid = d.xy * (31.0 + 46.0 * k) + vec2(sin(k + t), cos(t - k)) * (1.21 + k * 0.81);
+        vec2 id = floor(grid);
+        float seed = fract(dot(id, vec2(0.43521, 0.7813)) + 0.076 * k);
+        vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
+        vec2 q = fract(grid) - off;
+        float sparkle = ridge(cos(41.0 * seed - t));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
     }
-    return result;
+    return light;
 }
 
 // Foreshortened ripples interrupt the pillars of light at the waterline.
@@ -230,16 +187,16 @@ void main() {
     col += pigment(0.21) * (0.43 + 0.31 * glow) * light * edge;
     col += pigment(0.064) * 0.48 * light * bell(3.1 * (r - 0.39));
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    col = 0.79 * col + 1.04 * bank(windowUV, t, 0.36);
+    col = 0.79 * col + 0.69 * pollenCloud(normalize(vec3(windowUV, 1.69)), t, 0.384);
     col += pigment(0.25) * 0.67 * bell(2.93 * length(vista + vec2(0.97, -0.39)));
     col = inlet(col, vista + vec2(0.0, 0.44), t, 0.57, -0.97);
-    float stalk = vista.x - drift.x * (1.0 + vista.y) + 0.122 * sin(3.12 * vista.y + t) * vista.y;
-    float stemEdge = max(abs(stalk) - 0.047, max(vista.y, -0.82 - vista.y));
-    float curl = abs(stalk) - 0.24;
-    float blade = abs(vista.y + 0.66 - 0.69 * abs(stalk) + 0.02 * sin(18.0 * stalk + t));
-    float leafEdge = max(blade + 1.82 * curl * curl - 0.103, abs(curl) - 0.23);
-    vec3 green = pigment(0.51) * (0.108 + 0.39 * bell(131.0 * min(leafEdge, stemEdge)) + 0.36 * bell(75.0 * blade));
-    col = mix(col, green, 1.0 - smoothstep(-0.002, 0.003, min(stemEdge, leafEdge)));
+    // Reflect the corolla in the swell directly beneath its centre.
+    float below = -vista.y - 0.44;
+    vec2 reflected = vec2(vista.x - drift.x, below - 0.27 - 0.37 * drift.y);
+    float chop = sin(47.0 * below + 3.2 * sin(8.0 * reflected.x + t) - 3.0 * t);
+    float flicker = ridge(cos(64.0 * below + 2.6 * chop));
+    float caustic = bell(3.0 * reflected.x + 0.38 * chop) * bell(3.4 * reflected.y);
+    col += pigment(0.137 + 0.084 * chop) * caustic * (0.19 + 0.94 * flicker) * smoothstep(0.02, 0.121, below);
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -293,7 +250,7 @@ void main() {
         col = mix(haze, col * 0.72, coverage);
     }
 
-    col = lotus(col, vista + vec2(0.0, 0.74), t, 0.17, 4.61);
+
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

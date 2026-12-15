@@ -85,30 +85,40 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// Repeated stone bays, lit keystones and the narrow windows above the arches.
-fn arcade(sky: vec3f, uv: vec2f, t: f32, tint: f32, density: f32) -> vec3f {
-    var x: f32 = uv.x * density;
-    var u: f32 = abs(fract(x) - 0.5);
-    var y: f32 = uv.y * density;
-    var key: f32 = seedAt(vec2f(floor(x), 37.0));
-    var vault: f32 = length(vec2f(u, max(0.0, y - 0.49))) - 0.381;
-    var door: f32 = min(vault, y + 0.083);
-    var cap: f32 = 0.98 + 0.091 * (1.0 - smoothstep(0.21, 0.46, u)) + 0.052 * key;
-    var top: f32 = max(y - cap, -door);
-    var base: f32 = top;
-    var angle: f32 = atan2(y - 0.49, u + 0.000001);
-    var rib: f32 = bell(7.0 * sin(13.0 * angle)) * smoothstep(0.48, 0.61, y);
-    var pillar: f32 = bell(69.0 * (u - 0.421)) + 0.67 * bell(121.0 * (u - 0.481));
-    var lamp: f32 = bell(23.0 * length(vec2f(u, y - 0.942)));
-    var light: f32 = 0.18 + 0.85 * ridge(cos(2.0 * t + 6.3 * key));
-    var edge: f32 = bell(92.0 * vault) + bell(79.0 * (vault - 0.071));
-    var brick: vec3f = pigment(tint - 0.122 + 0.09 * key) * (0.057 + 0.17 * rib + 0.26 * pillar);
-    var mask: f32 = 1.0 - smoothstep(-0.005, 0.005, base);
-    var col: vec3f = mix(sky, brick + sky * 0.07, mask);
-    col += pigment(tint) * (light * edge * 0.72 + 0.35 * pillar) * smoothstep(-0.09, 0.03, y) * (1.0 - smoothstep(1.01, 1.04, y));
-    return col + (pigment(tint + 0.12) + vec3f(0.36)) * (3.2 * light * lamp + 0.32 * bell(79.0 * (y - cap)));
+// Intersect a tilted circular rail in its own moving frame.
+fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, count: f32) -> vec3f {
+    var roll: vec2f = rot(p, 0.41 * sin(t) + 0.15);
+    var o: vec3f = vec3f(0.0,rot(vec2f(0.0,3.8),tilt));
+    var r: vec3f = normalize(vec3f(roll.x,rot(vec2f(roll.y,-3.8),tilt)));
+    var depth: f32 = -o.z/min(-0.16,r.z);
+    var hit: vec3f = o+r*depth;
+    var width: f32 = 0.082+0.021*bass;
+    for (var i: i32 = 0; i < 3; i++) {
+        var axis: vec2f = hit.xy/max(length(hit.xy),0.00001);
+        depth = dot(vec3f(axis*radius,0.0)-o,r);
+        hit = o+r*depth;
+    }
+    var a: f32 = atan2(hit.y,hit.x+0.000001)+t;
+    var row: f32 = fract(count*a/TAU+0.5)-0.5;
+    var notch: f32 = smoothstep(0.34,0.44,abs(row));
+    width *= 1.08-0.49*notch;
+    var h: f32 = length(vec2f(length(hit.xy)-radius,hit.z));
+    var offset: f32 = sqrt(max(0.0,width*width-h*h));
+    hit -= offset*r;
+    var axis: vec3f = vec3f(hit.xy/max(length(hit.xy),0.00001),0.0);
+    var n: vec3f = (hit-axis*radius)/width;
+    var az: f32 = atan2(hit.y,hit.x+0.000001)+t;
+    var u: f32 = fract(count*az/TAU+0.5)-0.5;
+    var crown: f32 = 1.0-smoothstep(0.28,0.37,abs(u));
+    var spiral: f32 = atan2(n.z,dot(n,axis)+0.00001);
+    var inlay: f32 = bell(10.0*sin(spiral*5.0+az*count));
+    var lit: f32 = max(0.0,dot(n,normalize(vec3f(-0.62,0.86,0.61))));
+    var spec: f32 = ridge(clamp(dot(n,normalize(vec3f(0.24,0.44,0.88))),0.0,1.0));
+    var alloy: vec3f = pigment(tint)*(0.13+0.82*lit+0.79*inlay)*(0.21+0.79*crown);
+    alloy += (vec3f(0.49)+pigment(tint+0.09))*(spec*spec+0.91*bell(24.0*u)*crown);
+    var mask: f32 = 1.0-smoothstep(-0.005,0.005,h-width);
+    return mix(base,alloy*(0.57+0.41*cos(az*3.0+t)),mask)+pigment(tint)*0.36*bell(22.0*(h-width));
 }
-
 // Fractures in the obsidian pavement catch glancing light from above.
 fn tessellate(sky: vec3f, uv: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
     var z: f32 = 1.0 / (max(-uv.y, 0.0) + 0.17);
@@ -172,14 +182,22 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.15) * (0.09 + 0.74 * spill) * bell(16.0 * (edge + 0.19));
     col += pigment(0.045) * 0.29 * bell(3.5 * velvet.y);
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
-    // The suspended discs and the rotating dance floor share the same spotlights.
-    var room: vec2f = vista + vec2f(0.1 * sin(2.0 * t), 0.56);
-    var shafts: f32 = abs(room.x - (0.86 + 0.39 * sin(3.0 * t)) * (room.y - 0.43));
-    var fan: f32 = bell(6.9 * shafts);
-    var chandelier: f32 = length(vec2f(room.x, 2.71 * (room.y - 1.462)));
-    var stage: vec3f = pigment(-0.19) * (0.13 + 0.48 * fan + 0.213 * curtain);
-    stage = arcade(stage, vec2f(room.x, room.y * 0.72), t, 0.089, 0.846);
-    stage += pigment(0.174) * 1.27 * bell(39.0 * (chandelier - 0.92));
+    // Fluted copper follows a curved wall behind the floating vinyl.
+    var sight: vec3f = normalize(vec3f(vista-0.33*drift,-1.31));
+    var wallDist: f32 = 2.79/max(length(sight.xz),0.04);
+    var wall: vec3f = sight*wallDist;
+    var arc: f32 = atan2(wall.x,-wall.z)+0.23*sin(2.0*t);
+    var bay: f32 = cell(arc*8.1);
+    var seamGap: f32 = abs(bay)-0.422;
+    var rib: f32 = sqrt(max(0.0,1.0-4.0*bay*bay));
+    var nWall: vec3f = normalize(vec3f(bay*1.68,0.026,rib+0.025));
+    var sheen: f32 = ridge(max(0.0,dot(nWall,normalize(vec3f(0.43*sin(t),0.09,1.0)))));
+    var fan: f32 = bell((wall.x-0.82*sin(t)-wall.y)*1.61);
+    var pressure: f32 = 0.5+0.5*cos(8.4*wall.y+3.0*t+sin(arc*5.0));
+    var stage: vec3f = pigment(-0.181+0.104*bay)*(0.061+0.27*rib+0.24*sheen)*curtain;
+    stage += pigment(0.087)*(0.13+0.71*pressure)*bell(43.0*seamGap);
+    stage += pigment(0.16)*bell(13.0*(wall.y-1.44+0.21*sheen))*(0.25+0.63*treble);
+    stage = gimbal(stage,vista+vec2f(0.0,-0.93),-t,0.91+0.094*sin(t),0.91,0.172,42.0);
     col = tessellate(stage, vista + vec2f(0.0, 0.43), t, -0.126, drift.x) + col * 0.36;
     var haze: vec3f = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {

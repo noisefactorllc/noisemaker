@@ -4,7 +4,7 @@
     "name": "Crystal Engine",
     "func": "vjCrystalEngine",
     "namespace": "user",
-    "description": "Six slotted pillars surround a horizontal axle. Low frequencies push each piston outward.",
+    "description": "Slotted crystal beams twist around a central axle. Bass pushes the beams outward and mids tilt the axle.",
     "starter": true,
     "tags": [
         "audio",

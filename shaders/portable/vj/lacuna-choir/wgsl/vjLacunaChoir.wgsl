@@ -108,6 +108,8 @@ fn vaporAt(p: vec2f) -> f32 {
     return density;
 }
 
+
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -126,8 +128,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var z: f32 = (6.0 - f32(i) + fract(-8.0 * t / TAU)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
         var u: f32 = TAU * z;
-        var q: vec2f = p * exp(4.3 * z - 1.7);
+        var bank: f32 = 0.79 * sin(u + t) + 0.218 * cos(2.0 * t);
+        var axis: vec2f = vec2f(cos(u + 2.0 * t), sin(u + 2.0 * t));
+        var lateral: f32 = dot(p, axis);
+        var projection: f32 = 1.0 + 0.31 * lateral * sin(bank);
+        var depth: f32 = exp(4.3 * z - 1.7) / max(projection, 0.28);
+        var hit: vec2f = p * depth;
+        var q: vec2f = hit + axis * dot(hit, axis) * (1.0 / cos(bank) - 1.0);
         q = rot(q, 0.68 * sin(u + t) - t + 0.18 * sin(3.0 * t));
+        gate *= smoothstep(0.28, 0.53, projection);
         var separation: f32 = 0.58 + mid * 0.19 + 0.24 * cos(u - 2.0 * t);
         q.x = abs(q.x) - separation;
         var d: f32 = length(q * vec2f(1.25, 0.84)) - 0.71;
@@ -150,6 +159,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         glass += pigment(0.068 + 0.38 * z) * bell(146.0 * inlay) * (0.38 + 0.37 * scallop);
         glass += pigment(-0.1) * bell(106.0 * gasket) * (0.46 + 0.47 * scallop);
         glass += (pigment(0.062) + vec3f(0.21)) * bell(93.0 * bulb) * (0.69 + chase);
+        var tube: f32 = clamp(d / (0.119 + 0.029 * bass), -1.0, 1.0);
+        var side: f32 = sqrt(max(0.0, 1.0 - tube * tube));
+        var n: vec3f = normalize(vec3f(normalize(q + vec2f(0.000001)) * tube, side));
+        var lamp: vec3f = normalize(vec3f(rot(vec2f(0.38,0.86), t + bank), 0.43));
+        var shine: f32 = ridge(dot(n, lamp)) * side;
+        var occlusion: f32 = 1.0 - smoothstep(0.0, 0.144, abs(d + 0.13));
+        glass = glass * (1.0 - 0.46 * occlusion) + (pigment(z + 0.17) + vec3f(0.33)) * (shine + 0.194 * side * side);
         var housing: f32 = 1.0 - smoothstep(0.085, 0.15, abs(d));
         col *= 1.0 - 0.94 * max(housing, 1.0 - smoothstep(0.0, 0.017, min(bulb, gasket))) * gate;
         col += gate * (1.41 - 1.17 * z) * glass;

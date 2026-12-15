@@ -90,7 +90,7 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    // Refracted light and suspended motes pass behind the silhouette.
+    // Refracted light and suspended motes behind the ray.
     float veil = p.x - 0.46 * p.y + 0.21 * sin(3.7 * p.y + 2.0 * t);
     float ray = 8.0 * veil + 1.1 * sin(4.5 * veil - t) - 2.0 * t;
     float shaft = ridge(cos(ray)) + 0.49 * ridge(cos(13.0 * veil + 1.76 * sin(4.5 * veil - t) - 3.0 * t + 0.6 * sin(17.0 * veil + t)));
@@ -120,7 +120,8 @@ void main() {
     col += pigment(0.043) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * p.y);
 
     // View from above. Project travelling sand ripples through the refracted light.
-    vec2 bottom = vec2(p.x + 0.21 * cos(t), p.y);
+    float seafloorZ = 1.47 / max(0.64,0.97 - p.y);
+    vec2 bottom = vec2(p.x * seafloorZ + 0.21 * cos(t),seafloorZ + 0.21 * sin(t));
     float trench = length(vec2(bottom.x + 0.46 * sin(3.01 * bottom.y - t), 0.46 * bottom.y));
     float swell = 8.1 * bottom.y + 2.0 * sin(1.73 * bottom.x + t) + 4.0 * t;
     vec2 sandUV = vec2(cos(swell), sin(swell)) + vec2(bottom.x * 2.16, 0.34 * sin(3.77 * p.x));
@@ -143,32 +144,56 @@ void main() {
         float spacing = 0.19 * cos(phaseFish * 2.0) + 0.071 * layer;
         vec2 fish = vec2(cell(course), 4.61 * (schoolY - spacing) + 0.17 * sin(phaseFish + 3.0 * t));
         fish = rot(fish, 0.27 * sin(phaseFish + 5.0 * t));
-        float finY = fish.y + 0.31 * fish.x * cos(phaseFish + 11.0 * t);
-        float fishBody = length(fish * vec2(0.49, 1.21)) - 0.109;
-        float fork = max(abs(finY) + 0.91 * (fish.x + 0.14), -fish.x - 0.286);
+        float tailBeat = cos(phaseFish + 11.0 * t);
+        float finY = fish.y + 0.31 * fish.x * tailBeat;
+        vec2 ell = fish * vec2(4.51 + 0.62 * sin(phaseFish + t),11.1);
+        float fishBody = 0.099 * (length(ell) - 1.0);
+        float fork = max(abs(finY) + 0.77 * (fish.x + 0.143), -fish.x - 0.281 + 0.043 * tailBeat * tailBeat);
         float fishD = min(fishBody, fork);
-        float band = 0.076 + ridge(cos(3.0 * t + 1.67 * p.x + phaseFish));
-        vec3 scales = pigment(0.064) * 0.14 + sunlight * (0.23 + 0.91 * band) * bell(14.13 * (fish.y - 0.041));
+        float fishZ = sqrt(max(0.0,1.0 - dot(ell,ell)));
+        float band = ridge(dot(vec3(ell,fishZ),vec3(-0.36,0.66,0.65))) * fishZ;
+        vec3 scales = pigment(0.064) * (0.072 + 0.19 * fishZ) + sunlight * (1.46 * band + 0.37 * bell(34.0 * (fish.y - 0.021 * fishZ)));
         col = mix(col, scales, (1.0 - smoothstep(-0.026, 0.023, fishD)) * (0.61 + 0.19 * layer));
     }
 
     // A travelling bend propagates from the shoulder out to each wing tip.
     float stroke = 4.0 * t + 0.31 * sin(2.0 * t);
     vec2 rayPos = vec2(0.26 * sin(t), 0.081 + 0.097 * cos(stroke) + 0.096 * sin(2.0 * t));
-    vec2 uv = rot(p - rayPos, -0.13 * cos(t) + 0.084 * sin(3.0 * t));
-    vec2 q = vec2(abs(uv.x), uv.y);
-    float x = q.x / (0.896 + 0.116 * sin(stroke - 0.8));
+    float bankAngle = 0.49 * sin(t - 0.46);
+    vec2 view = rot(p - rayPos,-0.19 * cos(t) + 0.084 * sin(3.0 * t));
+    vec2 uv = view * (0.98 + 0.11 * cos(t + 0.41)) / max(0.51,1.0 + 0.43 * view.x * sin(bankAngle));
+    vec2 q = vec2(abs(uv.x) / cos(bankAngle), uv.y);
+    float x = q.x / (0.934 + 0.091 * sin(stroke - 0.8));
     float fin = stroke - 2.81 * x - 0.41 * mid;
-    float flight = (0.27 + 0.057 * mid) * x * sin(fin);
-    float dy = q.y - flight - 0.21 * cos(3.1 * x) + 0.21;
+    float flight = (0.31 + 0.057 * mid) * x * sin(fin);
+    float bend = 0.364 * x * cos(fin);
+    float pitch = 0.41 * cos(stroke) + 0.29 * x * sin(fin);
+    float dy = q.y - flight - 0.198 * cos(3.1 * x) + 0.198 - 0.257 * bend;
     float down = -q.y - 0.17;
     float tail = uv.x - 0.26 * down * sin(5.8 * down - stroke) - 0.081 * down * cos(2.0 * t);
-    col += neon(tail, 0.003 + 0.018 * bell(3.0 * down), 0.16) * smoothstep(-0.026, 0.04, down) * (1.0 - smoothstep(0.67, 1.03, down));
-    float chord = 0.353 - 0.222 * x + 0.058 * bass + 0.023 * cos(8.0 * x);
-    float shell = max(abs(dy) - chord, x - 1.469 + 0.86 * abs(dy));
-    float inside = 1.0 - smoothstep(-0.016, 0.0, shell);
-    float penumbra = max(abs(dy + 0.251 + 0.041 * sin(fin)) - chord, x - 1.47);
-    col *= 0.31 + 0.69 * smoothstep(-0.17, 0.19, penumbra);
+    float tailRadius = 0.006 + 0.034 * bell(3.0 * down);
+    float tailZ = sqrt(max(0.0,1.0 - tail * tail / (tailRadius * tailRadius)));
+    float tailMask = smoothstep(-0.026,0.04,down) * (1.0 - smoothstep(0.67,1.03,down));
+    col = mix(col,pigment(0.096) * (0.1 + 0.46 * tailZ + bell(148.0 * (tail + tailRadius * tailZ * 0.49))),tailMask * smoothstep(0.01,0.44,tailZ));
+    col += neon(tail,0.003 + 0.009 * bell(3.0 * down),0.16) * tailMask * 0.47;
+    float chord = max(0.021,0.353 - 0.222 * x + 0.058 * bass + 0.023 * cos(8.0 * x));
+    float halfWidth = max(0.016,chord * cos(pitch));
+    float edgeV = clamp(dy / halfWidth,-1.0,1.0);
+    float shell = max(abs(dy) - halfWidth, x - 1.469 + 0.86 * abs(dy));
+    float inside = 1.0 - smoothstep(-0.008,0.004,shell);
+    float camber = sqrt(max(0.0,1.0 - edgeV * edgeV));
+    float thickness = 0.37 + 0.47 * bell(3.9 * x);
+    float rollSlope = 0.364 * (cos(fin) + 2.81 * x * sin(fin));
+    float wingSlope = (0.31 + 0.057 * mid) * (sin(fin) - 2.81 * x * cos(fin)) - 0.614 * sin(3.1 * x);
+    float slopeY = -thickness * edgeV + sin(pitch) * camber;
+    float slopeX = rollSlope * camber - wingSlope * slopeY - 0.36 * thickness * x * camber;
+    float wingSide = uv.x / sqrt(uv.x * uv.x + 0.004);
+    float spine = wingSide * slopeX + 0.37 * sin(bankAngle) * camber;
+    vec3 normal = normalize(vec3(-spine,-slopeY,camber + 0.001));
+    vec3 light = normalize(vec3(-0.49 + 0.31 * cos(t),0.74,0.51));
+    float spec = ridge(dot(normal,light));
+    float penumbra = max(abs(dy + 0.251 + 0.14 * bend + 0.08 * uv.x * sin(bankAngle)) - halfWidth, x - 1.47);
+    col *= 0.31 + 0.69 * smoothstep(-0.158,0.17,penumbra);
     float ribs = cell(6.1 * x + 3.42 * dy + 0.52 * cos(6.0 * dy + 2.8 * x));
     float gill = cell(10.3 * dy + 1.88 * x);
     float shine = ridge(cos(6.0 * x - stroke + 2.8 * dy));
@@ -176,7 +201,7 @@ void main() {
     skin += neon(ribs, 0.031, 0.13) * (0.23 + 0.51 * treble) * smoothstep(0.35, 0.86, x);
     skin += pigment(-0.071) * bell(15.0 * gill) * bell(5.7 * (x - 0.33));
     // The patterned skin stretches around the shoulders as the fins flex.
-    vec2 hideUV = vec2(x, dy / max(0.083, chord));
+    vec2 hideUV = vec2(x,0.79 * atan(edgeV,camber + 0.0001) + 0.12 * sin(pitch));
     float hide = relief(hideUV * vec2(14.0, 5.1));
     float flecks = smoothstep(0.581, 0.81, hide);
     float dorsal = bell(6.6 * (x - 0.3 + 0.26 * dy)) + bell(7.7 * (hideUV.y - 0.62));
@@ -191,30 +216,37 @@ void main() {
     skin += sunlight * (0.68 * stipple + 1.11 * bell(8.19 * (ocelli - 0.186))) * smoothstep(0.27, 0.43, x);
     skin += pigment(0.36) * bell(17.6 * (rayEdge + 0.79)) * (0.33 + shine);
     skin += pigment(0.149) * (0.16 + 0.59 * web) * (0.31 + 0.74 * hide);
-    col = mix(col, skin, inside);
-    col += enamel(shell, 0.013, 0.061, fin + 13.0 * x) + sunlight * 0.47 * bell(121.47 * shell);
-    float nose = segment(vec2(q.x + 0.43 * q.y * q.y, q.y), vec2(0.226, 0.177), vec2(0.201, 0.465 + 0.04 * sin(stroke)));
-    col += enamel(nose, 0.021, 0.05, 3.0 * t + q.y);
-    vec2 lens = vec2(x - 0.247, dy - 0.073);
+    skin *= (0.24 + 0.77 * max(0.0,dot(normal,light))) * (0.66 + 0.49 * camber);
+    skin += sunlight * (1.28 * spec * spec + 0.47 * (1.0 - camber) + 0.19 * ridge(cos(18.0 * bend + 4.0 * edgeV + stroke)));
+    col = mix(col,skin,inside);
+    col += 0.29 * enamel(shell,0.011,0.061,fin + 13.0 * x) + sunlight * 0.27 * bell(121.47 * shell);
+    float nose = segment(vec2(q.x + 0.43 * q.y * q.y,q.y), vec2(0.226,0.177),vec2(0.201,0.465 + 0.04 * sin(stroke)));
+    float curl = sqrt(max(0.0,1.0 - nose * nose * 793.0));
+    col = mix(col,pigment(0.07) * (0.093 + 0.39 * curl + 0.71 * bell(126.0 * (nose - 0.022))),smoothstep(0.0,0.49,curl));
+    vec2 lens = vec2(x - 0.247,dy - 0.073) / 0.063;
     float iris = length(lens);
-    col *= smoothstep(0.055, 0.071, iris);
-    col += neon(iris - 0.061, 0.007, 0.52) + vec3(2.0 * bell(108.0 * length(lens - vec2(0.012, 0.021))));
+    vec3 lensN = vec3(lens.x * sign(uv.x),lens.y,sqrt(max(0.0,1.0 - iris * iris)));
+    vec3 eye = pigment(0.52) * (0.081 + bell(9.8 * (iris - 0.74))) + vec3(2.84 * ridge(dot(lensN,light)));
+    col = mix(eye,col,smoothstep(0.93,1.06,iris));
 
     // Close sea fans sway across the drifting edge of the reef.
-    float fanUV = p.x + 0.33 * sin(t) + 0.089 * sin(p.y * 6.6 - 2.0 * t);
+    float fanUV = p.x * (0.89 - 0.191 * p.y) + 0.29 * sin(t) + 0.078 * sin(p.y * 6.6 - 2.0 * t);
     float fanEdge = smoothstep(0.81, 1.86, abs(p.x));
     for (int fanIndex = 0; fanIndex < 2; fanIndex++) {
         float zFan = float(fanIndex);
         float fanGrid = fanUV * (4.16 + zFan * 3.1) + 0.08 * sin(5.0 * p.y + 3.0 * t + zFan * 3.2);
         float fanSeed = sin(29.83 * floor(fanGrid + 0.5) + 3.14 * zFan);
         float fanHeight = (p.y + 1.18) / (0.27 + fanEdge * (0.72 + 0.36 * fanSeed) + 0.124 * fanSeed + 0.094 * zFan);
-        float fanStem = abs(cell(fanGrid));
-        float blade = cell(fanHeight * 5.8 - fanStem * 0.87 + 0.117 * sin(fanSeed + t * 3.0));
-        float twig = min(fanStem - 0.043, max(abs(blade) - 0.119, fanStem - 0.346 * (1.0 - fanHeight * fanHeight)));
-        float fanCover = (1.0 - smoothstep(-0.035, 0.044, twig)) * (1.0 - smoothstep(0.86, 1.013, fanHeight));
-        vec3 fanColor = pigment(0.215) * (0.088 + 0.074 * zFan) * (0.24 + fanStem + 0.4 * blade);
-        fanColor += pigment(0.133) * (1.47 + treble) * bell(51.0 * (fanHeight - 0.903)) * bell(7.0 * fanStem);
-        col = mix(col, fanColor, fanCover * (1.0 - 0.76 * inside));
+        float u = cell(fanGrid);
+        float torsion = 1.19 * sin(4.61 * fanHeight + fanSeed + t * 2.0);
+        float blade = u / max(0.037,0.31 * cos(torsion) * (1.0 - fanHeight * fanHeight));
+        float bladeZ = sqrt(max(0.0,1.0 - blade * blade));
+        float glint = bell(7.8 * (blade - 0.47 * sin(torsion) * bladeZ));
+        float vein = bell(14.7 * cell(11.3 * fanHeight - 0.63 * abs(blade)));
+        float fanCover = (1.0 - smoothstep(0.84,1.12,abs(blade))) * (1.0 - smoothstep(0.91,1.0,fanHeight));
+        vec3 fanColor = pigment(0.215) * (0.051 + 0.06 * zFan + 0.17 * bladeZ + 0.22 * glint);
+        fanColor += sunlight * (0.091 + 0.36 * glint) * vein * (0.46 + treble);
+        col = mix(col,fanColor,fanCover * (1.0 - 0.87 * inside));
     }
 
     // Carry linear light and coverage separately until the final resolve.

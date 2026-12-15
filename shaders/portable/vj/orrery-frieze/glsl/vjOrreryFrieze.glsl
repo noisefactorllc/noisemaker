@@ -18,22 +18,18 @@ vec2 rot(vec2 v, float a) {
     return cos(a) * v + sin(a) * vec2(-v.y, v.x);
 }
 
-float cell(float x) {
-    return fract(x + 0.5) - 0.5;
-}
-
 float bell(float x) {
     return 1.0 / (1.0 + x * x);
 }
 
-float pulse(float t) {
-    return 0.5 + 0.5 * cos(t);
+float cell(float x) {
+    return fract(x + 0.5) - 0.5;
 }
 
-float ridge(float x) {
-    float v = max(0.0, x);
-    float v2 = v * v;
-    return v2 * v2 * v2;
+float crest(float x) {
+    float u = clamp(x, 0.0, 1.0);
+    float q = u * u * u;
+    return q * q;
 }
 
 vec3 pigment(float tint) {
@@ -41,131 +37,123 @@ vec3 pigment(float tint) {
     return dye * dye + vec3(0.016, 0.008, 0.028);
 }
 
-// Pixel footprint controls the core. The wider optical halo stays in field units.
-vec3 neon(float d, float width, float tint) {
-    float span = max(width, 0.55 * fwidth(d));
-    float core = bell(d / span) * (width / span);
-    float halo = bell(d / (span + 4.0 * width)) * (width / span);
-    return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
+// Continuous caustics in world space keep the reflected pattern attached.
+float cascade(vec3 point, float t) {
+    vec3 q = point;
+    float f = 0.0;
+    float a = 0.58;
+    for (int i = 0; i < 4; i++) {
+        q = q.yzx * 1.73 + sin(q.zxy + t) * 0.91 + vec3(0.81, 1.39, 2.62);
+        f += a * dot(sin(q), cos(q.yzx)) * 0.47;
+        a *= 0.56;
+    }
+    return f;
 }
 
-// Signed profile of a rounded band with a moving reflection and two cut edges.
-vec3 enamel(float d, float width, float tint, float light) {
-    float v = d / width;
-    float aa = max(fwidth(v), 0.001);
-    float cover = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, abs(v));
-    float sheen = ridge(cos(3.6 * v + light)) + 0.22 * ridge(cos(11.0 * v - light));
-    vec3 metal = pigment(tint + 0.1 * v) * (0.14 + 0.96 * sheen);
-    return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
+vec3 drift(vec3 d, float t, float tint) {
+    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    float a = cascade(v, t);
+    float b = cascade(v * 1.86 + a, -t);
+    float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
+    vec3 light = pigment(tint + 0.18 * b) * (0.17 + 0.14 * a + 0.48 * dust);
+    light += pigment(tint + 0.41 + 0.13 * a) * (0.21 + 0.55 * dust) * (0.34 + b * b);
+    for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        vec2 grid = d.xy * (31.0 + 46.0 * k) + vec2(sin(k + t), cos(t - k)) * (1.21 + k * 0.81);
+        vec2 id = floor(grid);
+        float seed = fract(dot(id, vec2(0.43521, 0.7813)) + 0.076 * k);
+        vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
+        vec2 q = fract(grid) - off;
+        float sparkle = crest(cos(41.0 * seed - t));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+    }
+    return light;
 }
 
-// Integer cell IDs keep the same lights in view when the camera reverses.
-float seedAt(vec2 id) {
-    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
-    x = (x ^ (x >> 16u)) * 2246822519u;
-    x = (x ^ (x >> 13u)) * 3266489917u;
-    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+vec3 turn(vec3 q, float yaw, float pitch) {
+    vec2 v = rot(q.xz, yaw);
+    return vec3(v.x, rot(vec2(q.y, v.y), pitch));
 }
 
-// Recessed wall panels, grilles, and travelling lights at successive depths.
-vec3 gallery(vec2 uv, float t, float tint, float corners) {
-    vec2 ray = rot(uv, 0.19 * sin(t));
-    float a = atan(ray.y, ray.x + 0.000001);
-    float sector = TAU / corners;
-    float local = fract(a / sector + 0.5) - 0.5;
-    float span = max(0.045, length(ray) * cos(sector * local));
-    float travel = 2.6 / span + 0.77 * sin(t);
-    vec2 panel = vec2((local + floor(a / sector + 0.5)) * 5.0, travel);
-    vec2 id = floor(panel);
-    id.x = fract(id.x / (5.0 * corners)) * (5.0 * corners);
-    float depth = seedAt(floor(id + vec2(0.1)));
-    vec2 seam = abs(fract(panel) - vec2(0.5));
-    float gap = max(seam.x, seam.y);
-    float light = ridge(cos(2.0 * travel - 5.0 * t));
-    float gate = smoothstep(0.24, 0.84, span);
-    float groove = bell(71.0 * (gap - 0.435));
-    float slit = bell(131.0 * (seam.x - 0.33)) * step(0.68, depth);
-    vec3 plate = pigment(tint + 0.27 * depth) * (0.046 + 0.28 * depth * depth) * (1.0 - smoothstep(0.43, 0.5, gap));
-    plate += pigment(tint + 0.39) * (0.054 + 0.42 * light) * groove;
-    plate += (pigment(tint + 0.17) + vec3(0.31)) * (0.21 + 1.84 * light) * slit;
-    return plate * gate;
+// A local orthonormal frame gives the same ray parameter for every shell.
+// Intersect the scaled sphere and transform its normal by the inverse radii.
+vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 across, vec3 radii, float tint, float t) {
+    vec3 w = cross(axis, across);
+    vec3 p = origin - centre;
+    vec3 ro = vec3(dot(p, axis), dot(p, across), dot(p, w)) / radii;
+    vec3 rd = vec3(dot(ray, axis), dot(ray, across), dot(ray, w)) / radii;
+    float inv = 1.0 / dot(rd, rd);
+    float along = -dot(rd, ro) * inv;
+    if (along <= 0.0) { return under; }
+    vec3 foot = ro + along * rd;
+    float disc = 1.0 - dot(foot, foot);
+    if (disc <= 0.0) { return under; }
+    float chord = sqrt(disc * inv);
+    float depth = along - chord;
+    if (depth > under.w || depth < 0.0) { return under; }
+    vec3 uv = foot - chord * rd;
+    vec3 local = uv / radii;
+    vec3 n = normalize(local.x * axis + local.y * across + local.z * w);
+    float facing = max(0.0, -dot(n, ray));
+    vec3 r = reflect(ray, n);
+    float view = 1.0 - facing;
+    float bend = dot(uv, vec3(2.73, 6.12, 1.82));
+    float braid = sin(27.0 * uv.x + 2.76 * sin(bend + t)) + 0.53 * cos(39.0 * uv.y - t);
+    float groove = bell(9.2 * braid);
+    float lint = crest(cos(43.0 * uv.x + 4.2 * braid + 11.0 * uv.z));
+    float diffuse = 0.53 + 0.43 * dot(n, normalize(vec3(-0.48, 0.83, -0.41)));
+    float lamp = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
+    float sparks = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
+    vec3 metal = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += vec3(0.91, 0.88, 1.0) * (0.388 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
+    return vec4(metal, depth);
 }
 
-// A spherical surface with a moving band of reflected light and a dark limb.
-vec3 pearlLight(vec2 st, float tint, float t) {
-    float r2 = dot(st, st);
-    float z = sqrt(max(0.0, 1.0 - r2));
-    vec3 n = vec3(st, z);
-    vec3 lamp = normalize(vec3(-0.7 + 0.49 * sin(t), 0.78, 0.6));
-    float incidence = max(dot(n, lamp), 0.0);
-    vec3 reflected = 2.0 * z * n - vec3(0.0, 0.0, 1.0);
-    float band = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
-    float spec = max(dot(reflected, lamp), 0.0);
-    float rim = 1.0 - z;
-    vec3 body = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
-    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
-    body += (vec3(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
-    return body;
+vec4 bead(vec4 under, vec3 o, vec3 d, vec3 centre, vec3 radii, float tint, float t) {
+    return jewel(under, o, d, centre, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), radii, tint, t);
 }
+
+
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 col = vec3(0.0);
-    vec2 windowUV = p;
-
-    // Track a moving row of clockwork planets along their undulating equator.
-    p.x -= 3.552 * t / TAU;
-    p.y -= 0.22 * sin(p.x * TAU / 3.552 - t);
-
-    vec2 q = p / (1.184 * 0.716);
-    q.y *= 1.22;
-    float weight = 1.0;
-    for (int i = 0; i < 7; i++) {
-        float k = float(i);
-        q.x = abs(cell(q.x * 0.716)) / 0.716;
-        q.y = abs(q.y) - (0.43 + 0.12 * bass);
-        q = rot(q, 0.33 + 0.31 * sin(2.0 * t) + 0.25 * mid) * 1.58;
-        float d = abs(length(q) - 0.485) - 0.055;
-        float s = q.x + 2.0 * q.y;
-        float tint = k * 0.11 + 0.15 * cos(s);
-        float spark = ridge(cos(5.0 * s - t + k));
-        // Stop fine recursive detail at the pixel footprint.
-        weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.025 + 0.023 * treble, tint);
-        col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
-        col += weight * pigment(tint) * bell(9.0 * d) * pulse(8.0 * s + t);
-        weight *= 0.78;
+    vec3 ray = normalize(vec3(p, 2.13));
+    vec3 ro = vec3(0.373 * cos(t), 0.14 * sin(t), -3.2);
+    vec3 col = drift(ray, t, 0.622) * 0.67;
+    vec4 hit = vec4(col, 100.0);
+    for (int i = 0; i < 5; i++) {
+        float k = float(i) - 2.0;
+        float wave = t - 1.14 * k;
+        vec3 centre = vec3(k * 1.723, 0.348 * sin(wave), 0.713 * cos(wave));
+        vec3 o = turn(ro - centre, 0.651 * sin(t + k), 0.517 * cos(wave));
+        vec3 d = turn(ray, 0.651 * sin(t + k), 0.517 * cos(wave));
+        hit = bead(hit, o, d, vec3(0.0), vec3(0.326 + 0.137 * bass), 0.579 + 0.213 * k, t);
+        for (int j = 0; j < 3; j++) {
+            float f = float(j);
+            float a = wave + f * 2.09;
+            vec3 eye = turn(o, 0.617 * f + 0.28 * cos(a + mid), 0.823 * sin(a));
+            vec3 dir = turn(d, 0.617 * f + 0.28 * cos(a + mid), 0.823 * sin(a));
+            float radius = 0.57 + 0.243 * f;
+            vec2 spin = rot(vec2(radius, 0.0), a * (f + 1.0));
+            hit = bead(hit, eye, dir, vec3(spin, 0.0), vec3(0.129 + 0.043 * treble), 0.158 + f * 0.166, t);
+            // Intersect each inclined brass track from both sides.
+            if (abs(dir.z) < 0.003) { continue; }
+            float z = -eye.z / dir.z;
+            if (z < 0.0 || z >= hit.a) { continue; }
+            vec2 uv = eye.xy + z * dir.xy;
+            float groove = length(uv) - radius;
+            float theta = atan(uv.y, uv.x + 0.00001);
+            float stud = crest(cos(23.0 * theta - t));
+            float h = 0.021 + 0.021 * stud;
+            if (abs(groove) < h) {
+                float glint = crest(cos(2.36 * groove / h + 2.0 * theta + t));
+                vec3 band = pigment(0.143 + f * 0.061) * (0.47 + 0.616 * stud + 0.72 * glint);
+                hit = vec4(band + vec3(0.81 * glint), z);
+            }
+        }
     }
-    float axis = cell(p.x / 1.184) * 1.184;
-    float track = length(vec2(axis, 0.69 * p.y)) - 0.552;
-    col *= 0.38 * (1.0 - smoothstep(0.89, 1.03, abs(p.y)));
-    col += enamel(track, 0.031, 0.04, 5.0 * axis - t) + neon(length(vec2(axis, p.y)) - 0.055, 0.012, 0.29);
-
-    vec2 dial = vec2(axis, 0.69 * p.y);
-    float wheel = floor(p.x / 1.184 + 0.5);
-    // The row moves by three wheel pitches per turn.
-    float spin = 3.0 * t + TAU * (wheel / 3.0);
-    float bearing = atan(dial.y, dial.x + 0.00001);
-    float dialRadius = length(dial);
-    float cut = cos(36.0 * bearing - 12.0 * spin);
-    float gear = max(abs(dialRadius - 0.487) - 0.036, 0.012 * (0.13 - cut));
-    float spoke = max(0.12 * abs(sin(3.0 * bearing + 3.0 * spin)) - 0.017, dialRadius - 0.47);
-    float works = min(gear, spoke);
-    col *= 0.22 + 0.78 * smoothstep(-0.007, 0.014, works);
-    col += pigment(0.23) * bell(207.0 * works) * (0.16 + ridge(cos(bearing - t)));
-    col = mix(pearlLight(dial / 0.149, 0.45, spin), col, smoothstep(0.144, 0.153, dialRadius));
-    col += enamel(dialRadius - 0.15, 0.008, 0.07, spin + bearing);
-    vec2 arm = rot(dial, spin);
-    float moon = length(arm - vec2(0.38, 0.0));
-    col *= smoothstep(0.065, 0.09, moon);
-    col += enamel(moon - 0.092, 0.024, 0.53, arm.x * 9.0 - t);
-    col += pigment(0.43) * 1.24 * bell(11.0 * moon);
-
-    col *= 0.76;
-    float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
-    col += gallery(rot(windowUV, 0.0), t, 0.198, 8.0) * transmission;
-
-    // Carry linear light and coverage separately until the final resolve.
+    col = hit.rgb;
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

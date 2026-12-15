@@ -100,75 +100,80 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
     return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
 }
 
-// A broken skyline, recessed floors and scattered windows.
-fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32) -> vec3f {
-    var scene: vec3f = sky;
-    for (var k: i32 = 0; k < 3; k++) {
-        var depth: f32 = f32(k);
-        var x: f32 = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        var id: f32 = floor(x);
-        var r: f32 = seedAt(vec2f(id, depth + 37.0));
-        var q: f32 = seedAt(vec2f(id, depth + 65.0));
-        var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        var y: f32 = view.y + 0.135 * depth + 0.028 * q;
-        var u: f32 = fract(x) - 0.5;
-        var edge: f32 = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        var tower: f32 = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        var shape: f32 = min(edge, tower);
-        var cells: vec2f = vec2f(x * 5.0, y * (33.0 - 6.0 * depth));
-        var slot: vec2f = abs(fract(cells) - vec2f(0.5));
-        var windows: f32 = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        var sideLit: f32 = smoothstep(0.08, 0.113, u);
-        var stone: vec3f = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        var beacon: f32 = bell(73.0 * length(vec2f((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+// Intersect a tilted circular rail in its own moving frame.
+fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, count: f32) -> vec3f {
+    var roll: vec2f = rot(p, 0.41 * sin(t) + 0.15);
+    var o: vec3f = vec3f(0.0,rot(vec2f(0.0,3.8),tilt));
+    var r: vec3f = normalize(vec3f(roll.x,rot(vec2f(roll.y,-3.8),tilt)));
+    var depth: f32 = -o.z/min(-0.16,r.z);
+    var hit: vec3f = o+r*depth;
+    var width: f32 = 0.082+0.021*bass;
+    for (var i: i32 = 0; i < 3; i++) {
+        var axis: vec2f = hit.xy/max(length(hit.xy),0.00001);
+        depth = dot(vec3f(axis*radius,0.0)-o,r);
+        hit = o+r*depth;
     }
-    return scene;
+    var a: f32 = atan2(hit.y,hit.x+0.000001)+t;
+    var row: f32 = fract(count*a/TAU+0.5)-0.5;
+    var notch: f32 = smoothstep(0.34,0.44,abs(row));
+    width *= 1.08-0.49*notch;
+    var h: f32 = length(vec2f(length(hit.xy)-radius,hit.z));
+    var offset: f32 = sqrt(max(0.0,width*width-h*h));
+    hit -= offset*r;
+    var axis: vec3f = vec3f(hit.xy/max(length(hit.xy),0.00001),0.0);
+    var n: vec3f = (hit-axis*radius)/width;
+    var az: f32 = atan2(hit.y,hit.x+0.000001)+t;
+    var u: f32 = fract(count*az/TAU+0.5)-0.5;
+    var crown: f32 = 1.0-smoothstep(0.28,0.37,abs(u));
+    var spiral: f32 = atan2(n.z,dot(n,axis)+0.00001);
+    var inlay: f32 = bell(10.0*sin(spiral*5.0+az*count));
+    var lit: f32 = max(0.0,dot(n,normalize(vec3f(-0.62,0.86,0.61))));
+    var spec: f32 = ridge(clamp(dot(n,normalize(vec3f(0.24,0.44,0.88))),0.0,1.0));
+    var alloy: vec3f = pigment(tint)*(0.13+0.82*lit+0.79*inlay)*(0.21+0.79*crown);
+    alloy += (vec3f(0.49)+pigment(tint+0.09))*(spec*spec+0.91*bell(24.0*u)*crown);
+    var viewDepth: f32 = 1.0-smoothstep(2.94,4.72,depth);
+    var reflection: vec3f = reflect(r,n);
+    var panel: f32 = bell(13.0*(reflection.y+0.32*reflection.x-0.23));
+    var edge: f32 = 1.0-clamp(dot(-r,n),0.0,1.0);
+    alloy *= 0.49+0.93*viewDepth;
+    alloy += (pigment(tint+0.188)+vec3f(0.19))*(0.87*panel+0.43*edge*edge)*(0.41+viewDepth);
+    var mask: f32 = 1.0-smoothstep(-0.005,0.005,h-width);
+    return mix(base,alloy*(0.71+0.28*cos(az*3.0+t)),mask)+pigment(tint)*0.36*bell(22.0*(h-width));
 }
-
-// Each sector has a raised tooth, two brass lips and a small recessed lamp.
-fn cog(sky: vec3f, uv: vec2f, t: f32, tint: f32, sides: f32) -> vec3f {
-    var gear: vec2f = rot(uv, 0.21 * sin(2.0 * t) + t);
-    var r: f32 = length(gear);
-    var a: f32 = atan2(gear.y, gear.x + 0.000001);
-    var u: f32 = abs(fract(a * sides / TAU + 0.5) - 0.5);
-    var d: f32 = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
-    d = min(d, abs(r - 0.928) - 0.023);
-    var ridgeLine: f32 = 0.43 * bell(105.0 * d) + 0.54 * bell(155.0 * (d + 0.026));
-    var lamp: f32 = bell(53.0 * length(vec2f(0.36 * u, r - 1.042)));
-    var shine: f32 = ridge(cos(3.0 * a - 5.0 * t));
-    var key: f32 = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
-    var plate: vec3f = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
-    plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
-    var result: vec3f = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
-    result += (pigment(tint + 0.092) + vec3f(0.34)) * (0.27 + 2.63 * shine) * lamp;
-    result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
-    return result;
-}
-
-// Parallax separates long glowing splinters from the soft lights behind.
-fn fragments(view: vec2f, t: f32, tint: f32) -> vec3f {
+// The spherical surface bends a pair of moving furnace lights into a caustic.
+fn glassMotes(view: vec2f, t: f32, tint: f32) -> vec3f {
     var result: vec3f = vec3f(0.0);
     for (var j: i32 = 0; j < 2; j++) {
-        var depth: f32 = f32(j);
-        var v: vec2f = view * (5.42 - 2.02 * depth) + vec2f(0.47 * sin(t + depth), (2.0 + depth) * t / TAU);
-        var id: vec2f = floor(v);
-        id.y = floor(0.01 + fract(id.y / (2.0 + depth)) * (2.0 + depth));
+        var layer: f32 = f32(j);
+        var count: f32 = 3.0+2.0*layer;
+        var density: f32 = 4.91-2.83*layer;
+        var v: vec2f = view*density+vec2f(0.47*sin(t+layer),count*t/TAU);
+        var id: vec2f = vec2f(floor(v.x),floor(0.01+fract(floor(v.y)/count)*count));
         var r: f32 = seedAt(id);
-        var q: f32 = seedAt(id - vec2f(3.0, 23.0));
-        var delta: vec2f = fract(v) - vec2f(0.22 + 0.56 * q, 0.37 + 0.25 * r);
-        var shard: vec2f = rot(delta, 0.41 * sin(5.3 * q + 2.0 * t));
-        var d: f32 = abs(shard.x) + 0.27 * abs(shard.y);
-        var pulse: f32 = ridge(cos(3.0 * t + 6.28 * r));
-        var flare: f32 = bell(32.0 * d) * (1.0 - smoothstep(0.025, 0.096, d));
-        var core: f32 = 1.0 - smoothstep(0.019, 0.032, d);
-        result += (pigment(tint + 0.19 * r) + vec3f(0.35)) * (core + 0.51 * flare) * (0.32 + 2.48 * pulse) * q * q;
+        var q: f32 = seedAt(id-vec2f(3.0,23.0));
+        var orbit: f32 = 2.0*t+6.28*r;
+        var center: vec2f = vec2f(0.24+0.52*q,0.24+0.52*r)+0.083*vec2f(sin(orbit),cos(orbit));
+        var delta: vec2f = fract(v)-center;
+        var radius: f32 = 0.021+0.043*q*q+0.013*cos(orbit);
+        var span: f32 = 1.7*density/(resolution.y*zoom);
+        var d: f32 = length(delta);
+        var edge: f32 = 1.0-smoothstep(radius-span,radius+span,d);
+        if (edge>0.0) {
+            var xy: vec2f = delta/max(d,radius);
+            var front: f32 = sqrt(max(0.0,1.0-dot(xy,xy)));
+            var normal: vec3f = vec3f(xy,front);
+            var light: vec3f = normalize(vec3f(-0.72,0.68+0.17*sin(orbit),0.71));
+            var bent: vec3f = refract(vec3f(0.0,0.0,-1.0),normal,0.64);
+            var caustic: f32 = bell(14.0*(bent.x-bent.y-0.26));
+            var glint: f32 = ridge(max(0.0,dot(light,normal)));
+            var fresnel: f32 = (1.0-front)*(1.0-front);
+            var glass: vec3f = pigment(tint+0.17*r+0.29*bent.y)*(0.12+1.78*fresnel+1.43*caustic);
+            glass += vec3f(3.14*glint*glint+0.37*caustic);
+            result += glass*edge*(0.24+1.63*ridge(cos(orbit))+0.33*treble)*q*q;
+        }
     }
     return result;
 }
-
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -197,8 +202,21 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var day: vec3f = pigment(-0.071) * (0.59 + 0.67 * bell(1.1 * vista.y));
     var cloud: f32 = vaporAt(vec2f(1.88 * vista.x + cos(t), 7.0 * vista.y + sin(t)));
     day += pigment(0.064) * (0.68 + 1.06 * cloud) * bell(1.48 * length(vista - drift));
-    day = district(day, vista + vec2f(0.0, 0.49), t, -0.023, 11.0, 0.89);
-    day = cog(day, rot(p, -2.0 * t) * vec2f(0.93, 1.18), t, -0.047, 31.0);
+    // The hot lining is fixed to the cylindrical wall around the moving cage.
+    var furnaceRay: vec3f = normalize(vec3f(vista-0.44*drift,-1.46));
+    var kilnRange: f32 = 1.92/max(length(furnaceRay.xy),0.068);
+    var lining: vec3f = furnaceRay*kilnRange;
+    var bearing: f32 = atan2(lining.y,lining.x+0.00001)+0.31*sin(t);
+    var arc: f32 = abs(fract(bearing*19.0/TAU+0.5)-0.5);
+    var rib: f32 = abs(fract(1.13*lining.z+3.0*t/TAU)-0.5);
+    var shell: f32 = min(arc,rib);
+    var heat: f32 = densityAt(vec2f(4.0*lining.z+sin(2.0*t),8.0*sin(3.0*bearing)));
+    var vent: f32 = bell((shell-0.083)*49.0);
+    var crucible: vec3f = pigment(-0.071)*(0.049+heat*0.27+0.17*vent);
+    crucible += pigment(0.019)*(0.53+treble)*bell(17.0*arc)*(0.24+1.63*heat);
+    crucible += vec3f(1.0,0.64,0.35)*bell(55.0*rib)*heat*heat;
+    day = mix(day,crucible,smoothstep(0.046,0.43,length(vista))*smoothstep(0.12,1.09,1.4-kilnRange*0.18));
+    day = gimbal(day,p,t,0.52+0.22*sin(2.0*t),1.163,-0.047,31.0);
     col = day + 0.64 * col;
 
     if (length(p) < 1.39) {
@@ -277,14 +295,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
 
-    var root: f32 = vista.y + 0.86 - 0.29 * abs(vista.x) + 0.14 * sin(5.32 * vista.x - 0.68 * sin(t));
-    var stone: f32 = densityAt(vec2f(6.0 * vista.x - sin(t), 19.0 * root));
-    var beach: f32 = root + 0.23 * stone;
-    var slag: vec3f = pigment(-0.127) * (0.047 + 0.21 * stone + 0.92 * bell(54.0 * beach));
-    var lava: f32 = sin(13.61 * root + 17.1 * stone + sin(11.0 * vista.x - 2.0 * t));
-    slag += pigment(-0.048) * (0.069 + 1.52 * ridge(cos(11.5 * vista.x + 3.0 * t))) * bell(5.0 * lava);
-    col = mix(slag, col, smoothstep(-0.01, 0.008, beach));
-    col += fragments(rot(vista, 3.41), t, 0.041) * (0.33 + 0.87 * stone);
+    var sparks: vec3f = glassMotes(rot(vista, 3.41), t, 0.041);
+    col += sparks*(0.43+0.82*heat);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

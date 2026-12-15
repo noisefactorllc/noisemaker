@@ -4,7 +4,7 @@
     "name": "Venus Comb",
     "func": "vjVenusComb",
     "namespace": "user",
-    "description": "A sliced orb separates into floating vinyl discs. Treble travels around the beveled rims.",
+    "description": "An orb splits into grooved vinyl discs. Bass thickens the discs and treble brightens the grooves.",
     "starter": true,
     "tags": [
         "audio",

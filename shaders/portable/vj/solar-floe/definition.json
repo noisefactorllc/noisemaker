@@ -4,7 +4,7 @@
     "name": "Solar Floe",
     "func": "vjSolarFloe",
     "namespace": "user",
-    "description": "A striped sun drifts over a black mirror. Mid frequencies separate the slices and treble ruffles the water.",
+    "description": "A striped sun drifts above a channel of ice. Mids tilt the bands and treble ripples the water.",
     "starter": true,
     "tags": [
         "audio",

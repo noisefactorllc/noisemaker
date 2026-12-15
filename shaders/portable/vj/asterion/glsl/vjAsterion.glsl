@@ -170,12 +170,18 @@ void main() {
         col += weight * pigment(tint - 0.08) * bell(18.0 * d) * 0.21;
         weight *= 0.64 * (0.38 + 0.62 * smoothstep(0.03, 0.12, d));
     }
-    vec2 star = fold(rot(p, -t + 0.12 * sin(2.0 * t)), 5.0);
+    float tilt = 0.623 * sin(t + 0.23);
+    float denom = max(0.48,cos(tilt) + 0.37 * p.x * sin(tilt));
+    float spin = -t + 0.12 * sin(2.0 * t);
+    vec2 forward = vec2(p.x, p.y * cos(tilt)) / denom;
+    vec2 back = 1.19 * forward + vec2(0.26 * sin(tilt) / denom,0.0);
+    vec2 star = fold(rot(forward,spin),5.0);
+    vec2 rear = fold(rot(back,spin),5.0);
     float hole = star.x + 1.79 * star.y - 0.53 - 0.22 * cos(3.0 * t) - 0.14 * bass;
     col *= smoothstep(0.0, 0.098, hole);
     col += enamel(hole, 0.037, 0.47, 8.0 * star.x + t);
 
-    float inner = length(star) - 0.22 + 0.079 * cos(3.0 * t);
+    float inner = length(p) - 0.22 + 0.079 * cos(3.0 * t);
     col += pigment(0.48) * bell(hole * 8.0) * 0.48;
     col += (1.0 - smoothstep(-0.06, 0.01, hole)) * neon(inner, 0.008, 0.28);
 
@@ -186,10 +192,19 @@ void main() {
     float facet = ridge(cos(8.1 * flank + 3.0 * t + wedge));
     vec3 onyx = pigment(0.46 + 0.17 * wedge) * (0.069 + 0.53 * facet) * (0.09 + wedge);
     onyx += pigment(0.083) * bell(86.0 * (hole + 0.082)) * (0.36 + facet);
-    float scale = length(star) - inner;
-    onyx = mix(pearlLight(p / scale, 0.17, t), onyx, smoothstep(-0.013, 0.022, inner));
-    onyx += pigment(0.28) * bell(96.0 * inner) * (0.53 + treble);
-    col = mix(onyx, col, smoothstep(-0.061, 0.012, hole));
+    float endHole = hole - flank + rear.x + 1.79 * rear.y;
+    float side = max(min(hole,endHole),-max(hole,endHole));
+    float offset = abs(hole) / max(0.002,abs(hole - endHole));
+    float ribs = bell(12.0 * cell(3.0 * offset));
+    float flash = ridge(cos(8.0 * mix(star.x,rear.x,clamp(offset,0.0,1.0)) + t * 2.0));
+    vec3 rim = pigment(0.19 + 0.21 * wedge) * (0.11 + 0.43 * ribs + 0.62 * flash) * (1.0 - 0.79 * clamp(offset,0.0,1.0));
+    float crown = sqrt(max(0.0,1.0 - 9.0 * star.y * star.y - 2.01 * star.x * star.x));
+    onyx += pigment(0.23) * crown * bell(12.0 * (star.x - 0.28 * crown - 0.13 * cos(t)));
+    col = mix(onyx,col,smoothstep(-0.061,0.012,hole));
+    col = mix(col,rim,1.0 - smoothstep(-0.008,0.016,side));
+    float scale = length(p) - inner;
+    col = mix(pearlLight(p / scale,0.17,t), col,smoothstep(-0.006,0.007,inner));
+    col += pigment(0.28) * bell(96.0 * inner) * (0.53 + treble);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

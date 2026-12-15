@@ -4,7 +4,7 @@
     "name": "Orrery Frieze",
     "func": "vjOrreryFrieze",
     "namespace": "user",
-    "description": "Orbit traps set hoops of smaller hoops into a procession along a folded line.",
+    "description": "Orbits tilt around a procession of polished planets. Bass expands the planets and treble swells their moons.",
     "starter": true,
     "tags": [
         "audio",

@@ -4,7 +4,7 @@
     "name": "Quasar Muzzle",
     "func": "vjQuasarMuzzle",
     "namespace": "user",
-    "description": "Nested triangular vanes exchange places with a hot inner rail. Bass separates the rails.",
+    "description": "Triangular prisms twist around a bright central aperture. Bass thickens the armour and treble lights the rails.",
     "starter": true,
     "tags": [
         "audio",

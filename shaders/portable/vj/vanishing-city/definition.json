@@ -4,7 +4,7 @@
     "name": "Vanishing City",
     "func": "vjVanishingCity",
     "namespace": "user",
-    "description": "A luminous city assembles from a skyline of rising columns. Treble picks out the windows.",
+    "description": "Fly between towers along a glowing highway. Mids raise the rooftops and treble lights more windows.",
     "starter": true,
     "tags": [
         "audio",

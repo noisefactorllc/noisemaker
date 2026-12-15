@@ -96,7 +96,10 @@ void main() {
         float curl = 0.46 * sin(2.0 * t - 6.0 * z) + 0.64 * z;
         float breath = 0.5 + 0.5 * cos(3.0 * t + 10.0 * z);
         vec2 drift = vec2(0.207 * cos(2.0 * t + 5.8 * z), 0.104 * sin(3.0 * t + 7.0 * z));
-        vec2 q = rot(eye, curl + 0.29 * mid) * exp(4.37 * z - 1.49) + drift;
+        vec2 view = rot(eye, curl + 0.29 * mid);
+        vec2 incline = vec2(0.227 * cos(t - 6.0 * z),0.169 * sin(t + 9.0 * z));
+        float denom = max(0.46,1.0 + dot(incline,view));
+        vec2 q = view * exp(4.37 * z - 1.49) / denom + drift;
         float rise = q.y + 0.14 * sin(3.2 * q.x + 3.0 * t - 6.0 * z);
         float opening = 0.43 + 0.29 * breath + 0.106 * bass;
         float r = length(vec2(q.x * 0.88, rise / opening));
@@ -110,7 +113,13 @@ void main() {
         float silk = 0.43 + 0.31 * warp + 0.21 * weft;
         float membrane = bell(4.6 * (skin - 0.052));
         float tint = 0.089 + 0.103 * sin(light + 2.4 * skin);
-        vec3 shell = pigment(tint) * membrane * (0.12 + silk * 0.62 + 0.71 * glint);
+        float across = clamp((skin - 0.038) * 5.31,-1.0,1.0);
+        float thickness = sqrt(max(0.0,1.0 - across * across));
+        vec2 radial = vec2(0.77 * q.x,rise / (opening * opening));
+        vec3 norm = normalize(vec3(across * radial / max(0.04,length(radial)) + incline * thickness,thickness + 0.001));
+        float spec = ridge(dot(norm,vec3(-0.57,0.489,0.656)));
+        vec3 shell = pigment(tint) * membrane * (0.12 + silk * 0.62 + 0.71 * glint) * (0.54 + 0.56 * thickness);
+        shell += (vec3(0.35) + pigment(tint + 0.134)) * spec * spec * (1.39 + 1.46 * silk) * thickness;
         shell += pigment(-0.179) * (0.31 + 0.66 * ridge(weft)) * membrane;
         shell += enamel(skin, 0.023 + 0.011 * bass, 0.163, light) * (0.39 + 0.41 * silk);
         shell += neon(d + 0.118 + 0.055 * weft, 0.007, 0.31) * (0.15 + 0.83 * glint);

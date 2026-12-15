@@ -124,11 +124,20 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32) -> vec3f {
     return air;
 }
 
-// Each sector has a raised tooth, two brass lips and a small recessed lamp.
+// Tilt the pinion axis and intersect the front and back tooth profiles.
 fn cog(sky: vec3f, uv: vec2f, t: f32, tint: f32, sides: f32) -> vec3f {
-    var gear: vec2f = rot(uv, 0.21 * sin(2.0 * t) + t);
+    var tilt: f32 = 0.51 + 0.375 * sin(t + 0.38);
+    var yaw: f32 = 0.21 * sin(2.0 * t) + t;
+    var inv: f32 = 1.0 / max(0.41, cos(tilt) + uv.x * 0.19 * sin(tilt));
+    var atFront: vec2f = vec2f(uv.x, uv.y * cos(tilt)) * inv;
+    var gear: vec2f = rot(atFront, yaw);
     var r: f32 = length(gear);
-    if (abs(r - 1.0) > 0.46) { return sky; }
+    if (abs(r - 1.0) > 0.49) { return sky; }
+    var atRear: vec2f = atFront * 1.055 + vec2f(0.148 * sin(tilt) * inv, 0.0);
+    var rear: vec2f = rot(atRear, yaw);
+    var backR: f32 = length(rear);
+    var backU: f32 = abs(fract(atan2(rear.y, rear.x + 0.000001) * sides / TAU + 0.5) - 0.5);
+    var backD: f32 = min(max(abs(backR - 1.0) - 0.116, (backU - 0.41) * TAU / sides), abs(backR - 0.928) - 0.023);
     var a: f32 = atan2(gear.y, gear.x + 0.000001);
     var u: f32 = abs(fract(a * sides / TAU + 0.5) - 0.5);
     var d: f32 = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
@@ -139,36 +148,56 @@ fn cog(sky: vec3f, uv: vec2f, t: f32, tint: f32, sides: f32) -> vec3f {
     var key: f32 = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
     var plate: vec3f = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
     plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
-    var result: vec3f = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
+    var axial: f32 = abs(r - 1.0) - 0.116;
+    var band: f32 = abs(backR - 1.0) - 0.116;
+    var castD: f32 = min(backD, max(max(min(r,backR) - 1.06, 0.904 - max(r,backR)), min(axial,band)));
+    var glint: f32 = bell(13.0 * (atRear.y - 0.53)) + 0.6 * bell(12.0 * (atFront.y + 0.53));
+    var edge: vec3f = pigment(tint - 0.031) * (0.102 + 0.21 * key + 1.39 * glint) * (0.73 + 0.24 * cos(161.0 * backR));
+    var result: vec3f = mix(sky, edge, 1.0 - smoothstep(-0.008, 0.004, castD));
+    result = mix(result, plate, 1.0 - smoothstep(-0.008, 0.004, d));
     result += (pigment(tint + 0.092) + vec3f(0.34)) * (0.27 + 2.63 * shine) * lamp;
     result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
     return result;
 }
 
-// A broken skyline, recessed floors and scattered windows.
+// Intersect three rows of box towers. Each street has its own facade depth.
 fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32) -> vec3f {
     var scene: vec3f = sky;
+    var truck: f32 = 0.187 * sin(t) + 0.041 * cos(2.0 * t);
     for (var k: i32 = 0; k < 3; k++) {
-        var depth: f32 = f32(k);
-        var x: f32 = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        var id: f32 = floor(x);
-        var r: f32 = seedAt(vec2f(id, depth + 37.0));
-        var q: f32 = seedAt(vec2f(id, depth + 65.0));
-        var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        var y: f32 = view.y + 0.135 * depth + 0.028 * q;
-        var u: f32 = fract(x) - 0.5;
-        var edge: f32 = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        var tower: f32 = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        var shape: f32 = min(edge, tower);
-        var cells: vec2f = vec2f(x * 5.0, y * (33.0 - 6.0 * depth));
-        var slot: vec2f = abs(fract(cells) - vec2f(0.5));
-        var windows: f32 = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        var sideLit: f32 = smoothstep(0.08, 0.113, u);
-        var stone: vec3f = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        var beacon: f32 = bell(73.0 * length(vec2f((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+        var row: f32 = f32(k);
+        var depth: f32 = 1.0 - 0.269 * row;
+        var scale: f32 = columns * depth / (1.0 + row * 0.37);
+        var longitude: f32 = (view.x * depth + truck) * scale + 17.2 * row;
+        var id: f32 = floor(longitude);
+        var u: f32 = longitude - id - 0.5;
+        var r: f32 = seedAt(vec2f(id, row + 37.0));
+        var q: f32 = seedAt(vec2f(id, row + 65.0));
+        var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs((id + 0.5 - 17.2 * row) / scale)));
+        var slope: f32 = view.x * 0.76;
+        var side: f32 = 0.254 + 0.076 * q;
+        var reach: f32 = (0.088 + 0.051 * q) / (1.0 + abs(slope));
+        var depthIn: f32 = clamp((abs(u) - side) / max(0.003, -slope * sign(u)), 0.0, reach);
+        var hitX: f32 = u + slope * depthIn;
+        var hitY: f32 = (view.y + 0.481) * (depth + 0.76 * depthIn / scale) - 0.481 + 0.04 * q;
+        var edge: f32 = max(hitY - h, (abs(hitX) - side) / scale);
+        var roof: f32 = max(hitY - h - 0.046 - 0.034 * q, (abs(hitX) - side * 0.61) / scale);
+        var mast: f32 = max(hitY - h - 0.131 * r, (abs(hitX + 0.047) - 0.039) / scale);
+        var wall: f32 = min(edge, min(roof, mast));
+        var facing: f32 = step(side, abs(u)) * step(0.0, -u * slope);
+        var faceU: f32 = mix(hitX, depthIn * 2.9, facing);
+        var cells: vec2f = vec2f(faceU * 5.6 + id * 7.0, hitY * 26.0);
+        var slots: vec2f = abs(fract(cells) - vec2f(0.5));
+        var lit: f32 = smoothstep(0.43, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.171, 0.44, max(slots.x, slots.y)));
+        var normal: vec3f = vec3f(sign(u) * facing, 0.0, facing - 1.0);
+        var rake: f32 = max(0.0, dot(normal, normalize(vec3f(0.81, 0.261, -0.27))));
+        var stone: vec3f = pigment(tint - 0.11) * (0.061 + 0.56 * rake * q + 0.13 * bell(11.0 * (abs(hitX) - side))) * (1.0 - 0.27 * row);
+        stone += pigment(tint + 0.096) * (0.39 + 0.81 * r) * lit;
+        var cover: f32 = 1.0 - smoothstep(-0.0027, 0.0027, wall);
+        var flank: f32 = smoothstep(0.0, 0.026, reach - depthIn) * step(0.0, -u * slope);
+        cover = max(cover, flank * (1.0 - smoothstep(-0.0027, 0.0027, hitY - h)));
+        scene = mix(scene, stone + sky * (0.32 - 0.134 * row), cover);
+        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + treble);
     }
     return scene;
 }
@@ -246,13 +275,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col = tessellate(col, dock, t, 0.48, 0.15);
         var cradle: vec2f = vec2f(abs(dock.x) - 0.861, dock.y - 0.372);
         var strut: f32 = max(abs(cradle.x - cradle.y * 0.37) - 0.091, abs(cradle.y + 0.19) - 0.43);
-        col = mix(col, pigment(0.41) * (0.048 + 1.17 * bell(83.0 * strut)), 1.0 - smoothstep(-0.003, 0.003, strut));
+        var tubeX: f32 = (cradle.x - cradle.y * 0.37) / 0.091;
+        var tubeZ: f32 = sqrt(max(0.0,1.0 - tubeX * tubeX));
+        var nickel: vec3f = pigment(0.41) * (0.064 + 0.28 * tubeZ + 1.19 * bell(9.7 * (tubeX + 0.53 * tubeZ)));
+        col = mix(col, nickel, 1.0 - smoothstep(-0.003, 0.003, strut));
         col = cog(col, 2.21 * cradle, t, 0.41, 21.0);
         var spindle: f32 = max(abs(cradle.y) - 0.076, cradle.x - 0.023);
         var pinion: f32 = length(cradle);
-        var pipe: vec3f = pigment(0.43) * (0.096 + 0.39 * bell(93.0 * (cradle.y - 0.041)) + 0.94 * bell(122.0 * spindle));
+        var shaft: f32 = sqrt(max(0.0,0.005776 - cradle.y * cradle.y));
+        var spiral: f32 = cos(144.0 * cradle.x + 3.0 * atan2(cradle.y,shaft + 0.0001) + t * 6.0);
+        var pipe: vec3f = pigment(0.43) * (0.048 + 4.37 * shaft + 1.18 * bell(154.0 * (cradle.y - shaft * 0.67))) * (0.77 + 0.22 * spiral);
         col = mix(col, pipe, 1.0 - smoothstep(-0.003, 0.003, spindle));
-        col = mix(col, pigment(0.49) * (0.39 + bell(21.0 * pinion)), 1.0 - smoothstep(0.101, 0.114, pinion));
+        var hub: vec3f = vec3f(cradle, sqrt(max(0.0,0.0121 - pinion * pinion))) / 0.11;
+        col = mix(col, pigment(0.49) * (0.078 + 2.57 * ridge(dot(hub,vec3f(-0.38,0.58,0.706))) + 0.24 * hub.z), 1.0 - smoothstep(0.101, 0.114, pinion));
         col += pigment(-0.093) * 1.2 * bell(96.0 * (pinion - 0.14));
     }
     var haze: vec3f = col;

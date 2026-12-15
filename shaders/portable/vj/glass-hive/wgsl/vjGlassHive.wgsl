@@ -96,6 +96,19 @@ fn gallery(uv: vec2f, t: f32, tint: f32, corners: f32) -> vec3f {
     return plate * gate;
 }
 
+fn sculpture(pos: vec3f, t: f32) -> vec2f {
+    var q: vec2f = fold(rot(pos.xy, t + 0.147 * sin(3.0 * t)), 6.0);
+    var warp: f32 = 0.139 * cos(2.0 * t) + 0.11 * bass;
+    var crown: f32 = q.x + abs(pos.z) * (0.431 + warp) - 0.691;
+    crown = max(crown, abs(pos.z) - 0.559);
+    var core: f32 = max(q.x - 0.262, abs(pos.z) - 0.776);
+    var cellUV: vec2f = q - vec2f(0.493, 0.0);
+    var well: f32 = max(cellUV.y, dot(abs(cellUV), vec2f(0.8660254,0.5)));
+    var frame: f32 = max(crown, 0.144 + 0.051 * mid - well);
+    var rail: f32 = length(vec2f(q.x - 0.73 - 0.13 * sin(2.0 * t), pos.z)) - 0.061;
+    return vec2f(min(core, min(frame,rail)),min(q.x, well));
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -105,13 +118,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // A field of hexagonal baffles turns behind the growing cells.
     var farCell: vec2f = fold(rot(p, -0.33 * sin(2.0 * t)), 6.0);
-    var depth: f32 = log(0.12 + farCell.x);
-    var tier: f32 = cell(2.2 * depth + 4.0 * t / TAU);
+    var depthUV: f32 = log(0.12 + farCell.x);
+    var tier: f32 = cell(2.2 * depthUV + 4.0 * t / TAU);
     var edge: f32 = abs(farCell.y) / (farCell.x + 0.01);
     col += pigment(0.51) * (0.06 + 0.78 * bell(12.0 * tier)) * (0.12 + ridge(cos(11.0 * edge))) * smoothstep(0.38, 1.06, farCell.x);
 
-    var q: vec2f = rot(p * (1.12 + 0.39 * cos(2.0 * t)), t + 0.29 * sin(2.0 * t));
-    var qBase: vec2f = q;
+    var q: vec2f = rot(p * (1.12 + 0.27 * cos(2.0 * t)), 0.46 * sin(t)) + 0.32 * vec2f(sin(t), cos(t));
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 7; i++) {
         var k: f32 = f32(i);
@@ -132,27 +144,60 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += weight * pigment(tint - 0.13) * bezel * (0.13 + cut);
         weight *= 0.74 * (0.38 + 0.62 * smoothstep(0.031, 0.131, abs(d)));
     }
-    var portal: f32 = fold(qBase, 6.0).x - 0.204 - 0.071 * sin(3.0 * t) - 0.047 * bass;
-    col *= smoothstep(0.0, 0.046, portal);
-    col += enamel(portal, 0.033, 0.31, t + angleOf(qBase) * 6.0);
 
     col *= 0.76;
     var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
     col += gallery(rot(windowUV, 0.35), t, 0.052, 6.0) * transmission;
     col *= 0.66;
 
-    var gem: vec2f = rot(qBase, -3.0 * t) / max(0.02, fold(qBase, 6.0).x - portal);
-    var face: vec2f = fold(gem, 6.0);
-    var sector: f32 = angleOf(gem);
-    var facet: f32 = cos(sector * 6.0 + 3.2 * face.x);
-    var crown: f32 = face.x + 0.51 * face.y;
-    var split: f32 = step(0.38, crown);
-    var shine: f32 = ridge(cos(3.0 * sector - t + 0.71 * split));
-    var jewel: vec3f = pigment(0.37 + 0.13 * facet + 0.27 * split) * (0.19 + 1.62 * shine);
-    jewel += (vec3f(0.32) + pigment(0.16)) * (bell(61.0 * face.y) + 2.1 * bell(48.0 * (crown - 0.38))) * (0.108 + shine);
-    col = mix(jewel, col, smoothstep(0.56, 0.63, face.x));
-    col += pigment(0.32) * bell(22.0 * (face.x - 0.61));
-
+    var yaw: f32 = 0.78 * cos(t);
+    var pitch: f32 = 0.49 * sin(2.0 * t);
+    var eye: vec3f = vec3f(0.0, 0.0, 3.27);
+    var ray: vec3f = normalize(vec3f(p, -2.83));
+    eye = vec3f(rot(eye.xz, yaw).x, eye.y, rot(eye.xz, yaw).y);
+    ray = vec3f(rot(ray.xz, yaw).x, ray.y, rot(ray.xz, yaw).y);
+    eye = vec3f(eye.x, rot(eye.yz, pitch));
+    ray = vec3f(ray.x, rot(ray.yz, pitch));
+    var depth: f32 = 1.69;
+    var w: f32 = max(0.00073, 1.58 / (resolution.y * zoom));
+    var aura: f32 = 0.0;
+    var result: vec2f = vec2f(1.0);
+    for (var i: i32 = 0; i < 50; i++) {
+        result = sculpture(eye + ray * depth, t);
+        if (depth > 4.71 || result.x < 0.59 * w) { break; }
+        var stride: f32 = 0.793 * result.x;
+        aura += bell(21.1 * result.x) * stride;
+        depth += stride;
+    }
+    col += pigment(0.139) * (0.48 + glow) * aura;
+    if (depth < 4.71 && result.x < 1.43 * w) {
+        var hit: vec3f = eye + ray * depth;
+        var e: vec2f = vec2f(1.0, -1.0) * max(0.0018, w);
+        var grad: vec3f = e.xyy * sculpture(hit + e.xyy, t).x + e.yyx * sculpture(hit + e.yyx, t).x
+            + e.yxy * sculpture(hit + e.yxy, t).x + e.xxx * sculpture(hit + e.xxx, t).x;
+        var n: vec3f = grad / max(length(grad), 0.000001);
+        var lamp: vec3f = normalize(vec3f(-0.57 + 0.34 * sin(2.0 * t), 0.74, 0.59));
+        var ao: f32 = clamp(0.47 * sculpture(hit + 0.09 * n, t).x / 0.09 + 0.53 * sculpture(hit + 0.047 * n, t).x / 0.047, 0.0, 1.0);
+        var occlusion: f32 = smoothstep(0.0, 0.13, sculpture(hit + 0.039 * n + 0.21 * lamp,t).x);
+        var mirror: vec3f = reflect(ray, n);
+        var rim: f32 = 1.0 - clamp(dot(n, -ray), 0.0, 1.0);
+        var shine: f32 = ridge(dot(mirror, lamp));
+        var strip: f32 = bell(13.8 * (mirror.x + 0.31 * mirror.y + 0.19 * cos(t)));
+        var specular: f32 = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
+        var diffuse: f32 = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
+        var q: vec2f = fold(rot(hit.xy,t + 0.147 * sin(3.0 * t)),6.0);
+        var a: f32 = angleOf(hit.xy);
+        var line: f32 = bell(12.14 * cell(7.0 * hit.z + 1.26 * q.x));
+        var ridgeLight: f32 = bell(113.0 * (q.y - 0.58 * q.x));
+        var tone: f32 = 0.23 + 0.131 * cos(6.0 * a + 3.1 * hit.z - 2.0 * t);
+        var glass: vec3f = pigment(tone) * (0.047 + line * 0.193 + 0.231 * diffuse);
+        var caustic: f32 = ridge(cos(6.0 * a - 4.0 * t + 11.1 * hit.z));
+        var polished: vec3f = mix(0.526 * col,glass,0.39) + specular * (pigment(tone + 0.24) + vec3f(0.33));
+        polished += pigment(0.291) * rim * 0.74;
+        var internal: vec3f = pigment(0.113 + 0.12 * hit.z) * (0.17 + caustic + treble) * (0.13 + ridgeLight + 0.31 * line);
+        internal += pigment(0.391) * bell(81.0 * (result.y - 0.171)) * (0.23 + 0.77 * caustic);
+        col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
+    }
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

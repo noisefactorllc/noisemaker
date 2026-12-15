@@ -4,7 +4,7 @@
     "name": "Horizon Bloom",
     "func": "vjHorizonBloom",
     "namespace": "user",
-    "description": "A low star projects long shafts between dark ridges. High notes split the edge of each beam.",
+    "description": "A low star lights a winding river between dark ridges. Bass widens the river and lifts the star. High notes split each beam.",
     "starter": true,
     "tags": [
         "audio",

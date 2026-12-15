@@ -128,11 +128,20 @@ vec3 basin(vec2 uv, float t, float tint, float horizon) {
     return air;
 }
 
-// Each sector has a raised tooth, two brass lips and a small recessed lamp.
+// Tilt the pinion axis and intersect the front and back tooth profiles.
 vec3 cog(vec3 sky, vec2 uv, float t, float tint, float sides) {
-    vec2 gear = rot(uv, 0.21 * sin(2.0 * t) + t);
+    float tilt = 0.51 + 0.375 * sin(t + 0.38);
+    float yaw = 0.21 * sin(2.0 * t) + t;
+    float inv = 1.0 / max(0.41, cos(tilt) + uv.x * 0.19 * sin(tilt));
+    vec2 atFront = vec2(uv.x, uv.y * cos(tilt)) * inv;
+    vec2 gear = rot(atFront, yaw);
     float r = length(gear);
-    if (abs(r - 1.0) > 0.46) { return sky; }
+    if (abs(r - 1.0) > 0.49) { return sky; }
+    vec2 atRear = atFront * 1.055 + vec2(0.148 * sin(tilt) * inv, 0.0);
+    vec2 rear = rot(atRear, yaw);
+    float backR = length(rear);
+    float backU = abs(fract(atan(rear.y, rear.x + 0.000001) * sides / TAU + 0.5) - 0.5);
+    float backD = min(max(abs(backR - 1.0) - 0.116, (backU - 0.41) * TAU / sides), abs(backR - 0.928) - 0.023);
     float a = atan(gear.y, gear.x + 0.000001);
     float u = abs(fract(a * sides / TAU + 0.5) - 0.5);
     float d = max(abs(r - 1.0) - 0.116, (u - 0.41) * TAU / sides);
@@ -143,36 +152,56 @@ vec3 cog(vec3 sky, vec2 uv, float t, float tint, float sides) {
     float key = smoothstep(-0.45, 0.53, gear.y + 0.413 * gear.x);
     vec3 plate = pigment(tint - 0.084) * (0.027 + 0.073 * key + 0.21 * shine);
     plate += pigment(tint + 0.05) * (0.11 + 1.73 * key) * ridgeLine;
-    vec3 result = mix(sky, plate, 1.0 - smoothstep(-0.008, 0.004, d));
+    float axial = abs(r - 1.0) - 0.116;
+    float band = abs(backR - 1.0) - 0.116;
+    float castD = min(backD, max(max(min(r,backR) - 1.06, 0.904 - max(r,backR)), min(axial,band)));
+    float glint = bell(13.0 * (atRear.y - 0.53)) + 0.6 * bell(12.0 * (atFront.y + 0.53));
+    vec3 edge = pigment(tint - 0.031) * (0.102 + 0.21 * key + 1.39 * glint) * (0.73 + 0.24 * cos(161.0 * backR));
+    vec3 result = mix(sky, edge, 1.0 - smoothstep(-0.008, 0.004, castD));
+    result = mix(result, plate, 1.0 - smoothstep(-0.008, 0.004, d));
     result += (pigment(tint + 0.092) + vec3(0.34)) * (0.27 + 2.63 * shine) * lamp;
     result += pigment(tint) * 0.44 * bell((r - 0.834) * 119.0);
     return result;
 }
 
-// A broken skyline, recessed floors and scattered windows.
+// Intersect three rows of box towers. Each street has its own facade depth.
 vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float size) {
     vec3 scene = sky;
+    float truck = 0.187 * sin(t) + 0.041 * cos(2.0 * t);
     for (int k = 0; k < 3; k++) {
-        float depth = float(k);
-        float x = (view.x + (0.055 + 0.06 * depth) * sin(t)) * columns / (1.0 + depth) + depth * 17.2;
-        float id = floor(x);
-        float r = seedAt(vec2(id, depth + 37.0));
-        float q = seedAt(vec2(id, depth + 65.0));
-        float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs(view.x)));
-        float y = view.y + 0.135 * depth + 0.028 * q;
-        float u = fract(x) - 0.5;
-        float edge = max(y - h + 0.058 * step(0.17, abs(u)), (abs(u) - 0.33 - 0.11 * q) * (1.0 + depth) / columns);
-        float tower = max(y - h - 0.129 * q, abs(u + 0.138) * (1.0 + depth) / columns - 0.007);
-        float shape = min(edge, tower);
-        vec2 cells = vec2(x * 5.0, y * (33.0 - 6.0 * depth));
-        vec2 slot = abs(fract(cells) - vec2(0.5));
-        float windows = smoothstep(0.58, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.217, 0.41, max(slot.x, slot.y)));
-        float sideLit = smoothstep(0.08, 0.113, u);
-        vec3 stone = pigment(tint - 0.11) * (0.067 + 0.26 * sideLit * q) * (1.0 - 0.37 * depth);
-        stone += pigment(tint + 0.089) * (0.41 + 0.71 * r) * windows;
-        float beacon = bell(73.0 * length(vec2((u + 0.138) / columns, y - h - 0.129 * q)));
-        scene = mix(scene, stone + sky * (0.34 - 0.143 * depth), 1.0 - smoothstep(-0.002, 0.003, shape));
-        scene += pigment(tint + 0.12) * (0.16 * bell(144.0 * shape) * q + 1.76 * beacon * ridge(cos(2.0 * t + id)));
+        float row = float(k);
+        float depth = 1.0 - 0.269 * row;
+        float scale = columns * depth / (1.0 + row * 0.37);
+        float longitude = (view.x * depth + truck) * scale + 17.2 * row;
+        float id = floor(longitude);
+        float u = longitude - id - 0.5;
+        float r = seedAt(vec2(id, row + 37.0));
+        float q = seedAt(vec2(id, row + 65.0));
+        float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs((id + 0.5 - 17.2 * row) / scale)));
+        float slope = view.x * 0.76;
+        float side = 0.254 + 0.076 * q;
+        float reach = (0.088 + 0.051 * q) / (1.0 + abs(slope));
+        float depthIn = clamp((abs(u) - side) / max(0.003, -slope * sign(u)), 0.0, reach);
+        float hitX = u + slope * depthIn;
+        float hitY = (view.y + 0.481) * (depth + 0.76 * depthIn / scale) - 0.481 + 0.04 * q;
+        float edge = max(hitY - h, (abs(hitX) - side) / scale);
+        float roof = max(hitY - h - 0.046 - 0.034 * q, (abs(hitX) - side * 0.61) / scale);
+        float mast = max(hitY - h - 0.131 * r, (abs(hitX + 0.047) - 0.039) / scale);
+        float wall = min(edge, min(roof, mast));
+        float facing = step(side, abs(u)) * step(0.0, -u * slope);
+        float faceU = mix(hitX, depthIn * 2.9, facing);
+        vec2 cells = vec2(faceU * 5.6 + id * 7.0, hitY * 26.0);
+        vec2 slots = abs(fract(cells) - vec2(0.5));
+        float lit = smoothstep(0.43, 0.88, seedAt(floor(cells))) * (1.0 - smoothstep(0.171, 0.44, max(slots.x, slots.y)));
+        vec3 normal = vec3(sign(u) * facing, 0.0, facing - 1.0);
+        float rake = max(0.0, dot(normal, normalize(vec3(0.81, 0.261, -0.27))));
+        vec3 stone = pigment(tint - 0.11) * (0.061 + 0.56 * rake * q + 0.13 * bell(11.0 * (abs(hitX) - side))) * (1.0 - 0.27 * row);
+        stone += pigment(tint + 0.096) * (0.39 + 0.81 * r) * lit;
+        float cover = 1.0 - smoothstep(-0.0027, 0.0027, wall);
+        float flank = smoothstep(0.0, 0.026, reach - depthIn) * step(0.0, -u * slope);
+        cover = max(cover, flank * (1.0 - smoothstep(-0.0027, 0.0027, hitY - h)));
+        scene = mix(scene, stone + sky * (0.32 - 0.134 * row), cover);
+        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + treble);
     }
     return scene;
 }
@@ -249,13 +278,19 @@ void main() {
         col = tessellate(col, dock, t, 0.48, 0.15);
         vec2 cradle = vec2(abs(dock.x) - 0.861, dock.y - 0.372);
         float strut = max(abs(cradle.x - cradle.y * 0.37) - 0.091, abs(cradle.y + 0.19) - 0.43);
-        col = mix(col, pigment(0.41) * (0.048 + 1.17 * bell(83.0 * strut)), 1.0 - smoothstep(-0.003, 0.003, strut));
+        float tubeX = (cradle.x - cradle.y * 0.37) / 0.091;
+        float tubeZ = sqrt(max(0.0,1.0 - tubeX * tubeX));
+        vec3 nickel = pigment(0.41) * (0.064 + 0.28 * tubeZ + 1.19 * bell(9.7 * (tubeX + 0.53 * tubeZ)));
+        col = mix(col, nickel, 1.0 - smoothstep(-0.003, 0.003, strut));
         col = cog(col, 2.21 * cradle, t, 0.41, 21.0);
         float spindle = max(abs(cradle.y) - 0.076, cradle.x - 0.023);
         float pinion = length(cradle);
-        vec3 pipe = pigment(0.43) * (0.096 + 0.39 * bell(93.0 * (cradle.y - 0.041)) + 0.94 * bell(122.0 * spindle));
+        float shaft = sqrt(max(0.0,0.005776 - cradle.y * cradle.y));
+        float spiral = cos(144.0 * cradle.x + 3.0 * atan(cradle.y,shaft + 0.0001) + t * 6.0);
+        vec3 pipe = pigment(0.43) * (0.048 + 4.37 * shaft + 1.18 * bell(154.0 * (cradle.y - shaft * 0.67))) * (0.77 + 0.22 * spiral);
         col = mix(col, pipe, 1.0 - smoothstep(-0.003, 0.003, spindle));
-        col = mix(col, pigment(0.49) * (0.39 + bell(21.0 * pinion)), 1.0 - smoothstep(0.101, 0.114, pinion));
+        vec3 hub = vec3(cradle, sqrt(max(0.0,0.0121 - pinion * pinion))) / 0.11;
+        col = mix(col, pigment(0.49) * (0.078 + 2.57 * ridge(dot(hub,vec3(-0.38,0.58,0.706))) + 0.24 * hub.z), 1.0 - smoothstep(0.101, 0.114, pinion));
         col += pigment(-0.093) * 1.2 * bell(96.0 * (pinion - 0.14));
     }
     vec3 haze = col;

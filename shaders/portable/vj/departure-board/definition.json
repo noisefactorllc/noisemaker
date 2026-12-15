@@ -4,7 +4,7 @@
     "name": "Departure Board",
     "func": "vjDepartureBoard",
     "namespace": "user",
-    "description": "A rank of luminous bars splits and rejoins around a hovering core. Bass raises the avenue.",
+    "description": "A station clock bends a row of luminous bars above the tracks. Bass lifts the platform and mids stretch the bars.",
     "starter": true,
     "tags": [
         "audio",

@@ -132,21 +132,24 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return light;
 }
 
-// A spherical surface with a moving band of reflected light and a dark limb.
-fn pearlLight(st: vec2f, tint: f32, t: f32) -> vec3f {
-    var r2: f32 = dot(st, st);
-    var z: f32 = sqrt(max(0.0, 1.0 - r2));
-    var n: vec3f = vec3f(st, z);
-    var lamp: vec3f = normalize(vec3f(-0.7 + 0.49 * sin(t), 0.78, 0.6));
-    var incidence: f32 = max(dot(n, lamp), 0.0);
-    var reflected: vec3f = 2.0 * z * n - vec3f(0.0, 0.0, 1.0);
-    var band: f32 = reflected.y + 0.19 * cos(t + reflected.x * 4.6);
-    var spec: f32 = max(dot(reflected, lamp), 0.0);
-    var rim: f32 = 1.0 - z;
-    var body: vec3f = pigment(tint + 0.08 * band) * (0.036 + 0.4 * incidence);
-    body += pigment(tint + 0.32) * (0.48 + 0.5 * sin(t + st.x * 3.0)) * rim * rim;
-    body += (vec3f(0.29) + pigment(tint - 0.12)) * (0.6 * bell(18.0 * band) + 3.5 * pow(spec, 39.0));
-    return body;
+fn sculpture(pos: vec3f, t: f32) -> vec2f {
+    var q: vec2f = fold(rot(pos.xy, t + 0.269 * sin(2.0 * t)), 6.0);
+    var lift: f32 = 0.151 * sin(2.0 * t + 6.7 * q.x);
+    var stem: f32 = max(abs(q.x - 0.519) - 0.521, max(q.y, abs(pos.z - lift)) - 0.059);
+    var reach: f32 = 0.31 + 0.137 * sin(3.0 * t) + 0.091 * bass;
+    var arm: f32 = segment(q, vec2f(0.351,0.0),vec2f(0.612,0.796 * reach));
+    var branch: f32 = segment(q, vec2f(0.622,0.0),vec2f(0.881,reach));
+    var twig: f32 = segment(q, vec2f(0.479,0.131),vec2f(0.649,0.102));
+    var skirt: f32 = min(arm, min(branch,twig));
+    var frost: f32 = max(skirt - 0.041 - 0.019 * mid, abs(pos.z - 0.47 * lift + 0.37 * q.y) - 0.062);
+    var seed: f32 = length(vec3f(q.x - 0.891 - 0.118 * cos(3.0 * t) - 0.124 * bass, q.y, pos.z - lift)) - 0.113 - 0.054 * bass;
+    var core: f32 = max(q.x, abs(pos.z)) - 0.161;
+    var frame: f32 = min(core, min(stem,frost));
+    // Melt along the actual branches, revealing the inversion field through the gaps.
+    var edge: f32 = 1.39 - 1.53 * smoothstep(0.0, 1.0, bass);
+    var front: f32 = length(pos) - edge + 0.049 * sin(23.0 * q.x + 9.0 * pos.z - 3.0 * t);
+    front += 0.034 * cos(17.0 * q.y + 4.0 * t);
+    return vec2f(max(min(seed,frame), 0.391 * front), step(seed,frame));
 }
 
 @fragment
@@ -176,25 +179,52 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += weight * pigment(tint) * bell(9.0 * d) * 0.12;
         weight *= 0.74;
     }
-    var ice: vec2f = fold(rot(p, t / 3.0 + 0.28 * sin(2.0 * t)), 6.0);
-    var stem: f32 = segment(ice, vec2f(0.0), vec2f(0.78, 0.0));
-    var fork: f32 = segment(ice, vec2f(0.36, 0.0), vec2f(0.59 + 0.095 * sin(3.0 * t), 0.21));
-    var drop: f32 = length(ice - vec2f(0.57 + 0.19 * sin(4.0 * t) + 0.124 * bass, 0.0));
-    col *= 0.36 + 0.41 * bass + 0.18 * smoothstep(0.54, 0.92, ice.x);
-    col += enamel(min(stem, fork), 0.032, 0.37, 9.0 * ice.x - t) * (2.07 - 1.66 * bass);
-    col += neon(drop - 0.047 - 0.054 * bass, 0.016, 0.37);
-
-    var branch: f32 = cell(6.0 * ice.x - 4.4 * ice.y);
-    var width: f32 = 0.079 + 0.17 * ridge(cos(ice.x * 11.0 - t));
-    var frost: f32 = max(abs(branch) * 0.17 - 0.023, max(ice.y - width, abs(ice.x - 0.448) - 0.365));
-    var refraction: f32 = ridge(cos(4.0 * t - 28.0 * ice.x + 13.0 * ice.y));
-    col *= 0.22 + 0.78 * smoothstep(-0.013, 0.004, frost);
-    col += (vec3f(0.16) + pigment(0.21)) * (0.89 + 2.42 * refraction) * bell(119.0 * frost);
-    var cap: vec2f = ice - vec2f(0.57 + 0.19 * sin(4.0 * t) + 0.124 * bass, 0.0);
-    var bead: f32 = 0.045 + 0.054 * bass;
-    col = mix(pearlLight(cap / bead, 0.36, t), col, smoothstep(-0.015, 0.002, drop - bead));
-    var runoff: f32 = cell(4.7 * ice.x - 5.0 * t / TAU);
-    col += neon(length(vec2f(runoff, 5.0 * ice.y)), 0.049, 0.55) * (1.0 - smoothstep(0.71, 0.84, ice.x));
+    col *= 1.0 + 0.66 * bass;
+    var yaw: f32 = 0.867 * sin(t);
+    var pitch: f32 = 0.68 * cos(2.0 * t);
+    var eye: vec3f = vec3f(0.0, 0.0, 3.27);
+    var ray: vec3f = normalize(vec3f(p, -2.84));
+    eye = vec3f(rot(eye.xz, yaw).x, eye.y, rot(eye.xz, yaw).y);
+    ray = vec3f(rot(ray.xz, yaw).x, ray.y, rot(ray.xz, yaw).y);
+    eye = vec3f(eye.x, rot(eye.yz, pitch));
+    ray = vec3f(ray.x, rot(ray.yz, pitch));
+    var depth: f32 = 1.77;
+    var w: f32 = max(0.00073, 1.58 / (resolution.y * zoom));
+    var aura: f32 = 0.0;
+    var result: vec2f = vec2f(1.0);
+    for (var i: i32 = 0; i < 60; i++) {
+        result = sculpture(eye + ray * depth, t);
+        if (depth > 4.76 || result.x < 0.59 * w) { break; }
+        var stride: f32 = 0.683 * result.x;
+        aura += bell(21.1 * result.x) * stride;
+        depth += stride;
+    }
+    col += pigment(0.139) * (0.48 + glow) * aura * (1.0 - bass);
+    if (depth < 4.76 && result.x < 1.43 * w) {
+        var hit: vec3f = eye + ray * depth;
+        var e: vec2f = vec2f(1.0, -1.0) * max(0.0018, w);
+        var grad: vec3f = e.xyy * sculpture(hit + e.xyy, t).x + e.yyx * sculpture(hit + e.yyx, t).x
+            + e.yxy * sculpture(hit + e.yxy, t).x + e.xxx * sculpture(hit + e.xxx, t).x;
+        var n: vec3f = grad / max(length(grad), 0.000001);
+        var lamp: vec3f = normalize(vec3f(-0.57 + 0.34 * sin(2.0 * t), 0.74, 0.59));
+        var ao: f32 = clamp(0.47 * sculpture(hit + 0.09 * n, t).x / 0.09 + 0.53 * sculpture(hit + 0.047 * n, t).x / 0.047, 0.0, 1.0);
+        var occlusion: f32 = smoothstep(0.0, 0.13, sculpture(hit + 0.039 * n + 0.21 * lamp,t).x);
+        var mirror: vec3f = reflect(ray, n);
+        var rim: f32 = 1.0 - clamp(dot(n, -ray), 0.0, 1.0);
+        var shine: f32 = ridge(dot(mirror, lamp));
+        var strip: f32 = bell(13.8 * (mirror.x + 0.31 * mirror.y + 0.19 * cos(t)));
+        var specular: f32 = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
+        var diffuse: f32 = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
+        var q: vec2f = fold(rot(hit.xy, t + 0.269 * sin(2.0 * t)), 6.0);
+        var flash: f32 = ridge(cos(24.6 * q.x - 4.0 * t - 9.4 * hit.z));
+        var grain: f32 = bell(9.0 * cell(7.1 * q.x - 4.12 * q.y + 2.34 * hit.z));
+        var ice: vec3f = pigment(0.201 + q.x * 0.24) * (0.23 + 0.56 * diffuse + grain * 0.431);
+        var polished: vec3f = ice + vec3f(specular) + pigment(0.011) * (0.17 + 1.28 * rim);
+        polished += col * 0.213;
+        var internal: vec3f = pigment(0.281) * (0.21 + 0.62 * treble + flash) * (0.29 + 0.866 * grain);
+        internal += pigment(0.071) * result.y * (0.173 + flash + 0.336 * rim);
+        col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
+    }
 
     var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
     col += nebula(rot(windowUV, 4.7), t, 0.04) * transmission;

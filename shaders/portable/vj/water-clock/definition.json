@@ -4,7 +4,7 @@
     "name": "Water Clock",
     "func": "vjWaterClock",
     "namespace": "user",
-    "description": "Concentric liquid lenses shear past one another. Mids bend the intersections like an optically thick wave.",
+    "description": "A brass bead swings over rippling lenses and rotating rings. Mids stretch the lenses sideways.",
     "starter": true,
     "tags": [
         "audio",
