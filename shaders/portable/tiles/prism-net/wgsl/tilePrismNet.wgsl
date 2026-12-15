@@ -1,0 +1,81 @@
+@group(0) @binding(0) var<uniform> resolution: vec2f;
+@group(0) @binding(1) var<uniform> time: f32;
+@group(0) @binding(2) var<uniform> zoom: f32;
+@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(4) var<uniform> phase: f32;
+@group(0) @binding(5) var<uniform> shape: f32;
+@group(0) @binding(6) var<uniform> relief: f32;
+@group(0) @binding(7) var<uniform> motion: f32;
+@group(0) @binding(8) var<uniform> hue: f32;
+
+const TAU: f32 = 6.28318530718;
+
+fn rot(p: vec2f, a: f32) -> vec2f {
+    return cos(a) * p + sin(a) * vec2f(-p.y, p.x);
+}
+
+fn cell(x: f32) -> f32 {
+    return fract(x + 0.5) - 0.5;
+}
+
+fn hash21(p: vec2f) -> f32 {
+    var id: vec2f = floor(p);
+    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+fn bell(x: f32) -> f32 {
+    return 1.0 / (1.0 + x * x);
+}
+
+// A zero motion setting holds the default animation at the selected phase.
+fn travelAmount() -> f32 {
+    if (motion == 0.0) { return 0.72; }
+    return motion;
+}
+
+fn triHeight(i: vec2f, t: f32) -> f32 {
+    return mix(0.5 + 0.43 * sin(1.49 * i.x + 1.85 * i.y - 2.0 * t), hash21(i), 0.08 + 0.54 * shape);
+}
+
+fn pattern(p: vec2f, t: f32) -> vec3f {
+    var v: vec2f = p * 3.11;
+    var grid: vec2f = vec2f(v.x - 0.577350269 * v.y, v.y * 1.15470054);
+    grid += 0.263 * travelAmount() * vec2f(sin(v.y * 2.08 + t), cos(v.x * 2.11 - t));
+    var n: vec2f = floor(grid);
+    var q: vec2f = fract(grid);
+    var flip: f32 = step(1.0, q.x + q.y);
+    q = abs(q - vec2f(flip));
+    var a: vec2f = n + vec2f(flip);
+    var b: vec2f = n + vec2f(1.0 - flip, flip);
+    var c: vec2f = n + vec2f(flip, 1.0 - flip);
+    var height: vec3f = vec3f(triHeight(a, t), triHeight(b, t), triHeight(c, t));
+    var z: f32 = dot(vec3f(1.0 - q.x - q.y, q.x, q.y), height);
+    var slope: vec2f = (height.yz - vec2f(height.x)) * (1.0 - 2.0 * flip) * (0.32 + 2.6 * relief);
+    var normal: vec3f = normalize(vec3f(-slope.x, 0.577350269 * slope.x - 1.15470054 * slope.y, 1.0));
+    var sun: vec3f = normalize(vec3f(cos(t), sin(t), 0.77));
+    var lambert: f32 = max(0.0, dot(normal, sun));
+    var spec: f32 = pow(max(0.0, dot(normal, normalize(sun + vec3f(0.0, 0.0, 1.0)))), 23.0);
+    var dye: vec3f = mix(vec3f(0.139, 0.079, 0.39), vec3f(1.0, 0.33, 0.084), z);
+    var edge: f32 = min(1.0 - q.x - q.y, min(q.x, q.y));
+    var fresnel: f32 = 1.0 - normal.z;
+    dye = mix(dye, vec3f(0.49, 0.51, 0.97), fresnel * fresnel);
+    var contour: f32 = bell(25.0 * cell(z * 3.0 - t / TAU));
+    dye += vec3f(0.37, 0.26, 0.49) * contour * relief;
+    return dye * (0.46 + 0.79 * lambert) + vec3f(0.97, 0.73, 0.61) * (0.94 * spec + 0.197 * bell(67.0 * edge));
+}
+
+@fragment
+fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
+    var t: f32 = TAU * fract(time + phase);
+    if (motion == 0.0) { t = TAU * fract(phase); }
+    var color: vec3f = pattern(rot(p, -angle * TAU), t);
+    // Rotate chroma around the neutral axis without changing the grays.
+    var axis: vec3f = vec3f(0.57735026919);
+    var a: f32 = TAU * hue;
+    var shifted: vec3f = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    return vec4f(clamp(shifted, vec3f(0.0), vec3f(1.0)), 1.0);
+}

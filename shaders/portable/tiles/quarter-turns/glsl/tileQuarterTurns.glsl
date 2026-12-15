@@ -1,0 +1,93 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 resolution;
+uniform float time;
+uniform float zoom;
+uniform float angle;
+uniform float phase;
+uniform float shape;
+uniform float relief;
+uniform float motion;
+uniform float hue;
+out vec4 fragColor;
+
+const float TAU = 6.28318530718;
+
+float px() {
+    return 2.0 / (resolution.y * zoom);
+}
+
+vec2 rot(vec2 p, float a) {
+    return cos(a) * p + sin(a) * vec2(-p.y, p.x);
+}
+
+float hash21(vec2 p) {
+    vec2 id = floor(p);
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float bell(float x) {
+    return 1.0 / (1.0 + x * x);
+}
+
+float pulse(float a) {
+    return 0.5 + 0.5 * cos(a);
+}
+
+float aa(float dist, float width) {
+    float w = max(0.000001, width);
+    return 1.0 - smoothstep(-w, w, dist);
+}
+
+// A zero motion setting holds the default animation at the selected phase.
+float travelAmount() {
+    if (motion == 0.0) { return 0.72; }
+    return motion;
+}
+
+vec3 pattern(vec2 p, float t) {
+    vec2 v = 2.73 * p + vec2(0.62 * cos(t), 0.47 * sin(t)) * travelAmount();
+    vec2 n = floor(v);
+    vec2 q = fract(v);
+    if (hash21(n) < 0.5) { q.x = 1.0 - q.x; }
+    float over = step(1.0, q.x + q.y);
+    vec2 corner = abs(q - vec2(over));
+    float dist = length(corner) - 0.5;
+    float gap = abs(dist);
+    float phi = atan(corner.y, corner.x + 0.000001);
+    float order = 1.0 - 2.0 * fract(0.5 * (n.y + n.x)) * 2.0;
+    float arc = phi * order;
+    float width = 0.11 + 0.083 * shape;
+    float rim = gap - width;
+    float w = px() * 2.29;
+    float gloss = pulse(2.0 * t + 1.67 * v.x + 1.3 * v.y);
+    float tide = pulse(16.0 * arc + 3.0 * t);
+    float zip = pulse(40.0 * arc - 4.0 * t);
+    vec3 floorColor = vec3(0.029, 0.058, 0.119) + vec3(0.13, 0.11, 0.16) * bell(151.0 * (gap - width - 0.036));
+    vec3 enamel = mix(vec3(0.018, 0.42, 0.45), vec3(0.039, 0.91, 0.76), tide);
+    enamel *= 0.27 + 0.73 * sqrt(max(0.0, 1.0 - dist * dist / (width * width)));
+    enamel += vec3(0.98, 0.53, 0.091) * aa(abs(gap - 0.66 * width) - 0.025, w);
+    enamel *= 0.56 + 0.26 * zip + 0.21 * gloss;
+    enamel += vec3(1.0, 0.93, 0.57) * relief * (0.24 + 0.76 * gloss) * bell(85.0 * (gap - 0.42 * width));
+    float filament = smoothstep(0.78, 0.99, pulse(4.0 * arc + 2.0 * t));
+    enamel += vec3(0.72, 0.84, 0.38) * filament * aa(gap - 0.026, w);
+    floorColor += vec3(0.13, 0.23, 0.29) * bell(41.0 * (gap - 0.28)) * gloss;
+    return mix(floorColor, enamel, aa(rim, w));
+}
+
+void main() {
+    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    float t = TAU * fract(time + phase);
+    if (motion == 0.0) { t = TAU * fract(phase); }
+    vec3 color = pattern(rot(p, -angle * TAU), t);
+    // Rotate chroma around the neutral axis without changing the grays.
+    vec3 axis = vec3(0.57735026919);
+    float a = TAU * hue;
+    vec3 shifted = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    fragColor = vec4(clamp(shifted, vec3(0.0), vec3(1.0)), 1.0);
+}

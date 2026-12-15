@@ -1,0 +1,99 @@
+@group(0) @binding(0) var<uniform> resolution: vec2f;
+@group(0) @binding(1) var<uniform> time: f32;
+@group(0) @binding(2) var<uniform> zoom: f32;
+@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(4) var<uniform> phase: f32;
+@group(0) @binding(5) var<uniform> shape: f32;
+@group(0) @binding(6) var<uniform> relief: f32;
+@group(0) @binding(7) var<uniform> motion: f32;
+@group(0) @binding(8) var<uniform> hue: f32;
+
+const TAU: f32 = 6.28318530718;
+
+fn px() -> f32 {
+    return 2.0 / (resolution.y * zoom);
+}
+
+fn rot(p: vec2f, a: f32) -> vec2f {
+    return cos(a) * p + sin(a) * vec2f(-p.y, p.x);
+}
+
+fn hash21(p: vec2f) -> f32 {
+    var id: vec2f = floor(p);
+    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+fn noise2(p: vec2f) -> f32 {
+    var a: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
+    var b: f32 = mix(hash21(a), hash21(a + vec2f(1.0, 0.0)), u.x);
+    var c: f32 = mix(hash21(a + vec2f(0.0, 1.0)), hash21(a + vec2f(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+fn box2(p: vec2f, b: vec2f) -> f32 {
+    var q: vec2f = abs(p) - b;
+    return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0);
+}
+
+fn bell(x: f32) -> f32 {
+    return 1.0 / (1.0 + x * x);
+}
+
+fn pulse(a: f32) -> f32 {
+    return 0.5 + 0.5 * cos(a);
+}
+
+fn aa(dist: f32, width: f32) -> f32 {
+    var w: f32 = max(0.000001, width);
+    return 1.0 - smoothstep(-w, w, dist);
+}
+
+// A zero motion setting holds the default animation at the selected phase.
+fn travelAmount() -> f32 {
+    if (motion == 0.0) { return 0.72; }
+    return motion;
+}
+
+fn pattern(p: vec2f, t: f32) -> vec3f {
+    var q: vec2f = rot(p, -0.29) * vec2f(1.75, 1.46) + travelAmount() * vec2f(0.133 * sin(t), 0.096 * cos(t));
+    var id: vec2f = floor(q);
+    var odd: f32 = fract(0.5 * (id.x + id.y)) * 2.0;
+    var v: vec2f = mix(fract(q), fract(q).yx, odd) - vec2f(0.5);
+    var w: f32 = px() * 1.61;
+    var border: f32 = box2(v, vec2f(0.459)) - 0.009;
+    var wave: f32 = sin(id.x * 1.3 + id.y * 2.11 + 2.0 * t + v.y * 3.7);
+    var gap: f32 = 0.205 + 0.37 * shape + travelAmount() * 0.201 * wave;
+    var strip: f32 = fract(v.y * 7.0 + 0.5 - 0.137 * travelAmount() * wave);
+    var z: f32 = (strip - gap) / (1.0 - gap);
+    var copper: vec3f = mix(vec3f(0.81, 0.36, 0.15), vec3f(0.14, 0.49, 0.45), noise2(q * 2.41));
+    copper *= 0.55 + 0.33 * noise2(q * 67.0) + 0.21 * sin(v.x * 6.1);
+    var blade: vec3f = copper * (0.49 + 0.54 * z + 0.26 * travelAmount() * wave);
+    blade *= 1.0 - relief * 0.79 * bell((z - 0.08) * 5.1);
+    blade += vec3f(1.0, 0.89, 0.68) * relief * bell((z - 0.81) * 7.2) * (0.62 + 0.28 * sin(v.x * 7.0));
+    var hole: vec3f = vec3f(0.019, 0.031, 0.042) + copper * 0.21 * pulse(v.x * 147.0);
+    hole += vec3f(0.09, 0.44, 0.46) * gap * bell((v.x + 0.21 * wave) * 7.4);
+    var aperture: f32 = aa(max(gap - strip, strip - 1.0), w * 7.0);
+    var col: vec3f = mix(hole, blade, aperture);
+    col *= 1.0 - relief * bell(border * 15.0);
+    var frame: vec3f = copper + vec3f(0.86, 0.73, 0.48) * relief * bell((border - 0.015) * 127.0);
+    frame *= 1.0 - relief * 0.79 * bell((border - 0.038) * 116.0);
+    return mix(col, frame, aa(-border, w));
+}
+
+@fragment
+fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
+    var t: f32 = TAU * fract(time + phase);
+    if (motion == 0.0) { t = TAU * fract(phase); }
+    var color: vec3f = pattern(rot(p, -angle * TAU), t);
+    // Rotate chroma around the neutral axis without changing the grays.
+    var axis: vec3f = vec3f(0.57735026919);
+    var a: f32 = TAU * hue;
+    var shifted: vec3f = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    return vec4f(clamp(shifted, vec3f(0.0), vec3f(1.0)), 1.0);
+}

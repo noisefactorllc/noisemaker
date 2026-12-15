@@ -1,0 +1,96 @@
+@group(0) @binding(0) var<uniform> resolution: vec2f;
+@group(0) @binding(1) var<uniform> time: f32;
+@group(0) @binding(2) var<uniform> zoom: f32;
+@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(4) var<uniform> phase: f32;
+@group(0) @binding(5) var<uniform> shape: f32;
+@group(0) @binding(6) var<uniform> relief: f32;
+@group(0) @binding(7) var<uniform> motion: f32;
+@group(0) @binding(8) var<uniform> hue: f32;
+
+const TAU: f32 = 6.28318530718;
+
+fn px() -> f32 {
+    return 2.0 / (resolution.y * zoom);
+}
+
+fn rot(p: vec2f, a: f32) -> vec2f {
+    return cos(a) * p + sin(a) * vec2f(-p.y, p.x);
+}
+
+fn cell(x: f32) -> f32 {
+    return fract(x + 0.5) - 0.5;
+}
+
+fn hash21(p: vec2f) -> f32 {
+    var id: vec2f = floor(p);
+    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+fn noise2(p: vec2f) -> f32 {
+    var a: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
+    var b: f32 = mix(hash21(a), hash21(a + vec2f(1.0, 0.0)), u.x);
+    var c: f32 = mix(hash21(a + vec2f(0.0, 1.0)), hash21(a + vec2f(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+fn bell(x: f32) -> f32 {
+    return 1.0 / (1.0 + x * x);
+}
+
+fn pulse(a: f32) -> f32 {
+    return 0.5 + 0.5 * cos(a);
+}
+
+fn aa(dist: f32, width: f32) -> f32 {
+    var w: f32 = max(0.000001, width);
+    return 1.0 - smoothstep(-w, w, dist);
+}
+
+// A zero motion setting holds the default animation at the selected phase.
+fn travelAmount() -> f32 {
+    if (motion == 0.0) { return 0.72; }
+    return motion;
+}
+
+fn pattern(p: vec2f, t: f32) -> vec3f {
+    var q: vec2f = p * vec2f(2.26, 3.76) + travelAmount() * vec2f(0.27 * sin(t), 0.42 * cos(t));
+    var x: f32 = cell(q.x);
+    var w: f32 = px() * 2.85;
+    var k: f32 = floor(abs(x) * 10.0);
+    var rise: f32 = 0.081 + 0.175 * shape + 0.052 * travelAmount() * sin(t + 0.58 * floor(q.x + 0.5));
+    var shift: f32 = 0.163 * travelAmount() * sin(t * 2.0 + floor(q.x + 0.5) * 1.32);
+    var y: f32 = q.y + k * rise + shift;
+    var edge: f32 = min(0.5 - abs(x), 0.55 * abs(cell(y)));
+    var v: f32 = fract(y);
+    var tier: f32 = fract(floor(y) * 0.5) * 2.0;
+    var tone: f32 = pulse(q.x * 1.8 + travelAmount() * 2.18 * sin(t) + k * 0.58 + q.y * 0.71);
+    var tileColor: vec3f = mix(vec3f(0.041, 0.25, 0.259), vec3f(0.56, 0.26, 0.103), tier);
+    tileColor *= 0.64 + 0.53 * tone + 0.27 * v + 0.16 * noise2(q * 30.0);
+    tileColor += vec3f(0.73, 0.43, 0.17) * aa(abs(v - 0.77) - 0.076, w);
+    var bevel: f32 = min(fract(abs(x) * 10.0) * 0.22, abs(cell(y - 0.05)));
+    tileColor *= 1.0 - 0.62 * relief * bell((v - 0.653) * 24.0);
+    tileColor += relief * vec3f(0.89, 0.72, 0.49) * bell((bevel - 0.013) * 157.0) * tone;
+    tileColor += vec3f(0.71, 0.91, 0.86) * relief * bell((edge - 0.031) * 89.0);
+    tileColor *= 1.0 - relief * 0.89 * bell((v - 0.96) * 6.0);
+    tileColor *= 0.65 + 0.35 * smoothstep(0.0, 0.39, fract(abs(x) * 10.0));
+    return mix(vec3f(0.024, 0.039, 0.045), tileColor, smoothstep(0.007, 0.012 + w, edge));
+}
+
+@fragment
+fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
+    var t: f32 = TAU * fract(time + phase);
+    if (motion == 0.0) { t = TAU * fract(phase); }
+    var color: vec3f = pattern(rot(p, -angle * TAU), t);
+    // Rotate chroma around the neutral axis without changing the grays.
+    var axis: vec3f = vec3f(0.57735026919);
+    var a: f32 = TAU * hue;
+    var shifted: vec3f = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    return vec4f(clamp(shifted, vec3f(0.0), vec3f(1.0)), 1.0);
+}

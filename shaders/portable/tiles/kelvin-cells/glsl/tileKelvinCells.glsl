@@ -1,0 +1,240 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 resolution;
+uniform float time;
+uniform float zoom;
+uniform float angle;
+uniform float phase;
+uniform float shape;
+uniform float relief;
+uniform float motion;
+uniform float hue;
+out vec4 fragColor;
+
+const float TAU = 6.28318530718;
+
+float px() {
+    return 2.0 / (resolution.y * zoom);
+}
+
+vec2 rot(vec2 p, float a) {
+    return cos(a) * p + sin(a) * vec2(-p.y, p.x);
+}
+
+float cell(float x) {
+    return fract(x + 0.5) - 0.5;
+}
+
+float hash21(vec2 p) {
+    vec2 id = floor(p);
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float noise2(vec2 p) {
+    vec2 a = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (vec2(3.0) - 2.0 * f);
+    float b = mix(hash21(a), hash21(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(hash21(a + vec2(0.0, 1.0)), hash21(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float fbm(vec2 p) {
+    vec2 q = p;
+    float value = 0.0;
+    float scale = 0.5333333;
+    for (int i = 0; i < 4; i++) {
+        value += scale * noise2(q);
+        q = vec2(q.x * 1.72 - q.y * 1.13, q.x * 1.13 + q.y * 1.72) + vec2(8.4, 4.6);
+        scale *= 0.5;
+    }
+    return value;
+}
+
+float box2(vec2 p, vec2 b) {
+    vec2 q = abs(p) - b;
+    return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
+}
+
+float bell(float x) {
+    return 1.0 / (1.0 + x * x);
+}
+
+float aa(float dist, float width) {
+    float w = max(0.000001, width);
+    return 1.0 - smoothstep(-w, w, dist);
+}
+
+// A zero motion setting holds the default animation at the selected phase.
+float travelAmount() {
+    if (motion == 0.0) { return 0.72; }
+    return motion;
+}
+
+vec3 lacquer(float h) {
+    vec3 a = vec3(0.5) + 0.5 * cos(TAU * (vec3(h) + vec3(0.0, -0.33333, 0.33333)));
+    return a * a + vec3(0.022, 0.012, 0.031);
+}
+
+float crest(float x) {
+    float a = clamp(x, 0.0, 1.0);
+    float b = a * a;
+    return b * b * b;
+}
+
+float stripe(float x, float softness) {
+    return bell(cell(x) / softness);
+}
+
+vec3 repeatBox(vec3 p) {
+    return fract(p + vec3(0.5)) - vec3(0.5);
+}
+
+float kelvin(vec3 v) {
+    vec3 a = abs(v);
+    float side = max(max(a.x, a.y), a.z) - 0.5;
+    float bevel = (dot(a, vec3(1.0)) - 0.75) * 0.57735027;
+    return max(side, bevel);
+}
+
+vec3 sunset(vec3 d, float t, float h) {
+    vec3 star = normalize(vec3(0.39 + 0.29 * sin(t), 0.143 + 0.067 * cos(t * 2.0), -1.0));
+    float r = length(d - star);
+    vec2 uv = vec2(d.x + 0.31 * d.z, d.y) * vec2(2.6, 11.0);
+    float cloud = fbm(uv + vec2(0.47 * sin(t), 0.41 * cos(t)));
+    float air = bell(3.1 * (d.y - 0.12));
+    vec3 haze = lacquer(h - 0.186) * (0.043 + 0.32 * cloud);
+    haze += lacquer(h) * (0.29 + 1.41 * cloud * cloud) * air;
+    vec3 light = lacquer(h + 0.066) + vec3(0.64, 0.42, 0.19);
+    float halo = 0.56 * bell(r * 4.1) + 0.29 * bell(64.0 * (d.y - star.y));
+    return haze + light * (halo * (0.38 + 0.62 * cloud));
+}
+
+vec3 lensRay(vec2 p, float lens, vec3 forward) {
+    vec3 w = normalize(forward);
+    vec3 u = normalize(cross(w, vec3(0.0, 1.0, 0.0)));
+    return normalize(u * p.x + cross(u, w) * p.y + lens * w);
+}
+
+float tileField(vec3 point, float t) {
+    vec3 a = repeatBox(point);
+    a.y = max(a.y, point.y);
+    vec3 b = fract(point) - vec3(0.5);
+    b.y = max(b.y, point.y + 0.5);
+    float gap = 0.021 + 0.116 * shape;
+    float lift = (0.012 + 0.063 * shape) * travelAmount() * sin(2.7 * point.x + 3.1 * point.z - 3.0 * t);
+    return (min(kelvin(a), kelvin(b)) + gap + lift) * 0.83;
+}
+
+vec3 pattern(vec2 p, float t) {
+    float swing = travelAmount() * sin(t);
+    float sway = travelAmount() * cos(t);
+    vec2 film = rot(p, 0.067 * swing);
+    vec3 ro = vec3(1.81 * swing, 2.18 + 0.41 * sway, 2.76 + 0.79 * sway);
+    vec3 forward = vec3(-ro.x - 0.34, -ro.y + 0.34, -ro.z);
+    vec3 rd = lensRay(film, 2.13, forward);
+    vec3 sun = normalize(vec3(0.34 + 0.41 * swing, 0.73, -0.54));
+    float tone = 0.063;
+    vec3 sky = 0.38 * (sunset(rd, t, 0.074));
+    float travel = 0.013;
+    float epsilon = 0.001;
+    float closest = 2.0;
+    float volume = 0.0;
+    float distanceToTile = 1.0;
+    for (int i = 0; i < 55; i++) {
+        distanceToTile = tileField(ro + rd * travel, t);
+        epsilon = max(0.00074, 0.467 * px() * travel / 2.13);
+        closest = min(closest, distanceToTile / epsilon);
+        if (distanceToTile <= epsilon || travel > 13.0) { break; }
+        float d = distanceToTile * 11.0;
+        volume += d * bell(d) / (1.0 + 0.15 * travel * travel);
+        travel += distanceToTile * 0.89;
+    }
+    vec3 col = sky;
+    if (distanceToTile < 1.43 * epsilon && travel < 13.0) {
+        vec3 pos = ro + rd * travel;
+        vec2 e = vec2(1.0, -1.0) * clamp(epsilon * 1.27, 0.0011, 0.014);
+        vec3 g = e.xyy * tileField(pos + e.xyy, t) + e.yyx * tileField(pos + e.yyx, t)
+            + e.yxy * tileField(pos + e.yxy, t) + e.xxx * tileField(pos + e.xxx, t);
+        vec3 n = g / max(length(g), 0.000001);
+        vec3 mirror = reflect(rd, n);
+        float facing = max(0.0, dot(-rd, n));
+        float rim = 1.0 - min(facing, 1.0);
+        float footprint = travel * px() / 2.13;
+        float detail = 1.0 - smoothstep(0.012, 0.051, footprint);
+        float contact = clamp(0.62 * tileField(pos + 0.062 * n, t) / 0.062
+            + 0.38 * tileField(pos + 0.179 * n, t) / 0.179, 0.0, 1.0);
+        float vis = min(tileField(pos + 0.048 * n + 0.154 * sun, t) * 8.0,
+            tileField(pos + 0.074 * n + 0.41 * sun, t) * 4.8);
+        // Sample the short occluders nearest a seam before the distant key.
+        float k0 = tileField(pos + n * 0.016 + 0.071 * sun, t);
+        float k1 = tileField(pos + n * 0.051 + 0.264 * sun, t);
+        vis = min(vis, min(21.0 * k0, 7.1 * k1));
+        float diffuse = max(0.0, dot(sun, n));
+        float key = diffuse * (0.21 + 0.79 * clamp(vis, 0.0, 1.0));
+        float fill = max(0.0, dot(n, vec3(-0.47, 0.37, 0.79)));
+        float highlight = crest(dot(sun, mirror));
+        vec2 panel = rot(mirror.xy, 0.33 * sway + 1.73 * tone);
+        float strip = panel.y + 0.127 * panel.x - 0.21 * sin(2.0 * t) - 0.219 * mirror.z;
+        float reflection = bell(23.0 * strip) + 0.41 * bell(44.0 * (strip + 0.087)) + 0.37 * bell(16.0 * (mirror.x + 0.36));
+        vec2 pane = vec2(panel.x - 0.46 * swing, panel.y - 0.37);
+        float trimD = box2(pane, vec2(0.44, 0.132));
+        float frameLight = bell(57.0 * trimD) + 0.49 * aa(trimD, 0.018) * stripe(pane.x * 6.0, 0.162);
+        float reflectedRoom = tileField(pos + 0.046 * n + 0.186 * mirror, t);
+        float openRay = smoothstep(0.0, 0.13, reflectedRoom);
+        reflection *= 0.32 + 0.68 * openRay;
+        vec3 base = lacquer(tone);
+        vec3 lit = vec3(0.0);
+        float gloss = 0.69;
+        vec3 a = repeatBox(pos);
+        a.y = max(a.y, pos.y);
+        vec3 b = fract(pos) - vec3(0.5);
+        b.y = max(b.y, pos.y + 0.5);
+        vec3 v = a;
+        if (kelvin(b) < kelvin(a)) { v = b; }
+        vec3 id = pos - v;
+        float seed = hash21(floor(id.xz * 2.0 + vec2(0.5)) + vec2(2.0, 7.0) * floor(2.0 * id.y + 0.5));
+        float grain = noise2(vec2(81.0 * dot(v, vec3(0.36, -0.41, 0.91)), 7.9 * v.x));
+        vec3 facet = abs(v);
+        float hexD = (dot(facet, vec3(1.0)) - 0.75) * 0.57735;
+        float squareD = max(facet.x, max(facet.y, facet.z)) - 0.5;
+        float rimLine = bell(103.0 * (abs(hexD - squareD) - 0.029));
+        float ring = stripe(7.0 * length(v) + 0.23 * sin(9.0 * v.x), 0.064);
+        float vein = crest(cos(13.0 * length(id) - 5.0 * t));
+        base = mix(lacquer(0.042 + seed * 0.142), lacquer(0.492), smoothstep(0.518, 0.582, seed));
+        base *= 0.49 + 0.47 * mix(0.5, grain, detail);
+        gloss = 0.49 + 0.49 * seed;
+        lit = vec3(1.0, 0.41, 0.16) * (0.32 + 1.64 * vein) * (rimLine + 0.31 * ring * detail);
+        float shade = mix(0.49, 0.032 + 1.23 * key + 0.27 * fill, relief);
+        float shine = relief * gloss * (1.58 * highlight * highlight + (0.34 + 1.23 * rim) * reflection);
+        vec3 surface = base * shade + (vec3(0.53) + 0.62 * base) * shine;
+        surface += (vec3(0.41) + lacquer(tone + 0.143)) * frameLight * (0.31 + 0.68 * openRay) * relief * gloss * detail;
+        surface += lacquer(tone + 0.22) * gloss * relief * rim * rim * (0.39 + 0.74 * fill);
+        surface *= 1.0 - relief * 0.87 * (1.0 - contact);
+        surface += lit * (0.61 + 0.58 * relief);
+        float edgeFade = smoothstep(0.0, 1.0, 1.0 + 1.54 * facing - distanceToTile / epsilon);
+        float veil = exp(-0.77 * 0.046 * travel);
+        col = mix(sky, surface, edgeFade * veil * (1.0 - smoothstep(0.71 * 13.0, 13.0, travel)));
+    }
+    col += lacquer(tone + 0.09) * 0.17 * (0.041 * volume + 0.11 * bell(closest));
+
+    vec3 mapped = clamp(vec3(1.0) - exp(-1.18 * max(col, vec3(0.0))), vec3(0.0), vec3(1.0));
+    return sqrt(mapped) * (vec3(0.67) + 0.4 * smoothstep(vec3(0.014), vec3(0.63), mapped));
+}
+
+void main() {
+    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    float t = TAU * fract(time + phase);
+    if (motion == 0.0) { t = TAU * fract(phase); }
+    vec3 color = pattern(rot(p, -angle * TAU), t);
+    // Rotate chroma around the neutral axis without changing the grays.
+    vec3 axis = vec3(0.57735026919);
+    float a = TAU * hue;
+    vec3 shifted = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    fragColor = vec4(clamp(shifted, vec3(0.0), vec3(1.0)), 1.0);
+}

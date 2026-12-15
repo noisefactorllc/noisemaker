@@ -1,0 +1,153 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 resolution;
+uniform float time;
+uniform float zoom;
+uniform float angle;
+uniform float phase;
+uniform float shape;
+uniform float relief;
+uniform float motion;
+uniform float hue;
+out vec4 fragColor;
+
+const float TAU = 6.28318530718;
+
+float px() {
+    return 2.0 / (resolution.y * zoom);
+}
+
+vec2 rot(vec2 p, float a) {
+    return cos(a) * p + sin(a) * vec2(-p.y, p.x);
+}
+
+float hash21(vec2 p) {
+    vec2 id = floor(p);
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float noise2(vec2 p) {
+    vec2 a = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (vec2(3.0) - 2.0 * f);
+    float b = mix(hash21(a), hash21(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(hash21(a + vec2(0.0, 1.0)), hash21(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float bell(float x) {
+    return 1.0 / (1.0 + x * x);
+}
+
+float pulse(float a) {
+    return 0.5 + 0.5 * cos(a);
+}
+
+float angleOf(vec2 p) {
+    return atan(p.y, p.x + 0.0000001);
+}
+
+float aa(float dist, float width) {
+    float w = max(0.000001, width);
+    return 1.0 - smoothstep(-w, w, dist);
+}
+
+// A zero motion setting holds the default animation at the selected phase.
+float travelAmount() {
+    if (motion == 0.0) { return 0.72; }
+    return motion;
+}
+
+float hand2(vec2 a, vec2 b, vec2 p) {
+    vec2 d = b - a;
+    return d.x * (p.y - a.y) - d.y * (p.x - a.x);
+}
+
+vec3 pattern(vec2 p, float t) {
+    vec2 uv = p + 0.66 * travelAmount() * vec2(sin(t), cos(t));
+    float sector = floor(angleOf(uv) * 10.0 / TAU + 0.5);
+    vec2 a = vec2(0.0);
+    vec2 b = rot(vec2(26.0, 0.0), TAU * (sector - 0.5) / 10.0);
+    vec2 c = rot(vec2(26.0, 0.0), TAU * (sector + 0.5) / 10.0);
+    if (fract(sector * 0.5) < 0.25) {
+        vec2 swapEnd = b;
+        b = c;
+        c = swapEnd;
+    }
+    // Follow the containing Robinson triangle. Opposing halves share a base.
+    bool thin = true;
+    float invPhi = 0.61803398875;
+    for (int i = 0; i < 9; i++) {
+        vec2 tip = a;
+        vec2 endB = b;
+        vec2 endC = c;
+        if (thin) {
+            vec2 split = mix(tip, endB, invPhi);
+            if (hand2(endC, split, uv) * hand2(endC, split, endB) >= 0.0) {
+                a = endC;
+                b = split;
+                c = endB;
+            } else {
+                a = split;
+                b = endC;
+                c = tip;
+                thin = false;
+            }
+        } else {
+            vec2 j = mix(endB, tip, invPhi);
+            vec2 k = mix(endB, endC, invPhi);
+            if (hand2(k, tip, uv) * hand2(k, tip, endC) >= 0.0) {
+                a = k;
+                b = endC;
+                c = tip;
+            } else if (hand2(j, k, uv) * hand2(j, k, endB) >= 0.0) {
+                a = j;
+                b = k;
+                c = endB;
+            } else {
+                a = k;
+                b = j;
+                c = tip;
+                thin = true;
+            }
+        }
+    }
+    vec2 center = 0.5 * (b + c);
+    vec2 d = uv - center;
+    vec2 e = normalize(a - center);
+    vec2 q = abs(vec2(dot(e, d), dot(vec2(-e.y, e.x), d))) / vec2(length(a - center), length(b - center));
+    float edge = (1.0 - q.x - q.y) * length(b - center) * length(a - center) / length(a - b);
+    float axis = dot(e, vec2(cos(t), sin(t)));
+    float id = 0.5 + 0.5 * sin(31.0 * center.x + 14.0 * center.y);
+    vec3 glaze = mix(vec3(0.026, 0.061, 0.139), vec3(0.045, 0.53, 0.6), id);
+    if (thin) { glaze = mix(vec3(0.49, 0.097, 0.026), vec3(0.99, 0.64, 0.19), id); }
+    float stroke = 0.0011 + shape * 0.0052;
+    float vein = abs(length(vec2(q.x - 0.82, q.y * 0.74)) - 0.47);
+    float braid = min(abs(edge - 0.024), 0.167 * vein);
+    float glint = pulse(t + 3.0 * uv.x + uv.y + 2.0 * id);
+    float polish = bell(19.0 * (dot(uv - center, vec2(cos(t), sin(t))) + 0.094 * sin(3.0 * t + id * 6.0)));
+    float imperfection = noise2(uv * 92.0);
+    vec3 enamel = glaze * (0.63 + 0.19 * imperfection + 0.29 * axis * axis + relief * (0.28 * glint + 0.47 * polish));
+    enamel *= 1.0 - relief * 0.82 * bell(72.0 * (edge - 0.007));
+    vec3 gold = vec3(1.0, 0.74, 0.31) * (0.55 + 0.45 * glint);
+    enamel = mix(enamel, gold, aa(braid - stroke, px()));
+    enamel += relief * vec3(1.0, 0.87, 0.42) * bell(410.0 * (edge - 0.013)) * glint;
+    return mix(vec3(0.041, 0.015, 0.022), enamel, smoothstep(0.003, 0.003 + px(), edge));
+}
+
+void main() {
+    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    float t = TAU * fract(time + phase);
+    if (motion == 0.0) { t = TAU * fract(phase); }
+    vec3 color = pattern(rot(p, -angle * TAU), t);
+    // Rotate chroma around the neutral axis without changing the grays.
+    vec3 axis = vec3(0.57735026919);
+    float a = TAU * hue;
+    vec3 shifted = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    fragColor = vec4(clamp(shifted, vec3(0.0), vec3(1.0)), 1.0);
+}

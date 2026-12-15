@@ -1,0 +1,90 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 resolution;
+uniform float time;
+uniform float zoom;
+uniform float angle;
+uniform float phase;
+uniform float shape;
+uniform float relief;
+uniform float motion;
+uniform float hue;
+out vec4 fragColor;
+
+const float TAU = 6.28318530718;
+
+const float PI = 3.14159265359;
+vec2 rot(vec2 p, float a) {
+    return cos(a) * p + sin(a) * vec2(-p.y, p.x);
+}
+
+float hash21(vec2 p) {
+    vec2 id = floor(p);
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float noise2(vec2 p) {
+    vec2 a = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (vec2(3.0) - 2.0 * f);
+    float b = mix(hash21(a), hash21(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(hash21(a + vec2(0.0, 1.0)), hash21(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float bell(float x) {
+    return 1.0 / (1.0 + x * x);
+}
+
+float pulse(float a) {
+    return 0.5 + 0.5 * cos(a);
+}
+
+// A zero motion setting holds the default animation at the selected phase.
+float travelAmount() {
+    if (motion == 0.0) { return 0.72; }
+    return motion;
+}
+
+vec3 pattern(vec2 p, float t) {
+    vec2 q = rot(p, PI * 0.25) * 5.16 + travelAmount() * vec2(0.4 * sin(t), 0.33 * cos(t));
+    vec2 u = fract(q);
+    float stepId = floor(fract((floor(q.x) + floor(q.y)) / 8.0) * 8.0);
+    float crossways = step(4.0, stepId);
+    vec2 v = mix(u, u.yx, crossways) + vec2(stepId - 4.0 * crossways, 0.0);
+    vec2 id = floor(q) - mix(vec2(stepId, 0.0), vec2(0.0, stepId - 4.0), crossways);
+    float seed = hash21(id);
+    vec2 f = abs(v - vec2(2.0, 0.5)) - vec2(2.0, 0.5);
+    float d = -max(f.x, f.y);
+    float w = 0.013 + 0.12 * shape;
+    vec2 wood = v * vec2(0.46, 4.0) + vec2(64.0 * seed);
+    float knot = length((v - vec2(0.36 + seed * 2.92, 0.39)) * vec2(0.49, 1.71));
+    float swirl = noise2(wood) + 0.34 * noise2(wood * 3.4) + 0.63 * bell(3.8 * knot);
+    float grain = pulse(11.0 * wood.y + 15.0 * swirl);
+    vec3 col = mix(vec3(0.34, 0.142, 0.073), vec3(0.91, 0.65, 0.34), seed);
+    col *= (0.67 + 0.15 * grain + 0.17 * swirl) * (1.0 - 0.16 * crossways);
+    col *= 1.0 - 0.61 * bell(knot * 9.0) * smoothstep(0.41, 0.65, seed);
+    col += vec3(0.71, 0.44, 0.20) * 0.16 * bell((knot - 0.237) * 38.0) * seed;
+    float reflection = pulse(0.54 * q.x - 0.33 * q.y + travelAmount() * (2.26 * sin(t) + 0.63 * cos(t * 2.0)) + crossways);
+    col += vec3(0.98, 0.84, 0.67) * relief * 0.34 * reflection * reflection * (0.75 + 0.35 * pulse(2.42 * q.x + q.y));
+    float lift = mix(sign(v.y - 0.5), sign(v.x - 2.0), step(f.y, f.x));
+    col *= 0.22 + 0.78 * smoothstep(0.0, 0.034, d) + relief * lift * 0.62 * bell((d - w * 0.5) / w * 2.3);
+    return col;
+}
+
+void main() {
+    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    float t = TAU * fract(time + phase);
+    if (motion == 0.0) { t = TAU * fract(phase); }
+    vec3 color = pattern(rot(p, -angle * TAU), t);
+    // Rotate chroma around the neutral axis without changing the grays.
+    vec3 axis = vec3(0.57735026919);
+    float a = TAU * hue;
+    vec3 shifted = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    fragColor = vec4(clamp(shifted, vec3(0.0), vec3(1.0)), 1.0);
+}

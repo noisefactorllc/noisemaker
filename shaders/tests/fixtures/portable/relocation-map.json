@@ -655,6 +655,9 @@
             "role": "generated-module",
             "note": "loads a generated effect and the Portable definition normalizer to exercise program camera inputs"
         },
+        "shaders/tests/test_tile_collection_render.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_vec3_bound_components.mjs": {
             "role": "generated-module",
             "note": "loads generated effects and the Portable definition normalizer to exercise bound vector components"
