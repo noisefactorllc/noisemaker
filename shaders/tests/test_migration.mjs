@@ -942,10 +942,21 @@ test('revision 6 merges classicNoisedeck/noise into synth/noise and leaves synth
             'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: 500).write(o0)\nrender(o0)',
             `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 0).write(o0)\nrender(o0)`,
         ],
+        [
+            'small decimal hueRotation writes parseable non-exponent decimal (0.0000001 -> 0.0000002)',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: 0.0000001).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 0.0000002).write(o0)\nrender(o0)`,
+        ],
+        [
+            'wrapped small decimal hueRotation writes parseable non-exponent decimal (180.0000001 -> 0.0000002)',
+            'search classicNoisedeck, synth, filter\nnoise(type: 1, octaves: 1, colorMode: 5, hueRotation: 180.0000001).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, filter\nmigration ${MIGRATION_REVISION}\nnoise(type: 1, octaves: 1, colorMode: hsv, hueRotation: 0.0000002).write(o0)\nrender(o0)`,
+        ],
     ]
     for (const [label, src, expected] of legacy5Cases) {
         const res = migrate(src)
         assert.equal(res.source, expected, `${label}: unexpected migrated source`)
+        assert.doesNotThrow(() => parse(lex(res.source)), `${label}: migrated output must parse`)
         assert.equal(migrate(res.source).changed, false, `${label}: migration must be idempotent`)
     }
 

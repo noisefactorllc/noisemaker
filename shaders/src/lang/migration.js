@@ -2982,7 +2982,7 @@ function migrateMergeClassicNoise(text) {
                     const rounded = Number(wrapped.toFixed(10))
                     doubledHue = (rounded === 360 || Object.is(rounded, -0)) ? 0 : rounded
                 }
-                rewrittenHueRotationText = String(doubledHue)
+                rewrittenHueRotationText = formatEndpoint(doubledHue)
                 resolvedColorMode = 'hsv'
                 isLegacyColorMode5 = true
                 report.push({
