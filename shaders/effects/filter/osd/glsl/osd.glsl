@@ -161,8 +161,9 @@ void main() {
             // Local Y within glyph (flip so row 0 is top of glyph)
             int local_y = (CELL_H - 1) - ly;
 
-            // Time-cycling digit selection
-            int time_cell = int(floor(time * max(speed, 0.001)));
+            // Wrap the phase before scaling to preserve fractional speeds.
+            float phase = fract(time);
+            int time_cell = int(floor(phase * max(speed, 0.001)));
             uint digit_hash = hash3(base_seed, uint(glyph_idx), uint(time_cell));
             int digit = int(digit_hash % 10u);
 

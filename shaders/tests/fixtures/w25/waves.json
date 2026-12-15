@@ -3337,6 +3337,7 @@
     "filter/mosaicTiles",
     "filter/octaveWarp",
     "filter/oilPaint",
+    "filter/osd",
     "filter/pixels",
     "filter/relief",
     "filter/reverb",

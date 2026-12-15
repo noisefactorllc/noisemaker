@@ -25,6 +25,9 @@ const PROGRAMS = [
     { name: 'synth/noise + filter/plasticWrap wraps time with no seam', seam: false, dsl: 'search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50)\n  .plasticWrap(highlight: 80, lightDirection: vec3(0.2, -0.4, 0.8))\n  .write(o0)\n\nrender(o0)\n' },
     { name: 'filter/dither bayer4x4 repeats on a fixed gradient', seam: false, animated: false, dsl: 'search synth, filter\ntestPattern(pattern: gradient).dither(type: bayer4x4).write(o0)\nrender(o0)' },
     { name: 'filter/dither noise repeats on a fixed gradient', seam: false, animated: true, dsl: 'search synth, filter\ntestPattern(pattern: gradient).dither(type: noise).write(o0)\nrender(o0)' },
+    { name: 'filter/osd speed 0 repeats on a fixed input', seam: false, animated: false, dsl: 'search synth, filter\ntestPattern(pattern: colorBars).osd(speed: 0).write(o0)\nrender(o0)' },
+    { name: 'filter/osd speed 4 repeats on a fixed input', seam: false, animated: true, dsl: 'search synth, filter\ntestPattern(pattern: colorBars).osd(speed: 4).write(o0)\nrender(o0)' },
+    { name: 'filter/osd speed 2.5 repeats on a fixed input', seam: false, animated: true, dsl: 'search synth, filter\ntestPattern(pattern: colorBars).osd(speed: 2.5).write(o0)\nrender(o0)' },
 ]
 
 for (const backend of backends) {

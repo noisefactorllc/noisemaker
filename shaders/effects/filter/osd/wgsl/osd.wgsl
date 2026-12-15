@@ -184,8 +184,9 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
             // Local Y within glyph (flip so row 0 is top of glyph)
             let local_y : i32 = (CELL_H - 1) - ly;
 
-            // Time-cycling digit selection
-            let time_cell : i32 = i32(floor(params.time * max(params.speed, 0.001)));
+            // Wrap the phase before scaling to preserve fractional speeds.
+            let phase = fract(params.time);
+            let time_cell : i32 = i32(floor(phase * max(params.speed, 0.001)));
             let digit_hash : u32 = hash3(base_seed, u32(glyph_idx), u32(time_cell));
             let digit : i32 = i32(digit_hash % 10u);
 
