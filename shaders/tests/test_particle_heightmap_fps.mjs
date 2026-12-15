@@ -54,6 +54,7 @@ async function run() {
                     }
                 }
                 const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
+                const { measureParticleFrameIntervals } = await import(`${baseUrl}/shaders/tests/helpers/particle-frame-intervals.mjs`)
                 const renderer = new CanvasRenderer({
                     canvas: document.querySelector('canvas'), width: 1280, height: 720,
                     basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu'
@@ -124,18 +125,7 @@ async function run() {
                     for (let frame = 0; frame < 60; frame++) await renderFrame(frame)
                     await idle()
                     const throughputMs = (performance.now() - start) / 60
-                    const intervals = await new Promise(resolve => {
-                        let previous, frame = 0
-                        const samples = []
-                        const onFrame = time => {
-                            if (previous !== undefined && frame > 30) samples.push(time - previous)
-                            previous = time
-                            if (frame++ >= 150) { resolve(samples); return }
-                            renderFrame(frame)
-                            requestAnimationFrame(onFrame)
-                        }
-                        requestAnimationFrame(onFrame)
-                    })
+                    const intervals = await measureParticleFrameIntervals(renderFrame)
                     const pixels = await gpu.readPixels(pipeline.surfaces.get('o0').read)
                     if (!pixels.data.some((value, index) => index % 4 < 3 && value > 0)) {
                         throw new Error('FPS acceptance rendered an empty landscape')

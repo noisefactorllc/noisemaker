@@ -4,6 +4,7 @@ import test from 'node:test'
 import { chromium } from 'playwright'
 import { assertNvidiaGpu, launchShaderTestBrowser, shaderTestBrowserOptions } from '../scripts/lib/shader-test-browser.mjs'
 import { launchParticleFpsBrowser } from '../shaders/tests/test_particle_heightmap_fps.mjs'
+import { measureParticleFrameIntervals } from '../shaders/tests/helpers/particle-frame-intervals.mjs'
 
 const hardware = { webgl2: 'ANGLE (NVIDIA, NVIDIA RTX GPU, Vulkan)', webgpu: { vendor: 'nvidia', architecture: 'ada', device: 'device', description: 'NVIDIA RTX GPU', fallback: false } }
 
@@ -99,6 +100,42 @@ for (const succeeds of [true, false]) {
     assert.equal(browserClosed, !succeeds)
   })
 }
+
+test('particle FPS waits for each render before sampling the next frame', async () => {
+  let time = 0
+  let pending = false
+  let overlaps = 0
+  let callbacks = 0
+  const frames = []
+  const requestFrame = callback => {
+    if (pending) overlaps++
+    callbacks++
+    queueMicrotask(() => callback(time))
+  }
+  const intervals = await measureParticleFrameIntervals(async frame => {
+    frames.push(frame)
+    pending = true
+    await Promise.resolve()
+    time += frame
+    pending = false
+  }, requestFrame)
+
+  assert.equal(overlaps, 0)
+  assert.equal(pending, false)
+  assert.equal(callbacks, 151)
+  assert.deepEqual(frames, Array.from({ length: 150 }, (_, i) => i + 1))
+  assert.deepEqual(intervals, Array.from({ length: 120 }, (_, i) => i + 31))
+})
+
+test('particle FPS stops sampling when a render rejects', async () => {
+  let callbacks = 0
+  const requestFrame = callback => queueMicrotask(() => callback(++callbacks))
+  const failure = new Error('render failed')
+  await assert.rejects(measureParticleFrameIntervals(async frame => {
+    if (frame === 31) throw failure
+  }, requestFrame), failure)
+  assert.equal(callbacks, 31)
+})
 
 test('particle FPS gate restores checked NVIDIA launcher on Linux', async t => {
   mode(t, 'nvidia')
