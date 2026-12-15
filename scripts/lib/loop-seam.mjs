@@ -118,15 +118,19 @@ function checkOptions({ backend, width, height, frames, warmupLoops }) {
  * @param {number} [options.height]
  * @param {number} [options.frames]
  * @param {number} [options.warmupLoops]
+ * @param {number[]} [options.seekFrames] - After measuring the seam, compare these loop-relative frames with phase zero.
  * @param {string} [options.out] - A directory for the two compared frames of each backend, as PNG files
  * @returns {Promise<{run: object, backends: object[]}>}
  */
 export async function measureLoopSeam(dsl, {
     backend = 'both', width = DEFAULT_SIZE.width, height = DEFAULT_SIZE.height,
     frames = DEFAULT_FRAMES, warmupLoops = 0, out,
-    effects = null, meshInputs = [], shared = null,
+    effects = null, meshInputs = [], shared = null, seekFrames = [],
 } = {}) {
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
+    for (const frame of seekFrames) {
+        if (!Number.isInteger(frame) || frame < 0 || frame > frames) throw new Error(`Invalid seek frame: ${frame}`)
+    }
     const [{ PNG }, fs, path, { execFileSync }, { fileURLToPath }, { launchShaderTestBrowser }, { isReadbackPerformanceWarning }, { withPageDeadline }] = await Promise.all([
         import('pngjs'), import('node:fs/promises'), import('node:path'), import('node:child_process'),
         import('node:url'), import('./shader-test-browser.mjs'), import('./shader-parity-attestation.mjs'), import('./agreement-browser.mjs'),
@@ -187,7 +191,17 @@ export async function measureLoopSeam(dsl, {
                     await fs.writeFile(path.join(out, `${name}-phase0.png`), PNG.sync.write(first))
                     await fs.writeFile(path.join(out, `${name}-phase1.png`), PNG.sync.write(last))
                 }
-                backends.push({ type: 'backend', backend: name, ...compareSeamFrames(first, last), irregularSteps: irregularSteps(steps, frames), gpu, browser: browserBuild })
+                const result = { type: 'backend', backend: name, ...compareSeamFrames(first, last), irregularSteps: irregularSteps(steps, frames), gpu, browser: browserBuild }
+                if (seekFrames.length) {
+                    result.seeks = []
+                    for (const frame of seekFrames) {
+                        const index = phase0 + frame
+                        await evaluate(renderPhase, { baseUrl, frames, warmupLoops, from: index, to: index })
+                        result.seeks.push(compareSeamFrames(first, await readFrame()))
+                        failIfErrors('seek')
+                    }
+                }
+                backends.push(result)
             } catch (error) {
                 // The cause, without Playwright's prefix and the page's stack.
                 const cause = String(error.message).replace(/^page\.evaluate: (Error: )?/, '').split('\n').filter(line => !/^\s+at /.test(line)).join('; ')
