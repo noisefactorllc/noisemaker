@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -54,31 +53,61 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    // Recycle one layer at a time. Both ends of its orbit fade to zero.
+    var advance: f32 = (13.0 * t + 1.6 * sin(3.0 * t)) / TAU;
+    var wander: vec2f = vec2f(0.17 * cos(2.0 * t), 0.16 * sin(2.0 * t));
+    var eye: vec2f = p - wander;
+    col = pigment(-0.133) * (0.029 + 0.46 * bell(5.1 * length(eye)));
+    col += (pigment(0.348) + vec3f(0.25)) * 1.76 * bell(21.0 * length(eye * vec2f(0.71, 1.4)));
     for (var i: i32 = 0; i < 10; i++) {
-        var z: f32 = (9.0 - f32(i) + fract(-1.0 * t / TAU)) / 10.0;
-        var gate: f32 = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
-        var u: f32 = TAU * z;
-        var q: vec2f = p * exp(4.3 * z - 1.7);
-        q = rot(q, 0.3 * sin(t + u) + mid * cos(4.0 * z));
-        var d: f32 = length(vec2f(q.x, q.y * 1.8)) - 1.0 + 0.16 * cos(3.0 * q.x + u + t);
-        d -= 0.024 * cos(23.0 * q.x + 2.0 * t);
-        var light: f32 = q.x * 11.0 + q.y * 2.0 + u;
-        var glass: vec3f = enamel(d, 0.032 + 0.029 * bass, 0.21 * z + 0.035 * sin(light), light);
-        var chase: f32 = ridge(cos(light - 2.0 * t));
-        glass += (0.16 + 0.83 * chase) * neon(abs(d) - 0.082, 0.006 + 0.008 * treble, 0.27 - 0.12 * z);
-        var weave: f32 = 40.0 * q.x + 8.0 * sin(6.0 * q.y + u + t);
-        glass += pigment(0.09 + 0.03 * sin(weave)) * (0.11 + 0.56 * ridge(cos(weave))) * bell(4.6 * d);
-        glass += 0.36 * neon(d + 0.16 + 0.032 * cos(weave), 0.008, 0.22);
-        var housing: f32 = 1.0 - smoothstep(0.11, 0.19, abs(d));
-        col *= 1.0 - 0.94 * housing * gate;
-        col += gate * (1.33 - 1.18 * z) * glass;
+        var z: f32 = (9.0 - f32(i) + fract(-advance)) / 10.0;
+        var gate: f32 = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.78, 1.0, z));
+        var curl: f32 = 0.46 * sin(2.0 * t - 6.0 * z) + 0.64 * z;
+        var breath: f32 = 0.5 + 0.5 * cos(3.0 * t + 10.0 * z);
+        var drift: vec2f = vec2f(0.207 * cos(2.0 * t + 5.8 * z), 0.104 * sin(3.0 * t + 7.0 * z));
+        var q: vec2f = rot(eye, curl + 0.29 * mid) * exp(4.37 * z - 1.49) + drift;
+        var rise: f32 = q.y + 0.14 * sin(3.2 * q.x + 3.0 * t - 6.0 * z);
+        var opening: f32 = 0.43 + 0.29 * breath + 0.106 * bass;
+        var r: f32 = length(vec2f(q.x * 0.88, rise / opening));
+        var d: f32 = r - 0.97 + 0.092 * cos(4.0 * q.x - 2.0 * t + z * 5.2);
+        var weave: f32 = 34.0 * q.x + 5.2 * sin(4.1 * q.y + 6.0 * z - 2.0 * t) + 3.8 * mid;
+        var warp: f32 = cos(weave + 4.6 * d);
+        var weft: f32 = cos(weave - 7.2 * d + 2.0 * t);
+        var skin: f32 = d - 0.027 * warp;
+        var light: f32 = 6.3 * q.x - 3.9 * q.y + 3.0 * t + 7.0 * z;
+        var glint: f32 = ridge(cos(light));
+        var silk: f32 = 0.43 + 0.31 * warp + 0.21 * weft;
+        var membrane: f32 = bell(4.6 * (skin - 0.052));
+        var tint: f32 = 0.089 + 0.103 * sin(light + 2.4 * skin);
+        var shell: vec3f = pigment(tint) * membrane * (0.12 + silk * 0.62 + 0.71 * glint);
+        shell += pigment(-0.179) * (0.31 + 0.66 * ridge(weft)) * membrane;
+        shell += enamel(skin, 0.023 + 0.011 * bass, 0.163, light) * (0.39 + 0.41 * silk);
+        shell += neon(d + 0.118 + 0.055 * weft, 0.007, 0.31) * (0.15 + 0.83 * glint);
+        var pearl: f32 = length(vec2f(skin - 0.113, 0.154 * sin(weave * 0.5)));
+        shell += neon(pearl, 0.012 + 0.009 * treble, 0.389) * (0.31 + glint);
+        shell += vec3f(0.66 * membrane * silk * glint);
+        var thread: f32 = skin - 0.172 - 0.027 * cos(weave - 3.0 * t);
+        shell += neon(thread, 0.004, -0.227) * silk * 0.44;
+        var feather: f32 = 0.22 * cos(3.17 * q.x - 2.0 * t) + d;
+        var stitch: f32 = ridge(cos(17.0 * feather + 1.4 * weft));
+        shell += pigment(0.316) * stitch * membrane * (0.13 + 0.37 * glint);
+        shell += pigment(0.12) * bell(31.0 * (feather + 0.25)) * ridge(warp) * 0.57;
+        col *= 1.0 - gate * (0.66 + 0.19 * silk) * membrane;
+        col += gate * (1.07 - 0.944 * z) * shell;
+        // Keep the same glint on each passing layer when the stack recycles.
+        var layerNo: f32 = floor(fract((10.0 * z + advance + 0.25) / 13.0) * 13.0);
+        var dustGrid: vec2f = q * 5.9 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
+        var tileSeed: vec3f = vec3f(floor(dustGrid), layerNo);
+        var flicker: vec3f = fract(tileSeed * vec3f(0.195, 0.287, 0.417) + vec3f(0.359, 0.73, 0.26));
+        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3f(8.17, 5.9, 12.4)));
+        var speck: vec2f = fract(dustGrid) - vec2f(0.18) - 0.64 * flicker.xy;
+        var radiusDust: f32 = 0.042 * (0.43 + 0.86 * flicker.z);
+        var blur: f32 = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+        var profile: f32 = (length(speck * vec2f(1.32, 0.58))) / (radiusDust + blur);
+        var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+        var twinkle: f32 = smoothstep(0.53, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+        col += (pigment(0.354) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
     }
-    col += neon(length(p) - 0.037, 0.006, 0.06) + pigment(0.13) * bell(26.0 * length(p));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

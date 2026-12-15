@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 uniform sampler2D inputTex;
 out vec4 fragColor;
 
@@ -46,11 +45,13 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
+    p -= vec2(0.49 * sin(t), 0.24 * cos(2.0 * t));
+
     // Mirror at the source edges before shading in straight color.
     float r = max(0.003, length(p));
-    float u = log(r) * 0.671 - t / TAU;
-    float a = angleOf(p) + u * TAU + mid * sin(2.46 * log(r) + t);
-    vec2 q = vec2(cos(a), sin(a)) * (0.71 + bass * 0.53) * (0.57 + 0.43 * cos(TAU * u));
+    float u = log(r) * 0.671 - 2.0 * t / TAU;
+    float a = angleOf(p) + u * TAU + (mid + 0.3) * sin(2.46 * log(r) + t);
+    vec2 q = vec2(cos(a), sin(a)) * (0.96 + bass * 0.53) * (0.57 + 0.43 * cos(TAU * u));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -62,15 +63,15 @@ void main() {
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
-    float eye = r - 0.127 - 0.048 * bass;
+    float eye = r - 0.17 - 0.061 * sin(3.0 * t) - 0.048 * bass;
     col *= 0.71 + 0.29 * cos(3.0 * log(r) + t);
-    col += neon(boundary, 0.017 + 0.019 * treble, 0.088 * sin(a)) * (0.5 + luma);
+    col += neon(boundary, 0.017 + 0.019 * treble, 0.21 * sin(a)) * (0.5 + luma);
     col *= smoothstep(0.0, 0.124, eye);
     col += 0.61 * neon(eye, 0.009, 0.18);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha) * sampleColor.a;
+    float run = cell(3.0 * u + 0.082 * sin(12.0 * a + t));
+    col += pigment(0.48) * smoothstep(0.0, 0.15, eye) * bell(23.0 * run) * (0.15 + 0.33 * luma);
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

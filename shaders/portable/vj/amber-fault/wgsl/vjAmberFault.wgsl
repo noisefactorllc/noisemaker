@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -48,38 +47,57 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var q: vec2f = p;
-    var amp: f32 = 0.133 * (0.63 + bass * 0.92);
-    for (var i: i32 = 0; i < 6; i++) {
-        var k: f32 = f32(i) + 1.0;
-        var clock: f32 = t + 0.4 * k + 0.79 * mid;
-        q.y += amp * cos(3.8 * q.x * k - clock) * sin(q.y * 4.0 + clock);
-        q.x += amp * 0.18 * sin(8.0 * q.y + clock);
-        amp *= 0.68;
+    // Amber strata shear above the slower, dark bed of the fissure.
+    var shear: f32 = 0.18 * sin(2.0 * t);
+    var eye: vec2f = vec2f(p.x, p.y + shear * p.x - 0.152 * sin(2.46 * p.x - 2.0 * t));
+    var vein: f32 = 0.04 * sin(7.2 * eye.x + 2.0 * t) + 0.017 * cos(16.0 * eye.x - 3.0 * t);
+    var y: f32 = eye.y - vein;
+    var side: f32 = 2.0 * smoothstep(-0.04, 0.04, y) - 1.0;
+    var fault: f32 = abs(y) - 0.092 - 0.126 * bass - 0.046 * cos(5.1 * eye.x - 3.0 * t);
+    col = pigment(0.636) * (0.026 + 0.072 * bell(8.0 * y));
+    col += pigment(0.065) * 0.35 * bell(32.0 * (fault + 0.043));
+    for (var i: i32 = 0; i < 4; i++) {
+        var k: f32 = f32(i);
+        var z: f32 = 0.33333 * k;
+        var drift: f32 = 2.0 * t + 1.318 * k;
+        var x: f32 = p.x + side * (0.21 + 0.31 * z) * sin(drift) + 0.122 * mid;
+        var bank: f32 = fault - 0.49 * z - 0.124 * z * cos(3.9 * x + drift);
+        var crackle: f32 = sin(8.8 * x + drift) * cos(17.4 * x - 2.0 * t);
+        bank += 0.053 * crackle + 0.013 * sin(49.0 * x + 3.0 * drift);
+        var cap: f32 = 1.0 - smoothstep(-0.012, 0.012, -bank);
+        var strata: f32 = 8.0 * bank + 0.47 * sin(7.1 * x + 1.51 * bank - 2.0 * t);
+        var film: f32 = 0.43 + 0.57 * pulse(strata + 1.16 * crackle);
+        var fleck: f32 = ridge(cos(17.37 * x - 3.0 * t + 4.0 * bank));
+        var scratch: f32 = cell(4.1 * strata + 0.16 * cos(9.9 * x + drift));
+        var line: f32 = bell(26.0 * scratch) * (1.0 - smoothstep(0.21, 0.51, fwidth(strata)));
+        var flare: f32 = ridge(cos(2.4 * x + 4.0 * bank - 3.0 * t));
+        var stone: vec3f = pigment(0.061 + 0.05 * film) * (0.123 + 0.37 * film + 0.19 * fleck);
+        stone += pigment(0.712) * 0.102 * (1.0 - film);
+        stone *= 0.53 + 0.51 * line + 0.23 * pulse(11.0 * strata);
+        stone += pigment(0.133) * bell(16.0 * bank) * (0.28 + 0.66 * flare + 0.43 * fleck);
+        stone += vec3f(0.69, 0.43, 0.184) * bell(11.0 * (bank - 0.122)) * (0.23 + flare);
+        col = mix(col, stone, cap * (0.83 + 0.14 * z));
+        col += neon(bank, 0.005 + 0.003 * treble, 0.149) * (0.22 + 0.47 * flare + 0.38 * fleck);
     }
-    var h: f32 = q.y * 5.1 - 0.5 * cos(q.x * 4.8 + t);
-    var s: f32 = h * 0.52 + 0.56 * q.x;
-    // Reconstruct a relief normal from the warped film and light it in screen space.
-    var slope: vec2f = vec2f(dpdx(h), dpdy(h)) * (resolution.y * zoom * 0.08);
-    var n: vec3f = normalize(vec3f(slope.x, abs(slope.y), 1.0));
-    var spec: f32 = ridge(dot(n, normalize(vec3f(0.42 * sin(t), 0.84, 0.52))));
-    var edge: f32 = 1.0 - n.z;
-    var luster: f32 = pulse(3.0 * h + t) * (0.15 + 0.8 * edge);
-    var ink: f32 = 0.5 + 0.5 * cos(1.13 * s + t);
-    var shift: f32 = 0.045 * sin(0.67 * h + 0.42 * cos(s));
-    col = pigment(shift) * (0.18 + 1.22 * luster + 0.66 * spec) * ink;
-    col += pigment(0.091 - 0.53 * shift) * (0.093 + 1.64 * spec * spec + 0.54 * edge) * (1.0 - ink);
-    col += vec3f(0.43 * spec * spec * spec);
-    var groove: f32 = cell(h * 0.79 + 0.17 * sin(t));
-    col += neon(groove, 0.013 + 0.024 * treble, 0.091 + shift) * (0.113 + 0.55 * ridge(sin(s - t)));
-    var bank: f32 = abs(h) - 0.17 - 0.65 * bass;
-    col = col * (0.49 + 0.68 * pulse(4.0 * bank)) + pigment(0.09) * 0.23;
-    col *= smoothstep(-0.06, 0.026, bank);
-    col += neon(bank, 0.048, 0.095) * (0.76 + 0.6 * treble) + pigment(0.13) * bell((bank - 0.17) * 7.0) * 0.82;
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Flecks in the foreground drift at a different speed from the surface.
+    for (var j: i32 = 0; j < 3; j++) {
+        var depth: f32 = 1.0 + f32(j);
+        var stream: vec2f = eye + vec2f(0.36 * side * sin(t + depth), 0.27 * sin(2.0 * t + depth));
+        var grid: vec2f = stream * (3.17 * depth);
+        var tile: vec3f = vec3f(floor(grid), depth);
+        var seed: vec3f = fract(tile * vec3f(0.28, 0.51, 0.63) + vec3f(0.28, 0.59, 0.13));
+        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3f(3.43, 5.91, 11.7)));
+        var fleck: vec2f = fract(grid) - vec2f(0.21) - 0.58 * seed.xy;
+        var size: f32 = 0.017 + 0.026 * seed.z;
+        var blur: f32 = 0.43 * length(fwidth(grid)) + 0.026 / depth;
+        var distanceToFleck: f32 = length(fleck * vec2f(1.4, 0.66)) / (size + blur);
+        var dust: f32 = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
+        var twinkle: f32 = 0.18 + 0.82 * ridge(cos(3.0 * t + 17.0 * seed.x));
+        col += (pigment(0.122) + vec3f(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 1.31;
+    }
+    col *= 0.37 + 0.72 * bell(0.58 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

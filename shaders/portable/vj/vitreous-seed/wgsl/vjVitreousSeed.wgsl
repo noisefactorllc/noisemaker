@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -71,32 +70,67 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var r: f32 = length(p);
-    var a: f32 = angleOf(p);
-    col = pigment(0.63) * (0.085 + 0.09 * pulse(14.0 * a - 4.0 * r - t)) * bell(1.65 * r);
-    for (var i: i32 = 0; i < 5; i++) {
-        var k: f32 = f32(i);
-        var size: f32 = 0.79 - 0.126 * k;
-        var u: vec2f = rot(p, 0.37 * k + 0.44 * sin(t - k * 0.7) + (0.4 + mid) * r) / size;
-        var q: vec2f = fold(u, 7.0 + k);
-        var b: f32 = length((q - vec2f(0.81, 0.0)) * vec2f(1.0, (2.9 - bass) * (1.18 - 0.33 * q.x))) - 0.35;
-        var lit: f32 = t + k + q.x * 5.0 + 9.0 * q.y;
-        var shell: vec3f = enamel(b, 0.058 + 0.022 * bass, 0.071 * k, lit);
-        var vein: f32 = min(q.y, abs(q.y - 0.054 * sin(11.0 * q.x - t)));
-        var under: f32 = 1.0 - smoothstep(-0.12, 0.0, b);
-        shell += under * (0.16 + 0.46 * ridge(cos(q.x * 13.0 - t))) * neon(vein, 0.008, 0.04 * k + 0.41);
-        shell += under * pigment(0.073 * k + 0.085 * sin(3.0 * lit)) * (0.16 + 0.35 * pulse(lit));
-        shell += neon(b + 0.19, 0.008 + treble * 0.012, 0.5 + 0.03 * k);
-        col = mix(col, shell, 1.0 - smoothstep(0.07, 0.19, b));
+    // The bloom keeps unfolding from the embryo. Each whorl turns as it opens.
+    var eye: vec2f = vec2f(0.17 * sin(2.0 * t), 0.098 * sin(3.0 * t + 0.7));
+    var lens: vec2f = rot(p - eye, 0.36 * sin(t));
+    lens = vec2f(lens.x, lens.y * (1.05 + 0.13 * cos(2.0 * t)));
+    var r: f32 = length(lens);
+    var iris: f32 = angleOf(lens);
+    var bud: f32 = 0.081 + 0.015 * sin(4.0 * t) + 0.021 * bass;
+    col = pigment(-0.25) * (0.18 + 0.33 * ridge(cos(16.0 * iris - 6.0 * r + 4.0 * t))) * bell(1.7 * r);
+    var advance: f32 = (9.0 * t + 0.79 * sin(3.0 * t)) / TAU;
+    for (var i: i32 = 0; i < 8; i++) {
+        var z: f32 = (7.0 - f32(i) + fract(-advance)) / 8.0;
+        var gate: f32 = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.83, 1.0, z));
+        var opening: f32 = pulse(8.0 * z + 3.0 * t);
+        var curl: f32 = 2.5 * z - t + 0.27 * sin(3.0 * t + 6.0 * z) + 0.31 * mid;
+        var u: vec2f = rot(lens, curl) * exp(3.81 * z - 1.28);
+        var twist: f32 = (0.56 * opening - 0.26 + 0.29 * mid) * length(u);
+        var q: vec2f = fold(rot(u, twist), 9.0);
+        var x: f32 = (q.x - 0.83) * 2.24;
+        var span: f32 = (0.224 + 0.064 * opening + 0.06 * bass) * max(0.33, 1.0 - 0.35 * x);
+        var y: f32 = q.y / span;
+        var b: f32 = x * x + y * y;
+        var mask: f32 = 1.0 - smoothstep(0.93, 1.07, b);
+        var dome: f32 = sqrt(max(0.0, 1.0 - b));
+        var flash: f32 = bell(12.0 * (dome - 0.38 + 0.25 * x + 0.17 * cos(3.0 * t - 10.0 * z)));
+        var veins: f32 = ridge(cos(21.0 * x - 11.0 * y + 2.4 * sin(4.0 * x + 2.0 * t)));
+        var light: f32 = ridge(cos(4.0 * x + 2.7 * y + 10.0 * z - 3.0 * t));
+        var tint: f32 = 0.17 + 0.19 * cos(6.0 * z + t) - 0.17 * dome;
+        var glass: vec3f = pigment(tint) * (0.14 + 0.53 * dome + 0.48 * veins * dome + 0.72 * light);
+        glass += pigment(-0.34 + 0.075 * x) * (0.15 + 1.26 * flash + 0.37 * veins);
+        glass += vec3f(1.36 * flash * light) + vec3f(0.35 * flash * flash);
+        glass += neon(y, 0.029, 0.22) * (0.39 + 0.65 * light);
+        glass += neon(b - 0.54, 0.017 + 0.025 * treble, -0.28) * (0.34 + light);
+        // A second specular image appears under the glass as the petal tilts.
+        var inner: f32 = dome + 0.37 * x - 0.18 * y - 0.63 + 0.18 * sin(2.0 * t + 7.0 * z);
+        var split: vec3f = vec3f(inner) + vec3f(-0.036, 0.0, 0.054) * dome;
+        glass += exp(-abs(split) * 26.0) * 0.67 * (0.49 + light);
+        var pearl: f32 = length(vec2f(x - 0.57, y));
+        glass += neon(pearl - 0.137, 0.023, 0.204) * (0.31 + light);
+        glass += pigment(0.17) * 1.84 * bell(15.0 * pearl);
+        col *= 1.0 - gate * (1.0 - smoothstep(0.97, 1.43, b));
+        col += gate * (mask * glass + 0.55 * neon(b - 1.0, 0.033, tint + 0.12));
+        // Keep the same glint on each passing layer when the stack recycles.
+        var layerNo: f32 = floor(fract((8.0 * z + advance + 0.25) / 9.0) * 9.0);
+        var dustGrid: vec2f = u * 4.6 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
+        var tileSeed: vec3f = vec3f(floor(dustGrid), layerNo);
+        var flicker: vec3f = fract(tileSeed * vec3f(0.195, 0.287, 0.417) + vec3f(0.359, 0.73, 0.26));
+        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3f(8.17, 5.9, 12.4)));
+        var speck: vec2f = fract(dustGrid) - vec2f(0.18) - 0.64 * flicker.xy;
+        var radiusDust: f32 = 0.037 * (0.43 + 0.86 * flicker.z);
+        var blur: f32 = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+        var profile: f32 = (abs(speck.x) + abs(speck.y)) / (radiusDust + blur);
+        var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+        var twinkle: f32 = smoothstep(0.45, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+        col += (pigment(0.216) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
     }
-    var seed: f32 = 0.072 + 0.016 * bass;
-    col *= smoothstep(seed - 0.01, seed + 0.01, r);
-    col += enamel(r - seed, 0.013, 0.28, 6.0 * a - t);
-    col += pigment(0.22) * 1.4 * bell(r * 25.0) + vec3f(2.0 * bell(length(p - vec2f(-0.012, 0.021)) * 110.0));
+    var seed: f32 = r / bud;
+    col *= smoothstep(0.95, 1.12, seed);
+    col += enamel(r - bud, 0.013, 0.24, 5.0 * iris - 3.0 * t);
+    col += (pigment(0.19) + vec3f(0.32)) * 1.78 * bell(2.2 * seed);
+    col += vec3f(2.0 * bell(length(lens - vec2f(-0.018, 0.023)) * 93.0));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

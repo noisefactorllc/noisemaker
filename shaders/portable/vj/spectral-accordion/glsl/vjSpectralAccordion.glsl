@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 uniform sampler2D inputTex;
 out vec4 fragColor;
 
@@ -43,9 +42,9 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    float foldX = cell(2.34 * p.x + 0.17 * sin(t));
-    float tilt = sin(3.1 * p.x + 1.54 * p.y + t);
-    vec2 q = p + vec2((abs(foldX) - 0.25) * (0.11 + 0.24 * bass), (0.047 + mid * 0.29) * tilt);
+    float foldX = cell(2.22 * p.x + 0.39 * sin(2.3 * p.y + 2.0 * t) - 3.0 * t / TAU);
+    float tilt = sin(3.1 * p.x + 1.54 * p.y + 3.0 * t);
+    vec2 q = p + vec2((abs(foldX) - 0.25) * (0.34 + 0.41 * bass), (0.15 + mid * 0.29) * tilt);
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -58,12 +57,12 @@ void main() {
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.06 + 0.21 * treble);
     col *= 0.76 + 0.254 * sin(TAU * foldX) + 0.264 * cos(TAU * foldX);
-    col += neon(boundary, 0.017 + 0.021 * treble, 0.12 + 0.11 * tilt) * (0.14 + 0.81 * luma);
-    col += pigment(-0.019) * 0.077 * bell(11.0 * (foldX - 0.09));
+    col += neon(boundary, 0.017 + 0.021 * treble, 0.29 + 0.19 * tilt) * (0.14 + 0.81 * luma);
+    col += pigment(-0.019) * 0.31 * bell(11.0 * (foldX - 0.09));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha) * sampleColor.a;
+    float sheen = bell(14.0 * (foldX + 0.26 * tilt));
+    col += pigment(0.52) * (0.13 + 0.67 * luma) * sheen;
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

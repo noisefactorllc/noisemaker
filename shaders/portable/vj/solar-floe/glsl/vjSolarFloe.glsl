@@ -10,17 +10,12 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
 vec2 rot(vec2 v, float a) {
     return cos(a) * v + sin(a) * vec2(-v.y, v.x);
-}
-
-float angleOf(vec2 v) {
-    return atan(v.y, v.x + 0.000001);
 }
 
 float cell(float x) {
@@ -54,46 +49,117 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact float range.
+float grit(vec2 p) {
+    vec2 base = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (vec2(3.0) - 2.0 * f);
+    vec4 u = vec4(base.x) + vec4(0.0, 1.0, 0.0, 1.0);
+    vec4 v = vec4(base.y) + vec4(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    vec4 z = (u + vec4(57.0)) * (v + vec4(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+float relief(vec2 p) {
+    vec2 q = vec2(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-
-    // A separate horizon and foreground let the low band lift the terrain.
-    vec2 moon = p - vec2(0.25 * sin(t), 0.32 + 0.09 * cos(t));
+    vec2 moon = p - vec2(0.471 * sin(t), 0.29 + 0.162 * cos(2.0 * t));
     float r = length(moon);
-    float radius = 0.36 + 0.066 * bass;
-    float a = angleOf(moon);
+    float radius = 0.41 + 0.066 * bass;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    vec2 stars = rot(p, 0.08 * sin(t)) * 13.0;
+    vec2 stars = rot(p, 0.12 * sin(t)) * 13.0;
     vec2 center = floor(stars);
     vec2 seed = fract(center * vec2(0.1317, 0.0931));
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - t)) * (0.27 + 0.72 * treble));
-    float line = cell(8.5 * moon.y + sin(t) * 0.35);
-    float d = max(r - radius, (abs(line) - 0.41 + mid * 0.19) * 0.117);
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+
+    float tide = p.y + 0.17 - 0.06 * bass;
+    float cirrus = sin(9.0 * tide + 2.0 * p.x + t) + 0.47 * sin(13.0 * p.x + 8.0 * tide - 3.0 * t);
+    col += pigment(0.129) * (0.64 + 0.28 * cirrus) * bell(4.1 * (r - radius));
+    float line = cell(8.5 * moon.y - 4.0 * t / TAU);
+    float peel = (0.036 + 0.092 * mid) * sin(11.0 * moon.y + 4.0 * t);
+    float d = max(length(moon + vec2(peel, 0.0)) - radius, (abs(line) - 0.402 + mid * 0.193) * 0.117);
     col *= smoothstep(-0.01, 0.0, d);
-    col += pigment(0.27 * moon.y) * (1.0 - smoothstep(-0.01, 0.0, d)) + neon(d, 0.003, 0.14);
-    float h = -p.y - 0.17 + 0.06 * bass;
-    float z = 1.0 / (0.19 + max(0.0, h));
+    col += pigment(0.34 * moon.y + 0.064) * 2.07 * (1.0 - smoothstep(-0.01, 0.0, d)) + neon(d, 0.003, 0.14);
+    // Wind shears the high cirrus across a slower band of luminous haze.
+    vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
+    vec2 stratus = vec2(1.8 * windPos.x + 0.42 * windPos.y, 14.1 * windPos.y + 0.12 * sin(4.3 * windPos.x + t));
+    float vapour = relief(stratus + vec2(0.42 * sin(t), 0.12 * cos(t)));
+    float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
+    float billows = 0.72 * vapour + 0.28 * wisps;
+    float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
+    float lightReach = bell(length(moon) * 1.33);
+    float thinAir = bell(2.29 * (windPos.y - 0.186));
+    vec3 coldSky = mix(pigment(0.711), vec3(0.96, 0.94, 0.93), 0.096);
+    vec3 sunlit = mix(pigment(0.157), vec3(1.0, 0.94, 0.84), 0.13);
+    col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
+    col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
+    // The bases of the distant silhouettes disappear into the reflected mist.
+    for (int bankIndex = 0; bankIndex < 3; bankIndex++) {
+        float rank = float(bankIndex);
+        vec2 bankUV = p;
+        float bankX = bankUV.x + (0.101 + 0.12 * rank) * sin(t + 0.14 * rank);
+        float sideWall = smoothstep(0.44, 1.71, abs(bankUV.x));
+        float peakUV = relief(vec2(bankX * 3.141 + rank, 10.81 * rank + 3.16));
+        float detail = relief(vec2(bankX * 14.1, bankUV.y * 25.16 + 7.31 * rank));
+        float bankY = tide + rank * 0.091 - (0.241 + sideWall * 0.66) * (peakUV + detail * 0.164) + 0.087;
+        float density = (0.66 + 0.31 * lightReach) / (1.16 + rank * rank * 1.63);
+        vec3 cliff = coldSky * (0.076 + 0.141 * detail + density) + sunlit * (0.33 + detail) * density;
+        cliff += sunlit * (0.24 + 0.79 * detail) * bell(71.0 * bankY);
+        float frost = abs(cell(bankX * 5.3 + p.y * 0.39));
+        float snow = bell(11.73 * (bankY + frost * 0.221));
+        float crease = smoothstep(0.1, 0.397, frost) * (detail + 0.17);
+        cliff += coldSky * (0.63 * snow + 0.291 * crease) + sunlit * (0.171 + 0.39 * snow) * bell(61.42 * bankY);
+        col = mix(col, cliff, 1.0 - smoothstep(-0.011, 0.004, bankY));
+    }
+    float h = -tide;
+    float z = 1.0 / (0.21 + max(0.0, h));
     float seaX = p.x * z;
-    float wave = (0.004 + 0.013 * treble) * sin(24.0 * seaX + 6.0 * z + t) + 0.03 * sin(6.0 * seaX + z - t);
-    float ripple = cell((z + wave) * 4.43 - 2.0 * t / TAU);
+    float wave = (0.014 + 0.014 * treble) * sin(16.0 * seaX + 6.0 * z + 4.0 * t) + 0.041 * sin(5.0 * seaX + z - 4.0 * t);
+    wave += 0.031 * sin(18.0 * z + 7.0 * t + 0.81 * sin(13.0 * seaX + 2.0 * t));
+    float ripple = cell((z + wave) * 3.77 + 8.0 * t / TAU);
     float mask = bell((moon.x + wave) * (2.1 + 0.51 * z));
-    vec3 sea = (0.08 + mask * 0.71) * neon(ripple, 0.057 + 0.05 * treble, 0.043 * sin(z + t));
-    sea += pigment(0.043) * mask * 0.21 * bell(h * 2.0);
-    float imageY = h * 1.19 + 0.11 * wave + wave - 0.54 + 0.06 * bass - 0.09 * cos(t);
-    float reflected = length(vec2(moon.x + 2.4 * wave, imageY)) - radius;
-    float stripe = cell(8.5 * imageY + sin(t) * 0.35);
-    sea += (0.26 + 0.81 * pulse(TAU * stripe)) * pigment(0.27 * imageY) * (1.0 - smoothstep(-0.096, 0.12, reflected));
+    vec3 sea = (0.047 + mask * 0.89) * neon(ripple, 0.048 + 0.017 * treble, 0.054 * sin(z + t));
+    sea += pigment(-0.23) * (0.09 + 0.28 * pulse(12.0 * z + 7.0 * t)) * bell(h * 2.0);
+    float imageY = h * 1.16 + wave - 0.46 + 0.06 * bass - 0.162 * cos(2.0 * t);
+    float reflected = length(vec2(moon.x + 3.1 * wave, imageY)) - radius;
+    float stripe = cell(8.5 * imageY - 4.0 * t / TAU);
+    sea += (0.26 + 1.18 * pulse(TAU * stripe)) * pigment(0.34 * imageY + 0.064) * (1.0 - smoothstep(-0.096, 0.12, reflected));
+    vec2 rippled = vec2(p.x * z, z * 2.51) + vec2(0.24 * cos(t), 0.72 * sin(t));
+    float surface = relief(rippled * vec2(5.8, 9.1) + vec2(wave * 4.93));
+    float foam = bell(17.21 * (surface - 0.621)) * bell(3.83 * ripple);
+    sea *= 0.37 + 1.13 * surface;
+    sea += mix(coldSky, sunlit, mask) * (surface * 0.24 + foam * (0.71 + 1.31 * mask));
+    sea += sunlit * (0.53 + 0.67 * mask) * bell(11.38 * h) * (0.261 + 1.08 * wisps);
     col = mix(col, sea, smoothstep(-0.004, 0.005, h));
     col += neon(h, 0.002, 0.1) * 0.48;
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Slabs drift over the rippled surface. A dark face separates each pair.
+    vec2 iceUV = vec2(2.81 * seaX + 0.211 * cos(t), 5.1 * z + 0.71 * sin(t));
+    vec2 iceID = floor(iceUV);
+    vec2 ice = fract(iceUV) - vec2(0.5);
+    float turn = grit(iceID);
+    float slab = max(abs(ice.y) - 0.219, max(abs(ice.x) - 0.374, abs(ice.x + ice.y * (turn - 0.7)) - 0.289));
+    float level = slab + 0.084 * surface - 0.036;
+    float upper = smoothstep(-0.173, -0.116, ice.y);
+    vec3 floe = coldSky * (0.087 + 0.39 * turn + 0.31 * surface) + sunlit * 0.41 * mask;
+    floe = floe * (0.21 + 0.76 * upper) + sunlit * bell(47.0 * level) * (0.181 + 0.53 * mask);
+    float visibility = smoothstep(0.133, 0.52, h) * smoothstep(0.59, 0.87, turn);
+    col = mix(col, floe, visibility * (1.0 - smoothstep(-0.017, 0.034, level)));
+    col *= 0.73;
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

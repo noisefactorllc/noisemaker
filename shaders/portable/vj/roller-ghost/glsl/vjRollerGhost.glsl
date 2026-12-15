@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 uniform sampler2D inputTex;
 out vec4 fragColor;
 
@@ -43,11 +42,11 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    float bar = 1.74 * p.y - t / TAU;
+    float bar = 1.74 * p.y - 4.0 * t / TAU;
     float lane = floor(bar);
     float roll = bell(5.7 * cell(bar + 0.5));
     vec2 q = p;
-    q.x += (0.089 + bass * 0.43) * sin(TAU * lane * 0.3 + 1.3 * t) * roll;
+    q.x += (0.23 + bass * 0.43) * sin(TAU * lane * 0.3 + 3.2 * t) * roll;
     q.y += mid * 0.12 * sin(p.x * 6.0 - t) * roll;
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
@@ -60,17 +59,17 @@ void main() {
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.085 + 0.127 * treble);
-    vec2 faintUV = vec2(0.5) + (p - vec2(0.168 + 0.071 * sin(t), 0.032)) * ratio * 0.5;
+    vec2 faintUV = vec2(0.5) + (p - vec2(0.25 + 0.15 * sin(2.0 * t), 0.081 * cos(3.0 * t))) * ratio * 0.5;
     vec4 ghost = texture(inputTex, vec2(1.0) - abs(fract(faintUV * 0.5) * 2.0 - vec2(1.0)));
     // An empty reflection contributes no pigment or attenuation.
     float ghostWeight = min(1.0, ghost.a / max(sampleColor.a, 0.000001));
-    vec3 reflection = pigment(0.064) * ghost.rgb / max(ghost.a, 0.000001);
+    vec3 reflection = pigment(0.32 + 0.19 * sin(t)) * ghost.rgb / max(ghost.a, 0.000001);
     col = mix(col, reflection * 1.42, 0.56 * roll * ghostWeight);
-    col += (0.15 + 0.54 * treble) * neon(boundary, 0.021, 0.17);
+    col += (0.34 + 0.51 * treble) * neon(boundary, 0.021, 0.17);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha) * sampleColor.a;
+    float scan = 0.5 + 0.5 * cos(34.0 * TAU * bar);
+    col += pigment(0.58) * (0.17 + 0.36 * scan) * roll * bell(11.0 * (boundary - 0.098));
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

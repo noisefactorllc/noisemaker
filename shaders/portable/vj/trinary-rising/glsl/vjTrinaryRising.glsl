@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -60,47 +59,120 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact float range.
+float grit(vec2 p) {
+    vec2 base = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (vec2(3.0) - 2.0 * f);
+    vec4 u = vec4(base.x) + vec4(0.0, 1.0, 0.0, 1.0);
+    vec4 v = vec4(base.y) + vec4(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    vec4 z = (u + vec4(57.0)) * (v + vec4(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+float relief(vec2 p) {
+    vec2 q = vec2(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-
-    // A separate horizon and foreground let the low band lift the terrain.
-    vec2 moon = p - vec2(0.0, 0.34);
+    vec2 moon = p - vec2(0.19 * sin(t), 0.387 + 0.059 * cos(3.0 * t));
     float r = length(moon);
     float radius = 0.31 + 0.066 * bass;
-    float a = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    vec2 stars = rot(p, 0.08 * sin(t)) * 13.0;
+    vec2 stars = rot(p, 0.12 * sin(t)) * 13.0;
     vec2 center = floor(stars);
     vec2 seed = fract(center * vec2(0.1317, 0.0931));
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - t)) * (0.27 + 0.72 * treble));
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+
+    // Wind shears the high cirrus across a slower band of luminous haze.
+    vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
+    vec2 stratus = vec2(3.2 * windPos.x - 0.86 * windPos.y, 3.1 * windPos.y + 0.23 * sin(6.1 * windPos.x + t));
+    float vapour = relief(stratus + vec2(-0.86 * sin(t), 0.23 * cos(t)));
+    float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
+    float billows = 0.72 * vapour + 0.28 * wisps;
+    float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
+    float lightReach = bell(length(moon) * 1.51);
+    float thinAir = bell(2.29 * (windPos.y - 0.186));
+    vec3 coldSky = mix(pigment(0.913), vec3(0.96, 0.94, 0.93), 0.096);
+    vec3 sunlit = mix(pigment(0.359), vec3(1.0, 0.94, 0.84), 0.13);
+    col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
+    col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
+
+    // The moons eclipse one another at conjunction. Smaller orbits pass behind.
     for (int k = 0; k < 3; k++) {
-        float s = float(k) - 1.0;
-        vec2 q = moon - vec2(s * (0.79 + mid * 0.22), 0.16 * cos(t + 2.0 * s));
-        float d = length(q) - radius * (1.0 - 0.44 * abs(s));
+        float s = float(k);
+        float turn = 2.0 * t + 0.61 + 3.14159 * s;
+        float mainBody = smoothstep(1.0, 2.0, s);
+        float depth = 0.87 + 0.192 * cos(turn);
+        vec2 orbit = vec2((1.096 + 0.244 * mid) * sin(turn), 0.241 * cos(turn) + 0.124 * sin(turn));
+        vec2 q = moon - orbit * (1.0 - mainBody);
+        float size = radius * mix(0.613 * depth, 1.118 + 0.11 * sin(3.0 * t), mainBody);
+        float d = length(q) - size;
+        float rim = angleOf(q) + 3.0 * t + s;
+        float tint = 0.183 * s - 0.194;
         col *= smoothstep(-0.012, 0.003, d);
-        col += pigment(0.061 + s * 0.17) * (0.49 + 0.58 * ridge(cos(angleOf(q) + t + s))) * bell(33.0 * (d + 0.037));
-        col += enamel(d, 0.022, s * 0.17, q.x * 7.0 + t);
-        col += pigment(s * 0.17) * 0.44 * bell(14.0 * d);
+        // Pitted basalt catches a different crescent of light on each body.
+        float limb = sqrt(max(0.0, 1.0 - dot(q, q) / (size * size)));
+        vec2 basin = rot(q / size, t + s) * 3.16 + vec2(limb * 2.43, s * 7.13);
+        float craters = relief(basin);
+        float craterWall = bell(21.3 * (craters - 0.621));
+        float impact = grit(basin * 5.21);
+        float waxing = smoothstep(0.14, 1.0, cos(rim) * length(q) / size - 0.429 * limb);
+        vec3 planet = pigment(tint + 0.121 * craters) * (craters + 0.39 * impact) * (0.088 + 1.1 * waxing);
+        planet += sunlit * (0.076 + 0.58 * waxing) * craterWall;
+        planet += coldSky * 0.27 * impact * bell(13.17 * d);
+        col += planet * (1.0 - smoothstep(-0.014, 0.0, d));
+        col += pigment(tint) * (0.53 + 0.98 * ridge(cos(rim))) * bell(33.0 * (d + 0.032));
+        col += enamel(d, 0.014, tint, q.x * 7.0 + 4.0 * t);
+        col += pigment(tint) * 0.52 * bell(11.0 * d);
+        col += vec3(1.28 * ridge(cos(2.0 * rim)) * bell(76.0 * d));
     }
-    float h = -p.y - 0.15 + 0.09 * bass;
-    float z = 1.0 / (0.084 + max(0.0, h));
-    float x = p.x * z + 0.28 * cos(0.72 * z + t);
-    float grid = min(abs(cell(x * 0.92)), abs(cell(1.5 * z - t / TAU)));
+    float h = -p.y - 0.172 + 0.07 * bass;
+    // Tilted glass fins cast shadows on one another at the rim of the road.
+    for (int band = 0; band < 3; band++) {
+        float rank = float(band);
+        float span = abs(p.x - 0.084 * sin(t));
+        float finGrid = (span + (0.079 + 0.069 * rank) * cos(t + 0.17 * rank) - 0.22 * p.y) * (10.1 - 3.16 * rank);
+        float seedFin = grit(vec2(floor(finGrid + 0.5), rank * 8.31));
+        float facet = cell(finGrid);
+        float crown = (0.23 + seedFin * 0.77) * smoothstep(0.09, 1.93, span);
+        float edge = max(abs(facet) - 0.42 + 0.16 * p.y, -h - crown + rank * 0.13 + (0.179 + rank * 0.093) * abs(facet + 0.136));
+        float chip = relief(vec2(4.7 * finGrid, 12.13 * p.y));
+        float face = 0.161 + 0.423 * step(facet, -0.136) + 0.26 * chip;
+        float fog = 1.0 / (1.0 + rank * rank);
+        vec3 glass = coldSky * face * (0.23 + 0.74 * fog);
+        glass += sunlit * (0.33 * fog + 0.817 * bell(67.0 * (facet + 0.136))) * (0.33 + chip);
+        glass += pigment(0.117 + 0.29 * seedFin) * (0.33 + 0.76 * chip) * bell(146.0 * edge);
+        col = mix(col, glass, 1.0 - smoothstep(-0.013, 0.003, edge));
+    }
+    float z = 1.0 / (0.086 + max(0.0, h));
+    float x = p.x * z + 0.66 * cos(1.32 * z + 4.0 * t);
+    float grid = min(abs(cell(x * 0.88)), abs(cell(1.18 * z + 8.0 * t / TAU)));
     vec3 floorLight = neon(grid, 0.017 + 0.014 * treble, 0.12 + 0.02 * z);
-    floorLight += neon(abs(x) - 1.63, 0.027, 0.25);
+    floorLight += neon(abs(x) - 1.64, 0.029, 0.25);
+    floorLight += pigment(-0.164) * ridge(cos(2.44 * z + 7.0 * t)) * bell(2.71 * x);
     float distant = 1.0 - smoothstep(0.21, 0.64, fwidth(z));
     floorLight *= (0.13 + 0.87 * distant) * smoothstep(0.0, 0.127, h);
+    vec2 floorPos = vec2(x * 3.41 + 0.38 * sin(t), z * 8.17 + 1.36 * cos(t));
+    float wet = relief(floorPos);
+    float glassEdge = bell(17.81 * (grid - 0.076));
+    vec3 mirrored = mix(coldSky, sunlit, (0.5 + 0.5 * cos(3.17 * x - 2.0 * t)));
+    floorLight += mirrored * (0.131 + 0.61 * glassEdge) * (0.18 + 1.17 * wet) * distant;
+    floorLight += (coldSky + 0.58 * sunlit) * bell(6.1 * h) * (0.22 + 0.39 * wisps);
     col = mix(col, floorLight, smoothstep(-0.003, 0.012, h));
-    col += pigment(0.23) * 0.21 * bell(h * 26.0);
+    col += pigment(0.23) * 0.38 * bell(h * 14.0);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -36,16 +35,21 @@ fn pigment(tint: f32) -> vec3f {
 
 // Surface distance, inlay coordinate and material mask.
 fn field(atPoint: vec3f, t: f32) -> vec3f {
-    var q: vec3f = atPoint;
-    q.x += (0.08 + 0.24 * mid) * sin(0.72 * q.z + t);
-    q.y += 0.12 * cos(t);
-    var z: f32 = q.z + t / TAU;
-    var v: vec2f = vec2f(abs(q.x) - 1.0, cell(z));
-    var taper: f32 = 0.16 + 0.11 * bass + 0.037 * cos(4.0 * q.y) + 0.102 * smoothstep(0.95, 1.23, abs(q.y));
-    var pillar: f32 = length(v) - taper;
-    var d: f32 = min(pillar, 1.24 - abs(q.y)) - 0.011;
-    var mark: f32 = q.y * 0.34 + 0.76 * v.y + 0.077 * sin(13.0 * angleOf(v));
-    return vec3f(d, mark, 1.0 - smoothstep(1.167, 1.226, abs(q.y)));
+    var v: vec2f = vec2f(abs(atPoint.x) - 1.02, cell(atPoint.z));
+    var gallery: vec2f = vec2f(abs(atPoint.x) - 2.37, cell(atPoint.z - 0.5));
+    var fluteOrigin: vec2f = mix(v, gallery, step(dot(gallery, gallery), dot(v, v)));
+    var height: f32 = abs(atPoint.y);
+    var crown: f32 = height - 0.86 - 0.14 * bass;
+    var radius: f32 = min(length(v), length(gallery));
+    var shaft: f32 = radius - 0.167 - 0.035 * height * height;
+    var drum: f32 = max(radius - 0.286, abs(crown) - 0.064);
+    var cornice: f32 = max(radius - 0.407, 0.31 - crown);
+    var pillar: f32 = min(shaft, min(drum, cornice));
+    var beam: f32 = max(abs(v.y) - 0.134, 1.26 - height);
+    var floorGap: f32 = 1.37 - height;
+    var d: f32 = min(pillar, min(beam, floorGap)) - 0.023;
+    var mark: f32 = 14.0 * angleOf(fluteOrigin) / TAU;
+    return vec3f(d, mark, smoothstep(-0.03, 0.06, min(beam, floorGap) - pillar));
 }
 
 @fragment
@@ -54,24 +58,32 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var rd: vec3f = normalize(vec3f(p, 1.38));
+    // Glide off-axis so the rows occlude one another on alternating sides.
+    var sway: vec2f = vec2f((0.34 + mid * 0.1) * sin(2.0 * t), 0.41 * cos(3.0 * t) - 0.13);
+    var origin: vec3f = vec3f(sway, (22.0 * t + 2.2 * sin(2.0 * t)) / TAU);
+    var roll: f32 = 0.22 * cos(2.0 * t);
+    var view: vec2f = p * cos(roll) + vec2f(-p.y, p.x) * sin(roll) - 0.42 * sway;
+    var rd: vec3f = normalize(vec3f(view, 1.23));
     var travel: f32 = 0.055;
     var haze: f32 = 0.0;
     var pixel: f32 = 0.0;
     var pos: vec3f = vec3f(0.0);
     var hit: vec3f = vec3f(1.0);
     for (var i: i32 = 0; i < 67; i++) {
-        pos = rd * travel;
+        pos = origin + rd * travel;
         pixel = max(0.00078, 1.38 * travel / (resolution.y * zoom));
         hit = field(pos, t);
         if (hit.x < 0.49 * pixel || travel > 11.0) { break; }
-        var stride: f32 = max(0.34 * pixel, hit.x * 0.63);
+        var stride: f32 = max(0.34 * pixel, hit.x * 0.83);
         // Haze is integrated over distance, independent of local step density.
         haze += stride * bell(hit.x * 18.0) / (0.41 + travel * 0.42);
         travel += stride;
     }
-    var fog: f32 = exp(-0.253 * travel);
-    col = pigment(0.08 * cos(0.7 * travel + t)) * (haze * (0.11 + 0.39 * glow) + 0.017);
+    var fog: f32 = exp(-0.235 * travel);
+    var shaftLight: f32 = bell(4.8 * view.x) * bell(2.9 * view.y);
+    col = pigment(0.087) * (0.043 + 0.48 * haze * glow);
+    col += (vec3f(0.5) + pigment(-0.016)) * 1.4 * shaftLight * (1.0 - fog);
+    col += pigment(0.15) * (1.0 - fog) * bell(5.0 * view.y) * 0.27;
     if (travel < 11.0 && hit.x < 1.34 * pixel) {
         var coverage: f32 = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
@@ -89,22 +101,67 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(6.7 * (reflection.y - 0.51));
         var mark: f32 = hit.y;
         var material: f32 = hit.z;
-        var tint: f32 = 0.73 * (0.069 * pos.z + 0.04 * pos.y);
-        var span: f32 = 0.037 + 0.049 * treble;
-        var tracer: f32 = span + pixel * 1.9 / max(0.22, facing);
-        var line: f32 = bell(cell(mark + t / TAU) / tracer) * span / tracer;
-        var surface: vec3f = pigment(tint) * (0.19 + 0.82 * diffuse + 0.83 * sheen + 1.71 * line);
-        surface += pigment(tint + 0.21) * (0.136 + 0.92 * rim + 0.48 * specular);
-        surface += vec3f(0.87 * specular + 0.349 * line * line);
-        surface *= 0.149 + 0.98 * material;
-        surface += pigment(0.02) * (1.0 - material) * 0.73 * bell(23.0 * cell(pos.x * 1.34)) * specular;
+        var flute: f32 = cos(TAU * mark);
+        var sharp: f32 = ridge(flute) * (1.0 - smoothstep(0.009, 0.043, pixel));
+        var cuff: f32 = abs(abs(pos.y) - 0.86 - 0.14 * bass);
+        var gold: f32 = bell(41.0 * cuff) + 0.46 * bell(64.0 * (cuff - 0.097));
+        var lamp: f32 = 0.53 + 0.47 * sin(0.5 * TAU * pos.z - 1.6 * pos.y);
+        var sapphire: vec3f = pigment(0.114) * (0.29 + diffuse + 0.66 * specular);
+        sapphire += pigment(-0.035) * ((0.1 + 1.15 * lamp) * (rim + sheen) + (0.27 + treble) * sharp);
+        sapphire *= 0.82 + 0.22 * flute + 0.23 * specular;
+        sapphire += (pigment(-0.4) + vec3f(0.19)) * (1.34 + diffuse) * gold;
+        var seams: f32 = bell(45.0 * cell(pos.z)) + 0.6 * bell(35.0 * cell(1.6 * pos.x));
+        var reflectionBand: f32 = bell(6.0 * (abs(pos.x) - 1.02)) * bell(5.0 * cell(pos.z));
+        var marble: vec3f = pigment(0.076) * (0.12 + 0.35 * diffuse + 0.68 * seams);
+        marble += (vec3f(0.3) + pigment(-0.023)) * (0.23 * rim + 1.9 * reflectionBand);
+        var surface: vec3f = mix(marble, sapphire, material) + vec3f(0.87 * specular);
+
+        // The reflected strip narrows across the polished face and broadens at grazing incidence.
+        var bevelWidth: f32 = pixel / max(0.22, facing);
+        var spreadLight: f32 = 0.014 + bevelWidth * 1.8;
+        var stripPos: f32 = reflection.x + 0.23 * reflection.z - 0.157;
+        var strip: f32 = 0.014 * (bell(stripPos / spreadLight) + 0.52 * bell((stripPos - 0.054) / spreadLight)) / spreadLight;
+        var louvers: f32 = 0.54 + 0.46 * cos(27.0 * reflection.y) * (1.0 - smoothstep(0.006, 0.047, bevelWidth));
+        surface += (pigment(-0.017) + vec3f(0.65)) * strip * (0.47 + 1.62 * rim) * louvers;
+        // Reflect the row of pillars in the polished pavement.
+        var reach: f32 = (1.02 - abs(pos.x)) / max(0.082, abs(reflection.x));
+        var reflected: vec2f = pos.yz + reflection.yz * reach;
+        var reflectedPillar: f32 = 1.0 - smoothstep(0.139, 0.217, abs(cell(reflected.y)));
+        var reflectedGold: f32 = bell(13.0 * (abs(reflected.x) - 0.86 - 0.14 * bass));
+        var reflectedLight: f32 = 0.56 + 0.44 * cos(TAU * reflected.y * 5.0);
+        var imageLight: vec3f = pigment(0.053) * (0.26 + reflectedLight) + pigment(-0.406) * reflectedGold;
+        surface *= 1.0 - 0.32 * smoothstep(1.63, 2.18, abs(pos.x));
+        surface += imageLight * reflectedPillar * (1.0 - material) * bell(0.44 * reach);
+        var channel: f32 = bell(36.0 * (abs(pos.x) - 0.68));
+        surface += (pigment(-0.389) + vec3f(0.17)) * channel * (1.0 - material) * (0.46 + 0.54 * lamp);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
-    col += pigment(0.193) * 0.168 * bell(length(p) * 7.9);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Stable world-space motes cross the focal plane and vanish behind the first hit.
+    var dustTint: vec3f = (pigment(-0.41) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    for (var j: i32 = 0; j < 5; j++) {
+        var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
+        var depth: f32 = planeZ - origin.z;
+        var layerIndex: f32 = floor(fract((planeZ + 0.25) / 22.0) * 22.0);
+        var depthGate: f32 = smoothstep(0.17, 0.49, depth) * (1.0 - smoothstep(3.65, 5.0, depth));
+        depthGate *= smoothstep(0.0, 0.15, travel * rd.z - depth);
+        var cloud: vec2f = origin.xy + (depth / rd.z) * rd.xy;
+        var wind: vec2f = vec2f(cos(2.0 * t + layerIndex), sin(3.0 * t - layerIndex));
+        var dustGrid: vec2f = cloud / 0.208 + 0.23 * wind;
+        var tile: vec3f = vec3f(floor(dustGrid), layerIndex);
+        var seed: vec3f = fract(tile * vec3f(0.173, 0.291, 0.443) + vec3f(0.371, 0.83, 0.16));
+        seed = fract((seed.xxy + seed.yzz) * (seed.zyx + vec3f(7.15, 5.93, 12.4)));
+        var speck: vec2f = (fract(dustGrid) - vec2f(0.18) - 0.64 * seed.xy) * 0.208;
+        var dustRadius: f32 = 0.0036 * (0.53 + 0.92 * seed.z);
+        var spread: f32 = depth / (resolution.y * zoom) + 0.0044 * abs(depth - 1.58);
+        var focus: f32 = dustRadius / (dustRadius + spread);
+        var dist: f32 = (length(speck * vec2f(1.0, 0.46))) / (dustRadius + spread);
+        var mote: f32 = (1.0 - smoothstep(0.45, 1.25, dist)) * focus;
+        var twinkle: f32 = 0.29 + 0.71 * ridge(cos(3.0 * t + 27.0 * seed.x));
+        col += dustTint * depthGate * mote * twinkle * smoothstep(0.45, 0.968, seed.z) * 2.63;
+    }
+    col *= 0.46 + 0.7 * bell(0.61 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

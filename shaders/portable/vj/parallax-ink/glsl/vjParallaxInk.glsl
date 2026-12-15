@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 uniform sampler2D inputTex;
 out vec4 fragColor;
 
@@ -43,8 +42,8 @@ void main() {
     float tone = dot(original.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(original.a, 0.000001);
     float offset = tone - 0.5;
     float plate = smoothstep(0.12, 0.18, offset) + smoothstep(-0.16, -0.1, offset) - 1.0;
-    vec2 drift = vec2(cos(t + mid * 2.0), sin(t + mid * 2.0));
-    vec2 q = p + drift * (0.076 + 0.31 * bass) * (0.68 * plate + 0.32 * offset);
+    vec2 drift = vec2(cos(2.0 * t + mid * 1.1), sin(2.0 * t + mid * 1.1));
+    vec2 q = p + drift * (0.22 + 0.26 * bass) * (0.68 * plate + 0.32 * offset);
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -58,13 +57,18 @@ void main() {
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     float layer = smoothstep(0.25, 0.332, luma) + smoothstep(0.637, 0.724, luma);
     float shadow = max(0.0, dot(vec2(dFdx(tone), abs(dFdy(tone))) * (resolution.y / 270.0), drift));
-    col = col * 0.54 + pigment(-0.16 + 0.237 * layer) * (0.105 + 0.53 * layer);
+    col = col * 0.57 + pigment(-0.21 + 0.318 * layer) * (0.083 + 0.49 * layer);
     col *= bell(13.0 * shadow);
     col += (0.21 + 0.59 * treble) * neon(boundary, 0.014, 0.284);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha) * sampleColor.a;
+    // The registration shadow moves with the light and stays within source alpha.
+    vec2 delayUV = vec2(0.5) + (q - 0.074 * drift) * ratio * 0.5;
+    vec4 prior = texture(inputTex, vec2(1.0) - abs(fract(delayUV * 0.5) * 2.0 - vec2(1.0)));
+    float delay = dot(prior.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(0.000001, prior.a);
+    float support = min(1.0, prior.a / max(0.000001, sampleColor.a));
+    col *= 1.0 - 0.58 * smoothstep(0.03, 0.17, delay - luma) * support;
+    col += pigment(0.49) * 0.71 * smoothstep(0.04, 0.32, luma - delay) * support;
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

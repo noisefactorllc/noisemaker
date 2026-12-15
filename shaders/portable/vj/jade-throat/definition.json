@@ -116,13 +116,62 @@
             }
         }
     },
+    "textures": {
+        "radiance": {
+            "width": "screen",
+            "height": "screen",
+            "format": "rgba16f"
+        },
+        "highlights": {
+            "width": "12.5%",
+            "height": "12.5%",
+            "format": "rgba16f"
+        },
+        "veil": {
+            "width": "12.5%",
+            "height": "12.5%",
+            "format": "rgba16f"
+        }
+    },
     "passes": {
         "render": {
             "program": "vjJadeThroat",
             "inputs": {},
             "outputs": {
+                "fragColor": "radiance"
+            },
+            "blend": false
+        },
+        "isolate": {
+            "program": "isolate",
+            "inputs": {
+                "sceneTex": "radiance"
+            },
+            "outputs": {
+                "fragColor": "highlights"
+            },
+            "blend": false
+        },
+        "diffuse": {
+            "program": "diffuse",
+            "inputs": {
+                "hotTex": "highlights"
+            },
+            "outputs": {
+                "fragColor": "veil"
+            },
+            "blend": false
+        },
+        "resolve": {
+            "program": "resolve",
+            "inputs": {
+                "sceneTex": "radiance",
+                "veilTex": "veil"
+            },
+            "outputs": {
                 "fragColor": "outputTex"
-            }
+            },
+            "blend": false
         }
     },
     "defaultProgram": "search user\n\nvjJadeThroat(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"

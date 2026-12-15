@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 @group(0) @binding(10) var inputSampler: sampler;
 @group(0) @binding(11) var inputTex: texture_2d<f32>;
@@ -56,11 +55,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Mirror at the source edges before shading in straight color.
     var r: f32 = length(p);
-    var ring: f32 = 0.233 + 0.365 * bass;
-    var rotateUV: vec2f = rot(p, 0.27 * sin(t + r * 1.7) + mid);
+    var ring: f32 = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * bass;
+    var rotateUV: vec2f = rot(p, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + mid);
     var blade: f32 = cell(angleOf(rotateUV) * 9.0 / TAU);
     var q: vec2f = fold(rotateUV, 9.0);
-    q = mix(p, (q - vec2f(0.73, 0.08)) * 1.14, smoothstep(ring, ring + 0.076, r));
+    q = mix(p, (q - vec2f(0.72 + 0.26 * sin(3.0 * t), 0.21 * cos(2.0 * t))) * 1.14, smoothstep(ring, ring + 0.076, r));
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -74,12 +73,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     var cover: f32 = smoothstep(0.021, 0.053, boundary);
     col *= 1.0 - cover * (0.39 + blade * 0.69);
-    col += cover * neon(abs(blade) - 0.487, 0.019, 0.197) * (0.49 + treble);
+    col += cover * neon(abs(blade) - 0.487, 0.019, 0.41) * (0.49 + treble);
     col += neon(boundary, 0.014, 0.084) * (0.81 + treble);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha) * sampleColor.a;
+    var catchLight: f32 = bell(29.0 * (blade + 0.21 * cos(6.0 * r - 3.0 * t)));
+    col += pigment(0.5 * blade + 0.08) * cover * (0.14 + treble) * catchLight;
+    col += pigment(0.53) * bell((boundary - 0.124) * 38.0) * (0.52 + luma);
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);
 }

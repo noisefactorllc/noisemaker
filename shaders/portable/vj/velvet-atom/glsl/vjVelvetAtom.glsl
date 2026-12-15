@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -40,29 +39,106 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 0.23 * sin(t) + mid * 0.88), point.z);
-    q = vec3(q.x, rot(q.yz, 0.51 * cos(t) + 0.28));
-    vec3 a = sin(q * 6.0 + vec3(t, -t, 2.0 * t));
-    float core = (length(q) - 0.56 - 0.08 * bass + 0.12 * a.x * a.y * a.z) * 0.58;
-    float shell = max(abs(length(q) - 0.95) - 0.029, (abs(a.x + a.y + a.z) - 0.239) * 0.093);
+    vec3 q = vec3(rot(point.xy, 0.85 * sin(3.0 * t) + mid * 0.98), point.z);
+    q = vec3(q.x, rot(q.yz, 2.0 * t + 0.21));
+    vec3 a = sin(q * 6.0 + vec3(3.0 * t, -2.0 * t, 4.0 * t));
+    float tide = 0.062 * cos(5.0 * t);
+    float core = (length(q) - 0.52 - 0.086 * bass + tide + 0.144 * a.x * a.y * a.z) * 0.54;
+    float cage = abs(length(q) - 0.91 - 0.048 * sin(3.0 * t)) - 0.033;
+    float shell = max(cage, (abs(a.x + a.y + a.z) - 0.31 - 0.103 * cos(4.0 * t)) * 0.093);
     float d = min(core, shell);
-    float stripe = length(q) + q.x;
+    float stripe = q.x + 0.27 * a.y * a.z + 0.1 * a.x;
     return vec2(d, stripe);
+}
+
+// Integer cell IDs keep the same lights in view when the camera reverses.
+float seedAt(vec2 id) {
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float densityAt(vec2 p) {
+    vec2 a = floor(p);
+    vec2 uv = fract(p);
+    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
+    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float vaporAt(vec2 p) {
+    vec2 q = p;
+    float density = 0.0;
+    float scale = 0.53;
+    for (int j = 0; j < 5; j++) {
+        density += scale * densityAt(q);
+        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
+// Glints remain inside their cells. The two planes share a camera and drift at different depths.
+vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
+    vec2 q = uv * scale;
+    vec2 id = floor(q);
+    float depth = seedAt(id);
+    float orbit = TAU * seedAt(id + vec2(11.0, 27.0));
+    vec2 center = vec2(0.17) + 0.66 * vec2(seedAt(id + vec2(97.0, 0.0)), seedAt(id - vec2(23.0, 79.0)));
+    vec2 wind = vec2(cos(orbit + t), sin(orbit + 2.0 * t));
+    vec2 delta = fract(q) - center - 0.076 * wind;
+    float d = length(delta);
+    float dotSize = 0.013 + 0.012 * depth;
+    float aperture = max(dotSize + defocus * depth, 1.23 * scale / (resolution.y * zoom));
+    float normalized = d / aperture;
+    float transmission = dotSize / aperture;
+    float glint = 0.36 + 0.64 * ridge(cos(orbit - 2.0 * t));
+    float brightness = 8.0 * depth * depth * depth * glint * transmission * transmission;
+    float light = bell(normalized) * (1.0 - smoothstep(0.035, 0.092, d));
+    float rays = bell(110.0 * delta.x) + bell(110.0 * delta.y);
+    light += 0.092 * rays * bell(21.0 * d) * smoothstep(0.8, 1.0, depth);
+    return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
+}
+
+// Fold a glowing dust lane back into shadow before adding the nearer stars.
+vec3 nebula(vec2 uv, float t, float tint) {
+    vec2 lane = rot(uv, 0.33 + 0.19 * cos(t)) + vec2(0.13 * sin(t), 0.06 * cos(t));
+    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(t), sin(t)) * 0.47);
+    float strand = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
+    float gas = vaporAt(lane * vec2(4.7, 8.1) + vec2(3.0 * folds, strand));
+    float rim = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
+    vec3 light = pigment(tint + 0.27 * folds) * (0.093 + 1.38 * rim) * gas;
+    light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
+    light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
+    light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
+    light += pinlights(uv + vec2(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    return light;
 }
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 windowUV = p;
+    p *= 1.13;
 
-    vec3 ray = normalize(vec3(p, -3.02));
+    vec2 drift = vec2(0.26 * sin(2.0 * t), 0.051 * cos(3.0 * t));
+    p -= drift;
+    float lens = 3.02 + 0.22 * sin(4.0 * t);
+    vec3 ray = normalize(vec3(p, -lens));
     vec3 origin = vec3(0.0, 0.0, 3.55);
-    float travel = 1.94;
-    float cone = 1.0 / (3.02 * zoom * resolution.y);
+    float reach = 1.26;
+    float aim = -dot(origin, ray);
+    float entry = reach * reach - dot(origin, origin) + aim * aim;
+    float travel = aim - sqrt(max(0.0, entry));
+    float cone = 1.0 / (lens * zoom * resolution.y);
     float closest = 1.0;
     vec3 pos = origin;
     vec2 hit = vec2(1.0);
     for (int i = 0; i < 66; i++) {
+        if (entry < 0.0) { break; }
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
@@ -72,8 +148,17 @@ void main() {
     float pixel = max(0.0005, cone * travel);
     float radius = length(pos);
     float coverage = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
-    col = pigment(0.07) * (0.046 + 0.29 * glow) * bell(closest * 13.0);
-    col += pigment(0.22) * (0.037 + 0.045 * glow) * bell(2.2 * (length(p) - 0.74));
+    // A luminous fluid rolls past the black velvet cage.
+    vec2 eddy = rot(p + 0.48 * drift, 0.61 * sin(2.0 * t) + 1.69 * length(p));
+    eddy += 0.25 * sin(eddy.yx * 3.28 + vec2(3.0 * t, -2.0 * t));
+    float ink = cos(4.33 * eddy.x + t) + sin(5.74 * eddy.y - 2.0 * t);
+    float pool = bell(2.2 * ink);
+    float lace = bell(11.0 * (abs(ink) - 0.38));
+    col = pigment(0.39 + 0.087 * ink) * (0.069 + 0.32 * pool);
+    col += pigment(0.55) * (0.067 + 0.16 * glow) * lace;
+    col += pigment(0.092) * 0.54 * bell(5.0 * (length(p) - 0.62));
+    col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
+    col = 0.79 * col + 1.04 * nebula(rot(windowUV, 2.35), t, 0.19);
     vec3 haze = col;
     if (coverage > 0.0 && hit.x < 2.0 * pixel) {
         // Resolve the front surface before shading the bevel.
@@ -88,25 +173,48 @@ void main() {
         float s = v.y + 0.5 * v.z;
         float contact = clamp(0.6 * field(pos + 0.06 * n, t).x / 0.06
             + 0.4 * field(pos + 0.19 * n, t).x / 0.19, 0.0, 1.0);
-        vec3 key = normalize(vec3(-0.48 + 0.21 * cos(t), 0.71, 0.67));
+        vec3 key = normalize(vec3(-0.55 + 0.82 * cos(3.0 * t), 0.57 + 0.24 * sin(4.0 * t), 0.48));
         float diffuse = clamp(dot(n, key), 0.0, 1.0);
-        float sheen = bell(5.5 * (s - 0.44)) + 0.49 * bell(7.0 * (v.y + 0.36));
+        float sheen = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         float specular = ridge(max(dot(v, key), 0.0));
-        float cut = cell(hit.y * 2.0 - t / TAU);
-        float line = bell(cut / (0.038 + 0.048 * treble + pixel * 3.0));
-        float shade = smoothstep(-1.18, 0.66, pos.z);
-        col = pigment(0.063 * hit.y + 0.061 * s) * (0.27 + 0.83 * diffuse + 1.85 * sheen);
-        col += pigment(0.27 + 0.085 * s) * (1.7 * rim * rim + (1.06 + treble) * line);
-        col += vec3(1.16 * specular * specular + 0.33 * sheen * sheen + 0.31 * line * line);
-        col *= mix(vec3(0.26, 0.32, 0.62), vec3(1.0), smoothstep(0.78, 0.89, radius));
-        col += pigment(0.28) * (0.55 + treble) * smoothstep(0.86, 0.96, radius);
-        col *= (0.2 + 0.88 * shade) * (0.32 + 0.9 * contact) * (0.8 + 0.56 * glow);
-        col = mix(haze, col, coverage);
+        float cut = cell(1.31 * hit.y + 3.0 * t / TAU);
+        float line = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        float shade = smoothstep(-0.97, 0.64, pos.z);
+        float tint = 0.46 * smoothstep(0.8, 0.86, radius) - 0.051 * s + 0.054 * sin(2.0 * t);
+        col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += vec3(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
+        // Split the reflected light at grazing angles. Keep the recesses dark.
+        float fresnel = 0.05 + 0.95 * rim * rim * rim * rim;
+        float horizonLight = v.y + 0.13 * v.x + 0.18 * sin(2.0 * t) + 0.16 * pos.y;
+        float aperture = 0.026 + 3.7 * pixel;
+        vec3 dispersion = (vec3(horizonLight) + vec3(-0.022, 0.0, 0.031) * rim) / aperture;
+        vec3 skylight = vec3(1.0) / (vec3(1.0) + dispersion * dispersion);
+        float stripFlash = bell((v.x + 0.37 * v.z - 0.18) / aperture) * smoothstep(-0.39, 0.11, v.y);
+        col *= 0.430 + 0.22 * diffuse;
+        col += 1.350 * (0.47 + 1.9 * fresnel) * (skylight + pigment(tint + 0.125) * (2.81 * stripFlash + 0.25 * sheen));
+        float shell = smoothstep(0.8, 0.86, radius);
+        float mercury = ridge(cos(9.6 * s + 3.0 * t));
+        col += pigment(-0.15) * (1.0 - shell) * (0.5 + 1.35 * mercury) * (0.53 + treble);
+        col += pigment(0.52) * shell * (0.5 + 1.79 * rim * rim + 0.75 * line);
+        col += vec3(0.87 * mercury * sheen);
+        vec3 inner = pos + 0.27 * refract(ray, n, 0.67);
+        float billow = sin(13.0 * inner.x + 4.0 * t) + sin(11.0 * inner.z - 5.0 * t);
+        float cloud = cos(8.71 * inner.y + 2.61 * billow);
+        float jewel = bell((abs(cloud) - 0.45) / (0.081 + 19.0 * pixel));
+        col += pigment(0.052) * (1.0 - shell) * (0.36 + 1.77 * jewel) * (0.38 + mercury);
+        col += vec3(0.56 * jewel * line) * (1.0 - shell);
+        col *= 1.0 - 0.41 * shell * (1.0 - rim);
+        col *= (0.21 + 0.91 * shade) * (0.32 + 0.92 * contact) * (0.8 + 0.62 * glow);
+        col = mix(haze, col * 0.72, coverage);
     }
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Defocus increases as the nearest motes sweep across the focal plane.
+    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
+    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

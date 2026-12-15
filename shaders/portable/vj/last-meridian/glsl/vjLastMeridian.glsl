@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -25,6 +24,10 @@ float angleOf(vec2 v) {
 
 float bell(float x) {
     return 1.0 / (1.0 + x * x);
+}
+
+float pulse(float t) {
+    return 0.5 + 0.5 * cos(t);
 }
 
 float ridge(float x) {
@@ -46,43 +49,111 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact float range.
+float grit(vec2 p) {
+    vec2 base = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (vec2(3.0) - 2.0 * f);
+    vec4 u = vec4(base.x) + vec4(0.0, 1.0, 0.0, 1.0);
+    vec4 v = vec4(base.y) + vec4(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    vec4 z = (u + vec4(57.0)) * (v + vec4(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+float relief(vec2 p) {
+    vec2 q = vec2(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-
-    // A separate horizon and foreground let the low band lift the terrain.
-    vec2 moon = p - vec2(0.0, 0.19);
+    vec2 moon = p - vec2(0.317 * sin(t), 0.213 + 0.113 * cos(2.0 * t));
     float r = length(moon);
     float radius = 0.51 + 0.066 * bass;
     float a = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    vec2 stars = rot(p, 0.08 * sin(t)) * 13.0;
+    vec2 stars = rot(p, 0.12 * sin(t)) * 13.0;
     vec2 center = floor(stars);
     vec2 seed = fract(center * vec2(0.1317, 0.0931));
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - t)) * (0.27 + 0.72 * treble));
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+
+    // Wind shears the high cirrus across a slower band of luminous haze.
+    vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
+    vec2 stratus = vec2(2.1 * windPos.x + 0.71 * windPos.y, 5.2 * windPos.y + 0.97 * sin(3.9 * windPos.x + t));
+    float vapour = relief(stratus + vec2(0.71 * sin(t), 0.97 * cos(t)));
+    float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
+    float billows = 0.72 * vapour + 0.28 * wisps;
+    float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
+    float lightReach = bell(length(moon) * 1.34);
+    float thinAir = bell(2.29 * (windPos.y - 0.186));
+    vec3 coldSky = mix(pigment(0.126), vec3(0.96, 0.94, 0.93), 0.096);
+    vec3 sunlit = mix(pigment(0.544), vec3(1.0, 0.94, 0.84), 0.13);
+    col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
+    col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
+
+    // A hot prominence sweeps around the cool rim as the shadow crosses it.
     float ring = r - radius;
-    float corona = ridge(sin(a * 37.0 + 2.0 * sin(a * 9.0 + t))) * (0.1 + mid);
-    col = mix(vec3(0.001), col + pigment(0.064) * (0.46 + corona * (0.35 + 1.7 * ridge(cos(a - t - 2.0 * mid)))) * exp(-abs(ring) * (8.0 - 4.0 * mid)), smoothstep(-0.01, 0.0, ring));
-    col += neon(ring, 0.009, 0.06) * (1.0 + 2.0 * ridge(cos(a + t + mid)));
-    for (int i = 0; i < 6; i++) {
+    float flare = ridge(cos(a - 3.0 * t - 1.8 * mid));
+    float storm = 11.0 * a + 28.0 * ring - 7.0 * t + 1.68 * sin(4.0 * a + 2.0 * t);
+    float corona = ridge(sin(53.0 * a + 2.0 * sin(storm) + 4.0 * t));
+    float plume = ring - (0.021 + 0.093 * pulse(storm)) * (0.45 + flare + 0.21 * mid);
+    col += pigment(0.044) * (0.43 + 1.56 * corona + 0.44 * sin(storm)) * exp(-abs(ring) * (6.4 - 2.0 * mid));
+    col += pigment(0.522) * (0.21 + 2.31 * flare) * bell(34.0 * plume);
+    col += vec3(4.6 * flare * bell(37.0 * ring));
+    float eclipse = length(moon - vec2(0.037 * sin(3.0 * t), 0.027 * cos(3.0 * t))) - radius;
+    col *= smoothstep(-0.01, 0.0, eclipse);
+    col += neon(eclipse, 0.0084, 0.075) * (0.76 + 2.0 * flare);
+    float terminator = relief(rot(moon, -t) * 9.2);
+    float dustBand = bell(21.0 * (eclipse + 0.078)) * terminator;
+    col += coldSky * dustBand * (0.114 + 0.55 * flare);
+    col += sunlit * (2.1 * flare + 0.196) * threadLight * bell(ring * 3.7);
+    col += coldSky * (0.188 * wisps + 0.21 * threadLight) * bell(6.7 * (p.y + 0.008));
+
+    // Progressively faster ridges pass in front of one another.
+    for (int i = 0; i < 5; i++) {
         float k = float(i);
-        float x = p.x * (1.6 + k * 0.35) + 0.37 * k * sin(t);
-        float hill = 0.1 * sin(x + 2.2 * k) + (0.063 + 0.082 * bass) * cos(2.7 * x + k + t)
-            + 0.047 * cos(7.0 * x + t) + 0.018 * sin(19.0 * x - t);
-        float d = p.y - 0.06 * sin(3.0 * p.x + k - t) + 0.18 + k * 0.145 - hill;
-        col *= smoothstep(-0.014, 0.0, d);
-        col += pigment(0.07 * k) * (0.105 - k * 0.016) * (1.0 - smoothstep(-0.014, 0.0, d));
-        col += (0.11 + 0.059 * k + 0.51 * ridge(sin(x - t))) * neon(d, 0.004 + 0.006 * treble, 0.069 * k);
-        col += pigment(0.07 * k) * bell(17.0 * d) * 0.1;
+        float x = p.x * (1.81 + k * 0.337) + 3.14 * k + (1.0 + floor(0.5 * k)) * t + 0.171 * k * sin(t);
+        vec2 torus = vec2(cos(x), sin(x));
+        vec2 rockPos = (2.21 + 0.32 * k) * torus + vec2(13.73 * k, 7.31 * k);
+        float slope = relief(rockPos) - 0.564;
+        float chips = grit(rockPos * 11.67);
+        float bluff = smoothstep(0.57, 1.93, abs(p.x + 0.132 * sin(t + k)));
+        float hill = (0.57 + 0.103 * bass) * slope + 0.15 * bluff + (chips - 0.5) * 0.034;
+        float d = p.y + 0.171 + k * 0.175 - hill;
+        vec2 faceUV = rockPos * 3.07 + vec2(5.3, -11.4) * p.y;
+        float rock = relief(faceUV);
+        float facetsLit = grit(rockPos * 19.07 + vec2(p.y * 27.4));
+        float facet = smoothstep(0.248, 0.79, rock + (facetsLit - 0.55) * 0.47);
+        float density = 1.0 / (1.0 + k * k * 0.81);
+        float slopeFacing = max(0.0, (grit(rockPos + 0.161 * clamp(moon.x * 3.7, -1.0, 1.0) * vec2(torus.y, -torus.x)) - grit(rockPos)) * 3.94);
+        float litRock = (0.087 + slopeFacing) * (0.27 + 1.51 * facet) * (0.21 + 0.467 * lightReach);
+        vec3 crust = coldSky * (0.055 * rock + 0.35 * density) + sunlit * (litRock * (0.16 + bell(13.3 * d)) + 0.139 * density);
+        crust += mix(coldSky, sunlit, 0.44) * bell(11.3 * (d + 0.182)) * (0.51 + wisps) * density;
+        // Bronze obelisks interrupt the silhouettes. Their inscriptions catch the flare.
+        float lanternGrid = 9.0 * x / TAU;
+        float obeliskID = floor(lanternGrid + 0.5);
+        float obelisk = fract(lanternGrid + 0.5) - 0.5;
+        float spire = ridge(cos(obeliskID * TAU * 4.0 / 9.0 + 4.7 * k));
+        float towerTop = 0.097 + 0.36 * spire;
+        float needle = max(abs(obelisk) - 0.072 + p.y * 0.045, d - towerTop + 0.78 * abs(obelisk));
+        float flute = bell(37.0 * (obelisk - 0.033 * clamp(moon.x * 3.7, -1.0, 1.0)));
+        float rune = ridge(cos(143.0 * p.y + 0.8 * cos(4.0 * t))) * flute;
+        vec3 monument = crust * (0.43 + 1.8 * flute) + sunlit * spire * (rune + 3.7 * bell(157.0 * (d - towerTop + 0.092)));
+        col = mix(col, monument, smoothstep(0.11, 0.63, spire) * (1.0 - smoothstep(-0.005, 0.005, needle)));
+        col = mix(crust, col, smoothstep(-0.009, 0.006, d));
+        col += sunlit * bell(93.0 * d) * (0.143 + 0.419 * lightReach) * (0.17 + facet + 0.46 * treble);
+        col += coldSky * bell(21.1 * d) * (0.111 + 0.198 * density) * (0.32 + wisps);
     }
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

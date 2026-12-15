@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -55,43 +54,66 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 leaf = rot(p, 0.22 * sin(t) + mid * 0.28);
-    leaf.y += 0.18 * sin(2.2 * leaf.x + t);
-    vec2 q = leaf;
-    float amp = 0.108 * (0.63 + bass * 0.92);
-    for (int i = 0; i < 4; i++) {
-        float k = float(i) + 1.0;
-        float clock = t + 0.4 * k + 0.79 * mid;
-        q.y = abs(q.y) - 0.25 + 0.12 * sin(2.0 * q.x + clock);
-        q.x += amp * sin(6.0 * q.y * k + clock);
-        q = rot(q, 0.17) * 1.13;
-        amp *= 0.68;
+    // Backlit blades overlap. The lateral veins divide into finer capillaries.
+    vec2 light = vec2(-0.54 + 0.48 * cos(2.0 * t), 0.38 + 0.26 * sin(3.0 * t));
+    float back = bell(1.72 * length(p - light));
+    col = pigment(0.192) * (0.064 + 0.17 * back);
+    col += pigment(-0.046) * back * (0.24 + 0.27 * pulse(4.74 * p.x - 1.8 * p.y + t));
+    for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        float z = 0.5 * k;
+        float side = cos(0.5 * TAU * k);
+        float sway = 2.0 * t + 0.98 * k;
+        float turn = 0.32 * sin(sway) + 0.31 * mid + 0.73 * (1.0 - z) * side;
+        vec2 drift = vec2(0.14 * sin(sway), side * 0.82 * (1.0 - z));
+        vec2 q = rot(p - drift, turn);
+        float x = q.x / (1.19 + 0.29 * z + 0.12 * sin(sway));
+        float y = q.y + 0.16 * sin(3.72 * x - 3.0 * t) + 0.082 * sin(5.0 * x + sway);
+        float width = 0.546 + 0.081 * cos(sway) + 0.098 * bass;
+        float gap = width * (1.0 - x * x) * (1.0 + 0.081 * sin(6.1 * x + sway));
+        float blade = abs(y) - gap + 0.012 * cos(48.0 * x - 1.2 * y);
+        float cord = abs(y) / max(0.043, gap);
+        float stem = 5.18 * x - 3.09 * abs(y) + 0.33 * cos(5.1 * y + x);
+        float rib = cell(stem);
+        float branch = cell(16.0 * y + 1.21 * abs(rib) + 0.26 * sin(11.0 * x));
+        float tissue = ridge(cos(9.0 * rib + 1.1 * sin(4.26 * branch)));
+        float link = 0.28 + 0.72 * pulse(5.2 * x - 4.0 * t - 5.1 * abs(y));
+        float ray = bell(4.0 * (cord - 0.39 - 0.184 * sin(6.1 * x + sway)));
+        vec3 leaf = pigment(0.063) * (0.15 + 0.29 * tissue + 0.29 * link);
+        leaf += pigment(-0.063) * ray * (0.19 + 0.79 * back + 0.25 * bass);
+        leaf *= 0.66 + 0.19 * sin(7.3 * y) + 0.31 * back;
+        leaf += pigment(-0.107) * (0.39 + 0.43 * link) * bell(15.0 * rib);
+        leaf += pigment(-0.076) * (0.066 + 0.32 * treble) * bell(9.0 * branch);
+        leaf += neon(y, 0.007, -0.129) * (0.19 + 0.38 * link);
+        vec2 bubble = vec2(x + 0.247 + 0.149 * cos(sway), y - 0.137);
+        float bead = length(bubble * vec2(1.39, 1.0));
+        leaf *= 0.42 + 0.58 * smoothstep(0.049, 0.076, bead);
+        leaf += vec3(0.47, 0.69, 0.58) * bell(167.0 * (bead - 0.051));
+        leaf += vec3(1.79 * bell(76.0 * length(bubble - vec2(-0.015, 0.023))));
+        float mask = 1.0 - smoothstep(-0.009, 0.009, blade);
+        col = mix(col, leaf * (0.39 + 0.71 * z), mask);
+        col += neon(blade, 0.004, -0.067) * (0.073 + 0.26 * back);
     }
-    float h = 2.5 * cos(q.x * 3.0) - q.y * 4.0;
-    float s = q.x * 2.1 - q.y + sin(t);
-    // Reconstruct a relief normal from the warped film and light it in screen space.
-    vec2 slope = vec2(dFdx(h), dFdy(h)) * (resolution.y * zoom * 0.08);
-    vec3 n = normalize(vec3(slope.x, abs(slope.y), 1.0));
-    float spec = ridge(dot(n, normalize(vec3(0.42 * sin(t), 0.84, 0.52))));
-    float edge = 1.0 - n.z;
-    float luster = pulse(3.0 * h + t) * (0.15 + 0.8 * edge);
-    float ink = 0.5 + 0.5 * cos(1.13 * s + t);
-    float shift = 0.074 * sin(0.67 * h + 0.42 * cos(s));
-    col = pigment(shift) * (0.18 + 1.22 * luster + 0.66 * spec) * ink;
-    col += pigment(0.086 - 0.53 * shift) * (0.093 + 1.64 * spec * spec + 0.54 * edge) * (1.0 - ink);
-    col += vec3(0.43 * spec * spec * spec);
-    float groove = cell(h * 0.79 + 0.17 * sin(t));
-    col += neon(groove, 0.013 + 0.024 * treble, 0.086 + shift) * (0.113 + 0.55 * ridge(sin(s - t)));
-    float blade = length(leaf * vec2(0.65, 1.23)) + 0.081 * abs(leaf.y) - 0.97;
-    float rib = cell(3.22 * (leaf.x - 0.81 * abs(leaf.y)) + 0.072 * sin(4.0 * s + t));
-    col += 0.59 * neon(rib, 0.027, -0.047);
-    col += neon(leaf.y, 0.017, -0.112) * 0.93;
-    col *= 0.069 + 0.93 * (1.0 - smoothstep(-0.021, 0.02, blade));
-    col += (0.47 + treble) * neon(blade, 0.009, -0.02);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Flecks in the foreground drift at a different speed from the surface.
+    for (int j = 0; j < 3; j++) {
+        float depth = 1.0 + float(j);
+        vec2 stream = p + 0.19 * vec2(cos(t + depth), sin(2.0 * t - depth));
+        vec2 grid = stream * (3.17 * depth);
+        vec3 tile = vec3(floor(grid), depth);
+        vec3 seed = fract(tile * vec3(0.28, 0.51, 0.63) + vec3(0.28, 0.59, 0.13));
+        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3(3.43, 5.91, 11.7)));
+        vec2 fleck = fract(grid) - vec2(0.21) - 0.58 * seed.xy;
+        float size = 0.017 + 0.026 * seed.z;
+        float blur = 0.43 * length(fwidth(grid)) + 0.026 / depth;
+        float distanceToFleck = length(fleck * vec2(0.88, 1.04)) / (size + blur);
+        float dust = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
+        dust += 0.24 * bell(0.8 * distanceToFleck);
+        float twinkle = 0.18 + 0.82 * ridge(cos(3.0 * t + 17.0 * seed.x));
+        col += (pigment(-0.15) + vec3(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 1.31;
+    }
+    col *= 0.37 + 0.72 * bell(0.58 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

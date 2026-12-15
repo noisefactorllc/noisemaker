@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -52,39 +51,59 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var q: vec2f = p;
-    var pole: vec2f = vec2f(0.63, 0.2 * sin(t));
-    var amp: f32 = 0.39 * (0.63 + bass * 0.92);
-    for (var i: i32 = 0; i < 6; i++) {
-        var k: f32 = f32(i) + 1.0;
-        var clock: f32 = t + 0.4 * k + 0.79 * mid;
-        q = rot(q - pole, amp * 4.0 * bell(2.2 * length(q - pole)) * (1.0 + 0.6 * cos(clock))) + pole;
-        q = rot(q + pole, -amp * 4.7 * bell(2.4 * length(q + pole))) - pole;
-        amp *= 0.68;
+    // The vortices pull the upper and lower faces of the weave in opposite directions.
+    var pole: vec2f = vec2f(0.634 * cos(t), 0.464 * sin(t));
+    var warp: f32 = 3.78 + 1.24 * bass + 0.49 * cos(3.0 * t);
+    var eye: vec2f = rot(p, 0.14 * cos(2.0 * t));
+    col = pigment(-0.209) * (0.043 + 0.28 * bell(3.9 * length(p + pole)));
+    col += pigment(0.113) * 0.262 * bell(3.6 * length(p - pole));
+    for (var i: i32 = 0; i < 4; i++) {
+        var k: f32 = f32(i);
+        var depth: f32 = 0.33333 * k;
+        var clock: f32 = 2.0 * t + k * 1.52;
+        var drag: f32 = warp * (0.69 + 0.31 * depth);
+        var q: vec2f = rot(eye, 0.12 * sin(clock) + 0.18 * mid) * (1.28 - 0.29 * depth);
+        q = rot(q - pole, drag * bell(2.42 * length(q - pole))) + pole;
+        q = rot(q + pole, -drag * bell(2.19 * length(q + pole))) - pole;
+        var ripple: f32 = sin(3.85 * q.x + clock) + 0.23 * sin(8.32 * q.x - 3.0 * t);
+        var width: f32 = 0.277 + 0.117 * cos(3.8 * q.x - clock) + 0.039 * bass;
+        var along: f32 = (q.y + 0.198 * ripple + 0.33 * cos(clock)) / width;
+        var d: f32 = abs(along) - 1.0;
+        var turn: f32 = 2.9 * along + 1.64 * sin(4.72 * q.x - clock);
+        var lobe: f32 = ridge(cos(turn + 0.69 * cos(clock + q.x)));
+        var sheen: f32 = ridge(cos(2.2 * q.x - 3.0 * t + turn * 0.24));
+        var yarn: f32 = cell(8.6 * along + 0.079 * sin(9.5 * q.x - 2.0 * t));
+        var weave: f32 = bell(6.81 * yarn) * (1.0 - smoothstep(0.02, 0.084, fwidth(along)));
+        var dye: f32 = 0.126 * sin(2.88 * depth + q.x + clock) - 0.054;
+        var fabric: vec3f = pigment(dye) * (0.19 + 0.29 * pulse(turn) + 0.53 * lobe);
+        fabric *= 0.71 + 0.47 * weave;
+        fabric += pigment(0.222) * (0.073 + 0.56 * lobe + 0.32 * weave) * sheen;
+        fabric += vec3f(0.67, 0.45, 0.48) * (0.82 * lobe * sheen + 0.14 * weave);
+        var cover: f32 = 1.0 - smoothstep(-0.021, 0.023, d);
+        col *= 0.47 + 0.53 * smoothstep(0.0, 0.36, d);
+        col = mix(col, fabric * (0.6 + 0.41 * depth), cover);
+        col += neon(d, 0.018, 0.161) * (0.19 + 0.31 * treble + 0.25 * sheen);
+        col += neon(d - 0.143 - 0.041 * ripple, 0.007, -0.338) * (0.16 + 0.41 * sheen);
     }
-    var h: f32 = 8.0 * q.y + 0.85 * sin(5.0 * q.x + t);
-    var s: f32 = q.x * 2.1 + sin(2.0 * q.y - t);
-    // Reconstruct a relief normal from the warped film and light it in screen space.
-    var slope: vec2f = vec2f(dpdx(h), dpdy(h)) * (resolution.y * zoom * 0.08);
-    var n: vec3f = normalize(vec3f(slope.x, abs(slope.y), 1.0));
-    var spec: f32 = ridge(dot(n, normalize(vec3f(0.42 * sin(t), 0.84, 0.52))));
-    var edge: f32 = 1.0 - n.z;
-    var luster: f32 = pulse(3.0 * h + t) * (0.15 + 0.8 * edge);
-    var ink: f32 = 0.5 + 0.5 * cos(1.13 * s + t);
-    var shift: f32 = 0.125 * sin(0.67 * h + 0.42 * cos(s));
-    col = pigment(shift) * (0.18 + 1.22 * luster + 0.66 * spec) * ink;
-    col += pigment(0.159 - 0.53 * shift) * (0.093 + 1.64 * spec * spec + 0.54 * edge) * (1.0 - ink);
-    col += vec3f(0.43 * spec * spec * spec);
-    var groove: f32 = cell(h * 0.79 + 0.17 * sin(t));
-    col += neon(groove, 0.013 + 0.024 * treble, 0.159 + shift) * (0.113 + 0.55 * ridge(sin(s - t)));
-    var yarn: f32 = cell(1.98 * q.y + 0.34 * sin(4.0 * q.x - t));
-    var comb: f32 = ridge(cos(8.0 * q.x - 2.0 * t));
-    col += neon(yarn, 0.023, -0.19) * (0.24 + treble * 0.56 + 0.39 * comb);
-    col += pigment(0.1) * 0.17 * pulse(32.0 * q.y);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Flecks in the foreground drift at a different speed from the surface.
+    for (var j: i32 = 0; j < 3; j++) {
+        var depth: f32 = 1.0 + f32(j);
+        var stream: vec2f = eye + 0.16 * vec2f(sin(2.0 * t + depth), cos(2.0 * t + depth));
+        var grid: vec2f = stream * (3.17 * depth);
+        var tile: vec3f = vec3f(floor(grid), depth);
+        var seed: vec3f = fract(tile * vec3f(0.28, 0.51, 0.63) + vec3f(0.28, 0.59, 0.13));
+        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3f(3.43, 5.91, 11.7)));
+        var fleck: vec2f = fract(grid) - vec2f(0.21) - 0.58 * seed.xy;
+        var size: f32 = 0.017 + 0.026 * seed.z;
+        var blur: f32 = 0.43 * length(fwidth(grid)) + 0.026 / depth;
+        var distanceToFleck: f32 = length(fleck * vec2f(0.62, 1.18)) / (size + blur);
+        var dust: f32 = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
+        var twinkle: f32 = 0.18 + 0.82 * ridge(cos(3.0 * t + 17.0 * seed.x));
+        col += (pigment(0.203) + vec3f(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 1.07;
+    }
+    col *= 0.37 + 0.72 * bell(0.58 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

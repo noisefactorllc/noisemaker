@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -29,6 +28,10 @@ float cell(float x) {
 
 float bell(float x) {
     return 1.0 / (1.0 + x * x);
+}
+
+float pulse(float t) {
+    return 0.5 + 0.5 * cos(t);
 }
 
 float ridge(float x) {
@@ -50,50 +53,135 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact float range.
+float grit(vec2 p) {
+    vec2 base = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (vec2(3.0) - 2.0 * f);
+    vec4 u = vec4(base.x) + vec4(0.0, 1.0, 0.0, 1.0);
+    vec4 v = vec4(base.y) + vec4(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    vec4 z = (u + vec4(57.0)) * (v + vec4(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+float relief(vec2 p) {
+    vec2 q = vec2(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-
-    // A separate horizon and foreground let the low band lift the terrain.
     vec2 moon = p - vec2(0.25 * sin(t), 0.32 + 0.09 * cos(t));
     float r = length(moon);
-    float radius = 0.36 + 0.066 * bass;
     float a = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    vec2 stars = rot(p, 0.08 * sin(t)) * 13.0;
+    vec2 stars = rot(p, 0.12 * sin(t)) * 13.0;
     vec2 center = floor(stars);
     vec2 seed = fract(center * vec2(0.1317, 0.0931));
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - t)) * (0.27 + 0.72 * treble));
-    float id = floor(p.x * 8.0);
-    float height = 0.21 + 0.287 * sin(id * 5.5 + t) + mid * 0.275 * cos(2.7 * id - t);
-    height *= smoothstep(0.15, 0.55, abs((id + 0.5) / 8.0));
-    float facade = abs(fract(p.x * 8.0) - 0.5) - 0.42 - 0.065 * sin(id * 8.16);
-    float building = max(max(facade, p.y - height), 0.143 - abs(p.x));
-    float pane = floor(p.y * 21.0) + floor(p.x * 24.0) * 7.77;
-    float lit = smoothstep(0.18 - treble, 0.79, cos(pane * 2.26 + t));
-    float win = min(abs(cell(p.x * 24.0)), abs(cell(p.y * 21.0)));
-    col *= smoothstep(-0.015, 0.0, building);
-    col += neon(building, 0.009, 0.03 * id) * 0.69;
-    col += pigment(0.2 + id * 0.014) * (0.06 + smoothstep(0.08, 0.26, win) * (0.13 + 1.48 * lit)) * (1.0 - smoothstep(-0.012, 0.0, building));
-    float h = -p.y - 0.15 + 0.09 * bass;
-    float z = 1.0 / (0.084 + max(0.0, h));
-    float x = p.x * z + 0.28 * cos(0.72 * z + t);
-    float grid = min(abs(cell(x * 0.92)), abs(cell(1.5 * z - t / TAU)));
-    vec3 floorLight = neon(grid, 0.017 + 0.014 * treble, 0.12 + 0.02 * z);
-    floorLight += neon(abs(x) - 1.63, 0.027, 0.51);
-    floorLight += pigment(0.03 * id) * (0.51 + lit) * bell(6.7 * h) * (1.0 - smoothstep(0.6, 0.94, abs(facade)));
-    float distant = 1.0 - smoothstep(0.21, 0.64, fwidth(z));
-    floorLight *= (0.13 + 0.87 * distant) * smoothstep(0.0, 0.127, h);
-    col = mix(col, floorLight, smoothstep(-0.003, 0.012, h));
-    col += pigment(0.23) * 0.21 * bell(h * 26.0);
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Wind shears the high cirrus across a slower band of luminous haze.
+    vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
+    vec2 stratus = vec2(1.3 * windPos.x - 0.57 * windPos.y, 6.4 * windPos.y + 0.43 * sin(2.8 * windPos.x + t));
+    float vapour = relief(stratus + vec2(-0.57 * sin(t), 0.43 * cos(t)));
+    float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
+    float billows = 0.72 * vapour + 0.28 * wisps;
+    float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
+    float lightReach = bell(length(moon) * 1.51);
+    float thinAir = bell(2.29 * (windPos.y - 0.186));
+    vec3 coldSky = mix(pigment(0.788), vec3(0.96, 0.94, 0.93), 0.096);
+    vec3 sunlit = mix(pigment(0.278), vec3(1.0, 0.94, 0.84), 0.13);
+    col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
+    col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
+
+    // Two planes of architecture close around a moving causeway.
+    float street = 0.172 * cos(2.0 * t);
+    float h = -p.y - 0.16 + 0.061 * bass;
+    float z = 1.0 / (0.078 + max(0.0, h));
+    float side = p.x - street;
+    col += pigment(0.209) * (0.49 + 0.3 * sin(5.0 * p.x + 2.0 * t)) * bell(4.31 * h);
+    // The far canyon holds the stacks of a second city silhouetted against a copper moon.
+    float sunDisc = length(moon - vec2(0.219, 0.051)) - 0.246;
+    float refraction = relief(moon * vec2(5.67, 36.2) + vec2(0.49 * sin(2.0 * t), 0.19 * cos(t)));
+    col += sunlit * (0.846 + 0.97 * refraction) * (1.0 - smoothstep(-0.037, 0.004, sunDisc));
+    col += sunlit * (0.31 + 0.58 * threadLight) * bell(4.11 * sunDisc);
+    for (int row = 0; row < 2; row++) {
+        float rank = float(row);
+        float block = (side + 0.03 * cos(t + rank)) * (29.3 - 8.67 * rank);
+        float offset = floor(block + 0.5);
+        float seedBlock = grit(vec2(offset, rank * 7.11));
+        float height = 0.23 + 0.36 * seedBlock + 0.17 * rank;
+        float tower = max(abs(cell(block)) - 0.463, -h - height * smoothstep(0.017, 1.07, abs(side)));
+        float strip = smoothstep(0.19, 0.47, abs(cell(p.y * 58.63)));
+        float grain = grit(vec2(offset, floor(p.y * 56.01)));
+        vec3 skyline = coldSky * (0.26 + 0.31 * grain) + sunlit * (0.31 + 0.75 * strip * grain) * (0.31 + 0.71 * wisps);
+        col = mix(col, skyline, 1.0 - smoothstep(-0.023, 0.009, tower));
+    }
+    for (int i = 0; i < 2; i++) {
+        float layer = float(i);
+        float block = side * (11.0 - 5.8 * layer) + 0.62 * sin(2.0 * t + layer);
+        float id = floor(block);
+        float wave = id * 5.5 + (3.0 + layer) * t;
+        float height = 0.19 + 0.31 * pulse(wave) + layer * (0.162 + 0.221 * cos(2.71 * id + t)) + 0.16 * mid;
+        height *= smoothstep(0.13, 1.29, abs((id + 0.5) / (11.0 - 5.8 * layer)));
+        float facade = abs(fract(block) - 0.5) - 0.372 - 0.075 * sin(id * 8.16);
+        float building = max(max(facade, p.y - height), 0.145 + 0.214 * layer - abs(side));
+        float pane = floor(p.y * 23.0) + floor(block * 4.0) * 7.77;
+        float lit = smoothstep(0.24 - treble, 0.86, cos(pane * 2.26 + 3.0 * t));
+        float win = min(abs(cell(block * 4.0)), abs(cell(p.y * 23.0)));
+        float tint = 0.134 * sin(id * 5.1) + 0.218 * layer;
+        col *= smoothstep(-0.012, 0.0, building);
+        float margin = fract(block) - 0.5;
+        float vane = max(abs(margin - 0.164) - 0.011, abs(p.y - height) - 0.134);
+        float crown = max(abs(margin + 0.007) - 0.231, p.y - height - 0.057);
+        float antenna = min(crown, vane);
+        float radio = bell(33.8 * (margin - 0.164)) * bell(138.6 * (p.y - height - 0.129));
+        vec2 facadeUV = vec2(block * 4.3, 34.1 * p.y);
+        float streak = relief(facadeUV);
+        float edge = bell(5.3 * (margin + 0.29 * sign(side)));
+        vec3 skin = mix(coldSky, sunlit, edge) * (0.058 + 0.24 * streak);
+        skin += sunlit * (0.083 + 0.51 * edge) * bell(77.0 * (p.y - height - 0.02));
+        float occupied = (1.0 - smoothstep(-0.003, 0.001, antenna)) * smoothstep(0.21 + 0.25 * layer, 0.39 + 0.25 * layer, abs(side));
+        col = mix(col, skin, max(occupied, 1.0 - smoothstep(-0.011, 0.004, building)));
+        col += sunlit * 3.61 * radio * pulse(wave) * occupied;
+        col += neon(building, 0.007, tint) * (0.33 + 0.3 * layer);
+        col += pigment(tint - 0.112) * (0.082 + smoothstep(0.08, 0.26, win) * (0.13 + 1.63 * lit)) * (1.0 - smoothstep(-0.01, 0.0, building));
+    }
+    float transit = p.y - 0.117 - 0.064 * cos(side * 3.17 + t);
+    float abutment = max(abs(cell(2.47 * side)) - 0.048, transit);
+    float duct = min(abs(transit) - 0.027, abutment);
+    float station = smoothstep(0.089, 0.317, abs(side));
+    col = mix(col, 0.079 * coldSky, station * (1.0 - smoothstep(-0.009, 0.0, duct)));
+    float car = smoothstep(0.15, 0.37, abs(cell(side * 14.1 - 16.0 * t / TAU)));
+    col += sunlit * station * bell(111.0 * (transit - 0.014)) * (0.17 + 1.26 * car);
+    col += coldSky * bell(7.43 * h) * (0.13 + 0.39 * wisps);
+    float x = side * z;
+    float lane = cell(abs(x) * 3.3);
+    float reflectX = side + 0.011 * sin(56.0 * z + 8.0 * t);
+    vec3 road = pigment(0.154 * sin(floor(reflectX * 7.0))) * bell(4.61 * h) * (0.26 + 0.68 * pulse(57.0 * reflectX));
+    road += neon(abs(x) - 1.28, 0.019, 0.269);
+    road += neon(abs(x) - 0.86, 0.009, 0.018);
+    float rush = ridge(cos(4.2 * z + 15.0 * t + 2.9 * floor(abs(x) * 3.3 + 0.5)));
+    road += neon(lane, 0.042, -0.195) * rush * smoothstep(0.41, 1.3, abs(x));
+    float asphalt = relief(vec2(x * 6.3, z * 31.1 + 1.09 * sin(t)));
+    float puddle = smoothstep(0.27, 0.72, asphalt);
+    float reflection = pulse(49.3 * reflectX + 0.81 * asphalt);
+    road *= 0.44 + 0.91 * asphalt;
+    road += mix(sunlit, coldSky, reflection) * puddle * (0.236 + 0.61 * reflection) * bell(1.19 * h);
+    float dash = smoothstep(0.19, 0.36, abs(cell(2.37 * z + 9.0 * t / TAU)));
+    road += vec3(0.69, 0.58, 0.41) * bell(44.4 * (abs(x) - 0.53)) * dash;
+    col = mix(col, road, smoothstep(-0.003, 0.014, h));
+    col += pigment(0.222) * 0.67 * bell(h * 27.0);
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

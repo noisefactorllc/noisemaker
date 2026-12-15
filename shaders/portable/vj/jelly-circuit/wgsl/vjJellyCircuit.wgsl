@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -61,40 +60,117 @@ fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
     return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+fn seedAt(id: vec2f) -> f32 {
+    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+fn densityAt(p: vec2f) -> f32 {
+    var a: vec2f = floor(p);
+    var uv: vec2f = fract(p);
+    var u: vec2f = uv * uv * (vec2f(3.0) - 2.0 * uv);
+    var b: f32 = mix(seedAt(a), seedAt(a + vec2f(1.0, 0.0)), u.x);
+    var c: f32 = mix(seedAt(a + vec2f(0.0, 1.0)), seedAt(a + vec2f(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+fn vaporAt(p: vec2f) -> f32 {
+    var q: vec2f = p;
+    var density: f32 = 0.0;
+    var scale: f32 = 0.53;
+    for (var j: i32 = 0; j < 5; j++) {
+        density += scale * densityAt(q);
+        q = vec2f(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2f(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
+// Glints remain inside their cells. The two planes share a camera and drift at different depths.
+fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
+    var q: vec2f = uv * scale;
+    var id: vec2f = floor(q);
+    var depth: f32 = seedAt(id);
+    var orbit: f32 = TAU * seedAt(id + vec2f(11.0, 27.0));
+    var center: vec2f = vec2f(0.17) + 0.66 * vec2f(seedAt(id + vec2f(97.0, 0.0)), seedAt(id - vec2f(23.0, 79.0)));
+    var wind: vec2f = vec2f(cos(orbit + t), sin(orbit + 2.0 * t));
+    var delta: vec2f = fract(q) - center - 0.076 * wind;
+    var d: f32 = length(delta);
+    var dotSize: f32 = 0.013 + 0.012 * depth;
+    var aperture: f32 = max(dotSize + defocus * depth, 1.23 * scale / (resolution.y * zoom));
+    var normalized: f32 = d / aperture;
+    var transmission: f32 = dotSize / aperture;
+    var glint: f32 = 0.36 + 0.64 * ridge(cos(orbit - 2.0 * t));
+    var brightness: f32 = 8.0 * depth * depth * depth * glint * transmission * transmission;
+    var light: f32 = bell(normalized) * (1.0 - smoothstep(0.035, 0.092, d));
+    var rays: f32 = bell(110.0 * delta.x) + bell(110.0 * delta.y);
+    light += 0.092 * rays * bell(21.0 * d) * smoothstep(0.8, 1.0, depth);
+    return (pigment(tint + 0.21 * depth) + vec3f(0.32)) * light * brightness;
+}
+
+// Fold a glowing dust lane back into shadow before adding the nearer stars.
+fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
+    var lane: vec2f = rot(uv, 0.33 + 0.19 * cos(t)) + vec2f(0.13 * sin(t), 0.06 * cos(t));
+    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(t), sin(t)) * 0.47);
+    var strand: f32 = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
+    var gas: f32 = vaporAt(lane * vec2f(4.7, 8.1) + vec2f(3.0 * folds, strand));
+    var rim: f32 = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
+    var light: vec3f = pigment(tint + 0.27 * folds) * (0.093 + 1.38 * rim) * gas;
+    light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
+    light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
+    light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
+    light += pinlights(uv + vec2f(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    return light;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
+    var windowUV: vec2f = p;
 
-    var lens: vec2f = p - vec2f(0.43 * mid * cos(t), 0.16 * sin(t));
-    var q: vec2f = lens * 0.72;
+    var lens: vec2f = p - vec2f((0.69 + 0.18 * mid) * cos(t), 0.26 * sin(2.0 * t));
+    var q: vec2f = rot(lens, t + 0.21 * sin(2.0 * t)) * (0.78 + 0.13 * cos(3.0 * t));
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 9; i++) {
         var k: f32 = f32(i);
         q = abs(q) / max(0.16, dot(q, q)) - vec2f(0.94 + 0.21 * bass, 0.79 + 0.19 * mid);
-        q = rot(q, 0.15 * sin(t));
+        q = rot(q, 0.29 * sin(2.0 * t + k));
         var d: f32 = length(q) - 0.43;
         var s: f32 = q.y * 2.0 + t;
-        var tint: f32 = k * 0.075 + 0.052 * cos(s);
+        var tint: f32 = k * 0.13 + 0.125 * cos(s);
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
         col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
-        col += weight * 0.47 * enamel(d, 0.073, tint + 0.07, s + t);
+        col += weight * 0.84 * enamel(d, 0.073, tint + 0.07, s + t);
         weight *= 0.72;
     }
-    var wire: vec2f = fold(lens, 6.0);
-    var joint: f32 = wire.y - 0.064 * sin(9.0 * wire.x - t);
-    var membrane: f32 = length(lens) - 0.26 - 0.11 * bass;
+    var wire: vec2f = fold(rot(lens, 0.37 * sin(3.0 * t)), 6.0);
+    var joint: f32 = wire.y - 0.064 * sin(9.0 * wire.x - 4.0 * t);
+    var membrane: f32 = length(lens) - 0.28 - 0.11 * bass - 0.092 * cos(3.0 * t);
     col += neon(joint, 0.011, 0.23) * bell(1.44 * wire.x);
     col *= 0.19 + 0.81 * smoothstep(-0.031, 0.01, membrane);
     col += enamel(membrane, 0.054, 0.12, 2.0 * t + lens.x * 9.0) + neon(length(lens + vec2f(0.09, -0.12)), 0.041, 0.23);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    var cellLight: f32 = length(lens - 0.55 * vec2f(cos(2.0 * t), sin(2.0 * t)));
+    col += pigment(0.55) * (0.4 + 0.9 * treble) * bell(4.5 * cellLight);
+
+    col *= 0.76;
+    var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
+    col += nebula(rot(windowUV, 4.23), t, 0.14) * transmission;
+
+    // Defocus increases as the nearest motes sweep across the focal plane.
+    var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -65,39 +64,71 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    // Sort vaults back to front. A rib interrupts the colored glass behind it.
-    float depth = length(p);
-    col = pigment(0.13) * (0.13 * bell(depth * 3.6) + 0.023);
-    for (int i = 0; i < 10; i++) {
-        float z = (9.0 - float(i) + fract(-t / TAU)) / 10.0;
-        float gate = smoothstep(0.0, 0.15, z) * (1.0 - smoothstep(0.81, 1.0, z));
-        vec2 q = rot(p, 0.21 * sin(t + z * 4.3) + 0.46 * mid * sin(5.0 * z + t)) * exp(4.28 * z - 1.48);
-        q.x = abs(q.x);
-        float spring = 0.23 + 0.08 * sin(t + 2.0 * z);
-        float span = 0.91 + 0.13 * bass;
-        float arch = length(vec2(q.x + 0.31, max(0.0, q.y + spring))) - span;
-        float rib = abs(arch) - 0.05;
-        float lit = 9.0 * q.y + 6.0 * q.x - 2.0 * t;
-        vec3 frame = enamel(rib, 0.021, 0.29 * z, lit) + 0.38 * neon(arch, 0.004, 0.42);
-        vec2 rosette = q - vec2(span - 0.31, -spring - 0.15);
+    // Slip beneath the hanging vaults. The aisle moves with the foot of each pier.
+    float advance = (14.0 * t + 1.4 * sin(3.0 * t)) / TAU;
+    vec2 drift = vec2(0.156 * sin(2.0 * t), 0.091 * sin(3.0 * t) + 0.066);
+    vec2 eye = rot(p - drift, 0.081 * cos(2.0 * t));
+    float aisle = bell(2.9 * eye.x) * bell(13.0 * eye.y);
+    col = pigment(0.083) * (0.038 + 0.74 * aisle);
+    col += (pigment(-0.448) + vec3(0.47)) * bell(28.0 * eye.x) * bell(7.4 * eye.y);
+    for (int i = 0; i < 9; i++) {
+        float z = (8.0 - float(i) + fract(-advance)) / 9.0;
+        float gate = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.79, 1.0, z));
+        float hinge = 1.0 + 0.089 * sin(3.0 * t - 7.0 * z) + 0.125 * bass;
+        vec2 plane = rot(eye, (0.107 + 0.221 * mid) * sin(2.0 * t + 5.7 * z)) * exp(4.45 * z - 1.51);
+        vec2 sway = vec2(0.201 * sin(2.0 * t + 6.7 * z), 0.077 * sin(t - 7.0 * z));
+        vec2 q = vec2(abs(plane.x + sway.x) / hinge, plane.y + sway.y);
+        float spring = 0.142 + 0.066 * cos(3.0 * t - 4.0 * z);
+        float arch = length(vec2(q.x + 0.31, max(0.0, q.y + spring))) - 0.973;
+        float lit = 6.0 * q.y + 7.0 * q.x - 3.0 * t;
+        float rib = abs(arch) - 0.067;
+        float shade = 0.23 + 0.77 * ridge(cos(lit));
+        vec3 frame = enamel(rib, 0.019, -0.466, lit);
+        frame += pigment(0.078) * bell(13.0 * arch) * (0.31 + 1.1 * shade);
+        frame += neon(arch, 0.004 + 0.006 * treble, 0.16) * (0.41 + shade);
+        float stud = length(vec2(arch, cell((q.y + 0.79 * q.x) * 9.0) * 0.131));
+        frame += neon(stud, 0.011, -0.421) * shade;
+        vec2 rosette = q - vec2(0.71, -spring - 0.122);
         float rose = length(rosette);
-        float roseAngle = angleOf(rosette);
-        float spoke = 0.045 * cos(7.0 * roseAngle + t + 2.0 * z);
-        frame += neon(rose - 0.133, 0.009, 0.22) + 0.71 * neon(rose - 0.067 - spoke, 0.006 + 0.006 * treble, 0.47);
-        frame += pigment(0.035) * bell(rose * 14.0) * (0.37 + treble);
-        float cutoff = smoothstep(-0.93, -0.62, q.y);
-        float stud = length(vec2(arch, cell(lit * (3.0 / TAU)) * 0.19));
-        frame += neon(stud - 0.009, 0.005, 0.48) * (0.24 + treble);
-        float rail = max(abs(q.y + 0.71), 0.34 - q.x);
-        frame += neon(rail, 0.009, 0.075);
-        col *= 1.0 - gate * 0.93 * cutoff * (1.0 - smoothstep(0.0, 0.055, rib));
-        col += gate * (1.16 - z) * frame * cutoff;
+        float spoke = cos(8.0 * angleOf(rosette) + 2.0 * t - 6.0 * z);
+        float glass = 1.0 - smoothstep(0.131, 0.174, rose);
+        frame = mix(frame, pigment(0.26 + 0.094 * spoke) * (0.38 + 0.47 * spoke * spoke), glass);
+        frame += neon(rose - 0.15, 0.006, -0.477) + neon(rose - 0.079 - 0.043 * spoke, 0.005, -0.113);
+        frame += (pigment(-0.447) + vec3(0.45)) * bell(rose * 36.0) * (1.49 + treble);
+        // Inset lancets in the spandrels and divide the glass with crossing lead.
+        vec2 pane = vec2(abs(q.x - 0.842), q.y - 0.227);
+        float lancet = max(length(vec2(pane.x + 0.086, max(0.0, pane.y))) - 0.193, -pane.y - 0.193);
+        float fill = 1.0 - smoothstep(-0.019, 0.0, lancet);
+        float lead = cos(41.0 * pane.x) * cos(33.0 * pane.y);
+        vec3 glassLight = pigment(0.26 + 0.166 * lead) * (0.35 + 0.43 * shade + 0.29 * lead);
+        frame += fill * glassLight * smoothstep(0.05, 0.39, abs(lead));
+        frame += 0.46 * neon(lancet, 0.006, -0.478);
+        float foot = max(abs(q.x - 0.674) - 0.139, abs(q.y + 0.589) - 0.047);
+        frame += neon(foot, 0.006, -0.431) * (0.18 + shade);
+        float cutoff = smoothstep(-0.724, -0.651, q.y);
+        float slab = max(abs(q.y + 0.677) - 0.029, q.x - 0.77);
+        float path = max(abs(q.x - 0.376) - 0.013, abs(q.y + 0.766) - 0.135);
+        vec3 floorLight = neon(slab, 0.006, 0.082) * (0.26 + 0.65 * bell(5.1 * q.x));
+        floorLight += neon(path, 0.004, -0.476) * 0.7;
+        float housing = max(glass, 1.0 - smoothstep(0.066, 0.12, abs(arch))) * cutoff;
+        col *= 1.0 - gate * 0.93 * housing;
+        col += gate * (1.17 - z) * (frame * cutoff + floorLight);
+        // Keep the same glint on each passing layer when the stack recycles.
+        float layerNo = floor(fract((9.0 * z + advance + 0.25) / 14.0) * 14.0);
+        vec2 dustGrid = plane * 6.4 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
+        vec3 tileSeed = vec3(floor(dustGrid), layerNo);
+        vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
+        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
+        vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
+        float radiusDust = 0.034 * (0.43 + 0.86 * flicker.z);
+        float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+        float profile = (length(speck)) / (radiusDust + blur);
+        float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+        float twinkle = smoothstep(0.55, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+        col += (pigment(-0.46) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
     }
-    col += vec3(0.26, 0.54, 0.95) * bell(45.0 * p.x) * bell(13.0 * p.y);
+    col += pigment(-0.049) * bell(3.5 * eye.x) * bell(3.8 * eye.y) * 0.15;
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

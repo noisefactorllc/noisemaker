@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 uniform sampler2D inputTex;
 out vec4 fragColor;
 
@@ -47,17 +46,18 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    float id = floor(4.3 * p.x);
-    float size = pulse(id * 7.45 + 0.41 * sin(t));
+    float pane = 4.3 * p.x + 0.13 * sin(2.0 * t + 2.3 * p.y);
+    float id = floor(pane);
+    float size = pulse(id * 7.45 + 1.2 * sin(2.0 * t));
     float stride = 1.57 + 1.41 * pulse(8.16 * id);
-    vec2 bead = vec2(fract(4.3 * p.x) - 0.5, cell(p.y * stride + t / TAU + 0.44 * sin(id * 8.24)));
+    vec2 bead = vec2(fract(pane) - 0.5, cell(p.y * stride + (3.0 + floor(4.0 * pulse(id * 7.17))) * t / TAU + 0.44 * sin(id * 8.24)));
     float r = length(bead);
-    float r0 = 0.093 + 0.113 * size + 0.068 * bass;
+    float r0 = 0.11 + 0.099 * size + 0.068 * bass;
     vec2 trail = (bead - vec2(0.021, r0 + 0.098)) * 2.75;
     vec2 lens = bead;
     if (length(trail) < r) { lens = trail; }
     float drop = min(r, length(trail));
-    vec2 q = p - lens * (0.131 + 0.173 * mid) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
+    vec2 q = p - lens * (0.38 + 0.29 * mid) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -70,12 +70,14 @@ void main() {
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     float spot = length(lens + r0 * vec2(0.41, -0.53));
-    col += neon(boundary, 0.016, 0.09 + 0.14 * size) * (0.29 + 0.35 * treble);
+    col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.29 + 0.35 * treble);
     col += vec3(1.73 * bell(spot / 0.042)) * (1.0 - smoothstep(-0.03, 0.0, boundary));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha) * sampleColor.a;
+    // A film of water runs ahead of the suspended drops.
+    float wet = bell(14.0 * bead.x) * smoothstep(0.27, 0.48, bead.y);
+    float caustic = length(lens - r0 * vec2(0.34, -0.46));
+    col += pigment(0.53) * (1.16 * bell(27.0 * caustic) + 0.31 * wet);
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

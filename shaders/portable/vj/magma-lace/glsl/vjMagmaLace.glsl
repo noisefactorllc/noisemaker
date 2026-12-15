@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -55,38 +54,67 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 q = p * 1.7;
-    float amp = 0.172 * (0.63 + bass * 0.92);
-    for (int i = 0; i < 6; i++) {
-        float k = float(i) + 1.0;
-        float clock = t + 0.4 * k + 0.79 * mid;
-        q += amp * sin(q.yx * k * 2.15 + vec2(2.0 * clock, clock));
-        q = rot(q, 0.73);
-        amp *= 0.68;
+    vec2 eye = rot(p, -0.37 * sin(2.0 * t) - t);
+    vec2 q = eye * (1.2 + 0.24 * cos(2.0 * t)) + vec2(0.43 * cos(2.0 * t), 0.2 * sin(t));
+    float amp = 0.163 + 0.061 * mid;
+    for (int i = 0; i < 5; i++) {
+        float f = float(i) + 1.0;
+        float clock = 2.0 * t - 0.643 * f;
+        q += amp * sin(q.yx * (2.32 * f) + vec2(clock, -clock));
+        q = rot(q, 0.486);
+        amp *= 0.57;
     }
-    float h = 2.6 * sin(q.x * 1.3) * cos(q.y * 1.8) + length(q) - 0.73;
-    float s = q.y * 2.7 + q.x;
-    // Reconstruct a relief normal from the warped film and light it in screen space.
-    vec2 slope = vec2(dFdx(h), dFdy(h)) * (resolution.y * zoom * 0.08);
-    vec3 n = normalize(vec3(slope.x, abs(slope.y), 1.0));
-    float spec = ridge(dot(n, normalize(vec3(0.42 * sin(t), 0.84, 0.52))));
-    float edge = 1.0 - n.z;
-    float luster = pulse(3.0 * h + t) * (0.15 + 0.8 * edge);
-    float ink = 0.5 + 0.5 * cos(1.13 * s + t);
-    float shift = 0.061 * sin(0.67 * h + 0.42 * cos(s));
-    col = pigment(shift) * (0.18 + 1.22 * luster + 0.66 * spec) * ink;
-    col += pigment(0.117 - 0.53 * shift) * (0.093 + 1.64 * spec * spec + 0.54 * edge) * (1.0 - ink);
-    col += vec3(0.43 * spec * spec * spec);
-    float groove = cell(h * 0.79 + 0.17 * sin(t));
-    col += neon(groove, 0.013 + 0.024 * treble, 0.117 + shift) * (0.113 + 0.55 * ridge(sin(s - t)));
-    float crust = abs(cell(h * 0.61)) - 0.035 - 0.049 * bass;
-    vec3 lava = pigment(0.067 + 0.041 * cos(2.0 * s - t)) * (1.61 + spec) + vec3(0.49 * treble);
-    col = mix(lava, col * 0.106 + vec3(0.05, 0.029, 0.047) * edge, smoothstep(-0.035, 0.088, crust));
-    col += (0.41 + 0.37 * treble) * neon(crust, 0.016, 0.019);
+    // The two nearest pieces of crust leave a branching channel between them.
+    vec2 grid = q * 2.1;
+    float first = 6.0;
+    float second = 6.0;
+    for (int j = 0; j < 3; j++) {
+        for (int i = 0; i < 3; i++) {
+            vec2 tile = floor(grid) + vec2(float(i) - 1.0, float(j) - 1.0);
+            vec2 jitter = fract(tile * vec2(0.161, 0.291) + vec2(0.29, 0.52));
+            jitter = fract((jitter + jitter.yx) * (jitter + vec2(5.67, 7.97)));
+            vec2 center = tile + vec2(0.177) + 0.646 * jitter;
+            float d = length(grid - center);
+            second = min(second, max(first, d));
+            first = min(first, d);
+        }
+    }
+    float fire = sin(3.23 * q.x + 2.0 * t) * cos(4.17 * q.y - 3.0 * t);
+    float grain = sin(16.1 * q.x + 1.48 * sin(12.0 * q.y)) * cos(23.1 * q.y + 2.0 * t);
+    float vein = second - first - 0.059 - 0.084 * bass + 0.039 * fire;
+    float seam = smoothstep(-0.001, 0.048, vein);
+    float crack = cell(0.64 * q.x + 1.59 * q.y + 0.039 * grain + 0.14 * fire);
+    float split = bell(39.0 * crack) * smoothstep(0.12, 0.47, first);
+    float flare = ridge(cos(7.4 * q.x + 5.3 * q.y - 6.0 * t + fire));
+    float glaze = ridge(cos(first * 9.4 + 1.7 * q.x + 0.67 * grain));
+    vec3 rock = pigment(0.591) * (0.042 + 0.124 * glaze + 0.046 * grain);
+    rock += pigment(0.019) * (0.17 + 0.48 * bell(6.9 * vein)) * (0.56 + 0.34 * fire);
+    rock += vec3(0.094, 0.084, 0.099) * glaze;
+    rock += pigment(0.094) * split * (0.29 + 0.43 * flare);
+    vec3 lava = pigment(0.073 + 0.061 * fire) * (1.28 + 0.76 * flare) + vec3(0.28, 0.067, 0.01);
+    lava += vec3(0.82, 0.47, 0.19) * flare * (0.54 + treble);
+    col = mix(lava, rock, seam);
+    col += neon(vein - 0.028, 0.011, 0.085) * (0.19 + 0.43 * flare);
+    col += pigment(-0.018) * 0.38 * bell(9.7 * vein) * pulse(5.47 * q.x - 3.0 * t);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Flecks in the foreground drift at a different speed from the surface.
+    for (int j = 0; j < 3; j++) {
+        float depth = 1.0 + float(j);
+        vec2 stream = p + vec2(0.111 * sin(2.0 * t + depth + p.y), 0.45 * cos(t + depth));
+        vec2 dustGrid = stream * (3.17 * depth) - vec2(0.0, 8.0 * t / TAU);
+        vec3 dustTile = vec3(floor(dustGrid.x), floor(fract(dustGrid.y / 8.0) * 8.0), depth);
+        vec3 seed = fract(dustTile * vec3(0.28, 0.51, 0.63) + vec3(0.28, 0.59, 0.13));
+        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3(3.43, 5.91, 11.7)));
+        vec2 dustFleck = fract(dustGrid) - vec2(0.21) - 0.58 * seed.xy;
+        float size = 0.017 + 0.026 * seed.z;
+        float blur = 0.43 * length(fwidth(dustGrid)) + 0.026 / depth;
+        float distanceToFleck = length(dustFleck * vec2(1.04, 0.61)) / (size + blur);
+        float dust = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
+        float twinkle = 0.18 + 0.82 * ridge(cos(3.0 * t + 17.0 * seed.x));
+        col += (pigment(0.101) + vec3(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 2.07;
+    }
+    col *= 0.37 + 0.72 * bell(0.58 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

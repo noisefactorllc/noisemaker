@@ -64,8 +64,7 @@ async function render(page, backend, job) {
             if (data.diagnostics.length) throw new Error(JSON.stringify(data.diagnostics))
             if (!data.definition.starter) {
                 await renderer.loadManifest()
-                await renderer.loadEffects(['synth/noise', 'synth/solid'])
-                if (data.definition.func === 'vjRollerGhost') await renderer.loadEffects(['synth/polygon'])
+                await renderer.loadEffects(['synth/noise', 'synth/solid', 'synth/polygon'])
             }
             await renderer.registerPortableEffect({ ...data.definition, shaders: data.shaders })
             const audio = renderer.setAudioState()
@@ -104,12 +103,52 @@ async function render(page, backend, job) {
             const change = frames.slice(0, 5).map(f => delta(f, frames[1]))
             const seam = delta(frames[0], frames.at(-1))
             // Endpoints alone would miss a non-periodic term hidden by fract(time).
-            let wrap = delta(frames[0], await draw(1 - 1e-5))
+            let localWrap = 0
+            const compareLocalWrap = (a, b) => {
+                for (let y = 0; y < height; y += 16) {
+                    for (let x = 0; x < width; x += 16) {
+                        let error = 0
+                        const rows = Math.min(height - y, 16)
+                        const cols = Math.min(width - x, 16)
+                        for (let i = y; i < y + rows; i++) {
+                            const start = 4 * (i * width + x)
+                            for (let j = start; j < start + 4 * cols; j++) error += Math.abs(a[j] - b[j])
+                        }
+                        localWrap = Math.max(localWrap, error / (rows * cols * 3))
+                    }
+                }
+            }
+            let wrap = Math.max(delta(frames[0], await draw(1 - 1e-5)), delta(frames[0], await draw(1e-5)))
+            // In a fast pan, a tiny bright detail can cross a pixel in the
+            // wider interval. Sample closer to the seam for the local check.
+            compareLocalWrap(frames[0], await draw(1 - 1e-6))
+            compareLocalWrap(frames[0], await draw(1e-6))
             audio.setBands(0.64, 0.46, 0.72)
             const start = await draw(0)
             wrap = Math.max(wrap, delta(start, await draw(1 - 1e-5)), delta(start, await draw(1e-5)))
+            compareLocalWrap(start, await draw(1 - 1e-6))
+            compareLocalWrap(start, await draw(1e-6))
             audio.setBands(0, 0, 0)
             const replay = delta(frames[1], await draw(0.31))
+            // Inspect a short continuous gesture independently of the audio envelopes.
+            // Coarse cells suppress subpixel flicker that can otherwise look like motion.
+            const thumbnail = pixels => {
+                const cells = new Float32Array(20 * 10 * 3)
+                for (let y = 0; y < height; y++) {
+                    for (let x = 0; x < width; x++) {
+                        const cell = (Math.floor(y * 10 / height) * 20 + Math.floor(x * 20 / width)) * 3
+                        const offset = (y * width + x) * 4
+                        for (let i = 0; i < 3; i++) cells[cell + i] += pixels[offset + i]
+                    }
+                }
+                return cells
+            }
+            const stills = [frames[1]]
+            for (const phase of [0.35, 0.39, 0.43]) stills.push(await draw(phase))
+            const small = stills.map(thumbnail)
+            const motion = small.slice(1).map((frame, i) => delta(frame, small[i]))
+            frames.push(...stills.slice(1))
+
             // Matched compositions at rest and with successive bands prominent.
             if (capture) {
                 for (const [phase, low, mid, high] of [[0.037, 0, 0, 0], [0.263, 0.86, 0.19, 0.17],
@@ -153,10 +192,10 @@ async function render(page, backend, job) {
                     }
                 }
                 restoreSource()
+                const square = source.replace(/solid\([^)]*\)/, 'polygon(sides: 4, radius: 0.64, smooth: 0, bgAlpha: 0)')
                 if (data.definition.func === 'vjRollerGhost') {
                     // A white square with transparent surroundings. At the left edge
                     // the displaced reflection samples outside the square.
-                    const square = source.replace(/solid\([^)]*\)/, 'polygon(sides: 4, radius: 0.64, smooth: 0, bgAlpha: 0)')
                     const restoreMask = await captureProgram(square)
                     const pixels = await draw(0)
                     const row = Math.floor(height * (0.5 - 0.25 / 1.74))
@@ -166,6 +205,35 @@ async function render(page, backend, job) {
                     if (Math.min(...pixels.slice(edge, edge + 3)) < 182) throw new Error('Empty reflection darkened the source')
                     restoreMask()
                 }
+                // Inject a bright emitter only where the warped input is fully
+                // transparent. No light should reach the opaque black shape.
+                const probe = structuredClone(data.shaders)
+                const stage = probe[data.definition.func]
+                const key = backend === 'webgpu' ? 'wgsl' : 'glsl'
+                const vector = key === 'glsl' ? 'vec3' : 'vec3f'
+                const hidden = vector + '(8.0) * (1.0 - step(0.000001, sampleColor.a))'
+                const fixture = stage[key].replace('clamp(col,', 'clamp(' + hidden + ',')
+                if (fixture === stage[key]) throw new Error('Missing radiance output')
+                // The probe alone uses the high band to control the coverage
+                // of the synthetic light independently of the polygon.
+                stage[key] = fixture.replace(', sampleColor.a);', ', max(sampleColor.a, 0.00025 * treble));')
+                if (stage[key] === fixture) throw new Error('Missing filter coverage')
+                const func = data.definition.func + 'Coverage'
+                await renderer.registerPortableEffect({ ...data.definition, func, shaders: probe })
+                const restoreProbe = await captureProgram(square.replace(data.definition.func, func))
+                const mask = await draw(0)
+                let visible = 0
+                for (let i = 0; i < mask.length; i += 4) {
+                    if (mask[i + 3] === 255) visible++
+                    if (mask[i + 3] > 0 && mask[i] > 1) throw new Error('Hidden emitter leaked through the mask')
+                }
+                if (!visible || visible === width * height) throw new Error('Empty coverage probe')
+                audio.setBands(0, 0, 1)
+                const faint = await draw(0)
+                for (let i = 0; i < mask.length; i += 4) {
+                    if (mask[i + 3] === 255 && faint[i] > 2) throw new Error('Faint emitter became opaque during blur')
+                }
+                restoreProbe()
             }
             // Keep test transport compact when retaining the performed frame.
             const encoded = []
@@ -174,7 +242,7 @@ async function render(page, backend, job) {
                 for (let i = 0; i < frame.length; i += 8192) data += String.fromCharCode(...frame.slice(i, i + 8192))
                 encoded.push(btoa(data))
             }
-            return { change, seam, wrap, replay, encoded }
+            return { change, motion, seam, wrap, localWrap, replay, encoded }
         } catch (error) {
             throw error instanceof Error ? error : new Error(JSON.stringify(error))
         } finally {
@@ -207,15 +275,18 @@ try {
             const b = gpu.encoded.map(s => Buffer.from(s, 'base64'))
             if (capture) {
                 fs.writeFileSync(path.join(output, job.id + '.png'), PNG.sync.write({ width, height, data: a[5] }))
-                const frames = a.slice(-4)
-                const strip = new PNG({ width: width * frames.length, height })
-                const row = width * 4
-                for (const [index, frame] of frames.entries()) {
-                    for (let y = 0; y < height; y++) {
-                        frame.copy(strip.data, (y * frames.length + index) * row, y * row, (y + 1) * row)
+                const writeStrip = (suffix, frames) => {
+                    const strip = new PNG({ width: width * frames.length, height })
+                    const row = width * 4
+                    for (const [index, frame] of frames.entries()) {
+                        for (let y = 0; y < height; y++) {
+                            frame.copy(strip.data, (y * frames.length + index) * row, y * row, (y + 1) * row)
+                        }
                     }
+                    fs.writeFileSync(path.join(output, job.id + suffix), PNG.sync.write(strip))
                 }
-                fs.writeFileSync(path.join(output, job.id + '-strip.png'), PNG.sync.write(strip))
+                writeStrip('-motion.png', [a[1], ...a.slice(-7, -4)])
+                writeStrip('-strip.png', a.slice(-4))
             }
             const errors = a.map((data, f) => data.reduce((sum, v, i) => sum + Math.abs(v - b[f][i]), 0) / (width * height * 3))
             for (const [index, data] of a.entries()) {
@@ -232,11 +303,14 @@ try {
                     }
                 }
             }
-            console.log(job.id, 'motion/bass/mid/treble', gl.change.filter((_, i) => i !== 1).map(n => n.toFixed(3)).join(' '), 'RGB MAE', Math.max(...errors).toFixed(4))
+            console.log(job.id, 'motion/bass/mid/treble', gl.change.filter((_, i) => i !== 1).map(n => n.toFixed(3)).join(' '), 'RGB MAE', Math.max(...errors).toFixed(4),
+                'wrap', Math.max(gl.wrap, gpu.wrap).toFixed(4), 'worst tile', Math.max(gl.localWrap, gpu.localWrap).toFixed(4))
             for (const result of [gl, gpu]) {
                 assert.equal(result.seam, 0, 'loop endpoints')
                 assert.equal(result.replay, 0, 'seek replay')
+                assert(result.motion.every(n => n > 0.5), 'quiet passage stalled ' + result.motion.join(', '))
                 assert(result.wrap < 1, 'visible seam before wrap ' + result.wrap)
+                assert(result.localWrap < 2, 'local seam before wrap ' + result.localWrap)
                 assert(result.change.every((n, i) => i === 1 || n > 0.05), 'motion or band unresponsive')
             }
             assert(Math.max(...errors) < 1, 'backend mean pixel difference')

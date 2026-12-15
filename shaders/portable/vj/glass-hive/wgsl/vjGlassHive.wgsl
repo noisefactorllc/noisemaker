@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -65,38 +64,80 @@ fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
     return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+fn seedAt(id: vec2f) -> f32 {
+    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+// Recessed wall panels, grilles, and travelling lights at successive depths.
+fn gallery(uv: vec2f, t: f32, tint: f32, corners: f32) -> vec3f {
+    var ray: vec2f = rot(uv, 0.19 * sin(t));
+    var a: f32 = atan2(ray.y, ray.x + 0.000001);
+    var sector: f32 = TAU / corners;
+    var local: f32 = fract(a / sector + 0.5) - 0.5;
+    var span: f32 = max(0.045, length(ray) * cos(sector * local));
+    var travel: f32 = 2.6 / span + 0.77 * sin(t);
+    var panel: vec2f = vec2f((local + floor(a / sector + 0.5)) * 5.0, travel);
+    var id: vec2f = floor(panel);
+    id.x = fract(id.x / (5.0 * corners)) * (5.0 * corners);
+    var depth: f32 = seedAt(floor(id + vec2f(0.1)));
+    var seam: vec2f = abs(fract(panel) - vec2f(0.5));
+    var gap: f32 = max(seam.x, seam.y);
+    var light: f32 = ridge(cos(2.0 * travel - 5.0 * t));
+    var gate: f32 = smoothstep(0.24, 0.84, span);
+    var groove: f32 = bell(71.0 * (gap - 0.435));
+    var slit: f32 = bell(131.0 * (seam.x - 0.33)) * step(0.68, depth);
+    var plate: vec3f = pigment(tint + 0.27 * depth) * (0.046 + 0.28 * depth * depth) * (1.0 - smoothstep(0.43, 0.5, gap));
+    plate += pigment(tint + 0.39) * (0.054 + 0.42 * light) * groove;
+    plate += (pigment(tint + 0.17) + vec3f(0.31)) * (0.21 + 1.84 * light) * slit;
+    return plate * gate;
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
+    var windowUV: vec2f = p;
 
-    var q: vec2f = rot(p * 1.49, t);
+    // A field of hexagonal baffles turns behind the growing cells.
+    var farCell: vec2f = fold(rot(p, -0.33 * sin(2.0 * t)), 6.0);
+    var depth: f32 = log(0.12 + farCell.x);
+    var tier: f32 = cell(2.2 * depth + 4.0 * t / TAU);
+    var edge: f32 = abs(farCell.y) / (farCell.x + 0.01);
+    col += pigment(0.51) * (0.06 + 0.78 * bell(12.0 * tier)) * (0.12 + ridge(cos(11.0 * edge))) * smoothstep(0.38, 1.06, farCell.x);
+
+    var q: vec2f = rot(p * (1.12 + 0.39 * cos(2.0 * t)), t + 0.29 * sin(2.0 * t));
     var qBase: vec2f = q;
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 7; i++) {
         var k: f32 = f32(i);
-        q = 1.77 * fold(q, 6.0) - vec2f(1.0 + 0.13 * bass, 0.26);
-        q = rot(q, 0.27 + 0.29 * mid + 0.15 * sin(t));
+        q = (1.7 + 0.18 * sin(2.0 * t - k)) * fold(q, 6.0) - vec2f(1.0 + 0.13 * bass, 0.26);
+        q = rot(q, 0.3 + 0.16 * mid + 0.42 * sin(2.0 * t - 0.5 * k));
         var v: vec2f = abs(q);
         var d: f32 = max(v.y, dot(v, vec2f(0.8660254, 0.5))) - 0.41;
         var s: f32 = angleOf(q);
-        var tint: f32 = k * 0.047 + 0.052 * cos(s);
+        var tint: f32 = 0.13 * k + 0.122 * cos(s);
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
-        col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
+        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.026 + 0.021 * treble, tint);
+        col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.16 + 0.63 * spark);
         col += weight * pigment(tint) * (1.0 - smoothstep(-0.025, 0.0, d)) * (0.09 + 0.22 * pulse(4.0 * q.x - t));
-        weight *= 0.78;
+        weight *= 0.84;
     }
-    var portal: f32 = fold(qBase, 6.0).x - 0.174 - 0.047 * bass;
+    var portal: f32 = fold(qBase, 6.0).x - 0.204 - 0.071 * sin(3.0 * t) - 0.047 * bass;
     col *= smoothstep(0.0, 0.046, portal);
-    col += enamel(portal, 0.02, 0.16, t + angleOf(qBase) * 6.0);
+    col += enamel(portal, 0.033, 0.31, t + angleOf(qBase) * 6.0);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    col *= 0.76;
+    var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
+    col += gallery(rot(windowUV, 0.35), t, 0.052, 6.0) * transmission;
+    col *= 0.66;
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 uniform sampler2D inputTex;
 out vec4 fragColor;
 
@@ -53,12 +52,12 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    vec2 center = vec2(0.51 * cos(t), 0.28 * sin(2.0 * t));
+    vec2 center = vec2(0.92 * cos(t), 0.39 * sin(2.0 * t));
     vec2 v = p - center;
     float r = length(v);
-    float radius = 0.42 + 0.43 * bass;
+    float radius = 0.62 + 0.21 * cos(3.0 * t) + 0.31 * bass;
     float mask = 1.0 - smoothstep(radius - 0.146, radius, r);
-    vec2 q = center + rot(v, mask * (1.0 + 1.7 * mid)) * (1.0 + 0.62 * mask * cos(4.0 * r + t));
+    vec2 q = center + rot(v, mask * (1.4 + 1.12 * sin(2.0 * t) + 1.57 * mid)) * (1.0 + 0.7 * mask * cos(5.0 * r + 2.0 * t));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -70,14 +69,16 @@ void main() {
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
-    col += pigment(0.137) * 0.27 * mask;
+    col += pigment(0.237) * 0.14 * mask;
     col += neon(boundary, 0.011 + 0.007 * treble, 0.052) + neon(boundary + 0.057, 0.006, 0.24);
     float glint = angleOf(v) - t;
     col += vec3(1.11 * ridge(cos(glint)) * bell((boundary + 0.086) * 39.0));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha) * sampleColor.a;
+    float facet = 0.62 + 0.38 * cos(16.0 * glint + 2.0 * t);
+    float edge = bell((boundary + 0.03) * 14.0);
+    col += pigment(0.46 + 0.19 * cos(glint)) * (0.27 + 1.47 * facet) * edge;
+    col += vec3(0.82 * ridge(cos(glint + 2.47)) * bell(14.0 * (boundary + 0.22)));
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

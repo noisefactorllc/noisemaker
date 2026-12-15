@@ -7,13 +7,8 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
-
-fn angleOf(v: vec2f) -> f32 {
-    return atan2(v.y, v.x + 0.000001);
-}
 
 fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
@@ -62,51 +57,137 @@ fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
     return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact f32 range.
+fn grit(p: vec2f) -> f32 {
+    var base: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f * f * (vec2f(3.0) - 2.0 * f);
+    var u: vec4f = vec4f(base.x) + vec4f(0.0, 1.0, 0.0, 1.0);
+    var v: vec4f = vec4f(base.y) + vec4f(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    var z: vec4f = (u + vec4f(57.0)) * (v + vec4f(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+fn relief(p: vec2f) -> f32 {
+    var q: vec2f = vec2f(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    // Work on one half of the figure. Tie both wings to the same root.
-    var q: vec2f = vec2f(abs(p.x), p.y + 0.05 * cos(t));
-    var breath: f32 = sin(t) * 0.07 + 0.17 * bass;
-    var beat: f32 = cos(t) * 0.19 + 0.33 * mid;
-    var id: f32 = floor(p.x * 1.42 + 0.5);
-    var scale: f32 = 0.996 + 0.19 * cos(3.3 * id + t);
-    var v: vec2f = vec2f(cell(p.x * 1.42), (p.y - 0.139 - 0.173 * cos(t + id * 1.31 + beat)) / scale);
-    var shell: f32 = length((v - vec2f(0.0, 0.094)) * vec2f(1.27, 0.91)) - 0.269 - 0.27 * breath + 0.017 * sin(34.0 * v.y + t + id);
-    var a: f32 = angleOf(v);
-    var r: f32 = length(v);
-    var texturePhase: f32 = 4.0 * a - 6.0 * r + 0.9 * sin(6.0 * a + t);
-    var lace: f32 = cell(5.0 * r + 0.36 * cos(texturePhase) + 0.21 * sin(t));
-    var lit: f32 = pulse(9.0 * a + t + 3.0 * r);
-    var skin: vec3f = pigment(0.09 * cos(texturePhase)) * (0.36 + 0.54 * lit);
-    skin += neon(lace, 0.028 + treble * 0.041, 0.17 + 0.16 * lit) * (0.26 + 0.53 * lit);
-    col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
-    col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
-    var inside: f32 = 1.0 - smoothstep(-0.033, 0.0, shell);
-    for (var i: i32 = 0; i < 4; i++) {
-        var k: f32 = f32(i);
-        var down: f32 = -v.y - 0.097;
-        var arm: f32 = abs(v.x) - 0.031 * k - 0.177 * down * sin(13.0 * down - t + id + 1.3 * k);
-        col += neon(arm, 0.007, 0.082 * k + 0.028 * id) * smoothstep(-0.012, 0.018, down) * (1.0 - smoothstep(0.33, 0.637 + 0.076 * sin(id + k), down));
-    }
-    var fin: f32 = segment(vec2f(abs(v.x), v.y), vec2f(0.129, 0.231), vec2f(0.279, 0.075 + 0.041 * sin(id + t)));
-    col += enamel(fin, 0.029, 0.153, t + id);
-    var lens: vec2f = v * vec2f(1.21, 1.63) - vec2f(0.0, 0.075);
-    var iris: f32 = length(lens) * 1.18;
-    var spoke: f32 = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));
-    var pupil: f32 = 0.033 + 0.029 * bass;
-    col *= smoothstep(0.095, 0.122, iris);
-    col += neon(iris - 0.112, 0.007, 0.42) + neon(iris - pupil, 0.004 + 0.004 * treble, 0.21);
-    col += pigment(0.37) * (0.21 + 1.1 * spoke) * smoothstep(pupil, pupil + 0.006, iris) * (1.0 - smoothstep(0.086, 0.1, iris));
-    col += vec3f(0.91, 0.93, 0.98) * bell(99.0 * length(lens - vec2f(0.016, 0.033)));
-    col *= 0.96 + 0.68 * pulse(2.63 * id + t);
+    // Refracted light and suspended motes pass behind the silhouette.
+    var veil: f32 = p.x - 0.26 * p.y + 0.21 * sin(3.7 * p.y + 2.0 * t);
+    var ray: f32 = 8.0 * veil + 1.1 * sin(4.5 * veil - t) - 2.0 * t;
+    var shaft: f32 = ridge(cos(ray)) + 0.49 * ridge(cos(13.0 * veil + 1.76 * sin(4.5 * veil - t) - 3.0 * t + 0.6 * sin(17.0 * veil + t)));
+    var dust: vec2f = p * 5.0 + vec2f(0.34 * sin(2.0 * t + p.y), 8.0 * t / TAU);
+    var tile: vec2f = floor(dust);
+    var grain: vec2f = fract(vec2f(tile.x, fract(tile.y * 0.125) * 8.0) * vec2f(0.1977, 0.1643));
+    grain += vec2f(dot(grain, grain.yx + vec2f(15.19)));
+    var scatter: f32 = 18.0 * fract((grain.x + grain.y) * grain.y);
+    var mote: vec2f = fract(dust) - vec2f(0.5) - 0.26 * sin(vec2f(scatter, 2.3 * scatter));
+    var sparks: f32 = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
+    col = pigment(0.935) * (0.14 + 0.14 * shaft) * bell(1.6 * (p.y - 0.76));
+    col += pigment(0.138) * (0.16 * bell(1.57 * length(p)) + (0.34 + 0.37 * treble) * sparks);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Sun shafts spread from a moving lens on the surface of the water.
+    var driftUV: vec2f = p + vec2f(0.21 * sin(t), -0.073 * cos(2.0 * t));
+    var depthUV: f32 = max(0.15, 1.47 - p.y);
+    var beamUV: f32 = (p.x + 1.13 + 0.28 * cos(t)) / depthUV;
+    var mist: f32 = relief(3.7 * driftUV + 0.47 * vec2f(cos(t), sin(t)));
+    var shaftField: f32 = relief(vec2f(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
+    var lensLight: f32 = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
+    var surface: vec2f = vec2f(4.1 * beamUV + 0.46 * cos(t), 7.24 / depthUV + 0.57 * sin(2.0 * t));
+    var caustics: f32 = relief(surface + vec2f(mist, shaftField));
+    var laceLight: f32 = bell(16.4 * (caustics - 0.528));
+    var sunlight: vec3f = mix(pigment(0.867), vec3f(0.89, 0.95, 1.0), 0.233);
+    col += sunlight * (0.09 + 1.07 * lensLight + 0.4 * mist) * bell(1.23 * depthUV);
+    col += sunlight * (0.26 + 1.42 * lensLight) * laceLight * smoothstep(0.31, 1.16, p.y);
+    col += pigment(0.935) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * p.y);
+
+    // Suspended particles, eroded shelves and backlit coral in receding layers.
+    for (var bankIndex: i32 = 0; bankIndex < 3; bankIndex++) {
+        var z: f32 = f32(bankIndex);
+        var u: f32 = p.x + (0.051 + 0.08 * z) * sin(t + z * 0.17);
+        var edge: f32 = smoothstep(0.31, 1.89, abs(u + 0.15 * cos(z * 5.0)));
+        var height: f32 = relief(vec2f((4.2 + z) * u, 37.1 * z + 8.9));
+        var ledge: f32 = p.y + 0.23 + z * 0.284 - 0.51 * edge + (0.94 * (0.58 - height));
+        var reefUV: vec2f = vec2f(u * (24.0 - 4.0 * z), p.y * 12.0 + 18.7 * z);
+        var gritLight: f32 = relief(reefUV);
+        var outcrop: f32 = ledge + 0.157 * (0.51 - gritLight);
+        var haze: f32 = (0.37 + lensLight * 0.41) / (1.37 + z * z * 2.8);
+        var ridgeLight: f32 = bell(outcrop * 23.0) * (0.14 + gritLight * gritLight);
+        var rocks: vec3f = pigment(0.935) * (0.19 * gritLight * gritLight + haze);
+        rocks += sunlight * (ridgeLight + 0.46 * haze) * (height + lensLight);
+        var polyps: f32 = smoothstep(0.69, 0.83, grit(reefUV * 3.41)) * ridgeLight;
+        rocks += pigment(0.715) * (2.85 + treble) * polyps;
+        col = mix(col, rocks, 1.0 - smoothstep(-0.023, 0.016, outcrop));
+    }
+
+    // Stagger the swim and fin beats between depths. Track the stroke down each arm.
+    for (var i: i32 = 0; i < 2; i++) {
+        var layer: f32 = f32(i);
+        var lane: f32 = p.x * (2.0 - 0.91 * layer) + 0.47 * sin(t + 0.37 * layer) + 0.46 * layer;
+        var id: f32 = floor(lane + 0.5);
+        var cycle: f32 = (4.0 + layer) * t + 2.21 * id + 1.7 * layer;
+        var kick: f32 = pulse(cycle);
+        var tide: f32 = 0.48 * cos(t + id + layer) * (1.0 - layer) + 0.221 * sin(2.0 * t + 1.4 * id);
+        var size: f32 = 0.62 + 0.47 * layer + 0.13 * cos(3.17 * id + t);
+        var v: vec2f = vec2f(cell(lane), (p.y - 0.126 - tide - 0.102 * sin(cycle)) / size);
+        v += vec2f(0.145 * v.y * cos(t + layer), 0.0);
+        var shell: f32 = length(vec2f(v.x * (1.39 + 0.57 * kick), (v.y - 0.133) * (0.96 - 0.16 * kick))) - 0.274;
+        var down: f32 = max(0.0, -v.y - 0.079);
+        var tint: f32 = 0.071 * cos(1.9 * id) + 0.111 * layer;
+        var fade: f32 = (0.164 + 0.836 * layer) * (1.0 - smoothstep(0.398, 0.499, abs(cell(lane))));
+        var skin: vec3f = pigment(tint) * (0.21 + 0.91 * ridge(cos(v.x * 19.0 + 3.0 * sin(v.y * 7.0 + cycle))));
+        skin += pigment(tint - 0.22) * bell(v.x * 21.0) * pulse(v.y * 36.0 - cycle);
+        // A wave of chromatophores fans away from each glowing organ.
+        var mantle: vec2f = vec2f(v.x * (1.39 + 0.57 * kick), (v.y - 0.133) * (0.96 - 0.16 * kick));
+        var fleck: f32 = relief(mantle * 31.0);
+        var freckle: f32 = smoothstep(0.58, 0.81, fleck) * pulse(length(mantle) * 25.0 - cycle);
+        skin *= 0.48 + fleck;
+        skin += sunlight * (2.21 * freckle + 0.47 * bell(12.8 * (mantle.x + 0.126)));
+        skin += pigment(0.351) * bell(58.0 * (length(mantle) + 0.034 * fleck - 0.208));
+        col = mix(col, skin, fade * (1.0 - smoothstep(-0.013, 0.004, shell)));
+        col += neon(shell, 0.009, tint) * fade;
+        var fin: f32 = segment(vec2f(abs(v.x), v.y), vec2f(0.079, 0.313), vec2f(0.161 + 0.104 * kick + 0.06 * bass, 0.082 + 0.122 * sin(cycle)));
+        col += enamel(fin, 0.022 + 0.018 * bass, tint + 0.12, cycle) * fade;
+        var whip: f32 = v.x + (0.143 + 0.09 * mid) * down * cos(7.0 * down - cycle);
+        for (var j: i32 = 0; j < 3; j++) {
+            var k: f32 = f32(j);
+            var arm: f32 = abs(whip) - 0.033 * k - 0.126 * down * sin(13.0 * down - cycle + 1.7 * k);
+            col += neon(arm, 0.005, 0.082 * k + tint) * smoothstep(0.0, 0.043, down) * (1.0 - smoothstep(0.27, 0.593 + 0.076 * sin(id + k), down)) * fade;
+        }
+        var iris: f32 = length(v - vec2f(0.0, 0.028));
+        col *= 1.0 - fade * (1.0 - smoothstep(0.042, 0.054, iris));
+        col += neon(iris - 0.055, 0.008 + 0.005 * treble, 0.48) * fade;
+        col += vec3f(1.74 * fade * bell(116.0 * length(v - vec2f(-0.015, 0.046))));
+    }
+
+    // Close sea fans sway across the drifting edge of the reef.
+    var fanUV: f32 = p.x + 0.33 * sin(t) + 0.089 * sin(p.y * 6.6 - 2.0 * t);
+    var fanEdge: f32 = smoothstep(0.81, 1.86, abs(p.x));
+    for (var fanIndex: i32 = 0; fanIndex < 2; fanIndex++) {
+        var zFan: f32 = f32(fanIndex);
+        var fanGrid: f32 = fanUV * (4.16 + zFan * 3.1) + 0.08 * sin(5.0 * p.y + 3.0 * t + zFan * 3.2);
+        var fanSeed: f32 = sin(29.83 * floor(fanGrid + 0.5) + 3.14 * zFan);
+        var fanHeight: f32 = (p.y + 1.18) / (0.27 + fanEdge * (0.72 + 0.36 * fanSeed) + 0.124 * fanSeed + 0.094 * zFan);
+        var fanStem: f32 = abs(cell(fanGrid));
+        var blade: f32 = cell(fanHeight * 10.3 - fanStem * 0.87 + 0.117 * sin(fanSeed + t * 3.0));
+        var twig: f32 = min(fanStem - 0.043, max(abs(blade) - 0.29, fanStem - 0.346 * (1.0 - fanHeight * fanHeight)));
+        var fanCover: f32 = (1.0 - smoothstep(-0.035, 0.044, twig)) * (1.0 - smoothstep(0.86, 1.013, fanHeight));
+        var fanColor: vec3f = pigment(0.867) * (0.088 + 0.074 * zFan) * (0.24 + fanStem + 0.4 * blade);
+        fanColor += pigment(0.715) * (1.47 + treble) * bell(51.0 * (fanHeight - 0.903)) * bell(7.0 * fanStem);
+        col = mix(col, fanColor, fanCover);
+    }
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

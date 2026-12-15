@@ -1,0 +1,41 @@
+#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform float glow;
+uniform float backdrop;
+uniform sampler2D sceneTex;
+uniform sampler2D veilTex;
+out vec4 fragColor;
+
+vec4 fetchPixel(highp sampler2D tex, vec2 p, vec2 dims) {
+    return texelFetch(tex, ivec2(clamp(p, vec2(0.0), dims - vec2(1.0))), 0);
+}
+
+void main() {
+    vec2 screen = vec2(textureSize(sceneTex, 0));
+    vec2 uv = gl_FragCoord.xy / screen;
+    vec4 surface = fetchPixel(sceneTex, floor(gl_FragCoord.xy), screen);
+    // Reconstruct the scattered light continuously across the reduced buffer.
+    vec2 dims = vec2(textureSize(veilTex, 0));
+    vec2 coords = uv * dims - vec2(0.5);
+    vec2 base = floor(coords);
+    vec2 weight = fract(coords);
+    vec3 a = mix(fetchPixel(veilTex, base, dims).rgb, fetchPixel(veilTex, base + vec2(1.0, 0.0), dims).rgb, weight.x);
+    vec3 b = mix(fetchPixel(veilTex, base + vec2(0.0, 1.0), dims).rgb, fetchPixel(veilTex, base + vec2(1.0), dims).rgb, weight.x);
+    vec3 haze = mix(a, b, weight.y);
+    vec3 source = surface.rgb;
+    vec2 fieldUV = uv * 2.0 - vec2(1.0);
+    float vignette = 1.0 - 0.22 * smoothstep(0.41, 1.91, dot(fieldUV, fieldUV));
+    // An isolated specular glint carries farther than an evenly lit panel.
+    float head = max(source.r, max(source.g, source.b));
+    float ambient = max(haze.r, max(haze.g, haze.b));
+    float glint = head / (0.35 + head + 5.0 * ambient);
+    vec3 col = vignette * (source * (0.9 + 0.69 * glint) + glow * haze * (0.93 + 0.58 * glint));
+    // Keep shadow separation and reserve the white shoulder for the brightest emitters.
+    float level = max(col.r, max(col.g, col.b));
+    vec3 rgb = vec3(1.0) - exp(-1.12 * col);
+    rgb = mix(rgb, vec3(1.0 - exp(-0.82 * level)), 0.29 * smoothstep(1.3, 6.2, level));
+    float peak = max(rgb.r, max(rgb.g, rgb.b));
+    float alpha = mix(peak, 1.0, backdrop);
+    fragColor = vec4(rgb, alpha) * surface.a;
+}

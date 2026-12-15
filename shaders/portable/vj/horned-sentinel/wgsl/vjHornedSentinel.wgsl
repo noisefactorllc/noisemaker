@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -66,52 +65,126 @@ fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
     return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact f32 range.
+fn grit(p: vec2f) -> f32 {
+    var base: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f * f * (vec2f(3.0) - 2.0 * f);
+    var u: vec4f = vec4f(base.x) + vec4f(0.0, 1.0, 0.0, 1.0);
+    var v: vec4f = vec4f(base.y) + vec4f(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    var z: vec4f = (u + vec4f(57.0)) * (v + vec4f(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+fn relief(p: vec2f) -> f32 {
+    var q: vec2f = vec2f(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    // Work on one half of the figure. Tie both wings to the same root.
-    var q: vec2f = vec2f(abs(p.x), p.y + 0.05 * cos(t));
-    var breath: f32 = sin(t) * 0.07 + 0.17 * bass;
-    var beat: f32 = cos(t) * 0.19 + 0.33 * mid;
-    var v: vec2f = vec2f(q.x - 0.37 - q.y * 0.29, q.y + 0.08);
-    v.x -= 0.32 * q.y * q.y;
-    var shell: f32 = max(abs(v.x) + 0.38 * abs(v.y) - 0.44 - 0.51 * breath, abs(v.y) - 0.581 - beat * 0.128);
-    var a: f32 = angleOf(v);
-    var r: f32 = length(v);
-    var texturePhase: f32 = 4.0 * a - 6.0 * r + 0.9 * sin(6.0 * a + t);
-    var lace: f32 = cell(3.0 * r + 0.36 * cos(texturePhase) + 0.21 * sin(t));
-    var lit: f32 = pulse(9.0 * a + t + 3.0 * r);
-    var skin: vec3f = pigment(0.09 * cos(texturePhase)) * (0.15 + 0.33 * lit);
-    skin += neon(lace, 0.028 + treble * 0.041, 0.17 + 0.16 * lit) * (0.26 + 0.53 * lit);
-    col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
-    col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
-    var inside: f32 = 1.0 - smoothstep(-0.033, 0.0, shell);
-    var horn: vec2f = q - vec2f(0.855, 0.992);
-    var reach: f32 = smoothstep(0.17, 0.997, q.y);
-    var hook: f32 = length(horn * vec2f(1.16, 1.0)) - 0.63 - 0.093 * beat;
-    var width: f32 = 0.021 + 0.093 * (1.0 - reach);
-    var hornEdge: f32 = max(abs(hook) - width, max(0.27 - q.x + 0.23 * q.y, q.y - 0.894 + 0.56 * abs(hook) + 0.184 * (1.0 - smoothstep(0.41, 0.75, q.x))));
-    col *= 1.0 - 0.89 * smoothstep(0.41, 0.68, q.y) * (1.0 - smoothstep(-0.01, 0.0, hornEdge));
-    col += enamel(hornEdge, 0.019, 0.34, 8.0 * q.x + t);
-    col += pigment(0.083) * (0.22 + 0.56 * pulse(47.0 * angleOf(horn) + t)) * (1.0 - smoothstep(-0.016, 0.0, hornEdge));
-    var cheek: f32 = segment(v, vec2f(-0.17, -0.37), vec2f(0.26, 0.16));
-    col += (neon(cheek, 0.017, 0.13) + pigment(0.29) * bell(v.x * 7.0)) * inside;
-    col += enamel(segment(q, vec2f(0.0, 0.073), vec2f(0.0, -0.48)) - 0.053, 0.029, 0.19, t + q.y);
-    var lens: vec2f = rot(v, -0.38) * vec2f(0.79, 1.26) - vec2f(0.071 * cos(t + beat), 0.08);
-    var iris: f32 = length(lens) * 0.87;
-    var spoke: f32 = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));
-    var pupil: f32 = 0.033 + 0.029 * bass;
-    col *= smoothstep(0.095, 0.122, iris);
-    col += neon(iris - 0.112, 0.007, 0.42) + neon(iris - pupil, 0.004 + 0.004 * treble, 0.21);
-    col += pigment(0.37) * (0.21 + 1.1 * spoke) * smoothstep(pupil, pupil + 0.006, iris) * (1.0 - smoothstep(0.086, 0.1, iris));
-    col += vec3f(0.91, 0.93, 0.98) * bell(99.0 * length(lens - vec2f(0.016, 0.033)));
+    // Hot gilded smoke inside a field of broken, counterturning temple rings.
+    var sun: f32 = length(p);
+    var theta: f32 = angleOf(p);
+    var sigil: f32 = cell(sun * 4.2 - 2.0 * t / TAU + 0.14 * sin(9.0 * theta + t));
+    var occult: f32 = ridge(sin(12.0 * theta + 5.0 * t + 3.0 * sin(3.0 * theta - t)));
+    col = (pigment(0.54) * (0.3 + 0.61 * occult) * bell(3.0 * (sun - 0.81)) + pigment(0.68) * (0.08 + 0.88 * occult) * bell(25.0 * sigil));
+    // The far vault refracts the central light through successive layers of vapour.
+    var radial: f32 = length(p);
+    var bearing: f32 = angleOf(p);
+    var spiralFlow: f32 = 0.43 * radial + t + 0.238 * sin(3.0 * bearing - 2.0 * t);
+    var sootUV: vec2f = 3.7 * (cos(spiralFlow) * p + sin(spiralFlow) * vec2f(-p.y, p.x));
+    var soot: f32 = relief(sootUV);
+    var patina: f32 = relief(4.86 * sootUV + vec2f(1.29 * soot));
+    var fume: f32 = bell(13.5 * (soot + 0.26 * patina - 0.71));
+    var beam: f32 = ridge(cos(7.0 * bearing - 3.0 * t + 2.3 * soot + 0.71 * patina));
+    var bronze: vec3f = mix(pigment(0.583), vec3f(1.0, 0.95, 0.66), 0.18);
+    var indigo: vec3f = mix(pigment(0.129), vec3f(0.86, 0.91, 1.0), 0.083);
+    var descent: f32 = bell(1.79 * (radial - 1.123));
+    var vault: vec3f = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
+    vault += bronze * (0.17 * fume + 0.21 * beam) * (soot + patina * 0.39);
+    col = (0.74 + 0.61 * patina) * col + vault * descent;
+    // Fluted basalt pillars and hammered gold across the receding halls.
+    for (var wall: i32 = 0; wall < 3; wall++) {
+        var plane: f32 = f32(wall);
+        var run: f32 = 0.91 + plane * 0.33 + 0.089 * sin(t + plane);
+        var faceX: f32 = abs(p.x + 0.127 * cos(t + plane)) - run;
+        var slopeX: f32 = faceX - (0.09) * p.y * p.y;
+        var halfWidth: f32 = 0.083 + 0.036 * plane;
+        var surface: f32 = slopeX / halfWidth;
+        var level: f32 = p.y * (1.91 - plane * 0.239) + 0.622 * plane + 0.037 * cos(2.0 * t + plane);
+        var carving: f32 = relief(vec2f(surface * 2.47, 16.09 * level));
+        var cut: f32 = abs(cell(level)) + 0.066 * abs(surface);
+        var escarpment: f32 = abs(surface) - 0.81 - 0.271 * bell(6.9 * cut) + 0.089 * carving;
+        var flute: f32 = ridge(cos(13.04 * surface + 0.547 * carving));
+        var low: f32 = 1.0 / (1.0 + 2.6 * plane);
+        var stone: vec3f = indigo * (0.053 + low * 0.13 + flute * 0.15) * (0.38 + carving);
+        stone += bronze * (0.26 + beam + 0.51 * low) * (0.35 * bell(13.7 * (surface + 0.77)) + 0.81 * bell(57.0 * (cut - 0.161))) * carving;
+        var crack: f32 = bell(26.1 * (carving - 0.69)) * (0.34 + 0.61 * flute);
+        stone += bronze * crack * (0.271 + 1.16 * beam) * bell(3.21 * surface);
+        col = mix(col, stone, (1.0 - smoothstep(-0.031, 0.047, escarpment)));
+    }
+    var face: vec2f = rot(p - vec2f(0.103 * sin(2.0 * t), 0.062 * sin(3.0 * t)), 0.09 * sin(2.0 * t + 2.0));
+    face += vec2f(0.137 * sin(2.0 * t) * face.y, 0.0);
+    var q: vec2f = vec2f(abs(face.x), face.y);
+    var beat: f32 = 0.19 * cos(4.0 * t) + 0.29 * bass;
+    var hinge: f32 = 0.123 * sin(4.0 * t) + 0.103 * bass;
+    var horn: vec2f = rot(q - vec2f(0.49, 0.35), -hinge) - vec2f(0.38, 0.534);
+    var hook: f32 = length(horn * vec2f(1.07, 1.0)) - 0.59;
+    var reach: f32 = smoothstep(-0.41, 0.55, horn.x);
+    var spread: f32 = 0.021 + 0.121 * (1.0 - reach);
+    var hornEdge: f32 = max(abs(hook) - spread, max(-0.409 - horn.x, horn.y + 0.113 + 0.44 * abs(hook)));
+    var rings: f32 = 39.0 * angleOf(horn) - 5.0 * t;
+    col *= smoothstep(-0.023, 0.0, hornEdge);
+    col += enamel(hornEdge, 0.009, 0.55, 11.0 * q.x - 4.0 * t);
+    col += pigment(0.56 + 0.043 * cos(rings)) * (0.18 + 0.97 * pulse(rings)) * (1.0 - smoothstep(-0.016, 0.0, hornEdge));
+    var v: vec2f = vec2f(q.x - 0.37 - q.y * 0.25 - 0.32 * q.y * q.y, q.y + 0.09);
+    var shell: f32 = max(abs(v.x) + 0.39 * abs(v.y) - 0.444 - 0.09 * beat, abs(v.y) - 0.574 - beat * 0.14);
+    var inside: f32 = 1.0 - smoothstep(-0.021, 0.0, shell);
+    var cut: f32 = abs(v.x + 0.21 * sin(3.0 * v.y)) - 0.65 * abs(v.y);
+    var spec: f32 = ridge(cos(7.0 * cut + 4.0 * v.y - 3.0 * t));
+    var lacquer: vec3f = pigment(0.154 + 0.1 * sin(10.0 * cut + 2.0 * t)) * (0.12 + 0.75 * spec);
+    lacquer += pigment(0.59) * bell(18.0 * cell(cut * 4.6 + 0.18 * sin(7.0 * q.y - t))) * (0.12 + 0.62 * treble);
+    var maskUV: vec2f = v * vec2f(0.76, 1.21);
+    var hammered: f32 = relief(maskUV * 26.73);
+    var cheek: f32 = q.x - 0.361 - 0.46 * v.y - 0.19 * sin(5.1 * v.y);
+    var inset: f32 = length(vec2f(cheek, 0.75 * (v.y + 0.163))) + 0.06 * hammered;
+    var wire: f32 = cell(7.81 * inset + 0.215 * cos(16.0 * v.y - 2.0 * t));
+    lacquer *= 0.53 + hammered;
+    lacquer += bronze * (0.174 + 0.64 * spec) * bell(12.0 * wire);
+    lacquer += pigment(0.486) * (0.17 + 0.78 * hammered * hammered) * bell(23.0 * (inset - 0.211));
+    lacquer += bronze * smoothstep(0.53, 0.89, hammered) * bell(18.3 * (shell + 0.11));
+    col = mix(col, lacquer, inside);
+    col += enamel(shell, 0.021, 0.58, t + 9.0 * v.x);
+    col += enamel(segment(q, vec2f(0.0, 0.185), vec2f(0.0, -0.48)) - 0.052, 0.029, 0.59, 4.0 * t + 6.0 * q.y);
+    var featherY: f32 = -q.y - 0.393 - 0.036 * sin(4.0 * t + q.x * 8.3);
+    var featherX: f32 = q.x + 0.093 * featherY * sin(3.0 * t);
+    var tusk: f32 = max(abs(cell(featherX * 11.0)) - 0.398 + 1.06 * featherY, max(-featherY, featherY - 0.36 + 0.31 * featherX));
+    var frill: f32 = smoothstep(0.056, 0.129, featherX) * (1.0 - smoothstep(0.351, 0.47, featherX));
+    col += bronze * frill * (0.27 + ridge(cos(37.0 * featherY - 4.0 * t))) * (1.0 - smoothstep(0.0, 0.05, tusk));
+    var gem: f32 = length(vec2f(q.x * 1.27, q.y - 0.347));
+    col *= smoothstep(0.052, 0.098, gem);
+    col += enamel(gem - 0.087, 0.016, 0.587, t + q.y * 12.0) + pigment(0.482) * 1.44 * bell(26.1 * gem);
+    var blink: f32 = 1.0 - 0.963 * ridge(ridge(cos(3.0 * t - 2.13)));
+    var lens: vec2f = rot(v, -0.41) - vec2f(0.0, 0.112);
+    var opening: f32 = abs(lens.y) + 2.85 * lens.x * lens.x - 0.116 * blink;
+    lens -= vec2f(sign(face.x) * (0.057 + 0.056 * mid) * sin(2.0 * t + 0.67 * sin(5.0 * t) + mid), 0.0);
+    var iris: f32 = length(lens);
+    var spokes: f32 = ridge(cos(32.0 * angleOf(lens) + 17.0 * iris - 3.0 * t));
+    var pupil: f32 = length(lens * vec2f(1.66, 0.74)) - 0.049 - 0.022 * bass;
+    var gaze: vec3f = pigment(0.49) * (0.34 + 2.1 * spokes) * bell(13.0 * iris) * smoothstep(-0.003, 0.003, pupil);
+    gaze += neon(iris - 0.106, 0.008, 0.09) + vec3f(4.0 * bell(84.0 * length(lens - vec2f(0.026, 0.047))));
+    col = mix(col, gaze, 1.0 - smoothstep(-0.011, 0.002, opening));
+    col += neon(opening, 0.009, 0.42);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

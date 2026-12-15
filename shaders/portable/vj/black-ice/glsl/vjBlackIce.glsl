@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -40,15 +39,16 @@ vec3 pigment(float tint) {
 
 // Surface distance, inlay coordinate and material mask.
 vec3 field(vec3 atPoint, float t) {
-    vec3 q = atPoint;
-    q = vec3(rot(q.xy, 0.28 * cos(t) + mid * 0.44), q.z);
-    float z = q.z + t / TAU;
-    float swell = TAU * z + 1.71 * smoothstep(-0.24, 0.24, q.y);
-    float s = sin(3.2 * q.x + swell) * cos(2.8 * q.x - t);
-    float wave = 0.12 * sin(5.0 * q.x - swell) + (0.07 + 0.16 * bass) * s;
-    float d = (0.636 - abs(q.y) + wave) * 0.34;
-    float mark = 0.53 * q.x + 1.37 * wave + 0.28 * cos(swell);
-    return vec3(d, mark, smoothstep(-0.043, 0.16, -wave));
+    float z = atPoint.z * TAU;
+    float x = atPoint.x;
+    float swell = z + 1.71 * smoothstep(-0.22, 0.22, atPoint.y);
+    float s = sin(3.2 * x + swell) * cos(2.8 * x - t);
+    float wave = 0.101 * sin(5.0 * x - swell) + (0.086 + 0.142 * bass) * s;
+    float drift = 0.081 * cos(z / 4.0 + 1.57 * x);
+    float detail = sin(11.0 * x + 2.0 * z) * cos(7.7 * x - z);
+    float d = (0.635 - abs(atPoint.y - drift) + wave + 0.017 * detail) * 0.331;
+    float mark = 0.52 * x + 1.19 * wave + 0.22 * cos(swell) + 0.049 * detail;
+    return vec3(d, mark, smoothstep(-0.028, 0.171, -wave));
 }
 
 void main() {
@@ -56,14 +56,18 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec3 rd = normalize(vec3(p, 1.38));
+    float run = (12.0 * t + 1.26 * sin(3.0 * t)) / TAU;
+    vec2 coast = vec2(0.71 * sin(t), 0.078 * cos(3.0 * t) + 0.079 * sin(2.0 * t));
+    vec3 origin = vec3(coast, run);
+    vec2 view = rot(p, 0.29 * cos(2.0 * t) + 0.29 * mid) + vec2(0.17 * cos(t), 0.076 * sin(2.0 * t));
+    vec3 rd = normalize(vec3(view, 1.37));
     float travel = 0.055;
     float haze = 0.0;
     float pixel = 0.0;
     vec3 pos = vec3(0.0);
     vec3 hit = vec3(1.0);
     for (int i = 0; i < 67; i++) {
-        pos = rd * travel;
+        pos = origin + rd * travel;
         pixel = max(0.00078, 1.38 * travel / (resolution.y * zoom));
         hit = field(pos, t);
         if (hit.x < 0.49 * pixel || travel > 11.0) { break; }
@@ -72,8 +76,13 @@ void main() {
         haze += stride * bell(hit.x * 18.0) / (0.41 + travel * 0.42);
         travel += stride;
     }
-    float fog = exp(-0.246 * travel);
-    col = pigment(0.08 * cos(0.7 * travel + t)) * (haze * (0.11 + 0.39 * glow) + 0.017);
+    float fog = exp(-0.222 * travel);
+    float sun = 0.49 * sin(2.0 * t);
+    float sky = bell(view.y * 18.0);
+    float dusk = bell((view.x - sun) * 4.8);
+    col = pigment(0.093) * (0.024 + 0.29 * haze * glow);
+    col += sky * (1.0 - fog) * (pigment(-0.016) * 0.41 + (pigment(0.49) + vec3(0.34)) * 1.48 * dusk);
+    col += (pigment(0.51) + vec3(0.87)) * ridge(sky) * ridge(dusk) * (1.0 - fog);
     if (travel < 11.0 && hit.x < 1.34 * pixel) {
         float coverage = 1.0 - smoothstep(0.49, 1.34, hit.x / pixel);
         pos += 0.68 * hit.x * rd;
@@ -82,31 +91,69 @@ void main() {
             + e.yxy * field(pos + e.yxy, t).x + e.xxx * field(pos + e.xxx, t).x;
         vec3 normal = grad / max(0.000001, length(grad));
         float contact = clamp(field(pos + normal * 0.118, t).x / 0.089, 0.0, 1.0);
-        vec3 key = normalize(vec3(-0.56 + 0.31 * sin(t), 0.67, -0.45));
+        vec3 key = normalize(vec3(sun, 0.27, 0.91));
         float diffuse = max(0.0, dot(normal, key));
         float facing = clamp(dot(normal, -rd), 0.0, 1.0);
         float rim = (1.0 - facing) * (1.0 - facing);
         vec3 reflection = reflect(rd, normal);
         float specular = ridge(dot(reflection, key));
-        float sheen = bell(6.7 * (reflection.y - 0.51));
+        float sheen = bell(16.0 * (abs(reflection.y) - 0.346));
         float mark = hit.y;
         float material = hit.z;
-        float tint = 0.73 * (0.035 * pos.z + 0.14 * cos(pos.x));
-        float span = 0.037 + 0.049 * treble;
-        float tracer = span + pixel * 1.9 / max(0.22, facing);
-        float line = bell(cell(mark + t / TAU) / tracer) * span / tracer;
-        vec3 surface = pigment(tint) * (0.19 + 0.82 * diffuse + 0.83 * sheen + 1.71 * line);
-        surface += pigment(tint + 0.21) * (0.136 + 0.92 * rim + 0.48 * specular);
-        surface += vec3(0.87 * specular + 0.349 * line * line);
-        surface *= 0.173 + 0.66 * material;
-        surface += vec3(0.72, 0.93, 1.19) * (sheen + 0.44 * rim) * material;
+        float horizon = bell(9.0 * reflection.y);
+        float skyLamp = bell(5.0 * (reflection.x - sun * reflection.z));
+        float frost = ridge(cos(23.0 * mark + sin(16.0 * pos.y)));
+        float width = 0.008 + 0.011 * treble;
+        float span = width + pixel * 1.6 / max(0.16, facing);
+        float crack = bell(cell(2.25 * mark - 0.13) / span) * width / span;
+        float salt = 0.23 + 0.77 * material;
+        vec3 surface = pigment(0.077) * (0.069 + 0.22 * diffuse + 0.37 * rim);
+        surface += pigment(-0.034) * (0.11 * frost + 1.48 * crack + 0.41 * sheen) * salt;
+        surface += (pigment(0.43) + vec3(0.43)) * (0.26 + 2.72 * skyLamp) * horizon;
+        surface += (pigment(0.017) + vec3(0.39)) * (0.19 * rim + 0.89 * specular * specular);
+        surface += vec3(0.37, 0.71, 0.9) * (0.16 + 0.84 * frost) * salt * (0.26 + 0.64 * treble);
+
+        // The reflected strip narrows across the polished face and broadens at grazing incidence.
+        float bevelWidth = pixel / max(0.22, facing);
+        float spreadLight = 0.014 + bevelWidth * 1.8;
+        float stripPos = abs(reflection.y) - 0.086 + 0.16 * reflection.z;
+        float strip = 0.014 * (bell(stripPos / spreadLight) + 0.52 * bell((stripPos - 0.054) / spreadLight)) / spreadLight;
+        float louvers = 0.54 + 0.46 * cos(27.0 * reflection.x) * (1.0 - smoothstep(0.006, 0.047, bevelWidth));
+        surface += (pigment(-0.019) + vec3(0.65)) * strip * (0.47 + 1.62 * rim) * louvers;
+        float lowSun = bell(15.0 * (reflection.x - sun * reflection.z));
+        float stria = cos(64.0 * mark + 1.25 * sin(13.0 * pos.x - TAU * pos.z));
+        float spray = ridge(stria) * (1.0 - smoothstep(0.007, 0.021, bevelWidth));
+        surface += (pigment(0.511) + vec3(0.54)) * lowSun * horizon * (1.43 + 2.57 * spray);
+        surface += pigment(-0.053) * spray * (0.078 + 0.83 * crack);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
-    col += pigment(0.193) * 0.168 * bell(length(p) * 7.9);
+    col += (pigment(0.505) + vec3(0.18)) * bell(86.0 * view.y) * bell(1.8 * (view.x - sun)) * (0.16 + 0.45 * glow);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Stable world-space motes cross the focal plane and vanish behind the first hit.
+    vec3 dustTint = (pigment(0.047) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    for (int j = 0; j < 5; j++) {
+        float planeZ = floor(origin.z) + 1.0 + float(j);
+        float depth = planeZ - origin.z;
+        float layerIndex = floor(fract((planeZ + 0.25) / 12.0) * 12.0);
+        float depthGate = smoothstep(0.17, 0.49, depth) * (1.0 - smoothstep(3.65, 5.0, depth));
+        depthGate *= smoothstep(0.0, 0.15, travel * rd.z - depth);
+        vec2 cloud = origin.xy + (depth / rd.z) * rd.xy;
+        vec2 wind = vec2(cos(2.0 * t + layerIndex), sin(3.0 * t - layerIndex));
+        vec2 dustGrid = cloud / 0.15 + 0.23 * wind;
+        vec3 tile = vec3(floor(dustGrid), layerIndex);
+        vec3 seed = fract(tile * vec3(0.173, 0.291, 0.443) + vec3(0.371, 0.83, 0.16));
+        seed = fract((seed.xxy + seed.yzz) * (seed.zyx + vec3(7.15, 5.93, 12.4)));
+        vec2 speck = (fract(dustGrid) - vec2(0.18) - 0.64 * seed.xy) * 0.15;
+        float dustRadius = 0.0038 * (0.53 + 0.92 * seed.z);
+        float spread = depth / (resolution.y * zoom) + 0.0044 * abs(depth - 1.58);
+        float focus = dustRadius / (dustRadius + spread);
+        float dist = (length(speck * vec2(0.71, 1.24))) / (dustRadius + spread);
+        float mote = (1.0 - smoothstep(0.45, 1.25, dist)) * focus;
+        float twinkle = 0.29 + 0.71 * ridge(cos(3.0 * t + 27.0 * seed.x));
+        col += dustTint * depthGate * mote * twinkle * smoothstep(0.38, 0.968, seed.z) * 2.63;
+    }
+    col *= 0.46 + 0.7 * bell(0.61 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

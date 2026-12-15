@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -60,47 +59,119 @@ fn enamel(d: f32, width: f32, tint: f32, light: f32) -> vec3f {
     return cover * (metal + vec3f(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact f32 range.
+fn grit(p: vec2f) -> f32 {
+    var base: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    f = f * f * (vec2f(3.0) - 2.0 * f);
+    var u: vec4f = vec4f(base.x) + vec4f(0.0, 1.0, 0.0, 1.0);
+    var v: vec4f = vec4f(base.y) + vec4f(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    var z: vec4f = (u + vec4f(57.0)) * (v + vec4f(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+fn relief(p: vec2f) -> f32 {
+    var q: vec2f = vec2f(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
-
-    // A separate horizon and foreground let the low band lift the terrain.
-    var moon: vec2f = p - vec2f(0.26 * cos(t), 0.19);
+    var moon: vec2f = p - vec2f(0.211 * cos(2.0 * t), 0.229 + 0.067 * sin(3.0 * t));
     var r: f32 = length(moon);
     var radius: f32 = 0.53 + 0.066 * bass;
-    var a: f32 = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    var stars: vec2f = rot(p, 0.08 * sin(t)) * 13.0;
+    var stars: vec2f = rot(p, 0.12 * sin(t)) * 13.0;
     var center: vec2f = floor(stars);
     var seed: vec2f = fract(center * vec2f(0.1317, 0.0931));
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
     var flicker: f32 = 19.0 * fract((seed.x + seed.y) * seed.y);
     var star: f32 = length(fract(stars) - vec2f(0.5) - 0.36 * sin(vec2f(flicker, 3.1 * flicker)));
-    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - t)) * (0.27 + 0.72 * treble));
-    var arch: f32 = length(vec2f(moon.x, max(0.0, moon.y))) - radius;
-    var rain: f32 = cell(moon.x * 25.0);
-    var drop: f32 = ridge(cos(9.0 * p.y + floor(25.0 * moon.x + 0.5) * 2.32 + 3.0 * t));
-    col += enamel(arch, 0.036, 0.08, 4.0 * a + t);
-    col += neon(rain, 0.067, -0.048) * (0.62 + 1.11 * mid) * (0.19 + drop) * (1.0 - smoothstep(-0.06, 0.0, arch));
-    var h: f32 = -p.y - 0.17 + 0.06 * bass;
-    var z: f32 = 1.0 / (0.19 + max(0.0, h));
-    var x: f32 = p.x * z;
-    var wave: f32 = (0.004 + 0.013 * treble) * sin(24.0 * x + 6.0 * z + t) + 0.03 * sin(6.0 * x + z - t);
-    var d: f32 = cell((z + wave) * 4.43 - 2.0 * t / TAU);
-    var mask: f32 = bell((moon.x + wave) * (2.1 + 0.51 * z));
-    var sea: vec3f = (0.08 + mask * 0.71) * neon(d, 0.057 + 0.05 * treble, 0.008 + 0.015 * z);
-    sea += pigment(0.043) * mask * 0.21 * bell(h * 2.0);
-    var glint: f32 = length(vec2f(moon.x + wave, max(0.0, h - 0.32 + 0.65 * wave))) - radius;
-    sea += (0.25 + 0.66 * pulse(z * 23.0 + t)) * neon(glint, 0.024, -0.02);
-    sea += neon(cell(25.0 * (moon.x + wave)), 0.067, 0.037) * (1.0 - smoothstep(-0.1, 0.0, glint)) * drop;
-    col = mix(col, sea, smoothstep(-0.004, 0.005, h));
-    col += neon(h, 0.002, 0.1) * 0.48;
+    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // A descending veil repeats inside the deeper arch. Hits spread across the water.
+    var h: f32 = -p.y - 0.162 + 0.063 * bass;
+    var z: f32 = 1.0 / (0.201 + max(0.0, h));
+    var water: f32 = smoothstep(-0.005, 0.004, h);
+    var wave: f32 = (0.012 + 0.014 * treble) * sin(22.0 * p.x * z + 7.0 * z + 5.0 * t);
+    wave += 0.039 * sin(8.0 * p.x * z + 21.0 * z + 8.0 * t);
+    var mirror: vec2f = moon + water * vec2f(wave * 1.67, 1.85 * h + 1.27 * wave);
+    // Wind shears the high cirrus across a slower band of luminous haze.
+    var windPos: vec2f = mirror + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
+    var stratus: vec2f = vec2f(2.1 * windPos.x - 0.55 * windPos.y, 6.2 * windPos.y + 0.14 * sin(3.2 * windPos.x + t));
+    var vapour: f32 = relief(stratus + vec2f(-0.55 * sin(t), 0.14 * cos(t)));
+    var wisps: f32 = relief(stratus * vec2f(3.76, 3.18) + vec2f(vapour, 3.9 * vapour));
+    var billows: f32 = 0.72 * vapour + 0.28 * wisps;
+    var threadLight: f32 = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
+    var lightReach: f32 = bell(length(moon) * 1.33);
+    var thinAir: f32 = bell(2.29 * (windPos.y - 0.186));
+    var coldSky: vec3f = mix(pigment(0.159), vec3f(0.96, 0.94, 0.93), 0.096);
+    var sunlit: vec3f = mix(pigment(0.489), vec3f(1.0, 0.94, 0.84), 0.13);
+    col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
+    col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
+    // The bases of the distant silhouettes disappear into the reflected mist.
+    for (var bankIndex: i32 = 0; bankIndex < 3; bankIndex++) {
+        var rank: f32 = f32(bankIndex);
+        var bankUV: vec2f = mirror;
+        var bankX: f32 = bankUV.x + (0.101 + 0.12 * rank) * sin(t + 0.14 * rank);
+        var sideWall: f32 = smoothstep(0.44, 1.71, abs(bankUV.x));
+        var peakUV: f32 = relief(vec2f(bankX * 3.141 + rank, 10.81 * rank + 3.16));
+        var detail: f32 = relief(vec2f(bankX * 14.1, bankUV.y * 25.16 + 7.31 * rank));
+        var bankY: f32 = abs(h) + rank * 0.091 - (0.241 + sideWall * 0.149) * (peakUV + detail * 0.164) + 0.087;
+        var density: f32 = (0.66 + 0.31 * lightReach) / (1.16 + rank * rank * 1.63);
+        var cliff: vec3f = coldSky * (0.076 + 0.141 * detail + density) + sunlit * (0.33 + detail) * density;
+        cliff += sunlit * (0.24 + 0.79 * detail) * bell(71.0 * bankY);
+        var pierTick: f32 = (3.1 + rank * 0.91) * bankX;
+        var column: f32 = abs(cell(pierTick));
+        var vault: f32 = length(vec2f(0.5 - column, 1.97 * max(0.0, bankY - 0.063)));
+        var crenel: f32 = max(0.391 - vault, bankY - 0.336 - 0.163 * sideWall);
+        var heightBit: f32 = grit(vec2f(floor(pierTick + 0.5), rank * 18.1));
+        var battlement: f32 = max(column - 0.196, bankY - 0.327 - 0.298 * heightBit);
+        var ruin: f32 = max(min(crenel, battlement), 0.719 - abs(mirror.x));
+        cliff += sunlit * (0.346 * bell(49.3 * (vault - 0.396)) + 0.81 * bell(31.4 * column)) * relief(20.3 * mirror);
+        bankY = min(bankY, ruin);
+        col = mix(col, cliff, 1.0 - smoothstep(-0.011, 0.004, bankY));
+    }
+    var arch: f32 = length(vec2f(mirror.x, max(0.0, mirror.y))) - radius;
+    var shade: f32 = 1.0 - smoothstep(-0.037, 0.0, arch);
+    var stoneUV: f32 = cell(5.48 * angleOf(vec2f(mirror.x, max(0.0, mirror.y))) + mirror.y * 5.7);
+    var lintel: f32 = abs(arch - 0.063) - 0.086 + 0.024 * bell(13.2 * stoneUV);
+    var basalt: f32 = relief(22.14 * mirror);
+    var portal: vec3f = coldSky * (0.17 + 0.58 * basalt) * (0.37 + 0.74 * bell(6.83 * stoneUV));
+    portal += sunlit * (0.29 + basalt) * (bell(96.27 * lintel) + 0.47 * bell(137.1 * (arch - 0.078)));
+    col = mix(col, portal, 1.0 - smoothstep(-0.006, 0.001, lintel));
+    col += pigment(0.076) * bell(3.7 * arch) * 0.41;
+    for (var i: i32 = 0; i < 3; i++) {
+        var k: f32 = f32(i);
+        var gate: f32 = arch + 0.073 * k * k + 0.028 * sin(k + 4.0 * t);
+        var arc: f32 = angleOf(mirror);
+        var lane: f32 = (21.0 + 7.0 * k) * mirror.x + 0.31 * sin(5.0 * mirror.y - 2.0 * t + k);
+        var id: f32 = floor(lane + 0.5);
+        var head: f32 = 10.0 * mirror.y + 6.9 * sin(id * 2.39) + (11.0 + k) * t;
+        var drop: f32 = ridge(cos(head)) + 0.241 * pulse(head - 1.2);
+        var tint: f32 = -0.097 + 0.045 * k;
+        col += enamel(gate, 0.022 - 0.005 * k, 0.18 - 0.071 * k, 4.0 * arc + 6.0 * t) * (0.92 - 0.29 * k);
+        col += neon(cell(lane), 0.073, tint) * (0.647 + 0.91 * mid) * drop * shade;
+    }
+    var pool: f32 = length(vec2f(mirror.x, (h - 0.24) * 4.6));
+    var splash: f32 = cell(3.7 * pool - 6.0 * t / TAU);
+    var sea: vec3f = pigment(0.01) * (0.12 + 0.81 * bell(12.0 * splash)) * bell(1.43 * pool);
+    sea += pigment(-0.067) * bell(8.0 * h) * (0.67 + 0.41 * pulse(22.0 * mirror.x - 2.0 * t));
+    col = mix(col, sea + col * (0.39 + 0.25 * sin(23.0 * z + 7.0 * t)), water);
+    col += neon(h, 0.004, 0.121) * 0.48;
+    var spray: f32 = relief(vec2f(8.36 * p.x * z + 0.43 * sin(t), 27.14 * z + 1.19 * cos(3.0 * t)));
+    col += water * (coldSky * 0.41 + sunlit * ridge(cos(3.19 * p.x - 2.0 * t))) * bell(19.7 * (spray - 0.689)) * bell(1.07 * pool);
+    var fineRain: f32 = p.x * 43.71 + p.y * 4.31;
+    var drops: f32 = ridge(cos(p.y * 11.21 + 17.0 * t + 25.3 * sin(18.73 * floor(fineRain + 0.5))));
+    col += coldSky * bell(15.46 * cell(fineRain)) * drops * (0.39 + 0.73 * treble) * (0.26 + 0.41 * lightReach);
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

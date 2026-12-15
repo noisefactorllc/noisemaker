@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -75,19 +74,77 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact float range.
+float grit(vec2 p) {
+    vec2 base = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (vec2(3.0) - 2.0 * f);
+    vec4 u = vec4(base.x) + vec4(0.0, 1.0, 0.0, 1.0);
+    vec4 v = vec4(base.y) + vec4(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    vec4 z = (u + vec4(57.0)) * (v + vec4(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+float relief(vec2 p) {
+    vec2 q = vec2(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    // Work on one half of the figure. Tie both wings to the same root.
-    vec2 q = vec2(abs(p.x), p.y + 0.05 * cos(t));
-    float breath = sin(t) * 0.07 + 0.17 * bass;
-    float beat = cos(t) * 0.19 + 0.33 * mid;
-    vec2 orbit = rot(p, 0.47 * beat + t);
-    vec2 v = fold(orbit, 12.0) - vec2(0.694, 0.0);
-    float blink = 1.0 - 0.87 * ridge(cos(angleOf(orbit) - 2.0 * t));
-    float shell = length(vec2(v.x, 1.15 * v.y)) + 0.18 * v.y - 0.186 - 0.191 * breath;
+    float outer = angleOf(p);
+    float sun = length(p);
+    float petals = cell(sun * 4.5 + 0.22 * sin(13.0 * outer + 4.0 * t) - 3.0 * t / TAU);
+    float cloud = ridge(sin(8.0 * outer - 2.0 * t + 1.8 * sin(7.0 * sun - 3.0 * t)));
+    col = pigment(0.705) * (0.23 + 0.58 * cloud + 0.4 * bell(11.0 * petals)) * bell(3.1 * (sun - 0.92));
+    // The far vault refracts the central light through successive layers of vapour.
+    float radial = length(p);
+    float bearing = angleOf(p);
+    float spiralFlow = 1.31 * radial + t + 0.238 * sin(3.0 * bearing - 2.0 * t);
+    vec2 sootUV = 3.7 * (cos(spiralFlow) * p + sin(spiralFlow) * vec2(-p.y, p.x));
+    float soot = relief(sootUV);
+    float patina = relief(4.86 * sootUV + vec2(1.29 * soot));
+    float fume = bell(13.5 * (soot + 0.26 * patina - 0.71));
+    float beam = ridge(cos(7.0 * bearing - 3.0 * t + 2.3 * soot + 0.71 * patina));
+    vec3 bronze = mix(pigment(0.175), vec3(1.0, 0.95, 0.66), 0.18);
+    vec3 indigo = mix(pigment(0.594), vec3(0.86, 0.91, 1.0), 0.083);
+    float descent = bell(1.79 * (radial - 1.123));
+    vec3 vault = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
+    vault += bronze * (0.17 * fume + 0.11 * beam) * (soot + patina * 0.39);
+    col = (0.74 + 0.61 * patina) * col + vault * descent;
+    // Engraved concentric brass rings with alternating open slots and stone inlays.
+    for (int ringIndex = 0; ringIndex < 4; ringIndex++) {
+        float rank = float(ringIndex);
+        float rotor = bearing + cos(3.14159 * rank) * t + 1.88 * rank;
+        float steps = 21.0 + 3.0 * rank;
+        float run = cell(rotor * steps / TAU);
+        float arc = radial - 1.07 - rank * 0.213 - 0.067 * sin(6.0 * bearing + rank - 3.0 * t);
+        float groove = abs(arc) - (0.043 + 0.027 * pulse(t + rank));
+        float panel = max(groove, abs(run) - 0.487);
+        float metalGlow = ridge(cos(rotor * 5.0 + 21.0 * arc + 0.671 * patina));
+        float filigree = bell(11.0 * cell(run * 4.0 + 0.53 * cos(63.2 * arc)));
+        vec3 metal = bronze * (0.039 + 0.61 * metalGlow + 0.17 * filigree) * (0.46 + patina);
+        metal += indigo * bell(131.0 * (groove + 0.024)) * (0.48 + 0.55 * beam);
+        metal += bronze * (1.61 + treble) * bell(119.0 * length(vec2(arc, run * 0.37))) * (0.16 + metalGlow);
+        col = mix(col, metal, (1.0 - smoothstep(-0.015, 0.001, panel)));
+        col += bronze * bell(133.0 * panel) * (0.143 + 0.66 * metalGlow);
+    }
+    vec2 orbit = rot(p, 0.57 * mid + t + 0.143 * sin(3.0 * t));
+    float beat = -t + 0.68 * mid;
+    float breath = 0.049 * sin(4.0 * t) + 0.108 * bass;
+    float sector = floor(angleOf(orbit) * 12.0 / TAU + 0.5);
+    float walk = sector * TAU / 12.0;
+    float phasePod = 3.0 * walk - 4.0 * t;
+    vec2 v = rot(orbit, -walk) - vec2(0.674 + 0.078 * cos(phasePod) + breath * 0.45, 0.0);
+    float blink = 1.0 - 0.946 * ridge(cos(walk - 3.0 * t));
+    float shell = length(vec2(v.x * 0.848, 1.23 * v.y)) + 0.092 * abs(v.y) - 0.182 - 0.076 * breath;
     float a = angleOf(v);
     float r = length(v);
     float texturePhase = 4.0 * a - 6.0 * r + 0.9 * sin(6.0 * a + t);
@@ -95,25 +152,40 @@ void main() {
     float lit = pulse(9.0 * a + t + 3.0 * r);
     vec3 skin = pigment(0.09 * cos(texturePhase)) * (0.15 + 0.33 * lit);
     skin += neon(lace, 0.028 + treble * 0.041, 0.17 + 0.16 * lit) * (0.26 + 0.53 * lit);
+    float jewel = relief(23.2 * v);
+    float rimLight = smoothstep(0.18, 0.93, jewel) * ridge(cos(3.0 * a - 2.0 * t + 8.3 * r));
+    skin += bronze * (0.123 + 1.39 * rimLight) * (0.41 + jewel);
+    skin += indigo * (0.083 + 0.53 * jewel) * bell(43.0 * (shell + 0.066));
+    col *= smoothstep(-0.013, 0.0, shell);
     col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
     col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
-    float inside = 1.0 - smoothstep(-0.033, 0.0, shell);
-    vec2 thorn = fold(rot(p, -t - beat), 24.0);
+    vec2 thorn = fold(rot(p, beat), 24.0);
+    float bud = length(thorn - vec2(0.482 + 0.038 * sin(12.0 * outer + 5.0 * t), 0.0));
+    col += neon(bud - 0.038, 0.005, 0.09);
+    col *= smoothstep(0.268, 0.322, sun);
     col += enamel(length(p) - 0.349 - breath * 0.25, 0.038, 0.24, 8.0 * angleOf(p) + t);
     col += neon(segment(thorn, vec2(0.328, 0.0), vec2(0.578, 0.052)), 0.006, 0.11);
+    // A glass oculus reveals a luminous spiral beneath the innermost blades.
+    float globeR = radial / (0.255 + 0.14 * breath);
+    float dome = sqrt(max(0.0, 1.0 - globeR * globeR));
+    float spiral = 4.0 * bearing + 15.16 * dome - 5.0 * t + 3.04 * soot;
+    float spiralLight = ridge(cos(spiral)) * (0.41 + 0.61 * patina);
+    vec3 gem = indigo * (0.34 + 1.26 * spiralLight + 0.71 * dome);
+    gem += bronze * (0.37 + 0.86 * beam) * bell(16.4 * (globeR - 0.83));
+    float pupilCore = length(p * vec2(1.37, 0.76));
+    gem *= smoothstep(0.041 + 0.043 * bass, 0.091 + 0.043 * bass, pupilCore);
+    gem += vec3(2.46 * bell(44.6 * length(p - vec2(-0.047, 0.083))));
+    col += gem * (1.0 - smoothstep(0.961, 1.0, globeR));
     vec2 lens = vec2(v.x * 0.83, v.y * 1.31 / blink);
     float iris = length(lens) * 1.014;
     float spoke = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));
-    float pupil = 0.033 + 0.029 * bass;
+    float pupil = 0.029 + 0.013 * cos(phasePod) + 0.025 * bass;
     col *= smoothstep(0.095, 0.122, iris);
     col += neon(iris - 0.112, 0.007, 0.42) + neon(iris - pupil, 0.004 + 0.004 * treble, 0.21);
     col += pigment(0.37) * (0.21 + 1.1 * spoke) * smoothstep(pupil, pupil + 0.006, iris) * (1.0 - smoothstep(0.086, 0.1, iris));
     col += vec3(0.91, 0.93, 0.98) * bell(99.0 * length(lens - vec2(0.016, 0.033)));
     col += neon(abs(v.y) + 0.68 * v.x * v.x * 5.0 - 0.097 * blink, 0.007, 0.18) * bell(v.x * 6.0);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

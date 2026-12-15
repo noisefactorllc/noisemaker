@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -52,43 +51,66 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var leaf: vec2f = rot(p, 0.22 * sin(t) + mid * 0.28);
-    leaf.y += 0.18 * sin(2.2 * leaf.x + t);
-    var q: vec2f = leaf;
-    var amp: f32 = 0.108 * (0.63 + bass * 0.92);
-    for (var i: i32 = 0; i < 4; i++) {
-        var k: f32 = f32(i) + 1.0;
-        var clock: f32 = t + 0.4 * k + 0.79 * mid;
-        q.y = abs(q.y) - 0.25 + 0.12 * sin(2.0 * q.x + clock);
-        q.x += amp * sin(6.0 * q.y * k + clock);
-        q = rot(q, 0.17) * 1.13;
-        amp *= 0.68;
+    // Backlit blades overlap. The lateral veins divide into finer capillaries.
+    var light: vec2f = vec2f(-0.54 + 0.48 * cos(2.0 * t), 0.38 + 0.26 * sin(3.0 * t));
+    var back: f32 = bell(1.72 * length(p - light));
+    col = pigment(0.192) * (0.064 + 0.17 * back);
+    col += pigment(-0.046) * back * (0.24 + 0.27 * pulse(4.74 * p.x - 1.8 * p.y + t));
+    for (var i: i32 = 0; i < 3; i++) {
+        var k: f32 = f32(i);
+        var z: f32 = 0.5 * k;
+        var side: f32 = cos(0.5 * TAU * k);
+        var sway: f32 = 2.0 * t + 0.98 * k;
+        var turn: f32 = 0.32 * sin(sway) + 0.31 * mid + 0.73 * (1.0 - z) * side;
+        var drift: vec2f = vec2f(0.14 * sin(sway), side * 0.82 * (1.0 - z));
+        var q: vec2f = rot(p - drift, turn);
+        var x: f32 = q.x / (1.19 + 0.29 * z + 0.12 * sin(sway));
+        var y: f32 = q.y + 0.16 * sin(3.72 * x - 3.0 * t) + 0.082 * sin(5.0 * x + sway);
+        var width: f32 = 0.546 + 0.081 * cos(sway) + 0.098 * bass;
+        var gap: f32 = width * (1.0 - x * x) * (1.0 + 0.081 * sin(6.1 * x + sway));
+        var blade: f32 = abs(y) - gap + 0.012 * cos(48.0 * x - 1.2 * y);
+        var cord: f32 = abs(y) / max(0.043, gap);
+        var stem: f32 = 5.18 * x - 3.09 * abs(y) + 0.33 * cos(5.1 * y + x);
+        var rib: f32 = cell(stem);
+        var branch: f32 = cell(16.0 * y + 1.21 * abs(rib) + 0.26 * sin(11.0 * x));
+        var tissue: f32 = ridge(cos(9.0 * rib + 1.1 * sin(4.26 * branch)));
+        var link: f32 = 0.28 + 0.72 * pulse(5.2 * x - 4.0 * t - 5.1 * abs(y));
+        var ray: f32 = bell(4.0 * (cord - 0.39 - 0.184 * sin(6.1 * x + sway)));
+        var leaf: vec3f = pigment(0.063) * (0.15 + 0.29 * tissue + 0.29 * link);
+        leaf += pigment(-0.063) * ray * (0.19 + 0.79 * back + 0.25 * bass);
+        leaf *= 0.66 + 0.19 * sin(7.3 * y) + 0.31 * back;
+        leaf += pigment(-0.107) * (0.39 + 0.43 * link) * bell(15.0 * rib);
+        leaf += pigment(-0.076) * (0.066 + 0.32 * treble) * bell(9.0 * branch);
+        leaf += neon(y, 0.007, -0.129) * (0.19 + 0.38 * link);
+        var bubble: vec2f = vec2f(x + 0.247 + 0.149 * cos(sway), y - 0.137);
+        var bead: f32 = length(bubble * vec2f(1.39, 1.0));
+        leaf *= 0.42 + 0.58 * smoothstep(0.049, 0.076, bead);
+        leaf += vec3f(0.47, 0.69, 0.58) * bell(167.0 * (bead - 0.051));
+        leaf += vec3f(1.79 * bell(76.0 * length(bubble - vec2f(-0.015, 0.023))));
+        var mask: f32 = 1.0 - smoothstep(-0.009, 0.009, blade);
+        col = mix(col, leaf * (0.39 + 0.71 * z), mask);
+        col += neon(blade, 0.004, -0.067) * (0.073 + 0.26 * back);
     }
-    var h: f32 = 2.5 * cos(q.x * 3.0) - q.y * 4.0;
-    var s: f32 = q.x * 2.1 - q.y + sin(t);
-    // Reconstruct a relief normal from the warped film and light it in screen space.
-    var slope: vec2f = vec2f(dpdx(h), dpdy(h)) * (resolution.y * zoom * 0.08);
-    var n: vec3f = normalize(vec3f(slope.x, abs(slope.y), 1.0));
-    var spec: f32 = ridge(dot(n, normalize(vec3f(0.42 * sin(t), 0.84, 0.52))));
-    var edge: f32 = 1.0 - n.z;
-    var luster: f32 = pulse(3.0 * h + t) * (0.15 + 0.8 * edge);
-    var ink: f32 = 0.5 + 0.5 * cos(1.13 * s + t);
-    var shift: f32 = 0.074 * sin(0.67 * h + 0.42 * cos(s));
-    col = pigment(shift) * (0.18 + 1.22 * luster + 0.66 * spec) * ink;
-    col += pigment(0.086 - 0.53 * shift) * (0.093 + 1.64 * spec * spec + 0.54 * edge) * (1.0 - ink);
-    col += vec3f(0.43 * spec * spec * spec);
-    var groove: f32 = cell(h * 0.79 + 0.17 * sin(t));
-    col += neon(groove, 0.013 + 0.024 * treble, 0.086 + shift) * (0.113 + 0.55 * ridge(sin(s - t)));
-    var blade: f32 = length(leaf * vec2f(0.65, 1.23)) + 0.081 * abs(leaf.y) - 0.97;
-    var rib: f32 = cell(3.22 * (leaf.x - 0.81 * abs(leaf.y)) + 0.072 * sin(4.0 * s + t));
-    col += 0.59 * neon(rib, 0.027, -0.047);
-    col += neon(leaf.y, 0.017, -0.112) * 0.93;
-    col *= 0.069 + 0.93 * (1.0 - smoothstep(-0.021, 0.02, blade));
-    col += (0.47 + treble) * neon(blade, 0.009, -0.02);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Flecks in the foreground drift at a different speed from the surface.
+    for (var j: i32 = 0; j < 3; j++) {
+        var depth: f32 = 1.0 + f32(j);
+        var stream: vec2f = p + 0.19 * vec2f(cos(t + depth), sin(2.0 * t - depth));
+        var grid: vec2f = stream * (3.17 * depth);
+        var tile: vec3f = vec3f(floor(grid), depth);
+        var seed: vec3f = fract(tile * vec3f(0.28, 0.51, 0.63) + vec3f(0.28, 0.59, 0.13));
+        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3f(3.43, 5.91, 11.7)));
+        var fleck: vec2f = fract(grid) - vec2f(0.21) - 0.58 * seed.xy;
+        var size: f32 = 0.017 + 0.026 * seed.z;
+        var blur: f32 = 0.43 * length(fwidth(grid)) + 0.026 / depth;
+        var distanceToFleck: f32 = length(fleck * vec2f(0.88, 1.04)) / (size + blur);
+        var dust: f32 = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
+        dust += 0.24 * bell(0.8 * distanceToFleck);
+        var twinkle: f32 = 0.18 + 0.82 * ridge(cos(3.0 * t + 17.0 * seed.x));
+        col += (pigment(-0.15) + vec3f(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 1.31;
+    }
+    col *= 0.37 + 0.72 * bell(0.58 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

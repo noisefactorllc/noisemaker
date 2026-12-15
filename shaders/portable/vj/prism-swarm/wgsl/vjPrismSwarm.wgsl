@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 @group(0) @binding(10) var inputSampler: sampler;
 @group(0) @binding(11) var inputTex: texture_2d<f32>;
@@ -52,13 +51,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var v: vec2f = rot(p, 0.179 * sin(t));
-    var grid: vec2f = vec2f(v.x + v.y * 0.57735, v.y * 1.1547) * 2.35;
+    var v: vec2f = rot(p, 0.42 * sin(2.0 * t));
+    var grid: vec2f = vec2f(v.x + v.y * 0.57735, v.y * 1.1547) * (2.04 + 0.52 * cos(t));
     var pane: vec2f = fract(grid) - vec2f(0.5);
     var side: f32 = sign(pane.x + pane.y);
-    var wave: f32 = sin(dot(floor(grid), vec2f(1.37, 2.71)) - t);
-    var q: vec2f = p + (0.081 + 0.44 * bass) * rot(pane, t + side * mid * 1.4);
-    q += side * vec2f(0.078, 0.044) * wave;
+    var wave: f32 = sin(dot(floor(grid), vec2f(1.37, 2.71)) - 3.0 * t);
+    var q: vec2f = p + (0.23 + 0.42 * bass) * rot(pane, t + side * mid * 1.4);
+    q += side * vec2f(0.18, 0.117) * wave;
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -72,11 +71,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(tint) * ink * (0.079 + 0.16 * treble);
     col *= 0.84 + 0.21 * side + 0.14 * wave;
     col += pigment(0.12 * side) * 0.126 * ridge(cos(8.0 * pane.x - t)) * pulse(wave * 3.0);
-    col += neon(boundary, 0.018 + 0.019 * treble, 0.083 * side + 0.063 * wave) * (0.172 + 0.82 * luma);
+    col += neon(boundary, 0.018 + 0.019 * treble, 0.175 * side + 0.15 * wave) * (0.172 + 0.82 * luma);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha) * sampleColor.a;
+    // A second virtual facet is visible through the bevel.
+    var faceUV: vec2f = sourceUV + vec2f(wave, -side) * ratio * 0.083;
+    var face: vec4f = textureSample(inputTex, inputSampler, vec2f(1.0) - abs(fract(faceUV * 0.5) * 2.0 - vec2f(1.0)));
+    var bevel: f32 = bell(17.0 * (boundary - 0.093));
+    var vis: f32 = min(1.0, face.a / max(sampleColor.a, 0.000001));
+    col = mix(col, face.rgb * (1.92 / max(face.a, 0.000001)), bevel * 0.51 * vis);
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);
 }

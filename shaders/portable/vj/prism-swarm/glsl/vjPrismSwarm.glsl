@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 uniform sampler2D inputTex;
 out vec4 fragColor;
 
@@ -53,13 +52,13 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    vec2 v = rot(p, 0.179 * sin(t));
-    vec2 grid = vec2(v.x + v.y * 0.57735, v.y * 1.1547) * 2.35;
+    vec2 v = rot(p, 0.42 * sin(2.0 * t));
+    vec2 grid = vec2(v.x + v.y * 0.57735, v.y * 1.1547) * (2.04 + 0.52 * cos(t));
     vec2 pane = fract(grid) - vec2(0.5);
     float side = sign(pane.x + pane.y);
-    float wave = sin(dot(floor(grid), vec2(1.37, 2.71)) - t);
-    vec2 q = p + (0.081 + 0.44 * bass) * rot(pane, t + side * mid * 1.4);
-    q += side * vec2(0.078, 0.044) * wave;
+    float wave = sin(dot(floor(grid), vec2(1.37, 2.71)) - 3.0 * t);
+    vec2 q = p + (0.23 + 0.42 * bass) * rot(pane, t + side * mid * 1.4);
+    q += side * vec2(0.18, 0.117) * wave;
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -73,11 +72,15 @@ void main() {
     col += pigment(tint) * ink * (0.079 + 0.16 * treble);
     col *= 0.84 + 0.21 * side + 0.14 * wave;
     col += pigment(0.12 * side) * 0.126 * ridge(cos(8.0 * pane.x - t)) * pulse(wave * 3.0);
-    col += neon(boundary, 0.018 + 0.019 * treble, 0.083 * side + 0.063 * wave) * (0.172 + 0.82 * luma);
+    col += neon(boundary, 0.018 + 0.019 * treble, 0.175 * side + 0.15 * wave) * (0.172 + 0.82 * luma);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha) * sampleColor.a;
+    // A second virtual facet is visible through the bevel.
+    vec2 faceUV = sourceUV + vec2(wave, -side) * ratio * 0.083;
+    vec4 face = texture(inputTex, vec2(1.0) - abs(fract(faceUV * 0.5) * 2.0 - vec2(1.0)));
+    float bevel = bell(17.0 * (boundary - 0.093));
+    float vis = min(1.0, face.a / max(sampleColor.a, 0.000001));
+    col = mix(col, face.rgb * (1.92 / max(face.a, 0.000001)), bevel * 0.51 * vis);
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

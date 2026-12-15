@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -70,51 +69,125 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact float range.
+float grit(vec2 p) {
+    vec2 base = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (vec2(3.0) - 2.0 * f);
+    vec4 u = vec4(base.x) + vec4(0.0, 1.0, 0.0, 1.0);
+    vec4 v = vec4(base.y) + vec4(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    vec4 z = (u + vec4(57.0)) * (v + vec4(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+float relief(vec2 p) {
+    vec2 q = vec2(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    // Work on one half of the figure. Tie both wings to the same root.
-    vec2 q = vec2(abs(p.x), p.y + 0.05 * cos(t));
-    float breath = sin(t) * 0.07 + 0.17 * bass;
-    float beat = cos(t) * 0.19 + 0.33 * mid;
-    vec2 v = vec2(q.x - 0.37 - q.y * 0.29, q.y + 0.08);
-    v.x -= 0.32 * q.y * q.y;
-    float shell = max(abs(v.x) + 0.38 * abs(v.y) - 0.44 - 0.51 * breath, abs(v.y) - 0.581 - beat * 0.128);
-    float a = angleOf(v);
-    float r = length(v);
-    float texturePhase = 4.0 * a - 6.0 * r + 0.9 * sin(6.0 * a + t);
-    float lace = cell(3.0 * r + 0.36 * cos(texturePhase) + 0.21 * sin(t));
-    float lit = pulse(9.0 * a + t + 3.0 * r);
-    vec3 skin = pigment(0.09 * cos(texturePhase)) * (0.15 + 0.33 * lit);
-    skin += neon(lace, 0.028 + treble * 0.041, 0.17 + 0.16 * lit) * (0.26 + 0.53 * lit);
-    col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
-    col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
-    float inside = 1.0 - smoothstep(-0.033, 0.0, shell);
-    vec2 horn = q - vec2(0.855, 0.992);
-    float reach = smoothstep(0.17, 0.997, q.y);
-    float hook = length(horn * vec2(1.16, 1.0)) - 0.63 - 0.093 * beat;
-    float width = 0.021 + 0.093 * (1.0 - reach);
-    float hornEdge = max(abs(hook) - width, max(0.27 - q.x + 0.23 * q.y, q.y - 0.894 + 0.56 * abs(hook) + 0.184 * (1.0 - smoothstep(0.41, 0.75, q.x))));
-    col *= 1.0 - 0.89 * smoothstep(0.41, 0.68, q.y) * (1.0 - smoothstep(-0.01, 0.0, hornEdge));
-    col += enamel(hornEdge, 0.019, 0.34, 8.0 * q.x + t);
-    col += pigment(0.083) * (0.22 + 0.56 * pulse(47.0 * angleOf(horn) + t)) * (1.0 - smoothstep(-0.016, 0.0, hornEdge));
-    float cheek = segment(v, vec2(-0.17, -0.37), vec2(0.26, 0.16));
-    col += (neon(cheek, 0.017, 0.13) + pigment(0.29) * bell(v.x * 7.0)) * inside;
-    col += enamel(segment(q, vec2(0.0, 0.073), vec2(0.0, -0.48)) - 0.053, 0.029, 0.19, t + q.y);
-    vec2 lens = rot(v, -0.38) * vec2(0.79, 1.26) - vec2(0.071 * cos(t + beat), 0.08);
-    float iris = length(lens) * 0.87;
-    float spoke = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));
-    float pupil = 0.033 + 0.029 * bass;
-    col *= smoothstep(0.095, 0.122, iris);
-    col += neon(iris - 0.112, 0.007, 0.42) + neon(iris - pupil, 0.004 + 0.004 * treble, 0.21);
-    col += pigment(0.37) * (0.21 + 1.1 * spoke) * smoothstep(pupil, pupil + 0.006, iris) * (1.0 - smoothstep(0.086, 0.1, iris));
-    col += vec3(0.91, 0.93, 0.98) * bell(99.0 * length(lens - vec2(0.016, 0.033)));
+    // Hot gilded smoke inside a field of broken, counterturning temple rings.
+    float sun = length(p);
+    float theta = angleOf(p);
+    float sigil = cell(sun * 4.2 - 2.0 * t / TAU + 0.14 * sin(9.0 * theta + t));
+    float occult = ridge(sin(12.0 * theta + 5.0 * t + 3.0 * sin(3.0 * theta - t)));
+    col = (pigment(0.54) * (0.3 + 0.61 * occult) * bell(3.0 * (sun - 0.81)) + pigment(0.68) * (0.08 + 0.88 * occult) * bell(25.0 * sigil));
+    // The far vault refracts the central light through successive layers of vapour.
+    float radial = length(p);
+    float bearing = angleOf(p);
+    float spiralFlow = 0.43 * radial + t + 0.238 * sin(3.0 * bearing - 2.0 * t);
+    vec2 sootUV = 3.7 * (cos(spiralFlow) * p + sin(spiralFlow) * vec2(-p.y, p.x));
+    float soot = relief(sootUV);
+    float patina = relief(4.86 * sootUV + vec2(1.29 * soot));
+    float fume = bell(13.5 * (soot + 0.26 * patina - 0.71));
+    float beam = ridge(cos(7.0 * bearing - 3.0 * t + 2.3 * soot + 0.71 * patina));
+    vec3 bronze = mix(pigment(0.583), vec3(1.0, 0.95, 0.66), 0.18);
+    vec3 indigo = mix(pigment(0.129), vec3(0.86, 0.91, 1.0), 0.083);
+    float descent = bell(1.79 * (radial - 1.123));
+    vec3 vault = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
+    vault += bronze * (0.17 * fume + 0.21 * beam) * (soot + patina * 0.39);
+    col = (0.74 + 0.61 * patina) * col + vault * descent;
+    // Fluted basalt pillars and hammered gold across the receding halls.
+    for (int wall = 0; wall < 3; wall++) {
+        float plane = float(wall);
+        float run = 0.91 + plane * 0.33 + 0.089 * sin(t + plane);
+        float faceX = abs(p.x + 0.127 * cos(t + plane)) - run;
+        float slopeX = faceX - (0.09) * p.y * p.y;
+        float halfWidth = 0.083 + 0.036 * plane;
+        float surface = slopeX / halfWidth;
+        float level = p.y * (1.91 - plane * 0.239) + 0.622 * plane + 0.037 * cos(2.0 * t + plane);
+        float carving = relief(vec2(surface * 2.47, 16.09 * level));
+        float cut = abs(cell(level)) + 0.066 * abs(surface);
+        float escarpment = abs(surface) - 0.81 - 0.271 * bell(6.9 * cut) + 0.089 * carving;
+        float flute = ridge(cos(13.04 * surface + 0.547 * carving));
+        float low = 1.0 / (1.0 + 2.6 * plane);
+        vec3 stone = indigo * (0.053 + low * 0.13 + flute * 0.15) * (0.38 + carving);
+        stone += bronze * (0.26 + beam + 0.51 * low) * (0.35 * bell(13.7 * (surface + 0.77)) + 0.81 * bell(57.0 * (cut - 0.161))) * carving;
+        float crack = bell(26.1 * (carving - 0.69)) * (0.34 + 0.61 * flute);
+        stone += bronze * crack * (0.271 + 1.16 * beam) * bell(3.21 * surface);
+        col = mix(col, stone, (1.0 - smoothstep(-0.031, 0.047, escarpment)));
+    }
+    vec2 face = rot(p - vec2(0.103 * sin(2.0 * t), 0.062 * sin(3.0 * t)), 0.09 * sin(2.0 * t + 2.0));
+    face += vec2(0.137 * sin(2.0 * t) * face.y, 0.0);
+    vec2 q = vec2(abs(face.x), face.y);
+    float beat = 0.19 * cos(4.0 * t) + 0.29 * bass;
+    float hinge = 0.123 * sin(4.0 * t) + 0.103 * bass;
+    vec2 horn = rot(q - vec2(0.49, 0.35), -hinge) - vec2(0.38, 0.534);
+    float hook = length(horn * vec2(1.07, 1.0)) - 0.59;
+    float reach = smoothstep(-0.41, 0.55, horn.x);
+    float spread = 0.021 + 0.121 * (1.0 - reach);
+    float hornEdge = max(abs(hook) - spread, max(-0.409 - horn.x, horn.y + 0.113 + 0.44 * abs(hook)));
+    float rings = 39.0 * angleOf(horn) - 5.0 * t;
+    col *= smoothstep(-0.023, 0.0, hornEdge);
+    col += enamel(hornEdge, 0.009, 0.55, 11.0 * q.x - 4.0 * t);
+    col += pigment(0.56 + 0.043 * cos(rings)) * (0.18 + 0.97 * pulse(rings)) * (1.0 - smoothstep(-0.016, 0.0, hornEdge));
+    vec2 v = vec2(q.x - 0.37 - q.y * 0.25 - 0.32 * q.y * q.y, q.y + 0.09);
+    float shell = max(abs(v.x) + 0.39 * abs(v.y) - 0.444 - 0.09 * beat, abs(v.y) - 0.574 - beat * 0.14);
+    float inside = 1.0 - smoothstep(-0.021, 0.0, shell);
+    float cut = abs(v.x + 0.21 * sin(3.0 * v.y)) - 0.65 * abs(v.y);
+    float spec = ridge(cos(7.0 * cut + 4.0 * v.y - 3.0 * t));
+    vec3 lacquer = pigment(0.154 + 0.1 * sin(10.0 * cut + 2.0 * t)) * (0.12 + 0.75 * spec);
+    lacquer += pigment(0.59) * bell(18.0 * cell(cut * 4.6 + 0.18 * sin(7.0 * q.y - t))) * (0.12 + 0.62 * treble);
+    vec2 maskUV = v * vec2(0.76, 1.21);
+    float hammered = relief(maskUV * 26.73);
+    float cheek = q.x - 0.361 - 0.46 * v.y - 0.19 * sin(5.1 * v.y);
+    float inset = length(vec2(cheek, 0.75 * (v.y + 0.163))) + 0.06 * hammered;
+    float wire = cell(7.81 * inset + 0.215 * cos(16.0 * v.y - 2.0 * t));
+    lacquer *= 0.53 + hammered;
+    lacquer += bronze * (0.174 + 0.64 * spec) * bell(12.0 * wire);
+    lacquer += pigment(0.486) * (0.17 + 0.78 * hammered * hammered) * bell(23.0 * (inset - 0.211));
+    lacquer += bronze * smoothstep(0.53, 0.89, hammered) * bell(18.3 * (shell + 0.11));
+    col = mix(col, lacquer, inside);
+    col += enamel(shell, 0.021, 0.58, t + 9.0 * v.x);
+    col += enamel(segment(q, vec2(0.0, 0.185), vec2(0.0, -0.48)) - 0.052, 0.029, 0.59, 4.0 * t + 6.0 * q.y);
+    float featherY = -q.y - 0.393 - 0.036 * sin(4.0 * t + q.x * 8.3);
+    float featherX = q.x + 0.093 * featherY * sin(3.0 * t);
+    float tusk = max(abs(cell(featherX * 11.0)) - 0.398 + 1.06 * featherY, max(-featherY, featherY - 0.36 + 0.31 * featherX));
+    float frill = smoothstep(0.056, 0.129, featherX) * (1.0 - smoothstep(0.351, 0.47, featherX));
+    col += bronze * frill * (0.27 + ridge(cos(37.0 * featherY - 4.0 * t))) * (1.0 - smoothstep(0.0, 0.05, tusk));
+    float gem = length(vec2(q.x * 1.27, q.y - 0.347));
+    col *= smoothstep(0.052, 0.098, gem);
+    col += enamel(gem - 0.087, 0.016, 0.587, t + q.y * 12.0) + pigment(0.482) * 1.44 * bell(26.1 * gem);
+    float blink = 1.0 - 0.963 * ridge(ridge(cos(3.0 * t - 2.13)));
+    vec2 lens = rot(v, -0.41) - vec2(0.0, 0.112);
+    float opening = abs(lens.y) + 2.85 * lens.x * lens.x - 0.116 * blink;
+    lens -= vec2(sign(face.x) * (0.057 + 0.056 * mid) * sin(2.0 * t + 0.67 * sin(5.0 * t) + mid), 0.0);
+    float iris = length(lens);
+    float spokes = ridge(cos(32.0 * angleOf(lens) + 17.0 * iris - 3.0 * t));
+    float pupil = length(lens * vec2(1.66, 0.74)) - 0.049 - 0.022 * bass;
+    vec3 gaze = pigment(0.49) * (0.34 + 2.1 * spokes) * bell(13.0 * iris) * smoothstep(-0.003, 0.003, pupil);
+    gaze += neon(iris - 0.106, 0.008, 0.09) + vec3(4.0 * bell(84.0 * length(lens - vec2(0.026, 0.047))));
+    col = mix(col, gaze, 1.0 - smoothstep(-0.011, 0.002, opening));
+    col += neon(opening, 0.009, 0.42);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

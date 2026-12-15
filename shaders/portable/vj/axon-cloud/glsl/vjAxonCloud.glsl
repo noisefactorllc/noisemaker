@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -55,40 +54,68 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 q = vec2(abs(p.x), p.y) * 0.89;
-    float amp = 0.105 * (0.63 + bass * 0.92);
-    for (int i = 0; i < 4; i++) {
-        float k = float(i) + 1.0;
-        float clock = t + 0.4 * k + 0.79 * mid;
-        q = abs(q) - vec2(0.51, 0.62);
-        q = rot(q, 0.32 + 0.14 * sin(clock)) * 1.24;
-        q += amp * cos(q.yx * k + vec2(clock));
-        amp *= 0.68;
+    // Separate paired ganglia from the fine fibres behind them.
+    vec2 eye = rot(p, 0.156 * sin(2.0 * t) + 0.114 * mid);
+    float cloud = sin(3.7 * eye.x + t) + cos(4.0 * eye.y - 2.0 * t) + 0.56 * sin(6.6 * eye.y + 3.2 * eye.x);
+    col = pigment(0.145) * (0.072 + 0.126 * pulse(cloud * 2.0 + t));
+    col += pigment(-0.054) * (0.18 + 0.136 * sin(cloud)) * bell(1.63 * length(eye));
+    for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        float z = 0.5 * k;
+        float bend = 2.0 * t + 2.3 * k;
+        vec2 shift = vec2(0.123 * cos(bend), 0.143 * sin(bend));
+        vec2 q = rot(eye - shift, 0.44 * sin(bend) + 0.16 * mid) * (1.53 - 0.59 * z);
+        float span = 0.61 + 0.162 * sin(3.0 * t + k) + 0.17 * bass;
+        float x = length(vec2(q.x, 0.012)) - span;
+        float arch = 0.22 * sin(2.57 * q.x + bend) + 0.142 * cos(4.62 * q.x - 3.0 * t + k);
+        float y = q.y - arch;
+        float node = length(vec2(x, y));
+        float voltage = ridge(cos(5.8 * q.x - 6.0 * t - 1.47 * k));
+        float axis = y + 0.058 * sin(12.0 * x + 3.0 * t);
+        float tip = 0.33 + 0.156 * bass;
+        float fork = length(vec2(axis, 0.017)) - tip * x - 0.066 * sin(7.6 * x - bend);
+        float dendrite = length(vec2(fork, 0.013)) - max(0.0, 0.279 * (x - 0.126));
+        float twig = abs(dendrite) - 0.111 * abs(x - 0.29) * (1.0 + 0.52 * cos(12.0 * y + 2.0 * t));
+        float branch = mix(abs(axis), min(abs(dendrite), abs(fork)), smoothstep(-0.11, 0.084, x));
+        float thickness = 0.006 + 0.006 * z + 0.008 * voltage;
+        float extension = smoothstep(-0.04, 0.35, x);
+        vec3 light = pigment(0.161 - 0.24 * z) * (0.16 + 0.62 * voltage) * bell(9.3 * branch);
+        light += neon(branch, thickness, 0.088 - 0.144 * z) * (0.43 + 0.46 * voltage);
+        light += neon(twig, 0.0036, 0.266) * (0.23 + 0.77 * treble) * extension;
+        float sheath = bell(cell(6.3 * x + 0.47 * axis - 3.0 * t / TAU) * 13.0);
+        light += pigment(0.047) * sheath * bell(97.0 * (branch - 0.026)) * (0.47 + 0.71 * treble);
+        float charge = ridge(cos(19.2 * x - 7.0 * t + 1.25 * k));
+        light += (vec3(0.46) + pigment(-0.394)) * charge * bell(33.0 * branch) * 1.63;
+        float pulseRadius = 0.104 + 0.037 * voltage;
+        float radial = node / pulseRadius;
+        float core = bell(2.3 * radial);
+        float membrane = radial - 1.0 + 0.124 * cos(26.0 * x - 2.0 * t);
+        light *= smoothstep(0.37, 1.18, radial);
+        light += pigment(-0.076) * (0.93 + voltage) * bell(radial);
+        light += neon(membrane, 0.046, 0.213) * (0.41 + 0.54 * voltage);
+        light += (pigment(-0.417) + vec3(0.87)) * core * (1.49 + voltage);
+        col *= 1.0 - z * 0.79 * bell(0.86 * radial);
+        col += light * (0.197 + 0.657 * z);
     }
-    float h = 3.7 * (q.y + 0.6 * q.x);
-    float s = q.x * 5.0 + sin(t);
-    // Reconstruct a relief normal from the warped film and light it in screen space.
-    vec2 slope = vec2(dFdx(h), dFdy(h)) * (resolution.y * zoom * 0.08);
-    vec3 n = normalize(vec3(slope.x, abs(slope.y), 1.0));
-    float spec = ridge(dot(n, normalize(vec3(0.42 * sin(t), 0.84, 0.52))));
-    float edge = 1.0 - n.z;
-    float luster = pulse(3.0 * h + t) * (0.15 + 0.8 * edge);
-    float ink = 0.5 + 0.5 * cos(1.13 * s + t);
-    float shift = 0.083 * sin(0.67 * h + 0.42 * cos(s));
-    col = pigment(shift) * (0.18 + 1.22 * luster + 0.66 * spec) * ink;
-    col += pigment(0.173 - 0.53 * shift) * (0.093 + 1.64 * spec * spec + 0.54 * edge) * (1.0 - ink);
-    col += vec3(0.43 * spec * spec * spec);
-    float groove = cell(h * 0.79 + 0.17 * sin(t));
-    col += neon(groove, 0.013 + 0.024 * treble, 0.173 + shift) * (0.113 + 0.55 * ridge(sin(s - t)));
-    float thread = h - 0.23 * cos(s);
-    float node = length(vec2(thread, q.x - 0.41 * sin(t)));
-    col *= 0.27 + 0.42 * bell(3.2 * thread);
-    col += (0.49 + 0.57 * treble) * neon(thread, 0.043, 0.0);
-    col += (0.91 + 1.63 * treble) * neon(node, 0.049, 0.41);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Flecks in the foreground drift at a different speed from the surface.
+    for (int j = 0; j < 3; j++) {
+        float depth = 1.0 + float(j);
+        vec2 stream = eye + vec2(0.22 * cos(t + depth), 0.15 * sin(2.0 * t + depth));
+        vec2 grid = stream * (3.17 * depth);
+        vec3 tile = vec3(floor(grid), depth);
+        vec3 seed = fract(tile * vec3(0.28, 0.51, 0.63) + vec3(0.28, 0.59, 0.13));
+        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3(3.43, 5.91, 11.7)));
+        vec2 fleck = fract(grid) - vec2(0.21) - 0.58 * seed.xy;
+        float size = 0.017 + 0.026 * seed.z;
+        float blur = 0.43 * length(fwidth(grid)) + 0.026 / depth;
+        float distanceToFleck = length(fleck) / (size + blur);
+        float dust = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
+        float twinkle = 0.18 + 0.82 * ridge(cos(3.0 * t + 17.0 * seed.x));
+        col += (pigment(-0.054) + vec3(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * (0.76 + 1.32 * pulse(5.1 * eye.x - 4.0 * t));
+    }
+    col *= 0.37 + 0.72 * bell(0.58 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

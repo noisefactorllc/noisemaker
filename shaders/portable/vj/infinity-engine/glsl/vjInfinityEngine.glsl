@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -52,36 +51,74 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+float seedAt(vec2 id) {
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+// Recessed wall panels, grilles, and travelling lights at successive depths.
+vec3 gallery(vec2 uv, float t, float tint, float corners) {
+    vec2 ray = rot(uv, 0.19 * sin(t));
+    float a = atan(ray.y, ray.x + 0.000001);
+    float sector = TAU / corners;
+    float local = fract(a / sector + 0.5) - 0.5;
+    float span = max(0.045, length(ray) * cos(sector * local));
+    float travel = 2.6 / span + 0.77 * sin(t);
+    vec2 panel = vec2((local + floor(a / sector + 0.5)) * 5.0, travel);
+    vec2 id = floor(panel);
+    id.x = fract(id.x / (5.0 * corners)) * (5.0 * corners);
+    float depth = seedAt(floor(id + vec2(0.1)));
+    vec2 seam = abs(fract(panel) - vec2(0.5));
+    float gap = max(seam.x, seam.y);
+    float light = ridge(cos(2.0 * travel - 5.0 * t));
+    float gate = smoothstep(0.24, 0.84, span);
+    float groove = bell(71.0 * (gap - 0.435));
+    float slit = bell(131.0 * (seam.x - 0.33)) * step(0.68, depth);
+    vec3 plate = pigment(tint + 0.27 * depth) * (0.046 + 0.28 * depth * depth) * (1.0 - smoothstep(0.43, 0.5, gap));
+    plate += pigment(tint + 0.39) * (0.054 + 0.42 * light) * groove;
+    plate += (pigment(tint + 0.17) + vec3(0.31)) * (0.21 + 1.84 * light) * slit;
+    return plate * gate;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 windowUV = p;
+
+    // The two foci trade the camera as the lemniscate pinches in two.
+    p -= vec2(0.68 * sin(t), 0.34 * sin(2.0 * t));
+    p = rot(p, 0.21 * cos(3.0 * t));
+    p *= 0.82 + 0.16 * sin(2.0 * t);
 
     // Recycle one layer at a time. Both ends of its orbit fade to zero.
     for (int i = 0; i < 6; i++) {
-        float z = (5.0 - float(i) + fract(-1.0 * t / TAU)) / 6.0;
+        float z = (5.0 - float(i) + fract(-7.0 * t / TAU)) / 6.0;
         float gate = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
         float u = TAU * z;
         vec2 q = p * exp(4.3 * z - 1.7);
-        q = rot(q, 0.45 * sin(t - u) + 0.34 * mid * sin(2.0 * u));
+        q = rot(q, 0.89 * sin(2.0 * t - u) + 0.34 * mid * sin(2.0 * u));
         q.y *= 1.42;
-        float d = length(vec2(q.x * q.x - q.y * q.y - 0.57, 2.0 * q.x * q.y)) - 0.648 - 0.052 * cos(u + t);
+        float d = length(vec2(q.x * q.x - q.y * q.y - 0.56 - 0.22 * sin(u + 3.0 * t), 2.0 * q.x * q.y)) - 0.648 - 0.052 * cos(u + t);
         d /= max(0.64, 2.0 * length(q));
-        float light = 4.0 * q.x + 3.0 * q.y + 2.0 * u;
-        vec3 glass = enamel(d, 0.024 + 0.021 * bass, 0.21 * z + 0.035 * sin(light), light);
+        float light = 4.0 * q.x + 3.0 * q.y + 2.0 * u - 4.0 * t;
+        vec3 glass = enamel(d, 0.041 + 0.039 * bass, 0.52 * z + 0.083 * sin(light), light);
         float chase = ridge(cos(light - 2.0 * t));
-        glass += (0.12 + 0.57 * chase) * neon(abs(d) - 0.082, 0.006 + 0.008 * treble, 0.27 - 0.12 * z);
+        glass += (0.12 + 0.57 * chase) * neon(abs(d) - 0.082, 0.006 + 0.008 * treble, -0.03 - 0.13 * z);
         float returnPath = d + 0.098 + 0.024 * sin(5.0 * q.x - light);
-        glass += (0.2 + 1.4 * ridge(cos(9.0 * q.x - 3.0 * t + q.y * 5.0))) * neon(returnPath, 0.011, 0.26 + 0.14 * smoothstep(-0.19, 0.19, q.y));
-        glass += pigment(0.22 + 0.12 * sin(q.x)) * 0.32 * bell(d * 15.0);
+        glass += (0.2 + 1.4 * ridge(cos(12.0 * q.x - 8.0 * t + q.y * 5.0))) * neon(returnPath, 0.011, 0.26 + 0.14 * smoothstep(-0.19, 0.19, q.y));
+        glass += pigment(0.22 + 0.12 * sin(q.x)) * 0.65 * bell(d * 13.0);
         float housing = 1.0 - smoothstep(0.095, 0.13, abs(d));
         col *= 1.0 - 0.94 * housing * gate;
         col += gate * (1.18 - 1.04 * z) * glass;
     }
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
+    col += gallery(rot(windowUV, 0.35), t, 0.49, 5.0) * transmission;
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

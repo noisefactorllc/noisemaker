@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -55,36 +54,74 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 q = p * 1.65 + vec2(0.54 * mid * sin(t), 0.0);
-    float amp = 0.19 * (0.63 + bass * 0.92);
-    for (int i = 0; i < 5; i++) {
-        float k = float(i) + 1.0;
-        float clock = t + 0.4 * k + 0.79 * mid;
-        q += amp * sin(q.yx * (1.5 * k) + vec2(clock, -clock));
-        amp *= 0.68;
-    }
-    float h = 2.3 * length(q) - 2.2 + 0.54 * smoothstep(0.0, 0.81, length(q)) * cos(5.0 * angleOf(q) + t);
-    float s = q.x + q.y + sin(h);
-    // Reconstruct a relief normal from the warped film and light it in screen space.
-    vec2 slope = vec2(dFdx(h), dFdy(h)) * (resolution.y * zoom * 0.08);
-    vec3 n = normalize(vec3(slope.x, abs(slope.y), 1.0));
-    float spec = ridge(dot(n, normalize(vec3(0.42 * sin(t), 0.84, 0.52))));
-    float edge = 1.0 - n.z;
-    float luster = pulse(3.0 * h + t) * (0.15 + 0.8 * edge);
-    float ink = 0.5 + 0.5 * cos(1.13 * s + t);
-    float shift = 0.115 * sin(0.67 * h + 0.42 * cos(s));
-    col = pigment(shift) * (0.18 + 1.22 * luster + 0.66 * spec) * ink;
-    col += pigment(0.16 - 0.53 * shift) * (0.093 + 1.64 * spec * spec + 0.54 * edge) * (1.0 - ink);
-    col += vec3(0.43 * spec * spec * spec);
-    float groove = cell(h * 0.79 + 0.17 * sin(t));
-    col += neon(groove, 0.013 + 0.024 * treble, 0.16 + shift) * (0.113 + 0.55 * ridge(sin(s - t)));
-    float nacre = pulse(9.0 * h + 0.6 * cos(4.0 * s));
-    col += vec3(0.72, 0.84, 0.96) * (0.091 + luster * 0.49 + 0.19 * ridge(nacre));
-    col += neon(cell(0.61 * h), 0.019, 0.28) * (0.35 + 0.49 * treble);
+    // The shell rocks under the water while the pearl rolls in its bowl.
+    vec2 turn = vec2(0.211 * sin(2.0 * t), 0.105 * sin(3.0 * t));
+    vec2 eye = p - turn;
+    float roll = 0.21 * cos(2.0 * t);
+    vec2 q = eye * cos(roll) + vec2(-eye.y, eye.x) * sin(roll);
+    q = q * vec2(0.756, 1.09 + 0.106 * sin(3.0 * t)) + vec2(0.0, 0.015);
+    vec2 tide = p + vec2(0.29 * cos(2.0 * t + p.y), 0.145 * sin(4.0 * p.x - 2.0 * t));
+    float water = sin(tide.x * 3.0 - t) + cos(3.7 * tide.y + t) + 0.46 * sin(6.6 * tide.x + tide.y);
+    float shaft = pulse(5.3 * tide.x - 1.92 * tide.y + t + 0.7 * water);
+    col = pigment(-0.154) * (0.056 + 0.18 * shaft + 0.23 * bell(6.9 * water));
+    float a = angleOf(vec2(q.x, 0.78 + q.y));
+    float fan = 22.0 * a + 0.27 * sin(6.0 * q.y + 2.0 * t);
+    float spoke = sin(fan);
+    float r = length(q);
+    float edge = r - 0.936 - 0.042 * spoke + 0.079 * cos(3.0 * a);
+    float bowl = 1.0 - smoothstep(-0.014, 0.003, edge);
+    float h = 3.1 * r - 0.39 * spoke + 0.21 * sin(5.0 * q.x - t) + 0.055 * sin(4.0 * fan);
+    float relief = ridge(cos(2.9 * h + 3.0 * t + 0.51 * water));
+    float ring = cell(4.7 * h + 0.21 * sin(7.0 * a + t));
+    float film = 0.38 + 0.62 * pulse(3.8 * h + 3.0 * t);
+    float glint = bell(8.0 * (spoke - 0.43 + 0.29 * sin(t + 2.0 * r)));
+    vec3 nacre = pigment(0.056 + 0.229 * sin(h + t)) * (0.43 + 0.47 * film);
+    nacre += pigment(-0.251 + 0.14 * cos(4.4 * r - 3.0 * t)) * (0.24 + 0.46 * relief);
+    nacre += vec3(0.94, 0.79, 0.68) * (0.16 + 0.21 * film + 0.38 * glint + 0.31 * relief);
+    nacre *= 0.43 + 0.37 * pulse(fan) + 0.12 * shaft + 0.13 * bass;
+    nacre += neon(ring, 0.026 + 0.014 * bass, 0.32) * (0.097 + 0.28 * relief);
+    nacre += vec3(0.68, 0.88, 0.96) * bell(28.0 * (edge + 0.12)) * (0.22 + treble);
+    col = mix(col, nacre, bowl) + neon(edge, 0.009, 0.304) * (0.22 + 0.24 * film);
+    float sizeGem = 0.318 + 0.036 * bass + 0.025 * cos(3.0 * t);
+    vec2 gem = (eye - vec2((0.227 + 0.143 * mid) * sin(2.0 * t), -0.088 + 0.113 * cos(2.0 * t))) / sizeGem;
+    float d = length(gem);
+    float shadow = length((gem - vec2(0.16, -0.36)) * vec2(0.87, 1.24));
+    col *= 0.23 + 0.77 * smoothstep(0.71, 1.45, shadow);
+    vec3 n = normalize(vec3(gem, sqrt(max(0.0001, 1.0 - d * d))));
+    vec3 light = normalize(vec3(-0.72 + 0.43 * sin(2.0 * t), 0.59, 0.82));
+    vec3 reflected = reflect(vec3(0.0, 0.0, -1.0), n);
+    float shine = ridge(dot(light, reflected));
+    float soft = max(0.0, dot(n, light));
+    float lip = 1.0 - n.z;
+    float tint = 0.18 * sin(6.9 * n.z + 2.21 * n.y - 2.0 * t);
+    vec3 opal = vec3(1.26, 1.11, 0.985) * (0.12 + 0.83 * soft);
+    opal += pigment(-0.012 + tint) * (0.23 + 0.61 * lip);
+    opal += pigment(0.34) * bell(13.0 * (reflected.y + 0.47)) * (0.27 + 0.43 * lip);
+    opal += vec3(0.78, 0.91, 1.0) * (1.44 * shine + 2.27 * shine * shine * shine + 0.24 * lip);
+    float aa = max(0.004, fwidth(d));
+    col = mix(opal, col, smoothstep(1.0 - aa, 1.0 + aa, d));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Flecks in the foreground drift at a different speed from the surface.
+    for (int j = 0; j < 3; j++) {
+        float depth = 1.0 + float(j);
+        vec2 stream = p + vec2(0.08 * sin(2.0 * t + depth), 0.26 * cos(t + depth));
+        vec2 grid = stream * (3.17 * depth);
+        vec3 tile = vec3(floor(grid), depth);
+        vec3 seed = fract(tile * vec3(0.28, 0.51, 0.63) + vec3(0.28, 0.59, 0.13));
+        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3(3.43, 5.91, 11.7)));
+        vec2 fleck = fract(grid) - vec2(0.21) - 0.58 * seed.xy;
+        float size = 0.024 + 0.043 * seed.z;
+        float blur = 0.43 * length(fwidth(grid)) + 0.026 / depth;
+        float distanceToFleck = length(fleck) / (size + blur);
+        float dust = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
+        float hull = bell(6.8 * (distanceToFleck - 0.813));
+        float internalGlint = bell(4.9 * length(fleck / (size + blur) - vec2(-0.31, 0.49)));
+        dust *= 0.22 + 0.64 * hull + 1.28 * internalGlint;
+        float twinkle = 0.29 + 0.71 * ridge(cos(3.0 * t + 17.0 * seed.x));
+        col += (pigment(-0.21) + vec3(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 0.98 * smoothstep(1.0, 1.35, d);
+    }
+    col *= 0.37 + 0.72 * bell(0.58 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

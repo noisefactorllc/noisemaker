@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -49,24 +48,63 @@ vec3 neon(float d, float width, float tint) {
 // Signed profile of a rounded band with a moving reflection and two cut edges.
 vec3 enamel(float d, float width, float tint, float light) {
     float v = d / width;
-    float aa = max(fwidth(v), 0.001);
+    // The signed coordinate flips at a repeat. Its distance to the thread is continuous.
+    float aa = max(fwidth(abs(v)), 0.001);
     float cover = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, abs(v));
     float sheen = ridge(cos(3.6 * v + light)) + 0.22 * ridge(cos(11.0 * v - light));
     vec3 metal = pigment(tint + 0.1 * v) * (0.14 + 0.96 * sheen);
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+float seedAt(vec2 id) {
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+// Recessed wall panels, grilles, and travelling lights at successive depths.
+vec3 gallery(vec2 uv, float t, float tint, float corners) {
+    vec2 ray = rot(uv, 0.19 * sin(t));
+    float a = atan(ray.y, ray.x + 0.000001);
+    float sector = TAU / corners;
+    float local = fract(a / sector + 0.5) - 0.5;
+    float span = max(0.045, length(ray) * cos(sector * local));
+    float travel = 2.6 / span + 0.77 * sin(t);
+    vec2 panel = vec2((local + floor(a / sector + 0.5)) * 5.0, travel);
+    vec2 id = floor(panel);
+    id.x = fract(id.x / (5.0 * corners)) * (5.0 * corners);
+    float depth = seedAt(floor(id + vec2(0.1)));
+    vec2 seam = abs(fract(panel) - vec2(0.5));
+    float gap = max(seam.x, seam.y);
+    float light = ridge(cos(2.0 * travel - 5.0 * t));
+    float gate = smoothstep(0.24, 0.84, span);
+    float groove = bell(71.0 * (gap - 0.435));
+    float slit = bell(131.0 * (seam.x - 0.33)) * step(0.68, depth);
+    vec3 plate = pigment(tint + 0.27 * depth) * (0.046 + 0.28 * depth * depth) * (1.0 - smoothstep(0.43, 0.5, gap));
+    plate += pigment(tint + 0.39) * (0.054 + 0.42 * light) * groove;
+    plate += (pigment(tint + 0.17) + vec3(0.31)) * (0.21 + 1.84 * light) * slit;
+    return plate * gate;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 windowUV = p;
 
-    vec2 q = vec2(p.x + p.y * 0.58, p.x - p.y * 0.58);
+    // Move a whole weave repeat. Both threads retain their over-under order.
+    float roll = 0.27 * cos(2.2 * p.x + 2.0 * t);
+    vec2 loom = vec2(p.x + p.y * 0.58 + roll, p.x - p.y * 0.58 - roll) * 0.82;
+    loom += vec2(2.0, -2.0) * t / TAU;
+
+    vec2 q = loom / 0.82;
     float weight = 1.0;
     for (int i = 0; i < 7; i++) {
         float k = float(i);
         q = abs(fract(q * 0.82 + vec2(0.5)) * 2.0 - vec2(1.0)) - vec2(0.5);
-        q = rot(q, 0.32 * sin(t + mid) + 0.28 * mid);
+        q = rot(q, 0.47 * sin(2.0 * t + mid) + 0.28 * mid);
         float d = abs(q.x) + abs(q.y) - 0.31 - 0.19 * bass;
         float s = q.y - q.x;
         float tint = k * 0.047 + 0.052 * cos(s);
@@ -78,19 +116,19 @@ void main() {
         col += weight * 0.36 * enamel(d, 0.042, tint, s - t);
         weight *= 0.54;
     }
-    vec2 loom = vec2(p.x + p.y * 0.58, p.x - p.y * 0.58) * 0.82;
     float warp = cell(loom.x);
     float weft = cell(loom.y);
-    vec3 gold = enamel(warp, 0.073, 0.01, 6.0 * loom.y - t);
-    vec3 silk = enamel(weft, 0.073, 0.23, 6.0 * loom.x + t);
+    vec3 gold = enamel(warp, 0.097, 0.01, TAU * loom.y - t);
+    vec3 silk = enamel(weft, 0.097, 0.47, TAU * loom.x + t);
     float over = smoothstep(-0.18, 0.18, cos(0.5 * TAU * (loom.x + loom.y)));
-    col *= 0.36;
-    col += gold * mix(smoothstep(0.084, 0.16, abs(weft)), 1.0, over);
-    col += silk * mix(1.0, smoothstep(0.084, 0.16, abs(warp)), over);
+    col *= 0.56;
+    col += gold * mix(smoothstep(0.11, 0.18, abs(weft)), 1.0, over);
+    col += silk * mix(1.0, smoothstep(0.11, 0.18, abs(warp)), over);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    col *= 0.76;
+    float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
+    col += gallery(rot(windowUV, 0.7), t, 0.344, 4.0) * transmission;
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

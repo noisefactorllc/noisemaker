@@ -10,13 +10,12 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
-float angleOf(vec2 v) {
-    return atan(v.y, v.x + 0.000001);
+vec2 rot(vec2 v, float a) {
+    return cos(a) * v + sin(a) * vec2(-v.y, v.x);
 }
 
 float cell(float x) {
@@ -60,51 +59,141 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Smooth lattice field. Integer corner products stay inside exact float range.
+float grit(vec2 p) {
+    vec2 base = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (vec2(3.0) - 2.0 * f);
+    vec4 u = vec4(base.x) + vec4(0.0, 1.0, 0.0, 1.0);
+    vec4 v = vec4(base.y) + vec4(0.0, 0.0, 1.0, 1.0);
+    u -= 251.0 * floor(u / 251.0);
+    v -= 241.0 * floor(v / 241.0);
+    vec4 z = (u + vec4(57.0)) * (v + vec4(83.0)) + u * u + v * v;
+    z -= 257.0 * floor(z / 257.0);
+    z = fract(z * z / 263.0);
+    return mix(mix(z.x, z.y, f.x), mix(z.z, z.w, f.x), f.y);
+}
+
+float relief(vec2 p) {
+    vec2 q = vec2(1.69 * p.x - 1.34 * p.y, 1.34 * p.x + 1.69 * p.y);
+    return 0.56 * grit(p) + 0.29 * grit(q) + 0.15 * grit(5.17 * p);
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    // Work on one half of the figure. Tie both wings to the same root.
-    vec2 q = vec2(abs(p.x), p.y + 0.05 * cos(t));
-    float breath = sin(t) * 0.07 + 0.17 * bass;
-    float beat = cos(t) * 0.19 + 0.33 * mid;
-    vec2 v = q - vec2(0.0, 0.12 + 0.16 * beat);
-    float bellSize = 0.498 + 0.73 * breath;
-    float hem = -v.y - 0.054 * cos(17.0 * v.x + t);
-    float shell = max(length(v * vec2(0.69, 1.0)) - bellSize, hem);
-    float a = angleOf(v);
-    float r = length(v);
-    float texturePhase = 4.0 * a - 6.0 * r + 0.9 * sin(6.0 * a + t);
-    float lace = cell(4.0 * r + 0.36 * cos(texturePhase) + 0.21 * sin(t));
-    float lit = pulse(9.0 * a + t + 3.0 * r);
-    vec3 skin = pigment(0.09 * cos(texturePhase)) * (0.15 + 0.33 * lit);
-    skin += neon(lace, 0.028 + treble * 0.041, 0.17 + 0.16 * lit) * (0.26 + 0.53 * lit);
-    col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
-    col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
-    float inside = 1.0 - smoothstep(-0.033, 0.0, shell);
-    for (int i = 0; i < 6; i++) {
-        float k = float(i) + 0.5;
-        float pin = k * bellSize * 0.222;
-        float down = -v.y - 0.054 * cos(17.0 * pin + t);
-        float tail = v.x - pin - down * 0.19 * sin(v.y * 7.0 + k + t + 2.0 * beat);
-        float tip = 0.76 + 0.217 * cos(t + 2.31 * k);
-        float width = 0.005 + 0.011 * (1.0 - smoothstep(0.0, tip, down));
-        col += neon(tail, width, 0.048 * k) * smoothstep(-0.024, 0.006, down) * (1.0 - smoothstep(0.64 * tip, tip, down));
-        col += neon(v.x - pin * cos(2.4 * v.y), 0.006, 0.11) * inside * 0.58;
-    }
-    vec2 lens = v - vec2(0.237, 0.185);
-    float iris = length(lens) * 1.286;
-    float spoke = ridge(cos(19.0 * angleOf(lens) + 6.0 * iris + t));
-    float pupil = 0.033 + 0.029 * bass;
-    col *= smoothstep(0.095, 0.122, iris);
-    col += neon(iris - 0.112, 0.007, 0.42) + neon(iris - pupil, 0.004 + 0.004 * treble, 0.21);
-    col += pigment(0.37) * (0.21 + 1.1 * spoke) * smoothstep(pupil, pupil + 0.006, iris) * (1.0 - smoothstep(0.086, 0.1, iris));
-    col += vec3(0.91, 0.93, 0.98) * bell(99.0 * length(lens - vec2(0.016, 0.033)));
+    // Refracted light and suspended motes pass behind the silhouette.
+    float veil = p.x + 0.26 * p.y + 0.21 * sin(3.7 * p.y + 2.0 * t);
+    float ray = 8.0 * veil + 1.1 * sin(4.5 * veil - t) - 2.0 * t;
+    float shaft = ridge(cos(ray)) + 0.49 * ridge(cos(13.0 * veil + 1.76 * sin(4.5 * veil - t) - 3.0 * t + 0.6 * sin(17.0 * veil + t)));
+    vec2 dust = p * 5.0 + vec2(0.34 * sin(2.0 * t + p.y), -8.0 * t / TAU);
+    vec2 tile = floor(dust);
+    vec2 grain = fract(vec2(tile.x, fract(tile.y * 0.125) * 8.0) * vec2(0.1977, 0.1643));
+    grain += vec2(dot(grain, grain.yx + vec2(15.19)));
+    float scatter = 18.0 * fract((grain.x + grain.y) * grain.y);
+    vec2 mote = fract(dust) - vec2(0.5) - 0.26 * sin(vec2(scatter, 2.3 * scatter));
+    float sparks = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
+    col = pigment(0.847) * (0.125 + 0.14 * shaft) * bell(1.6 * (p.y - 0.76));
+    col += pigment(0.054) * (0.16 * bell(1.57 * length(p)) + (0.34 + 0.37 * treble) * sparks);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Sun shafts spread from a moving lens on the surface of the water.
+    vec2 driftUV = p + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
+    float depthUV = max(0.15, 1.47 - p.y);
+    float beamUV = (p.x - 0.79 + 0.28 * cos(t)) / depthUV;
+    float mist = relief(3.7 * driftUV + 0.47 * vec2(cos(t), sin(t)));
+    float shaftField = relief(vec2(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
+    float lensLight = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
+    vec2 surface = vec2(4.1 * beamUV + 0.46 * cos(t), 7.24 / depthUV + 0.57 * sin(2.0 * t));
+    float caustics = relief(surface + vec2(mist, shaftField));
+    float laceLight = bell(16.4 * (caustics - 0.528));
+    vec3 sunlight = mix(pigment(0.771), vec3(0.89, 0.95, 1.0), 0.233);
+    col += sunlight * (0.09 + 1.07 * lensLight + 0.4 * mist) * bell(1.23 * depthUV);
+    col += sunlight * (0.26 + 1.42 * lensLight) * laceLight * smoothstep(0.31, 1.16, p.y);
+    col += pigment(0.847) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * p.y);
+
+    // Suspended particles, eroded shelves and backlit coral in receding layers.
+    for (int bankIndex = 0; bankIndex < 3; bankIndex++) {
+        float z = float(bankIndex);
+        float u = p.x + (0.051 + 0.08 * z) * sin(t + z * 0.17);
+        float edge = smoothstep(0.31, 1.89, abs(u + 0.15 * cos(z * 5.0)));
+        float height = relief(vec2((2.65 + z) * u, 37.1 * z + 8.9));
+        float ledge = p.y + 0.23 + z * 0.284 - 1.04 * edge + (0.94 * (0.58 - height));
+        vec2 reefUV = vec2(u * (24.0 - 4.0 * z), p.y * 12.0 + 18.7 * z);
+        float gritLight = relief(reefUV);
+        float outcrop = ledge + 0.157 * (0.51 - gritLight);
+        float haze = (0.37 + lensLight * 0.41) / (1.37 + z * z * 2.8);
+        float ridgeLight = bell(outcrop * 23.0) * (0.14 + gritLight * gritLight);
+        vec3 rocks = pigment(0.847) * (0.19 * gritLight * gritLight + haze);
+        rocks += sunlight * (ridgeLight + 0.46 * haze) * (height + lensLight);
+        float polyps = smoothstep(0.69, 0.83, grit(reefUV * 3.41)) * ridgeLight;
+        rocks += pigment(0.295) * (2.85 + treble) * polyps;
+        col = mix(col, rocks, 1.0 - smoothstep(-0.023, 0.016, outcrop));
+    }
+
+    // A short power stroke and longer recovery travel from the rim down the arms.
+    float stroke = 5.0 * t + 0.48 * sin(5.0 * t);
+    float squeeze = pulse(stroke - 0.43);
+    vec2 pos = vec2(0.48 * sin(t) - 0.094 * cos(3.0 * t), 0.084 + 0.116 * sin(stroke) + 0.081 * cos(2.0 * t));
+    vec2 q = rot(p - pos, -0.26 * cos(t) + 0.123 * sin(3.0 * t));
+    float span = 0.755 - 0.25 * squeeze + 0.115 * bass;
+    float crest = 0.428 + 0.161 * squeeze;
+    float depth = max(0.0, -q.y);
+    float drift = depth * (0.19 + 0.19 * mid) * sin(6.2 * depth - 3.0 * t);
+    float delay = pulse(stroke - 5.0 * depth - 0.43);
+    float reach = 0.755 - 0.25 * delay + 0.115 * bass;
+    float hem = 0.047 * cos(7.8 * q.x / span) + 0.027 * cos(20.0 * q.x / span - 4.0 * t);
+    vec2 axis = vec2(q.x / span, q.y / crest);
+    float r = length(axis);
+    float shell = max(r - 1.0, (hem - q.y) * 1.9);
+    for (int i = 0; i < 11; i++) {
+        float k = float(i) - 5.0;
+        float pin = 0.169 * k * reach;
+        float along = -q.y + hem;
+        float tip = 0.798 + 0.18 * cos(2.4 * k + t) + 0.13 * cos(k + 5.0 * t);
+        float twist = sin(11.0 * depth - 5.0 * t + 2.41 * k) + 0.43 * cos(19.0 * depth - 7.0 * t + k);
+        float tail = q.x - drift - pin * (1.0 - 0.34 * depth) - depth * (0.13 + 0.11 * mid) * twist;
+        float width = 0.002 + (0.011 + 0.006 * cos(k * 3.1)) * (1.0 - smoothstep(0.0, tip, depth));
+        float flare = ridge(cos(15.0 * depth - 6.0 * t + k));
+        float strandWeight = smoothstep(-0.032, 0.02, along) * (1.0 - smoothstep(tip - 0.23, tip, depth));
+        col += neon(tail, width, 0.153 * sin(k * 1.2) - 0.061 * twist) * (0.34 + (1.15 + treble) * flare) * strandWeight;
+        float ribbon = tail + 0.026 * sin(47.0 * depth - 4.0 * t + k);
+        col += pigment(0.189) * (0.75 + flare) * bell(137.0 * ribbon) * strandWeight * bell(k * 0.86);
+    }
+    float film = 1.0 - smoothstep(-0.041, 0.0, shell);
+    float fibre = cell(6.4 * asin(clamp(axis.x / max(0.18, sqrt(max(0.0, 1.0 - axis.y * axis.y))), -1.0, 1.0)) / 3.14159);
+    float caustic = ridge(cos(14.0 * r - 4.0 * t + 0.94 * sin(8.0 * axis.x + 2.0 * t)));
+    col += film * (pigment(-0.133 + 0.23 * r) * (0.19 + caustic + 0.82 * bell((r - 0.8) * 7.0)) + neon(fibre, 0.042, -0.216) * 0.52);
+    // Backlit gonads sit behind a fluted translucent mantle.
+    vec2 medusa = vec2(axis.x, axis.y - 0.32);
+    float lobe = length(vec2(abs(medusa.x) - 0.157, abs(medusa.y) - 0.115) * vec2(0.96, 1.33));
+    float stain = relief(axis * vec2(13.0, 5.8) + vec2(0.23 * cos(t), sin(stroke)));
+    float globule = bell(14.0 * (stain - 0.68)) * bell(3.1 * (r - 0.65));
+    float fringe = bell(48.0 * (q.y - hem - 0.038)) * ridge(cos(81.0 * axis.x + 4.0 * t));
+    col += film * (pigment(0.282) * 1.75 * bell(37.0 * (lobe - 0.101)) + sunlight * (globule + 4.21 * fringe));
+    col += film * pigment(-0.095) * bell(34.0 * (r - 0.881 + 0.15 * stain));
+    col += enamel(shell, 0.025, 0.11, 13.0 * axis.x + 4.0 * t);
+    col += pigment(0.21) * (0.85 + squeeze) * bell(4.9 * length(axis - vec2(0.0, 0.26)));
+    col += vec3(0.81 * bell(8.7 * length(axis - vec2(-0.29, 0.78))));
+
+    // Close sea fans sway across the drifting edge of the reef.
+    float fanUV = p.x + 0.33 * sin(t) + 0.089 * sin(p.y * 6.6 - 2.0 * t);
+    float fanEdge = smoothstep(0.81, 1.86, abs(p.x));
+    for (int fanIndex = 0; fanIndex < 2; fanIndex++) {
+        float zFan = float(fanIndex);
+        float fanGrid = fanUV * (4.16 + zFan * 3.1) + 0.08 * sin(5.0 * p.y + 3.0 * t + zFan * 3.2);
+        float fanSeed = sin(29.83 * floor(fanGrid + 0.5) + 3.14 * zFan);
+        float fanHeight = (p.y + 1.18) / (0.27 + fanEdge * (0.72 + 0.36 * fanSeed) + 0.124 * fanSeed + 0.094 * zFan);
+        float fanStem = abs(cell(fanGrid));
+        float blade = cell(fanHeight * 10.3 - fanStem * 0.87 + 0.117 * sin(fanSeed + t * 3.0));
+        float twig = min(fanStem - 0.043, max(abs(blade) - 0.119, fanStem - 0.346 * (1.0 - fanHeight * fanHeight)));
+        float fanCover = (1.0 - smoothstep(-0.035, 0.044, twig)) * (1.0 - smoothstep(0.86, 1.013, fanHeight));
+        vec3 fanColor = pigment(0.771) * (0.088 + 0.074 * zFan) * (0.24 + fanStem + 0.4 * blade);
+        fanColor += pigment(0.295) * (1.47 + treble) * bell(51.0 * (fanHeight - 0.903)) * bell(7.0 * fanStem);
+        col = mix(col, fanColor, fanCover);
+    }
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

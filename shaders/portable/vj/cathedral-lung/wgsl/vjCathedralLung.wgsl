@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -62,39 +61,71 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    // Sort vaults back to front. A rib interrupts the colored glass behind it.
-    var depth: f32 = length(p);
-    col = pigment(0.13) * (0.13 * bell(depth * 3.6) + 0.023);
-    for (var i: i32 = 0; i < 10; i++) {
-        var z: f32 = (9.0 - f32(i) + fract(-t / TAU)) / 10.0;
-        var gate: f32 = smoothstep(0.0, 0.15, z) * (1.0 - smoothstep(0.81, 1.0, z));
-        var q: vec2f = rot(p, 0.21 * sin(t + z * 4.3) + 0.46 * mid * sin(5.0 * z + t)) * exp(4.28 * z - 1.48);
-        q.x = abs(q.x);
-        var spring: f32 = 0.23 + 0.08 * sin(t + 2.0 * z);
-        var span: f32 = 0.91 + 0.13 * bass;
-        var arch: f32 = length(vec2f(q.x + 0.31, max(0.0, q.y + spring))) - span;
-        var rib: f32 = abs(arch) - 0.05;
-        var lit: f32 = 9.0 * q.y + 6.0 * q.x - 2.0 * t;
-        var frame: vec3f = enamel(rib, 0.021, 0.29 * z, lit) + 0.38 * neon(arch, 0.004, 0.42);
-        var rosette: vec2f = q - vec2f(span - 0.31, -spring - 0.15);
+    // Slip beneath the hanging vaults. The aisle moves with the foot of each pier.
+    var advance: f32 = (14.0 * t + 1.4 * sin(3.0 * t)) / TAU;
+    var drift: vec2f = vec2f(0.156 * sin(2.0 * t), 0.091 * sin(3.0 * t) + 0.066);
+    var eye: vec2f = rot(p - drift, 0.081 * cos(2.0 * t));
+    var aisle: f32 = bell(2.9 * eye.x) * bell(13.0 * eye.y);
+    col = pigment(0.083) * (0.038 + 0.74 * aisle);
+    col += (pigment(-0.448) + vec3f(0.47)) * bell(28.0 * eye.x) * bell(7.4 * eye.y);
+    for (var i: i32 = 0; i < 9; i++) {
+        var z: f32 = (8.0 - f32(i) + fract(-advance)) / 9.0;
+        var gate: f32 = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.79, 1.0, z));
+        var hinge: f32 = 1.0 + 0.089 * sin(3.0 * t - 7.0 * z) + 0.125 * bass;
+        var plane: vec2f = rot(eye, (0.107 + 0.221 * mid) * sin(2.0 * t + 5.7 * z)) * exp(4.45 * z - 1.51);
+        var sway: vec2f = vec2f(0.201 * sin(2.0 * t + 6.7 * z), 0.077 * sin(t - 7.0 * z));
+        var q: vec2f = vec2f(abs(plane.x + sway.x) / hinge, plane.y + sway.y);
+        var spring: f32 = 0.142 + 0.066 * cos(3.0 * t - 4.0 * z);
+        var arch: f32 = length(vec2f(q.x + 0.31, max(0.0, q.y + spring))) - 0.973;
+        var lit: f32 = 6.0 * q.y + 7.0 * q.x - 3.0 * t;
+        var rib: f32 = abs(arch) - 0.067;
+        var shade: f32 = 0.23 + 0.77 * ridge(cos(lit));
+        var frame: vec3f = enamel(rib, 0.019, -0.466, lit);
+        frame += pigment(0.078) * bell(13.0 * arch) * (0.31 + 1.1 * shade);
+        frame += neon(arch, 0.004 + 0.006 * treble, 0.16) * (0.41 + shade);
+        var stud: f32 = length(vec2f(arch, cell((q.y + 0.79 * q.x) * 9.0) * 0.131));
+        frame += neon(stud, 0.011, -0.421) * shade;
+        var rosette: vec2f = q - vec2f(0.71, -spring - 0.122);
         var rose: f32 = length(rosette);
-        var roseAngle: f32 = angleOf(rosette);
-        var spoke: f32 = 0.045 * cos(7.0 * roseAngle + t + 2.0 * z);
-        frame += neon(rose - 0.133, 0.009, 0.22) + 0.71 * neon(rose - 0.067 - spoke, 0.006 + 0.006 * treble, 0.47);
-        frame += pigment(0.035) * bell(rose * 14.0) * (0.37 + treble);
-        var cutoff: f32 = smoothstep(-0.93, -0.62, q.y);
-        var stud: f32 = length(vec2f(arch, cell(lit * (3.0 / TAU)) * 0.19));
-        frame += neon(stud - 0.009, 0.005, 0.48) * (0.24 + treble);
-        var rail: f32 = max(abs(q.y + 0.71), 0.34 - q.x);
-        frame += neon(rail, 0.009, 0.075);
-        col *= 1.0 - gate * 0.93 * cutoff * (1.0 - smoothstep(0.0, 0.055, rib));
-        col += gate * (1.16 - z) * frame * cutoff;
+        var spoke: f32 = cos(8.0 * angleOf(rosette) + 2.0 * t - 6.0 * z);
+        var glass: f32 = 1.0 - smoothstep(0.131, 0.174, rose);
+        frame = mix(frame, pigment(0.26 + 0.094 * spoke) * (0.38 + 0.47 * spoke * spoke), glass);
+        frame += neon(rose - 0.15, 0.006, -0.477) + neon(rose - 0.079 - 0.043 * spoke, 0.005, -0.113);
+        frame += (pigment(-0.447) + vec3f(0.45)) * bell(rose * 36.0) * (1.49 + treble);
+        // Inset lancets in the spandrels and divide the glass with crossing lead.
+        var pane: vec2f = vec2f(abs(q.x - 0.842), q.y - 0.227);
+        var lancet: f32 = max(length(vec2f(pane.x + 0.086, max(0.0, pane.y))) - 0.193, -pane.y - 0.193);
+        var fill: f32 = 1.0 - smoothstep(-0.019, 0.0, lancet);
+        var lead: f32 = cos(41.0 * pane.x) * cos(33.0 * pane.y);
+        var glassLight: vec3f = pigment(0.26 + 0.166 * lead) * (0.35 + 0.43 * shade + 0.29 * lead);
+        frame += fill * glassLight * smoothstep(0.05, 0.39, abs(lead));
+        frame += 0.46 * neon(lancet, 0.006, -0.478);
+        var foot: f32 = max(abs(q.x - 0.674) - 0.139, abs(q.y + 0.589) - 0.047);
+        frame += neon(foot, 0.006, -0.431) * (0.18 + shade);
+        var cutoff: f32 = smoothstep(-0.724, -0.651, q.y);
+        var slab: f32 = max(abs(q.y + 0.677) - 0.029, q.x - 0.77);
+        var path: f32 = max(abs(q.x - 0.376) - 0.013, abs(q.y + 0.766) - 0.135);
+        var floorLight: vec3f = neon(slab, 0.006, 0.082) * (0.26 + 0.65 * bell(5.1 * q.x));
+        floorLight += neon(path, 0.004, -0.476) * 0.7;
+        var housing: f32 = max(glass, 1.0 - smoothstep(0.066, 0.12, abs(arch))) * cutoff;
+        col *= 1.0 - gate * 0.93 * housing;
+        col += gate * (1.17 - z) * (frame * cutoff + floorLight);
+        // Keep the same glint on each passing layer when the stack recycles.
+        var layerNo: f32 = floor(fract((9.0 * z + advance + 0.25) / 14.0) * 14.0);
+        var dustGrid: vec2f = plane * 6.4 + 0.18 * vec2f(cos(t + layerNo), sin(2.0 * t - layerNo));
+        var tileSeed: vec3f = vec3f(floor(dustGrid), layerNo);
+        var flicker: vec3f = fract(tileSeed * vec3f(0.195, 0.287, 0.417) + vec3f(0.359, 0.73, 0.26));
+        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3f(8.17, 5.9, 12.4)));
+        var speck: vec2f = fract(dustGrid) - vec2f(0.18) - 0.64 * flicker.xy;
+        var radiusDust: f32 = 0.034 * (0.43 + 0.86 * flicker.z);
+        var blur: f32 = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+        var profile: f32 = (length(speck)) / (radiusDust + blur);
+        var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+        var twinkle: f32 = smoothstep(0.55, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+        col += (pigment(-0.46) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
     }
-    col += vec3f(0.26, 0.54, 0.95) * bell(45.0 * p.x) * bell(13.0 * p.y);
+    col += pigment(-0.049) * bell(3.5 * eye.x) * bell(3.8 * eye.y) * 0.15;
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

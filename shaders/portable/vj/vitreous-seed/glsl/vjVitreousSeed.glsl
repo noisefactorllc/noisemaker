@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -74,32 +73,67 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    float r = length(p);
-    float a = angleOf(p);
-    col = pigment(0.63) * (0.085 + 0.09 * pulse(14.0 * a - 4.0 * r - t)) * bell(1.65 * r);
-    for (int i = 0; i < 5; i++) {
-        float k = float(i);
-        float size = 0.79 - 0.126 * k;
-        vec2 u = rot(p, 0.37 * k + 0.44 * sin(t - k * 0.7) + (0.4 + mid) * r) / size;
-        vec2 q = fold(u, 7.0 + k);
-        float b = length((q - vec2(0.81, 0.0)) * vec2(1.0, (2.9 - bass) * (1.18 - 0.33 * q.x))) - 0.35;
-        float lit = t + k + q.x * 5.0 + 9.0 * q.y;
-        vec3 shell = enamel(b, 0.058 + 0.022 * bass, 0.071 * k, lit);
-        float vein = min(q.y, abs(q.y - 0.054 * sin(11.0 * q.x - t)));
-        float under = 1.0 - smoothstep(-0.12, 0.0, b);
-        shell += under * (0.16 + 0.46 * ridge(cos(q.x * 13.0 - t))) * neon(vein, 0.008, 0.04 * k + 0.41);
-        shell += under * pigment(0.073 * k + 0.085 * sin(3.0 * lit)) * (0.16 + 0.35 * pulse(lit));
-        shell += neon(b + 0.19, 0.008 + treble * 0.012, 0.5 + 0.03 * k);
-        col = mix(col, shell, 1.0 - smoothstep(0.07, 0.19, b));
+    // The bloom keeps unfolding from the embryo. Each whorl turns as it opens.
+    vec2 eye = vec2(0.17 * sin(2.0 * t), 0.098 * sin(3.0 * t + 0.7));
+    vec2 lens = rot(p - eye, 0.36 * sin(t));
+    lens = vec2(lens.x, lens.y * (1.05 + 0.13 * cos(2.0 * t)));
+    float r = length(lens);
+    float iris = angleOf(lens);
+    float bud = 0.081 + 0.015 * sin(4.0 * t) + 0.021 * bass;
+    col = pigment(-0.25) * (0.18 + 0.33 * ridge(cos(16.0 * iris - 6.0 * r + 4.0 * t))) * bell(1.7 * r);
+    float advance = (9.0 * t + 0.79 * sin(3.0 * t)) / TAU;
+    for (int i = 0; i < 8; i++) {
+        float z = (7.0 - float(i) + fract(-advance)) / 8.0;
+        float gate = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.83, 1.0, z));
+        float opening = pulse(8.0 * z + 3.0 * t);
+        float curl = 2.5 * z - t + 0.27 * sin(3.0 * t + 6.0 * z) + 0.31 * mid;
+        vec2 u = rot(lens, curl) * exp(3.81 * z - 1.28);
+        float twist = (0.56 * opening - 0.26 + 0.29 * mid) * length(u);
+        vec2 q = fold(rot(u, twist), 9.0);
+        float x = (q.x - 0.83) * 2.24;
+        float span = (0.224 + 0.064 * opening + 0.06 * bass) * max(0.33, 1.0 - 0.35 * x);
+        float y = q.y / span;
+        float b = x * x + y * y;
+        float mask = 1.0 - smoothstep(0.93, 1.07, b);
+        float dome = sqrt(max(0.0, 1.0 - b));
+        float flash = bell(12.0 * (dome - 0.38 + 0.25 * x + 0.17 * cos(3.0 * t - 10.0 * z)));
+        float veins = ridge(cos(21.0 * x - 11.0 * y + 2.4 * sin(4.0 * x + 2.0 * t)));
+        float light = ridge(cos(4.0 * x + 2.7 * y + 10.0 * z - 3.0 * t));
+        float tint = 0.17 + 0.19 * cos(6.0 * z + t) - 0.17 * dome;
+        vec3 glass = pigment(tint) * (0.14 + 0.53 * dome + 0.48 * veins * dome + 0.72 * light);
+        glass += pigment(-0.34 + 0.075 * x) * (0.15 + 1.26 * flash + 0.37 * veins);
+        glass += vec3(1.36 * flash * light) + vec3(0.35 * flash * flash);
+        glass += neon(y, 0.029, 0.22) * (0.39 + 0.65 * light);
+        glass += neon(b - 0.54, 0.017 + 0.025 * treble, -0.28) * (0.34 + light);
+        // A second specular image appears under the glass as the petal tilts.
+        float inner = dome + 0.37 * x - 0.18 * y - 0.63 + 0.18 * sin(2.0 * t + 7.0 * z);
+        vec3 split = vec3(inner) + vec3(-0.036, 0.0, 0.054) * dome;
+        glass += exp(-abs(split) * 26.0) * 0.67 * (0.49 + light);
+        float pearl = length(vec2(x - 0.57, y));
+        glass += neon(pearl - 0.137, 0.023, 0.204) * (0.31 + light);
+        glass += pigment(0.17) * 1.84 * bell(15.0 * pearl);
+        col *= 1.0 - gate * (1.0 - smoothstep(0.97, 1.43, b));
+        col += gate * (mask * glass + 0.55 * neon(b - 1.0, 0.033, tint + 0.12));
+        // Keep the same glint on each passing layer when the stack recycles.
+        float layerNo = floor(fract((8.0 * z + advance + 0.25) / 9.0) * 9.0);
+        vec2 dustGrid = u * 4.6 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
+        vec3 tileSeed = vec3(floor(dustGrid), layerNo);
+        vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
+        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
+        vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
+        float radiusDust = 0.037 * (0.43 + 0.86 * flicker.z);
+        float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+        float profile = (abs(speck.x) + abs(speck.y)) / (radiusDust + blur);
+        float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+        float twinkle = smoothstep(0.45, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+        col += (pigment(0.216) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
     }
-    float seed = 0.072 + 0.016 * bass;
-    col *= smoothstep(seed - 0.01, seed + 0.01, r);
-    col += enamel(r - seed, 0.013, 0.28, 6.0 * a - t);
-    col += pigment(0.22) * 1.4 * bell(r * 25.0) + vec3(2.0 * bell(length(p - vec2(-0.012, 0.021)) * 110.0));
+    float seed = r / bud;
+    col *= smoothstep(0.95, 1.12, seed);
+    col += enamel(r - bud, 0.013, 0.24, 5.0 * iris - 3.0 * t);
+    col += (pigment(0.19) + vec3(0.32)) * 1.78 * bell(2.2 * seed);
+    col += vec3(2.0 * bell(length(lens - vec2(-0.018, 0.023)) * 93.0));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
 
 uniform vec2 resolution;
 uniform float time;
@@ -10,7 +11,7 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
+uniform sampler2D pathTex;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -52,90 +53,143 @@ vec3 neon(float d, float width, float tint) {
     return pigment(tint) * (1.95 * core + 0.55 * glow * halo) + vec3(0.55 * core * core);
 }
 
-vec3 pathPoint(float a, float t, float side) {
-    float twist = a * (2.24 + 0.761 * mid) + t + side * 0.5 * TAU;
-    vec3 q = vec3((0.31 + bass * 0.2) * cos(twist), 1.413 * (a / TAU - 0.5), 0.373 * sin(twist));
-    q = vec3(rot(q.xy, 0.482 * cos(t)), q.z);
-    float perspective = 3.3 / (3.3 - q.z);
-    return vec3(q.xy * perspective, q.z);
+// Integer cell IDs keep the same lights in view when the camera reverses.
+float seedAt(vec2 id) {
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+// Recessed wall panels, grilles, and travelling lights at successive depths.
+vec3 gallery(vec2 uv, float t, float tint, float corners) {
+    vec2 ray = rot(uv, 0.19 * sin(t));
+    float a = atan(ray.y, ray.x + 0.000001);
+    float sector = TAU / corners;
+    float local = fract(a / sector + 0.5) - 0.5;
+    float span = max(0.045, length(ray) * cos(sector * local));
+    float travel = 2.6 / span + 0.77 * sin(t);
+    vec2 panel = vec2((local + floor(a / sector + 0.5)) * 5.0, travel);
+    vec2 id = floor(panel);
+    id.x = fract(id.x / (5.0 * corners)) * (5.0 * corners);
+    float depth = seedAt(floor(id + vec2(0.1)));
+    vec2 seam = abs(fract(panel) - vec2(0.5));
+    float gap = max(seam.x, seam.y);
+    float light = ridge(cos(2.0 * travel - 5.0 * t));
+    float gate = smoothstep(0.24, 0.84, span);
+    float groove = bell(71.0 * (gap - 0.435));
+    float slit = bell(131.0 * (seam.x - 0.33)) * step(0.68, depth);
+    vec3 plate = pigment(tint + 0.27 * depth) * (0.046 + 0.28 * depth * depth) * (1.0 - smoothstep(0.43, 0.5, gap));
+    plate += pigment(tint + 0.39) * (0.054 + 0.42 * light) * groove;
+    plate += (pigment(tint + 0.17) + vec3(0.31)) * (0.21 + 1.84 * light) * slit;
+    return plate * gate;
 }
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 windowUV = p;
 
+    vec2 drift = vec2(0.39 * sin(2.0 * t), 0.031 * cos(3.0 * t));
+    p = (p - drift) * (1.09 + 0.091 * bass);
+    vec2 vault = rot(p + 0.57 * drift, -0.44 * cos(2.0 * t));
+    float shaft = abs(vault.x + 0.158 * sin(4.23 * vault.y - 3.0 * t));
+    float ladder = ridge(cos(19.0 * vault.y - 8.0 * t + 3.36 * shaft));
+    float beacon = ridge(cos(4.7 * shaft + 3.0 * t));
+    col = pigment(0.211) * (0.069 + 0.28 * beacon) * (0.46 + ladder);
+    col += pigment(-0.11) * (0.11 + 0.35 * glow) * bell(8.0 * (shaft - 0.85));
+    col += pigment(0.063) * 0.27 * bell(2.11 * shaft);
     for (int j = 1; j < 18; j++) {
         float rung = TAU * float(j) / 18.0;
-        vec2 left = pathPoint(rung, t, 0.0).xy;
-        vec2 right = pathPoint(rung, t, 1.0).xy;
-        col += neon(segment(p, left, right), 0.008, 0.074 + 0.028 * rung) * 0.72;
-        col += neon(length(p - mix(left, right, pulse(3.0 * rung - t))), 0.023, 0.04);
+        vec2 left = texelFetch(pathTex, ivec2(48 + j, 0), 0).xy;
+        vec2 right = texelFetch(pathTex, ivec2(48 + j, 1), 0).xy;
+        float spark = ridge(cos(1.83 * rung - 5.0 * t));
+        vec2 pearl = mix(left, right, pulse(2.0 * rung - 5.0 * t));
+        col += neon(segment(p, left, right), 0.008, 0.15 + 0.041 * rung) * (0.44 + spark);
+        col += neon(length(p - pearl), 0.019 + 0.016 * spark, -0.13) * (0.79 + 0.84 * spark);
     }
+    col = 0.79 * col + 1.04 * gallery(rot(windowUV, 0.0), t, -0.021, 4.0);
 
-    // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
-    float aura = 0.0;
-    float nearest = 1000.0;
-    float radial = 10.0;
-    float span = 1.0;
-    float z = 0.0;
-    float flow = 0.0;
-    vec2 local = vec2(0.0);
-    float strand = 0.0;
-    for (int j = 0; j < 2; j++) {
-        float side = float(j);
-        vec3 prev = pathPoint(0.0, t, side);
-        for (int i = 1; i <= 47; i++) {
-            float u = float(i) / 47.0;
-            vec3 next = pathPoint(TAU * u, t, side);
-            vec2 axis = next.xy - prev.xy;
-            // Skip spans outside the support of the widest halo.
-            vec2 gapToBox = abs(p - 0.5 * (next.xy + prev.xy)) - 0.5 * abs(axis);
-            if (max(gapToBox.x, gapToBox.y) < 0.313) {
-                float along = clamp(dot(p - prev.xy, axis) / max(dot(axis, axis), 0.000001), 0.0, 1.0);
-                vec3 samplePos = mix(prev, next, along);
-                vec2 offset = p - samplePos.xy;
-                float d = length(offset);
-                float f = (float(i - 1) + along) / 47.0;
-                float width = (0.041 + 0.015 * bass) * (1.0 + 0.29 * samplePos.z);
-                float gap = d - width;
-                float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
-                aura += max(0.0, falloff * falloff - 0.0144) * length(axis);
-                float score = gap - (0.013 + 0.056 * (1.0 - smoothstep(-0.014, 0.0, gap))) * samplePos.z;
-                if (score < nearest) {
-                    nearest = score;
-                    radial = d / width;
-                    span = width;
-                    z = samplePos.z;
-                    flow = f;
-                    local = offset / width;
-                    strand = side;
+    if (length(p) < 1.59) {
+        // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
+        float aura = 0.0;
+        float nearest = 1000.0;
+        float radial = 10.0;
+        float span = 1.0;
+        float z = 0.0;
+        float flow = 0.0;
+        vec2 local = vec2(0.0);
+        vec2 tangent = vec2(1.0, 0.0);
+        float strand = 0.0;
+        for (int j = 0; j < 2; j++) {
+            float side = float(j);
+            vec3 prev = texelFetch(pathTex, ivec2(0, j), 0).xyz;
+            for (int i = 1; i <= 47; i++) {
+                vec3 next = texelFetch(pathTex, ivec2(i, j), 0).xyz;
+                vec2 axis = next.xy - prev.xy;
+                // Skip spans outside the support of the widest halo.
+                vec2 gapToBox = abs(p - 0.5 * (next.xy + prev.xy)) - 0.5 * abs(axis);
+                if (max(gapToBox.x, gapToBox.y) < 0.313) {
+                    float along = clamp(dot(p - prev.xy, axis) / max(dot(axis, axis), 0.000001), 0.0, 1.0);
+                    vec3 samplePos = mix(prev, next, along);
+                    vec2 offset = p - samplePos.xy;
+                    float d = length(offset);
+                    float f = (float(i - 1) + along) / 47.0;
+                    float width = (0.044 + 0.014 * bass) * (1.0 + 0.393 * samplePos.z);
+                    float gap = d - width;
+                    float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
+                    aura += max(0.0, falloff * falloff - 0.0144) * length(axis);
+                    float score = gap - (0.013 + 0.056 * (1.0 - smoothstep(-0.014, 0.0, gap))) * samplePos.z;
+                    // Make a shared endpoint choose the same tangent on both backends.
+                    if (score + 0.000001 < nearest) {
+                        nearest = score;
+                        radial = d / width;
+                        span = width;
+                        z = samplePos.z;
+                        flow = f;
+                        local = offset / width;
+                        tangent = axis;
+                        strand = side;
+                    }
                 }
+                prev = next;
             }
-            prev = next;
         }
+        float pixel = 2.0 / (resolution.y * zoom);
+        float aa = max(0.018, 0.68 * pixel / span);
+        float cover = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, radial);
+        float front = sqrt(max(0.0, 1.0 - radial * radial));
+        float key = max(0.0, 0.76 * front + dot(local, vec2(-0.35 + 0.146 * sin(3.0 * t), 0.51)));
+        float specular = ridge(min(1.0, key));
+        float pulseLight = ridge(cos(TAU * flow * 3.0 - 8.0 * t + 0.5 * TAU * strand));
+        float tint = strand * 0.407 + 0.081 * sin(TAU * flow + 3.0 * t) + 0.067 * z;
+        float weight = 0.16 + 1.03 * smoothstep(-0.62, 0.46, z);
+        float grain = ridge(cos(TAU * flow * 18.0 + 2.11 * local.x));
+        float edge = bell((radial - 0.9) / max(aa, 0.086));
+        vec3 tube = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
+        tube += pigment(tint + 0.22) * (0.47 + 1.4 * treble) * pulseLight;
+        tube += vec3(1.38 * specular * specular + 0.74 * pulseLight * front);
+        tube += pigment(0.093) * (0.68 + 1.27 * pulseLight) * grain;
+        tube += vec3(0.57 * grain * front);
+        float bank = dot(local, vec2(-tangent.y, tangent.x)) / max(length(tangent), 0.0001);
+        float polish = max(0.058, 0.74 * pixel / span);
+        float ribbon = bell((bank + 0.46 + 0.18 * sin(4.0 * t + 3.0 * z)) / polish);
+        float lip = bell((bank - 0.71) / (0.67 * polish));
+        tube *= 0.33 + 0.36 * front + 0.16 * specular;
+        tube += vec3(1.45 * ribbon * (0.27 + 0.94 * specular) + 0.46 * lip);
+        tube += pigment(tint + 0.147) * (0.77 * lip + 0.37 * edge);
+        float joint = bell(sin(TAU * flow * 9.0) / (0.148 + polish));
+        float seal = bell((abs(bank) - 0.49) / polish);
+        tube += pigment(tint + 0.48) * joint * (0.31 + 1.54 * seal);
+        tube += vec3(0.41 * seal * pulseLight);
+        col = mix(col, weight * tube, cover);
+        col += weight * pigment(tint + 0.061) * (0.35 + 0.68 * glow) * edge * (1.0 - smoothstep(1.0, 1.92, radial));
+        // The halo integrates over arc length, so it remains continuous across joints.
+        col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.21 + 1.17 * glow) * aura;
+        col += pigment(tint) * (0.22 + 0.42 * glow) * (0.17 + 1.12 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
     }
-    float pixel = 2.0 / (resolution.y * zoom);
-    float aa = max(0.018, 0.68 * pixel / span);
-    float cover = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, radial);
-    float front = sqrt(max(0.0, 1.0 - radial * radial));
-    float key = max(0.0, 0.74 * front + dot(local, vec2(-0.41, 0.53)));
-    float specular = ridge(min(1.0, key));
-    float pulseLight = ridge(cos(TAU * flow * 3.0 - 2.0 * t + 0.5 * TAU * strand));
-    float tint = strand * 0.221 + 0.114 * sin(TAU * flow + t) + 0.051 * z;
-    float weight = 0.19 + 0.92 * smoothstep(-0.69, 0.4, z);
-    vec3 tube = pigment(tint) * (0.51 + 0.77 * front + 1.32 * specular);
-    tube += pigment(tint + 0.177) * (0.54 + 1.41 * treble) * pulseLight;
-    tube += vec3(0.91 * specular + 0.54 * pulseLight * front);
-    col = mix(col, weight * tube, cover);
-    col += weight * pigment(tint + 0.066) * (0.32 + 0.54 * glow) * bell((radial - 1.0) / max(aa, 0.13));
-    // A continuous halo follows arc length across strand boundaries.
-    col += pigment(0.13 + 0.081 * sin(t + 3.0 * p.x)) * (0.21 + 1.24 * glow) * aura;
-    col += pigment(tint) * (0.24 + 0.41 * glow) * (0.21 + pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

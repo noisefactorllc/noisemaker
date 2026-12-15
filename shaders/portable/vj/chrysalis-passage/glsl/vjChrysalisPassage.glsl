@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -57,31 +56,61 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    // Recycle one layer at a time. Both ends of its orbit fade to zero.
+    float advance = (13.0 * t + 1.6 * sin(3.0 * t)) / TAU;
+    vec2 wander = vec2(0.17 * cos(2.0 * t), 0.16 * sin(2.0 * t));
+    vec2 eye = p - wander;
+    col = pigment(-0.133) * (0.029 + 0.46 * bell(5.1 * length(eye)));
+    col += (pigment(0.348) + vec3(0.25)) * 1.76 * bell(21.0 * length(eye * vec2(0.71, 1.4)));
     for (int i = 0; i < 10; i++) {
-        float z = (9.0 - float(i) + fract(-1.0 * t / TAU)) / 10.0;
-        float gate = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
-        float u = TAU * z;
-        vec2 q = p * exp(4.3 * z - 1.7);
-        q = rot(q, 0.3 * sin(t + u) + mid * cos(4.0 * z));
-        float d = length(vec2(q.x, q.y * 1.8)) - 1.0 + 0.16 * cos(3.0 * q.x + u + t);
-        d -= 0.024 * cos(23.0 * q.x + 2.0 * t);
-        float light = q.x * 11.0 + q.y * 2.0 + u;
-        vec3 glass = enamel(d, 0.032 + 0.029 * bass, 0.21 * z + 0.035 * sin(light), light);
-        float chase = ridge(cos(light - 2.0 * t));
-        glass += (0.16 + 0.83 * chase) * neon(abs(d) - 0.082, 0.006 + 0.008 * treble, 0.27 - 0.12 * z);
-        float weave = 40.0 * q.x + 8.0 * sin(6.0 * q.y + u + t);
-        glass += pigment(0.09 + 0.03 * sin(weave)) * (0.11 + 0.56 * ridge(cos(weave))) * bell(4.6 * d);
-        glass += 0.36 * neon(d + 0.16 + 0.032 * cos(weave), 0.008, 0.22);
-        float housing = 1.0 - smoothstep(0.11, 0.19, abs(d));
-        col *= 1.0 - 0.94 * housing * gate;
-        col += gate * (1.33 - 1.18 * z) * glass;
+        float z = (9.0 - float(i) + fract(-advance)) / 10.0;
+        float gate = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.78, 1.0, z));
+        float curl = 0.46 * sin(2.0 * t - 6.0 * z) + 0.64 * z;
+        float breath = 0.5 + 0.5 * cos(3.0 * t + 10.0 * z);
+        vec2 drift = vec2(0.207 * cos(2.0 * t + 5.8 * z), 0.104 * sin(3.0 * t + 7.0 * z));
+        vec2 q = rot(eye, curl + 0.29 * mid) * exp(4.37 * z - 1.49) + drift;
+        float rise = q.y + 0.14 * sin(3.2 * q.x + 3.0 * t - 6.0 * z);
+        float opening = 0.43 + 0.29 * breath + 0.106 * bass;
+        float r = length(vec2(q.x * 0.88, rise / opening));
+        float d = r - 0.97 + 0.092 * cos(4.0 * q.x - 2.0 * t + z * 5.2);
+        float weave = 34.0 * q.x + 5.2 * sin(4.1 * q.y + 6.0 * z - 2.0 * t) + 3.8 * mid;
+        float warp = cos(weave + 4.6 * d);
+        float weft = cos(weave - 7.2 * d + 2.0 * t);
+        float skin = d - 0.027 * warp;
+        float light = 6.3 * q.x - 3.9 * q.y + 3.0 * t + 7.0 * z;
+        float glint = ridge(cos(light));
+        float silk = 0.43 + 0.31 * warp + 0.21 * weft;
+        float membrane = bell(4.6 * (skin - 0.052));
+        float tint = 0.089 + 0.103 * sin(light + 2.4 * skin);
+        vec3 shell = pigment(tint) * membrane * (0.12 + silk * 0.62 + 0.71 * glint);
+        shell += pigment(-0.179) * (0.31 + 0.66 * ridge(weft)) * membrane;
+        shell += enamel(skin, 0.023 + 0.011 * bass, 0.163, light) * (0.39 + 0.41 * silk);
+        shell += neon(d + 0.118 + 0.055 * weft, 0.007, 0.31) * (0.15 + 0.83 * glint);
+        float pearl = length(vec2(skin - 0.113, 0.154 * sin(weave * 0.5)));
+        shell += neon(pearl, 0.012 + 0.009 * treble, 0.389) * (0.31 + glint);
+        shell += vec3(0.66 * membrane * silk * glint);
+        float thread = skin - 0.172 - 0.027 * cos(weave - 3.0 * t);
+        shell += neon(thread, 0.004, -0.227) * silk * 0.44;
+        float feather = 0.22 * cos(3.17 * q.x - 2.0 * t) + d;
+        float stitch = ridge(cos(17.0 * feather + 1.4 * weft));
+        shell += pigment(0.316) * stitch * membrane * (0.13 + 0.37 * glint);
+        shell += pigment(0.12) * bell(31.0 * (feather + 0.25)) * ridge(warp) * 0.57;
+        col *= 1.0 - gate * (0.66 + 0.19 * silk) * membrane;
+        col += gate * (1.07 - 0.944 * z) * shell;
+        // Keep the same glint on each passing layer when the stack recycles.
+        float layerNo = floor(fract((10.0 * z + advance + 0.25) / 13.0) * 13.0);
+        vec2 dustGrid = q * 5.9 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
+        vec3 tileSeed = vec3(floor(dustGrid), layerNo);
+        vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
+        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
+        vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
+        float radiusDust = 0.042 * (0.43 + 0.86 * flicker.z);
+        float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+        float profile = (length(speck * vec2(1.32, 0.58))) / (radiusDust + blur);
+        float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+        float twinkle = smoothstep(0.53, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+        col += (pigment(0.354) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
     }
-    col += neon(length(p) - 0.037, 0.006, 0.06) + pigment(0.13) * bell(26.0 * length(p));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

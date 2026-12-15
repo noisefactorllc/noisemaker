@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -70,32 +69,68 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    // Recycle one layer at a time. Both ends of its orbit fade to zero.
+    // Alternate the tumblers. A moving reflected stripe joins each throat to its dial.
+    float advance = (14.0 * t + 1.2 * sin(4.0 * t)) / TAU;
+    vec2 pivot = vec2(0.181 * cos(2.0 * t), 0.13 * sin(3.0 * t));
+    vec2 eye = p - pivot;
+    col = pigment(0.142) * (0.018 + 0.31 * bell(length(eye) * 4.4));
+    col += vec3(1.48, 0.68, 0.26) * bell(34.0 * length(eye));
     for (int i = 0; i < 9; i++) {
-        float z = (8.0 - float(i) + fract(-1.0 * t / TAU)) / 9.0;
-        float gate = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
-        float u = TAU * z;
-        vec2 q = p * exp(4.3 * z - 1.7);
-        q = rot(q, t + (0.34 + mid) * sin(u));
-        q.y += 0.27 * sin(t + u);
-        float d = min(length(q - vec2(0.0, 0.24)) - 0.6, box(q + vec2(0.0, 0.52), vec2(0.21 + bass * 0.11, 0.62)));
-        float light = 4.0 * q.y - 2.0 * q.x + u;
-        vec3 glass = enamel(d, 0.032 + 0.029 * bass, 0.21 * z + 0.035 * sin(light), light);
-        float chase = ridge(cos(light - 2.0 * t));
-        glass += (0.16 + 0.83 * chase) * neon(abs(d) - 0.082, 0.006 + 0.008 * treble, 0.27 - 0.12 * z);
-        vec2 dial = q - vec2(0.0, 0.24);
-        float teeth = cell(32.0 * angleOf(dial) / TAU) * 0.13;
-        float tick = box(vec2(length(dial) - 0.725, teeth), vec2(0.039, 0.006));
-        float pin = box(vec2(abs(q.x) - 0.33 - 0.11 * bass, q.y + 0.72 + 0.17 * cos(t + u)), vec2(0.05, 0.085));
-        glass += neon(min(tick, pin), 0.008, 0.17) * smoothstep(0.38, 0.54, q.y + 0.72) + enamel(pin, 0.022, 0.13, light);
-        float housing = 1.0 - smoothstep(0.13, 0.22, abs(d));
-        col *= 1.0 - 0.94 * housing * gate;
-        col += gate * (1.33 - 1.18 * z) * glass;
+        float z = (8.0 - float(i) + fract(-advance)) / 9.0;
+        float gate = smoothstep(0.0, 0.135, z) * (1.0 - smoothstep(0.8, 1.0, z));
+        float side = cos(0.5 * TAU * (9.0 * z + advance));
+        float turn = t + 4.2 * z + (0.27 + 0.16 * mid) * sin(3.0 * t + 6.0 * z);
+        vec2 plane = rot(eye, turn + 0.37 * side) * exp(4.47 * z - 1.61);
+        vec2 q = plane + vec2(0.095 * sin(2.0 * t + 7.0 * z), 0.087 * side);
+        float hinge = 0.5 + 0.5 * sin(4.0 * t + 9.0 * z + side);
+        float gap = 0.157 + 0.114 * hinge + 0.115 * bass;
+        vec2 dial = q - vec2(0.0, 0.194);
+        float r = length(dial);
+        float a = angleOf(dial);
+        float roundCap = r - 0.574 - 0.039 * hinge;
+        float slot = box(q + vec2(0.0, 0.577), vec2(gap, 0.58));
+        float blend = max(0.0, 0.116 - abs(slot - roundCap));
+        float d = min(roundCap, slot) - 2.15 * blend * blend;
+        float glint = (4.0 * q.y - 2.0 * q.x) + 1.84 * sin(2.0 * t + 5.0 * z);
+        float foil = bell(3.74 * sin(11.0 * d + glint));
+        float chrome = 1.0 - smoothstep(0.088, 0.103, abs(d));
+        vec3 body = (pigment(0.106) * (0.36 + 0.89 * foil) + vec3(0.78 * foil * foil)) * chrome;
+        body += enamel(d + 0.067, 0.024, -0.025, glint) * 0.68;
+        body += neon(d - 0.092, 0.005, 0.112) * (0.65 + foil);
+        float teeth = cell(32.0 * (a + 0.57 * sin(2.0 * t + side)) / TAU) * 0.138;
+        float tick = box(vec2(roundCap - 0.167, teeth), vec2(0.043, 0.01));
+        float chase = ridge(cos(3.0 * a - 5.0 * t * side));
+        body += neon(tick, 0.009, -0.388) * smoothstep(-0.45, -0.276, q.y) * (0.46 + chase + treble);
+        vec2 bolt = vec2(abs(q.x) - gap - 0.158, q.y + 0.788 + 0.143 * hinge);
+        float pin = box(bolt, vec2(0.057, 0.132)) - 0.017;
+        body += enamel(pin, 0.021, -0.385, glint);
+        body += neon(length(bolt), 0.027, -0.426) * (0.56 + 1.4 * hinge);
+        float toothBand = abs(roundCap - 0.232) - 0.04;
+        float teethMask = smoothstep(-0.28, -0.139, q.y);
+        float gears = abs(cell(12.0 * a / TAU + 0.39 * side * sin(2.0 * t)));
+        float cut = max(toothBand, (gears - 0.334) * 0.374);
+        body += pigment(-0.071) * teethMask * (1.0 - smoothstep(-0.011, 0.003, cut)) * (0.21 + foil);
+        body += neon(cut, 0.004, 0.13) * teethMask * (0.17 + 0.74 * chase);
+        float groove = ridge(cos(81.0 * d - 3.0 * glint));
+        body += vec3(0.35 * groove * foil * chrome);
+        float cover = 1.0 - smoothstep(0.123, 0.18, min(abs(d), pin));
+        col *= 1.0 - gate * 0.978 * cover;
+        col += gate * (1.25 - 1.08 * z) * body;
+        // Keep the same glint on each passing layer when the stack recycles.
+        float layerNo = floor(fract((9.0 * z + advance + 0.25) / 14.0) * 14.0);
+        vec2 dustGrid = q * 4.6 + 0.18 * vec2(cos(t + layerNo), sin(2.0 * t - layerNo));
+        vec3 tileSeed = vec3(floor(dustGrid), layerNo);
+        vec3 flicker = fract(tileSeed * vec3(0.195, 0.287, 0.417) + vec3(0.359, 0.73, 0.26));
+        flicker = fract((flicker.xxy + flicker.yzz) * (flicker.zyx + vec3(8.17, 5.9, 12.4)));
+        vec2 speck = fract(dustGrid) - vec2(0.18) - 0.64 * flicker.xy;
+        float radiusDust = 0.052 * (0.43 + 0.86 * flicker.z);
+        float blur = length(fwidth(dustGrid)) * 0.48 + 0.027 * bell(9.0 * (z - 0.13));
+        float profile = (length(speck)) / (radiusDust + blur);
+        float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
+        float twinkle = smoothstep(0.67, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
+        col += (pigment(-0.05) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
     }
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 const TAU: f32 = 6.28318530718;
 
@@ -48,39 +47,66 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var q: vec2f = p;
-    var amp: f32 = 0.13 * (0.63 + bass * 0.92);
+    // Surface ripples refract the submerged tilework at different depths.
+    var eye: vec2f = p * (1.21 + 0.14 * cos(2.0 * t)) + vec2f(0.37 * sin(t), 0.29 * cos(2.0 * t));
+    var water: vec2f = p;
+    var wave: f32 = 0.141 + 0.064 * mid;
     for (var i: i32 = 0; i < 5; i++) {
-        var k: f32 = f32(i) + 1.0;
-        var clock: f32 = t + 0.4 * k + 0.79 * mid;
-        q.y += amp * sin(6.0 * length(q + vec2f(0.27 * k, 0.1)) - clock);
-        q.x += amp * sin(4.0 * k * q.y - clock);
-        amp *= 0.68;
+        var f: f32 = f32(i) + 1.0;
+        var clock: f32 = 2.0 * t + 0.623 * f;
+        var origin: vec2f = vec2f(0.42 * cos(clock), 0.297 * sin(clock + t));
+        var lens: f32 = sin((3.4 + f * 2.1) * length(water - origin) - 3.0 * t);
+        water += wave * vec2f(cos(2.3 * f * water.y + clock), lens);
+        wave *= 0.61;
     }
-    var h: f32 = 3.8 * (sin(q.x + t) + cos(q.y * 2.1 - t));
-    var s: f32 = q.y + q.x * 3.5;
-    // Reconstruct a relief normal from the warped film and light it in screen space.
-    var slope: vec2f = vec2f(dpdx(h), dpdy(h)) * (resolution.y * zoom * 0.08);
-    var n: vec3f = normalize(vec3f(slope.x, abs(slope.y), 1.0));
-    var spec: f32 = ridge(dot(n, normalize(vec3f(0.42 * sin(t), 0.84, 0.52))));
-    var edge: f32 = 1.0 - n.z;
-    var luster: f32 = pulse(3.0 * h + t) * (0.15 + 0.8 * edge);
-    var ink: f32 = 0.5 + 0.5 * cos(1.13 * s + t);
-    var shift: f32 = 0.075 * sin(0.67 * h + 0.42 * cos(s));
-    col = pigment(shift) * (0.18 + 1.22 * luster + 0.66 * spec) * ink;
-    col += pigment(0.132 - 0.53 * shift) * (0.093 + 1.64 * spec * spec + 0.54 * edge) * (1.0 - ink);
-    col += vec3f(0.43 * spec * spec * spec);
-    var groove: f32 = cell(h * 0.79 + 0.17 * sin(t));
-    col += neon(groove, 0.013 + 0.024 * treble, 0.132 + shift) * (0.113 + 0.55 * ridge(sin(s - t)));
-    var land: f32 = sin(4.6 * p.x + 1.4 * cos(6.0 * p.y)) + 0.74 * cos(7.4 * p.y + 1.7 * sin(3.0 * p.x));
-    var tide: f32 = sin(8.0 * q.x + t) + cos(7.0 * q.y - t);
-    var earth: vec3f = pigment(-0.27 + 0.061 * cos(3.0 * land)) * (0.54 + edge * 0.63);
-    col = mix(col, 0.43 * col + earth, smoothstep(-0.33 + 0.29 * bass, 0.28, land - 0.37));
-    col += (0.24 + treble * 0.49) * neon(tide, 0.061, 0.123);
+    var tide: vec2f = water - p;
+    var q: vec2f = eye + 0.69 * tide;
+    var cliff: f32 = sin(3.46 * q.x + 0.76 * sin(4.0 * q.y)) + 0.83 * cos(5.4 * q.y + 1.48 * cos(2.99 * q.x));
+    var reef: f32 = 0.29 * cos(9.0 * q.x + 7.0 * q.y) + 0.11 * sin(24.0 * q.y - 4.1 * q.x);
+    var coast: f32 = cliff + reef + 0.294 * bass - 0.36;
+    var foam: f32 = pulse(4.66 * coast + 4.0 * t);
+    var sand: f32 = smoothstep(-0.03, 0.006, coast);
+    var shelf: f32 = smoothstep(-0.69, 0.08, coast);
+    var sea: vec3f = mix(pigment(0.236) * 0.31, pigment(0.116) * 0.811, shelf);
+    var strata: f32 = pulse(8.1 * coast + 0.45 * cos(12.0 * q.x));
+    var earth: vec3f = pigment(-0.261 + 0.047 * strata) * (0.41 + 0.29 * strata);
+    earth += vec3f(0.32, 0.23, 0.126) * (0.61 + reef);
+    col = mix(sea, earth, sand);
+    var tile: vec2f = (eye + tide * 0.38) * vec2f(8.67, 9.26);
+    var laid: vec2f = tile + vec2f(0.36 * floor(tile.y), 0.0);
+    var gap: vec2f = abs(fract(laid) - vec2f(0.5));
+    var mortar: f32 = smoothstep(0.419, 0.495, max(gap.x, gap.y));
+    var fleck: f32 = fract(dot(floor(laid), vec2f(0.428, 0.318)));
+    col *= 0.72 + 0.39 * fleck - 0.28 * mortar;
+    var current: f32 = sin(6.72 * water.x + 2.0 * t) + cos(7.71 * water.y - 3.0 * t) + 0.28 * sin(8.0 * water.x + 9.9 * water.y);
+    var glint: f32 = bell(7.82 * current);
+    var shaft: f32 = ridge(cos(6.7 * p.x + 1.6 * p.y + 0.51 * sin(p.y + 2.0 * t)));
+    col += pigment(0.111) * (0.083 + 0.23 * shaft) * (1.0 - 0.66 * sand);
+    col += neon(coast, 0.022, -0.182) * (0.16 + 0.33 * foam);
+    col += vec3f(0.44, 0.76, 0.82) * (0.16 + 0.41 * treble + 0.31 * shaft) * glint;
+    col += pigment(0.136) * bell(12.0 * cell(coast * 0.77 + t / TAU)) * 0.267 * (1.0 - sand);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha);
+    // Flecks in the foreground drift at a different speed from the surface.
+    for (var j: i32 = 0; j < 3; j++) {
+        var depth: f32 = 1.0 + f32(j);
+        var stream: vec2f = p + 0.19 * vec2f(sin(t + depth), cos(2.0 * t + depth));
+        var dustGrid: vec2f = stream * (3.17 * depth);
+        var dustTile: vec3f = vec3f(floor(dustGrid), depth);
+        var seed: vec3f = fract(dustTile * vec3f(0.28, 0.51, 0.63) + vec3f(0.28, 0.59, 0.13));
+        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3f(3.43, 5.91, 11.7)));
+        var dustFleck: vec2f = fract(dustGrid) - vec2f(0.21) - 0.58 * seed.xy;
+        var size: f32 = 0.024 + 0.043 * seed.z;
+        var blur: f32 = 0.43 * length(fwidth(dustGrid)) + 0.026 / depth;
+        var distanceToFleck: f32 = length(dustFleck) / (size + blur);
+        var dust: f32 = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
+        var hull: f32 = bell(6.8 * (distanceToFleck - 0.813));
+        var internalGlint: f32 = bell(4.9 * length(dustFleck / (size + blur) - vec2f(-0.31, 0.49)));
+        dust *= 0.22 + 0.64 * hull + 1.28 * internalGlint;
+        var twinkle: f32 = 0.29 + 0.71 * ridge(cos(3.0 * t + 17.0 * seed.x));
+        col += (pigment(0.142) + vec3f(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 1.12;
+    }
+    col *= 0.37 + 0.72 * bell(0.58 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

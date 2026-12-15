@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 @group(0) @binding(10) var inputSampler: sampler;
 @group(0) @binding(11) var inputTex: texture_2d<f32>;
@@ -54,10 +53,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var seam: f32 = p.x - 0.53 * sin(2.9 * p.y + t) - 0.17 * cos(7.0 * p.y - t);
+    var seam: f32 = p.x - 0.83 * sin(2.9 * p.y + 2.0 * t) - 0.45 * cos(t) - 0.17 * cos(7.0 * p.y - 3.0 * t);
     var amount: f32 = smoothstep(-0.05, 0.05, seam);
-    var q: vec2f = mix(p, vec2f(-p.x, p.y) * (1.08 + 0.41 * bass), amount);
-    q += (0.11 + mid * 0.28) * vec2f(cos(7.0 * seam + t), sin(t)) * bell(6.0 * seam);
+    var q: vec2f = mix(p, vec2f(-p.x, p.y) * (1.15 + 0.26 * cos(2.0 * t) + 0.41 * bass), amount);
+    q += (0.29 + mid * 0.28) * vec2f(cos(7.0 * seam + t), sin(t)) * bell(6.0 * seam);
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -70,13 +69,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     col *= mix(vec3f(1.24, 0.82, 0.66), vec3f(0.57, 1.09, 1.27), amount);
-    var hair: f32 = abs(seam) - 0.107 - 0.044 * sin(12.0 * q.y - t);
+    var hair: f32 = abs(seam) - 0.193 - 0.127 * sin(12.0 * q.y - t);
     col += neon(hair, 0.006, 0.19) * (0.33 + 0.54 * treble);
-    col += enamel(boundary, 0.036, 0.036 + 0.154 * amount, t + 4.0 * p.y);
+    col += enamel(boundary, 0.036, 0.016 + 0.463 * amount, t + 4.0 * p.y);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha) * sampleColor.a;
+    var bead: f32 = ridge(cos(11.0 * p.y - 7.0 * t + sin(5.0 * p.y + t)));
+    col += pigment(0.44) * (0.32 + 1.83 * bead) * bell(25.0 * hair);
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);
 }

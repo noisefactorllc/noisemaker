@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 uniform sampler2D inputTex;
 out vec4 fragColor;
 
@@ -57,11 +56,11 @@ void main() {
 
     // Mirror at the source edges before shading in straight color.
     float r = length(p);
-    float ring = 0.233 + 0.365 * bass;
-    vec2 rotateUV = rot(p, 0.27 * sin(t + r * 1.7) + mid);
+    float ring = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * bass;
+    vec2 rotateUV = rot(p, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + mid);
     float blade = cell(angleOf(rotateUV) * 9.0 / TAU);
     vec2 q = fold(rotateUV, 9.0);
-    q = mix(p, (q - vec2(0.73, 0.08)) * 1.14, smoothstep(ring, ring + 0.076, r));
+    q = mix(p, (q - vec2(0.72 + 0.26 * sin(3.0 * t), 0.21 * cos(2.0 * t))) * 1.14, smoothstep(ring, ring + 0.076, r));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -75,12 +74,13 @@ void main() {
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     float cover = smoothstep(0.021, 0.053, boundary);
     col *= 1.0 - cover * (0.39 + blade * 0.69);
-    col += cover * neon(abs(blade) - 0.487, 0.019, 0.197) * (0.49 + treble);
+    col += cover * neon(abs(blade) - 0.487, 0.019, 0.41) * (0.49 + treble);
     col += neon(boundary, 0.014, 0.084) * (0.81 + treble);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha) * sampleColor.a;
+    float catchLight = bell(29.0 * (blade + 0.21 * cos(6.0 * r - 3.0 * t)));
+    col += pigment(0.5 * blade + 0.08) * cover * (0.14 + treble) * catchLight;
+    col += pigment(0.53) * bell((boundary - 0.124) * 38.0) * (0.52 + luma);
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

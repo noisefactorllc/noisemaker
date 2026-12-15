@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 uniform sampler2D inputTex;
 out vec4 fragColor;
 
@@ -48,29 +47,29 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    vec2 id = floor(p * 1.89);
-    vec2 v = fract(p * 1.89) - vec2(0.5);
-    float roll = (mid + 0.26) * cos(t + id.x + id.y * 0.86);
-    vec2 q = (id + vec2(0.5)) / 1.89 + rot(v, roll) * (0.39 + 0.19 * bass);
+    vec2 id = floor((p + vec2(0.24 * sin(t + p.y), 0.14 * cos(2.0 * t))) * 1.89);
+    vec2 v = fract((p + vec2(0.24 * sin(t + p.y), 0.14 * cos(2.0 * t))) * 1.89) - vec2(0.5);
+    float roll = (0.73 * mid + 1.06) * cos(3.0 * t + id.x + id.y * 0.86);
+    vec2 q = (id + vec2(0.5)) / 1.89 + rot(v, roll) * (0.44 + 0.17 * bass);
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
     vec4 sampleColor = texture(inputTex, uv);
     vec3 base = sampleColor.rgb / max(sampleColor.a, 0.000001);
     float luma = dot(base, vec3(0.2126, 0.7152, 0.0722));
-    float boundary = box(v, vec2(0.466 - bass * 0.048)) - 0.011;
+    float boundary = box(v, vec2(0.452 - 0.065 * abs(roll) - bass * 0.048)) - 0.011;
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.11 + 0.43 * treble);
     float face = 1.0 - smoothstep(-0.017, 0.0, boundary);
     col *= face * (0.83 + 0.33 * cos(roll * 2.71));
-    col += (0.39 + 0.42 * treble) * neon(boundary, 0.012, 0.126 * roll);
-    col += pigment(0.21) * face * 0.48 * bell((v.y - roll * 0.14 - 0.29) * 16.0);
+    col += (0.39 + 0.42 * treble) * neon(boundary, 0.012, 0.24 * roll);
+    col += pigment(0.21) * face * 0.91 * bell((v.y - roll * 0.14 - 0.29) * 16.0);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha) * sampleColor.a;
+    float edge = box(v, vec2(0.493)) - 0.003;
+    col += pigment(0.5) * 0.32 * bell(34.0 * edge) * (1.0 - face);
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

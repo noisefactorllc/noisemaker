@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -56,12 +55,82 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+float seedAt(vec2 id) {
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float densityAt(vec2 p) {
+    vec2 a = floor(p);
+    vec2 uv = fract(p);
+    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
+    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float vaporAt(vec2 p) {
+    vec2 q = p;
+    float density = 0.0;
+    float scale = 0.53;
+    for (int j = 0; j < 5; j++) {
+        density += scale * densityAt(q);
+        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
+// Glints remain inside their cells. The two planes share a camera and drift at different depths.
+vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
+    vec2 q = uv * scale;
+    vec2 id = floor(q);
+    float depth = seedAt(id);
+    float orbit = TAU * seedAt(id + vec2(11.0, 27.0));
+    vec2 center = vec2(0.17) + 0.66 * vec2(seedAt(id + vec2(97.0, 0.0)), seedAt(id - vec2(23.0, 79.0)));
+    vec2 wind = vec2(cos(orbit + t), sin(orbit + 2.0 * t));
+    vec2 delta = fract(q) - center - 0.076 * wind;
+    float d = length(delta);
+    float dotSize = 0.013 + 0.012 * depth;
+    float aperture = max(dotSize + defocus * depth, 1.23 * scale / (resolution.y * zoom));
+    float normalized = d / aperture;
+    float transmission = dotSize / aperture;
+    float glint = 0.36 + 0.64 * ridge(cos(orbit - 2.0 * t));
+    float brightness = 8.0 * depth * depth * depth * glint * transmission * transmission;
+    float light = bell(normalized) * (1.0 - smoothstep(0.035, 0.092, d));
+    float rays = bell(110.0 * delta.x) + bell(110.0 * delta.y);
+    light += 0.092 * rays * bell(21.0 * d) * smoothstep(0.8, 1.0, depth);
+    return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
+}
+
+// Fold a glowing dust lane back into shadow before adding the nearer stars.
+vec3 nebula(vec2 uv, float t, float tint) {
+    vec2 lane = rot(uv, 0.33 + 0.19 * cos(t)) + vec2(0.13 * sin(t), 0.06 * cos(t));
+    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(t), sin(t)) * 0.47);
+    float strand = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
+    float gas = vaporAt(lane * vec2(4.7, 8.1) + vec2(3.0 * folds, strand));
+    float rim = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
+    vec3 light = pigment(tint + 0.27 * folds) * (0.093 + 1.38 * rim) * gas;
+    light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
+    light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
+    light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
+    light += pinlights(uv + vec2(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    return light;
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 windowUV = p;
 
-    vec2 q = p * 1.37;
+    p.x -= 0.53 * sin(t);
+    p.y += 0.18 * sin(2.0 * t);
+
+    vec2 q = p * (1.24 + 0.18 * cos(2.0 * t));
     float weight = 1.0;
     for (int i = 0; i < 9; i++) {
         float k = float(i);
@@ -69,7 +138,7 @@ void main() {
         q.x = abs(q.x) - 0.77 - 0.25 * bass;
         float d = max(abs(q.x) - 0.29, abs(q.y) - 0.51);
         float s = q.x + q.y + 0.5 * k;
-        float tint = k * 0.047 + 0.052 * cos(s);
+        float tint = k * 0.107 + 0.052 * cos(s);
         float spark = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
@@ -78,15 +147,25 @@ void main() {
         col += treble * weight * 0.47 * neon(d - 0.07, 0.011, tint + 0.1);
         weight *= 0.77;
     }
-    float sun = length(p) - 0.64 - 0.08 * bass;
+    float sun = length(p) - 0.56 - 0.13 * cos(2.0 * t) - 0.08 * bass;
     float coast = sun + 0.024 * sin(17.0 * angleOf(p) + t);
-    col *= 0.33 + 0.67 * smoothstep(-0.04, 0.021, sun);
-    col += pigment(0.017) * 0.27 * (1.0 - smoothstep(-0.09, 0.0, sun));
-    col += enamel(sun, 0.026, 0.07, 4.0 * p.y + t) + (0.2 + treble) * neon(coast + 0.083, 0.009, 0.26);
+    col *= 0.04 + 0.96 * smoothstep(-0.04, 0.021, sun);
+    col += pigment(0.47) * 0.08 * (1.0 - smoothstep(-0.09, 0.0, sun));
+    col += enamel(sun, 0.043, 0.45, 4.0 * p.y + t) + (0.2 + treble) * neon(coast + 0.083, 0.009, 0.26);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    float arc = angleOf(p) + 1.2 * length(p);
+    float flare = ridge(cos(13.0 * arc - 6.0 * t + sin(8.0 * arc + 2.0 * t)));
+    col += pigment(0.38 + 0.14 * sin(arc + t)) * bell(6.0 * sun) * (0.33 + 1.79 * flare);
+
+    float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
+    col += nebula(rot(windowUV, 2.82), t, 0.46) * transmission;
+
+    // Defocus increases as the nearest motes sweep across the focal plane.
+    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
+    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

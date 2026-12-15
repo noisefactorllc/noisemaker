@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -51,36 +50,61 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 q = p * 1.55;
-    float amp = 0.232 * (0.63 + bass * 0.92);
-    for (int i = 0; i < 5; i++) {
-        float k = float(i) + 1.0;
-        float clock = t + 0.4 * k + 0.79 * mid;
-        q += amp * sin(q * k * 1.35 + vec2(clock, -clock) + 0.9 * cos(q.yx * 2.2 + vec2(clock)));
-        amp *= 0.68;
+    vec2 eye = p + vec2(0.14 * sin(2.0 * t), 0.18 * cos(t));
+    float lamp = bell(length(eye - vec2(0.347, 0.231)) * 1.49);
+    col = pigment(0.104) * (0.036 + 0.31 * lamp);
+    col += pigment(-0.135) * 0.096 * pulse(3.81 * eye.x + 2.32 * eye.y - 2.0 * t);
+    for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        float side = cos(k * TAU * 0.5);
+        float clock = t + k * 2.09;
+        vec2 motion = vec2((0.49 + 0.27 * mid) * sin(2.0 * clock), 0.39 * cos(clock));
+        vec2 q = eye * (1.43 - 0.316 * k) + motion;
+        float amp = 0.184 + 0.067 * bass;
+        for (int j = 0; j < 4; j++) {
+            float f = float(j) + 1.0;
+            q += amp * sin(q.yx * 1.67 * f + vec2(clock, -clock) + 0.61 * cos(q * 2.73 + vec2(2.0 * clock)));
+            amp *= 0.57;
+        }
+        float h = 1.28 * q.y + 0.67 * sin(2.7 * q.x + 2.0 * clock) + 0.45 * cos(2.8 * q.y - clock);
+        float d = abs(h) - 0.71 - 0.21 * cos(q.x + clock);
+        float r = sqrt(max(0.0, -d));
+        float film = 1.8 * r + 0.57 * sin(3.8 * q.x + 2.4 * r - clock) + 0.27 * cos(3.2 * q.y - 2.0 * t);
+        float tint = 0.139 * sin(2.6 * film - 3.0 * t) + 0.053 * side;
+        float reflection = r - 0.619 + 0.22 * sin(3.52 * q.x + 2.0 * t);
+        float stripe = bell(29.0 * reflection) + 0.46 * bell(53.0 * (reflection + 0.082));
+        float fringe = bell(cell(1.96 * film - t / TAU) * 17.0);
+        vec3 split = vec3(reflection) + vec3(-0.048, 0.0, 0.057) * r;
+        vec3 sheet = pigment(tint) * (0.082 + 0.24 * pulse(film * 8.0 + clock) + 0.38 * stripe);
+        sheet += pigment(-0.164 + 0.059 * cos(film)) * (0.21 + 0.34 * fringe);
+        sheet += exp(-abs(split) * 26.0) * (0.19 + 0.65 * lamp);
+        sheet += vec3(0.69, 0.75, 0.88) * bell(16.1 * d) * 0.56;
+        float mask = 1.0 - smoothstep(-0.009, 0.011, d);
+        col = mix(col, 0.56 * col + sheet, mask);
+        col += neon(d, 0.006, 0.31) * (0.21 + 0.34 * treble + 0.28 * stripe);
     }
-    float h = sin(4.0 * q.x) + sin(4.0 * q.y) + 2.0 * cos(q.x + q.y + t);
-    float s = length(q) + 0.7 * h;
-    // Reconstruct a relief normal from the warped film and light it in screen space.
-    vec2 slope = vec2(dFdx(h), dFdy(h)) * (resolution.y * zoom * 0.08);
-    vec3 n = normalize(vec3(slope.x, abs(slope.y), 1.0));
-    float spec = ridge(dot(n, normalize(vec3(0.42 * sin(t), 0.84, 0.52))));
-    float edge = 1.0 - n.z;
-    float luster = pulse(3.0 * h + t) * (0.15 + 0.8 * edge);
-    float ink = 0.5 + 0.5 * cos(1.13 * s + t);
-    float shift = 0.19 * sin(0.67 * h + 0.42 * cos(s));
-    col = pigment(shift) * (0.18 + 1.22 * luster + 0.66 * spec) * ink;
-    col += pigment(0.19 - 0.53 * shift) * (0.093 + 1.64 * spec * spec + 0.54 * edge) * (1.0 - ink);
-    col += vec3(0.43 * spec * spec * spec);
-    float groove = cell(h * 0.79 + 0.17 * sin(t));
-    col += neon(groove, 0.013 + 0.024 * treble, 0.19 + shift) * (0.113 + 0.55 * ridge(sin(s - t)));
-    float veil = sin(4.6 * q.x + 0.5 * cos(t)) - cos(3.5 * q.y - t) + 1.2 * cos(s + t);
-    col = mix(col, col * vec3(0.53, 0.79, 1.11) + pigment(0.27) * 0.16, smoothstep(-0.04, 0.09, veil));
-    col += (0.34 + 0.69 * treble) * neon(veil, 0.028, 0.21) + vec3(1.66 * bell(9.0 * veil) * bell(6.0 * h));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    // Flecks in the foreground drift at a different speed from the surface.
+    for (int j = 0; j < 3; j++) {
+        float depth = 1.0 + float(j);
+        vec2 stream = eye + 0.26 * vec2(cos(2.0 * t + depth), sin(t + depth));
+        vec2 grid = stream * (3.17 * depth);
+        vec3 tile = vec3(floor(grid), depth);
+        vec3 seed = fract(tile * vec3(0.28, 0.51, 0.63) + vec3(0.28, 0.59, 0.13));
+        seed = fract((seed.xzy + seed.zxy) * (seed.xyz + vec3(3.43, 5.91, 11.7)));
+        vec2 fleck = fract(grid) - vec2(0.21) - 0.58 * seed.xy;
+        float size = 0.025 + 0.062 * seed.z;
+        float blur = 0.43 * length(fwidth(grid)) + 0.026 / depth;
+        float distanceToFleck = length(fleck) / (size + blur);
+        float dust = (1.0 - smoothstep(0.44, 1.25, distanceToFleck)) * size / (size + blur);
+        float hull = bell(6.8 * (distanceToFleck - 0.813));
+        float internalGlint = bell(4.9 * length(fleck / (size + blur) - vec2(-0.31, 0.49)));
+        dust *= 0.22 + 0.64 * hull + 1.28 * internalGlint;
+        float twinkle = 0.29 + 0.71 * ridge(cos(3.0 * t + 17.0 * seed.x));
+        col += (pigment(-0.12) + vec3(0.46)) * dust * smoothstep(0.47, 0.95, seed.z) * twinkle * 1.21;
+    }
+    col *= 0.37 + 0.72 * bell(0.58 * length(p));
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

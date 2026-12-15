@@ -7,7 +7,6 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
-@group(0) @binding(9) var<uniform> backdrop: f32;
 
 @group(0) @binding(10) var inputSampler: sampler;
 @group(0) @binding(11) var inputTex: texture_2d<f32>;
@@ -42,11 +41,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var bar: f32 = 1.74 * p.y - t / TAU;
+    var bar: f32 = 1.74 * p.y - 4.0 * t / TAU;
     var lane: f32 = floor(bar);
     var roll: f32 = bell(5.7 * cell(bar + 0.5));
     var q: vec2f = p;
-    q.x += (0.089 + bass * 0.43) * sin(TAU * lane * 0.3 + 1.3 * t) * roll;
+    q.x += (0.23 + bass * 0.43) * sin(TAU * lane * 0.3 + 3.2 * t) * roll;
     q.y += mid * 0.12 * sin(p.x * 6.0 - t) * roll;
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
@@ -59,17 +58,17 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
     col += pigment(tint) * ink * (0.085 + 0.127 * treble);
-    var faintUV: vec2f = vec2f(0.5) + (p - vec2f(0.168 + 0.071 * sin(t), 0.032)) * ratio * 0.5;
+    var faintUV: vec2f = vec2f(0.5) + (p - vec2f(0.25 + 0.15 * sin(2.0 * t), 0.081 * cos(3.0 * t))) * ratio * 0.5;
     var ghost: vec4f = textureSample(inputTex, inputSampler, vec2f(1.0) - abs(fract(faintUV * 0.5) * 2.0 - vec2f(1.0)));
     // An empty reflection contributes no pigment or attenuation.
     var ghostWeight: f32 = min(1.0, ghost.a / max(sampleColor.a, 0.000001));
-    var reflection: vec3f = pigment(0.064) * ghost.rgb / max(ghost.a, 0.000001);
+    var reflection: vec3f = pigment(0.32 + 0.19 * sin(t)) * ghost.rgb / max(ghost.a, 0.000001);
     col = mix(col, reflection * 1.42, 0.56 * roll * ghostWeight);
-    col += (0.15 + 0.54 * treble) * neon(boundary, 0.021, 0.17);
+    col += (0.34 + 0.51 * treble) * neon(boundary, 0.021, 0.17);
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    var rgb: vec3f = vec3f(1.0) - exp(-max(col, vec3f(0.0)));
-    var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
-    return vec4f(rgb, alpha) * sampleColor.a;
+    var scan: f32 = 0.5 + 0.5 * cos(34.0 * TAU * bar);
+    col += pigment(0.58) * (0.17 + 0.36 * scan) * roll * bell(11.0 * (boundary - 0.098));
+
+    // Carry linear light and coverage separately until the final resolve.
+    return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);
 }

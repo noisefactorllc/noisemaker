@@ -10,7 +10,6 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform float backdrop;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -58,26 +57,117 @@ vec3 enamel(float d, float width, float tint, float light) {
     return cover * (metal + vec3(0.34 * sheen * sheen)) + 0.64 * neon(abs(d) - width, width * 0.065, tint + 0.14);
 }
 
+// Integer cell IDs keep the same lights in view when the camera reverses.
+float seedAt(vec2 id) {
+    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float densityAt(vec2 p) {
+    vec2 a = floor(p);
+    vec2 uv = fract(p);
+    vec2 u = uv * uv * (vec2(3.0) - 2.0 * uv);
+    float b = mix(seedAt(a), seedAt(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(seedAt(a + vec2(0.0, 1.0)), seedAt(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float vaporAt(vec2 p) {
+    vec2 q = p;
+    float density = 0.0;
+    float scale = 0.53;
+    for (int j = 0; j < 5; j++) {
+        density += scale * densityAt(q);
+        q = vec2(q.x * 1.72 + q.y * 1.15, q.y * 1.72 - q.x * 1.15) + vec2(17.87, 8.21);
+        scale *= 0.51;
+    }
+    return density;
+}
+
+// Glints remain inside their cells. The two planes share a camera and drift at different depths.
+vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
+    vec2 q = uv * scale;
+    vec2 id = floor(q);
+    float depth = seedAt(id);
+    float orbit = TAU * seedAt(id + vec2(11.0, 27.0));
+    vec2 center = vec2(0.17) + 0.66 * vec2(seedAt(id + vec2(97.0, 0.0)), seedAt(id - vec2(23.0, 79.0)));
+    vec2 wind = vec2(cos(orbit + t), sin(orbit + 2.0 * t));
+    vec2 delta = fract(q) - center - 0.076 * wind;
+    float d = length(delta);
+    float dotSize = 0.013 + 0.012 * depth;
+    float aperture = max(dotSize + defocus * depth, 1.23 * scale / (resolution.y * zoom));
+    float normalized = d / aperture;
+    float transmission = dotSize / aperture;
+    float glint = 0.36 + 0.64 * ridge(cos(orbit - 2.0 * t));
+    float brightness = 8.0 * depth * depth * depth * glint * transmission * transmission;
+    float light = bell(normalized) * (1.0 - smoothstep(0.035, 0.092, d));
+    float rays = bell(110.0 * delta.x) + bell(110.0 * delta.y);
+    light += 0.092 * rays * bell(21.0 * d) * smoothstep(0.8, 1.0, depth);
+    return (pigment(tint + 0.21 * depth) + vec3(0.32)) * light * brightness;
+}
+
+// Individual reed crowns pass the camera faster than the illuminated mist.
+vec3 bank(vec2 uv, float t, float tint) {
+    float sway = 0.48 * sin(t + 2.48) + 0.22 * sin(2.0 * t);
+    vec2 rays = vec2(uv.x + 0.38 * uv.y + 0.34 * sway, uv.y);
+    float shaft = vaporAt(rays * vec2(4.35, 0.52));
+    vec3 light = pigment(tint + 0.18 * shaft) * smoothstep(0.12, 0.87, shaft) * (0.32 + 0.37 * uv.y);
+    for (int j = 0; j < 4; j++) {
+        float z = float(j) * 0.33;
+        float x = uv.x + sway * (0.17 + 0.51 * z * z);
+        float lift = smoothstep(0.29, 1.92, abs(uv.x + 0.31 * sway));
+        float h = uv.y + 0.91 - 0.56 * lift + 0.28 * z;
+        float density = 23.0 - 14.0 * z;
+        float phaseX = (x + 0.09 * h * sin(3.1 * h + 3.7 * x + 2.0 * t)) * density;
+        float age = seedAt(vec2(floor(phaseX), float(j)));
+        float height = 0.12 + (0.42 + 0.46 * lift) * age * age;
+        float v = clamp(h / height, 0.0, 1.0);
+        float u = abs(fract(phaseX) - 0.5);
+        float blade = u - 0.049 - (0.093 + 0.31 * age) * sin(3.14 * v);
+        float ribs = ridge(cos(55.0 * h - 9.0 * u + 1.2 * sin(t + x)));
+        float edge = max(blade, (h - height) * 2.2);
+        vec3 stem = pigment(tint - 0.13 * z) * (0.14 * (1.0 - z) + 0.28 * ribs) * v;
+        stem += pigment(tint + 0.18) * 0.53 * bell(15.0 * edge) * v;
+        light = mix(light, stem, 1.0 - smoothstep(0.01, 0.055, edge));
+        light += (pigment(tint + 0.39) + vec3(0.12)) * age * age * 1.54 * bell(29.0 * length(vec2(u, 3.0 * (h - height))));
+    }
+    return max(light, vec3(0.0));
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
+    vec2 windowUV = p;
+    windowUV.x = windowUV.x * 0.85;
+
+    // The canopy leads the trunk. Ripples move away from its root.
+    float ripple = length((p + vec2(0.0, 0.76)) * vec2(1.0, 5.8));
+    float water = ridge(cos(18.0 * ripple - 5.0 * t));
+    col += pigment(0.13) * (0.13 + 0.91 * water) * bell(1.73 * ripple);
+    float altitude = p.y + 0.76;
+    p.x -= 0.24 * altitude * sin(t + 1.5 * altitude);
+    p.y -= 0.12 * altitude * cos(2.0 * t);
+    float pollen = ridge(cos(21.0 * p.x + sin(9.0 * p.y + t))) * ridge(cos(24.0 * p.y - 5.0 * t + 4.0 * sin(p.x * 3.0)));
+    col += pigment(0.4) * (0.022 + pollen * (0.08 + 0.23 * treble)) * bell(p.x * 1.3);
 
     vec2 q = p + vec2(0.0, 0.753);
     float weight = 1.0;
     for (int i = 0; i < 10; i++) {
         float k = float(i);
         q = vec2(abs(q.x), q.y - 0.49) * 1.43;
-        q = rot(q, 0.58 + 0.17 * bass + 0.12 * mid * cos(t + k));
+        q = rot(q, 0.68 + 0.14 * bass + (0.34 + 0.08 * mid) * sin(2.0 * t - 0.81 * k));
         float d = segment(q, vec2(0.0), vec2(0.0, 0.47));
         float s = q.y + t;
-        float tint = k * 0.075 + 0.052 * cos(s);
-        float spark = ridge(cos(5.0 * s - t + k));
+        float tint = k * 0.05 + 0.09 * sin(3.0 * t - k) + 0.052 * cos(s);
+        float spark = ridge(cos(7.0 * q.y - 4.0 * t + k * 1.8));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.018 + 0.011 * treble, tint);
+        col += weight * (0.58 + 2.0 * spark + 0.37 * treble) * neon(d, 0.032 + 0.016 * treble, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
-        col += weight * (0.48 + 1.5 * treble) * neon(length(q - vec2(0.0, 0.47)), 0.038, tint + 0.16);
+        col += weight * (0.78 + 1.5 * treble) * neon(length(q - vec2(0.0, 0.47)), 0.038, tint + 0.16);
         weight *= 0.939;
     }
     float trunk = segment(p, vec2(0.0, -0.77), vec2(0.0, -0.263));
@@ -85,9 +175,15 @@ void main() {
     col += neon(length((p + vec2(0.0, 0.76)) * vec2(1.0, 0.64)) - 0.057, 0.01, 0.17);
     col += pigment(0.27) * 0.41 * bell(7.0 * length(p + vec2(0.0, 0.76)));
 
-    // Removing the dark field changes coverage while preserving premultiplied radiance.
-    vec3 rgb = vec3(1.0) - exp(-max(col, vec3(0.0)));
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
-    fragColor = vec4(rgb, alpha);
+    float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
+    col += bank(windowUV, t, 0.15) * transmission;
+
+    // Defocus increases as the nearest motes sweep across the focal plane.
+    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
+    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+
+    // Carry linear light and coverage separately until the final resolve.
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }
