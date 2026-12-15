@@ -28,6 +28,8 @@ const PROGRAMS = [
     { name: 'filter/osd speed 0 repeats on a fixed input', seam: false, animated: false, dsl: 'search synth, filter\ntestPattern(pattern: colorBars).osd(speed: 0).write(o0)\nrender(o0)' },
     { name: 'filter/osd speed 4 repeats on a fixed input', seam: false, animated: true, dsl: 'search synth, filter\ntestPattern(pattern: colorBars).osd(speed: 4).write(o0)\nrender(o0)' },
     { name: 'filter/osd speed 2.5 repeats on a fixed input', seam: false, animated: true, dsl: 'search synth, filter\ntestPattern(pattern: colorBars).osd(speed: 2.5).write(o0)\nrender(o0)' },
+    { name: 'filter/snow paused repeats on a fixed input', seam: false, animated: false, dsl: 'search synth, filter\ntestPattern(pattern: gradient).snow(pause: true).write(o0)\nrender(o0)' },
+    { name: 'filter/snow animated repeats on a fixed input', seam: false, animated: true, dsl: 'search synth, filter\ntestPattern(pattern: gradient).snow(pause: false).write(o0)\nrender(o0)' },
 ]
 
 for (const backend of backends) {

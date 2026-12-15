@@ -54,19 +54,20 @@ float snow_hash(ivec2 cell, uint phase_bits) {
 }
 
 float snow_noise(vec2 coord, float time, float speed, vec3 seed) {
-    float angle = time * TAU;
+    float phase = fract(time);
+    float angle = phase * TAU;
     float z_base = cos(angle) * speed;
     ivec2 base_cell = ivec2(coord + seed.xy);
     float base_value = snow_hash(base_cell, floatBitsToUint(z_base + seed.z));
 
-    if (speed == 0.0 || time == 0.0) {
+    if (speed == 0.0 || phase == 0.0) {
         return base_value;
     }
 
     vec3 time_seed = seed + TIME_SEED_OFFSETS;
     ivec2 time_cell = ivec2(coord + time_seed.xy);
     float time_value = snow_hash(time_cell, floatBitsToUint(1.0 + time_seed.z));
-    float scaled_time = periodic_value(time, time_value) * speed;
+    float scaled_time = periodic_value(phase, time_value) * speed;
     float periodic = periodic_value(scaled_time, base_value);
     return clamp(periodic, 0.0, 1.0);
 }

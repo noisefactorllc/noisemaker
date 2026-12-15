@@ -60,19 +60,20 @@ fn snow_hash(cell : vec2<i32>, phase_bits : u32) -> f32 {
 }
 
 fn snow_noise(coord : vec2<f32>, time : f32, speed : f32, seed : vec3<f32>) -> f32 {
-    let angle : f32 = time * TAU;
+    let phase : f32 = fract(time);
+    let angle : f32 = phase * TAU;
     let z_base : f32 = cos(angle) * speed;
     let base_cell : vec2<i32> = vec2<i32>(coord + seed.xy);
     let base_value : f32 = snow_hash(base_cell, bitcast<u32>(z_base + seed.z));
 
-    if (speed == 0.0 || time == 0.0) {
+    if (speed == 0.0 || phase == 0.0) {
         return base_value;
     }
 
     let time_seed : vec3<f32> = seed + TIME_SEED_OFFSETS;
     let time_cell : vec2<i32> = vec2<i32>(coord + time_seed.xy);
     let time_value : f32 = snow_hash(time_cell, bitcast<u32>(1.0 + time_seed.z));
-    let scaled_time : f32 = periodic_value(time, time_value) * speed;
+    let scaled_time : f32 = periodic_value(phase, time_value) * speed;
     let periodic : f32 = periodic_value(scaled_time, base_value);
     return clamp(periodic, 0.0, 1.0);
 }
