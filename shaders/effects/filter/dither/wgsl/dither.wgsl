@@ -145,9 +145,9 @@ fn getDitherThreshold(pixelCoord: vec2<f32>, ditherType: i32, scale: f32, time: 
         // Crosshatch pattern with 8-pixel base
         return crosshatchPattern(pixelCoord, 1.0 / (8.0 * scale));
     } else if (ditherType == DITHER_NOISE) {
-        // Noise pattern: scale determines block size; the time offset is
-        // folded into the hash as exact f32 bits
-        return hash(vec2<i32>(scaledCoord), bitcast<u32>(time * 0.001));
+        // Wrap before scaling to preserve the hash bits within the loop.
+        let phase = fract(time);
+        return hash(vec2<i32>(scaledCoord), bitcast<u32>(phase * 0.001));
     }
     
     return 0.5;

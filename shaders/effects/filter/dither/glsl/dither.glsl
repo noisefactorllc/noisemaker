@@ -213,9 +213,9 @@ float getDitherThreshold(vec2 pixelCoord, int type, float scale) {
         // Crosshatch pattern with 8-pixel base
         return crosshatchPattern(pixelCoord, 1.0 / (8.0 * scale));
     } else if (type == DITHER_NOISE) {
-        // Noise pattern: scale determines block size; the time offset is
-        // folded into the hash as exact f32 bits
-        return hash(ivec2(scaledCoord), floatBitsToUint(time * 0.001));
+        // Wrap before scaling to preserve the hash bits within the loop.
+        float phase = fract(time);
+        return hash(ivec2(scaledCoord), floatBitsToUint(phase * 0.001));
     }
     
     return 0.5;

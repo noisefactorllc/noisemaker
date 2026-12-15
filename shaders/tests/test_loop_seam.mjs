@@ -23,6 +23,8 @@ const PROGRAMS = [
     { name: 'moving particles have a seam', seam: true, dsl: 'search points, synth, render\n\nperlin()\n  .pointsEmit()\n  .physical()\n  .pointsRender()\n  .write(o0)\n\nrender(o0)\n' },
     { name: 'filter/kaleido wraps time with no seam', seam: false, dsl: 'search synth, filter\n\nperlin()\n  .kaleido()\n  .write(o0)\n\nrender(o0)\n' },
     { name: 'synth/noise + filter/plasticWrap wraps time with no seam', seam: false, dsl: 'search synth, filter\n\nnoise(seed: 1, scaleX: 50, scaleY: 50)\n  .plasticWrap(highlight: 80, lightDirection: vec3(0.2, -0.4, 0.8))\n  .write(o0)\n\nrender(o0)\n' },
+    { name: 'filter/dither bayer4x4 repeats on a fixed gradient', seam: false, dsl: 'search synth, filter\ntestPattern(pattern: gradient).dither(type: bayer4x4).write(o0)\nrender(o0)' },
+    { name: 'filter/dither noise repeats on a fixed gradient', seam: false, dsl: 'search synth, filter\ntestPattern(pattern: gradient).dither(type: noise).write(o0)\nrender(o0)' },
 ]
 
 for (const backend of backends) {
