@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/julia",
-  "sourceHash": "9dfe367d57db88fe2bba9fc96a762aaeb7fa8cc0aa89aaa84aaf3c5495c4a337",
+  "sourceHash": "a45c2a96b9afe375392acc5a5964e76f45345a5292aab1590d5cde25c5de372f",
   "caseHash": "a3e9c9c24e126c8bc1e50e13bce89f88be91c8b9d131d4a260443880cd339d9d",
   "resolution": [
     64,

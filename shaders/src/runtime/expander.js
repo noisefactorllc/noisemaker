@@ -708,12 +708,13 @@ export function expand(compilationResult, options = {}) {
                 ? step.temp
                 : safeText(step.temp)
             const nodeId = `node_${tempKey}`
-            // An element with an `_id:` keys its own state by its instance
+            // Legacy editions preserve `_id:` in source and key state by position.
+            // A native element with an `_id:` keys its own state by its instance
             // identity and its resolved op name (elementStateKey), in place of
             // its chain and step position. Inside a part, the identity holds the
             // key names of the enclosing `use` sites, so each use of the part
             // has its own state. An S010 duplicate keeps its position key.
-            const identity = typeof step.args?._id === 'string' && !step.idDuplicate ? elementIdentity(step) : null
+            const identity = !legacy1x && typeof step.args?._id === 'string' && !step.idDuplicate ? elementIdentity(step) : null
             const stateKey = identity !== null ? elementStateKey(identity, step.op) : null
             const stateId = stateKey ?? nodeId
             const elementState = stateKey ? (elementKeys[identity] = { op: step.op, key: stateKey, state: {} }).state : null
@@ -787,7 +788,7 @@ export function expand(compilationResult, options = {}) {
             // Under shaders 1* legacy editions, definitions predate explicit cooperatingGroups;
             // keep 1.x shared-global and particle-pipeline texture scoping intact.
             const legacyInstanceScopeId = legacy1x
-                ? (stateKey ?? (seenEffects.has(effectDef) ? `${chainScopeId}_${nodeId}` : chainScopeId))
+                ? (seenEffects.has(effectDef) ? `${chainScopeId}_${nodeId}` : chainScopeId)
                 : null
             if (legacy1x) seenEffects.add(effectDef)
             const legacyOwnedTextures = legacy1x

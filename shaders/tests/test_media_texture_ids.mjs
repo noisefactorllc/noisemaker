@@ -20,7 +20,10 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import { CanvasRenderer } from '../src/renderer/canvas.js'
-import { compileGraph, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
+import {
+    compile as compileProgram, compileGraph, registerEffect, registerOp, registerStarterOps,
+    mergeIntoEnums, stdEnums, unparse, withLegacyEdition
+} from '../src/index.js'
 import { elementStateKey } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
@@ -113,6 +116,53 @@ describe('media texture ids (issue #308)', () => {
         const renderer = Object.create(CanvasRenderer.prototype)
         renderer._pipeline = null
         assert.deepEqual(renderer.getMediaSteps(), [])
+    })
+})
+
+describe('media identity across shader editions', () => {
+    const named = 'media(_id: "photo").text(_id: "title")'
+    const inserted = 'solid().write(o1)\n'
+    const source = (header, prefix, chain) => `search synth, filter\n${header}${prefix}${chain}.write(o0)\nrender(o0)`
+
+    for (const version of ['1', '1.0', '1.0.353']) {
+        test(`shaders ${version} preserves the ids in source but binds by position`, async () => {
+            const host = new CanvasRenderer({
+                legacyShadersProvider: () => ({
+                    manifest: { 'synth/media': { starter: true }, 'synth/solid': { starter: true }, 'filter/text': {} },
+                    loadEffect: async id => (await import(`../effects/${id}/definition.js`)).default
+                })
+            })
+            for (const [prefix, index] of [['', 0], [inserted, 2]]) {
+                const header = `shaders ${version}\n`
+                const dsl = source(header, prefix, named)
+                const edition = await host._ensureLegacyEditionForDsl(version, dsl)
+                withLegacyEdition(edition, () => {
+                    const text = unparse(compileProgram(dsl))
+                    assert.match(text, /_id: "photo"/)
+                    assert.match(text, /_id: "title"/)
+                    const { graph, renderer } = compile(text)
+                    assert.equal(graph.shaders, version)
+                    const plain = compile(source(header, prefix, 'media().text()'))
+                    assert.deepEqual(renderer.getMediaSteps(), plain.renderer.getMediaSteps())
+                    for (const [id, effect, uniform, step] of [
+                        ['photo', 'synth.media', 'imageTex', index],
+                        ['title', 'filter.text', 'textTex', index + 1]
+                    ]) {
+                        const key = `${uniform}_step_${step}`
+                        assert.equal(graph.passes.find(p => p.effectKey === effect).inputs[uniform], key)
+                        assert.equal(renderer.getMediaSteps().find(m => m.uniform === uniform).textureId, key)
+                        assert.equal(renderer.keyOf(id, uniform), null)
+                    }
+                })
+            }
+        })
+    }
+
+    test('native media and text keep both identity keys across an insertion', () => {
+        const keys = prefix => compile(source('', prefix, named)).renderer.getMediaSteps().map(m => m.textureId)
+        const expected = [`${elementStateKey('photo', 'synth.media')}_imageTex`, `${elementStateKey('title', 'filter.text')}_textTex`]
+        assert.deepEqual(keys(''), expected)
+        assert.deepEqual(keys(inserted), expected)
     })
 })
 
