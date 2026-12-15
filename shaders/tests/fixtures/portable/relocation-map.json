@@ -662,6 +662,9 @@
         "shaders/tests/test_view_context.js": {
             "role": "portable-package"
         },
+        "shaders/tests/test_vj_collection_render.mjs": {
+            "role": "portable-package"
+        },
         "scripts/check-w25-dropdowns.mjs": {
             "role": "portable-package"
         },
