@@ -212,7 +212,8 @@ void main() {
   gAlbedoMetallic = vec4(albedo, u_metallic);
   gNormalRoughness = vec4(normal * 0.5 + 0.5, u_roughness);
   gPositionEmission = vec4(v_worldPos, u_emissionStrength);
-  gDepth = gl_FragCoord.z;
+  // Reserve zero for sky, matching volume hits without changing hardware depth.
+  gDepth = max(gl_FragCoord.z, 1e-6);
 }
 `
 }
@@ -1113,7 +1114,8 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBuffer
   output.albedoMetallic = vec4f(albedo, material.u_metallic);
   output.normalRoughness = vec4f(normal * 0.5 + 0.5, material.u_roughness);
   output.positionEmission = vec4f(input.v_worldPos, material.u_emissionStrength);
-  output.depth = fragCoord.z;
+  // Reserve zero for sky, matching volume hits without changing hardware depth.
+  output.depth = max(fragCoord.z, 1e-6);
   return output;
 }
 `

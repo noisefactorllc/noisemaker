@@ -359,7 +359,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 }
 
-async function renderScene({ baseUrl, backend, size, dsl, targets }) {
+async function renderScene({ baseUrl, backend, size, dsl, targets, readDepth = false }) {
     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
     const renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: size, height: size,
         basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
@@ -376,6 +376,44 @@ async function renderScene({ baseUrl, backend, size, dsl, targets }) {
             const id = target === 'o0' ? (pipeline.frameReadTextures?.get('o0') ?? pipeline.surfaces.get('o0').read) : target
             const pixels = await sceneBackend.readPixels(id)
             images[target] = { width: pixels.width, height: pixels.height, data: Array.from(pixels.data) }
+        }
+        // The byte readback rounds the near-plane depth floor to the same value as sky.
+        if (readDepth) {
+            const { handle, width, height } = sceneBackend.textures.get('scene_gbuf_depth')
+            const { gl, device } = sceneBackend
+            const depth = new Float32Array(width * height)
+            if (gl) {
+                const previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
+                const fbo = gl.createFramebuffer()
+                try {
+                    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo)
+                    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0)
+                    gl.readPixels(0, 0, width, height, gl.RED, gl.FLOAT, depth)
+                    if (gl.getError() !== gl.NO_ERROR) throw new Error('G-buffer depth read failed')
+                } finally {
+                    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous)
+                    gl.deleteFramebuffer(fbo)
+                }
+            } else {
+                const bytesPerRow = Math.ceil(width * 4 / 256) * 256
+                const buffer = device.createBuffer({ size: bytesPerRow * height,
+                    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+                try {
+                    const encoder = device.createCommandEncoder()
+                    encoder.copyTextureToBuffer({ texture: handle }, { buffer, bytesPerRow }, { width, height })
+                    device.queue.submit([encoder.finish()])
+                    await buffer.mapAsync(GPUMapMode.READ)
+                    const mapped = buffer.getMappedRange()
+                    for (let y = 0; y < height; y++) {
+                        depth.set(new Float32Array(mapped, y * bytesPerRow, width), y * width)
+                    }
+                } finally {
+                    buffer.destroy()
+                }
+            }
+            // Both G-buffers store the bottom row first.
+            images.depth = Array.from({ length: height }, (_, y) =>
+                Array.from(depth.subarray(y * width, (y + 1) * width))).reverse().flat()
         }
         return { backend: pipeline.backend.getName().toLowerCase(), images }
     } finally {
@@ -429,6 +467,37 @@ test('readback returns the top row first, and the image conversion holds untiled
                         assert.ok(tr[2] > 240 && tr[0] < 10 && tr[1] < 10, `${backend}: nmClipFromGL top-right must be blue (got ${tr})`)
                         assert.ok(bl[0] < 10 && bl[1] < 10 && bl[2] < 10, `${backend}: bottom-left must stay black (got ${bl})`)
                     })
+
+                await t.test(`${backend}: a mesh at the near plane is lit and a closer face is clipped`, async () => {
+                    const size = 64
+                    const targets = ['scene_gbuf_albedo_metallic', 'scene_lit_color', 'o0']
+                    for (const [z, side, depth] of [[0.375, 28, 0.125], [0.625, 0, 0], [0.5, 32, 1e-6]]) {
+                        const dsl = `search synth
+scene(
+  ambient: 1,
+  background: [0, 0, 0],
+  camera(pos: [0, 0, 2], target: [0, 0, 0], fov: 90, near: 1, far: 9),
+  mesh("box", size: [1, 1, 1], pos: [0, 0, ${z}])
+    .material(solid(color: [1, 0, 0]).emit(strength: 1))
+).write(o0)
+render(o0)`
+                        const { images } = await inPage(browser, baseUrl, backend, size, renderScene,
+                            { dsl, targets, readDepth: true })
+                        const label = `${backend} box z=${z}`
+                        const mask = redMask(images.scene_gbuf_albedo_metallic)
+                        assert.equal(count(mask), side * side, `${label} albedo coverage`)
+                        assert.equal(images.depth.length, mask.length)
+                        for (const [i, value] of images.depth.entries()) {
+                            if (mask[i]) assert.ok(Math.abs(value - depth) < 1e-7, `${label} depth ${value} at ${i}`)
+                            else assert.equal(value, 0, `${label} background depth at ${i}`)
+                        }
+                        for (const target of ['scene_lit_color', 'o0']) {
+                            assert.deepEqual(redMask(images[target]), mask, `${label} ${target} coverage`)
+                        }
+                        const center = (size / 2 * size + size / 2) * 4
+                        assert.deepEqual(images.o0.data.slice(center, center + 3), side ? [211, 0, 0] : [0, 0, 0], label)
+                    }
+                })
 
                 await t.test(`${backend}: every scene target reads back top row first`, { timeout: 60000 }, async () => {
                     const targets = ['o0', 'scene_lit_color', 'scene_ssao', 'scene_gbuf_albedo_metallic', 'scene_gbuf_depth']
