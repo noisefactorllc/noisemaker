@@ -115,8 +115,8 @@ recorded transcript on every constant field; frame metrics, benchmark times
 and `console_errors` text hold the new session's values. Page console messages
 reach the response's `console_errors` array (`vendor/shade-mcp/harness/index.js`
 maps each captured message's text into it). The recorded session carries one
-driver message in five responses: `GPU stall due to ReadPixels` from its
-software WebGL renderer. A re-capture can add host-specific entries.
+driver message in five responses: `GPU stall due to ReadPixels`. A re-capture
+can add host-specific entries.
 
 Until all five steps are complete, unchanged sections remain authoritative only
 for the pinned snapshots. Running the separately pinned repository MCP
