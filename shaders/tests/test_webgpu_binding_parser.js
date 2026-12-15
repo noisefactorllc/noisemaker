@@ -375,7 +375,46 @@ function createStubBindingBackend() {
     return { backend, bindGroupCalls }
 }
 
-await testAsync('compiled resource-free fragment shader uses empty bind group on selected pipeline', async () => {
+function checkUnboundPass(backend, program, pass, bindGroupCalls) {
+    const pipeline = {
+        getBindGroupLayout() { throw new Error('a resource-free pipeline has no group 0') }
+    }
+    const state = { globalUniforms: { time: 0, resolution: [64, 64] } }
+    if (backend.createBindGroup(pass, program, state, pipeline) !== null) {
+        throw new Error('a resource-free program must return no bind group')
+    }
+
+    const commands = []
+    const encoder = {
+        setPipeline(selected) {
+            if (selected !== pipeline) throw new Error('wrong pipeline')
+        },
+        setBindGroup() { throw new Error('unexpected setBindGroup on a resource-free pass') },
+        setViewport() {},
+        draw() { commands.push('draw') },
+        dispatchWorkgroups() { commands.push('dispatch') },
+        end() {}
+    }
+    backend.commandEncoder = { beginRenderPass: () => encoder, beginComputePass: () => encoder }
+    if (program.isCompute) {
+        backend.getComputePipeline = () => pipeline
+        backend.executeComputePass({ ...pass, workgroups: [1, 1, 1] }, program, state)
+    } else {
+        backend.resolveRenderPipeline = () => pipeline
+        backend.resolveMRTRenderPipeline = () => pipeline
+        backend.textures.set('color', { view: {}, width: 1, height: 1 })
+        backend.textures.set('extra', { view: {}, width: 1, height: 1 })
+        for (const outputs of [{ color: 'color' }, { color: 'color', extra: 'extra' }]) {
+            backend.executeRenderPass({ ...pass, outputs }, program, state)
+        }
+    }
+    const expected = program.isCompute ? 'dispatch' : 'draw,draw'
+    if (commands.join(',') !== expected || bindGroupCalls.length !== 0) {
+        throw new Error(`unexpected pass commands: ${commands} with ${bindGroupCalls.length} groups`)
+    }
+}
+
+await testAsync('compiled resource-free fragment shader executes without a bind group', async () => {
     const { backend, bindGroupCalls } = createStubBindingBackend()
     let legacyCalls = 0
     backend.createLegacyBindGroup = () => {
@@ -394,21 +433,12 @@ await testAsync('compiled resource-free fragment shader uses empty bind group on
     if (program._sourceHasBindings !== false) {
         throw new Error(`expected _sourceHasBindings=false, got ${program._sourceHasBindings}`)
     }
-    const selectedPipeline = { getBindGroupLayout: (group) => ({ pipeline: 'selected-render', group }) }
     const pass = { program: 'blue', inputs: { inputTex: 'tex_in' }, uniforms: { gain: 1 } }
-    const group = backend.createBindGroup(pass, program, { globalUniforms: { time: 0, resolution: [64, 64] } }, selectedPipeline)
-    if (legacyCalls !== 0) {
-        throw new Error(`unexpected legacy fallback calls: ${legacyCalls}`)
-    }
-    if (bindGroupCalls.length !== 1 || group.entries.length !== 0) {
-        throw new Error(`expected one empty bind group, got ${JSON.stringify(bindGroupCalls)}`)
-    }
-    if (group.layout.pipeline !== 'selected-render' || group.layout.group !== 0) {
-        throw new Error(`expected layout from selected pipeline group 0, got ${JSON.stringify(group.layout)}`)
-    }
+    checkUnboundPass(backend, program, pass, bindGroupCalls)
+    if (legacyCalls !== 0) throw new Error(`unexpected legacy fallback calls: ${legacyCalls}`)
 })
 
-await testAsync('compiled resource-free compute shader uses empty bind group on selected pipeline', async () => {
+await testAsync('compiled resource-free compute shader executes without a bind group', async () => {
     const { backend, bindGroupCalls } = createStubBindingBackend()
     backend.createLegacyBindGroup = () => {
         throw new Error('compiled resource-free compute shader must not enter legacy bind group fallback')
@@ -421,22 +451,10 @@ fn main() {}
     if (!Array.isArray(program.bindings) || program.bindings.length !== 0) {
         throw new Error(`expected empty reflected bindings array, got ${JSON.stringify(program.bindings)}`)
     }
-    const selectedPipeline = { getBindGroupLayout: (group) => ({ pipeline: 'selected-compute', group }) }
-    const group = backend.createBindGroup(
-        { program: 'noop_compute', entryPoint: 'main' },
-        program,
-        { globalUniforms: { time: 0 } },
-        selectedPipeline
-    )
-    if (bindGroupCalls.length !== 1 || group.entries.length !== 0) {
-        throw new Error(`expected one empty bind group, got ${JSON.stringify(bindGroupCalls)}`)
-    }
-    if (group.layout.pipeline !== 'selected-compute' || group.layout.group !== 0) {
-        throw new Error(`expected layout from selected compute pipeline group 0, got ${JSON.stringify(group.layout)}`)
-    }
+    checkUnboundPass(backend, program, { program: 'noop_compute', entryPoint: 'main' }, bindGroupCalls)
 })
 
-await testAsync('compiled shader whose declared bindings are all dead uses empty bind group on selected pipeline', async () => {
+await testAsync('compiled shader whose declared bindings are all dead executes without a bind group', async () => {
     const { backend, bindGroupCalls } = createStubBindingBackend()
     backend.createLegacyBindGroup = () => {
         throw new Error('dead-binding shader must not enter legacy bind group fallback')
@@ -451,16 +469,7 @@ await testAsync('compiled shader whose declared bindings are all dead uses empty
     if (!Array.isArray(program.bindings) || program.bindings.length !== 0 || program._sourceHasBindings !== true) {
         throw new Error(`unexpected dead-binding reflection: bindings=${JSON.stringify(program.bindings)} has=${program._sourceHasBindings}`)
     }
-    const selectedPipeline = { getBindGroupLayout: (group) => ({ pipeline: 'selected-dead', group }) }
-    const group = backend.createBindGroup(
-        { program: 'blue_unused' },
-        program,
-        { globalUniforms: { time: 0 } },
-        selectedPipeline
-    )
-    if (bindGroupCalls.length !== 1 || group.entries.length !== 0 || group.layout.pipeline !== 'selected-dead') {
-        throw new Error(`expected empty bind group on selected pipeline, got ${JSON.stringify(group)}`)
-    }
+    checkUnboundPass(backend, program, { program: 'blue_unused' }, bindGroupCalls)
 })
 
 await testAsync('legacy program without reflected bindings metadata preserves legacy bind group fallback', async () => {

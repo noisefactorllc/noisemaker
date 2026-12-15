@@ -3267,7 +3267,7 @@ export class WebGPUBackend extends Backend {
         const bindGroup = this.createBindGroup(pass, program, state, pipeline)
 
         passEncoder.setPipeline(pipeline)
-        passEncoder.setBindGroup(0, bindGroup)
+        if (bindGroup !== null) passEncoder.setBindGroup(0, bindGroup)
 
         if (viewport) {
             passEncoder.setViewport(viewport.x, viewport.y, viewport.w, viewport.h, 0, 1)
@@ -3391,7 +3391,7 @@ export class WebGPUBackend extends Backend {
         const bindGroup = this.createBindGroup(pass, program, state, pipeline)
 
         passEncoder.setPipeline(pipeline)
-        passEncoder.setBindGroup(0, bindGroup)
+        if (bindGroup !== null) passEncoder.setBindGroup(0, bindGroup)
 
         // Draw
         if (pass.drawMode === 'points') {
@@ -3799,7 +3799,7 @@ export class WebGPUBackend extends Backend {
         // Begin compute pass
         const passEncoder = this.commandEncoder.beginComputePass()
         passEncoder.setPipeline(pipeline)
-        passEncoder.setBindGroup(0, bindGroup)
+        if (bindGroup !== null) passEncoder.setBindGroup(0, bindGroup)
         passEncoder.dispatchWorkgroups(workgroups[0], workgroups[1], workgroups[2])
         passEncoder.end()
 
@@ -3912,13 +3912,10 @@ export class WebGPUBackend extends Backend {
      * @param {Object} pipeline - Optional resolved pipeline to use for layout (for topology variants)
      */
     createBindGroup(pass, program, state, pipeline = null) {
-        const entries = []
-        const hasReflectedBindings = Array.isArray(program.bindings)
-        let bindings = hasReflectedBindings ? program.bindings : []
-
-        // Use the passed pipeline or fall back to program's default pipeline
-        const targetPipeline = pipeline || program.pipeline
-
+        if (!Array.isArray(program.bindings)) {
+            return this.createLegacyBindGroup(pass, program, state)
+        }
+        let bindings = program.bindings
 
         // For multi-entry-point compute shaders, filter bindings based on pass resources
         // This prevents including bindings that are optimized out by WebGPU for this entry point
@@ -3966,6 +3963,10 @@ export class WebGPUBackend extends Backend {
             bindings = bindings.filter(b => neededBindingNames.has(b.name))
         }
 
+        // An automatic layout can omit group 0 when the entry point uses no resources.
+        if (bindings.length === 0) return null
+
+        const entries = []
         // Helper to get uniform value with proper precedence
         // Pass uniforms take precedence because they contain resolved automation values (oscillators, midi, audio)
         // Global uniforms (time, resolution, etc.) are used as fallback
@@ -4208,26 +4209,7 @@ export class WebGPUBackend extends Backend {
             }
         }
 
-        // Fall back to the legacy entry builder only when the program carries
-        // no reflected binding metadata at all. Compiled WGSL shaders always
-        // record an explicit `bindings` array — empty when the shader declares
-        // no resources or when all declared bindings were filtered out as dead
-        // or unused by the selected entry point — so their auto-generated
-        // group-0 layout is empty and must receive an empty bind group on
-        // `targetPipeline`.
-        if (bindings.length === 0) {
-            if (!hasReflectedBindings) {
-                return this.createLegacyBindGroup(pass, program, state)
-            }
-            return this.device.createBindGroup({
-                layout: targetPipeline.getBindGroupLayout(0),
-                entries: []
-            })
-        }
-
-
-        // Create bind group using the target pipeline's layout
-        // Handle multi-entry-point shaders where some bindings may be optimized out
+        const targetPipeline = pipeline || program.pipeline
         return this.createBindGroupFromEntries(targetPipeline.getBindGroupLayout(0), entries)
     }
 
