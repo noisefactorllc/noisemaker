@@ -1060,9 +1060,9 @@ test('unparse bounds-checks automation name arrays and falls back on prototype o
             }]
         });
         assertNotIncludes(out, '[native code]', `case ${JSON.stringify(c)}: must not emit native function text`);
-        assertIncludes(out, 'scaleX: osc(type: oscKind.sine)', `case ${JSON.stringify(c)}: oscType fallback must be sine`);
+        assertIncludes(out, 'scaleX: osc(type: sine)', `case ${JSON.stringify(c)}: oscType fallback must be sine`);
         assertIncludes(out, 'scaleY: midi(channel: 1)', `case ${JSON.stringify(c)}: midi mode fallback must be velocity (omitted default)`);
-        assertIncludes(out, 'seed: audio(band: audioBand.low)', `case ${JSON.stringify(c)}: audio band fallback must be low`);
+        assertIncludes(out, 'seed: audio(band: low)', `case ${JSON.stringify(c)}: audio band fallback must be low`);
     }
 });
 

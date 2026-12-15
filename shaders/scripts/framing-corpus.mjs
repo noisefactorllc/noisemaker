@@ -942,7 +942,15 @@ export function applySubstitutedReferenceInputs(program2x, referenceInputs, subs
             continue
         }
 
-        const evaluated = evaluateReferenceInputEdit(item, located.astArg, located.argSpan, paramSpec, src2x, vars2x, check, lineLabel)
+        // The original source was checked verbatim above. The migrated
+        // oscillator must match that same expression with its typed names.
+        let reference = item
+        if (src1x && item.source.startsWith('osc(')) {
+            const binding = 'let reference = '
+            const migrated = migrate(`search synth\n${binding}${item.source}`).source
+            reference = { ...item, source: migrated.slice(migrated.indexOf(binding) + binding.length) }
+        }
+        const evaluated = evaluateReferenceInputEdit(reference, located.astArg, located.argSpan, paramSpec, src2x, vars2x, check, lineLabel)
         if (evaluated.error) throw new Error(evaluated.error)
         edits.push(evaluated)
     }

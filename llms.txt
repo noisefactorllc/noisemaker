@@ -82,6 +82,7 @@ shader-craft and reference-video workflows.
 ## Notes For Agents
 
 - Polymorphic DSL is not GLSL or WGSL.
+- In 2.x, write enum and choice names directly, as in `osc(sine)`, `midi(1, velocity)`, `audio(band: low)` and `palette(index: afterimage)`. The parameter supplies the type.
 - Effect paths such as `synth/noise` are not DSL function calls.
 - Effects should use internal textures for private state. User surfaces `o0` through `o7` belong to the composition graph.
 - Custom integrations can use `registerNamespace()` and the `user` namespace.

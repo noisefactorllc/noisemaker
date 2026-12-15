@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CanvasRenderer, Effect, compile, getEffect, registerEffect, mergeIntoEnums } from '../src/index.js'
+import { CanvasRenderer, Effect, compile, unparse, getEffect, registerEffect, mergeIntoEnums } from '../src/index.js'
 import { expand } from '../src/runtime/expander.js'
 import { isStarterOp } from '../src/lang/validator.js'
 import { lex, RESERVED_KEYWORDS } from '../src/lang/lexer.js'
@@ -60,6 +60,13 @@ test('Portable choice names and explicit enum paths compile to shader uniforms',
     assert.equal(pass.uniforms.pinnedUniform, 7)
     assert.equal(pass.uniforms.primaryUniform, 7)
     assert.equal(renderer.resolveEnumValue('user.portableParams.mode.SoftLight'), 3)
+    const saved = unparse(compiled)
+    assert.match(saved, /mode: SoftLight/)
+    assert.match(saved, /pinned: Keep/)
+    assert.match(saved, /primary: Keep/)
+    const again = compile(saved)
+    assert.deepEqual(again.diagnostics, [])
+    assert.deepEqual(again.plans[0].chain[0].args, compiled.plans[0].chain[0].args)
 })
 
 test('Portable starter inference covers every pipeline input and honors explicit overrides', async () => {

@@ -120,7 +120,7 @@ render(o0)`
     const once = unparse(compile(source))
     const twice = unparse(compile(once))
 
-    assert(once.includes('let carrier = osc(type: oscKind.sine, min: rate, speed: rate)'),
+    assert(once.includes('let carrier = osc(type: sine, min: rate, speed: rate)'),
         `nested references should be unparsed, got ${once}`)
     assertEqual(twice, once, 'nested automation round-trip should be stable')
 })
@@ -147,7 +147,7 @@ let carrier = osc(type: 2)
 nestedAutomationProbe(amount: carrier).write(o0)`
     const once = unparse(compile(source))
 
-    assert(once.includes('let carrier = osc(type: oscKind.saw)'),
+    assert(once.includes('let carrier = osc(type: saw)'),
         `numeric saw kind should preserve its meaning, got ${once}`)
     assertEqual(unparse(compile(once)), once,
         'numeric oscillator kind should normalize to a stable enum form')

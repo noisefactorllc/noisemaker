@@ -1202,11 +1202,8 @@ function irFor(src) {
   }
 
   // number x member x ident, over the enum argument of each descriptor kind.
-  // `osc(2)` and `osc(saw)` are deliberately absent: the parser only treats an
-  // osc() call as a value oscillator when its first argument is an oscKind
-  // member or `type:` is written as a keyword, so those two spellings are the
-  // synth.osc GENERATOR and never reach either canonicalizer.
   const matrix = [
+    ['osc positional',    'osc(saw)',                       { type: 'Oscillator', oscType: 2 }],
     ['osc type number',   'osc(type: 2)',                   { type: 'Oscillator', oscType: 2 }],
     ['osc type member',   'osc(type: oscKind.saw)',         { type: 'Oscillator', oscType: 2 }],
     ['osc type ident',    'osc(type: saw)',                 { type: 'Oscillator', oscType: 2 }],

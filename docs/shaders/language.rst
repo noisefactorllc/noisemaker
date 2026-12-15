@@ -297,7 +297,7 @@ is accepted wherever a ``vec3`` is.
 
   search synth3d, render
 
-  let sweep = osc(type: oscKind.saw)
+  let sweep = osc(type: saw)
   noise3d().renderLandscape3d(lightDirection: vec3(-0.4, sweep, 0.6)).write(o0)
 
 In an effect parameter, a bound component selects within the parameter's
@@ -656,7 +656,7 @@ The statement has no ``write()``: it declares the camera and draws nothing.
 
   search synth
 
-  let sweep = osc(type: oscKind.saw)
+  let sweep = osc(type: saw)
   camera(pos: vec3(sweep, 0, 5), target: [0, 0, 0], fov: 50)
 
   noise().write(o0)
@@ -713,7 +713,7 @@ a compile error with its line and column, and so is a ``pos`` equal to its
 ``fov``, ``height``, ``near`` and ``far`` accept ``osc()``, ``midi()`` and
 ``audio()``, and ``pos``, ``target`` and ``up`` accept them per component. A
 bound field selects within its binding range by the rule of an effect
-parameter: ``fov: osc(type: oscKind.saw)`` sweeps ``1`` to ``179`` degrees
+parameter: ``fov: osc(type: saw)`` sweeps ``1`` to ``179`` degrees
 once per loop. The renderer evaluates the bound fields for each frame, and
 checks the whole camera before the frame does any work. A frame whose camera
 breaks a rule is not drawn: the camera keeps its last valid value and the
@@ -861,16 +861,25 @@ For a call such as ``noise()``, the compiler searches namespaces in order
 Enums
 -----
 
-Many function arguments accept enumerated options defined in a global registry. The ``std_enums.js`` file defines these top-level categories: ``channel``, ``color``, ``oscType``, ``oscKind``, ``midiMode``, ``midiZone``, ``audioBand`` and ``palette``. Effect definitions add the ``choices`` of their parameters to the registry when they load.
+Write the member name directly. The parameter selects the enum or the
+effect's own choices. Both positional and keyword arguments use this rule,
+including calls inside other values.
 
-For example, the ``noise`` effect accepts a ``colorMode`` parameter with values from the global ``color`` enum. You can reference enum values in three ways:
+.. code-block:: none
 
+   search synth, filter
+   noise(colorMode: rgb, scaleX: osc(sine), scaleY: audio(band: low))
+     .channel(b)
+     .palette(index: afterimage)
+     .write(o0)
 
-* **Shorthand identifier:** ``colorMode: rgb`` (validator auto-prefixes to ``color.rgb``)
-* **Full path:** ``colorMode: color.rgb``
-* **Member expression:** ``let mode = color.mono; noise(colorMode: mode).write(o0)``
-
-The runtime resolves these enum references to their integer counterparts before binding to the shader.
+An exact member takes precedence over a same-named variable or state value
+in that parameter. For example, with ``let sine = 3``, ``osc(sine)`` uses the
+sine wave and ``osc(speed: sine)`` uses a speed of 3. Other identifiers keep
+their usual meaning. Older qualified members still parse. Migration and
+saving write bare names where the parameter supplies the type. A standalone
+variable initializer has no parameter type, so keep its qualifier when
+assigning an enum member there.
 
 Palettes
 --------
@@ -1019,7 +1028,7 @@ Use the ``osc()`` function to create an oscillator:
 
 .. code-block:: none
 
-   osc(type: oscKind.sine)
+   osc(type: sine)
 
 **Parameters:**
 
@@ -1032,7 +1041,7 @@ Use the ``osc()`` function to create an oscillator:
      - Description
    * - type
      - oscKind
-     - ``oscKind.sine``
+     - ``sine``
      - Oscillator waveform type
    * - min
      - number or automation
@@ -1057,13 +1066,13 @@ Use the ``osc()`` function to create an oscillator:
 
 **Oscillator Types (oscKind):**
 
-* ``oscKind.sine`` - Smooth sine wave: 0 → 1 → 0
-* ``oscKind.tri`` - Linear triangle wave: 0 → 1 → 0
-* ``oscKind.saw`` - Sawtooth wave: 0 → 1
-* ``oscKind.sawInv`` - Inverted sawtooth: 1 → 0
-* ``oscKind.square`` - Square wave: 0 or 1
-* ``oscKind.noise`` - Periodic noise (seamlessly looping)
-* ``oscKind.noise2d`` - Two-stage periodic noise: the ``osc2d`` effect's waveform, with both noise stages sampled at a fixed seed-derived position. Stays within 0 → 1 and loops seamlessly at whole-number speeds.
+* ``sine`` - Smooth sine wave: 0 → 1 → 0
+* ``tri`` - Linear triangle wave: 0 → 1 → 0
+* ``saw`` - Sawtooth wave: 0 → 1
+* ``sawInv`` - Inverted sawtooth: 1 → 0
+* ``square`` - Square wave: 0 or 1
+* ``noise`` - Periodic noise (seamlessly looping)
+* ``noise2d`` - Two-stage periodic noise: the ``osc2d`` effect's waveform, with both noise stages sampled at a fixed seed-derived position. Stays within 0 → 1 and loops seamlessly at whole-number speeds.
 
 Usage Examples
 ^^^^^^^^^^^^^^
@@ -1073,15 +1082,15 @@ Usage Examples
 .. code-block:: none
 
    search synth
-   noise(scaleX: osc(type: oscKind.sine, min: 0.1, max: 0.8)).write(o0)
+   noise(scaleX: osc(type: sine, min: 0.1, max: 0.8)).write(o0)
 
 **Using variables for reusable oscillators:**
 
 .. code-block:: none
 
    search synth
-   let horizontalScale = osc(type: oscKind.sine, min: 0.1, max: 0.8)
-   let verticalScale = osc(type: oscKind.saw, min: 0.2, max: 1)
+   let horizontalScale = osc(type: sine, min: 0.1, max: 0.8)
+   let verticalScale = osc(type: saw, min: 0.2, max: 1)
    noise(scaleX: horizontalScale, scaleY: verticalScale).write(o0)
 
 **Speed control for synchronized loops:**
@@ -1090,15 +1099,15 @@ Usage Examples
 
    search synth
    // speed: 2 means the oscillator completes 2 cycles per animation loop
-   noise(scaleX: osc(type: oscKind.tri, min: 0.1, max: 1, speed: 2)).write(o0)
+   noise(scaleX: osc(type: tri, min: 0.1, max: 1, speed: 2)).write(o0)
 
 **Phase offset for staggered animations:**
 
 .. code-block:: none
 
    search synth
-   let horizontalScale = osc(type: oscKind.sine, offset: 0)
-   let verticalScale = osc(type: oscKind.sine, offset: 0.25)
+   let horizontalScale = osc(type: sine, offset: 0)
+   let verticalScale = osc(type: sine, offset: 0.25)
    noise(scaleX: horizontalScale, scaleY: verticalScale).write(o0)
 
 **Noise oscillator with seed:**
@@ -1106,7 +1115,7 @@ Usage Examples
 .. code-block:: none
 
    search synth
-   noise(scaleX: osc(type: oscKind.noise, min: 0.1, max: 0.8, seed: 42)).write(o0)
+   noise(scaleX: osc(type: noise, min: 0.1, max: 0.8, seed: 42)).write(o0)
 
 Runtime Behavior
 ^^^^^^^^^^^^^^^^
@@ -1126,27 +1135,27 @@ descriptors.
 ``midi(channel, mode?, min?, max?, sensitivity?, cc: N, nrpn: N, name: "...", id: "...")``
 
 * ``channel``: Fixed MIDI channel 1–16, required unless ``zone`` is supplied.
-* ``zone``: Optional keyword-only ``midiZone.lower`` or ``midiZone.upper``.
+* ``zone``: Optional keyword-only ``lower`` or ``upper``.
   Selects the newest held note across MPE member channels. Cannot be combined
   with ``channel``. No held note returns ``min``.
 * ``members``: Optional keyword-only count 1–15, requiring ``zone``. Omit to
   follow the port's RPN 6 zone configuration, using 15 until configured.
   An explicit count overrides discovery for the binding.
-* ``mode``: ``midiMode.*`` value (default ``midiMode.velocity``)
+* ``mode``: ``midiMode`` value (default ``velocity``)
 * ``min`` / ``max``: Number or automation setting the normalized bounds (default 0..1)
 * ``sensitivity``: Number or automation setting trigger falloff (default 1)
 * ``cc``: Optional keyword-only controller number (default 1). Use
-  ``midiMode.cc`` for 7-bit CC 0–127, or ``midiMode.cc14`` for paired 14-bit CC.
+  ``cc`` for 7-bit CC 0–127, or ``cc14`` for paired 14-bit CC.
   In 14-bit mode, ``cc: N`` selects MSB controller 0–31 and LSB controller
   ``N + 32``. CC values hold independently per device/channel and ignore
   note-off and ``sensitivity``.
 * ``nrpn``: Keyword-only parameter address 0–16382, required for
-  ``midiMode.nrpn``. Tracks CC99/98 selection and Data Entry CC6/38 separately
+  ``nrpn``. Tracks CC99/98 selection and Data Entry CC6/38 separately
   per device/channel/parameter. Values are normalized from 0–16383.
 * ``name`` / ``id``: Optional keyword-only input selector. The ``id`` field requires ``name``.
 
-``midiMode.pitchBend`` reads the full 14-bit bend position (neutral 8192),
-``midiMode.pressure`` reads channel pressure, and ``midiMode.polyPressure``
+``pitchBend`` reads the full 14-bit bend position (neutral 8192),
+``pressure`` reads channel pressure, and ``polyPressure``
 reads key pressure. They work with fixed channels or MPE zones. Zone bindings
 read raw member gestures; manager controls remain separately addressable by
 fixed channel. Bend is a normalized position, without semitone conversion or
@@ -1156,8 +1165,8 @@ and the distinct byte-update policies for ``cc14`` and NRPN.
 
 ``audio(band, min?, max?, channel: N, name: "...", id: "...")``
 
-* ``band`` (required): ``audioBand.low``, ``audioBand.mid``, ``audioBand.high``,
-  ``audioBand.vol``, or ``audioBand.raw``
+* ``band`` (required): ``low``, ``mid``, ``high``,
+  ``vol``, or ``raw``
 * ``min`` / ``max``: Number or automation setting the normalized bounds (default 0..1)
 * ``channel``: Optional keyword-only channel 1–32. Alone, it selects a channel
   on the default audio device. Without any selector, the legacy aggregate
@@ -1168,7 +1177,7 @@ and the distinct byte-update policies for ``cc14`` and NRPN.
 Device and channel selection are independent for both functions. A name-only
 selector must match exactly one connected device; missing, disconnected,
 ambiguous, or unavailable selected sources resolve to ``min``.
-``audioBand.raw`` requires a real host-supplied sample before it becomes ready;
+``raw`` requires a real host-supplied sample before it becomes ready;
 raw silence then maps to the midpoint of the output range.
 
 Audio channel choices must follow the host's actual delivered count. The DSL's
@@ -1182,9 +1191,9 @@ Example:
 .. code-block:: none
 
    search synth
-   let floor = audio(band: audioBand.low)
+   let floor = audio(band: low)
    let rate = midi(channel: 1, min: floor, max: 1)
-   noise(scaleX: osc(type: oscKind.sine, speed: rate)).write(o0)
+   noise(scaleX: osc(type: sine, speed: rate)).write(o0)
 
 These fields support nesting:
 

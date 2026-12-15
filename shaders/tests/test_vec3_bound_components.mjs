@@ -306,7 +306,13 @@ test('every form round-trips: same IR after parse, unparse and parse, and a byte
         const first = compileClean(src)
         const once = unparse(first)
         const second = compileClean(once)
-        assertEqual(ir(second.plans), ir(first.plans), `the same IR for ${JSON.stringify(src)} after ${JSON.stringify(once)}`)
+        const resolved = plans => JSON.stringify(plans, (key, value) =>
+            key === '_ast' || key === 'loc' || key === 'rawKwargs' ? undefined : value)
+        assertEqual(resolved(second.plans), resolved(first.plans), `preserve resolved bindings in ${JSON.stringify(src)}`)
+        // rawKwargs records the authored spelling. Compare it with the same
+        // program written using bare enum members, keeping the whole IR.
+        const bare = compileClean(src.replace(/(?:oscKind|midiMode|audioBand)\./g, ''))
+        assertEqual(ir(second.plans), ir(bare.plans), `the same IR for ${JSON.stringify(src)} after ${JSON.stringify(once)}`)
         if (/scene\(/.test(src)) {
             assertEqual(ir(compileScene(second)), ir(compileScene(first)), `the same scene IR for ${JSON.stringify(src)}`)
         }
@@ -319,7 +325,7 @@ test('the unparser writes each component back in its source form', () => {
     const once = unparse(compileClean(`${H}let sweep = osc(type: oscKind.saw)\nvecBound(dir: vec3(0, sweep, midi(channel: 2))).write(o0)`))
     assert(once.includes('vec3(0, sweep, midi(channel: 2))'), `the component forms are kept, got ${JSON.stringify(once)}`)
     const named = unparse(compileClean(`${H}let d = vec3(0, osc(type: oscKind.saw), 0)\nvecBound(dir: d).write(o0)`))
-    assert(named.includes('let d = vec3(0, osc(type: oscKind.saw), 0)') && named.includes('dir: d'),
+    assert(named.includes('let d = vec3(0, osc(type: saw), 0)') && named.includes('dir: d'),
         `a bound vec3 let is written back as itself, got ${JSON.stringify(named)}`)
 })
 

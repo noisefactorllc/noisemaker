@@ -336,7 +336,7 @@ Every camera keyword accepts ``osc()``, ``midi()`` and ``audio()``, and
 ``pos``, ``target`` and ``up`` accept them per component, so the DSL can orbit
 or dolly the camera over time. A bound field selects within its binding range,
 not within ``0..1`` (see :ref:`shader-language-camera`):
-``pos: [osc(type: oscKind.saw), 2, 8]`` sweeps ``x`` from ``-100`` to ``100``.
+``pos: [osc(type: saw), 2, 8]`` sweeps ``x`` from ``-100`` to ``100``.
 Host code can also drive the camera (see `Controlling a scene from host
 code`_).
 
@@ -798,11 +798,11 @@ descriptors <shader-language>` an effect uniform does, in place of numbers:
      camera(fov: 60, pos: [0, 3, 8], target: [0, 0, 0]),
      light(type: "directional", dir: [-1, -1, -1], intensity: 2),
 
-     group(id: "spinner", rot: [0, osc(type: oscKind.saw), 0],
+     group(id: "spinner", rot: [0, osc(type: saw), 0],
        mesh("box", pos: [-3, 0, 0])),
-     mesh("sphere", pos: [0, osc(type: oscKind.sine), 0]),
-     light(type: "point", intensity: midi(channel: 1, mode: midiMode.velocity)),
-     mesh("box", pos: [3, 0, 0], scale: [1, audio(band: audioBand.low, min: 0.5), 1])
+     mesh("sphere", pos: [0, osc(type: sine), 0]),
+     light(type: "point", intensity: midi(channel: 1, mode: velocity)),
+     mesh("box", pos: [3, 0, 0], scale: [1, audio(band: low, min: 0.5), 1])
    ).write(o0)
 
    render(o0)
@@ -826,32 +826,29 @@ locked to one clock, and ``midi()``/``audio()`` against the same live
 the value lands depends on the channel:
 
 - ``rot`` maps ``0..1`` onto ``0..360`` degrees, so
-  ``rot: [0, osc(type: oscKind.saw), 0]`` is one full turn per loop and
-  ``osc(type: oscKind.saw, min: 0.25, max: 0.5)`` sweeps 90–180 degrees.
+  ``rot: [0, osc(type: saw), 0]`` is one full turn per loop and
+  ``osc(type: saw, min: 0.25, max: 0.5)`` sweeps 90–180 degrees.
 - ``pos``, ``scale`` and a light's ``intensity`` receive the ``0..1`` value as
   it is. To place that motion elsewhere, nest: a child with
-  ``pos: [0, osc(type: oscKind.sine), 0]`` inside ``group(pos: [0, 1, 0])``
+  ``pos: [0, osc(type: sine), 0]`` inside ``group(pos: [0, 1, 0])``
   bobs between ``y = 1`` and ``y = 2``. A descriptor on ``scale`` runs from
   zero to one, so a mesh scaled by ``audio()`` collapses on silence; other
   ranges need host code.
 - A camera keyword selects within its binding range by the rule of an effect
-  parameter, so ``fov: osc(type: oscKind.saw)`` sweeps ``1`` to ``179``
+  parameter, so ``fov: osc(type: saw)`` sweeps ``1`` to ``179``
   degrees (see :ref:`shader-language-camera`).
 
 A ``min`` or ``max`` outside ``0..1`` — ``osc(min: 0, max: 360)`` written by
 someone reading "degrees" — is a compile error in a scene, naming the line.
 (An effect uniform silently clamps the same mistake.)
 
-The enum argument of each call — ``osc()``'s ``type``, ``midi()``'s ``mode``,
-``audio()``'s ``band`` — accepts the qualified member (``audioBand.high``), the
-bare member name (``high``), or the member's value written out (``2``), with
-one exception: ``osc()`` shares its name with the ``synth/osc`` generator, and
-the parser reads it as a descriptor only when it carries a ``type:`` keyword or
-a qualified ``oscKind.`` member as its first positional. Write
-``osc(type: saw)`` or ``osc(oscKind.saw)``; a bare ``osc(saw)`` is the
-generator, and inside a scene it is rejected. A scene rejects an enum argument
-it cannot resolve, naming the line, where an effect uniform falls back to the
-descriptor's default.
+Use a bare name for the oscillator type, MIDI mode or zone, and audio band.
+For example, ``osc(saw)`` and ``osc(type: saw)`` animate the same way.
+The first positional argument selects the value oscillator when it names
+an oscillator kind. Use ``osc(type: 2)`` for a numeric type. A scene also
+accepts ``midi(1, velocity)``, ``midi(zone: lower, mode: pressure)`` and
+``audio(high)``. Older qualified names still work. An unknown name produces
+an error with the parameter and its valid choices.
 
 Where no MIDI or audio input has been connected, a ``midi()`` or ``audio()``
 component holds at its ``min`` rather than going undefined.

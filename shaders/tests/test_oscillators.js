@@ -209,7 +209,7 @@ test('Unparser: formatValue handles oscillator config', () => {
 
     const formatted = formatValue(oscConfig)
     assert(formatted.includes('osc('), 'Expected osc( in output')
-    assert(formatted.includes('oscKind.sine'), 'Expected oscKind.sine')
+    assert(formatted.includes('type: sine'), 'Expected sine')
     assert(formatted.includes('min: 0.2'), 'Expected min: 0.2')
     assert(formatted.includes('max: 0.8'), 'Expected max: 0.8')
 })
@@ -248,7 +248,7 @@ test('Unparser: All oscillator types format correctly', () => {
         }
 
         const formatted = formatValue(oscConfig)
-        assert(formatted.includes(`oscKind.${types[i]}`), `Expected oscKind.${types[i]} in ${formatted}`)
+        assert(formatted.includes(`type: ${types[i]}`), `Expected ${types[i]} in ${formatted}`)
     }
 })
 
@@ -258,7 +258,7 @@ noise(scale: osc(type: oscKind.noise2d, min: 0.2, max: 0.8, seed: 42)).write(o0)
     const compiled = compile(source)
     assertEqual(compiled.diagnostics.length, 0, 'compile should succeed')
     const unparsed = unparse(compiled)
-    assert(unparsed.includes('oscKind.noise2d'), `Expected oscKind.noise2d in ${unparsed}`)
+    assert(unparsed.includes('type: noise2d'), `Expected noise2d in ${unparsed}`)
     const recompiled = compile(unparsed)
     assertEqual(recompiled.diagnostics.length, 0, 'recompile should succeed')
     assertEqual(recompiled.plans[0].chain[0].args.scale.oscType, 6, 'oscType survives the round trip')
@@ -290,12 +290,12 @@ function roundTripOscType(typeSource) {
     })
 }
 
-test('Unparser: numeric type 6 round-trips as oscKind.noise2d', () => {
+test('Unparser: numeric type 6 round-trips as noise2d', () => {
     for (const r of roundTripOscType('6')) {
         assertEqual(r.diagnostics, 0, `${r.form}: type 6 compiles without diagnostics`)
         assertEqual(r.kind, 6, `${r.form}: type 6 compiles to kind 6`)
-        assert(r.line.includes('osc(type: oscKind.noise2d, speed: 2, seed: 42)'),
-            `${r.form}: expected oscKind.noise2d in ${r.line}`)
+        assert(r.line.includes('osc(type: noise2d, speed: 2, seed: 42)'),
+            `${r.form}: expected noise2d in ${r.line}`)
         assertEqual(r.recompileDiagnostics, 0, `${r.form}: unparsed type 6 recompiles without diagnostics`)
         assertEqual(r.recompiledKind, 6, `${r.form}: type 6 survives the round trip`)
         assertEqual(r.recompiledSeed, 42, `${r.form}: seed survives the round trip`)
@@ -304,8 +304,8 @@ test('Unparser: numeric type 6 round-trips as oscKind.noise2d', () => {
 
 test('Unparser: oscKind.noise2d round-trips with its speed and seed', () => {
     for (const r of roundTripOscType('oscKind.noise2d')) {
-        assert(r.line.includes('osc(type: oscKind.noise2d, speed: 2, seed: 42)'),
-            `${r.form}: expected oscKind.noise2d with speed and seed in ${r.line}`)
+        assert(r.line.includes('osc(type: noise2d, speed: 2, seed: 42)'),
+            `${r.form}: expected noise2d with speed and seed in ${r.line}`)
         assertEqual(r.recompileDiagnostics, 0, `${r.form}: recompiles without diagnostics`)
         assertEqual(r.recompiledKind, 6, `${r.form}: kind survives the round trip`)
         assertEqual(r.recompiledSeed, 42, `${r.form}: seed survives the round trip`)
@@ -314,7 +314,7 @@ test('Unparser: oscKind.noise2d round-trips with its speed and seed', () => {
 
 test('Unparser: noise2d config without an AST keeps its seed', () => {
     const formatted = formatValue({ type: 'Oscillator', oscType: 6, min: 0, max: 1, speed: 2, offset: 0, seed: 42 })
-    assertEqual(formatted, 'osc(type: oscKind.noise2d, speed: 2, seed: 42)', 'noise2d config output')
+    assertEqual(formatted, 'osc(type: noise2d, speed: 2, seed: 42)', 'noise2d config output')
     const recompiled = compile(`search synth, filter\nnoise(scale: ${formatted}).write(o0)`)
     assertEqual(recompiled.diagnostics.length, 0, 'formatted noise2d recompiles without diagnostics')
     assertEqual(recompiled.plans[0].chain[0].args.scale.oscType, 6, 'kind survives the round trip')
@@ -340,16 +340,14 @@ test('Unparser: every type spelling the validator accepts round-trips', () => {
     }
 })
 
-// Unparse output for kinds 0-5, recorded before kind 6 joined the numeric
-// mapping. These strings must not change.
-test('Unparser: kinds 0-5 keep their unparse output byte for byte', () => {
+test('Unparser: numeric, qualified and bare kinds have stable bare spellings', () => {
     const pinned = {
-        '0': 'oscKind.sine', '1': 'oscKind.tri', '2': 'oscKind.saw', '3': 'oscKind.sawInv',
-        '4': 'oscKind.square', '5': 'oscKind.noise1d',
-        'oscKind.sine': 'oscKind.sine', 'oscKind.tri': 'oscKind.tri', 'oscKind.saw': 'oscKind.saw',
-        'oscKind.sawInv': 'oscKind.sawInv', 'oscKind.square': 'oscKind.square',
-        'oscKind.noise': 'oscKind.noise', 'oscKind.noise1d': 'oscKind.noise1d',
-        'oscType.sine': 'oscKind.sine', 'oscType.square': 'oscKind.square', 'oscType.noise1d': 'oscKind.noise1d',
+        '0': 'sine', '1': 'tri', '2': 'saw', '3': 'sawInv',
+        '4': 'square', '5': 'noise1d',
+        'oscKind.sine': 'sine', 'oscKind.tri': 'tri', 'oscKind.saw': 'saw',
+        'oscKind.sawInv': 'sawInv', 'oscKind.square': 'square',
+        'oscKind.noise': 'noise', 'oscKind.noise1d': 'noise1d',
+        'oscType.sine': 'sine', 'oscType.square': 'square', 'oscType.noise1d': 'noise1d',
         'sine': 'sine', 'tri': 'tri'
     }
     for (const [spelling, typeText] of Object.entries(pinned)) {
@@ -363,7 +361,7 @@ test('Unparser: kinds 0-5 keep their unparse output byte for byte', () => {
             const seedText = kind === 5 && seed !== 1 ? `, seed: ${seed}` : ''
             assertEqual(
                 formatValue({ type: 'Oscillator', oscType: kind, min: 0, max: 1, speed: 2, offset: 0, seed }),
-                `osc(type: oscKind.${names[kind]}, speed: 2${seedText})`,
+                `osc(type: ${names[kind]}, speed: 2${seedText})`,
                 `config kind ${kind} seed ${seed}`)
         }
     }

@@ -97,12 +97,14 @@ test('the directive is all that a marked program adds, and migrate() leaves the 
     }
 })
 
-test('migrate() adds only the directive to the demo scenes', () => {
+test('migrate() adds the directive and shortens typed oscillator names in demo scenes', () => {
     const scenes = PROGRAMS.filter(program => program.file.startsWith('demo/shaders/scenes/'))
     assert.ok(scenes.length > 0)
     for (const { where, text } of scenes) {
         const result = migrate(text)
-        assert.equal(result.source, writeMigrationDirective(text), where)
+        const expected = text.replace('osc(type: oscKind.saw)', 'osc(type: saw)')
+        assert.equal(result.source, writeMigrationDirective(expected), where)
+        assert.equal(migrate(result.source).changed, false, where)
         assert.deepEqual(result.report, [], where)
     }
 })

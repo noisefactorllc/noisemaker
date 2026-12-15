@@ -12,7 +12,8 @@
  */
 
 import { diagnosticLocation } from '../lang/diagnostics.js'
-import { resolveDescriptorEnum } from '../lang/descriptorEnums.js'
+import { stdEnums } from '../lang/std_enums.js'
+import { resolveDescriptorEnum, enumAlternatives } from '../lang/descriptorEnums.js'
 import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { CAMERA_FIELDS } from '../scene/camera-contract.js'
@@ -318,7 +319,8 @@ function descriptorEnum(node, name, enumName, descriptorNode) {
     const resolved = resolveDescriptorEnum(node, enumName)
     if (resolved !== undefined) return resolved
     const fn = DESCRIPTOR_FUNCTION[descriptorNode.type]
-    throw sceneError(`${fn}() ${name} must be a ${enumName} value`, descriptorNode)
+    const detail = node?.type === 'Ident' ? `: '${node.name}'. Valid values: ${enumAlternatives(stdEnums[enumName])}` : ''
+    throw sceneError(`${fn}() ${name} must be a ${enumName} value${detail}`, descriptorNode)
 }
 
 /**

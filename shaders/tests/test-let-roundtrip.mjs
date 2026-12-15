@@ -237,7 +237,7 @@ render(o0)`;
     const once = unparse(compile(src));
     const twice = unparse(compile(once));
     assertEqual(twice, once, 'Selected raw audio identity must stay stable');
-    assertIncludes(once, 'band: audioBand.raw', 'Should preserve raw mode');
+    assertIncludes(once, 'band: raw', 'Should preserve raw mode');
     assertIncludes(once, 'channel: 4', 'Should preserve one-based channel');
     assertIncludes(once, `name: ${JSON.stringify(name)}`, 'Should preserve readable audio device name');
     assertIncludes(once, `id: ${JSON.stringify(id)}`, 'Should preserve exact audio device id');
@@ -445,11 +445,11 @@ noise().blendMode(layer).write(o0)`;
     assertEqual(plans(saved), plans(original), 'Nested bindings must preserve the producer identities');
 });
 
-test('Surface lets with literal arguments keep their existing inline output', () => {
+test('Surface lets with literal arguments stay inline with bare choices', () => {
     for (const argument of ['mode: 1', '1']) {
         const source = `search synth, filter, mixer\nlet layer = scene().invert(${argument})\nnoise().blendMode(blendTex: layer).write(o0)`;
         const output = unparse(compile(source));
-        assertIncludes(output, '.blendMode(blendTex: scene()\n  .invert(mode: 1))', 'Unaffected producers keep their source form');
+        assertIncludes(output, '.blendMode(blendTex: scene()\n  .invert(mode: solarize))', 'The inline producer writes the choice name');
     }
 });
 
@@ -500,8 +500,14 @@ test('Lets that refer to later lets compile in seven shipped example programs', 
         };
         visit(compiled.plans);
         const output = unparse(compiled);
-        assertEqual(unparse(compile(output)), output, `${id} unparse is stable`);
-        assertEqual(valuesPerChain(compile(output)), valuesPerChain(compiled), `${id} unparse gives the same values per chain`);
+        const again = compile(output);
+        assertEqual(unparse(again), output, `${id} unparse is stable`);
+        const values = program => JSON.stringify(program.plans.map(plan => plan.chain?.map(step => [step.op, step.args])),
+            (key, value) => key === '_ast' || key === 'loc' ? undefined : typeof value === 'function' ? '<fn>' : value);
+        assertEqual(values(again), values(compiled), `${id} preserves the resolved arguments of the original program`);
+        // _ast retains both the enum spelling and the columns that follow it.
+        const bare = compile(dsl.replace(/oscKind\./g, ''));
+        assertEqual(valuesPerChain(again), valuesPerChain(bare), `${id} unparse gives the same values per chain`);
     }
     if (forwardReads === 0) throw new Error('No chain reads an oscillator whose speed comes from a later let');
 });

@@ -77,6 +77,26 @@ test('edited AST coordinates and manual token locations take precedence over sta
     assert.deepEqual(validate(parse(tokens)).diagnostics[0].location, { line: 2, column: 1 })
 })
 
+test('qualified enum spans require valid source positions at both ends', () => {
+    const source = 'search synth\nlet wave = osc(type: oscKind.sine)'
+    const tokens = lex(source)
+    const member = input => parse(input).vars[0].expr.oscType
+    const original = member(tokens)
+    assert.deepEqual(original, { type: 'Member', path: ['oscKind', 'sine'] })
+    assert.equal(source.slice(original.position.start, original.position.end), 'oscKind.sine')
+
+    const stale = tokens.map(t => t.lexeme === 'sine' ? { ...t, position: tokens[0].position } : t)
+    assert.equal(member(stale).position, undefined)
+    for (const segment of ['sine', 'oscKind']) {
+        for (const position of [undefined, { line: 1, column: 1, start: -1, end: -1 }]) {
+            const mixed = tokens.map(t => t.lexeme === segment ? { ...t, position } : t)
+            const parsed = member(mixed)
+            assert.deepEqual(parsed, original)
+            assert.equal(parsed.position, undefined)
+        }
+    }
+})
+
 test('malformed structured locations cannot break legacy error formatting', () => {
     const error = new SyntaxError('bad token at line 1 col 2')
     const expected = formatDslError('abc', error)
@@ -363,14 +383,14 @@ test('valid automation invocations retain AST defaults and keys', () => {
     const source = 'search synth\nlet a = osc(); let b = midi(1); let c = audio(audioBand.low)'
     assert.deepEqual(parse(lex(source)).vars.map(variable => variable.expr), [
         {
-            type: 'Oscillator', oscType: { type: 'Member', path: ['oscKind', 'sine'] },
+            type: 'Oscillator', oscType: { type: 'Ident', name: 'sine' },
             min: { type: 'Number', value: 0 }, max: { type: 'Number', value: 1 },
             speed: { type: 'Number', value: 1 }, offset: { type: 'Number', value: 0 },
             seed: { type: 'Number', value: 1 }, loc: { line: 2, col: 9 }
         },
         {
             type: 'Midi', channel: { type: 'Number', value: 1, loc: { line: 2, col: 29 } },
-            mode: { type: 'Member', path: ['midiMode', 'velocity'] },
+            mode: { type: 'Ident', name: 'velocity' },
             min: { type: 'Number', value: 0 }, max: { type: 'Number', value: 1 },
             sensitivity: { type: 'Number', value: 1 }, cc: undefined, nrpn: undefined,
             zone: undefined, members: undefined, name: undefined, id: undefined,

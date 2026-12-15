@@ -78,6 +78,7 @@
  * @param {Array} tokens Token stream from the lexer
  * @returns {object} AST
  */
+import { stdEnums } from './std_enums.js'
 import { isValidNamespace, VALID_NAMESPACES } from '../runtime/tags.js'
 import diagnostics, { diagnosticLocation, rememberSourceLocation } from './diagnostics.js'
 
@@ -305,7 +306,7 @@ export function parse(tokens, options = {}) {
         const paramOrder = ['type', 'min', 'max', 'speed', 'offset', 'seed']
         const validParams = new Set(paramOrder)
         const defaults = {
-            type: { type: 'Member', path: ['oscKind', 'sine'] },
+            type: { type: 'Ident', name: 'sine' },
             min: { type: 'Number', value: 0 },
             max: { type: 'Number', value: 1 },
             speed: { type: 'Number', value: 1 },
@@ -386,7 +387,7 @@ export function parse(tokens, options = {}) {
             }
         }
         const defaults = {
-            mode: { type: 'Member', path: ['midiMode', 'velocity'] },
+            mode: { type: 'Ident', name: 'velocity' },
             min: { type: 'Number', value: 0 },
             max: { type: 'Number', value: 1 },
             sensitivity: { type: 'Number', value: 1 }
@@ -606,6 +607,15 @@ export function parse(tokens, options = {}) {
         }
         replacement.namespace = overrideNamespace
         return replacement
+    }
+
+    // The render namespace can qualify a choice in an expression. Keep
+    // render(o0) a statement and reject inline namespace calls as before.
+    function expressionTokenType() {
+        const type = peek().type
+        if (type === 'RENDER' && tokens[current + 1]?.type === 'DOT' &&
+            !isPartLetTailDot(current + 1) && !hasCallAfterDot(current)) return 'IDENT'
+        return type
     }
 
     function hasCallAfterDot(index) {
@@ -1054,7 +1064,7 @@ export function parse(tokens, options = {}) {
             advance()
             const name = expect('IDENT', 'Expected identifier').lexeme
             expect('EQUAL', "Expect '='")
-            if (!exprStartTokens.has(peek().type)) {
+            if (!exprStartTokens.has(expressionTokenType())) {
                 const t = peek()
                 throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
             }
@@ -1111,7 +1121,7 @@ export function parse(tokens, options = {}) {
             }
             case 'RETURN': {
                 advance()
-                if (exprStartTokens.has(peek().type)) {
+                if (exprStartTokens.has(expressionTokenType())) {
                     const value = parseAdditive()
                     return {type: 'Return', value}
                 }
@@ -1650,8 +1660,9 @@ export function parse(tokens, options = {}) {
         if (nameToken.lexeme === 'osc') {
             const oscKwargs = new Set(['type', 'min', 'max', 'speed', 'offset', 'seed'])
             const hasTypeKwarg = kwargs && Object.hasOwn(kwargs, 'type')
-            const firstArgIsOscKind = args.length > 0 && args[0] &&
-                args[0].type === 'Member' && args[0].path && args[0].path[0] === 'oscKind'
+            const first = args[0]
+            const firstArgIsOscKind = first?.type === 'Member' && first.path[0] === 'oscKind' ||
+                first?.type === 'Ident' && Object.hasOwn(stdEnums.oscKind, first.name)
             const isBareOsc = args.length === 0 && (!kwargs || Object.keys(kwargs).length === 0)
             // Check if all kwargs are valid oscillator parameters
             const hasOnlyOscKwargs = kwargs && Object.keys(kwargs).length > 0 &&
@@ -1775,7 +1786,7 @@ export function parse(tokens, options = {}) {
 
     function parsePrimary() {
         const token = peek()
-        switch (token.type) {
+        switch (expressionTokenType()) {
             case 'NUMBER':
                 advance()
                 return {type: 'Number', value: parseFloat(token.lexeme), loc: locOf(token)}
@@ -1892,15 +1903,14 @@ export function parse(tokens, options = {}) {
                     advance() // consume segment token stored in next
                     path.push(next.lexeme)
                 }
-                if (path.length > 1) {
-                    return {type: 'Member', path}
-                }
-                const ident = {type: 'Ident', name: path[0]}
+                const ident = path.length > 1 ? {type: 'Member', path} : {type: 'Ident', name: path[0]}
                 // Private source position for structured diagnostics; the
                 // public AST shape is unchanged.
-                if (token.position) {
+                const first = token.position
+                const last = tokens[current - 1].position
+                if (validPosition(first) && validPosition(last) && (path.length === 1 || last.start >= first.end)) {
                     Object.defineProperty(ident, 'position', {
-                        value: { line: token.position.line, column: token.position.column, start: token.position.start, end: token.position.end },
+                        value: { line: first.line, column: first.column, start: first.start, end: last.end },
                         enumerable: false
                     })
                 }
@@ -1990,7 +2000,7 @@ export function parse(tokens, options = {}) {
         expect('COLON', "Expect ':'")
         // Comments before the key and after its colon both stay with the value.
         const comments = [...before, ...collectComments()]
-        if (!exprStartTokens.has(peek().type)) {
+        if (!exprStartTokens.has(expressionTokenType())) {
             const t = peek()
             throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
         }

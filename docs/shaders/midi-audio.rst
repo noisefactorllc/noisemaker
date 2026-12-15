@@ -14,7 +14,7 @@ input. Click **midi** or **audio** to control access:
 - **Audio**: Click the ``audio`` button to enable microphone input. Your browser will request permission to access the microphone.
 
 The demo's audio toggle supplies the aggregate frequency analyser. Selecting
-individual audio devices/channels and supplying ``audioBand.raw`` require a
+individual audio devices/channels and supplying ``raw`` require a
 host with those capture paths, such as Noisedeck. The language does not open
 devices or create operating-system audio ports by itself.
 
@@ -26,7 +26,7 @@ Once enabled, you can use ``midi()`` and ``audio()`` in your DSL programs:
     // React to MIDI velocity and audio bass at the same time
     noise(
         scaleX: midi(channel: 1, min: 0.1, max: 1),
-        speed: audio(band: audioBand.low, min: 0.25, max: 0.75)
+        speed: audio(band: low, min: 0.25, max: 0.75)
     ).write(o0)
     render(o0)
 
@@ -51,7 +51,7 @@ React to bass frequencies in the audio input:
 .. code-block:: dsl
 
     search synth
-    noise(scaleX: audio(band: audioBand.low, min: 0.1, max: 0.5)).write(o0)
+    noise(scaleX: audio(band: low, min: 0.1, max: 0.5)).write(o0)
 
 Automation values are normalized percentages. ``min: 0.1, max: 0.5`` maps
 the source across 10%–50% of the receiving effect parameter's range. Those
@@ -68,11 +68,11 @@ Syntax
 .. code-block:: dsl
 
     midi(channel, mode?, min?, max?, sensitivity?, cc: N, nrpn: N, name: "...", id: "...")
-    midi(zone: midiZone.lower, members: N, mode: midiMode.pressure, name: "...", id: "...")
+    midi(zone: lower, members: N, mode: pressure, name: "...", id: "...")
 
 ``cc``, ``nrpn``, ``zone``, ``members``, ``name``, and ``id`` are keyword-only.
 Use either ``channel`` or ``zone``. ``members`` is optional and requires
-``zone``; ``nrpn`` is required only for ``midiMode.nrpn``. Existing positional
+``zone``; ``nrpn`` is required only for ``nrpn``. Existing positional
 arguments retain their order.
 
 Parameters
@@ -91,7 +91,7 @@ Parameters
      - required without ``zone``
      - Fixed MIDI channel to listen to. Cannot be combined with ``zone``.
    * - ``zone``
-     - ``midiZone.*``
+     - ``midiZone``
      - none
      - ``lower`` or ``upper`` MPE zone. Selects the newest held note's member
        channel instead of a fixed channel.
@@ -101,8 +101,8 @@ Parameters
      - Manual member-channel count for the selected zone. Omit to follow
        received MPE zone configuration, or use 15 until configured.
    * - ``mode``
-     - ``midiMode.*``
-     - ``midiMode.velocity``
+     - ``midiMode``
+     - ``velocity``
      - How to interpret MIDI data
    * - ``min``
      - number or automation
@@ -143,27 +143,27 @@ MIDI Modes
 
    * - Mode
      - Description
-   * - ``midiMode.noteChange``
+   * - ``noteChange``
      - Value from note number (0-127), ignores gate state
-   * - ``midiMode.gateNote``
+   * - ``gateNote``
      - Value from note number only while key is held
-   * - ``midiMode.gateVelocity``
+   * - ``gateVelocity``
      - Value from velocity only while key is held
-   * - ``midiMode.triggerNote``
+   * - ``triggerNote``
      - Note value with decay envelope from note-on
-   * - ``midiMode.velocity``
+   * - ``velocity``
      - Velocity with decay envelope (default)
-   * - ``midiMode.cc``
+   * - ``cc``
      - Last 7-bit value of the selected controller, normalized from 0–127
-   * - ``midiMode.cc14``
+   * - ``cc14``
      - Last paired 14-bit controller value, normalized from 0–16383
-   * - ``midiMode.nrpn``
+   * - ``nrpn``
      - Last value of the selected NRPN parameter, normalized from 0–16383
-   * - ``midiMode.pitchBend``
+   * - ``pitchBend``
      - 14-bit pitch-bend position divided by 16383; neutral is 8192
-   * - ``midiMode.pressure``
+   * - ``pressure``
      - Channel pressure divided by 127
-   * - ``midiMode.polyPressure``
+   * - ``polyPressure``
      - Polyphonic key pressure divided by 127, for the selected note key
 
 Numeric mode values 0–6 retain their existing meanings. The added modes are
@@ -179,13 +179,13 @@ and resolution independently:
 .. code-block:: dsl
 
     search synth
-    let knob = midi(channel: 1, mode: midiMode.cc, cc: 74,
+    let knob = midi(channel: 1, mode: cc, cc: 74,
         name: "Controller", id: "browser-port-id")
-    let fader = midi(channel: 2, mode: midiMode.cc14, cc: 1,
+    let fader = midi(channel: 2, mode: cc14, cc: 1,
         name: "Controller", id: "browser-port-id")
     noise(scaleX: knob, speed: fader).write(o0)
 
-For ``midiMode.cc14``, ``cc: N`` selects the most significant byte (MSB)
+For ``cc14``, ``cc: N`` selects the most significant byte (MSB)
 controller, and controller ``N + 32`` supplies the least significant byte
 (LSB). For example, ``cc: 1`` pairs controllers 1 and 33. The normalized value
 is ``(MSB * 128 + LSB) / 16383``. This follows the
@@ -220,7 +220,7 @@ CC6/38 for its value. Select the address with ``nrpn``:
 .. code-block:: dsl
 
     search synth
-    let parameter = midi(channel: 3, mode: midiMode.nrpn, nrpn: 4097,
+    let parameter = midi(channel: 3, mode: nrpn, nrpn: 4097,
         name: "Controller", id: "browser-port-id")
     noise(scaleX: parameter).write(o0)
 
@@ -247,15 +247,15 @@ while preserving Sound Controllers 70–79, including MPE CC74. Full state
 reset or port disconnection clears stored parameter values. See
 `Reset All Controllers <https://midi.org/response-to-reset-all-controllers>`_.
 
-``midiMode.cc14`` with ``cc: 6`` still reads the ordinary Data Entry byte
-pair without regard to the selected parameter. Use ``midiMode.nrpn`` when
+``cc14`` with ``cc: 6`` still reads the ordinary Data Entry byte
+pair without regard to the selected parameter. Use ``nrpn`` when
 the parameter address matters.
 
 MPE and pressure
 ~~~~~~~~~~~~~~~~
 
-MPE assigns notes to member channels. Use ``zone: midiZone.lower`` or
-``zone: midiZone.upper`` to follow a held note as the controller allocates
+MPE assigns notes to member channels. Use ``zone: lower`` or
+``zone: upper`` to follow a held note as the controller allocates
 channels. The lower zone's manager is channel 1 and its members ascend from
 channel 2; the upper manager is channel 16 and its members descend from
 channel 15. Device identity remains independent of zone selection.
@@ -263,11 +263,11 @@ channel 15. Device identity remains independent of zone selection.
 .. code-block:: dsl
 
     search synth
-    let pressure = midi(zone: midiZone.lower, mode: midiMode.pressure,
+    let pressure = midi(zone: lower, mode: pressure,
         name: "MPE Controller", id: "browser-port-id")
-    let bend = midi(zone: midiZone.lower, mode: midiMode.pitchBend,
+    let bend = midi(zone: lower, mode: pitchBend,
         name: "MPE Controller", id: "browser-port-id")
-    let slide = midi(zone: midiZone.lower, mode: midiMode.cc, cc: 74,
+    let slide = midi(zone: lower, mode: cc, cc: 74,
         name: "MPE Controller", id: "browser-port-id")
     noise(scaleX: pressure, scaleY: bend, speed: slide).write(o0)
 
@@ -277,8 +277,8 @@ RPN 6 (CC101=0, CC100=6), followed by CC6 count 0–15 on manager channel 1 or
 the newest configuration takes overlapping members from the other zone.
 Until configuration is received, a binding uses all 15 possible members of
 its selected zone. An explicit ``members: 1`` through ``members: 15`` overrides
-discovery for that binding. The enum values are ``midiZone.lower = 0`` and
-``midiZone.upper = 1``. See the
+discovery for that binding. The enum values are ``lower = 0`` and
+``upper = 1``. See the
 `MPE specification <https://midi.org/midi-polyphonic-expression-mpe-specification-adopted>`_.
 
 When zone configuration changes a channel's membership or manager role, the
@@ -346,7 +346,7 @@ human-readable name and the browser-provided ID:
 
     midi(
         channel: 1,
-        mode: midiMode.gateVelocity,
+        mode: gateVelocity,
         name: "Launchkey Mini",
         id: "browser-port-id"
     )
@@ -372,13 +372,13 @@ Examples
     noise(scaleX: midi(channel: 1)).write(o0)
 
     // Note pitch controls warp strength
-    noise().warp(strength: midi(channel: 1, mode: midiMode.noteChange, min: 0, max: 1)).write(o0)
+    noise().warp(strength: midi(channel: 1, mode: noteChange, min: 0, max: 1)).write(o0)
 
     // Velocity with fast decay for percussive response
-    noise().bloom(intensity: midi(channel: 10, mode: midiMode.velocity, sensitivity: 5, min: 0, max: 1)).write(o0)
+    noise().bloom(intensity: midi(channel: 10, mode: velocity, sensitivity: 5, min: 0, max: 1)).write(o0)
 
     // Sustained note control
-    noise(scaleX: midi(channel: 2, mode: midiMode.gateVelocity, min: 0.1, max: 1)).write(o0)
+    noise(scaleX: midi(channel: 2, mode: gateVelocity, min: 0.1, max: 1)).write(o0)
 
 audio() Function
 ----------------
@@ -406,7 +406,7 @@ Parameters
      - Default
      - Description
    * - ``band``
-     - ``audioBand.*``
+     - ``audioBand``
      - **required**
      - Frequency band to sample
    * - ``min``
@@ -440,15 +440,15 @@ Audio Bands
 
    * - Band
      - Description
-   * - ``audioBand.low``
+   * - ``low``
      - Low-frequency level supplied by the host (bass/kick)
-   * - ``audioBand.mid``
+   * - ``mid``
      - Mid-frequency level supplied by the host
-   * - ``audioBand.high``
+   * - ``high``
      - High-frequency level supplied by the host (for example, hi-hats)
-   * - ``audioBand.vol``
+   * - ``vol``
      - Overall level supplied by the host
-   * - ``audioBand.raw``
+   * - ``raw``
      - Bipolar time-domain signal. Maps -1…1 onto the normalized 0…1 range.
 
 Frequency boundaries depend on the host's analyser, FFT size, and sample rate.
@@ -465,7 +465,7 @@ exposes one. This distinguishes devices with duplicate names:
 .. code-block:: dsl
 
     audio(
-        band: audioBand.raw,
+        band: raw,
         channel: 2,
         name: "USB Audio Interface",
         id: "browser-device-id"
@@ -475,7 +475,7 @@ The ID is authoritative. Without an ID, the name must match exactly one
 connected device in the complete device inventory, including devices that are
 not currently being captured. A disconnected, missing, ambiguous, or
 unavailable channel resolves to ``min`` without falling back to another input.
-``audioBand.raw`` also resolves to ``min`` until the host has supplied a real
+``raw`` also resolves to ``min`` until the host has supplied a real
 time-domain sample. Once ready, raw silence (zero) maps to the midpoint between
 ``min`` and ``max``.
 
@@ -485,13 +485,13 @@ from one device, a channel from another device, and a default-device channel:
 .. code-block:: dsl
 
     search synth
-    let left = audio(audioBand.low, channel: 1,
+    let left = audio(low, channel: 1,
         name: "Interface A", id: "device-a")
-    let right = audio(audioBand.high, channel: 2,
+    let right = audio(high, channel: 2,
         name: "Interface A", id: "device-a")
-    let second = audio(audioBand.vol, channel: 1,
+    let second = audio(vol, channel: 1,
         name: "Interface B", id: "device-b")
-    let defaultRight = audio(audioBand.vol, channel: 2)
+    let defaultRight = audio(vol, channel: 2)
     noise(scaleX: left, scaleY: right, speed: second, loopScale: defaultRight).write(o0)
 
 Capture capabilities and channel limits
@@ -543,7 +543,7 @@ operating-system virtual device or a physical interface.
 
 Validate the exact capture route before relying on it for control voltages:
 
-1. Send a constant offset and observe the selected ``audioBand.raw`` value for
+1. Send a constant offset and observe the selected ``raw`` value for
    several seconds. It should hold steady; decay toward zero indicates that
    the route is filtering out DC.
 2. Repeat with the opposite polarity, then a very slow bipolar LFO to check
@@ -567,7 +567,7 @@ gain, before comparing expected DC levels and LFO amplitudes. See the
 Digital routing from an application such as VCV Rack avoids an analog
 converter, but the complete route still needs measurement. Physical modular
 signals require an interface that passes DC. Conversion between volts and
-normalized samples depends on the source and interface; ``audioBand.raw`` is
+normalized samples depends on the source and interface; ``raw`` is
 not a voltage measurement.
 
 Examples
@@ -578,13 +578,13 @@ Examples
     search synth, filter
 
     // React to bass
-    noise(scaleX: audio(band: audioBand.low, min: 0.1, max: 0.5)).write(o0)
+    noise(scaleX: audio(band: low, min: 0.1, max: 0.5)).write(o0)
 
     // Hi-hat triggers brightness
-    noise().bloom(intensity: audio(band: audioBand.high, min: 0, max: 1)).write(o0)
+    noise().bloom(intensity: audio(band: high, min: 0, max: 1)).write(o0)
 
     // Overall volume controls speed
-    noise().warp(speed: audio(band: audioBand.vol, min: 0.25, max: 0.75)).write(o0)
+    noise().warp(speed: audio(band: vol, min: 0.25, max: 0.75)).write(o0)
 
 Combining with Other Automation
 -------------------------------
@@ -597,9 +597,9 @@ Use ``let`` bindings to keep nested programs readable:
 
     search synth
 
-    let floor = audio(band: audioBand.low)
+    let floor = audio(band: low)
     let rate = midi(channel: 1, min: floor, max: 1)
-    let carrier = osc(type: oscKind.sine, speed: rate)
+    let carrier = osc(type: sine, speed: rate)
 
     noise(scaleX: carrier).write(o0)
 
@@ -636,8 +636,8 @@ a ``min`` or ``max`` outside ``0..1`` is a compile error in a scene.
 
 .. code-block:: dsl
 
-    light(type: "point", intensity: midi(channel: 1, mode: midiMode.velocity))
-    group(pos: [0, 1, 0], mesh("sphere", pos: [0, audio(band: audioBand.low), 0]))
+    light(type: "point", intensity: midi(channel: 1, mode: velocity))
+    group(pos: [0, 1, 0], mesh("sphere", pos: [0, audio(band: low), 0]))
 
 Host Integration
 ----------------
@@ -756,7 +756,7 @@ For selected-device capture:
 1. Supply the complete discovered device inventory for name resolution.
 2. Open each requested device and inspect the delivered channel count.
 3. Register each captured device and publish analyzed values per channel.
-4. Supply bipolar ``raw`` samples for ``audioBand.raw``.
+4. Supply bipolar ``raw`` samples for ``raw``.
 
 .. code-block:: javascript
 
@@ -893,7 +893,7 @@ Technical Notes
 - MIDI and audio ``min``/``max`` values are normalized percentages of the
   receiving effect parameter's range. Bounds are clamped to 0–1; ``max: 10``
   does not request an absolute effect value of 10.
-- Audio band values use the normalized 0–1 range. The ``audioBand.raw`` band
+- Audio band values use the normalized 0–1 range. The ``raw`` band
   first maps its bipolar -1…1 signal onto that range.
 - The runtime calculates trigger decay with ``Date.now()`` for frame-independent animation.
 - A nested automation result maps onto the receiving numeric field's declared

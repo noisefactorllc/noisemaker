@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/convolutionFeedback",
-  "sourceHash": "a54e029c2be70c37446d59eaa2a4abdc3dc4700153ac0d8462f68118f6c5262e",
+  "sourceHash": "16a987cd5e8d75c52e29e18d7596204ff4aba6e3d66fc1f077e2e47464e3a1d4",
   "caseHash": "586361725974f7f559d65d619569e77b9073e338d9f870ca42131a56bdfa81ec",
   "resolution": [
     64,

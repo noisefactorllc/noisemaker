@@ -1,3 +1,9 @@
+import { stdEnums } from './std_enums.js'
+import enums from './enums.js'
+import { descriptorEnumFields, isBareName } from './descriptorEnums.js'
+import { ops } from './ops.js'
+import { getParamAliases } from './paramAliases.js'
+
 export function normalizeMemberPath(value) {
     if (typeof value === 'number') {
         return Number.isFinite(value) ? [String(value)] : null
@@ -57,6 +63,85 @@ export function stripEnumPrefix(path, prefix) {
         }
     }
     return normalizedPath
+}
+
+// A parameter's own table is independent of same-named program bindings.
+export function parameterChoices(spec, registry = enums) {
+    const path = normalizeMemberPath(spec?.enum || spec?.enumPath)
+    if (!path) return spec?.choices
+    let table = registry && Object.hasOwn(registry, path[0]) ? registry
+        : Object.hasOwn(enums, path[0]) ? enums : stdEnums
+    for (const segment of path) {
+        if (!table || !Object.hasOwn(table, segment)) return spec.choices
+        table = table[segment]
+    }
+    return table
+}
+
+export function choiceValue(table, name) {
+    if (!table || typeof name !== 'string' || !Object.hasOwn(table, name) || name.endsWith(':')) return undefined
+    const entry = table[name]
+    return entry?.type === 'Number' || entry?.type === 'Boolean' ? entry.value : entry ?? undefined
+}
+
+// Only shorten a member in the slot that gives it meaning. Older programs
+// may use another standard enum (e.g. oscType.linear for oscKind.tri).
+export function bareMemberName(node, spec) {
+    if (node?.type !== 'Member' || !Array.isArray(node.path)) return undefined
+    const path = node.path
+    const name = path.at(-1)
+    const table = parameterChoices(spec)
+    if (!table || !isBareName(name)) return undefined
+    const prefix = normalizeMemberPath(spec.enum || spec.enumPath)
+    if (prefix && path.length === prefix.length + 1 && pathStartsWith(path, prefix) &&
+        choiceValue(table, name) !== undefined) return name
+    if (path.length !== 2 || !Object.hasOwn(stdEnums, path[0])) return undefined
+    const value = choiceValue(stdEnums[path[0]], name)
+    if (value === undefined) return undefined
+    if (choiceValue(table, name) === value) return name
+    return Object.keys(table).find(key => choiceValue(table, key) === value && isBareName(key))
+}
+
+// Identify typed slots before let substitution and when writing source.
+// A pick has the type of its destination. Its seed and choices() arguments
+// are independent expressions.
+export function enumArguments(call, searchOrder, fallback) {
+    const slots = new Map()
+    function add(value, spec) {
+        if (!value || !spec || !(spec.choices || spec.enumPath || spec.enum)) return
+        if (value.type === 'Random' && value.fn === 'pick') {
+            if (slots.has(value)) return
+            slots.set(value, spec)
+            for (const arg of value.args || []) add(arg, spec)
+        } else if (value.type === 'Member' || value.type === 'Ident') {
+            slots.set(value, spec)
+        }
+    }
+    if (typeof call.type === 'string' && Object.hasOwn(descriptorEnumFields, call.type)) {
+        for (const [key, name] of Object.entries(descriptorEnumFields[call.type])) add(call[key], { enum: name })
+    } else if (call.type === 'Call' && typeof call.name === 'string') {
+        const order = call.namespace?.searchOrder || searchOrder || []
+        for (const ns of order) {
+            const op = `${ns}.${call.name}`
+            const args = ops[op]?.args ?? fallback?.[op]
+            if (!args) continue
+            const aliases = getParamAliases(op)
+            const filled = new Set()
+            for (const [key, value] of Object.entries(call.kwargs || {})) {
+                const name = Object.hasOwn(aliases, key) ? aliases[key] : key
+                filled.add(name)
+                add(value, args.find(arg => arg.name === name))
+            }
+            let index = 0
+            for (const spec of args) {
+                if (index >= (call.args?.length || 0)) break
+                if (filled.has(spec.name) && !call.positionalsByIndex) continue
+                add(call.args[index++], spec)
+            }
+            break
+        }
+    }
+    return slots
 }
 
 export default {

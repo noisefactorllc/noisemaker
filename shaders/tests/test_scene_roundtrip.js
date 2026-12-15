@@ -74,7 +74,7 @@ render(o0)`, 'block layout')
         '  light(type: "directional", dir: [1, -1, 1]),',
         '  group(',
         '    id: "rig",',
-        '    rot: [0, osc(type: oscKind.saw, min: 0, max: 1, speed: 1, offset: 0, seed: 1), 0],',
+        '    rot: [0, osc(type: saw, min: 0, max: 1, speed: 1, offset: 0, seed: 1), 0],',
         '    mesh("sphere", radius: 1.3, pos: [0, 0.7, 0]),',
         '    mesh("box", size: [1, 1, 1]).material(solid(color: [0.8, 0.2, 0.1]).pbr(metallic: 0.9))',
         '  )',
@@ -434,7 +434,7 @@ test('scene input selectors survive the first round-trip and compile', () => {
 scene(mesh("box", pos: [midi(channel: 1, mode: midiMode.cc, cc: 74), midi(zone: midiZone.upper, members: 4, mode: midiMode.nrpn, nrpn: 1234), audio(band: audioBand.low, channel: 2, name: "Interface", id: "right")])).write(o0)
 render(o0)`
     const out = assertStable(src, 'scene selectors')
-    for (const text of ['cc: 74', 'zone: midiZone.upper', 'members: 4', 'nrpn: 1234', 'channel: 2', 'name: "Interface"', 'id: "right"']) {
+    for (const text of ['cc: 74', 'zone: upper', 'members: 4', 'nrpn: 1234', 'channel: 2', 'name: "Interface"', 'id: "right"']) {
         assert.ok(out.includes(text), `selector ${text} was lost`)
     }
     const original = compileScene(compile(src))
@@ -487,8 +487,15 @@ const commentsOf = text => lex(text).filter(token => token.type === 'COMMENT').m
 // The IR without what records only how the text was written: source
 // positions, and the raw keyword syntax that the unparser normalizes (a
 // default value omitted, read(o1) written as o1).
-const irOf = text => JSON.stringify(compile(text), (key, value) =>
-    ['line', 'col', 'loc', 'position', 'rawKwargs'].includes(key) ? undefined : value)
+const irOf = text => JSON.stringify(compile(text), (key, value) => {
+    if (['line', 'col', 'loc', 'position', 'rawKwargs'].includes(key)) return undefined
+    // Only normalize the matching descriptor's namespace, retaining its member.
+    const namespace = { oscType: 'oscKind', mode: 'midiMode', zone: 'midiZone', band: 'audioBand' }[key]
+    if (value?.type === 'Member' && value.path.length === 2 && value.path[0] === namespace) {
+        return { type: 'Ident', name: value.path[1] }
+    }
+    return value
+})
 
 /** The lossless round trip of one program. Returns its first unparse. */
 function assertLossless(src, label) {
@@ -590,7 +597,7 @@ render(o0)`
         ['// the setting', 'ambient: 0.2,', '// the box', 'mesh("box"),'])
     // osc() is written with its defaults, and the comment before it stays.
     const spin = lines.indexOf('// the spin')
-    assert.ok(spin > 0 && /^rot: \[0, osc\(type: oscKind\.\w+, min: 0, max: 1, speed: 1, offset: 0, seed: 1\), 0\],$/.test(lines[spin + 1]),
+    assert.ok(spin > 0 && /^rot: \[0, osc\(type: sine, min: 0, max: 1, speed: 1, offset: 0, seed: 1\), 0\],$/.test(lines[spin + 1]),
         `the spin and its comment:\n${out}`)
 })
 
@@ -620,11 +627,11 @@ render(o0)`
     const out = assertLossless(src, 'value node comments')
     const lines = out.split('\n').map(line => line.trim())
     const after = comment => lines[lines.indexOf(comment) + 1]
-    assert.strictEqual(after('// a slow turn'), 'type: oscKind.saw,')
+    assert.strictEqual(after('// a slow turn'), 'type: saw,')
     assert.strictEqual(after('// once a loop'), 'speed: 1,')
     assert.strictEqual(after('// and nothing else'), '),')
     assert.strictEqual(after('// the first channel'), 'channel: 1,')
-    assert.strictEqual(after('// the low band'), 'band: audioBand.low,')
+    assert.strictEqual(after('// the low band'), 'band: low,')
     assert.strictEqual(after('// at the end of the audio'), '),')
 })
 

@@ -669,13 +669,19 @@ Array elements reach argument validation. Non-number elements become `0` plus
 an `S002` warning. Arrow-function bodies are captured as raw text and compiled
 with `new Function` during validation.
 
+Write bare names in enum and choice parameters. Examples include
+`noise(colorMode: rgb)`, `osc(sine)`, `osc(type: saw)`, `midi(1, velocity)`,
+`audio(band: low)` and `palette(index: afterimage)`. The parameter's own
+member wins over a same-named binding in that slot. Other expressions
+keep normal name lookup. Qualified names in older programs still parse.
+
 Special value calls are transformed by the parser:
 
 ```ts
-osc(type = oscKind.sine, min = 0, max = 1, speed = 1, offset = 0, seed = 1)
-midi(channel, mode = midiMode.velocity, min = 0, max = 1, sensitivity = 1,
+osc(type = sine, min = 0, max = 1, speed = 1, offset = 0, seed = 1)
+midi(channel, mode = velocity, min = 0, max = 1, sensitivity = 1,
      cc?: number, nrpn?: number, name?: string, id?: string)
-midi(zone: midiZone.lower | midiZone.upper, members?: number,
+midi(zone: lower | upper, members?: number,
      mode?: number, min?: number, max?: number, sensitivity?: number,
      cc?: number, nrpn?: number, name?: string, id?: string)
 audio(band, min = 0, max = 1,
@@ -831,10 +837,9 @@ Resolution and position rules:
   that a scene rejects a `min`/`max` outside `[0, 1]` where an effect uniform
   clamps it. The destination differs from an effect uniform: a `rot` component
   maps the value onto `0..360` degrees, while `pos`, `scale` and `intensity`
-  receive the raw `0..1`. `osc()` is read as a descriptor only with a `type:`
-  keyword or a qualified `oscKind.` first positional (`osc(saw)` is the
-  `synth/osc` generator); `midi()` and `audio()` take any of the three enum
-  spellings. Descriptors are hoisted out of the tree at compile time and
+  receive the raw `0..1`. A recognized first positional kind selects the
+  value oscillator, so `osc(saw)` and `osc(type: saw)` are equivalent.
+  Use `osc(type: 2)` for a numeric kind. Descriptors are hoisted out of the tree at compile time and
   advanced against the same clock and the same `MidiState` / `AudioState` the
   pipeline resolves effect uniforms from. A light's `pos`, `dir` and `color`,
   `volume()`'s `threshold` and every `scene()` setting do not accept them; the
@@ -1757,7 +1762,7 @@ full inventory supplied through `setDeviceInventory()`, including uncaptured
 devices; without inventory it uses registered connected devices. Channels must
 be integers 1-32. A channel with no identity selects independent default-input
 state, not the aggregate analyser. `setChannelValues()` clamps
-`low/mid/high/vol` to `[0,1]` and `raw` to `[-1,1]`. `audioBand.raw` returns
+`low/mid/high/vol` to `[0,1]` and `raw` to `[-1,1]`. `raw` returns
 `min` until `rawReady`, then maps the bipolar value to `[0,1]` before applying
 `min/max`. Missing, disconnected, ambiguous, out-of-range, or malformed
 selection returns `min`, with no aggregate fallback.

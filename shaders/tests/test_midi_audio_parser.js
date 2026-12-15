@@ -88,8 +88,8 @@ test('parses midi with channel only', () => {
     assertEqual(scaleArg.type, 'Midi', 'should create Midi node')
     assertEqual(scaleArg.channel.value, 1, 'channel should be 1')
     // Default mode should be midiMode.velocity
-    assertEqual(scaleArg.mode.type, 'Member', 'mode should be Member node')
-    assertEqual(scaleArg.mode.path[1], 'velocity', 'default mode should be velocity')
+    assertEqual(scaleArg.mode.type, 'Ident', 'default mode should be bare')
+    assertEqual(scaleArg.mode.name, 'velocity', 'default mode should be velocity')
 })
 
 test('parses midi with all parameters', () => {
@@ -666,7 +666,7 @@ test('formats midi with non-default values', () => {
 
     const result = formatValue(config)
     assert(result.includes('channel: 5'), 'should include channel')
-    assert(result.includes('mode: midiMode.gateNote'), 'should include mode')
+    assert(result.includes('mode: gateNote'), 'should include mode')
     assert(result.includes('min: 0.2'), 'should include min')
     assert(result.includes('max: 0.8'), 'should include max')
     assert(result.includes('sensitivity: 3'), 'should include sensitivity')
@@ -699,7 +699,7 @@ test('formats audio runtime config', () => {
     }
 
     const result = formatValue(config)
-    assertEqual(result, 'audio(band: audioBand.low)', 'should format with defaults omitted')
+    assertEqual(result, 'audio(band: low)', 'should format with defaults omitted')
 })
 
 test('formats audio with non-default values', () => {
@@ -711,7 +711,7 @@ test('formats audio with non-default values', () => {
     }
 
     const result = formatValue(config)
-    assert(result.includes('band: audioBand.high'), 'should include band')
+    assert(result.includes('band: high'), 'should include band')
     assert(result.includes('min: 0.25'), 'should include min')
     assert(result.includes('max: 0.75'), 'should include max')
 })
@@ -727,7 +727,7 @@ test('formats selected raw audio with readable name, exact id and channel', () =
         max: 1
     })
     assertEqual(result,
-        'audio(band: audioBand.raw, channel: 2, name: "ES-9", id: "audio-port-2")',
+        'audio(band: raw, channel: 2, name: "ES-9", id: "audio-port-2")',
         'should retain selected raw audio identity')
 })
 
@@ -746,7 +746,7 @@ test('MIDI CC and CC14 compile and round-trip controller selection in nested aut
         assertEqual(again.diagnostics.length, 0, 'unparsed nested CC should compile cleanly')
         assertEqual(again.plans[0].chain[0].args.scale.speed.cc, cc, 'nested round-trip should retain controller')
         const formatted = formatValue({ type: 'Midi', channel: 2, mode: expectedMode, cc, min: 0, max: 1, sensitivity: 1 })
-        assert(formatted.includes(`mode: midiMode.${mode}`) && formatted.includes(`cc: ${cc}`), 'runtime format should retain controller and mode')
+        assert(formatted.includes(`mode: ${mode}`) && formatted.includes(`cc: ${cc}`), 'runtime format should retain controller and mode')
     }
 })
 
@@ -842,7 +842,7 @@ test('expression modes and MPE selectors preserve static aliases through nested 
         }
         const formatted = formatValue({ type: 'Midi', zone: 1, members: 7, mode: expected,
             ...(mode === 'nrpn' ? { nrpn: 1234 } : {}), min: 0, max: 1, sensitivity: 1 })
-        assert(formatted.includes('zone: midiZone.upper'), 'formatValue should emit named zone')
+        assert(formatted.includes('zone: upper'), 'formatValue should emit named zone')
         assert(!formatted.includes('channel:'), 'formatValue must preserve zone selector')
     }
 })

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "render/pointsBillboardRender",
-  "sourceHash": "0e22cae38c9ee965c50c515c4515d89a96b59906ebe90d61359c9a8424983997",
-  "caseHash": "bcf207d2b67b0afc716046e7f9864a7f84c2dadcb7bc832420b65ada226334df",
+  "sourceHash": "74ac2e240ed79cb442e2599dfb7abd2eb9785e241c66757dffcc86b23f9037ff",
+  "caseHash": "8e19b5043897e50d2f3627d43835998aaad883bae03d85e952fe4db757377bc0",
   "resolution": [
     96,
     80

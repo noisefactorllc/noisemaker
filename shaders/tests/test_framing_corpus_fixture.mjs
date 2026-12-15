@@ -1644,6 +1644,16 @@ test('approved discrete-int float-to-int transitions match only on the exact all
     assert.ok(hrEntry && hrEntry.referenceInputs?.length === 1)
     const hrRaw = fs.readFileSync(path.join(root, hrEntry.file), 'utf8')
     const hrMig = migrate(hrRaw).source
+    assert.match(hrRaw, /osc\(type: oscKind\.noise,/)
+    assert.match(hrMig, /osc\(type: noise,/)
+    assert.throws(() => applySubstitutedReferenceInputs(
+        hrMig.replace('osc(type: noise,', 'osc(type: noise ,'),
+        hrEntry.referenceInputs, ['filter/tile'], fixture.check, { raw1x: hrRaw },
+    ), /recorded source .* does not match program/)
+    assert.throws(() => applySubstitutedReferenceInputs(
+        hrMig, hrEntry.referenceInputs, ['filter/tile'], fixture.check,
+        { raw1x: hrRaw.replace('oscKind.noise,', 'noise,') },
+    ), /recorded source .* does not match program/)
     assert.match(hrMig, /angle:\s*osc1/, 'migrate() keeps oscillator reference on filter/tile.angle')
     const hrUntouched = applySubstitutedReferenceInputs(hrMig, hrEntry.referenceInputs, ['synth/subdivide'], fixture.check, {
         raw1x: hrRaw,

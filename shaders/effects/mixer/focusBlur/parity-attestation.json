@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "mixer/focusBlur",
-  "sourceHash": "bd08735e2ca14e4863cbaccbeb4ed0c84b43b9a71cb0c858f7ac3f15eda11a7c",
+  "sourceHash": "d54f45e23a1177f01eeb980a2fc62dcab150211d6040a1359553b67982956d88",
   "caseHash": "451dff27a322958d0d68f2161e017105b0fc4fd2d4d56923760f2a5592a1cdb0",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1184
+      "uniqueColors": 1185
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1184
+      "uniqueColors": 1185
     }
   },
   "execution": {

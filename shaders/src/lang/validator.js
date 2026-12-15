@@ -2,7 +2,8 @@ import diagnostics, { copySourceLocation, diagnosticLocation } from './diagnosti
 import enums from './enums.js'
 import { stdEnums } from './std_enums.js'
 import { ops } from './ops.js'
-import { normalizeMemberPath, pathStartsWith, applyEnumPrefix } from './enumPaths.js'
+import { descriptorEnumFields, enumAlternatives } from './descriptorEnums.js'
+import { normalizeMemberPath, pathStartsWith, applyEnumPrefix, choiceValue, parameterChoices, enumArguments, bareMemberName } from './enumPaths.js'
 import { resolveParamAliases } from './paramAliases.js'
 import { checkEffectAlias } from './effectAliases.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
@@ -910,16 +911,22 @@ export function validate(ast, options = {}) {
         return cur
     }
 
-    // A bare name the parameter defines itself, as an inline choice or a
-    // member of its enum, means that value even where it shadows a state
-    // value such as `seed` or `a`. The unparser writes choices by bare name,
-    // so `geometry: seed` and `channel: a` must read back as written.
+    // Record typed literals before any lookup can turn them into a let.
+    // Nested calls and let bodies may be substituted before bindArguments.
+    const literals = new WeakSet()
+    function markChoices(call) {
+        for (const [node, def] of enumArguments(call, programSearchOrder)) {
+            if (node.type === 'Ident' && isOwnChoice(def, node.name)) literals.add(node)
+        }
+    }
+
     function isOwnChoice(def, name) {
-        if (def.choices && typeof def.choices[name] === 'number') return true
-        const enumPath = def.enumPath || def.enum
-        if (!enumPath) return false
-        const resolved = resolveEnum(applyEnumPrefix([name], normalizeMemberPath(enumPath)))
-        return typeof resolved === 'number'
+        return choiceValue(parameterChoices(def), name) !== undefined
+    }
+
+    function unknownChoice(node, def, code = 'S003') {
+        const names = enumAlternatives(parameterChoices(def))
+        pushDiag(code, node, names ? `Unknown value '${extractIdentifierName(node)}' for '${def.name}'. Valid values: ${names}` : undefined)
     }
 
     // Private positions survive an eager copy without changing its AST fields.
@@ -1242,6 +1249,8 @@ export function validate(ast, options = {}) {
 
     function substitute(node, resolving = { path: [], names: new Set() }) {
         if (!node) return node
+        if (literals.has(node)) return node
+        if (node.type === 'Call' || (typeof node.type === 'string' && Object.hasOwn(descriptorEnumFields, node.type))) markChoices(node)
         if (node.type === 'Ident' && resolving.names.has(node.name)) {
             // Outside scene() nothing reads the resolved elements of an array
             // literal, and the stable language reports nothing for a name
@@ -1308,6 +1317,7 @@ export function validate(ast, options = {}) {
         if (node.type === 'Chain') {
             const mapped = node.chain.map(c => {
                 if (c.type !== 'Call') return substitute(c, resolving)
+                markChoices(c)
                 const mappedArgs = c.args.map(a => substitute(a, resolving))
                 let mappedCall = {type:'Call', name:c.name, args:mappedArgs}
                 // Carry the source location across the rebuild. Scene nodes are
@@ -1822,6 +1832,8 @@ export function validate(ast, options = {}) {
             for (const item of node) reportReadsBeforeLet(item)
             return
         }
+        if (literals.has(node)) return
+        if (node.type === 'Call' || (typeof node.type === 'string' && Object.hasOwn(descriptorEnumFields, node.type))) markChoices(node)
         if (node.type === 'Ident' && pendingLets.has(node.name) && !symbols.has(node.name)) {
             if (!readsBeforeLet.has(node)) {
                 const position = node.position
@@ -1854,9 +1866,10 @@ export function validate(ast, options = {}) {
         if (node?.type === 'Number') {
             resolved = node.value
         } else if (node?.type === 'Member') {
-            resolved = resolveEnum(node.path)
+            const member = bareMemberName(node, { enum: enumName })
+            resolved = member === undefined ? resolveEnum(node.path) : choiceValue(stdEnums[enumName], member)
         } else if (node?.type === 'Ident') {
-            resolved = resolveEnum([enumName, node.name])
+            resolved = choiceValue(stdEnums[enumName], node.name)
         }
         if (resolved && resolved.type === 'Number') resolved = resolved.value
         if (typeof resolved === 'number' && validValues.has(resolved)) return resolved
@@ -1868,7 +1881,9 @@ export function validate(ast, options = {}) {
             const message = descriptorName === 'audio' && fieldName === 'band'
                 ? `audio() band must resolve to an integer from 0 to 4 (got ${resolved})`
                 : `${descriptorName}() ${fieldName} must resolve to a supported enum value`
-            pushDiag('S002', node, message)
+            pushDiag('S002', node, node?.type === 'Ident'
+                ? `${message}: '${node.name}'. Valid values: ${enumAlternatives(stdEnums[enumName])}`
+                : message)
         }
         return fallback
     }
@@ -2633,6 +2648,7 @@ export function validate(ast, options = {}) {
                 }
                 const seen = new Set()
                 const specArgs = spec.args || []
+                markChoices(call)
                 const bindings = bindArguments(call, specArgs, kw)
                 for (const binding of bindings) {
                     const def = binding.def
@@ -3002,12 +3018,20 @@ export function validate(ast, options = {}) {
                         let rawMemberPath = null
                         let invalidMemberNode = false
                         if (node && node.type === 'Member') {
+                            const member = bareMemberName(node, def)
+                            if (member !== undefined) {
+                                args[argKey] = choiceValue(parameterChoices(def), member)
+                                continue
+                            }
                             path = normalizeMemberPath(node.path)
                             rawMemberPath = path ? path.slice() : null
                         } else if (node && (node.type === 'Number' || node.type === 'Boolean')) {
                             args[argKey] = node.type === 'Boolean' ? (node.value ? 1 : 0) : node.value
                             continue
-                        } else if (node && node.type === 'Ident' && stateValues.has(node.name) && !isOwnChoice(def, node.name)) {
+                        } else if (node?.type === 'Ident' && isOwnChoice(def, node.name)) {
+                            args[argKey] = choiceValue(parameterChoices(def), node.name)
+                            continue
+                        } else if (node && node.type === 'Ident' && stateValues.has(node.name)) {
                             const key = node.name
                             args[argKey] = {fn: (state) => state[key]}
                             continue
@@ -3033,7 +3057,7 @@ export function validate(ast, options = {}) {
                         if (!resolvedFromInput) {
                             if (node && !invalidMemberNode) {
                                 if (node.type === 'Ident') {
-                                    pushDiag('S003', node)
+                                    unknownChoice(node, def)
                                 } else if (node.type === 'Member') {
                                     if (prefix && rawMemberPath && !pathStartsWith(rawMemberPath, prefix)) {
                                         pushDiag('S001', node, `Invalid enum value for '${def.name}': expected path starting with '${prefix.join('.')}'`)
@@ -3150,12 +3174,11 @@ export function validate(ast, options = {}) {
                         let value
                         if (node && node.type === 'String') {
                             value = node.value
-                        } else if (node && node.type === 'Ident' && def.choices) {
-                            // Allow bare identifiers if they match a choice key
-                            if (def.choices[node.name] !== undefined) {
-                                value = def.choices[node.name]
-                            } else {
-                                pushDiag('S001', node, `Invalid choice '${node.name}' for string parameter '${def.name}'`)
+                        } else if (def.choices && (node?.type === 'Ident' || node?.type === 'Member')) {
+                            const name = node.type === 'Ident' ? node.name : bareMemberName(node, def)
+                            value = choiceValue(parameterChoices(def), name)
+                            if (typeof value !== 'string') {
+                                unknownChoice(node, def, 'S001')
                                 value = def.default
                             }
                         } else if (node) {
@@ -3236,7 +3259,8 @@ export function validate(ast, options = {}) {
                         } else if (node && node.type === 'Audio') {
                             value = compileAutomationDescriptor(node)
                         } else if (node && node.type === 'Member') {
-                            const cur = resolveEnum(node.path)
+                            const member = bareMemberName(node, def)
+                            const cur = member === undefined ? resolveEnum(node.path) : choiceValue(parameterChoices(def), member)
                             if (typeof cur === 'number') {
                                 if (def.type === 'int') {
                                     value = coerceIntArg(cur).value
@@ -3266,26 +3290,12 @@ export function validate(ast, options = {}) {
                                 ? (state) => state.seed ?? callSeed
                                 : (state) => state[key]
                             value = {fn, min:def.min, max:def.max, _ast: node}
-                        } else if (node && node.type === 'Ident' && def.enum) {
-                            // Try to resolve bare identifier as enum value within the param's enum path
-                            const prefix = normalizeMemberPath(def.enum)
-                            const path = prefix ? prefix.concat([node.name]) : [node.name]
-                            const resolved = resolveEnum(path)
+                        } else if (node?.type === 'Ident' && (def.enum || def.enumPath || def.choices)) {
+                            const resolved = choiceValue(parameterChoices(def), node.name)
                             if (typeof resolved === 'number') {
                                 value = def.type === 'int' ? coerceIntArg(resolved).value : clamp(resolved, def.min, def.max)
-                            } else if (resolved && resolved.type === 'Number') {
-                                value = def.type === 'int' ? coerceIntArg(resolved.value).value : clamp(resolved.value, def.min, def.max)
                             } else {
-                                pushDiag('S003', node)
-                                value = def.default
-                            }
-                        } else if (node && node.type === 'Ident' && def.choices) {
-                            // Try to resolve bare identifier against inline choices
-                            const choiceVal = def.choices[node.name]
-                            if (typeof choiceVal === 'number') {
-                                value = def.type === 'int' ? coerceIntArg(choiceVal).value : clamp(choiceVal, def.min, def.max)
-                            } else {
-                                pushDiag('S003', node)
+                                unknownChoice(node, def)
                                 value = def.default
                             }
                         } else {

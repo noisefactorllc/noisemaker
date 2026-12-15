@@ -5,6 +5,8 @@
  * It preserves the semantic structure while regenerating the text representation.
  */
 
+import { isBareName } from './descriptorEnums.js'
+import { bareMemberName, enumArguments, parameterChoices, choiceValue } from './enumPaths.js'
 import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
@@ -53,47 +55,17 @@ function safeSceneToken(value) {
 }
 
 /**
- * Format an AST expression node back to DSL
-            if (expr.oscType?.type === 'Ident') {
-                typeName = expr.oscType.name;
-            } else if (expr.oscType?.type === 'Member') {
-                typeName = expr.oscType.path[expr.oscType.path.length - 1];
-            }
-            const parts = [`type: oscKind.${typeName}`];
-            if (expr.min?.type === 'Number' && expr.min.value !== 0) {
-                parts.push(`min: ${expr.min.value}`);
-            }
-            if (expr.max?.type === 'Number' && expr.max.value !== 1) {
-                parts.push(`max: ${expr.max.value}`);
-            }
-            if (expr.speed?.type === 'Number' && expr.speed.value !== 1) {
-                parts.push(`speed: ${expr.speed.value}`);
-            }
-            if (expr.offset?.type === 'Number' && expr.offset.value !== 0) {
-                parts.push(`offset: ${expr.offset.value}`);
-            }
-            if (expr.seed?.type === 'Number' && expr.seed.value !== 1) {
-                parts.push(`seed: ${expr.seed.value}`);
-            }
-            return `osc(${parts.join(', ')})`;
-        }
-        default:
-            // Fallback for other expression types
-            return String(expr);
-    }
-}
-
-/**
  * Format an oscillator value for DSL output
  * @param {object} osc - Oscillator configuration object
  * @returns {string} DSL representation of the oscillator
  */
 function formatOscillator(osc) {
+    if (osc.oscType?.type) return formatLetExpr(osc)
     if (osc._ast?.type === 'Oscillator') {
         return formatLetExpr(osc._ast)
     }
     const typeName = indexedName(oscKindNames, osc.oscType, 'sine')
-    const parts = [`type: oscKind.${typeName}`]
+    const parts = [`type: ${typeName}`]
 
     // Only include non-default values
     if (osc.min !== 0) {
@@ -212,7 +184,7 @@ function blockLines(entries, container, inner) {
  *   a block (one argument per line); null emits everything inline, which is
  *   what array and object literals outside a scene want.
  */
-function formatSceneAst(node, indent = null, active = new Set()) {
+function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
     if (node === null || node === undefined) return 'null'
     if (typeof node !== 'object') return String(node)
     // A let binding that reached this arg was inlined by the validator's
@@ -228,6 +200,9 @@ function formatSceneAst(node, indent = null, active = new Set()) {
         switch (node.type) {
             case 'Call': {
                 const callName = safeSceneToken(node.name)
+                const slots = enumArguments(node, searchOrder)
+                const argText = (value, depth) => bareMemberName(value, slots.get(value)) ??
+                    formatSceneAst(value, depth, searchOrder, active)
                 const positionals = node.args ?? []
                 const keywords = Object.entries(node.kwargs ?? {})
                 if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
@@ -239,15 +214,15 @@ function formatSceneAst(node, indent = null, active = new Set()) {
                     // way, because a line comment cannot share a line with code.
                     const inner = `${indent}  `
                     const entries = keywords.map(([key, value]) =>
-                        ({ node: value, text: `${key}: ${formatSceneAst(value, inner, active)}` }))
+                        ({ node: value, text: `${key}: ${argText(value, inner)}` }))
                     for (const arg of positionals) {
-                        entries.push({ node: arg, text: formatSceneAst(arg, inner, active) })
+                        entries.push({ node: arg, text: argText(arg, inner) })
                     }
                     return `${callName}(\n${blockLines(entries, node, inner)}\n${indent})`
                 }
-                const parts = positionals.map(arg => formatSceneAst(arg, null, active))
+                const parts = positionals.map(arg => argText(arg, null))
                 for (const [key, value] of keywords) {
-                    parts.push(`${key}: ${formatSceneAst(value, null, active)}`)
+                    parts.push(`${key}: ${argText(value, null)}`)
                 }
                 return `${callName}(${parts.join(', ')})`
             }
@@ -255,7 +230,7 @@ function formatSceneAst(node, indent = null, active = new Set()) {
                 // A comment before a link of the chain goes on its own line, with
                 // the link on the next.
                 return (node.chain ?? []).map((el, index) => {
-                    const text = formatSceneAst(el, indent, active)
+                    const text = formatSceneAst(el, indent, searchOrder, active)
                     const comments = index > 0 && indent !== null ? (el?.leadingComments ?? []) : []
                     if (!comments.length) return index > 0 ? `.${text}` : text
                     const inner = `${indent}  `
@@ -265,19 +240,19 @@ function formatSceneAst(node, indent = null, active = new Set()) {
                 const elements = node.elements ?? []
                 if (indent !== null && hasSceneComments(node)) {
                     const inner = `${indent}  `
-                    const entries = elements.map(element => ({ node: element, text: formatSceneAst(element, inner, active) }))
+                    const entries = elements.map(element => ({ node: element, text: formatSceneAst(element, inner, searchOrder, active) }))
                     return `[\n${blockLines(entries, node, inner)}\n${indent}]`
                 }
-                return `[${elements.map(element => formatSceneAst(element, null, active)).join(', ')}]`
+                return `[${elements.map(element => formatSceneAst(element, null, searchOrder, active)).join(', ')}]`
             }
             case 'Object': {
                 const properties = Object.entries(node.properties ?? {})
                 if (indent !== null && hasSceneComments(node)) {
                     const inner = `${indent}  `
-                    const entries = properties.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner, active)}` }))
+                    const entries = properties.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active)}` }))
                     return `{\n${blockLines(entries, node, inner)}\n${indent}}`
                 }
-                const entries = properties.map(([key, value]) => `${key}: ${formatSceneAst(value, null, active)}`)
+                const entries = properties.map(([key, value]) => `${key}: ${formatSceneAst(value, null, searchOrder, active)}`)
                 return `{${entries.join(', ')}}`
             }
             case 'Oscillator':
@@ -287,12 +262,14 @@ function formatSceneAst(node, indent = null, active = new Set()) {
                 // call reparses to the same node. A comment inside lays the call
                 // out one field per line, each after its comments.
                 const { name, fields } = valueNodeFields(node)
+                const slots = enumArguments(node)
+                const fieldText = (value, depth) => bareMemberName(value, slots.get(value)) ?? formatSceneAst(value, depth, searchOrder, active)
                 if (indent !== null && hasSceneComments(node)) {
                     const inner = `${indent}  `
-                    const entries = fields.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner, active)}` }))
+                    const entries = fields.map(([key, value]) => ({ node: value, text: `${key}: ${fieldText(value, inner)}` }))
                     return `${name}(\n${blockLines(entries, node, inner)}\n${indent})`
                 }
-                return `${name}(${fields.map(([key, value]) => `${key}: ${formatSceneAst(value, null, active)}`).join(', ')})`
+                return `${name}(${fields.map(([key, value]) => `${key}: ${fieldText(value, null)}`).join(', ')})`
             }
             case 'Member':
                 return Array.isArray(node.path) ? node.path.map(safeSceneToken).join('.') : ''
@@ -356,14 +333,14 @@ function formatMidi(midi) {
         return formatLetExpr(midi._ast)
     }
     const parts = midi.zone !== undefined
-        ? [`zone: midiZone.${midi.zone === 0 ? 'lower' : 'upper'}`]
+        ? [`zone: ${midi.zone === 0 ? 'lower' : 'upper'}`]
         : [`channel: ${midi.channel}`]
     if (midi.members !== undefined) parts.push(`members: ${midi.members}`)
 
     // Only include non-default values
     const modeName = indexedName(midiModeNames, midi.mode, 'velocity')
     if (modeName !== 'velocity') {
-        parts.push(`mode: midiMode.${modeName}`)
+        parts.push(`mode: ${modeName}`)
     }
     if (midi.cc !== undefined) parts.push(`cc: ${midi.cc}`)
     if (midi.nrpn !== undefined) parts.push(`nrpn: ${midi.nrpn}`)
@@ -397,7 +374,7 @@ function formatAudio(audio) {
         return formatLetExpr(audio._ast)
     }
     const bandName = indexedName(audioBandNames, audio.band, 'low')
-    const parts = [`band: audioBand.${bandName}`]
+    const parts = [`band: ${bandName}`]
 
     // Only include non-default values
     if (audio.min !== 0) {
@@ -417,18 +394,6 @@ function formatAudio(audio) {
     }
 
     return `audio(${parts.join(', ')})`
-}
-
-/**
- * Format an enum name - remove 'Enum' suffix if present
- * @param {string} name - Enum constant name
- * @returns {string} Cleaned name
- */
-function formatEnumName(name) {
-    if (name.endsWith('Enum')) {
-        return name.slice(0, -4)
-    }
-    return name
 }
 
 /**
@@ -593,47 +558,17 @@ function formatValue(value, spec, options = {}, sourceForm) {
 
     const type = spec?.type
 
-    // Handle inline choices - look up enum name from numeric value
-    if (spec?.choices && typeof value === 'number') {
-        for (const [name, val] of Object.entries(spec.choices)) {
-            if (name.endsWith(':')) continue // skip group labels
-            if (val === value) {
-                return formatEnumName(name)
-            }
+    const table = parameterChoices(spec, enums)
+    if (table && (typeof value === 'number' || typeof value === 'string')) {
+        for (const name of Object.keys(table)) {
+            if (choiceValue(table, name) === value && isBareName(name)) return name
+        }
+        if (typeof value === 'string') {
+            const bare = bareMemberName({ type: 'Member', path: value.split('.') }, spec)
+            if (bare !== undefined) return bare
         }
     }
-
-    // Handle global enum reference (e.g., spec.enum = "palette")
-    if (spec?.enum && typeof value === 'number') {
-        const enumPath = spec.enum
-        const parts = enumPath.split('.')
-        let node = enums
-        for (const part of parts) {
-            const next = ownProp(node, part)
-            if (next) {
-                node = next
-            } else {
-                node = null
-                break
-            }
-        }
-        if (node && typeof node === 'object') {
-            for (const [name, val] of Object.entries(node)) {
-                const numVal = (val && typeof val === 'object' && Object.hasOwn(val, 'value')) ? val.value : val
-                if (numVal === value) {
-                    return name
-                }
-            }
-        }
-    }
-
-    // Handle enum string values — strip namespace prefix (e.g., "oscType.sine" → "sine")
-    if (spec?.enum && typeof value === 'string') {
-        const prefix = spec.enum + '.'
-        if (value.startsWith(prefix)) {
-            return value.slice(prefix.length)
-        }
-    }
+    if (value?.type === 'Member') return bareMemberName(value, spec) ?? value.path.join('.')
 
     // Handle surface type
     if (type === 'surface') {
@@ -830,92 +765,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         if (value._ast && value._ast.type === 'Audio') {
             return formatAudio(value)
         }
-        // Handle special AST node types
-        if (value.type === 'Oscillator') {
-            // This is a raw Oscillator AST node - format it
-            const typePath = value.oscType
-            let typeName = 'sine'
-            if (typePath && typePath.type === 'Member' && typePath.path) {
-                typeName = typePath.path[typePath.path.length - 1]
-            } else if (typePath && typePath.type === 'Ident') {
-                typeName = typePath.name
-            }
-            const parts = [`type: oscKind.${typeName}`]
-            if (value.min && value.min.type === 'Number' && value.min.value !== 0) {
-                parts.push(`min: ${formatLosslessNumber(value.min.value)}`)
-            }
-            if (value.max && value.max.type === 'Number' && value.max.value !== 1) {
-                parts.push(`max: ${formatLosslessNumber(value.max.value)}`)
-            }
-            if (value.speed && value.speed.type === 'Number' && value.speed.value !== 1) {
-                parts.push(`speed: ${formatLosslessNumber(value.speed.value)}`)
-            }
-            if (value.offset && value.offset.type === 'Number' && value.offset.value !== 0) {
-                parts.push(`offset: ${formatLosslessNumber(value.offset.value)}`)
-            }
-            if (value.seed && value.seed.type === 'Number' && value.seed.value !== 1) {
-                parts.push(`seed: ${formatLosslessNumber(value.seed.value)}`)
-            }
-            return `osc(${parts.join(', ')})`
-        }
-        // Handle raw Midi AST node
-        if (value.type === 'Midi') {
-            const parts = []
-            if (value.channel && value.channel.type === 'Number') {
-                parts.push(`channel: ${value.channel.value}`)
-            }
-            const modePath = value.mode
-            let modeName = 'velocity'
-            if (modePath && modePath.type === 'Member' && modePath.path) {
-                modeName = modePath.path[modePath.path.length - 1]
-            } else if (modePath && modePath.type === 'Ident') {
-                modeName = modePath.name
-            }
-            if (modeName !== 'velocity') {
-                parts.push(`mode: midiMode.${modeName}`)
-            }
-            if (value.cc !== undefined) parts.push(`cc: ${formatLetExpr(value.cc, options)}`)
-            for (const field of ['nrpn', 'zone', 'members']) {
-                if (value[field] !== undefined) parts.push(`${field}: ${formatLetExpr(value[field], options)}`)
-            }
-            if (value.min && value.min.type === 'Number' && value.min.value !== 0) {
-                parts.push(`min: ${formatLosslessNumber(value.min.value)}`)
-            }
-            if (value.max && value.max.type === 'Number' && value.max.value !== 1) {
-                parts.push(`max: ${formatLosslessNumber(value.max.value)}`)
-            }
-            if (value.sensitivity && value.sensitivity.type === 'Number' && value.sensitivity.value !== 1) {
-                parts.push(`sensitivity: ${formatLosslessNumber(value.sensitivity.value)}`)
-            }
-            return `midi(${parts.join(', ')})`
-        }
-        // Handle raw Audio AST node
-        if (value.type === 'Audio') {
-            const bandPath = value.band
-            let bandStr = 'audioBand.low'
-            if (bandPath && bandPath.type === 'Member' && bandPath.path) {
-                bandStr = `audioBand.${bandPath.path[bandPath.path.length - 1]}`
-            } else if (bandPath && bandPath.type === 'Ident') {
-                bandStr = bandPath.name
-            } else if (bandPath && bandPath.type === 'Number') {
-                bandStr = String(bandPath.value)
-            }
-            const parts = [`band: ${bandStr}`]
-            if (value.min && value.min.type === 'Number' && value.min.value !== 0) {
-                parts.push(`min: ${formatLosslessNumber(value.min.value)}`)
-            }
-            if (value.max && value.max.type === 'Number' && value.max.value !== 1) {
-                parts.push(`max: ${formatLosslessNumber(value.max.value)}`)
-            }
-            if (value.channel?.type === 'Number') parts.push(`channel: ${value.channel.value}`)
-            if (value.name?.type === 'String') {
-                parts.push(`name: ${JSON.stringify(decodeJsonStringLiteralContent(value.name.value))}`)
-            }
-            if (value.id?.type === 'String') {
-                parts.push(`id: ${JSON.stringify(decodeJsonStringLiteralContent(value.id.value))}`)
-            }
-            return `audio(${parts.join(', ')})`
-        }
+        if (value.type === 'Midi' || value.type === 'Audio') return formatLetExpr(value, options)
         // Handle Read node (pipeline built-in)
         if (value.type === 'Read') {
             const surfaceName = value.surface?.name || value.surface
@@ -947,9 +797,6 @@ function formatValue(value, spec, options = {}, sourceForm) {
         }
         if (value.type === 'GeoRef') {
             return value.name
-        }
-        if (value.type === 'Member') {
-            return value.path.join('.')
         }
         if (value.type === 'Number') {
             return formatValue(value.value, spec, options)
@@ -1042,6 +889,7 @@ function unparseCall(call, options = {}) {
     const name = call.name
     const parts = []
     const specs = options.specs || {}
+    const slots = enumArguments(call, options.searchNamespaces)
     const multilineKwargs = options.multilineKwargs !== false // default true
     const baseIndent = Number.isFinite(options.indent) ? options.indent : 0
     const parentIndent = ' '.repeat(Math.max(0, baseIndent))
@@ -1052,9 +900,13 @@ function unparseCall(call, options = {}) {
     const formatArgument = (value, spec, sourceForm) => {
         // A hex colour written as a positional argument in a let's call.
         if (value?.type === 'Color' && Array.isArray(value.value)) return formatColorLiteral(value.value)
+        if (value?.type === 'Member') {
+            const bare = bareMemberName(value, spec ?? slots.get(value))
+            if (bare !== undefined) return bare
+        }
         if (options.letArguments && value?.type) {
             if (value.type === 'Color') return formatColorLiteral(value.value)
-            return formatLetExpr(value, options)
+            return formatLetExpr(value, options, spec ?? slots.get(value))
         }
         return formatValue(value, spec, options, sourceForm)
     }
@@ -1085,15 +937,9 @@ function unparseCall(call, options = {}) {
             // Skip _skip: false, unless it overrides a let that skips
             if (key === '_skip' && value === false && !call.writeSkipFalse) continue
 
-            // Get spec from options if available
-            const spec = ownProp(specs, key) || null
-            // When no effect definition is available (playground-style
-            // `unparse(compile(src))` calls), fall back to the op schema the
-            // validator itself used to fill defaults. This only feeds the
-            // default-equality check below — formatting stays spec-less — so
-            // kwargs that merely repeat an effect default stay suppressed and
-            // inherited values don't leak into emitted text.
-            const defaultSpec = spec || ownProp(options.schemaSpecs, key) || null
+            const schema = ownProp(options.schemaSpecs, key)
+            const spec = ownProp(specs, key) || (schema?.choices || schema?.enum || schema?.enumPath ? schema : null)
+            const defaultSpec = spec || schema || null
             // Round-trip the source form for this key when the compiled
             // step carries a sidecar `argSources` (added when the source
             // contained a literal `[…]`). Absent for every existing
@@ -1107,7 +953,7 @@ function unparseCall(call, options = {}) {
             // A value drawn by a random call is written as the call.
             const randomSource = ownProp(call.randomSources, key)
             if (randomSource) {
-                parts.push(`${key}: ${formatLetExpr(randomSource, { ...options, letArguments: true })}`)
+                parts.push(`${key}: ${formatLetExpr(randomSource, { ...options, letArguments: true }, spec)}`)
                 continue
             }
 
@@ -1197,7 +1043,7 @@ function programDraws(compiled) {
  * @param {object} options - Unparse options
  * @returns {string} DSL source for the expression
  */
-function formatLetExpr(expr, options = {}) {
+function formatLetExpr(expr, options = {}, spec) {
     if (!expr) return 'null'
     if (expr._varRef) return expr._varRef
 
@@ -1206,7 +1052,7 @@ function formatLetExpr(expr, options = {}) {
 
     switch (expr.type) {
         case 'Random': {
-            const parts = (expr.args || []).map(a => formatLetExpr(a, options))
+            const parts = (expr.args || []).map(a => formatLetExpr(a, options, expr.fn === 'pick' ? spec : undefined))
             for (const [k, v] of Object.entries(expr.kwargs || {})) {
                 parts.push(`${k}: ${formatLetExpr(v, options)}`)
             }
@@ -1241,7 +1087,7 @@ function formatLetExpr(expr, options = {}) {
         case 'Ident':
             return expr.name
         case 'Member':
-            return expr.path.join('.')
+            return bareMemberName(expr, spec) ?? expr.path.join('.')
         case 'ArrayLiteral':
             // Without a case here an array binding fell to formatValue and
             // stringified as `let p = [object Object]`. Format each element
@@ -1252,27 +1098,12 @@ function formatLetExpr(expr, options = {}) {
             // Object literals were added to serve scene(), but they are a
             // general expression form and can appear in a let binding, where
             // there is no arg spec to format against.
-            return formatSceneAst(expr)
+            return formatSceneAst(expr, null, options.searchNamespaces)
         case 'Oscillator': {
             // Raw AST Oscillator: sub-fields are AST nodes
-            let typeStr = 'oscKind.sine'
-            if (expr.oscType?.type === 'Member' && expr.oscType.path) {
-                // Rewrite the namespace to oscKind only where oscKind has the
-                // same name (oscType.linear has no oscKind.linear); otherwise
-                // keep the path as written so it resolves to the same kind.
-                const name = expr.oscType.path[expr.oscType.path.length - 1]
-                typeStr = Object.prototype.hasOwnProperty.call(stdEnums.oscKind, name)
-                    ? `oscKind.${name}`
-                    : expr.oscType.path.join('.')
-            } else if (expr.oscType?.type === 'Ident') {
-                typeStr = expr.oscType.name  // variable reference, no prefix
-            } else if (expr.oscType?.type === 'Number' &&
-                Number.isInteger(expr.oscType.value) && expr.oscType.value >= 0 &&
-                expr.oscType.value < oscKindNames.length) {
-                typeStr = `oscKind.${oscKindNames[expr.oscType.value]}`
-            } else if (expr.oscType) {
-                typeStr = formatLetExpr(expr.oscType, options)
-            }
+            const typeStr = expr.oscType?.type === 'Number'
+                ? indexedName(oscKindNames, expr.oscType.value, String(expr.oscType.value))
+                : expr.oscType ? formatLetExpr(expr.oscType, options, { enum: 'oscKind' }) : 'sine'
             const parts = [`type: ${typeStr}`]
             const pushIfNonDefault = (name, node, def) => {
                 if (!node) return
@@ -1291,18 +1122,10 @@ function formatLetExpr(expr, options = {}) {
             // Raw AST Midi: sub-fields are AST nodes
             const parts = []
             if (expr.channel) parts.push(`channel: ${formatLetExpr(expr.channel, options)}`)
-            let modeStr = null
-            if (expr.mode?.type === 'Member' && expr.mode.path) {
-                const name = expr.mode.path[expr.mode.path.length - 1]
-                if (name !== 'velocity') modeStr = `midiMode.${name}`
-            } else if (expr.mode?.type === 'Ident') {
-                modeStr = expr.mode.name  // variable reference, no prefix
-            } else if (expr.mode?.type === 'Number') {
-                if (expr.mode.value !== 4) modeStr = String(expr.mode.value)
-            } else if (expr.mode) {
-                modeStr = formatLetExpr(expr.mode, options)
+            if (expr.mode) {
+                const mode = formatLetExpr(expr.mode, options, { enum: 'midiMode' })
+                if (mode !== 'velocity' && mode !== '4') parts.push(`mode: ${mode}`)
             }
-            if (modeStr) parts.push(`mode: ${modeStr}`)
             const pushMidiField = (name, node, def) => {
                 if (!node) return
                 const v = numVal(node)
@@ -1314,7 +1137,7 @@ function formatLetExpr(expr, options = {}) {
             pushMidiField('sensitivity', expr.sensitivity, 1)
             pushMidiField('cc', expr.cc, undefined)
             pushMidiField('nrpn', expr.nrpn, undefined)
-            pushMidiField('zone', expr.zone, undefined)
+            if (expr.zone) parts.push(`zone: ${formatLetExpr(expr.zone, options, { enum: 'midiZone' })}`)
             pushMidiField('members', expr.members, undefined)
             // MIDI identity accepts either DSL quote style. Normalize the
             // decoded value through JSON escaping so every result reparses.
@@ -1331,7 +1154,7 @@ function formatLetExpr(expr, options = {}) {
             const formatAudioField = (node) => node?.type === 'String'
                 ? JSON.stringify(decodeJsonStringLiteralContent(node.value))
                 : formatLetExpr(node, options)
-            const bandStr = expr.band ? formatAudioField(expr.band) : 'audioBand.low'
+            const bandStr = expr.band ? formatLetExpr(expr.band, options, { enum: 'audioBand' }) : 'low'
             const parts = [`band: ${bandStr}`]
             const pushAudioField = (name, node, defaultValue) => {
                 if (!node) return
@@ -1398,22 +1221,23 @@ function formatSourceStatement(node, options = {}, indent = '') {
         if (el._id !== undefined) return `_id: ${expr(el._id)}`
         return null
     }
-    const expr = value => {
+    const expr = (value, spec) => {
         if (value?.type === '_RawDsl') return value.text
-        if (value?.type === 'Call' && value.name === 'scene' && !value._varRef) return formatSceneAst(value, indent)
-        if (value?.type === 'Call' && !value._varRef) return wrapFrom(value, callText(value.name, value.args, value.kwargs))
+        if (value?.type === 'Call' && value.name === 'scene' && !value._varRef) return formatSceneAst(value, indent, options.searchNamespaces)
+        if (value?.type === 'Call' && !value._varRef) return wrapFrom(value, callText(value))
         if (value?.type === 'Chain' && !value._varRef) return value.chain.map(el => element(el, indent)).join('.')
-        return formatLetExpr(value, options)
+        return formatLetExpr(value, options, spec)
     }
-    const callText = (name, args, kwargs) => {
-        const parts = (args || []).map(expr)
-        for (const [k, v] of Object.entries(kwargs || {})) parts.push(`${k}: ${expr(v)}`)
-        return `${name}(${parts.join(', ')})`
+    const callText = call => {
+        const slots = enumArguments(call, options.searchNamespaces)
+        const parts = (call.args || []).map(value => expr(value, slots.get(value)))
+        for (const [k, v] of Object.entries(call.kwargs || {})) parts.push(`${k}: ${expr(v, slots.get(v))}`)
+        return `${call.name}(${parts.join(', ')})`
     }
     const element = (el, lineIndent) => {
         switch (el.type) {
             case 'Use':
-                return callText('use', [el.target], el.kwargs)
+                return callText({ name: 'use', args: [el.target], kwargs: el.kwargs })
             case 'Write': {
                 const id = idPart(el)
                 return `write(${el.surface?.name ?? el.surface}${id ? `, ${id}` : ''})`
@@ -1461,9 +1285,9 @@ function formatSourceStatement(node, options = {}, indent = '') {
             default: {
                 // A scene is written as the scene step is, one argument per
                 // line with the comments inside it.
-                if (el.name === 'scene') return formatSceneAst(el, lineIndent)
+                if (el.name === 'scene') return formatSceneAst(el, lineIndent, options.searchNamespaces)
                 const edit = options.sourceCallEdits?.get(el)
-                return wrapFrom(el, callText(el.name, edit ? edit.args : el.args, edit ? edit.kwargs : el.kwargs))
+                return wrapFrom(el, callText(edit ? { ...el, args: edit.args, kwargs: edit.kwargs } : el))
             }
         }
     }
@@ -1783,7 +1607,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
     // key, so a save writes each use of a let by name: written inline, it
     // would draw as an element of the body.
     const keepLetNames = rawOptions.keepLetNames ?? programDraws(compiled)
-    options = { ...rawOptions, enums: rawOptions.enums || stdEnums, visibleLets, keepLetNames }
+    options = { ...rawOptions, enums: rawOptions.enums || stdEnums, visibleLets, keepLetNames, searchNamespaces: compiled.searchNamespaces }
     const sourceCallEdits = buildSourceCallEdits(compiled, overrides, options)
     if (sourceCallEdits.size > 0) {
         options = { ...options, sourceCallEdits }
@@ -2058,7 +1882,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
             }
             // Scene steps carry their original AST rather than validated args.
             if (step.scene && step.args?._ast) {
-                currentChain.push(makeChainElement(formatSceneAst(step.args._ast, '')))
+                currentChain.push(makeChainElement(formatSceneAst(step.args._ast, '', options.searchNamespaces)))
                 globalStepIndex++
                 continue
             }

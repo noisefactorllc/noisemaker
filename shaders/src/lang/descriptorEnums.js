@@ -16,6 +16,7 @@
  * symbols and effect-registered enums, which a scene AST has no access to.
  */
 
+import { lex } from './lexer.js'
 import { stdEnums } from './std_enums.js'
 
 /**
@@ -85,4 +86,21 @@ export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEn
     if (node.type === 'Member') return asEnumNumber(resolvePath(node.path))
     if (node.type === 'Ident') return asEnumNumber(resolvePath([enumName, node.name]))
     return undefined
+}
+
+// Fields are named as they appear on the parser nodes.
+export const descriptorEnumFields = Object.freeze({
+    Oscillator: { oscType: 'oscKind' },
+    Midi: { mode: 'midiMode', zone: 'midiZone' },
+    Audio: { band: 'audioBand' }
+})
+
+export function isBareName(name) {
+    if (typeof name !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) return false
+    const [token] = lex(name)
+    return token.type === 'IDENT' && token.lexeme === name
+}
+
+export function enumAlternatives(table) {
+    return Object.keys(table || {}).filter(name => isBareName(name) && table[name] != null).join(', ')
 }

@@ -34,6 +34,7 @@ import { evaluateOscillator } from '../runtime/pipeline.js'
 import { viewMatrix } from '../scene/camera-contract.js'
 import { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName, revisionOf } from './migration-entries.js'
 import { coerceDiscreteInt } from './discrete-int.js'
+import { enumArguments, bareMemberName } from './enumPaths.js'
 import { stdEnums } from './std_enums.js'
 
 export { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName }
@@ -163,7 +164,8 @@ const RULES = freezeTable({
     mergeClassicNoise: (text) => migrateMergeClassicNoise(text),
     retireClassicEffects: (text, context) => migrateRetireClassicEffects(text, context),
     mergeClassicShapes: (text) => migrateMergeClassicShapes(text),
-    mergeClassicCellNoise: (text) => migrateMergeClassicCellNoise(text)
+    mergeClassicCellNoise: (text) => migrateMergeClassicCellNoise(text),
+    bareEnumMembers: migrateBareEnumMembers
 })
 
 function formatDiagnosticValue(value) {
@@ -784,7 +786,8 @@ export function migrateCamera(text) {
         const span = src.args(at)
         if (!span || span.items.some(item => !item.name)) return null
         const typeItem = span.items.find(item => item.name === 'type')
-        if (typeItem && node.oscType?.type === 'Ident' && letAtToken(node.oscType.name, typeItem.value) !== null) return null
+        if (typeItem && node.oscType?.type === 'Ident' && !Object.hasOwn(OSC_KINDS, node.oscType.name) &&
+            letAtToken(node.oscType.name, typeItem.value) !== null) return null
         if (node.oscType && !['Ident', 'Member', 'Number'].includes(node.oscType.type)) return null
         const fields = {}
         const read = []
@@ -1812,6 +1815,58 @@ const DISCRETE_INT_TARGETS = freezeTable({
     })
 })
 
+// Import can precede effect registration. Keep positional argument names
+// through each standard enum slot. Registered signatures take precedence.
+// The value of color.hsv is 2, which means srgb on noise and hsv on bitwise.
+function colorSlots(preceding, choices = { mono: 0, rgb: 1 }) {
+    return [...preceding.map(name => ({ name })), { name: 'colorMode', choices }]
+}
+
+const STANDARD_SLOTS = freezeTable({
+    'filter.channel': [{ name: 'channel', enum: 'channel' }],
+    'filter.palette': [{ name: 'index', enum: 'palette' }],
+    'filter3d.palette3d': [{ name: 'volumeSize' }, { name: 'index', enum: 'palette' }],
+    'synth.osc2d': [{ name: 'oscType', enum: 'oscType' }],
+    'synth.noise': colorSlots(
+        ['type', 'octaves', 'scaleX', 'scaleY', 'seed', 'wrap', 'ridges', 'loopOffset', 'loopScale', 'speed'],
+        { mono: 0, rgb: 1, srgb: 2, oklab: 3, hsv: 4 }),
+    'synth.bitwise': colorSlots(
+        ['operation', 'mask', 'scale', 'rotation', 'offsetX', 'offsetY', 'seed', 'speed'],
+        { mono: 0, rgb: 1, hsv: 2 }),
+    'synth.perlin': colorSlots(['scale', 'octaves']),
+    'filter.glyphMap': colorSlots(['cellSize', 'seed']),
+    'filter.sine': colorSlots(['amount']),
+    'synth3d.cell3d': colorSlots(['volumeSize', 'metric', 'scale', 'variation', 'seed']),
+    'synth3d.noise3d': colorSlots(['volumeSize', 'scale', 'octaves']),
+    'synth3d.shape3d': colorSlots(['volumeSize'])
+})
+
+function migrateBareEnumMembers(text) {
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+    const edits = new Map()
+    let src
+    walkWithLets(ast, (call, lets) => {
+        if (call.type === 'Call' && !call.namespace?.fromOverride && lets.has(call.name)) {
+            src ??= new Source(parseable)
+            if (previousSignificant(src.tokens, src.indexAt(call.loc))?.type !== 'DOT') return
+        }
+        for (const [node, spec] of enumArguments(call, ast.namespace.searchOrder, STANDARD_SLOTS)) {
+            const bare = bareMemberName(node, spec)
+            if (bare === undefined || !node.position) continue
+            const { start, end } = node.position
+            edits.set(start, { start, end, text: bare })
+        }
+    })
+    return { source: applyEdits(parseable, [...edits.values()], text, header), report: [] }
+}
+
 function isPlainNumberSpan(tokens, startIndex, endIndex) {
     let seenNumber = false
     for (let i = startIndex; i <= endIndex; i++) {
@@ -2227,7 +2282,8 @@ export function migrateMeshAndLitCamera(text) {
         const span = src.args(at)
         if (!span || span.items.some(item => !item.name)) return null
         const typeItem = span.items.find(item => item.name === 'type')
-        if (typeItem && node.oscType?.type === 'Ident' && letAtToken(node.oscType.name, typeItem.value) !== null) return null
+        if (typeItem && node.oscType?.type === 'Ident' && !Object.hasOwn(OSC_KINDS, node.oscType.name) &&
+            letAtToken(node.oscType.name, typeItem.value) !== null) return null
         if (node.oscType && !['Ident', 'Member', 'Number'].includes(node.oscType.type)) return null
         const fields = {}
         const read = []

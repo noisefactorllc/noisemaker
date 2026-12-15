@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "render/pointsRender",
-  "sourceHash": "627cbe3b18c30b3c3e5ad5379ff2a87a62733df8974864f9a56179ff611eb150",
-  "caseHash": "fcea0ba9c09998b3f32692a93fdb28cc8fe6f3a7419fd31aa47d3af804c2ddc8",
+  "sourceHash": "451aa405507538846f53ad0c0b558ab92cfa4765d6c0d19f679ec069d02db4b1",
+  "caseHash": "c70b1183d74043af66953109af3429bd4eb913dfd6e7394c0006e0a9b0e5391a",
   "resolution": [
     160,
     144

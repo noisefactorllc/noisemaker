@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/normalMap",
-  "sourceHash": "54fd9447f5f9613f11299571a5d343cddb22e82e724ec9d830b1f9e4f7c9f281",
+  "sourceHash": "ceff42d96103635c48ea2484189aa21ac1dada75d66932f0be02dd1a6a378d3e",
   "caseHash": "01b4bcd4aeb09273e6c21d9e6ad8a1792b6cbd70c179c97f92f8bc8fec6572d1",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3652
+      "uniqueColors": 3651
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3652
+      "uniqueColors": 3651
     }
   },
   "execution": {
