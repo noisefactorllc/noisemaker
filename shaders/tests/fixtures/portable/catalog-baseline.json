@@ -5291,19 +5291,19 @@
       "effectId": "filter/corrupt",
       "change": "changed",
       "commit": "7d059603c68f95763ed71a841e9dd15d44abeb88",
-      "reason": "Anchor periodic step seeds to the first frame."
+      "reason": "Anchor periodic steps to the first frame and use shared integer hashing for their seeds."
     },
     {
       "effectId": "synth/subdivide",
       "change": "changed",
       "commit": "7d059603c68f95763ed71a841e9dd15d44abeb88",
-      "reason": "Anchor periodic step seeds to the first frame."
+      "reason": "Anchor periodic steps to the first frame and use shared integer hashing for their seeds."
     },
     {
       "effectId": "filter/crt",
       "change": "changed",
       "commit": "d169e4601b9f951bda0f33005ae073c08c97b201",
-      "reason": "Anchor the periodic blend to the first frame."
+      "reason": "Anchor the periodic blend to the first frame and use shared integer hashes for noise."
     },
     {
       "effectId": "filter/degauss",
@@ -5321,7 +5321,7 @@
       "effectId": "filter/scanlineError",
       "change": "changed",
       "commit": "d169e4601b9f951bda0f33005ae073c08c97b201",
-      "reason": "Anchor the periodic blend to the first frame."
+      "reason": "Anchor the periodic blend to the first frame and use shared integer hashes for noise."
     },
     {
       "effectId": "filter/deriv",
@@ -5339,49 +5339,49 @@
       "effectId": "filter/dither",
       "change": "changed",
       "commit": "2570b8b7533375376d118062e748d535e924b7c2",
-      "reason": "Repeat the first noise sample at the loop boundary without changing samples inside the loop."
+      "reason": "Use the shared integer hash and repeat the first noise sample at the loop boundary."
     },
     {
       "effectId": "filter/extrude",
       "change": "changed",
       "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use the shared PCG3D hash with integer coordinates on both backends."
     },
     {
       "effectId": "filter/glyphMap",
       "change": "changed",
       "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use the shared PCG3D hash with integer coordinates on both backends."
     },
     {
       "effectId": "filter/grime",
       "change": "changed",
       "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use the shared PCG3D hash with integer coordinates on both backends."
     },
     {
       "effectId": "filter/hatch",
       "change": "changed",
       "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use the shared PCG3D hash with integer coordinates on both backends."
     },
     {
       "effectId": "filter/lowPoly",
       "change": "changed",
       "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use the shared PCG3D hash with integer coordinates on both backends."
     },
     {
       "effectId": "filter/mosaicTiles",
       "change": "changed",
       "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use the shared PCG3D hash with integer coordinates on both backends."
     },
     {
       "effectId": "filter/oilPaint",
       "change": "changed",
       "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use the shared PCG3D hash with integer coordinates on both backends."
     },
     {
       "effectId": "filter/lensWarp",
@@ -5399,7 +5399,7 @@
       "effectId": "filter/spookyTicker",
       "change": "changed",
       "commit": "6ccbd8a2418017be8cecde478923c1c8a0762bab",
-      "reason": "Use periodic time, tile-consistent coordinates and shared integer hashing."
+      "reason": "Wrap scrolling over whole cells so each row returns to its first digit at the loop boundary."
     },
     {
       "effectId": "filter/normalMap",
@@ -5483,7 +5483,7 @@
       "effectId": "filter/snow",
       "change": "changed",
       "commit": "567e04b0c31ba7c8a9d21e5f032dd8abbfcb413b",
-      "reason": "Repeat the first snow pattern at the loop boundary."
+      "reason": "Use shared integer hashing and repeat the first snow pattern at the loop boundary."
     },
     {
       "effectId": "filter/step",
@@ -5513,49 +5513,49 @@
       "effectId": "mixer/cellSplit",
       "change": "changed",
       "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use shared integer hash functions with integer inputs on both backends."
     },
     {
       "effectId": "synth/cell",
       "change": "changed",
       "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use shared integer hash functions with integer inputs on both backends."
     },
     {
       "effectId": "synth/cellularAutomata",
       "change": "changed",
       "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use shared integer hash functions with integer inputs on both backends."
     },
     {
       "effectId": "synth/gradient",
       "change": "changed",
       "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use shared integer hash functions with integer inputs on both backends."
     },
     {
       "effectId": "synth/mnca",
       "change": "changed",
       "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use shared integer hash functions with integer inputs on both backends."
     },
     {
       "effectId": "synth/osc2d",
       "change": "changed",
       "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use shared integer hash functions with integer inputs on both backends."
     },
     {
       "effectId": "synth/reactionDiffusion",
       "change": "changed",
       "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use shared integer hash functions with integer inputs on both backends."
     },
     {
       "effectId": "synth/shape",
       "change": "changed",
       "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
-      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+      "reason": "Use shared integer hash functions with integer inputs on both backends."
     },
     {
       "effectId": "mixer/uvRemap",
