@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/amberFault",
+  "sourceHash": "a95ae7f1485de2b7ddd8ff0026152c4853e94087d9f97be8d180c27fb59f49fb",
+  "caseHash": "ec0ee061293e2cb5d5333fb0d4ab15a4f73edd7eb731b8cef715ad9866498a40",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3894
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3894
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

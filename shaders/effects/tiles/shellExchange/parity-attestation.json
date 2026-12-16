@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "tiles/shellExchange",
+  "sourceHash": "7dd80deadeb4012831298d9226750007cc56a5dcf63aa1ba6cd1542eb0a721c5",
+  "caseHash": "a952bc72a18d0eb686886b70291a1e7ee3764a034c9ba52dc90489a371ade672",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2873
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2873
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 1,
+    "webgpuTargetPasses": 1
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

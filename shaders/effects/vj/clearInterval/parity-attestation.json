@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/clearInterval",
+  "sourceHash": "dcc3907f5973db5f347168f9cb3aafe9dab269c1fd0b465e2061cb80b1f788b1",
+  "caseHash": "f3c8bff7e9bc8f64f4e1b840c5fdfc7deb60a5dfbc3c1b01f4a604b878d34c5d",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4033
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4033
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

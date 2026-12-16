@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/jadeThroat",
+  "sourceHash": "55d263d3b02d4bc38c1e392264d294607a939fe75a47ee2337d3b5f49b4875a2",
+  "caseHash": "60ce02ff08d283823a2df1638245f034fe71e413da09cf9cea916cfc4c266d70",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4048
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4048
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

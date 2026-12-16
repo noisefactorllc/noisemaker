@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/fernCrown",
+  "sourceHash": "96881c479db81b5e3fb5ed05551cbd36383d4c5b8269040a52e438be89352d87",
+  "caseHash": "e00f3dc698e6734b4795ac9909420dd035c1aebbb68382d8057e9ff69aa82b04",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4021
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4021
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

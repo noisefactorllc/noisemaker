@@ -63,12 +63,27 @@ fn hand2(a: vec2f, b: vec2f, p: vec2f) -> f32 {
     return d.x * (p.y - a.y) - d.y * (p.x - a.x);
 }
 
+// Reuse identical decagon vertices on both sides of each sector and across the polar seam.
+const rim = array<vec2f, 10>(
+    vec2f(24.727469424, -8.034441854),
+    vec2f(24.727469424, 8.034441854),
+    vec2f(15.282416560, 21.034441854),
+    vec2f(0.000000000, 26.000000000),
+    vec2f(-15.282416560, 21.034441854),
+    vec2f(-24.727469424, 8.034441854),
+    vec2f(-24.727469424, -8.034441854),
+    vec2f(-15.282416560, -21.034441854),
+    vec2f(0.000000000, -26.000000000),
+    vec2f(15.282416560, -21.034441854)
+);
+
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var uv: vec2f = p + 0.66 * travelAmount() * vec2f(sin(t), cos(t));
     var sector: f32 = floor(angleOf(uv) * 10.0 / TAU + 0.5);
     var a: vec2f = vec2f(0.0);
-    var b: vec2f = rot(vec2f(26.0, 0.0), TAU * (sector - 0.5) / 10.0);
-    var c: vec2f = rot(vec2f(26.0, 0.0), TAU * (sector + 0.5) / 10.0);
+    let corner = (i32(sector) + 10) % 10;
+    var b = rim[corner];
+    var c = rim[(corner + 1) % 10];
     if (fract(sector * 0.5) < 0.25) {
         var swapEnd: vec2f = b;
         b = c;

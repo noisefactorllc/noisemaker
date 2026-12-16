@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/solarWhisk",
+  "sourceHash": "90ad3ec53953afd21dff2d5cb5cee77684446535b0a43937aee666d3a4e5b216",
+  "caseHash": "ec888e2733750bfaf52cc54b6546d3c12236b285e41cf3db21e702c01b038a89",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3963
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3963
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 5,
+    "webgpuTargetPasses": 5
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

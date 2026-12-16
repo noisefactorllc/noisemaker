@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "tiles/cutworkGrid",
+  "sourceHash": "5194c9b6162e54f5597e1bee616ed025c42e86f206d8f70fe309fc87089d0d75",
+  "caseHash": "f87b20d01d6e4488aafb58fe838b64f8af4df1cad92bb09bb9013a6c39ac19ac",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2207
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2207
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 1,
+    "webgpuTargetPasses": 1
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

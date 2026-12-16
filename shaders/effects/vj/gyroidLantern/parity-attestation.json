@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/gyroidLantern",
+  "sourceHash": "82e4cad1435238e7f125b4afff47d5aa51f21d4ce0191645a260cae447adab30",
+  "caseHash": "9673d8a8c9075b9e11b05ea4adb0ce654666a38035586a6da3577637d5b7ae0a",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3985
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3985
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

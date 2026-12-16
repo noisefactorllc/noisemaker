@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "tiles/opalFoam",
+  "sourceHash": "0a5ebdc067772592858cea575e51b354d10ce073f9aba7690f458b5349bf5765",
+  "caseHash": "d50d3b21c71df4075de2e2c21fccc861648679ad4fed197075eab916f1439d31",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3947
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3947
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 1,
+    "webgpuTargetPasses": 1
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/synapticWell",
+  "sourceHash": "af2439b32b7e1d901bc3eed5d9e62d0d84882edc4df44b8d26d08350e071afd9",
+  "caseHash": "6858df38cc6ecb1ad3c37fb3c85c772c7c980b9a1f7f833aefd56b3191ceab37",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3811
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3811
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

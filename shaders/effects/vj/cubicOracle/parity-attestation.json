@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/cubicOracle",
+  "sourceHash": "97a10587217badb7e22be20d01d5b8a33d427738a492a0d0b0cd661b129a695a",
+  "caseHash": "3f05e735a5e16f8c4ba3c174e552f527cad5634b18603607b2a042337c53867e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4010
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4010
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

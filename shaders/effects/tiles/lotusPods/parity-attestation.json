@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "tiles/lotusPods",
+  "sourceHash": "790aa0806da2e6e7afecb7ce779725e05ae802b9daaa9365b502dc16b003281c",
+  "caseHash": "b3228e0f2b6f4f73a006d31816e7015d3f6b1d6cafa9bc6d2a0c2af7a231e3e6",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3667
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3667
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 1,
+    "webgpuTargetPasses": 1
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

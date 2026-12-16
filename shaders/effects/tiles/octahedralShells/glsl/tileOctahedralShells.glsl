@@ -128,7 +128,7 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 float tileField(vec3 point, float t) {
     vec3 q = repeatBox(point);
     vec3 a = abs(q);
-    float d = (dot(a, vec3(1.0)) - 0.419) * 0.57735;
+    float d = (dot(a, vec3(1.0)) - 0.419) * 0.57735026919;
     float shell = max(abs(d) - 0.021, min(a.x, min(a.y, a.z)) - 0.019 - 0.104 * shape);
     float ruby = length(q) - 0.092 - 0.034 * sin(TAU * point.z + 4.0 * t);
     return min(min(shell, ruby), point.y + 1.32);

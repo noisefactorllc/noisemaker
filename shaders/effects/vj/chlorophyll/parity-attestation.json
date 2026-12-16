@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/chlorophyll",
+  "sourceHash": "d18f199d6b85340f60419f917bbb7fb2127111cc7731e4afecb85e772ff9aa3c",
+  "caseHash": "e437b9a39f01eda604ee89223c621ff97dcf658b6db34d0efc43b49a366a077d",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3806
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3806
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

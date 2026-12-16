@@ -123,7 +123,7 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
 fn tileField(point: vec3f, t: f32) -> f32 {
     var q: vec3f = repeatBox(point);
     var a: vec3f = abs(q);
-    var d: f32 = (dot(a, vec3f(1.0)) - 0.419) * 0.57735;
+    var d: f32 = (dot(a, vec3f(1.0)) - 0.419) * 0.57735026919;
     var shell: f32 = max(abs(d) - 0.021, min(a.x, min(a.y, a.z)) - 0.019 - 0.104 * shape);
     var ruby: f32 = length(q) - 0.092 - 0.034 * sin(TAU * point.z + 4.0 * t);
     return min(min(shell, ruby), point.y + 1.32);

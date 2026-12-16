@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/dreamViaduct",
+  "sourceHash": "aad1a9bacd242dd7d8a9ee3a5cd90050a0ff68ca1fcb80cb3fe0eaa85387a652",
+  "caseHash": "78ae1109069fe665053960cca28b2e2d63d8c08b7a6a668bcff52207baa9c652",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3970
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3970
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

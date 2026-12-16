@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/irisRelay",
+  "sourceHash": "e404665bb8e89960243aec3d9d46ca99c7707bcb683e77ae51676423326bbd71",
+  "caseHash": "29ea7644dd6c11a345e705bb1e3c4f9a7be0bb2b799fae890a53ea9c12a21e63",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4052
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4052
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/deepSignal",
+  "sourceHash": "5ed2e7adc3fbd2f3ce9a8d0ee89ffbb3dd6e945ff7931d911024c02a45024573",
+  "caseHash": "ffacfbd3eff8069e6833a3ee18a2c2e831ecbfe41da143b1013212f694b96b70",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4043
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4043
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

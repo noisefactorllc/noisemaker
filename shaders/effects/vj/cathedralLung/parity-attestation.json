@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/cathedralLung",
+  "sourceHash": "c7c3717551506484e88575900585e60f2d9bdc032237c89931b95a12a405a859",
+  "caseHash": "3e89322430eab7e124b1d281b1c23f6095a3f10db83362ce2181b1999787eec4",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3963
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3963
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/plasmaScript",
+  "sourceHash": "9a47db864fbccc60e6d531de34717bda7615de12ebe8740c77248d06b6993529",
+  "caseHash": "982d3631eb4ee530798241f39e557b8a9d22611da56d16d414d78324d258057a",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3779
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3779
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 5,
+    "webgpuTargetPasses": 5
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

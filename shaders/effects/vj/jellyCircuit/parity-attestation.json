@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/jellyCircuit",
+  "sourceHash": "383bc19d489730fef6e12aeea1345bb7ec3fe6262359fbdf15dc1109850a9615",
+  "caseHash": "7d2412fbda74937d0833a9a95c02e7fcc3fbf03f1eca5aa1a1a0e07fcac52cb6",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3942
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3942
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

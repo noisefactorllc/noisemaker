@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/velvetAtom",
+  "sourceHash": "64b333365f67ed7a6f5e56806ce9af71c9492cd7c46a32a06df3a38251ca07fa",
+  "caseHash": "83aa534973c89564ba4582029826a2513f45491bf3a0006273b1f7486bb05d5b",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4062
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4062
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

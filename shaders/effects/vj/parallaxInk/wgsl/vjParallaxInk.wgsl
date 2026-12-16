@@ -33,7 +33,7 @@ fn neon(d: f32, width: f32, tint: f32) -> vec3f {
 // Separate the plates at a fixed ink precision, independent of source coverage.
 fn inkColor(source: vec4f) -> vec3f {
     let straight: vec3f = source.rgb / max(source.a, 0.000001);
-    return floor(straight * 1023.0 + 0.5) / 1023.0;
+    return floor(straight * 255.0 + 0.5) / 255.0;
 }
 
 @fragment

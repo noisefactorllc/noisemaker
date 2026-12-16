@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/riftLens",
+  "sourceHash": "ee4f7bdeb23a3eb140c93e87e8c78784c2667624fc5da059f9e6f36fc00b5539",
+  "caseHash": "5607bf73b7f9b255ffd4724cd01ba4c7a001d70cdbb6d6f9a9a8cfefda9f8c3c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3921
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3921
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

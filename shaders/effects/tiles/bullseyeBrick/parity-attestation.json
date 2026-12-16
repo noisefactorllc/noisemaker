@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "tiles/bullseyeBrick",
+  "sourceHash": "6727ec419f02bd6ce82fcabe5b00ebc6e0d0666c5275a7af929f8a50f8cc588b",
+  "caseHash": "07bbd2b5f33a3768128a8ddd7df79016f1be56f460a6750420221cd93a8517df",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4094,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3207
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4094,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3207
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 1,
+    "webgpuTargetPasses": 1
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

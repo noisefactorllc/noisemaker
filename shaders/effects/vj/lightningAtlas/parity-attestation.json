@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/lightningAtlas",
+  "sourceHash": "bad348f7cd33855f59a2ebafeba47fe288aedd1ce1abaa096a71d9eb9caf10ca",
+  "caseHash": "605db698c6949d561c285e1b0f8af9054ad733129748a020241ced5d05d119b8",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3627
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3627
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

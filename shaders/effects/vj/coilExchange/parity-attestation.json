@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/coilExchange",
+  "sourceHash": "05ec9001c5afaf8623b71fdb271aa86832cf9772b9ca677e6ce0d52dd64c1683",
+  "caseHash": "ff3a3e8d8feb3e4d1a830ba1b46fe55cf7b1cef028c95c6285482334692a7ccb",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3874
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3874
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

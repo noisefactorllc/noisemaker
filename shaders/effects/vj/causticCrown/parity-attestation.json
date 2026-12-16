@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/causticCrown",
+  "sourceHash": "f06357b739d5ca8e40538076ab0f43af7eb3c1fcef851877213a7787974f0b0b",
+  "caseHash": "f69b933feeed85845ea5bb13a25e09df7611094c28cefa9aa72d6eff5b5e675b",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4069
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4069
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 5,
+    "webgpuTargetPasses": 5
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/afterimageCourt",
+  "sourceHash": "fd11ffb4f7b9cdca3eaaf81e12729353844a177f6717556cac38781db39da3b8",
+  "caseHash": "c60b22a10ed7b60835c0d712089d22755fa920fb7c3fe14507e9afeec08f0c8c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3871
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3871
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

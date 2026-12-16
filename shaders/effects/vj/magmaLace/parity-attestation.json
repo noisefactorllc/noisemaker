@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/magmaLace",
+  "sourceHash": "d0bb7be3461de61c16f6e456a6cade268f75d3f360e3c1ebaebfdc4954142a61",
+  "caseHash": "571ac33b874b8ea9b81046d9e03657373d80674fee8246f547ad301f2181cc09",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3412
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3412
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

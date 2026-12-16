@@ -68,12 +68,27 @@ float hand2(vec2 a, vec2 b, vec2 p) {
     return d.x * (p.y - a.y) - d.y * (p.x - a.x);
 }
 
+// Reuse identical decagon vertices on both sides of each sector and across the polar seam.
+const vec2 rim[10] = vec2[10](
+    vec2(24.727469424, -8.034441854),
+    vec2(24.727469424, 8.034441854),
+    vec2(15.282416560, 21.034441854),
+    vec2(0.000000000, 26.000000000),
+    vec2(-15.282416560, 21.034441854),
+    vec2(-24.727469424, 8.034441854),
+    vec2(-24.727469424, -8.034441854),
+    vec2(-15.282416560, -21.034441854),
+    vec2(0.000000000, -26.000000000),
+    vec2(15.282416560, -21.034441854)
+);
+
 vec3 pattern(vec2 p, float t) {
     vec2 uv = p + 0.66 * travelAmount() * vec2(sin(t), cos(t));
     float sector = floor(angleOf(uv) * 10.0 / TAU + 0.5);
     vec2 a = vec2(0.0);
-    vec2 b = rot(vec2(26.0, 0.0), TAU * (sector - 0.5) / 10.0);
-    vec2 c = rot(vec2(26.0, 0.0), TAU * (sector + 0.5) / 10.0);
+    int corner = (int(sector) + 10) % 10;
+    vec2 b = rim[corner];
+    vec2 c = rim[(corner + 1) % 10];
     if (fract(sector * 0.5) < 0.25) {
         vec2 swapEnd = b;
         b = c;

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/prismSwarm",
+  "sourceHash": "ec12dc7036d08edbc6b22886e2ae312c63f1c1a0a559b2548e0eb473eb619c9c",
+  "caseHash": "5915384e8462b1099e645647acad50722b37a9fefb508690b69881dcf3e96ca5",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4041
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4041
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

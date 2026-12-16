@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/veiledGiant",
+  "sourceHash": "0b0c2d290f26f655667ba2821b8e3f629cca0702991aae2dcbfa4f2ef5709831",
+  "caseHash": "12fa8770298a9ba501b98eec79d4a3dff1df4a711053589553d6928c1d7ea0bc",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3955
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3955
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

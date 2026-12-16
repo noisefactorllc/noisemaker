@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/prismaticLift",
+  "sourceHash": "6229936695286328d1481d70f31907b44c0ba770ef8e0248be59c515df0a47dc",
+  "caseHash": "feb8ae229cd54c4e0a03f2e098c51540018336126282575560d6d8660b677773",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4037
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4037
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

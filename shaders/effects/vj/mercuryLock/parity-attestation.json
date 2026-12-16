@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/mercuryLock",
+  "sourceHash": "501904982e8be721843705b7230a0ab2e78bcba274c73757d592420c2f7752ad",
+  "caseHash": "8f545de0d6967200a439b7d5bc1c09362c7e3a84852aff1728996a60f5da8bd0",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3896
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3896
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

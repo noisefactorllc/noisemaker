@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/infinityEngine",
+  "sourceHash": "672184b90198741c8d1d2d0b9837500bad0b12fb4a8fa949933289cf033f338c",
+  "caseHash": "8b6846cee1c309a8d9a2a1bced6ad4a94f1961f0accf7e2e07025bc958adde8e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3948
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3948
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

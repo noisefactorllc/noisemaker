@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/sporeChoir",
+  "sourceHash": "51bed72e3fdec79cf988223e6ca5d71595a281a5a14cfa3dd245c5629b2c2107",
+  "caseHash": "2689c54d3c454f6ed0df1a5ee7a8e6bba081e3700eaa31675fbca4a7cc55b93c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3746
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3746
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

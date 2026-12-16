@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/sapphireAtrium",
+  "sourceHash": "c262e6035660ff17c554bbf4aac642f65ff39ed9db9a740b31e2fa680ddff1c5",
+  "caseHash": "4e06f43da6e76a00b59f815eda0d6155c7e5e3079937febf423e122269ddc9c0",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4048
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4048
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

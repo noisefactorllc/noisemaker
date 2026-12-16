@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/ionNautilus",
+  "sourceHash": "0139d86c973a2a9da56b9c72735e83a39d64742c7b2a0adf0c4592a3cc5886e0",
+  "caseHash": "7055b8682c434d0aec945f70660a1626ac3bfed2662d278cf999a1682ded4c14",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3968
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3968
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -36,7 +36,7 @@ vec3 neon(float d, float width, float tint) {
 // Separate the plates at a fixed ink precision, independent of source coverage.
 vec3 inkColor(vec4 source) {
     vec3 straight = source.rgb / max(source.a, 0.000001);
-    return floor(straight * 1023.0 + 0.5) / 1023.0;
+    return floor(straight * 255.0 + 0.5) / 255.0;
 }
 
 void main() {

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/endlessPrint",
+  "sourceHash": "4bf1e94842ebb1f8153e0c133d5290a5c027962f9e3b6eb9b8bf255284619a25",
+  "caseHash": "cc2e26143e0ef50c1106d42450cbc955cf59d78963f6eaacb7e0c7494e2819f5",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3967
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3967
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

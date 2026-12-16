@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/lacunaChoir",
+  "sourceHash": "dd9d87d8ba0dd5617cf09afb39a4e92e437a8ee5073b447ca06eda83d6601112",
+  "caseHash": "52f1868f1fe4f585d88730177bfc39263a051d9af472e66f76318880e0de46eb",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4034
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4034
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

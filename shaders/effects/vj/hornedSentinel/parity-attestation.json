@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/hornedSentinel",
+  "sourceHash": "94585891bad7cee7453fda802685482e28ca1cd613089e469650fdcebc343cd1",
+  "caseHash": "4b77f7efe0c469962ffd9c669c99c1c7eae6a04dea50531df91be470c32c6cad",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3876
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3876
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

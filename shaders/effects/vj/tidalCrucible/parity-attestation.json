@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/tidalCrucible",
+  "sourceHash": "01f45db3ebc08695ea6262467a5740d9c50ae981739de2bd06731e2facdf5068",
+  "caseHash": "5ac43e4d702e3efff0dfe7c116ff3c75d2d84bf458ed87af61ace3a54a5ee5a9",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3987
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3987
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

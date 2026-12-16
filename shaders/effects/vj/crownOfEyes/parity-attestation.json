@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/crownOfEyes",
+  "sourceHash": "62a06382da8d82d6bc0bf2d322465f2eab2f3f5d74a0bc0870085eea26ce5a1d",
+  "caseHash": "746ba39605bd3c8ec77841d8f63bd2b9df1eaf203e078b2d75efefc3dc60d8f5",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4040
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4040
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

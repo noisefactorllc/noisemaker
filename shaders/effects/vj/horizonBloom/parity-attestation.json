@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/horizonBloom",
+  "sourceHash": "aeabf8d17408e938a921f6ed7a0efa48e6c2daeabbe44bdd9a936ad46914141a",
+  "caseHash": "629fc02233cd8d389d24374fd37ac1a6953e6a1e456e3ae669d7c83f158c8764",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3941
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3941
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

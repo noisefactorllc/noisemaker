@@ -84,7 +84,7 @@ vec2 vault(vec3 pos, float t) {
     float race = abs(contour) - 0.132 - 0.064 * bass;
     float hoop = min(max(race, abs(z) - 0.156), length(vec2(race, abs(z) - 0.151)) - 0.036);
     float lip = length(vec2(contour + 0.294, z + 0.133)) - 0.042;
-    float joint = TAU * cell(a * 12.0 / TAU) / 12.0;
+    float joint = a - (TAU / 12.0) * floor(a * (12.0 / TAU) + 0.5);
     float stud = length(vec3(radius * sin(joint), contour + 0.198, z)) - 0.133;
     float post = length(vec2(joint * radius, contour - 0.27)) - 0.061;
     post = max(post, abs(z) - 1.57 * 0.427);

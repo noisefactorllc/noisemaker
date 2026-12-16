@@ -80,7 +80,7 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
     var race: f32 = abs(contour) - 0.132 - 0.064 * bass;
     var hoop: f32 = min(max(race, abs(z) - 0.156), length(vec2f(race, abs(z) - 0.151)) - 0.036);
     var lip: f32 = length(vec2f(contour + 0.294, z + 0.133)) - 0.042;
-    var joint: f32 = TAU * cell(a * 12.0 / TAU) / 12.0;
+    var joint: f32 = a - (TAU / 12.0) * floor(a * (12.0 / TAU) + 0.5);
     var stud: f32 = length(vec3f(radius * sin(joint), contour + 0.198, z)) - 0.133;
     var post: f32 = length(vec2f(joint * radius, contour - 0.27)) - 0.061;
     post = max(post, abs(z) - 1.57 * 0.427);

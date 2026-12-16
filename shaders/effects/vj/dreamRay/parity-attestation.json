@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/dreamRay",
+  "sourceHash": "f6767819bac4aebdd01da422e11164c996a668800ed941200d1eac64cb87cc5e",
+  "caseHash": "4ace092b657decc6bd483a6655986c0faf54aefc77ef7762ac49ce1996cc300e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3576
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3576
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

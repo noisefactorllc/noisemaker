@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/drownedFresco",
+  "sourceHash": "40f8f42a6bc2df7411c1d77eb920713e1b625780ea4e0e78ef830a8161b83b9e",
+  "caseHash": "369b5532e776488b37299e378b0248faac509a90f9679a8e87cf69457ab06353",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4022
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4022
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/spectralAccordion",
+  "sourceHash": "a762479aeec943d704f0193fb47f5b78fa099433c04e227083fef2a429f91e9b",
+  "caseHash": "54c8599ef3f4b76e218957e81c0a044a00a868cf99a7efc9cd77be6a6be5676e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3895
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3895
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

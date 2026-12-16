@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/eventHorizon",
+  "sourceHash": "b5c5c14050124b3427f88b6023ce3f10e88464ca6f8ebbfad63008b26d19c48c",
+  "caseHash": "fc7de9dabde54ac81d2e7230d660bb1d9f54ea799ffbe668a4baada0e374dac8",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3881
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3881
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

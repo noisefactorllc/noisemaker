@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/rollerGhost",
+  "sourceHash": "ff2cfc43feffa435b0ac14a8f6d0c6501b7f49d3ba9850f8aefa6baee28076b0",
+  "caseHash": "979be23d0737cda7e851b8ea3004de8d3c4bd75b2dadf3f3815c2e9d7ed3ba2d",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3981
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3981
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

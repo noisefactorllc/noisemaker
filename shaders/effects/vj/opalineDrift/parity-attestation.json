@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/opalineDrift",
+  "sourceHash": "4d4e942652b838d73986e42700511265c44ff1672da1d246dd4556342b31347c",
+  "caseHash": "7262e5e14cd6b5d59af8896831ec68932ee1740ea44897417e2d7b5f53f09708",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3664
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3664
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

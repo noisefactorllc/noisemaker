@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { treeEffectIds } from '../../scripts/audit-portable-migration.mjs'
 
 /**
  * Pair each catalog ID that the 1.x delivery lacks with the 1.x ID of the same
@@ -28,6 +29,20 @@ export function pairMovedIds(catalogIds, referenceIds, retiredIds = []) {
     }
     assert.deepEqual(Object.values(moved).sort(), removed, '1.x IDs without a catalog counterpart')
     return moved
+}
+
+/** Verify the exact additions independently of the selected case list. */
+export function collectionAdditions(root, commit, differences) {
+    assert.match(commit, /^[0-9a-f]{40}$/)
+    execFileSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd: root, stdio: 'pipe' })
+    const before = new Set(treeEffectIds(root, commit + '^'))
+    const after = treeEffectIds(root, commit)
+    const added = after.filter(id => !before.has(id))
+    assert.deepEqual(after.filter(id => before.has(id)), [...before], 'the collection commit removed effects')
+    assert.ok(added.length && added.every(id => /^(tiles|vj)\//.test(id)), 'expected only collection additions')
+    const recorded = differences.filter(item => item.commit === commit && item.change === 'added').map(item => item.effectId)
+    assert.deepEqual(recorded.sort(), added, 'recorded additions differ from the introducing commit')
+    return added
 }
 
 /** Historical programs are read from their immutable source, never reverse-migrated. */
@@ -56,7 +71,16 @@ export function prepareDeliveryCases(root, cases) {
     const baseline = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/catalog-baseline.json'), 'utf8'))
     const referenceIds = [...baseline.referenceEffectIds]
     const retiredIds = [...(policy.retiredReferenceIds ?? [])].sort()
-    const movedIds = pairMovedIds(Object.keys(cases), referenceIds, retiredIds)
+    // Only recorded additions in new namespaces can lack a counterpart.
+    // Keep the one-to-one move check for the entire shared catalog.
+    const introducedIds = collectionAdditions(root, policy.collectionCommit, baseline.explainedDifferences)
+    assert.deepEqual(Object.keys(cases).sort(), baseline.effectIds, 'delivery cases differ from the catalog')
+    for (const id of introducedIds) {
+        assert.ok(cases[id], `${id}: missing introduced delivery case`)
+        assert.ok(!referenceIds.includes(id) && !historical[id], `${id}: introduced effect has a historical delivery`)
+    }
+    const caseIds = { '1.x': Object.keys(cases).filter(id => !introducedIds.includes(id)), '2.x': Object.keys(cases) }
+    const movedIds = pairMovedIds(caseIds['1.x'], referenceIds, retiredIds)
     const catalogIdOf = Object.fromEntries(Object.entries(movedIds).map(([id, referenceId]) => [referenceId, id]))
     for (const [id, referenceId] of Object.entries(movedIds)) {
         const frozen = historical[referenceId]
@@ -80,17 +104,18 @@ export function prepareDeliveryCases(root, cases) {
     const requiredRefusals = Object.fromEntries(dependentIds.map(id => [id, policy.requiredCapability]))
     const caseFor = (effectLine, effectId) => {
         assert.ok(['1.x', '2.x'].includes(effectLine), 'unknown effect delivery')
-        assert.ok(cases[effectId], 'unknown delivery case')
+        assert.ok(caseIds[effectLine].includes(effectId), 'unknown delivery case')
         if (effectLine === '1.x' && Object.hasOwn(movedIds, effectId)) return historical[movedIds[effectId]]
         return effectLine === '1.x' && policy.historicalCaseIds.includes(effectId) ? historical[effectId] : cases[effectId]
     }
     // The ID of the case's target in the given effect delivery.
     const targetFor = (effectLine, effectId) => {
         assert.ok(['1.x', '2.x'].includes(effectLine), 'unknown effect delivery')
+        assert.ok(caseIds[effectLine].includes(effectId), 'unknown delivery case')
         return effectLine === '1.x' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
     }
     return {
-        policy, caseFor, targetFor, movedIds, retiredIds, referenceIds, requiredRefusals,
+        policy, caseFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, requiredRefusals,
         optionsFor(coreLine, effectLine, effectId) {
             assert.ok(['1.x', '2.x'].includes(coreLine), 'unknown core delivery')
             const selected = caseFor(effectLine, effectId)
@@ -100,7 +125,11 @@ export function prepareDeliveryCases(root, cases) {
             // render successfully or stand in for a supported program.
             const renderCase = expectedRefusal ? { ...selected, dsl: selected.dsl
                 .replace(/^migration [0-9]+\n/gm, '').replace(/^camera\([^\n]*\)\n/gm, '') } : selected
-            return { renderCase, expectedRefusal }
+            // The original core supports host-registered namespaces. Exercise
+            // the published API with the unmodified 2.x program and bundle.
+            const extensionNamespace = coreLine === '1.x' && introducedIds.includes(effectId)
+                ? effectId.split('/')[0] : undefined
+            return { renderCase, expectedRefusal, extensionNamespace }
         },
     }
 }

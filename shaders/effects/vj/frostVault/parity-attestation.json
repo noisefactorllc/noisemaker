@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/frostVault",
+  "sourceHash": "a5450a69381b8084b28f86c76ca5e68cb74de5562a3024611ca4d4b11e0904b1",
+  "caseHash": "af0df9e2a8df13edd9ad1cbd3e6ae43dc6e427fa7da8cb67d48d4f25339f9c57",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4036
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4036
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/venusComb",
+  "sourceHash": "b8d8021124ef021c1f892a86904755f59e411bd589d8554ed9d1bcbaa54e5c1a",
+  "caseHash": "d35152f38bfcb8ab7a7e8ae7014e4965766f2439dcf2e8cdde945fd6b4b20238",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4038
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4038
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

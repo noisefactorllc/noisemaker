@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/axonCloud",
+  "sourceHash": "1f070e0af62a21cbc8f67be4d1c3f26d2166a750a9734ccb6ff0d1891301751c",
+  "caseHash": "5547363bd17ec86fe10ee33139e3a674ca822ce948de2d68340cd50e9efb80f4",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3845
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3845
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

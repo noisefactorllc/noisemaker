@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/glassHive",
+  "sourceHash": "19c53817510b52f670856c6c9bc805f30f4ec52a3d736cfe54d67bae86c39b33",
+  "caseHash": "d6e93fbb3d76532f379bf12532b7efca848d78a35a53350eb5a653dfa1040a06",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3767
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3767
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

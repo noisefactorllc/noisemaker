@@ -52,13 +52,15 @@ vec3 pigment(float tint) {
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
     vec3 q = vec3(rot(point.xy, mid * 0.34 - 0.6 * cos(t)), point.z);
+    // Use the untwisted radius for the shaft and the inlay.
+    float shaftRadius = length(q.yz);
     q = vec3(q.x, rot(q.yz, t + 0.44 * sin(3.0 * q.x - 2.0 * t)));
     vec2 v = fold(q.yz);
     float lift = 0.56 + 0.17 * bass + 0.19 * cos(q.x * 4.0 - 3.0 * t);
     float beam = box(v - vec2(lift, 0.0), vec2(0.11, 0.135));
     float d = max(max(beam, abs(q.x) - 1.09), 0.049 - abs(cell(q.x * 2.0)) * 0.5) - 0.032;
-    d = min(d * 0.58, max(length(q.yz) - 0.157, abs(q.x) - 1.16));
-    float stripe = q.x + length(q.yz);
+    d = min(d * 0.58, max(shaftRadius - 0.157, abs(q.x) - 1.16));
+    float stripe = q.x + shaftRadius;
     return vec2(d, stripe);
 }
 

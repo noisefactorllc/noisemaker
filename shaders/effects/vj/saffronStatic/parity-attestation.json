@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/saffronStatic",
+  "sourceHash": "b6ad1dd54fd483d2dbc9891e8cdf72ef8f8658cc0622539dbc33f763986f7a0f",
+  "caseHash": "4c40769db63ce0ec8d2e1b0409a2a492fdadde739908bcd2ee221d5f2bbe743d",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3810
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3810
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/sphericalLoom",
+  "sourceHash": "473b65492086b0d6ad83e604a180f04791dc82133eeb6bcb5aa296760217726b",
+  "caseHash": "3640553905d1624dd6b159ea91a460246d6d37c6e11608eab1a969e496a2288a",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4021
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4021
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 5,
+    "webgpuTargetPasses": 5
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

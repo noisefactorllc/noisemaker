@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/rootMemory",
+  "sourceHash": "37a1a334e02f642d16806cfa5558e8dd9c7cf53c3a3be5abe1a13d30ee1a36f5",
+  "caseHash": "86ef02cf27cbb8655b4cf4227042e2bbcaee41cd549a5bc5e8b41cba5c3cca62",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3600
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3600
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 5,
+    "webgpuTargetPasses": 5
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

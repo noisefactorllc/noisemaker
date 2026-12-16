@@ -297,12 +297,19 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         assert.ok(!ids.includes(id), `${id}: a retired 1.x ID is also a catalog ID`)
         assert.ok(!movedTargets.has(id), `${id}: a retired 1.x ID is also a moved effect target`)
     }
+    const introduced = options.introducedEffectIds ?? report.casePolicy?.introducedEffectIds ?? []
+    assert.ok(Array.isArray(introduced), 'introducedEffectIds must be an array')
+    assert.equal(new Set(introduced).size, introduced.length, 'duplicate introduced effects')
+    for (const id of introduced) {
+        assert.ok(ids.includes(id) && !Object.hasOwn(movedIds, id), `${id}: invalid introduced effect`)
+    }
+    const caseIds = { '1.x': ids.filter(id => !introduced.includes(id)), '2.x': ids }
     const targetFor = (effectLine, effectId) => effectLine === '1.x' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
     const lineIds = {
-        '1.x': [...ids.map(id => targetFor('1.x', id)), ...retiredIds].sort(),
+        '1.x': [...caseIds['1.x'].map(id => targetFor('1.x', id)), ...retiredIds].sort(),
         '2.x': [...ids].sort(),
     }
-    assert.equal(new Set(lineIds['1.x']).size, ids.length + retiredIds.length, 'moved effects share a 1.x ID')
+    assert.equal(new Set(lineIds['1.x']).size, caseIds['1.x'].length + retiredIds.length, 'moved effects share a 1.x ID')
     assert.deepEqual(report.expectedEffectIds, expectedIds, 'the report names a different expected ID set')
     assert.deepEqual(report.skipped, [], 'the report contains skipped cases')
     assert.deepEqual(report.failed, [], 'the report contains failed cases')
@@ -322,6 +329,8 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         assert.ok(CATALOG_BACKENDS.includes(backend), `unknown backend ${backend}`)
         assert.equal(observation.mode, 'bundles', 'delivery observations must use bundles')
         assert.equal(observation.scenario, 'catalog', 'unexpected delivery scenario')
+        const extension = coreLine === '1.x' && introduced.includes(effectId) ? effectId.split('/')[0] : undefined
+        assert.equal(observation.registeredNamespace, extension, `${effectId}: wrong extension namespace`)
         const requiredRefusal = coreLine === '1.x' && effectLine === '2.x' ? requiredRefusals[effectId] : null
         assert.equal(observation.status, requiredRefusal ? 'refused' : 'passed', `${effectId}: delivery case did not match its required outcome`)
         assert.equal(observation.coreSha256, report.deliveries[coreLine].coreSha256, `${effectId}: observed core digest differs from the delivery`)
@@ -348,7 +357,7 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
     }
     for (const core of DELIVERY_LINES) for (const effects of DELIVERY_LINES) for (const backend of CATALOG_BACKENDS) {
         const key = `${core}/${effects}/${backend}`
-        assert.deepEqual((groups.get(key) ?? []).sort(), ids, `${key}: ID set differs from baseline`)
+        assert.deepEqual((groups.get(key) ?? []).sort(), caseIds[effects], `${key}: ID set differs from baseline`)
     }
 }
 

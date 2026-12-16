@@ -21,9 +21,9 @@ import { prepareDeliveryCases } from './portable-delivery-cases.mjs'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const fileHash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 
-test('every catalog effect renders in all four supported delivery pairings on both backends', { timeout: 45 * 60 * 1000 }, async t => {
+test('each delivered catalog renders with both cores on both backends', { timeout: 45 * 60 * 1000 }, async t => {
     const { ids, cases } = preparePresentedCatalog(root)
-    const { optionsFor, targetFor, movedIds, retiredIds, referenceIds, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
+    const { optionsFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
     const depositIds = particleDepositCaseIds(cases)
     assert.ok(process.env.NOISEMAKER_BUNDLES, 'NOISEMAKER_BUNDLES must name the candidate CI artifact')
     assert.ok(process.env.NOISEMAKER_PORTABLE_REPORT_DIR, 'NOISEMAKER_PORTABLE_REPORT_DIR must name the evidence directory')
@@ -31,7 +31,7 @@ test('every catalog effect renders in all four supported delivery pairings on bo
     const output = path.resolve(process.env.NOISEMAKER_PORTABLE_REPORT_DIR)
     const source = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
     if (process.env.GITHUB_SHA) assert.equal(source, process.env.GITHUB_SHA, 'The artifact and checkout must belong to the same CI source')
-    const report = { source, casePolicy: { ...policy, particleDepositCaseIds: depositIds, movedEffectIds: movedIds, retiredReferenceIds: retiredIds }, expectedEffectIds: ids, deliveries: {}, observations: [], skipped: [], failed: [], started: new Date().toISOString() }
+    const report = { source, casePolicy: { ...policy, particleDepositCaseIds: depositIds, movedEffectIds: movedIds, retiredReferenceIds: retiredIds, introducedEffectIds: introducedIds }, expectedEffectIds: ids, deliveries: {}, observations: [], skipped: [], failed: [], started: new Date().toISOString() }
     fs.mkdirSync(output, { recursive: true })
     const save = () => fs.writeFileSync(path.join(output, 'delivery-matrix.json'), `${JSON.stringify(report, null, 2)}\n`)
     const referenceDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-delivery-reference-'))
@@ -61,7 +61,7 @@ test('every catalog effect renders in all four supported delivery pairings on bo
         const baseUrl = await harness.acquireServer(0, root, path.join(root, 'shaders/effects'))
         browser = await launchShaderTestBrowser()
         report.browser = browser.version()
-        for (const backend of CATALOG_BACKENDS) for (const effectId of ids) for (const effectLine of DELIVERY_LINES) {
+        for (const backend of CATALOG_BACKENDS) for (const effectLine of DELIVERY_LINES) for (const effectId of caseIds[effectLine]) {
             for (const coreLine of DELIVERY_LINES) {
                 t.signal.throwIfAborted()
                 await t.test(`${coreLine}/${effectLine}/${backend}/${effectId}`, { timeout: 90000 }, async () => {
@@ -106,7 +106,7 @@ test('every catalog effect renders in all four supported delivery pairings on bo
                 })
             }
         }
-        validateDeliveryCoverage(report, ids, requiredRefusals, { particleDepositIds: depositIds, movedEffectIds: movedIds, retiredReferenceIds: retiredIds })
+        validateDeliveryCoverage(report, ids, requiredRefusals, { particleDepositIds: depositIds, movedEffectIds: movedIds, retiredReferenceIds: retiredIds, introducedEffectIds: introducedIds })
         for (const coreLine of DELIVERY_LINES) for (const effectLine of DELIVERY_LINES) for (const backend of CATALOG_BACKENDS) {
             console.log(JSON.stringify({ coreLine, effectLine, backend,
                 effectIds: report.observations.filter(item => item.coreLine === coreLine && item.effectLine === effectLine && item.backend === backend).map(item => item.effectId) }))

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { pairMovedIds, prepareDeliveryCases } from './portable-delivery-cases.mjs'
+import { collectionAdditions, pairMovedIds, prepareDeliveryCases } from './portable-delivery-cases.mjs'
 import * as coverage from './portable-presented-frames.mjs'
 
 const ids = ['filter/example', 'synth/example']
@@ -10,7 +10,7 @@ const ids = ['filter/example', 'synth/example']
 test('delivery selection preserves frozen 1.x camera programs and current 2.x programs independently of the core', () => {
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8')).cases
-    const { caseFor, targetFor, movedIds, retiredIds, referenceIds, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
+    const { caseFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
     assert.deepEqual(policy.historicalCaseIds, [
         'filter/adjust', 'filter/grade', 'filter/invert', 'filter/parallax', 'filter/tint',
         'mixer/alphaMask', 'mixer/applyMode', 'mixer/blendMode', 'mixer/cellSplit', 'mixer/centerMask',
@@ -30,7 +30,10 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
         'filter/refract': 'classicNoisedeck/refract', 'mixer/coalesce': 'classicNoisedeck/coalesce',
         'mixer/composite': 'classicNoisedeck/composite',
     })
-    assert.deepEqual([...Object.keys(cases).map(id => targetFor('1.x', id)), ...retiredIds].sort(), [...referenceIds].sort())
+    assert.deepEqual(introducedIds, Object.keys(cases).filter(id => /^(tiles|vj)\//.test(id)).sort())
+    assert.equal(introducedIds.length, 200)
+    assert.deepEqual(caseIds['2.x'].sort(), Object.keys(cases).sort())
+    assert.deepEqual([...caseIds['1.x'].map(id => targetFor('1.x', id)), ...retiredIds].sort(), [...referenceIds].sort())
     assert.deepEqual(Object.keys(requiredRefusals), ['points/attractor', 'points/buddhabrot', 'points/dla',
         'points/flock', 'points/flow', 'points/heightGrid', 'points/hydraulic', 'points/lenia', 'points/life',
         'points/physarum', 'points/physical', 'render/meshRender', 'render/pointsBillboardRender', 'render/pointsEmit',
@@ -39,7 +42,17 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
     for (const id of Object.keys(cases)) {
         assert.equal(caseFor('2.x', id), cases[id])
         assert.equal(targetFor('2.x', id), id)
-        if (Object.hasOwn(movedIds, id)) {
+        if (introducedIds.includes(id)) {
+            assert.throws(() => caseFor('1.x', id), /unknown/)
+            assert.throws(() => targetFor('1.x', id), /unknown/)
+            for (const core of ['1.x', '2.x']) {
+                assert.throws(() => optionsFor(core, '1.x', id), /unknown/)
+                const selected = optionsFor(core, '2.x', id)
+                assert.equal(selected.renderCase, cases[id])
+                assert.equal(selected.expectedRefusal, undefined)
+                assert.equal(selected.extensionNamespace, core === '1.x' ? id.split('/')[0] : undefined)
+            }
+        } else if (Object.hasOwn(movedIds, id)) {
             assert.equal(targetFor('1.x', id), movedIds[id])
             assert.ok(caseFor('1.x', id).effects.includes(movedIds[id]))
             assert.ok(!caseFor('1.x', id).effects.includes(id))
@@ -48,7 +61,7 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
             assert.notEqual(caseFor('1.x', id).dsl, cases[id].dsl)
             assert.doesNotMatch(caseFor('1.x', id).dsl, /^migration |^camera\(/m)
         } else assert.equal(caseFor('1.x', id), cases[id])
-        for (const core of ['1.x', '2.x']) for (const effects of ['1.x', '2.x']) {
+        for (const core of ['1.x', '2.x']) for (const effects of ['1.x', '2.x'].filter(line => caseIds[line].includes(id))) {
             const selected = optionsFor(core, effects, id)
             const refuses = core === '1.x' && effects === '2.x' && Object.hasOwn(requiredRefusals, id)
             assert.equal(Boolean(selected.expectedRefusal), refuses)
@@ -60,6 +73,21 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
     assert.throws(() => caseFor('future', ids[0]), /unknown/)
     assert.throws(() => caseFor('1.x', 'unknown/effect'), /unknown/)
     assert.throws(() => targetFor('future', ids[0]), /unknown/)
+})
+
+test('the delivery matrix rejects invented, missing, duplicated or misclassified additions', () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    const read = name => JSON.parse(fs.readFileSync(new URL('./fixtures/portable/' + name + '.json', import.meta.url), 'utf8'))
+    const commit = read('delivery-migrations').collectionCommit
+    const changes = read('catalog-baseline').explainedDifferences.filter(item => item.commit === commit)
+    const [first, ...others] = changes
+    for (const bad of [
+        [...others, { ...first, effectId: 'vj/unknown' }],
+        others,
+        [...others, first, first],
+        [...others, { ...first, change: 'changed' }],
+        [...others, { ...first, commit: '0'.repeat(40) }],
+    ]) assert.throws(() => collectionAdditions(root, commit, bad), /recorded additions/)
 })
 
 test('moved effects pair one to one with the 1.x ID of the same effect', () => {
@@ -95,6 +123,25 @@ function report() {
 test('delivery coverage independently qualifies pairings with different effect algorithms and simulation clocks', () => {
     assert.equal(typeof coverage.validateDeliveryCoverage, 'function', 'delivery coverage validator must exist')
     assert.doesNotThrow(() => coverage.validateDeliveryCoverage(report(), ids))
+})
+
+test('a new effect must render with both cores on both backends from its actual delivery', () => {
+    const r = report()
+    const options = { introducedEffectIds: [ids[0]] }
+    delete r.deliveries['1.x'].effectSha256[ids[0]]
+    r.observations = r.observations.filter(o => o.effectLine === '2.x' || o.effectId !== ids[0])
+    for (const o of r.observations) {
+        if (o.effectId === ids[0] && o.coreLine === '1.x') o.registeredNamespace = 'filter'
+    }
+    assert.doesNotThrow(() => coverage.validateDeliveryCoverage(r, ids, {}, options))
+    assert.throws(() => coverage.validateDeliveryCoverage(r, ids), /ID set/)
+    for (const o of r.observations.filter(o => o.effectId === ids[0])) {
+        const missing = { ...r, observations: r.observations.filter(item => item !== o) }
+        assert.throws(() => coverage.validateDeliveryCoverage(missing, ids, {}, options), /ID set/)
+    }
+    const legacy = r.observations.find(o => o.coreLine === '1.x' && o.effectId === ids[0])
+    delete legacy.registeredNamespace
+    assert.throws(() => coverage.validateDeliveryCoverage(r, ids, {}, options), /extension namespace/)
 })
 
 function refusalReport() {

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "vj/threeSisters",
+  "sourceHash": "60b8e23f39006296ef3cc81466e4dcbcb0c9ffc4422aaab511cff07fb85daa96",
+  "caseHash": "9523b47f9789275af78c5205e018c6fbfe1f170eb6e0f91b33c595e5262e0278",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3741
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3741
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 4,
+    "webgpuTargetPasses": 4
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -8,7 +8,7 @@ import { isReadbackPerformanceWarning, matchesTargetEffectPass, midiNoteOnMessag
 import { presentedFramePlan, validatePresentedFrame, validateExecutionRefusal } from './portable-presented-frames.mjs'
 
 /** Render one frozen catalog case, observing the actual presentation calls. */
-export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000, expectedRefusal, allowEmpty = false, returnPixels = false }) {
+export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000, expectedRefusal, extensionNamespace, allowEmpty = false, returnPixels = false }) {
     assert.ok(['native', 'modules', 'bundles'].includes(mode), `unsupported loading mode ${mode}`)
     assert.ok(['webgl2', 'webgpu'].includes(backend), `unsupported backend ${backend}`)
     assert.ok(renderCase.effects.includes(effectId), `${effectId}: absent from the case`)
@@ -79,8 +79,10 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
         // The recorder's identity predicate is shared, not reimplemented here.
         await page.addScriptTag({ content: `window.matchesCatalogTarget = ${matchesTargetEffectPass.toString()}` })
-        const result = await page.evaluate(async ({ baseUrl, backend, effectId, renderCase, packages, mode, plan, notes, engine, expectedRefusal }) => {
-            const { CanvasRenderer } = await import(engine.core)
+        const result = await page.evaluate(async ({ baseUrl, backend, effectId, renderCase, packages, mode, plan, notes, engine, expectedRefusal, extensionNamespace }) => {
+            const { CanvasRenderer, registerNamespace } = await import(engine.core)
+            const registration = extensionNamespace
+                ? registerNamespace(extensionNamespace, { description: extensionNamespace }) : null
             const { readPresentedCanvas } = await import(`${baseUrl}/shaders/tests/portable-presented-canvas.js`)
             const { checkPresentedTextureFinite } = await import(`${baseUrl}/shaders/tests/portable-presented-finite.js`)
             const canvas = document.createElement('canvas')
@@ -140,7 +142,18 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
                 deviceBackend.executePass = function (pass, ...args) {
                     executedPasses++
                     const result = executePass.call(this, pass, ...args)
-                    if (window.matchesCatalogTarget(pass, effectId)) targetPasses++
+                    // The frozen core executes automated uniforms through a
+                    // proxy which drops identity. Trace that exact execution
+                    // back to its graph pass before checking the target.
+                    let source = pass
+                    if (extensionNamespace && pass === renderer.pipeline._oscillatorPassProxy) {
+                        const origins = renderer.pipeline.graph.passes.filter(p =>
+                            p.id === pass.id && p.program === pass.program &&
+                            p.inputs === pass.inputs && p.outputs === pass.outputs)
+                        if (origins.length !== 1) throw new Error('Ambiguous automated pass identity')
+                        source = origins[0]
+                    }
+                    if (window.matchesCatalogTarget(source, effectId)) targetPasses++
                     return result
                 }
                 deviceBackend.present = function (...args) {
@@ -243,7 +256,7 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
                         presentCount: presentations - beforePresentations, targetPassCount: targetPasses - beforePasses })
                 }
                 await deviceBackend.device?.queue?.onSubmittedWorkDone?.()
-                return { captures, gpu, targetPasses }
+                return { captures, gpu, targetPasses, registeredNamespace: registration?.id }
             } finally {
                 if (deviceBackend && executePass) deviceBackend.executePass = executePass
                 if (deviceBackend && present) deviceBackend.present = present
@@ -253,7 +266,7 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
                     canvas.remove()
                 }
             }
-        }, { baseUrl, backend, effectId, renderCase, packages, mode, plan, engine, expectedRefusal,
+        }, { baseUrl, backend, effectId, renderCase, packages, mode, plan, engine, expectedRefusal, extensionNamespace,
             notes: (renderCase.midiInputs || []).flatMap(input => midiNoteOnMessages([input])) })
         assert.deepEqual(errors, [], `${mode}/${backend}/${effectId}: browser errors`)
         if (mode === 'native') assert.deepEqual(moduleRequests, [], 'native loading fetched a generated effect module')
@@ -300,6 +313,7 @@ export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, back
         }
         return { mode, backend, effectId, scenario: 'catalog', status: 'passed', frames: plan.frames,
             presentedFrames: captures.length, captures, gpu: result.gpu, targetPasses: result.targetPasses,
+            ...(result.registeredNamespace ? { registeredNamespace: result.registeredNamespace } : {}),
             ...(coreSha256 ? { coreSha256, effectSha256 } : {}),
             ...(returnPixels ? { rawCaptures: result.captures.map(capture => Buffer.from(capture.data)) } : {}) }
     } catch (error) {
