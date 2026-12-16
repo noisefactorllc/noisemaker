@@ -5453,31 +5453,31 @@
       "effectId": "filter/wobble",
       "change": "changed",
       "commit": "76c4b693893862ea2b24ac2410b6707b426d7c55",
-      "reason": "Use the shared PCG3D integer hash for reproducible sampling."
+      "reason": "Hash integer lattice points with PCG3D for the noise that drives the wobble."
     },
     {
       "effectId": "filter/zoomBlur",
       "change": "changed",
       "commit": "76c4b693893862ea2b24ac2410b6707b426d7c55",
-      "reason": "Use the shared PCG3D integer hash for reproducible sampling."
+      "reason": "Use the shared PCG3D hash to set the blur sample offset."
     },
     {
       "effectId": "filter/reverb",
       "change": "changed",
       "commit": "2452f85df96783725315551c54b5ca532802ece2",
-      "reason": "Normalize noise octaves, fold ridged sampling domains and hash integer lattice coordinates."
+      "reason": "Fold sampling coordinates in ridge mode to preserve the distribution of values."
     },
     {
       "effectId": "synth/curl",
       "change": "changed",
       "commit": "2452f85df96783725315551c54b5ca532802ece2",
-      "reason": "Normalize noise octaves, fold ridged sampling domains and hash integer lattice coordinates."
+      "reason": "Fold sampling coordinates in ridge mode to preserve the distribution of values."
     },
     {
       "effectId": "synth/perlin",
       "change": "changed",
       "commit": "2452f85df96783725315551c54b5ca532802ece2",
-      "reason": "Normalize noise octaves, fold ridged sampling domains and hash integer lattice coordinates."
+      "reason": "Fold sampling coordinates in ridge mode to preserve the distribution of values."
     },
     {
       "effectId": "filter/snow",
