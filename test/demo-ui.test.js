@@ -662,3 +662,130 @@ test('UIController enum resolution falls back to renderer.currentDsl when Progra
     }
   })
 })
+
+test('UIController treats vec3 parameters with osc, midi, audio, or let automation components as automatic', () => {
+  withRafStub(() => {
+    const vecDef = new Effect({
+      name: 'VecAutoFx',
+      namespace: 'synth',
+      func: 'vecAutoFx',
+      starter: true,
+      globals: {
+        dir: { type: 'vec3', default: [0, 1, 0], uniform: 'dir' },
+      },
+      passes: [{ name: 'main', program: 'vecAutoFx', outputs: { fragColor: 'outputTex' } }],
+    })
+    registerEffect('synth/vecAutoFx', vecDef)
+    registerEffect('synth.vecAutoFx', vecDef)
+    registerEffect('vecAutoFx', vecDef)
+    registerOp('synth.vecAutoFx', {
+      name: 'vecAutoFx',
+      args: [{ name: 'dir', type: 'vec3', default: [0, 1, 0] }],
+    })
+    try {
+      const starters = new Set(['synth.vecAutoFx', 'vecAutoFx'])
+      const dslStatic1 = 'search synth\n\nvecAutoFx(dir: vec3(0, 0.5, 0)).write(o0)\n\nrender(o0)'
+      const dslStatic2 = 'search synth\n\nvecAutoFx(dir: vec3(0, 0.8, 0)).write(o0)\n\nrender(o0)'
+      const dslOsc = 'search synth\n\nvecAutoFx(dir: vec3(0, osc(), 0)).write(o0)\n\nrender(o0)'
+      const dslOsc2 = 'search synth\n\nvecAutoFx(dir: vec3(0, osc(min: 0.2, max: 0.9), 0)).write(o0)\n\nrender(o0)'
+      const dslMidi = 'search synth\n\nvecAutoFx(dir: vec3(0, midi(channel: 1), 0)).write(o0)\n\nrender(o0)'
+      const dslAudio = 'search synth\n\nvecAutoFx(dir: vec3(0, audio(band: low), 0)).write(o0)\n\nrender(o0)'
+      const dslLetOsc = 'search synth\nlet o = osc()\n\nvecAutoFx(dir: vec3(0, o, 0)).write(o0)\n\nrender(o0)'
+
+      for (const [label, dslAuto] of [
+        ['osc()', dslOsc],
+        ['midi()', dslMidi],
+        ['audio()', dslAudio],
+        ['let osc()', dslLetOsc],
+      ]) {
+        const pickerCalls = []
+        const syncedValues = []
+        const factory = Object.assign(Object.create(defaultControlFactory), {
+          createVector3dPicker: (opts) => {
+            pickerCalls.push(opts.value)
+            return {
+              element: new Element('div'),
+              getValue: () => opts.value,
+              setValue: (v) => syncedValues.push(v),
+            }
+          },
+        })
+        const renderer = {
+          currentDsl: dslAuto,
+          enums: {},
+          applyStepParameterValues: () => {},
+        }
+        const controlsContainer = new Element('div')
+        const controller = new UIController(renderer, { controlsContainer, controlFactory: factory })
+        try {
+          withStarterOps(starters, () => controller.programState.fromDsl(dslAuto))
+          controller.createEffectControlsFromState()
+
+          const dirGroup = controlsContainer.querySelector('.control-group[data-param-key="dir"]')
+          assert.ok(dirGroup, `${label}: dir control group must exist`)
+          assert.equal(pickerCalls.length, 0, `${label}: bound vec3 must not create a vector picker`)
+          assert.equal(dirGroup.querySelector('.control-value')?.textContent, ' automatic')
+
+          // Switching bound vec3 -> static vec3 must trigger rebuild; bound -> bound must not
+          assert.equal(withStarterOps(starters, () => controller._automationBindingsChanged(dslStatic1)), true)
+          assert.equal(withStarterOps(starters, () => controller._automationBindingsChanged(dslOsc2)), false)
+          assert.equal(withStarterOps(starters, () => controller.checkStructureAndApplyState(dslStatic1)), false)
+        } finally {
+          controller._stopMediaUpdateLoop()
+        }
+      }
+
+      // Static vec3 keeps existing vector picker, detects static -> bound transitions, and skips bound vectors during sync
+      const syncedValues = []
+      const factory = Object.assign(Object.create(defaultControlFactory), {
+        createVector3dPicker: (opts) => ({
+          element: new Element('div'),
+          getValue: () => opts.value,
+          setValue: (v) => syncedValues.push(v),
+        }),
+      })
+      const renderer = {
+        currentDsl: dslStatic1,
+        enums: {},
+        applyStepParameterValues: () => {},
+      }
+      const controlsContainer = new Element('div')
+      const controller = new UIController(renderer, { controlsContainer, controlFactory: factory })
+      try {
+        withStarterOps(starters, () => controller.programState.fromDsl(dslStatic1))
+        controller.createEffectControlsFromState()
+
+        const dirGroup = controlsContainer.querySelector('.control-group[data-param-key="dir"]')
+        assert.ok(dirGroup._controlHandle, 'unbound vec3 must still create a vector picker handle')
+        assert.equal(dirGroup.querySelector('.control-value'), null)
+
+        assert.equal(withStarterOps(starters, () => controller._automationBindingsChanged(dslStatic2)), false)
+        assert.equal(withStarterOps(starters, () => controller._automationBindingsChanged(dslOsc)), true)
+        assert.equal(withStarterOps(starters, () => controller._automationBindingsChanged(dslMidi)), true)
+        assert.equal(withStarterOps(starters, () => controller._automationBindingsChanged(dslAudio)), true)
+        assert.equal(withStarterOps(starters, () => controller.checkStructureAndApplyState(dslStatic2)), true)
+        assert.deepEqual(syncedValues.at(-1), [0, 0.8, 0])
+        assert.equal(withStarterOps(starters, () => controller.checkStructureAndApplyState(dslOsc)), false)
+
+        // _syncControlValuesFromState skips a bound vector and handles cyclic arrays safely
+        const countBefore = syncedValues.length
+        controller.programState._stepStates.get('step_0').values.dir = [0, { type: 'Oscillator' }, 0]
+        controller._syncControlValuesFromState()
+        assert.equal(syncedValues.length, countBefore, '_syncControlValuesFromState must skip bound vectors')
+
+        const cyclic = [0]
+        cyclic.push(cyclic)
+        controller.programState._stepStates.get('step_0').values.dir = cyclic
+        controller._syncControlValuesFromState()
+        assert.equal(syncedValues.length, countBefore + 1, 'cyclic unbound array must not overflow stack')
+      } finally {
+        controller._stopMediaUpdateLoop()
+      }
+    } finally {
+      unregisterEffect('synth/vecAutoFx')
+      unregisterEffect('synth.vecAutoFx')
+      unregisterEffect('vecAutoFx')
+      delete ops['synth.vecAutoFx']
+    }
+  })
+})

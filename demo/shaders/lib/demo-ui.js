@@ -54,6 +54,27 @@ import { extractEffectsFromDsl } from './dsl-utils.js'
 export { extractEffectsFromDsl } from './dsl-utils.js'
 
 /**
+ * Whether a parameter value is driven by runtime automation (osc/midi/audio
+ * descriptor, variable binding reference, or vector containing one).
+ * Matches Pipeline/CanvasRenderer/ProgramState bound-vector rules.
+ */
+function isAutomationBound(value, seen = new Set()) {
+    if (!value || typeof value !== 'object') return false
+    if (Array.isArray(value)) {
+        if (seen.has(value)) return false
+        seen.add(value)
+        try {
+            return value.some((item) => isAutomationBound(item, seen))
+        } finally {
+            seen.delete(value)
+        }
+    }
+    if (value._varRef) return true
+    const type = value.type || value._ast?.type
+    return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
+}
+
+/**
  * Convert camelCase to space-separated lowercase words
  * @param {string} str - camelCase string
  * @returns {string} Space-separated lowercase string
@@ -2468,12 +2489,7 @@ render(o1)`
                 if (value === undefined) continue
 
                 // Skip automation-controlled values (they show "automatic" badge)
-                if (value && typeof value === 'object' && (
-                    value._varRef ||
-                    value.type === 'Oscillator' || value._ast?.type === 'Oscillator' ||
-                    value.type === 'Midi' || value._ast?.type === 'Midi' ||
-                    value.type === 'Audio' || value._ast?.type === 'Audio'
-                )) {
+                if (isAutomationBound(value)) {
                     continue
                 }
 
@@ -2624,14 +2640,8 @@ render(o1)`
                 const newVal = newEffect.args?.[param]
                 const oldVal = oldEffect.args?.[param]
 
-                const newIsAuto = newVal && typeof newVal === 'object' && (
-                    newVal.type === 'Oscillator' || newVal.type === 'Midi' || newVal.type === 'Audio' ||
-                    newVal._ast?.type === 'Oscillator' || newVal._ast?.type === 'Midi' || newVal._ast?.type === 'Audio'
-                )
-                const oldIsAuto = oldVal && typeof oldVal === 'object' && (
-                    oldVal.type === 'Oscillator' || oldVal.type === 'Midi' || oldVal.type === 'Audio' ||
-                    oldVal._ast?.type === 'Oscillator' || oldVal._ast?.type === 'Midi' || oldVal._ast?.type === 'Audio'
-                )
+                const newIsAuto = isAutomationBound(newVal)
+                const oldIsAuto = isAutomationBound(oldVal)
 
                 if (newIsAuto !== oldIsAuto) {
                     console.log(`[_automationBindingsChanged] ${oldEffect.name}.${param}: ${oldIsAuto} -> ${newIsAuto}`)
@@ -3552,24 +3562,9 @@ render(o1)`
 
         // If this param is controlled by an automation source (oscillator, midi, or audio),
         // show "automatic" and store the ORIGINAL variable reference if applicable.
-        const automationValue = (value && typeof value === 'object') ? value : effectInfo.args?.[key]
-        const isAutomated = (
-            automationValue && typeof automationValue === 'object' && (
-                automationValue._varRef ||
-                automationValue.type === 'Oscillator' ||
-                automationValue.type === 'Midi' ||
-                automationValue.type === 'Audio' ||
-                automationValue._ast?.type === 'Oscillator' ||
-                automationValue._ast?.type === 'Midi' ||
-                automationValue._ast?.type === 'Audio'
-            )
-        ) || (
-            rawKwarg && typeof rawKwarg === 'object' && (
-                rawKwarg.type === 'Oscillator' ||
-                rawKwarg.type === 'Midi' ||
-                rawKwarg.type === 'Audio'
-            )
-        )
+        const isAutomated = isAutomationBound(value) ||
+            isAutomationBound(effectInfo.args?.[key]) ||
+            isAutomationBound(rawKwarg)
         if (isAutomated) {
             // If the original was a variable reference (Ident), store that so we can
             // output "scale: o" instead of inlining the automation config
