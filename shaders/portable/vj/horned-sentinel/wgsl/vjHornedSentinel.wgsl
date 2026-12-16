@@ -107,7 +107,12 @@ fn sculpture(pos: vec3f, t: f32) -> vec2f {
     var horn: f32 = length(vec2f(arc, q.z + 0.142 * axis.x)) - radius;
     horn = max(horn, max(-axis.x - 0.361, axis.y - 0.122 - 0.083 * beat));
     var plate: vec3f = q - vec3f(0.638, -1.037 + 0.051 * beat, -0.196);
-    var mantle: f32 = (length(plate * vec3f(1.12, 1.94, 1.53)) - 0.853) * 0.51;
+    var mantle: f32 = (length(plate * vec3f(1.023, 1.86, 1.53)) - 0.853) * 0.51;
+    // The inset neck continues behind the lower edge of the mask.
+    var joint: vec3f = q - vec3f(0.0, -0.71, -0.114);
+    var band: f32 = cos(39.0 * joint.y + 0.55 * beat);
+    var collar: f32 = length(joint.xz) - 0.391 + 0.102 * joint.y + 0.013 * band;
+    mantle = min(mantle, 0.83 * max(collar, abs(joint.y) - 0.321));
     var distanceToSkin: f32 = min(shell, mantle);
     var part: f32 = 2.0 * step(mantle, shell);
     if (horn < distanceToSkin) { part = 1.0; distanceToSkin = horn; }

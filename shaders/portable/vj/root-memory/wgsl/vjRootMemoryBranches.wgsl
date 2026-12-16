@@ -25,16 +25,16 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var address: i32 = i;
     var root: vec3f = vec3f(0.0);
     var axis: vec3f = vec3f(0.0, 1.0, 0.0);
-    var size: f32 = 0.782;
+    var size: f32 = 0.437;
     var k: f32 = 0.0;
     for (var j: i32 = 0; j < 6; j++) {
         if (address <= 1) { break; }
         root += axis * size;
         var side: f32 = 2.0 * f32(address % 2) - 1.0;
-        var branch: vec3f = vec3f(rot(axis.xy, side * (0.689 + 0.27 * bass + 0.137 * sin(t + k))), axis.z);
-        var az: vec2f = rot(branch.xz, 0.85 + 0.174 * cos(t + k + side));
+        var branch: vec3f = vec3f(rot(axis.xy, side * (0.784 + 0.163 * bass + 0.181 * sin(t + k))), axis.z);
+        var az: vec2f = rot(branch.xz, 0.97 + 0.29 * cos(t + k + side));
         axis = vec3f(az.x, branch.y, az.y);
-        size *= 0.779;
+        size = (0.689 + 0.073 * sin(2.0 * t - 1.31 * k + side)) * exp(-0.267 * k);
         address = address / 2;
         k += 1.0;
     }

@@ -22,7 +22,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var streak: vec3f = vec3f(0.0);
     for (var i: i32 = 1; i <= 6; i++) {
         var d: f32 = f32(i);
-        var offset: vec2f = vec2f(floor(d * (0.62 + d * 0.36)), 0.0);
+        var offset: vec2f = vec2f(floor(0.5 + d * (0.62 + d * 0.36)), 0.0);
         var pair: vec3f = fetchPixel(hotTex, center + offset, dims).rgb
             + fetchPixel(hotTex, center - offset, dims).rgb;
         streak += pair / (1.0 + d);

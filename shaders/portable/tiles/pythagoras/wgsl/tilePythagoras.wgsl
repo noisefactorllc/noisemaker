@@ -96,14 +96,16 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     }
     var rim: f32 = min(a, d);
     var w: f32 = px() * 3.24;
+    var localWidth: f32 = w / side;
+    var resolved: f32 = 1.0 - smoothstep(0.009, 0.054, localWidth);
     var fall: f32 = pulse(3.0 * t + dot(v - local * side, vec2f(1.17, 1.93)));
     var u: f32 = 0.205 + 0.098 * travelAmount() * fall;
     var disc: f32 = length(local) - u;
     var ray: f32 = angleOf(local);
     var bead: f32 = abs(length(local) - 0.385) - 0.031 * cos(12.0 * ray + t);
-    var col: vec3f = dye * (0.84 + 0.13 * sin(7.4 * local.y + t)) + vec3f(0.12, 0.114, 0.105) * noise2(v * 59.0);
-    col *= 1.0 - relief * 0.62 * bell(35.0 * (rim + 0.031)) - 0.38 * aa(disc, w) + 0.27 * bell(29.0 * (disc + 0.043));
-    col += vec3f(1.0, 0.86, 0.56) * (0.77 * bell(74.0 * disc) + 0.69 * bell(93.0 * bead) + 0.43 * bell(76.0 * (rim + 0.052)));
+    var col: vec3f = dye * (0.84 + 0.13 * sin(7.4 * local.y + t)) + vec3f(0.12, 0.114, 0.105) * mix(0.5, noise2(v * 59.0), resolved);
+    col *= 1.0 - relief * 0.62 * bell(35.0 * (rim + 0.031)) - 0.38 * aa(disc, localWidth) + 0.27 * bell(29.0 * (disc + 0.043));
+    col += vec3f(1.0, 0.86, 0.56) * (0.77 * bell(disc / max(0.01351, localWidth)) * min(1.0, 0.01351 / localWidth) + 0.69 * resolved * bell(93.0 * bead) + 0.43 * bell(76.0 * (rim + 0.052)));
     return mix(vec3f(0.067, 0.039, 0.027), col, aa(rim + 0.013, w));
 }
 

@@ -85,22 +85,26 @@ void main() {
     float halo = length(rd - sun);
     vec3 col = drift(rd, t, 0.61) * 0.41;
     // Trace the folds of a luminous curtain through the sky above the valley.
-    for (int j = 0; j < 24; j++) {
-        float k = 1.38 + 0.4 * float(j);
-        vec3 pos = ro + rd * k;
-        float path = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * mid);
-        float height = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t);
-        float streak = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t);
-        float veil = bell(2.27 * path) * smoothstep(-0.24, 0.113, height) * exp(-max(height, 0.0) * 0.67);
-        col += (pigment(0.071 + height * 0.113) + vec3(0.047)) * veil * (0.51 + streak * (0.531 + treble));
+    if (ro.y + 10.58 * rd.y > 1.46) {
+        for (int j = 0; j < 24; j++) {
+            float k = 1.38 + 0.4 * float(j);
+            vec3 pos = ro + rd * k;
+            if (pos.y <= 1.46) { continue; }
+            float path = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * mid);
+            float height = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t);
+            float streak = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t);
+            float veil = bell(2.27 * path) * smoothstep(-0.24, 0.113, height) * exp(-max(height, 0.0) * 0.67);
+            col += (pigment(0.071 + height * 0.113) + vec3(0.047)) * veil * (0.51 + streak * (0.531 + treble));
+        }
     }
     float z = 0.12;
     float err = 1.0;
     float previous = z;
-    // The height field cannot rise above the crest. Clip sky rays first.
+    // Bound the crest by the sum of the terrain amplitudes and its square.
+    float ceiling = 0.11 * 1.007 + (2.84 + 0.48 * bass) * 1.015 - 0.17;
     for (int i = 0; i < 69; i++) {
         vec3 pos = ro + z * rd;
-        if (z > 32.0 || pos.y > 3.69) { break; }
+        if (z > 32.0 || pos.y > ceiling) { break; }
         err = pos.y - terrain(pos.xz, t);
         if (err < 0.0) { break; }
         previous = z;

@@ -122,8 +122,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var ro: vec3f = vec3f(0.61 * sin(t), 1.17 + 0.16 * cos(2.0 * t), -3.8);
     var rd: vec3f = normalize(vec3f(p.x + 0.23 * cos(t), p.y - 0.227, 1.61));
-    var col: vec3f = 0.39 * drift(rd, t, 0.268) + glint(rd, t);
+    var col: vec3f = vec3f(0.0);
+    if (rd.y > -0.13) { col = 0.39 * drift(rd, t, 0.268) + glint(rd, t); }
     var limit: f32 = 200.0;
+    var contact: vec3f = ro;
+    var bounceRay: vec3f = rd;
     if (rd.y < -0.005) {
         limit = -ro.y / rd.y;
         var a: f32 = limit;
@@ -135,6 +138,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var eps: f32 = 0.006 + 0.002 * a;
         var e: vec2f = vec2f(eps, 0.0);
         var n: vec3f = normalize(vec3f(wave(q - e, t) - wave(q + e, t), 2.0 * eps, wave(q - e.yx, t) - wave(q + e.yx, t)));
+        contact = ro + a * rd;
+        bounceRay = reflect(rd, normalize(mix(vec3f(0.0, 1.0, 0.0), n, 0.23)));
         var refl: vec3f = reflect(rd, n);
         var deep: vec3f = glint(refl, t) + 0.36 * drift(refl, t, 0.156);
         deep += pigment(0.488) * crest(cos(17.4 * q.x + 4.31 * q.y + 5.83 * n.z - t)) * (0.31 + treble);
@@ -143,7 +148,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     // The current is a braid of silver and blue glass, crossing above the waves.
     var hit: vec4f = vec4f(col, limit);
+    var reflection: vec4f = vec4f(col, 100.0);
+    // A ray that clears the highest crest before reaching the nearest
+    // segment cannot see the braid, even at maximum bass.
+    var nearZ: f32 = 2.71 - 3.99 - 0.36 - ro.z;
+    var direct: bool = ro.y + (rd.y / rd.z) * nearZ < 2.33 && limit * rd.z > nearZ;
+    var bounced: bool = limit < 13.0 && bounceRay.y > 0.0;
     for (var i: i32 = 0; i < 40; i++) {
+        if (!direct && !bounced) { break; }
         var k: f32 = f32(i);
         var a: f32 = k * TAU / 40.0 + t;
         var b: f32 = 3.0 * a + t + 0.53 * mid;
@@ -151,8 +163,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var axis: vec3f = normalize(vec3f(3.22 * cos(a), -2.37 * sin(b), -3.99 * sin(a)));
         var side: vec3f = normalize(cross(axis, vec3f(0.0, 1.0, 0.0)));
         var r: f32 = 0.174 + 0.071 * sin(2.0 * b) + 0.086 * bass;
-        hit = jewel(hit, ro, rd, centre, axis, side, vec3f(0.36, r, 1.13 * r), 0.142 + 0.147 * cos(b), t);
+        var radii: vec3f = vec3f(0.36, r, 1.13 * r);
+        var tint: f32 = 0.142 + 0.147 * cos(b);
+        if (direct) { hit = jewel(hit, ro, rd, centre, axis, side, radii, tint, t); }
+        // Reuse the same segment on the reflected ray from the displaced water.
+        if (bounced && hit.w >= limit) {
+            reflection = jewel(reflection, contact, bounceRay, centre, axis, side, radii, tint, t);
+        }
     }
     col = hit.rgb;
+    if (hit.w >= limit && reflection.w < 100.0) {
+        var fresnel: f32 = 0.51 + 0.42 * crest(1.0 + rd.y);
+        var fade: f32 = (1.0 - smoothstep(8.0, 13.0, limit)) * exp(-0.091 * reflection.w);
+        col = mix(col, reflection.rgb, fresnel * fade);
+    }
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

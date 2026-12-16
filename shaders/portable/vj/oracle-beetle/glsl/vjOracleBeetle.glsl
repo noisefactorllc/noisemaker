@@ -80,6 +80,9 @@ vec3 turn(vec3 q, float yaw, float pitch) {
 vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 across, vec3 radii, float tint, float t, float marking) {
     vec3 w = cross(axis, across);
     vec3 p = origin - centre;
+    vec3 miss = cross(p, ray);
+    float bound = max(radii.x, max(radii.y, radii.z));
+    if (dot(miss, miss) > bound * bound) { return under; }
     vec3 ro = vec3(dot(p, axis), dot(p, across), dot(p, w)) / radii;
     vec3 rd = vec3(dot(ray, axis), dot(ray, across), dot(ray, w)) / radii;
     float inv = 1.0 / dot(rd, rd);
@@ -126,12 +129,18 @@ vec4 bead(vec4 under, vec3 o, vec3 d, vec3 centre, vec3 radii, float tint, float
 
 
 
+vec3 segment(float k, float t) {
+    return vec3(0.047 * sin(1.34 * k - 3.0 * t), 0.526 - 0.161 * k, -0.126 - 0.128 * cos(0.7 * k - t));
+}
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 eye = vec3(0.0, 0.0, -3.31);
-    vec3 ray = normalize(vec3(p, 2.31));
-    vec3 col = drift(ray, t, 0.376) * 0.58;
+    vec3 ray = normalize(vec3(p, 2.06));
+    vec3 hub = vec3(0.37 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.24 * cos(t));
+    float surround = smoothstep(0.37, 1.81, length(cross(eye - hub, ray)));
+    vec3 col = drift(ray, t, 0.376) * (0.29 + 0.37 * surround);
     for (int j = 0; j < 14; j++) {
         float z = float(j) * 0.389 + 4.962;
         vec3 pos = eye + z * ray;
@@ -142,58 +151,64 @@ void main() {
         float filaments = 8.0 * a + 3.0 * f - t;
         float contrast = 1.0 - smoothstep(0.71, 2.81, fwidth(filaments));
         float wisp = mix(0.15625, crest(cos(filaments)), contrast);
-        col += pigment(0.376 + 0.213 + 0.131 * sin(z)) * (0.097 + wisp * 0.438) * bell(4.2 * f);
+        col += pigment(0.376 + 0.213 + 0.131 * sin(z)) * (0.031 + 0.17 * wisp) * (0.13 + 0.87 * surround) * bell(4.2 * f);
     }
     float swing = 0.83 * sin(t - 1.37);
     float beat = cos(2.0 * t + 0.83 * sin(t));
-    vec3 hub = vec3(0.37 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.24 * cos(t));
     vec3 o = turn(eye - hub, swing, 0.33 * sin(2.0 * t));
     vec3 d = turn(ray, swing, 0.33 * sin(2.0 * t));
     float roll = 0.25 * sin(t - 0.19);
     o = vec3(rot(o.xy, roll), o.z);
     d = vec3(rot(d.xy, roll), d.z);
+    // Every extremity lies inside this object-space sphere.
     vec4 hit = vec4(col, 99.0);
-    for (int j = 0; j < 2; j++) {
-        float s = 2.0 * float(j) - 1.0;
-        // The hinge turns through depth. Resolve the far wing against the thorax.
-        for (int i = 0; i < 3; i++) {
+    if (length(cross(o, d)) <= 2.07) {
+        for (int j = 0; j < 2; j++) {
+            float s = 2.0 * float(j) - 1.0;
+            // The hinge turns through depth. Resolve the far wing against the thorax.
+            for (int i = 0; i < 3; i++) {
+                float k = float(i);
+                float hinge = 0.092 + 0.22 * k + 0.36 * sin(t + k) - 0.61 * bass;
+                float fan = -0.811 - 0.263 * k + 0.398 * beat + 0.39 * mid;
+                vec3 span = vec3(s * cos(hinge), 0.0, sin(hinge));
+                vec3 up = vec3(0.0, 1.0, 0.0);
+                vec3 axis = span * cos(fan) + up * sin(fan);
+                vec3 rib = up * cos(fan) - span * sin(fan);
+                vec3 root = segment(1.0 + 1.5 * k, t) + vec3(0.057 * s, 0.0, 0.051);
+                vec3 rad = vec3(0.76 - 0.134 * k, 0.291 - 0.048 * k, 0.164 - 0.043 * k);
+                hit = jewel(hit, o, d, root + rad.x * axis * 0.93, axis, rib, rad, 0.342 + 0.144 * k, t, 0.31);
+            }
+            // Three pairs of legs fold under the armour.
+            for (int leg = 0; leg < 3; leg++) {
+                float k = float(leg);
+                float a = 1.061 - 0.977 * k + 0.27 * cos(2.0 * t + k);
+                vec3 axis = normalize(vec3(s * cos(a), sin(a), 0.35));
+                vec3 root = segment(1.0 + 2.0 * k, t) + vec3(0.046 * s, 0.0, 0.067);
+                vec3 toe = normalize(vec3(s * 0.91, sin(a) - 0.71, 0.18 * sin(t + k)));
+                vec3 knee = root + axis * 0.78;
+                hit = jewel(hit, o, d, root + axis * 0.39, axis, normalize(cross(axis, vec3(0.0, 0.0, 1.0))), vec3(0.42, 0.056, 0.061), 0.316, t, 0.0);
+                hit = jewel(hit, o, d, knee + toe * 0.22, toe, normalize(cross(toe, vec3(0.0, 0.0, 1.0))), vec3(0.256, 0.038, 0.03), 0.13, t, 0.0);
+            }
+            vec3 head = segment(0.0, t);
+            vec3 start = head + vec3(0.091 * s, 0.0, 0.0);
+            for (int i = 0; i < 5; i++) {
+                float k = 0.2 * float(i + 1);
+                float curl = 0.35 + 0.106 * sin(3.0 * t + s);
+                vec3 tip = head + vec3(s * (0.091 + curl * k * k), 0.49 * k, -0.22 * k);
+                vec3 antenna = normalize(tip - start);
+                vec3 normal = normalize(cross(antenna, vec3(0.0, 0.0, 1.0)));
+                hit = jewel(hit, o, d, 0.5 * (start + tip), antenna, normal, vec3(0.57 * length(tip - start), 0.017, 0.019), 0.123, t, 0.0);
+                start = tip;
+            }
+            hit = bead(hit, o, d, start, vec3(0.036), 0.123, t);
+        }
+        for (int i = 0; i < 9; i++) {
             float k = float(i);
-            float hinge = 0.092 + 0.22 * k + 0.36 * sin(t + k) - 0.61 * bass;
-            float fan = -0.811 - 0.263 * k + 0.398 * beat + 0.39 * mid;
-            vec3 span = vec3(s * cos(hinge), 0.0, sin(hinge));
-            vec3 up = vec3(0.0, 1.0, 0.0);
-            vec3 axis = span * cos(fan) + up * sin(fan);
-            vec3 rib = up * cos(fan) - span * sin(fan);
-            vec3 root = vec3(0.075 * s, 0.316 - k * 0.245, 0.05);
-            vec3 rad = vec3(0.76 - 0.134 * k, 0.291 - 0.048 * k, 0.164 - 0.043 * k);
-            hit = jewel(hit, o, d, root + rad.x * axis * 0.93, axis, rib, rad, 0.342 + 0.144 * k, t, 0.31);
+            float r = 0.141 + 0.094 * sin(0.37 * k + 0.51);
+            vec3 centre = segment(k, t);
+            hit = bead(hit, o, d, centre, vec3(r, 0.146, r), 0.414 + 0.043 * sin(k + t), t);
         }
-        // Three pairs of legs fold under the armour.
-        for (int leg = 0; leg < 3; leg++) {
-            float k = float(leg);
-            float a = 1.061 - 0.977 * k + 0.27 * cos(2.0 * t + k);
-            vec3 axis = normalize(vec3(s * cos(a), sin(a), 0.35));
-            vec3 root = vec3(0.0, 0.258 - 0.266 * k, 0.26);
-            vec3 toe = normalize(vec3(s * 0.91, sin(a) - 0.71, 0.18 * sin(t + k)));
-            vec3 knee = root + axis * 0.78;
-            hit = jewel(hit, o, d, root + axis * 0.39, axis, normalize(cross(axis, vec3(0.0, 0.0, 1.0))), vec3(0.42, 0.056, 0.061), 0.316, t, 0.0);
-            hit = jewel(hit, o, d, knee + toe * 0.22, toe, normalize(cross(toe, vec3(0.0, 0.0, 1.0))), vec3(0.256, 0.038, 0.03), 0.13, t, 0.0);
-        }
-        for (int i = 0; i < 5; i++) {
-            float k = 0.2 * float(i) + 0.1;
-            vec3 antenna = normalize(vec3(s * k, 0.813, -0.38));
-            vec3 normal = normalize(cross(antenna, vec3(0.0, 0.0, 1.0)));
-            vec3 end = vec3(s * (0.09 + 0.32 * k * k), 0.53 + 0.49 * k, -0.18 - 0.22 * k);
-            hit = jewel(hit, o, d, end, antenna, normal, vec3(0.091, 0.017, 0.019), 0.123, t, 0.0);
-        }
-        hit = bead(hit, o, d, vec3(0.414 * s, 1.014, -0.397), vec3(0.036), 0.123, t);
     }
-    for (int i = 0; i < 9; i++) {
-        float k = float(i);
-        float r = 0.141 + 0.094 * sin(0.37 * k + 0.51);
-        vec3 centre = vec3(0.047 * sin(1.34 * k - 3.0 * t), 0.526 - 0.161 * k, -0.126 - 0.128 * cos(0.7 * k - t));
-        hit = bead(hit, o, d, centre, vec3(r, 0.146, r), 0.414 + 0.043 * sin(k + t), t);
-    }
-    col = hit.rgb + pigment(0.376 + 0.5) * (0.157 + 0.24 * bass) * bell(1.63 * length(p));
+    col = hit.rgb + pigment(0.876) * (0.157 + 0.24 * bass) * bell(1.63 * length(p));
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

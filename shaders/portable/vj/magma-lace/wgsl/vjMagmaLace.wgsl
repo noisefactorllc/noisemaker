@@ -66,10 +66,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var z: f32 = 0.12;
     var err: f32 = 1.0;
     var previous: f32 = z;
-    // The height field cannot rise above the crest. Clip sky rays first.
+    // Bound the crest by the sum of the terrain amplitudes and its square.
+    var ceiling: f32 = 0.49 * 1.007 + (2.37 + 0.36 * bass) * 1.015 - 0.46;
     for (var i: i32 = 0; i < 69; i++) {
         var pos: vec3f = ro + z * rd;
-        if (z > 32.0 || pos.y > 3.69) { break; }
+        if (z > 32.0 || pos.y > ceiling) { break; }
         err = pos.y - terrain(pos.xz, t);
         if (err < 0.0) { break; }
         previous = z;

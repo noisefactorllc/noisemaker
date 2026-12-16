@@ -154,6 +154,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var travel: f32 = aim - sqrt(max(0.0, entry));
     var cone: f32 = 1.0 / (lens * zoom * resolution.y);
     var closest: f32 = 1.0;
+    var gapPixels: f32 = 1.55;
+    var surfaceTravel: f32 = travel;
+    var surfaceHit: vec2f = vec2f(1.0);
     var pos: vec3f = origin;
     var hit: vec2f = vec2f(1.0);
     for (var i: i32 = 0; i < 66; i++) {
@@ -161,12 +164,23 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
+        // A grazing ray can enter the antialiasing band and leave it again.
+        // Keep the field and depth of the same sample in screen space.
+        var separation: f32 = hit.x / max(0.0005, cone * travel);
+        if (separation < gapPixels) {
+            gapPixels = separation;
+            surfaceTravel = travel;
+            surfaceHit = hit;
+        }
         if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
         travel += hit.x * 0.74;
     }
+    travel = surfaceTravel;
+    pos = origin + travel * ray;
+    hit = surfaceHit;
     var pixel: f32 = max(0.0005, cone * travel);
     var radius: f32 = length(pos);
-    var coverage: f32 = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
+    var coverage: f32 = 1.0 - smoothstep(0.34, 1.55, gapPixels);
     // The ray enters an octagonal chamber through rows of solid ribs.
     var shaft: vec2f = rot(vista-0.33*drift,0.18*sin(2.0*t));
     var sight: vec3f = normalize(vec3f(shaft,-1.07));
@@ -200,7 +214,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = mix(ash,stone,1.0-smoothstep(2.2,6.7,distanceHit));
     col += pigment(0.06)*(0.023+0.29*glow)*bell(closest*15.0)*smoothstep(0.0,0.24,entry);
     var haze: vec3f = col;
-    if (coverage > 0.0 && hit.x < 2.0 * pixel) {
+    if (coverage > 0.0) {
         // Resolve the front surface before shading the bevel.
         pos += 0.55 * hit.x * ray;
         hit = field(pos, t);

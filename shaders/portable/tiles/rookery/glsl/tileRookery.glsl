@@ -113,7 +113,11 @@ vec3 pattern(vec2 p, float t) {
     float offset = (stage - 0.5) * 0.179;
     float high = row + 0.5 + top - offset;
     float low = row - 0.5 - bottom + offset;
-    float bird = step(low, y) * step(y, high);
+    // Use a discrete owner for engraving, and integrate the wing contour
+    // across the pixel without interpolating the two local coordinate systems.
+    float inside = min(y - low, high - y);
+    float bird = step(0.0, inside);
+    float boundary = aa(-inside, max(w, 0.5 * fwidth(inside)));
     float tileY = row;
     if (y > high) { tileY += 1.0; }
     if (y < low) { tileY -= 1.0; }
@@ -167,6 +171,7 @@ vec3 pattern(vec2 p, float t) {
     col *= 1.0 - relief * 0.39 * bell(24.0 * edge) * cutout;
     col += trim * 0.31 * relief * bell(41.0 * (edge - 0.034)) * cutout;
     col = mix(col, trim, aa(vertical - 0.013, w) * cutout);
+    col = mix(col, trim, abs(boundary - bird));
     return col;
 }
 

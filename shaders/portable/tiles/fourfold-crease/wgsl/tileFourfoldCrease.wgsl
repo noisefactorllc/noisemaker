@@ -56,9 +56,10 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var f: vec2f = rot(v, -turn * PI * 0.5);
     var gap: f32 = 0.7071 * (f.x - abs(f.y));
     var seam: f32 = min(gap, 0.5 - f.x);
-    var ratio: f32 = 0.761 * sin(2.0 * t + PI * alt + 1.31) * travelAmount();
+    var unfold: f32 = t - dot(id, vec2f(1.279, 0.941)) + turn * PI * 0.5;
+    var ratio: f32 = (0.54 * sin(2.0 * t + PI * alt + 1.31) + 0.34 * cos(unfold)) * travelAmount();
     var crease: f32 = f.y - ratio * f.x;
-    var lip: f32 = 0.287 - f.x + 0.401 * f.y + 0.073 * travelAmount() * cos(t * 2.0 - 7.11 * f.y);
+    var lip: f32 = 0.287 - f.x + 0.401 * f.y + 0.102 * travelAmount() * cos(unfold - 4.31 * f.y);
     var lime: vec3f = vec3f(0.969, 0.854, 0.463);
     var orange: vec3f = vec3f(0.889, 0.269, 0.139);
     var iris: vec3f = vec3f(0.147, 0.201, 0.457);

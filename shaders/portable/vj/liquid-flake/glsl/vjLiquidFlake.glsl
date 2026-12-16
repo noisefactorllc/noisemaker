@@ -136,6 +136,13 @@ vec3 nebula(vec2 uv, float t, float tint) {
     return light;
 }
 
+// Use the same advancing melt front for clipping and the bead of liquid light.
+float meltFront(vec3 pos, vec2 q, float t) {
+    float edge = 1.39 - 1.53 * smoothstep(0.0, 1.0, bass);
+    float front = length(pos) - edge + 0.049 * sin(23.0 * q.x + 9.0 * pos.z - 3.0 * t);
+    return front + 0.034 * cos(17.0 * q.y + 4.0 * t);
+}
+
 vec2 sculpture(vec3 pos, float t) {
     vec2 q = fold(rot(pos.xy, t + 0.269 * sin(2.0 * t)), 6.0);
     float lift = 0.151 * sin(2.0 * t + 6.7 * q.x);
@@ -149,10 +156,7 @@ vec2 sculpture(vec3 pos, float t) {
     float seed = length(vec3(q.x - 0.891 - 0.118 * cos(3.0 * t) - 0.124 * bass, q.y, pos.z - lift)) - 0.113 - 0.054 * bass;
     float core = max(q.x, abs(pos.z)) - 0.161;
     float frame = min(core, min(stem,frost));
-    // Melt along the actual branches, revealing the inversion field through the gaps.
-    float edge = 1.39 - 1.53 * smoothstep(0.0, 1.0, bass);
-    float front = length(pos) - edge + 0.049 * sin(23.0 * q.x + 9.0 * pos.z - 3.0 * t);
-    front += 0.034 * cos(17.0 * q.y + 4.0 * t);
+    float front = meltFront(pos, q, t);
     return vec2(max(min(seed,frame), 0.391 * front), step(seed,frame));
 }
 
@@ -182,7 +186,9 @@ void main() {
         col += weight * pigment(tint) * bell(9.0 * d) * 0.12;
         weight *= 0.74;
     }
-    col *= 1.0 + 0.66 * bass;
+    float reveal = smoothstep(0.19, 0.97, bass);
+    float mask = bell(1.371 * length(p)) * (1.0 - reveal);
+    col *= (1.0 + 0.66 * bass) * (1.0 - (0.29 + 0.39 * treble) * mask);
     float yaw = 0.867 * sin(t);
     float pitch = 0.68 * cos(2.0 * t);
     vec3 eye = vec3(0.0, 0.0, 3.27);
@@ -197,7 +203,7 @@ void main() {
     vec2 result = vec2(1.0);
     for (int i = 0; i < 60; i++) {
         result = sculpture(eye + ray * depth, t);
-        if (depth > 4.76 || result.x < 0.59 * w) { break; }
+        if (i == 59 || depth > 4.76 || result.x < 0.59 * w) { break; }
         float stride = 0.683 * result.x;
         aura += bell(21.1 * result.x) * stride;
         depth += stride;
@@ -226,6 +232,8 @@ void main() {
         polished += col * 0.213;
         vec3 internal = pigment(0.281) * (0.21 + 0.62 * treble + flash) * (0.29 + 0.866 * grain);
         internal += pigment(0.071) * result.y * (0.173 + flash + 0.336 * rim);
+        float meniscus = bell(53.0 * meltFront(hit, q, t));
+        internal += (pigment(0.927) + vec3(0.19)) * meniscus * (0.71 + 0.73 * treble + flash);
         col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
     }
 

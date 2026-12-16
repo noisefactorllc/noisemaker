@@ -91,12 +91,12 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var glaze: vec3f = vec3f(0.95, 0.941, 0.847);
     var cobalt: vec3f = vec3f(0.031, 0.167, 0.347);
     var blue: vec3f = vec3f(0.076, 0.496, 0.617);
-    var wash: f32 = noise2(q * 8.63);
-    var enamel: vec3f = mix(cobalt, blue, 0.489 * wash + 0.42 * pulse(k + 5.07 * q.x));
+    var wash: f32 = noise2(vec2f(x, g.y) * 8.63);
+    var enamel: vec3f = mix(cobalt, blue, 0.489 * wash + 0.42 * pulse(k + 5.07 * x));
     var col: vec3f = mix(glaze, enamel, aa(edge, w));
     col = mix(col, vec3f(0.836, 0.561, 0.269), aa(dist - gauge * 0.271, w));
     col *= 1.0 - 0.63 * relief * bell(99.7 * (edge - 0.007));
-    col += glaze * relief * (0.394 * bell(137.4 * (edge + 0.012)) + 0.213 * bell(17.9 * (q.x + q.y + 0.364 * sin(k))));
+    col += glaze * relief * (0.394 * bell(137.4 * (edge + 0.012)) + 0.213 * bell(11.3 * sin(2.72 * g.x + 1.89 * g.y - t)));
     return col;
 }
 

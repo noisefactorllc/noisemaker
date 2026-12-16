@@ -151,18 +151,32 @@ void main() {
     float travel = 1.94;
     float cone = 1.0 / (2.96 * zoom * resolution.y);
     float closest = 1.0;
+    float gapPixels = 1.55;
+    float surfaceTravel = travel;
+    vec2 surfaceHit = vec2(1.0);
     vec3 pos = origin;
     vec2 hit = vec2(1.0);
     for (int i = 0; i < 66; i++) {
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
+        // A grazing ray can enter the antialiasing band and leave it again.
+        // Keep the field and depth of the same sample in screen space.
+        float separation = hit.x / max(0.0005, cone * travel);
+        if (separation < gapPixels) {
+            gapPixels = separation;
+            surfaceTravel = travel;
+            surfaceHit = hit;
+        }
         if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
         travel += hit.x * 0.74;
     }
+    travel = surfaceTravel;
+    pos = origin + travel * ray;
+    hit = surfaceHit;
     float pixel = max(0.0005, cone * travel);
     float radius = length(pos);
-    float coverage = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
+    float coverage = 1.0 - smoothstep(0.34, 1.55, gapPixels);
     col = pigment(0.07) * (0.046 + 0.29 * glow) * bell(closest * 13.0);
     col += pigment(0.22) * (0.037 + 0.045 * glow) * bell(2.2 * (length(p) - 0.74));
     // A bent azimuth and logarithmic radius carry debris through the disk.
@@ -199,7 +213,7 @@ void main() {
     float hot = max(0.0, dot(vec3(st,zRock),vec3(-0.41,-0.61,0.68)));
     col += (vec3(0.16) + pigment(0.147)) * (0.48 + 2.09 * hot) * zRock;
     vec3 haze = col;
-    if (coverage > 0.0 && hit.x < 2.0 * pixel) {
+    if (coverage > 0.0) {
         // Resolve the front surface before shading the bevel.
         pos += 0.55 * hit.x * ray;
         hit = field(pos, t);

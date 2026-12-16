@@ -132,6 +132,13 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     return light;
 }
 
+// Use the same advancing melt front for clipping and the bead of liquid light.
+fn meltFront(pos: vec3f, q: vec2f, t: f32) -> f32 {
+    var edge: f32 = 1.39 - 1.53 * smoothstep(0.0, 1.0, bass);
+    var front: f32 = length(pos) - edge + 0.049 * sin(23.0 * q.x + 9.0 * pos.z - 3.0 * t);
+    return front + 0.034 * cos(17.0 * q.y + 4.0 * t);
+}
+
 fn sculpture(pos: vec3f, t: f32) -> vec2f {
     var q: vec2f = fold(rot(pos.xy, t + 0.269 * sin(2.0 * t)), 6.0);
     var lift: f32 = 0.151 * sin(2.0 * t + 6.7 * q.x);
@@ -145,10 +152,7 @@ fn sculpture(pos: vec3f, t: f32) -> vec2f {
     var seed: f32 = length(vec3f(q.x - 0.891 - 0.118 * cos(3.0 * t) - 0.124 * bass, q.y, pos.z - lift)) - 0.113 - 0.054 * bass;
     var core: f32 = max(q.x, abs(pos.z)) - 0.161;
     var frame: f32 = min(core, min(stem,frost));
-    // Melt along the actual branches, revealing the inversion field through the gaps.
-    var edge: f32 = 1.39 - 1.53 * smoothstep(0.0, 1.0, bass);
-    var front: f32 = length(pos) - edge + 0.049 * sin(23.0 * q.x + 9.0 * pos.z - 3.0 * t);
-    front += 0.034 * cos(17.0 * q.y + 4.0 * t);
+    var front: f32 = meltFront(pos, q, t);
     return vec2f(max(min(seed,frame), 0.391 * front), step(seed,frame));
 }
 
@@ -179,7 +183,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += weight * pigment(tint) * bell(9.0 * d) * 0.12;
         weight *= 0.74;
     }
-    col *= 1.0 + 0.66 * bass;
+    var reveal: f32 = smoothstep(0.19, 0.97, bass);
+    var mask: f32 = bell(1.371 * length(p)) * (1.0 - reveal);
+    col *= (1.0 + 0.66 * bass) * (1.0 - (0.29 + 0.39 * treble) * mask);
     var yaw: f32 = 0.867 * sin(t);
     var pitch: f32 = 0.68 * cos(2.0 * t);
     var eye: vec3f = vec3f(0.0, 0.0, 3.27);
@@ -194,7 +200,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var result: vec2f = vec2f(1.0);
     for (var i: i32 = 0; i < 60; i++) {
         result = sculpture(eye + ray * depth, t);
-        if (depth > 4.76 || result.x < 0.59 * w) { break; }
+        if (i == 59 || depth > 4.76 || result.x < 0.59 * w) { break; }
         var stride: f32 = 0.683 * result.x;
         aura += bell(21.1 * result.x) * stride;
         depth += stride;
@@ -223,6 +229,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         polished += col * 0.213;
         var internal: vec3f = pigment(0.281) * (0.21 + 0.62 * treble + flash) * (0.29 + 0.866 * grain);
         internal += pigment(0.071) * result.y * (0.173 + flash + 0.336 * rim);
+        var meniscus: f32 = bell(53.0 * meltFront(hit, q, t));
+        internal += (pigment(0.927) + vec3f(0.19)) * meniscus * (0.71 + 0.73 * treble + flash);
         col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
     }
 

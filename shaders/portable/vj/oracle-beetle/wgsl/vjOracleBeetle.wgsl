@@ -76,6 +76,9 @@ fn turn(q: vec3f, yaw: f32, pitch: f32) -> vec3f {
 fn jewel(under: vec4f, origin: vec3f, ray: vec3f, centre: vec3f, axis: vec3f, across: vec3f, radii: vec3f, tint: f32, t: f32, marking: f32) -> vec4f {
     var w: vec3f = cross(axis, across);
     var p: vec3f = origin - centre;
+    var miss: vec3f = cross(p, ray);
+    var bound: f32 = max(radii.x, max(radii.y, radii.z));
+    if (dot(miss, miss) > bound * bound) { return under; }
     var ro: vec3f = vec3f(dot(p, axis), dot(p, across), dot(p, w)) / radii;
     var rd: vec3f = vec3f(dot(ray, axis), dot(ray, across), dot(ray, w)) / radii;
     var inv: f32 = 1.0 / dot(rd, rd);
@@ -122,13 +125,19 @@ fn bead(under: vec4f, o: vec3f, d: vec3f, centre: vec3f, radii: vec3f, tint: f32
 
 
 
+fn segment(k: f32, t: f32) -> vec3f {
+    return vec3f(0.047 * sin(1.34 * k - 3.0 * t), 0.526 - 0.161 * k, -0.126 - 0.128 * cos(0.7 * k - t));
+}
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var eye: vec3f = vec3f(0.0, 0.0, -3.31);
-    var ray: vec3f = normalize(vec3f(p, 2.31));
-    var col: vec3f = drift(ray, t, 0.376) * 0.58;
+    var ray: vec3f = normalize(vec3f(p, 2.06));
+    var hub: vec3f = vec3f(0.37 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.24 * cos(t));
+    var surround: f32 = smoothstep(0.37, 1.81, length(cross(eye - hub, ray)));
+    var col: vec3f = drift(ray, t, 0.376) * (0.29 + 0.37 * surround);
     for (var j: i32 = 0; j < 14; j++) {
         var z: f32 = f32(j) * 0.389 + 4.962;
         var pos: vec3f = eye + z * ray;
@@ -139,58 +148,64 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var filaments: f32 = 8.0 * a + 3.0 * f - t;
         var contrast: f32 = 1.0 - smoothstep(0.71, 2.81, fwidth(filaments));
         var wisp: f32 = mix(0.15625, crest(cos(filaments)), contrast);
-        col += pigment(0.376 + 0.213 + 0.131 * sin(z)) * (0.097 + wisp * 0.438) * bell(4.2 * f);
+        col += pigment(0.376 + 0.213 + 0.131 * sin(z)) * (0.031 + 0.17 * wisp) * (0.13 + 0.87 * surround) * bell(4.2 * f);
     }
     var swing: f32 = 0.83 * sin(t - 1.37);
     var beat: f32 = cos(2.0 * t + 0.83 * sin(t));
-    var hub: vec3f = vec3f(0.37 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.24 * cos(t));
     var o: vec3f = turn(eye - hub, swing, 0.33 * sin(2.0 * t));
     var d: vec3f = turn(ray, swing, 0.33 * sin(2.0 * t));
     var roll: f32 = 0.25 * sin(t - 0.19);
     o = vec3f(rot(o.xy, roll), o.z);
     d = vec3f(rot(d.xy, roll), d.z);
+    // Every extremity lies inside this object-space sphere.
     var hit: vec4f = vec4f(col, 99.0);
-    for (var j: i32 = 0; j < 2; j++) {
-        var s: f32 = 2.0 * f32(j) - 1.0;
-        // The hinge turns through depth. Resolve the far wing against the thorax.
-        for (var i: i32 = 0; i < 3; i++) {
+    if (length(cross(o, d)) <= 2.07) {
+        for (var j: i32 = 0; j < 2; j++) {
+            var s: f32 = 2.0 * f32(j) - 1.0;
+            // The hinge turns through depth. Resolve the far wing against the thorax.
+            for (var i: i32 = 0; i < 3; i++) {
+                var k: f32 = f32(i);
+                var hinge: f32 = 0.092 + 0.22 * k + 0.36 * sin(t + k) - 0.61 * bass;
+                var fan: f32 = -0.811 - 0.263 * k + 0.398 * beat + 0.39 * mid;
+                var span: vec3f = vec3f(s * cos(hinge), 0.0, sin(hinge));
+                var up: vec3f = vec3f(0.0, 1.0, 0.0);
+                var axis: vec3f = span * cos(fan) + up * sin(fan);
+                var rib: vec3f = up * cos(fan) - span * sin(fan);
+                var root: vec3f = segment(1.0 + 1.5 * k, t) + vec3f(0.057 * s, 0.0, 0.051);
+                var rad: vec3f = vec3f(0.76 - 0.134 * k, 0.291 - 0.048 * k, 0.164 - 0.043 * k);
+                hit = jewel(hit, o, d, root + rad.x * axis * 0.93, axis, rib, rad, 0.342 + 0.144 * k, t, 0.31);
+            }
+            // Three pairs of legs fold under the armour.
+            for (var leg: i32 = 0; leg < 3; leg++) {
+                var k: f32 = f32(leg);
+                var a: f32 = 1.061 - 0.977 * k + 0.27 * cos(2.0 * t + k);
+                var axis: vec3f = normalize(vec3f(s * cos(a), sin(a), 0.35));
+                var root: vec3f = segment(1.0 + 2.0 * k, t) + vec3f(0.046 * s, 0.0, 0.067);
+                var toe: vec3f = normalize(vec3f(s * 0.91, sin(a) - 0.71, 0.18 * sin(t + k)));
+                var knee: vec3f = root + axis * 0.78;
+                hit = jewel(hit, o, d, root + axis * 0.39, axis, normalize(cross(axis, vec3f(0.0, 0.0, 1.0))), vec3f(0.42, 0.056, 0.061), 0.316, t, 0.0);
+                hit = jewel(hit, o, d, knee + toe * 0.22, toe, normalize(cross(toe, vec3f(0.0, 0.0, 1.0))), vec3f(0.256, 0.038, 0.03), 0.13, t, 0.0);
+            }
+            var head: vec3f = segment(0.0, t);
+            var start: vec3f = head + vec3f(0.091 * s, 0.0, 0.0);
+            for (var i: i32 = 0; i < 5; i++) {
+                var k: f32 = 0.2 * f32(i + 1);
+                var curl: f32 = 0.35 + 0.106 * sin(3.0 * t + s);
+                var tip: vec3f = head + vec3f(s * (0.091 + curl * k * k), 0.49 * k, -0.22 * k);
+                var antenna: vec3f = normalize(tip - start);
+                var normal: vec3f = normalize(cross(antenna, vec3f(0.0, 0.0, 1.0)));
+                hit = jewel(hit, o, d, 0.5 * (start + tip), antenna, normal, vec3f(0.57 * length(tip - start), 0.017, 0.019), 0.123, t, 0.0);
+                start = tip;
+            }
+            hit = bead(hit, o, d, start, vec3f(0.036), 0.123, t);
+        }
+        for (var i: i32 = 0; i < 9; i++) {
             var k: f32 = f32(i);
-            var hinge: f32 = 0.092 + 0.22 * k + 0.36 * sin(t + k) - 0.61 * bass;
-            var fan: f32 = -0.811 - 0.263 * k + 0.398 * beat + 0.39 * mid;
-            var span: vec3f = vec3f(s * cos(hinge), 0.0, sin(hinge));
-            var up: vec3f = vec3f(0.0, 1.0, 0.0);
-            var axis: vec3f = span * cos(fan) + up * sin(fan);
-            var rib: vec3f = up * cos(fan) - span * sin(fan);
-            var root: vec3f = vec3f(0.075 * s, 0.316 - k * 0.245, 0.05);
-            var rad: vec3f = vec3f(0.76 - 0.134 * k, 0.291 - 0.048 * k, 0.164 - 0.043 * k);
-            hit = jewel(hit, o, d, root + rad.x * axis * 0.93, axis, rib, rad, 0.342 + 0.144 * k, t, 0.31);
+            var r: f32 = 0.141 + 0.094 * sin(0.37 * k + 0.51);
+            var centre: vec3f = segment(k, t);
+            hit = bead(hit, o, d, centre, vec3f(r, 0.146, r), 0.414 + 0.043 * sin(k + t), t);
         }
-        // Three pairs of legs fold under the armour.
-        for (var leg: i32 = 0; leg < 3; leg++) {
-            var k: f32 = f32(leg);
-            var a: f32 = 1.061 - 0.977 * k + 0.27 * cos(2.0 * t + k);
-            var axis: vec3f = normalize(vec3f(s * cos(a), sin(a), 0.35));
-            var root: vec3f = vec3f(0.0, 0.258 - 0.266 * k, 0.26);
-            var toe: vec3f = normalize(vec3f(s * 0.91, sin(a) - 0.71, 0.18 * sin(t + k)));
-            var knee: vec3f = root + axis * 0.78;
-            hit = jewel(hit, o, d, root + axis * 0.39, axis, normalize(cross(axis, vec3f(0.0, 0.0, 1.0))), vec3f(0.42, 0.056, 0.061), 0.316, t, 0.0);
-            hit = jewel(hit, o, d, knee + toe * 0.22, toe, normalize(cross(toe, vec3f(0.0, 0.0, 1.0))), vec3f(0.256, 0.038, 0.03), 0.13, t, 0.0);
-        }
-        for (var i: i32 = 0; i < 5; i++) {
-            var k: f32 = 0.2 * f32(i) + 0.1;
-            var antenna: vec3f = normalize(vec3f(s * k, 0.813, -0.38));
-            var normal: vec3f = normalize(cross(antenna, vec3f(0.0, 0.0, 1.0)));
-            var end: vec3f = vec3f(s * (0.09 + 0.32 * k * k), 0.53 + 0.49 * k, -0.18 - 0.22 * k);
-            hit = jewel(hit, o, d, end, antenna, normal, vec3f(0.091, 0.017, 0.019), 0.123, t, 0.0);
-        }
-        hit = bead(hit, o, d, vec3f(0.414 * s, 1.014, -0.397), vec3f(0.036), 0.123, t);
     }
-    for (var i: i32 = 0; i < 9; i++) {
-        var k: f32 = f32(i);
-        var r: f32 = 0.141 + 0.094 * sin(0.37 * k + 0.51);
-        var centre: vec3f = vec3f(0.047 * sin(1.34 * k - 3.0 * t), 0.526 - 0.161 * k, -0.126 - 0.128 * cos(0.7 * k - t));
-        hit = bead(hit, o, d, centre, vec3f(r, 0.146, r), 0.414 + 0.043 * sin(k + t), t);
-    }
-    col = hit.rgb + pigment(0.376 + 0.5) * (0.157 + 0.24 * bass) * bell(1.63 * length(p));
+    col = hit.rgb + pigment(0.876) * (0.157 + 0.24 * bass) * bell(1.63 * length(p));
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

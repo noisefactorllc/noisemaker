@@ -108,7 +108,11 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var offset: f32 = (stage - 0.5) * 0.179;
     var high: f32 = row + 0.5 + top - offset;
     var low: f32 = row - 0.5 - bottom + offset;
-    var bird: f32 = step(low, y) * step(y, high);
+    // Use a discrete owner for engraving, and integrate the wing contour
+    // across the pixel without interpolating the two local coordinate systems.
+    var inside: f32 = min(y - low, high - y);
+    var bird: f32 = step(0.0, inside);
+    var boundary: f32 = aa(-inside, max(w, 0.5 * fwidth(inside)));
     var tileY: f32 = row;
     if (y > high) { tileY += 1.0; }
     if (y < low) { tileY -= 1.0; }
@@ -162,6 +166,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     col *= 1.0 - relief * 0.39 * bell(24.0 * edge) * cutout;
     col += trim * 0.31 * relief * bell(41.0 * (edge - 0.034)) * cutout;
     col = mix(col, trim, aa(vertical - 0.013, w) * cutout);
+    col = mix(col, trim, abs(boundary - bird));
     return col;
 }
 

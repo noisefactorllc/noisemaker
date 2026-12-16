@@ -174,11 +174,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var back: vec2f = 1.19 * forward + vec2f(0.26 * sin(tilt) / denom,0.0);
     var star: vec2f = fold(rot(forward,spin),5.0);
     var rear: vec2f = fold(rot(back,spin),5.0);
-    var hole: f32 = star.x + 1.79 * star.y - 0.53 - 0.22 * cos(3.0 * t) - 0.14 * bass;
+    var hole: f32 = star.x + 1.79 * star.y - 0.59 - 0.163 * cos(3.0 * t) - 0.14 * bass;
     col *= smoothstep(0.0, 0.098, hole);
     col += enamel(hole, 0.037, 0.47, 8.0 * star.x + t);
 
-    var inner: f32 = length(p) - 0.22 + 0.079 * cos(3.0 * t);
+    var inner: f32 = length(p) - 0.202 - 0.034 * cos(3.0 * t);
     col += pigment(0.48) * bell(hole * 8.0) * 0.48;
     col += (1.0 - smoothstep(-0.06, 0.01, hole)) * neon(inner, 0.008, 0.28);
 

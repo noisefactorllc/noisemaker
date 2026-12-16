@@ -107,7 +107,8 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
     return normalize(u * p.x + cross(u, w) * p.y + lens * w);
 }
 
-fn tileField(point: vec3f, t: f32) -> f32 {
+// Cell boundaries limit the ray step but have no material or shadow.
+fn tileSample(point: vec3f, t: f32) -> vec2f {
     var r: f32 = length(point.xz);
     var row: f32 = floor(point.y * 4.0 + 0.5);
     var y: f32 = point.y - row * 0.25;
@@ -117,7 +118,12 @@ fn tileField(point: vec3f, t: f32) -> f32 {
     var stepBound: f32 = max(0.046, 0.125 - abs(y));
     var stepD: f32 = max(bore, min(stepBound, tread));
     var sconce: f32 = length(vec2f(r - 1.72, 0.75 * cell(point.y / 0.75))) - 0.051;
-    return min(stepD, sconce);
+    var surface: f32 = min(tread, sconce);
+    return vec2f(surface, min(stepD, sconce));
+}
+
+fn tileField(point: vec3f, t: f32) -> f32 {
+    return tileSample(point, t).x;
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
@@ -136,13 +142,14 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var volume: f32 = 0.0;
     var distanceToTile: f32 = 1.0;
     for (var i: i32 = 0; i < 72; i++) {
-        distanceToTile = tileField(ro + rd * travel, t);
+        var samplePair: vec2f = tileSample(ro + rd * travel, t);
+        distanceToTile = samplePair.x;
         epsilon = max(0.00074, 0.467 * px() * travel / 1.18);
         closest = min(closest, distanceToTile / epsilon);
-        if (distanceToTile <= epsilon || travel > 8.0) { break; }
+        if (i == 71 || distanceToTile <= epsilon || travel > 8.0) { break; }
         var d: f32 = distanceToTile * 11.0;
-        volume += d * bell(d) / (1.0 + 0.15 * travel * travel);
-        travel += distanceToTile * 0.95;
+        volume += (samplePair.y * 11.0) * bell(d) / (1.0 + 0.15 * travel * travel);
+        travel += samplePair.y * 0.95;
     }
     var col: vec3f = sky;
     if (distanceToTile < 1.43 * epsilon && travel < 8.0) {
@@ -156,8 +163,10 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var rim: f32 = 1.0 - min(facing, 1.0);
         var footprint: f32 = travel * px() / 1.18;
         var detail: f32 = 1.0 - smoothstep(0.012, 0.051, footprint);
-        var contact: f32 = clamp(0.62 * tileField(pos + 0.062 * n, t) / 0.062
-            + 0.38 * tileField(pos + 0.179 * n, t) / 0.179, 0.0, 1.0);
+        // Compensate for conservative field scaling on unobstructed faces.
+        var slope: f32 = clamp(length(g) / (4.0 * e.x), 0.46, 1.0);
+        var contact: f32 = clamp((0.62 * tileField(pos + 0.062 * n, t) / 0.062
+            + 0.38 * tileField(pos + 0.179 * n, t) / 0.179) / slope, 0.0, 1.0);
         var vis: f32 = min(tileField(pos + 0.048 * n + 0.154 * sun, t) * 8.0,
             tileField(pos + 0.074 * n + 0.41 * sun, t) * 4.8);
         // Sample the short occluders nearest a seam before the distant key.
@@ -196,16 +205,30 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         gloss = 1.03 - 0.51 * gold;
         var bead: f32 = bell(92.0 * (radius - 0.981 + 0.391 * shape));
         lit += vec3f(1.0, 0.52, 0.166) * (0.19 + 1.71 * glint) * (bead + 0.72 * smoothstep(1.65, 1.73, radius));
-        var shade: f32 = mix(0.49, 0.032 + 1.23 * key + 0.27 * fill, relief);
+        // Align the engraved fan with the rotating tread, including the riser.
+        var arc: f32 = angleOf(pos.xz) + t + floor(4.0 * pos.y + 0.5) * TAU / 12.0;
+        var socket: f32 = length(vec2f(cell(arc * 12.0 / TAU), 5.7 * (radius - 1.146)));
+        var enamel: f32 = aa(socket - 0.136, 2.1 * footprint);
+        var studs: f32 = bell(41.0 * (socket - 0.154));
+        var engraving: f32 = stripe(arc * 12.0 / TAU + 0.13 * sin(31.4 * radius), 0.069);
+        base = mix(base, vec3f(0.084, 0.19, 0.31), enamel);
+        base += vec3f(0.49, 0.18, 0.047) * gold * detail * engraving;
+        lit += vec3f(0.61, 0.73, 0.41) * (studs + 0.71 * enamel) * detail * (0.21 + glint);
+        var shade: f32 = mix(0.49, 0.043 + 1.41 * key + 0.29 * fill, relief);
         var shine: f32 = relief * gloss * (1.58 * highlight * highlight + (0.34 + 1.23 * rim) * reflection);
         var surface: vec3f = base * shade + (vec3f(0.53) + 0.62 * base) * shine;
         surface += (vec3f(0.41) + lacquer(tone + 0.143)) * frameLight * (0.31 + 0.68 * openRay) * relief * gloss * detail;
         surface += lacquer(tone + 0.22) * gloss * relief * rim * rim * (0.39 + 0.74 * fill);
-        surface *= 1.0 - relief * 0.87 * (1.0 - contact);
+        // A cool bounce on the reverse faces separates overlapping layers.
+        var back: f32 = max(0.0, dot(n, -sun));
+        surface += relief * (0.026 + 0.26 * back) * lacquer(tone - 0.37) * (base + vec3f(0.17));
+        surface *= 1.0 - relief * 0.83 * (1.0 - contact);
         surface += lit * (0.61 + 0.58 * relief);
-        var edgeFade: f32 = smoothstep(0.0, 1.0, 1.0 + 1.54 * facing - distanceToTile / epsilon);
-        var veil: f32 = exp(-0.77 * 0.113 * travel);
-        col = mix(sky, surface, edgeFade * veil * (1.0 - smoothstep(0.71 * 8.0, 8.0, travel)));
+        var grazing: f32 = 1.0 - smoothstep(0.0, 0.17, facing);
+        var edgeFade: f32 = 1.0 - smoothstep(1.0 - 0.48 * grazing, 1.43, distanceToTile / epsilon);
+        var veil: f32 = exp(-0.46 * 0.113 * travel);
+        var haze: vec3f = mix(sky * 0.28, sky, smoothstep(0.42, 0.86, 1.0 - veil));
+        col = mix(sky, mix(haze, surface, veil), edgeFade * (1.0 - smoothstep(0.77 * 8.0, 8.0, travel)));
     }
     col += lacquer(tone + 0.09) * 0.053 * (0.041 * volume + 0.11 * bell(closest));
 

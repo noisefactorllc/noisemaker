@@ -69,10 +69,11 @@ void main() {
     float z = 0.12;
     float err = 1.0;
     float previous = z;
-    // The height field cannot rise above the crest. Clip sky rays first.
+    // Bound the crest by the sum of the terrain amplitudes and its square.
+    float ceiling = 0.49 * 1.007 + (2.37 + 0.36 * bass) * 1.015 - 0.46;
     for (int i = 0; i < 69; i++) {
         vec3 pos = ro + z * rd;
-        if (z > 32.0 || pos.y > 3.69) { break; }
+        if (z > 32.0 || pos.y > ceiling) { break; }
         err = pos.y - terrain(pos.xz, t);
         if (err < 0.0) { break; }
         previous = z;

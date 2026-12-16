@@ -175,6 +175,9 @@ void main() {
     float travel = aim - sqrt(max(0.0, entry));
     float cone = 1.0 / (lens * zoom * resolution.y);
     float closest = 1.0;
+    float gapPixels = 1.55;
+    float surfaceTravel = travel;
+    vec2 surfaceHit = vec2(1.0);
     vec3 pos = origin;
     vec2 hit = vec2(1.0);
     for (int i = 0; i < 66; i++) {
@@ -182,12 +185,23 @@ void main() {
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
+        // A grazing ray can enter the antialiasing band and leave it again.
+        // Keep the field and depth of the same sample in screen space.
+        float separation = hit.x / max(0.0005, cone * travel);
+        if (separation < gapPixels) {
+            gapPixels = separation;
+            surfaceTravel = travel;
+            surfaceHit = hit;
+        }
         if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
         travel += hit.x * 0.74;
     }
+    travel = surfaceTravel;
+    pos = origin + travel * ray;
+    hit = surfaceHit;
     float pixel = max(0.0005, cone * travel);
     float radius = length(pos);
-    float coverage = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
+    float coverage = 1.0 - smoothstep(0.34, 1.55, gapPixels);
     // Wavering light through the membrane pools behind the openings.
     vec2 deep = p + 0.74 * drift;
     float beam = deep.x + 0.47 * deep.y + 0.28 * cos(2.0 * deep.y + 2.0 * t);
@@ -206,7 +220,7 @@ void main() {
     seaGlow += pigment(0.18) * 0.48 * bell(2.1 * cavity.y);
     col = fissures(seaGlow, vista * vec2(1.12, 1.21), -t, 0.089) + 0.54 * col;
     vec3 haze = col;
-    if (coverage > 0.0 && hit.x < 2.0 * pixel) {
+    if (coverage > 0.0) {
         // Resolve the front surface before shading the bevel.
         pos += 0.55 * hit.x * ray;
         hit = field(pos, t);

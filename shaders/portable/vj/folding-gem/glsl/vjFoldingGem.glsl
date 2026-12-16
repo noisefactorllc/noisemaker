@@ -160,6 +160,9 @@ void main() {
     float travel = aim - sqrt(max(0.0, entry));
     float cone = 1.0 / (lens * zoom * resolution.y);
     float closest = 1.0;
+    float gapPixels = 1.55;
+    float surfaceTravel = travel;
+    vec2 surfaceHit = vec2(1.0);
     vec3 pos = origin;
     vec2 hit = vec2(1.0);
     for (int i = 0; i < 66; i++) {
@@ -167,12 +170,23 @@ void main() {
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
+        // A grazing ray can enter the antialiasing band and leave it again.
+        // Keep the field and depth of the same sample in screen space.
+        float separation = hit.x / max(0.0005, cone * travel);
+        if (separation < gapPixels) {
+            gapPixels = separation;
+            surfaceTravel = travel;
+            surfaceHit = hit;
+        }
         if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
         travel += hit.x * 0.74;
     }
+    travel = surfaceTravel;
+    pos = origin + travel * ray;
+    hit = surfaceHit;
     float pixel = max(0.0005, cone * travel);
     float radius = length(pos);
-    float coverage = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
+    float coverage = 1.0 - smoothstep(0.34, 1.55, gapPixels);
     // Refractions in a second layer of turning facets.
     vec2 wall = abs(rot(p + 0.62 * drift, -0.29 * sin(3.0 * t) + 0.49));
     vec2 facet = abs(wall - vec2(1.0 + 0.18 * sin(2.0 * t), 0.48));
@@ -190,7 +204,7 @@ void main() {
     col = fissures(col, vista, t, 0.49);
     col = tessellate(col, glacier + vec2(0.0, 0.267), t, 0.43, 0.76);
     vec3 haze = col;
-    if (coverage > 0.0 && hit.x < 2.0 * pixel) {
+    if (coverage > 0.0) {
         // Resolve the front surface before shading the bevel.
         pos += 0.55 * hit.x * ray;
         hit = field(pos, t);

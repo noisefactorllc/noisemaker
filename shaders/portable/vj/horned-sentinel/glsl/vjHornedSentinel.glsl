@@ -111,7 +111,12 @@ vec2 sculpture(vec3 pos, float t) {
     float horn = length(vec2(arc, q.z + 0.142 * axis.x)) - radius;
     horn = max(horn, max(-axis.x - 0.361, axis.y - 0.122 - 0.083 * beat));
     vec3 plate = q - vec3(0.638, -1.037 + 0.051 * beat, -0.196);
-    float mantle = (length(plate * vec3(1.12, 1.94, 1.53)) - 0.853) * 0.51;
+    float mantle = (length(plate * vec3(1.023, 1.86, 1.53)) - 0.853) * 0.51;
+    // The inset neck continues behind the lower edge of the mask.
+    vec3 joint = q - vec3(0.0, -0.71, -0.114);
+    float band = cos(39.0 * joint.y + 0.55 * beat);
+    float collar = length(joint.xz) - 0.391 + 0.102 * joint.y + 0.013 * band;
+    mantle = min(mantle, 0.83 * max(collar, abs(joint.y) - 0.321));
     float distanceToSkin = min(shell, mantle);
     float part = 2.0 * step(mantle, shell);
     if (horn < distanceToSkin) { part = 1.0; distanceToSkin = horn; }

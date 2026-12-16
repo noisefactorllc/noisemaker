@@ -177,11 +177,11 @@ void main() {
     vec2 back = 1.19 * forward + vec2(0.26 * sin(tilt) / denom,0.0);
     vec2 star = fold(rot(forward,spin),5.0);
     vec2 rear = fold(rot(back,spin),5.0);
-    float hole = star.x + 1.79 * star.y - 0.53 - 0.22 * cos(3.0 * t) - 0.14 * bass;
+    float hole = star.x + 1.79 * star.y - 0.59 - 0.163 * cos(3.0 * t) - 0.14 * bass;
     col *= smoothstep(0.0, 0.098, hole);
     col += enamel(hole, 0.037, 0.47, 8.0 * star.x + t);
 
-    float inner = length(p) - 0.22 + 0.079 * cos(3.0 * t);
+    float inner = length(p) - 0.202 - 0.034 * cos(3.0 * t);
     col += pigment(0.48) * bell(hole * 8.0) * 0.48;
     col += (1.0 - smoothstep(-0.06, 0.01, hole)) * neon(inner, 0.008, 0.28);
 

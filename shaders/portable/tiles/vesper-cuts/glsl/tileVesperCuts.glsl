@@ -62,18 +62,19 @@ vec3 pattern(vec2 p, float t) {
     float hyperZ = sqrt(1.0 + hyperX * hyperX + hyperY * hyperY);
     float normalArc = asinh(cosh(bend) * hyperX - sinh(bend) * hyperZ);
     float alongArc = asinh(hyperY / cosh(normalArc));
-    vec2 plane = vec2(5.74 * normalArc, 3.28 * alongArc);
+    vec2 plane = vec2(2.71 * normalArc, 2.67 * alongArc);
     float x = abs(cell(plane.x));
     float b = 0.5 - x;
     float wing = floor(plane.x * 2.0) * 0.5 + 0.25;
-    float spread = 1.527 + 0.079 * travelAmount() * cos(2.0 * t);
+    float spread = 0.789 + 0.069 * travelAmount() * cos(2.0 * t);
     float stage = vesperBand(wing, spread);
     float birdStage = vesperBand(floor(plane.x + 0.5), spread);
     float batStage = vesperBand(floor(plane.x) + 0.5, spread);
     float feathers = 1.0 - birdStage;
     float membrane = batStage;
-    float w = px() * (1.69 + 0.79 * bell(normalArc));
-    float lift = travelAmount() * (0.139 * sin(2.0 * t + plane.x * 0.81 - TAU * x) + 0.24 * cos(t + 0.32 * plane.x));
+    float w = 0.54 * max(fwidth(plane.x), fwidth(plane.y));
+    float stroke = 0.077 * sin(2.0 * t + 1.41 * plane.x);
+    float lift = travelAmount() * (stroke * sin(TAU * x) + 0.151 * cos(t + 0.57 * plane.x));
     float y = plane.y - lift;
     float head = 0.175 * bell(15.0 * x) + 0.126 * max(0.0, 1.0 - x * 23.0);
     float sweep = 0.251 * smoothstep(0.071, 0.39, x) - 0.181 * smoothstep(0.39, 0.5, x);
@@ -141,8 +142,10 @@ vec3 pattern(vec2 p, float t) {
     float fang = max(b - 0.028, abs(nocturne - 0.229) - 0.021 + 0.41 * b);
     bat = mix(bat, coral, aa(fang + 0.059 * (1.0 - membrane), w));
     bat += gold * relief * membrane * 0.41 * bell((edge + 0.034) * 64.0);
-    vec3 col = mix(bat, bird, aa(-edge, w));
-    return mix(col, ink, aa(abs(edge) - 0.007, w));
+    // The same contour encloses both flocks, even at the steep wing tips.
+    float localWidth = max(w, 0.5 * fwidth(edge));
+    vec3 col = mix(bat, bird, aa(-edge, localWidth));
+    return mix(col, ink, aa(abs(edge) - 0.007, localWidth) * min(1.0, 0.014 / localWidth));
 }
 
 void main() {

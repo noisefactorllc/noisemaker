@@ -82,22 +82,26 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var halo: f32 = length(rd - sun);
     var col: vec3f = drift(rd, t, 0.61) * 0.41;
     // Trace the folds of a luminous curtain through the sky above the valley.
-    for (var j: i32 = 0; j < 24; j++) {
-        var k: f32 = 1.38 + 0.4 * f32(j);
-        var pos: vec3f = ro + rd * k;
-        var path: f32 = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * mid);
-        var height: f32 = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t);
-        var streak: f32 = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t);
-        var veil: f32 = bell(2.27 * path) * smoothstep(-0.24, 0.113, height) * exp(-max(height, 0.0) * 0.67);
-        col += (pigment(0.071 + height * 0.113) + vec3f(0.047)) * veil * (0.51 + streak * (0.531 + treble));
+    if (ro.y + 10.58 * rd.y > 1.46) {
+        for (var j: i32 = 0; j < 24; j++) {
+            var k: f32 = 1.38 + 0.4 * f32(j);
+            var pos: vec3f = ro + rd * k;
+            if (pos.y <= 1.46) { continue; }
+            var path: f32 = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * mid);
+            var height: f32 = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t);
+            var streak: f32 = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t);
+            var veil: f32 = bell(2.27 * path) * smoothstep(-0.24, 0.113, height) * exp(-max(height, 0.0) * 0.67);
+            col += (pigment(0.071 + height * 0.113) + vec3f(0.047)) * veil * (0.51 + streak * (0.531 + treble));
+        }
     }
     var z: f32 = 0.12;
     var err: f32 = 1.0;
     var previous: f32 = z;
-    // The height field cannot rise above the crest. Clip sky rays first.
+    // Bound the crest by the sum of the terrain amplitudes and its square.
+    var ceiling: f32 = 0.11 * 1.007 + (2.84 + 0.48 * bass) * 1.015 - 0.17;
     for (var i: i32 = 0; i < 69; i++) {
         var pos: vec3f = ro + z * rd;
-        if (z > 32.0 || pos.y > 3.69) { break; }
+        if (z > 32.0 || pos.y > ceiling) { break; }
         err = pos.y - terrain(pos.xz, t);
         if (err < 0.0) { break; }
         previous = z;

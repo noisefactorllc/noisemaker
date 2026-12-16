@@ -112,7 +112,8 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
     return normalize(u * p.x + cross(u, w) * p.y + lens * w);
 }
 
-float tileField(vec3 point, float t) {
+// Cell boundaries limit the ray step but have no material or shadow.
+vec2 tileSample(vec3 point, float t) {
     float r = length(point.xz);
     float row = floor(point.y * 4.0 + 0.5);
     float y = point.y - row * 0.25;
@@ -122,7 +123,12 @@ float tileField(vec3 point, float t) {
     float stepBound = max(0.046, 0.125 - abs(y));
     float stepD = max(bore, min(stepBound, tread));
     float sconce = length(vec2(r - 1.72, 0.75 * cell(point.y / 0.75))) - 0.051;
-    return min(stepD, sconce);
+    float surface = min(tread, sconce);
+    return vec2(surface, min(stepD, sconce));
+}
+
+float tileField(vec3 point, float t) {
+    return tileSample(point, t).x;
 }
 
 vec3 pattern(vec2 p, float t) {
@@ -141,13 +147,14 @@ vec3 pattern(vec2 p, float t) {
     float volume = 0.0;
     float distanceToTile = 1.0;
     for (int i = 0; i < 72; i++) {
-        distanceToTile = tileField(ro + rd * travel, t);
+        vec2 samplePair = tileSample(ro + rd * travel, t);
+        distanceToTile = samplePair.x;
         epsilon = max(0.00074, 0.467 * px() * travel / 1.18);
         closest = min(closest, distanceToTile / epsilon);
-        if (distanceToTile <= epsilon || travel > 8.0) { break; }
+        if (i == 71 || distanceToTile <= epsilon || travel > 8.0) { break; }
         float d = distanceToTile * 11.0;
-        volume += d * bell(d) / (1.0 + 0.15 * travel * travel);
-        travel += distanceToTile * 0.95;
+        volume += (samplePair.y * 11.0) * bell(d) / (1.0 + 0.15 * travel * travel);
+        travel += samplePair.y * 0.95;
     }
     vec3 col = sky;
     if (distanceToTile < 1.43 * epsilon && travel < 8.0) {
@@ -161,8 +168,10 @@ vec3 pattern(vec2 p, float t) {
         float rim = 1.0 - min(facing, 1.0);
         float footprint = travel * px() / 1.18;
         float detail = 1.0 - smoothstep(0.012, 0.051, footprint);
-        float contact = clamp(0.62 * tileField(pos + 0.062 * n, t) / 0.062
-            + 0.38 * tileField(pos + 0.179 * n, t) / 0.179, 0.0, 1.0);
+        // Compensate for conservative field scaling on unobstructed faces.
+        float slope = clamp(length(g) / (4.0 * e.x), 0.46, 1.0);
+        float contact = clamp((0.62 * tileField(pos + 0.062 * n, t) / 0.062
+            + 0.38 * tileField(pos + 0.179 * n, t) / 0.179) / slope, 0.0, 1.0);
         float vis = min(tileField(pos + 0.048 * n + 0.154 * sun, t) * 8.0,
             tileField(pos + 0.074 * n + 0.41 * sun, t) * 4.8);
         // Sample the short occluders nearest a seam before the distant key.
@@ -201,16 +210,30 @@ vec3 pattern(vec2 p, float t) {
         gloss = 1.03 - 0.51 * gold;
         float bead = bell(92.0 * (radius - 0.981 + 0.391 * shape));
         lit += vec3(1.0, 0.52, 0.166) * (0.19 + 1.71 * glint) * (bead + 0.72 * smoothstep(1.65, 1.73, radius));
-        float shade = mix(0.49, 0.032 + 1.23 * key + 0.27 * fill, relief);
+        // Align the engraved fan with the rotating tread, including the riser.
+        float arc = angleOf(pos.xz) + t + floor(4.0 * pos.y + 0.5) * TAU / 12.0;
+        float socket = length(vec2(cell(arc * 12.0 / TAU), 5.7 * (radius - 1.146)));
+        float enamel = aa(socket - 0.136, 2.1 * footprint);
+        float studs = bell(41.0 * (socket - 0.154));
+        float engraving = stripe(arc * 12.0 / TAU + 0.13 * sin(31.4 * radius), 0.069);
+        base = mix(base, vec3(0.084, 0.19, 0.31), enamel);
+        base += vec3(0.49, 0.18, 0.047) * gold * detail * engraving;
+        lit += vec3(0.61, 0.73, 0.41) * (studs + 0.71 * enamel) * detail * (0.21 + glint);
+        float shade = mix(0.49, 0.043 + 1.41 * key + 0.29 * fill, relief);
         float shine = relief * gloss * (1.58 * highlight * highlight + (0.34 + 1.23 * rim) * reflection);
         vec3 surface = base * shade + (vec3(0.53) + 0.62 * base) * shine;
         surface += (vec3(0.41) + lacquer(tone + 0.143)) * frameLight * (0.31 + 0.68 * openRay) * relief * gloss * detail;
         surface += lacquer(tone + 0.22) * gloss * relief * rim * rim * (0.39 + 0.74 * fill);
-        surface *= 1.0 - relief * 0.87 * (1.0 - contact);
+        // A cool bounce on the reverse faces separates overlapping layers.
+        float back = max(0.0, dot(n, -sun));
+        surface += relief * (0.026 + 0.26 * back) * lacquer(tone - 0.37) * (base + vec3(0.17));
+        surface *= 1.0 - relief * 0.83 * (1.0 - contact);
         surface += lit * (0.61 + 0.58 * relief);
-        float edgeFade = smoothstep(0.0, 1.0, 1.0 + 1.54 * facing - distanceToTile / epsilon);
-        float veil = exp(-0.77 * 0.113 * travel);
-        col = mix(sky, surface, edgeFade * veil * (1.0 - smoothstep(0.71 * 8.0, 8.0, travel)));
+        float grazing = 1.0 - smoothstep(0.0, 0.17, facing);
+        float edgeFade = 1.0 - smoothstep(1.0 - 0.48 * grazing, 1.43, distanceToTile / epsilon);
+        float veil = exp(-0.46 * 0.113 * travel);
+        vec3 haze = mix(sky * 0.28, sky, smoothstep(0.42, 0.86, 1.0 - veil));
+        col = mix(sky, mix(haze, surface, veil), edgeFade * (1.0 - smoothstep(0.77 * 8.0, 8.0, travel)));
     }
     col += lacquer(tone + 0.09) * 0.053 * (0.041 * volume + 0.11 * bell(closest));
 

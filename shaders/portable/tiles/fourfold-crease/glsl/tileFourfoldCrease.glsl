@@ -61,9 +61,10 @@ vec3 pattern(vec2 p, float t) {
     vec2 f = rot(v, -turn * PI * 0.5);
     float gap = 0.7071 * (f.x - abs(f.y));
     float seam = min(gap, 0.5 - f.x);
-    float ratio = 0.761 * sin(2.0 * t + PI * alt + 1.31) * travelAmount();
+    float unfold = t - dot(id, vec2(1.279, 0.941)) + turn * PI * 0.5;
+    float ratio = (0.54 * sin(2.0 * t + PI * alt + 1.31) + 0.34 * cos(unfold)) * travelAmount();
     float crease = f.y - ratio * f.x;
-    float lip = 0.287 - f.x + 0.401 * f.y + 0.073 * travelAmount() * cos(t * 2.0 - 7.11 * f.y);
+    float lip = 0.287 - f.x + 0.401 * f.y + 0.102 * travelAmount() * cos(unfold - 4.31 * f.y);
     vec3 lime = vec3(0.969, 0.854, 0.463);
     vec3 orange = vec3(0.889, 0.269, 0.139);
     vec3 iris = vec3(0.147, 0.201, 0.457);

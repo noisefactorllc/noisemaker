@@ -74,8 +74,10 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var shadowA: f32 = relief * 0.871 * bell(29.0 * (abs(dx) - radius)) * aa(abs(dx) - radius - 0.078, 0.017);
     var shadowB: f32 = relief * 0.871 * bell(29.0 * (abs(dy) - radius)) * aa(abs(dy) - radius - 0.078, 0.017);
     var back: vec3f = mix(dark, vec3f(0.478, 0.151, 0.073), pulse(TAU * x) * pulse(TAU * y));
-    var above: vec3f = mix(mix(back, first, a) * (1.0 - shadowB), second, b);
-    var below: vec3f = mix(mix(back, second, b) * (1.0 - shadowA), first, a);
+    // Both cords shade the ground. Only their mutual shadow changes order.
+    var ground: vec3f = back * (1.0 - shadowA) * (1.0 - shadowB);
+    var above: vec3f = mix(mix(ground, first * (1.0 - shadowB), a), second, b);
+    var below: vec3f = mix(mix(ground, second * (1.0 - shadowA), b), first, a);
     return mix(above, below, over);
 }
 

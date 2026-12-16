@@ -162,76 +162,23 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = mix(col, sea, smoothstep(-0.004, 0.005, h));
     col += neon(h, 0.003, 0.1) * 0.48;
 
-    // Floating pads turn on the wake. Pale petals open toward the passing light.
-    for (var leaf: i32 = 0; leaf < 2; leaf++) {
-        var bank: f32 = f32(leaf);
-        var depth: f32 = 1.0 / max(0.34,h + 0.11);
-        var pond: vec2f = vec2f(p.x * depth * 0.944 + 0.31 * sin(t + bank), (h - 0.381 - 0.283 * bank) * (5.81 - 2.1 * bank));
-        var id: f32 = floor(pond.x + 0.5);
-        var key: f32 = sin(id * 3.77 + 1.91 * bank + 2.731);
-        var centre: vec2f = vec2f(cell(pond.x), pond.y + 0.19 * key + 0.073 * cos(3.0 * t + id));
-        var roll: f32 = 2.91 * key + 0.29 * sin(t + id);
-        var rippleZ: f32 = 0.27 * cos(2.0 * t + key);
-        var pad: vec2f = rot(centre + vec2f(0.0,0.313 * centre.x * centre.x + rippleZ * centre.x),roll);
-        var disc: f32 = length(pad) - 0.34 - 0.061 * key - 0.014 * cos(5.0 * atan2(pad.y,pad.x + 0.00001));
-        var slit: f32 = abs(pad.x) - 0.24 * pad.y;
-        var edge: f32 = max(disc, -slit);
-        var weight: f32 = smoothstep(0.136, 0.713, abs(id * 0.47 + 0.13 * bank));
-        var spine: f32 = bell(9.31 * cell((19.0 / TAU) * atan2(pad.y, pad.x + 0.00001) + 0.17 * surface));
-        var lotus: vec3f = coldSky * (0.071 + 0.33 * surface + 0.21 * spine);
-        lotus += sunlit * (0.31 + mask) * bell(57.0 * edge);
-        var padZ: f32 = sqrt(max(0.0,1.0 - dot(pad,pad) * 6.6));
-        var gloss: f32 = bell(13.0 * (0.73 * pad.x - pad.y + 0.38 * padZ + rippleZ));
-        lotus *= 0.27 + 0.87 * padZ;
-        lotus += sunlit * (0.23 + mask) * gloss;
-        col *= 1.0 - weight * 0.56 * bell(18.0 * (disc - 0.036));
-        col = mix(col,lotus,weight * (1.0 - smoothstep(-0.017,0.011,edge)));
-        var petals: vec2f = vec2f(centre.x,-centre.y * 0.37);
-        var cover: f32 = smoothstep(-0.46,0.31,key) * weight;
-        if (cover > 0.0 && dot(petals,petals) < 0.09) {
-            var nearest: f32 = -1.0;
-            var bloom: vec3f = vec3f(0.0);
-            var contour: f32 = 1.0;
-            for (var petal: i32 = 0; petal < 7; petal++) {
-                var bearing: f32 = TAU * f32(petal) / 7.0 + roll;
-                var spread: f32 = 0.13 + 0.051 * sin(t + key) + 0.034 * mask;
-                var axis: vec2f = vec2f(spread * cos(bearing),0.119 + 0.058 * sin(bearing));
-                var direction: vec2f = normalize(axis);
-                var uv: vec2f = vec2f(dot(petals,vec2f(-direction.y,direction.x)) / 0.041,2.0 * dot(petals,axis) / dot(axis,axis) - 1.0);
-                var thick: f32 = sqrt(max(0.0,1.0 - dot(uv,uv)));
-                var distanceHere: f32 = 0.076 * thick - 0.119 * sin(bearing) * (1.0 + uv.y);
-                var edgeHere: f32 = length(uv) - 1.0;
-                contour = min(contour,edgeHere);
-                if (edgeHere < 0.08 && distanceHere > nearest) {
-                    nearest = distanceHere;
-                    bloom = mix(pigment(0.781),sunlit,0.52 + 0.4 * uv.y) * (0.18 + thick * 0.84 + 0.23 * sin(bearing)) * (0.81 + mask);
-                    bloom += sunlit * bell(7.0 * (uv.x + 0.33 * thick)) * 0.67;
-                }
-            }
-            col = mix(col,bloom,cover * (1.0 - smoothstep(-0.096,0.079,contour)));
-            col += vec3f(1.38 * cover * bell(43.0 * length(petals)));
-        }
-    }
-
-    // Banks of silver reeds briefly catch the travelling light from the sky.
-    for (var grass: i32 = 0; grass < 2; grass++) {
-        var k: f32 = f32(grass);
-        var shore: f32 = smoothstep(0.64, 1.66, abs(p.x));
-        var reed: f32 = (p.x * (0.83 - 0.21 * p.y) + 0.212 * sin(t + k) + 0.073 * sin(2.47 * p.y + 2.0 * t + k)) * (21.9 - 11.47 * k);
-        var height: f32 = -0.91 + shore * (0.61 + 0.36 * cos(7.41 * floor(reed + 0.5))) - k * 0.147;
-        var stem: f32 = cell(reed) + 0.092 * sin(11.7 * p.y + 2.0 * t);
-        var radius: f32 = 0.101 + 0.141 * bell(19.0 * (p.y - height + 0.081));
-        var stalk: f32 = max(abs(stem) - radius,4.7 * (p.y - height));
-        var arc: f32 = sqrt(max(0.0,radius * radius - stem * stem));
-        var grassColor: vec3f = coldSky * (0.033 + arc) + sunlit * (0.26 + lightReach) * bell(29.6 * (p.y - height + 0.037)) * arc * 5.7;
-        grassColor += sunlit * (0.077 + 0.21 * lightReach) * bell(22.0 * (stem + arc * 0.59));
-        col = mix(col, grassColor, shore * (1.0 - smoothstep(-0.093, 0.083, stalk)));
-    }
+    // Curved wave fronts gather into foam toward the viewer.
+    var nearWater: f32 = smoothstep(0.03, 0.53, h);
+    var wake: vec2f = vec2f(p.x * z, z + 0.21 * wave);
+    var spray: f32 = relief(wake * vec2f(5.7, 17.1) + vec2f(0.38 * sin(t), 0.32 * cos(t)));
+    var ring: f32 = length(wake - vec2f(0.76 * sin(t), 2.37));
+    var swell: f32 = cos(31.3 * ring + 3.73 * surface + spray * 3.41 - 6.0 * t);
+    var breaking: f32 = bell(9.17 * (spray + 0.19 * swell - 0.641));
+    var foamLight: vec3f = mix(coldSky, sunlit, mask);
+    col += nearWater * foamLight * (0.059 + 0.67 * mask + 0.23 * treble) * breaking * (0.36 + 0.61 * surface);
+    col += nearWater * sunlit * ridge(swell) * (0.03 + 0.61 * mask) * bell(1.58 * (ring - 0.76));
 
     var fireflies: vec2f = p * 4.7 + vec2f(0.41 * sin(2.0 * t + p.y), 0.33 * cos(t + p.x));
     var flash: f32 = grit(floor(fireflies));
     var gnat: vec2f = fract(fireflies) - vec2f(0.5) + 0.21 * vec2f(cos(11.4 * flash + t), sin(23.14 * flash + 2.0 * t));
-    col += sunlit * (1.17 + 0.81 * treble) * ridge(cos(4.0 * t + 19.4 * flash)) * bell(length(gnat) * 21.2);
+    var radial: f32 = length(gnat);
+    var firelight: f32 = bell(radial * 21.2) * (1.0 - smoothstep(0.17, 0.29, radial));
+    col += sunlit * (1.17 + 0.81 * treble) * ridge(cos(4.0 * t + 19.4 * flash)) * firelight;
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

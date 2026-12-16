@@ -157,6 +157,9 @@ void main() {
     float travel = aim - sqrt(max(0.0, entry));
     float cone = 1.0 / (lens * zoom * resolution.y);
     float closest = 1.0;
+    float gapPixels = 1.55;
+    float surfaceTravel = travel;
+    vec2 surfaceHit = vec2(1.0);
     vec3 pos = origin;
     vec2 hit = vec2(1.0);
     for (int i = 0; i < 66; i++) {
@@ -164,12 +167,23 @@ void main() {
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
+        // A grazing ray can enter the antialiasing band and leave it again.
+        // Keep the field and depth of the same sample in screen space.
+        float separation = hit.x / max(0.0005, cone * travel);
+        if (separation < gapPixels) {
+            gapPixels = separation;
+            surfaceTravel = travel;
+            surfaceHit = hit;
+        }
         if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
         travel += hit.x * 0.74;
     }
+    travel = surfaceTravel;
+    pos = origin + travel * ray;
+    hit = surfaceHit;
     float pixel = max(0.0005, cone * travel);
     float radius = length(pos);
-    float coverage = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
+    float coverage = 1.0 - smoothstep(0.34, 1.55, gapPixels);
     // The ray enters an octagonal chamber through rows of solid ribs.
     vec2 shaft = rot(vista-0.33*drift,0.18*sin(2.0*t));
     vec3 sight = normalize(vec3(shaft,-1.07));
@@ -203,7 +217,7 @@ void main() {
     col = mix(ash,stone,1.0-smoothstep(2.2,6.7,distanceHit));
     col += pigment(0.06)*(0.023+0.29*glow)*bell(closest*15.0)*smoothstep(0.0,0.24,entry);
     vec3 haze = col;
-    if (coverage > 0.0 && hit.x < 2.0 * pixel) {
+    if (coverage > 0.0) {
         // Resolve the front surface before shading the bevel.
         pos += 0.55 * hit.x * ray;
         hit = field(pos, t);

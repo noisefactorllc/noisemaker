@@ -57,10 +57,11 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var a: f32 = angleOf(q);
     var r: f32 = length(q);
     var rise: f32 = 0.047 * travelAmount() * sin(2.0 * t);
-    var draw: f32 = 0.046 * travelAmount() * cos(2.0 * t);
-    var outer: f32 = max(v.x, v.y) - 0.336 - rise;
-    var inner: f32 = (v.x + v.y) * 0.70710678 - 0.332 + draw;
     var b: f32 = 0.022 + 0.038 * shape;
+    // Reserve the full width of the braid before folding across a cell.
+    var draw: f32 = (0.348 - b) - 0.023 * (1.0 + travelAmount() * cos(2.0 * t));
+    var outer: f32 = max(v.x, v.y) - 0.336 - rise;
+    var inner: f32 = (v.x + v.y) * 0.70710678 - draw;
     var top: f32 = step(0.0, sin(4.0 * a));
     var bandA: f32 = abs(outer);
     var bandB: f32 = abs(inner);

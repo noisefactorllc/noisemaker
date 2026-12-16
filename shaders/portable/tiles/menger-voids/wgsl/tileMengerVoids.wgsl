@@ -145,7 +145,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         distanceToTile = tileField(ro + rd * travel, t);
         epsilon = max(0.00074, 0.467 * px() * travel / 1.16);
         closest = min(closest, distanceToTile / epsilon);
-        if (distanceToTile <= epsilon || travel > 8.0) { break; }
+        if (i == 65 || distanceToTile <= epsilon || travel > 8.0) { break; }
         var d: f32 = distanceToTile * 11.0;
         volume += d * bell(d) / (1.0 + 0.15 * travel * travel);
         travel += distanceToTile * 0.97;
@@ -162,8 +162,10 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var rim: f32 = 1.0 - min(facing, 1.0);
         var footprint: f32 = travel * px() / 1.16;
         var detail: f32 = 1.0 - smoothstep(0.012, 0.051, footprint);
-        var contact: f32 = clamp(0.62 * tileField(pos + 0.062 * n, t) / 0.062
-            + 0.38 * tileField(pos + 0.179 * n, t) / 0.179, 0.0, 1.0);
+        // Compensate for conservative field scaling on unobstructed faces.
+        var slope: f32 = clamp(length(g) / (4.0 * e.x), 0.46, 1.0);
+        var contact: f32 = clamp((0.62 * tileField(pos + 0.062 * n, t) / 0.062
+            + 0.38 * tileField(pos + 0.179 * n, t) / 0.179) / slope, 0.0, 1.0);
         var vis: f32 = min(tileField(pos + 0.048 * n + 0.154 * sun, t) * 8.0,
             tileField(pos + 0.074 * n + 0.41 * sun, t) * 4.8);
         // Sample the short occluders nearest a seam before the distant key.
@@ -204,16 +206,21 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         base += vec3f(0.71, 0.241, 0.147) * lip;
         lit += vec3f(0.043, 0.37, 0.71) * small * (1.0 - bolt) * detail * (0.14 + 0.54 * pulseLight);
         gloss = 0.41 + 0.21 * bolt;
-        var shade: f32 = mix(0.49, 0.032 + 1.23 * key + 0.27 * fill, relief);
+        var shade: f32 = mix(0.49, 0.043 + 1.41 * key + 0.29 * fill, relief);
         var shine: f32 = relief * gloss * (1.58 * highlight * highlight + (0.34 + 1.23 * rim) * reflection);
         var surface: vec3f = base * shade + (vec3f(0.53) + 0.62 * base) * shine;
         surface += (vec3f(0.41) + lacquer(tone + 0.143)) * frameLight * (0.31 + 0.68 * openRay) * relief * gloss * detail;
         surface += lacquer(tone + 0.22) * gloss * relief * rim * rim * (0.39 + 0.74 * fill);
-        surface *= 1.0 - relief * 0.87 * (1.0 - contact);
+        // A cool bounce on the reverse faces separates overlapping layers.
+        var back: f32 = max(0.0, dot(n, -sun));
+        surface += relief * (0.026 + 0.26 * back) * lacquer(tone - 0.37) * (base + vec3f(0.17));
+        surface *= 1.0 - relief * 0.83 * (1.0 - contact);
         surface += lit * (0.61 + 0.58 * relief);
-        var edgeFade: f32 = smoothstep(0.0, 1.0, 1.0 + 1.54 * facing - distanceToTile / epsilon);
-        var veil: f32 = exp(-0.77 * 0.139 * travel);
-        col = mix(sky, surface, edgeFade * veil * (1.0 - smoothstep(0.71 * 8.0, 8.0, travel)));
+        var grazing: f32 = 1.0 - smoothstep(0.0, 0.17, facing);
+        var edgeFade: f32 = 1.0 - smoothstep(1.0 - 0.48 * grazing, 1.43, distanceToTile / epsilon);
+        var veil: f32 = exp(-0.46 * 0.139 * travel);
+        var haze: vec3f = mix(sky * 0.28, sky, smoothstep(0.42, 0.86, 1.0 - veil));
+        col = mix(sky, mix(haze, surface, veil), edgeFade * (1.0 - smoothstep(0.77 * 8.0, 8.0, travel)));
     }
     col += lacquer(tone + 0.09) * 0.022 * (0.041 * volume + 0.11 * bell(closest));
 

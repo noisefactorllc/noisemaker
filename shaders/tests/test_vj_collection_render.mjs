@@ -85,10 +85,10 @@ async function render(page, backend, job) {
                 return () => { device.present = present }
             }
             const restore = await captureProgram(data.definition.defaultProgram)
-            const draw = async phase => {
+            const draw = async (phase, w = width, h = height) => {
                 frame = null
                 await renderer.render(phase)
-                if (!frame || frame.width !== width || frame.height !== height) throw new Error('Presentation failed')
+                if (!frame || frame.width !== w || frame.height !== h) throw new Error('Presentation failed')
                 await finite
                 return frame.data
             }
@@ -234,6 +234,47 @@ async function render(page, backend, job) {
                     if (mask[i + 3] === 255 && faint[i] > 2) throw new Error('Faint emitter became opaque during blur')
                 }
                 restoreProbe()
+            }
+            // Exercise partial and whole bloom footprints. Equal emitters
+            // on opposite edges must light the adjacent black pixels equally.
+            if (['vjJellyCircuit', 'vjGlassRain'].includes(data.definition.func)) {
+                const probe = structuredClone(data.shaders)
+                const stage = probe[data.definition.func]
+                const key = backend === 'webgpu' ? 'wgsl' : 'glsl'
+                const coord = key === 'glsl' ? 'gl_FragCoord.xy' : 'position.xy'
+                const vector = key === 'glsl' ? 'vec3' : 'vec3f'
+                const pair = key === 'glsl' ? 'vec2' : 'vec2f'
+                const border = 'min(' + coord + ', resolution - ' + coord + ')'
+                const edge = vector + '(4.0 * (' + pair + '(1.0) - step(' + pair + '(1.0), ' + border + ')), 0.0)'
+                const fixture = stage[key].replace('clamp(col,', 'clamp(' + edge + ',')
+                if (fixture === stage[key]) throw new Error('Missing bloom fixture output')
+                stage[key] = fixture
+                const func = data.definition.func + 'EdgeLight'
+                await renderer.registerPortableEffect({ ...data.definition, func, shaders: probe })
+                const program = data.definition.defaultProgram.replace(data.definition.func, func)
+                    .replace(/noise\([^)]*\)/, 'solid(color: #000000, alpha: 1)')
+                const restoreEdge = await captureProgram(program)
+                for (const [w, h] of [[width + 3, height + 1], [width, Math.ceil(height / 8) * 8]]) {
+                    canvas.width = w
+                    canvas.height = h
+                    // The renderer batches the canvas dimension changes in a microtask.
+                    await Promise.resolve()
+                    if (renderer.pipeline.width !== w || renderer.pipeline.height !== h) {
+                        throw new Error('Bloom fixture did not resize')
+                    }
+                    const pixels = await draw(0, w, h)
+                    const x = Math.floor(w / 2)
+                    const y = Math.floor(h / 2)
+                    const left = pixels[4 * (y * w + 1)]
+                    const right = pixels[4 * (y * w + w - 2)]
+                    const top = pixels[4 * (w + x) + 1]
+                    const bottom = pixels[4 * ((h - 2) * w + x) + 1]
+                    if (Math.min(left, right, top, bottom) < 4 ||
+                        Math.abs(left - right) > 2 || Math.abs(top - bottom) > 2) {
+                        throw new Error(`Unequal edge bloom at ${w}x${h}: ${left}, ${right}, ${top}, ${bottom}`)
+                    }
+                }
+                restoreEdge()
             }
             // Keep test transport compact when retaining the performed frame.
             const encoded = []

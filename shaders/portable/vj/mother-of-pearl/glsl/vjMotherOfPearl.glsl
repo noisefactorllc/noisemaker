@@ -85,6 +85,10 @@ vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 acros
     vec3 miss = cross(p, ray);
     float bound = max(radii.x, max(radii.y, radii.z));
     if (dot(miss, miss) > bound * bound) { return under; }
+    vec3 perpendicular = cross(ray, axis);
+    float gap = dot(p, perpendicular);
+    float minor = max(radii.y, radii.z);
+    if (gap * gap > dot(perpendicular, perpendicular) * minor * minor) { return under; }
     vec3 ro = vec3(dot(p, axis), dot(p, across), dot(p, w)) / radii;
     vec3 rd = vec3(dot(ray, axis), dot(ray, across), dot(ray, w)) / radii;
     float inv = 1.0 / dot(rd, rd);
@@ -126,7 +130,15 @@ void main() {
     float turnAngle = 0.555 * sin(t);
     vec3 o = turn(vec3(0.19 * sin(2.0 * t), 0.69, -3.37), turnAngle, -0.13 + 0.18 * cos(t));
     vec3 d = turn(ray, turnAngle, -0.13 + 0.18 * cos(t));
-    vec4 hit = vec4(drift(ray * vec3(1.12, 2.13, 0.71), t, 0.532) * 0.43, 99.0);
+    // Split the shafts through moving water above the open shell.
+    float depth = max(0.27, 1.79 - ray.y * 2.53);
+    float u = (p.x + 0.71 * sin(t)) / depth;
+    float noise = cascade(ray * vec3(4.1, 5.4, 1.1), t);
+    float shaft = cos(14.0 * u + 2.31 * sin(7.3 * u + t) + 1.23 * noise);
+    float caustic = crest(cos(37.0 * u + 3.23 * shaft + 3.7 * noise + t));
+    vec3 sky = drift(ray * vec3(1.12, 2.13, 0.71), t, 0.621) * 0.61;
+    sky += (pigment(0.843) + vec3(0.16)) * (0.068 + 0.064 * shaft + 0.37 * caustic * bell(noise * 2.1)) / (depth * depth + 0.31);
+    vec4 hit = vec4(sky, 99.0);
     if (length(cross(o - vec3(0.0, 0.911, 0.37), d)) < 2.43) {
         for (int i = 0; i < 31; i++) {
             float k = float(i) - 15.0;
@@ -153,6 +165,14 @@ void main() {
     vec3 centre = vec3(0.46 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * mid);
     vec4 pearl = bead(hit, o, d, centre, vec3(0.447 + 0.1 * bass), 0.918, t);
     vec3 col = hit.rgb;
+    if (hit.w < 99.0) {
+        vec3 offset = centre - (o + d * hit.w);
+        float distanceSquared = dot(offset, offset);
+        float radius = 0.447 + 0.1 * bass;
+        float contact = clamp(radius * radius / max(0.001, distanceSquared), 0.0, 1.0);
+        col *= 1.0 - 0.81 * contact;
+        col += pigment(0.138) * (0.17 + 0.34 * treble) * contact * (1.0 - contact);
+    }
     if (pearl.w < hit.w) {
         vec3 n = normalize(o + d * pearl.w - centre);
         vec3 refl = reflect(d, n);

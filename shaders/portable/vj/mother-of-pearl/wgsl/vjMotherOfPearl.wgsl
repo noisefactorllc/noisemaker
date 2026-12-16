@@ -81,6 +81,10 @@ fn jewel(under: vec4f, origin: vec3f, ray: vec3f, centre: vec3f, axis: vec3f, ac
     var miss: vec3f = cross(p, ray);
     var bound: f32 = max(radii.x, max(radii.y, radii.z));
     if (dot(miss, miss) > bound * bound) { return under; }
+    var perpendicular: vec3f = cross(ray, axis);
+    var gap: f32 = dot(p, perpendicular);
+    var minor: f32 = max(radii.y, radii.z);
+    if (gap * gap > dot(perpendicular, perpendicular) * minor * minor) { return under; }
     var ro: vec3f = vec3f(dot(p, axis), dot(p, across), dot(p, w)) / radii;
     var rd: vec3f = vec3f(dot(ray, axis), dot(ray, across), dot(ray, w)) / radii;
     var inv: f32 = 1.0 / dot(rd, rd);
@@ -123,7 +127,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var turnAngle: f32 = 0.555 * sin(t);
     var o: vec3f = turn(vec3f(0.19 * sin(2.0 * t), 0.69, -3.37), turnAngle, -0.13 + 0.18 * cos(t));
     var d: vec3f = turn(ray, turnAngle, -0.13 + 0.18 * cos(t));
-    var hit: vec4f = vec4f(drift(ray * vec3f(1.12, 2.13, 0.71), t, 0.532) * 0.43, 99.0);
+    // Split the shafts through moving water above the open shell.
+    var depth: f32 = max(0.27, 1.79 - ray.y * 2.53);
+    var u: f32 = (p.x + 0.71 * sin(t)) / depth;
+    var noise: f32 = cascade(ray * vec3f(4.1, 5.4, 1.1), t);
+    var shaft: f32 = cos(14.0 * u + 2.31 * sin(7.3 * u + t) + 1.23 * noise);
+    var caustic: f32 = crest(cos(37.0 * u + 3.23 * shaft + 3.7 * noise + t));
+    var sky: vec3f = drift(ray * vec3f(1.12, 2.13, 0.71), t, 0.621) * 0.61;
+    sky += (pigment(0.843) + vec3f(0.16)) * (0.068 + 0.064 * shaft + 0.37 * caustic * bell(noise * 2.1)) / (depth * depth + 0.31);
+    var hit: vec4f = vec4f(sky, 99.0);
     if (length(cross(o - vec3f(0.0, 0.911, 0.37), d)) < 2.43) {
         for (var i: i32 = 0; i < 31; i++) {
             var k: f32 = f32(i) - 15.0;
@@ -150,6 +162,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var centre: vec3f = vec3f(0.46 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * mid);
     var pearl: vec4f = bead(hit, o, d, centre, vec3f(0.447 + 0.1 * bass), 0.918, t);
     var col: vec3f = hit.rgb;
+    if (hit.w < 99.0) {
+        var offset: vec3f = centre - (o + d * hit.w);
+        var distanceSquared: f32 = dot(offset, offset);
+        var radius: f32 = 0.447 + 0.1 * bass;
+        var contact: f32 = clamp(radius * radius / max(0.001, distanceSquared), 0.0, 1.0);
+        col *= 1.0 - 0.81 * contact;
+        col += pigment(0.138) * (0.17 + 0.34 * treble) * contact * (1.0 - contact);
+    }
     if (pearl.w < hit.w) {
         var n: vec3f = normalize(o + d * pearl.w - centre);
         var refl: vec3f = reflect(d, n);

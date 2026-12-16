@@ -154,26 +154,74 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
     return air;
 }
 
-// A stack of glistening porcelain insulators around the iron core.
-fn pylon(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
+// Foreshorten the windings about the horizon and resolve them against the axle.
+fn terminal(sky: vec3f, uv: vec2f, t: f32) -> vec3f {
     var x: f32 = abs(uv.x);
-    var h: f32 = uv.y - (0.18 + 0.11 * sin(t)) * sqrt(max(0.0,0.021 - x * x));
-    var tooth: f32 = cos(53.0 * h);
-    var collar: f32 = smoothstep(0.425,0.474,h) * (1.0 - smoothstep(0.795,0.84,h));
-    var width: f32 = 0.044 + 0.084 * smoothstep(0.41, 0.78, 1.0 - h) + collar * (0.046 + 0.029 * tooth) + 0.087 * bell(38.0 * (h - 0.86));
-    var d: f32 = max(x - width, h - 0.89);
-    var head: f32 = length(vec2f(x,uv.y - 0.916));
-    var thick: f32 = sqrt(max(0.0,width * width - x * x));
-    var norm: vec3f = normalize(vec3f(uv.x, width * collar * 1.61 * sin(53.0 * h),thick + 0.0001));
-    var spec: f32 = ridge(dot(norm,vec3f(-0.61,0.43,0.665)));
-    var iron: vec3f = pigment(tint - 0.12) * (0.062 + 0.24 * norm.z + 0.31 * bell(83.0 * d) + 0.143 * collar * tooth);
-    iron += pigment(tint + 0.041) * (2.16 * spec * spec + 1.18 * collar * bell(10.0 * (tooth - 0.24)));
-    iron = mix(iron,pigment(tint) * (0.49 + 1.64 * bell(91.0 * length(uv - vec2f(-0.012,0.94)))),1.0 - smoothstep(0.051,0.058,head));
-    d = min(d,head - 0.054);
-    var flash: f32 = ridge(cos(6.0 * t));
-    var spark: f32 = length(vec2f(x, h - 0.946));
-    var light: f32 = bell(spark * 8.22) + 3.8 * bell(spark * 34.0);
-    return mix(sky, iron, 1.0 - smoothstep(-0.003, 0.004, d)) + pigment(tint) * light * (0.34 + flash);
+    var aa: f32 = 1.48 / (resolution.y * zoom);
+    var foot: f32 = length(vec2f(x, 3.9 * (uv.y + 0.062)));
+    var pulse: f32 = ridge(cos(6.0 * t));
+    var head: f32 = length(vec2f(x, uv.y - 1.212));
+    var brass: vec3f = pigment(0.46) + vec3f(0.063);
+    var plasma: vec3f = pigment(-0.111) + vec3f(0.058);
+    var col: vec3f = sky * (1.0 - 0.91 * bell(4.7 * foot));
+    col += plasma * (0.15 + 0.41 * pulse) * bell(5.84 * head);
+    if (x > 0.31 || uv.y < -0.26 || uv.y > 1.46) { return col; }
+
+    // Rubbed metal against the pavement. Carry the rim into its reflection.
+    var baseZ: f32 = sqrt(max(0.0, 0.207 * 0.207 - x * x));
+    var baseY: f32 = uv.y + 0.062 + 0.256 * baseZ;
+    var polish: f32 = bell(29.0 * (uv.x - 0.35 * baseZ));
+    var ground: f32 = 1.0 - smoothstep(0.207 - aa, 0.207 + aa, foot);
+    col = mix(col, brass * (0.08 + 0.42 * polish), ground);
+    col += plasma * bell(49.0 * (baseY + 0.033)) * smoothstep(-0.26, -0.15, uv.y) * (0.14 + polish) * (1.0 - smoothstep(0.17, 0.22, x));
+    var h: f32 = uv.y + (0.58 - uv.y) * 0.42 * baseZ;
+    var heel: f32 = 1.0 - smoothstep(0.027, 0.19, h);
+    var cap: f32 = smoothstep(1.01, 1.105, h) * (1.0 - smoothstep(1.107, 1.17, h));
+    var radius: f32 = 0.049 + 0.158 * heel + 0.072 * cap;
+    var z: f32 = sqrt(max(0.0, radius * radius - x * x));
+    var angle: f32 = atan2(uv.x, z + 0.0001);
+    var lathe: f32 = h + (h - 0.58) * 0.42 * (baseZ - z);
+    var ridgeY: f32 = abs(cell(19.0 * lathe));
+    var flute: f32 = bell(19.0 * sin(8.0 * angle + 4.0 * lathe));
+    var highlight: f32 = bell(8.6 * (angle - 0.45 + 0.21 * sin(2.0 * t)));
+    var metal: vec3f = brass * (0.056 + 1.27 * highlight + 0.38 * flute + 0.21 * bell(9.0 * ridgeY));
+    metal += plasma * (0.053 + 0.79 * pulse) * bell(5.7 * (angle - 1.26));
+    metal += vec3f(0.89) * bell(19.0 * (angle + 0.53)) * (0.21 + heel + cap);
+    metal += plasma * (0.37 + 1.93 * polish) * bell(179.0 * (baseY - 0.019));
+    var d: f32 = max(max(-baseY, h - 1.21), x - radius);
+    col = mix(col, metal, 1.0 - smoothstep(-aa, aa, d));
+
+    // Keep the rear arc behind the shaft. A current travels up the helix.
+    if (uv.y > 0.13 && uv.y < 1.1) {
+        var turn: f32 = clamp(floor((uv.y - 0.149) / 0.148), 0.0, 5.0);
+        var yc: f32 = 0.223 + turn * 0.148;
+        var charge: f32 = ridge(cos(turn * 1.14 - 5.0 * t));
+        var r: f32 = 0.135 + 0.026 * cos(turn * 1.14 - 5.0 * t) + 0.031 * bass;
+        var side: f32 = sqrt(max(0.0, r * r - x * x));
+        var slope: f32 = (yc - 0.58) * 0.49;
+        var delta: f32 = uv.y - yc - 0.077 * uv.x * sin(3.0 * t + turn);
+        var front: f32 = delta - slope * side;
+        var rear: f32 = delta + slope * side;
+        var wire: f32 = length(vec2f(max(x - r, 0.0), front));
+        var back: f32 = length(vec2f(max(x - r, 0.0), rear));
+        var roll: f32 = sqrt(max(0.0, 1.0 - wire * wire / 0.000361));
+        var a: f32 = atan2(uv.x, side + 0.0001);
+        var chase: f32 = ridge(cos(4.0 * a - turn + 6.0 * t));
+        var enamel: vec3f = plasma * (0.049 + 0.31 * roll + 1.19 * chase * roll + 0.32 * charge);
+        enamel += (brass + vec3f(0.42)) * (0.28 + 1.91 * chase) * bell(284.0 * (front - 0.009 * roll));
+        enamel += vec3f(0.58) * bell(12.0 * (a + 0.51)) * roll;
+        var exposed: f32 = smoothstep(0.049 - aa, 0.049 + aa, x);
+        col = mix(col, plasma * (0.13 + 0.5 * charge), exposed * (1.0 - smoothstep(0.015 - aa, 0.015 + aa, back)));
+        col = mix(col, enamel, 1.0 - smoothstep(0.019 - aa, 0.019 + aa, wire));
+        col += plasma * (0.11 + 0.65 * charge) * bell(59.0 * wire) * (1.0 - smoothstep(0.052, 0.074, abs(uv.y - yc)));
+    }
+    var crownZ: f32 = sqrt(max(0.0, 0.081 * 0.081 - head * head));
+    var n: vec3f = vec3f(uv.x, uv.y - 1.212, crownZ) / 0.081;
+    var key: f32 = ridge(dot(n, vec3f(0.36, 0.62, 0.69)));
+    var sphere: vec3f = brass * (0.14 + 0.75 * n.z) + plasma * (0.42 + 1.6 * pulse) * (1.0 - n.z);
+    sphere += vec3f(2.2 * key + 0.56 * bell(9.4 * (n.y + 0.29))) * n.z;
+    col = mix(col, sphere, 1.0 - smoothstep(0.081 - aa, 0.081 + aa, head));
+    return col + plasma * (0.21 + pulse) * bell(87.0 * (head - 0.087)) * (1.0 - smoothstep(0.12, 0.22, head));
 }
 
 // Fractures in the obsidian pavement catch glancing light from above.
@@ -230,6 +278,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var envelope: f32 = smoothstep(0.0, 0.094, cylinder) * smoothstep(0.0, 0.17, farSide - travel);
     var cone: f32 = 1.0 / (lens * zoom * resolution.y);
     var closest: f32 = 1.0;
+    var gapPixels: f32 = 1.55;
+    var surfaceTravel: f32 = travel;
+    var surfaceHit: vec2f = vec2f(1.0);
     var pos: vec3f = origin;
     var hit: vec2f = vec2f(1.0);
     for (var i: i32 = 0; i < 66; i++) {
@@ -237,15 +288,26 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
+        // A grazing ray can enter the antialiasing band and leave it again.
+        // Keep the field and depth of the same sample in screen space.
+        var separation: f32 = hit.x / max(0.0005, cone * travel);
+        if (separation < gapPixels) {
+            gapPixels = separation;
+            surfaceTravel = travel;
+            surfaceHit = hit;
+        }
         if (hit.x < max(0.00045, 0.56 * cone * travel)) { break; }
         travel += hit.x * 0.92;
     }
+    travel = surfaceTravel;
+    pos = origin + travel * ray;
+    hit = surfaceHit;
     var pixel: f32 = max(0.0005, cone * travel);
     var radius: f32 = length(pos);
-    var coverage: f32 = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
+    var coverage: f32 = 1.0 - smoothstep(0.34, 1.55, gapPixels);
     // Wide standing waves meet an electrical discharge behind the coils.
     // The opaque part of a hit replaces the environment completely.
-    if (coverage < 1.0 || hit.x >= 2.0 * pixel) {
+    if (coverage < 1.0) {
         var wall: vec2f = p + 0.7 * drift;
         var arc: f32 = wall.y - 0.15 * sin(4.0 * wall.x + 3.0 * t);
         var hum: f32 = sin(14.0 * wall.x - 6.0 * t) + 0.47 * sin(31.0 * wall.x + 5.0 * t);
@@ -262,7 +324,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var lightning: f32 = abs(gridUV.y - 0.84 + 0.33 * sin(1.8 * gridUV.x + t) + 0.14 * sin(8.0 * gridUV.x + 3.0 * t) + 0.29 * vaporAt(9.0 * gridUV + vec2f(cos(t), sin(t))));
         col += pigment(-0.13) * (0.09 + 0.32 * corona) * bell(2.0 * (gridUV.y - 0.8));
         col += (pigment(-0.11) + vec3f(0.26)) * corona * (2.16 * bell(177.0 * lightning) + 0.77 * bell(14.0 * lightning));
-        var wire: f32 = gridUV.y - 0.641 - gridUV.x * gridUV.x * 0.259;
+        var slack: f32 = 1.31 * 1.31 - gridUV.x * gridUV.x;
+        var wire: f32 = gridUV.y - 1.238 + slack * (0.288 + 0.032 * sin(3.0 * t) + 0.044 * mid);
         var ropeY: f32 = wire + 0.052 * (1.0 - step(-0.026,wire));
         var rope: f32 = abs(ropeY);
         var spec: f32 = sqrt(max(0.0,1.0 - rope * rope * 7311.0));
@@ -270,11 +333,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var power: f32 = ridge(cos(gridUV.x * 6.31 - 5.0 * t));
         col = mix(col, pigment(0.458) * (0.062 + 0.17 * spec + (0.72 + power) * bell(476.0 * (ropeY - 0.008 * spec))), 1.0 - smoothstep(0.008, 0.014, rope));
         col += pigment(0.472) * bell(34.0 * length(vec2f(0.155 * clamps, wire))) * (0.31 + 1.86 * power);
-        col = pylon(col, vec2f(abs(gridUV.x) - 1.31, gridUV.y) * 0.76, t, -0.12);
         col = tessellate(col, gridUV, t, 0.39, -drift.x);
+        col = terminal(col, vec2f(abs(gridUV.x) - 1.31, gridUV.y), t + 0.29 * smoothstep(-1.0, 1.0, gridUV.x));
     }
     var haze: vec3f = col;
-    if (coverage > 0.0 && hit.x < 2.0 * pixel) {
+    if (coverage > 0.0) {
         // Resolve the front surface before shading the bevel.
         pos += 0.55 * hit.x * ray;
         hit = field(pos, t);
@@ -323,8 +386,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(-0.097) * arcSkin * (rim + 0.53 * specular);
         col = mix(haze, col * 0.72, coverage);
     }
-
-    col = pylon(col, (vista + vec2f(1.79, 1.15)) * 0.52, -t, 0.41);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

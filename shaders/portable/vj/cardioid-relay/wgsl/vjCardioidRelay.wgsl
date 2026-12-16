@@ -117,40 +117,17 @@ fn inlet(sky: vec3f, view: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
     var foil: f32 = bell(5.64 * (chop - 0.39)) * smoothstep(0.02, 0.18, sea);
     var surface: vec3f = pigment(tint - 0.16) * (0.045 + 0.126 * caustic + 0.17 * bounce);
     surface += pigment(tint) * (0.09 + 1.62 * lampPath + 0.87 * bounce) * (0.14 + foil + 1.14 * caustic);
+    // Staggered circular wavefronts pick up the two moving strands.
+    var water: vec2f = vec2f(p.x + 0.084 * swell, z + 0.054 * chop);
+    var distanceL: f32 = length(water - vec2f(-1.03 - 0.21 * sin(t), 2.44));
+    var distanceR: f32 = length(water - vec2f(1.03 + 0.21 * cos(t), 2.28));
+    var energyL: f32 = ridge(cos(12.1 * distanceL - 6.0 * t));
+    var energyR: f32 = ridge(cos(13.7 * distanceR - 6.0 * t - 1.36));
+    var ripple: vec3f = pigment(-0.031) * energyL * bell(1.38 * distanceL);
+    ripple += pigment(0.217) * energyR * bell(1.38 * distanceR);
+    surface += ripple * (0.59 + 1.13 * bass) * (0.53 + 1.71 * foil);
     surface += vec3f(0.67 * lampPath * caustic);
     return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
-}
-
-// Broad foreground flowers sway on fine stems, with a smaller row behind.
-fn lotus(sky: vec3f, uv: vec2f, t: f32, tint: f32, count: f32) -> vec3f {
-    var result: vec3f = sky;
-    for (var k: i32 = 0; k < 2; k++) {
-        var row: f32 = f32(k);
-        var z: f32 = 1.0 - row * 0.43;
-        var grid: f32 = (uv.x * z + 0.091 * sin(t)) * count;
-        var seed: f32 = seedAt(vec2f(floor(grid), 3.0 + row));
-        var height: f32 = (0.162 + 0.416 * seed) * smoothstep(0.24, 1.47, abs((floor(grid) + 0.5) / (count * z))) + 0.044;
-        var y: f32 = uv.y + 0.29 * row - height;
-        var sway: f32 = 0.124 * sin(1.3 * y + 5.1 * seed + 2.0 * t);
-        var x: f32 = fract(grid) - 0.5 - sway;
-        var stem: f32 = max(abs(x) - 0.021, y);
-        var roll: f32 = sqrt(max(0.0, 1.0 - x * x * 2230.0));
-        result = mix(result, pigment(tint - 0.28) * (0.071 + 0.43 * roll), 1.0 - smoothstep(-0.011, 0.014, stem));
-        var v: vec2f = vec2f(x, y * count * z);
-        var cup: f32 = 0.54 + 0.22 * sin(3.0 * t + seed * TAU);
-        var petal: vec2f = vec2f(v.x, v.y / cup);
-        var a: f32 = atan2(petal.y, petal.x + 0.00001);
-        var axis: f32 = floor(5.0 * a / TAU + 0.5) * TAU / 5.0;
-        var st: vec2f = (rot(petal, -axis) - vec2f(0.114, 0.0)) * vec2f(7.13, 13.0);
-        var d: f32 = length(st);
-        var bulge: f32 = sqrt(max(0.0, 1.0 - d * d));
-        var n: vec3f = vec3f(rot(st, axis), bulge);
-        var lit: f32 = max(0.0, dot(n, vec3f(0.57, 0.51, 0.64)));
-        var flower: vec3f = pigment(tint + 0.12 * seed) * (0.23 + 0.66 * lit + 1.137 * ridge(lit));
-        result = mix(result, flower, 1.0 - smoothstep(0.847, 1.126, d));
-        result += (vec3f(0.431) + pigment(tint + 0.121)) * (1.7 + treble) * bell(21.0 * length(v));
-    }
-    return result;
 }
 
 @fragment
@@ -172,7 +149,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.041) * bell(2.54 * drum) * (0.35 + 0.77 * beat);
     col += pigment(0.18) * (0.18 + 0.41 * beat) * bell(21.0 * ecg);
     col += vec3f(0.27 * echo * bell(36.0 * ecg));
-    // Lanterns mark a river crossing between two small cities.
+    // The pulse travels from the skyline into the reflected signal.
     var town: vec2f = vista + vec2f(0.0, 0.27);
     var festival: f32 = 0.5 + 0.5 * cos(5.0 * vista.x - 3.0 * t);
     var river: vec3f = pigment(0.071) * (0.18 + 0.86 * bell(3.4 * town.y));
@@ -180,16 +157,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     river = district(river, town, t, 0.098, 26.0, 0.57);
     river = inlet(river, vista + vec2f(0.0, 0.31), t, 0.133, 0.43 * sin(3.0 * t));
     col = 0.55 * col + river;
-    var lamps: vec2f = vista * vec2f(4.0, 2.27) + vec2f(0.38 * cos(t), -2.0 * t / TAU);
-    var bulb: vec2f = fract(lamps) - vec2f(0.5);
-    var lit: f32 = seedAt(vec2f(floor(lamps.x), floor(2.0 * fract(0.5 * lamps.y))));
-    bulb.x += 0.112 * cos(lit * 6.28 + t);
-    bulb.y += 0.072 * sin(5.8 * lit + 2.0 * t);
-    var orb: vec2f = bulb * vec2f(1.0, 0.91);
-    var paper: f32 = length(orb);
-    var litFace: f32 = sqrt(max(0.0, 1.0 - paper * paper * 109.0));
-    col += pigment(0.196) * (0.76 + 2.07 * lit) * (bell(11.0 * paper) + litFace * (0.51 + 0.37 * sin(58.0 * orb.y))) * (1.0 - smoothstep(0.11, 0.31, paper)) * smoothstep(0.17, 0.56, vista.y) * smoothstep(0.46, 0.89, lit);
-
     // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
     var aura: f32 = 0.0;
     var nearest: f32 = 1000.0;
@@ -269,8 +236,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // The halo integrates over arc length, so it remains continuous across joints.
     col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.13 + 0.69 * glow) * aura;
     col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
-
-    col = lotus(col, vista + vec2f(0.0, 0.97), t, 0.009, 4.9);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));

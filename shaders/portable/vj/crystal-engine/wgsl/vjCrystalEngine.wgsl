@@ -246,6 +246,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farSide: f32 = aim + radiusAlongRay;
     var cone: f32 = 1.0 / (2.86 * zoom * resolution.y);
     var closest: f32 = 1.0;
+    var gapPixels: f32 = 1.55;
+    var surfaceTravel: f32 = travel;
+    var surfaceHit: vec2f = vec2f(1.0);
     var pos: vec3f = origin;
     var hit: vec2f = vec2f(1.0);
     for (var i: i32 = 0; i < 66; i++) {
@@ -253,14 +256,25 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         pos = origin + travel * ray;
         hit = field(pos, t);
         closest = min(closest, hit.x);
+        // A grazing ray can enter the antialiasing band and leave it again.
+        // Keep the field and depth of the same sample in screen space.
+        var separation: f32 = hit.x / max(0.0005, cone * travel);
+        if (separation < gapPixels) {
+            gapPixels = separation;
+            surfaceTravel = travel;
+            surfaceHit = hit;
+        }
         if (hit.x < max(0.00045, 0.56 * cone * travel)) { break; }
         travel += hit.x * 0.74;
     }
+    travel = surfaceTravel;
+    pos = origin + travel * ray;
+    hit = surfaceHit;
     var pixel: f32 = max(0.0005, cone * travel);
     var radius: f32 = length(pos);
-    var coverage: f32 = 1.0 - smoothstep(0.34, 1.55, closest / pixel);
+    var coverage: f32 = 1.0 - smoothstep(0.34, 1.55, gapPixels);
     // The opaque part of a hit replaces the environment completely.
-    if (coverage < 1.0 || hit.x >= 2.0 * pixel) {
+    if (coverage < 1.0) {
         col = pigment(0.07) * (0.046 + 0.29 * glow) * bell(closest * 13.0) * smoothstep(0.0, 0.16, entry);
         col += pigment(0.22) * (0.037 + 0.045 * glow) * bell(2.2 * (length(p) - 0.74));
         var track: vec2f = rot(p, 0.6 * cos(t));
@@ -291,7 +305,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(-0.093) * 1.2 * bell(96.0 * (pinion - 0.14));
     }
     var haze: vec3f = col;
-    if (coverage > 0.0 && hit.x < 2.0 * pixel) {
+    if (coverage > 0.0) {
         // Resolve the front surface before shading the bevel.
         pos += 0.55 * hit.x * ray;
         hit = field(pos, t);

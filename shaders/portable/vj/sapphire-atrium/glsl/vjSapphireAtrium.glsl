@@ -53,9 +53,7 @@ vec3 field(vec3 atPoint, float t) {
     // Staggered ribs support a clerestory above the moving rows of columns.
     float arch = length(vec2(atPoint.x * 0.86, max(0.0, atPoint.y - 0.438))) - 0.823;
     float archRib = max(abs(arch) - 0.041, abs(v.y) - 0.066);
-    float lantern = length(vec3(atPoint.x, atPoint.y - 1.093, gallery.y)) - 0.114;
-    float chain = max(length(vec2(atPoint.x, gallery.y)) - 0.019, 1.1 - atPoint.y);
-    beam = min(beam, min(max(archRib, 0.618 - atPoint.y), min(chain, lantern)));
+    beam = min(beam, max(archRib, 0.618 - atPoint.y));
     float floorGap = 1.37 - height;
     float d = min(pillar, min(beam, floorGap)) - 0.023;
     float mark = 14.0 * angleOf(fluteOrigin) / TAU;
@@ -144,16 +142,19 @@ void main() {
         float channel = bell(36.0 * (abs(pos.x) - 0.68));
         surface += (pigment(-0.389) + vec3(0.17)) * channel * (1.0 - material) * (0.46 + 0.54 * lamp);
         vec2 vault = vec2(pos.x, cell(pos.z - 0.5));
-        float lampShell = length(vec3(vault, pos.y - 1.093));
-        float lantern = (1.0 - smoothstep(0.132, 0.189, lampShell)) * smoothstep(0.73, 1.01, pos.y);
+        // The moving caustic is inset in the ribs and follows the arch.
+        float curve = length(vec2(0.86 * pos.x, max(0.0, pos.y - 0.438)));
+        float rib = bell(94.0 * (curve - 0.759)) * smoothstep(0.59, 0.73, pos.y);
+        rib *= 1.0 - smoothstep(0.066, 0.094, abs(cell(pos.z)));
+        float chase = ridge(cos(6.8 * pos.x + TAU * pos.z - 3.0 * t));
         float dome = smoothstep(0.717, 1.25, pos.y) * (1.0 - material);
         float stars = ridge(cos(39.0 * pos.x + 1.29 * sin(TAU * pos.z * 4.0)));
         float grout = bell(39.0 * (length(vault) - 0.29));
         float galleryShadow = smoothstep(0.67, 1.4, abs(pos.x));
         surface *= 0.89 - 0.22 * galleryShadow;
         surface += pigment(-0.389) * (0.36 * stars + 0.69 * grout) * dome;
-        surface += (pigment(-0.41) + vec3(0.65)) * lantern * (0.73 + 0.76 * lamp);
-        surface += (pigment(-0.391) + vec3(0.38)) * (1.0 - material) * bell(7.7 * length(vault)) * 0.46;
+        surface += (pigment(-0.41) + vec3(0.65)) * rib * (0.63 + 1.86 * chase + mid);
+        surface += (pigment(-0.391) + vec3(0.38)) * (1.0 - material) * bell(8.7 * (length(vault) - 0.29)) * dome * (0.38 + 0.48 * lamp);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 

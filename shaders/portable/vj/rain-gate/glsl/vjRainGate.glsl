@@ -100,6 +100,7 @@ void main() {
     vec3 ro = vec3(0.38 * sin(t + mid), 0.23 * cos(t), -1.32 + 0.461 * sin(t));
     vec3 rd = normalize(vec3(rot(p, 0.0), 1.31));
     float pool = 0.0;
+    float splash = 0.0;
     float water = (ro.y + 0.76) / max(0.00001, -rd.y);
     float z = 0.026;
     float mist = 0.0;
@@ -119,9 +120,24 @@ void main() {
         if (pool == 0.0 && z + advance >= water) {
             vec3 impact = ro + water * rd;
             vec2 q = impact.xz;
-            float ripple = sin(q.x * 8.0 + 11.0 * q.y - 5.0 * t) + 0.51 * cos(35.0 * q.y + 2.0 * t);
-            float rise = max(0.001, -rd.y + (0.052 + 0.08 * bass) * ripple);
-            rd = normalize(vec3(rd.x + 0.052 * ripple, rise, rd.z));
+            // Let discrete impacts send widening rings through the reflection.
+            vec2 tile = q * 2.76;
+            vec2 xy = floor(tile + vec2(0.5));
+            float offset = fract(dot(xy, vec2(0.391, 0.651)));
+            vec2 delta = tile - xy - 0.11 * sin(vec2(37.0, 13.0) * offset);
+            float r = length(delta);
+            float age = fract(3.0 * t / TAU + offset);
+            float strength = sin(3.14159265 * age);
+            strength *= strength * (1.0 - smoothstep(0.22, 0.389, r));
+            float frequency = 66.0 * (r - 0.34 * age);
+            float widthOnWater = water * 2.76 / (max(-rd.y, 0.024) * resolution.y * zoom);
+            float resolved = 1.0 - smoothstep(0.021, 0.103, widthOnWater);
+            splash = resolved * strength * bell(0.41 * frequency);
+            vec2 slope = delta / max(0.01, r) * cos(frequency) * strength * resolved;
+            slope += 0.29 * sin(3.9 * q + vec2(2.0 * t, -t));
+            vec2 tilt = slope * (0.086 + 0.143 * bass);
+            float rise = max(0.001, -rd.y + tilt.y);
+            rd = normalize(vec3(rd.x + tilt.x, rise, rd.z));
             ro = impact - water * rd;
             pool = 1.0;
             z = water;
@@ -151,16 +167,19 @@ void main() {
         col = mix(col, coat, exp(-0.056 * z));
     }
     col += pigment(0.131 + 0.16) * mist * 0.163 + pigment(0.131 + 0.39) * light * (0.653 + glow);
-    col *= 1.0 - 0.48 * pool;
+    col *= 1.0 - 0.36 * pool;
+    col += (pigment(0.841) + vec3(0.24)) * splash * (0.51 + treble);
     for (int j = 0; j < 3; j++) {
         float k = float(j) + 1.0;
-        vec2 drops = vec2(p.x * 28.0 * k + 0.19 * sin(t + p.y) + p.y * 1.72, p.y * 2.89 * k + 11.0 * t / TAU);
+        float planeDepth = 0.64 + 1.51 * float(j);
+        vec2 drops = vec2(p.x * 16.0 * k + 0.19 * sin(t + p.y) + p.y * 1.72, p.y * 2.19 * k + (9.0 - k) * t / TAU);
         float id = floor(drops.x + 0.5);
         float stream = cell(drops.y + 0.24 * sin(9.34 * id) + 0.816 * sin(id * 3.72 - t));
         float line = cell(drops.x + 0.018 * cos(17.0 * p.y + t));
-        float spread = max(0.03277, 35.0 * k / (resolution.y * zoom));
+        float spread = max(0.03277, 21.0 * k / (resolution.y * zoom));
         float mistLight = (0.03277 / spread) * bell(length(vec2(line / spread, 7.6 * stream)));
-        col += pigment(0.519 + 0.123 * k) * (0.51 + treble) * mistLight;
+        float visible = smoothstep(planeDepth - 0.16, planeDepth + 0.16, min(water, z));
+        col += pigment(0.519 + 0.123 * k) * (0.53 + treble) * visible * mistLight;
     }
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

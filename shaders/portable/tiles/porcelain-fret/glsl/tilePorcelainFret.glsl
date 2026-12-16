@@ -96,12 +96,12 @@ vec3 pattern(vec2 p, float t) {
     vec3 glaze = vec3(0.95, 0.941, 0.847);
     vec3 cobalt = vec3(0.031, 0.167, 0.347);
     vec3 blue = vec3(0.076, 0.496, 0.617);
-    float wash = noise2(q * 8.63);
-    vec3 enamel = mix(cobalt, blue, 0.489 * wash + 0.42 * pulse(k + 5.07 * q.x));
+    float wash = noise2(vec2(x, g.y) * 8.63);
+    vec3 enamel = mix(cobalt, blue, 0.489 * wash + 0.42 * pulse(k + 5.07 * x));
     vec3 col = mix(glaze, enamel, aa(edge, w));
     col = mix(col, vec3(0.836, 0.561, 0.269), aa(dist - gauge * 0.271, w));
     col *= 1.0 - 0.63 * relief * bell(99.7 * (edge - 0.007));
-    col += glaze * relief * (0.394 * bell(137.4 * (edge + 0.012)) + 0.213 * bell(17.9 * (q.x + q.y + 0.364 * sin(k))));
+    col += glaze * relief * (0.394 * bell(137.4 * (edge + 0.012)) + 0.213 * bell(11.3 * sin(2.72 * g.x + 1.89 * g.y - t)));
     return col;
 }
 

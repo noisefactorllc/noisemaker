@@ -72,23 +72,48 @@ vec3 drift(vec3 d, float t, float tint) {
     return light;
 }
 
-// A local orthonormal frame gives the same ray parameter for every shell.
-// Intersect the scaled sphere and transform its normal by the inverse radii.
-vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 across, vec3 radii, float tint, float t) {
+// Compress the long axis of a twig to its radius before the sphere test.
+float twigHit(vec3 delta, vec3 rd, vec3 a, float size, float k, float limit) {
+    float radius = 0.147 - 0.009 * k;
+    float scale = radius / 0.58 - 1.0;
+    vec3 origin = delta + (scale * dot(delta, a)) * a;
+    vec3 ray = rd + (scale * dot(rd, a)) * a;
+    float inv = 1.0 / dot(ray, ray);
+    float centre = dot(origin, ray) * inv;
+    vec3 foot = origin - centre * ray;
+    float disc = radius * radius * size * size - dot(foot, foot);
+    if (disc <= 0.0) { return limit; }
+    float depth = centre - sqrt(disc * inv);
+    if (depth <= 0.0) { return limit; }
+    return min(limit, depth);
+}
+
+// Resolve a single surface before evaluating its metal and engravings.
+vec3 finishCrown(vec3 pos, vec3 ray, int index, float t) {
+    int address = 3 * (index / 2);
+    vec3 axis = vec3(1.0, 0.0, 0.0);
+    vec3 across = vec3(0.0, 1.0, 0.0);
+    float tint = 0.857;
+    vec3 radii = vec3(1.0);
+    vec3 p = vec3(0.0);
+    if (index % 2 == 1) {
+        vec4 bud = texelFetch(branchTex, ivec2(address + 2, 0), 0);
+        radii = vec3(0.033 + 0.021 * treble + 0.023 * bud.w);
+        p = pos - bud.xyz;
+    } else {
+        vec4 origin = texelFetch(branchTex, ivec2(address, 0), 0);
+        vec4 dir = texelFetch(branchTex, ivec2(address + 1, 0), 0);
+        axis = dir.xyz;
+        vec3 refAxis = vec3(0.0, 0.0, 1.0);
+        if (abs(axis.z) > 0.9999) { refAxis = vec3(1.0, 0.0, 0.0); }
+        across = normalize(cross(axis, refAxis));
+        float r = (0.147 - 0.009 * dir.w) * origin.w;
+        radii = vec3(0.58 * origin.w, r, r);
+        p = pos - origin.xyz;
+        tint = 0.058 + 0.051 * dir.w;
+    }
     vec3 w = cross(axis, across);
-    vec3 p = origin - centre;
-    vec3 ro = vec3(dot(p, axis), dot(p, across), dot(p, w)) / radii;
-    vec3 rd = vec3(dot(ray, axis), dot(ray, across), dot(ray, w)) / radii;
-    float inv = 1.0 / dot(rd, rd);
-    float along = -dot(rd, ro) * inv;
-    if (along <= 0.0) { return under; }
-    vec3 foot = ro + along * rd;
-    float disc = 1.0 - dot(foot, foot);
-    if (disc <= 0.0) { return under; }
-    float chord = sqrt(disc * inv);
-    float depth = along - chord;
-    if (depth > under.w || depth < 0.0) { return under; }
-    vec3 uv = foot - chord * rd;
+    vec3 uv = vec3(dot(p, axis), dot(p, across), dot(p, w)) / radii;
     vec3 local = uv / radii;
     vec3 n = normalize(local.x * axis + local.y * across + local.z * w);
     float facing = max(0.0, -dot(n, ray));
@@ -104,56 +129,99 @@ vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 acros
     vec3 metal = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
     metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
     metal += vec3(0.91, 0.88, 1.0) * (0.276 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
-    return vec4(metal, depth);
+    return metal;
 }
 
-vec4 bead(vec4 under, vec3 o, vec3 d, vec3 centre, vec3 radii, float tint, float t) {
-    return jewel(under, o, d, centre, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), radii, tint, t);
+// The low address bits select a common ancestor. Group its descendants
+// around that bud. Their reach is bounded by the next two lengths plus
+// the glow radius. This also contains the stem leading to the ancestor.
+vec4 traceCrown(vec3 ro, vec3 rd, vec3 sky, float limit, float t) {
+    vec3 col = sky;
+    float nearest = limit;
+    int index = -1;
+    vec3 halo = vec3(0.0);
+    for (int groupId = -1; groupId < 8; groupId++) {
+        // The first group holds the trunk and its first two generations.
+        if (groupId >= 0) {
+            vec3 joint = texelFetch(branchTex, ivec2(3 * (7 + groupId) + 2, 0), 0).xyz;
+            // 0.762 * (exp(-0.801) + exp(-1.068)) + sqrt(0.15) < 1.
+            vec3 miss = cross(rd, joint - ro);
+            if (dot(miss, miss) > 1.01) { continue; }
+        }
+        for (int j = 0; j < 7; j++) {
+            int i = j;
+            if (groupId >= 0) { i = 8 * (j + 1) - 1 + groupId; }
+            vec4 bud = texelFetch(branchTex, ivec2(3 * i + 2, 0), 0);
+            vec3 toBud = bud.xyz - ro;
+            float depth = dot(rd, toBud);
+            vec3 offset = toBud - rd * depth;
+            float gap2 = dot(offset, offset);
+            vec4 origin = texelFetch(branchTex, ivec2(3 * i, 0), 0);
+            float bound = max(0.40, 1.09 * origin.w);
+            if (gap2 > bound * bound || depth < -bound || depth > limit + bound) { continue; }
+            vec4 dir = texelFetch(branchTex, ivec2(3 * i + 1, 0), 0);
+            float k = dir.w;
+            float visible = clamp(11.0 * min(depth, limit - depth), 0.0, 1.0) * clamp(10.0 * bud.y + 0.6, 0.0, 1.0);
+            visible *= 1.0 - smoothstep(0.048, 0.15, gap2);
+            halo += pigment(0.063 + 0.061 * k) * (bud.w * visible / (1.0 + 2304.0 * gap2));
+            float radius = 0.033 + 0.021 * treble + 0.023 * bud.w;
+            float disc = radius * radius - gap2;
+            if (disc > 0.0) {
+                float d = depth - sqrt(disc);
+                if (d > 0.0 && d < nearest) {
+                    nearest = d;
+                    index = 2 * i + 1;
+                }
+            }
+            vec3 delta = origin.xyz - ro;
+            vec3 perpendicular = cross(rd, delta);
+            if (dot(perpendicular, perpendicular) > 0.337 * origin.w * origin.w) { continue; }
+            vec3 a = dir.xyz;
+            float d = twigHit(delta, rd, a, origin.w, k, nearest);
+            if (d < nearest) {
+                nearest = d;
+                index = 2 * i;
+            }
+        }
+    }
+    if (index >= 0) { col = finishCrown(ro + nearest * rd, rd, index, t); }
+    return vec4(col + halo * (1.07 + treble) * (1.51 + glow), nearest);
 }
+
+
 
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 ro = vec3(0.0, 1.26, -3.91);
-    vec3 rd = normalize(vec3(p.x, p.y - 0.17, 2.27));
-    vec3 col = drift(rd, t, 0.153) * 0.51;
-    float attenuation = 1.0;
-    if (rd.y < -ro.y * rd.z / 3.91) {
-        float z = -ro.y / rd.y;
-        vec2 wave = ro.xz + z * rd.xz;
-        float ripple = sin(wave.x * 4.51 + wave.y * 17.0 - t) * cos(wave.y * 13.71 + t);
-        attenuation = 0.51 + 0.21 * ripple;
-        ro = vec3(ro.x, -ro.y, ro.z);
-        rd = normalize(vec3(rd.x + 0.04 * ripple, -rd.y + 0.02 * ripple, rd.z));
+    vec3 ro = vec3(0.0, 0.956, -3.91);
+    vec3 rd = normalize(vec3(p.x, p.y - 0.207, 2.19));
+    vec3 sky = drift(rd, t, 0.153) * 0.51;
+    float plane = min(99.0, ro.y / max(0.0001, -rd.y));
+    vec2 wave = ro.xz + plane * rd.xz;
+    vec4 front = vec4(sky, plane);
+    // Bound the near shore by all fork lengths plus the glow radius.
+    if (plane == 99.0 || wave.y > -2.81) {
+        front = traceCrown(ro, rd, sky, plane, t);
     }
-    vec4 hit = vec4(col, 99.0);
-    vec3 halo = vec3(0.0);
-    for (int i = 0; i < 63; i++) {
-        vec4 bud = texelFetch(branchTex, ivec2(3 * i + 2, 0), 0);
-        vec3 offset = cross(rd, bud.xyz - ro);
-        float gap2 = dot(offset, offset);
-        vec4 origin = texelFetch(branchTex, ivec2(3 * i, 0), 0);
-        vec4 dir = texelFetch(branchTex, ivec2(3 * i + 1, 0), 0);
-        float k = dir.w;
-        halo += pigment(0.063 + 0.061 * k) * bud.w * (1.07 + treble) / (1.0 + 2304.0 * gap2);
-        // A sphere about the bud contains the entire tapered branch.
-        float size = origin.w;
-        if (gap2 > 1.18 * size * size) { continue; }
-        vec3 centre = origin.xyz;
-        vec3 a = dir.xyz;
-        vec3 refAxis = vec3(0.0, 0.0, 1.0);
-        if (abs(a.z) > 0.9999) { refAxis = vec3(1.0, 0.0, 0.0); }
-        vec3 across = normalize(cross(a, refAxis));
-        float r = 0.094 * size;
-        hit = jewel(hit, ro, rd, centre, a, across, vec3(0.58 * size, r, r), 0.058 + 0.051 * k, t);
-        hit = bead(hit, ro, rd, bud.xyz, vec3(0.029 + 0.014 * treble), 0.857, t);
+    vec3 col = front.rgb;
+    if (plane < 99.0 && front.w >= plane && wave.y < 1.82) {
+        float r = length(wave);
+        float chop = sin(wave.x * 8.31 + wave.y * 17.0 - t) * cos(wave.y * 13.71 + t);
+        float swell = sin(11.7 * r - 3.0 * t + 0.56 * chop);
+        float ripple = 0.47 * chop + swell;
+        float attenuation = 0.33 + 0.21 * chop + 0.19 * bell(r);
+        // A reflection begins at the surface, so a branch in front stays intact.
+        vec3 mirror = vec3(wave.x, 0.0, wave.y);
+        vec3 bounce = normalize(vec3(rd.x + 0.028 * chop, -rd.y + 0.061 * ripple, rd.z));
+        vec4 reflected = traceCrown(mirror, bounce, sky, 99.0, t);
+        float light = crest(cos(24.0 * r + 0.81 * chop - 6.0 * t));
+        vec3 water = pigment(0.296) * (0.069 + 0.09 * swell + 0.057 * chop);
+        water += pigment(0.131) * (0.47 + treble) * light * bell(1.38 * r);
+        water += pigment(0.073) * (0.021 + 0.13 * crest(chop)) * bell(2.1 * wave.x);
+        float shore = 1.0 - smoothstep(-0.12, 1.82, wave.y);
+        // The direct ray missed the wood. Its glow lies in front of the water.
+        col = mix(sky, mix(water, reflected.rgb, attenuation), shore) + (front.rgb - sky);
+        col += pigment(0.156) * 0.24 * bell(14.0 * (p.y + 0.317)) * shore;
     }
-    vec3 ripples = pigment(0.39) * (0.37 + 0.25 * sin(110.0 * p.y + 2.74 * sin(5.0 * p.x + t) + t));
-    float floorY = p.y + 0.56;
-    float shiver = sin(13.7 * p.x + 2.89 * cos(14.6 * floorY + t));
-    float rings = length(vec2(p.x * 0.661, floorY * 3.89));
-    float rootLight = bell(3.0 * rings) * crest(cos(28.0 * rings + shiver - 3.0 * t));
-    ripples += pigment(0.131) * (0.47 + treble) * rootLight;
-    col = mix(ripples, hit.rgb, attenuation) + halo * attenuation + pigment(0.156) * 0.39 * bell(9.0 * rd.y);
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

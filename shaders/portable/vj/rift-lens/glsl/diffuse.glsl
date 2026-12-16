@@ -26,7 +26,7 @@ void main() {
     vec4 streak = vec4(0.0);
     for (int i = 1; i <= 6; i++) {
         float d = float(i);
-        vec2 offset = vec2(floor(d * (0.62 + d * 0.36)), 0.0);
+        vec2 offset = vec2(floor(0.5 + d * (0.62 + d * 0.36)), 0.0);
         vec4 pair = fetchPixel(hotTex, center + offset, dims)
             + fetchPixel(hotTex, center - offset, dims);
         streak += pair / (1.0 + d);

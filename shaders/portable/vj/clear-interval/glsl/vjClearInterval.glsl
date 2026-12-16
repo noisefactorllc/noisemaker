@@ -165,76 +165,23 @@ void main() {
     col = mix(col, sea, smoothstep(-0.004, 0.005, h));
     col += neon(h, 0.003, 0.1) * 0.48;
 
-    // Floating pads turn on the wake. Pale petals open toward the passing light.
-    for (int leaf = 0; leaf < 2; leaf++) {
-        float bank = float(leaf);
-        float depth = 1.0 / max(0.34,h + 0.11);
-        vec2 pond = vec2(p.x * depth * 0.944 + 0.31 * sin(t + bank), (h - 0.381 - 0.283 * bank) * (5.81 - 2.1 * bank));
-        float id = floor(pond.x + 0.5);
-        float key = sin(id * 3.77 + 1.91 * bank + 2.731);
-        vec2 centre = vec2(cell(pond.x), pond.y + 0.19 * key + 0.073 * cos(3.0 * t + id));
-        float roll = 2.91 * key + 0.29 * sin(t + id);
-        float rippleZ = 0.27 * cos(2.0 * t + key);
-        vec2 pad = rot(centre + vec2(0.0,0.313 * centre.x * centre.x + rippleZ * centre.x),roll);
-        float disc = length(pad) - 0.34 - 0.061 * key - 0.014 * cos(5.0 * atan(pad.y,pad.x + 0.00001));
-        float slit = abs(pad.x) - 0.24 * pad.y;
-        float edge = max(disc, -slit);
-        float weight = smoothstep(0.136, 0.713, abs(id * 0.47 + 0.13 * bank));
-        float spine = bell(9.31 * cell((19.0 / TAU) * atan(pad.y, pad.x + 0.00001) + 0.17 * surface));
-        vec3 lotus = coldSky * (0.071 + 0.33 * surface + 0.21 * spine);
-        lotus += sunlit * (0.31 + mask) * bell(57.0 * edge);
-        float padZ = sqrt(max(0.0,1.0 - dot(pad,pad) * 6.6));
-        float gloss = bell(13.0 * (0.73 * pad.x - pad.y + 0.38 * padZ + rippleZ));
-        lotus *= 0.27 + 0.87 * padZ;
-        lotus += sunlit * (0.23 + mask) * gloss;
-        col *= 1.0 - weight * 0.56 * bell(18.0 * (disc - 0.036));
-        col = mix(col,lotus,weight * (1.0 - smoothstep(-0.017,0.011,edge)));
-        vec2 petals = vec2(centre.x,-centre.y * 0.37);
-        float cover = smoothstep(-0.46,0.31,key) * weight;
-        if (cover > 0.0 && dot(petals,petals) < 0.09) {
-            float nearest = -1.0;
-            vec3 bloom = vec3(0.0);
-            float contour = 1.0;
-            for (int petal = 0; petal < 7; petal++) {
-                float bearing = TAU * float(petal) / 7.0 + roll;
-                float spread = 0.13 + 0.051 * sin(t + key) + 0.034 * mask;
-                vec2 axis = vec2(spread * cos(bearing),0.119 + 0.058 * sin(bearing));
-                vec2 direction = normalize(axis);
-                vec2 uv = vec2(dot(petals,vec2(-direction.y,direction.x)) / 0.041,2.0 * dot(petals,axis) / dot(axis,axis) - 1.0);
-                float thick = sqrt(max(0.0,1.0 - dot(uv,uv)));
-                float distanceHere = 0.076 * thick - 0.119 * sin(bearing) * (1.0 + uv.y);
-                float edgeHere = length(uv) - 1.0;
-                contour = min(contour,edgeHere);
-                if (edgeHere < 0.08 && distanceHere > nearest) {
-                    nearest = distanceHere;
-                    bloom = mix(pigment(0.781),sunlit,0.52 + 0.4 * uv.y) * (0.18 + thick * 0.84 + 0.23 * sin(bearing)) * (0.81 + mask);
-                    bloom += sunlit * bell(7.0 * (uv.x + 0.33 * thick)) * 0.67;
-                }
-            }
-            col = mix(col,bloom,cover * (1.0 - smoothstep(-0.096,0.079,contour)));
-            col += vec3(1.38 * cover * bell(43.0 * length(petals)));
-        }
-    }
-
-    // Banks of silver reeds briefly catch the travelling light from the sky.
-    for (int grass = 0; grass < 2; grass++) {
-        float k = float(grass);
-        float shore = smoothstep(0.64, 1.66, abs(p.x));
-        float reed = (p.x * (0.83 - 0.21 * p.y) + 0.212 * sin(t + k) + 0.073 * sin(2.47 * p.y + 2.0 * t + k)) * (21.9 - 11.47 * k);
-        float height = -0.91 + shore * (0.61 + 0.36 * cos(7.41 * floor(reed + 0.5))) - k * 0.147;
-        float stem = cell(reed) + 0.092 * sin(11.7 * p.y + 2.0 * t);
-        float radius = 0.101 + 0.141 * bell(19.0 * (p.y - height + 0.081));
-        float stalk = max(abs(stem) - radius,4.7 * (p.y - height));
-        float arc = sqrt(max(0.0,radius * radius - stem * stem));
-        vec3 grassColor = coldSky * (0.033 + arc) + sunlit * (0.26 + lightReach) * bell(29.6 * (p.y - height + 0.037)) * arc * 5.7;
-        grassColor += sunlit * (0.077 + 0.21 * lightReach) * bell(22.0 * (stem + arc * 0.59));
-        col = mix(col, grassColor, shore * (1.0 - smoothstep(-0.093, 0.083, stalk)));
-    }
+    // Curved wave fronts gather into foam toward the viewer.
+    float nearWater = smoothstep(0.03, 0.53, h);
+    vec2 wake = vec2(p.x * z, z + 0.21 * wave);
+    float spray = relief(wake * vec2(5.7, 17.1) + vec2(0.38 * sin(t), 0.32 * cos(t)));
+    float ring = length(wake - vec2(0.76 * sin(t), 2.37));
+    float swell = cos(31.3 * ring + 3.73 * surface + spray * 3.41 - 6.0 * t);
+    float breaking = bell(9.17 * (spray + 0.19 * swell - 0.641));
+    vec3 foamLight = mix(coldSky, sunlit, mask);
+    col += nearWater * foamLight * (0.059 + 0.67 * mask + 0.23 * treble) * breaking * (0.36 + 0.61 * surface);
+    col += nearWater * sunlit * ridge(swell) * (0.03 + 0.61 * mask) * bell(1.58 * (ring - 0.76));
 
     vec2 fireflies = p * 4.7 + vec2(0.41 * sin(2.0 * t + p.y), 0.33 * cos(t + p.x));
     float flash = grit(floor(fireflies));
     vec2 gnat = fract(fireflies) - vec2(0.5) + 0.21 * vec2(cos(11.4 * flash + t), sin(23.14 * flash + 2.0 * t));
-    col += sunlit * (1.17 + 0.81 * treble) * ridge(cos(4.0 * t + 19.4 * flash)) * bell(length(gnat) * 21.2);
+    float radial = length(gnat);
+    float firelight = bell(radial * 21.2) * (1.0 - smoothstep(0.17, 0.29, radial));
+    col += sunlit * (1.17 + 0.81 * treble) * ridge(cos(4.0 * t + 19.4 * flash)) * firelight;
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

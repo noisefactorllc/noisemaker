@@ -84,21 +84,42 @@ vec3 glazeSurface(vec3 tint, vec3 n, vec3 rayDir, vec3 key, float grain) {
     return enamelLight+vec3(1.4*lamp*lamp*lamp+0.181*panel);
 }
 
-// Closest points on the view ray and the moving spine segment.
+// Clip the ray to the finite cylinder, then resolve its rounded caps.
 vec4 spineHit(vec3 rayDir, vec3 a, vec3 b, float radius) {
-    vec3 path = b-a;
-    vec3 crossPath = path-rayDir*dot(rayDir,path);
-    float u = clamp(-dot(crossPath,a)/max(0.000001,dot(crossPath,crossPath)),0.0,1.0);
-    vec3 center = a+path*u;
-    float depth = dot(center,rayDir);
-    vec3 offset = depth*rayDir-center;
-    float h = radius*radius-dot(offset,offset);
-    if (h <= 0.0) {
-        return vec4(0.0,0.0,0.0,99.0);
+    vec3 path = b - a;
+    float axial = dot(rayDir, path);
+    vec3 screen = path - rayDir * axial;
+    float screen2 = dot(screen, screen);
+    float u = -dot(screen, a) / max(0.0000001, screen2);
+    vec3 centre = a + path * clamp(u, 0.0, 1.0);
+    vec3 miss = cross(centre, rayDir);
+    vec4 emptyHit = vec4(0.0, 0.0, 0.0, 99.0);
+    if (dot(miss, miss) >= radius * radius) { return emptyHit; }
+
+    float end = 0.0;
+    if (screen2 > 0.0000001) {
+        float path2 = dot(path, path);
+        vec3 foot = a + path * u;
+        vec3 offset = rayDir * dot(rayDir, foot) - foot;
+        float halfChord = sqrt(max(0.0, radius * radius - dot(offset, offset)) * path2 / screen2);
+        float joint = u - halfChord * axial / path2;
+        if (joint >= 0.0 && joint <= 1.0) {
+            float z = dot(rayDir, foot) - halfChord;
+            return vec4((z * rayDir - a - joint * path) / radius, z);
+        }
+        end = step(1.0, joint);
+    } else if (axial < 0.0) {
+        end = 1.0;
     }
+    centre = a + end * path;
+    float depth = dot(centre, rayDir);
+    vec3 offset = depth * rayDir - centre;
+    float h = radius * radius - dot(offset, offset);
+    if (h <= 0.0) { return emptyHit; }
     float z = sqrt(h);
-    return vec4((offset-rayDir*z)/radius,depth-z);
+    return vec4((offset - rayDir * z) / radius, depth - z);
 }
+
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
@@ -154,7 +175,7 @@ void main() {
             }
         }
         vec3 rise = normalize(vec3(0.31*cos(cycle),1.0,-0.31));
-        vec3 widthAxis = normalize(cross(rise,vec3(0.33*sin(cycle),0.0,1.0)));
+        vec3 widthAxis = normalize(cross(rise,vec3(0.53*sin(cycle)+0.42*side,0.0,1.0)));
         vec3 face = cross(rise,widthAxis);
         vec3 radii = vec3(0.357,0.263+0.064*bass+0.038*cos(4.0*t),0.136);
         vec4 hood = ovalHit(rd,neck,rise,widthAxis,radii);
@@ -167,8 +188,8 @@ void main() {
             col = glazeSurface(skin,n,rd,key,ribs);
             col += indigo*bell(91.0*(abs(hood.y)-0.676))*treble;
         }
-        vec3 skull = neck+rise*0.096+face*0.128;
-        vec3 size = vec3(0.192,0.148,0.137);
+        vec3 skull = neck+rise*0.119+face*0.166;
+        vec3 size = vec3(0.198,0.161,0.212);
         vec4 head = ovalHit(rd,skull,rise,widthAxis,size);
         if (head.w<nearT) {
             nearT = head.w;
@@ -182,12 +203,15 @@ void main() {
             vec3 slope = rise*(1.0-0.28*abs(lateral))-widthAxis*sign(head.y)*(0.46-1.24*lateral);
             vec3 facet = normalize(n-0.62*hollow*clamp(furrow*19.0,-1.0,1.0)*slope);
             float ripple = ridge(cos(34.0*head.x-4.0*cos(9.0*head.y)));
-            vec3 scales = pigment(tint-0.08)*(0.38+0.34*gem+0.17*ripple);
+            vec3 scales = pigment(tint-0.153)*(0.41+0.34*gem+0.17*ripple)+bronze*0.21*gem;
             col = glazeSurface(scales,facet,rd,key,gem)*(1.0-0.86*hollow);
             float incision = bell(44.0*(furrow+0.011))*bell(6.4*lateral);
             float iridescence = 0.26+0.51*ridge(cos(7.0*lateral-2.0*t+side));
             col += (pigment(tint+0.038)+vec3(0.17))*incision*hollow*(0.67+iridescence+0.42*treble);
-            col += bronze*bell(42.0*(bevel-0.112))*hollow*(0.08+0.18*gem);
+            float jaw = head.x + 0.39 - 0.17 * head.z + 0.19 * head.y * head.y;
+            col *= 1.0 - 0.83 * bell(34.0 * jaw) * smoothstep(-0.36, 0.54, head.z);
+            col += bronze * (0.36 + treble) * bell(46.0 * (jaw + 0.071));
+            col += bronze * bell(42.0 * (bevel - 0.112)) * hollow * (0.29 + 0.38 * gem);
         }
     }
     // Carry linear light and coverage separately until the final resolve.

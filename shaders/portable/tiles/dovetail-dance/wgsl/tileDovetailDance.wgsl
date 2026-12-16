@@ -62,12 +62,14 @@ fn travelAmount() -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var g: vec2f = 1.666 * rot(p, -0.46364761);
     var w: f32 = px() * 1.67;
-    var beat: f32 = 2.0 * t;
-    var reach: f32 = 0.096 + 0.086 * shape;
-    var flex: f32 = 0.059 * travelAmount() * sin(beat);
-    var depth: vec2f = vec2f(reach + flex, reach - flex);
-    var seat: vec2f = vec2f(0.081, -0.081) * travelAmount() * cos(beat);
+    // The two halves of each joint must agree on its phase.
     var q: vec2f = wrap2(g);
+    var board: vec2f = floor(g + vec2f(0.5));
+    var joint: vec2f = board + 0.5 * sign(q);
+    var wave: vec2f = vec2f(1.31 * joint.x + 0.79 * board.y, 0.92 * board.x - 1.37 * joint.y);
+    var beat: vec2f = vec2f(t, -t) + wave;
+    var depth: vec2f = vec2f(0.114 + 0.078 * shape) + 0.064 * travelAmount() * sin(beat);
+    var seat: vec2f = 0.108 * travelAmount() * cos(beat + 0.38 * sin(beat * 2.0));
     var side: vec2f = 0.5 * vec2f(1.0) - abs(q);
     var offset: vec2f = abs(q.yx - seat);
     var bevel: vec2f = offset - vec2f(0.071) - 0.47 * side;
@@ -83,11 +85,14 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var alt: f32 = pulse(phaseV);
     var uv: vec2f = g - id;
     var local: vec2f = mix(uv, uv.yx, alt);
-    var burl: f32 = noise2(local * vec2f(1.71, 6.73));
+    var boardTone: f32 = noise2(id * 1.61);
+    var burl: f32 = noise2(local * vec2f(1.71, 6.73) + id * 5.11);
+    var sheen: f32 = bell(6.1 * (local.x - 0.39 * local.y - 0.74 * sin(t + dot(id, vec2f(1.3, 0.6)))));
     var grain: f32 = pulse(178.0 * local.y + 23.0 * burl) * (1.0 - smoothstep(0.005, 0.021, w));
     var walnut: vec3f = vec3f(0.349, 0.143, 0.073);
     var maple: vec3f = vec3f(0.917, 0.651, 0.369);
-    var col: vec3f = mix(walnut, maple, alt) * (0.793 + 0.111 * grain + 0.31 * burl);
+    var col: vec3f = mix(walnut, maple, alt) * (0.649 + 0.136 * grain + 0.29 * burl + 0.177 * boardTone);
+    col += vec3f(0.23, 0.144, 0.073) * relief * sheen * (0.62 + grain);
     col *= 1.0 - relief * 0.71 * bell(37.1 * edge);
     col += relief * vec3f(0.584, 0.477, 0.239) * bell(129.4 * (edge - 0.031));
     col = mix(col, mix(maple, walnut, alt), aa(abs(edge - 0.059) - 0.011, w));

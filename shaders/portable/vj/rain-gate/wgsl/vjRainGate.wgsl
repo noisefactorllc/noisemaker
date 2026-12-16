@@ -97,6 +97,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var ro: vec3f = vec3f(0.38 * sin(t + mid), 0.23 * cos(t), -1.32 + 0.461 * sin(t));
     var rd: vec3f = normalize(vec3f(rot(p, 0.0), 1.31));
     var pool: f32 = 0.0;
+    var splash: f32 = 0.0;
     var water: f32 = (ro.y + 0.76) / max(0.00001, -rd.y);
     var z: f32 = 0.026;
     var mist: f32 = 0.0;
@@ -116,9 +117,24 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         if (pool == 0.0 && z + advance >= water) {
             var impact: vec3f = ro + water * rd;
             var q: vec2f = impact.xz;
-            var ripple: f32 = sin(q.x * 8.0 + 11.0 * q.y - 5.0 * t) + 0.51 * cos(35.0 * q.y + 2.0 * t);
-            var rise: f32 = max(0.001, -rd.y + (0.052 + 0.08 * bass) * ripple);
-            rd = normalize(vec3f(rd.x + 0.052 * ripple, rise, rd.z));
+            // Let discrete impacts send widening rings through the reflection.
+            var tile: vec2f = q * 2.76;
+            var xy: vec2f = floor(tile + vec2f(0.5));
+            var offset: f32 = fract(dot(xy, vec2f(0.391, 0.651)));
+            var delta: vec2f = tile - xy - 0.11 * sin(vec2f(37.0, 13.0) * offset);
+            var r: f32 = length(delta);
+            var age: f32 = fract(3.0 * t / TAU + offset);
+            var strength: f32 = sin(3.14159265 * age);
+            strength *= strength * (1.0 - smoothstep(0.22, 0.389, r));
+            var frequency: f32 = 66.0 * (r - 0.34 * age);
+            var widthOnWater: f32 = water * 2.76 / (max(-rd.y, 0.024) * resolution.y * zoom);
+            var resolved: f32 = 1.0 - smoothstep(0.021, 0.103, widthOnWater);
+            splash = resolved * strength * bell(0.41 * frequency);
+            var slope: vec2f = delta / max(0.01, r) * cos(frequency) * strength * resolved;
+            slope += 0.29 * sin(3.9 * q + vec2f(2.0 * t, -t));
+            var tilt: vec2f = slope * (0.086 + 0.143 * bass);
+            var rise: f32 = max(0.001, -rd.y + tilt.y);
+            rd = normalize(vec3f(rd.x + tilt.x, rise, rd.z));
             ro = impact - water * rd;
             pool = 1.0;
             z = water;
@@ -148,16 +164,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col = mix(col, coat, exp(-0.056 * z));
     }
     col += pigment(0.131 + 0.16) * mist * 0.163 + pigment(0.131 + 0.39) * light * (0.653 + glow);
-    col *= 1.0 - 0.48 * pool;
+    col *= 1.0 - 0.36 * pool;
+    col += (pigment(0.841) + vec3f(0.24)) * splash * (0.51 + treble);
     for (var j: i32 = 0; j < 3; j++) {
         var k: f32 = f32(j) + 1.0;
-        var drops: vec2f = vec2f(p.x * 28.0 * k + 0.19 * sin(t + p.y) + p.y * 1.72, p.y * 2.89 * k + 11.0 * t / TAU);
+        var planeDepth: f32 = 0.64 + 1.51 * f32(j);
+        var drops: vec2f = vec2f(p.x * 16.0 * k + 0.19 * sin(t + p.y) + p.y * 1.72, p.y * 2.19 * k + (9.0 - k) * t / TAU);
         var id: f32 = floor(drops.x + 0.5);
         var stream: f32 = cell(drops.y + 0.24 * sin(9.34 * id) + 0.816 * sin(id * 3.72 - t));
         var line: f32 = cell(drops.x + 0.018 * cos(17.0 * p.y + t));
-        var spread: f32 = max(0.03277, 35.0 * k / (resolution.y * zoom));
+        var spread: f32 = max(0.03277, 21.0 * k / (resolution.y * zoom));
         var mistLight: f32 = (0.03277 / spread) * bell(length(vec2f(line / spread, 7.6 * stream)));
-        col += pigment(0.519 + 0.123 * k) * (0.51 + treble) * mistLight;
+        var visible: f32 = smoothstep(planeDepth - 0.16, planeDepth + 0.16, min(water, z));
+        col += pigment(0.519 + 0.123 * k) * (0.53 + treble) * visible * mistLight;
     }
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

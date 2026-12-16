@@ -121,40 +121,17 @@ vec3 inlet(vec3 sky, vec2 view, float t, float tint, float lamp) {
     float foil = bell(5.64 * (chop - 0.39)) * smoothstep(0.02, 0.18, sea);
     vec3 surface = pigment(tint - 0.16) * (0.045 + 0.126 * caustic + 0.17 * bounce);
     surface += pigment(tint) * (0.09 + 1.62 * lampPath + 0.87 * bounce) * (0.14 + foil + 1.14 * caustic);
+    // Staggered circular wavefronts pick up the two moving strands.
+    vec2 water = vec2(p.x + 0.084 * swell, z + 0.054 * chop);
+    float distanceL = length(water - vec2(-1.03 - 0.21 * sin(t), 2.44));
+    float distanceR = length(water - vec2(1.03 + 0.21 * cos(t), 2.28));
+    float energyL = ridge(cos(12.1 * distanceL - 6.0 * t));
+    float energyR = ridge(cos(13.7 * distanceR - 6.0 * t - 1.36));
+    vec3 ripple = pigment(-0.031) * energyL * bell(1.38 * distanceL);
+    ripple += pigment(0.217) * energyR * bell(1.38 * distanceR);
+    surface += ripple * (0.59 + 1.13 * bass) * (0.53 + 1.71 * foil);
     surface += vec3(0.67 * lampPath * caustic);
     return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
-}
-
-// Broad foreground flowers sway on fine stems, with a smaller row behind.
-vec3 lotus(vec3 sky, vec2 uv, float t, float tint, float count) {
-    vec3 result = sky;
-    for (int k = 0; k < 2; k++) {
-        float row = float(k);
-        float z = 1.0 - row * 0.43;
-        float grid = (uv.x * z + 0.091 * sin(t)) * count;
-        float seed = seedAt(vec2(floor(grid), 3.0 + row));
-        float height = (0.162 + 0.416 * seed) * smoothstep(0.24, 1.47, abs((floor(grid) + 0.5) / (count * z))) + 0.044;
-        float y = uv.y + 0.29 * row - height;
-        float sway = 0.124 * sin(1.3 * y + 5.1 * seed + 2.0 * t);
-        float x = fract(grid) - 0.5 - sway;
-        float stem = max(abs(x) - 0.021, y);
-        float roll = sqrt(max(0.0, 1.0 - x * x * 2230.0));
-        result = mix(result, pigment(tint - 0.28) * (0.071 + 0.43 * roll), 1.0 - smoothstep(-0.011, 0.014, stem));
-        vec2 v = vec2(x, y * count * z);
-        float cup = 0.54 + 0.22 * sin(3.0 * t + seed * TAU);
-        vec2 petal = vec2(v.x, v.y / cup);
-        float a = atan(petal.y, petal.x + 0.00001);
-        float axis = floor(5.0 * a / TAU + 0.5) * TAU / 5.0;
-        vec2 st = (rot(petal, -axis) - vec2(0.114, 0.0)) * vec2(7.13, 13.0);
-        float d = length(st);
-        float bulge = sqrt(max(0.0, 1.0 - d * d));
-        vec3 n = vec3(rot(st, axis), bulge);
-        float lit = max(0.0, dot(n, vec3(0.57, 0.51, 0.64)));
-        vec3 flower = pigment(tint + 0.12 * seed) * (0.23 + 0.66 * lit + 1.137 * ridge(lit));
-        result = mix(result, flower, 1.0 - smoothstep(0.847, 1.126, d));
-        result += (vec3(0.431) + pigment(tint + 0.121)) * (1.7 + treble) * bell(21.0 * length(v));
-    }
-    return result;
 }
 
 void main() {
@@ -175,7 +152,7 @@ void main() {
     col += pigment(0.041) * bell(2.54 * drum) * (0.35 + 0.77 * beat);
     col += pigment(0.18) * (0.18 + 0.41 * beat) * bell(21.0 * ecg);
     col += vec3(0.27 * echo * bell(36.0 * ecg));
-    // Lanterns mark a river crossing between two small cities.
+    // The pulse travels from the skyline into the reflected signal.
     vec2 town = vista + vec2(0.0, 0.27);
     float festival = 0.5 + 0.5 * cos(5.0 * vista.x - 3.0 * t);
     vec3 river = pigment(0.071) * (0.18 + 0.86 * bell(3.4 * town.y));
@@ -183,16 +160,6 @@ void main() {
     river = district(river, town, t, 0.098, 26.0, 0.57);
     river = inlet(river, vista + vec2(0.0, 0.31), t, 0.133, 0.43 * sin(3.0 * t));
     col = 0.55 * col + river;
-    vec2 lamps = vista * vec2(4.0, 2.27) + vec2(0.38 * cos(t), -2.0 * t / TAU);
-    vec2 bulb = fract(lamps) - vec2(0.5);
-    float lit = seedAt(vec2(floor(lamps.x), floor(2.0 * fract(0.5 * lamps.y))));
-    bulb.x += 0.112 * cos(lit * 6.28 + t);
-    bulb.y += 0.072 * sin(5.8 * lit + 2.0 * t);
-    vec2 orb = bulb * vec2(1.0, 0.91);
-    float paper = length(orb);
-    float litFace = sqrt(max(0.0, 1.0 - paper * paper * 109.0));
-    col += pigment(0.196) * (0.76 + 2.07 * lit) * (bell(11.0 * paper) + litFace * (0.51 + 0.37 * sin(58.0 * orb.y))) * (1.0 - smoothstep(0.11, 0.31, paper)) * smoothstep(0.17, 0.56, vista.y) * smoothstep(0.46, 0.89, lit);
-
     // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
     float aura = 0.0;
     float nearest = 1000.0;
@@ -272,8 +239,6 @@ void main() {
     // The halo integrates over arc length, so it remains continuous across joints.
     col += pigment(0.14 + 0.086 * sin(3.0 * t + 3.0 * p.x)) * (0.13 + 0.69 * glow) * aura;
     col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
-
-    col = lotus(col, vista + vec2(0.0, 0.97), t, 0.009, 4.9);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));

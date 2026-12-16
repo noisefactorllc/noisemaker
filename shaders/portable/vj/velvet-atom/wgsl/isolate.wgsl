@@ -1,23 +1,43 @@
 @group(0) @binding(0) var sceneTex: texture_2d<f32>;
 
-fn fetchPixel(tex: texture_2d<f32>, p: vec2f, dims: vec2f) -> vec4f {
-    return textureLoad(tex, vec2i(clamp(p, vec2f(0.0), dims - vec2f(1.0))), 0);
+fn emitter(hit: vec4f) -> vec4f {
+    var energy: f32 = max(hit.r, max(hit.g, hit.b));
+    var bright: f32 = smoothstep(0.58, 2.15, energy);
+    return vec4f(hit.rgb * bright, 1.0);
 }
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    // Derive every footprint from its pixel center, including odd output sizes.
+    // Equal emitter areas must contribute equally at opposite edges.
     var dims: vec2f = vec2f(textureDimensions(sceneTex, 0));
     var extent: vec2f = max(vec2f(1.0), floor(dims * 0.125));
-    var pos: vec2f = floor(position.xy * dims / extent);
-    var sum: vec3f = vec3f(0.0);
-    for (var j: i32 = -4; j < 4; j++) {
-        for (var i: i32 = -4; i < 4; i++) {
-            var offset: vec2f = vec2f(f32(i), f32(j));
-            var hit: vec4f = fetchPixel(sceneTex, pos + offset, dims);
-            var energy: f32 = max(hit.r, max(hit.g, hit.b));
-            sum += hit.rgb * smoothstep(0.58, 2.15, energy);
+    var bin: vec2f = floor(position.xy);
+    var sum: vec4f = vec4f(0.0);
+    if (all(dims == extent * 8.0)) {
+        for (var j: i32 = 0; j < 8; j++) {
+            for (var i: i32 = 0; i < 8; i++) {
+                var hit: vec4f = textureLoad(sceneTex, vec2i(bin) * 8 + vec2i(i, j), 0);
+                sum += emitter(hit);
+            }
         }
+        sum *= 0.015625;
+    } else {
+        var start: vec2f = bin * dims;
+        var end: vec2f = start + dims;
+        var first: vec2f = floor(start / extent);
+        var last: vec2f = ceil(end / extent);
+        // Work in integer multiples of the output extent until normalization.
+        for (var j: i32 = i32(first.y); j < i32(last.y); j++) {
+            var y: f32 = f32(j) * extent.y;
+            var dy: f32 = min(end.y, y + extent.y) - max(start.y, y);
+            for (var i: i32 = i32(first.x); i < i32(last.x); i++) {
+                var x: f32 = f32(i) * extent.x;
+                var dx: f32 = min(end.x, x + extent.x) - max(start.x, x);
+                var hit: vec4f = textureLoad(sceneTex, vec2i(i, j), 0);
+                sum += emitter(hit) * (dx * dy);
+            }
+        }
+        sum /= dims.x * dims.y;
     }
-    return vec4f(sum * 0.015625, 1.0);
+    return sum;
 }

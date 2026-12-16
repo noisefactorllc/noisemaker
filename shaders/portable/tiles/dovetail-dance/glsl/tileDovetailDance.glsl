@@ -67,12 +67,14 @@ float travelAmount() {
 vec3 pattern(vec2 p, float t) {
     vec2 g = 1.666 * rot(p, -0.46364761);
     float w = px() * 1.67;
-    float beat = 2.0 * t;
-    float reach = 0.096 + 0.086 * shape;
-    float flex = 0.059 * travelAmount() * sin(beat);
-    vec2 depth = vec2(reach + flex, reach - flex);
-    vec2 seat = vec2(0.081, -0.081) * travelAmount() * cos(beat);
+    // The two halves of each joint must agree on its phase.
     vec2 q = wrap2(g);
+    vec2 board = floor(g + vec2(0.5));
+    vec2 joint = board + 0.5 * sign(q);
+    vec2 wave = vec2(1.31 * joint.x + 0.79 * board.y, 0.92 * board.x - 1.37 * joint.y);
+    vec2 beat = vec2(t, -t) + wave;
+    vec2 depth = vec2(0.114 + 0.078 * shape) + 0.064 * travelAmount() * sin(beat);
+    vec2 seat = 0.108 * travelAmount() * cos(beat + 0.38 * sin(beat * 2.0));
     vec2 side = 0.5 * vec2(1.0) - abs(q);
     vec2 offset = abs(q.yx - seat);
     vec2 bevel = offset - vec2(0.071) - 0.47 * side;
@@ -88,11 +90,14 @@ vec3 pattern(vec2 p, float t) {
     float alt = pulse(phaseV);
     vec2 uv = g - id;
     vec2 local = mix(uv, uv.yx, alt);
-    float burl = noise2(local * vec2(1.71, 6.73));
+    float boardTone = noise2(id * 1.61);
+    float burl = noise2(local * vec2(1.71, 6.73) + id * 5.11);
+    float sheen = bell(6.1 * (local.x - 0.39 * local.y - 0.74 * sin(t + dot(id, vec2(1.3, 0.6)))));
     float grain = pulse(178.0 * local.y + 23.0 * burl) * (1.0 - smoothstep(0.005, 0.021, w));
     vec3 walnut = vec3(0.349, 0.143, 0.073);
     vec3 maple = vec3(0.917, 0.651, 0.369);
-    vec3 col = mix(walnut, maple, alt) * (0.793 + 0.111 * grain + 0.31 * burl);
+    vec3 col = mix(walnut, maple, alt) * (0.649 + 0.136 * grain + 0.29 * burl + 0.177 * boardTone);
+    col += vec3(0.23, 0.144, 0.073) * relief * sheen * (0.62 + grain);
     col *= 1.0 - relief * 0.71 * bell(37.1 * edge);
     col += relief * vec3(0.584, 0.477, 0.239) * bell(129.4 * (edge - 0.031));
     col = mix(col, mix(maple, walnut, alt), aa(abs(edge - 0.059) - 0.011, w));

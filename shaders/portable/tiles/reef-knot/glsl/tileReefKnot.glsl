@@ -79,8 +79,10 @@ vec3 pattern(vec2 p, float t) {
     float shadowA = relief * 0.871 * bell(29.0 * (abs(dx) - radius)) * aa(abs(dx) - radius - 0.078, 0.017);
     float shadowB = relief * 0.871 * bell(29.0 * (abs(dy) - radius)) * aa(abs(dy) - radius - 0.078, 0.017);
     vec3 back = mix(dark, vec3(0.478, 0.151, 0.073), pulse(TAU * x) * pulse(TAU * y));
-    vec3 above = mix(mix(back, first, a) * (1.0 - shadowB), second, b);
-    vec3 below = mix(mix(back, second, b) * (1.0 - shadowA), first, a);
+    // Both cords shade the ground. Only their mutual shadow changes order.
+    vec3 ground = back * (1.0 - shadowA) * (1.0 - shadowB);
+    vec3 above = mix(mix(ground, first * (1.0 - shadowB), a), second, b);
+    vec3 below = mix(mix(ground, second * (1.0 - shadowA), b), first, a);
     return mix(above, below, over);
 }
 

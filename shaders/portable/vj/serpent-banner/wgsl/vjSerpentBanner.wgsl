@@ -80,21 +80,42 @@ fn glazeSurface(tint: vec3f, n: vec3f, rayDir: vec3f, key: vec3f, grain: f32) ->
     return enamelLight+vec3f(1.4*lamp*lamp*lamp+0.181*panel);
 }
 
-// Closest points on the view ray and the moving spine segment.
+// Clip the ray to the finite cylinder, then resolve its rounded caps.
 fn spineHit(rayDir: vec3f, a: vec3f, b: vec3f, radius: f32) -> vec4f {
-    var path: vec3f = b-a;
-    var crossPath: vec3f = path-rayDir*dot(rayDir,path);
-    var u: f32 = clamp(-dot(crossPath,a)/max(0.000001,dot(crossPath,crossPath)),0.0,1.0);
-    var center: vec3f = a+path*u;
-    var depth: f32 = dot(center,rayDir);
-    var offset: vec3f = depth*rayDir-center;
-    var h: f32 = radius*radius-dot(offset,offset);
-    if (h <= 0.0) {
-        return vec4f(0.0,0.0,0.0,99.0);
+    var path: vec3f = b - a;
+    var axial: f32 = dot(rayDir, path);
+    var screen: vec3f = path - rayDir * axial;
+    var screen2: f32 = dot(screen, screen);
+    var u: f32 = -dot(screen, a) / max(0.0000001, screen2);
+    var centre: vec3f = a + path * clamp(u, 0.0, 1.0);
+    var miss: vec3f = cross(centre, rayDir);
+    var emptyHit: vec4f = vec4f(0.0, 0.0, 0.0, 99.0);
+    if (dot(miss, miss) >= radius * radius) { return emptyHit; }
+
+    var end: f32 = 0.0;
+    if (screen2 > 0.0000001) {
+        var path2: f32 = dot(path, path);
+        var foot: vec3f = a + path * u;
+        var offset: vec3f = rayDir * dot(rayDir, foot) - foot;
+        var halfChord: f32 = sqrt(max(0.0, radius * radius - dot(offset, offset)) * path2 / screen2);
+        var joint: f32 = u - halfChord * axial / path2;
+        if (joint >= 0.0 && joint <= 1.0) {
+            var z: f32 = dot(rayDir, foot) - halfChord;
+            return vec4f((z * rayDir - a - joint * path) / radius, z);
+        }
+        end = step(1.0, joint);
+    } else if (axial < 0.0) {
+        end = 1.0;
     }
+    centre = a + end * path;
+    var depth: f32 = dot(centre, rayDir);
+    var offset: vec3f = depth * rayDir - centre;
+    var h: f32 = radius * radius - dot(offset, offset);
+    if (h <= 0.0) { return emptyHit; }
     var z: f32 = sqrt(h);
-    return vec4f((offset-rayDir*z)/radius,depth-z);
+    return vec4f((offset - rayDir * z) / radius, depth - z);
 }
+
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
@@ -151,7 +172,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             }
         }
         var rise: vec3f = normalize(vec3f(0.31*cos(cycle),1.0,-0.31));
-        var widthAxis: vec3f = normalize(cross(rise,vec3f(0.33*sin(cycle),0.0,1.0)));
+        var widthAxis: vec3f = normalize(cross(rise,vec3f(0.53*sin(cycle)+0.42*side,0.0,1.0)));
         var face: vec3f = cross(rise,widthAxis);
         var radii: vec3f = vec3f(0.357,0.263+0.064*bass+0.038*cos(4.0*t),0.136);
         var hood: vec4f = ovalHit(rd,neck,rise,widthAxis,radii);
@@ -164,8 +185,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             col = glazeSurface(skin,n,rd,key,ribs);
             col += indigo*bell(91.0*(abs(hood.y)-0.676))*treble;
         }
-        var skull: vec3f = neck+rise*0.096+face*0.128;
-        var size: vec3f = vec3f(0.192,0.148,0.137);
+        var skull: vec3f = neck+rise*0.119+face*0.166;
+        var size: vec3f = vec3f(0.198,0.161,0.212);
         var head: vec4f = ovalHit(rd,skull,rise,widthAxis,size);
         if (head.w<nearT) {
             nearT = head.w;
@@ -179,12 +200,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var slope: vec3f = rise*(1.0-0.28*abs(lateral))-widthAxis*sign(head.y)*(0.46-1.24*lateral);
             var facet: vec3f = normalize(n-0.62*hollow*clamp(furrow*19.0,-1.0,1.0)*slope);
             var ripple: f32 = ridge(cos(34.0*head.x-4.0*cos(9.0*head.y)));
-            var scales: vec3f = pigment(tint-0.08)*(0.38+0.34*gem+0.17*ripple);
+            var scales: vec3f = pigment(tint-0.153)*(0.41+0.34*gem+0.17*ripple)+bronze*0.21*gem;
             col = glazeSurface(scales,facet,rd,key,gem)*(1.0-0.86*hollow);
             var incision: f32 = bell(44.0*(furrow+0.011))*bell(6.4*lateral);
             var iridescence: f32 = 0.26+0.51*ridge(cos(7.0*lateral-2.0*t+side));
             col += (pigment(tint+0.038)+vec3f(0.17))*incision*hollow*(0.67+iridescence+0.42*treble);
-            col += bronze*bell(42.0*(bevel-0.112))*hollow*(0.08+0.18*gem);
+            var jaw: f32 = head.x + 0.39 - 0.17 * head.z + 0.19 * head.y * head.y;
+            col *= 1.0 - 0.83 * bell(34.0 * jaw) * smoothstep(-0.36, 0.54, head.z);
+            col += bronze * (0.36 + treble) * bell(46.0 * (jaw + 0.071));
+            col += bronze * bell(42.0 * (bevel - 0.112)) * hollow * (0.29 + 0.38 * gem);
         }
     }
     // Carry linear light and coverage separately until the final resolve.
