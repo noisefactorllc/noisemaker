@@ -4145,6 +4145,7 @@
     "filter/warp",
     "filter/watercolor",
     "filter/wobble",
+    "filter/wormhole",
     "filter/zoomBlur",
     "mixer/cellSplit",
     "mixer/channelCombine",
