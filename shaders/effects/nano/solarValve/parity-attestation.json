@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/solarValve",
-  "sourceHash": "5ac1837339fbeda51a3f9bf9f2c771e70560023e727a102cbf172f3f2fd06f3d",
+  "sourceHash": "5406dce209b9e55815f0f3543d07b4e88d19a375522146195cf82eab18420f16",
   "caseHash": "7c35610aa6af200babe4600b766ea007abcb68cbb8ca4bde5afd8800226ba1a6",
   "resolution": [
     64,

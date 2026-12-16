@@ -15,6 +15,7 @@ import {
     PointIdAllocator,
     PointIdExhaustedError,
     PointOperatorContractError,
+    PointResource,
     PointResourceError,
     assertGaussianRenderable,
     assertRgbaPointFormat,
@@ -22,7 +23,9 @@ import {
     decodeLegacyPremulRgba8ToLinear,
     decodePointIdLimbs,
     encodePointIdLimbs,
+    readRawRgbaTexture,
     validatePointOperator,
+    writeRawRgbaTexture,
 } from '../src/runtime/point-resource.js'
 
 const BOUNDARY_OBJECT_IDS = [0, 65535, 65536, MAX_POINT_OBJECT_ID]
@@ -260,4 +263,393 @@ test('GpuMemoryBudget enforces exact padded byte sums and simultaneous old+new r
     budget.releaseOwner('p1')
     assert.equal(budget.liveCount, 0)
     assert.equal(budget.liveBytes, 0)
+})
+
+function createMemoryTrackedWebGpuDouble({ withCopyTextureToTexture = true } = {}) {
+    if (!globalThis.GPUBufferUsage) {
+        globalThis.GPUBufferUsage = { COPY_DST: 8, MAP_READ: 1 }
+    }
+    if (!globalThis.GPUMapMode) {
+        globalThis.GPUMapMode = { READ: 1 }
+    }
+    let liveTextureBytes = 0
+    let liveBufferBytes = 0
+    let peakTotalBytes = 0
+    const recordPeak = () => {
+        const total = liveTextureBytes + liveBufferBytes
+        if (total > peakTotalBytes) peakTotalBytes = total
+    }
+    const formatBpp = (format) => (format === 'rgba32f' || format === 'rgba32float' ? 16 : 4)
+    const textures = new Map()
+    const device = {
+        createBuffer({ size }) {
+            const raw = new Uint8Array(size)
+            liveBufferBytes += size
+            recordPeak()
+            let destroyed = false
+            return {
+                size,
+                _raw: raw,
+                async mapAsync() {},
+                getMappedRange() { return raw.buffer },
+                unmap() {},
+                destroy() {
+                    if (destroyed) return
+                    destroyed = true
+                    liveBufferBytes -= size
+                },
+            }
+        },
+        createCommandEncoder() {
+            const ops = []
+            const enc = {
+                copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, { width, height }) {
+                    ops.push(() => {
+                        const rowBytes = width * texture._bpp
+                        for (let y = 0; y < height; y++) {
+                            buffer._raw.set(
+                                texture._raw.subarray(y * rowBytes, (y + 1) * rowBytes),
+                                y * bytesPerRow
+                            )
+                        }
+                    })
+                },
+                finish() { return ops },
+            }
+            if (withCopyTextureToTexture) {
+                enc.copyTextureToTexture = ({ texture: src }, { texture: dst }) => {
+                    ops.push(() => { dst._raw.set(src._raw) })
+                }
+            }
+            return enc
+        },
+    }
+    const queue = {
+        writeTexture({ texture }, data, { bytesPerRow }, { width, height }) {
+            const srcBytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+            const dstRowBytes = width * texture._bpp
+            for (let y = 0; y < height; y++) {
+                texture._raw.set(
+                    srcBytes.subarray(y * bytesPerRow, y * bytesPerRow + dstRowBytes),
+                    y * dstRowBytes
+                )
+            }
+        },
+        submit(commandLists) {
+            for (const ops of commandLists) {
+                for (const fn of ops) fn()
+            }
+        },
+        async onSubmittedWorkDone() {},
+    }
+    const backend = {
+        device,
+        queue,
+        textures,
+        createTexture(id, spec) {
+            const bpp = formatBpp(spec.format)
+            const bytes = spec.width * spec.height * bpp
+            const raw = new Uint8Array(bytes)
+            liveTextureBytes += bytes
+            recordPeak()
+            let destroyed = false
+            const handle = {
+                _raw: raw,
+                _bpp: bpp,
+                _bytes: bytes,
+                destroy() {
+                    if (destroyed) return
+                    destroyed = true
+                    liveTextureBytes -= bytes
+                },
+            }
+            const prev = textures.get(id)
+            textures.set(id, {
+                handle,
+                width: spec.width,
+                height: spec.height,
+                format: spec.format,
+                gpuFormat: spec.format === 'rgba32f' ? 'rgba32float' : 'rgba8unorm',
+            })
+            if (prev) prev.handle.destroy()
+            return handle
+        },
+        destroyTexture(id) {
+            const rec = textures.get(id)
+            if (rec) {
+                rec.handle.destroy()
+                textures.delete(id)
+            }
+        },
+        getMemoryStats() {
+            return {
+                liveTextureBytes,
+                liveBufferBytes,
+                liveTotalBytes: liveTextureBytes + liveBufferBytes,
+                peakTotalBytes,
+            }
+        },
+        resetPeak() {
+            peakTotalBytes = liveTextureBytes + liveBufferBytes
+        },
+    }
+    return backend
+}
+
+function createAttachedEmitterDouble(backend, width, height, budget) {
+    const surfaces = new Map()
+    const specs = [
+        ['xyz', 'rgba32f'],
+        ['vel', 'rgba32f'],
+        ['rgba', 'rgba8'],
+    ]
+    for (const [name, format] of specs) {
+        const readId = `global_${name}_node_1_read`
+        const writeId = `global_${name}_node_1_write`
+        backend.createTexture(readId, { width, height, format })
+        backend.createTexture(writeId, { width, height, format })
+        surfaces.set(`${name}_node_1`, { read: readId, write: writeId })
+        if (budget) {
+            const bytes = computeTextureBytes({ width, height, format })
+            budget.reserve([
+                { id: readId, category: 'object', bytes, owner: 'legacy_emitter' },
+                { id: writeId, category: 'object', bytes, owner: 'legacy_emitter' },
+            ])
+        }
+    }
+    return {
+        backend,
+        surfaces,
+        clock: { stepsSinceStart: 0 },
+        graph: {
+            stepStateKeys: {
+                1: {
+                    op: 'render.pointsEmit',
+                    state: {
+                        global_xyz: 'global_xyz_node_1',
+                        global_vel: 'global_vel_node_1',
+                        global_rgba: 'global_rgba_node_1',
+                    },
+                },
+            },
+        },
+        parseGlobalName(virtualId) {
+            return virtualId.replace(/^global_/, '')
+        },
+        _registerPointResource() {},
+        _unregisterPointResource() {},
+    }
+}
+
+test('writeSlots preflights mixed explicit and automatic births in both orders and at MAX_POINT_BIRTH_ID without aliasing', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const makeResource = (initialBirthId = 0) => PointResource.createStandalone({
+        backend,
+        width: 2,
+        height: 1,
+        objectId: 7,
+        initialBirthId,
+    })
+
+    // Order A: explicit birthId 0 first, automatic second -> distinct (7, 0) and (7, 1).
+    const rA = makeResource(0)
+    await rA.writeSlots([
+        { slot: 0, xyz: [1, 1, 1, 1], birthId: 0 },
+        { slot: 1, xyz: [2, 1, 1, 1] },
+    ], { clearUnlisted: true })
+    const snapA = await rA.readSnapshot()
+    assert.equal(snapA.header.activeCount, 2)
+    assert.equal(snapA.byIdentity.size, 2)
+    assert.equal(snapA.slots[0].birthId, 0)
+    assert.equal(snapA.slots[1].birthId, 1)
+    assert.equal(rA.idAllocator.nextBirthIdFor(7), 2)
+
+    // Order B (reversed): automatic first, explicit birthId 0 second -> distinct (7, 1) and (7, 0).
+    const rB = makeResource(0)
+    await rB.writeSlots([
+        { slot: 0, xyz: [1, 1, 1, 1] },
+        { slot: 1, xyz: [2, 1, 1, 1], birthId: 0 },
+    ], { clearUnlisted: true })
+    const snapB = await rB.readSnapshot()
+    assert.equal(snapB.header.activeCount, 2)
+    assert.equal(snapB.byIdentity.size, 2)
+    assert.equal(snapB.slots[0].birthId, 1)
+    assert.equal(snapB.slots[1].birthId, 0)
+    assert.equal(rB.idAllocator.nextBirthIdFor(7), 2)
+
+    // Maximum boundary: explicit MAX_POINT_BIRTH_ID + automatic in EITHER order MUST refuse atomically.
+    for (const entries of [
+        [{ slot: 0, xyz: [1, 1, 1, 1], birthId: MAX_POINT_BIRTH_ID }, { slot: 1, xyz: [2, 1, 1, 1] }],
+        [{ slot: 0, xyz: [1, 1, 1, 1] }, { slot: 1, xyz: [2, 1, 1, 1], birthId: MAX_POINT_BIRTH_ID }],
+    ]) {
+        const rMax = makeResource(MAX_POINT_BIRTH_ID)
+        const revBefore = rMax.revision
+        const nextBefore = rMax.idAllocator.nextBirthIdFor(7)
+        const idsBefore = Array.from((await rMax.readAttribute('ids')).data)
+        await assert.rejects(
+            () => rMax.writeSlots(entries, { clearUnlisted: true }),
+            (err) => err instanceof PointIdExhaustedError && err.code === 'POINT_BIRTH_ID_EXHAUSTED'
+        )
+        assert.equal(rMax.revision, revBefore)
+        assert.equal(rMax.idAllocator.nextBirthIdFor(7), nextBefore)
+        assert.deepEqual(Array.from((await rMax.readAttribute('ids')).data), idsBefore)
+        rMax.dispose()
+    }
+
+    // Duplicate explicit birthIds in batch or colliding with a retained live slot MUST refuse atomically.
+    const revBeforeDup = rA.revision
+    const nextBeforeDup = rA.idAllocator.nextBirthIdFor(7)
+    await assert.rejects(
+        () => rA.writeSlots([{ slot: 1, xyz: [3, 3, 3, 1], birthId: 0 }], { clearUnlisted: false }),
+        (err) => err instanceof PointResourceError && err.code === 'POINT_IDENTITY_DUPLICATE'
+    )
+    assert.equal(rA.revision, revBeforeDup)
+    assert.equal(rA.idAllocator.nextBirthIdFor(7), nextBeforeDup)
+
+    rA.dispose()
+    rB.dispose()
+    assert.equal(backend.getMemoryStats().liveTotalBytes, 0)
+})
+
+test('syncFromLegacyGpu preserves survivor identities and custom payloads, resets payloads on W=2 respawn, and is idempotent on unchanged frames', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const pipeline = createAttachedEmitterDouble(backend, 2, 1, null)
+    const points = PointResource.attachToLegacyEmitter({
+        pipeline,
+        objectId: 7,
+        customAttributes: [{ name: 'tag', format: 'rgba8', defaultValue: [0, 0, 0, 0] }],
+    })
+
+    // Seed [W, birth, tag] = [[1, 0, 31], [1, 1, 73]].
+    await points.writeSlots([
+        { slot: 0, xyz: [1, 0, 0, 1], birthId: 0, custom: { tag: [31, 0, 0, 255] } },
+        { slot: 1, xyz: [2, 0, 0, 1], birthId: 1, custom: { tag: [73, 0, 0, 255] } },
+    ], { clearUnlisted: true })
+
+    // Externally update ONLY slot 1 in legacy global_xyz to a new center with W = 2 (respawn).
+    const xyzTexId = points.getAttributeTextureId('xyz')
+    const legacyXyz = new Float32Array([1, 0, 0, 1, 9, 4, -2, 2])
+    await writeRawRgbaTexture(backend, xyzTexId, legacyXyz)
+
+    await points.syncFromLegacyGpu()
+    const snap1 = await points.readSnapshot()
+    assert.equal(snap1.slots[0].w, 1)
+    assert.equal(snap1.slots[0].birthId, 0, 'survivor slot 0 must preserve its birthId')
+    assert.deepEqual(snap1.slots[0].custom.tag, [31, 0, 0, 255], 'survivor slot 0 must preserve its custom tag')
+    assert.equal(snap1.slots[1].w, 2)
+    assert.equal(snap1.slots[1].birthId, 2, 'respawned slot 1 must receive a fresh birthId')
+    assert.deepEqual(snap1.slots[1].custom.tag, [0, 0, 0, 0], 'respawned slot 1 must reset custom payload')
+
+    // Repeated sync of the exact same unchanged frame must be idempotent (0 new births, same revision).
+    const revAfterRespawn = points.revision
+    const nextAfterRespawn = points.idAllocator.nextBirthIdFor(7)
+    await points.syncFromLegacyGpu()
+    const snap2 = await points.readSnapshot()
+    assert.equal(points.revision, revAfterRespawn)
+    assert.equal(points.idAllocator.nextBirthIdFor(7), nextAfterRespawn)
+    assert.equal(snap2.slots[0].birthId, 0)
+    assert.equal(snap2.slots[1].birthId, 2)
+    assert.deepEqual(snap2.slots[0].custom.tag, [31, 0, 0, 255])
+    assert.deepEqual(snap2.slots[1].custom.tag, [0, 0, 0, 0])
+
+    points.dispose()
+    for (const id of [...backend.textures.keys()]) backend.destroyTexture(id)
+    assert.equal(backend.getMemoryStats().liveTotalBytes, 0)
+})
+
+test('narrow padded-row WebGPU replacement and budgeted staging never exceed independent driver byte limits', async () => {
+    // Case 1: 2x1 attached emitter (144 B double-buffered legacy surfaces + 40 B owned ids+tag = 184 B live;
+    // staged replacement of 40 B requires exactly 224 B with zero staging buffers!).
+    const backend = createMemoryTrackedWebGpuDouble({ withCopyTextureToTexture: true })
+    const budget = new GpuMemoryBudget({ limitBytes: Infinity })
+    const pipeline = createAttachedEmitterDouble(backend, 2, 1, budget)
+    const points = PointResource.attachToLegacyEmitter({
+        pipeline,
+        objectId: 7,
+        budget,
+        customAttributes: [{ name: 'tag', format: 'rgba8', defaultValue: [0, 0, 0, 0] }],
+    })
+    await points.writeSlots([
+        { slot: 0, xyz: [1, 0, 0, 1], birthId: 0, custom: { tag: [31, 0, 0, 255] } },
+        { slot: 1, xyz: [2, 0, 0, 1], birthId: 1, custom: { tag: [73, 0, 0, 255] } },
+    ], { clearUnlisted: true })
+
+    const liveBefore = budget.liveBytes // 144 + 40 = 184 B
+    const replacementBytes = 40 // 2x1 rgba32f (32 B) + 2x1 rgba8 (8 B)
+    const required = liveBefore + replacementBytes // 224 B
+    assert.equal(backend.getMemoryStats().liveTotalBytes, liveBefore)
+
+    // Refused at required - 1: independent driver peak stays at liveBefore (no texture or buffer allocated).
+    backend.resetPeak()
+    budget.setLimitBytes(required - 1)
+    await assert.rejects(() => points.stageReplaceOwnedAttributes(), GpuMemoryBudgetError)
+    assert.equal(backend.getMemoryStats().peakTotalBytes, liveBefore)
+
+    // Admitted at required: independent driver peak equals exact required (224 B, 0 uncharged staging buffers!).
+    backend.resetPeak()
+    budget.setLimitBytes(required)
+    await points.stageReplaceOwnedAttributes()
+    assert.equal(budget.peakBytes, required)
+    assert.equal(backend.getMemoryStats().peakTotalBytes, required)
+    assert.equal(backend.getMemoryStats().liveTotalBytes, liveBefore)
+
+    // Verify copied payloads survived zero-staging GPU-to-GPU replacement intact.
+    budget.setLimitBytes(Infinity)
+    const snap = await points.readSnapshot()
+    assert.equal(snap.slots[0].birthId, 0)
+    assert.deepEqual(snap.slots[0].custom.tag, [31, 0, 0, 255])
+    assert.equal(snap.slots[1].birthId, 1)
+    assert.deepEqual(snap.slots[1].custom.tag, [73, 0, 0, 255])
+
+    // Explicit budgeted narrow-row WebGPU staging readback charges exact 256 B padded row buffer.
+    const stagingLimitExact = liveBefore + 256
+    backend.resetPeak()
+    budget.setLimitBytes(stagingLimitExact - 1)
+    await assert.rejects(
+        () => readRawRgbaTexture(backend, points.getAttributeTextureId('ids'), { budget }),
+        GpuMemoryBudgetError
+    )
+    assert.equal(backend.getMemoryStats().peakTotalBytes, liveBefore)
+
+    backend.resetPeak()
+    budget.setLimitBytes(stagingLimitExact)
+    const rawIds = await readRawRgbaTexture(backend, points.getAttributeTextureId('ids'), { budget })
+    assert.equal(rawIds.data.length, 8)
+    assert.equal(budget.peakBytes, stagingLimitExact)
+    assert.equal(backend.getMemoryStats().peakTotalBytes, stagingLimitExact)
+    assert.equal(backend.getMemoryStats().liveTotalBytes, liveBefore)
+
+    // Case 2: 1x1 standalone (52 B live, replacement 52 B -> exact 104 B on zero-staging path).
+    const b1 = createMemoryTrackedWebGpuDouble({ withCopyTextureToTexture: true })
+    const budget1 = new GpuMemoryBudget({ limitBytes: 104 })
+    const r1 = PointResource.createStandalone({ backend: b1, width: 1, height: 1, budget: budget1 })
+    assert.equal(budget1.liveBytes, 52)
+    assert.equal(b1.getMemoryStats().liveTotalBytes, 52)
+    b1.resetPeak()
+    budget1.setLimitBytes(103)
+    await assert.rejects(() => r1.stageReplaceOwnedAttributes(), GpuMemoryBudgetError)
+    assert.equal(b1.getMemoryStats().peakTotalBytes, 52)
+    b1.resetPeak()
+    budget1.setLimitBytes(104)
+    await r1.stageReplaceOwnedAttributes()
+    assert.equal(budget1.peakBytes, 104)
+    assert.equal(b1.getMemoryStats().peakTotalBytes, 104)
+
+    // Case 3: fallback when backend lacks copyTextureToTexture MUST charge 256 B staging and refuse at 104 B!
+    const bFallback = createMemoryTrackedWebGpuDouble({ withCopyTextureToTexture: false })
+    const budgetFallback = new GpuMemoryBudget({ limitBytes: 104 })
+    const rFallback = PointResource.createStandalone({ backend: bFallback, width: 1, height: 1, budget: budgetFallback })
+    bFallback.resetPeak()
+    await assert.rejects(() => rFallback.stageReplaceOwnedAttributes(), GpuMemoryBudgetError)
+    assert.ok(bFallback.getMemoryStats().peakTotalBytes <= 104, 'staging fallback must refuse before exceeding limitBytes')
+    assert.equal(bFallback.getMemoryStats().liveTotalBytes, 52)
+    assert.equal(budgetFallback.liveBytes, 52)
+
+    points.dispose()
+    r1.dispose()
+    rFallback.dispose()
+    for (const id of [...backend.textures.keys()]) backend.destroyTexture(id)
+    assert.equal(backend.getMemoryStats().liveTotalBytes, 0)
+    assert.equal(b1.getMemoryStats().liveTotalBytes, 0)
+    assert.equal(bFallback.getMemoryStats().liveTotalBytes, 0)
 })

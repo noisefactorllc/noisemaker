@@ -3727,9 +3727,11 @@ export class Pipeline {
     }
 
     /**
-     * Re-render downstream particle consumer passes (such as pointsBillboardRender)
-     * against the current frozen legacy emitter state without advancing the
-     * simulation clock or re-running pointsEmit state-update passes.
+     * Re-render read-only downstream particle consumers (such as
+     * pointsBillboardRender / pointsRender) against the current frozen state
+     * without advancing the simulation clock or mutating any persistent state
+     * surface (global_xyz, global_vel, global_rgba, points/* behavior state,
+     * consumer trail state, or other stateful passes).
      * @param {object} [options]
      * @returns {number} Executed pass count
      */
@@ -3737,57 +3739,162 @@ export class Pipeline {
         if (this._disposed || this.isCompiling) return 0
         const opts = options && typeof options === 'object' ? options : {}
         const time = opts.time !== undefined ? opts.time : this.lastTime
-        const excludeSteps = new Set(opts.excludeSteps || [])
+        const targetOwnerSteps = new Set()
         if (opts.emitterStep !== undefined && opts.emitterStep !== null) {
-            excludeSteps.add(Number(opts.emitterStep))
-        } else if (excludeSteps.size === 0) {
-            for (const resource of this._pointResources.values()) {
-                if (resource.ownerStep !== null) excludeSteps.add(resource.ownerStep)
+            targetOwnerSteps.add(Number(opts.emitterStep))
+        }
+
+        const stepStateKeys = this.graph?.stepStateKeys || {}
+        const readOnlyConsumerSteps = new Set()
+        const consumerTrailSurfacesByStep = new Map()
+
+        for (const [stepKey, rec] of Object.entries(stepStateKeys)) {
+            if (!rec?.shared) continue
+            const particleEntries = Object.values(rec.shared).filter(entry => entry && entry.group === 'particles')
+            if (particleEntries.length === 0) continue
+            const isReadOnlyReader = particleEntries.every(
+                entry => entry.role === 'reader' && entry.resourceRole === 'read'
+            )
+            if (!isReadOnlyReader) continue
+            if (targetOwnerSteps.size > 0 && !particleEntries.some(entry => targetOwnerSteps.has(entry.ownerStep))) {
+                continue
             }
-        }
-
-        this.writeViewGlobals()
-        this.updateGlobalUniforms(time, 0)
-        this.frameReadTextures.clear()
-        this.frameWriteTextures.clear()
-        for (const [name, surface] of this.surfaces.entries()) {
-            this.frameReadTextures.set(name, surface.read)
-            this.frameWriteTextures.set(name, surface.write)
-        }
-
-        const writtenSurfaces = new Set()
-        const passes = this.graph?.passes || []
-        let passCount = 0
-        this.backend.beginFrame(this.getFrameState())
-        let frameEnded = false
-        try {
-            for (let i = 0; i < passes.length; i++) {
-                const pass = passes[i]
-                const writesLegacyPointState = pass.effectFunc === 'pointsEmit' &&
-                    pass.outputs &&
-                    Object.values(pass.outputs).some(
-                        out => typeof out === 'string' && /^global_(?:xyz|vel|rgba)(?:_|$)/.test(out)
-                    )
-                if (writesLegacyPointState && (excludeSteps.size === 0 || excludeSteps.has(pass.stepIndex))) {
-                    continue
+            const stepNum = Number(stepKey)
+            readOnlyConsumerSteps.add(stepNum)
+            const ownTrails = new Set()
+            for (const virtualId of Object.values(rec.state || {})) {
+                if (typeof virtualId !== 'string') continue
+                const surfaceName = this.parseGlobalName(virtualId)
+                if (surfaceName && this.surfaces.has(surfaceName)) {
+                    ownTrails.add(surfaceName)
                 }
-                passCount += this.executeGraphPass(pass, time, writtenSurfaces)
             }
-            if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {
-                this.backend.generateMipmaps(this._mipTargets)
-            }
-            this.backend.endFrame()
-            frameEnded = true
-        } finally {
-            if (!frameEnded) this.backend.abortFrame?.()
+            consumerTrailSurfacesByStep.set(stepNum, ownTrails)
         }
 
-        this._writtenSurfaces = writtenSurfaces
-        this.presentRenderSurface(opts.presentationTimestamp)
-        this.publishWrittenSurfaces()
-        this._writtenSurfaces = null
-        this.lastPassCount = passCount
-        return passCount
+        const stateKeys = this._simulation?.stateKeys ?? new Set()
+        const isPersistentOutput = (outId) => {
+            if (typeof outId !== 'string') return false
+            const simKey = this.simulationTextureKey(outId)
+            if (simKey && stateKeys.has(simKey)) return true
+            if (this.graph?.textures?.get?.(outId)?.persistent === true) return true
+            const globalName = this.parseGlobalName(outId)
+            if (globalName) {
+                if (this.keepsFinalBindings(globalName)) return true
+                if (!/^o[0-7]$/.test(globalName)) return true
+            }
+            return false
+        }
+
+        const passes = this.graph?.passes || []
+        const selectedPasses = []
+        const trailsToPreserve = new Set()
+
+        for (let i = 0; i < passes.length; i++) {
+            const pass = passes[i]
+            const outputIds = [
+                ...Object.values(pass.outputs || {}),
+                ...Object.values(pass.storageTextures || {}),
+            ].filter(id => typeof id === 'string')
+
+            const persistentOutputs = outputIds.filter(isPersistentOutput)
+            if (persistentOutputs.length === 0) {
+                selectedPasses.push(pass)
+                continue
+            }
+
+            // Only read-only particle consumer steps may execute passes that write
+            // their own local trail buffer, and that trail buffer is backed up and
+            // restored verbatim so no persistent state advances.
+            if (!readOnlyConsumerSteps.has(pass.stepIndex)) {
+                continue
+            }
+            const allowedTrails = consumerTrailSurfacesByStep.get(pass.stepIndex)
+            const onlyOwnTrails = persistentOutputs.every((outId) => {
+                const globalName = this.parseGlobalName(outId)
+                return Boolean(globalName && allowedTrails?.has(globalName))
+            })
+            if (!onlyOwnTrails) {
+                continue
+            }
+            for (const outId of persistentOutputs) {
+                const globalName = this.parseGlobalName(outId)
+                if (globalName) trailsToPreserve.add(globalName)
+            }
+            selectedPasses.push(pass)
+        }
+
+        // Back up consumer trail read textures so persistent trail state is bit-identical after the frozen draw.
+        const trailBackups = []
+        try {
+            for (const surfaceName of trailsToPreserve) {
+                const surface = this.surfaces.get(surfaceName)
+                const readTex = surface ? this.backend?.textures?.get?.(surface.read) : null
+                if (!surface || !readTex) continue
+                const backupId = `__frozen_trail_backup_${surfaceName}`
+                this.backend.createTexture(backupId, {
+                    width: readTex.width,
+                    height: readTex.height,
+                    format: readTex.format || readTex.gpuFormat || 'rgba16f',
+                    usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                })
+                this.backend.copyTexture(surface.read, backupId)
+                trailBackups.push({ surfaceName, readId: surface.read, backupId })
+            }
+
+            this.writeViewGlobals()
+            this.updateGlobalUniforms(time, 0)
+            this.frameReadTextures.clear()
+            this.frameWriteTextures.clear()
+            for (const [name, surface] of this.surfaces.entries()) {
+                this.frameReadTextures.set(name, surface.read)
+                this.frameWriteTextures.set(name, surface.write)
+            }
+
+            const writtenSurfaces = new Set()
+            let passCount = 0
+            this.backend.beginFrame(this.getFrameState())
+            let frameEnded = false
+            try {
+                for (let i = 0; i < selectedPasses.length; i++) {
+                    passCount += this.executeGraphPass(selectedPasses[i], time, writtenSurfaces)
+                }
+                if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {
+                    this.backend.generateMipmaps(this._mipTargets)
+                }
+                this.backend.endFrame()
+                frameEnded = true
+            } finally {
+                if (!frameEnded) this.backend.abortFrame?.()
+            }
+
+            // Publish only non-persistent display surfaces (e.g. o0); never swap persistent state or trail bindings.
+            for (const surfaceName of Array.from(writtenSurfaces)) {
+                if (trailsToPreserve.has(surfaceName) || this.keepsFinalBindings(surfaceName) || !/^o[0-7]$/.test(surfaceName)) {
+                    writtenSurfaces.delete(surfaceName)
+                }
+            }
+            this._writtenSurfaces = writtenSurfaces
+            this.presentRenderSurface(opts.presentationTimestamp)
+            this.publishWrittenSurfaces()
+            this._writtenSurfaces = null
+            this.lastPassCount = passCount
+            return passCount
+        } finally {
+            for (const { readId, backupId } of trailBackups) {
+                try {
+                    if (this.backend?.textures?.has?.(backupId) && this.backend?.textures?.has?.(readId)) {
+                        this.backend.copyTexture(backupId, readId)
+                    }
+                } finally {
+                    try {
+                        this.backend?.destroyTexture?.(backupId)
+                    } catch {
+                        // Best-effort cleanup of temporary trail backup.
+                    }
+                }
+            }
+        }
     }
 
     /**

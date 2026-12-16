@@ -659,11 +659,18 @@ export async function writeRawRgbaTexture(backend, textureId, data) {
     throw new TypeError('writeRawRgbaTexture requires a WebGL2 or WebGPU backend')
 }
 
+let nextStagingBudgetId = 0
+
 /**
  * Read raw storage-order RGBA32F (Float32Array) or RGBA8 (Uint8Array) bytes
  * from a registered backend 2D texture with zero clamping, scaling, or Y-flip.
+ *
+ * When `options.budget` is supplied on WebGPU, the 256-byte-aligned staging
+ * GPUBuffer is preflighted and reserved before `device.createBuffer()` and
+ * released after `stagingBuffer.destroy()`.
  */
-export async function readRawRgbaTexture(backend, textureId) {
+export async function readRawRgbaTexture(backend, textureId, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
     const tex = backend?.textures?.get?.(textureId)
     if (!tex) {
         throw new Error(`readRawRgbaTexture: texture "${textureId}" not found`)
@@ -718,12 +725,25 @@ export async function readRawRgbaTexture(backend, textureId) {
         const srcRowBytes = width * bpp
         const alignedBytesPerRow = alignBytes(srcRowBytes, 256)
         const bufferSize = alignedBytesPerRow * height
-        const stagingBuffer = backend.device.createBuffer({
-            size: bufferSize,
-            usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-        })
+        const budget = opts.budget || null
+        const stagingBudgetId = budget ? `__raw_readback_staging_${++nextStagingBudgetId}_${textureId}` : null
+        if (budget) {
+            budget.reserve({
+                id: stagingBudgetId,
+                category: opts.category || 'object',
+                bytes: bufferSize,
+                owner: opts.owner || 'raw_readback_staging',
+                label: `staging:${textureId}`,
+            }, `readback-staging:${textureId}`)
+        }
+        let stagingBuffer = null
         let mapped = false
         try {
+            stagingBuffer = backend.device.createBuffer({
+                size: bufferSize,
+                usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+            })
+            if (budget) budget.updateHandle(stagingBudgetId, stagingBuffer)
             const encoder = backend.device.createCommandEncoder()
             encoder.copyTextureToBuffer(
                 { texture: tex.handle },
@@ -746,14 +766,19 @@ export async function readRawRgbaTexture(backend, textureId) {
                 : rawOut
             return { width, height, format, data: out }
         } finally {
-            if (mapped) {
+            if (mapped && stagingBuffer) {
                 try {
                     stagingBuffer.unmap()
                 } catch {
                     // Best-effort unmap before destroy.
                 }
             }
-            stagingBuffer.destroy()
+            if (stagingBuffer) {
+                stagingBuffer.destroy()
+            }
+            if (budget && stagingBudgetId) {
+                budget.release(stagingBudgetId)
+            }
         }
     }
 
@@ -1338,6 +1363,9 @@ export class PointResource {
         this._disposed = false
         this._attributes = new Map()
         this._ownedAllocationIds = new Set()
+        this._syncedAlive = new Uint8Array(config.capacity)
+        this._syncedXyz = new Float32Array(config.capacity * 4)
+        this._lastSyncStep = null
 
         for (const desc of config.initialAttributes) {
             this._attributes.set(desc.name, { ...desc })
@@ -1732,10 +1760,36 @@ export class PointResource {
         return this._revision
     }
 
+    _recordSyncedStateFromXyz(xyzData) {
+        if (this._syncedAlive.length !== this._capacity) {
+            this._syncedAlive = new Uint8Array(this._capacity)
+            this._syncedXyz = new Float32Array(this._capacity * 4)
+        }
+        for (let slot = 0; slot < this._capacity; slot++) {
+            const base = slot * 4
+            const alive = xyzData[base + 3] >= 0.5
+            this._syncedAlive[slot] = alive ? 1 : 0
+            if (alive) {
+                this._syncedXyz[base] = xyzData[base]
+                this._syncedXyz[base + 1] = xyzData[base + 1]
+                this._syncedXyz[base + 2] = xyzData[base + 2]
+                this._syncedXyz[base + 3] = xyzData[base + 3]
+            } else {
+                this._syncedXyz[base] = 0
+                this._syncedXyz[base + 1] = 0
+                this._syncedXyz[base + 2] = 0
+                this._syncedXyz[base + 3] = 0
+            }
+        }
+        this._lastSyncStep = this._pipeline?.clock?.stepsSinceStart ?? null
+    }
+
     /**
      * Inspect live legacy global_xyz without altering legacy surfaces, compute
-     * conservative bounds & activeCount, and optionally initialize RGBA32F IDs
-     * for all active legacy slots.
+     * conservative bounds & activeCount, preserve surviving particle identities
+     * and custom payloads, allocate fresh birthIds + reset custom/Gaussian
+     * payloads for newly born or respawned (W = 2) slots, and stay idempotent on
+     * repeated syncs of an unchanged frame.
      */
     async syncFromLegacyGpu(options = {}) {
         this._assertAlive()
@@ -1745,32 +1799,137 @@ export class PointResource {
         const { data: xyzData } = await readRawRgbaTexture(this._backend, xyzTexId)
         const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
 
-        if (assignIds) {
-            this._idAllocator.preflightBirthIds(this._objectId, activeCount)
-            const idsData = new Float32Array(this._width * this._height * 4)
-            const births = this._idAllocator.allocateBirthIds(this._objectId, activeCount)
-            let bIdx = 0
-            for (let slot = 0; slot < this._capacity; slot++) {
-                if (xyzData[slot * 4 + 3] >= 0.5) {
-                    encodePointIdLimbs(this._objectId, births[bIdx++], idsData, slot * 4)
-                }
-            }
-            await writeRawRgbaTexture(this._backend, this.getAttributeTextureId('ids'), idsData)
+        if (!assignIds) {
+            this._activeCount = activeCount
+            this._bounds = bounds
+            this._revision += 1
+            return this.getHeader()
         }
 
+        const currentStep = this._pipeline?.clock?.stepsSinceStart ?? null
+        const stepChanged = currentStep !== null && this._lastSyncStep !== null && currentStep !== this._lastSyncStep
+        const idsTexId = this.getAttributeTextureId('ids')
+        const { data: idsData } = await readRawRgbaTexture(this._backend, idsTexId)
+
+        const newBirthSlots = []
+        const diedSlots = []
+        const retainedMaxBirthByObj = new Map()
+
+        for (let slot = 0; slot < this._capacity; slot++) {
+            const base = slot * 4
+            const w = xyzData[base + 3]
+            const alive = w >= 0.5
+            const wasAlive = this._syncedAlive[slot] === 1
+
+            if (!alive) {
+                if (wasAlive ||
+                    idsData[base] !== 0 || idsData[base + 1] !== 0 ||
+                    idsData[base + 2] !== 0 || idsData[base + 3] !== 0) {
+                    diedSlots.push(slot)
+                }
+                continue
+            }
+
+            const prevW = this._syncedXyz[base + 3]
+            const xyzChanged =
+                !Object.is(xyzData[base], this._syncedXyz[base]) ||
+                !Object.is(xyzData[base + 1], this._syncedXyz[base + 1]) ||
+                !Object.is(xyzData[base + 2], this._syncedXyz[base + 2])
+            const isRespawn = w >= 1.5 && (!wasAlive || prevW < 1.5 || xyzChanged || stepChanged)
+
+            if (!wasAlive || isRespawn) {
+                newBirthSlots.push(slot)
+            } else {
+                const decoded = decodePointIdLimbs(
+                    idsData[base],
+                    idsData[base + 1],
+                    idsData[base + 2],
+                    idsData[base + 3]
+                )
+                const prevMax = retainedMaxBirthByObj.get(decoded.objectId)
+                if (prevMax === undefined || decoded.birthId > prevMax) {
+                    retainedMaxBirthByObj.set(decoded.objectId, decoded.birthId)
+                }
+            }
+        }
+
+        // Preflight birth capacity BEFORE mutating any counter, texture, or tracked state.
+        if (newBirthSlots.length > 0) {
+            const retainedMax = retainedMaxBirthByObj.get(this._objectId)
+            const currentNext = this._idAllocator.nextBirthIdFor(this._objectId)
+            const effectiveStart = retainedMax !== undefined ? Math.max(currentNext, retainedMax + 1) : currentNext
+            const remaining = Math.max(0, (MAX_POINT_BIRTH_ID + 1) - effectiveStart)
+            if (newBirthSlots.length > remaining) {
+                throw new PointIdExhaustedError(
+                    `birthId counter exhausted for object ${this._objectId}: requested ${newBirthSlots.length}, remaining ${remaining}`,
+                    'POINT_BIRTH_ID_EXHAUSTED',
+                    { objectId: this._objectId, requested: newBirthSlots.length, remaining, nextBirthId: effectiveStart }
+                )
+            }
+        }
+
+        const boundsChanged =
+            this._activeCount !== activeCount ||
+            this._bounds.valid !== bounds.valid ||
+            !this._bounds.min.every((v, i) => v === bounds.min[i]) ||
+            !this._bounds.max.every((v, i) => v === bounds.max[i])
+
+        if (newBirthSlots.length === 0 && diedSlots.length === 0) {
+            this._recordSyncedStateFromXyz(xyzData)
+            if (boundsChanged) {
+                this._activeCount = activeCount
+                this._bounds = bounds
+                this._revision += 1
+            }
+            return this.getHeader()
+        }
+
+        for (const [objId, maxBirth] of retainedMaxBirthByObj.entries()) {
+            this._idAllocator.observeBirthId(objId, maxBirth)
+        }
+        const births = this._idAllocator.allocateBirthIds(this._objectId, newBirthSlots.length)
+        for (const slot of diedSlots) {
+            const base = slot * 4
+            idsData[base] = 0
+            idsData[base + 1] = 0
+            idsData[base + 2] = 0
+            idsData[base + 3] = 0
+        }
+        for (let i = 0; i < newBirthSlots.length; i++) {
+            encodePointIdLimbs(this._objectId, births[i], idsData, newBirthSlots[i] * 4)
+        }
+        await writeRawRgbaTexture(this._backend, idsTexId, idsData)
+
+        // Reset owned payload attributes (custom + optional linearColor/scale/rotation)
+        // on newly born / respawned slots so respawned slots never inherit dead payloads.
+        if (newBirthSlots.length > 0) {
+            for (const [name, desc] of this._attributes.entries()) {
+                if (!desc.owned || name === 'ids' || name === 'xyz' || name === 'vel' || name === 'legacyRgba') {
+                    continue
+                }
+                const { data } = await this.readAttribute(name)
+                for (const slot of newBirthSlots) {
+                    fillSlotDefault(data, slot, desc.defaultValue)
+                }
+                await writeRawRgbaTexture(this._backend, desc.textureId, data)
+            }
+        }
+
+        this._recordSyncedStateFromXyz(xyzData)
         this._activeCount = activeCount
         this._bounds = bounds
         this._revision += 1
         return this.getHeader()
     }
 
-    async readAttribute(name) {
+    async readAttribute(name, options = {}) {
         this._assertAlive()
         const texId = this.getAttributeTextureId(name)
         if (!texId) {
             throw new PointResourceError(`Unknown point attribute "${name}"`, 'POINT_ATTRIBUTE_NOT_FOUND')
         }
-        return readRawRgbaTexture(this._backend, texId)
+        const opts = options && typeof options === 'object' ? options : {}
+        return readRawRgbaTexture(this._backend, texId, opts.chargeBudget ? { budget: this._budget, owner: this._budgetOwnerKey } : undefined)
     }
 
     async readSnapshot() {
@@ -1866,7 +2025,6 @@ export class PointResource {
         }
 
         const seenSlots = new Set()
-        let birthsToAllocate = 0
         for (const entry of entries) {
             if (!entry || typeof entry !== 'object') {
                 throw new TypeError('writeSlots entry must be an object')
@@ -1888,9 +2046,7 @@ export class PointResource {
             }
             if (entry.birthId !== undefined && entry.birthId !== null) {
                 assertValidBirthId(entry.birthId)
-            } else if (alive && entry.allocateBirthId !== false) {
-                birthsToAllocate += 1
-            } else if (alive && clearUnlisted) {
+            } else if (alive && entry.allocateBirthId === false && clearUnlisted) {
                 throw new RangeError(`Slot ${slot} requires a birthId or allocateBirthId when clearUnlisted is true`)
             }
             if ((entry.scale !== undefined || entry.rotation !== undefined) && this._kind !== 'gaussians') {
@@ -1909,9 +2065,6 @@ export class PointResource {
             }
         }
 
-        // Preflight ALL birth IDs BEFORE modifying any counter or GPU texture.
-        this._idAllocator.preflightBirthIds(this._objectId, birthsToAllocate)
-
         const storageSlots = this._width * this._height
         const buffers = Object.create(null)
         for (const [name, desc] of this._attributes.entries()) {
@@ -1923,14 +2076,115 @@ export class PointResource {
             }
         }
 
-        const allocatedBirths = this._idAllocator.allocateBirthIds(this._objectId, birthsToAllocate)
-        let birthCursor = 0
-        const writtenIdentities = []
+        // Atomic preflight across retained, explicit, and automatic identities grouped by objectId
+        // BEFORE mutating any counter, revision, or GPU texture.
+        const activeIdKeys = new Set()
+        const maxObservedBirthByObj = new Map()
+        const observeFloor = (objId, birthId) => {
+            const prev = maxObservedBirthByObj.get(objId)
+            if (prev === undefined || birthId > prev) {
+                maxObservedBirthByObj.set(objId, birthId)
+            }
+        }
 
+        if (!clearUnlisted) {
+            for (let slot = 0; slot < this._capacity; slot++) {
+                if (seenSlots.has(slot)) continue
+                const base = slot * 4
+                if (!(buffers.xyz[base + 3] >= 0.5)) continue
+                const retained = decodePointIdLimbs(
+                    buffers.ids[base],
+                    buffers.ids[base + 1],
+                    buffers.ids[base + 2],
+                    buffers.ids[base + 3]
+                )
+                activeIdKeys.add(pointIdKey(retained.objectId, retained.birthId))
+                observeFloor(retained.objectId, retained.birthId)
+            }
+        }
+
+        const autoCountByObj = new Map()
+        const resolvedEntryPlan = []
         for (const entry of entries) {
+            const alive = entry.xyz[3] >= 0.5
+            if (!alive) {
+                resolvedEntryPlan.push({ entry, alive: false })
+                continue
+            }
+            const objId = entry.objectId !== undefined && entry.objectId !== null ? entry.objectId : this._objectId
+            if (entry.birthId !== undefined && entry.birthId !== null) {
+                const idKey = pointIdKey(objId, entry.birthId)
+                if (activeIdKeys.has(idKey)) {
+                    throw new PointResourceError(
+                        `Duplicate point identity (${objId}, ${entry.birthId}) in writeSlots`,
+                        'POINT_IDENTITY_DUPLICATE',
+                        { objectId: objId, birthId: entry.birthId, slot: entry.slot }
+                    )
+                }
+                activeIdKeys.add(idKey)
+                observeFloor(objId, entry.birthId)
+                resolvedEntryPlan.push({ entry, alive: true, mode: 'explicit', objId, birthId: entry.birthId })
+            } else if (entry.allocateBirthId === false) {
+                const base = entry.slot * 4
+                if (!(buffers.xyz[base + 3] >= 0.5)) {
+                    throw new PointResourceError(
+                        `Cannot retain identity on dead slot ${entry.slot} with allocateBirthId: false`,
+                        'POINT_IDENTITY_NOT_FOUND',
+                        { slot: entry.slot }
+                    )
+                }
+                const existing = decodePointIdLimbs(
+                    buffers.ids[base],
+                    buffers.ids[base + 1],
+                    buffers.ids[base + 2],
+                    buffers.ids[base + 3]
+                )
+                const idKey = pointIdKey(objId, existing.birthId)
+                if (activeIdKeys.has(idKey)) {
+                    throw new PointResourceError(
+                        `Duplicate retained point identity (${objId}, ${existing.birthId}) in writeSlots`,
+                        'POINT_IDENTITY_DUPLICATE',
+                        { objectId: objId, birthId: existing.birthId, slot: entry.slot }
+                    )
+                }
+                activeIdKeys.add(idKey)
+                observeFloor(objId, existing.birthId)
+                resolvedEntryPlan.push({ entry, alive: true, mode: 'retained', objId, birthId: existing.birthId })
+            } else {
+                autoCountByObj.set(objId, (autoCountByObj.get(objId) || 0) + 1)
+                resolvedEntryPlan.push({ entry, alive: true, mode: 'auto', objId })
+            }
+        }
+
+        // Preflight automatic birth allocation AFTER accounting for all explicit and retained floors.
+        for (const [objId, count] of autoCountByObj.entries()) {
+            const currentNext = this._idAllocator.nextBirthIdFor(objId)
+            const floor = maxObservedBirthByObj.get(objId)
+            const effectiveStart = floor !== undefined ? Math.max(currentNext, floor + 1) : currentNext
+            const remaining = Math.max(0, (MAX_POINT_BIRTH_ID + 1) - effectiveStart)
+            if (count > remaining) {
+                throw new PointIdExhaustedError(
+                    `birthId counter exhausted for object ${objId}: requested ${count}, remaining ${remaining}`,
+                    'POINT_BIRTH_ID_EXHAUSTED',
+                    { objectId: objId, requested: count, remaining, nextBirthId: effectiveStart }
+                )
+            }
+        }
+
+        // Commit allocator counters only after all preflight checks pass.
+        for (const [objId, maxBirth] of maxObservedBirthByObj.entries()) {
+            this._idAllocator.observeBirthId(objId, maxBirth)
+        }
+        const autoBatchesByObj = new Map()
+        for (const [objId, count] of autoCountByObj.entries()) {
+            autoBatchesByObj.set(objId, { ids: this._idAllocator.allocateBirthIds(objId, count), cursor: 0 })
+        }
+
+        const writtenIdentities = []
+        for (const plan of resolvedEntryPlan) {
+            const { entry, alive } = plan
             const slot = entry.slot
             const base = slot * 4
-            const alive = entry.xyz[3] >= 0.5
             buffers.xyz.set(entry.xyz, base)
             if (entry.vel) buffers.vel.set(entry.vel, base)
             if (entry.legacyRgba) buffers.legacyRgba.set(entry.legacyRgba, base)
@@ -1939,21 +2193,13 @@ export class PointResource {
             if (entry.rotation && buffers.rotation) buffers.rotation.set(entry.rotation, base)
 
             if (alive) {
-                const objId = entry.objectId !== undefined && entry.objectId !== null ? entry.objectId : this._objectId
+                const objId = plan.objId
                 let bId
-                if (entry.birthId !== undefined && entry.birthId !== null) {
-                    bId = entry.birthId
-                    this._idAllocator.observeBirthId(objId, bId)
-                } else if (entry.allocateBirthId === false) {
-                    const existing = decodePointIdLimbs(
-                        buffers.ids[base],
-                        buffers.ids[base + 1],
-                        buffers.ids[base + 2],
-                        buffers.ids[base + 3]
-                    )
-                    bId = existing.birthId
+                if (plan.mode === 'auto') {
+                    const batch = autoBatchesByObj.get(objId)
+                    bId = batch.ids[batch.cursor++]
                 } else {
-                    bId = allocatedBirths[birthCursor++]
+                    bId = plan.birthId
                 }
                 encodePointIdLimbs(objId, bId, buffers.ids, base)
                 writtenIdentities.push({ slot, objectId: objId, birthId: bId })
@@ -1973,6 +2219,7 @@ export class PointResource {
         }
 
         const { activeCount, bounds } = computeConservativeBounds(buffers.xyz, this._capacity)
+        this._recordSyncedStateFromXyz(buffers.xyz)
         this._activeCount = activeCount
         this._bounds = bounds
         this._revision += 1
@@ -2065,6 +2312,7 @@ export class PointResource {
         this._dropAttributes(validated.drops)
 
         const { activeCount, bounds } = computeConservativeBounds(dstBuffers.xyz, this._capacity)
+        this._recordSyncedStateFromXyz(dstBuffers.xyz)
         this._activeCount = activeCount
         this._bounds = bounds
         this._revision += 1
@@ -2125,6 +2373,7 @@ export class PointResource {
 
         await writeRawRgbaTexture(this._backend, this.getAttributeTextureId('xyz'), xyzData)
         const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
+        this._recordSyncedStateFromXyz(xyzData)
         this._activeCount = activeCount
         this._bounds = bounds
         this._revision += 1
@@ -2184,6 +2433,7 @@ export class PointResource {
         xyzData[foundSlot * 4 + 3] = 0
         await writeRawRgbaTexture(this._backend, this.getAttributeTextureId('xyz'), xyzData)
         const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
+        this._recordSyncedStateFromXyz(xyzData)
         this._activeCount = activeCount
         this._bounds = bounds
         this._revision += 1
@@ -2272,6 +2522,7 @@ export class PointResource {
         }
 
         const { activeCount, bounds } = computeConservativeBounds(updatedXyz, this._capacity)
+        this._recordSyncedStateFromXyz(updatedXyz)
         this._activeCount = activeCount
         this._bounds = bounds
         this._revision += 1
@@ -2563,9 +2814,15 @@ export class PointResource {
             }
         })
 
-        // Capture existing GPU bytes if preserving same dimensions.
+        // Preserve existing contents on same-dimension replacement using zero-staging
+        // GPU-to-GPU copies (backend.copyTexture or WebGPU copyTextureToTexture) so
+        // peak GPU residency equals exact simultaneous old + new texture bytes with
+        // zero uncharged staging readback buffers. Only if a backend lacks GPU-to-GPU
+        // copy does it fall back to budget-charged readback staging.
         const preserveSameDims = nextWidth === this._width && nextHeight === this._height && opts.preserveContents !== false
-        let copiedPayloads = null
+        const canDirectGpuCopy =
+            typeof this._backend.copyTexture === 'function' ||
+            (isWebGPUBackend(this._backend) && typeof this._backend.device?.createCommandEncoder === 'function')
 
         const createdTexIds = []
         await this._budget.transactionAsync(
@@ -2574,13 +2831,6 @@ export class PointResource {
                 releaseIds: oldReleaseIds,
                 context: `stage-replace-point-resource:${this._id}`,
                 allocate: async () => {
-                    if (preserveSameDims) {
-                        copiedPayloads = new Map()
-                        for (const item of stagedPlan) {
-                            const { data } = await readRawRgbaTexture(this._backend, item.desc.textureId)
-                            copiedPayloads.set(item.desc.name, data)
-                        }
-                    }
                     for (const item of stagedPlan) {
                         this._backend.createTexture(item.newTexId, {
                             width: nextWidth,
@@ -2589,8 +2839,54 @@ export class PointResource {
                             usage: ['render', 'sample', 'copySrc', 'copyDst'],
                         })
                         createdTexIds.push(item.newTexId)
-                        if (copiedPayloads?.has(item.desc.name)) {
-                            await writeRawRgbaTexture(this._backend, item.newTexId, copiedPayloads.get(item.desc.name))
+                    }
+                    if (preserveSameDims) {
+                        if (typeof this._backend.copyTexture === 'function') {
+                            if (this._backend._pendingFrameWork?.size > 0 && typeof this._backend.waitForPendingFrameWork === 'function') {
+                                await this._backend.waitForPendingFrameWork()
+                            }
+                            for (const item of stagedPlan) {
+                                this._backend.copyTexture(item.desc.textureId, item.newTexId)
+                            }
+                            if (this._backend.queue?.onSubmittedWorkDone) {
+                                await this._backend.queue.onSubmittedWorkDone()
+                            }
+                        } else if (canDirectGpuCopy) {
+                            if (this._backend._pendingFrameWork?.size > 0 && typeof this._backend.waitForPendingFrameWork === 'function') {
+                                await this._backend.waitForPendingFrameWork()
+                            }
+                            const encoder = this._backend.device.createCommandEncoder()
+                            if (typeof encoder.copyTextureToTexture === 'function') {
+                                for (const item of stagedPlan) {
+                                    const srcTex = this._backend.textures.get(item.desc.textureId)
+                                    const dstTex = this._backend.textures.get(item.newTexId)
+                                    encoder.copyTextureToTexture(
+                                        { texture: srcTex.handle },
+                                        { texture: dstTex.handle },
+                                        { width: nextWidth, height: nextHeight, depthOrArrayLayers: 1 }
+                                    )
+                                }
+                                this._backend.queue.submit([encoder.finish()])
+                                if (this._backend.queue?.onSubmittedWorkDone) {
+                                    await this._backend.queue.onSubmittedWorkDone()
+                                }
+                            } else {
+                                for (const item of stagedPlan) {
+                                    const { data } = await readRawRgbaTexture(this._backend, item.desc.textureId, {
+                                        budget: this._budget,
+                                        owner: this._budgetOwnerKey,
+                                    })
+                                    await writeRawRgbaTexture(this._backend, item.newTexId, data)
+                                }
+                            }
+                        } else {
+                            for (const item of stagedPlan) {
+                                const { data } = await readRawRgbaTexture(this._backend, item.desc.textureId, {
+                                    budget: this._budget,
+                                    owner: this._budgetOwnerKey,
+                                })
+                                await writeRawRgbaTexture(this._backend, item.newTexId, data)
+                            }
                         }
                     }
                 },
@@ -2611,7 +2907,16 @@ export class PointResource {
                     this._generation = nextGen
                     this._width = nextWidth
                     this._height = nextHeight
-                    this._capacity = nextCapacity
+                    if (nextCapacity !== this._capacity) {
+                        const nextAlive = new Uint8Array(nextCapacity)
+                        const nextXyz = new Float32Array(nextCapacity * 4)
+                        const copyLen = Math.min(this._capacity, nextCapacity)
+                        nextAlive.set(this._syncedAlive.subarray(0, copyLen))
+                        nextXyz.set(this._syncedXyz.subarray(0, copyLen * 4))
+                        this._syncedAlive = nextAlive
+                        this._syncedXyz = nextXyz
+                        this._capacity = nextCapacity
+                    }
                     this._revision += 1
                 },
                 rollback: () => {

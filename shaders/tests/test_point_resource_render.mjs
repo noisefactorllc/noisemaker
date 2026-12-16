@@ -1028,3 +1028,533 @@ test('sparse-respawn: legacy coexistence, identity-preserving compaction/move/ki
         }
     }
 })
+
+test('renderFrozenPointConsumers preserves all persistent state in pointsEmit -> points/flow -> pointsBillboardRender on WebGL2 and WebGPU', async () => {
+    const flowDsl = [
+        'search synth, points, render',
+        MIGRATED_CAMERA,
+        'noise(seed: 1).pointsEmit(stateSize: x64, layout: grid).flow(stride: 10, kink: 2).pointsBillboardRender(viewMode: perspective, blendMode: alpha, intensity: 50, pointSize: 8, shapeMode: square, depositOpacity: 100, density: 100, inputIntensity: 0).write(o0)',
+        'render(o0)',
+    ].join('\n')
+
+    const frozenCaptures = new Map()
+    for (const backend of ['webgl2', 'webgpu']) {
+        const { page, errors } = await openBackendPage(backend)
+        try {
+            const res = await page.evaluate(async ({ dsl }) => {
+                const { readRawRgbaTexture } = window.nm
+                const r = window.renderer
+                await r.loadEffects(['synth/noise', 'points/flow'])
+                await r.compile(dsl)
+                r.stop()
+                // Run two simulation steps so points/flow moves particles and populates
+                // global_flow_base_color and global_billboard_trail.
+                await r.render(0)
+                await r.render(1 / 600)
+                await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
+
+                const realizedBackend = r.pipeline.backend.getName().toLowerCase()
+                const pipeline = r.pipeline
+                const gpuBackend = pipeline.backend
+                const points = r.attachPointResource({ id: 'flow_frozen_guard', objectId: 19 })
+                await points.syncFromLegacyGpu({ assignIds: true })
+
+                const stepKeys = pipeline.graph.stepStateKeys
+                const flowStep = Object.values(stepKeys).find(
+                    rec => typeof rec?.op === 'string' && (rec.op === 'flow' || rec.op.endsWith('.flow'))
+                )
+                const bbStep = Object.values(stepKeys).find(
+                    rec => typeof rec?.op === 'string' && (rec.op === 'pointsBillboardRender' || rec.op.endsWith('.pointsBillboardRender'))
+                )
+                const baseColorSurfName = pipeline.parseGlobalName(flowStep.state.global_flow_base_color)
+                const trailSurfName = pipeline.parseGlobalName(bbStep.state.global_billboard_trail)
+                const baseColorSurf = pipeline.surfaces.get(baseColorSurfName)
+                const trailSurf = pipeline.surfaces.get(trailSurfName)
+
+                const snapshotPersistentState = async () => ({
+                    steps: pipeline.clock.stepsSinceStart,
+                    xyz: Array.from((await readRawRgbaTexture(gpuBackend, points.getAttributeTextureId('xyz'))).data),
+                    vel: Array.from((await readRawRgbaTexture(gpuBackend, points.getAttributeTextureId('vel'))).data),
+                    rgba: Array.from((await readRawRgbaTexture(gpuBackend, points.getAttributeTextureId('legacyRgba'))).data),
+                    flowBaseColor: Array.from((await readRawRgbaTexture(gpuBackend, baseColorSurf.read)).data),
+                    trailReadId: trailSurf.read,
+                    trailHandle: gpuBackend.textures.get(trailSurf.read)?.handle ?? null,
+                    trailPixels: Array.from((await gpuBackend.readPixels(trailSurf.read)).data),
+                    textureCount: gpuBackend.textures.size,
+                })
+
+                const before = await snapshotPersistentState()
+                await r.renderFrozenPointConsumers()
+                const o0Frozen1 = Array.from((await gpuBackend.readPixels(pipeline.surfaces.get('o0').read)).data)
+                const after1 = await snapshotPersistentState()
+                await r.renderFrozenPointConsumers()
+                const o0Frozen2 = Array.from((await gpuBackend.readPixels(pipeline.surfaces.get('o0').read)).data)
+                const after2 = await snapshotPersistentState()
+
+                // Negative control: one real simulation step DOES advance points/flow state.
+                await r.render(2 / 600)
+                await gpuBackend.device?.queue.onSubmittedWorkDone()
+                const afterRealStep = await snapshotPersistentState()
+
+                const eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
+                const realStepChangedXyz = !eq(before.xyz, afterRealStep.xyz)
+
+                points.dispose()
+                await r.dispose()
+                const survivingTextures = gpuBackend.textures.size
+                const survivingFbos = gpuBackend.fbos ? gpuBackend.fbos.size : 0
+                const survivingDepthBuffers = gpuBackend.depthBuffers ? gpuBackend.depthBuffers.size : 0
+
+                return {
+                    realizedBackend,
+                    stepsUnchanged: before.steps === after1.steps && before.steps === after2.steps,
+                    xyzUnchanged1: eq(before.xyz, after1.xyz),
+                    xyzUnchanged2: eq(before.xyz, after2.xyz),
+                    velUnchanged1: eq(before.vel, after1.vel),
+                    velUnchanged2: eq(before.vel, after2.vel),
+                    rgbaUnchanged1: eq(before.rgba, after1.rgba),
+                    rgbaUnchanged2: eq(before.rgba, after2.rgba),
+                    flowBaseColorUnchanged1: eq(before.flowBaseColor, after1.flowBaseColor),
+                    flowBaseColorUnchanged2: eq(before.flowBaseColor, after2.flowBaseColor),
+                    trailUnchanged1: before.trailReadId === after1.trailReadId && before.trailHandle === after1.trailHandle && eq(before.trailPixels, after1.trailPixels),
+                    trailUnchanged2: before.trailReadId === after2.trailReadId && before.trailHandle === after2.trailHandle && eq(before.trailPixels, after2.trailPixels),
+                    textureCountUnchanged: before.textureCount === after1.textureCount && before.textureCount === after2.textureCount,
+                    frozenOutputsIdentical: eq(o0Frozen1, o0Frozen2),
+                    frozenHasNonZeroPixels: o0Frozen1.some(v => v !== 0),
+                    realStepAdvancedClock: afterRealStep.steps === before.steps + 1,
+                    realStepChangedXyz,
+                    o0Frozen1,
+                    survivingTextures,
+                    survivingFbos,
+                    survivingDepthBuffers,
+                }
+            }, { dsl: flowDsl })
+
+            assert.equal(res.realizedBackend, backend, 'requested backend must execute with zero fallback')
+            assert.equal(res.stepsUnchanged, true, `${backend}: renderFrozenPointConsumers must advance 0 simulation steps`)
+            assert.equal(res.xyzUnchanged1, true, `${backend}: global_xyz must be bit-identical after 1st frozen render`)
+            assert.equal(res.xyzUnchanged2, true, `${backend}: global_xyz must be bit-identical after 2nd frozen render`)
+            assert.equal(res.velUnchanged1, true, `${backend}: global_vel must be bit-identical after 1st frozen render`)
+            assert.equal(res.velUnchanged2, true, `${backend}: global_vel must be bit-identical after 2nd frozen render`)
+            assert.equal(res.rgbaUnchanged1, true, `${backend}: global_rgba must be bit-identical after 1st frozen render`)
+            assert.equal(res.rgbaUnchanged2, true, `${backend}: global_rgba must be bit-identical after 2nd frozen render`)
+            assert.equal(res.flowBaseColorUnchanged1, true, `${backend}: points/flow global_flow_base_color must be bit-identical after 1st frozen render`)
+            assert.equal(res.flowBaseColorUnchanged2, true, `${backend}: points/flow global_flow_base_color must be bit-identical after 2nd frozen render`)
+            assert.equal(res.trailUnchanged1, true, `${backend}: global_billboard_trail persistent read buffer must be bit-identical after 1st frozen render`)
+            assert.equal(res.trailUnchanged2, true, `${backend}: global_billboard_trail persistent read buffer must be bit-identical after 2nd frozen render`)
+            assert.equal(res.textureCountUnchanged, true, `${backend}: temporary trail backup texture must not leak`)
+            assert.equal(res.frozenOutputsIdentical, true, `${backend}: repeated frozen renders must produce identical o0 pixels`)
+            assert.equal(res.frozenHasNonZeroPixels, true, `${backend}: frozen render must draw visible particles`)
+            assert.equal(res.realStepAdvancedClock, true, `${backend}: negative control must advance simulation clock`)
+            assert.equal(res.realStepChangedXyz, true, `${backend}: negative control must verify points/flow actually moves agents when stepped`)
+            assert.equal(res.survivingTextures, 0, `${backend}: 0 surviving textures after dispose`)
+            assert.equal(res.survivingFbos, 0, `${backend}: 0 surviving FBOs after dispose`)
+            assert.equal(res.survivingDepthBuffers, 0, `${backend}: 0 surviving depth buffers after dispose`)
+            assert.deepEqual(errors, [], `${backend}: zero console, page, or GPU validation errors permitted`)
+            frozenCaptures.set(backend, res.o0Frozen1)
+            console.log(`point-resource ${backend}: pointsEmit -> points/flow -> pointsBillboardRender frozen state invariant ok (xyz/vel/rgba/flow_base_color/billboard_trail bit-identical, 0 leaks)`)
+        } finally {
+            await page.close()
+        }
+    }
+
+    assert.equal(
+        arrayEquals(frozenCaptures.get('webgl2'), frozenCaptures.get('webgpu')),
+        true,
+        'WebGL2 and WebGPU frozen points/flow render outputs must match'
+    )
+})
+
+test('mixed explicit/auto births, legacy sync survivor preservation on W=2 respawn, and independent driver allocation accounting on narrow padded rows on WebGL2 and WebGPU', async () => {
+    for (const backend of ['webgl2', 'webgpu']) {
+        const { page, errors } = await openBackendPage(backend)
+        try {
+            const res = await page.evaluate(async ({ dsl }) => {
+                const {
+                    MAX_POINT_BIRTH_ID,
+                    MAX_POINT_OBJECT_ID,
+                    GpuMemoryBudget,
+                    PointResource,
+                    encodePointIdLimbs,
+                    readRawRgbaTexture,
+                    writeRawRgbaTexture,
+                } = window.nm
+                const r = window.renderer
+                await r.compile(dsl)
+                r.stop()
+                await r.render(0)
+                await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
+
+                const gpuBackend = r.pipeline.backend
+                const realizedBackend = gpuBackend.getName().toLowerCase()
+
+                // --- A. Mixed explicit + automatic births on real GPU (both orders + MAX_POINT_BIRTH_ID refusal) ---
+                const mixedA = PointResource.createStandalone({
+                    id: 'mixed_a',
+                    backend: gpuBackend,
+                    width: 2,
+                    height: 1,
+                    objectId: 7,
+                    initialBirthId: 0,
+                })
+                await mixedA.writeSlots([
+                    { slot: 0, xyz: [1, 1, 1, 1], birthId: 0 },
+                    { slot: 1, xyz: [2, 1, 1, 1] },
+                ], { clearUnlisted: true })
+                const snapMixedA = await mixedA.readSnapshot()
+                const mixedANext = mixedA.idAllocator.nextBirthIdFor(7)
+                mixedA.dispose()
+
+                const mixedB = PointResource.createStandalone({
+                    id: 'mixed_b',
+                    backend: gpuBackend,
+                    width: 2,
+                    height: 1,
+                    objectId: 7,
+                    initialBirthId: 0,
+                })
+                await mixedB.writeSlots([
+                    { slot: 0, xyz: [1, 1, 1, 1] },
+                    { slot: 1, xyz: [2, 1, 1, 1], birthId: 0 },
+                ], { clearUnlisted: true })
+                const snapMixedB = await mixedB.readSnapshot()
+                const mixedBNext = mixedB.idAllocator.nextBirthIdFor(7)
+                mixedB.dispose()
+
+                const mixedMax = PointResource.createStandalone({
+                    id: 'mixed_max',
+                    backend: gpuBackend,
+                    width: 2,
+                    height: 1,
+                    objectId: 7,
+                    initialBirthId: MAX_POINT_BIRTH_ID,
+                })
+                const maxRevBefore = mixedMax.revision
+                const maxNextBefore = mixedMax.idAllocator.nextBirthIdFor(7)
+                const maxIdsBefore = Array.from((await mixedMax.readAttribute('ids')).data)
+                let maxOrder1Code = null
+                try {
+                    await mixedMax.writeSlots([
+                        { slot: 0, xyz: [1, 1, 1, 1], birthId: MAX_POINT_BIRTH_ID },
+                        { slot: 1, xyz: [2, 1, 1, 1] },
+                    ], { clearUnlisted: true })
+                } catch (err) {
+                    maxOrder1Code = err.code
+                }
+                let maxOrder2Code = null
+                try {
+                    await mixedMax.writeSlots([
+                        { slot: 0, xyz: [1, 1, 1, 1] },
+                        { slot: 1, xyz: [2, 1, 1, 1], birthId: MAX_POINT_BIRTH_ID },
+                    ], { clearUnlisted: true })
+                } catch (err) {
+                    maxOrder2Code = err.code
+                }
+                const maxRevAfter = mixedMax.revision
+                const maxNextAfter = mixedMax.idAllocator.nextBirthIdFor(7)
+                const maxIdsAfter = Array.from((await mixedMax.readAttribute('ids')).data)
+                mixedMax.dispose()
+
+                // --- B. Attached legacy syncFromLegacyGpu: preserve survivor slot 0, reset custom payload on W=2 respawn at slot 1, idempotent repeat ---
+                const attached = r.attachPointResource({
+                    id: 'sync_survivor_test',
+                    objectId: 9,
+                    customAttributes: [{ name: 'tag', format: 'rgba8', defaultValue: [0, 0, 0, 0] }],
+                })
+                await attached.writeSlots([
+                    { slot: 0, xyz: [1, 0, 0, 1], birthId: 0, custom: { tag: [31, 0, 0, 255] } },
+                    { slot: 1, xyz: [2, 0, 0, 1], birthId: 1, custom: { tag: [73, 0, 0, 255] } },
+                ], { clearUnlisted: true })
+
+                const xyzTexId = attached.getAttributeTextureId('xyz')
+                const rawLegacyXyz = (await readRawRgbaTexture(gpuBackend, xyzTexId)).data
+                // Update ONLY slot 1 in legacy XYZ directly to a new center with W = 2 (respawn).
+                rawLegacyXyz.set([9, 4, -2, 2], 1 * 4)
+                await writeRawRgbaTexture(gpuBackend, xyzTexId, rawLegacyXyz)
+
+                await attached.syncFromLegacyGpu()
+                const syncSnap1 = await attached.readSnapshot()
+                const revAfterSync1 = attached.revision
+                const nextAfterSync1 = attached.idAllocator.nextBirthIdFor(9)
+                // Repeat sync on exact same unchanged frame -> must stay idempotent.
+                await attached.syncFromLegacyGpu()
+                const syncSnap2 = await attached.readSnapshot()
+                const revAfterSync2 = attached.revision
+                const nextAfterSync2 = attached.idAllocator.nextBirthIdFor(9)
+                attached.dispose()
+
+                // --- C. Independent GPU driver allocation spy on narrow padded 2x1 row replacement + WebGPU 256 B staging ---
+                let driverLiveDelta = 0
+                let driverPeakDelta = 0
+                let driverBuffersCreatedDuringReplace = 0
+                const recordDriverDelta = () => {
+                    if (driverLiveDelta > driverPeakDelta) driverPeakDelta = driverLiveDelta
+                }
+
+                let unhook = () => {}
+                if (realizedBackend === 'webgpu') {
+                    const dev = gpuBackend.device
+                    const origCreateTex = dev.createTexture.bind(dev)
+                    const origCreateBuf = dev.createBuffer.bind(dev)
+                    const texBytesMap = new WeakMap()
+                    const bufBytesMap = new WeakMap()
+                    dev.createTexture = (desc) => {
+                        const tex = origCreateTex(desc)
+                        const bpp = desc.format === 'rgba32float' ? 16 : (desc.format === 'rgba16float' ? 8 : 4)
+                        const w = Array.isArray(desc.size) ? desc.size[0] : desc.size.width
+                        const h = Array.isArray(desc.size) ? desc.size[1] : desc.size.height
+                        const bytes = w * h * bpp
+                        texBytesMap.set(tex, { bytes, destroyed: false })
+                        driverLiveDelta += bytes
+                        recordDriverDelta()
+                        const origDestroy = tex.destroy.bind(tex)
+                        tex.destroy = () => {
+                            const rec = texBytesMap.get(tex)
+                            if (rec && !rec.destroyed) {
+                                rec.destroyed = true
+                                driverLiveDelta -= rec.bytes
+                            }
+                            return origDestroy()
+                        }
+                        return tex
+                    }
+                    dev.createBuffer = (desc) => {
+                        const buf = origCreateBuf(desc)
+                        const bytes = desc.size
+                        driverBuffersCreatedDuringReplace += 1
+                        bufBytesMap.set(buf, { bytes, destroyed: false })
+                        driverLiveDelta += bytes
+                        recordDriverDelta()
+                        const origDestroy = buf.destroy.bind(buf)
+                        buf.destroy = () => {
+                            const rec = bufBytesMap.get(buf)
+                            if (rec && !rec.destroyed) {
+                                rec.destroyed = true
+                                driverLiveDelta -= rec.bytes
+                            }
+                            return origDestroy()
+                        }
+                        return buf
+                    }
+                    unhook = () => {
+                        dev.createTexture = origCreateTex
+                        dev.createBuffer = origCreateBuf
+                    }
+                } else {
+                    const origCreate = gpuBackend.createTexture.bind(gpuBackend)
+                    const origDestroy = gpuBackend.destroyTexture.bind(gpuBackend)
+                    const trackedSizes = new Map()
+                    gpuBackend.createTexture = (id, spec) => {
+                        const handle = origCreate(id, spec)
+                        const bpp = spec.format === 'rgba32f' ? 16 : (spec.format === 'rgba16f' ? 8 : 4)
+                        const bytes = spec.width * spec.height * bpp
+                        if (trackedSizes.has(id)) driverLiveDelta -= trackedSizes.get(id)
+                        trackedSizes.set(id, bytes)
+                        driverLiveDelta += bytes
+                        recordDriverDelta()
+                        return handle
+                    }
+                    gpuBackend.destroyTexture = (id) => {
+                        if (trackedSizes.has(id)) {
+                            driverLiveDelta -= trackedSizes.get(id)
+                            trackedSizes.delete(id)
+                        }
+                        return origDestroy(id)
+                    }
+                    unhook = () => {
+                        gpuBackend.createTexture = origCreate
+                        gpuBackend.destroyTexture = origDestroy
+                    }
+                }
+
+                let narrowResults
+                try {
+                    // Narrow 2x1 standalone resource: xyz(32) + vel(32) + legacyRgba(8) + ids(32) + tag(8) = 112 B!
+                    const narrowBudget = new GpuMemoryBudget({ limitBytes: Infinity })
+                    const narrow = PointResource.createStandalone({
+                        id: 'narrow_2x1',
+                        backend: gpuBackend,
+                        width: 2,
+                        height: 1,
+                        objectId: MAX_POINT_OBJECT_ID,
+                        budget: narrowBudget,
+                        customAttributes: [{ name: 'tag', format: 'rgba8', defaultValue: [0, 0, 0, 0] }],
+                    })
+                    await narrow.writeSlots([
+                        { slot: 0, xyz: [1, 2, 3, 1], birthId: 0, custom: { tag: [11, 22, 33, 255] } },
+                        { slot: 1, xyz: [4, 5, 6, 2], birthId: MAX_POINT_BIRTH_ID, custom: { tag: [44, 55, 66, 255] } },
+                    ], { clearUnlisted: true })
+
+                    const liveBytes = narrowBudget.liveBytes // 112 B
+                    const required = liveBytes * 2 // 224 B
+
+                    // Refused at required - 1: driver peak must NOT increase at all!
+                    driverPeakDelta = driverLiveDelta
+                    driverBuffersCreatedDuringReplace = 0
+                    narrowBudget.setLimitBytes(required - 1)
+                    let narrowRefusedCode = null
+                    try {
+                        await narrow.stageReplaceOwnedAttributes()
+                    } catch (err) {
+                        narrowRefusedCode = err.code
+                    }
+                    const driverPeakOnRefusal = driverPeakDelta
+                    const buffersOnRefusal = driverBuffersCreatedDuringReplace
+
+                    // Admitted at exact required (224 B): zero-staging GPU-to-GPU copy -> driver peak == 224 B, 0 staging buffers!
+                    driverPeakDelta = driverLiveDelta
+                    driverBuffersCreatedDuringReplace = 0
+                    narrowBudget.setLimitBytes(required)
+                    await narrow.stageReplaceOwnedAttributes()
+                    const ledgerPeakAtExact = narrowBudget.peakBytes
+                    const driverPeakAtExact = driverPeakDelta
+                    const buffersAtExact = driverBuffersCreatedDuringReplace
+
+                    // Admitted at required + 1 (225 B).
+                    narrowBudget.setLimitBytes(required + 1)
+                    await narrow.stageReplaceOwnedAttributes()
+
+                    // Verify exact boundary ID limbs (MAX_POINT_OBJECT_ID, MAX_POINT_BIRTH_ID) + custom tag survived zero-staging GPU copy!
+                    narrowBudget.setLimitBytes(Infinity)
+                    const narrowSnap = await narrow.readSnapshot()
+                    const expectedMaxLimbs = encodePointIdLimbs(MAX_POINT_OBJECT_ID, MAX_POINT_BIRTH_ID)
+
+                    // On WebGPU, explicitly test budgeted 256 B narrow-row staging readback refusal (live + 255) & admission (live + 256).
+                    let stagingRefusedCode = null
+                    let stagingDriverPeakOnRefusal = null
+                    let stagingDriverPeakAtExact = null
+                    if (realizedBackend === 'webgpu') {
+                        const stagingExact = liveBytes + 256
+                        driverPeakDelta = driverLiveDelta
+                        narrowBudget.setLimitBytes(stagingExact - 1)
+                        try {
+                            await readRawRgbaTexture(gpuBackend, narrow.getAttributeTextureId('ids'), { budget: narrowBudget })
+                        } catch (err) {
+                            stagingRefusedCode = err.code
+                        }
+                        stagingDriverPeakOnRefusal = driverPeakDelta
+
+                        driverPeakDelta = driverLiveDelta
+                        narrowBudget.setLimitBytes(stagingExact)
+                        await readRawRgbaTexture(gpuBackend, narrow.getAttributeTextureId('ids'), { budget: narrowBudget })
+                        stagingDriverPeakAtExact = driverPeakDelta
+                    }
+
+                    narrow.dispose()
+                    narrowResults = {
+                        liveBytes,
+                        required,
+                        narrowRefusedCode,
+                        driverPeakOnRefusal,
+                        buffersOnRefusal,
+                        ledgerPeakAtExact,
+                        driverPeakAtExact,
+                        buffersAtExact,
+                        narrowLiveAfterDispose: driverLiveDelta,
+                        narrowBudgetEmpty: narrowBudget.liveCount === 0 && narrowBudget.liveBytes === 0,
+                        slot0Tag: narrowSnap.slots[0].custom.tag,
+                        slot1Tag: narrowSnap.slots[1].custom.tag,
+                        slot1Limbs: narrowSnap.slots[1].idLimbs,
+                        expectedMaxLimbs,
+                        stagingRefusedCode,
+                        stagingDriverPeakOnRefusal,
+                        stagingDriverPeakAtExact,
+                    }
+                } finally {
+                    unhook()
+                }
+
+                await r.dispose()
+                const survivingTextures = gpuBackend.textures.size
+                const survivingFbos = gpuBackend.fbos ? gpuBackend.fbos.size : 0
+                const survivingDepthBuffers = gpuBackend.depthBuffers ? gpuBackend.depthBuffers.size : 0
+
+                return {
+                    realizedBackend,
+                    mixedA: {
+                        activeCount: snapMixedA.header.activeCount,
+                        byIdSize: snapMixedA.byIdentity.size,
+                        slot0Birth: snapMixedA.slots[0].birthId,
+                        slot1Birth: snapMixedA.slots[1].birthId,
+                        nextBirth: mixedANext,
+                    },
+                    mixedB: {
+                        activeCount: snapMixedB.header.activeCount,
+                        byIdSize: snapMixedB.byIdentity.size,
+                        slot0Birth: snapMixedB.slots[0].birthId,
+                        slot1Birth: snapMixedB.slots[1].birthId,
+                        nextBirth: mixedBNext,
+                    },
+                    mixedMax: {
+                        maxOrder1Code,
+                        maxOrder2Code,
+                        revUnchanged: maxRevBefore === maxRevAfter,
+                        nextUnchanged: maxNextBefore === maxNextAfter,
+                        idsUnchanged: maxIdsBefore.every((v, i) => v === maxIdsAfter[i]),
+                    },
+                    legacySync: {
+                        slot0Birth1: syncSnap1.slots[0].birthId,
+                        slot0Tag1: syncSnap1.slots[0].custom.tag,
+                        slot1W1: syncSnap1.slots[1].w,
+                        slot1Birth1: syncSnap1.slots[1].birthId,
+                        slot1Tag1: syncSnap1.slots[1].custom.tag,
+                        slot0Birth2: syncSnap2.slots[0].birthId,
+                        slot1Birth2: syncSnap2.slots[1].birthId,
+                        repeatRevUnchanged: revAfterSync1 === revAfterSync2,
+                        repeatNextUnchanged: nextAfterSync1 === nextAfterSync2,
+                    },
+                    narrowResults,
+                    survivingTextures,
+                    survivingFbos,
+                    survivingDepthBuffers,
+                }
+            }, { dsl: EMIT_BILLBOARD_DSL })
+
+            assert.equal(res.realizedBackend, backend)
+            assert.deepEqual(res.mixedA, { activeCount: 2, byIdSize: 2, slot0Birth: 0, slot1Birth: 1, nextBirth: 2 })
+            assert.deepEqual(res.mixedB, { activeCount: 2, byIdSize: 2, slot0Birth: 1, slot1Birth: 0, nextBirth: 2 })
+            assert.equal(res.mixedMax.maxOrder1Code, 'POINT_BIRTH_ID_EXHAUSTED')
+            assert.equal(res.mixedMax.maxOrder2Code, 'POINT_BIRTH_ID_EXHAUSTED')
+            assert.equal(res.mixedMax.revUnchanged, true)
+            assert.equal(res.mixedMax.nextUnchanged, true)
+            assert.equal(res.mixedMax.idsUnchanged, true)
+
+            assert.equal(res.legacySync.slot0Birth1, 0, `${backend}: legacy sync must preserve survivor slot 0 birthId`)
+            assert.deepEqual(res.legacySync.slot0Tag1, [31, 0, 0, 255], `${backend}: legacy sync must preserve survivor slot 0 custom tag`)
+            assert.equal(res.legacySync.slot1W1, 2)
+            assert.equal(res.legacySync.slot1Birth1, 2, `${backend}: legacy sync must issue fresh birthId on W=2 respawn`)
+            assert.deepEqual(res.legacySync.slot1Tag1, [0, 0, 0, 0], `${backend}: legacy sync must reset custom tag on W=2 respawn`)
+            assert.equal(res.legacySync.slot0Birth2, 0)
+            assert.equal(res.legacySync.slot1Birth2, 2)
+            assert.equal(res.legacySync.repeatRevUnchanged, true)
+            assert.equal(res.legacySync.repeatNextUnchanged, true)
+
+            const nr = res.narrowResults
+            assert.equal(nr.liveBytes, 112)
+            assert.equal(nr.required, 224)
+            assert.equal(nr.narrowRefusedCode, 'GPU_MEMORY_BUDGET_EXCEEDED')
+            assert.equal(nr.driverPeakOnRefusal, 112, `${backend}: refused replacement must not exceed live driver bytes`)
+            assert.equal(nr.buffersOnRefusal, 0)
+            assert.equal(nr.ledgerPeakAtExact, 224)
+            assert.equal(nr.driverPeakAtExact, 224, `${backend}: independent driver peak must equal exact admitted 224 B`)
+            assert.equal(nr.buffersAtExact, 0, `${backend}: zero-staging GPU-to-GPU replacement must allocate 0 staging buffers`)
+            assert.deepEqual(nr.slot0Tag, [11, 22, 33, 255])
+            assert.deepEqual(nr.slot1Tag, [44, 55, 66, 255])
+            assert.deepEqual(nr.slot1Limbs, nr.expectedMaxLimbs, `${backend}: zero-staging GPU replacement must preserve exact boundary RGBA32F ID limbs`)
+            if (backend === 'webgpu') {
+                assert.equal(nr.stagingRefusedCode, 'GPU_MEMORY_BUDGET_EXCEEDED')
+                assert.equal(nr.stagingDriverPeakOnRefusal, 112)
+                assert.equal(nr.stagingDriverPeakAtExact, 112 + 256)
+            }
+            assert.equal(nr.narrowLiveAfterDispose, 0)
+            assert.equal(nr.narrowBudgetEmpty, true)
+            assert.equal(res.survivingTextures, 0)
+            assert.equal(res.survivingFbos, 0)
+            assert.equal(res.survivingDepthBuffers, 0)
+            assert.deepEqual(errors, [], `${backend}: zero console, page, or GPU validation errors`)
+            console.log(`point-resource ${backend}: mixed explicit/auto births, W=2 legacy sync reset, and narrow 2x1 independent driver accounting ok (driverPeakExact=${nr.driverPeakAtExact} B, stagingBuffers=${nr.buffersAtExact})`)
+        } finally {
+            await page.close()
+        }
+    }
+})
