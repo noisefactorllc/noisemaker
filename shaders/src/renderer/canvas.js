@@ -3940,15 +3940,27 @@ export class CanvasRenderer {
         }
 
         try {
-            const loadPromises = needsLoading.map(effectId =>
-                this.loadEffect(effectId, loadOptions)
-                    .then(() => null, error => {
+            // Each definition can fan out into several shader requests.
+            // Keep the browser request queue bounded during catalog loads.
+            const queue = [...new Set(needsLoading)]
+            const errors = new Map()
+            let next = 0
+            const loadWorker = async () => {
+                while (next < queue.length) {
+                    const effectId = queue[next++]
+                    try {
+                        await this.loadEffect(effectId, loadOptions)
+                    } catch (error) {
                         console.error(`Failed to load ${effectId}:`, error)
-                        return { effectId, error }
-                    })
-            )
+                        errors.set(effectId, error)
+                    }
+                }
+            }
+            await Promise.all(Array.from({ length: Math.min(32, queue.length) }, loadWorker))
 
-            const failed = (await Promise.all(loadPromises)).filter(Boolean)
+            // Match request order, including duplicates, regardless of completion order.
+            const failed = needsLoading.filter(id => errors.has(id))
+                .map(effectId => ({ effectId, error: errors.get(effectId) }))
 
             if (this._onLoadingEnd) {
                 this._onLoadingEnd()

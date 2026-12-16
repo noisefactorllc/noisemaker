@@ -599,3 +599,37 @@ test('manifest, loader, portable, starter, bundle, and scene cubemap APIs handle
     assert.equal(endCalled, 1)
     assert.deepEqual(resizedDims, [[512, 512], [16, 16]])
 })
+
+test('catalog loads bound concurrency and keep results, failures and callbacks in request order', async t => {
+    const renderer = new CanvasRenderer({})
+    const ids = Array.from({ length: 120 }, (_, i) => 'vj/item' + i)
+    const cached = ids[5]
+    renderer._loadedEffects.set(cached, cached)
+    ids.push(ids[0], ids[1])
+    const failures = new Set([ids[0], ids[9]])
+    const calls = []
+    const progress = []
+    const options = { onProgress() {} }
+    let active = 0, peak = 0
+    t.mock.method(console, 'error', () => {})
+    renderer._onLoadingStart = batch => progress.push(batch)
+    renderer._onLoadingEnd = () => progress.push('end')
+    renderer.loadEffect = async (id, opts) => {
+        assert.equal(opts, options)
+        calls.push(id)
+        peak = Math.max(peak, ++active)
+        if (id === ids[0]) await new Promise(resolve => setImmediate(resolve))
+        else await Promise.resolve()
+        active--
+        if (failures.has(id)) throw new Error(id)
+        renderer._loadedEffects.set(id, id)
+        return id
+    }
+    const results = await renderer.loadEffects(ids, options)
+    assert.ok(peak > 1 && peak <= 32, 'concurrent loads: ' + peak)
+    assert.deepEqual(calls, [...new Set(ids.filter(id => id !== cached))])
+    assert.deepEqual([...results], ids.filter(id => !failures.has(id)))
+    assert.deepEqual(results.failed.map(({ effectId, error }) => [effectId, error.message]),
+        ids.filter(id => failures.has(id)).map(id => [id, id]))
+    assert.deepEqual(progress, [ids.filter(id => id !== cached), 'end'])
+})
