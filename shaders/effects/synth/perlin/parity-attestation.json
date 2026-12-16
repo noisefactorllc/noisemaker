@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/perlin",
-  "sourceHash": "0586f9ad4d3b6eb4eac356ebd70b3022a2206727c7ce79820b495abdfe60bcd2",
+  "sourceHash": "8977a0711fa4078c116428df9a1efaabb6f9e92c413536cdd1c9821520e2cac1",
   "caseHash": "1610fa357de2b42169a390d50e4500349931f2acf380b0d2fa9083bfc7d9bf4a",
   "resolution": [
     64,

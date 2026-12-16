@@ -191,6 +191,13 @@ vec3 curlNoise3D(vec3 p) {
     );
 }
 
+// Continuous measure-preserving domain fold: equal limits from both sides
+// of every integer boundary (positive and negative).
+vec2 ridgeFold(vec2 p) {
+    vec2 q = p + 0.5;
+    return floor(q) + abs(abs(3.0 * fract(q) - 1.0) - 1.0) - 0.5;
+}
+
 void main() {
     vec2 globalCoord = gl_FragCoord.xy + tileOffset;
     vec2 uv = globalCoord / fullResolution;
@@ -203,7 +210,7 @@ void main() {
     // the ridged variant keeps the unridged value distribution across seeds.
     vec3 pd = p;
     if (RIDGES) {
-        pd.xy = floor(p.xy) + (1.0 - abs(2.0 * fract(p.xy) - 1.0));
+        pd.xy = ridgeFold(p.xy);
     }
 
     // Compute 3D curl noise

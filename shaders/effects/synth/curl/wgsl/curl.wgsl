@@ -187,6 +187,13 @@ fn curlNoise3D(p: vec3f) -> vec3f {
     );
 }
 
+// Continuous measure-preserving domain fold: equal limits from both sides
+// of every integer boundary (positive and negative).
+fn ridgeFold(p: vec2f) -> vec2f {
+    let q = p + 0.5;
+    return floor(q) + abs(abs(3.0 * fract(q) - 1.0) - 1.0) - 0.5;
+}
+
 @fragment
 fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     let uv = (fragCoord.xy + u.tileOffset) / u.fullResolution;
@@ -199,8 +206,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     // ridges folds the sampling domain, not the field values, so
     // the ridged variant keeps the unridged value distribution across seeds.
     if (RIDGES) {
-        let f = fract(p.xy);
-        p = vec3f(floor(p.xy) + (1.0 - abs(2.0 * f - 1.0)), p.z);
+        p = vec3f(ridgeFold(p.xy), p.z);
     }
 
     // Compute 3D curl noise

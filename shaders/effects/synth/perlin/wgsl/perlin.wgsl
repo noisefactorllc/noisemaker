@@ -142,6 +142,13 @@ fn noise3D(p: vec3<f32>) -> f32 {
     return mix(nxy0, nxy1, u.z);
 }
 
+// Continuous measure-preserving domain fold: equal limits from both sides
+// of every integer boundary (positive and negative).
+fn ridgeFold(p: vec2<f32>) -> vec2<f32> {
+    let q = p + 0.5;
+    return floor(q) + abs(abs(3.0 * fract(q) - 1.0) - 1.0) - 0.5;
+}
+
 // FBM for 2D periodic noise. Centered octaves with an RMS weight norm keep
 // the summed field's spread constant across octave counts.
 fn fbm2D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> f32 {
@@ -160,7 +167,7 @@ fn fbm2D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> 
             // ridges folds the sampling domain, not the field
             // values, so the ridged variant keeps the unridged value
             // distribution across seeds.
-            ps = floor(ps) + (1.0 - abs(2.0 * fract(ps) - 1.0));
+            ps = ridgeFold(ps);
         }
         var n = noise2D(ps, timeAngle, channelOffset);  // -1..1
         n = clamp(n * 1.5, -1.0, 1.0);
@@ -197,7 +204,7 @@ fn fbm3D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> 
             // ridges folds the sampling domain, not the field
             // values, so the ridged variant keeps the unridged value
             // distribution across seeds.
-            p = vec3<f32>(floor(p.xy) + (1.0 - abs(2.0 * fract(p.xy) - 1.0)), p.z);
+            p = vec3<f32>(ridgeFold(p.xy), p.z);
         }
         var n = noise3D(p);  // -1..1
         // Scale up by ~1.5 to spread the gaussian-ish distribution

@@ -76,6 +76,13 @@ float smoothlerp(float x, float a, float b) {
     return a + quintic(x) * (b - a);
 }
 
+// Continuous measure-preserving domain fold: equal limits from both sides
+// of every integer boundary (positive and negative).
+vec2 ridgeFold(vec2 p) {
+    vec2 q = p + 0.5;
+    return floor(q) + abs(abs(3.0 * fract(q) - 1.0) - 1.0) - 0.5;
+}
+
 // Wrap z index for periodicity at lattice level
 float wrapZ(float z) {
     return mod(z, Z_PERIOD);
@@ -170,7 +177,7 @@ float fbm2D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
             // ridges folds the sampling domain, not the field
             // values, so the ridged variant keeps the unridged value
             // distribution across seeds.
-            ps = floor(ps) + (1.0 - abs(2.0 * fract(ps) - 1.0));
+            ps = ridgeFold(ps);
         }
         float n = noise2D(ps, timeAngle, channelOffset);  // -1..1
         n = clamp(n * 1.5, -1.0, 1.0);
@@ -209,7 +216,7 @@ float fbm3D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
             // ridges folds the sampling domain, not the field
             // values, so the ridged variant keeps the unridged value
             // distribution across seeds.
-            p.xy = floor(p.xy) + (1.0 - abs(2.0 * fract(p.xy) - 1.0));
+            p.xy = ridgeFold(p.xy);
         }
         float n = noise3D(p);  // -1..1
         // Scale up by ~1.5 to spread the gaussian-ish distribution
