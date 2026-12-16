@@ -143,8 +143,8 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     
     // Gray-Scott reaction-diffusion equations
     // lap.x = Lap(B) from .r, lap.y = Lap(A) from .a
-    var newA = clamp(a + (r1 * lap.y - a * b * b + f * (1.0 - a)) * s, 0.0, 1.0);
-    var newB = clamp(b + (r2 * lap.x + a * b * b - (k + f) * b) * s, 0.0, 1.0);
+    var newA = a + (r1 * lap.y - a * b * b + f * (1.0 - a)) * s;
+    var newB = b + (r2 * lap.x + a * b * b - (k + f) * b) * s;
     
     // Apply input weight blending from seedTex (inputTex3d)
     if (weight > 0.0) {
@@ -154,6 +154,10 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         newB = mix(newB, seedLum, weight * 0.01);
     }
     
+    // Clamp for numerical stability
+    newA = clamp(newA, 0.0, 1.0);
+    newB = clamp(newB, 0.0, 1.0);
+
     // .r = B (density for render3d), .a = A (simulation state)
     // .rgb = visualization colors, .a = chemical A
     let density = newB;
