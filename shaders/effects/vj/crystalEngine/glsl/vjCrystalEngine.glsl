@@ -315,8 +315,15 @@ void main() {
         pos += 0.55 * hit.x * ray;
         hit = field(pos, t);
         vec2 e = vec2(1.0, -1.0) * clamp(1.44 * pixel, 0.0021, 0.012);
-        vec3 grad = e.xyy * field(pos + e.xyy, t).x + e.yyx * field(pos + e.yyx, t).x
-            + e.yxy * field(pos + e.yxy, t).x + e.xxx * field(pos + e.xxx, t).x;
+        // Pair opposite signs before scaling the tetrahedral gradient.
+        float sample0 = field(pos + e.xyy, t).x;
+        float sample1 = field(pos + e.yyx, t).x;
+        float sample2 = field(pos + e.yxy, t).x;
+        float sample3 = field(pos + e.xxx, t).x;
+        vec3 grad = e.x * vec3(
+            (sample3 - sample1) + (sample0 - sample2),
+            (sample3 - sample0) + (sample2 - sample1),
+            (sample3 - sample2) + (sample1 - sample0));
         vec3 n = grad / max(length(grad), 0.000001);
         vec3 v = reflect(ray, n);
         float rim = 1.0 - clamp(dot(-ray, n), 0.0, 1.0);

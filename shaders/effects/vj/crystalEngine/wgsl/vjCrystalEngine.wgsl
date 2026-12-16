@@ -312,8 +312,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         pos += 0.55 * hit.x * ray;
         hit = field(pos, t);
         var e: vec2f = vec2f(1.0, -1.0) * clamp(1.44 * pixel, 0.0021, 0.012);
-        var grad: vec3f = e.xyy * field(pos + e.xyy, t).x + e.yyx * field(pos + e.yyx, t).x
-            + e.yxy * field(pos + e.yxy, t).x + e.xxx * field(pos + e.xxx, t).x;
+        // Pair opposite signs before scaling the tetrahedral gradient.
+        let sample0: f32 = field(pos + e.xyy, t).x;
+        let sample1: f32 = field(pos + e.yyx, t).x;
+        let sample2: f32 = field(pos + e.yxy, t).x;
+        let sample3: f32 = field(pos + e.xxx, t).x;
+        let grad: vec3f = e.x * vec3f(
+            (sample3 - sample1) + (sample0 - sample2),
+            (sample3 - sample0) + (sample2 - sample1),
+            (sample3 - sample2) + (sample1 - sample0));
         var n: vec3f = grad / max(length(grad), 0.000001);
         var v: vec3f = reflect(ray, n);
         var rim: f32 = 1.0 - clamp(dot(-ray, n), 0.0, 1.0);

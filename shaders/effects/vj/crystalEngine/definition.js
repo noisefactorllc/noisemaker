@@ -121,7 +121,7 @@ export default new Effect({
         "radiance": {
             "width": "screen",
             "height": "screen",
-            "format": "rgba16f"
+            "format": "rgba32f"
         },
         "highlights": {
             "width": "12.5%",
