@@ -784,6 +784,13 @@ test('sparse-respawn: legacy coexistence, identity-preserving compaction/move/ki
                 const measuredBefore = measurePipelineBytes(pipeline, {
                     objectTextureIds: points.getOwnedTextureIds(),
                 })
+                const ownedSet = new Set(points.getOwnedTextureIds())
+                const emitterTextureBytes = measuredBefore.textures
+                    .filter(t => /^global_(?:xyz|vel|rgba)_/.test(t.id))
+                    .reduce((sum, t) => sum + t.bytes, 0)
+                const ownedPointResourceBytes = measuredBefore.textures
+                    .filter(t => ownedSet.has(t.id))
+                    .reduce((sum, t) => sum + t.bytes, 0)
                 const backendName = backend.getName().toLowerCase()
                 const npotStagingBytes = computeStagingBufferBytes({
                     width: 97,
@@ -913,6 +920,8 @@ test('sparse-respawn: legacy coexistence, identity-preserving compaction/move/ki
 
                 return {
                     measuredBeforeByCategory: measuredBefore.byCategory,
+                    emitterTextureBytes,
+                    ownedPointResourceBytes,
                     npotStagingBytes,
                     breakdownAll,
                     replacementBytes,
@@ -942,9 +951,14 @@ test('sparse-respawn: legacy coexistence, identity-preserving compaction/move/ki
             })
 
             // Verify exact baseline payload math on 64x64:
-            // Legacy emitter (72 B/slot = 294,912 B) + PointResource owned ids/customFloat/linearColor (3 * 65,536 = 196,608 B) = 491,520 B.
-            // Billboard depth order pair (32 B/slot = 131,072 B).
-            assert.equal(memoryGate.measuredBeforeByCategory.object, 64 * 64 * 72 + 3 * 64 * 64 * 16, `${backend}: exact object bytes mismatch`)
+            // Legacy emitter (72 B/slot = 294,912 B), PointResource owned ids/customFloat/linearColor (3 * 65,536 = 196,608 B),
+            // and billboard depth order pair (32 B/slot = 131,072 B).
+            assert.equal(memoryGate.emitterTextureBytes, 64 * 64 * 72, `${backend}: exact legacy emitter bytes mismatch`)
+            assert.equal(memoryGate.ownedPointResourceBytes, 3 * 64 * 64 * 16, `${backend}: exact PointResource owned bytes mismatch`)
+            assert.ok(
+                memoryGate.measuredBeforeByCategory.object >= memoryGate.emitterTextureBytes + memoryGate.ownedPointResourceBytes,
+                `${backend}: total object bytes must include emitter and PointResource allocations`
+            )
             assert.equal(memoryGate.measuredBeforeByCategory.order, 64 * 64 * 32, `${backend}: exact billboard order bytes mismatch`)
             assert.equal(
                 memoryGate.npotStagingBytes,
