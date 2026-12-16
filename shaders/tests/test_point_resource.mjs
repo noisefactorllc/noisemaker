@@ -9,6 +9,7 @@ import {
     computeStagingBufferBytes,
     computeTextureBytes,
 } from '../src/runtime/gpu-memory-budget.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import {
     MAX_POINT_BIRTH_ID,
     MAX_POINT_OBJECT_ID,
@@ -601,23 +602,88 @@ test('narrow padded-row WebGPU replacement and budgeted staging never exceed ind
     assert.equal(snap.slots[1].birthId, 1)
     assert.deepEqual(snap.slots[1].custom.tag, [73, 0, 0, 255])
 
-    // Explicit budgeted narrow-row WebGPU staging readback charges exact 256 B padded row buffer.
+    // Public readAttribute() and syncFromLegacyGpu() MUST charge the resource budget by default
+    // for 256 B narrow-row WebGPU staging buffers (no opt-in flag required).
     const stagingLimitExact = liveBefore + 256
+    const revBeforeStagingRefusal = points.revision
+    const nextBirthBeforeStagingRefusal = points.idAllocator.nextBirthIdFor(7)
     backend.resetPeak()
     budget.setLimitBytes(stagingLimitExact - 1)
     await assert.rejects(
-        () => readRawRgbaTexture(backend, points.getAttributeTextureId('ids'), { budget }),
-        GpuMemoryBudgetError
+        () => points.readAttribute('ids'),
+        (err) => err instanceof GpuMemoryBudgetError && err.requiredBytes === stagingLimitExact
     )
     assert.equal(backend.getMemoryStats().peakTotalBytes, liveBefore)
+    assert.equal(budget.liveBytes, liveBefore)
 
+    // Plain syncFromLegacyGpu() must also refuse before creating any staging buffer or advancing revision.
+    backend.resetPeak()
+    await assert.rejects(
+        () => points.syncFromLegacyGpu(),
+        (err) => err instanceof GpuMemoryBudgetError && err.requiredBytes === stagingLimitExact
+    )
+    assert.equal(backend.getMemoryStats().peakTotalBytes, liveBefore)
+    assert.equal(points.revision, revBeforeStagingRefusal)
+    assert.equal(points.idAllocator.nextBirthIdFor(7), nextBirthBeforeStagingRefusal)
+    assert.equal(budget.liveBytes, liveBefore)
+
+    // Mid-sync refusal atomicity: allow xyz + ids readbacks to pass on a W=2 respawn, then drop the
+    // limit before the owned custom 'tag' readback -> MUST refuse BEFORE writing ids or mutating counters!
+    budget.setLimitBytes(Infinity)
+    await points.syncFromLegacyGpu() // establish synced baseline
+    const idsBeforeAtomicRefusal = Array.from((await points.readAttribute('ids')).data)
+    const tagBeforeAtomicRefusal = Array.from((await points.readAttribute('tag')).data)
+    const revBeforeAtomicRefusal = points.revision
+    const nextBeforeAtomicRefusal = points.idAllocator.nextBirthIdFor(7)
+    await writeRawRgbaTexture(backend, points.getAttributeTextureId('xyz'), new Float32Array([
+        1, 0, 0, 1,
+        9, 9, 9, 2,
+    ]))
+    const origReadAttr = points.readAttribute.bind(points)
+    let readCallIndex = 0
+    points.readAttribute = async (name, options) => {
+        readCallIndex += 1
+        if (name === 'tag') {
+            budget.setLimitBytes(stagingLimitExact - 1)
+        }
+        return origReadAttr(name, options)
+    }
+    try {
+        budget.setLimitBytes(stagingLimitExact)
+        await assert.rejects(
+            () => points.syncFromLegacyGpu(),
+            (err) => err instanceof GpuMemoryBudgetError && err.requiredBytes === stagingLimitExact
+        )
+    } finally {
+        points.readAttribute = origReadAttr
+    }
+    assert.ok(readCallIndex >= 3, 'mid-sync refusal test must reach owned attribute readback')
+    budget.setLimitBytes(Infinity)
+    assert.equal(points.revision, revBeforeAtomicRefusal, 'mid-sync refusal must not advance revision')
+    assert.equal(points.idAllocator.nextBirthIdFor(7), nextBeforeAtomicRefusal, 'mid-sync refusal must not advance birth counter')
+    assert.deepEqual(Array.from((await points.readAttribute('ids')).data), idsBeforeAtomicRefusal, 'mid-sync refusal must leave ids texture untouched')
+    assert.deepEqual(Array.from((await points.readAttribute('tag')).data), tagBeforeAtomicRefusal, 'mid-sync refusal must leave owned custom texture untouched')
+
+    // At exact stagingLimitExact (liveBefore + 256 B), both plain readAttribute and syncFromLegacyGpu admit cleanly.
     backend.resetPeak()
     budget.setLimitBytes(stagingLimitExact)
-    const rawIds = await readRawRgbaTexture(backend, points.getAttributeTextureId('ids'), { budget })
+    const rawIds = await points.readAttribute('ids')
     assert.equal(rawIds.data.length, 8)
     assert.equal(budget.peakBytes, stagingLimitExact)
     assert.equal(backend.getMemoryStats().peakTotalBytes, stagingLimitExact)
     assert.equal(backend.getMemoryStats().liveTotalBytes, liveBefore)
+
+    backend.resetPeak()
+    await points.syncFromLegacyGpu()
+    assert.equal(backend.getMemoryStats().peakTotalBytes, stagingLimitExact)
+    assert.equal(backend.getMemoryStats().liveTotalBytes, liveBefore)
+    assert.equal(budget.liveBytes, liveBefore)
+    budget.setLimitBytes(Infinity)
+    const snapAfterExactSync = await points.readSnapshot()
+    assert.equal(snapAfterExactSync.slots[0].birthId, 0)
+    assert.deepEqual(snapAfterExactSync.slots[0].custom.tag, [31, 0, 0, 255])
+    assert.equal(snapAfterExactSync.slots[1].birthId, nextBeforeAtomicRefusal)
+    assert.deepEqual(snapAfterExactSync.slots[1].custom.tag, [0, 0, 0, 0])
 
     // Case 2: 1x1 standalone (52 B live, replacement 52 B -> exact 104 B on zero-staging path).
     const b1 = createMemoryTrackedWebGpuDouble({ withCopyTextureToTexture: true })
@@ -652,4 +718,162 @@ test('narrow padded-row WebGPU replacement and budgeted staging never exceed ind
     assert.equal(backend.getMemoryStats().liveTotalBytes, 0)
     assert.equal(b1.getMemoryStats().liveTotalBytes, 0)
     assert.equal(bFallback.getMemoryStats().liveTotalBytes, 0)
+})
+
+test('Pipeline.renderFrozenPointConsumers preflights trail backup reservations and cleans up on copy failure', () => {
+    const budget = new GpuMemoryBudget({ limitBytes: Infinity })
+    const liveTextures = new Map()
+    let driverLive = 0
+    let driverPeak = 0
+    let nextHandle = 1
+    let throwOnFirstCopy = false
+    let copyCount = 0
+
+    const trackCreate = (id, spec) => {
+        const bytes = computeTextureBytes({ width: spec.width, height: spec.height, format: spec.format })
+        const rec = {
+            id,
+            width: spec.width,
+            height: spec.height,
+            format: spec.format,
+            bytes,
+            handle: { id, tag: nextHandle++ },
+            data: new Float32Array(spec.width * spec.height * 4),
+        }
+        liveTextures.set(id, rec)
+        driverLive += bytes
+        if (driverLive > driverPeak) driverPeak = driverLive
+        return rec
+    }
+
+    const backend = {
+        textures: liveTextures,
+        createTexture(id, spec) {
+            return trackCreate(id, spec)
+        },
+        destroyTexture(id) {
+            const rec = liveTextures.get(id)
+            if (!rec) return
+            liveTextures.delete(id)
+            driverLive -= rec.bytes
+        },
+        copyTexture(srcId, dstId) {
+            copyCount += 1
+            if (throwOnFirstCopy && copyCount === 1) {
+                throw new Error('simulated copyTexture failure')
+            }
+            const src = liveTextures.get(srcId)
+            const dst = liveTextures.get(dstId)
+            dst.data.set(src.data)
+        },
+        beginFrame() {},
+        endFrame() {},
+        abortFrame() {},
+    }
+
+    // 1x1 RGBA32F read + write trail = 16 B + 16 B = 32 B live in driver and budget.
+    const trailRead = trackCreate('global_billboard_trail_read', { width: 1, height: 1, format: 'rgba32f' })
+    trailRead.data.set([0.25, 0.5, 0.75, 1.0])
+    const trailWrite = trackCreate('global_billboard_trail_write', { width: 1, height: 1, format: 'rgba32f' })
+    budget.reserve([
+        { id: 'trail_read', category: 'target', bytes: 16, handle: trailRead.handle },
+        { id: 'trail_write', category: 'target', bytes: 16, handle: trailWrite.handle },
+    ], 'trail-init')
+    assert.equal(driverLive, 32)
+    assert.equal(budget.liveBytes, 32)
+
+    let executedPasses = 0
+    const fakePipeline = {
+        _disposed: false,
+        isCompiling: false,
+        lastTime: 0,
+        backend,
+        _pointResources: new Map([['res_0', { disposed: false, budget }]]),
+        _simulation: { stateKeys: new Set() },
+        _mipTargets: [],
+        frameReadTextures: new Map(),
+        frameWriteTextures: new Map(),
+        surfaces: new Map([
+            ['billboard_trail', { read: 'global_billboard_trail_read', write: 'global_billboard_trail_write' }],
+        ]),
+        graph: {
+            stepStateKeys: {
+                1: {
+                    op: 'render.pointsBillboardRender',
+                    shared: {
+                        xyz: { group: 'particles', role: 'reader', resourceRole: 'read', ownerStep: 0 },
+                    },
+                    state: {
+                        trail: 'global_billboard_trail',
+                    },
+                },
+            },
+            passes: [
+                {
+                    stepIndex: 1,
+                    outputs: { color: 'global_billboard_trail' },
+                },
+            ],
+            textures: new Map(),
+        },
+        parseGlobalName(id) {
+            return typeof id === 'string' && id.startsWith('global_') ? id.slice('global_'.length) : null
+        },
+        simulationTextureKey() { return null },
+        keepsFinalBindings() { return false },
+        writeViewGlobals() {},
+        updateGlobalUniforms() {},
+        getFrameState() { return {} },
+        executeGraphPass(pass, _time, writtenSurfaces) {
+            executedPasses += 1
+            // Simulate trail mutation during pass execution.
+            trailRead.data.set([9, 9, 9, 9])
+            writtenSurfaces.add('billboard_trail')
+            return 1
+        },
+        presentRenderSurface() {},
+        publishWrittenSurfaces() {},
+    }
+
+    // (1) Budget limit = 32 B (need 48 B for 16 B trail backup): MUST refuse BEFORE creating any backup handle!
+    driverPeak = driverLive
+    budget.setLimitBytes(32)
+    assert.throws(
+        () => Pipeline.prototype.renderFrozenPointConsumers.call(fakePipeline),
+        (err) => err instanceof GpuMemoryBudgetError && err.requiredBytes === 48
+    )
+    assert.equal(driverPeak, 32, 'refused frozen trail backup must keep driver peak at 32 B')
+    assert.equal(liveTextures.size, 2)
+    assert.equal(executedPasses, 0)
+    assert.equal(budget.liveBytes, 32)
+    assert.deepEqual(Array.from(trailRead.data), [0.25, 0.5, 0.75, 1.0])
+
+    // (2) Budget limit = 48 B, copyTexture throws on first copy: MUST destroy created backup handle and release budget!
+    driverPeak = driverLive
+    copyCount = 0
+    throwOnFirstCopy = true
+    budget.setLimitBytes(48)
+    assert.throws(
+        () => Pipeline.prototype.renderFrozenPointConsumers.call(fakePipeline),
+        /simulated copyTexture failure/
+    )
+    throwOnFirstCopy = false
+    assert.equal(liveTextures.size, 2, 'backup handle must be destroyed immediately when first copy throws')
+    assert.equal(driverLive, 32)
+    assert.equal(budget.liveBytes, 32, 'budget reservation must be released when first copy throws')
+    assert.equal(executedPasses, 0)
+    assert.deepEqual(Array.from(trailRead.data), [0.25, 0.5, 0.75, 1.0], 'failed backup copy must not overwrite trailRead')
+
+    // (3) Budget limit = 48 B, normal execution: admits at exact 48 B peak, restores trailRead, cleans up to 32 B / 2 handles.
+    driverPeak = driverLive
+    copyCount = 0
+    const count = Pipeline.prototype.renderFrozenPointConsumers.call(fakePipeline)
+    assert.equal(count, 1)
+    assert.equal(executedPasses, 1)
+    assert.equal(driverPeak, 48)
+    assert.equal(budget.peakBytes, 48)
+    assert.equal(liveTextures.size, 2)
+    assert.equal(driverLive, 32)
+    assert.equal(budget.liveBytes, 32)
+    assert.deepEqual(Array.from(trailRead.data), [0.25, 0.5, 0.75, 1.0])
 })

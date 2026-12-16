@@ -1789,14 +1789,15 @@ export class PointResource {
      * conservative bounds & activeCount, preserve surviving particle identities
      * and custom payloads, allocate fresh birthIds + reset custom/Gaussian
      * payloads for newly born or respawned (W = 2) slots, and stay idempotent on
-     * repeated syncs of an unchanged frame.
+     * repeated syncs of an unchanged frame. Assumes syncing each simulation step:
+     * a slot that respawns and returns to W = 1 at an identical position between
+     * skipped syncs retains its previous identity.
      */
     async syncFromLegacyGpu(options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
         const assignIds = opts.assignIds !== false
-        const xyzTexId = this.getAttributeTextureId('xyz')
-        const { data: xyzData } = await readRawRgbaTexture(this._backend, xyzTexId)
+        const { data: xyzData } = await this.readAttribute('xyz')
         const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
 
         if (!assignIds) {
@@ -1809,7 +1810,7 @@ export class PointResource {
         const currentStep = this._pipeline?.clock?.stepsSinceStart ?? null
         const stepChanged = currentStep !== null && this._lastSyncStep !== null && currentStep !== this._lastSyncStep
         const idsTexId = this.getAttributeTextureId('ids')
-        const { data: idsData } = await readRawRgbaTexture(this._backend, idsTexId)
+        const { data: idsData } = await this.readAttribute('ids')
 
         const newBirthSlots = []
         const diedSlots = []
@@ -1884,6 +1885,20 @@ export class PointResource {
             return this.getHeader()
         }
 
+        // Read every owned payload attribute that will be reset BEFORE mutating
+        // counters, writing ids, or updating tracked state, so a budget refusal
+        // on any readback leaves all GPU textures, counters, and revision intact.
+        const payloadResets = []
+        if (newBirthSlots.length > 0) {
+            for (const [name, desc] of this._attributes.entries()) {
+                if (!desc.owned || name === 'ids' || name === 'xyz' || name === 'vel' || name === 'legacyRgba') {
+                    continue
+                }
+                const { data } = await this.readAttribute(name)
+                payloadResets.push({ desc, data })
+            }
+        }
+
         for (const [objId, maxBirth] of retainedMaxBirthByObj.entries()) {
             this._idAllocator.observeBirthId(objId, maxBirth)
         }
@@ -1902,17 +1917,11 @@ export class PointResource {
 
         // Reset owned payload attributes (custom + optional linearColor/scale/rotation)
         // on newly born / respawned slots so respawned slots never inherit dead payloads.
-        if (newBirthSlots.length > 0) {
-            for (const [name, desc] of this._attributes.entries()) {
-                if (!desc.owned || name === 'ids' || name === 'xyz' || name === 'vel' || name === 'legacyRgba') {
-                    continue
-                }
-                const { data } = await this.readAttribute(name)
-                for (const slot of newBirthSlots) {
-                    fillSlotDefault(data, slot, desc.defaultValue)
-                }
-                await writeRawRgbaTexture(this._backend, desc.textureId, data)
+        for (const { desc, data } of payloadResets) {
+            for (const slot of newBirthSlots) {
+                fillSlotDefault(data, slot, desc.defaultValue)
             }
+            await writeRawRgbaTexture(this._backend, desc.textureId, data)
         }
 
         this._recordSyncedStateFromXyz(xyzData)
@@ -1929,7 +1938,12 @@ export class PointResource {
             throw new PointResourceError(`Unknown point attribute "${name}"`, 'POINT_ATTRIBUTE_NOT_FOUND')
         }
         const opts = options && typeof options === 'object' ? options : {}
-        return readRawRgbaTexture(this._backend, texId, opts.chargeBudget ? { budget: this._budget, owner: this._budgetOwnerKey } : undefined)
+        const chargeBudget = opts.chargeBudget !== false
+        return readRawRgbaTexture(
+            this._backend,
+            texId,
+            chargeBudget && this._budget ? { budget: this._budget, owner: this._budgetOwnerKey } : undefined
+        )
     }
 
     async readSnapshot() {

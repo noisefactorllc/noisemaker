@@ -21,6 +21,7 @@ import { capabilityUseOf } from '../portable/capabilities.js'
 import { coerceDiscreteInt } from '../lang/discrete-int.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
 import { PointResource } from './point-resource.js'
+import { computeTextureBytes } from './gpu-memory-budget.js'
 
 // A uniform scoped to one element by its `_id:` (expander elementStateKey()).
 const ELEMENT_SCOPED = new RegExp(`_id_${ELEMENT_IDENTITY}@[^@]+$`)
@@ -3824,22 +3825,83 @@ export class Pipeline {
             selectedPasses.push(pass)
         }
 
-        // Back up consumer trail read textures so persistent trail state is bit-identical after the frozen draw.
-        const trailBackups = []
-        try {
-            for (const surfaceName of trailsToPreserve) {
-                const surface = this.surfaces.get(surfaceName)
-                const readTex = surface ? this.backend?.textures?.get?.(surface.read) : null
-                if (!surface || !readTex) continue
-                const backupId = `__frozen_trail_backup_${surfaceName}`
-                this.backend.createTexture(backupId, {
+        // Preflight and back up consumer trail read textures so persistent trail
+        // state is bit-identical after the frozen draw without exceeding any live
+        // GPU memory budget or leaking temporary handles if a copy fails.
+        const backupPlan = []
+        for (const surfaceName of trailsToPreserve) {
+            const surface = this.surfaces.get(surfaceName)
+            const readTex = surface ? this.backend?.textures?.get?.(surface.read) : null
+            if (!surface || !readTex) continue
+            const format = readTex.format || readTex.gpuFormat || 'rgba16f'
+            const backupId = `__frozen_trail_backup_${surfaceName}`
+            const bytes = computeTextureBytes({
+                width: readTex.width,
+                height: readTex.height,
+                format,
+            })
+            backupPlan.push({
+                surfaceName,
+                readId: surface.read,
+                backupId,
+                spec: {
                     width: readTex.width,
                     height: readTex.height,
-                    format: readTex.format || readTex.gpuFormat || 'rgba16f',
+                    format,
                     usage: ['render', 'sample', 'copySrc', 'copyDst'],
-                })
-                this.backend.copyTexture(surface.read, backupId)
-                trailBackups.push({ surfaceName, readId: surface.read, backupId })
+                },
+                bytes,
+            })
+        }
+
+        const budgets = new Set()
+        if (opts.budget && typeof opts.budget.reserve === 'function') {
+            budgets.add(opts.budget)
+        }
+        if (this._pointResources && typeof this._pointResources.values === 'function') {
+            for (const resource of this._pointResources.values()) {
+                if (resource && !resource.disposed && resource.budget && typeof resource.budget.reserve === 'function') {
+                    budgets.add(resource.budget)
+                }
+            }
+        }
+
+        const reservedByBudget = []
+        const trailBackups = []
+        let passCount = 0
+        let restoreError = null
+        try {
+            if (backupPlan.length > 0 && budgets.size > 0) {
+                const batchSeq = (this._frozenTrailBackupSeq = (this._frozenTrailBackupSeq || 0) + 1)
+                for (const budget of budgets) {
+                    const records = backupPlan.map(plan => ({
+                        id: `${plan.backupId}_${batchSeq}`,
+                        category: 'target',
+                        bytes: plan.bytes,
+                        owner: 'frozen_point_consumers',
+                        label: `frozen-trail-backup:${plan.surfaceName}`,
+                    }))
+                    budget.reserve(records, 'frozen-trail-backup')
+                    reservedByBudget.push({ budget, records })
+                }
+            }
+
+            for (let idx = 0; idx < backupPlan.length; idx++) {
+                const plan = backupPlan[idx]
+                this.backend.createTexture(plan.backupId, plan.spec)
+                const createdTex = this.backend?.textures?.get?.(plan.backupId)
+                const backupEntry = {
+                    surfaceName: plan.surfaceName,
+                    readId: plan.readId,
+                    backupId: plan.backupId,
+                    copied: false,
+                }
+                trailBackups.push(backupEntry)
+                for (const { budget, records } of reservedByBudget) {
+                    budget.updateHandle(records[idx].id, createdTex?.handle ?? null)
+                }
+                this.backend.copyTexture(plan.readId, plan.backupId)
+                backupEntry.copied = true
             }
 
             this.writeViewGlobals()
@@ -3852,7 +3914,6 @@ export class Pipeline {
             }
 
             const writtenSurfaces = new Set()
-            let passCount = 0
             this.backend.beginFrame(this.getFrameState())
             let frameEnded = false
             try {
@@ -3879,13 +3940,14 @@ export class Pipeline {
             this.publishWrittenSurfaces()
             this._writtenSurfaces = null
             this.lastPassCount = passCount
-            return passCount
         } finally {
-            for (const { readId, backupId } of trailBackups) {
+            for (const { readId, backupId, copied } of trailBackups) {
                 try {
-                    if (this.backend?.textures?.has?.(backupId) && this.backend?.textures?.has?.(readId)) {
+                    if (copied && this.backend?.textures?.has?.(backupId) && this.backend?.textures?.has?.(readId)) {
                         this.backend.copyTexture(backupId, readId)
                     }
+                } catch (err) {
+                    if (!restoreError) restoreError = err
                 } finally {
                     try {
                         this.backend?.destroyTexture?.(backupId)
@@ -3894,7 +3956,14 @@ export class Pipeline {
                     }
                 }
             }
+            for (const { budget, records } of reservedByBudget) {
+                budget.releaseMany(records.map(r => r.id))
+            }
         }
+        if (restoreError) {
+            throw restoreError
+        }
+        return passCount
     }
 
     /**

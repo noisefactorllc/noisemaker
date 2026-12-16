@@ -1419,25 +1419,41 @@ test('mixed explicit/auto births, legacy sync survivor preservation on W=2 respa
                     const narrowSnap = await narrow.readSnapshot()
                     const expectedMaxLimbs = encodePointIdLimbs(MAX_POINT_OBJECT_ID, MAX_POINT_BIRTH_ID)
 
-                    // On WebGPU, explicitly test budgeted 256 B narrow-row staging readback refusal (live + 255) & admission (live + 256).
+                    // On WebGPU, test DEFAULT budgeted 256 B narrow-row staging via public readAttribute & syncFromLegacyGpu
+                    // at live + 255 (refusal, 0 staging buffers, revision unchanged) and live + 256 (exact admission).
                     let stagingRefusedCode = null
+                    let stagingSyncRefusedCode = null
+                    let stagingSyncRevUnchanged = null
                     let stagingDriverPeakOnRefusal = null
+                    let stagingBuffersOnRefusal = null
                     let stagingDriverPeakAtExact = null
+                    let stagingBudgetLiveAfter = null
                     if (realizedBackend === 'webgpu') {
                         const stagingExact = liveBytes + 256
+                        const revBeforeStaging = narrow.revision
                         driverPeakDelta = driverLiveDelta
+                        driverBuffersCreatedDuringReplace = 0
                         narrowBudget.setLimitBytes(stagingExact - 1)
                         try {
-                            await readRawRgbaTexture(gpuBackend, narrow.getAttributeTextureId('ids'), { budget: narrowBudget })
+                            await narrow.readAttribute('ids')
                         } catch (err) {
                             stagingRefusedCode = err.code
                         }
+                        try {
+                            await narrow.syncFromLegacyGpu()
+                        } catch (err) {
+                            stagingSyncRefusedCode = err.code
+                        }
+                        stagingSyncRevUnchanged = narrow.revision === revBeforeStaging
                         stagingDriverPeakOnRefusal = driverPeakDelta
+                        stagingBuffersOnRefusal = driverBuffersCreatedDuringReplace
 
                         driverPeakDelta = driverLiveDelta
                         narrowBudget.setLimitBytes(stagingExact)
-                        await readRawRgbaTexture(gpuBackend, narrow.getAttributeTextureId('ids'), { budget: narrowBudget })
+                        await narrow.readAttribute('ids')
+                        await narrow.syncFromLegacyGpu()
                         stagingDriverPeakAtExact = driverPeakDelta
+                        stagingBudgetLiveAfter = narrowBudget.liveBytes
                     }
 
                     narrow.dispose()
@@ -1457,8 +1473,12 @@ test('mixed explicit/auto births, legacy sync survivor preservation on W=2 respa
                         slot1Limbs: narrowSnap.slots[1].idLimbs,
                         expectedMaxLimbs,
                         stagingRefusedCode,
+                        stagingSyncRefusedCode,
+                        stagingSyncRevUnchanged,
                         stagingDriverPeakOnRefusal,
+                        stagingBuffersOnRefusal,
                         stagingDriverPeakAtExact,
+                        stagingBudgetLiveAfter,
                     }
                 } finally {
                     unhook()
@@ -1543,8 +1563,12 @@ test('mixed explicit/auto births, legacy sync survivor preservation on W=2 respa
             assert.deepEqual(nr.slot1Limbs, nr.expectedMaxLimbs, `${backend}: zero-staging GPU replacement must preserve exact boundary RGBA32F ID limbs`)
             if (backend === 'webgpu') {
                 assert.equal(nr.stagingRefusedCode, 'GPU_MEMORY_BUDGET_EXCEEDED')
+                assert.equal(nr.stagingSyncRefusedCode, 'GPU_MEMORY_BUDGET_EXCEEDED')
+                assert.equal(nr.stagingSyncRevUnchanged, true)
                 assert.equal(nr.stagingDriverPeakOnRefusal, 112)
+                assert.equal(nr.stagingBuffersOnRefusal, 0)
                 assert.equal(nr.stagingDriverPeakAtExact, 112 + 256)
+                assert.equal(nr.stagingBudgetLiveAfter, 112)
             }
             assert.equal(nr.narrowLiveAfterDispose, 0)
             assert.equal(nr.narrowBudgetEmpty, true)
