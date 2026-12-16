@@ -6,6 +6,7 @@ import { defaultControlFactory } from '../demo/shaders/lib/control-factory.js'
 import { Effect } from '../shaders/src/runtime/effect.js'
 import { getEffect, registerEffect, unregisterEffect } from '../shaders/src/runtime/registry.js'
 import { ops, registerOp } from '../shaders/src/lang/ops.js'
+import { withStarterOps } from '../shaders/src/lang/validator.js'
 import {
   createLegacyEdition,
   registerLegacyEffectInEdition,
@@ -388,4 +389,276 @@ test('UIController legacy edition fallback works with stubbed ProgramState and t
   assert.equal(detachedUi._automationBindingsChanged(dslOsc), true)
   assert.equal(detachedUi._automationBindingsChanged(dslScalar), false)
   assert.equal(getEffect('classicNoisedeck/caustic'), undefined)
+})
+
+function buildLegacyEditionWithEnums() {
+  const legacyEnumDef = new Effect({
+    name: 'LegacyEnumFx',
+    namespace: 'classicNoisedeck',
+    func: 'legacyEnumFx',
+    starter: true,
+    globals: {
+      paletteMode: { type: 'int', choices: { alpha: 0, beta: 1 }, default: 1, uniform: 'paletteMode' },
+      modeInt: { type: 'int', enum: 'classicNoisedeck.legacyEnumFx.paletteMode', default: 1, uniform: 'modeInt' },
+      modeMember: {
+        type: 'member',
+        enum: 'classicNoisedeck.legacyEnumFx.paletteMode',
+        default: 'classicNoisedeck.legacyEnumFx.paletteMode.beta',
+        uniform: 'modeMember',
+      },
+    },
+    passes: [{ name: 'main', program: 'legacyEnumFx', outputs: { fragColor: 'outputTex' } }],
+  })
+  const edition = createLegacyEdition('1', 'https://example.test/1')
+  edition.manifest = { 'classicNoisedeck/legacyEnumFx': { func: 'legacyEnumFx', starter: true } }
+  registerLegacyManifestStarterOps(edition)
+  registerLegacyEffectInEdition(edition, {
+    namespace: 'classicNoisedeck',
+    name: 'LegacyEnumFx',
+    instance: legacyEnumDef,
+  })
+  return { edition, legacyEnumDef }
+}
+
+function withRafStub(fn) {
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCancel = globalThis.cancelAnimationFrame
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  try {
+    return fn()
+  } finally {
+    if (prevRaf === undefined) delete globalThis.requestAnimationFrame
+    else globalThis.requestAnimationFrame = prevRaf
+    if (prevCancel === undefined) delete globalThis.cancelAnimationFrame
+    else globalThis.cancelAnimationFrame = prevCancel
+  }
+}
+
+for (const [storeLabel, wrapEdition] of [
+  ['Map', (ed) => new Map([['1', ed]])],
+  ['plain object', (ed) => ({ 1: ed })],
+]) {
+  test(`UIController resolves shaders 1 edition enumStore in enum controls and _boundFormatValue (${storeLabel} store)`, () => {
+    withRafStub(() => {
+      const { edition, legacyEnumDef } = buildLegacyEditionWithEnums()
+      const dsl = [
+        'search classicNoisedeck',
+        'shaders 1',
+        '',
+        'legacyEnumFx(paletteMode: 1, modeInt: 1, modeMember: classicNoisedeck.legacyEnumFx.paletteMode.beta).write(o0)',
+        '',
+        'render(o0)',
+      ].join('\n')
+      const renderer = {
+        _legacyEditions: wrapEdition(edition),
+        _loadedEffects: new Map(),
+        currentDsl: dsl,
+        enums: {},
+        applyStepParameterValues: () => {},
+      }
+      const controlsContainer = new Element('div')
+      const controller = new UIController(renderer, { controlsContainer })
+      try {
+        controller.programState.fromDsl(dsl)
+        controller.createEffectControlsFromState()
+
+        const modeIntGroup = controlsContainer.querySelector('.control-group[data-param-key="modeInt"]')
+        assert.ok(modeIntGroup, 'modeInt control group must exist')
+        const modeIntSelect = modeIntGroup.querySelector('select')
+        assert.ok(modeIntSelect, '_createEnumIntControl must render a select for legacy-only enum')
+        assert.deepEqual(modeIntSelect.children.map((opt) => opt.textContent), ['alpha', 'beta'])
+        assert.equal(modeIntGroup.querySelector('input'), null)
+
+        const modeMemberGroup = controlsContainer.querySelector('.control-group[data-param-key="modeMember"]')
+        assert.ok(modeMemberGroup, 'modeMember control group must exist')
+        const modeMemberSelect = modeMemberGroup.querySelector('select')
+        assert.ok(modeMemberSelect, '_createMemberControl must render a select for legacy-only enum')
+        assert.deepEqual(modeMemberSelect.children.map((opt) => opt.textContent), ['alpha', 'beta'])
+        assert.ok(modeMemberGroup._controlHandle, '_createMemberControl must attach _controlHandle')
+        assert.equal(modeMemberGroup._controlHandle.getValue(), 'classicNoisedeck.legacyEnumFx.paletteMode.beta')
+        modeMemberGroup._controlHandle.setValue(0)
+        assert.equal(modeMemberGroup._controlHandle.getValue(), 'classicNoisedeck.legacyEnumFx.paletteMode.alpha')
+
+        assert.equal(controller._boundFormatValue(1, legacyEnumDef.globals.modeInt), 'beta')
+        assert.equal(controller._boundFormatValue(0, legacyEnumDef.globals.modeInt), 'alpha')
+        assert.deepEqual(renderer.enums, {}, '2.x renderer.enums must remain unmutated')
+      } finally {
+        controller._stopMediaUpdateLoop()
+      }
+    })
+  })
+}
+
+test('UIController prefers active shaders 1 enumStore over shadowed 2.x enums and restores 2.x path', () => {
+  withRafStub(() => {
+    const { edition, legacyEnumDef } = buildLegacyEditionWithEnums()
+    const v2ShadowDef = new Effect({
+      name: 'ShadowEnumFx',
+      namespace: 'synth',
+      func: 'shadowEnumFx',
+      starter: true,
+      globals: {
+        modeInt: { type: 'int', enum: 'classicNoisedeck.legacyEnumFx.paletteMode', default: 1, uniform: 'modeInt' },
+        modeMember: {
+          type: 'member',
+          enum: 'classicNoisedeck.legacyEnumFx.paletteMode',
+          default: 'classicNoisedeck.legacyEnumFx.paletteMode.delta',
+          uniform: 'modeMember',
+        },
+      },
+      passes: [{ name: 'main', program: 'shadowEnumFx', outputs: { fragColor: 'outputTex' } }],
+    })
+    registerEffect('synth/shadowEnumFx', v2ShadowDef)
+    registerEffect('synth.shadowEnumFx', v2ShadowDef)
+    registerEffect('shadowEnumFx', v2ShadowDef)
+    registerOp('synth.shadowEnumFx', {
+      args: [
+        { name: 'modeInt', type: 'int', default: 1 },
+        { name: 'modeMember', type: 'member', default: 'classicNoisedeck.legacyEnumFx.paletteMode.delta' },
+      ],
+      func: 'shadowEnumFx',
+    })
+    try {
+      const dsl1x = [
+        'search classicNoisedeck',
+        'shaders 1',
+        '',
+        'legacyEnumFx(paletteMode: 1, modeInt: 1, modeMember: classicNoisedeck.legacyEnumFx.paletteMode.beta).write(o0)',
+        '',
+        'render(o0)',
+      ].join('\n')
+      const dsl2x = 'search synth\n\nshadowEnumFx(modeInt: 1).write(o0)\n\nrender(o0)'
+      const renderer = {
+        _legacyEditions: new Map([['1', edition]]),
+        _loadedEffects: new Map(),
+        currentDsl: dsl1x,
+        enums: {
+          classicNoisedeck: {
+            legacyEnumFx: {
+              paletteMode: {
+                gamma: { type: 'Number', value: 0 },
+                delta: { type: 'Number', value: 1 },
+              },
+            },
+          },
+          user: {
+            customFx: {
+              style: {
+                sharp: { type: 'Number', value: 0 },
+                soft: { type: 'Number', value: 1 },
+              },
+            },
+          },
+        },
+        applyStepParameterValues: () => {},
+      }
+      const controlsContainer = new Element('div')
+      const controller = new UIController(renderer, { controlsContainer })
+      try {
+        controller.programState.fromDsl(dsl1x)
+        controller.createEffectControlsFromState()
+
+        const modeIntSelect1x = controlsContainer
+          .querySelector('.control-group[data-param-key="modeInt"]')
+          .querySelector('select')
+        const modeMemberSelect1x = controlsContainer
+          .querySelector('.control-group[data-param-key="modeMember"]')
+          .querySelector('select')
+        assert.deepEqual(modeIntSelect1x.children.map((opt) => opt.textContent), ['alpha', 'beta'])
+        assert.deepEqual(modeMemberSelect1x.children.map((opt) => opt.textContent), ['alpha', 'beta'])
+        assert.equal(controller._boundFormatValue(1, legacyEnumDef.globals.modeInt), 'beta')
+
+        // Portable user.* enums remain available alongside shaders 1 without mutating edition.enumStore.frozen
+        const userSpec = { type: 'int', enum: 'user.customFx.style', default: 1 }
+        const userGroup = new Element('div')
+        controller._createEnumIntControl(userGroup, 'style', userSpec, 1, 'step_0')
+        assert.deepEqual(userGroup.querySelector('select').children.map((opt) => opt.textContent), ['sharp', 'soft'])
+        assert.equal(Object.hasOwn(edition.enumStore.frozen, 'user'), false)
+
+        // Prototype-chain keys remain rejected on shaders 1
+        const protoIntGroup = new Element('div')
+        controller._createEnumIntControl(protoIntGroup, 'badInt', { type: 'int', enum: 'toString', default: 0 }, 0, 'step_0')
+        assert.equal(protoIntGroup.querySelector('select'), null)
+        assert.ok(protoIntGroup.querySelector('input'), 'prototype enum path must still fall back to slider')
+        const protoMemberGroup = new Element('div')
+        controller._createMemberControl(protoMemberGroup, 'badMember', { type: 'member', enum: 'constructor', default: 'constructor.name' }, 'constructor.name', 'step_0')
+        assert.equal(protoMemberGroup.children.length, 0)
+
+        // Switching to a 2.x program uses renderer.enums even if renderer.currentDsl has not caught up yet
+        withStarterOps(new Set(['synth.shadowEnumFx', 'shadowEnumFx']), () => {
+          controller.programState.fromDsl(dsl2x)
+        })
+        controller.createEffectControlsFromState()
+        const modeIntSelect2x = controlsContainer
+          .querySelector('.control-group[data-param-key="modeInt"]')
+          .querySelector('select')
+        const modeMemberSelect2x = controlsContainer
+          .querySelector('.control-group[data-param-key="modeMember"]')
+          .querySelector('select')
+        assert.deepEqual(modeIntSelect2x.children.map((opt) => opt.textContent), ['gamma', 'delta'])
+        assert.deepEqual(modeMemberSelect2x.children.map((opt) => opt.textContent), ['gamma', 'delta'])
+        assert.equal(controller._boundFormatValue(1, legacyEnumDef.globals.modeInt), 'delta')
+      } finally {
+        controller._stopMediaUpdateLoop()
+      }
+    } finally {
+      unregisterEffect('synth/shadowEnumFx')
+      unregisterEffect('synth.shadowEnumFx')
+      unregisterEffect('shadowEnumFx')
+      delete ops['synth.shadowEnumFx']
+    }
+  })
+})
+
+test('UIController enum resolution falls back to renderer.currentDsl when ProgramState has no compiled AST', () => {
+  withRafStub(() => {
+    const { edition, legacyEnumDef } = buildLegacyEditionWithEnums()
+    const dsl1x = [
+      'search classicNoisedeck',
+      'shaders 1',
+      '',
+      'legacyEnumFx(paletteMode: 1, modeInt: 1).write(o0)',
+      '',
+      'render(o0)',
+    ].join('\n')
+    const renderer = {
+      _legacyEditions: new Map([['1', edition]]),
+      _loadedEffects: new Map(),
+      currentDsl: dsl1x,
+      enums: {},
+      applyStepParameterValues: () => {},
+    }
+    const controller = new UIController(renderer, { controlsContainer: new Element('div') })
+    try {
+      assert.equal(controller.programState.getCompiled(), null)
+      const intGroup = new Element('div')
+      controller._createEnumIntControl(intGroup, 'modeInt', legacyEnumDef.globals.modeInt, 1, 'step_0')
+      assert.deepEqual(intGroup.querySelector('select').children.map((opt) => opt.textContent), ['alpha', 'beta'])
+
+      const memberGroup = new Element('div')
+      controller._createMemberControl(
+        memberGroup,
+        'modeMember',
+        { type: 'member', default: 'classicNoisedeck.legacyEnumFx.paletteMode.beta' },
+        'classicNoisedeck.legacyEnumFx.paletteMode.beta',
+        'step_0',
+      )
+      assert.deepEqual(memberGroup.querySelector('select').children.map((opt) => opt.textContent), ['alpha', 'beta'])
+      assert.equal(controller._boundFormatValue(1, legacyEnumDef.globals.modeInt), 'beta')
+
+      // Missing edition.enumStore falls back cleanly to renderer.enums
+      renderer._legacyEditions = new Map([['1', { enumStore: null }]])
+      renderer.enums = {
+        classicNoisedeck: {
+          legacyEnumFx: {
+            paletteMode: { fallbackChoice: { type: 'Number', value: 1 } },
+          },
+        },
+      }
+      assert.equal(controller._boundFormatValue(1, legacyEnumDef.globals.modeInt), 'fallbackChoice')
+    } finally {
+      controller._stopMediaUpdateLoop()
+    }
+  })
 })

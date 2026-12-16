@@ -329,7 +329,7 @@ export class UIController {
         }
 
         // Bind the formatValue function with enums context
-        this._boundFormatValue = (value, spec) => formatValue(value, spec, { enums: this._renderer.enums })
+        this._boundFormatValue = (value, spec) => formatValue(value, spec, { enums: this._resolveActiveEnums() || {} })
 
         // Start the media update loop
         this._startMediaUpdateLoop()
@@ -2514,6 +2514,37 @@ render(o1)`
     }
 
     /**
+     * Resolve the active enum table, preferring the active shaders 1 legacy
+     * edition's isolated enumStore over 2.x renderer enums.
+     * @returns {object|null}
+     * @private
+     */
+    _resolveActiveEnums() {
+        const compiled = this._programState?.getCompiled?.()
+        let edition = null
+        if (compiled) {
+            edition = this._resolveLegacyEdition(compiled.shaders, { isVersion: true })
+        } else {
+            const currentDsl = this._renderer?.currentDsl || this._programState?._renderer?.currentDsl
+            if (currentDsl) {
+                edition = this._resolveLegacyEdition(currentDsl)
+            }
+        }
+        const rendererEnums = this._renderer?.enums || this._programState?._renderer?.enums || null
+        const legacyEnums = edition?.enumStore?.frozen
+        if (legacyEnums && typeof legacyEnums === 'object') {
+            const userEnums = rendererEnums && typeof rendererEnums === 'object' && Object.hasOwn(rendererEnums, 'user')
+                ? rendererEnums.user
+                : null
+            if (userEnums && typeof userEnums === 'object' && !Object.hasOwn(legacyEnums, 'user')) {
+                return Object.assign(Object.create(null), legacyEnums, { user: userEnums })
+            }
+            return legacyEnums
+        }
+        return rendererEnums
+    }
+
+    /**
      * Execute a callback inside the isolated legacy edition declared by a DSL string,
      * delegating to ProgramState when available so 2.x globals remain untouched.
      * @param {string} dsl - DSL source
@@ -3729,7 +3760,7 @@ render(o1)`
     _createEnumIntControl(container, key, spec, value, effectKey) {
         const enumPath = spec.enum
         const parts = enumPath.split('.')
-        let node = this._renderer.enums
+        let node = this._resolveActiveEnums()
         for (const part of parts) {
             if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
                 node = node[part]
@@ -3795,7 +3826,7 @@ render(o1)`
 
         if (enumPath) {
             const parts = enumPath.split('.')
-            let node = this._renderer.enums
+            let node = this._resolveActiveEnums()
             for (const part of parts) {
                 if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
                     node = node[part]
