@@ -16,7 +16,8 @@ import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import {
     compile, registerEffect, registerOp, registerStarterOps,
-    mergeIntoEnums, stdEnums, getEffect
+    mergeIntoEnums, stdEnums, getEffect,
+    createLegacyEdition, registerLegacyEffectInEdition
 } from '../src/index.js'
 import { expand } from '../src/runtime/expander.js'
 
@@ -508,6 +509,197 @@ await testAsync('GAP-313: the context-loss recovery timer reports null and cycli
     }
     if (received.length !== 2 || received[0] !== null || received[1] !== cyclic) {
         throw new Error(`onError must receive [null, cyclic], got ${received.length} value(s)`)
+    }
+})
+
+// ---------------------------------------------------------------------------
+// GAP-399: CanvasRenderer.resolveEnumValue respects active shaders 1 edition
+// ---------------------------------------------------------------------------
+
+function gap399BuildFixture() {
+    const edition = createLegacyEdition('1', 'https://example.test/1', stdEnums)
+    const fx = {
+        namespace: 'classicNoisedeck',
+        name: 'legacyEnumFx',
+        instance: {
+            func: 'legacyEnumFx',
+            starter: true,
+            globals: {
+                paletteMode: { type: 'int', choices: { alpha: 0, beta: 1 }, default: 0, uniform: 'paletteMode' },
+                modeInt: { type: 'int', enum: 'classicNoisedeck.legacyEnumFx.paletteMode', default: 0, uniform: 'modeInt' },
+                modeMember: {
+                    type: 'member',
+                    enum: 'classicNoisedeck.legacyEnumFx.paletteMode',
+                    default: 'classicNoisedeck.legacyEnumFx.paletteMode.alpha',
+                    uniform: 'modeMember',
+                },
+            },
+        },
+    }
+    registerLegacyEffectInEdition(edition, fx)
+    return { edition, fx }
+}
+
+for (const [storeLabel, wrapEdition] of [
+    ['Map', (ed) => new Map([['1', ed]])],
+    ['plain object', (ed) => ({ 1: ed })],
+]) {
+    test(`GAP-399: resolveEnumValue and uniform application use shaders 1 edition enumStore (${storeLabel} store)`, () => {
+        const { edition, fx } = gap399BuildFixture()
+        const r = Object.create(CanvasRenderer.prototype)
+        r._currentDsl = 'search classicNoisedeck\nshaders 1\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+        r._enums = {}
+        r._legacyEditions = wrapEdition(edition)
+        r._uniformBindings = new Map([
+            ['modeInt', [{ passIndex: 0, uniformName: 'modeInt' }]],
+            ['modeMember', [{ passIndex: 0, uniformName: 'modeMember' }]],
+        ])
+        const pass = {
+            stepIndex: 0,
+            effectKey: 'classicNoisedeck/legacyEnumFx',
+            uniforms: { paletteMode: 0, modeInt: 0, modeMember: 0 },
+        }
+        r._pipeline = {
+            graph: {
+                shaders: '1',
+                passes: [pass],
+                effectRegistry: new Map(edition.effects),
+            },
+            markEdit: () => {},
+        }
+
+        if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 1) {
+            throw new Error(`expected 1 for legacy-only enum path, got ${r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta')}`)
+        }
+        if (r.convertParameterForUniform('beta', fx.instance.globals.modeInt) !== 1) {
+            throw new Error('convertParameterForUniform must resolve bare int enum choice against legacy edition')
+        }
+        if (r.convertParameterForUniform('classicNoisedeck.legacyEnumFx.paletteMode.beta', fx.instance.globals.modeMember) !== 1) {
+            throw new Error('convertParameterForUniform must resolve member path against legacy edition')
+        }
+
+        r.applyStepParameterValues({
+            step_0: {
+                modeInt: 'beta',
+                modeMember: 'classicNoisedeck.legacyEnumFx.paletteMode.beta',
+            },
+        })
+        if (pass.uniforms.modeInt !== 1 || pass.uniforms.modeMember !== 1) {
+            throw new Error(`applyStepParameterValues wrote wrong uniforms: modeInt=${pass.uniforms.modeInt}, modeMember=${pass.uniforms.modeMember}`)
+        }
+
+        pass.uniforms.modeInt = 0
+        pass.uniforms.modeMember = 0
+        r.applyParameterValues(fx, {
+            modeInt: 'beta',
+            modeMember: 'classicNoisedeck.legacyEnumFx.paletteMode.beta',
+        })
+        if (pass.uniforms.modeInt !== 1 || pass.uniforms.modeMember !== 1) {
+            throw new Error(`applyParameterValues wrote wrong uniforms: modeInt=${pass.uniforms.modeInt}, modeMember=${pass.uniforms.modeMember}`)
+        }
+        if (Object.keys(r._enums).length !== 0) {
+            throw new Error('2.x renderer._enums must remain unmutated')
+        }
+    })
+}
+
+test('GAP-399: shaders 1 edition beats shadowed 2.x enum, graph.shaders beats stale _currentDsl, and user/proto rules hold', () => {
+    const { edition } = gap399BuildFixture()
+    const r = Object.create(CanvasRenderer.prototype)
+    r._legacyEditions = new Map([['1', edition]])
+    r._enums = {
+        classicNoisedeck: {
+            legacyEnumFx: {
+                paletteMode: {
+                    alpha: { type: 'Number', value: 0 },
+                    beta: { type: 'Number', value: 7 },
+                },
+            },
+        },
+        user: {
+            customFx: {
+                style: {
+                    sharp: { type: 'Number', value: 0 },
+                    soft: { type: 'Number', value: 3 },
+                },
+            },
+        },
+    }
+    const pass = {
+        stepIndex: 0,
+        effectKey: 'classicNoisedeck/legacyEnumFx',
+        uniforms: { paletteMode: 0, modeInt: 0, modeMember: 0 },
+    }
+    r._pipeline = {
+        graph: {
+            shaders: '1',
+            passes: [pass],
+            effectRegistry: new Map(edition.effects),
+        },
+        markEdit: () => {},
+    }
+
+    // Active shaders 1 graph wins over both shadowed 2.x _enums and stale 2.x _currentDsl
+    r._currentDsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+    if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 1) {
+        throw new Error('active shaders 1 graph must resolve 1.x value (1) over shadowed 2.x value (7)')
+    }
+    r.applyStepParameterValues({
+        step_0: { modeInt: 'beta', modeMember: 'classicNoisedeck.legacyEnumFx.paletteMode.beta' },
+    })
+    if (pass.uniforms.modeInt !== 1 || pass.uniforms.modeMember !== 1) {
+        throw new Error(`expected 1/1 for shadowed shaders 1 uniforms, got ${pass.uniforms.modeInt}/${pass.uniforms.modeMember}`)
+    }
+
+    // Portable user.* enums remain resolvable during shaders 1 without mutating edition.enumStore.frozen
+    if (r.resolveEnumValue('user.customFx.style.soft') !== 3) {
+        throw new Error(`expected user.* enum 3 under shaders 1, got ${r.resolveEnumValue('user.customFx.style.soft')}`)
+    }
+    if (Object.hasOwn(edition.enumStore.frozen, 'user')) {
+        throw new Error('edition.enumStore.frozen must not be mutated with user enums')
+    }
+
+    // Prototype-chain keys still return null under shaders 1
+    for (const badPath of ['toString', 'constructor.name', '__proto__.toString']) {
+        if (r.resolveEnumValue(badPath) !== null) {
+            throw new Error(`prototype path ${badPath} must return null`)
+        }
+    }
+
+    // Active 2.x graph (shaders: null) uses 2.x _enums even if _currentDsl is stale shaders 1
+    r._pipeline.graph.shaders = null
+    r._currentDsl = 'search classicNoisedeck\nshaders 1\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+    if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 7) {
+        throw new Error('active 2.x graph must resolve 2.x value (7) despite stale shaders 1 _currentDsl')
+    }
+})
+
+test('GAP-399: resolveEnumValue falls back to _currentDsl without a pipeline and tolerates invalid pragmas or missing enumStore', () => {
+    const { edition } = gap399BuildFixture()
+    const r = Object.create(CanvasRenderer.prototype)
+    r._legacyEditions = new Map([['1', edition]])
+    r._enums = {
+        classicNoisedeck: {
+            legacyEnumFx: {
+                paletteMode: { beta: { type: 'Number', value: 9 } },
+            },
+        },
+    }
+    r._pipeline = null
+    r._currentDsl = 'search classicNoisedeck\nshaders 1\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+    if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 1) {
+        throw new Error('no-pipeline shaders 1 _currentDsl must resolve 1.x enum value (1)')
+    }
+
+    r._currentDsl = 'search classicNoisedeck\nshaders 999\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+    if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 9) {
+        throw new Error('invalid shaders pragma must fall back cleanly to 2.x _enums')
+    }
+
+    r._currentDsl = 'search classicNoisedeck\nshaders 1\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+    r._legacyEditions = new Map([['1', { enumStore: null }]])
+    if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 9) {
+        throw new Error('missing edition.enumStore must fall back cleanly to 2.x _enums')
     }
 })
 

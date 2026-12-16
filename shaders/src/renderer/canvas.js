@@ -4452,6 +4452,45 @@ export class CanvasRenderer {
     // =========================================================================
 
     /**
+     * Resolve the active enum table for uniform conversion, preferring the
+     * active shaders 1 legacy edition's isolated enumStore over 2.x `_enums`.
+     * @returns {object|null}
+     * @private
+     */
+    _resolveActiveEnums() {
+        const editions = this._legacyEditions
+        if (editions) {
+            const graph = this._pipeline?.graph
+            let version = null
+            if (graph && Object.hasOwn(graph, 'shaders')) {
+                version = typeof graph.shaders === 'string' && graph.shaders ? graph.shaders : null
+            } else if (typeof this._currentDsl === 'string' && this._currentDsl) {
+                try {
+                    version = extractShadersPragma(this._currentDsl)
+                } catch {
+                    version = null
+                }
+            }
+            if (version) {
+                const edition = editions instanceof Map
+                    ? (editions.get(version) || null)
+                    : (Object.hasOwn(editions, version) ? editions[version] : null)
+                const legacyEnums = edition?.enumStore?.frozen
+                if (legacyEnums && typeof legacyEnums === 'object' && !Array.isArray(legacyEnums)) {
+                    const userEnums = this._enums && typeof this._enums === 'object' && Object.hasOwn(this._enums, 'user')
+                        ? this._enums.user
+                        : null
+                    if (userEnums && typeof userEnums === 'object' && !Array.isArray(userEnums) && !Object.hasOwn(legacyEnums, 'user')) {
+                        return Object.assign(Object.create(null), legacyEnums, { user: userEnums })
+                    }
+                    return legacyEnums
+                }
+            }
+        }
+        return this._enums || null
+    }
+
+    /**
      * Resolve an enum value from a path
      * @param {string} path - Enum path (e.g., "color.mono")
      * @returns {*} Resolved value or null
@@ -4463,7 +4502,7 @@ export class CanvasRenderer {
 
         const segments = path.split('.').filter(Boolean)
         if (segments.length === 0) return null
-        let node = this._enums
+        let node = this._resolveActiveEnums()
 
         for (const segment of segments) {
             if (!node || typeof node !== 'object' || !Object.hasOwn(node, segment)) {
