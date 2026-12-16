@@ -424,6 +424,75 @@ console.log('Testing ProgramState...')
     console.log('  ✓ resetStep preserves skip flag')
 }
 
+// Test: resetStep emits recompileNeeded when a compile-time define param changes
+{
+    const state = new ProgramState()
+
+    state._stepStates.set('step_0', {
+        effectKey: 'filter.halftone',
+        effectDef: {
+            globals: {
+                mode: { type: 'int', define: 'MODE', default: 0 },
+                scale: { type: 'float', default: 1 }
+            }
+        },
+        stepIndex: 0,
+        values: { mode: 2, scale: 3.5, _skip: false }
+    })
+
+    const events = []
+    state.on('reset', (data) => events.push(['reset', data.stepKey, state.getValue('step_0', 'mode')]))
+    state.on('recompileNeeded', () => events.push(['recompileNeeded', state.getValue('step_0', 'mode')]))
+
+    state.resetStep('step_0')
+
+    assert.strictEqual(state.getValue('step_0', 'mode'), 0)
+    assert.strictEqual(state.getValue('step_0', 'scale'), 1)
+    assert.deepStrictEqual(events, [
+        ['reset', 'step_0', 0],
+        ['recompileNeeded', 0]
+    ], 'resetStep must emit reset then recompileNeeded when a define param changes')
+
+    // Resetting again when define param already matches default must not emit recompileNeeded
+    events.length = 0
+    state.setValue('step_0', 'scale', 2.5)
+    state.resetStep('step_0')
+    assert.strictEqual(state.getValue('step_0', 'scale'), 1)
+    assert.deepStrictEqual(events, [
+        ['reset', 'step_0', 0]
+    ], 'resetStep must not emit recompileNeeded when define params are already at default')
+
+    console.log('  ✓ resetStep emits recompileNeeded only when a define param changes')
+}
+
+// Test: resetStep emits recompileNeeded when a define param without a default is cleared
+{
+    const state = new ProgramState()
+
+    state._stepStates.set('step_0', {
+        effectKey: 'filter.custom',
+        effectDef: {
+            globals: {
+                mode: { type: 'int', define: 'MODE' }
+            }
+        },
+        stepIndex: 0,
+        values: { mode: 1 }
+    })
+
+    let recompiles = 0
+    state.on('recompileNeeded', () => { recompiles++ })
+
+    state.resetStep('step_0')
+    assert.strictEqual(state.getValue('step_0', 'mode'), undefined)
+    assert.strictEqual(recompiles, 1, 'clearing a define param without default must emit recompileNeeded')
+
+    state.resetStep('step_0')
+    assert.strictEqual(recompiles, 1, 'second reset with no define change must not emit recompileNeeded')
+
+    console.log('  ✓ resetStep emits recompileNeeded when clearing a defaultless define param')
+}
+
 // Test: setSkip/isSkipped
 {
     const state = new ProgramState()

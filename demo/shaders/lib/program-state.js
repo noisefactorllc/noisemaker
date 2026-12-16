@@ -720,6 +720,7 @@ export class ProgramState extends Emitter {
 
         // Preserve skip flag
         const wasSkipped = stepState.values._skip
+        const definesBefore = this._defineValues()
 
         // Reset to defaults
         const newValues = {}
@@ -735,9 +736,13 @@ export class ProgramState extends Emitter {
         }
 
         stepState.values = newValues
+        const defineChanged = this._defineValues() !== definesBefore
 
         this._applyToPipeline()
         this.emit('reset', { stepKey })
+        if (defineChanged) {
+            this.emit('recompileNeeded')
+        }
     }
 
     /**
