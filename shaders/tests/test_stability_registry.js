@@ -47,16 +47,16 @@ const STATUS_WORDING = [CALLOUT, GRAMMAR_MARKER, '(Preview)', '(preview)', 'Prev
  * known to be stable.
  */
 const STABLE_HOST_MEMBERS = new Set([
-    'addSink', 'applyParameterValues', 'applyStepParameterValues', 'audioState', 'backend', 'buildUniformBindings',
+    'addSink', 'applyParameterValues', 'applyStepParameterValues', 'attachPointResource', 'audioState', 'backend', 'buildUniformBindings',
     'bundlePath', 'canvas', 'capabilities', 'clearTileRegion', 'colorOutput', 'compile', 'convertParameterForUniform',
     'createFrameExportQueue', 'currentDsl', 'currentEffect', 'currentFPS', 'deferredFrameCount', 'dispose', 'enums',
     'frameCount', 'getEffectDescription', 'getEffectsFromManifest', 'getFrameTimeStats', 'getLoadedEffectIds',
-    'getLoadedEffectIdsByNamespace', 'getLocale', 'getMediaSteps', 'getSeed', 'hasEffect', 'initEnums', 'isContextLost',
+    'getLoadedEffectIdsByNamespace', 'getLocale', 'getMediaSteps', 'getPointResource', 'getSeed', 'hasEffect', 'initEnums', 'isContextLost',
     'isRunning', 'keyOf', 'lastPassCount', 'lastRenderTime', 'lastTime', 'loadEffect', 'loadEffectDefinition',
     'loadEffectFromBundle', 'loadEffectShaders', 'loadEffects', 'loadManifest', 'loadOBJFromString', 'loadOBJFromURL',
     'loadedEffects', 'localize', 'loopDuration', 'manifest', 'midiState', 'moveState', 'pipeline', 'preferredBackend',
     'registerEffectWithRuntime', 'registerEffectsFromBundle', 'registerEffectsFromBundles', 'registerPortableEffect',
-    'registerStarterOpForEffect', 'render', 'renderCubemap', 'resetCanvas', 'resetFrameTimeStats', 'resize',
+    'registerStarterOpForEffect', 'render', 'renderCubemap', 'renderFrozenPointConsumers', 'resetCanvas', 'resetFrameTimeStats', 'resize',
     'resolveEnumValue', 'setAudioState', 'setLocale', 'setLoopDuration', 'setMidiState', 'setSeed', 'setTileRegion', 'setUniform',
     'softwareRendering', 'start', 'stateKeysOf', 'stepFrame', 'stop', 'switchBackend', 'syncTime', 'updateTextureFromSource',
     'useBundles'
