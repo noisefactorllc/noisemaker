@@ -53,6 +53,54 @@ export { WebGL2Backend } from './runtime/backends/webgl2.js'
 export { WebGPUBackend } from './runtime/backends/webgpu.js'
 export { CanvasSink, SinkManager } from './runtime/sink.js'
 export { FrameExportQueue } from './runtime/frame-export.js'
+export {
+    GPU_MEMORY_CATEGORIES,
+    TEXTURE_FORMAT_BYTES_PER_PIXEL,
+    GpuMemoryBudget,
+    GpuMemoryBudgetError,
+    safeAddBytes,
+    safeMultiplyBytes,
+    alignBytes,
+    bytesPerPixelForFormat,
+    computeTextureBytes,
+    computeStagingBufferBytes,
+    computeBufferBytes,
+    measurePipelineBytes,
+} from './runtime/gpu-memory-budget.js'
+export {
+    OBJECT_ID_LO_RADIX,
+    BIRTH_ID_LO_RADIX,
+    MAX_POINT_OBJECT_ID,
+    MAX_POINT_BIRTH_ID,
+    ALLOWED_POINT_TEXTURE_FORMATS,
+    POINT_TOPOLOGY_CHANGES,
+    POINT_RESOURCE_KINDS,
+    GAUSSIAN_ATTRIBUTE_NAMES,
+    GLSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR,
+    WGSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR,
+    GLSL_COMPARE_POINT_ID_LIMBS,
+    WGSL_COMPARE_POINT_ID_LIMBS,
+    PointResourceError,
+    PointIdExhaustedError,
+    PointOperatorContractError,
+    PointIdAllocator,
+    PointResource,
+    assertRgbaPointFormat,
+    assertValidObjectId,
+    assertValidBirthId,
+    encodePointIdLimbs,
+    decodePointIdLimbs,
+    comparePointIdLimbs,
+    pointIdKey,
+    decodeLegacyPremulRgba8ToLinear,
+    assertGaussianRenderable,
+    validatePointOperator,
+    writeRawRgbaTexture,
+    readRawRgbaTexture,
+    runLegacyRgba8ToLinearGpuPass,
+    runUnfilteredRgba32fCopyGpuPass,
+    runPointIdCompareGpuPass,
+} from './runtime/point-resource.js'
 import { Pipeline, createPipeline } from './runtime/pipeline.js'
 export { Pipeline, createPipeline }
 

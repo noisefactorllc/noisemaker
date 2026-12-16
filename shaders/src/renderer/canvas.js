@@ -1257,6 +1257,49 @@ export class CanvasRenderer {
     }
 
     /**
+     * Attach a typed PointResource to an existing pointsEmit owner
+     * in the active pipeline without altering legacy emitter state bytes.
+     * @param {object} [options]
+     * @returns {import('../runtime/point-resource.js').PointResource}
+     */
+    attachPointResource(options = {}) {
+        if (!this._pipeline || typeof this._pipeline.attachPointResource !== 'function') {
+            throw new Error('Cannot attachPointResource before compiling a pipeline')
+        }
+        return this._pipeline.attachPointResource(options)
+    }
+
+    /**
+     * Retrieve a registered PointResource by resource id or emitter step index.
+     * @param {string|number} [idOrStep]
+     * @returns {import('../runtime/point-resource.js').PointResource|null}
+     */
+    getPointResource(idOrStep) {
+        return this._pipeline?.getPointResource?.(idOrStep) ?? null
+    }
+
+    /**
+     * Re-render downstream particle consumers (such as pointsBillboardRender)
+     * against the current frozen emitter state with zero extra simulation steps.
+     * @param {object} [options]
+     * @returns {Promise<number>}
+     */
+    async renderFrozenPointConsumers(options = {}) {
+        if (!this._pipeline || typeof this._pipeline.renderFrozenPointConsumers !== 'function') {
+            return 0
+        }
+        const backend = this._pipeline.backend
+        if (backend?._pendingFrameWork?.size > 0 && typeof backend.waitForPendingFrameWork === 'function') {
+            await backend.waitForPendingFrameWork()
+        }
+        const passCount = this._pipeline.renderFrozenPointConsumers(options)
+        if (backend?.device?.queue?.onSubmittedWorkDone) {
+            await backend.device.queue.onSubmittedWorkDone()
+        }
+        return passCount
+    }
+
+    /**
      * Set a uniform value across all passes
      * @param {string} name - Uniform name
      * @param {*} value - Uniform value

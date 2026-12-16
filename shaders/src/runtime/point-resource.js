@@ -1,0 +1,2760 @@
+/**
+ * Typed Point Resource Runtime
+ *
+ * Adapts existing pointsEmit emitters into typed RGBA-only point resources that
+ * feed pointsBillboardRender without altering legacy framing, W respawn markers,
+ * velocity payloads, or premultiplied sRGB RGBA8 bytes.
+ *
+ * Key contracts:
+ * - RGBA-only texture storage (`rgba32f` and `rgba8` only).
+ * - Exact unsigned RGBA32F identity limbs:
+ *     R = floor(objectId / 65536), G = objectId % 65536    (uint32, [0, 2^32 - 1])
+ *     B = floor(birthId / 16777216), A = birthId % 16777216 (uint48, [0, 2^48 - 1])
+ *   Read via unfiltered texelFetch / textureLoad and compared lexicographically
+ *   without float recombination.
+ * - Preflight counter exhaustion before mutating state, preserving prior revision.
+ * - Zero Gaussian (scale / rotation) allocation for ordinary point resources;
+ *   explicit refusal if rendered as Gaussians without conversion.
+ * - Separate unfiltered RGBA32F straight-linear color adapter from legacy
+ *   premultiplied sRGB RGBA8 using IEC 61966-2-1 sRGB decoding.
+ * - Declared operator semantics preserving unknown custom attributes by identity
+ *   across compaction, row boundaries, center edits, kills, and slot reuse.
+ */
+
+import { decodeSrgb } from './display-p3-conversion.js'
+import {
+    GpuMemoryBudget,
+    alignBytes,
+    computeTextureBytes,
+} from './gpu-memory-budget.js'
+
+export const OBJECT_ID_LO_RADIX = 65536
+export const BIRTH_ID_LO_RADIX = 16777216
+export const MAX_POINT_OBJECT_ID = 0xFFFFFFFF
+export const MAX_POINT_BIRTH_ID = 0xFFFFFFFFFFFF
+
+export const ALLOWED_POINT_TEXTURE_FORMATS = Object.freeze(['rgba32f', 'rgba8'])
+export const POINT_TOPOLOGY_CHANGES = Object.freeze(['none', 'compact', 'respawn', 'rebuild'])
+export const POINT_RESOURCE_KINDS = Object.freeze(['points', 'gaussians'])
+export const GAUSSIAN_ATTRIBUTE_NAMES = Object.freeze(['scale', 'rotation'])
+
+const VALID_POINT_FORMATS = new Set(ALLOWED_POINT_TEXTURE_FORMATS)
+const VALID_TOPOLOGY_CHANGES = new Set(POINT_TOPOLOGY_CHANGES)
+const VALID_KINDS = new Set(POINT_RESOURCE_KINDS)
+const BUILTIN_ATTRIBUTE_NAMES = new Set([
+    'xyz',
+    'vel',
+    'legacyRgba',
+    'ids',
+    'linearColor',
+    'scale',
+    'rotation',
+])
+
+const IDENTITY_MAT4 = Object.freeze([
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+])
+
+export const GLSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR = `
+float nmPointDecodeSrgb(float c) {
+    return c <= 0.04045 ? (c / 12.92) : pow((c + 0.055) / 1.055, 2.4);
+}
+vec4 nmDecodeLegacyPremulRgba8ToLinear(vec4 s) {
+    if (s.a <= 0.0) {
+        return vec4(0.0);
+    }
+    vec3 straight = clamp(s.rgb / s.a, 0.0, 1.0);
+    return vec4(
+        nmPointDecodeSrgb(straight.r),
+        nmPointDecodeSrgb(straight.g),
+        nmPointDecodeSrgb(straight.b),
+        s.a
+    );
+}
+`.trim()
+
+export const WGSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR = `
+fn nmPointDecodeSrgb(c: f32) -> f32 {
+    return select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045);
+}
+fn nmDecodeLegacyPremulRgba8ToLinear(s: vec4<f32>) -> vec4<f32> {
+    if (s.a <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    }
+    let straight = clamp(s.rgb / s.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(
+        nmPointDecodeSrgb(straight.r),
+        nmPointDecodeSrgb(straight.g),
+        nmPointDecodeSrgb(straight.b),
+        s.a
+    );
+}
+`.trim()
+
+export const GLSL_COMPARE_POINT_ID_LIMBS = `
+float nmComparePointIdLimbs(vec4 a, vec4 b) {
+    if (a.r != b.r) return a.r < b.r ? -1.0 : 1.0;
+    if (a.g != b.g) return a.g < b.g ? -1.0 : 1.0;
+    if (a.b != b.b) return a.b < b.b ? -1.0 : 1.0;
+    if (a.a != b.a) return a.a < b.a ? -1.0 : 1.0;
+    return 0.0;
+}
+`.trim()
+
+export const WGSL_COMPARE_POINT_ID_LIMBS = `
+fn nmComparePointIdLimbs(a: vec4<f32>, b: vec4<f32>) -> f32 {
+    if (a.x != b.x) { return select(1.0, -1.0, a.x < b.x); }
+    if (a.y != b.y) { return select(1.0, -1.0, a.y < b.y); }
+    if (a.z != b.z) { return select(1.0, -1.0, a.z < b.z); }
+    if (a.w != b.w) { return select(1.0, -1.0, a.w < b.w); }
+    return 0.0;
+}
+`.trim()
+
+export class PointResourceError extends Error {
+    constructor(message, code = 'POINT_RESOURCE_ERROR', details = {}) {
+        super(message)
+        this.name = 'PointResourceError'
+        this.code = code
+        Object.assign(this, details)
+    }
+}
+
+export class PointIdExhaustedError extends RangeError {
+    constructor(message, code, details = {}) {
+        super(message)
+        this.name = 'PointIdExhaustedError'
+        this.code = code
+        Object.assign(this, details)
+    }
+}
+
+export class PointOperatorContractError extends Error {
+    constructor(message, code = 'POINT_OPERATOR_CONTRACT_ERROR', details = {}) {
+        super(message)
+        this.name = 'PointOperatorContractError'
+        this.code = code
+        Object.assign(this, details)
+    }
+}
+
+export function assertRgbaPointFormat(format, label = 'point attribute') {
+    if (typeof format !== 'string' || !VALID_POINT_FORMATS.has(format)) {
+        throw new TypeError(
+            `${label} must use an RGBA point texture format ('rgba32f' or 'rgba8'), got ${String(format)}`
+        )
+    }
+    return format
+}
+
+export function assertValidObjectId(objectId) {
+    if (typeof objectId !== 'number' || !Number.isSafeInteger(objectId) || objectId < 0 || objectId > MAX_POINT_OBJECT_ID) {
+        throw new RangeError(`objectId must be an integer in [0, ${MAX_POINT_OBJECT_ID}], got ${objectId}`)
+    }
+    return objectId
+}
+
+export function assertValidBirthId(birthId) {
+    if (typeof birthId !== 'number' || !Number.isSafeInteger(birthId) || birthId < 0 || birthId > MAX_POINT_BIRTH_ID) {
+        throw new RangeError(`birthId must be an integer in [0, ${MAX_POINT_BIRTH_ID}], got ${birthId}`)
+    }
+    return birthId
+}
+
+/**
+ * Encode exact unsigned (objectId, birthId) pair into 4 exact float32 integer limbs:
+ *   R = floor(objectId / 65536), G = objectId % 65536
+ *   B = floor(birthId / 16777216), A = birthId % 16777216
+ */
+export function encodePointIdLimbs(objectId, birthId, target = null, offset = 0) {
+    assertValidObjectId(objectId)
+    assertValidBirthId(birthId)
+    const r = Math.floor(objectId / OBJECT_ID_LO_RADIX)
+    const g = objectId % OBJECT_ID_LO_RADIX
+    const b = Math.floor(birthId / BIRTH_ID_LO_RADIX)
+    const a = birthId % BIRTH_ID_LO_RADIX
+    if (target) {
+        target[offset] = r
+        target[offset + 1] = g
+        target[offset + 2] = b
+        target[offset + 3] = a
+        return target
+    }
+    return [r, g, b, a]
+}
+
+/**
+ * Decode 4 unsigned RGBA32F identity limbs back into exact JS integers.
+ */
+export function decodePointIdLimbs(r, g, b, a) {
+    const limbs = [
+        [r, 'R', 0, OBJECT_ID_LO_RADIX - 1],
+        [g, 'G', 0, OBJECT_ID_LO_RADIX - 1],
+        [b, 'B', 0, BIRTH_ID_LO_RADIX - 1],
+        [a, 'A', 0, BIRTH_ID_LO_RADIX - 1],
+    ]
+    for (const [value, channel, min, max] of limbs) {
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+            throw new RangeError(`Invalid RGBA32F ID limb ${channel}: expected integer in [${min}, ${max}], got ${value}`)
+        }
+    }
+    return {
+        objectId: r * OBJECT_ID_LO_RADIX + g,
+        birthId: b * BIRTH_ID_LO_RADIX + a,
+    }
+}
+
+/**
+ * Compare two RGBA32F identity limb tuples lexicographically without float recombination.
+ */
+export function comparePointIdLimbs(a, b) {
+    for (let i = 0; i < 4; i++) {
+        if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1
+    }
+    return 0
+}
+
+export function pointIdKey(objectId, birthId) {
+    assertValidObjectId(objectId)
+    assertValidBirthId(birthId)
+    return `${objectId}:${birthId}`
+}
+
+/**
+ * Double-precision reference oracle converting legacy premultiplied sRGB RGBA8
+ * bytes into straight linear sRGB RGB + opacity in [0, 1].
+ *
+ * alpha == 0 -> [0, 0, 0, 0]
+ * else -> [decodeSrgb(clamp(r/a, 0, 1)), decodeSrgb(clamp(g/a, 0, 1)), decodeSrgb(clamp(b/a, 0, 1)), a / 255]
+ */
+export function decodeLegacyPremulRgba8ToLinear(r8, g8, b8, a8) {
+    for (const [value, channel] of [[r8, 'r'], [g8, 'g'], [b8, 'b'], [a8, 'a']]) {
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
+            throw new RangeError(`RGBA8 channel ${channel} must be an integer in [0, 255], got ${value}`)
+        }
+    }
+    if (a8 === 0) {
+        return [0, 0, 0, 0]
+    }
+    const alpha = a8 / 255
+    const toLinear = (c8) => {
+        const straight = Math.min(1, Math.max(0, (c8 / 255) / alpha))
+        return decodeSrgb(straight)
+    }
+    return [toLinear(r8), toLinear(g8), toLinear(b8), alpha]
+}
+
+/**
+ * Monotonic, non-reusing allocator for 32-bit objectIds and 48-bit per-object birthIds.
+ * Preflights full batch capacity before advancing any counter.
+ */
+export class PointIdAllocator {
+    constructor(options = {}) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const initialObjectId = opts.initialObjectId === undefined ? 0 : opts.initialObjectId
+        const initialBirthId = opts.initialBirthId === undefined ? 0 : opts.initialBirthId
+        if (!Number.isSafeInteger(initialObjectId) || initialObjectId < 0 || initialObjectId > MAX_POINT_OBJECT_ID + 1) {
+            throw new RangeError(`initialObjectId out of range: ${initialObjectId}`)
+        }
+        if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
+            throw new RangeError(`initialBirthId out of range: ${initialBirthId}`)
+        }
+        this._nextObjectId = initialObjectId
+        this._defaultInitialBirthId = initialBirthId
+        this._birthCounters = new Map()
+    }
+
+    get nextObjectId() {
+        return this._nextObjectId
+    }
+
+    remainingObjectIds() {
+        return Math.max(0, (MAX_POINT_OBJECT_ID + 1) - this._nextObjectId)
+    }
+
+    preflightObjectIds(count = 1) {
+        if (!Number.isSafeInteger(count) || count < 0) {
+            throw new RangeError(`objectId count must be a non-negative safe integer, got ${count}`)
+        }
+        const remaining = this.remainingObjectIds()
+        if (count > remaining) {
+            throw new PointIdExhaustedError(
+                `objectId counter exhausted: requested ${count}, remaining ${remaining}`,
+                'POINT_OBJECT_ID_EXHAUSTED',
+                { requested: count, remaining, nextObjectId: this._nextObjectId }
+            )
+        }
+        return true
+    }
+
+    allocateObjectId(initialBirthId = this._defaultInitialBirthId) {
+        this.preflightObjectIds(1)
+        const objectId = this._nextObjectId
+        if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
+            throw new RangeError(`initialBirthId out of range: ${initialBirthId}`)
+        }
+        this._nextObjectId += 1
+        this._birthCounters.set(objectId, initialBirthId)
+        return objectId
+    }
+
+    registerObjectId(objectId, initialBirthId = this._defaultInitialBirthId) {
+        assertValidObjectId(objectId)
+        if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
+            throw new RangeError(`initialBirthId out of range: ${initialBirthId}`)
+        }
+        if (!this._birthCounters.has(objectId)) {
+            this._birthCounters.set(objectId, initialBirthId)
+        }
+        if (objectId >= this._nextObjectId) {
+            this._nextObjectId = objectId + 1
+        }
+        return objectId
+    }
+
+    nextBirthIdFor(objectId) {
+        assertValidObjectId(objectId)
+        if (!this._birthCounters.has(objectId)) {
+            this._birthCounters.set(objectId, this._defaultInitialBirthId)
+        }
+        return this._birthCounters.get(objectId)
+    }
+
+    remainingBirthIds(objectId) {
+        const next = this.nextBirthIdFor(objectId)
+        return Math.max(0, (MAX_POINT_BIRTH_ID + 1) - next)
+    }
+
+    preflightBirthIds(objectId, count = 1) {
+        assertValidObjectId(objectId)
+        if (!Number.isSafeInteger(count) || count < 0) {
+            throw new RangeError(`birthId count must be a non-negative safe integer, got ${count}`)
+        }
+        const remaining = this.remainingBirthIds(objectId)
+        if (count > remaining) {
+            throw new PointIdExhaustedError(
+                `birthId counter exhausted for object ${objectId}: requested ${count}, remaining ${remaining}`,
+                'POINT_BIRTH_ID_EXHAUSTED',
+                { objectId, requested: count, remaining, nextBirthId: this.nextBirthIdFor(objectId) }
+            )
+        }
+        return true
+    }
+
+    allocateBirthIds(objectId, count = 1) {
+        this.preflightBirthIds(objectId, count)
+        const start = this.nextBirthIdFor(objectId)
+        const out = new Array(count)
+        for (let i = 0; i < count; i++) {
+            out[i] = start + i
+        }
+        this._birthCounters.set(objectId, start + count)
+        return out
+    }
+
+    allocateBirthId(objectId) {
+        return this.allocateBirthIds(objectId, 1)[0]
+    }
+
+    observeBirthId(objectId, birthId) {
+        assertValidObjectId(objectId)
+        assertValidBirthId(birthId)
+        const current = this.nextBirthIdFor(objectId)
+        if (birthId >= current) {
+            this._birthCounters.set(objectId, birthId + 1)
+        }
+    }
+}
+
+/**
+ * Assert that a point resource has explicitly provided Gaussian attributes
+ * (`scale` and `rotation`). Ordinary point resources are refused until
+ * explicitly converted.
+ */
+export function assertGaussianRenderable(resource) {
+    if (!resource || typeof resource !== 'object') {
+        throw new TypeError('assertGaussianRenderable requires a PointResource instance')
+    }
+    const attrs = resource.attributes || {}
+    if (resource.kind !== 'gaussians' || !attrs.scale || !attrs.rotation) {
+        throw new PointResourceError(
+            'Ordinary point resources cannot be rendered as Gaussians without explicit conversion supplying scale and rotation',
+            'POINT_RESOURCE_NOT_GAUSSIAN',
+            { kind: resource.kind, hasScale: Boolean(attrs.scale), hasRotation: Boolean(attrs.rotation) }
+        )
+    }
+    return true
+}
+
+/**
+ * Validate a declared point operator contract against a resource's live attributes.
+ * Refuses undeclared attribute loss, invalid topology changes, non-RGBA creates,
+ * missing inputs, and Gaussian operators applied to ordinary points.
+ */
+export function validatePointOperator(operator, resourceAttributes, options = {}) {
+    if (!operator || typeof operator !== 'object') {
+        throw new PointOperatorContractError('Point operator must be an object')
+    }
+    if (typeof operator.name !== 'string' || operator.name.trim().length === 0) {
+        throw new PointOperatorContractError('Point operator requires a non-empty name')
+    }
+    if (!VALID_TOPOLOGY_CHANGES.has(operator.topologyChange)) {
+        throw new PointOperatorContractError(
+            `Operator "${operator.name}" has invalid topologyChange "${String(operator.topologyChange)}"`
+        )
+    }
+
+    const toNameArray = (value, field) => {
+        if (value === undefined) return []
+        if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || item.length === 0)) {
+            throw new PointOperatorContractError(`Operator "${operator.name}" field "${field}" must be a string array`)
+        }
+        return value
+    }
+
+    const reads = toNameArray(operator.reads, 'reads')
+    const writes = toNameArray(operator.writes, 'writes')
+    const drops = toNameArray(operator.drops, 'drops')
+    const createsRaw = operator.creates === undefined ? [] : operator.creates
+    if (!Array.isArray(createsRaw)) {
+        throw new PointOperatorContractError(`Operator "${operator.name}" field "creates" must be an array`)
+    }
+    const creates = createsRaw.map((entry) => {
+        if (typeof entry === 'string') {
+            return { name: entry, format: 'rgba32f' }
+        }
+        if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string' || entry.name.length === 0) {
+            throw new PointOperatorContractError(`Operator "${operator.name}" has invalid creates entry`)
+        }
+        assertRgbaPointFormat(entry.format, `operator "${operator.name}" creates.${entry.name}`)
+        return { name: entry.name, format: entry.format, defaultValue: entry.defaultValue }
+    })
+
+    const preserves = operator.preserves === undefined ? 'all-untouched' : operator.preserves
+    if (preserves !== 'all-untouched' && (!Array.isArray(preserves) || preserves.some(item => typeof item !== 'string' || item.length === 0))) {
+        throw new PointOperatorContractError(
+            `Operator "${operator.name}" field "preserves" must be 'all-untouched' or a string array`
+        )
+    }
+
+    const existingNames = new Set(Object.keys(resourceAttributes || {}))
+    const dropSet = new Set(drops)
+    const writeSet = new Set(writes)
+    const createNames = new Set(creates.map(item => item.name))
+
+    if (operator.requiresGaussian === true) {
+        if (options.kind !== 'gaussians' || !existingNames.has('scale') || !existingNames.has('rotation')) {
+            throw new PointResourceError(
+                `Operator "${operator.name}" requires a Gaussian point resource with scale and rotation`,
+                'POINT_RESOURCE_NOT_GAUSSIAN',
+                { operator: operator.name, kind: options.kind }
+            )
+        }
+    }
+
+    for (const name of reads) {
+        if (!existingNames.has(name)) {
+            throw new PointOperatorContractError(
+                `Operator "${operator.name}" reads missing attribute "${name}"`,
+                'POINT_OPERATOR_MISSING_ATTRIBUTE',
+                { operator: operator.name, attribute: name }
+            )
+        }
+    }
+
+    for (const name of writes) {
+        if (dropSet.has(name)) {
+            throw new PointOperatorContractError(
+                `Operator "${operator.name}" cannot both write and drop attribute "${name}"`,
+                'POINT_OPERATOR_CONFLICT',
+                { operator: operator.name, attribute: name }
+            )
+        }
+        if (!existingNames.has(name) && !createNames.has(name)) {
+            throw new PointOperatorContractError(
+                `Operator "${operator.name}" writes undeclared attribute "${name}"`,
+                'POINT_OPERATOR_MISSING_ATTRIBUTE',
+                { operator: operator.name, attribute: name }
+            )
+        }
+    }
+
+    if (Array.isArray(preserves)) {
+        const preserveSet = new Set(preserves)
+        for (const name of preserveSet) {
+            if (dropSet.has(name)) {
+                throw new PointOperatorContractError(
+                    `Operator "${operator.name}" cannot both preserve and drop attribute "${name}"`,
+                    'POINT_OPERATOR_CONFLICT',
+                    { operator: operator.name, attribute: name }
+                )
+            }
+        }
+        for (const name of existingNames) {
+            if (!writeSet.has(name) && !dropSet.has(name) && !preserveSet.has(name)) {
+                throw new PointOperatorContractError(
+                    `Operator "${operator.name}" would drop untouched attribute "${name}" without declaring it in drops`,
+                    'POINT_OPERATOR_UNDECLARED_DROP',
+                    { operator: operator.name, attribute: name }
+                )
+            }
+        }
+    }
+
+    const preservedNames = []
+    for (const name of existingNames) {
+        if (!writeSet.has(name) && !dropSet.has(name)) {
+            preservedNames.push(name)
+        }
+    }
+
+    return {
+        name: operator.name,
+        reads,
+        writes,
+        creates,
+        drops,
+        preserves: preserves === 'all-untouched' ? 'all-untouched' : [...preserves],
+        preservedNames,
+        topologyChange: operator.topologyChange,
+        requiresGaussian: operator.requiresGaussian === true,
+    }
+}
+
+function normalizeMat4(mat) {
+    if (mat === undefined || mat === null) {
+        return new Float32Array(IDENTITY_MAT4)
+    }
+    if ((!(mat instanceof Float32Array) && !Array.isArray(mat)) || mat.length !== 16) {
+        throw new TypeError('localTransform must be a 16-element finite mat4')
+    }
+    const out = new Float32Array(16)
+    for (let i = 0; i < 16; i++) {
+        const value = mat[i]
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+            throw new RangeError(`localTransform[${i}] must be a finite number, got ${value}`)
+        }
+        out[i] = value
+    }
+    return out
+}
+
+function normalizeDefaultTuple(defaultValue, format, label) {
+    if (defaultValue === undefined || defaultValue === null) {
+        return format === 'rgba8' ? [0, 0, 0, 0] : [0, 0, 0, 0]
+    }
+    if (!Array.isArray(defaultValue) || defaultValue.length !== 4) {
+        throw new TypeError(`${label} defaultValue must be a 4-element numeric tuple`)
+    }
+    return defaultValue.map((value, idx) => {
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+            throw new RangeError(`${label} defaultValue[${idx}] must be finite`)
+        }
+        if (format === 'rgba8') {
+            if (!Number.isInteger(value) || value < 0 || value > 255) {
+                throw new RangeError(`${label} rgba8 defaultValue[${idx}] must be an integer in [0, 255]`)
+            }
+        }
+        return value
+    })
+}
+
+function normalizeRgbaTextureFormat(rawFormat) {
+    if (rawFormat === 'rgba32f' || rawFormat === 'rgba32float') return 'rgba32f'
+    if (rawFormat === 'rgba8' || rawFormat === 'rgba8unorm') return 'rgba8'
+    throw new TypeError(`Unsupported raw RGBA texture format: ${String(rawFormat)}`)
+}
+
+function isWebGL2Backend(backend) {
+    return Boolean(backend && backend.gl)
+}
+
+function isWebGPUBackend(backend) {
+    return Boolean(backend && backend.device && backend.queue)
+}
+
+/**
+ * Write raw storage-order RGBA32F (Float32Array) or RGBA8 (Uint8Array) bytes
+ * into a registered backend 2D texture with zero filtering, clamping, or Y-flip.
+ */
+export async function writeRawRgbaTexture(backend, textureId, data) {
+    const tex = backend?.textures?.get?.(textureId)
+    if (!tex) {
+        throw new Error(`writeRawRgbaTexture: texture "${textureId}" not found`)
+    }
+    const format = normalizeRgbaTextureFormat(tex.format || tex.gpuFormat)
+    const { width, height } = tex
+    const expectedLength = width * height * 4
+    if (format === 'rgba32f') {
+        if (!(data instanceof Float32Array) || data.length !== expectedLength) {
+            throw new TypeError(`writeRawRgbaTexture("${textureId}") expects Float32Array(${expectedLength})`)
+        }
+    } else if (!(data instanceof Uint8Array) || data.length !== expectedLength) {
+        throw new TypeError(`writeRawRgbaTexture("${textureId}") expects Uint8Array(${expectedLength})`)
+    }
+
+    if (isWebGL2Backend(backend)) {
+        const gl = backend.gl
+        const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D)
+        const prevAlign = gl.getParameter(gl.UNPACK_ALIGNMENT)
+        const prevFlipY = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL)
+        try {
+            gl.bindTexture(gl.TEXTURE_2D, tex.handle)
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+            gl.texSubImage2D(
+                gl.TEXTURE_2D,
+                0,
+                0,
+                0,
+                width,
+                height,
+                gl.RGBA,
+                format === 'rgba32f' ? gl.FLOAT : gl.UNSIGNED_BYTE,
+                data
+            )
+            const err = gl.getError()
+            if (err !== gl.NO_ERROR) {
+                throw new Error(`WebGL2 writeRawRgbaTexture("${textureId}") failed with GL error 0x${err.toString(16)}`)
+            }
+        } finally {
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, prevFlipY)
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT, prevAlign)
+            gl.bindTexture(gl.TEXTURE_2D, prevTex)
+        }
+        return
+    }
+
+    if (isWebGPUBackend(backend)) {
+        if (backend._pendingFrameWork?.size > 0 && typeof backend.waitForPendingFrameWork === 'function') {
+            await backend.waitForPendingFrameWork()
+        }
+        const bpp = format === 'rgba32f' ? 16 : 4
+        const srcRowBytes = width * bpp
+        const alignedBytesPerRow = alignBytes(srcRowBytes, 256)
+        const srcBytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        let uploadBytes = srcBytes
+        if (alignedBytesPerRow !== srcRowBytes) {
+            uploadBytes = new Uint8Array(alignedBytesPerRow * height)
+            for (let row = 0; row < height; row++) {
+                uploadBytes.set(
+                    srcBytes.subarray(row * srcRowBytes, (row + 1) * srcRowBytes),
+                    row * alignedBytesPerRow
+                )
+            }
+        }
+        backend.queue.writeTexture(
+            { texture: tex.handle },
+            uploadBytes,
+            { bytesPerRow: alignedBytesPerRow, rowsPerImage: height },
+            { width, height, depthOrArrayLayers: 1 }
+        )
+        await backend.queue.onSubmittedWorkDone()
+        return
+    }
+
+    throw new TypeError('writeRawRgbaTexture requires a WebGL2 or WebGPU backend')
+}
+
+/**
+ * Read raw storage-order RGBA32F (Float32Array) or RGBA8 (Uint8Array) bytes
+ * from a registered backend 2D texture with zero clamping, scaling, or Y-flip.
+ */
+export async function readRawRgbaTexture(backend, textureId) {
+    const tex = backend?.textures?.get?.(textureId)
+    if (!tex) {
+        throw new Error(`readRawRgbaTexture: texture "${textureId}" not found`)
+    }
+    const format = normalizeRgbaTextureFormat(tex.format || tex.gpuFormat)
+    const { width, height } = tex
+    const expectedLength = width * height * 4
+
+    if (isWebGL2Backend(backend)) {
+        const gl = backend.gl
+        const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING)
+        const prevPackAlign = gl.getParameter(gl.PACK_ALIGNMENT)
+        const fbo = gl.createFramebuffer()
+        if (!fbo) {
+            throw new Error(`readRawRgbaTexture("${textureId}"): failed to create framebuffer`)
+        }
+        const out = format === 'rgba32f' ? new Float32Array(expectedLength) : new Uint8Array(expectedLength)
+        try {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0)
+            const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+            if (status !== gl.FRAMEBUFFER_COMPLETE) {
+                throw new Error(`readRawRgbaTexture("${textureId}"): incomplete framebuffer 0x${status.toString(16)}`)
+            }
+            gl.pixelStorei(gl.PACK_ALIGNMENT, 1)
+            gl.readPixels(
+                0,
+                0,
+                width,
+                height,
+                gl.RGBA,
+                format === 'rgba32f' ? gl.FLOAT : gl.UNSIGNED_BYTE,
+                out
+            )
+            const err = gl.getError()
+            if (err !== gl.NO_ERROR) {
+                throw new Error(`WebGL2 readRawRgbaTexture("${textureId}") failed with GL error 0x${err.toString(16)}`)
+            }
+        } finally {
+            gl.pixelStorei(gl.PACK_ALIGNMENT, prevPackAlign)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo)
+            gl.deleteFramebuffer(fbo)
+        }
+        return { width, height, format, data: out }
+    }
+
+    if (isWebGPUBackend(backend)) {
+        if (backend._pendingFrameWork?.size > 0 && typeof backend.waitForPendingFrameWork === 'function') {
+            await backend.waitForPendingFrameWork()
+        }
+        const bpp = format === 'rgba32f' ? 16 : 4
+        const srcRowBytes = width * bpp
+        const alignedBytesPerRow = alignBytes(srcRowBytes, 256)
+        const bufferSize = alignedBytesPerRow * height
+        const stagingBuffer = backend.device.createBuffer({
+            size: bufferSize,
+            usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        })
+        let mapped = false
+        try {
+            const encoder = backend.device.createCommandEncoder()
+            encoder.copyTextureToBuffer(
+                { texture: tex.handle },
+                { buffer: stagingBuffer, bytesPerRow: alignedBytesPerRow, rowsPerImage: height },
+                { width, height, depthOrArrayLayers: 1 }
+            )
+            backend.queue.submit([encoder.finish()])
+            await stagingBuffer.mapAsync(GPUMapMode.READ)
+            mapped = true
+            const mappedBytes = new Uint8Array(stagingBuffer.getMappedRange())
+            const rawOut = new Uint8Array(srcRowBytes * height)
+            for (let row = 0; row < height; row++) {
+                rawOut.set(
+                    mappedBytes.subarray(row * alignedBytesPerRow, row * alignedBytesPerRow + srcRowBytes),
+                    row * srcRowBytes
+                )
+            }
+            const out = format === 'rgba32f'
+                ? new Float32Array(rawOut.buffer, rawOut.byteOffset, expectedLength)
+                : rawOut
+            return { width, height, format, data: out }
+        } finally {
+            if (mapped) {
+                try {
+                    stagingBuffer.unmap()
+                } catch {
+                    // Best-effort unmap before destroy.
+                }
+            }
+            stagingBuffer.destroy()
+        }
+    }
+
+    throw new TypeError('readRawRgbaTexture requires a WebGL2 or WebGPU backend')
+}
+
+const FULLSCREEN_GLSL_VERT = `#version 300 es
+precision highp float;
+void main() {
+    vec2 pos = vec2(
+        gl_VertexID == 1 ? 3.0 : -1.0,
+        gl_VertexID == 2 ? 3.0 : -1.0
+    );
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+`
+
+const FULLSCREEN_WGSL_VERT = `
+@vertex
+fn vsMain(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+    var pos = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0)
+    );
+    return vec4<f32>(pos[idx], 0.0, 1.0);
+}
+`
+
+function runWebGL2UnfilteredPass(backend, fragmentSource, inputEntries, dstTextureId, label) {
+    const gl = backend.gl
+    const dstTex = backend.textures.get(dstTextureId)
+    if (!dstTex) throw new Error(`${label}: destination texture "${dstTextureId}" not found`)
+
+    const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM)
+    const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING)
+    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING)
+    const prevViewport = gl.getParameter(gl.VIEWPORT)
+    const prevActiveTex = gl.getParameter(gl.ACTIVE_TEXTURE)
+    const prevBlend = gl.isEnabled(gl.BLEND)
+    const prevScissor = gl.isEnabled(gl.SCISSOR_TEST)
+    const prevDepth = gl.isEnabled(gl.DEPTH_TEST)
+    const prevCull = gl.isEnabled(gl.CULL_FACE)
+    const prevBoundTextures = inputEntries.map((_, idx) => {
+        gl.activeTexture(gl.TEXTURE0 + idx)
+        return gl.getParameter(gl.TEXTURE_BINDING_2D)
+    })
+
+    let vs = null
+    let fs = null
+    let program = null
+    let vao = null
+    let fbo = null
+    try {
+        vs = gl.createShader(gl.VERTEX_SHADER)
+        gl.shaderSource(vs, FULLSCREEN_GLSL_VERT)
+        gl.compileShader(vs)
+        if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
+            throw new Error(`${label} vertex shader compile failed: ${gl.getShaderInfoLog(vs)}`)
+        }
+
+        fs = gl.createShader(gl.FRAGMENT_SHADER)
+        gl.shaderSource(fs, fragmentSource)
+        gl.compileShader(fs)
+        if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
+            throw new Error(`${label} fragment shader compile failed: ${gl.getShaderInfoLog(fs)}`)
+        }
+
+        program = gl.createProgram()
+        gl.attachShader(program, vs)
+        gl.attachShader(program, fs)
+        gl.linkProgram(program)
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            throw new Error(`${label} program link failed: ${gl.getProgramInfoLog(program)}`)
+        }
+
+        vao = gl.createVertexArray()
+        fbo = gl.createFramebuffer()
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dstTex.handle, 0)
+        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
+        if (status !== gl.FRAMEBUFFER_COMPLETE) {
+            throw new Error(`${label}: destination framebuffer incomplete (0x${status.toString(16)})`)
+        }
+
+        gl.useProgram(program)
+        gl.bindVertexArray(vao)
+        gl.disable(gl.BLEND)
+        gl.disable(gl.SCISSOR_TEST)
+        gl.disable(gl.DEPTH_TEST)
+        gl.disable(gl.CULL_FACE)
+        gl.viewport(0, 0, dstTex.width, dstTex.height)
+
+        for (let idx = 0; idx < inputEntries.length; idx++) {
+            const { uniformName, tex } = inputEntries[idx]
+            gl.activeTexture(gl.TEXTURE0 + idx)
+            gl.bindTexture(gl.TEXTURE_2D, tex.handle)
+            const loc = gl.getUniformLocation(program, uniformName)
+            if (loc !== null) {
+                gl.uniform1i(loc, idx)
+            }
+        }
+
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        const err = gl.getError()
+        if (err !== gl.NO_ERROR) {
+            throw new Error(`${label}: GL error 0x${err.toString(16)}`)
+        }
+    } finally {
+        for (let idx = 0; idx < prevBoundTextures.length; idx++) {
+            gl.activeTexture(gl.TEXTURE0 + idx)
+            gl.bindTexture(gl.TEXTURE_2D, prevBoundTextures[idx])
+        }
+        gl.activeTexture(prevActiveTex)
+        if (prevBlend) gl.enable(gl.BLEND); else gl.disable(gl.BLEND)
+        if (prevScissor) gl.enable(gl.SCISSOR_TEST); else gl.disable(gl.SCISSOR_TEST)
+        if (prevDepth) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST)
+        if (prevCull) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE)
+        if (prevViewport) gl.viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3])
+        gl.bindVertexArray(prevVao)
+        gl.useProgram(prevProgram)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo)
+        if (fbo) gl.deleteFramebuffer(fbo)
+        if (vao) gl.deleteVertexArray(vao)
+        if (program) gl.deleteProgram(program)
+        if (vs) gl.deleteShader(vs)
+        if (fs) gl.deleteShader(fs)
+    }
+}
+
+async function runWebGPUUnfilteredPass(backend, wgslSource, inputEntries, dstTextureId, label) {
+    if (backend._pendingFrameWork?.size > 0 && typeof backend.waitForPendingFrameWork === 'function') {
+        await backend.waitForPendingFrameWork()
+    }
+    const device = backend.device
+    const dstTex = backend.textures.get(dstTextureId)
+    if (!dstTex) throw new Error(`${label}: destination texture "${dstTextureId}" not found`)
+
+    const hasScopes = typeof device.pushErrorScope === 'function' && typeof device.popErrorScope === 'function'
+    if (hasScopes) device.pushErrorScope('validation')
+
+    let scopePopped = false
+    try {
+        const shaderModule = device.createShaderModule({ label, code: wgslSource })
+        const bindGroupLayout = device.createBindGroupLayout({
+            entries: inputEntries.map((_, binding) => ({
+                binding,
+                visibility: GPUShaderStage.FRAGMENT,
+                texture: { sampleType: 'unfilterable-float', viewDimension: '2d' },
+            })),
+        })
+        const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] })
+        const pipeline = device.createRenderPipeline({
+            label,
+            layout: pipelineLayout,
+            vertex: { module: shaderModule, entryPoint: 'vsMain' },
+            fragment: {
+                module: shaderModule,
+                entryPoint: 'fsMain',
+                targets: [{ format: 'rgba32float' }],
+            },
+            primitive: { topology: 'triangle-list' },
+        })
+        const bindGroup = device.createBindGroup({
+            layout: bindGroupLayout,
+            entries: inputEntries.map(({ tex }, binding) => ({
+                binding,
+                resource: tex.renderView || tex.view,
+            })),
+        })
+        const encoder = device.createCommandEncoder({ label })
+        const pass = encoder.beginRenderPass({
+            colorAttachments: [{
+                view: dstTex.renderView || dstTex.view,
+                loadOp: 'clear',
+                storeOp: 'store',
+                clearValue: { r: 0, g: 0, b: 0, a: 0 },
+            }],
+        })
+        pass.setPipeline(pipeline)
+        pass.setBindGroup(0, bindGroup)
+        pass.draw(3)
+        pass.end()
+        backend.queue.submit([encoder.finish()])
+        await backend.queue.onSubmittedWorkDone()
+
+        if (hasScopes) {
+            scopePopped = true
+            const validationError = await device.popErrorScope()
+            if (validationError) {
+                throw new Error(`${label}: WebGPU validation error: ${validationError.message}`)
+            }
+        }
+    } catch (error) {
+        if (hasScopes && !scopePopped) {
+            try {
+                await device.popErrorScope()
+            } catch {
+                // Preserve original error.
+            }
+        }
+        throw error
+    }
+}
+
+/**
+ * Execute an unfiltered GPU pass converting a legacy premultiplied sRGB RGBA8
+ * texture into a separate straight-linear RGBA32F texture without altering the
+ * source RGBA8 texture.
+ */
+export async function runLegacyRgba8ToLinearGpuPass(backend, srcTextureId, dstTextureId) {
+    const srcTex = backend?.textures?.get?.(srcTextureId)
+    const dstTex = backend?.textures?.get?.(dstTextureId)
+    if (!srcTex || !dstTex) {
+        throw new Error(`runLegacyRgba8ToLinearGpuPass: missing texture (src=${srcTextureId}, dst=${dstTextureId})`)
+    }
+    if (normalizeRgbaTextureFormat(srcTex.format || srcTex.gpuFormat) !== 'rgba8') {
+        throw new TypeError(`runLegacyRgba8ToLinearGpuPass: source "${srcTextureId}" must be rgba8`)
+    }
+    if (normalizeRgbaTextureFormat(dstTex.format || dstTex.gpuFormat) !== 'rgba32f') {
+        throw new TypeError(`runLegacyRgba8ToLinearGpuPass: destination "${dstTextureId}" must be rgba32f`)
+    }
+    if (srcTex.width !== dstTex.width || srcTex.height !== dstTex.height) {
+        throw new RangeError('runLegacyRgba8ToLinearGpuPass: source and destination dimensions must match')
+    }
+
+    if (isWebGL2Backend(backend)) {
+        const fs = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uSrc;
+out vec4 fragColor;
+${GLSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR}
+void main() {
+    ivec2 coord = ivec2(gl_FragCoord.xy);
+    vec4 s = texelFetch(uSrc, coord, 0);
+    fragColor = nmDecodeLegacyPremulRgba8ToLinear(s);
+}
+`
+        runWebGL2UnfilteredPass(backend, fs, [{ uniformName: 'uSrc', tex: srcTex }], dstTextureId, 'legacyRgba8ToLinear')
+        return
+    }
+
+    if (isWebGPUBackend(backend)) {
+        const wgsl = `
+@group(0) @binding(0) var srcTex: texture_2d<f32>;
+${FULLSCREEN_WGSL_VERT}
+${WGSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR}
+@fragment
+fn fsMain(@builtin(position) fragCoord: vec4<f32>) -> @location(0) vec4<f32> {
+    let coord = vec2<i32>(fragCoord.xy);
+    let s = textureLoad(srcTex, coord, 0);
+    return nmDecodeLegacyPremulRgba8ToLinear(s);
+}
+`
+        await runWebGPUUnfilteredPass(backend, wgsl, [{ tex: srcTex }], dstTextureId, 'legacyRgba8ToLinear')
+        return
+    }
+
+    throw new TypeError('runLegacyRgba8ToLinearGpuPass requires a WebGL2 or WebGPU backend')
+}
+
+/**
+ * Execute an unfiltered RGBA32F -> RGBA32F shader copy pass (texelFetch / textureLoad)
+ * to verify exact GPU round-trip of identity limbs without filtering or blending.
+ */
+export async function runUnfilteredRgba32fCopyGpuPass(backend, srcTextureId, dstTextureId) {
+    const srcTex = backend?.textures?.get?.(srcTextureId)
+    const dstTex = backend?.textures?.get?.(dstTextureId)
+    if (!srcTex || !dstTex) {
+        throw new Error(`runUnfilteredRgba32fCopyGpuPass: missing texture (src=${srcTextureId}, dst=${dstTextureId})`)
+    }
+    if (normalizeRgbaTextureFormat(srcTex.format || srcTex.gpuFormat) !== 'rgba32f' ||
+        normalizeRgbaTextureFormat(dstTex.format || dstTex.gpuFormat) !== 'rgba32f') {
+        throw new TypeError('runUnfilteredRgba32fCopyGpuPass requires rgba32f source and destination textures')
+    }
+    if (srcTex.width !== dstTex.width || srcTex.height !== dstTex.height) {
+        throw new RangeError('runUnfilteredRgba32fCopyGpuPass: source and destination dimensions must match')
+    }
+
+    if (isWebGL2Backend(backend)) {
+        const fs = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uSrc;
+out vec4 fragColor;
+void main() {
+    ivec2 coord = ivec2(gl_FragCoord.xy);
+    fragColor = texelFetch(uSrc, coord, 0);
+}
+`
+        runWebGL2UnfilteredPass(backend, fs, [{ uniformName: 'uSrc', tex: srcTex }], dstTextureId, 'unfilteredRgba32fCopy')
+        return
+    }
+
+    if (isWebGPUBackend(backend)) {
+        const wgsl = `
+@group(0) @binding(0) var srcTex: texture_2d<f32>;
+${FULLSCREEN_WGSL_VERT}
+@fragment
+fn fsMain(@builtin(position) fragCoord: vec4<f32>) -> @location(0) vec4<f32> {
+    let coord = vec2<i32>(fragCoord.xy);
+    return textureLoad(srcTex, coord, 0);
+}
+`
+        await runWebGPUUnfilteredPass(backend, wgsl, [{ tex: srcTex }], dstTextureId, 'unfilteredRgba32fCopy')
+        return
+    }
+
+    throw new TypeError('runUnfilteredRgba32fCopyGpuPass requires a WebGL2 or WebGPU backend')
+}
+
+/**
+ * Execute an unfiltered GPU pass comparing two RGBA32F identity-limb textures
+ * lexicographically per texel without float recombination.
+ */
+export async function runPointIdCompareGpuPass(backend, idTexA, idTexB, dstTextureId) {
+    const texA = backend?.textures?.get?.(idTexA)
+    const texB = backend?.textures?.get?.(idTexB)
+    const dstTex = backend?.textures?.get?.(dstTextureId)
+    if (!texA || !texB || !dstTex) {
+        throw new Error(`runPointIdCompareGpuPass: missing texture (a=${idTexA}, b=${idTexB}, dst=${dstTextureId})`)
+    }
+    for (const [label, tex] of [['a', texA], ['b', texB], ['dst', dstTex]]) {
+        if (normalizeRgbaTextureFormat(tex.format || tex.gpuFormat) !== 'rgba32f') {
+            throw new TypeError(`runPointIdCompareGpuPass: ${label} must be rgba32f`)
+        }
+    }
+    if (texA.width !== texB.width || texA.height !== texB.height ||
+        texA.width !== dstTex.width || texA.height !== dstTex.height) {
+        throw new RangeError('runPointIdCompareGpuPass: all texture dimensions must match')
+    }
+
+    if (isWebGL2Backend(backend)) {
+        const fs = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uTexA;
+uniform sampler2D uTexB;
+out vec4 fragColor;
+${GLSL_COMPARE_POINT_ID_LIMBS}
+void main() {
+    ivec2 coord = ivec2(gl_FragCoord.xy);
+    vec4 a = texelFetch(uTexA, coord, 0);
+    vec4 b = texelFetch(uTexB, coord, 0);
+    fragColor = vec4(nmComparePointIdLimbs(a, b), 0.0, 0.0, 1.0);
+}
+`
+        runWebGL2UnfilteredPass(
+            backend,
+            fs,
+            [{ uniformName: 'uTexA', tex: texA }, { uniformName: 'uTexB', tex: texB }],
+            dstTextureId,
+            'pointIdCompare'
+        )
+        return
+    }
+
+    if (isWebGPUBackend(backend)) {
+        const wgsl = `
+@group(0) @binding(0) var texA: texture_2d<f32>;
+@group(0) @binding(1) var texB: texture_2d<f32>;
+${FULLSCREEN_WGSL_VERT}
+${WGSL_COMPARE_POINT_ID_LIMBS}
+@fragment
+fn fsMain(@builtin(position) fragCoord: vec4<f32>) -> @location(0) vec4<f32> {
+    let coord = vec2<i32>(fragCoord.xy);
+    let a = textureLoad(texA, coord, 0);
+    let b = textureLoad(texB, coord, 0);
+    return vec4<f32>(nmComparePointIdLimbs(a, b), 0.0, 0.0, 1.0);
+}
+`
+        await runWebGPUUnfilteredPass(
+            backend,
+            wgsl,
+            [{ tex: texA }, { tex: texB }],
+            dstTextureId,
+            'pointIdCompare'
+        )
+        return
+    }
+
+    throw new TypeError('runPointIdCompareGpuPass requires a WebGL2 or WebGPU backend')
+}
+
+function computeConservativeBounds(xyzData, capacity) {
+    let minX = Infinity
+    let minY = Infinity
+    let minZ = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    let maxZ = -Infinity
+    let activeCount = 0
+
+    for (let slot = 0; slot < capacity; slot++) {
+        const base = slot * 4
+        const w = xyzData[base + 3]
+        if (!(w >= 0.5)) continue
+        activeCount++
+        const x = xyzData[base]
+        const y = xyzData[base + 1]
+        const z = xyzData[base + 2]
+        if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+            if (x < minX) minX = x
+            if (y < minY) minY = y
+            if (z < minZ) minZ = z
+            if (x > maxX) maxX = x
+            if (y > maxY) maxY = y
+            if (z > maxZ) maxZ = z
+        }
+    }
+
+    const valid = Number.isFinite(minX) && Number.isFinite(minY) && Number.isFinite(minZ) &&
+        Number.isFinite(maxX) && Number.isFinite(maxY) && Number.isFinite(maxZ)
+
+    return {
+        activeCount,
+        bounds: valid
+            ? { min: [minX, minY, minZ], max: [maxX, maxY, maxZ], valid: true }
+            : { min: [0, 0, 0], max: [0, 0, 0], valid: false },
+    }
+}
+
+function createZeroBuffer(format, slotCount) {
+    return format === 'rgba8' ? new Uint8Array(slotCount * 4) : new Float32Array(slotCount * 4)
+}
+
+function fillSlotDefault(buffer, slot, defaultValue) {
+    const base = slot * 4
+    buffer[base] = defaultValue[0]
+    buffer[base + 1] = defaultValue[1]
+    buffer[base + 2] = defaultValue[2]
+    buffer[base + 3] = defaultValue[3]
+}
+
+function fillAllDefaults(buffer, slotCount, defaultValue) {
+    if (defaultValue[0] === 0 && defaultValue[1] === 0 && defaultValue[2] === 0 && defaultValue[3] === 0) {
+        return buffer
+    }
+    for (let slot = 0; slot < slotCount; slot++) {
+        fillSlotDefault(buffer, slot, defaultValue)
+    }
+    return buffer
+}
+
+function normalizeCustomAttributes(customAttributes, kind) {
+    if (customAttributes === undefined || customAttributes === null) return []
+    const entries = Array.isArray(customAttributes)
+        ? customAttributes
+        : Object.entries(customAttributes).map(([name, spec]) => (
+            typeof spec === 'string' ? { name, format: spec } : { name, ...spec }
+        ))
+    const seen = new Set()
+    const normalized = []
+    for (const raw of entries) {
+        if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string' || raw.name.trim().length === 0) {
+            throw new TypeError('Custom point attribute requires a non-empty name')
+        }
+        const name = raw.name.trim()
+        if (BUILTIN_ATTRIBUTE_NAMES.has(name)) {
+            throw new TypeError(`Custom attribute name "${name}" collides with a built-in point attribute`)
+        }
+        if (seen.has(name)) {
+            throw new TypeError(`Duplicate custom point attribute name "${name}"`)
+        }
+        const format = assertRgbaPointFormat(raw.format, `custom attribute "${name}"`)
+        const defaultValue = normalizeDefaultTuple(raw.defaultValue, format, `custom attribute "${name}"`)
+        seen.add(name)
+        normalized.push({ name, format, defaultValue, role: 'custom' })
+    }
+    if (kind === 'points') {
+        for (const attr of normalized) {
+            if (GAUSSIAN_ATTRIBUTE_NAMES.includes(attr.name)) {
+                throw new PointResourceError(
+                    `Ordinary point resource cannot declare Gaussian attribute "${attr.name}"`,
+                    'POINT_RESOURCE_NOT_GAUSSIAN'
+                )
+            }
+        }
+    }
+    return normalized
+}
+
+function isPointsEmitOp(op) {
+    return typeof op === 'string' && (op === 'pointsEmit' || op.endsWith('.pointsEmit') || op.endsWith('/pointsEmit'))
+}
+
+function resolveLegacyEmitterBinding(pipeline, emitterStep) {
+    const stepStateKeys = pipeline?.graph?.stepStateKeys
+    if (!stepStateKeys || typeof stepStateKeys !== 'object') {
+        throw new PointResourceError('Pipeline has no compiled stepStateKeys to attach a point resource', 'POINT_EMITTER_NOT_FOUND')
+    }
+
+    let resolvedStep = null
+    let ownerRecord = null
+
+    if (emitterStep !== undefined && emitterStep !== null) {
+        const key = String(emitterStep)
+        const rec = Object.hasOwn(stepStateKeys, key) ? stepStateKeys[key] : null
+        if (!rec || !isPointsEmitOp(rec.op)) {
+            throw new PointResourceError(`Step ${key} is not a pointsEmit owner`, 'POINT_EMITTER_NOT_FOUND')
+        }
+        resolvedStep = Number(key)
+        ownerRecord = rec
+    } else {
+        for (const [key, rec] of Object.entries(stepStateKeys)) {
+            if (rec && isPointsEmitOp(rec.op) && rec.state?.global_xyz) {
+                resolvedStep = Number(key)
+                ownerRecord = rec
+                break
+            }
+        }
+    }
+
+    if (resolvedStep === null || !ownerRecord) {
+        throw new PointResourceError('No pointsEmit owner found in compiled pipeline graph', 'POINT_EMITTER_NOT_FOUND')
+    }
+
+    const xyzVirtual = ownerRecord.state?.global_xyz
+    const velVirtual = ownerRecord.state?.global_vel
+    const rgbaVirtual = ownerRecord.state?.global_rgba
+    if (!xyzVirtual || !velVirtual || !rgbaVirtual) {
+        throw new PointResourceError('pointsEmit owner is missing global_xyz, global_vel, or global_rgba state keys', 'POINT_EMITTER_INCOMPLETE')
+    }
+
+    const xyzSurfaceName = pipeline.parseGlobalName(xyzVirtual)
+    const velSurfaceName = pipeline.parseGlobalName(velVirtual)
+    const rgbaSurfaceName = pipeline.parseGlobalName(rgbaVirtual)
+    const xyzSurface = pipeline.surfaces.get(xyzSurfaceName)
+    const velSurface = pipeline.surfaces.get(velSurfaceName)
+    const rgbaSurface = pipeline.surfaces.get(rgbaSurfaceName)
+    if (!xyzSurface || !velSurface || !rgbaSurface) {
+        throw new PointResourceError('pointsEmit surface textures are not allocated on pipeline', 'POINT_EMITTER_UNALLOCATED')
+    }
+
+    const consumers = []
+    for (const [stepKey, rec] of Object.entries(stepStateKeys)) {
+        if (!rec?.shared) continue
+        const sharedEntries = Object.values(rec.shared).filter(
+            entry => entry && entry.group === 'particles' && entry.ownerStep === resolvedStep
+        )
+        if (sharedEntries.length > 0) {
+            consumers.push({
+                step: Number(stepKey),
+                op: rec.op,
+                resources: sharedEntries.map(entry => ({ resource: entry.resource, key: entry.key, role: entry.role })),
+            })
+        }
+    }
+
+    return {
+        ownerStep: resolvedStep,
+        xyzSurfaceName,
+        velSurfaceName,
+        rgbaSurfaceName,
+        consumers,
+    }
+}
+
+let nextPointResourceInstanceId = 0
+
+export class PointResource {
+    constructor(config) {
+        this._id = config.id
+        this._budgetOwnerKey = `point_resource:${config.id}`
+        this._backend = config.backend
+        this._pipeline = config.pipeline || null
+        this._legacyBinding = config.legacyBinding || null
+        this._budget = config.budget || new GpuMemoryBudget()
+        this._idAllocator = config.idAllocator
+        this._objectId = config.objectId
+        this._kind = config.kind
+        this._space = config.space
+        this._localTransform = normalizeMat4(config.localTransform)
+        this._width = config.width
+        this._height = config.height
+        this._capacity = config.capacity
+        this._activeCount = 0
+        this._bounds = { min: [0, 0, 0], max: [0, 0, 0], valid: false }
+        this._revision = 0
+        this._generation = 0
+        this._disposed = false
+        this._attributes = new Map()
+        this._ownedAllocationIds = new Set()
+
+        for (const desc of config.initialAttributes) {
+            this._attributes.set(desc.name, { ...desc })
+            if (desc.owned && desc.budgetId) {
+                this._ownedAllocationIds.add(desc.budgetId)
+            }
+        }
+    }
+
+    static attachToLegacyEmitter(options = {}) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const pipeline = opts.pipeline
+        if (!pipeline || !pipeline.backend) {
+            throw new TypeError('PointResource.attachToLegacyEmitter requires a live pipeline with a backend')
+        }
+        const kind = opts.kind === undefined ? 'points' : opts.kind
+        if (!VALID_KINDS.has(kind)) {
+            throw new TypeError(`Invalid point resource kind: ${String(kind)}`)
+        }
+        if (kind !== 'points') {
+            throw new PointResourceError(
+                'Legacy pointsEmit attachment creates an ordinary point resource; convert explicitly to Gaussians after attachment',
+                'POINT_RESOURCE_NOT_GAUSSIAN'
+            )
+        }
+
+        const binding = resolveLegacyEmitterBinding(pipeline, opts.emitterStep)
+        const backend = pipeline.backend
+        const xyzSurface = pipeline.surfaces.get(binding.xyzSurfaceName)
+        const xyzTex = backend.textures.get(xyzSurface.read)
+        if (!xyzTex) {
+            throw new PointResourceError('Legacy global_xyz read texture is missing from backend', 'POINT_EMITTER_UNALLOCATED')
+        }
+
+        const width = xyzTex.width
+        const height = xyzTex.height
+        const storageSlots = width * height
+        const capacity = opts.capacity === undefined ? storageSlots : opts.capacity
+        if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > storageSlots) {
+            throw new RangeError(`capacity must be an integer in [0, ${storageSlots}], got ${capacity}`)
+        }
+
+        const customDefs = normalizeCustomAttributes(opts.customAttributes, kind)
+        const budget = opts.budget || new GpuMemoryBudget()
+        const idAllocator = opts.idAllocator || new PointIdAllocator({
+            initialObjectId: opts.objectId ?? 0,
+            initialBirthId: opts.initialBirthId ?? 0,
+        })
+
+        // Preflight objectId BEFORE touching any GPU resources.
+        const useExplicitObjectId = opts.objectId !== undefined && opts.objectId !== null
+        if (useExplicitObjectId) {
+            assertValidObjectId(opts.objectId)
+        } else {
+            idAllocator.preflightObjectIds(1)
+        }
+
+        const id = typeof opts.id === 'string' && opts.id.length > 0
+            ? opts.id
+            : `pr_${++nextPointResourceInstanceId}_step_${binding.ownerStep}`
+        const ownerKey = `point_resource:${id}`
+
+        const ownedSpecs = [
+            { name: 'ids', format: 'rgba32f', role: 'identity-limbs', defaultValue: [0, 0, 0, 0] },
+            ...customDefs,
+        ]
+        if (opts.includeLinearColor === true) {
+            ownedSpecs.push({ name: 'linearColor', format: 'rgba32f', role: 'straight-linear-color', defaultValue: [0, 0, 0, 0] })
+        }
+
+        const plannedBudgetRecords = ownedSpecs.map((spec) => {
+            const texId = `point_resource_${id}_${spec.name}_g0`
+            const bytes = computeTextureBytes({ width, height, format: spec.format })
+            return {
+                spec,
+                texId,
+                record: {
+                    id: texId,
+                    category: 'object',
+                    bytes,
+                    owner: ownerKey,
+                    label: `${id}.${spec.name}`,
+                },
+            }
+        })
+
+        const createdTexIds = []
+        budget.transaction(
+            plannedBudgetRecords.map(item => item.record),
+            {
+                context: `attach-point-resource:${id}`,
+                allocate: () => {
+                    for (const item of plannedBudgetRecords) {
+                        backend.createTexture(item.texId, {
+                            width,
+                            height,
+                            format: item.spec.format,
+                            usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                        })
+                        createdTexIds.push(item.texId)
+                    }
+                },
+                rollback: () => {
+                    for (const texId of createdTexIds) {
+                        try {
+                            backend.destroyTexture(texId)
+                        } catch {
+                            // Preserve original error.
+                        }
+                    }
+                },
+            }
+        )
+
+        for (const item of plannedBudgetRecords) {
+            const texRecord = backend.textures.get(item.texId)
+            budget.updateHandle(item.texId, texRecord?.handle ?? null)
+        }
+
+        const objectId = useExplicitObjectId
+            ? idAllocator.registerObjectId(opts.objectId, opts.initialBirthId ?? 0)
+            : idAllocator.allocateObjectId(opts.initialBirthId ?? 0)
+
+        const initialAttributes = [
+            { name: 'xyz', format: 'rgba32f', owned: false, role: 'position-liveness', surfaceName: binding.xyzSurfaceName, defaultValue: [0, 0, 0, 0] },
+            { name: 'vel', format: 'rgba32f', owned: false, role: 'velocity', surfaceName: binding.velSurfaceName, defaultValue: [0, 0, 0, 0] },
+            { name: 'legacyRgba', format: 'rgba8', owned: false, role: 'legacy-premul-srgb', surfaceName: binding.rgbaSurfaceName, defaultValue: [0, 0, 0, 0] },
+            ...plannedBudgetRecords.map(item => ({
+                name: item.spec.name,
+                format: item.spec.format,
+                owned: true,
+                role: item.spec.role,
+                textureId: item.texId,
+                budgetId: item.texId,
+                defaultValue: item.spec.defaultValue,
+            })),
+        ]
+
+        const resource = new PointResource({
+            id,
+            backend,
+            pipeline,
+            legacyBinding: binding,
+            budget,
+            idAllocator,
+            objectId,
+            kind,
+            space: opts.space || 'agent',
+            localTransform: opts.localTransform,
+            width,
+            height,
+            capacity,
+            initialAttributes,
+        })
+
+        pipeline._registerPointResource?.(resource)
+        return resource
+    }
+
+    static createStandalone(options = {}) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const backend = opts.backend
+        if (!backend || typeof backend.createTexture !== 'function') {
+            throw new TypeError('PointResource.createStandalone requires a GPU backend')
+        }
+        const width = opts.width
+        const height = opts.height
+        if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+            throw new RangeError(`PointResource dimensions must be positive integers, got ${width}x${height}`)
+        }
+        const storageSlots = width * height
+        const capacity = opts.capacity === undefined ? storageSlots : opts.capacity
+        if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > storageSlots) {
+            throw new RangeError(`capacity must be an integer in [0, ${storageSlots}], got ${capacity}`)
+        }
+        const kind = opts.kind === undefined ? 'points' : opts.kind
+        if (!VALID_KINDS.has(kind)) {
+            throw new TypeError(`Invalid point resource kind: ${String(kind)}`)
+        }
+
+        const customDefs = normalizeCustomAttributes(opts.customAttributes, kind)
+        const budget = opts.budget || new GpuMemoryBudget()
+        const idAllocator = opts.idAllocator || new PointIdAllocator({
+            initialObjectId: opts.objectId ?? 0,
+            initialBirthId: opts.initialBirthId ?? 0,
+        })
+
+        const useExplicitObjectId = opts.objectId !== undefined && opts.objectId !== null
+        if (useExplicitObjectId) {
+            assertValidObjectId(opts.objectId)
+        } else {
+            idAllocator.preflightObjectIds(1)
+        }
+
+        const id = typeof opts.id === 'string' && opts.id.length > 0
+            ? opts.id
+            : `pr_${++nextPointResourceInstanceId}_standalone`
+        const ownerKey = `point_resource:${id}`
+
+        const ownedSpecs = [
+            { name: 'xyz', format: 'rgba32f', role: 'position-liveness', defaultValue: [0, 0, 0, 0] },
+            { name: 'vel', format: 'rgba32f', role: 'velocity', defaultValue: [0, 0, 0, 0] },
+            { name: 'legacyRgba', format: 'rgba8', role: 'legacy-premul-srgb', defaultValue: [0, 0, 0, 0] },
+            { name: 'ids', format: 'rgba32f', role: 'identity-limbs', defaultValue: [0, 0, 0, 0] },
+        ]
+        if (opts.includeLinearColor === true || kind === 'gaussians') {
+            ownedSpecs.push({ name: 'linearColor', format: 'rgba32f', role: 'straight-linear-color', defaultValue: [0, 0, 0, 0] })
+        }
+        if (kind === 'gaussians') {
+            ownedSpecs.push({ name: 'scale', format: 'rgba32f', role: 'gaussian-scale', defaultValue: [1, 1, 1, 0] })
+            ownedSpecs.push({ name: 'rotation', format: 'rgba32f', role: 'gaussian-rotation', defaultValue: [0, 0, 0, 1] })
+        }
+        ownedSpecs.push(...customDefs)
+
+        const plannedBudgetRecords = ownedSpecs.map((spec) => {
+            const texId = `point_resource_${id}_${spec.name}_g0`
+            const bytes = computeTextureBytes({ width, height, format: spec.format })
+            return {
+                spec,
+                texId,
+                record: {
+                    id: texId,
+                    category: 'object',
+                    bytes,
+                    owner: ownerKey,
+                    label: `${id}.${spec.name}`,
+                },
+            }
+        })
+
+        const createdTexIds = []
+        budget.transaction(
+            plannedBudgetRecords.map(item => item.record),
+            {
+                context: `create-point-resource:${id}`,
+                allocate: () => {
+                    for (const item of plannedBudgetRecords) {
+                        backend.createTexture(item.texId, {
+                            width,
+                            height,
+                            format: item.spec.format,
+                            usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                        })
+                        createdTexIds.push(item.texId)
+                    }
+                },
+                rollback: () => {
+                    for (const texId of createdTexIds) {
+                        try {
+                            backend.destroyTexture(texId)
+                        } catch {
+                            // Preserve original error.
+                        }
+                    }
+                },
+            }
+        )
+
+        for (const item of plannedBudgetRecords) {
+            const texRecord = backend.textures.get(item.texId)
+            budget.updateHandle(item.texId, texRecord?.handle ?? null)
+        }
+
+        const objectId = useExplicitObjectId
+            ? idAllocator.registerObjectId(opts.objectId, opts.initialBirthId ?? 0)
+            : idAllocator.allocateObjectId(opts.initialBirthId ?? 0)
+
+        return new PointResource({
+            id,
+            backend,
+            pipeline: null,
+            legacyBinding: null,
+            budget,
+            idAllocator,
+            objectId,
+            kind,
+            space: opts.space || 'local',
+            localTransform: opts.localTransform,
+            width,
+            height,
+            capacity,
+            initialAttributes: plannedBudgetRecords.map(item => ({
+                name: item.spec.name,
+                format: item.spec.format,
+                owned: true,
+                role: item.spec.role,
+                textureId: item.texId,
+                budgetId: item.texId,
+                defaultValue: item.spec.defaultValue,
+            })),
+        })
+    }
+
+    _assertAlive() {
+        if (this._disposed) {
+            throw new PointResourceError(`PointResource "${this._id}" has been disposed`, 'POINT_RESOURCE_DISPOSED')
+        }
+    }
+
+    get id() { return this._id }
+    get objectId() { return this._objectId }
+    get kind() { return this._kind }
+    get space() { return this._space }
+    get localTransform() { return new Float32Array(this._localTransform) }
+    get bounds() {
+        return {
+            min: [...this._bounds.min],
+            max: [...this._bounds.max],
+            valid: this._bounds.valid,
+        }
+    }
+    get revision() { return this._revision }
+    get capacity() { return this._capacity }
+    get activeCount() { return this._activeCount }
+    get width() { return this._width }
+    get height() { return this._height }
+    get disposed() { return this._disposed }
+    get budget() { return this._budget }
+    get idAllocator() { return this._idAllocator }
+    get ownerStep() { return this._legacyBinding?.ownerStep ?? null }
+    get consumers() { return this._legacyBinding ? this._legacyBinding.consumers.map(c => ({ ...c })) : [] }
+
+    get attributes() {
+        const out = Object.create(null)
+        for (const [name, desc] of this._attributes.entries()) {
+            out[name] = {
+                name: desc.name,
+                format: desc.format,
+                owned: desc.owned,
+                role: desc.role,
+                textureId: this.getAttributeTextureId(name),
+                defaultValue: [...desc.defaultValue],
+            }
+        }
+        return out
+    }
+
+    /**
+     * Metadata header independent of backing texture dimensions.
+     */
+    getHeader() {
+        return {
+            id: this._id,
+            objectId: this._objectId,
+            kind: this._kind,
+            space: this._space,
+            localTransform: Array.from(this._localTransform),
+            bounds: this.bounds,
+            revision: this._revision,
+            capacity: this._capacity,
+            activeCount: this._activeCount,
+            attributes: this.attributes,
+        }
+    }
+
+    getAttributeTextureId(name) {
+        const desc = this._attributes.get(name)
+        if (!desc) return null
+        if (!desc.owned && desc.surfaceName && this._pipeline) {
+            const surface = this._pipeline.surfaces.get(desc.surfaceName)
+            return surface ? surface.read : null
+        }
+        return desc.textureId || null
+    }
+
+    getOwnedTextureIds() {
+        const ids = []
+        for (const desc of this._attributes.values()) {
+            if (desc.owned && desc.textureId) ids.push(desc.textureId)
+        }
+        return ids
+    }
+
+    getOwnedGpuHandles() {
+        const map = new Map()
+        for (const desc of this._attributes.values()) {
+            if (desc.owned && desc.textureId) {
+                const tex = this._backend?.textures?.get?.(desc.textureId)
+                map.set(desc.textureId, tex?.handle ?? null)
+            }
+        }
+        return map
+    }
+
+    setTransform(localTransform, space = this._space) {
+        this._assertAlive()
+        this._localTransform = normalizeMat4(localTransform)
+        if (typeof space === 'string' && space.length > 0) {
+            this._space = space
+        }
+        this._revision += 1
+        return this._revision
+    }
+
+    /**
+     * Inspect live legacy global_xyz without altering legacy surfaces, compute
+     * conservative bounds & activeCount, and optionally initialize RGBA32F IDs
+     * for all active legacy slots.
+     */
+    async syncFromLegacyGpu(options = {}) {
+        this._assertAlive()
+        const opts = options && typeof options === 'object' ? options : {}
+        const assignIds = opts.assignIds !== false
+        const xyzTexId = this.getAttributeTextureId('xyz')
+        const { data: xyzData } = await readRawRgbaTexture(this._backend, xyzTexId)
+        const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
+
+        if (assignIds) {
+            this._idAllocator.preflightBirthIds(this._objectId, activeCount)
+            const idsData = new Float32Array(this._width * this._height * 4)
+            const births = this._idAllocator.allocateBirthIds(this._objectId, activeCount)
+            let bIdx = 0
+            for (let slot = 0; slot < this._capacity; slot++) {
+                if (xyzData[slot * 4 + 3] >= 0.5) {
+                    encodePointIdLimbs(this._objectId, births[bIdx++], idsData, slot * 4)
+                }
+            }
+            await writeRawRgbaTexture(this._backend, this.getAttributeTextureId('ids'), idsData)
+        }
+
+        this._activeCount = activeCount
+        this._bounds = bounds
+        this._revision += 1
+        return this.getHeader()
+    }
+
+    async readAttribute(name) {
+        this._assertAlive()
+        const texId = this.getAttributeTextureId(name)
+        if (!texId) {
+            throw new PointResourceError(`Unknown point attribute "${name}"`, 'POINT_ATTRIBUTE_NOT_FOUND')
+        }
+        return readRawRgbaTexture(this._backend, texId)
+    }
+
+    async readSnapshot() {
+        this._assertAlive()
+        const buffers = Object.create(null)
+        for (const name of this._attributes.keys()) {
+            const { data } = await this.readAttribute(name)
+            buffers[name] = data
+        }
+        const customNames = [...this._attributes.values()]
+            .filter(desc => desc.role === 'custom')
+            .map(desc => desc.name)
+
+        const slots = new Array(this._capacity)
+        const byIdentity = new Map()
+        for (let slot = 0; slot < this._capacity; slot++) {
+            const base = slot * 4
+            const xyz = [buffers.xyz[base], buffers.xyz[base + 1], buffers.xyz[base + 2], buffers.xyz[base + 3]]
+            const vel = [buffers.vel[base], buffers.vel[base + 1], buffers.vel[base + 2], buffers.vel[base + 3]]
+            const legacyRgba = [
+                buffers.legacyRgba[base],
+                buffers.legacyRgba[base + 1],
+                buffers.legacyRgba[base + 2],
+                buffers.legacyRgba[base + 3],
+            ]
+            const idLimbs = [buffers.ids[base], buffers.ids[base + 1], buffers.ids[base + 2], buffers.ids[base + 3]]
+            const alive = xyz[3] >= 0.5
+            const decoded = alive ? decodePointIdLimbs(idLimbs[0], idLimbs[1], idLimbs[2], idLimbs[3]) : null
+            const custom = Object.create(null)
+            for (const cName of customNames) {
+                const cBuf = buffers[cName]
+                custom[cName] = [cBuf[base], cBuf[base + 1], cBuf[base + 2], cBuf[base + 3]]
+            }
+            const entry = {
+                slot,
+                alive,
+                w: xyz[3],
+                xyz,
+                vel,
+                legacyRgba,
+                idLimbs,
+                objectId: decoded ? decoded.objectId : null,
+                birthId: decoded ? decoded.birthId : null,
+                custom,
+            }
+            if (buffers.linearColor) {
+                entry.linearColor = [
+                    buffers.linearColor[base],
+                    buffers.linearColor[base + 1],
+                    buffers.linearColor[base + 2],
+                    buffers.linearColor[base + 3],
+                ]
+            }
+            if (buffers.scale) {
+                entry.scale = [
+                    buffers.scale[base],
+                    buffers.scale[base + 1],
+                    buffers.scale[base + 2],
+                    buffers.scale[base + 3],
+                ]
+            }
+            if (buffers.rotation) {
+                entry.rotation = [
+                    buffers.rotation[base],
+                    buffers.rotation[base + 1],
+                    buffers.rotation[base + 2],
+                    buffers.rotation[base + 3],
+                ]
+            }
+            slots[slot] = entry
+            if (alive && decoded) {
+                byIdentity.set(pointIdKey(decoded.objectId, decoded.birthId), entry)
+            }
+        }
+
+        return { header: this.getHeader(), buffers, slots, byIdentity }
+    }
+
+    /**
+     * Write explicit slots across built-in and custom attributes with preflight
+     * ID-capacity and schema checks so any refusal leaves prior revision and
+     * GPU bytes untouched.
+     */
+    async writeSlots(entries, options = {}) {
+        this._assertAlive()
+        if (!Array.isArray(entries)) {
+            throw new TypeError('writeSlots requires an array of slot entries')
+        }
+        const opts = options && typeof options === 'object' ? options : {}
+        const clearUnlisted = opts.clearUnlisted === true
+        if (opts.operator) {
+            validatePointOperator(opts.operator, this.attributes, { kind: this._kind })
+        }
+
+        const seenSlots = new Set()
+        let birthsToAllocate = 0
+        for (const entry of entries) {
+            if (!entry || typeof entry !== 'object') {
+                throw new TypeError('writeSlots entry must be an object')
+            }
+            const { slot } = entry
+            if (!Number.isSafeInteger(slot) || slot < 0 || slot >= this._capacity) {
+                throw new RangeError(`Slot ${slot} out of bounds [0, ${this._capacity - 1}]`)
+            }
+            if (seenSlots.has(slot)) {
+                throw new RangeError(`Duplicate slot ${slot} in writeSlots batch`)
+            }
+            seenSlots.add(slot)
+            if (!Array.isArray(entry.xyz) || entry.xyz.length !== 4) {
+                throw new TypeError(`Slot ${slot} requires a 4-element xyz array [x, y, z, w]`)
+            }
+            const alive = entry.xyz[3] >= 0.5
+            if (entry.objectId !== undefined && entry.objectId !== null) {
+                assertValidObjectId(entry.objectId)
+            }
+            if (entry.birthId !== undefined && entry.birthId !== null) {
+                assertValidBirthId(entry.birthId)
+            } else if (alive && entry.allocateBirthId !== false) {
+                birthsToAllocate += 1
+            } else if (alive && clearUnlisted) {
+                throw new RangeError(`Slot ${slot} requires a birthId or allocateBirthId when clearUnlisted is true`)
+            }
+            if ((entry.scale !== undefined || entry.rotation !== undefined) && this._kind !== 'gaussians') {
+                throw new PointResourceError(
+                    'Cannot write Gaussian scale/rotation to an ordinary point resource',
+                    'POINT_RESOURCE_NOT_GAUSSIAN'
+                )
+            }
+            if (entry.custom && typeof entry.custom === 'object') {
+                for (const cName of Object.keys(entry.custom)) {
+                    const desc = this._attributes.get(cName)
+                    if (!desc || desc.role !== 'custom') {
+                        throw new PointResourceError(`Undeclared custom attribute "${cName}"`, 'POINT_ATTRIBUTE_NOT_FOUND')
+                    }
+                }
+            }
+        }
+
+        // Preflight ALL birth IDs BEFORE modifying any counter or GPU texture.
+        this._idAllocator.preflightBirthIds(this._objectId, birthsToAllocate)
+
+        const storageSlots = this._width * this._height
+        const buffers = Object.create(null)
+        for (const [name, desc] of this._attributes.entries()) {
+            if (clearUnlisted) {
+                buffers[name] = fillAllDefaults(createZeroBuffer(desc.format, storageSlots), storageSlots, desc.defaultValue)
+            } else {
+                const { data } = await this.readAttribute(name)
+                buffers[name] = data
+            }
+        }
+
+        const allocatedBirths = this._idAllocator.allocateBirthIds(this._objectId, birthsToAllocate)
+        let birthCursor = 0
+        const writtenIdentities = []
+
+        for (const entry of entries) {
+            const slot = entry.slot
+            const base = slot * 4
+            const alive = entry.xyz[3] >= 0.5
+            buffers.xyz.set(entry.xyz, base)
+            if (entry.vel) buffers.vel.set(entry.vel, base)
+            if (entry.legacyRgba) buffers.legacyRgba.set(entry.legacyRgba, base)
+            if (entry.linearColor && buffers.linearColor) buffers.linearColor.set(entry.linearColor, base)
+            if (entry.scale && buffers.scale) buffers.scale.set(entry.scale, base)
+            if (entry.rotation && buffers.rotation) buffers.rotation.set(entry.rotation, base)
+
+            if (alive) {
+                const objId = entry.objectId !== undefined && entry.objectId !== null ? entry.objectId : this._objectId
+                let bId
+                if (entry.birthId !== undefined && entry.birthId !== null) {
+                    bId = entry.birthId
+                    this._idAllocator.observeBirthId(objId, bId)
+                } else if (entry.allocateBirthId === false) {
+                    const existing = decodePointIdLimbs(
+                        buffers.ids[base],
+                        buffers.ids[base + 1],
+                        buffers.ids[base + 2],
+                        buffers.ids[base + 3]
+                    )
+                    bId = existing.birthId
+                } else {
+                    bId = allocatedBirths[birthCursor++]
+                }
+                encodePointIdLimbs(objId, bId, buffers.ids, base)
+                writtenIdentities.push({ slot, objectId: objId, birthId: bId })
+            } else {
+                buffers.ids.set([0, 0, 0, 0], base)
+            }
+
+            if (entry.custom && typeof entry.custom === 'object') {
+                for (const [cName, tuple] of Object.entries(entry.custom)) {
+                    buffers[cName].set(tuple, base)
+                }
+            }
+        }
+
+        for (const [name, buf] of Object.entries(buffers)) {
+            await writeRawRgbaTexture(this._backend, this.getAttributeTextureId(name), buf)
+        }
+
+        const { activeCount, bounds } = computeConservativeBounds(buffers.xyz, this._capacity)
+        this._activeCount = activeCount
+        this._bounds = bounds
+        this._revision += 1
+        return { revision: this._revision, activeCount, bounds, writtenIdentities }
+    }
+
+    /**
+     * Compact live particles across all attached attributes (including unknown
+     * custom attributes), moving payloads strictly by (objectId, birthId).
+     */
+    async compact(options = {}) {
+        this._assertAlive()
+        const opts = options && typeof options === 'object' ? options : {}
+        const order = opts.order === 'reverse' ? 'reverse' : 'forward'
+        const startSlot = opts.startSlot === undefined ? 0 : opts.startSlot
+        if (!Number.isSafeInteger(startSlot) || startSlot < 0) {
+            throw new RangeError(`compact startSlot must be a non-negative integer, got ${startSlot}`)
+        }
+
+        const operator = opts.operator || {
+            name: 'compact',
+            reads: ['xyz', 'ids'],
+            writes: ['xyz', 'vel', 'legacyRgba', 'ids'],
+            preserves: 'all-untouched',
+            drops: [],
+            topologyChange: 'compact',
+        }
+        const validated = validatePointOperator(operator, this.attributes, { kind: this._kind })
+        if (validated.topologyChange !== 'compact') {
+            throw new PointOperatorContractError('compact() requires an operator with topologyChange === "compact"')
+        }
+
+        const storageSlots = this._width * this._height
+        const dropSet = new Set(validated.drops)
+        const srcBuffers = Object.create(null)
+        for (const name of this._attributes.keys()) {
+            const { data } = await this.readAttribute(name)
+            srcBuffers[name] = data
+        }
+
+        const liveSlots = []
+        for (let slot = 0; slot < this._capacity; slot++) {
+            if (srcBuffers.xyz[slot * 4 + 3] >= 0.5) {
+                liveSlots.push(slot)
+            }
+        }
+        if (order === 'reverse') {
+            liveSlots.reverse()
+        }
+        if (startSlot + liveSlots.length > this._capacity) {
+            throw new RangeError(`compact target range [${startSlot}, ${startSlot + liveSlots.length}) exceeds capacity ${this._capacity}`)
+        }
+
+        const dstBuffers = Object.create(null)
+        for (const [name, desc] of this._attributes.entries()) {
+            if (dropSet.has(name)) continue
+            dstBuffers[name] = fillAllDefaults(createZeroBuffer(desc.format, storageSlots), storageSlots, desc.defaultValue)
+        }
+
+        const slotMap = new Map()
+        for (let i = 0; i < liveSlots.length; i++) {
+            const fromSlot = liveSlots[i]
+            const toSlot = startSlot + i
+            const fromBase = fromSlot * 4
+            const toBase = toSlot * 4
+            for (const [name, dst] of Object.entries(dstBuffers)) {
+                const src = srcBuffers[name]
+                dst[toBase] = src[fromBase]
+                dst[toBase + 1] = src[fromBase + 1]
+                dst[toBase + 2] = src[fromBase + 2]
+                dst[toBase + 3] = src[fromBase + 3]
+            }
+            const decoded = decodePointIdLimbs(
+                srcBuffers.ids[fromBase],
+                srcBuffers.ids[fromBase + 1],
+                srcBuffers.ids[fromBase + 2],
+                srcBuffers.ids[fromBase + 3]
+            )
+            slotMap.set(pointIdKey(decoded.objectId, decoded.birthId), {
+                fromSlot,
+                toSlot,
+                objectId: decoded.objectId,
+                birthId: decoded.birthId,
+            })
+        }
+
+        for (const [name, buf] of Object.entries(dstBuffers)) {
+            await writeRawRgbaTexture(this._backend, this.getAttributeTextureId(name), buf)
+        }
+        this._dropAttributes(validated.drops)
+
+        const { activeCount, bounds } = computeConservativeBounds(dstBuffers.xyz, this._capacity)
+        this._activeCount = activeCount
+        this._bounds = bounds
+        this._revision += 1
+        return { revision: this._revision, movedCount: liveSlots.length, slotMap }
+    }
+
+    /**
+     * Move a live particle's center by exact (objectId, birthId), leaving W,
+     * velocity, color, identity, and all unknown custom attributes untouched.
+     */
+    async moveCenterByIdentity(identity, newPosition, options = {}) {
+        this._assertAlive()
+        if (!identity || typeof identity !== 'object') {
+            throw new TypeError('moveCenterByIdentity requires { objectId, birthId }')
+        }
+        assertValidObjectId(identity.objectId)
+        assertValidBirthId(identity.birthId)
+        if (!Array.isArray(newPosition) || newPosition.length !== 3 || !newPosition.every(v => typeof v === 'number' && Number.isFinite(v))) {
+            throw new TypeError('moveCenterByIdentity requires a finite [x, y, z] position')
+        }
+
+        const opts = options && typeof options === 'object' ? options : {}
+        const operator = opts.operator || {
+            name: 'moveCenter',
+            reads: ['xyz', 'ids'],
+            writes: ['xyz'],
+            preserves: 'all-untouched',
+            drops: [],
+            topologyChange: 'none',
+        }
+        validatePointOperator(operator, this.attributes, { kind: this._kind })
+
+        const targetLimbs = encodePointIdLimbs(identity.objectId, identity.birthId)
+        const { data: xyzData } = await this.readAttribute('xyz')
+        const { data: idsData } = await this.readAttribute('ids')
+
+        let foundSlot = -1
+        for (let slot = 0; slot < this._capacity; slot++) {
+            const base = slot * 4
+            if (!(xyzData[base + 3] >= 0.5)) continue
+            if (comparePointIdLimbs([idsData[base], idsData[base + 1], idsData[base + 2], idsData[base + 3]], targetLimbs) === 0) {
+                foundSlot = slot
+                break
+            }
+        }
+        if (foundSlot < 0) {
+            throw new PointResourceError(
+                `No live point found with identity (${identity.objectId}, ${identity.birthId})`,
+                'POINT_IDENTITY_NOT_FOUND'
+            )
+        }
+
+        const base = foundSlot * 4
+        const previousPosition = [xyzData[base], xyzData[base + 1], xyzData[base + 2]]
+        xyzData[base] = newPosition[0]
+        xyzData[base + 1] = newPosition[1]
+        xyzData[base + 2] = newPosition[2]
+
+        await writeRawRgbaTexture(this._backend, this.getAttributeTextureId('xyz'), xyzData)
+        const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
+        this._activeCount = activeCount
+        this._bounds = bounds
+        this._revision += 1
+        return {
+            revision: this._revision,
+            slot: foundSlot,
+            objectId: identity.objectId,
+            birthId: identity.birthId,
+            previousPosition,
+            position: [...newPosition],
+        }
+    }
+
+    /**
+     * Kill a live particle by exact (objectId, birthId), setting W = 0 without
+     * mutating surviving particles.
+     */
+    async killByIdentity(identity, options = {}) {
+        this._assertAlive()
+        if (!identity || typeof identity !== 'object') {
+            throw new TypeError('killByIdentity requires { objectId, birthId }')
+        }
+        assertValidObjectId(identity.objectId)
+        assertValidBirthId(identity.birthId)
+
+        const opts = options && typeof options === 'object' ? options : {}
+        const operator = opts.operator || {
+            name: 'kill',
+            reads: ['xyz', 'ids'],
+            writes: ['xyz'],
+            preserves: 'all-untouched',
+            drops: [],
+            topologyChange: 'none',
+        }
+        validatePointOperator(operator, this.attributes, { kind: this._kind })
+
+        const targetLimbs = encodePointIdLimbs(identity.objectId, identity.birthId)
+        const { data: xyzData } = await this.readAttribute('xyz')
+        const { data: idsData } = await this.readAttribute('ids')
+
+        let foundSlot = -1
+        for (let slot = 0; slot < this._capacity; slot++) {
+            const base = slot * 4
+            if (!(xyzData[base + 3] >= 0.5)) continue
+            if (comparePointIdLimbs([idsData[base], idsData[base + 1], idsData[base + 2], idsData[base + 3]], targetLimbs) === 0) {
+                foundSlot = slot
+                break
+            }
+        }
+        if (foundSlot < 0) {
+            throw new PointResourceError(
+                `No live point found with identity (${identity.objectId}, ${identity.birthId})`,
+                'POINT_IDENTITY_NOT_FOUND'
+            )
+        }
+
+        xyzData[foundSlot * 4 + 3] = 0
+        await writeRawRgbaTexture(this._backend, this.getAttributeTextureId('xyz'), xyzData)
+        const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
+        this._activeCount = activeCount
+        this._bounds = bounds
+        this._revision += 1
+        return {
+            revision: this._revision,
+            slot: foundSlot,
+            objectId: identity.objectId,
+            birthId: identity.birthId,
+        }
+    }
+
+    /**
+     * Respawn a new particle into a reused slot with W = 2, a fresh monotonic
+     * birthId, and clean default custom/Gaussian attributes (never inheriting
+     * prior dead particle payloads).
+     */
+    async respawnIntoSlot(slot, payload = {}, options = {}) {
+        this._assertAlive()
+        if (!Number.isSafeInteger(slot) || slot < 0 || slot >= this._capacity) {
+            throw new RangeError(`Respawn slot ${slot} out of bounds [0, ${this._capacity - 1}]`)
+        }
+        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.position) || payload.position.length !== 3 ||
+            !payload.position.every(v => typeof v === 'number' && Number.isFinite(v))) {
+            throw new TypeError('respawnIntoSlot requires payload.position as a finite [x, y, z] tuple')
+        }
+        const opts = options && typeof options === 'object' ? options : {}
+        const operator = opts.operator || {
+            name: 'respawn',
+            reads: ['xyz', 'ids'],
+            writes: ['xyz', 'vel', 'legacyRgba', 'ids'],
+            preserves: 'all-untouched',
+            drops: [],
+            topologyChange: 'respawn',
+        }
+        validatePointOperator(operator, this.attributes, { kind: this._kind })
+
+        // Preflight birthId capacity BEFORE mutating state.
+        this._idAllocator.preflightBirthIds(this._objectId, 1)
+
+        if (payload.custom && typeof payload.custom === 'object') {
+            for (const cName of Object.keys(payload.custom)) {
+                const desc = this._attributes.get(cName)
+                if (!desc || desc.role !== 'custom') {
+                    throw new PointResourceError(`Undeclared custom attribute "${cName}"`, 'POINT_ATTRIBUTE_NOT_FOUND')
+                }
+            }
+        }
+
+        const freshBirthId = this._idAllocator.allocateBirthId(this._objectId)
+        const base = slot * 4
+        const vel = payload.vel || [0, 0, 0, 0]
+        const legacyRgba = payload.legacyRgba || [255, 255, 255, 255]
+
+        let updatedXyz = null
+        for (const [name, desc] of this._attributes.entries()) {
+            const { data } = await this.readAttribute(name)
+            if (name === 'xyz') {
+                data[base] = payload.position[0]
+                data[base + 1] = payload.position[1]
+                data[base + 2] = payload.position[2]
+                data[base + 3] = 2
+                updatedXyz = data
+            } else if (name === 'vel') {
+                data.set(vel, base)
+            } else if (name === 'legacyRgba') {
+                data.set(legacyRgba, base)
+            } else if (name === 'ids') {
+                encodePointIdLimbs(this._objectId, freshBirthId, data, base)
+            } else if (name === 'linearColor') {
+                const next = payload.linearColor || desc.defaultValue
+                data.set(next, base)
+            } else if (name === 'scale') {
+                const next = payload.scale || desc.defaultValue
+                data.set(next, base)
+            } else if (name === 'rotation') {
+                const next = payload.rotation || desc.defaultValue
+                data.set(next, base)
+            } else if (desc.role === 'custom') {
+                // Never carry over the prior dead slot's custom payload.
+                const next = payload.custom && Object.hasOwn(payload.custom, name)
+                    ? payload.custom[name]
+                    : desc.defaultValue
+                data.set(next, base)
+            }
+            await writeRawRgbaTexture(this._backend, this.getAttributeTextureId(name), data)
+        }
+
+        const { activeCount, bounds } = computeConservativeBounds(updatedXyz, this._capacity)
+        this._activeCount = activeCount
+        this._bounds = bounds
+        this._revision += 1
+        return {
+            revision: this._revision,
+            slot,
+            objectId: this._objectId,
+            birthId: freshBirthId,
+            w: 2,
+        }
+    }
+
+    /**
+     * Allocate (if needed, under GpuMemoryBudget) and compute the separate
+     * unfiltered RGBA32F straight-linear color texture from legacy premultiplied
+     * sRGB RGBA8 bytes on the GPU without modifying legacyRgba.
+     */
+    async adaptLegacyRgbaToLinear(options = {}) {
+        this._assertAlive()
+        const opts = options && typeof options === 'object' ? options : {}
+        const operator = opts.operator || {
+            name: 'adaptLegacyRgbaToLinear',
+            reads: ['legacyRgba'],
+            writes: ['linearColor'],
+            creates: this._attributes.has('linearColor') ? [] : [{ name: 'linearColor', format: 'rgba32f' }],
+            preserves: 'all-untouched',
+            drops: [],
+            topologyChange: 'none',
+        }
+        validatePointOperator(operator, this.attributes, { kind: this._kind })
+
+        let linearDesc = this._attributes.get('linearColor')
+        if (!linearDesc) {
+            const texId = `point_resource_${this._id}_linearColor_g${this._generation}`
+            const bytes = computeTextureBytes({ width: this._width, height: this._height, format: 'rgba32f' })
+            let created = false
+            this._budget.transaction(
+                [{
+                    id: texId,
+                    category: 'object',
+                    bytes,
+                    owner: this._budgetOwnerKey,
+                    label: `${this._id}.linearColor`,
+                }],
+                {
+                    context: `allocate-linear-color:${this._id}`,
+                    allocate: () => {
+                        this._backend.createTexture(texId, {
+                            width: this._width,
+                            height: this._height,
+                            format: 'rgba32f',
+                            usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                        })
+                        created = true
+                    },
+                    rollback: () => {
+                        if (created) {
+                            try {
+                                this._backend.destroyTexture(texId)
+                            } catch {
+                                // Preserve original error.
+                            }
+                        }
+                    },
+                }
+            )
+            const texRecord = this._backend.textures.get(texId)
+            this._budget.updateHandle(texId, texRecord?.handle ?? null)
+            linearDesc = {
+                name: 'linearColor',
+                format: 'rgba32f',
+                owned: true,
+                role: 'straight-linear-color',
+                textureId: texId,
+                budgetId: texId,
+                defaultValue: [0, 0, 0, 0],
+            }
+            this._attributes.set('linearColor', linearDesc)
+            this._ownedAllocationIds.add(texId)
+        }
+
+        const srcTexId = this.getAttributeTextureId('legacyRgba')
+        await runLegacyRgba8ToLinearGpuPass(this._backend, srcTexId, linearDesc.textureId)
+        this._revision += 1
+        return {
+            revision: this._revision,
+            textureId: linearDesc.textureId,
+            format: 'rgba32f',
+            bytes: computeTextureBytes({ width: this._width, height: this._height, format: 'rgba32f' }),
+        }
+    }
+
+    /**
+     * Write straight-linear RGBA32F color values directly without legacy
+     * un-premultiply and without modifying legacyRgba.
+     */
+    async writeLinearColor(data) {
+        this._assertAlive()
+        let linearDesc = this._attributes.get('linearColor')
+        if (!linearDesc) {
+            const texId = `point_resource_${this._id}_linearColor_g${this._generation}`
+            const bytes = computeTextureBytes({ width: this._width, height: this._height, format: 'rgba32f' })
+            let created = false
+            this._budget.transaction(
+                [{
+                    id: texId,
+                    category: 'object',
+                    bytes,
+                    owner: this._budgetOwnerKey,
+                    label: `${this._id}.linearColor`,
+                }],
+                {
+                    context: `allocate-linear-color:${this._id}`,
+                    allocate: () => {
+                        this._backend.createTexture(texId, {
+                            width: this._width,
+                            height: this._height,
+                            format: 'rgba32f',
+                            usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                        })
+                        created = true
+                    },
+                    rollback: () => {
+                        if (created) {
+                            try {
+                                this._backend.destroyTexture(texId)
+                            } catch {
+                                // Preserve original error.
+                            }
+                        }
+                    },
+                }
+            )
+            const texRecord = this._backend.textures.get(texId)
+            this._budget.updateHandle(texId, texRecord?.handle ?? null)
+            linearDesc = {
+                name: 'linearColor',
+                format: 'rgba32f',
+                owned: true,
+                role: 'straight-linear-color',
+                textureId: texId,
+                budgetId: texId,
+                defaultValue: [0, 0, 0, 0],
+            }
+            this._attributes.set('linearColor', linearDesc)
+            this._ownedAllocationIds.add(texId)
+        }
+        await writeRawRgbaTexture(this._backend, linearDesc.textureId, data)
+        this._revision += 1
+        return this._revision
+    }
+
+    /**
+     * Validate and execute an operator declaration on this resource, creating
+     * declared RGBA attributes under budget and dropping only explicitly
+     * declared drops.
+     */
+    async applyOperator(operator, executeFn = null) {
+        this._assertAlive()
+        const validated = validatePointOperator(operator, this.attributes, { kind: this._kind })
+        const newCreates = validated.creates.filter(item => !this._attributes.has(item.name))
+        const planned = newCreates.map((item) => {
+            const texId = `point_resource_${this._id}_${item.name}_g${this._generation}`
+            const defaultValue = normalizeDefaultTuple(item.defaultValue, item.format, `operator "${validated.name}" creates.${item.name}`)
+            return {
+                item: { ...item, defaultValue },
+                texId,
+                record: {
+                    id: texId,
+                    category: 'object',
+                    bytes: computeTextureBytes({ width: this._width, height: this._height, format: item.format }),
+                    owner: this._budgetOwnerKey,
+                    label: `${this._id}.${item.name}`,
+                },
+            }
+        })
+
+        const createdIds = []
+        if (planned.length > 0) {
+            this._budget.transaction(
+                planned.map(entry => entry.record),
+                {
+                    context: `operator-creates:${validated.name}`,
+                    allocate: () => {
+                        for (const entry of planned) {
+                            this._backend.createTexture(entry.texId, {
+                                width: this._width,
+                                height: this._height,
+                                format: entry.item.format,
+                                usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                            })
+                            createdIds.push(entry.texId)
+                        }
+                    },
+                    rollback: () => {
+                        for (const texId of createdIds) {
+                            try {
+                                this._backend.destroyTexture(texId)
+                            } catch {
+                                // Preserve original error.
+                            }
+                        }
+                    },
+                }
+            )
+            for (const entry of planned) {
+                const texRecord = this._backend.textures.get(entry.texId)
+                this._budget.updateHandle(entry.texId, texRecord?.handle ?? null)
+                const role = BUILTIN_ATTRIBUTE_NAMES.has(entry.item.name) ? entry.item.name : 'custom'
+                this._attributes.set(entry.item.name, {
+                    name: entry.item.name,
+                    format: entry.item.format,
+                    owned: true,
+                    role,
+                    textureId: entry.texId,
+                    budgetId: entry.texId,
+                    defaultValue: entry.item.defaultValue,
+                })
+                this._ownedAllocationIds.add(entry.texId)
+            }
+        }
+
+        let result
+        if (typeof executeFn === 'function') {
+            result = await executeFn(this, validated)
+        }
+        this._dropAttributes(validated.drops)
+        this._revision += 1
+        return { revision: this._revision, validated, result }
+    }
+
+    _dropAttributes(dropNames) {
+        if (!Array.isArray(dropNames) || dropNames.length === 0) return
+        for (const name of dropNames) {
+            const desc = this._attributes.get(name)
+            if (!desc) continue
+            if (desc.owned && desc.textureId) {
+                this._backend.destroyTexture(desc.textureId)
+                if (desc.budgetId) {
+                    this._budget.release(desc.budgetId)
+                    this._ownedAllocationIds.delete(desc.budgetId)
+                }
+            }
+            this._attributes.delete(name)
+        }
+    }
+
+    /**
+     * Staged replacement of all owned GPU textures while counting simultaneous
+     * old + new residency against GpuMemoryBudget. Refusal throws
+     * GpuMemoryBudgetError before creating any new GPU handles, leaving prior
+     * revision, live handles, bytes, and pixels completely unchanged.
+     */
+    async stageReplaceOwnedAttributes(options = {}) {
+        this._assertAlive()
+        const opts = options && typeof options === 'object' ? options : {}
+        const nextWidth = opts.width === undefined ? this._width : opts.width
+        const nextHeight = opts.height === undefined ? this._height : opts.height
+        if (!Number.isSafeInteger(nextWidth) || nextWidth < 1 || !Number.isSafeInteger(nextHeight) || nextHeight < 1) {
+            throw new RangeError(`Replacement dimensions must be positive integers, got ${nextWidth}x${nextHeight}`)
+        }
+        if (this._legacyBinding && (nextWidth !== this._width || nextHeight !== this._height)) {
+            throw new RangeError('Legacy-attached PointResource replacement must match legacy emitter dimensions')
+        }
+        const storageSlots = nextWidth * nextHeight
+        const nextCapacity = opts.capacity === undefined ? Math.min(this._capacity, storageSlots) : opts.capacity
+        if (!Number.isSafeInteger(nextCapacity) || nextCapacity < 0 || nextCapacity > storageSlots) {
+            throw new RangeError(`Replacement capacity must be in [0, ${storageSlots}], got ${nextCapacity}`)
+        }
+
+        const nextGen = this._generation + 1
+        const ownedDescs = [...this._attributes.values()].filter(desc => desc.owned)
+        const oldReleaseIds = ownedDescs.map(desc => desc.budgetId).filter(Boolean)
+        const oldTexIds = ownedDescs.map(desc => desc.textureId).filter(Boolean)
+
+        const stagedPlan = ownedDescs.map((desc) => {
+            const newTexId = `point_resource_${this._id}_${desc.name}_g${nextGen}`
+            const bytes = computeTextureBytes({ width: nextWidth, height: nextHeight, format: desc.format })
+            return {
+                desc,
+                newTexId,
+                record: {
+                    id: newTexId,
+                    category: 'object',
+                    bytes,
+                    owner: this._budgetOwnerKey,
+                    label: `${this._id}.${desc.name}`,
+                },
+            }
+        })
+
+        // Capture existing GPU bytes if preserving same dimensions.
+        const preserveSameDims = nextWidth === this._width && nextHeight === this._height && opts.preserveContents !== false
+        let copiedPayloads = null
+
+        const createdTexIds = []
+        await this._budget.transactionAsync(
+            stagedPlan.map(item => item.record),
+            {
+                releaseIds: oldReleaseIds,
+                context: `stage-replace-point-resource:${this._id}`,
+                allocate: async () => {
+                    if (preserveSameDims) {
+                        copiedPayloads = new Map()
+                        for (const item of stagedPlan) {
+                            const { data } = await readRawRgbaTexture(this._backend, item.desc.textureId)
+                            copiedPayloads.set(item.desc.name, data)
+                        }
+                    }
+                    for (const item of stagedPlan) {
+                        this._backend.createTexture(item.newTexId, {
+                            width: nextWidth,
+                            height: nextHeight,
+                            format: item.desc.format,
+                            usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                        })
+                        createdTexIds.push(item.newTexId)
+                        if (copiedPayloads?.has(item.desc.name)) {
+                            await writeRawRgbaTexture(this._backend, item.newTexId, copiedPayloads.get(item.desc.name))
+                        }
+                    }
+                },
+                commit: () => {
+                    for (const oldTexId of oldTexIds) {
+                        this._backend.destroyTexture(oldTexId)
+                    }
+                    this._ownedAllocationIds.clear()
+                    for (const item of stagedPlan) {
+                        const updated = {
+                            ...item.desc,
+                            textureId: item.newTexId,
+                            budgetId: item.newTexId,
+                        }
+                        this._attributes.set(item.desc.name, updated)
+                        this._ownedAllocationIds.add(item.newTexId)
+                    }
+                    this._generation = nextGen
+                    this._width = nextWidth
+                    this._height = nextHeight
+                    this._capacity = nextCapacity
+                    this._revision += 1
+                },
+                rollback: () => {
+                    for (const texId of createdTexIds) {
+                        try {
+                            this._backend.destroyTexture(texId)
+                        } catch {
+                            // Preserve original error.
+                        }
+                    }
+                },
+            }
+        )
+
+        for (const item of stagedPlan) {
+            const texRecord = this._backend.textures.get(item.newTexId)
+            this._budget.updateHandle(item.newTexId, texRecord?.handle ?? null)
+        }
+
+        return {
+            revision: this._revision,
+            generation: this._generation,
+            ownedTextureIds: this.getOwnedTextureIds(),
+        }
+    }
+
+    /**
+     * Explicit conversion of an ordinary point resource into a Gaussian point
+     * resource by allocating scale and rotation (and linearColor if absent)
+     * under GpuMemoryBudget. Refusal leaves the ordinary resource untouched.
+     */
+    async convertToGaussians(options = {}) {
+        this._assertAlive()
+        if (this._kind === 'gaussians') {
+            return this.getHeader()
+        }
+        const opts = options && typeof options === 'object' ? options : {}
+        const toAdd = [
+            { name: 'scale', format: 'rgba32f', role: 'gaussian-scale', defaultValue: [1, 1, 1, 0], data: opts.scaleData },
+            { name: 'rotation', format: 'rgba32f', role: 'gaussian-rotation', defaultValue: [0, 0, 0, 1], data: opts.rotationData },
+        ]
+        if (!this._attributes.has('linearColor')) {
+            toAdd.push({ name: 'linearColor', format: 'rgba32f', role: 'straight-linear-color', defaultValue: [0, 0, 0, 0], data: opts.linearColorData })
+        }
+
+        const planned = toAdd.map((spec) => {
+            const texId = `point_resource_${this._id}_${spec.name}_g${this._generation}`
+            const bytes = computeTextureBytes({ width: this._width, height: this._height, format: spec.format })
+            return {
+                spec,
+                texId,
+                record: {
+                    id: texId,
+                    category: 'object',
+                    bytes,
+                    owner: this._budgetOwnerKey,
+                    label: `${this._id}.${spec.name}`,
+                },
+            }
+        })
+
+        const created = []
+        await this._budget.transactionAsync(
+            planned.map(item => item.record),
+            {
+                context: `convert-to-gaussians:${this._id}`,
+                allocate: async () => {
+                    for (const item of planned) {
+                        this._backend.createTexture(item.texId, {
+                            width: this._width,
+                            height: this._height,
+                            format: item.spec.format,
+                            usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                        })
+                        created.push(item.texId)
+                        if (item.spec.data) {
+                            await writeRawRgbaTexture(this._backend, item.texId, item.spec.data)
+                        }
+                    }
+                },
+                commit: () => {
+                    for (const item of planned) {
+                        this._attributes.set(item.spec.name, {
+                            name: item.spec.name,
+                            format: item.spec.format,
+                            owned: true,
+                            role: item.spec.role,
+                            textureId: item.texId,
+                            budgetId: item.texId,
+                            defaultValue: item.spec.defaultValue,
+                        })
+                        this._ownedAllocationIds.add(item.texId)
+                    }
+                    this._kind = 'gaussians'
+                    this._revision += 1
+                },
+                rollback: () => {
+                    for (const texId of created) {
+                        try {
+                            this._backend.destroyTexture(texId)
+                        } catch {
+                            // Preserve original error.
+                        }
+                    }
+                },
+            }
+        )
+
+        for (const item of planned) {
+            const texRecord = this._backend.textures.get(item.texId)
+            this._budget.updateHandle(item.texId, texRecord?.handle ?? null)
+        }
+
+        return this.getHeader()
+    }
+
+    /**
+     * Destroy all GPU textures owned by this resource and release its budget
+     * entries. Borrowed legacy emitter surfaces remain owned by Pipeline.
+     * @param {{ backendLost?: boolean }} [options]
+     */
+    dispose(options = {}) {
+        if (this._disposed) return
+        this._disposed = true
+        const backendLost = Boolean(options && typeof options === 'object' && options.backendLost)
+
+        if (!backendLost) {
+            for (const desc of this._attributes.values()) {
+                if (desc.owned && desc.textureId && this._backend && typeof this._backend.destroyTexture === 'function') {
+                    try {
+                        this._backend.destroyTexture(desc.textureId)
+                    } catch {
+                        // Best-effort cleanup during disposal.
+                    }
+                }
+            }
+        }
+        this._budget.releaseOwner(this._budgetOwnerKey)
+        this._ownedAllocationIds.clear()
+        this._attributes.clear()
+
+        if (this._pipeline && typeof this._pipeline._unregisterPointResource === 'function') {
+            this._pipeline._unregisterPointResource(this._id)
+        }
+    }
+}

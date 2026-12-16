@@ -20,6 +20,7 @@ import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { capabilityUseOf } from '../portable/capabilities.js'
 import { coerceDiscreteInt } from '../lang/discrete-int.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
+import { PointResource } from './point-resource.js'
 
 // A uniform scoped to one element by its `_id:` (expander elementStateKey()).
 const ELEMENT_SCOPED = new RegExp(`_id_${ELEMENT_IDENTITY}@[^@]+$`)
@@ -785,6 +786,7 @@ export class Pipeline {
             backend.gamutOf = () => this.graph?.gamut ?? null
         }
         this._disposed = false
+        this._pointResources = new Map()
         // Queryable structured diagnostics for the historically-silent
         // unknown-dimension-form fallback.
         this.diagnostics = new DiagnosticCollector()
@@ -1178,6 +1180,13 @@ export class Pipeline {
             for (const name of Array.from(this.surfaces.keys())) {
                 if (this._activeSurfaceNames.has(name) || renameKeys.has(`global_${name}`) || /^mesh[0-7]$/.test(name)) continue
                 this.surfaces.delete(name)
+            }
+        }
+        if (this._pointResources && this._pointResources.size > 0) {
+            for (const resource of Array.from(this._pointResources.values())) {
+                if (!resource.getAttributeTextureId('xyz')) {
+                    resource.dispose()
+                }
             }
         }
 
@@ -3667,6 +3676,121 @@ export class Pipeline {
     }
 
     /**
+     * Attach a typed PointResource to an existing pointsEmit owner
+     * in the compiled graph without mutating legacy global_xyz/vel/rgba bytes.
+     * @param {object} [options]
+     * @returns {PointResource}
+     */
+    attachPointResource(options = {}) {
+        return PointResource.attachToLegacyEmitter({ ...options, pipeline: this })
+    }
+
+    /** @private */
+    _registerPointResource(resource) {
+        if (resource && typeof resource.id === 'string') {
+            this._pointResources.set(resource.id, resource)
+        }
+    }
+
+    /** @private */
+    _unregisterPointResource(id) {
+        this._pointResources.delete(id)
+    }
+
+    /**
+     * Retrieve a registered PointResource by resource id or emitter step index.
+     * @param {string|number} [idOrStep]
+     * @returns {PointResource|null}
+     */
+    getPointResource(idOrStep) {
+        if (idOrStep === undefined || idOrStep === null) {
+            return this._pointResources.values().next().value ?? null
+        }
+        if (typeof idOrStep === 'string' && this._pointResources.has(idOrStep)) {
+            return this._pointResources.get(idOrStep)
+        }
+        const step = Number(idOrStep)
+        if (Number.isInteger(step)) {
+            for (const resource of this._pointResources.values()) {
+                if (resource.ownerStep === step) return resource
+            }
+        }
+        return null
+    }
+
+    /**
+     * List all active PointResource instances attached to this pipeline.
+     * @returns {PointResource[]}
+     */
+    getPointResources() {
+        return [...this._pointResources.values()]
+    }
+
+    /**
+     * Re-render downstream particle consumer passes (such as pointsBillboardRender)
+     * against the current frozen legacy emitter state without advancing the
+     * simulation clock or re-running pointsEmit state-update passes.
+     * @param {object} [options]
+     * @returns {number} Executed pass count
+     */
+    renderFrozenPointConsumers(options = {}) {
+        if (this._disposed || this.isCompiling) return 0
+        const opts = options && typeof options === 'object' ? options : {}
+        const time = opts.time !== undefined ? opts.time : this.lastTime
+        const excludeSteps = new Set(opts.excludeSteps || [])
+        if (opts.emitterStep !== undefined && opts.emitterStep !== null) {
+            excludeSteps.add(Number(opts.emitterStep))
+        } else if (excludeSteps.size === 0) {
+            for (const resource of this._pointResources.values()) {
+                if (resource.ownerStep !== null) excludeSteps.add(resource.ownerStep)
+            }
+        }
+
+        this.writeViewGlobals()
+        this.updateGlobalUniforms(time, 0)
+        this.frameReadTextures.clear()
+        this.frameWriteTextures.clear()
+        for (const [name, surface] of this.surfaces.entries()) {
+            this.frameReadTextures.set(name, surface.read)
+            this.frameWriteTextures.set(name, surface.write)
+        }
+
+        const writtenSurfaces = new Set()
+        const passes = this.graph?.passes || []
+        let passCount = 0
+        this.backend.beginFrame(this.getFrameState())
+        let frameEnded = false
+        try {
+            for (let i = 0; i < passes.length; i++) {
+                const pass = passes[i]
+                const writesLegacyPointState = pass.effectFunc === 'pointsEmit' &&
+                    pass.outputs &&
+                    Object.values(pass.outputs).some(
+                        out => typeof out === 'string' && /^global_(?:xyz|vel|rgba)(?:_|$)/.test(out)
+                    )
+                if (writesLegacyPointState && (excludeSteps.size === 0 || excludeSteps.has(pass.stepIndex))) {
+                    continue
+                }
+                passCount += this.executeGraphPass(pass, time, writtenSurfaces)
+            }
+            if (this._mipTargets.length > 0 && typeof this.backend.generateMipmaps === 'function') {
+                this.backend.generateMipmaps(this._mipTargets)
+            }
+            this.backend.endFrame()
+            frameEnded = true
+        } finally {
+            if (!frameEnded) this.backend.abortFrame?.()
+        }
+
+        this._writtenSurfaces = writtenSurfaces
+        this.presentRenderSurface(opts.presentationTimestamp)
+        this.publishWrittenSurfaces()
+        this._writtenSurfaces = null
+        this.lastPassCount = passCount
+        return passCount
+    }
+
+    /**
      * Execute a single frame.
      * Skips rendering if compilation is in progress to avoid race conditions
      * where passes reference programs that haven't been compiled yet.
@@ -4966,6 +5090,17 @@ export class Pipeline {
         if (this._asyncDebounceTimers) {
             for (const timer of this._asyncDebounceTimers.values()) clearTimeout(timer)
             this._asyncDebounceTimers.clear()
+        }
+
+        if (this._pointResources) {
+            for (const resource of Array.from(this._pointResources.values())) {
+                try {
+                    resource.dispose({ backendLost })
+                } catch (error) {
+                    captureError(error)
+                }
+            }
+            this._pointResources.clear()
         }
 
         try {
