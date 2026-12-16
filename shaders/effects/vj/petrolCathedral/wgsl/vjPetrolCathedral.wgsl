@@ -131,13 +131,22 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var pos: vec3f = ro + rd * z;
         var eps: f32 = max(0.001, width * 0.64);
         var e: vec2f = vec2f(eps, -eps);
-        var raw: vec3f = e.xyy * vault(pos + e.xyy, t).x + e.yyx * vault(pos + e.yyx, t).x
-            + e.yxy * vault(pos + e.yxy, t).x + e.xxx * vault(pos + e.xxx, t).x;
+        // Pair opposite signs before scaling the tetrahedral gradient.
+        let sample0: f32 = vault(pos + e.xyy, t).x;
+        let sample1: f32 = vault(pos + e.yyx, t).x;
+        let sample2: f32 = vault(pos + e.yxy, t).x;
+        let sample3: f32 = vault(pos + e.xxx, t).x;
+        let raw: vec3f = e.x * vec3f(
+            (sample3 - sample1) + (sample0 - sample2),
+            (sample3 - sample0) + (sample2 - sample1),
+            (sample3 - sample2) + (sample1 - sample0));
         var n: vec3f = raw / max(length(raw), 0.0000001);
         var refl: vec3f = reflect(rd, n);
         var a: f32 = atan2(pos.y, pos.x + 0.00001);
         var rim: f32 = 1.0 - abs(dot(rd, n));
         var etch: f32 = crest(cos(74.0 * a + 11.0 * sin(6.0 * a + 3.0 * pos.z) + 53.0 * pos.z));
+        // Fade unresolved engraving into the mean of its half-wave profile.
+        etch = mix(0.15625, etch, bell(53.0 * width));
         var fire: f32 = crest(cos(5.0 * a - 3.0 * t + pos.z * 0.812));
         var tint: f32 = 0.931 + 0.155 * sin(4.0 * a + t + 0.812 * pos.z);
         var stamp: f32 = 1.0 - smoothstep(0.003, 0.021, s.y);

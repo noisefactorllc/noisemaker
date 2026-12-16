@@ -134,13 +134,22 @@ void main() {
         vec3 pos = ro + rd * z;
         float eps = max(0.001, width * 0.64);
         vec2 e = vec2(eps, -eps);
-        vec3 raw = e.xyy * vault(pos + e.xyy, t).x + e.yyx * vault(pos + e.yyx, t).x
-            + e.yxy * vault(pos + e.yxy, t).x + e.xxx * vault(pos + e.xxx, t).x;
+        // Pair opposite signs before scaling the tetrahedral gradient.
+        float sample0 = vault(pos + e.xyy, t).x;
+        float sample1 = vault(pos + e.yyx, t).x;
+        float sample2 = vault(pos + e.yxy, t).x;
+        float sample3 = vault(pos + e.xxx, t).x;
+        vec3 raw = e.x * vec3(
+            (sample3 - sample1) + (sample0 - sample2),
+            (sample3 - sample0) + (sample2 - sample1),
+            (sample3 - sample2) + (sample1 - sample0));
         vec3 n = raw / max(length(raw), 0.0000001);
         vec3 refl = reflect(rd, n);
         float a = atan(pos.y, pos.x + 0.00001);
         float rim = 1.0 - abs(dot(rd, n));
         float etch = crest(cos(74.0 * a + 11.0 * sin(6.0 * a + 3.0 * pos.z) + 53.0 * pos.z));
+        // Fade unresolved engraving into the mean of its half-wave profile.
+        etch = mix(0.15625, etch, bell(53.0 * width));
         float fire = crest(cos(5.0 * a - 3.0 * t + pos.z * 0.812));
         float tint = 0.931 + 0.155 * sin(4.0 * a + t + 0.812 * pos.z);
         float stamp = 1.0 - smoothstep(0.003, 0.021, s.y);
