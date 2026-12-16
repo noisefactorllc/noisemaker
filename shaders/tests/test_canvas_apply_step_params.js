@@ -17,7 +17,8 @@ import { Pipeline } from '../src/runtime/pipeline.js'
 import {
     compile, registerEffect, registerOp, registerStarterOps,
     mergeIntoEnums, stdEnums, getEffect,
-    createLegacyEdition, registerLegacyEffectInEdition
+    createLegacyEdition, registerLegacyEffectInEdition, withLegacyEdition,
+    Effect, compileGraph
 } from '../src/index.js'
 import { expand } from '../src/runtime/expander.js'
 
@@ -518,26 +519,41 @@ await testAsync('GAP-313: the context-loss recovery timer reports null and cycli
 
 function gap399BuildFixture() {
     const edition = createLegacyEdition('1', 'https://example.test/1', stdEnums)
+    const instance = new Effect({
+        name: 'LegacyEnumFx',
+        namespace: 'classicNoisedeck',
+        func: 'legacyEnumFx',
+        starter: true,
+        globals: {
+            paletteMode: { type: 'int', choices: { alpha: 0, beta: 1 }, default: 0, uniform: 'paletteMode' },
+            modeInt: { type: 'int', enum: 'classicNoisedeck.legacyEnumFx.paletteMode', default: 0, uniform: 'modeInt' },
+            modeMember: {
+                type: 'member',
+                enum: 'classicNoisedeck.legacyEnumFx.paletteMode',
+                default: 'classicNoisedeck.legacyEnumFx.paletteMode.alpha',
+                uniform: 'modeMember',
+            },
+        },
+        passes: [{ name: 'main', program: 'legacyEnumFx', outputs: { fragColor: 'outputTex' } }],
+    })
     const fx = {
         namespace: 'classicNoisedeck',
         name: 'legacyEnumFx',
-        instance: {
-            func: 'legacyEnumFx',
-            starter: true,
-            globals: {
-                paletteMode: { type: 'int', choices: { alpha: 0, beta: 1 }, default: 0, uniform: 'paletteMode' },
-                modeInt: { type: 'int', enum: 'classicNoisedeck.legacyEnumFx.paletteMode', default: 0, uniform: 'modeInt' },
-                modeMember: {
-                    type: 'member',
-                    enum: 'classicNoisedeck.legacyEnumFx.paletteMode',
-                    default: 'classicNoisedeck.legacyEnumFx.paletteMode.alpha',
-                    uniform: 'modeMember',
-                },
-            },
-        },
+        instance,
     }
     registerLegacyEffectInEdition(edition, fx)
     return { edition, fx }
+}
+
+const gap399LegacyDsl = 'search classicNoisedeck\nshaders 1\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+const gap399V2Dsl = 'search synth\nsolid().write(o0)\nrender(o0)'
+
+function gap399CompileLegacyGraph(edition) {
+    const graph = withLegacyEdition(edition, () => compileGraph(gap399LegacyDsl))
+    // Mirror CanvasRenderer._compile (canvas.js:2531-2538): snapshot edition.effects
+    // without touching graph.shaders (populated by compileGraph at compiler.js:98).
+    graph.effectRegistry = new Map(edition.effects)
+    return graph
 }
 
 for (const [storeLabel, wrapEdition] of [
@@ -546,27 +562,19 @@ for (const [storeLabel, wrapEdition] of [
 ]) {
     test(`GAP-399: resolveEnumValue and uniform application use shaders 1 edition enumStore (${storeLabel} store)`, () => {
         const { edition, fx } = gap399BuildFixture()
+        const graph = gap399CompileLegacyGraph(edition)
+        if (!Object.hasOwn(graph, 'shaders') || graph.shaders !== '1') {
+            throw new Error(`compileGraph must populate graph.shaders === '1', got ${graph.shaders}`)
+        }
+        const pass = graph.passes.find(p => p.effectFunc === 'legacyEnumFx')
+        if (!pass) throw new Error('compiled shaders 1 graph must include legacyEnumFx pass')
+
         const r = Object.create(CanvasRenderer.prototype)
-        r._currentDsl = 'search classicNoisedeck\nshaders 1\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+        r._currentDsl = gap399LegacyDsl
         r._enums = {}
         r._legacyEditions = wrapEdition(edition)
-        r._uniformBindings = new Map([
-            ['modeInt', [{ passIndex: 0, uniformName: 'modeInt' }]],
-            ['modeMember', [{ passIndex: 0, uniformName: 'modeMember' }]],
-        ])
-        const pass = {
-            stepIndex: 0,
-            effectKey: 'classicNoisedeck/legacyEnumFx',
-            uniforms: { paletteMode: 0, modeInt: 0, modeMember: 0 },
-        }
-        r._pipeline = {
-            graph: {
-                shaders: '1',
-                passes: [pass],
-                effectRegistry: new Map(edition.effects),
-            },
-            markEdit: () => {},
-        }
+        r._uniformBindings = new Map()
+        r._pipeline = { graph, markEdit: () => {} }
 
         if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 1) {
             throw new Error(`expected 1 for legacy-only enum path, got ${r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta')}`)
@@ -579,7 +587,7 @@ for (const [storeLabel, wrapEdition] of [
         }
 
         r.applyStepParameterValues({
-            step_0: {
+            [`step_${pass.stepIndex}`]: {
                 modeInt: 'beta',
                 modeMember: 'classicNoisedeck.legacyEnumFx.paletteMode.beta',
             },
@@ -603,8 +611,15 @@ for (const [storeLabel, wrapEdition] of [
     })
 }
 
-test('GAP-399: shaders 1 edition beats shadowed 2.x enum, graph.shaders beats stale _currentDsl, and user/proto rules hold', () => {
+test('GAP-399: compileGraph shaders pragma beats shadowed 2.x enum and stale _currentDsl, and user/proto rules hold', () => {
     const { edition } = gap399BuildFixture()
+    const legacyGraph = gap399CompileLegacyGraph(edition)
+    const v2Graph = compileGraph(gap399V2Dsl)
+    if (legacyGraph.shaders !== '1' || v2Graph.shaders !== null) {
+        throw new Error(`compileGraph shaders mismatch: legacy=${legacyGraph.shaders}, v2=${v2Graph.shaders}`)
+    }
+    const pass = legacyGraph.passes.find(p => p.effectFunc === 'legacyEnumFx')
+
     const r = Object.create(CanvasRenderer.prototype)
     r._legacyEditions = new Map([['1', edition]])
     r._enums = {
@@ -625,27 +640,15 @@ test('GAP-399: shaders 1 edition beats shadowed 2.x enum, graph.shaders beats st
             },
         },
     }
-    const pass = {
-        stepIndex: 0,
-        effectKey: 'classicNoisedeck/legacyEnumFx',
-        uniforms: { paletteMode: 0, modeInt: 0, modeMember: 0 },
-    }
-    r._pipeline = {
-        graph: {
-            shaders: '1',
-            passes: [pass],
-            effectRegistry: new Map(edition.effects),
-        },
-        markEdit: () => {},
-    }
+    r._pipeline = { graph: legacyGraph, markEdit: () => {} }
 
-    // Active shaders 1 graph wins over both shadowed 2.x _enums and stale 2.x _currentDsl
-    r._currentDsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+    // Active compiled shaders 1 graph wins over both shadowed 2.x _enums and stale 2.x _currentDsl
+    r._currentDsl = gap399V2Dsl
     if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 1) {
         throw new Error('active shaders 1 graph must resolve 1.x value (1) over shadowed 2.x value (7)')
     }
     r.applyStepParameterValues({
-        step_0: { modeInt: 'beta', modeMember: 'classicNoisedeck.legacyEnumFx.paletteMode.beta' },
+        [`step_${pass.stepIndex}`]: { modeInt: 'beta', modeMember: 'classicNoisedeck.legacyEnumFx.paletteMode.beta' },
     })
     if (pass.uniforms.modeInt !== 1 || pass.uniforms.modeMember !== 1) {
         throw new Error(`expected 1/1 for shadowed shaders 1 uniforms, got ${pass.uniforms.modeInt}/${pass.uniforms.modeMember}`)
@@ -666,16 +669,23 @@ test('GAP-399: shaders 1 edition beats shadowed 2.x enum, graph.shaders beats st
         }
     }
 
-    // Active 2.x graph (shaders: null) uses 2.x _enums even if _currentDsl is stale shaders 1
-    r._pipeline.graph.shaders = null
-    r._currentDsl = 'search classicNoisedeck\nshaders 1\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+    // Active compiled 2.x graph (shaders: null) uses 2.x _enums even if _currentDsl is stale shaders 1
+    r._pipeline = { graph: v2Graph, markEdit: () => {} }
+    r._currentDsl = gap399LegacyDsl
     if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 7) {
         throw new Error('active 2.x graph must resolve 2.x value (7) despite stale shaders 1 _currentDsl')
     }
 })
 
-test('GAP-399: resolveEnumValue falls back to _currentDsl without a pipeline and tolerates invalid pragmas or missing enumStore', () => {
+test('GAP-399: direct expand(compile()) graph without graph.shaders falls back to _currentDsl and handles invalid/missing edition', () => {
     const { edition } = gap399BuildFixture()
+    const expandedGraph = withLegacyEdition(edition, () => expand(compile(gap399LegacyDsl)))
+    if (Object.hasOwn(expandedGraph, 'shaders')) {
+        throw new Error('expand() output should not carry a hand-added shaders field')
+    }
+    expandedGraph.effectRegistry = new Map(edition.effects)
+    const pass = expandedGraph.passes.find(p => p.effectFunc === 'legacyEnumFx')
+
     const r = Object.create(CanvasRenderer.prototype)
     r._legacyEditions = new Map([['1', edition]])
     r._enums = {
@@ -685,8 +695,20 @@ test('GAP-399: resolveEnumValue falls back to _currentDsl without a pipeline and
             },
         },
     }
+    r._pipeline = { graph: expandedGraph, markEdit: () => {} }
+    r._currentDsl = gap399LegacyDsl
+    if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 1) {
+        throw new Error('expand() graph without graph.shaders must fall back to shaders 1 _currentDsl (1)')
+    }
+    r.applyStepParameterValues({
+        [`step_${pass.stepIndex}`]: { modeInt: 'beta', modeMember: 'classicNoisedeck.legacyEnumFx.paletteMode.beta' },
+    })
+    if (pass.uniforms.modeInt !== 1 || pass.uniforms.modeMember !== 1) {
+        throw new Error(`expand() graph applyStepParameterValues wrote wrong uniforms: ${pass.uniforms.modeInt}/${pass.uniforms.modeMember}`)
+    }
+
     r._pipeline = null
-    r._currentDsl = 'search classicNoisedeck\nshaders 1\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+    r._currentDsl = gap399LegacyDsl
     if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 1) {
         throw new Error('no-pipeline shaders 1 _currentDsl must resolve 1.x enum value (1)')
     }
@@ -696,7 +718,7 @@ test('GAP-399: resolveEnumValue falls back to _currentDsl without a pipeline and
         throw new Error('invalid shaders pragma must fall back cleanly to 2.x _enums')
     }
 
-    r._currentDsl = 'search classicNoisedeck\nshaders 1\n\nlegacyEnumFx().write(o0)\nrender(o0)'
+    r._currentDsl = gap399LegacyDsl
     r._legacyEditions = new Map([['1', { enumStore: null }]])
     if (r.resolveEnumValue('classicNoisedeck.legacyEnumFx.paletteMode.beta') !== 9) {
         throw new Error('missing edition.enumStore must fall back cleanly to 2.x _enums')
