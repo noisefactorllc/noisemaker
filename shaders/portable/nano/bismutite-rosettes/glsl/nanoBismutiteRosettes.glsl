@@ -1,0 +1,124 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 fullResolution;
+uniform float time;
+uniform float zoom;
+uniform float angle;
+uniform float phase;
+uniform float shape;
+uniform float motion;
+out vec4 fragColor;
+
+const float TAU = 6.28318530718;
+
+vec2 rot(vec2 p, float angleRad) {
+    return cos(angleRad) * p + sin(angleRad) * vec2(-p.y, p.x);
+}
+
+float px() {
+    return 2.0 / (fullResolution.y * zoom);
+}
+
+float hash21(vec2 p) {
+    ivec2 id = ivec2(floor(p));
+    uint x = uint(id.x) * 1597334677u + uint(id.y) * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
+}
+
+float noise2(vec2 p) {
+    vec2 a = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (vec2(3.0) - 2.0 * f);
+    float b = mix(hash21(a), hash21(a + vec2(1.0, 0.0)), u.x);
+    float c = mix(hash21(a + vec2(0.0, 1.0)), hash21(a + vec2(1.0)), u.x);
+    return mix(b, c, u.y);
+}
+
+float fbm(vec2 p) {
+    vec2 q = p;
+    float value = 0.0;
+    float weight = 0.53333333;
+    for (int i = 0; i < 4; i++) {
+        value += weight * noise2(q);
+        q = vec2(q.x * 1.79 - q.y * 1.13, q.x * 1.13 + q.y * 1.79) + vec2(8.4, 4.6);
+        weight *= 0.5;
+    }
+    return value;
+}
+
+float bell(float x) {
+    return exp(-x * x);
+}
+
+float pulse(float x) {
+    return 0.5 + 0.5 * cos(x);
+}
+
+float cycle() {
+    if (motion == 0.0) { return TAU * fract(phase); }
+    return TAU * fract(time + phase);
+}
+
+// Height toward the detector, reflectance, material mix and grain.
+vec4 specimen(vec2 p, float t, float drive) {
+    float grit = fbm(p * 11.0);
+    float h = 0.065 + 0.13 * grit;
+    float a = 0.27;
+    float dye = 0.2;
+    for (int i = 0; i < 4; i++) {
+        float j = float(i);
+        vec2 c = vec2(-1.23, 0.67);
+        if (i == 1) { c = vec2(1.32, -0.46); }
+        if (i == 2) { c = vec2(-1.17, -0.78); }
+        if (i == 3) { c = vec2(0.08, 0.13); }
+        vec2 q = rot(p - c, j * 2.21);
+        q.y *= 1.12 + 0.16 * cos(2.1 * j);
+        float r = length(q) / (0.68 + 0.122 * j);
+        float ang = atan(q.y, q.x + 0.00001);
+        float turn = ang + (shape * 1.1 + 0.24) * r + 0.101 * drive * sin(t + 4.1 * r + j) + 0.061 * grit;
+        float openWave = drive * sin(t + j - 3.4 * r);
+        float contour = r * (1.0 - 0.069 * openWave) - 0.028 * sin(6.0 * turn + j) - 0.068 * grit;
+        float u = (5.36 + 0.47 * sin(j * 1.72)) * contour + 0.36 * sin(9.0 * turn + 3.2 * r);
+        float crown = smoothstep(0.043, 0.208, r);
+        float fold = fract(u);
+        fold -= smoothstep(1.0 - clamp(7.0 * px(), 0.024, 0.29), 1.0, fold);
+        fold = mix(grit, fold, crown);
+        float lip = mix(grit, pulse(21.0 * turn + 4.1 * r), crown);
+        float fringe = mix(grit, pulse(59.0 * turn - 2.0 * u), smoothstep(14.0 * px(), 36.0 * px(), r));
+        float d = contour - 0.998 - 0.04 * lip;
+        float z = 0.29 + 0.057 * j + 0.24 * (1.0 - r * r) - (0.23 + 0.047 * openWave) * bell(r * 5.0) + 0.123 * fold + 0.064 * lip + 0.018 * fringe;
+        float k = smoothstep(-0.018, 0.016, -d) * smoothstep(-0.012, 0.012, z - h);
+        h = mix(h, z, k);
+        a = mix(a, 0.24 + 0.42 * fold + 0.15 * lip + 0.05 * fringe, k);
+        dye = mix(dye, 0.2 + 0.4 * r + 0.25 * fold, k);
+    }
+    return vec4(h, a, dye, 0.32 + 0.37 * grit);
+}
+
+vec4 renderAt(vec2 coord) {
+    float t = cycle();
+    // At rest the phase slider selects an exact frame of the default loop.
+    float drive = motion;
+    if (motion == 0.0) { drive = 0.75; }
+    vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
+    vec2 q = uv * (1.0 + 0.012 * dot(uv, uv));
+    float track = t + 1.3545;
+    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
+    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -angle * TAU + 0.065 * drive * sin(track)) / zoom;
+    p += rot(orbit, 3.024) * drive;
+    vec4 surface = specimen(p, t, drive);
+    float grain = noise2(p * 87.0) - 0.5;
+    float grain2 = noise2(p * 187.0) - 0.5;
+    float rough = surface.w * (grain + 0.52 * grain2);
+    surface.x += 0.007 * rough;
+    surface.y *= 1.0 + 0.27 * rough;
+    return clamp(surface, vec4(0.0), vec4(1.0));
+}
+
+void main() {
+    fragColor = renderAt(gl_FragCoord.xy);
+}

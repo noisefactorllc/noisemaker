@@ -1,0 +1,76 @@
+@group(0) @binding(0) var<uniform> fullResolution: vec2f;
+@group(0) @binding(1) var<uniform> time: f32;
+@group(0) @binding(2) var<uniform> phase: f32;
+@group(0) @binding(3) var<uniform> motion: f32;
+@group(0) @binding(4) var<uniform> focus: f32;
+@group(0) @binding(5) var<uniform> aperture: f32;
+@group(0) @binding(6) var<uniform> tilt: f32;
+@group(0) @binding(7) var<uniform> rack: f32;
+@group(0) @binding(8) var<uniform> parallax: f32;
+@group(0) @binding(9) var<uniform> hue: f32;
+@group(0) @binding(10) var exposureSampler: sampler;
+@group(0) @binding(11) var exposureTex: texture_2d<f32>;
+
+fn loadExposure(p: vec2f) -> vec4f {
+    return textureSampleLevel(exposureTex, exposureSampler, clamp(p, vec2f(0.5), fullResolution - vec2f(0.5)) / fullResolution, 0.0);
+}
+
+const TAU: f32 = 6.28318530718;
+
+fn cycle() -> f32 {
+    if (motion == 0.0) { return TAU * fract(phase); }
+    return TAU * fract(time + phase);
+}
+
+fn defocus(uv: vec2f, z: f32, targetZ: f32) -> f32 {
+    var plane: f32 = targetZ + (tilt - 0.5) * (uv.x * 0.77 + uv.y * 0.35);
+    return smoothstep(0.015, 0.54, abs(z - plane)) * aperture * 0.032 * fullResolution.y;
+}
+
+fn renderAt(coord: vec2f) -> vec4f {
+    var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
+    var sweep: f32 = cycle() + 0.0645;
+    var targetZ: f32 = focus + 0.255 * rack * sin(sweep);
+    // Integrate depth along the optical shift. Restrict displacement to
+    // the footprint of the integral so silhouettes cannot fold back.
+    var axisXY: vec2f = vec2f(cos(sweep), sin(sweep));
+    var span: f32 = min(12.0, 0.049 * fullResolution.y) * parallax;
+    var sight: vec2f = coord + (0.5 - targetZ) * 0.033 * fullResolution.y * uv * rack;
+    var depth: f32 = 0.0;
+    for (var j: i32 = 0; j < 13; j++) {
+        var samplePos: vec2f = sight + axisXY * ((f32(j) - 6.0) * (span / 12.0));
+        depth += loadExposure(samplePos).w;
+    }
+    var projected: vec2f = sight + axisXY * (0.84 * span * (depth / 13.0 - 0.52));
+    var baseSample: vec4f = loadExposure(projected);
+    var radius: f32 = defocus(uv, baseSample.w, targetZ);
+    var accum: vec3f = baseSample.rgb;
+    var total: f32 = 1.0;
+    // Limit defocus bleed where the lens crosses a foreground silhouette.
+    var tap: vec2f = vec2f(0.89, 0.45596);
+    for (var i: i32 = 0; i < 18; i++) {
+        if (radius <= 0.15) { break; }
+        var reach: f32 = sqrt((f32(i) + 0.5) / 18.0) * max(1.0, radius);
+        var offset: vec2f = tap * reach;
+        var sampleAt: vec4f = loadExposure(projected + offset);
+        var coc: f32 = defocus(uv + offset * (2.0 / fullResolution.y), sampleAt.w, targetZ);
+        var d: f32 = sampleAt.w - baseSample.w;
+        var cover: f32 = 1.0 - smoothstep(coc - 0.61, coc + 0.61, reach);
+        var w: f32 = mix(cover, 1.0, smoothstep(0.0, 0.25, -d) * smoothstep(0.1, 1.0, radius));
+        w *= 1.0 - smoothstep(0.08, 0.37, abs(d)) * 0.97;
+        accum += w * sampleAt.rgb;
+        total += w;
+        tap = vec2f(-0.737369 * tap.x - 0.67549 * tap.y, 0.67549 * tap.x - 0.737369 * tap.y);
+    }
+    var c: vec3f = mix(baseSample.rgb, accum / total, smoothstep(0.15, 1.4, radius));
+    var axis: vec3f = vec3f(0.57735026919);
+    var a: f32 = TAU * hue;
+    var shifted: vec3f = c * cos(a) + cross(axis, c) * sin(a) + axis * dot(axis, c) * (1.0 - cos(a));
+    var vignette: f32 = 1.0 / (1.0 + 0.108 * dot(uv, uv));
+    return vec4f(clamp(shifted * vignette, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+
+@fragment
+fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    return renderAt(position.xy);
+}

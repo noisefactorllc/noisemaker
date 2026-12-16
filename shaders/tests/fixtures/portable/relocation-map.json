@@ -651,6 +651,9 @@
         "shaders/tests/test_migration_draw_keys.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_nano_collection_render.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_program_camera.mjs": {
             "role": "generated-module",
             "note": "loads a generated effect and the Portable definition normalizer to exercise program camera inputs"
