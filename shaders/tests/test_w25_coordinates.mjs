@@ -101,7 +101,7 @@ test('asymmetric cube reference breaks all 8 dihedral symmetries with distinct q
     }
 })
 
-test('authored-mapping CPU remap oracles for kaleido, polar and tunnel separate upright from all 7 flipped inputs', () => {
+test('CPU remap oracles distinguish upright inputs from every dihedral transform', () => {
     const ref = generateAsymmetricReference(128)
     for (const [id, remapFn] of Object.entries(REMAP_ORACLES)) {
         const expected = remapFn(ref)
@@ -115,7 +115,7 @@ test('authored-mapping CPU remap oracles for kaleido, polar and tunnel separate 
         assert.equal(classifyOrientation(scores), 'upright', `${id}: ${JSON.stringify(scores)}`)
 
         // A flipped input fed through the remap must be rejected.
-        for (const axis of ['mirrorX', 'flipY', 'rotate180']) {
+        for (const axis of DIHEDRAL_SQUARE.filter(name => name !== 'authored')) {
             const flippedOut = remapFn(transformImage(ref, axis))
             const flippedScores = remapOrientationScores(flippedOut, ref, remapFn)
             assert.equal(
@@ -174,6 +174,13 @@ test('catalog coordinate plan covers all live catalog effects and resolves all m
         'filter/tile',
         'mixer/split',
     ])
+    for (const name of ['endlessPrint', 'irisRelay', 'prismSwarm', 'spectralAccordion', 'timeMosaic']) {
+        const id = `vj/${name}`
+        const mapped = plan.cases.find(c => c.id === id && c.kind === 'remap')
+        assert.equal(mapped?.remapId, id, `${id} requires an independent source mapping`)
+        assert.equal(typeof REMAP_ORACLES[id], 'function')
+    }
+
     const effectsCase = plan.cases.find(c => c.id === 'classicNoisedeck/effects')
     assert.equal(effectsCase?.kind, 'image')
     assert.match(effectsCase?.dsl || '', /\.effects\(\)\.write\(o0\)/)

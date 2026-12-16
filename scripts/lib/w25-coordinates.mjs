@@ -38,12 +38,6 @@ export const COORDINATE_PARAM_EXEMPTIONS = Object.freeze({
     }),
 })
 
-export const REMAP_EFFECT_IDS = Object.freeze([
-    'filter/kaleido',
-    'filter/polar',
-    'filter/tunnel',
-])
-
 export const DIHEDRAL_SQUARE = Object.freeze([
     'authored',
     'mirrorX',
@@ -615,11 +609,93 @@ export function remapKaleido(srcImage) {
     })
 }
 
+// The catalog renders at time zero with the authored defaults. Map just
+// the source coordinates, independently of glow, lighting and color.
+const VJ_BASS = 0.18
+const VJ_MID = 0.24
+
+function vjMapping(project) {
+    const reflect = value => 1 - Math.abs(posMod(value, 2) - 1)
+    return src => remapCpuImage(src, (u, v, aspect) => {
+        const [x, y] = project((2 * u - 1) * aspect, 2 * v - 1)
+        return { u: reflect(0.5 + x / (2 * aspect)), v: reflect(0.5 + y / 2) }
+    })
+}
+
+function turn(x, y, angle) {
+    const c = Math.cos(angle)
+    const s = Math.sin(angle)
+    return [c * x - s * y, s * x + c * y]
+}
+
+function endlessPrint(x, y) {
+    // Logarithmic spiral with the sampling angle bent over a rolled ribbon.
+    y -= 0.24
+    const logR = Math.log(Math.max(0.003, Math.hypot(x, y)))
+    const winding = 0.671 * logR * TAU
+    const incline = 0.517 + 0.247
+    const bankX = x / Math.cos(incline)
+    const depth = Math.max(0.19, 1 + 0.47 * incline * x)
+    const sweep = Math.atan2(y, bankX)
+    const coil = 0.671 * Math.log(0.006 + Math.hypot(bankX, y) / depth) - sweep / TAU
+    const roll = 0.981 * Math.sin(3 * sweep + 0.27 * Math.sin(5 * sweep))
+    const section = (coil - Math.round(coil)) / (0.271 * Math.cos(roll))
+    const offset = Math.sqrt(Math.max(0, 1 - section ** 2)) * (0.23 * Math.sin(roll) + 0.156 * section)
+    const angle = Math.atan2(y, x) + winding + (VJ_MID + 0.3) * Math.sin(2.46 * logR) + offset
+    const radius = (0.96 + VJ_BASS * 0.53) * (0.57 + 0.43 * Math.cos(winding))
+    return turn(radius, 0, angle)
+}
+
+function irisRelay(x, y) {
+    const r = Math.hypot(x, y)
+    const ring = 0.46 + 0.31 * VJ_BASS
+    const angle = Math.atan2(y, x) + 0.31 + 0.36 * Math.sin(r * 2.1) + VJ_MID
+    const sector = angle * 9 / TAU
+    const blade = Math.abs(sector - Math.round(sector))
+    const bevel = Math.sqrt(Math.max(0, 1 - (blade * 1.82) ** 2))
+    const radius = r * (1 - 0.174 * bevel * smoothstep(ring, ring + 0.189, r))
+    const [a, b] = turn(radius, 0, blade * TAU / 9)
+    const weight = smoothstep(ring, ring + 0.076, r)
+    return [x + weight * ((a - 0.72) * 1.14 - x), y + weight * ((b - 0.21) * 1.14 - y)]
+}
+
+function prismSwarm(x, y) {
+    const gx = (x + y * 0.57735) * 2.56
+    const gy = y * 1.1547 * 2.56
+    const side = fract(gx) + fract(gy) >= 1 ? 1 : -1
+    const wave = side * Math.sin(Math.floor(gx) * 1.37 + Math.floor(gy) * 2.71)
+    const [dx, dy] = turn(fract(gx) - 0.5, fract(gy) - 0.5, side * VJ_MID * 1.4)
+    const shift = 0.23 + 0.42 * VJ_BASS
+    return [x + shift * dx + 0.18 * wave, y + shift * dy + 0.117 * wave]
+}
+
+function spectralAccordion(x, y) {
+    const phase = 2.22 * x + 0.39 * Math.sin(2.3 * y)
+    const fold = Math.abs(phase - Math.round(phase)) - 0.25
+    return [x + fold * (0.34 + 0.41 * VJ_BASS), y + (0.15 + VJ_MID * 0.29) * Math.sin(3.1 * x + 1.54 * y)]
+}
+
+function timeMosaic(x, y) {
+    const gx = (x + 0.24 * Math.sin(y)) * 1.89
+    const gy = (y + 0.14) * 1.89
+    const roll = (0.73 * VJ_MID + 1.06) * Math.cos(Math.floor(gx) + 0.86 * Math.floor(gy))
+    const [dx, dy] = turn(fract(gx) - 0.5, fract(gy) - 0.5, roll)
+    const size = 0.44 + 0.17 * VJ_BASS
+    return [(Math.floor(gx) + 0.5) / 1.89 + dx * size, (Math.floor(gy) + 0.5) / 1.89 + dy * size]
+}
+
 export const REMAP_ORACLES = Object.freeze({
     'filter/kaleido': remapKaleido,
     'filter/polar': remapPolar,
     'filter/tunnel': remapTunnel,
+    'vj/endlessPrint': vjMapping(endlessPrint),
+    'vj/irisRelay': vjMapping(irisRelay),
+    'vj/prismSwarm': vjMapping(prismSwarm),
+    'vj/spectralAccordion': vjMapping(spectralAccordion),
+    'vj/timeMosaic': vjMapping(timeMosaic),
 })
+
+export const REMAP_EFFECT_IDS = Object.freeze(Object.keys(REMAP_ORACLES))
 
 /**
  * Score a remap effect's rendered output directly against its CPU-authored
@@ -714,7 +790,7 @@ function defaultReadsInputTex(definition) {
  * case:
  * - Approved exemptions: verified by explicit flip/mode checks and/or
  *   cross-backend agreement; never flagged as orientation failures.
- * - Remaps (filter/kaleido, filter/polar, filter/tunnel): checked against
+ * - Remaps are checked against
  *   their authored CPU coordinate mapping across all 8 dihedral input variants.
  * - 3D renderers: checked from front and directly above (including
  *   render/meshRender, render/renderLit3d, render/renderLandscape3d,
@@ -831,7 +907,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = 
             continue
         }
 
-        // 2. Authored-mapping remap effects (filter/kaleido, filter/polar, filter/tunnel)
+        // 2. Remaps with an independent coordinate model
         if (REMAP_EFFECT_IDS.includes(id)) {
             addCase({
                 id,
