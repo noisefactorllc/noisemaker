@@ -34,6 +34,7 @@ import {
     sanitizeEnumName
 } from '../../../shaders/src/renderer/canvas.js'
 import { groupGlobalsByCategory } from '../../../shaders/src/runtime/effect.js'
+import { extractShadersPragma, withLegacyEdition } from '../../../shaders/src/runtime/shaders-pragma.js'
 import { defaultControlFactory } from './control-factory.js'
 // Handfish toast functions — set via setToastProvider(), falls back to console
 let showSuccess = (m) => console.log(m)
@@ -1995,13 +1996,8 @@ render(o1)`
                 continue
             }
 
-            let effectDef = getEffect(effectInfo.effectKey)
-            if (!effectDef && effectInfo.namespace) {
-                effectDef = getEffect(`${effectInfo.namespace}.${effectInfo.name}`)
-            }
-            if (!effectDef) {
-                effectDef = getEffect(effectInfo.name)
-            }
+            const effectKey = `step_${effectInfo.stepIndex}`
+            const effectDef = this._resolveEffectDefForStep(effectInfo, effectKey, compiled)
 
             if (!effectDef || !effectDef.globals) {
                 // Still need to track occurrence even if no controls rendered
@@ -2208,8 +2204,6 @@ render(o1)`
             const controlsDiv = document.createElement('div')
             controlsDiv.id = `controls-${effectInfo.stepIndex}`
             controlsDiv.style.cssText = 'display: grid; grid-template-columns: 1fr 1fr; gap: 1em 1em;'
-
-            const effectKey = `step_${effectInfo.stepIndex}`
 
             // Get occurrence for this effect name (for media state restoration)
             const currentEffectName = effectInfo.effectKey || effectInfo.name
@@ -2495,13 +2489,93 @@ render(o1)`
     }
 
     /**
+     * Resolve an active 1.x legacy edition from the renderer's isolated edition store.
+     * @param {string} versionOrDsl - Pragma version string or DSL source
+     * @param {{ isVersion?: boolean }} [options]
+     * @returns {object|null}
+     * @private
+     */
+    _resolveLegacyEdition(versionOrDsl, { isVersion = false } = {}) {
+        const editions = this._renderer?._legacyEditions || this._programState?._renderer?._legacyEditions
+        if (!editions) return null
+        let version = null
+        if (isVersion) {
+            version = typeof versionOrDsl === 'string' && versionOrDsl ? versionOrDsl : null
+        } else if (typeof versionOrDsl === 'string' && versionOrDsl) {
+            try {
+                version = extractShadersPragma(versionOrDsl)
+            } catch {
+                return null
+            }
+        }
+        if (!version) return null
+        if (editions instanceof Map) return editions.get(version) || null
+        return Object.hasOwn(editions, version) ? editions[version] : null
+    }
+
+    /**
+     * Execute a callback inside the isolated legacy edition declared by a DSL string,
+     * delegating to ProgramState when available so 2.x globals remain untouched.
+     * @param {string} dsl - DSL source
+     * @param {function} fn - Callback to execute
+     * @returns {*}
+     * @private
+     */
+    _withLegacyEditionForDsl(dsl, fn) {
+        if (this._programState?._renderer?._legacyEditions &&
+            typeof this._programState._withEditionForDsl === 'function') {
+            return this._programState._withEditionForDsl(dsl, fn)
+        }
+        const edition = this._resolveLegacyEdition(dsl)
+        if (!edition) return fn(null)
+        const userEffects = this._renderer?._loadedEffects || this._programState?._renderer?._loadedEffects || null
+        return withLegacyEdition(edition, () => fn(edition), { userEffects })
+    }
+
+    /**
+     * Resolve a step's effect definition from ProgramState first, falling back to
+     * the active legacy edition (if any) before querying global 2.x definitions.
+     * @param {object} effectInfo - Step metadata from ProgramState structure
+     * @param {string} stepKey - Step key (`step_${stepIndex}`)
+     * @param {object|null} compiled - Compiled program object
+     * @returns {object|null}
+     * @private
+     */
+    _resolveEffectDefForStep(effectInfo, stepKey, compiled) {
+        const fromState = this._programState?.getEffectDef?.(stepKey)
+        if (fromState) return fromState
+        const lookup = () => {
+            let effectDef = getEffect(effectInfo.effectKey)
+            if (!effectDef && typeof effectInfo.effectKey === 'string' && effectInfo.effectKey.includes('.')) {
+                effectDef = getEffect(effectInfo.effectKey.replace('.', '/'))
+            }
+            if (!effectDef && effectInfo.namespace) {
+                effectDef = getEffect(`${effectInfo.namespace}/${effectInfo.name}`) ||
+                    getEffect(`${effectInfo.namespace}.${effectInfo.name}`)
+            }
+            if (!effectDef) {
+                effectDef = getEffect(effectInfo.name)
+            }
+            return effectDef || null
+        }
+        if (this._programState?._renderer?._legacyEditions &&
+            typeof this._programState._withEditionForCompiled === 'function') {
+            return this._programState._withEditionForCompiled(compiled, lookup)
+        }
+        const edition = this._resolveLegacyEdition(compiled?.shaders, { isVersion: true })
+        if (!edition) return lookup()
+        const userEffects = this._renderer?._loadedEffects || this._programState?._renderer?._loadedEffects || null
+        return withLegacyEdition(edition, lookup, { userEffects })
+    }
+
+    /**
      * Check if automation bindings changed between current state and new DSL
      * @param {string} dsl - New DSL to check
      * @returns {boolean} True if automation status of any param changed
      * @private
      */
     _automationBindingsChanged(dsl) {
-        const newEffects = extractEffectsFromDsl(dsl)
+        const newEffects = this._withLegacyEditionForDsl(dsl, () => extractEffectsFromDsl(dsl))
         if (!newEffects || !this._parsedDslStructure) return false
 
         for (let i = 0; i < newEffects.length; i++) {
