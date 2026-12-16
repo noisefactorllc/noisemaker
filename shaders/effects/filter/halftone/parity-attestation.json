@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4091,
+      "nonzeroRgbPixels": 4089,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2039
+      "uniqueColors": 2141
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4091,
+      "nonzeroRgbPixels": 4089,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2039
+      "uniqueColors": 2141
     }
   },
   "execution": {
