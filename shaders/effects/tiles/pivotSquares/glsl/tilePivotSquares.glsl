@@ -2,7 +2,8 @@
 precision highp float;
 precision highp int;
 
-uniform vec2 resolution;
+uniform vec2 fullResolution;
+uniform vec2 tileOffset;
 uniform float time;
 uniform float zoom;
 uniform float angle;
@@ -17,7 +18,7 @@ const float TAU = 6.28318530718;
 
 const float PI = 3.14159265359;
 float px() {
-    return 2.0 / (resolution.y * zoom);
+    return 2.0 / (fullResolution.y * zoom);
 }
 
 vec2 rot(vec2 p, float a) {
@@ -28,9 +29,8 @@ vec2 wrap2(vec2 p) {
     return fract(p + vec2(0.5)) - vec2(0.5);
 }
 
-float hash21(vec2 p) {
-    vec2 id = floor(p);
-    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+float hash21(ivec2 id) {
+    uint x = uint(id.x) * 1597334677u + uint(id.y) * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     x = (x ^ (x >> 13u)) * 3266489917u;
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
@@ -79,7 +79,7 @@ vec3 pattern(vec2 p, float t) {
         float inner = box2(q, vec2(0.316 - width)) - width;
         float stud = length(abs(q) - vec2(0.421)) - 0.043;
         vec3 face = mix(vec3(0.83, 0.13, 0.036), vec3(0.019, 0.29, 0.38), parity);
-        face *= 0.68 + 0.24 * sin(2.0 * q.y + 2.0 * t + dot(center, vec2(0.71, 0.42))) + 0.14 * hash21(center);
+        face *= 0.68 + 0.24 * sin(2.0 * q.y + 2.0 * t + dot(center, vec2(0.71, 0.42))) + 0.14 * hash21(ivec2(floor(center)));
         face += vec3(0.98, 0.67, 0.22) * (0.79 * bell(67.0 * inner) + aa(stud, w));
         face *= 1.0 - relief * (0.91 * bell(41.0 * (inner + 0.039)) + 0.78 * bell(53.0 * (edge + 0.017)));
         face += vec3(0.24, 0.26, 0.29) * relief * bell(8.0 * (q.y + q.x - 0.49 * cos(t + parity * PI)));
@@ -90,7 +90,7 @@ vec3 pattern(vec2 p, float t) {
 }
 
 void main() {
-    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    vec2 p = (2.0 * (gl_FragCoord.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     float t = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
     vec3 color = pattern(rot(p, -angle * TAU), t);

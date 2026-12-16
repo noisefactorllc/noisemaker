@@ -181,5 +181,8 @@ export default new Effect({
             "blend": false
         }
     ],
-    "defaultProgram": "search vj, synth\n\nnoise(scaleX: 82, scaleY: 97, octaves: 3, speed: 0, seed: 40, colorMode: oklab, hueRotation: 184)\n    .timeMosaic(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"
+    "defaultProgram": "search vj, synth\n\nnoise(scaleX: 82, scaleY: 97, octaves: 3, speed: 0, seed: 40, colorMode: oklab, hueRotation: 184)\n    .timeMosaic(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)",
+    "loopLevel": "exact",
+    "tiling": "none",
+    "tilingReason": "The bloom and diffraction passes gather light from the entire frame."
 })

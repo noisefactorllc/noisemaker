@@ -1,4 +1,4 @@
-@group(0) @binding(0) var<uniform> resolution: vec2f;
+@group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> angle: f32;
@@ -7,11 +7,12 @@
 @group(0) @binding(6) var<uniform> relief: f32;
 @group(0) @binding(7) var<uniform> motion: f32;
 @group(0) @binding(8) var<uniform> hue: f32;
+@group(0) @binding(9) var<uniform> tileOffset: vec2f;
 
 const TAU: f32 = 6.28318530718;
 
 fn px() -> f32 {
-    return 2.0 / (resolution.y * zoom);
+    return 2.0 / (fullResolution.y * zoom);
 }
 
 fn rot(p: vec2f, a: f32) -> vec2f {
@@ -22,9 +23,8 @@ fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
 
-fn hash21(p: vec2f) -> f32 {
-    var id: vec2f = floor(p);
-    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+fn hash21(id: vec2i) -> f32 {
+    var x: u32 = u32(id.x) * 1597334677u + u32(id.y) * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     x = (x ^ (x >> 13u)) * 3266489917u;
     return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
@@ -57,7 +57,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     for (var i: i32 = 0; i < 2; i++) {
         var row: f32 = floor(q.y) - 1.0 + f32(i);
         var cx: f32 = q.x + row * 0.5;
-        var seed: f32 = hash21(vec2f(floor(cx), row));
+        var seed: f32 = hash21(vec2i(floor(vec2f(floor(cx), row))));
         var swish: f32 = sin(1.33 * floor(cx) + 0.45 * row + 2.0 * t + seed);
         var u: vec2f = vec2f(cell(cx - 0.5), q.y - row - 0.69);
         var x: f32 = u.x + 0.11 * travelAmount() * swish * u.y;
@@ -85,7 +85,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
+    var p: vec2f = (2.0 * (position.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
     var color: vec3f = pattern(rot(p, -angle * TAU), t);

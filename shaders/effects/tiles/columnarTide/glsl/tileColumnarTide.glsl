@@ -2,7 +2,8 @@
 precision highp float;
 precision highp int;
 
-uniform vec2 resolution;
+uniform vec2 fullResolution;
+uniform vec2 tileOffset;
 uniform float time;
 uniform float zoom;
 uniform float angle;
@@ -23,20 +24,19 @@ vec2 wrap2(vec2 p) {
     return fract(p + vec2(0.5)) - vec2(0.5);
 }
 
-float hash21(vec2 p) {
-    vec2 id = floor(p);
-    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+float hash21(ivec2 id) {
+    uint x = uint(id.x) * 1597334677u + uint(id.y) * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     x = (x ^ (x >> 13u)) * 3266489917u;
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
 float noise2(vec2 p) {
-    vec2 a = floor(p);
+    ivec2 a = ivec2(floor(p));
     vec2 f = fract(p);
     vec2 u = f * f * (vec2(3.0) - 2.0 * f);
-    float b = mix(hash21(a), hash21(a + vec2(1.0, 0.0)), u.x);
-    float c = mix(hash21(a + vec2(0.0, 1.0)), hash21(a + vec2(1.0)), u.x);
+    float b = mix(hash21(a), hash21(a + ivec2(1, 0)), u.x);
+    float c = mix(hash21(a + ivec2(0, 1)), hash21(a + ivec2(1)), u.x);
     return mix(b, c, u.y);
 }
 
@@ -85,7 +85,7 @@ vec3 pattern(vec2 p, float t) {
     vec2 q = rot(p, 0.25) * vec2(3.37, 4.76) + travelAmount() * vec2(0.29 * sin(t), 0.32 * cos(t));
     q += 0.136 * vec2(noise2(q * 1.7), noise2(q * 1.5 + vec2(9.0)));
     vec4 h = honey(q);
-    float k = hash21(h.zw);
+    float k = hash21(ivec2(floor(h.zw)));
     float d = 0.5 - hexRad(h.xy);
     float grit = fbm(q * 12.0);
     float tide = 0.45 * sin(0.92 * q.y + 0.3 * q.x + travelAmount() * 2.74 * cos(t)) + 0.22 * travelAmount() * cos(q.x + 3.0 * t);
@@ -105,7 +105,7 @@ vec3 pattern(vec2 p, float t) {
 }
 
 void main() {
-    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    vec2 p = (2.0 * (gl_FragCoord.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     float t = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
     vec3 color = pattern(rot(p, -angle * TAU), t);

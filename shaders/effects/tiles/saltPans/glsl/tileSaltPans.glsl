@@ -2,7 +2,8 @@
 precision highp float;
 precision highp int;
 
-uniform vec2 resolution;
+uniform vec2 fullResolution;
+uniform vec2 tileOffset;
 uniform float time;
 uniform float zoom;
 uniform float angle;
@@ -16,27 +17,26 @@ out vec4 fragColor;
 const float TAU = 6.28318530718;
 
 float px() {
-    return 2.0 / (resolution.y * zoom);
+    return 2.0 / (fullResolution.y * zoom);
 }
 
 vec2 rot(vec2 p, float a) {
     return cos(a) * p + sin(a) * vec2(-p.y, p.x);
 }
 
-float hash21(vec2 p) {
-    vec2 id = floor(p);
-    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+float hash21(ivec2 id) {
+    uint x = uint(id.x) * 1597334677u + uint(id.y) * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     x = (x ^ (x >> 13u)) * 3266489917u;
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
 float noise2(vec2 p) {
-    vec2 a = floor(p);
+    ivec2 a = ivec2(floor(p));
     vec2 f = fract(p);
     vec2 u = f * f * (vec2(3.0) - 2.0 * f);
-    float b = mix(hash21(a), hash21(a + vec2(1.0, 0.0)), u.x);
-    float c = mix(hash21(a + vec2(0.0, 1.0)), hash21(a + vec2(1.0)), u.x);
+    float b = mix(hash21(a), hash21(a + ivec2(1, 0)), u.x);
+    float c = mix(hash21(a + ivec2(0, 1)), hash21(a + ivec2(1)), u.x);
     return mix(b, c, u.y);
 }
 
@@ -71,8 +71,8 @@ vec3 pattern(vec2 p, float t) {
     q += vec2(0.093 * sin(2.83 * q.y + travelAmount() * 0.48 * cos(t)), 0.15 * q.x + 0.049 * travelAmount() * sin(2.01 * q.x + t));
     vec2 id = floor(q);
     vec2 f = fract(q);
-    float seed = hash21(id);
-    float key = hash21(id + vec2(19.0));
+    float seed = hash21(ivec2(floor(id)));
+    float key = hash21(ivec2(floor(id + vec2(19.0))));
     vec2 bars = vec2(1.0 + floor(seed * 3.0), 1.0 + floor(key * 3.0));
     vec2 v = f * bars;
     vec2 sub = floor(v) + id * 3.0;
@@ -80,7 +80,7 @@ vec3 pattern(vec2 p, float t) {
     vec2 d = (vec2(0.5) - abs(u)) / bars;
     float edge = min(d.x, d.y);
     float w = 0.003 + shape * 0.026;
-    float brine = hash21(sub);
+    float brine = hash21(ivec2(floor(sub)));
     float film = fbm(q * 9.7);
     float gloss = pulse(1.8 * q.x + 3.2 * q.y + 0.55 * film + travelAmount() * 3.63 * sin(t));
     vec3 salt = mix(vec3(0.19, 0.046, 0.097), vec3(0.97, 0.47, 0.41), smoothstep(0.07, 0.46, brine));
@@ -98,7 +98,7 @@ vec3 pattern(vec2 p, float t) {
 }
 
 void main() {
-    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    vec2 p = (2.0 * (gl_FragCoord.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     float t = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
     vec3 color = pattern(rot(p, -angle * TAU), t);

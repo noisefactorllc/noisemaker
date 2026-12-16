@@ -1,4 +1,4 @@
-@group(0) @binding(0) var<uniform> resolution: vec2f;
+@group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> angle: f32;
@@ -7,12 +7,13 @@
 @group(0) @binding(6) var<uniform> relief: f32;
 @group(0) @binding(7) var<uniform> motion: f32;
 @group(0) @binding(8) var<uniform> hue: f32;
+@group(0) @binding(9) var<uniform> tileOffset: vec2f;
 
 const TAU: f32 = 6.28318530718;
 
 const PI: f32 = 3.14159265359;
 fn px() -> f32 {
-    return 2.0 / (resolution.y * zoom);
+    return 2.0 / (fullResolution.y * zoom);
 }
 
 fn rot(p: vec2f, a: f32) -> vec2f {
@@ -78,7 +79,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
+    var p: vec2f = (2.0 * (position.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
     var color: vec3f = pattern(rot(p, -angle * TAU), t);

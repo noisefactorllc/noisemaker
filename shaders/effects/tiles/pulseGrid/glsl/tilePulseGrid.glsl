@@ -2,7 +2,8 @@
 precision highp float;
 precision highp int;
 
-uniform vec2 resolution;
+uniform vec2 fullResolution;
+uniform vec2 tileOffset;
 uniform float time;
 uniform float zoom;
 uniform float angle;
@@ -16,7 +17,7 @@ out vec4 fragColor;
 const float TAU = 6.28318530718;
 
 float px() {
-    return 2.0 / (resolution.y * zoom);
+    return 2.0 / (fullResolution.y * zoom);
 }
 
 vec2 rot(vec2 p, float a) {
@@ -27,20 +28,19 @@ float cell(float x) {
     return fract(x + 0.5) - 0.5;
 }
 
-float hash21(vec2 p) {
-    vec2 id = floor(p);
-    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+float hash21(ivec2 id) {
+    uint x = uint(id.x) * 1597334677u + uint(id.y) * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     x = (x ^ (x >> 13u)) * 3266489917u;
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
 float noise2(vec2 p) {
-    vec2 a = floor(p);
+    ivec2 a = ivec2(floor(p));
     vec2 f = fract(p);
     vec2 u = f * f * (vec2(3.0) - 2.0 * f);
-    float b = mix(hash21(a), hash21(a + vec2(1.0, 0.0)), u.x);
-    float c = mix(hash21(a + vec2(0.0, 1.0)), hash21(a + vec2(1.0)), u.x);
+    float b = mix(hash21(a), hash21(a + ivec2(1, 0)), u.x);
+    float c = mix(hash21(a + ivec2(0, 1)), hash21(a + ivec2(1)), u.x);
     return mix(b, c, u.y);
 }
 
@@ -77,7 +77,7 @@ vec3 pattern(vec2 p, float t) {
     vec2 lot = q * vec2(3.0, 3.0);
     vec2 cellId = floor(lot);
     vec2 f = fract(lot) - vec2(0.5);
-    float seed = hash21(cellId);
+    float seed = hash21(ivec2(floor(cellId)));
     float b = box2(f, vec2(0.37, 0.407));
     float shine = pulse(q.y * 1.08 + q.x * 2.16 + seed * 4.3 + travelAmount() * 2.64 * sin(t));
     vec3 roof = mix(vec3(0.029, 0.054, 0.128), vec3(0.23, 0.50, 0.72), seed * shine);
@@ -88,7 +88,7 @@ vec3 pattern(vec2 p, float t) {
     for (int i = 0; i < 2; i++) {
         vec2 v = mix(q, q.yx, float(i));
         float rail = cell(v.y);
-        float key = hash21(vec2(floor(v.y + 0.5), float(i)));
+        float key = hash21(ivec2(floor(vec2(floor(v.y + 0.5), float(i)))));
         float shift = v.x * 0.41 + key + travelAmount() * (0.72 * sin(t + key * TAU) + 0.14 * sin(t * 3.0 + key));
         vec3 signalLight = mix(vec3(0.94, 0.34, 0.088), vec3(0.047, 0.69, 1.0), float(i));
         float tail = aa(abs(cell(shift)) - 0.138, 0.012);
@@ -101,7 +101,7 @@ vec3 pattern(vec2 p, float t) {
 }
 
 void main() {
-    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    vec2 p = (2.0 * (gl_FragCoord.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     float t = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
     vec3 color = pattern(rot(p, -angle * TAU), t);

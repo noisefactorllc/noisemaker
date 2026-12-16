@@ -179,5 +179,8 @@ export default new Effect({
             "blend": false
         }
     ],
-    "defaultProgram": "search vj\n\nliquidFlake(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"
+    "defaultProgram": "search vj\n\nliquidFlake(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)",
+    "loopLevel": "exact",
+    "tiling": "none",
+    "tilingReason": "The bloom and diffraction passes gather light from the entire frame."
 })

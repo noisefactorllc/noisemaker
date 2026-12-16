@@ -1,4 +1,4 @@
-@group(0) @binding(0) var<uniform> resolution: vec2f;
+@group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> angle: f32;
@@ -7,31 +7,31 @@
 @group(0) @binding(6) var<uniform> relief: f32;
 @group(0) @binding(7) var<uniform> motion: f32;
 @group(0) @binding(8) var<uniform> hue: f32;
+@group(0) @binding(9) var<uniform> tileOffset: vec2f;
 
 const TAU: f32 = 6.28318530718;
 
 fn px() -> f32 {
-    return 2.0 / (resolution.y * zoom);
+    return 2.0 / (fullResolution.y * zoom);
 }
 
 fn rot(p: vec2f, a: f32) -> vec2f {
     return cos(a) * p + sin(a) * vec2f(-p.y, p.x);
 }
 
-fn hash21(p: vec2f) -> f32 {
-    var id: vec2f = floor(p);
-    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+fn hash21(id: vec2i) -> f32 {
+    var x: u32 = u32(id.x) * 1597334677u + u32(id.y) * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     x = (x ^ (x >> 13u)) * 3266489917u;
     return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
 fn noise2(p: vec2f) -> f32 {
-    var a: vec2f = floor(p);
+    let a = vec2i(floor(p));
     var f: vec2f = fract(p);
     var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
-    var b: f32 = mix(hash21(a), hash21(a + vec2f(1.0, 0.0)), u.x);
-    var c: f32 = mix(hash21(a + vec2f(0.0, 1.0)), hash21(a + vec2f(1.0)), u.x);
+    var b: f32 = mix(hash21(a), hash21(a + vec2i(1, 0)), u.x);
+    var c: f32 = mix(hash21(a + vec2i(0, 1)), hash21(a + vec2i(1)), u.x);
     return mix(b, c, u.y);
 }
 
@@ -66,8 +66,8 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     q += vec2f(0.093 * sin(2.83 * q.y + travelAmount() * 0.48 * cos(t)), 0.15 * q.x + 0.049 * travelAmount() * sin(2.01 * q.x + t));
     var id: vec2f = floor(q);
     var f: vec2f = fract(q);
-    var seed: f32 = hash21(id);
-    var key: f32 = hash21(id + vec2f(19.0));
+    var seed: f32 = hash21(vec2i(floor(id)));
+    var key: f32 = hash21(vec2i(floor(id + vec2f(19.0))));
     var bars: vec2f = vec2f(1.0 + floor(seed * 3.0), 1.0 + floor(key * 3.0));
     var v: vec2f = f * bars;
     var sub: vec2f = floor(v) + id * 3.0;
@@ -75,7 +75,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var d: vec2f = (vec2f(0.5) - abs(u)) / bars;
     var edge: f32 = min(d.x, d.y);
     var w: f32 = 0.003 + shape * 0.026;
-    var brine: f32 = hash21(sub);
+    var brine: f32 = hash21(vec2i(floor(sub)));
     var film: f32 = fbm(q * 9.7);
     var gloss: f32 = pulse(1.8 * q.x + 3.2 * q.y + 0.55 * film + travelAmount() * 3.63 * sin(t));
     var salt: vec3f = mix(vec3f(0.19, 0.046, 0.097), vec3f(0.97, 0.47, 0.41), smoothstep(0.07, 0.46, brine));
@@ -94,7 +94,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
+    var p: vec2f = (2.0 * (position.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
     var color: vec3f = pattern(rot(p, -angle * TAU), t);

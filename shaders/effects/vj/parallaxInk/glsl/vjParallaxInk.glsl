@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
 
 uniform vec2 resolution;
 uniform float time;
@@ -10,7 +11,7 @@ uniform float mid;
 uniform float treble;
 uniform float hue;
 uniform float glow;
-uniform highp sampler2D inputTex;
+uniform sampler2D inputTex;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;

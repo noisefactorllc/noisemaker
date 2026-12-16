@@ -2,7 +2,8 @@
 precision highp float;
 precision highp int;
 
-uniform vec2 resolution;
+uniform vec2 fullResolution;
+uniform vec2 tileOffset;
 uniform float time;
 uniform float zoom;
 uniform float angle;
@@ -23,9 +24,8 @@ float cell(float x) {
     return fract(x + 0.5) - 0.5;
 }
 
-float hash21(vec2 p) {
-    vec2 id = floor(p);
-    uint x = uint(int(id.x)) * 1597334677u + uint(int(id.y)) * 3812015801u;
+float hash21(ivec2 id) {
+    uint x = uint(id.x) * 1597334677u + uint(id.y) * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     x = (x ^ (x >> 13u)) * 3266489917u;
     return float((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
@@ -42,7 +42,7 @@ float travelAmount() {
 }
 
 float triHeight(vec2 i, float t) {
-    return mix(0.5 + 0.43 * sin(1.49 * i.x + 1.85 * i.y - 2.0 * t), hash21(i), 0.08 + 0.54 * shape);
+    return mix(0.5 + 0.43 * sin(1.49 * i.x + 1.85 * i.y - 2.0 * t), hash21(ivec2(floor(i))), 0.08 + 0.54 * shape);
 }
 
 vec3 pattern(vec2 p, float t) {
@@ -73,7 +73,7 @@ vec3 pattern(vec2 p, float t) {
 }
 
 void main() {
-    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    vec2 p = (2.0 * (gl_FragCoord.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     float t = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
     vec3 color = pattern(rot(p, -angle * TAU), t);

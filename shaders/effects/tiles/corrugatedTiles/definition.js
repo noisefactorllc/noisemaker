@@ -114,5 +114,7 @@ export default new Effect({
             "blend": false
         }
     ],
-    "defaultProgram": "search tiles\n\ncorrugatedTiles().write(o0)\nrender(o0)"
+    "defaultProgram": "search tiles\n\ncorrugatedTiles().write(o0)\nrender(o0)",
+    "loopLevel": "exact",
+    "tiling": "exact"
 })

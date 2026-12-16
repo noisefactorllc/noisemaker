@@ -1,4 +1,4 @@
-@group(0) @binding(0) var<uniform> resolution: vec2f;
+@group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> angle: f32;
@@ -7,11 +7,12 @@
 @group(0) @binding(6) var<uniform> relief: f32;
 @group(0) @binding(7) var<uniform> motion: f32;
 @group(0) @binding(8) var<uniform> hue: f32;
+@group(0) @binding(9) var<uniform> tileOffset: vec2f;
 
 const TAU: f32 = 6.28318530718;
 
 fn px() -> f32 {
-    return 2.0 / (resolution.y * zoom);
+    return 2.0 / (fullResolution.y * zoom);
 }
 
 fn rot(p: vec2f, a: f32) -> vec2f {
@@ -22,20 +23,19 @@ fn cell(x: f32) -> f32 {
     return fract(x + 0.5) - 0.5;
 }
 
-fn hash21(p: vec2f) -> f32 {
-    var id: vec2f = floor(p);
-    var x: u32 = u32(i32(id.x)) * 1597334677u + u32(i32(id.y)) * 3812015801u;
+fn hash21(id: vec2i) -> f32 {
+    var x: u32 = u32(id.x) * 1597334677u + u32(id.y) * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     x = (x ^ (x >> 13u)) * 3266489917u;
     return f32((x ^ (x >> 16u)) & 16777215u) / 16777216.0;
 }
 
 fn noise2(p: vec2f) -> f32 {
-    var a: vec2f = floor(p);
+    let a = vec2i(floor(p));
     var f: vec2f = fract(p);
     var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
-    var b: f32 = mix(hash21(a), hash21(a + vec2f(1.0, 0.0)), u.x);
-    var c: f32 = mix(hash21(a + vec2f(0.0, 1.0)), hash21(a + vec2f(1.0)), u.x);
+    var b: f32 = mix(hash21(a), hash21(a + vec2i(1, 0)), u.x);
+    var c: f32 = mix(hash21(a + vec2i(0, 1)), hash21(a + vec2i(1)), u.x);
     return mix(b, c, u.y);
 }
 
@@ -72,7 +72,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var lot: vec2f = q * vec2f(3.0, 3.0);
     var cellId: vec2f = floor(lot);
     var f: vec2f = fract(lot) - vec2f(0.5);
-    var seed: f32 = hash21(cellId);
+    var seed: f32 = hash21(vec2i(floor(cellId)));
     var b: f32 = box2(f, vec2f(0.37, 0.407));
     var shine: f32 = pulse(q.y * 1.08 + q.x * 2.16 + seed * 4.3 + travelAmount() * 2.64 * sin(t));
     var roof: vec3f = mix(vec3f(0.029, 0.054, 0.128), vec3f(0.23, 0.50, 0.72), seed * shine);
@@ -83,7 +83,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     for (var i: i32 = 0; i < 2; i++) {
         var v: vec2f = mix(q, q.yx, f32(i));
         var rail: f32 = cell(v.y);
-        var key: f32 = hash21(vec2f(floor(v.y + 0.5), f32(i)));
+        var key: f32 = hash21(vec2i(floor(vec2f(floor(v.y + 0.5), f32(i)))));
         var shift: f32 = v.x * 0.41 + key + travelAmount() * (0.72 * sin(t + key * TAU) + 0.14 * sin(t * 3.0 + key));
         var signalLight: vec3f = mix(vec3f(0.94, 0.34, 0.088), vec3f(0.047, 0.69, 1.0), f32(i));
         var tail: f32 = aa(abs(cell(shift)) - 0.138, 0.012);
@@ -97,7 +97,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
 
 @fragment
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
+    var p: vec2f = (2.0 * (position.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
     var color: vec3f = pattern(rot(p, -angle * TAU), t);
