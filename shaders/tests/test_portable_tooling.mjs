@@ -34,7 +34,8 @@ import {
 import { convertEffects, wrapperDrift } from '../../scripts/migrate-portable-effects.mjs'
 import { computeFileHash, computeParitySourceHash, paritySourceFiles } from '../../scripts/lib/shader-parity-attestation.mjs'
 import { W25_WAVES_RELATIVE, readW25Waves } from '../../scripts/lib/w25-waves.mjs'
-import { classifyPinReplacement, verifyPinReplacement } from '../scripts/pin-effect-pixels.mjs'
+import { checkPinBatch, classifyPinReplacement, verifyPinReplacement } from '../scripts/pin-effect-pixels.mjs'
+import { bundleResults } from './test_portable_bundle_render.mjs'
 import { normalizePortableDefinition, toPortablePackage } from '../src/portable/definition.js'
 import { capabilityUseOf } from '../src/portable/capabilities.js'
 import { composeCatalogCapabilities } from '../src/portable/instantiate.js'
@@ -1339,6 +1340,63 @@ test('extractTarArchive handles ustar, PAX long paths, GNU long names, and rejec
         process.env.PATH = previousPath
         fs.rmSync(root, { recursive: true, force: true })
     }
+})
+
+test('bundle checks count only successful pin comparisons as renders', async () => {
+    const pending = 'filter/source'
+    const dependent = 'filter/consumer'
+    const direct = 'synth/independent'
+    const verify = async id => {
+        const effects = id === dependent ? [id, pending] : [id]
+        const mode = classifyPinReplacement(id, { effects }, new Set([pending]))
+        return mode ? { ...mode, replaced: true, ok: true } : { replaced: false }
+    }
+    for (const [ids, renders, awaiting, dependents] of [
+        [[pending, dependent], 0, 1, 1],
+        [[pending, direct, dependent], 1, 1, 1],
+        [[direct], 1, 0, 0],
+    ]) {
+        const draws = []
+        const lines = []
+        const ok = await checkPinBatch(ids, verify, async id => draws.push(id), line => lines.push(line))
+        assert.equal(ok, true)
+        assert.deepEqual(draws, ids.filter(id => id === direct))
+        const result = bundleResults(ids, { status: 0, stdout: lines.join('\r\n') })
+        assert.deepEqual(result.problems, [])
+        assert.deepEqual(result.rendered, draws)
+        assert.deepEqual(result.awaiting, ids.filter(id => id === pending))
+        assert.deepEqual(result.dependent, ids.filter(id => id === dependent))
+        const replacements = `awaiting replacements=${awaiting}, dependent replacements=${dependents}`
+        assert.equal(result.summary, `bundle renders=${renders}, ${replacements}`)
+        assert.equal(lines.at(-1), `${ids.length} of ${ids.length} checks passed (matching pins=${renders}, ${replacements})`)
+        if (ids.includes(pending)) {
+            assert.ok(lines.includes(`ok ${pending} (awaiting replacement)`))
+            assert.ok(lines.includes(`ok ${dependent} (dependent awaiting replacement: ${pending})`))
+        }
+    }
+})
+
+test('bundle checks fail on bad replacements, changed pins and incomplete batch output', async () => {
+    const ids = ['filter/source', 'filter/consumer']
+    const lines = []
+    const ok = await checkPinBatch(ids,
+        async id => id === ids[0] ? { replaced: true, kind: 'awaiting', ok: false, errors: ['stale'] } : { replaced: false },
+        async () => { throw new Error('changed pin') }, line => lines.push(line))
+    assert.equal(ok, false)
+    const failed = bundleResults(ids, { status: 1, stdout: lines.join('\n') })
+    assert.deepEqual(failed.rendered, [])
+    assert.match(failed.problems.join('\n'), /stale/)
+    assert.match(failed.problems.join('\n'), /changed pin/)
+    const success = ids.map(id => `ok ${id}`).join('\n')
+    for (const result of [
+        { status: 0, stdout: `ok ${ids[0]}` },
+        { status: 0, stdout: success + '\nok ' + ids[0] },
+        { status: 0, stdout: success + '\nok other/unlisted' },
+        { status: 0, stdout: success + '\nok filter/consumer (unknown)' },
+        { status: 0, stdout: success + '\nFAILED ' + ids[1] + ': unavailable bundle' },
+        { status: 2, stdout: success },
+        { status: null, signal: 'SIGTERM' },
+    ]) assert.ok(bundleResults(ids, result).problems.length, JSON.stringify(result))
 })
 
 test('pin-effect-pixels checks dependent awaiting cases by replacement and keeps independent cases on their pins', async () => {

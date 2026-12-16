@@ -1,22 +1,20 @@
 #!/usr/bin/env node
-// Each effect of the catalog baseline, rendered from built bundles on one
-// backend, against its pin.
+// Check the catalog baseline against the built bundles on one backend.
 //
 //   node shaders/tests/test_portable_bundle_render.mjs --bundles <dir|url> --backend webgl2|webgpu
 //
 // --bundles is the dist/ that `npm run bundle:shaders` builds (an unpacked
 // noisemaker-shaders artifact) or the base URL of a published version. Each
 // effect's render case (shaders/tests/fixtures/portable/render-cases.json) is
-// rendered by shaders/scripts/pin-effect-pixels.mjs, which loads the core and
-// the effect bundles instead of the source, and checked against the effect's
-// pin, which the source recorded on this GPU. An ID of the baseline that is
-// not rendered and found identical fails the run: an ID with no render case,
-// no pin or no pin for this GPU fails as an ID that renders differently does.
+// checked by shaders/scripts/pin-effect-pixels.mjs. It compares each frame
+// from the built bundles to the pin recorded from source on this GPU. While
+// effects await new pins, report their replacement checks separately.
 //
 // --effects <id,...> limits the run to the IDs named, for diagnosis.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { BASELINE_RELATIVE, PINS_RELATIVE, REPO_ROOT, RENDER_CASES_RELATIVE, pinPath } from '../../scripts/audit-portable-migration.mjs'
 
 const PIN_TOOL = path.join(REPO_ROOT, 'shaders/scripts/pin-effect-pixels.mjs')
@@ -46,6 +44,42 @@ function parseArgs(argv) {
     return args
 }
 
+export function bundleResults(ids, result, log = () => {}) {
+    const remaining = new Set(ids)
+    const rendered = []
+    const awaiting = []
+    const dependent = []
+    const problems = []
+    for (const line of (result.stdout || '').split(/\r?\n/)) {
+        const ok = /^ok (\S+)(?: \((awaiting replacement|dependent awaiting replacement: [^)]+)\))?$/.exec(line)
+        const failed = /^FAILED (\S+): (.*)$/.exec(line)
+        if (!ok && !failed) {
+            if (/^(ok|FAILED)\b/.test(line)) problems.push(`Invalid pin result: ${line}`)
+            continue
+        }
+        const id = (ok ?? failed)[1]
+        if (!remaining.delete(id)) {
+            problems.push(`Unexpected or duplicate pin result: ${line}`)
+        } else if (failed) {
+            problems.push(`${id}: ${failed[2]}`)
+        } else if (!ok[2]) {
+            rendered.push(id)
+        } else if (ok[2] === 'awaiting replacement') {
+            awaiting.push(id)
+        } else {
+            dependent.push(id)
+        }
+        log(failed ? `FAILED ${id}` : line)
+    }
+    for (const id of remaining) problems.push(`${id}: pin check did not complete`)
+    if (result.status !== 0) {
+        const detail = result.error?.message || result.signal || `${result.stdout || ''}${result.stderr || ''}`.trim().split('\n').slice(-4).join(' | ')
+        problems.push(`the pin tool failed: ${detail}`)
+    }
+    const summary = `bundle renders=${rendered.length}, awaiting replacements=${awaiting.length}, dependent replacements=${dependent.length}`
+    return { rendered, awaiting, dependent, problems, summary }
+}
+
 function main() {
     const args = parseArgs(process.argv.slice(2))
     const baseline = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, BASELINE_RELATIVE), 'utf8'))
@@ -53,45 +87,33 @@ function main() {
     const cases = JSON.parse(fs.readFileSync(casesFile, 'utf8')).cases
     const unknown = (args.effects ?? []).filter(id => !baseline.effectIds.includes(id))
     if (unknown.length) throw new Error(`not in the catalog baseline: ${unknown.join(', ')}`)
-    const targets = args.effects ?? baseline.effectIds
+    const targets = [...new Set(args.effects ?? baseline.effectIds)]
     const problems = []
-    const rendered = []
     const renderable = []
     for (const id of targets) {
         if (!cases[id]) problems.push(`${id}: it has no render case`)
         else if (!fs.existsSync(pinPath(REPO_ROOT, id))) problems.push(`${id}: it has no pin`)
         else renderable.push(id)
     }
-    // One browser renders every case in turn.
+    // The pin tool only starts a browser for cases that need a frame comparison.
     const pins = path.join(REPO_ROOT, PINS_RELATIVE)
     const result = spawnSync(process.execPath, [PIN_TOOL, '--case', casesFile, '--entries', renderable.join(','), '--pins', pins, '--bundles', args.bundles, '--backend', args.backend],
         { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
-    for (const line of (result.stdout || '').split('\n')) {
-        const ok = /^ok (\S+)$/.exec(line)?.[1]
-        const failed = /^FAILED (\S+): (.*)$/.exec(line)
-        if (ok && renderable.includes(ok)) {
-            rendered.push(ok)
-            console.log(line)
-        } else if (failed) {
-            problems.push(`${failed[1]}: ${failed[2]}`)
-            console.log(`FAILED ${failed[1]}`)
-        }
-    }
-    if (result.status !== 0 && !problems.length) {
-        problems.push(`the pin tool failed: ${`${result.stdout || ''}${result.stderr || ''}`.trim().split('\n').slice(-4).join(' | ')}`)
-    }
-    const unrendered = targets.filter(id => !rendered.includes(id))
-    console.log(`\n${rendered.length} of ${targets.length} effects render from ${args.bundles} on ${args.backend} as their pins hold`)
-    if (problems.length || unrendered.length) {
+    const checks = bundleResults(renderable, result, console.log)
+    problems.push(...checks.problems)
+    console.log(`\nBundle checks for ${args.bundles} on ${args.backend} (${targets.length} requested)\n${checks.summary}`)
+    if (problems.length) {
         for (const problem of problems) console.error(`  FAIL: ${problem}`)
         return 1
     }
     return 0
 }
 
-try {
-    process.exitCode = main()
-} catch (error) {
-    console.error(`Error: ${error.message}`)
-    process.exitCode = 2
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    try {
+        process.exitCode = main()
+    } catch (error) {
+        console.error(`Error: ${error.message}`)
+        process.exitCode = 2
+    }
 }

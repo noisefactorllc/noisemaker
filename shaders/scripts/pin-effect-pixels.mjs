@@ -57,9 +57,8 @@
  *
  *   node shaders/scripts/pin-effect-pixels.mjs --case <cases.json> --entries <id,...> --pins <dir> [--bundles <dir|url>] [--backend webgl2|webgpu]
  *
- * checks each entry against <dir>/<id>.pin.json in one browser, each on a page
- * of its own, prints "ok <id>" or "FAILED <id>: <reason>" for each, and fails
- * when any does.
+ * prints "ok <id>" for a matching pin, labels successful replacements as in
+ * the migration audit, and prints "FAILED <id>: <reason>" for each failure.
  */
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
@@ -415,6 +414,38 @@ function pinFrame(capture) {
     }
 }
 
+// Use the same result lines whether the batch needs a browser or only replacements.
+export async function checkPinBatch(entries, verify, compare, log = console.log) {
+    let rendered = 0
+    let awaiting = 0
+    let dependent = 0
+    for (const name of entries) {
+        try {
+            const result = await verify(name)
+            if (!result.replaced) {
+                await compare(name)
+                rendered++
+                log(`ok ${name}`)
+                continue
+            }
+            const label = result.kind === 'dependent' ? 'dependent awaiting replacement' : 'awaiting replacement'
+            if (!result.ok) throw new Error(`${label} failed: ${result.errors.join('; ')}`)
+            if (result.kind === 'dependent') {
+                dependent++
+                log(`ok ${name} (${label}: ${result.awaitingDeps.join(', ')})`)
+            } else {
+                awaiting++
+                log(`ok ${name} (${label})`)
+            }
+        } catch (error) {
+            log(`FAILED ${name}: ${String(error?.message ?? error).split('\n').join(' | ')}`)
+        }
+    }
+    const passed = rendered + awaiting + dependent
+    log(`${passed} of ${entries.length} checks passed (matching pins=${rendered}, awaiting replacements=${awaiting}, dependent replacements=${dependent})`)
+    return passed === entries.length
+}
+
 async function main() {
     // A flag's value, null when the flag is absent. A flag given with no value is
     // a usage error, not an absent flag.
@@ -437,7 +468,8 @@ async function main() {
     const allowBlank = process.argv.includes('--allow-blank')
     const bundles = flagValue('--bundles')
     const backendFlag = flagValue('--backend')
-    const entries = flagValue('--entries')?.split(',').filter(Boolean) ?? null
+    const listed = flagValue('--entries')
+    const entries = listed === null ? null : [...new Set(listed.split(',').filter(Boolean))]
     const pinsDir = flagValue('--pins')
 
     const single = entries === null && pinsDir === null && Boolean(outPath || checkPath)
@@ -459,12 +491,11 @@ async function main() {
     const awaitingSet = new Set(Array.isArray(waveFile?.awaiting) ? waveFile.awaiting : [])
     const dependentCache = { awaitingResults: new Map(), nonAwaitingChecks: new Map() }
 
+    const verify = name => verifyPinReplacement(repoRoot, name, caseFile?.cases?.[name], {
+        waveFile, awaitingSet, cache: dependentCache,
+    })
     if (!batch && !outPath && entry !== null) {
-        const replacement = await verifyPinReplacement(repoRoot, entry, caseFile?.cases?.[entry], {
-            waveFile,
-            awaitingSet,
-            cache: dependentCache,
-        })
+        const replacement = await verify(entry)
         if (replacement.replaced) {
             if (!replacement.ok) {
                 const heading = replacement.kind === 'dependent' ? 'DEPENDENT AWAITING REPLACEMENT FAILED' : 'AWAITING REPLACEMENT FAILED'
@@ -481,24 +512,8 @@ async function main() {
         (name) => classifyPinReplacement(name, caseFile?.cases?.[name], awaitingSet) !== null
     )
     if (batchOnlyReplaced) {
-        const failed = []
-        for (const name of entries) {
-            const replacement = await verifyPinReplacement(repoRoot, name, caseFile?.cases?.[name], {
-                waveFile,
-                awaitingSet,
-                cache: dependentCache,
-            })
-            if (replacement.ok) {
-                console.log(`ok ${name}`)
-            } else {
-                const label = replacement.kind === 'dependent' ? 'dependent awaiting replacement failed' : 'awaiting replacement failed'
-                failed.push(name)
-                console.log(`FAILED ${name}: ${label}: ${replacement.errors.join('; ')}`)
-            }
-        }
-        console.log(`${entries.length - failed.length} of ${entries.length} checks hold (awaiting replacement)`)
-        if (failed.length) process.exitCode = 1
-        process.exit(process.exitCode ?? 0)
+        if (!await checkPinBatch(entries, verify)) process.exitCode = 1
+        return
     }
 
     const effectsDir = path.join(repoRoot, 'shaders/effects')
@@ -560,34 +575,13 @@ async function main() {
 
         if (batch) {
             // Every case in this one browser, each on a page of its own.
-            const failed = []
-            for (const name of entries) {
-                try {
-                    const replacement = await verifyPinReplacement(repoRoot, name, caseFile?.cases?.[name], {
-                        waveFile,
-                        awaitingSet,
-                        cache: dependentCache,
-                    })
-                    if (replacement.replaced) {
-                        if (!replacement.ok) {
-                            const label = replacement.kind === 'dependent' ? 'dependent awaiting replacement failed' : 'awaiting replacement failed'
-                            throw new Error(`${label}: ${replacement.errors.join('; ')}`)
-                        }
-                        console.log(`ok ${name}`)
-                        continue
-                    }
-                    const file = path.join(pinsDir, `${name}.pin.json`)
-                    if (!fs.existsSync(file)) throw new Error(`it has no pin (${path.relative(repoRoot, file)})`)
-                    const failures = pinChanges(await renderPin(prepareCase(caseFile, name, casePath)), file)
-                    if (failures.length) throw new Error(`PIXEL PIN FAILED: ${failures.join('; ')}`)
-                    console.log(`ok ${name}`)
-                } catch (error) {
-                    failed.push(name)
-                    console.log(`FAILED ${name}: ${error.message.split('\n').join(' | ')}`)
-                }
-            }
-            console.log(`${entries.length - failed.length} of ${entries.length} pins hold on ${BACKENDS.join(' and ')}`)
-            if (failed.length) process.exitCode = 1
+            const ok = await checkPinBatch(entries, verify, async name => {
+                const file = path.join(pinsDir, `${name}.pin.json`)
+                if (!fs.existsSync(file)) throw new Error(`it has no pin (${path.relative(repoRoot, file)})`)
+                const failures = pinChanges(await renderPin(prepareCase(caseFile, name, casePath)), file)
+                if (failures.length) throw new Error(`PIXEL PIN FAILED: ${failures.join('; ')}`)
+            })
+            if (!ok) process.exitCode = 1
         } else {
             const pin = await renderPin(prepareCase(caseFile, entry, casePath))
             if (outPath) {
