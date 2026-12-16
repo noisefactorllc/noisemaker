@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/sphericalLoom",
-  "sourceHash": "5f68f24194b69ff164f8801480e3d14d85d0b63cad9dfa659b2c2d725472b1ea",
+  "sourceHash": "dc73e9e7f7988e9323e315ea2b2f7f47ea5c9bea1b59b4a973afb22a3eda0fed",
   "caseHash": "3640553905d1624dd6b159ea91a460246d6d37c6e11608eab1a969e496a2288a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4021
+      "uniqueColors": 4020
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4021
+      "uniqueColors": 4020
     }
   },
   "execution": {

@@ -2888,6 +2888,11 @@ function programMayDraw(ast) {
     return found
 }
 
+function isCallSkipped(bound) {
+    const skipEntry = bound.get('_skip')
+    return skipEntry?.astArg?.type === 'Boolean' && skipEntry.astArg.value === true
+}
+
 /**
  * Migrate `classicNoisedeck/noise` calls into `synth/noise` with chained
  * `filter/refract`, `filter/kaleido` (static `speed: 0`), and `filter/palette`
@@ -2965,8 +2970,9 @@ function migrateMergeClassicNoise(text) {
     if (!targets.length) return { source: text, report }
     const mayDraw = programMayDraw(ast)
 
-    const formatFilterStep = (name, argsList) => {
-        const callText = `${name}(${argsList.join(', ')})`
+    const formatFilterStep = (name, argsList, skipped = false) => {
+        const finalArgs = skipped ? [...argsList, '_skip: true'] : argsList
+        const callText = `${name}(${finalArgs.join(', ')})`
         return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
     }
 
@@ -3060,6 +3066,7 @@ function migrateMergeClassicNoise(text) {
         }
 
         const chainSteps = []
+        const isSkipped = isCallSkipped(bound)
 
         // 1. Refraction -> .refract(amount: ...)
         const refractModeEntry = bound.get('refractMode')
@@ -3069,7 +3076,7 @@ function migrateMergeClassicNoise(text) {
             if (amtNum === null || amtNum !== 0) {
                 const refractArgs = [`amount: ${refractAmtEntry.valueText}`]
                 if (mayDraw) refractArgs.push('_drawOp: "classicNoisedeck.noise"')
-                chainSteps.push(formatFilterStep('refract', refractArgs))
+                chainSteps.push(formatFilterStep('refract', refractArgs, isSkipped))
                 if (refractModeEntry) {
                     report.push({
                         kind: 'droppedParam',
@@ -3109,7 +3116,7 @@ function migrateMergeClassicNoise(text) {
                 }
                 kaleidoArgs.push('speed: 0')
                 if (mayDraw) kaleidoArgs.push('_drawOp: "classicNoisedeck.noise"')
-                chainSteps.push(formatFilterStep('kaleido', kaleidoArgs))
+                chainSteps.push(formatFilterStep('kaleido', kaleidoArgs, isSkipped))
             }
         }
 
@@ -3197,7 +3204,7 @@ function migrateMergeClassicNoise(text) {
             }
 
             if (mayDraw) paletteArgs.push('_drawOp: "classicNoisedeck.noise"')
-            chainSteps.push(formatFilterStep('palette', paletteArgs))
+            chainSteps.push(formatFilterStep('palette', paletteArgs, isSkipped))
         }
 
         // Validate/coerce speed if literal float.
@@ -3519,8 +3526,9 @@ function migrateMergeClassicShapes(text) {
     if (!targets.length) return { source: text, report }
     const mayDraw = programMayDraw(ast)
 
-    const formatFilterStep = (name, argsList) => {
-        const callText = `${name}(${argsList.join(', ')})`
+    const formatFilterStep = (name, argsList, skipped = false) => {
+        const finalArgs = skipped ? [...argsList, '_skip: true'] : argsList
+        const callText = `${name}(${finalArgs.join(', ')})`
         return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
     }
 
@@ -3576,6 +3584,7 @@ function migrateMergeClassicShapes(text) {
         // Classic shapes has no colorMode toggle and defaults to palette 46 (sulphur);
         // skip chaining filter/palette only when palette: none (0) is explicit.
         const chainSteps = []
+        const isSkipped = isCallSkipped(bound)
         const palEntry = bound.get('palette')
         let skipPalette = false
         let paletteIndexText = 'sulphur'
@@ -3645,7 +3654,7 @@ function migrateMergeClassicShapes(text) {
             }
 
             if (mayDraw) paletteArgs.push('_drawOp: "classicNoisedeck.shapes"')
-            chainSteps.push(formatFilterStep('palette', paletteArgs))
+            chainSteps.push(formatFilterStep('palette', paletteArgs, isSkipped))
         }
 
         // Validate/coerce speedA and speedB to int by the discrete-integer rounding rule.
@@ -3845,8 +3854,9 @@ function migrateMergeClassicCellNoise(text) {
     if (!targets.length) return { source: text, report }
     const mayDraw = programMayDraw(ast)
 
-    const formatFilterStep = (name, argsList) => {
-        const callText = `${name}(${argsList.join(', ')})`
+    const formatFilterStep = (name, argsList, skipped = false) => {
+        const finalArgs = skipped ? [...argsList, '_skip: true'] : argsList
+        const callText = `${name}(${finalArgs.join(', ')})`
         return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
     }
 
@@ -3921,8 +3931,9 @@ function migrateMergeClassicCellNoise(text) {
         }
 
         const chainSteps = []
+        const isSkipped = isCallSkipped(bound)
         if (modeKind === 'monoInverse') {
-            chainSteps.push(formatFilterStep('invert', mayDraw ? ['_drawOp: "classicNoisedeck.cellNoise"'] : []))
+            chainSteps.push(formatFilterStep('invert', mayDraw ? ['_drawOp: "classicNoisedeck.cellNoise"'] : [], isSkipped))
         } else if (modeKind === 'palette') {
             const paletteModeEntry = bound.get('paletteMode')
             if (paletteModeEntry) {
@@ -4006,7 +4017,7 @@ function migrateMergeClassicCellNoise(text) {
             }
 
             if (mayDraw) paletteArgs.push('_drawOp: "classicNoisedeck.cellNoise"')
-            chainSteps.push(formatFilterStep('palette', paletteArgs))
+            chainSteps.push(formatFilterStep('palette', paletteArgs, isSkipped))
         }
 
         // Validate/coerce speed (int 0..5) and seed (int 1..100) if literal float.

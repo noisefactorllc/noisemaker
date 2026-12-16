@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/sphereStrings",
-  "sourceHash": "97bb514ea13743b57b36c3239b74039942bc9d1c22a5c71797028c68d2f642c8",
+  "sourceHash": "e2e71bf6304d9e33376de8916d63abe9faddddc978c36c459161ba03e79f5ce0",
   "caseHash": "4c2b80de0ea6b51ae094f4973b165067942d75f88d4172937c2204d0088b51f4",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3757
+      "uniqueColors": 3756
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3757
+      "uniqueColors": 3756
     }
   },
   "execution": {

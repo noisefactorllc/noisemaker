@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/serratedSun",
-  "sourceHash": "af99e446a81da4e51b099e630065cbbbcfae2b03a06639e30436e1207102ea8e",
+  "sourceHash": "1a2c344d78d15e61ea57d19fcea86c8afbbc2c3127826ec60783697f000646d6",
   "caseHash": "f7c88ee240ab7b6872f921eff0ffde9d9e3c803fe72952e3920ce827a15b47b1",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3820
+      "uniqueColors": 3819
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3820
+      "uniqueColors": 3819
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/octetTruss",
-  "sourceHash": "2ba09c279146e1469ca3569b589ecba26434558d40614544ef9c5af455756427",
+  "sourceHash": "10219c1ebab5e9f83f8b95c4027b164455969f8265850a3eaa35f5b108ae7fd2",
   "caseHash": "54c1251ccbf8fdf2190007198cad10990abbca319c0783d7453c53de0463bbbe",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3790
+      "uniqueColors": 3791
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3790
+      "uniqueColors": 3791
     }
   },
   "execution": {

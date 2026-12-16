@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/ribbedBond",
-  "sourceHash": "155c12e900b385f2111f6745379ea7cdac108e334f378f67486f5fe3bb1a9357",
+  "sourceHash": "3306379533fc28f57cb8d7acfd9d422d43b528e1e396081ad160569f55833465",
   "caseHash": "2c894bbfbc81c7e512b9beec194f2530470d8bd7954bd14ba79a8025bf85966c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3584
+      "uniqueColors": 3585
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3584
+      "uniqueColors": 3585
     }
   },
   "execution": {

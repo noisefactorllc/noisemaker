@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/moonHareTriad",
-  "sourceHash": "51b9d66e94bc7253b5e8b95e4c524069133b3626762860d91dbccf7650d8e75f",
+  "sourceHash": "54bc8363d000e09d17002ff0bdf0e8286911e57822c85b70ab9961cee382ef9d",
   "caseHash": "1b3c71ed8345405b359b1e774cb0bf2b4651efbfe47ffe8df33d2409bda1241e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3117
+      "uniqueColors": 3116
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3117
+      "uniqueColors": 3116
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/foldedIslands",
-  "sourceHash": "1dfb0bb78d6a21687bffe06cec0d381dec8f9f0378182a0dfe0631d7bb641e2e",
+  "sourceHash": "f30a9c14f86936eb8d85d12e8c648f4d1f4ed22afb574c09f332bb75e54461af",
   "caseHash": "d365fb6d186499dc999adea5d20a029979a9819d456e5a1cfd03d8f2c1184601",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2114
+      "uniqueColors": 2112
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2114
+      "uniqueColors": 2112
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/zoomBlur",
-  "sourceHash": "8458c8efd80d28dd6bdc439e4351bbe9df1bb2cab88129b73ed3dad88206db58",
+  "sourceHash": "41e13f768c25b4e742204341a306293e678d86d848ce46357aba75335aad7985",
   "caseHash": "c56969e0a80302feef0393c50740d2a07d8458ed82efd33e4892dc88e6419145",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4043
+      "uniqueColors": 4044
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4043
+      "uniqueColors": 4044
     }
   },
   "execution": {

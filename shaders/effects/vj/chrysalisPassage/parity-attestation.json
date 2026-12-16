@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/chrysalisPassage",
-  "sourceHash": "72e756dedcf8ce43056be6ffb168706a54359792c7a5144db82aa7131989c051",
+  "sourceHash": "eb8f1806e71cf97e1de3538f117fe72cca6578f62162c79fd184c91e80206a4e",
   "caseHash": "bd220aa816e6532d23dd3e4763b90c82445a46828d556ad937444688776508bb",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3898
+      "uniqueColors": 3897
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3898
+      "uniqueColors": 3897
     }
   },
   "execution": {

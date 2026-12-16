@@ -18,9 +18,11 @@ const { registerParamAliases } = await import('../src/lang/paramAliases.js')
 
 const renderer = new CanvasRenderer()
 for (const id of [
-    'filter/tint', 'filter/invert', 'synth/noise', 'synth/shape', 'synth/cell', 'synth/gradient',
+    'filter/tint', 'filter/invert', 'filter/bloom', 'filter/fxaa',
+    'synth/noise', 'synth/shape', 'synth/cell', 'synth/gradient',
     'filter/cellRefract', 'filter/kaleido', 'filter/refract', 'filter/palette',
     'mixer/coalesce', 'mixer/composite',
+    'classicNoisedeck/effects',
 ]) {
     const { default: exported } = await import(`../effects/${id}/definition.js`)
     const instance = typeof exported === 'function' ? new exported() : exported
@@ -703,5 +705,133 @@ test('getBlockCategoryType isolates Object.prototype, migration-entries helpers 
     if (nullOptsErr) {
         assert.ok(!/preferWebGPU/.test(nullOptsErr.message),
             `createNoisemakerPipeline with null options must not crash reading preferWebGPU: ${nullOptsErr.message}`)
+    }
+})
+
+test('disabled classic split steps compile as skipped, keep downstream steps active, and preserve draw keys across unparse (GAP-396)', () => {
+    // 1. Exact migration 1 dual-synth case from GAP-396 compiles with zero diagnostics and leaves only bloom and fxaa active on o1.
+    const dualSynthDsl = [
+        'search synth, filter, mixer, classicNoisedeck',
+        'migration 1',
+        'from(classicNoisedeck, noise(seed: 1, colorMode: hsv)).write(o0)',
+        'from(classicNoisedeck, noise(seed: 2, colorMode: hsv, refractAmt: 33, _skip: true)).coalesce(tex: read(o0), _skip: true).bloom().effects(_skip: true).effects(_skip: true).fxaa().write(o1)',
+        'render(o1)'
+    ].join('\n')
+    const dualMigrated = migrate(dualSynthDsl)
+    assert.equal(dualMigrated.changed, true)
+    const dualCompiled = drawsOf(dualMigrated.source).compiled
+    const o1Plan = dualCompiled.plans.find(p => p.write?.name === 'o1')
+    assert.ok(o1Plan, 'expected o1 plan')
+    assert.deepEqual(
+        o1Plan.chain.filter(step => !step.builtin).map(step => [step.op, step.args?._skip === true]),
+        [
+            ['synth.noise', true],
+            ['filter.refract', true],
+            ['mixer.coalesce', true],
+            ['filter.bloom', false],
+            ['classicNoisedeck.effects', true],
+            ['classicNoisedeck.effects', true],
+            ['filter.fxaa', false],
+        ]
+    )
+    const dualSaved = unparse(dualCompiled, {}, { getEffectDef: getEffect })
+    const dualReparsed = drawsOf(dualSaved).compiled.plans.find(p => p.write?.name === 'o1')
+    assert.deepEqual(
+        dualReparsed.chain.filter(step => !step.builtin).map(step => [step.op, step.args?._skip === true]),
+        [
+            ['synth.noise', true],
+            ['filter.refract', true],
+            ['mixer.coalesce', true],
+            ['filter.bloom', false],
+            ['classicNoisedeck.effects', true],
+            ['classicNoisedeck.effects', true],
+            ['filter.fxaa', false],
+        ]
+    )
+
+    // 2. Seeded disabled classic noise, shapes, and cellNoise keep every split step skipped, downstream steps active, and draw keys intact across unparse.
+    const splitCases = [
+        {
+            name: 'disabled classic noise with refract, kaleido, palette + active downstream filters',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\nfrom(classicNoisedeck, noise(xScale: rand(10, 80), refractAmt: rand(5, 40), kaleido: randInt(2, 8), colorMode: palette, rotatePalette: rand(0, 50), _skip: true, _id: "dn1")).refract(amount: rand(5, 40)).bloom().write(o0)\nrender(o0)',
+            expectedSkips: [
+                ['synth.noise', true],
+                ['filter.refract', true],
+                ['filter.kaleido', true],
+                ['filter.palette', true],
+                ['filter.refract', false],
+                ['filter.bloom', false],
+            ],
+            expectKeys: [
+                'classicNoisedeck.noise@dn1/xScale',
+                'classicNoisedeck.noise@dn1/refractAmt',
+                'classicNoisedeck.noise@dn1/kaleido',
+                'classicNoisedeck.noise@dn1/rotatePalette',
+                'classicNoisedeck.refract@refract_1/amount',
+            ],
+        },
+        {
+            name: 'disabled classic shapes with split palette + active downstream palette',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\nshapes(loopAScale: rand(5, 80), palette: netOfGems, rotatePalette: rand(0, 50), _skip: true, _id: "ds1").palette(offset: rand(0, 50)).write(o0)\nrender(o0)',
+            expectedSkips: [
+                ['synth.shape', true],
+                ['filter.palette', true],
+                ['filter.palette', false],
+            ],
+            expectKeys: [
+                'classicNoisedeck.shapes@ds1/loopAScale',
+                'classicNoisedeck.shapes@ds1/rotatePalette',
+                'filter.palette@palette_1/offset',
+            ],
+        },
+        {
+            name: 'disabled classic cellNoise monoInverse with split invert + active downstream invert',
+            src: 'search synth, filter, classicNoisedeck\nseed 7\ncellNoise(scale: rand(10, 80), colorMode: monoInverse, _skip: true, _id: "dc1").invert(mode: pick(0, 1)).write(o0)\nrender(o0)',
+            expectedSkips: [
+                ['synth.cell', true],
+                ['filter.invert', true],
+                ['filter.invert', false],
+            ],
+            expectKeys: [
+                'classicNoisedeck.cellNoise@dc1/scale',
+                'filter.invert@invert_1/mode',
+            ],
+        },
+        {
+            name: 'disabled classic cellNoise palette without filter in search (from(filter, ...))',
+            src: 'search classicNoisedeck\nseed 7\ncellNoise(scale: rand(10, 80), colorMode: palette, rotatePalette: rand(0, 50), _skip: true, _id: "dc2").write(o0)\nrender(o0)',
+            expectedSkips: [
+                ['synth.cell', true],
+                ['filter.palette', true],
+            ],
+            expectKeys: [
+                'classicNoisedeck.cellNoise@dc2/scale',
+                'classicNoisedeck.cellNoise@dc2/rotatePalette',
+            ],
+        },
+    ]
+
+    for (const item of splitCases) {
+        const migrated = migrate(item.src)
+        assert.equal(migrated.changed, true, item.name)
+        const after = drawsOf(migrated.source)
+        const o0Plan = after.compiled.plans.find(p => p.write?.name === 'o0')
+        assert.ok(o0Plan, `${item.name}: expected o0 plan`)
+        assert.deepEqual(
+            o0Plan.chain.filter(step => !step.builtin).map(step => [step.op, step.args?._skip === true]),
+            item.expectedSkips,
+            `${item.name}: compiled skip flags`
+        )
+        for (const key of item.expectKeys) {
+            assert.ok(Object.hasOwn(after.map, key), `${item.name}: missing draw key ${key}`)
+        }
+        const saved = unparse(after.compiled, {}, { getEffectDef: getEffect })
+        const reparsed = drawsOf(saved)
+        assert.deepEqual(reparsed.map, after.map, `${item.name}: unparsed draw keys match`)
+        assert.deepEqual(
+            reparsed.compiled.plans.find(p => p.write?.name === 'o0').chain.filter(step => !step.builtin).map(step => [step.op, step.args?._skip === true]),
+            item.expectedSkips,
+            `${item.name}: unparsed skip flags preserved`
+        )
     }
 })

@@ -1733,3 +1733,109 @@ test('migrate, writeMigrationDirective, formatNumber, and rotationMatrix validat
     assert.ok(Math.abs(rotZ90[0][0]) < 1e-12 && Math.abs(rotZ90[0][1] + 1) < 1e-12)
     assert.ok(Math.abs(rotZ90[1][0] - 1) < 1e-12 && Math.abs(rotZ90[1][1]) < 1e-12)
 })
+
+test('revisions 6, 8, and 9 propagate _skip: true onto split filter steps without altering active or downstream steps (GAP-396)', () => {
+    // Exact migration 1 dual-synth classic save case: disabled classic noise with refractAmt must keep split .refract skipped while bloom and fxaa remain active.
+    const dualSynthClassic = [
+        'search synth, filter, mixer, classicNoisedeck',
+        'migration 1',
+        'from(classicNoisedeck, noise(seed: 1, colorMode: hsv)).write(o0)',
+        'from(classicNoisedeck, noise(seed: 2, colorMode: hsv, refractAmt: 33, _skip: true)).coalesce(tex: read(o0), _skip: true).bloom().effects(_skip: true).effects(_skip: true).fxaa().write(o1)',
+        'render(o1)'
+    ].join('\n')
+    const dualSynthRes = migrate(dualSynthClassic)
+    assert.equal(dualSynthRes.changed, true)
+    assert.equal(dualSynthRes.source, [
+        'search synth, filter, mixer, classicNoisedeck',
+        `migration ${MIGRATION_REVISION}`,
+        'from(synth, noise(seed: 1, colorMode: hsv)).write(o0)',
+        'from(synth, noise(seed: 2, colorMode: hsv, _skip: true)).refract(amount: 33, _skip: true).coalesce(blendTex: read(o0), _skip: true).bloom().effects(_skip: true).effects(_skip: true).fxaa().write(o1)',
+        'render(o1)'
+    ].join('\n'))
+    assert.equal(migrate(dualSynthRes.source).changed, false)
+
+    // Revision 6 (classicNoisedeck/noise): all split filters (refract, kaleido, palette) inherit _skip: true while independently authored downstream filters stay active.
+    const noiseAllSkipped = 'search synth, filter, classicNoisedeck\nfrom(classicNoisedeck, noise(xScale: 40, yScale: 60, refractAmt: 33, kaleido: 6, metric: hexagon, colorMode: palette, palette: afterimage, rotatePalette: 12.6, repeatPalette: 2, _skip: true)).refract(amount: 10).kaleido(sides: 4).palette(index: barstow).write(o0)\nrender(o0)'
+    const noiseAllRes = migrate(noiseAllSkipped)
+    assert.equal(
+        noiseAllRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(scaleX: 40, scaleY: 60, colorMode: mono, _skip: true)).refract(amount: 33, _skip: true).kaleido(sides: 6, metric: hexagon, speed: 0, _skip: true).palette(index: afterimage, rotation: fwd, offset: 13, repeat: 2, _skip: true).refract(amount: 10).kaleido(sides: 4).palette(index: barstow).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(noiseAllRes.source).changed, false)
+
+    // Revision 6 without filter in search uses .from(filter, ...(_skip: true)).
+    const noiseNoFilter = 'search classicNoisedeck\nnoise(refractAmt: 20, kaleido: 5, colorMode: palette, _skip: true).write(o0)\nrender(o0)'
+    assert.equal(
+        migrate(noiseNoFilter).source,
+        `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(colorMode: mono, _skip: true)).from(filter, refract(amount: 20, _skip: true)).from(filter, kaleido(sides: 5, speed: 0, _skip: true)).from(filter, palette(index: fiveG, rotation: fwd, _skip: true)).write(o0)\nrender(o0)`
+    )
+
+    // Revision 6 active and explicit _skip: false keep split filters active even when a downstream filter is skipped.
+    const noiseSkipFalse = 'search synth, filter, classicNoisedeck\nfrom(classicNoisedeck, noise(refractAmt: 33, kaleido: 6, colorMode: palette, _skip: false)).bloom(_skip: true).write(o0)\nrender(o0)'
+    assert.equal(
+        migrate(noiseSkipFalse).source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, noise(colorMode: mono, _skip: false)).refract(amount: 33).kaleido(sides: 6, speed: 0).palette(index: fiveG, rotation: fwd).bloom(_skip: true).write(o0)\nrender(o0)`
+    )
+
+    // Revision 8 (classicNoisedeck/shapes): default and explicit split palette inherit _skip: true; downstream palette and active/false forms keep their own state.
+    const shapesDefaultSkipped = 'search synth, filter, classicNoisedeck\nshapes(_skip: true).palette(index: barstow).write(o0)\nrender(o0)'
+    const shapesDefaultRes = migrate(shapesDefaultSkipped)
+    assert.equal(
+        shapesDefaultRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nshape(_skip: true).palette(index: sulphur, rotation: fwd, _skip: true).palette(index: barstow).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(shapesDefaultRes.source).changed, false)
+
+    const shapesExplicitNoFilter = 'search classicNoisedeck\nfrom(classicNoisedeck, shapes(speedA: 20.4, palette: netOfGems, cyclePalette: backward, rotatePalette: 15.6, repeatPalette: 2.2, _skip: true)).write(o0)\nrender(o0)'
+    assert.equal(
+        migrate(shapesExplicitNoFilter).source,
+        `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, shape(speedA: 20, _skip: true)).from(filter, palette(index: netOfGems, rotation: back, offset: 16, repeat: 2, _skip: true)).write(o0)\nrender(o0)`
+    )
+
+    const shapesNoPaletteSkipped = 'search synth, filter, classicNoisedeck\nshapes(palette: none, _skip: true).write(o0)\nrender(o0)'
+    assert.equal(
+        migrate(shapesNoPaletteSkipped).source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nshape(_skip: true).write(o0)\nrender(o0)`
+    )
+
+    const shapesSkipFalse = 'search synth, filter, classicNoisedeck\nshapes(palette: netOfGems, _skip: false).bloom(_skip: true).write(o0)\nrender(o0)'
+    assert.equal(
+        migrate(shapesSkipFalse).source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\nshape(_skip: false).palette(index: netOfGems, rotation: fwd).bloom(_skip: true).write(o0)\nrender(o0)`
+    )
+
+    // Revision 9 (classicNoisedeck/cellNoise): split invert and palette inherit _skip: true; downstream invert/palette and active/false forms keep their own state.
+    const cellInvertSkipped = 'search synth, filter, classicNoisedeck\ncellNoise(smooth: 0, colorMode: monoInverse, _skip: true).invert().write(o0)\nrender(o0)'
+    const cellInvertRes = migrate(cellInvertSkipped)
+    assert.equal(
+        cellInvertRes.source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\ncell(cellSmooth: 0, _skip: true).invert(_skip: true).invert().write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(cellInvertRes.source).changed, false)
+
+    const cellInvertNoFilter = 'search classicNoisedeck\ncellNoise(colorMode: 1, _skip: true).write(o0)\nrender(o0)'
+    assert.equal(
+        migrate(cellInvertNoFilter).source,
+        `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, cell(_skip: true, cellSmooth: 11)).from(filter, invert(_skip: true)).write(o0)\nrender(o0)`
+    )
+
+    const cellPaletteSkipped = 'search synth, filter\nfrom(classicNoisedeck, cellNoise(shape: diamond, smooth: 25, colorMode: palette, palette: barstow, cyclePalette: backward, rotatePalette: 15.6, repeatPalette: 2.4, _skip: true)).palette(index: sulphur).write(o0)\nrender(o0)'
+    const cellPaletteRes = migrate(cellPaletteSkipped)
+    assert.equal(
+        cellPaletteRes.source,
+        `search synth, filter\nmigration ${MIGRATION_REVISION}\nfrom(synth, cell(shape: diamond, cellSmooth: 25, _skip: true)).palette(index: barstow, rotation: back, offset: 16, repeat: 2, _skip: true).palette(index: sulphur).write(o0)\nrender(o0)`
+    )
+    assert.equal(migrate(cellPaletteRes.source).changed, false)
+
+    const cellPaletteNoFilter = 'search classicNoisedeck\ncellNoise(colorMode: 2, _skip: true).write(o0)\nrender(o0)'
+    assert.equal(
+        migrate(cellPaletteNoFilter).source,
+        `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nfrom(synth, cell(_skip: true, cellSmooth: 11)).from(filter, palette(index: netOfGems, rotation: fwd, _skip: true)).write(o0)\nrender(o0)`
+    )
+
+    const cellSkipFalse = 'search synth, filter, classicNoisedeck\ncellNoise(colorMode: monoInverse, _skip: false).write(o0)\ncellNoise(colorMode: palette, _skip: false).bloom(_skip: true).write(o1)\nrender(o0)'
+    assert.equal(
+        migrate(cellSkipFalse).source,
+        `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\ncell(_skip: false, cellSmooth: 11).invert().write(o0)\ncell(_skip: false, cellSmooth: 11).palette(index: netOfGems, rotation: fwd).bloom(_skip: true).write(o1)\nrender(o0)`
+    )
+})

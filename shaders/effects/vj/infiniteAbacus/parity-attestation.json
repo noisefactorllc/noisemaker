@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/infiniteAbacus",
-  "sourceHash": "b9aa8f038eaed7e1edf8338b6090bf8b7b276156f0a03246669ab09394ccd832",
+  "sourceHash": "aa5d0aae39f9fe8cfa309e250a29ad37de3c47a9d6d2c0854d8bd2150da3ea79",
   "caseHash": "a27e783eb16a89d8a8cc5c1779c5cd008b6c982ac6144af326210a2db79c2aa8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4013
+      "uniqueColors": 4012
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4013
+      "uniqueColors": 4012
     }
   },
   "execution": {

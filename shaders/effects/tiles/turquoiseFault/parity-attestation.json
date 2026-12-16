@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/turquoiseFault",
-  "sourceHash": "305620ebc5a526e067cbc40f1c921f54773c6a44e3a7d48bf74aaa99d0e04cbe",
+  "sourceHash": "6d3138e39a8ec2f9218e5a38daf843936e8a0fc2cefd4bef4338a19a900e86f5",
   "caseHash": "0aa201334a998395166977e49925976e2adcc5cafb70f3a39ed5148e89ef966c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3707
+      "uniqueColors": 3708
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3707
+      "uniqueColors": 3708
     }
   },
   "execution": {

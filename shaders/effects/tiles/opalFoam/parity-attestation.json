@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/opalFoam",
-  "sourceHash": "7fde5e5929f92990695c2be92e2cce5ea3d74b83037ed422eb6e8c01953e45fd",
+  "sourceHash": "d101b6b83a749e2ef49deaae381c15fa745ed0afa688d5f20f4cdf50c91595a3",
   "caseHash": "d50d3b21c71df4075de2e2c21fccc861648679ad4fed197075eab916f1439d31",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3947
+      "uniqueColors": 3948
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3947
+      "uniqueColors": 3948
     }
   },
   "execution": {

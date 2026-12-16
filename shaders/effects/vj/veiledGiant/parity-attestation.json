@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/veiledGiant",
-  "sourceHash": "ca0e091cb4e5c46b4196bff092c14957aadc4232e48acbb79752f832a3d3611c",
+  "sourceHash": "f7447af1fa69b790a88a3c0f63967ac6e3caf8e031cbbc8a698945b95043fa08",
   "caseHash": "12fa8770298a9ba501b98eec79d4a3dff1df4a711053589553d6928c1d7ea0bc",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3955
+      "uniqueColors": 3957
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3955
+      "uniqueColors": 3957
     }
   },
   "execution": {

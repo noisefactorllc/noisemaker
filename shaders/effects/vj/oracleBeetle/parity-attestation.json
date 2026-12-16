@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/oracleBeetle",
-  "sourceHash": "36828edcc035cfc935fb5a68bbea0865b05a0f516f6eecba1c013369e377add2",
+  "sourceHash": "07c548eba2a81d06e0d182554641c1e30953fc16df66d996e8e42ff4539a89e7",
   "caseHash": "f2de2e865b29caf7e5d69153bc7a116a234b2e7dd0b21d9dfed4dda5166bec49",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4005
+      "uniqueColors": 4006
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4005
+      "uniqueColors": 4006
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/paddyTerraces",
-  "sourceHash": "bcbc41ab2a7059b22deb72f5c3d854db066544591206f6c42f91b0da4cd97cb2",
+  "sourceHash": "222263101cfafb623014d0e6e9b9b998e5f580de6f3490d217f391cb50e8199e",
   "caseHash": "7d414f0aed93947daa19e52f7cfea4748fb8edea6b2eb53738d9afeec98c5e8a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3640
+      "uniqueColors": 3639
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3640
+      "uniqueColors": 3639
     }
   },
   "execution": {
