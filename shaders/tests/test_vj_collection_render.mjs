@@ -2,17 +2,33 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { withPageDeadline } from '../../scripts/lib/agreement-browser.mjs'
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
-import { packageEntries, zipEntries } from '../../scripts/package-portable.mjs'
+import { collectionPackage, packageEntries, zipEntries } from '../../scripts/package-portable.mjs'
 import { validatePortable } from '../../scripts/validate-portable.mjs'
 import { acquireServer, releaseServer } from '../../vendor/shade-mcp/harness/index.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const collection = path.join(root, 'shaders/portable/vj')
+const catalog = path.join(root, 'shaders/effects/vj')
+const collection = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-vj-'))
+process.once('exit', () => fs.rmSync(collection, { recursive: true, force: true }))
+const builtins = new Map()
+for (const entry of fs.readdirSync(catalog, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const dir = path.join(catalog, entry.name)
+    const definition = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json')))
+    assert.equal(definition.func, entry.name)
+    assert.equal(definition.namespace, 'vj')
+    const folder = collectionPackage(dir, collection)
+    builtins.set(path.basename(folder), {
+        effectId: definition.namespace + '/' + entry.name,
+        program: definition.defaultProgram,
+    })
+}
 const output = path.join(root, 'shaders/tests/.artifacts/vj')
 const ids = fs.readdirSync(collection, { withFileTypes: true }).filter(item => item.isDirectory()).map(item => item.name).sort()
 const selection = process.argv.slice(2).filter(arg => !arg.startsWith('--'))
@@ -47,11 +63,11 @@ for (const id of selection.length ? selection : ids) {
         fs.mkdirSync(output, { recursive: true })
         fs.writeFileSync(path.join(output, id + '.zip'), bytes)
     }
-    jobs.push({ id, bytes: Array.from(bytes) })
+    jobs.push({ id, builtin: builtins.get(id), bytes: Array.from(bytes) })
 }
 
 async function render(page, backend, job) {
-    return withPageDeadline(page, () => page.evaluate(async ({ bytes, backend, width, height, capture }) => {
+    return withPageDeadline(page, () => page.evaluate(async ({ bytes, builtin, backend, width, height, capture }) => {
         const { CanvasRenderer, loadPortablePackage } = await import('/shaders/src/index.js')
         const { fileMapFromZip } = await import('/shaders/src/portable/package.js')
         const { readPresentedCanvas } = await import('/shaders/tests/portable-presented-canvas.js')
@@ -62,8 +78,12 @@ async function render(page, backend, job) {
             const archive = await fileMapFromZip(new Uint8Array(bytes))
             const data = loadPortablePackage(archive.files, { backend })
             if (data.diagnostics.length) throw new Error(JSON.stringify(data.diagnostics))
+            await renderer.loadManifest()
+            if (renderer.manifest[builtin.effectId]?.starter !== data.definition.starter) {
+                throw new Error('Missing or misclassified built-in ' + builtin.effectId)
+            }
+            await renderer.loadEffects([builtin.effectId])
             if (!data.definition.starter) {
-                await renderer.loadManifest()
                 await renderer.loadEffects(['synth/noise', 'synth/solid', 'synth/polygon'])
             }
             await renderer.registerPortableEffect({ ...data.definition, shaders: data.shaders })
@@ -84,7 +104,6 @@ async function render(page, backend, job) {
                 }
                 return () => { device.present = present }
             }
-            const restore = await captureProgram(data.definition.defaultProgram)
             const draw = async (phase, w = width, h = height) => {
                 frame = null
                 await renderer.render(phase)
@@ -92,12 +111,20 @@ async function render(page, backend, job) {
                 await finite
                 return frame.data
             }
+            const restoreBuiltin = await captureProgram(builtin.program)
+            audio.setBands(0.64, 0.46, 0.72)
+            const builtInFrame = await draw(0.31)
+            restoreBuiltin()
+            const restore = await captureProgram(data.definition.defaultProgram)
             const frames = []
             const samples = [[0, 0, 0, 0], [0.31, 0, 0, 0], [0.31, 1, 0, 0], [0.31, 0, 1, 0],
                 [0.31, 0, 0, 1], [0.31, 0.64, 0.46, 0.72], [1, 0, 0, 0]]
             for (const [phase, low, mid, high] of samples) {
                 audio.setBands(low, mid, high)
                 frames.push(await draw(phase))
+            }
+            if (builtInFrame.some((v, i) => v !== frames[5][i])) {
+                throw new Error('Portable and built-in frames differ for ' + builtin.effectId)
             }
             const delta = (a, b) => a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / (width * height * 3)
             const change = frames.slice(0, 5).map(f => delta(f, frames[1]))
@@ -289,7 +316,7 @@ async function render(page, backend, job) {
         } finally {
             await renderer.dispose({ loseContext: backend === 'webgl2' })
         }
-    }, { bytes: job.bytes, backend, width, height, capture }))
+    }, { bytes: job.bytes, builtin: job.builtin, backend, width, height, capture }))
 }
 
 const baseUrl = await acquireServer(0, root, path.join(root, 'shaders/effects'))

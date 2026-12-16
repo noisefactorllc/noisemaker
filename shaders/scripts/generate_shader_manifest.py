@@ -257,7 +257,7 @@ def main():
 
     manifest = {}
     
-    for namespace in ["classicNoisedeck", "filter", "filter3d", "mixer", "points", "render", "synth", "synth3d"]:
+    for namespace in ["classicNoisedeck", "filter", "filter3d", "mixer", "points", "render", "synth", "synth3d", "tiles", "vj"]:
         ns_dir = EFFECTS_ROOT / namespace
         if not ns_dir.exists():
             continue

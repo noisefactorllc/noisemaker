@@ -1,0 +1,143 @@
+#version 300 es
+precision highp float;
+
+uniform vec2 resolution;
+uniform float time;
+uniform float zoom;
+uniform float phase;
+uniform float bass;
+uniform float mid;
+uniform float treble;
+uniform float hue;
+uniform float glow;
+out vec4 fragColor;
+
+const float TAU = 6.28318530718;
+
+vec2 rot(vec2 v, float a) {
+    return cos(a) * v + sin(a) * vec2(-v.y, v.x);
+}
+
+float bell(float x) {
+    return 1.0 / (1.0 + x * x);
+}
+
+float cell(float x) {
+    return fract(x + 0.5) - 0.5;
+}
+
+float crest(float x) {
+    float u = clamp(x, 0.0, 1.0);
+    float q = u * u * u;
+    return q * q;
+}
+
+vec3 pigment(float tint) {
+    vec3 dye = vec3(0.5) + 0.5 * cos(TAU * (vec3(hue + tint) + vec3(0.0, 0.67, 0.33)));
+    return dye * dye + vec3(0.016, 0.008, 0.028);
+}
+
+// Continuous caustics in world space keep the reflected pattern attached.
+float cascade(vec3 point, float t) {
+    vec3 q = point;
+    float f = 0.0;
+    float a = 0.58;
+    for (int i = 0; i < 4; i++) {
+        q = q.yzx * 1.73 + sin(q.zxy + t) * 0.91 + vec3(0.81, 1.39, 2.62);
+        f += a * dot(sin(q), cos(q.yzx)) * 0.47;
+        a *= 0.56;
+    }
+    return f;
+}
+
+vec3 drift(vec3 d, float t, float tint) {
+    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    float a = cascade(v, t);
+    float b = cascade(v * 1.86 + a, -t);
+    float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
+    vec3 light = pigment(tint + 0.18 * b) * (0.17 + 0.14 * a + 0.48 * dust);
+    light += pigment(tint + 0.41 + 0.13 * a) * (0.21 + 0.55 * dust) * (0.34 + b * b);
+    for (int i = 0; i < 3; i++) {
+        float k = float(i);
+        vec2 grid = d.xy * (31.0 + 46.0 * k) + vec2(sin(k + t), cos(t - k)) * (1.21 + k * 0.81);
+        vec2 id = floor(grid);
+        float seed = fract(dot(id, vec2(0.43521, 0.7813)) + 0.076 * k);
+        vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
+        vec2 q = fract(grid) - off;
+        float sparkle = crest(cos(41.0 * seed - t));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+    }
+    return light;
+}
+
+vec2 vault(vec3 pos, float t) {
+    // Every rim and stud lies outside the inscribed cylinder.
+    float clearance = 0.645 - length(pos.xy);
+    if (clearance > 0.41) { return vec2(clearance, clearance + 0.19); }
+    float k = floor(pos.z / 1.411 + 0.5);
+    float z = pos.z - k * 1.411;
+    vec2 q = rot(pos.xy, 0.09 * k + 0.64 * sin(0.37 * k - t + mid));
+    float a = atan(q.y, q.x + 0.00001);
+    float radius = length(q);
+    // Project onto the nearest triangle face. The clearance test excludes the origin.
+    float profile = 0.987 * radius / max(q.x, 0.866025404 * abs(q.y) - 0.5 * q.x);
+    float contour = radius - profile;
+    float race = abs(contour) - 0.132 - 0.064 * bass;
+    float hoop = min(max(race, abs(z) - 0.156), length(vec2(race, abs(z) - 0.151)) - 0.036);
+    float lip = length(vec2(contour + 0.294, z + 0.133)) - 0.042;
+    float joint = TAU * cell(a * 9.0 / TAU) / 9.0;
+    float stud = length(vec3(radius * sin(joint), contour + 0.198, z)) - 0.133;
+    float post = length(vec2(joint * radius, contour - 0.27)) - 0.061;
+    post = max(post, abs(z) - 1.411 * 0.427);
+    float surface = min(min(hoop, lip), min(stud, post));
+    float safe = 1.411 * 0.573 - abs(z);
+    vec2 nearby = vec2(min(surface, safe), min(lip, stud));
+    return mix(nearby, vec2(clearance, clearance + 0.19), smoothstep(0.11, 0.41, clearance));
+}
+
+void main() {
+    vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
+    float t = TAU * fract(time + phase);
+    vec3 ro = vec3(0.264 * sin(2.0 * t), 0.23 * cos(t), -1.161 + 0.741 * cos(t));
+    vec3 rd = normalize(vec3(rot(p, t + 0.21 * sin(2.0 * t)), 1.31));
+    float pool = 0.0;
+
+    float z = 0.026;
+    float mist = 0.0;
+    float light = 0.0;
+    vec2 s = vec2(1.0);
+    float width = 0.001;
+    for (int i = 0; i < 60; i++) {
+        vec3 pos = ro + rd * z;
+        s = vault(pos, t);
+        width = max(0.00092, 0.57 * z / (resolution.y * zoom));
+        if (s.x < width || z > 23.0) { break; }
+        mist += bell(13.0 * s.x) * s.x;
+        light += bell(23.0 * s.y) * s.x;
+        z += max(0.0007, s.x * 0.43);
+    }
+    vec3 col = drift(rd, t, 0.762) * 0.6 + pigment(0.762 + 0.18) * bell(10.0 * length(rd.xy));
+    if (z < 23.0 && s.x < width) {
+        vec3 pos = ro + rd * z;
+        float eps = max(0.001, width * 0.64);
+        vec2 e = vec2(eps, -eps);
+        vec3 raw = e.xyy * vault(pos + e.xyy, t).x + e.yyx * vault(pos + e.yyx, t).x
+            + e.yxy * vault(pos + e.yxy, t).x + e.xxx * vault(pos + e.xxx, t).x;
+        vec3 n = raw / max(length(raw), 0.0000001);
+        vec3 refl = reflect(rd, n);
+        float a = atan(pos.y, pos.x + 0.00001);
+        float rim = 1.0 - abs(dot(rd, n));
+        float etch = crest(cos(74.0 * a + 11.0 * sin(6.0 * a + 3.0 * pos.z) + 53.0 * pos.z));
+        float fire = crest(cos(5.0 * a - 3.0 * t + pos.z * 1.38));
+        float tint = 0.762 + 0.155 * sin(4.0 * a + t + 1.38 * pos.z);
+        float stamp = 1.0 - smoothstep(0.003, 0.021, s.y);
+        vec3 coat = 0.32 * drift(refl, t, tint);
+        coat += pigment(tint) * (0.19 + etch * 0.48 + 0.16 * n.y + 0.29 * rim);
+        coat += pigment(tint + 0.39) * (0.69 + fire + treble) * stamp;
+        coat += vec3(crest(rim) * 0.36 + crest(cos(5.0 * refl.x + 3.0 * refl.z - t)) * 0.59);
+        col = mix(col, coat, exp(-0.056 * z));
+    }
+    col += pigment(0.762 + 0.16) * mist * 0.163 + pigment(0.762 + 0.39) * light * (0.653 + glow);
+    col *= 1.0 - 0.48 * pool;
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
+}

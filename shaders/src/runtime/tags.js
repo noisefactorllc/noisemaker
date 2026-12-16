@@ -150,6 +150,8 @@ const _builtinDescriptors = [
     { id: 'points',           description: 'Particle and agent-based simulations' },
     { id: 'synth3d',          description: '3D volumetric generators' },
     { id: 'filter3d',         description: '3D volumetric processors' },
+    { id: 'vj',               description: 'Audio-reactive generators and filters' },
+    { id: 'tiles',            description: 'Tiling patterns and repeating forms' },
     { id: 'user',             description: 'User-defined effects' }
 ]
 

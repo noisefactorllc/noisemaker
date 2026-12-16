@@ -82,8 +82,8 @@ test('Built-in namespaces are still readable through NAMESPACE_DESCRIPTIONS', ()
 
 test('Object.keys(NAMESPACE_DESCRIPTIONS) enumerates all built-ins', () => {
     const keys = Object.keys(NAMESPACE_DESCRIPTIONS).sort()
-    const expected = ['classicNoisedeck', 'filter', 'filter3d', 'io', 'mixer', 'points', 'render', 'synth', 'synth3d', 'user']
-    assertEquals(JSON.stringify(keys), JSON.stringify(expected), 'all 10 built-in keys enumerated')
+    const expected = ['classicNoisedeck', 'filter', 'filter3d', 'io', 'mixer', 'points', 'render', 'synth', 'synth3d', 'tiles', 'user', 'vj']
+    assertEquals(JSON.stringify(keys), JSON.stringify(expected), 'all built-in keys enumerated')
 })
 
 test('NAMESPACE_DESCRIPTIONS direct mutation throws', () => {
@@ -95,7 +95,7 @@ test('VALID_NAMESPACES is a live array reflecting all built-ins', () => {
     assert(Array.isArray(VALID_NAMESPACES), 'VALID_NAMESPACES is an array')
     assert(VALID_NAMESPACES.includes('synth'), "'synth' in VALID_NAMESPACES")
     assert(VALID_NAMESPACES.includes('user'), "'user' in VALID_NAMESPACES")
-    assertEquals(VALID_NAMESPACES.length, 10, 'all 10 built-ins')
+    assertEquals(VALID_NAMESPACES.length, 12, 'all built-ins')
 })
 
 test('isValidNamespace returns true for built-ins, false for unknowns', () => {
@@ -256,7 +256,7 @@ test('registerNamespace throws on conflicting re-registration', () => {
 })
 
 test('registerNamespace throws on built-in collision', () => {
-    for (const builtin of ['io', 'classicNoisedeck', 'synth', 'mixer', 'filter', 'render', 'points', 'synth3d', 'filter3d', 'user']) {
+    for (const builtin of ['io', 'classicNoisedeck', 'synth', 'mixer', 'filter', 'render', 'points', 'synth3d', 'filter3d', 'vj', 'tiles', 'user']) {
         assertThrows(() => registerNamespace(builtin, { description: 'x' }), null, builtin)
     }
 })

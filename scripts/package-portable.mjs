@@ -18,6 +18,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 
@@ -38,6 +39,32 @@ function crc32(bytes) {
     let c = 0xffffffff
     for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8)
     return (c ^ 0xffffffff) >>> 0
+}
+
+/**
+ * Export a collection member with its original user identity. Keep the
+ * catalog as the sole source of its controls, program and shader passes.
+ */
+export function collectionPackage(dir, output) {
+    const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
+    const { namespace, func } = def
+    const prefix = namespace === 'vj' ? 'vj' : 'tile'
+    const portableFunc = prefix + func[0].toUpperCase() + func.slice(1)
+    if (!['tiles', 'vj'].includes(namespace) || def.passes.render?.program !== portableFunc) {
+        throw new Error('Expected a VJ or Tiles catalog definition')
+    }
+    const slug = func.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
+    const folder = path.join(output, slug)
+    def.defaultProgram = def.defaultProgram.replace('search ' + namespace, 'search user')
+        .replace(func + '(', portableFunc + '(')
+    def.namespace = 'user'
+    def.func = portableFunc
+    fs.mkdirSync(folder)
+    fs.writeFileSync(path.join(folder, 'definition.json'), JSON.stringify(def, null, 4) + '\n')
+    for (const language of ['glsl', 'wgsl']) {
+        fs.cpSync(path.join(dir, language), path.join(folder, language), { recursive: true })
+    }
+    return folder
 }
 
 /** The package's files under `dir`, as [archive name, absolute path], in name order. */
@@ -189,7 +216,19 @@ export function packagePortable(effectDir, outputPath) {
     if (!fs.existsSync(effectDir) || !fs.statSync(effectDir).isDirectory()) {
         throw new Error(`Effect directory not found: ${effectDir}`)
     }
-    const archive = zipEntries(packageEntries(effectDir))
+    let archive
+    const dir = fs.realpathSync(effectDir)
+    const parent = path.dirname(dir)
+    if (['tiles', 'vj'].some(ns => parent === path.join(REPO_ROOT, 'shaders/effects', ns))) {
+        const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-collection-'))
+        try {
+            archive = zipEntries(packageEntries(collectionPackage(dir, temp)))
+        } finally {
+            fs.rmSync(temp, { recursive: true, force: true })
+        }
+    } else {
+        archive = zipEntries(packageEntries(effectDir))
+    }
     const fd = fs.openSync(outputPath, 'w')
     try {
         let written = 0

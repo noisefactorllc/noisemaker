@@ -109,7 +109,7 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, { exportShapes =
 
     const namespaces = [
         'classicNoisedeck', 'filter', 'filter3d',
-        'mixer', 'points', 'render', 'synth', 'synth3d',
+        'mixer', 'points', 'render', 'synth', 'synth3d', 'tiles', 'vj',
     ];
 
     for (const namespace of namespaces) {
