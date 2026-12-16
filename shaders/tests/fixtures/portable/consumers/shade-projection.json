@@ -3406,57 +3406,65 @@
     ],
     "globals": {
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "scale": {
-        "name": "scale",
         "type": "float",
-        "uniform": "scale",
         "default": 0.25,
+        "uniform": "scale",
         "min": 0.1,
         "max": 1,
         "step": 0.05,
         "ui": {
           "label": "scale",
           "control": "slider"
-        }
+        },
+        "name": "scale"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 0,
+        "uniform": "speed",
         "min": 0,
         "max": 4,
+        "zero": 0,
+        "randMax": 2,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "clouds",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "seed": "seed",
+          "scale": "scale",
+          "speed": "speed"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "defaultProgram": "search filter, synth\n\nsolid(color: #2d78f0)\n.clouds(scale: 0.55)\n.write(o0)",
+    "format": "json"
   },
   "filter/colorReplace": {
     "func": "colorReplace",
@@ -3711,139 +3719,198 @@
     ],
     "globals": {
       "intensity": {
-        "name": "intensity",
         "type": "float",
-        "uniform": "intensity",
         "default": 50,
+        "uniform": "intensity",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "intensity",
           "control": "slider"
-        }
+        },
+        "name": "intensity"
       },
       "bandHeight": {
-        "name": "bandHeight",
         "type": "float",
-        "uniform": "bandHeight",
         "default": 10,
+        "uniform": "bandHeight",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "band height",
           "control": "slider"
-        }
+        },
+        "name": "bandHeight"
       },
       "sort": {
-        "name": "sort",
         "type": "float",
-        "uniform": "sort",
         "default": 50,
+        "uniform": "sort",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "sort",
           "control": "slider"
-        }
+        },
+        "name": "sort"
       },
       "shift": {
-        "name": "shift",
         "type": "float",
-        "uniform": "shift",
         "default": 50,
+        "uniform": "shift",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "shift",
           "control": "slider"
-        }
+        },
+        "name": "shift"
       },
       "channelShift": {
-        "name": "channelShift",
         "type": "float",
-        "uniform": "channelShift",
         "default": 0,
+        "uniform": "channelShift",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "channel shift",
           "control": "slider"
-        }
+        },
+        "name": "channelShift"
       },
       "melt": {
-        "name": "melt",
         "type": "float",
-        "uniform": "melt",
         "default": 0,
+        "uniform": "melt",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "melt",
           "control": "slider"
-        }
+        },
+        "name": "melt"
       },
       "scatter": {
-        "name": "scatter",
         "type": "float",
-        "uniform": "scatter",
         "default": 0,
+        "uniform": "scatter",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "scatter",
           "control": "slider"
-        }
+        },
+        "name": "scatter"
       },
       "bits": {
-        "name": "bits",
         "type": "float",
-        "uniform": "bits",
         "default": 0,
+        "uniform": "bits",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "bits",
           "control": "slider"
-        }
+        },
+        "name": "bits"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 1,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
+        "zero": 0,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "corrupt",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "uniformLayout": {
+      "time": {
+        "slot": 0,
+        "components": "x"
+      },
+      "seed": {
+        "slot": 0,
+        "components": "y"
+      },
+      "intensity": {
+        "slot": 0,
+        "components": "z"
+      },
+      "sort": {
+        "slot": 0,
+        "components": "w"
+      },
+      "shift": {
+        "slot": 1,
+        "components": "x"
+      },
+      "bits": {
+        "slot": 1,
+        "components": "y"
+      },
+      "channelShift": {
+        "slot": 1,
+        "components": "z"
+      },
+      "speed": {
+        "slot": 1,
+        "components": "w"
+      },
+      "melt": {
+        "slot": 2,
+        "components": "x"
+      },
+      "scatter": {
+        "slot": 2,
+        "components": "y"
+      },
+      "bandHeight": {
+        "slot": 2,
+        "components": "z"
+      },
+      "renderScale": {
+        "slot": 2,
+        "components": "w"
+      },
+      "tileOffset": {
+        "slot": 3,
+        "components": "xy"
+      },
+      "fullResolution": {
+        "slot": 3,
+        "components": "zw"
+      }
+    },
+    "format": "json"
   },
   "filter/craquelure": {
     "func": "craquelure",
@@ -3929,58 +3996,64 @@
     ],
     "globals": {
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.5,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "zero": 0,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "speed": {
-        "name": "speed",
         "type": "float",
-        "uniform": "speed",
         "default": 1,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
         "step": 0.1,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
         "min": 1,
         "max": 100,
         "step": 1,
+        "uniform": "seed",
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "crt",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "alpha": "alpha",
+          "speed": "speed",
+          "seed": "seed"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/degauss": {
     "func": "degauss",
@@ -3992,70 +4065,111 @@
     ],
     "globals": {
       "displacement": {
-        "name": "displacement",
         "type": "float",
-        "uniform": "displacement",
         "default": 0.0625,
+        "uniform": "displacement",
         "min": 0,
         "max": 0.25,
         "step": 0.001,
         "ui": {
           "label": "displacement",
           "control": "slider"
-        }
+        },
+        "name": "displacement"
       },
       "direction": {
-        "name": "direction",
         "type": "float",
-        "uniform": "direction",
         "default": 0,
+        "uniform": "direction",
         "min": -180,
         "max": 180,
         "ui": {
           "label": "direction",
           "control": "slider"
-        }
+        },
+        "name": "direction"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "speed": {
-        "name": "speed",
         "type": "float",
-        "uniform": "speed",
         "default": 1,
+        "uniform": "speed",
         "min": 0,
         "max": 2,
         "step": 0.1,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "degauss",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "displacement": "displacement",
+          "speed": "speed",
+          "seed": "seed",
+          "direction": "direction"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "uniformLayout": {
+      "resolution": {
+        "slot": 0,
+        "components": "xy"
+      },
+      "displacement": {
+        "slot": 0,
+        "components": "z"
+      },
+      "time": {
+        "slot": 0,
+        "components": "w"
+      },
+      "speed": {
+        "slot": 1,
+        "components": "x"
+      },
+      "seed": {
+        "slot": 1,
+        "components": "y"
+      },
+      "direction": {
+        "slot": 1,
+        "components": "z"
+      },
+      "tileOffset": {
+        "slot": 2,
+        "components": "xy"
+      },
+      "fullResolution": {
+        "slot": 2,
+        "components": "zw"
+      }
+    },
+    "defaultProgram": "search filter, synth\n\ntestPattern()\n.degauss()\n.write(o0)",
+    "format": "json"
   },
   "filter/deriv": {
     "func": "deriv",
@@ -4067,31 +4181,32 @@
     ],
     "globals": {
       "amount": {
-        "name": "amount",
         "type": "float",
-        "uniform": "amount",
         "default": 2,
+        "uniform": "amount",
         "min": 0.1,
         "max": 5,
+        "randMin": 1,
         "ui": {
           "label": "amount",
           "control": "slider"
-        }
+        },
+        "name": "amount"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "deriv",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/directionalBlur": {
     "func": "directionalBlur",
@@ -4104,43 +4219,43 @@
     ],
     "globals": {
       "angle": {
-        "name": "angle",
         "type": "float",
-        "uniform": "angle",
         "default": 0,
+        "uniform": "angle",
         "min": -180,
         "max": 180,
         "ui": {
           "label": "angle",
           "control": "slider"
-        }
+        },
+        "name": "angle"
       },
       "distance": {
-        "name": "distance",
         "type": "float",
-        "uniform": "blurDistance",
         "default": 60,
+        "uniform": "blurDistance",
         "min": 1,
         "max": 200,
         "ui": {
           "label": "distance",
           "control": "slider"
-        }
+        },
+        "name": "distance"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "directionalBlur",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/dither": {
     "func": "dither",
@@ -4153,10 +4268,9 @@
     ],
     "globals": {
       "type": {
-        "name": "type",
         "type": "int",
-        "uniform": "ditherType",
         "default": 1,
+        "uniform": "ditherType",
         "choices": {
           "bayer2x2": 0,
           "bayer4x4": 1,
@@ -4170,38 +4284,39 @@
         "ui": {
           "label": "type",
           "control": "dropdown"
-        }
+        },
+        "name": "type"
       },
       "matrixScale": {
-        "name": "matrixScale",
         "type": "int",
-        "uniform": "matrixScale",
         "default": 2,
+        "uniform": "matrixScale",
         "min": 1,
         "max": 8,
+        "randMax": 4,
         "ui": {
           "label": "pattern scale",
           "control": "slider"
-        }
+        },
+        "name": "matrixScale"
       },
       "threshold": {
-        "name": "threshold",
         "type": "float",
-        "uniform": "threshold",
         "default": 0,
+        "uniform": "threshold",
         "min": -0.5,
         "max": 0.5,
         "step": 0.01,
         "ui": {
           "label": "threshold",
           "control": "slider"
-        }
+        },
+        "name": "threshold"
       },
       "palette": {
-        "name": "palette",
         "type": "int",
-        "uniform": "palette",
         "default": 0,
+        "uniform": "palette",
         "choices": {
           "input": 0,
           "monochrome": 1,
@@ -4214,16 +4329,28 @@
           "appleII": 8,
           "ega": 9
         },
+        "displayOrder": [
+          "input",
+          "amberMonitor",
+          "appleII",
+          "cgaPalette1",
+          "commodore64",
+          "dotMatrixGreen",
+          "ega",
+          "monochrome",
+          "pico8",
+          "zxSpectrum"
+        ],
         "ui": {
           "label": "palette",
           "control": "dropdown"
-        }
+        },
+        "name": "palette"
       },
       "levels": {
-        "name": "levels",
         "type": "int",
-        "uniform": "levels",
         "default": 4,
+        "uniform": "levels",
         "min": 2,
         "max": 16,
         "ui": {
@@ -4233,35 +4360,37 @@
             "param": "palette",
             "eq": 0
           }
-        }
+        },
+        "name": "levels"
       },
       "mix": {
-        "name": "mix",
         "type": "float",
-        "uniform": "mixAmount",
         "default": 1,
+        "uniform": "mixAmount",
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "randMin": 0.5,
         "ui": {
           "label": "mix",
           "control": "slider"
-        }
+        },
+        "name": "mix"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "dither",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/edge": {
     "func": "edge",
@@ -4548,83 +4677,84 @@
     ],
     "globals": {
       "type": {
-        "name": "type",
         "type": "int",
-        "uniform": "type",
         "default": 0,
+        "define": "EXTRUDE_TYPE",
         "choices": {
           "blocks": 0,
           "pyramids": 1
         },
-        "define": "EXTRUDE_TYPE",
         "ui": {
           "label": "type",
           "control": "dropdown"
-        }
+        },
+        "name": "type",
+        "uniform": "type"
       },
       "size": {
-        "name": "size",
         "type": "float",
-        "uniform": "size",
         "default": 24,
+        "uniform": "size",
         "min": 4,
         "max": 128,
         "ui": {
           "label": "size",
           "control": "slider"
-        }
+        },
+        "name": "size"
       },
       "depth": {
-        "name": "depth",
         "type": "float",
-        "uniform": "depth",
         "default": 30,
+        "uniform": "depth",
         "min": 0,
         "max": 100,
+        "zero": 0,
         "ui": {
           "label": "depth",
           "control": "slider"
-        }
+        },
+        "name": "depth"
       },
       "depthSource": {
-        "name": "depthSource",
         "type": "int",
-        "uniform": "depthSource",
         "default": 0,
+        "define": "DEPTH_SOURCE",
         "choices": {
           "luminance": 0,
           "random": 1
         },
-        "define": "DEPTH_SOURCE",
         "ui": {
           "label": "depth source",
           "control": "dropdown"
-        }
+        },
+        "name": "depthSource",
+        "uniform": "depthSource"
       },
       "solidFront": {
-        "name": "solidFront",
         "type": "boolean",
-        "uniform": "solidFront",
         "default": true,
+        "uniform": "solidFront",
         "ui": {
           "label": "solid front faces",
           "control": "checkbox"
-        }
+        },
+        "name": "solidFront"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "extrude",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/feedback": {
     "func": "feedback",
@@ -5056,10 +5186,9 @@
     ],
     "globals": {
       "shape": {
-        "name": "shape",
         "type": "int",
-        "uniform": "sobelMetric",
         "default": 0,
+        "uniform": "sobelMetric",
         "choices": {
           "circle": 0,
           "diamond": 1,
@@ -5069,47 +5198,56 @@
         "ui": {
           "label": "shape",
           "control": "dropdown"
-        }
+        },
+        "name": "shape"
       },
       "width": {
-        "name": "width",
         "type": "int",
-        "uniform": "width",
         "default": 1,
+        "uniform": "width",
         "min": 0,
         "max": 10,
+        "zero": 0,
+        "randMin": 1,
+        "randMax": 3,
         "ui": {
           "label": "width",
           "control": "slider"
-        }
+        },
+        "name": "width"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 1,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.05,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "glowingEdge",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "shape": "sobelMetric",
+          "alpha": "alpha",
+          "width": "width"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/glyphMap": {
     "func": "glyphMap",
@@ -5122,34 +5260,33 @@
     ],
     "globals": {
       "cellSize": {
-        "name": "cellSize",
         "type": "int",
-        "uniform": "cellSize",
         "default": 16,
+        "uniform": "cellSize",
         "min": 4,
         "max": 32,
         "ui": {
           "label": "cell size",
           "control": "slider"
-        }
+        },
+        "name": "cellSize"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "colorMode": {
-        "name": "colorMode",
         "type": "int",
-        "uniform": "colorMode",
         "default": 1,
+        "uniform": "colorMode",
         "choices": {
           "mono": 0,
           "rgb": 1
@@ -5157,22 +5294,23 @@
         "ui": {
           "label": "color mode",
           "control": "dropdown"
-        }
+        },
+        "name": "colorMode"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "glyphMap",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/grade": {
     "func": "grade",
@@ -5846,42 +5984,46 @@
     ],
     "globals": {
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.25,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "pause": {
-        "name": "pause",
         "type": "boolean",
-        "uniform": "pause",
         "default": false,
+        "uniform": "pause",
         "ui": {
           "label": "pause",
           "control": "checkbox"
-        }
+        },
+        "name": "pause"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "grain",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "alpha": "alpha",
+          "pause": "pause"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/grime": {
     "func": "grime",
@@ -5893,45 +6035,51 @@
     ],
     "globals": {
       "strength": {
-        "name": "strength",
         "type": "float",
-        "uniform": "strength",
         "default": 0.5,
+        "uniform": "strength",
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "zero": 0,
         "ui": {
           "label": "strength",
           "control": "slider"
-        }
+        },
+        "name": "strength"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "grime",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "strength": "strength",
+          "seed": "seed"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "defaultProgram": "search filter, synth\n\nsolid(color: #ffffff)\n .grime(strength: 1)\n.write(o0)",
+    "format": "json"
   },
   "filter/halftone": {
     "func": "halftone",
@@ -6157,10 +6305,9 @@
     ],
     "globals": {
       "mode": {
-        "name": "mode",
         "type": "int",
-        "uniform": "mode",
         "default": 0,
+        "define": "MODE",
         "choices": {
           "pen": 0,
           "charcoal": 1,
@@ -6169,29 +6316,29 @@
           "crosshatch": 4,
           "coloredPencil": 5
         },
-        "define": "MODE",
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        }
+        },
+        "name": "mode",
+        "uniform": "mode"
       },
       "strokeLength": {
-        "name": "strokeLength",
         "type": "float",
-        "uniform": "strokeLength",
         "default": 50,
+        "uniform": "strokeLength",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "stroke length",
           "control": "slider"
-        }
+        },
+        "name": "strokeLength"
       },
       "direction": {
-        "name": "direction",
         "type": "int",
-        "uniform": "direction",
         "default": 0,
+        "uniform": "direction",
         "choices": {
           "rightDiag": 0,
           "horizontal": 1,
@@ -6201,41 +6348,41 @@
         "ui": {
           "label": "direction",
           "control": "dropdown"
-        }
+        },
+        "name": "direction"
       },
       "balance": {
-        "name": "balance",
         "type": "float",
-        "uniform": "balance",
         "default": 50,
+        "uniform": "balance",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "balance",
           "control": "slider"
-        }
+        },
+        "name": "balance"
       },
       "pressure": {
-        "name": "pressure",
         "type": "float",
-        "uniform": "pressure",
         "default": 50,
+        "uniform": "pressure",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "pressure",
           "control": "slider"
-        }
+        },
+        "name": "pressure"
       },
       "inkColor": {
-        "name": "inkColor",
         "type": "color",
-        "uniform": "inkColor",
         "default": [
           0.1,
           0.1,
           0.1
         ],
+        "uniform": "inkColor",
         "ui": {
           "label": "ink color",
           "control": "color",
@@ -6246,17 +6393,17 @@
               5
             ]
           }
-        }
+        },
+        "name": "inkColor"
       },
       "paperColor": {
-        "name": "paperColor",
         "type": "color",
-        "uniform": "paperColor",
         "default": [
           0.96,
           0.94,
           0.88
         ],
+        "uniform": "paperColor",
         "ui": {
           "label": "paper color",
           "control": "color",
@@ -6266,22 +6413,31 @@
               4
             ]
           }
-        }
+        },
+        "name": "paperColor"
       }
     },
     "passes": [
       {
-        "name": "hatch",
         "program": "hatch",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "strokeLength": "strokeLength",
+          "direction": "direction",
+          "balance": "balance",
+          "pressure": "pressure",
+          "inkColor": "inkColor",
+          "paperColor": "paperColor"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "hatch"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/highPass": {
     "func": "highPass",
@@ -6960,42 +7116,46 @@
     ],
     "globals": {
       "displacement": {
-        "name": "displacement",
         "type": "float",
-        "uniform": "displacement",
         "default": 0.0625,
+        "uniform": "displacement",
         "min": 0,
         "max": 0.25,
         "step": 0.005,
+        "zero": 0,
         "ui": {
           "label": "displacement",
           "control": "slider"
-        }
+        },
+        "name": "displacement"
       },
       "antialias": {
-        "name": "antialias",
         "type": "boolean",
-        "uniform": "antialias",
         "default": true,
+        "uniform": "antialias",
         "ui": {
           "label": "antialias",
           "control": "checkbox"
-        }
+        },
+        "name": "antialias"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "lensWarp",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "displacement": "displacement"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/lightLeak": {
     "func": "lightLeak",
@@ -7007,72 +7167,78 @@
     ],
     "globals": {
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 1,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "color": {
-        "name": "color",
         "type": "color",
-        "uniform": "color",
         "default": [
           1,
           0.8,
           0.3
         ],
+        "uniform": "color",
         "ui": {
           "label": "color",
           "control": "color"
-        }
+        },
+        "name": "color"
       },
       "speed": {
-        "name": "speed",
         "type": "float",
-        "uniform": "speed",
         "default": 0.5,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
         "step": 0.01,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "lightLeak",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "alpha": "alpha",
+          "color": "color",
+          "speed": "speed",
+          "seed": "seed"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/lighting": {
     "func": "lighting",
@@ -7285,34 +7451,33 @@
     ],
     "globals": {
       "scale": {
-        "name": "scale",
         "type": "int",
-        "uniform": "scale",
         "default": 50,
+        "uniform": "scale",
         "min": 2,
         "max": 100,
         "ui": {
           "label": "scale",
           "control": "slider"
-        }
+        },
+        "name": "scale"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "mode": {
-        "name": "mode",
         "type": "int",
-        "uniform": "mode",
         "default": 1,
+        "uniform": "mode",
         "choices": {
           "flat": 0,
           "edges": 1,
@@ -7322,13 +7487,13 @@
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        }
+        },
+        "name": "mode"
       },
       "edgeStrength": {
-        "name": "edgeStrength",
         "type": "float",
-        "uniform": "edgeStrength",
         "default": 0.15,
+        "uniform": "edgeStrength",
         "min": 0,
         "max": 1,
         "ui": {
@@ -7338,17 +7503,17 @@
             "param": "mode",
             "neq": 0
           }
-        }
+        },
+        "name": "edgeStrength"
       },
       "edgeColor": {
-        "name": "edgeColor",
         "type": "color",
-        "uniform": "edgeColor",
         "default": [
           0,
           0,
           0
         ],
+        "uniform": "edgeColor",
         "ui": {
           "label": "edge color",
           "control": "color",
@@ -7364,72 +7529,77 @@
               }
             ]
           }
-        }
+        },
+        "name": "edgeColor"
       },
       "borderWidth": {
-        "name": "borderWidth",
         "type": "int",
-        "uniform": "borderWidth",
         "default": 0,
+        "uniform": "borderWidth",
+        "define": "LP_BORDER",
         "min": 0,
         "max": 100,
-        "define": "LP_BORDER",
+        "zero": 0,
         "ui": {
           "label": "border width",
           "control": "slider"
-        }
+        },
+        "name": "borderWidth"
       },
       "lightIntensity": {
-        "name": "lightIntensity",
         "type": "int",
-        "uniform": "lightIntensity",
         "default": 0,
+        "uniform": "lightIntensity",
+        "define": "LP_LIGHT",
         "min": 0,
         "max": 100,
-        "define": "LP_LIGHT",
+        "zero": 0,
         "ui": {
           "label": "light intensity",
           "control": "slider"
-        }
+        },
+        "name": "lightIntensity"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 1,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
+        "randChance": 0,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 0,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
+        "zero": 0,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "lowPoly",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/median": {
     "func": "median",
@@ -7570,37 +7740,36 @@
     ],
     "globals": {
       "mode": {
-        "name": "mode",
         "type": "int",
-        "uniform": "mode",
         "default": 0,
+        "define": "MODE",
         "choices": {
           "mosaic": 0,
           "shifted": 1
         },
-        "define": "MODE",
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        }
+        },
+        "name": "mode",
+        "uniform": "mode"
       },
       "tileSize": {
-        "name": "tileSize",
         "type": "float",
-        "uniform": "tileSize",
         "default": 32,
+        "uniform": "tileSize",
         "min": 4,
         "max": 128,
         "ui": {
           "label": "tile size",
           "control": "slider"
-        }
+        },
+        "name": "tileSize"
       },
       "groutWidth": {
-        "name": "groutWidth",
         "type": "float",
-        "uniform": "groutWidth",
         "default": 12,
+        "uniform": "groutWidth",
         "min": 0,
         "max": 100,
         "ui": {
@@ -7610,13 +7779,13 @@
             "param": "mode",
             "eq": 0
           }
-        }
+        },
+        "name": "groutWidth"
       },
       "relief": {
-        "name": "relief",
         "type": "float",
-        "uniform": "relief",
         "default": 40,
+        "uniform": "relief",
         "min": 0,
         "max": 100,
         "ui": {
@@ -7626,13 +7795,13 @@
             "param": "mode",
             "eq": 0
           }
-        }
+        },
+        "name": "relief"
       },
       "maxOffset": {
-        "name": "maxOffset",
         "type": "float",
-        "uniform": "maxOffset",
         "default": 25,
+        "uniform": "maxOffset",
         "min": 0,
         "max": 100,
         "ui": {
@@ -7642,13 +7811,13 @@
             "param": "mode",
             "eq": 1
           }
-        }
+        },
+        "name": "maxOffset"
       },
       "gapFill": {
-        "name": "gapFill",
         "type": "int",
-        "uniform": "gapFill",
         "default": 0,
+        "uniform": "gapFill",
         "choices": {
           "background": 0,
           "inverse": 1,
@@ -7661,17 +7830,17 @@
             "param": "mode",
             "eq": 1
           }
-        }
+        },
+        "name": "gapFill"
       },
       "backgroundColor": {
-        "name": "backgroundColor",
         "type": "color",
-        "uniform": "backgroundColor",
         "default": [
           0.1,
           0.1,
           0.1
         ],
+        "uniform": "backgroundColor",
         "ui": {
           "label": "background color",
           "control": "color",
@@ -7687,34 +7856,35 @@
               }
             ]
           }
-        }
+        },
+        "name": "backgroundColor"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "mosaicTiles",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/motionBlur": {
     "func": "motionBlur",
@@ -7785,17 +7955,17 @@
     "globals": {},
     "passes": [
       {
-        "name": "main",
         "program": "normalMap",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/normalize": {
     "func": "normalize",
@@ -7861,73 +8031,75 @@
     ],
     "globals": {
       "freq": {
-        "name": "freq",
         "type": "float",
-        "uniform": "frequency",
         "default": 2,
+        "uniform": "frequency",
         "min": 1,
         "max": 10,
         "step": 0.1,
+        "randMax": 5,
         "ui": {
           "label": "scale",
           "control": "slider"
-        }
+        },
+        "name": "freq"
       },
       "octaves": {
-        "name": "octaves",
         "type": "int",
-        "uniform": "octaves",
         "default": 3,
+        "uniform": "octaves",
         "min": 1,
         "max": 5,
         "step": 1,
         "ui": {
           "label": "octaves",
           "control": "slider"
-        }
+        },
+        "name": "octaves"
       },
       "displacement": {
-        "name": "displacement",
         "type": "float",
-        "uniform": "displacement",
         "default": 0.2,
+        "uniform": "displacement",
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "randMax": 0.5,
         "ui": {
           "label": "displacement",
           "control": "slider"
-        }
+        },
+        "name": "displacement"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 1,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
+        "zero": 0,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "wrap": {
-        "name": "wrap",
         "type": "int",
-        "uniform": "wrap",
         "default": 0,
+        "uniform": "wrap",
         "choices": {
           "mirror": 0,
           "repeat": 1,
@@ -7936,32 +8108,41 @@
         "ui": {
           "label": "wrap",
           "control": "dropdown"
-        }
+        },
+        "name": "wrap"
       },
       "antialias": {
-        "name": "antialias",
         "type": "boolean",
-        "uniform": "antialias",
         "default": true,
+        "uniform": "antialias",
         "ui": {
           "label": "antialias",
           "control": "checkbox"
-        }
+        },
+        "name": "antialias"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "octaveWarp",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "frequency": "frequency",
+          "octaves": "octaves",
+          "displacement": "displacement",
+          "speed": "speed",
+          "seed": "seed",
+          "wrap": "wrap"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/oilPaint": {
     "func": "oilPaint",
@@ -7975,10 +8156,9 @@
     ],
     "globals": {
       "mode": {
-        "name": "mode",
         "type": "int",
-        "uniform": "mode",
         "default": 1,
+        "define": "MODE",
         "choices": {
           "facet": 0,
           "daubs": 1,
@@ -7987,30 +8167,30 @@
           "knife": 4,
           "sponge": 5
         },
-        "define": "MODE",
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        }
+        },
+        "name": "mode",
+        "uniform": "mode"
       },
       "size": {
-        "name": "size",
         "type": "float",
-        "uniform": "size",
         "default": 6,
+        "uniform": "size",
         "min": 1,
         "max": 12,
         "step": 0.5,
         "ui": {
           "label": "size",
           "control": "slider"
-        }
+        },
+        "name": "size"
       },
       "detail": {
-        "name": "detail",
         "type": "float",
-        "uniform": "detail",
         "default": 50,
+        "uniform": "detail",
         "min": 0,
         "max": 100,
         "ui": {
@@ -8020,25 +8200,25 @@
             "param": "mode",
             "neq": 0
           }
-        }
+        },
+        "name": "detail"
       },
       "texture": {
-        "name": "texture",
         "type": "float",
-        "uniform": "textureAmount",
         "default": 20,
+        "uniform": "textureAmount",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "texture",
           "control": "slider"
-        }
+        },
+        "name": "texture"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
@@ -8048,33 +8228,50 @@
             "param": "mode",
             "eq": 5
           }
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "flatten",
         "program": "oilFlatten",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "size": "size"
+        },
         "outputs": {
           "fragColor": "_paintTmp"
-        }
+        },
+        "name": "flatten"
       },
       {
-        "name": "post",
         "program": "oilPost",
         "inputs": {
           "inputTex": "inputTex",
           "flatTex": "_paintTmp"
         },
+        "uniforms": {
+          "size": "size",
+          "detail": "detail",
+          "textureAmount": "textureAmount",
+          "seed": "seed"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "post"
       }
     ],
-    "format": "js"
+    "textures": {
+      "_paintTmp": {
+        "width": "input",
+        "height": "input",
+        "format": "rgba8unorm"
+      }
+    },
+    "format": "json"
   },
   "filter/osd": {
     "func": "osd",
@@ -8086,49 +8283,49 @@
     ],
     "globals": {
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.75,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "randMin": 0.5,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "speed": {
-        "name": "speed",
         "type": "float",
-        "uniform": "speed",
         "default": 0,
+        "uniform": "speed",
         "min": 0,
         "max": 50,
         "step": 0.1,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "corner": {
-        "name": "corner",
         "type": "int",
-        "uniform": "corner",
         "default": 3,
+        "uniform": "corner",
         "choices": {
           "topLeft": 0,
           "topRight": 1,
@@ -8138,22 +8335,29 @@
         "ui": {
           "label": "position",
           "control": "dropdown"
-        }
+        },
+        "name": "corner"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "osd",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "alpha": "alpha",
+          "seed": "seed",
+          "speed": "speed",
+          "corner": "corner"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/outline": {
     "func": "outline",
@@ -8775,31 +8979,33 @@
     ],
     "globals": {
       "size": {
-        "name": "size",
         "type": "int",
-        "uniform": "size",
         "default": 16,
+        "uniform": "size",
         "min": 1,
         "max": 256,
+        "zero": 1,
+        "randMax": 50,
         "ui": {
           "label": "size",
           "control": "slider"
-        }
+        },
+        "name": "size"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "pixels",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/plasticWrap": {
     "func": "plasticWrap",
@@ -9443,62 +9649,61 @@
     ],
     "globals": {
       "mode": {
-        "name": "mode",
         "type": "int",
-        "uniform": "mode",
         "default": 0,
+        "define": "MODE",
         "choices": {
           "basRelief": 0,
           "plaster": 1,
           "notePaper": 2
         },
-        "define": "MODE",
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        }
+        },
+        "name": "mode",
+        "uniform": "mode"
       },
       "smoothness": {
-        "name": "smoothness",
         "type": "float",
-        "uniform": "smoothness",
         "default": 30,
+        "uniform": "smoothness",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "smoothness",
           "control": "slider"
-        }
+        },
+        "name": "smoothness"
       },
       "detail": {
-        "name": "detail",
         "type": "float",
-        "uniform": "detail",
         "default": 50,
+        "uniform": "detail",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "detail",
           "control": "slider"
-        }
+        },
+        "name": "detail"
       },
       "lightAngle": {
-        "name": "lightAngle",
         "type": "float",
-        "uniform": "lightAngle",
         "default": 135,
+        "uniform": "lightAngle",
         "min": -180,
         "max": 180,
         "ui": {
           "label": "light angle",
           "control": "slider"
-        }
+        },
+        "name": "lightAngle"
       },
       "balance": {
-        "name": "balance",
         "type": "float",
-        "uniform": "balance",
         "default": 50,
+        "uniform": "balance",
         "min": 0,
         "max": 100,
         "ui": {
@@ -9508,13 +9713,13 @@
             "param": "mode",
             "eq": 2
           }
-        }
+        },
+        "name": "balance"
       },
       "graininess": {
-        "name": "graininess",
         "type": "float",
-        "uniform": "graininess",
         "default": 30,
+        "uniform": "graininess",
         "min": 0,
         "max": 100,
         "ui": {
@@ -9524,60 +9729,60 @@
             "param": "mode",
             "eq": 2
           }
-        }
+        },
+        "name": "graininess"
       },
       "inkColor": {
-        "name": "inkColor",
         "type": "color",
-        "uniform": "inkColor",
         "default": [
           0.1,
           0.1,
           0.1
         ],
+        "uniform": "inkColor",
         "ui": {
           "label": "ink color",
           "control": "color"
-        }
+        },
+        "name": "inkColor"
       },
       "paperColor": {
-        "name": "paperColor",
         "type": "color",
-        "uniform": "paperColor",
         "default": [
           0.96,
           0.94,
           0.88
         ],
+        "uniform": "paperColor",
         "ui": {
           "label": "paper color",
           "control": "color"
-        }
+        },
+        "name": "paperColor"
       }
     },
     "passes": [
       {
-        "name": "blurH",
         "program": "rlBlurH",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "_rlBlurH"
-        }
+        },
+        "name": "blurH"
       },
       {
-        "name": "blurV",
         "program": "rlBlurV",
         "inputs": {
           "inputTex": "_rlBlurH"
         },
         "outputs": {
           "fragColor": "_rlBlur"
-        }
+        },
+        "name": "blurV"
       },
       {
-        "name": "shade",
         "program": "rlShade",
         "inputs": {
           "inputTex": "inputTex",
@@ -9585,10 +9790,23 @@
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "shade"
       }
     ],
-    "format": "js"
+    "textures": {
+      "_rlBlurH": {
+        "width": "input",
+        "height": "input",
+        "format": "rgba8unorm"
+      },
+      "_rlBlur": {
+        "width": "input",
+        "height": "input",
+        "format": "rgba8unorm"
+      }
+    },
+    "format": "json"
   },
   "filter/repeat": {
     "func": "repeat",
@@ -9684,70 +9902,80 @@
     ],
     "globals": {
       "iterations": {
-        "name": "iterations",
         "type": "int",
-        "uniform": "iterations",
         "default": 3,
+        "uniform": "iterations",
         "min": 1,
         "max": 8,
         "step": 1,
         "ui": {
           "label": "iterations",
           "control": "slider"
-        }
+        },
+        "name": "iterations"
       },
       "ridges": {
-        "name": "ridges",
         "type": "boolean",
-        "uniform": "ridges",
         "default": false,
+        "uniform": "ridges",
         "ui": {
           "label": "ridges",
           "control": "checkbox"
-        }
+        },
+        "name": "ridges"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 1,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "wrap": {
-        "name": "wrap",
         "type": "int",
-        "uniform": "wrap",
         "default": 0,
+        "uniform": "wrap",
         "choices": {
           "mirror": 0,
           "repeat": 1,
           "clamp": 2
         },
+        "randChoices": [
+          0,
+          1
+        ],
         "ui": {
           "label": "wrap",
           "control": "dropdown"
-        }
+        },
+        "name": "wrap"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "reverb",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "iterations": "iterations",
+          "ridges": "ridges",
+          "alpha": "alpha",
+          "wrap": "wrap"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/ridge": {
     "func": "ridge",
@@ -9944,10 +10172,9 @@
     ],
     "globals": {
       "mode": {
-        "name": "mode",
         "type": "int",
-        "uniform": "mode",
         "default": 1,
+        "uniform": "mode",
         "choices": {
           "scanline": 0,
           "vhs": 1
@@ -9955,74 +10182,83 @@
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        }
+        },
+        "name": "mode"
       },
       "timeOffset": {
-        "name": "timeOffset",
         "type": "float",
-        "uniform": "timeOffset",
         "default": 0,
+        "uniform": "timeOffset",
         "min": -10,
         "max": 10,
         "step": 0.01,
         "ui": {
           "label": "time offset",
           "control": "slider"
-        }
+        },
+        "name": "timeOffset"
       },
       "distortion": {
-        "name": "distortion",
         "type": "float",
-        "uniform": "distortion",
         "default": 1,
+        "uniform": "distortion",
         "min": 0,
         "max": 3,
         "step": 0.01,
         "ui": {
           "label": "distortion",
           "control": "slider"
-        }
+        },
+        "name": "distortion"
       },
       "noise": {
-        "name": "noise",
         "type": "float",
-        "uniform": "noise",
         "default": 1,
+        "uniform": "noise",
         "min": 0,
         "max": 3,
         "step": 0.01,
         "ui": {
           "label": "noise",
           "control": "slider"
-        }
+        },
+        "name": "noise"
       },
       "speed": {
-        "name": "speed",
         "type": "float",
-        "uniform": "speed",
         "default": 1,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
         "step": 0.1,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "scanlineError",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "speed": "speed",
+          "timeOffset": "timeOffset",
+          "distortion": "distortion",
+          "noise": "noise",
+          "mode": "mode",
+          "time": "time"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/scatter": {
     "func": "scatter",
@@ -10341,31 +10577,33 @@
     ],
     "globals": {
       "amount": {
-        "name": "amount",
         "type": "float",
-        "uniform": "amount",
         "default": 1,
+        "uniform": "amount",
         "min": 0.1,
         "max": 5,
+        "zero": 0,
         "ui": {
           "label": "amount",
           "control": "slider"
-        }
+        },
+        "name": "amount"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "sharpen",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "defaultProgram": "search filter, synth\n\npattern(type: dots, smoothness: 0.04, rotation: 15)\n  .sharpen(amount: 5)\n  .write(o0)",
+    "format": "json"
   },
   "filter/simpleAberration": {
     "func": "simpleAberration",
@@ -10702,54 +10940,60 @@
     ],
     "globals": {
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.5,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "zero": 0,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "pause": {
-        "name": "pause",
         "type": "boolean",
-        "uniform": "pause",
         "default": false,
+        "uniform": "pause",
         "ui": {
           "label": "pause",
           "control": "checkbox"
-        }
+        },
+        "name": "pause"
       },
       "density": {
-        "name": "density",
         "type": "float",
-        "uniform": "density",
         "default": 75,
+        "uniform": "density",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "density",
           "control": "slider"
-        }
+        },
+        "name": "density"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "snow",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "alpha": "alpha",
+          "pause": "pause",
+          "density": "density"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/sobel": {
     "func": "sobel",
@@ -10761,44 +11005,46 @@
     ],
     "globals": {
       "amount": {
-        "name": "amount",
         "type": "float",
-        "uniform": "amount",
         "default": 1,
+        "uniform": "amount",
         "min": 0.1,
         "max": 5,
+        "zero": 0,
+        "randMin": 0.5,
         "ui": {
           "label": "amount",
           "control": "slider"
-        }
+        },
+        "name": "amount"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 1,
         "min": 0,
         "max": 1,
         "step": 0.01,
+        "uniform": "alpha",
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "sobel",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/spatter": {
     "func": "spatter",
@@ -10810,72 +11056,79 @@
     ],
     "globals": {
       "color": {
-        "name": "color",
         "type": "color",
-        "uniform": "color",
         "default": [
           0.875,
           0.125,
           0.125
         ],
+        "uniform": "color",
         "ui": {
           "label": "color",
           "control": "color"
-        }
+        },
+        "name": "color"
       },
       "density": {
-        "name": "density",
         "type": "float",
-        "uniform": "density",
         "default": 0.5,
+        "uniform": "density",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "density",
           "control": "slider"
-        }
+        },
+        "name": "density"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.75,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "spatter",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "color": "color",
+          "density": "density",
+          "alpha": "alpha",
+          "seed": "seed"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "defaultProgram": "search filter, synth\n\nsolid(color: #d4d4d4)\n  .spatter(density: 1)\n  .write(o0)",
+    "format": "json"
   },
   "filter/spinBlur": {
     "func": "spinBlur",
@@ -10888,55 +11141,55 @@
     ],
     "globals": {
       "amount": {
-        "name": "amount",
         "type": "float",
-        "uniform": "amount",
         "default": 15,
+        "uniform": "amount",
         "min": 1,
         "max": 90,
         "ui": {
           "label": "amount",
           "control": "slider"
-        }
+        },
+        "name": "amount"
       },
       "centerX": {
-        "name": "centerX",
         "type": "float",
-        "uniform": "centerX",
         "default": 0.5,
+        "uniform": "centerX",
         "min": 0,
         "max": 1,
         "ui": {
           "label": "center x",
           "control": "slider"
-        }
+        },
+        "name": "centerX"
       },
       "centerY": {
-        "name": "centerY",
         "type": "float",
-        "uniform": "centerY",
         "default": 0.5,
+        "uniform": "centerY",
         "min": 0,
         "max": 1,
         "ui": {
           "label": "center y",
           "control": "slider"
-        }
+        },
+        "name": "centerY"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "spinBlur",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/spiral": {
     "func": "spiral",
@@ -11043,71 +11296,78 @@
     ],
     "globals": {
       "rows": {
-        "name": "rows",
         "type": "int",
-        "uniform": "rows",
         "default": 2,
+        "uniform": "rows",
         "min": 1,
         "max": 3,
         "step": 1,
         "ui": {
           "label": "rows",
           "control": "slider"
-        }
+        },
+        "name": "rows"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "step": 1,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.75,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "speed": {
-        "name": "speed",
         "type": "float",
-        "uniform": "speed",
         "default": 1,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
         "step": 0.1,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "spookyTicker",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "speed": "speed",
+          "alpha": "alpha",
+          "rows": "rows",
+          "seed": "seed"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "defaultProgram": "search filter, synth\n\nsolid(color: #101820)\n  .spookyTicker()\n  .write(o0)",
+    "format": "json"
   },
   "filter/stamp": {
     "func": "stamp",
@@ -11121,93 +11381,92 @@
     ],
     "globals": {
       "smoothness": {
-        "name": "smoothness",
         "type": "float",
-        "uniform": "smoothness",
         "default": 30,
+        "uniform": "smoothness",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "smoothness",
           "control": "slider"
-        }
+        },
+        "name": "smoothness"
       },
       "balance": {
-        "name": "balance",
         "type": "float",
-        "uniform": "balance",
         "default": 50,
+        "uniform": "balance",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "balance",
           "control": "slider"
-        }
+        },
+        "name": "balance"
       },
       "roughness": {
-        "name": "roughness",
         "type": "float",
-        "uniform": "roughness",
         "default": 0,
+        "uniform": "roughness",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "roughness",
           "control": "slider"
-        }
+        },
+        "name": "roughness"
       },
       "inkColor": {
-        "name": "inkColor",
         "type": "color",
-        "uniform": "inkColor",
         "default": [
           0.1,
           0.1,
           0.1
         ],
+        "uniform": "inkColor",
         "ui": {
           "label": "ink color",
           "control": "color"
-        }
+        },
+        "name": "inkColor"
       },
       "paperColor": {
-        "name": "paperColor",
         "type": "color",
-        "uniform": "paperColor",
         "default": [
           0.96,
           0.94,
           0.88
         ],
+        "uniform": "paperColor",
         "ui": {
           "label": "paper color",
           "control": "color"
-        }
+        },
+        "name": "paperColor"
       }
     },
     "passes": [
       {
-        "name": "blurH",
         "program": "stBlurH",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "_stBlurH"
-        }
+        },
+        "name": "blurH"
       },
       {
-        "name": "blurV",
         "program": "stBlurV",
         "inputs": {
           "inputTex": "_stBlurH"
         },
         "outputs": {
           "fragColor": "_stBlur"
-        }
+        },
+        "name": "blurV"
       },
       {
-        "name": "threshold",
         "program": "stThreshold",
         "inputs": {
           "inputTex": "inputTex",
@@ -11215,10 +11474,23 @@
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "threshold"
       }
     ],
-    "format": "js"
+    "textures": {
+      "_stBlurH": {
+        "width": "input",
+        "height": "input",
+        "format": "rgba8unorm"
+      },
+      "_stBlur": {
+        "width": "input",
+        "height": "input",
+        "format": "rgba8unorm"
+      }
+    },
+    "format": "json"
   },
   "filter/step": {
     "func": "step",
@@ -11231,42 +11503,44 @@
     ],
     "globals": {
       "threshold": {
-        "name": "threshold",
         "type": "float",
-        "uniform": "threshold",
         "default": 0.5,
+        "uniform": "threshold",
         "min": 0,
         "max": 1,
+        "randMin": 0.25,
+        "randMax": 0.75,
         "step": 0.01,
         "ui": {
           "label": "threshold",
           "control": "slider"
-        }
+        },
+        "name": "threshold"
       },
       "antialias": {
-        "name": "antialias",
         "type": "boolean",
-        "uniform": "antialias",
         "default": true,
+        "uniform": "antialias",
         "ui": {
           "label": "antialias",
           "control": "checkbox"
-        }
+        },
+        "name": "antialias"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "step",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/stipple": {
     "func": "stipple",
@@ -11471,10 +11745,9 @@
     ],
     "globals": {
       "mode": {
-        "name": "mode",
         "type": "int",
-        "uniform": "mode",
         "default": 0,
+        "define": "MODE",
         "choices": {
           "angled": 0,
           "sprayed": 1,
@@ -11482,29 +11755,29 @@
           "sumiE": 3,
           "smudge": 4
         },
-        "define": "MODE",
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        }
+        },
+        "name": "mode",
+        "uniform": "mode"
       },
       "length": {
-        "name": "length",
         "type": "float",
-        "uniform": "strokeLength",
         "default": 40,
+        "uniform": "strokeLength",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "length",
           "control": "slider"
-        }
+        },
+        "name": "length"
       },
       "balance": {
-        "name": "balance",
         "type": "float",
-        "uniform": "balance",
         "default": 50,
+        "uniform": "balance",
         "min": 0,
         "max": 100,
         "ui": {
@@ -11517,13 +11790,13 @@
               2
             ]
           }
-        }
+        },
+        "name": "balance"
       },
       "intensity": {
-        "name": "intensity",
         "type": "float",
-        "uniform": "intensity",
         "default": 50,
+        "uniform": "intensity",
         "min": 0,
         "max": 100,
         "ui": {
@@ -11537,45 +11810,61 @@
               3
             ]
           }
-        }
+        },
+        "name": "intensity"
       },
       "sharpness": {
-        "name": "sharpness",
         "type": "float",
-        "uniform": "sharpness",
         "default": 30,
+        "uniform": "sharpness",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "sharpness",
           "control": "slider"
-        }
+        },
+        "name": "sharpness"
       }
     },
     "passes": [
       {
-        "name": "smear",
         "program": "stkSmear",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "strokeLength": "strokeLength",
+          "balance": "balance",
+          "intensity": "intensity"
+        },
         "outputs": {
           "fragColor": "_stkTmp"
-        }
+        },
+        "name": "smear"
       },
       {
-        "name": "post",
         "program": "stkPost",
         "inputs": {
           "inputTex": "inputTex",
           "smearTex": "_stkTmp"
         },
+        "uniforms": {
+          "sharpness": "sharpness"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "post"
       }
     ],
-    "format": "js"
+    "textures": {
+      "_stkTmp": {
+        "width": "input",
+        "height": "input",
+        "format": "rgba8unorm"
+      }
+    },
+    "format": "json"
   },
   "filter/temporalAberration": {
     "func": "temporalAberration",
@@ -12651,10 +12940,9 @@
     ],
     "globals": {
       "mode": {
-        "name": "mode",
         "type": "int",
-        "uniform": "mode",
         "default": 3,
+        "define": "MODE",
         "choices": {
           "canvas": 0,
           "crosshatch": 1,
@@ -12672,43 +12960,61 @@
           "vertical": 13,
           "speckle": 14
         },
-        "define": "MODE",
+        "displayOrder": [
+          "canvas",
+          "clumped",
+          "contrasty",
+          "crosshatch",
+          "enlarged",
+          "halftone",
+          "horizontal",
+          "paper",
+          "regular",
+          "soft",
+          "speckle",
+          "sprinkles",
+          "stippled",
+          "stucco",
+          "vertical"
+        ],
         "ui": {
           "label": "mode",
           "control": "dropdown"
-        }
+        },
+        "name": "mode",
+        "uniform": "mode"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 0.5,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       },
       "scale": {
-        "name": "scale",
         "type": "float",
-        "uniform": "scale",
         "default": 1,
+        "uniform": "scale",
         "min": 0.1,
         "max": 10,
         "step": 0.1,
+        "randMax": 4,
         "ui": {
           "label": "scale",
           "control": "slider"
-        }
+        },
+        "name": "scale"
       },
       "intensity": {
-        "name": "intensity",
         "type": "float",
-        "uniform": "intensity",
         "default": 40,
+        "uniform": "intensity",
         "min": 0,
         "max": 100,
         "ui": {
@@ -12718,13 +13024,13 @@
             "param": "mode",
             "gt": 4
           }
-        }
+        },
+        "name": "intensity"
       },
       "contrast": {
-        "name": "contrast",
         "type": "float",
-        "uniform": "contrast",
         "default": 50,
+        "uniform": "contrast",
         "min": 0,
         "max": 100,
         "ui": {
@@ -12734,13 +13040,13 @@
             "param": "mode",
             "gt": 4
           }
-        }
+        },
+        "name": "contrast"
       },
       "mono": {
-        "name": "mono",
         "type": "boolean",
-        "uniform": "mono",
         "default": true,
+        "uniform": "mono",
         "ui": {
           "label": "mono",
           "control": "checkbox",
@@ -12748,22 +13054,31 @@
             "param": "mode",
             "gt": 4
           }
-        }
+        },
+        "name": "mono"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "texture",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "alpha": "alpha",
+          "scale": "scale",
+          "intensity": "intensity",
+          "contrast": "contrast",
+          "mono": "mono"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "defaultProgram": "search filter, synth\n\nsolid(color: #d1d1d1)\n  .texture(alpha: 0.75)\n  .write(o0)",
+    "format": "json"
   },
   "filter/threshold": {
     "func": "threshold",
@@ -13349,58 +13664,58 @@
     ],
     "globals": {
       "strength": {
-        "name": "strength",
         "type": "float",
-        "uniform": "strength",
         "default": 75,
+        "uniform": "strength",
         "min": 0,
         "max": 100,
+        "zero": 0,
         "ui": {
           "label": "strength",
           "control": "slider"
-        }
+        },
+        "name": "strength"
       },
       "scale": {
-        "name": "scale",
         "type": "float",
-        "uniform": "scale",
         "default": 1,
+        "uniform": "scale",
         "min": 0,
         "max": 5,
         "ui": {
           "label": "scale",
           "control": "slider"
-        }
+        },
+        "name": "scale"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 0,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "wrap": {
-        "name": "wrap",
         "type": "int",
-        "uniform": "wrap",
         "default": 0,
+        "uniform": "wrap",
         "choices": {
           "mirror": 0,
           "repeat": 1,
@@ -13409,32 +13724,33 @@
         "ui": {
           "label": "wrap",
           "control": "dropdown"
-        }
+        },
+        "name": "wrap"
       },
       "antialias": {
-        "name": "antialias",
         "type": "boolean",
-        "uniform": "antialias",
         "default": true,
+        "uniform": "antialias",
         "ui": {
           "label": "antialias",
           "control": "checkbox"
-        }
+        },
+        "name": "antialias"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "warp",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/watercolor": {
     "func": "watercolor",
@@ -13448,65 +13764,65 @@
     ],
     "globals": {
       "detail": {
-        "name": "detail",
         "type": "float",
-        "uniform": "detail",
         "default": 50,
+        "uniform": "detail",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "detail",
           "control": "slider"
-        }
+        },
+        "name": "detail"
       },
       "shadowIntensity": {
-        "name": "shadowIntensity",
         "type": "float",
-        "uniform": "shadowIntensity",
         "default": 40,
+        "uniform": "shadowIntensity",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "shadow intensity",
           "control": "slider"
-        }
+        },
+        "name": "shadowIntensity"
       },
       "paperTexture": {
-        "name": "paperTexture",
         "type": "float",
-        "uniform": "paperTexture",
         "default": 30,
+        "uniform": "paperTexture",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "paper texture",
           "control": "slider"
-        }
+        },
+        "name": "paperTexture"
       }
     },
     "passes": [
       {
-        "name": "seed",
         "program": "wcSeed",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "global_wc_state"
-        }
+        },
+        "name": "seed"
       },
       {
-        "name": "wcSimplify",
         "program": "wcSimplify",
+        "repeat": 2,
         "inputs": {
           "inputTex": "global_wc_state"
         },
         "outputs": {
           "fragColor": "global_wc_state"
-        }
+        },
+        "name": "wcSimplify"
       },
       {
-        "name": "wcComposite",
         "program": "wcComposite",
         "inputs": {
           "inputTex": "inputTex",
@@ -13514,10 +13830,18 @@
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "wcComposite"
       }
     ],
-    "format": "js"
+    "textures": {
+      "global_wc_state": {
+        "width": "input",
+        "height": "input",
+        "format": "rgba16f"
+      }
+    },
+    "format": "json"
   },
   "filter/waves": {
     "func": "waves",
@@ -13705,60 +14029,71 @@
     ],
     "globals": {
       "speed": {
-        "name": "speed",
         "type": "float",
-        "uniform": "speed",
         "default": 5,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
         "step": 0.1,
+        "zero": 0,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "range": {
-        "name": "range",
         "type": "float",
-        "uniform": "range",
         "default": 0.5,
+        "uniform": "range",
         "min": 0,
         "max": 5,
         "step": 0.05,
         "ui": {
           "label": "range",
           "control": "slider"
-        }
+        },
+        "name": "range"
       },
       "wrap": {
-        "name": "wrap",
         "type": "int",
-        "uniform": "wrap",
         "default": 0,
+        "uniform": "wrap",
         "choices": {
           "mirror": 0,
           "repeat": 1,
           "clamp": 2
         },
+        "randChoices": [
+          0,
+          1
+        ],
         "ui": {
           "label": "wrap",
           "control": "dropdown"
-        }
+        },
+        "name": "wrap"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "wobble",
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "speed": "speed",
+          "range": "range",
+          "time": "time",
+          "wrap": "wrap"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter/wormhole": {
     "func": "wormhole",
@@ -13770,105 +14105,128 @@
     ],
     "globals": {
       "kink": {
-        "name": "kink",
         "type": "float",
-        "uniform": "kink",
         "default": 1,
+        "uniform": "kink",
         "min": 0,
         "max": 5,
         "step": 0.1,
         "ui": {
           "label": "kink",
           "control": "slider"
-        }
+        },
+        "name": "kink"
       },
       "stride": {
-        "name": "stride",
         "type": "float",
-        "uniform": "stride",
         "default": 1,
+        "uniform": "stride",
         "min": 0,
         "max": 2,
         "step": 0.01,
         "ui": {
           "label": "stride",
           "control": "slider"
-        }
+        },
+        "name": "stride"
       },
       "rotation": {
-        "name": "rotation",
         "type": "int",
-        "uniform": "rotation",
         "default": 0,
+        "uniform": "rotation",
         "min": -180,
         "max": 180,
         "step": 1,
         "ui": {
           "label": "rotation",
           "control": "slider"
-        }
+        },
+        "name": "rotation"
       },
       "wrap": {
-        "name": "wrap",
         "type": "int",
-        "uniform": "wrap",
         "default": 1,
+        "uniform": "wrap",
         "choices": {
           "mirror": 0,
           "repeat": 1,
           "clamp": 2
         },
+        "randChoices": [
+          0,
+          1
+        ],
         "ui": {
           "label": "wrap",
           "control": "dropdown"
-        }
+        },
+        "name": "wrap"
       },
       "alpha": {
-        "name": "alpha",
         "type": "float",
-        "uniform": "alpha",
         "default": 1,
+        "uniform": "alpha",
         "min": 0,
         "max": 1,
         "step": 0.01,
         "ui": {
           "label": "alpha",
           "control": "slider"
-        }
+        },
+        "name": "alpha"
       }
     },
     "passes": [
       {
-        "name": "clear",
         "program": "clear",
         "inputs": {},
         "outputs": {
           "fragColor": "wormhole_accum"
-        }
+        },
+        "name": "clear"
       },
       {
-        "name": "deposit",
         "program": "deposit",
+        "drawMode": "points",
+        "count": "input",
+        "blend": true,
         "inputs": {
           "inputTex": "inputTex"
         },
+        "uniforms": {
+          "kink": "kink",
+          "stride": "stride",
+          "rotation": "rotation",
+          "wrap": "wrap"
+        },
         "outputs": {
           "fragColor": "wormhole_accum"
-        }
+        },
+        "name": "deposit"
       },
       {
-        "name": "blend",
         "program": "blend",
         "inputs": {
           "inputTex": "inputTex",
           "accumTex": "wormhole_accum"
         },
+        "uniforms": {
+          "alpha": "alpha"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "blend"
       }
     ],
-    "format": "js"
+    "textures": {
+      "wormhole_accum": {
+        "width": "100%",
+        "height": "100%",
+        "format": "rgba16f"
+      }
+    },
+    "format": "json"
   },
   "filter/zoomBlur": {
     "func": "zoomBlur",
@@ -13880,31 +14238,32 @@
     ],
     "globals": {
       "strength": {
-        "name": "strength",
         "type": "float",
-        "uniform": "strength",
         "default": 0.5,
+        "uniform": "strength",
         "min": 0,
         "max": 1,
+        "zero": 0,
         "ui": {
           "label": "strength",
           "control": "slider"
-        }
+        },
+        "name": "strength"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "zoomBlur",
         "inputs": {
           "inputTex": "inputTex"
         },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "filter3d/flow3d": {
     "func": "flow3d",
@@ -14451,6 +14810,7 @@
       "blendTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "source b",
           "control": "surface",
@@ -14550,6 +14910,7 @@
         "name": "render"
       }
     ],
+    "defaultProgram": "search mixer, synth\n\nsolid(color: #000000)\n.write(o0)\n\nnoise()\n.cellSplit(invert: sourceB)\n.write(o1)\n",
     "format": "json"
   },
   "mixer/centerMask": {
@@ -15183,6 +15544,7 @@
       "depthTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "source b",
           "control": "surface",
@@ -16243,6 +16605,7 @@
       "uvTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "source b",
           "control": "surface",
@@ -16335,6 +16698,7 @@
         "name": "render"
       }
     ],
+    "defaultProgram": "search mixer, synth\n\npattern()\n.write(o0)\n\nnoise(ridges: true)\n.uvRemap(uvTex: read(o0), scale: 25)\n.write(o1)",
     "format": "json"
   },
   "points/attractor": {
@@ -22186,10 +22550,9 @@
     ],
     "globals": {
       "shape": {
-        "name": "shape",
         "type": "int",
-        "uniform": "metric",
         "default": 0,
+        "uniform": "metric",
         "choices": {
           "circle": 0,
           "diamond": 1,
@@ -22201,91 +22564,143 @@
         "ui": {
           "label": "shape",
           "control": "dropdown"
-        }
+        },
+        "name": "shape"
       },
       "scale": {
-        "name": "scale",
         "type": "float",
-        "uniform": "scale",
         "default": 75,
+        "uniform": "scale",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "noise scale",
           "control": "slider"
-        }
+        },
+        "name": "scale"
       },
       "cellScale": {
-        "name": "cellScale",
         "type": "float",
-        "uniform": "cellScale",
         "default": 87,
+        "uniform": "cellScale",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "cell scale",
           "control": "slider"
-        }
+        },
+        "name": "cellScale"
       },
       "cellSmooth": {
-        "name": "cellSmooth",
         "type": "float",
-        "uniform": "cellSmooth",
         "default": 0,
+        "uniform": "cellSmooth",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "cell smooth",
           "control": "slider"
-        }
+        },
+        "name": "cellSmooth"
       },
       "variation": {
-        "name": "variation",
         "type": "float",
-        "uniform": "variation",
         "default": 50,
+        "uniform": "variation",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "cell variation",
           "control": "slider"
-        }
+        },
+        "name": "variation"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 1,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
+        "zero": 0,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "cell",
+        "uniforms": {
+          "cellSmooth": "cellSmooth",
+          "speed": "speed"
+        },
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "uniformLayout": {
+      "resolution": {
+        "slot": 0,
+        "components": "xy"
+      },
+      "time": {
+        "slot": 0,
+        "components": "z"
+      },
+      "seed": {
+        "slot": 0,
+        "components": "w"
+      },
+      "metric": {
+        "slot": 1,
+        "components": "x"
+      },
+      "scale": {
+        "slot": 1,
+        "components": "y"
+      },
+      "cellScale": {
+        "slot": 1,
+        "components": "z"
+      },
+      "cellSmooth": {
+        "slot": 1,
+        "components": "w"
+      },
+      "variation": {
+        "slot": 2,
+        "components": "x"
+      },
+      "speed": {
+        "slot": 2,
+        "components": "y"
+      },
+      "tileOffset": {
+        "slot": 3,
+        "components": "xy"
+      },
+      "fullResolution": {
+        "slot": 3,
+        "components": "zw"
+      }
+    },
+    "format": "json"
   },
   "synth/cellularAutomata": {
     "func": "cellularAutomata",
@@ -22298,6 +22713,7 @@
       "seedTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "texture",
           "category": "input",
@@ -22355,6 +22771,26 @@
           "waffles": 16,
           "pondLife": 17
         },
+        "displayOrder": [
+          "amoeba",
+          "anneal",
+          "classicLife",
+          "coral",
+          "dayNight",
+          "diamoeba",
+          "gliderWalk",
+          "highlife",
+          "lifeWithoutDeath",
+          "maze",
+          "morley",
+          "pondLife",
+          "replicator",
+          "seeds",
+          "simpleReplicator",
+          "size2x2",
+          "size34Life",
+          "waffles"
+        ],
         "ui": {
           "label": "rules",
           "control": "dropdown"
@@ -22472,6 +22908,96 @@
         "name": "render"
       }
     ],
+    "textures": {
+      "global_ca_state": {
+        "width": {
+          "screenDivide": "zoom",
+          "default": 32
+        },
+        "height": {
+          "screenDivide": "zoom",
+          "default": 32
+        }
+      }
+    },
+    "uniformLayouts": {
+      "ca": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        },
+        "time": {
+          "slot": 0,
+          "components": "z"
+        },
+        "smoothing": {
+          "slot": 1,
+          "components": "y"
+        },
+        "tileOffset": {
+          "slot": 2,
+          "components": "xy"
+        },
+        "fullResolution": {
+          "slot": 2,
+          "components": "zw"
+        }
+      },
+      "caFb": {
+        "deltaTime": {
+          "slot": 0,
+          "components": "y"
+        },
+        "seed": {
+          "slot": 0,
+          "components": "z"
+        },
+        "resetState": {
+          "slot": 0,
+          "components": "w"
+        },
+        "ruleIndex": {
+          "slot": 1,
+          "components": "x"
+        },
+        "speed": {
+          "slot": 1,
+          "components": "y"
+        },
+        "weight": {
+          "slot": 1,
+          "components": "z"
+        },
+        "bornMask0": {
+          "slot": 2,
+          "components": "xyzw"
+        },
+        "bornMask1": {
+          "slot": 3,
+          "components": "xyzw"
+        },
+        "bornMask2": {
+          "slot": 4,
+          "components": "x"
+        },
+        "surviveMask0": {
+          "slot": 4,
+          "components": "yzw"
+        },
+        "surviveMask1": {
+          "slot": 5,
+          "components": "xyzw"
+        },
+        "surviveMask2": {
+          "slot": 6,
+          "components": "xy"
+        },
+        "source": {
+          "slot": 6,
+          "components": "z"
+        }
+      }
+    },
     "format": "json"
   },
   "synth/curl": {
@@ -22484,82 +23010,82 @@
     ],
     "globals": {
       "scale": {
-        "name": "scale",
         "type": "float",
-        "uniform": "scale",
         "default": 16,
+        "uniform": "scale",
         "min": 0.5,
         "max": 20,
         "ui": {
           "label": "scale",
           "control": "slider"
-        }
+        },
+        "name": "scale"
       },
       "octaves": {
-        "name": "octaves",
         "type": "int",
-        "uniform": "octaves",
         "default": 1,
+        "define": "OCTAVES",
         "min": 1,
         "max": 3,
-        "define": "OCTAVES",
         "ui": {
           "label": "octaves",
           "control": "slider"
-        }
+        },
+        "name": "octaves",
+        "uniform": "octaves"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 0,
+        "uniform": "seed",
         "min": 0,
         "max": 1000,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       },
       "ridges": {
-        "name": "ridges",
         "type": "boolean",
-        "uniform": "ridges",
         "default": true,
         "define": "RIDGES",
         "ui": {
           "label": "ridges",
           "control": "checkbox"
-        }
+        },
+        "name": "ridges",
+        "uniform": "ridges"
       },
       "intensity": {
-        "name": "intensity",
         "type": "float",
-        "uniform": "intensity",
         "default": 1,
+        "uniform": "intensity",
         "min": 0,
         "max": 2,
         "ui": {
           "label": "intensity",
           "control": "slider"
-        }
+        },
+        "name": "intensity"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 1,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
+        "zero": 0,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "outputMode": {
-        "name": "outputMode",
         "type": "int",
-        "uniform": "outputMode",
         "default": 3,
+        "define": "OUTPUT_MODE",
         "choices": {
           "flowX": 0,
           "flowY": 1,
@@ -22567,24 +23093,63 @@
           "full": 3,
           "magnitude": 4
         },
-        "define": "OUTPUT_MODE",
         "ui": {
           "label": "output",
           "control": "dropdown"
-        }
+        },
+        "name": "outputMode",
+        "uniform": "outputMode"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "curl",
         "inputs": {},
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "uniformLayout": {
+      "resolution": {
+        "slot": 0,
+        "components": "xy"
+      },
+      "time": {
+        "slot": 0,
+        "components": "z"
+      },
+      "aspectRatio": {
+        "slot": 0,
+        "components": "w"
+      },
+      "scale": {
+        "slot": 1,
+        "components": "x"
+      },
+      "seed": {
+        "slot": 1,
+        "components": "y"
+      },
+      "speed": {
+        "slot": 1,
+        "components": "z"
+      },
+      "intensity": {
+        "slot": 2,
+        "components": "z"
+      },
+      "tileOffset": {
+        "slot": 3,
+        "components": "xy"
+      },
+      "fullResolution": {
+        "slot": 3,
+        "components": "zw"
+      }
+    },
+    "format": "json"
   },
   "synth/gabor": {
     "func": "gabor",
@@ -22596,112 +23161,164 @@
     ],
     "globals": {
       "scale": {
-        "name": "scale",
         "type": "float",
-        "uniform": "scale",
         "default": 75,
+        "uniform": "scale",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "scale",
           "control": "slider"
-        }
+        },
+        "name": "scale"
       },
       "orientation": {
-        "name": "orientation",
         "type": "float",
-        "uniform": "orientation",
         "default": 0,
+        "uniform": "orientation",
         "min": -180,
         "max": 180,
         "ui": {
           "label": "orientation",
           "control": "slider"
-        }
+        },
+        "name": "orientation"
       },
       "bandwidth": {
-        "name": "bandwidth",
         "type": "float",
-        "uniform": "bandwidth",
         "default": 75,
+        "uniform": "bandwidth",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "bandwidth",
           "control": "slider"
-        }
+        },
+        "name": "bandwidth"
       },
       "isotropy": {
-        "name": "isotropy",
         "type": "float",
-        "uniform": "isotropy",
         "default": 0,
+        "uniform": "isotropy",
         "min": 0,
         "max": 100,
         "ui": {
           "label": "isotropy",
           "control": "slider"
-        }
+        },
+        "name": "isotropy"
       },
       "density": {
-        "name": "density",
         "type": "int",
-        "uniform": "density",
         "default": 3,
+        "uniform": "density",
         "min": 1,
         "max": 8,
+        "randMax": 5,
         "ui": {
           "label": "density",
           "control": "slider"
-        }
+        },
+        "name": "density"
       },
       "octaves": {
-        "name": "octaves",
         "type": "int",
-        "uniform": "octaves",
         "default": 1,
+        "uniform": "octaves",
         "min": 1,
         "max": 5,
         "ui": {
           "label": "octaves",
           "control": "slider"
-        }
+        },
+        "name": "octaves"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 1,
+        "uniform": "speed",
         "min": 0,
         "max": 5,
+        "zero": 0,
         "ui": {
           "label": "speed",
           "control": "slider"
-        }
+        },
+        "name": "speed"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "seed",
           "control": "slider"
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "gabor",
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "uniformLayout": {
+      "resolution": {
+        "slot": 0,
+        "components": "xy"
+      },
+      "time": {
+        "slot": 0,
+        "components": "z"
+      },
+      "seed": {
+        "slot": 0,
+        "components": "w"
+      },
+      "scale": {
+        "slot": 1,
+        "components": "x"
+      },
+      "orientation": {
+        "slot": 1,
+        "components": "y"
+      },
+      "bandwidth": {
+        "slot": 1,
+        "components": "z"
+      },
+      "isotropy": {
+        "slot": 1,
+        "components": "w"
+      },
+      "density": {
+        "slot": 2,
+        "components": "x"
+      },
+      "octaves": {
+        "slot": 2,
+        "components": "y"
+      },
+      "speed": {
+        "slot": 2,
+        "components": "z"
+      },
+      "tileOffset": {
+        "slot": 3,
+        "components": "xy"
+      },
+      "fullResolution": {
+        "slot": 3,
+        "components": "zw"
+      }
+    },
+    "format": "json"
   },
   "synth/gradient": {
     "func": "gradient",
@@ -22713,10 +23330,9 @@
     ],
     "globals": {
       "type": {
-        "name": "type",
         "type": "int",
-        "uniform": "gradientType",
         "default": 0,
+        "uniform": "gradientType",
         "choices": {
           "conic": 0,
           "diamond": 1,
@@ -22730,13 +23346,13 @@
           "label": "type",
           "control": "dropdown",
           "category": "general"
-        }
+        },
+        "name": "type"
       },
       "rotation": {
-        "name": "rotation",
         "type": "float",
-        "uniform": "rotation",
         "default": 0,
+        "uniform": "rotation",
         "min": -180,
         "max": 180,
         "ui": {
@@ -22747,13 +23363,13 @@
             "param": "type",
             "neq": 2
           }
-        }
+        },
+        "name": "rotation"
       },
       "repeat": {
-        "name": "repeat",
         "type": "int",
-        "uniform": "repeat",
         "default": 1,
+        "uniform": "repeat",
         "min": 1,
         "max": 4,
         "ui": {
@@ -22764,15 +23380,18 @@
             "param": "type",
             "neq": 2
           }
-        }
+        },
+        "name": "repeat"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 0,
+        "uniform": "speed",
         "min": -5,
         "max": 5,
+        "zero": 0,
+        "randMin": -2,
+        "randMax": 2,
         "ui": {
           "label": "speed",
           "control": "slider",
@@ -22781,13 +23400,13 @@
             "param": "type",
             "neq": 2
           }
-        }
+        },
+        "name": "speed"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 0,
         "max": 100,
         "ui": {
@@ -22798,47 +23417,47 @@
             "param": "type",
             "eq": 4
           }
-        }
+        },
+        "name": "seed"
       },
       "color1": {
-        "name": "color1",
         "type": "color",
-        "uniform": "color1",
         "default": [
           1,
           0,
           0
         ],
+        "uniform": "color1",
         "ui": {
           "label": "color 1",
           "control": "color",
           "category": "color"
-        }
+        },
+        "name": "color1"
       },
       "color2": {
-        "name": "color2",
         "type": "color",
-        "uniform": "color2",
         "default": [
           1,
           1,
           0
         ],
+        "uniform": "color2",
         "ui": {
           "label": "color 2",
           "control": "color",
           "category": "color"
-        }
+        },
+        "name": "color2"
       },
       "color3": {
-        "name": "color3",
         "type": "color",
-        "uniform": "color3",
         "default": [
           0,
           1,
           0
         ],
+        "uniform": "color3",
         "ui": {
           "label": "color 3",
           "control": "color",
@@ -22847,17 +23466,17 @@
             "param": "colorCount",
             "gt": 2
           }
-        }
+        },
+        "name": "color3"
       },
       "color4": {
-        "name": "color4",
         "type": "color",
-        "uniform": "color4",
         "default": [
           0,
           0,
           1
         ],
+        "uniform": "color4",
         "ui": {
           "label": "color 4",
           "control": "color",
@@ -22866,13 +23485,13 @@
             "param": "colorCount",
             "gt": 3
           }
-        }
+        },
+        "name": "color4"
       },
       "colorCount": {
-        "name": "colorCount",
         "type": "int",
-        "uniform": "colorCount",
         "default": 4,
+        "uniform": "colorCount",
         "min": 2,
         "max": 4,
         "step": 1,
@@ -22880,20 +23499,83 @@
           "label": "color count",
           "control": "slider",
           "category": "color"
-        }
+        },
+        "name": "colorCount"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "gradient",
         "inputs": {},
         "outputs": {
           "color": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "openCategories": [
+      "general",
+      "color"
+    ],
+    "uniformLayout": {
+      "resolution": {
+        "slot": 0,
+        "components": "xy"
+      },
+      "time": {
+        "slot": 0,
+        "components": "z"
+      },
+      "speed": {
+        "slot": 0,
+        "components": "w"
+      },
+      "rotation": {
+        "slot": 1,
+        "components": "x"
+      },
+      "gradientType": {
+        "slot": 1,
+        "components": "y"
+      },
+      "repeat": {
+        "slot": 1,
+        "components": "z"
+      },
+      "colorCount": {
+        "slot": 1,
+        "components": "w"
+      },
+      "seed": {
+        "slot": 2,
+        "components": "x"
+      },
+      "color1": {
+        "slot": 3,
+        "components": "xyz"
+      },
+      "color2": {
+        "slot": 4,
+        "components": "xyz"
+      },
+      "color3": {
+        "slot": 5,
+        "components": "xyz"
+      },
+      "color4": {
+        "slot": 6,
+        "components": "xyz"
+      },
+      "tileOffset": {
+        "slot": 7,
+        "components": "xy"
+      },
+      "fullResolution": {
+        "slot": 7,
+        "components": "zw"
+      }
+    },
+    "format": "json"
   },
   "synth/julia": {
     "func": "julia",
@@ -23900,6 +24582,7 @@
       "seedTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "texture",
           "category": "input",
@@ -24207,6 +24890,108 @@
         "name": "render"
       }
     ],
+    "textures": {
+      "global_mnca_state": {
+        "width": {
+          "screenDivide": "zoom",
+          "default": 8
+        },
+        "height": {
+          "screenDivide": "zoom",
+          "default": 8
+        }
+      }
+    },
+    "uniformLayout": {
+      "resolution": {
+        "slot": 0,
+        "components": "xy"
+      },
+      "time": {
+        "slot": 0,
+        "components": "z"
+      },
+      "deltaTime": {
+        "slot": 0,
+        "components": "w"
+      },
+      "speed": {
+        "slot": 1,
+        "components": "x"
+      },
+      "smoothing": {
+        "slot": 1,
+        "components": "y"
+      },
+      "weight": {
+        "slot": 1,
+        "components": "z"
+      },
+      "seed": {
+        "slot": 1,
+        "components": "w"
+      },
+      "resetState": {
+        "slot": 2,
+        "components": "x"
+      },
+      "n1v1": {
+        "slot": 2,
+        "components": "y"
+      },
+      "n1r1": {
+        "slot": 2,
+        "components": "z"
+      },
+      "n1v2": {
+        "slot": 2,
+        "components": "w"
+      },
+      "n1r2": {
+        "slot": 3,
+        "components": "x"
+      },
+      "n1v3": {
+        "slot": 3,
+        "components": "y"
+      },
+      "n1r3": {
+        "slot": 3,
+        "components": "z"
+      },
+      "n1v4": {
+        "slot": 3,
+        "components": "w"
+      },
+      "n1r4": {
+        "slot": 4,
+        "components": "x"
+      },
+      "n2v1": {
+        "slot": 4,
+        "components": "y"
+      },
+      "n2r1": {
+        "slot": 4,
+        "components": "z"
+      },
+      "n2v2": {
+        "slot": 4,
+        "components": "w"
+      },
+      "n2r2": {
+        "slot": 5,
+        "components": "x"
+      },
+      "tileOffset": {
+        "slot": 6,
+        "components": "xy"
+      },
+      "fullResolution": {
+        "slot": 6,
+        "components": "zw"
+      }
+    },
     "format": "json"
   },
   "synth/modPattern": {
@@ -25272,56 +26057,58 @@
     ],
     "globals": {
       "oscType": {
-        "name": "oscType",
         "type": "member",
-        "uniform": "oscType",
         "default": "oscType.sine",
+        "enum": "oscType",
+        "uniform": "oscType",
         "ui": {
           "label": "osc type"
-        }
+        },
+        "name": "oscType"
       },
       "freq": {
-        "name": "freq",
         "type": "int",
-        "uniform": "frequency",
         "default": 5,
         "min": 1,
         "max": 32,
         "step": 1,
+        "zero": 1,
+        "uniform": "frequency",
         "ui": {
           "label": "freq"
-        }
+        },
+        "name": "freq"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 4,
         "min": 0,
         "max": 10,
+        "zero": 0,
+        "uniform": "speed",
         "ui": {
           "label": "speed"
-        }
+        },
+        "name": "speed"
       },
       "rotation": {
-        "name": "rotation",
         "type": "int",
-        "uniform": "rotation",
         "default": 0,
         "min": -180,
         "max": 180,
         "step": 1,
+        "uniform": "rotation",
         "ui": {
           "label": "rotation"
-        }
+        },
+        "name": "rotation"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 0,
         "min": 0,
         "max": 1000,
+        "uniform": "seed",
         "ui": {
           "label": "seed",
           "control": "slider",
@@ -25332,20 +26119,21 @@
               "oscType.noise2d"
             ]
           }
-        }
+        },
+        "name": "seed"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "osc2d",
         "inputs": {},
         "outputs": {
           "color": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "synth/pattern": {
     "func": "pattern",
@@ -25559,32 +26347,32 @@
     ],
     "globals": {
       "scale": {
-        "name": "scale",
         "type": "float",
-        "uniform": "scale",
         "default": 25,
         "min": 0,
         "max": 100,
+        "randMin": 15,
+        "uniform": "scale",
         "ui": {
           "label": "scale"
-        }
+        },
+        "name": "scale"
       },
       "octaves": {
-        "name": "octaves",
         "type": "int",
-        "uniform": "octaves",
         "default": 1,
         "min": 1,
         "max": 6,
+        "uniform": "octaves",
         "ui": {
           "label": "octaves"
-        }
+        },
+        "name": "octaves"
       },
       "colorMode": {
-        "name": "colorMode",
         "type": "int",
-        "uniform": "colorMode",
         "default": 1,
+        "uniform": "colorMode",
         "choices": {
           "mono": 0,
           "rgb": 1
@@ -25592,48 +26380,48 @@
         "ui": {
           "label": "color mode",
           "control": "dropdown"
-        }
+        },
+        "name": "colorMode"
       },
       "dimensions": {
-        "name": "dimensions",
         "type": "int",
-        "uniform": "dimensions",
         "default": 2,
         "min": 2,
         "max": 3,
+        "uniform": "dimensions",
         "define": "DIMENSIONS",
         "ui": {
           "label": "dimensions"
-        }
+        },
+        "name": "dimensions"
       },
       "ridges": {
-        "name": "ridges",
         "type": "boolean",
-        "uniform": "ridges",
         "default": false,
+        "uniform": "ridges",
         "ui": {
           "label": "ridges"
-        }
+        },
+        "name": "ridges"
       },
       "warpIterations": {
-        "name": "warpIterations",
         "type": "int",
-        "uniform": "warpIterations",
         "default": 0,
         "min": 0,
         "max": 4,
+        "uniform": "warpIterations",
         "ui": {
           "label": "warp iterations",
           "category": "warp"
-        }
+        },
+        "name": "warpIterations"
       },
       "warpScale": {
-        "name": "warpScale",
         "type": "float",
-        "uniform": "warpScale",
         "default": 50,
         "min": 0,
         "max": 100,
+        "uniform": "warpScale",
         "ui": {
           "label": "warp scale",
           "category": "warp",
@@ -25641,15 +26429,15 @@
             "param": "warpIterations",
             "neq": 0
           }
-        }
+        },
+        "name": "warpScale"
       },
       "warpIntensity": {
-        "name": "warpIntensity",
         "type": "float",
-        "uniform": "warpIntensity",
         "default": 50,
         "min": 0,
         "max": 100,
+        "uniform": "warpIntensity",
         "ui": {
           "label": "warp intensity",
           "category": "warp",
@@ -25657,42 +26445,45 @@
             "param": "warpIterations",
             "neq": 0
           }
-        }
+        },
+        "name": "warpIntensity"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 0,
         "min": 0,
         "max": 100,
+        "uniform": "seed",
         "ui": {
           "label": "seed"
-        }
+        },
+        "name": "seed"
       },
       "speed": {
-        "name": "speed",
         "type": "int",
-        "uniform": "speed",
         "default": 1,
         "min": 0,
         "max": 5,
+        "zero": 0,
+        "randMax": 2,
+        "uniform": "speed",
         "ui": {
           "label": "speed"
-        }
+        },
+        "name": "speed"
       }
     },
     "passes": [
       {
-        "name": "main",
         "program": "perlin",
         "inputs": {},
         "outputs": {
           "color": "outputTex"
-        }
+        },
+        "name": "main"
       }
     ],
-    "format": "js"
+    "format": "json"
   },
   "synth/polygon": {
     "func": "polygon",
@@ -25830,6 +26621,7 @@
       "seedTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "texture",
           "category": "input",
@@ -26136,6 +26928,108 @@
         "name": "render"
       }
     ],
+    "textures": {
+      "global_rd_state": {
+        "width": {
+          "screenDivide": "zoom",
+          "default": 8
+        },
+        "height": {
+          "screenDivide": "zoom",
+          "default": 8
+        }
+      }
+    },
+    "uniformLayouts": {
+      "rd": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        },
+        "time": {
+          "slot": 0,
+          "components": "z"
+        },
+        "inputIntensity": {
+          "slot": 1,
+          "components": "x"
+        },
+        "tileOffset": {
+          "slot": 2,
+          "components": "xy"
+        },
+        "fullResolution": {
+          "slot": 2,
+          "components": "zw"
+        },
+        "smoothing": {
+          "slot": 3,
+          "components": "w"
+        }
+      },
+      "rdFb": {
+        "resolution": {
+          "slot": 0,
+          "components": "xy"
+        },
+        "time": {
+          "slot": 0,
+          "components": "z"
+        },
+        "zoom": {
+          "slot": 0,
+          "components": "w"
+        },
+        "feed": {
+          "slot": 1,
+          "components": "x"
+        },
+        "kill": {
+          "slot": 1,
+          "components": "y"
+        },
+        "rate1": {
+          "slot": 1,
+          "components": "z"
+        },
+        "rate2": {
+          "slot": 1,
+          "components": "w"
+        },
+        "speed": {
+          "slot": 2,
+          "components": "x"
+        },
+        "weight": {
+          "slot": 2,
+          "components": "y"
+        },
+        "sourceF": {
+          "slot": 2,
+          "components": "z"
+        },
+        "sourceK": {
+          "slot": 2,
+          "components": "w"
+        },
+        "sourceR1": {
+          "slot": 3,
+          "components": "x"
+        },
+        "sourceR2": {
+          "slot": 3,
+          "components": "y"
+        },
+        "resetState": {
+          "slot": 3,
+          "components": "z"
+        },
+        "seed": {
+          "slot": 3,
+          "components": "w"
+        }
+      }
+    },
     "format": "json"
   },
   "synth/remap": {
@@ -31743,10 +32637,9 @@
     ],
     "globals": {
       "loopAOffset": {
-        "name": "loopAOffset",
         "type": "int",
-        "uniform": "loopAOffset",
         "default": 40,
+        "define": "LOOP_A_OFFSET",
         "choices": {
           "Shapes:": null,
           "circle": 10,
@@ -31778,17 +32671,48 @@
           "rings": 400,
           "sine": 410
         },
-        "define": "LOOP_A_OFFSET",
+        "displayOrder": [
+          "Shapes:",
+          "circle",
+          "triangle",
+          "diamond",
+          "square",
+          "pentagon",
+          "hexagon",
+          "heptagon",
+          "octagon",
+          "nonagon",
+          "decagon",
+          "hendecagon",
+          "dodecagon",
+          "Directional:",
+          "horizontalScan",
+          "verticalScan",
+          "Noise:",
+          "noiseConstant",
+          "noiseLinear",
+          "noiseHermite",
+          "noiseCatmullRom3x3",
+          "noiseCatmullRom4x4",
+          "noiseBSpline3x3",
+          "noiseBSpline4x4",
+          "noiseSimplex",
+          "noiseSine",
+          "Misc:",
+          "rings",
+          "sine"
+        ],
         "ui": {
           "label": "loop a",
           "control": "dropdown"
-        }
+        },
+        "name": "loopAOffset",
+        "uniform": "loopAOffset"
       },
       "loopBOffset": {
-        "name": "loopBOffset",
         "type": "int",
-        "uniform": "loopBOffset",
         "default": 30,
+        "define": "LOOP_B_OFFSET",
         "choices": {
           "Shapes:": null,
           "circle": 10,
@@ -31820,65 +32744,98 @@
           "rings": 400,
           "sine": 410
         },
-        "define": "LOOP_B_OFFSET",
+        "displayOrder": [
+          "Shapes:",
+          "circle",
+          "triangle",
+          "diamond",
+          "square",
+          "pentagon",
+          "hexagon",
+          "heptagon",
+          "octagon",
+          "nonagon",
+          "decagon",
+          "hendecagon",
+          "dodecagon",
+          "Directional:",
+          "horizontalScan",
+          "verticalScan",
+          "Noise:",
+          "noiseConstant",
+          "noiseLinear",
+          "noiseHermite",
+          "noiseCatmullRom3x3",
+          "noiseCatmullRom4x4",
+          "noiseBSpline3x3",
+          "noiseBSpline4x4",
+          "noiseSimplex",
+          "noiseSine",
+          "Misc:",
+          "rings",
+          "sine"
+        ],
         "ui": {
           "label": "loop b",
           "control": "dropdown"
-        }
+        },
+        "name": "loopBOffset",
+        "uniform": "loopBOffset"
       },
       "loopAScale": {
-        "name": "loopAScale",
         "type": "float",
-        "uniform": "loopAScale",
         "default": 1,
+        "uniform": "loopAScale",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "a scale",
           "control": "slider"
-        }
+        },
+        "name": "loopAScale"
       },
       "loopBScale": {
-        "name": "loopBScale",
         "type": "float",
-        "uniform": "loopBScale",
         "default": 1,
+        "uniform": "loopBScale",
         "min": 1,
         "max": 100,
         "ui": {
           "label": "b scale",
           "control": "slider"
-        }
+        },
+        "name": "loopBScale"
       },
       "speedA": {
-        "name": "speedA",
         "type": "int",
-        "uniform": "speedA",
         "default": 50,
+        "uniform": "speedA",
         "min": -100,
         "max": 100,
+        "zero": 0,
         "ui": {
           "label": "speed a",
           "control": "slider"
-        }
+        },
+        "name": "speedA"
       },
       "speedB": {
-        "name": "speedB",
         "type": "int",
-        "uniform": "speedB",
         "default": 50,
+        "uniform": "speedB",
         "min": -100,
         "max": 100,
+        "zero": 0,
         "ui": {
           "label": "speed b",
           "control": "slider"
-        }
+        },
+        "name": "speedB"
       },
       "seed": {
-        "name": "seed",
         "type": "int",
-        "uniform": "seed",
         "default": 1,
+        "uniform": "seed",
         "min": 1,
         "max": 100,
         "ui": {
@@ -31899,13 +32856,13 @@
               }
             ]
           }
-        }
+        },
+        "name": "seed"
       },
       "wrap": {
-        "name": "wrap",
         "type": "boolean",
-        "uniform": "wrap",
         "default": true,
+        "uniform": "wrap",
         "ui": {
           "label": "wrap",
           "control": "checkbox",
@@ -31924,20 +32881,63 @@
               }
             ]
           }
-        }
+        },
+        "name": "wrap"
       }
     },
     "passes": [
       {
-        "name": "render",
         "program": "shape",
         "inputs": {},
         "outputs": {
           "fragColor": "outputTex"
-        }
+        },
+        "name": "render"
       }
     ],
-    "format": "js"
+    "uniformLayout": {
+      "resolution": {
+        "slot": 0,
+        "components": "xy"
+      },
+      "time": {
+        "slot": 0,
+        "components": "z"
+      },
+      "seed": {
+        "slot": 0,
+        "components": "w"
+      },
+      "wrap": {
+        "slot": 1,
+        "components": "x"
+      },
+      "loopAScale": {
+        "slot": 1,
+        "components": "w"
+      },
+      "loopBScale": {
+        "slot": 2,
+        "components": "x"
+      },
+      "speedA": {
+        "slot": 2,
+        "components": "y"
+      },
+      "speedB": {
+        "slot": 2,
+        "components": "z"
+      },
+      "tileOffset": {
+        "slot": 3,
+        "components": "xy"
+      },
+      "fullResolution": {
+        "slot": 3,
+        "components": "zw"
+      }
+    },
+    "format": "json"
   },
   "synth/solid": {
     "func": "solid",
@@ -32062,6 +33062,7 @@
       "colorTex": {
         "type": "surface",
         "default": "none",
+        "unset": "black",
         "ui": {
           "label": "texture",
           "category": "input",
@@ -32223,6 +33224,64 @@
         "name": "render"
       }
     ],
+    "uniformLayout": {
+      "resolution": {
+        "slot": 0,
+        "components": "xy"
+      },
+      "mode": {
+        "slot": 0,
+        "components": "z"
+      },
+      "depth": {
+        "slot": 0,
+        "components": "w"
+      },
+      "density": {
+        "slot": 1,
+        "components": "x"
+      },
+      "seed": {
+        "slot": 1,
+        "components": "y"
+      },
+      "fill": {
+        "slot": 1,
+        "components": "z"
+      },
+      "outline": {
+        "slot": 1,
+        "components": "w"
+      },
+      "inputMix": {
+        "slot": 2,
+        "components": "x"
+      },
+      "wrap": {
+        "slot": 2,
+        "components": "y"
+      },
+      "time": {
+        "slot": 2,
+        "components": "z"
+      },
+      "speed": {
+        "slot": 2,
+        "components": "w"
+      },
+      "tileOffset": {
+        "slot": 3,
+        "components": "xy"
+      },
+      "fullResolution": {
+        "slot": 3,
+        "components": "zw"
+      },
+      "renderScale": {
+        "slot": 4,
+        "components": "x"
+      }
+    },
     "format": "json"
   },
   "synth/testPattern": {

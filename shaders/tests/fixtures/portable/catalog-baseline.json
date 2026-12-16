@@ -5244,6 +5244,330 @@
       "change": "added",
       "commit": "e5de1f3004932182c2cd818162f43c8e6b4144f3",
       "reason": "Preserve full scene radiance before the Crystal Engine bloom resolve."
+    },
+    {
+      "effectId": "filter/glowingEdge",
+      "change": "changed",
+      "commit": "58f61cc11313b246a4866ae548f359a22998da67",
+      "reason": "Sample neighboring pixels in the input tile using local texel offsets."
+    },
+    {
+      "effectId": "filter/sharpen",
+      "change": "changed",
+      "commit": "58f61cc11313b246a4866ae548f359a22998da67",
+      "reason": "Sample neighboring pixels in the input tile using local texel offsets."
+    },
+    {
+      "effectId": "mixer/focusBlur",
+      "change": "changed",
+      "commit": "58f61cc11313b246a4866ae548f359a22998da67",
+      "reason": "Sample neighboring pixels in the input tile using local texel offsets."
+    },
+    {
+      "effectId": "filter/clouds",
+      "change": "changed",
+      "commit": "58f61cc11313b246a4866ae548f359a22998da67",
+      "reason": "Sample the input in tile coordinates and calculate shadow displacement in full-image coordinates."
+    },
+    {
+      "effectId": "filter/directionalBlur",
+      "change": "changed",
+      "commit": "58f61cc11313b246a4866ae548f359a22998da67",
+      "reason": "Use the same integer hash of the global pixel position in every tile."
+    },
+    {
+      "effectId": "filter/pixels",
+      "change": "changed",
+      "commit": "58f61cc11313b246a4866ae548f359a22998da67",
+      "reason": "Snap to the full-image grid even on the tile at the origin."
+    },
+    {
+      "effectId": "filter/spatter",
+      "change": "changed",
+      "commit": "58f61cc11313b246a4866ae548f359a22998da67",
+      "reason": "Use tile coordinates for the input and full-image coordinates for spatter noise."
+    },
+    {
+      "effectId": "filter/corrupt",
+      "change": "changed",
+      "commit": "7d059603c68f95763ed71a841e9dd15d44abeb88",
+      "reason": "Anchor periodic step seeds to the first frame."
+    },
+    {
+      "effectId": "synth/subdivide",
+      "change": "changed",
+      "commit": "7d059603c68f95763ed71a841e9dd15d44abeb88",
+      "reason": "Anchor periodic step seeds to the first frame."
+    },
+    {
+      "effectId": "filter/crt",
+      "change": "changed",
+      "commit": "d169e4601b9f951bda0f33005ae073c08c97b201",
+      "reason": "Anchor the periodic blend to the first frame."
+    },
+    {
+      "effectId": "filter/degauss",
+      "change": "changed",
+      "commit": "d169e4601b9f951bda0f33005ae073c08c97b201",
+      "reason": "Anchor the periodic blend to the first frame."
+    },
+    {
+      "effectId": "filter/grain",
+      "change": "changed",
+      "commit": "d169e4601b9f951bda0f33005ae073c08c97b201",
+      "reason": "Anchor the periodic blend to the first frame."
+    },
+    {
+      "effectId": "filter/scanlineError",
+      "change": "changed",
+      "commit": "d169e4601b9f951bda0f33005ae073c08c97b201",
+      "reason": "Anchor the periodic blend to the first frame."
+    },
+    {
+      "effectId": "filter/deriv",
+      "change": "changed",
+      "commit": "9ad4734ffe308b22e971a87398bf59e96c0e1c8c",
+      "reason": "Compute gradient magnitude separately for each channel so diagonal derivatives do not cancel."
+    },
+    {
+      "effectId": "filter/sobel",
+      "change": "changed",
+      "commit": "9ad4734ffe308b22e971a87398bf59e96c0e1c8c",
+      "reason": "Compute gradient magnitude separately for each channel so diagonal derivatives do not cancel."
+    },
+    {
+      "effectId": "filter/dither",
+      "change": "changed",
+      "commit": "2570b8b7533375376d118062e748d535e924b7c2",
+      "reason": "Repeat the first noise sample at the loop boundary without changing samples inside the loop."
+    },
+    {
+      "effectId": "filter/extrude",
+      "change": "changed",
+      "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "filter/glyphMap",
+      "change": "changed",
+      "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "filter/grime",
+      "change": "changed",
+      "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "filter/hatch",
+      "change": "changed",
+      "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "filter/lowPoly",
+      "change": "changed",
+      "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "filter/mosaicTiles",
+      "change": "changed",
+      "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "filter/oilPaint",
+      "change": "changed",
+      "commit": "fabf91642cce81182bf0ceab044d865caaaeae2f",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "filter/lensWarp",
+      "change": "changed",
+      "commit": "6ccbd8a2418017be8cecde478923c1c8a0762bab",
+      "reason": "Use periodic time, tile-consistent coordinates and shared integer hashing."
+    },
+    {
+      "effectId": "filter/lightLeak",
+      "change": "changed",
+      "commit": "6ccbd8a2418017be8cecde478923c1c8a0762bab",
+      "reason": "Use periodic time, tile-consistent coordinates and shared integer hashing."
+    },
+    {
+      "effectId": "filter/spookyTicker",
+      "change": "changed",
+      "commit": "6ccbd8a2418017be8cecde478923c1c8a0762bab",
+      "reason": "Use periodic time, tile-consistent coordinates and shared integer hashing."
+    },
+    {
+      "effectId": "filter/normalMap",
+      "change": "changed",
+      "commit": "a7bba3b55ee6fd899f852ef3f3ba1334f9e3880e",
+      "reason": "Encode height slopes as unit tangent-space normals with positive Z."
+    },
+    {
+      "effectId": "filter/octaveWarp",
+      "change": "changed",
+      "commit": "d0c61e67f747896011fafa8400df03915430544f",
+      "reason": "Fold signed lattice cells without branches before hashing them."
+    },
+    {
+      "effectId": "filter/osd",
+      "change": "changed",
+      "commit": "c203da4ee23474c46cfde3d68d23b7792204f46d",
+      "reason": "Wrap the clock at the loop boundary before selecting a digit cell."
+    },
+    {
+      "effectId": "filter/relief",
+      "change": "changed",
+      "commit": "76c4b693893862ea2b24ac2410b6707b426d7c55",
+      "reason": "Use the shared PCG3D integer hash for reproducible sampling."
+    },
+    {
+      "effectId": "filter/spinBlur",
+      "change": "changed",
+      "commit": "76c4b693893862ea2b24ac2410b6707b426d7c55",
+      "reason": "Use the shared PCG3D integer hash for reproducible sampling."
+    },
+    {
+      "effectId": "filter/stamp",
+      "change": "changed",
+      "commit": "76c4b693893862ea2b24ac2410b6707b426d7c55",
+      "reason": "Use the shared PCG3D integer hash for reproducible sampling."
+    },
+    {
+      "effectId": "filter/warp",
+      "change": "changed",
+      "commit": "76c4b693893862ea2b24ac2410b6707b426d7c55",
+      "reason": "Use the shared PCG3D integer hash for reproducible sampling."
+    },
+    {
+      "effectId": "filter/watercolor",
+      "change": "changed",
+      "commit": "76c4b693893862ea2b24ac2410b6707b426d7c55",
+      "reason": "Use the shared PCG3D integer hash for reproducible sampling."
+    },
+    {
+      "effectId": "filter/wobble",
+      "change": "changed",
+      "commit": "76c4b693893862ea2b24ac2410b6707b426d7c55",
+      "reason": "Use the shared PCG3D integer hash for reproducible sampling."
+    },
+    {
+      "effectId": "filter/zoomBlur",
+      "change": "changed",
+      "commit": "76c4b693893862ea2b24ac2410b6707b426d7c55",
+      "reason": "Use the shared PCG3D integer hash for reproducible sampling."
+    },
+    {
+      "effectId": "filter/reverb",
+      "change": "changed",
+      "commit": "2452f85df96783725315551c54b5ca532802ece2",
+      "reason": "Normalize noise octaves, fold ridged sampling domains and hash integer lattice coordinates."
+    },
+    {
+      "effectId": "synth/curl",
+      "change": "changed",
+      "commit": "2452f85df96783725315551c54b5ca532802ece2",
+      "reason": "Normalize noise octaves, fold ridged sampling domains and hash integer lattice coordinates."
+    },
+    {
+      "effectId": "synth/perlin",
+      "change": "changed",
+      "commit": "2452f85df96783725315551c54b5ca532802ece2",
+      "reason": "Normalize noise octaves, fold ridged sampling domains and hash integer lattice coordinates."
+    },
+    {
+      "effectId": "filter/snow",
+      "change": "changed",
+      "commit": "567e04b0c31ba7c8a9d21e5f032dd8abbfcb413b",
+      "reason": "Repeat the first snow pattern at the loop boundary."
+    },
+    {
+      "effectId": "filter/step",
+      "change": "changed",
+      "commit": "d6883ad6b4133361a499de947a408656a0def39e",
+      "reason": "Use a hard threshold where the screen-space derivative width is zero."
+    },
+    {
+      "effectId": "filter/strokes",
+      "change": "changed",
+      "commit": "e62f615d8f36b3f5acfef15849b65b47a8ea3cd7",
+      "reason": "Fold signed cells without branches and use the shared integer hash for spray jitter."
+    },
+    {
+      "effectId": "filter/texture",
+      "change": "changed",
+      "commit": "6ab44205304ed2ad296ca3120f21750dd8891c9a",
+      "reason": "Preserve local UV coordinates for untiled inputs and full-image coordinates for tiled rendering."
+    },
+    {
+      "effectId": "filter/wormhole",
+      "change": "changed",
+      "commit": "aa60249690b1a38338b61abd58f08049bb81f20a",
+      "reason": "Reflect deposits at pixel edges so the complete image survives each mirror turn."
+    },
+    {
+      "effectId": "mixer/cellSplit",
+      "change": "changed",
+      "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "synth/cell",
+      "change": "changed",
+      "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "synth/cellularAutomata",
+      "change": "changed",
+      "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "synth/gradient",
+      "change": "changed",
+      "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "synth/mnca",
+      "change": "changed",
+      "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "synth/osc2d",
+      "change": "changed",
+      "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "synth/reactionDiffusion",
+      "change": "changed",
+      "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "synth/shape",
+      "change": "changed",
+      "commit": "a01982701ffa7b5c6bebee952649fa1db3021be4",
+      "reason": "Replace floating-point hashes with the shared PCG3D integer hash."
+    },
+    {
+      "effectId": "mixer/uvRemap",
+      "change": "changed",
+      "commit": "751f73f44377bce2d3e3681dc67853fb0e4d194c",
+      "reason": "Wrap fractional coordinates only in repeat mode so clamp and mirror preserve the far edge."
+    },
+    {
+      "effectId": "synth/gabor",
+      "change": "changed",
+      "commit": "9b31f3ca43f9efbccd88733fb71256d1dae927ce",
+      "reason": "Normalize the spread of noise octaves and hash integer lattice coordinates."
     }
   ],
   "exportKinds": [
@@ -12400,6 +12724,10 @@
         "glsl": {
           "corrupt": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "distort",
@@ -12783,6 +13111,10 @@
         "glsl": {
           "crt": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "distort"
@@ -13178,6 +13510,10 @@
         "glsl": {
           "directionalBlur": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "blur",
@@ -13288,6 +13624,10 @@
         "glsl": {
           "dither": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "color",
@@ -13883,6 +14223,10 @@
         "glsl": {
           "extrude": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "distort",
@@ -14855,6 +15199,10 @@
         "glsl": {
           "glyphMap": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "color",
@@ -15861,6 +16209,10 @@
         "glsl": {
           "grime": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "noise"
@@ -16237,6 +16589,10 @@
         "glsl": {
           "hatch": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "noise",
@@ -17490,6 +17846,10 @@
         "glsl": {
           "lensWarp": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "distort"
@@ -17597,6 +17957,10 @@
         "glsl": {
           "lightLeak": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "color"
@@ -17985,6 +18349,10 @@
         "glsl": {
           "lowPoly": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "geometric",
@@ -18458,6 +18826,10 @@
         "glsl": {
           "mosaicTiles": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "pixel",
@@ -19042,6 +19414,10 @@
         "glsl": {
           "octaveWarp": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "distort"
@@ -19223,6 +19599,10 @@
           "oilFlatten": "combined",
           "oilPost": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "blur",
@@ -21988,6 +22368,10 @@
           "rlBlurV": "combined",
           "rlShade": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "blur",
@@ -22872,6 +23256,10 @@
         "glsl": {
           "scanlineError": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "distort",
@@ -24336,6 +24724,10 @@
         "glsl": {
           "snow": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "noise"
@@ -24704,6 +25096,10 @@
         "glsl": {
           "spinBlur": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "blur",
@@ -25121,6 +25517,10 @@
           "stBlurV": "combined",
           "stThreshold": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "blur",
@@ -25734,6 +26134,10 @@
           "stkPost": "combined",
           "stkSmear": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "blur",
@@ -28764,6 +29168,10 @@
         "glsl": {
           "warp": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "distort"
@@ -28927,6 +29335,10 @@
           "wcSeed": "combined",
           "wcSimplify": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "blur",
@@ -29371,6 +29783,10 @@
         "glsl": {
           "wobble": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "transform"
@@ -29711,6 +30127,10 @@
         "glsl": {
           "zoomBlur": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "blur"
@@ -30900,6 +31320,10 @@
           "cellSplit": "combined"
         },
         "hasTex": true,
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": false,
         "tags": [
           "blend",
@@ -41656,6 +42080,10 @@
         "glsl": {
           "cell": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "noise",
@@ -41878,6 +42306,10 @@
           "caFb": "combined"
         },
         "hasTex": true,
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "sim"
@@ -42428,6 +42860,10 @@
         "glsl": {
           "gabor": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "noise"
@@ -42647,6 +43083,10 @@
         "glsl": {
           "gradient": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "color"
@@ -44434,6 +44874,10 @@
           "mncaFb": "combined"
         },
         "hasTex": true,
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "sim"
@@ -46520,6 +46964,10 @@
         "glsl": {
           "osc2d": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "geometric"
@@ -46927,6 +47375,10 @@
         "glsl": {
           "perlin": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "noise"
@@ -47310,6 +47762,10 @@
           "rdFb": "combined"
         },
         "hasTex": true,
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "sim"
@@ -54500,6 +54956,10 @@
         "glsl": {
           "shape": "combined"
         },
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "geometric"
@@ -55083,6 +55543,10 @@
           "subdivide": "combined"
         },
         "hasTex": true,
+        "includes": [
+          "shared/hash.glsl",
+          "shared/hash.wgsl"
+        ],
         "starter": true,
         "tags": [
           "geometric",
