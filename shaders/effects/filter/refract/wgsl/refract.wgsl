@@ -97,7 +97,7 @@ fn vec4_eq(a : vec4<f32>, b : vec4<f32>) -> bool {
 
 fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
     var color : vec4<f32>;
-    var middle : vec4<f32>;
+    var middle = vec4<f32>(0.0);
     var amt = map_range(mixAmt, 0.0, 100.0, 0.0, 1.0);
 
     if (blendMode == 0) {
@@ -180,8 +180,8 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
             blendSoftLight(color1.b, color2.b),
             mix(color1.a, color2.a, 0.5)
         );
-    } else {
-        // subtract (blendMode == 18)
+    } else if (blendMode == 18) {
+        // subtract
         middle = max(color1 + color2 - 1.0, vec4<f32>(0.0));
     }
 

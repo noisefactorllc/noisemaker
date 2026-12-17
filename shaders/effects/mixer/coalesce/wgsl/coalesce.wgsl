@@ -148,7 +148,7 @@ fn vec4_eq(a : vec4<f32>, b : vec4<f32>) -> bool {
 
 fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>, mode : i32, factor_in : f32) -> vec3<f32> {
     var color : vec4<f32>;
-    var middle : vec4<f32>;
+    var middle = vec4<f32>(0.0);
 
     let amt = map_range(mixAmt, -100.0, 100.0, 0.0, 1.0);
     var factor = factor_in;
@@ -254,8 +254,8 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>, mode : i32, factor_in : 
     } else if (mode == 1004) {
         // brightness a->b
         middle = vec4<f32>(hsv2rgb(vec3<f32>(a.r, a.g, b.b)), 1.0);
-    } else {
-        // brightness b->a (mode == 1005)
+    } else if (mode == 1005) {
+        // brightness b->a
         middle = vec4<f32>(hsv2rgb(vec3<f32>(b.r, b.g, a.b)), 1.0);
     }
 

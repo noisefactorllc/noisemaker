@@ -142,7 +142,7 @@ vec3 blend(vec4 color1, vec4 color2, int mode, float factor) {
     // if only one noise is enabled, return that noise
 
     vec4 color;
-    vec4 middle;
+    vec4 middle = vec4(0.0);
 
     float amt = map(mixAmt, -100.0, 100.0, 0.0, 1.0);
 
