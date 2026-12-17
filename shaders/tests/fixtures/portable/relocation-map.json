@@ -282,6 +282,9 @@
         "shaders/src/rendering/marcher-fragments.js": {
             "role": "comment"
         },
+        "shaders/src/runtime/point-resource.js": {
+            "role": "portable-package"
+        },
         "shaders/tests/definition-schema.js": {
             "role": "catalog-reader"
         },
@@ -302,6 +305,9 @@
         },
         "shaders/tests/fixtures/portable/relocation-map.json": {
             "role": "fixture"
+        },
+        "shaders/tests/helpers/point-attribute-layout-fixtures.mjs": {
+            "role": "portable-package"
         },
         "shaders/tests/test-harness.js": {
             "role": "catalog-reader"
