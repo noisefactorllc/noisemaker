@@ -1240,3 +1240,125 @@ test('validatePointOperator and applyOperator refuse dropping required core and 
     assert.deepEqual(snapshot(), before)
     points.dispose()
 })
+
+test('GpuMemoryBudget rejects concurrent or reentrant staged ID collisions without leaking liveBytes (GAP-449)', async () => {
+    // 1. Concurrent transactionAsync staging the same final ID must refuse the second transaction.
+    const asyncBudget = new GpuMemoryBudget({ limitBytes: 1000 })
+    let releaseFirst
+    const p1 = asyncBudget.transactionAsync(
+        [{ id: 'texA', category: 'object', bytes: 100, owner: 'o1' }],
+        { allocate: () => new Promise(resolve => { releaseFirst = resolve }) }
+    )
+    await assert.rejects(
+        () => asyncBudget.transactionAsync(
+            [{ id: 'texA', category: 'object', bytes: 200, owner: 'o1' }],
+            { allocate: async () => 'second' }
+        ),
+        /already staged|already exists/i
+    )
+    assert.equal(asyncBudget.liveBytes, 100)
+    releaseFirst('first')
+    assert.equal(await p1, 'first')
+    assert.equal(asyncBudget.liveBytes, 100)
+    assert.equal(asyncBudget.breakdown().totalBytes, 100)
+    assert.equal(asyncBudget.breakdown().byCategory.object, 100)
+    assert.equal(asyncBudget.release('texA'), true)
+    assert.equal(asyncBudget.liveCount, 0)
+    assert.equal(asyncBudget.liveBytes, 0)
+
+    // 2. Reentrant reserve() or nested transaction() on an in-flight staged ID must refuse.
+    const syncBudget = new GpuMemoryBudget({ limitBytes: 1000 })
+    syncBudget.transaction(
+        [{ id: 'texC', category: 'object', bytes: 100, owner: 'o1' }],
+        {
+            allocate: () => {
+                assert.throws(
+                    () => syncBudget.reserve({ id: 'texC', category: 'object', bytes: 50, owner: 'o2' }),
+                    /already staged|Duplicate/i
+                )
+                assert.throws(
+                    () => syncBudget.transaction(
+                        [{ id: 'texC', category: 'object', bytes: 50, owner: 'o2' }],
+                        { allocate: () => null }
+                    ),
+                    /already staged|already exists/i
+                )
+            },
+        }
+    )
+    assert.equal(syncBudget.liveBytes, 100)
+    assert.equal(syncBudget.breakdown().byCategory.object, 100)
+    assert.equal(syncBudget.release('texC'), true)
+    assert.equal(syncBudget.liveCount, 0)
+    assert.equal(syncBudget.liveBytes, 0)
+})
+
+test('GpuMemoryBudget isolates staged entries from committed queries and releaseOwner during transactions (GAP-449)', async () => {
+    const budget = new GpuMemoryBudget({ limitBytes: 1000 })
+    budget.reserve({ id: 'existing', category: 'object', bytes: 64, owner: 'ownerX' })
+
+    let idsDuringAllocate = null
+    let entriesDuringAllocate = null
+    let liveCountDuringAllocate = null
+    let liveBytesDuringAllocate = null
+    let breakdownDuringAllocate = null
+
+    budget.transaction(
+        [{ id: 'texB', category: 'object', bytes: 128, owner: 'ownerX' }],
+        {
+            allocate: () => {
+                idsDuringAllocate = budget.ids()
+                entriesDuringAllocate = budget.entries()
+                liveCountDuringAllocate = budget.liveCount
+                liveBytesDuringAllocate = budget.liveBytes
+                breakdownDuringAllocate = budget.breakdown()
+                // Concurrent releaseOwner() must release only committed allocations, not in-flight staged records.
+                const released = budget.releaseOwner('ownerX')
+                assert.equal(released, 64)
+                assert.equal(budget.liveBytes, 128)
+            },
+        }
+    )
+
+    assert.deepEqual(idsDuringAllocate, ['existing'])
+    assert.equal(entriesDuringAllocate.length, 1)
+    assert.equal(liveCountDuringAllocate, 1)
+    assert.equal(liveBytesDuringAllocate, 192)
+    assert.equal(breakdownDuringAllocate.totalBytes, 192)
+    assert.equal(breakdownDuringAllocate.byCategory.object, 192)
+    assert.equal(breakdownDuringAllocate.byOwner.ownerX, 192)
+
+    assert.equal(budget.has('existing'), false)
+    assert.equal(budget.has('texB'), true)
+    assert.equal(budget.liveCount, 1)
+    assert.equal(budget.liveBytes, 128)
+    assert.equal(budget.breakdown().totalBytes, 128)
+    assert.equal(budget.breakdown().byCategory.object, 128)
+    assert.equal(budget.release('texB'), true)
+    assert.equal(budget.liveCount, 0)
+    assert.equal(budget.liveBytes, 0)
+
+    // Same isolation for async transactions that roll back after releaseOwner().
+    budget.reserve({ id: 'oldAsync', category: 'view', bytes: 40, owner: 'ownerY' })
+    let rejectAllocate
+    const pending = budget.transactionAsync(
+        [{ id: 'newAsync', category: 'view', bytes: 80, owner: 'ownerY' }],
+        { allocate: () => new Promise((_, reject) => { rejectAllocate = reject }) }
+    )
+    assert.deepEqual(budget.ids(), ['oldAsync'])
+    assert.equal(budget.releaseOwner('ownerY'), 40)
+    assert.equal(budget.liveBytes, 80)
+    rejectAllocate(new Error('abort async'))
+    await assert.rejects(() => pending, /abort async/)
+    assert.equal(budget.liveCount, 0)
+    assert.equal(budget.liveBytes, 0)
+    assert.equal(budget.breakdown().totalBytes, 0)
+})
+
+test('computeTextureBytes computes exact mipmap chains for dimensions at or above 2^31 (GAP-449)', () => {
+    const dim = 2147483648 // 2^31
+    const expected = dim * 2 - 1 // 2^31 + 2^30 + ... + 1
+    assert.equal(computeTextureBytes({ width: dim, height: 1, format: 'r8', mipmaps: true }), expected)
+    assert.equal(computeTextureBytes({ width: 1, height: dim, format: 'r8', mipmaps: true }), expected)
+    assert.equal(computeTextureBytes({ width: 1, height: 1, depth: dim, format: 'r8', mipmaps: true }), expected)
+})

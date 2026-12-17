@@ -130,9 +130,9 @@ export function computeTextureBytes(spec) {
     for (;;) {
         total = safeAddBytes(total, levelBytes(w, h, d), 'mipmapped texture bytes')
         if (w === 1 && h === 1 && d === 1) break
-        w = Math.max(1, w >> 1)
-        h = Math.max(1, h >> 1)
-        d = Math.max(1, d >> 1)
+        w = Math.max(1, Math.floor(w / 2))
+        h = Math.max(1, Math.floor(h / 2))
+        d = Math.max(1, Math.floor(d / 2))
     }
     return total
 }
@@ -203,6 +203,8 @@ export class GpuMemoryBudget {
         const opts = options && typeof options === 'object' ? options : {}
         this._limitBytes = assertLimitValue(opts.limitBytes === undefined ? Infinity : opts.limitBytes)
         this._allocations = new Map()
+        this._staged = new Map()
+        this._pendingIds = new Set()
         this._liveBytes = 0
         this._peakBytes = 0
         this._stageCounter = 0
@@ -284,7 +286,7 @@ export class GpuMemoryBudget {
 
         for (const raw of list) {
             const entry = normalizeAllocationRecord(raw)
-            if (seenIds.has(entry.id) || this._allocations.has(entry.id)) {
+            if (seenIds.has(entry.id) || this._allocations.has(entry.id) || this._pendingIds.has(entry.id)) {
                 throw new Error(`Duplicate GPU memory allocation id: ${entry.id}`)
             }
             seenIds.add(entry.id)
@@ -358,13 +360,8 @@ export class GpuMemoryBudget {
      *   context?: string
      * }} callbacks
      */
-    transaction(plannedRecords, callbacks) {
-        if (!callbacks || typeof callbacks.allocate !== 'function') {
-            throw new TypeError('GpuMemoryBudget.transaction requires callbacks.allocate')
-        }
+    _stageTransaction(plannedRecords, releaseSet, context) {
         const list = Array.isArray(plannedRecords) ? plannedRecords : [plannedRecords]
-        const releaseSet = new Set(callbacks.releaseIds || [])
-        const context = callbacks.context || 'staged-replacement'
         const normalized = []
         const seenFinalIds = new Set()
         let additionalBytes = 0
@@ -373,6 +370,9 @@ export class GpuMemoryBudget {
             const entry = normalizeAllocationRecord(raw)
             if (seenFinalIds.has(entry.id)) {
                 throw new Error(`Duplicate staged allocation id: ${entry.id}`)
+            }
+            if (this._pendingIds.has(entry.id)) {
+                throw new Error(`Allocation id "${entry.id}" is already staged by an in-flight transaction`)
             }
             if (this._allocations.has(entry.id) && !releaseSet.has(entry.id)) {
                 throw new Error(`Allocation id "${entry.id}" already exists and is not listed in releaseIds`)
@@ -390,12 +390,47 @@ export class GpuMemoryBudget {
         for (const entry of normalized) {
             const stageKey = `${stageTag}${entry.id}`
             stagedKeys.push({ stageKey, entry })
-            this._allocations.set(stageKey, { ...entry, id: stageKey })
+            this._staged.set(stageKey, { ...entry, id: stageKey })
+            this._pendingIds.add(entry.id)
         }
         this._liveBytes = check.requiredBytes
         if (this._liveBytes > this._peakBytes) {
             this._peakBytes = this._liveBytes
         }
+        return stagedKeys
+    }
+
+    _rollbackStaged(stagedKeys) {
+        for (const { stageKey, entry } of stagedKeys) {
+            const stagedRecord = this._staged.get(stageKey)
+            if (stagedRecord) {
+                this._staged.delete(stageKey)
+                this._liveBytes -= stagedRecord.bytes
+            }
+            this._pendingIds.delete(entry.id)
+        }
+    }
+
+    _commitStaged(stagedKeys, releaseSet) {
+        // Swap accounting atomically once old resources have been retired.
+        for (const oldId of releaseSet) {
+            this.release(oldId)
+        }
+        for (const { stageKey, entry } of stagedKeys) {
+            const stagedRecord = this._staged.get(stageKey)
+            this._staged.delete(stageKey)
+            this._pendingIds.delete(entry.id)
+            this._allocations.set(entry.id, { ...entry, handle: stagedRecord?.handle ?? entry.handle })
+        }
+    }
+
+    transaction(plannedRecords, callbacks) {
+        if (!callbacks || typeof callbacks.allocate !== 'function') {
+            throw new TypeError('GpuMemoryBudget.transaction requires callbacks.allocate')
+        }
+        const releaseSet = new Set(callbacks.releaseIds || [])
+        const context = callbacks.context || 'staged-replacement'
+        const stagedKeys = this._stageTransaction(plannedRecords, releaseSet, context)
 
         let allocated
         try {
@@ -404,9 +439,7 @@ export class GpuMemoryBudget {
                 throw new TypeError('GpuMemoryBudget.transaction expects synchronous allocate(); use transactionAsync() for async callbacks')
             }
         } catch (error) {
-            for (const { stageKey } of stagedKeys) {
-                this.release(stageKey)
-            }
+            this._rollbackStaged(stagedKeys)
             if (typeof callbacks.rollback === 'function') {
                 try {
                     callbacks.rollback(error)
@@ -424,9 +457,7 @@ export class GpuMemoryBudget {
                 throw new TypeError('GpuMemoryBudget.transaction expects synchronous commit(); use transactionAsync() for async callbacks')
             }
         } catch (error) {
-            for (const { stageKey } of stagedKeys) {
-                this.release(stageKey)
-            }
+            this._rollbackStaged(stagedKeys)
             if (typeof callbacks.rollback === 'function') {
                 try {
                     callbacks.rollback(error)
@@ -437,15 +468,7 @@ export class GpuMemoryBudget {
             throw error
         }
 
-        // Swap accounting atomically once old resources have been retired.
-        for (const oldId of releaseSet) {
-            this.release(oldId)
-        }
-        for (const { stageKey, entry } of stagedKeys) {
-            const stagedRecord = this._allocations.get(stageKey)
-            this._allocations.delete(stageKey)
-            this._allocations.set(entry.id, { ...entry, handle: stagedRecord?.handle ?? entry.handle })
-        }
+        this._commitStaged(stagedKeys, releaseSet)
         return commitResult
     }
 
@@ -453,47 +476,15 @@ export class GpuMemoryBudget {
         if (!callbacks || typeof callbacks.allocate !== 'function') {
             throw new TypeError('GpuMemoryBudget.transactionAsync requires callbacks.allocate')
         }
-        const list = Array.isArray(plannedRecords) ? plannedRecords : [plannedRecords]
         const releaseSet = new Set(callbacks.releaseIds || [])
         const context = callbacks.context || 'staged-replacement'
-        const normalized = []
-        const seenFinalIds = new Set()
-        let additionalBytes = 0
-
-        for (const raw of list) {
-            const entry = normalizeAllocationRecord(raw)
-            if (seenFinalIds.has(entry.id)) {
-                throw new Error(`Duplicate staged allocation id: ${entry.id}`)
-            }
-            if (this._allocations.has(entry.id) && !releaseSet.has(entry.id)) {
-                throw new Error(`Allocation id "${entry.id}" already exists and is not listed in releaseIds`)
-            }
-            seenFinalIds.add(entry.id)
-            additionalBytes = safeAddBytes(additionalBytes, entry.bytes, `${context} bytes`)
-            normalized.push(entry)
-        }
-
-        const check = this.assertCanAdmit(additionalBytes, context)
-
-        const stageTag = `@@stage_${++this._stageCounter}_`
-        const stagedKeys = []
-        for (const entry of normalized) {
-            const stageKey = `${stageTag}${entry.id}`
-            stagedKeys.push({ stageKey, entry })
-            this._allocations.set(stageKey, { ...entry, id: stageKey })
-        }
-        this._liveBytes = check.requiredBytes
-        if (this._liveBytes > this._peakBytes) {
-            this._peakBytes = this._liveBytes
-        }
+        const stagedKeys = this._stageTransaction(plannedRecords, releaseSet, context)
 
         let allocated
         try {
             allocated = await callbacks.allocate()
         } catch (error) {
-            for (const { stageKey } of stagedKeys) {
-                this.release(stageKey)
-            }
+            this._rollbackStaged(stagedKeys)
             if (typeof callbacks.rollback === 'function') {
                 try {
                     await callbacks.rollback(error)
@@ -508,9 +499,7 @@ export class GpuMemoryBudget {
         try {
             commitResult = typeof callbacks.commit === 'function' ? await callbacks.commit(allocated) : allocated
         } catch (error) {
-            for (const { stageKey } of stagedKeys) {
-                this.release(stageKey)
-            }
+            this._rollbackStaged(stagedKeys)
             if (typeof callbacks.rollback === 'function') {
                 try {
                     await callbacks.rollback(error)
@@ -521,14 +510,7 @@ export class GpuMemoryBudget {
             throw error
         }
 
-        for (const oldId of releaseSet) {
-            this.release(oldId)
-        }
-        for (const { stageKey, entry } of stagedKeys) {
-            const stagedRecord = this._allocations.get(stageKey)
-            this._allocations.delete(stageKey)
-            this._allocations.set(entry.id, { ...entry, handle: stagedRecord?.handle ?? entry.handle })
-        }
+        this._commitStaged(stagedKeys, releaseSet)
         return commitResult
     }
 
@@ -541,12 +523,18 @@ export class GpuMemoryBudget {
                 byOwner[entry.owner] = (byOwner[entry.owner] || 0) + entry.bytes
             }
         }
+        for (const entry of this._staged.values()) {
+            byCategory[entry.category] += entry.bytes
+            if (entry.owner !== null) {
+                byOwner[entry.owner] = (byOwner[entry.owner] || 0) + entry.bytes
+            }
+        }
         return {
             totalBytes: this._liveBytes,
             peakBytes: this._peakBytes,
             limitBytes: this._limitBytes,
             remainingBytes: this.remainingBytes,
-            liveHandles: this._allocations.size,
+            liveHandles: this._allocations.size + this._staged.size,
             byCategory,
             byOwner: { ...byOwner },
         }
