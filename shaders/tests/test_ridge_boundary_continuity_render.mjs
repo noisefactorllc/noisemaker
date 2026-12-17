@@ -22,6 +22,7 @@ const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|softpipe|microsoft basic rend
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const EFFECTS_DIR = path.join(REPO_ROOT, 'shaders/effects')
+const REFERENCE_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/ridge-continuity')
 process.env.SHADE_EFFECTS_DIR = EFFECTS_DIR
 process.env.SHADE_PROJECT_ROOT = REPO_ROOT
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
@@ -121,36 +122,57 @@ const EXPECTED_RIDGES_OFF_SHA256_PREFIX = {
     'perlin3d-320-off:webgpu': '01f8537b5c290b6e',
 }
 
-// Independently pinned 4x4 top-down RGB reference probes for all six
-// ridges:false cases (160px and 320px). Enforced unconditionally on every
-// renderer and backend (exact 0 on Apple hardware, <= 1 on software/other GPUs
-// where transcendental rounding can shift individual pixels by 1 LSB).
-const EXPECTED_RIDGES_OFF_RGB_PROBES = {
-    'curl-160-off': [[197, 166, 194], [81, 169, 100], [72, 191, 199], [159, 99, 108], [60, 104, 181], [153, 105, 147], [53, 184, 92], [174, 60, 135], [131, 110, 201], [113, 105, 38], [181, 64, 105], [89, 156, 123], [118, 216, 60], [114, 95, 136], [146, 142, 162], [142, 150, 95]],
-    'curl-320-off': [[199, 167, 197], [79, 167, 99], [73, 190, 198], [158, 103, 108], [60, 104, 181], [156, 105, 147], [53, 185, 93], [175, 60, 137], [136, 109, 201], [113, 106, 37], [180, 64, 105], [88, 157, 125], [122, 216, 59], [119, 93, 138], [147, 141, 161], [141, 145, 94]],
-    'perlin2d-160-off': [[85, 92, 206], [120, 78, 185], [164, 144, 74], [172, 146, 64], [146, 122, 114], [139, 177, 66], [1, 172, 209], [54, 181, 147], [157, 54, 171], [206, 86, 91], [137, 80, 165], [121, 52, 209], [107, 249, 26], [169, 166, 48], [83, 146, 153], [78, 178, 126]],
-    'perlin2d-320-off': [[86, 91, 205], [118, 78, 187], [166, 142, 74], [171, 146, 65], [146, 123, 113], [138, 179, 65], [1, 172, 209], [55, 180, 147], [156, 53, 173], [206, 86, 90], [135, 82, 165], [123, 52, 207], [108, 249, 26], [167, 167, 49], [84, 147, 151], [77, 178, 127]],
-    'perlin3d-160-off': [[66, 181, 110], [133, 149, 119], [120, 96, 116], [77, 171, 94], [163, 134, 126], [154, 64, 179], [128, 110, 130], [198, 99, 105], [137, 103, 85], [159, 103, 163], [138, 163, 120], [201, 49, 148], [149, 85, 154], [86, 80, 113], [55, 144, 98], [151, 127, 116]],
-    'perlin3d-320-off': [[65, 180, 110], [134, 149, 119], [120, 97, 117], [76, 172, 95], [163, 134, 127], [155, 65, 180], [129, 108, 130], [197, 99, 105], [137, 104, 83], [158, 102, 162], [138, 164, 119], [201, 49, 149], [150, 86, 154], [87, 80, 114], [54, 144, 98], [151, 126, 117]],
+function classifyRenderer(gpuInfo, isFallbackAdapter) {
+    const info = String(gpuInfo || '').trim()
+    if (/swiftshader/i.test(info)) {
+        return { kind: 'swiftshader', limit: 1 }
+    }
+    if (!isFallbackAdapter && !SOFTWARE_RENDERER_RE.test(info) && /\bapple\b/i.test(info)) {
+        return { kind: 'apple', limit: 0 }
+    }
+    return { kind: 'unknown', limit: null }
 }
 
-function maxOffProbeDiff(bytes, width, height, expectedProbes, flipY) {
+function loadOffReference(specId, backend, width, height) {
+    const backendPath = path.join(REFERENCE_DIR, `${specId}-${backend}.png`)
+    const sharedPath = path.join(REFERENCE_DIR, `${specId}.png`)
+    const refPath = fs.existsSync(backendPath) ? backendPath : sharedPath
+    assert.ok(fs.existsSync(refPath), `Missing ridges:false reference fixture for ${specId} [${backend}]`)
+    const png = PNG.sync.read(fs.readFileSync(refPath))
+    assert.equal(png.width, width, `${specId} [${backend}] reference width mismatch`)
+    assert.equal(png.height, height, `${specId} [${backend}] reference height mismatch`)
+    return png.data
+}
+
+function compareAgainstReference(bytes, width, height, refBytes, flipY) {
     let maxDiff = 0
-    let idx = 0
-    for (let gy = 0; gy < 4; gy++) {
-        for (let gx = 0; gx < 4; gx++) {
-            const x = Math.floor(((gx + 0.5) * width) / 4)
-            const yTop = Math.floor(((gy + 0.5) * height) / 4)
-            const y = flipY ? (height - 1 - yTop) : yTop
-            const off = (y * width + x) * 4
-            const exp = expectedProbes[idx++]
-            for (let c = 0; c < 3; c++) {
-                const d = Math.abs(bytes[off + c] - exp[c])
-                if (d > maxDiff) maxDiff = d
+    let diffPixels = 0
+    let worst = null
+    for (let yTop = 0; yTop < height; yTop++) {
+        const ySrc = flipY ? (height - 1 - yTop) : yTop
+        for (let x = 0; x < width; x++) {
+            const iSrc = (ySrc * width + x) * 4
+            const iRef = (yTop * width + x) * 4
+            let pxMax = 0
+            for (let c = 0; c < 4; c++) {
+                const d = Math.abs(bytes[iSrc + c] - refBytes[iRef + c])
+                if (d > pxMax) pxMax = d
+            }
+            if (pxMax > 0) {
+                diffPixels++
+                if (pxMax > maxDiff) {
+                    maxDiff = pxMax
+                    worst = {
+                        x,
+                        y: yTop,
+                        got: [bytes[iSrc], bytes[iSrc + 1], bytes[iSrc + 2], bytes[iSrc + 3]],
+                        ref: [refBytes[iRef], refBytes[iRef + 1], refBytes[iRef + 2], refBytes[iRef + 3]],
+                    }
+                }
             }
         }
     }
-    return maxDiff
+    return { maxDiff, diffPixels, totalPixels: width * height, worst }
 }
 
 function assertContinuousFoldFormulaInShaders() {
@@ -219,7 +241,7 @@ async function main() {
 
     const backends = backend === 'both' ? ['webgl2', 'webgpu'] : [backend]
     const frames = new Map()
-    const gpuInfoByBackend = new Map()
+    const rendererInfoByBackend = new Map()
     const defaultSpecs = [
         { id: 'curl-160-on', width: 160, dsl: 'search synth\ncurl().write(o0)\nrender(o0)' },
         { id: 'perlin2d-160-off', width: 160, dsl: 'search synth\nperlin(seed: 3, dimensions: 2).write(o0)\nrender(o0)' },
@@ -267,30 +289,15 @@ async function main() {
                         })
                         await renderer.loadManifest()
                         await renderer.loadEffects(['synth/curl', 'synth/perlin'])
-                        let gpuInfo = ''
-                        if (!useGpu) {
-                            const probe = document.createElement('canvas')
-                            const gl = probe.getContext('webgl2')
-                            const dbg = gl?.getExtension('WEBGL_debug_renderer_info')
-                            gpuInfo = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : ''
-                            gl?.getExtension('WEBGL_lose_context')?.loseContext()
-                        } else if (navigator.gpu) {
-                            const adapter = await navigator.gpu.requestAdapter()
-                            const info = adapter?.info
-                            gpuInfo = info ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ') : ''
-                        }
                         window.__ridgeState = { canvas, renderer, localErrors, size }
-                        return { gpuInfo, errors: localErrors.splice(0) }
+                        return { errors: localErrors.splice(0) }
                     }, {
                         base: baseUrl,
                         useGpu: b === 'webgpu',
                         size: width,
                     }), CASE_DEADLINE_MS)
                     assert.deepEqual(initInfo.errors, [], `${b} (${width}px) init errors`)
-                    if (!gpuInfoByBackend.has(b)) {
-                        gpuInfoByBackend.set(b, initInfo.gpuInfo)
-                    }
-                    console.log(`[${b} ${width}px] init=${(performance.now() - setupStart).toFixed(0)}ms renderer="${initInfo.gpuInfo}"`)
+                    console.log(`[${b} ${width}px] init=${(performance.now() - setupStart).toFixed(0)}ms`)
 
                     try {
                         const renderSpec = async (spec) => {
@@ -320,22 +327,34 @@ async function main() {
                                     phase = 'render'
                                     await renderer.render(0)
                                     await renderer.render(0)
-                                    await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone?.()
+                                    const activeBackend = renderer.pipeline.backend
+                                    await activeBackend.device?.queue?.onSubmittedWorkDone?.()
                                     const renderMs = performance.now() - t1
 
                                     phase = 'readback'
                                     const t2 = performance.now()
-                                    const actualBackend = renderer.pipeline.backend.getName()
+                                    const actualBackend = activeBackend.getName()
+                                    let gpuInfo = ''
+                                    let isFallbackAdapter = false
                                     let method
                                     let b64
                                     if (actualBackend === 'WebGL2') {
-                                        const gl = canvas.getContext('webgl2')
+                                        const gl = activeBackend.gl
+                                        const dbg = gl?.getExtension('WEBGL_debug_renderer_info')
+                                        gpuInfo = dbg
+                                            ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
+                                            : String(gl?.getParameter(gl.RENDERER) || '')
                                         gl.bindFramebuffer(gl.FRAMEBUFFER, null)
                                         const data = new Uint8Array(size * size * 4)
                                         gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, data)
                                         method = 'readPixels'
                                         b64 = toBase64(data)
                                     } else {
+                                        const info = activeBackend.device?.adapterInfo
+                                        isFallbackAdapter = Boolean(info?.isFallbackAdapter)
+                                        gpuInfo = info
+                                            ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ')
+                                            : ''
                                         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
                                         const pngBytes = new Uint8Array(await blob.arrayBuffer())
                                         method = 'toBlob'
@@ -345,6 +364,8 @@ async function main() {
                                     return {
                                         ok: true,
                                         backend: actualBackend,
+                                        gpuInfo,
+                                        isFallbackAdapter,
                                         method,
                                         b64,
                                         timings: { compileMs, renderMs, readbackMs },
@@ -363,10 +384,6 @@ async function main() {
                                 size: width,
                             }), CASE_DEADLINE_MS)
                             const totalMs = performance.now() - caseStart
-                            assert.ok(
-                                totalMs < CASE_DEADLINE_MS,
-                                `${spec.id} [${b}] exceeded ${CASE_DEADLINE_MS}ms per-case deadline (${totalMs.toFixed(0)}ms)`,
-                            )
                             assert.ok(item.ok, `${spec.id} [${b}] failed in phase=${item.phase}: ${item.error}`)
                             assert.deepEqual(item.errors, [], `${spec.id} [${b}] renderer errors`)
                             assert.equal(
@@ -374,6 +391,13 @@ async function main() {
                                 b,
                                 `${spec.id}: expected ${b}, got ${item.backend}`,
                             )
+                            if (!rendererInfoByBackend.has(b)) {
+                                rendererInfoByBackend.set(b, {
+                                    gpuInfo: item.gpuInfo,
+                                    isFallbackAdapter: item.isFallbackAdapter,
+                                })
+                                console.log(`[${b}] active renderer="${item.gpuInfo}" fallback=${item.isFallbackAdapter}`)
+                            }
                             return { item, totalMs }
                         }
 
@@ -480,21 +504,32 @@ async function main() {
             }
 
             if (!spec.ridges) {
-                const gpuInfo = gpuInfoByBackend.get(b) || ''
-                const isSoftware = SOFTWARE_RENDERER_RE.test(gpuInfo)
-                const isAppleHardware = !isSoftware && (process.platform === 'darwin' || /\bapple\b/i.test(gpuInfo))
-                if (isAppleHardware) {
-                    const expectedPrefix = EXPECTED_RIDGES_OFF_SHA256_PREFIX[`${spec.id}:${b}`]
-                    if (expectedPrefix && !hash.startsWith(expectedPrefix)) {
-                        failures.push(`${spec.id} [${b}] ridges:false output changed: got ${hash.slice(0, 16)}, expected ${expectedPrefix}`)
+                const info = rendererInfoByBackend.get(b) || { gpuInfo: '', isFallbackAdapter: false }
+                const classified = classifyRenderer(info.gpuInfo, info.isFallbackAdapter)
+                if (classified.kind === 'unknown') {
+                    failures.push(`${spec.id} [${b}] no reference for this renderer (renderer="${info.gpuInfo}")`)
+                } else {
+                    const refBytes = loadOffReference(spec.id, b, frame.width, frame.height)
+                    const cmp = compareAgainstReference(frame.bytes, frame.width, frame.height, refBytes, b === 'webgl2')
+                    console.log(
+                        `${spec.id} [${b}] refCompare kind=${classified.kind} maxDiff=${cmp.maxDiff} `
+                        + `diffPixels=${cmp.diffPixels}/${cmp.totalPixels} limit=${classified.limit}`,
+                    )
+                    if (cmp.maxDiff > classified.limit) {
+                        const detail = cmp.worst
+                            ? ` worst=(${cmp.worst.x},${cmp.worst.y}) got=[${cmp.worst.got}] ref=[${cmp.worst.ref}]`
+                            : ''
+                        failures.push(
+                            `${spec.id} [${b}] ridges:false diverged from parent reference: `
+                            + `maxDiff=${cmp.maxDiff} > limit=${classified.limit} (diffPixels=${cmp.diffPixels}/${cmp.totalPixels})${detail}`,
+                        )
                     }
-                }
-                const expectedProbes = EXPECTED_RIDGES_OFF_RGB_PROBES[spec.id]
-                if (expectedProbes) {
-                    const probeDiff = maxOffProbeDiff(frame.bytes, frame.width, frame.height, expectedProbes, b === 'webgl2')
-                    const probeLimit = isAppleHardware ? 0 : 1
-                    if (probeDiff > probeLimit) {
-                        failures.push(`${spec.id} [${b}] ridges:false diverged from pinned off probes: maxChannelDiff=${probeDiff} > limit=${probeLimit}`)
+                    if (classified.kind === 'apple') {
+                        const expectedPrefix = EXPECTED_RIDGES_OFF_SHA256_PREFIX[`${spec.id}:${b}`]
+                        assert.ok(expectedPrefix, `Missing expected Apple digest prefix for ${spec.id} [${b}]`)
+                        if (!hash.startsWith(expectedPrefix)) {
+                            failures.push(`${spec.id} [${b}] ridges:false output changed: got ${hash.slice(0, 16)}, expected ${expectedPrefix}`)
+                        }
                     }
                 }
             }
