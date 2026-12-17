@@ -116,14 +116,33 @@ render(o0)`
                             status: agent ? (await read(agent.inputs.walkTex)).filter((_, i) => i % 4 === 3) : null }
                         if (pulse) {
                             const emitter = 'step_' + owner.stepIndex
+                            // The demo and Noisedeck buttons pulse the raw uniforms
+                            // directly, outside applyStepParameterValues.
+                            const press = value => {
+                                p.globalUniforms.resetState = value
+                                for (const pass of p.graph.passes) {
+                                    if (pass.uniforms) pass.uniforms.resetState = value
+                                }
+                            }
+                            let tick = steps
+                            for (let repeat = 0; repeat < 2; repeat++) {
+                                press(true)
+                                await r.render(tick++ / 600)
+                                const restart = await read(agent.inputs.walkTex)
+                                if (restart.some((v, i) => v !== initial[i])) throw Error('Button reset retained old walks')
+                                press(false)
+                                await r.render(tick++ / 600)
+                                const grown = await read(owner.outputs.outXYZ)
+                                if (grown.some((v, i) => v !== output.xyz[i])) throw Error('Regrowth diverged after reset')
+                            }
                             r.applyStepParameterValues({ [emitter]: { resetState: true } })
-                            await r.render(steps / 600)
+                            await r.render(tick / 600)
                             const restart = await read(agent.inputs.walkTex)
                             if (restart.some((v, i) => v !== initial[i])) throw Error('DLA reset retained old walks')
                             r.applyStepParameterValues({ [emitter]: { resetState: false },
                                 ['step_' + agent.stepIndex]: { decay: 0.5 } })
                             // Age the just-born contacts through expiry in a grouped tick.
-                            for (let i = 1; i <= 16; i++) await r.render((steps + i) / 600)
+                            for (let i = 1; i <= 16; i++) await r.render((tick + i) / 600)
                             const aged = await read(agent.inputs.walkTex)
                             const positions = await read(owner.outputs.outXYZ)
                             let expired = 0

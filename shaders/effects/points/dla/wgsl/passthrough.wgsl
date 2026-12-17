@@ -48,11 +48,13 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
             if (any(cell >= size) || !all(cell * u.cellSpacing == q)) { continue; }
             let hit = textureLoad(gridTex, cell, 0);
             if (hit.x > 0.0) {
-                let age = 0.26 + 0.74 * smoothstep(0.0, 36.0, hit.z);
+                // A continuous age ramp stands in for Python's reversed
+                // insertion rank without a global reduction or per-cell sort.
+                let age = log2(1.0 + hit.z) / log2(1025.0);
                 sum += kernel(x) * kernel(y) * age;
             }
         }
     }
     let mask = min(1.0, sum / 36.0);
-    return mix(source, vec4f(source.rgb * mask, source.a), u.alpha);
+    return mix(source, source * mask, u.alpha);
 }

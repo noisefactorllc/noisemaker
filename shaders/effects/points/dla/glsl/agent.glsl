@@ -126,8 +126,9 @@ void main() {
 
     // Approximate Python's reverse insertion rank by contact age. Roots
     // mature first. A free walker stays faint against a grown branch.
-    float maturity = smoothstep(0.0, 36.0, -state.w);
-    float energy = min(1.0, deposit * (0.016 + 0.05 * maturity));
+    float age = max(0.0, -state.w);
+    float maturity = age / (age + 23.0);
+    float energy = min(1.0, deposit * (0.012 + 0.046 * maturity));
     float intensity = (state.w < 0.0 ? energy : 0.018);
     color *= (respawn || xyz.w < 0.5 ? 0.0 : intensity);
     if (along > 0.0) {

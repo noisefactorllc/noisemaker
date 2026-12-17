@@ -4440,6 +4440,13 @@ export class Pipeline {
         for (let i = 0; i < end; i++) {
             if (!plan.simulation.stepPasses.has(i)) continue
             let pass = plan.passes[i]
+            // Host reset buttons pulse resetState directly on passes. Sample
+            // the owner on the simulation tick, including the release edge.
+            const resetKey = pass.scopedParams?.resetState
+            if (resetKey && pass.outputs?.outXYZ && pass.uniforms[resetKey] !== pass.uniforms.resetState) {
+                pass.uniforms[resetKey] = pass.uniforms.resetState
+                this.broadcastChainScopedParam(pass, 'resetState', resetKey)
+            }
             if (plan.drawOnce && pass === draw.decay && pass.uniforms.intensity !== 0) {
                 Object.assign(draw.pinnedDecay.uniforms, pass.uniforms)
                 draw.pinnedDecay.uniforms.intensity = 0

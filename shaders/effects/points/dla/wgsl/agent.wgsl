@@ -129,8 +129,9 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
 
     // Approximate Python's reverse insertion rank by contact age. Roots
     // mature first. A free walker stays faint against a grown branch.
-    let maturity = smoothstep(0.0, 36.0, -state.w);
-    let energy = min(1.0, u.deposit * (0.016 + 0.05 * maturity));
+    let age = max(0.0, -state.w);
+    let maturity = age / (age + 23.0);
+    let energy = min(1.0, u.deposit * (0.012 + 0.046 * maturity));
     let intensity = select(0.018, energy, state.w < 0.0);
     color *= select(intensity, 0.0, respawn || xyz.w < 0.5);
     if (along > 0.0) {

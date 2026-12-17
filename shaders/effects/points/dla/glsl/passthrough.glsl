@@ -49,11 +49,13 @@ void main() {
             if (any(greaterThanEqual(cell, size)) || !all(equal(cell * cellSpacing, q))) { continue; }
             vec4 hit = texelFetch(gridTex, cell, 0);
             if (hit.x > 0.0) {
-                float age = 0.26 + 0.74 * smoothstep(0.0, 36.0, hit.z);
+                // A continuous age ramp stands in for Python's reversed
+                // insertion rank without a global reduction or per-cell sort.
+                float age = log2(1.0 + hit.z) / log2(1025.0);
                 sum += kernel(x) * kernel(y) * age;
             }
         }
     }
     float mask = min(1.0, sum / 36.0);
-    fragColor = mix(source, vec4(source.rgb * mask, source.a), alpha);
+    fragColor = mix(source, source * mask, alpha);
 }
