@@ -1512,3 +1512,19 @@ test('nested statement-parts compile without S005 while recursive statement-part
     const recursive = compile('search synth\npart a {\n  use(b)\n}\npart b {\n  use(a)\n}\nuse(a)')
     assert.ok(recursive.diagnostics.some(d => d.code === 'S012' && /circular/i.test(d.message)), JSON.stringify(recursive.diagnostics))
 })
+
+test('read() and read3d() reject random _skip with S013 and accept mixed read3d args (GAP-432)', 'search synth', () => {
+    const readSkip = compile('search synth\nread(o0, _skip: chance(0.5)).write(o1)\nrender(o1)')
+    assert.ok(readSkip.diagnostics.some(d => d.code === 'S013'), `expected S013 for read random _skip: ${JSON.stringify(readSkip.diagnostics)}`)
+
+    const read3dSkip = compile('search synth\nread3d(vol0, geo0, _skip: chance(0.5)).write3d(vol1, geo1)\nrender(o0)')
+    assert.ok(read3dSkip.diagnostics.some(d => d.code === 'S013'), `expected S013 for read3d random _skip: ${JSON.stringify(read3dSkip.diagnostics)}`)
+
+    const mixed3d = compile('search synth\nread3d(tex3d: vol0, geo0).write3d(vol1, geo1)\nrender(o0)')
+    assert.deepEqual(mixed3d.diagnostics, [])
+    assert.deepEqual(mixed3d.plans[0].chain[0].args.tex3d, { kind: 'vol', name: 'vol0' })
+    assert.deepEqual(mixed3d.plans[0].chain[0].args.geo, { kind: 'geo', name: 'geo0' })
+
+    const paramReadSkip = compile('search synth, filter\nnoise().surfprobe(tex: read(o0, _skip: chance(0.5))).write(o0)\nrender(o0)')
+    assert.ok(paramReadSkip.diagnostics.some(d => d.code === 'S013'), `expected S013 for param read random _skip: ${JSON.stringify(paramReadSkip.diagnostics)}`)
+})

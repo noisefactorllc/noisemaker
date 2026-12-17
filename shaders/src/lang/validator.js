@@ -2258,9 +2258,16 @@ export function validate(ast, options = {}) {
                     }
                     const idx = tempIndex++
                     const stepArgs = { tex: surface }
-                    // Preserve _skip flag from parsed node
+                    // Preserve _skip flag or validate non-literal _skip expression
                     if (original._skip === true) {
                         stepArgs._skip = true
+                    } else if (original._skip && typeof original._skip === 'object') {
+                        const skipNode = substitute(original._skip)
+                        if (containsRandom(skipNode)) {
+                            pushDiag('S013', original, 'A random call cannot set _skip')
+                        } else if (skipNode?.type === 'Boolean' && skipNode.value === true) {
+                            stepArgs._skip = true
+                        }
                     }
                     elementId(original._id, original, stepArgs)
                     const step = {
@@ -2305,9 +2312,16 @@ export function validate(ast, options = {}) {
                     }
                     const idx = tempIndex++
                     const stepArgs = { tex3d, geo }
-                    // Preserve _skip flag from parsed node
+                    // Preserve _skip flag or validate non-literal _skip expression
                     if (original._skip === true) {
                         stepArgs._skip = true
+                    } else if (original._skip && typeof original._skip === 'object') {
+                        const skipNode = substitute(original._skip)
+                        if (containsRandom(skipNode)) {
+                            pushDiag('S013', original, 'A random call cannot set _skip')
+                        } else if (skipNode?.type === 'Boolean' && skipNode.value === true) {
+                            stepArgs._skip = true
+                        }
                     }
                     elementId(original._id, original, stepArgs)
                     const step = {
@@ -2766,7 +2780,12 @@ export function validate(ast, options = {}) {
                         let invalidStarterChain = false
                         const starter = node ? getStarterInfo(node) : null
                     // Handle Read nodes (parser creates special Read type for read() calls)
-                    if (node && (node.type === 'Read' || node.type === 'Read3D')) rejectValueId(node)
+                    if (node && (node.type === 'Read' || node.type === 'Read3D')) {
+                        rejectValueId(node)
+                        if (node._skip && typeof node._skip === 'object' && containsRandom(node._skip)) {
+                            pushDiag('S013', node, 'A random call cannot set _skip')
+                        }
+                    }
                     if (node && node.type === 'Read' && node.surface) {
                         surf = toSurface(node.surface)
                     }
@@ -3118,7 +3137,12 @@ export function validate(ast, options = {}) {
                         }
                         let value = null
                         // Handle Read3D nodes with single arg (read3d(vol0) for param use)
-                        if (node && (node.type === 'Read' || node.type === 'Read3D')) rejectValueId(node)
+                        if (node && (node.type === 'Read' || node.type === 'Read3D')) {
+                            rejectValueId(node)
+                            if (node._skip && typeof node._skip === 'object' && containsRandom(node._skip)) {
+                                pushDiag('S013', node, 'A random call cannot set _skip')
+                            }
+                        }
                         if (node && node.type === 'Read3D' && node.tex3d && !node.geo) {
                             const volName = node.tex3d.name
                             if (/^vol[0-7]$/.test(volName)) {
@@ -3155,7 +3179,12 @@ export function validate(ast, options = {}) {
                         }
                         let value = null
                         // Handle Read3D nodes with single arg (read3d(geo0) for param use)
-                        if (node && (node.type === 'Read' || node.type === 'Read3D')) rejectValueId(node)
+                        if (node && (node.type === 'Read' || node.type === 'Read3D')) {
+                            rejectValueId(node)
+                            if (node._skip && typeof node._skip === 'object' && containsRandom(node._skip)) {
+                                pushDiag('S013', node, 'A random call cannot set _skip')
+                            }
+                        }
                         if (node && node.type === 'Read3D' && node.tex3d && !node.geo) {
                             const geoName = node.tex3d.name
                             if (/^geo[0-7]$/.test(geoName)) {

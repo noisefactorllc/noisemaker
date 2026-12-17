@@ -1692,39 +1692,81 @@ export function parse(tokens, options = {}) {
         }
         // read() is a pipeline built-in for reading 2D surfaces (semantic inverse of write)
         if (nameToken.lexeme === 'read') {
-            // Extract surface reference from args or kwargs
-            let surface = args[0] || ownProp(kwargs, 'tex') || ownProp(kwargs, 'surface')
+            for (const key of Object.keys(kwargs)) {
+                if (key !== 'surface' && key !== 'tex' && key !== '_skip' && key !== '_id') {
+                    throw parserError('P003', `read() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
+                }
+            }
+            const kwTex = ownProp(kwargs, 'tex')
+            const kwSurface = ownProp(kwargs, 'surface')
+            if (kwTex !== undefined && kwSurface !== undefined) {
+                throw parserError('P003', `read() cannot specify both 'tex' and 'surface' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
+            }
+            let surface = kwTex !== undefined ? kwTex : kwSurface
+            for (const arg of args) {
+                if (surface === undefined) {
+                    surface = arg
+                } else {
+                    throw parserError('P003', `read() takes at most 1 surface argument at line ${nameToken.line} col ${nameToken.col}`, nameToken)
+                }
+            }
             const node = {
                 type: 'Read',
                 surface: surface,
                 loc: locOf(nameToken)
             }
-            // Preserve _skip flag if present (kwargs._skip is a Boolean AST node)
-            if (kwargs._skip?.type === 'Boolean' && kwargs._skip.value === true) {
-                node._skip = true
+            // Preserve _skip flag or raw expression for validation
+            const rawSkip = ownProp(kwargs, '_skip')
+            if (rawSkip !== undefined) {
+                if (rawSkip?.type === 'Boolean') {
+                    if (rawSkip.value === true) node._skip = true
+                } else {
+                    node._skip = rawSkip
+                }
             }
             // The element id, checked by the validator
-            if (kwargs._id !== undefined) node._id = kwargs._id
+            const rawId = ownProp(kwargs, '_id')
+            if (rawId !== undefined) node._id = rawId
             return node
         }
         // read3d() reads from tex3d (and optionally geo) surfaces
         // 1 arg: read3d(vol0) - returns volume reference for use in params
         // 2 args: read3d(vol0, geo0) - starter node that samples 3D texture
         if (nameToken.lexeme === 'read3d') {
-            let tex3d = args[0] || kwargs.tex3d
-            let geo = args[1] || kwargs.geo
+            for (const key of Object.keys(kwargs)) {
+                if (key !== 'tex3d' && key !== 'geo' && key !== '_skip' && key !== '_id') {
+                    throw parserError('P003', `read3d() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
+                }
+            }
+            let tex3d = ownProp(kwargs, 'tex3d')
+            let geo = ownProp(kwargs, 'geo')
+            for (const arg of args) {
+                if (tex3d === undefined) {
+                    tex3d = arg
+                } else if (geo === undefined) {
+                    geo = arg
+                } else {
+                    throw parserError('P003', `read3d() takes at most 2 arguments at line ${nameToken.line} col ${nameToken.col}`, nameToken)
+                }
+            }
             const node = {
                 type: 'Read3D',
                 tex3d: tex3d,
                 geo: geo || null,  // null for single-arg form
                 loc: locOf(nameToken)
             }
-            // Preserve _skip flag if present (kwargs._skip is a Boolean AST node)
-            if (kwargs._skip?.type === 'Boolean' && kwargs._skip.value === true) {
-                node._skip = true
+            // Preserve _skip flag or raw expression for validation
+            const rawSkip = ownProp(kwargs, '_skip')
+            if (rawSkip !== undefined) {
+                if (rawSkip?.type === 'Boolean') {
+                    if (rawSkip.value === true) node._skip = true
+                } else {
+                    node._skip = rawSkip
+                }
             }
             // The element id, checked by the validator
-            if (kwargs._id !== undefined) node._id = kwargs._id
+            const rawId = ownProp(kwargs, '_id')
+            if (rawId !== undefined) node._id = rawId
             return node
         }
         return call

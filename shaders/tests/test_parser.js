@@ -787,4 +787,45 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
             }
         }
     })
+
+    runLexTest('read() and read3d() bind keywords before positionals, reject unknown/excess args, and preserve non-literal _skip (GAP-432)', () => {
+        const mixed1 = parse(lex('search synth3d\nread3d(tex3d: vol0, geo0).write3d(vol1, geo1)'))
+        const r1 = mixed1.plans[0].chain[0]
+        assert.equal(r1.type, 'Read3D')
+        assert.equal(r1.tex3d?.type, 'VolRef')
+        assert.equal(r1.tex3d?.name, 'vol0')
+        assert.equal(r1.geo?.type, 'GeoRef')
+        assert.equal(r1.geo?.name, 'geo0')
+
+        const mixed2 = parse(lex('search synth3d\nread3d(geo: geo1, vol1).write3d(vol0, geo0)'))
+        const r2 = mixed2.plans[0].chain[0]
+        assert.equal(r2.tex3d?.name, 'vol1')
+        assert.equal(r2.geo?.name, 'geo1')
+
+        const skipTrue = parse(lex('search synth\nread(o0, _skip: true).write(o1)'))
+        assert.strictEqual(skipTrue.plans[0].chain[0]._skip, true)
+        const skipFalse = parse(lex('search synth\nread(o0, _skip: false).write(o1)'))
+        assert.strictEqual(skipFalse.plans[0].chain[0]._skip, undefined)
+
+        const randSkip = parse(lex('search synth\nread(o0, _skip: chance(0.5)).write(o1)'))
+        assert.equal(randSkip.plans[0].chain[0]._skip?.type, 'Random')
+        const randSkip3d = parse(lex('search synth3d\nread3d(vol0, geo0, _skip: chance(0.5)).write3d(vol1, geo1)'))
+        assert.equal(randSkip3d.plans[0].chain[0]._skip?.type, 'Random')
+
+        for (const bad of [
+            'search synth\nread(surface: o0, o1).write(o2)',
+            'search synth\nread(tex: o0, surface: o1).write(o2)',
+            'search synth\nread(o0, o1).write(o2)',
+            'search synth\nread(o0, bogus: 123).write(o1)',
+            'search synth3d\nread3d(tex3d: vol0, geo: geo0, vol1).write3d(vol2, geo2)',
+            'search synth3d\nread3d(vol0, geo0, vol1).write3d(vol2, geo2)',
+            'search synth3d\nread3d(vol0, geo0, bogus: 1).write3d(vol1, geo1)'
+        ]) {
+            assert.throws(
+                () => parse(lex(bad)),
+                err => err instanceof SyntaxError && err.diagnostic?.code === 'P003',
+                `expected P003 for ${JSON.stringify(bad)}`
+            )
+        }
+    })
 }
