@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth3d/fractal3d",
-  "sourceHash": "257e2e50994e3fbd3afbf15bcbc0adc033ba144f4f5dbfdbe3c0ad5b2ee006b9",
+  "sourceHash": "b7b305ae8444a5dd6e4c9dc9628e0c5259e57ba41054b69bf2d8a9c879e365db",
   "caseHash": "94a9d1d9ba827561600e2d7476300b5491662ebe0b456cf86017ee5f92f2b24b",
   "resolution": [
     64,
