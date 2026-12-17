@@ -1,5 +1,8 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
+
+uniform float particleDepth;
 
 // Deposit Vertex Shader - Scatter agents to trail texture
 
@@ -55,8 +58,10 @@ void main() {
 
     // Density-based culling
     float cullThreshold = density / 100.0;
-    float particleRandom = fract(float(gl_VertexID) * 0.618033988749895);
-    if (particleRandom > cullThreshold) {
+    // Take the high bits before the float conversion. Multiplying large
+    // slot IDs in floating point erases the fractional part.
+    float particleRandom = float((uint(gl_VertexID) * 2654435769u) >> 8u) / 16777216.0;
+    if (particleRandom >= cullThreshold) {
         // Cull this particle by placing it off-screen
         gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
         gl_PointSize = 0.0;
@@ -88,11 +93,13 @@ void main() {
     } else {
         vec3 p = pos.xyz;
 
-        // Detect if this is a 2D system (coords in 0-1) or 3D attractor (coords ±40)
         // 2D systems have Z near 0 and XY in 0-1 range
-        bool is2DSystem = viewMode == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
+        bool is2DSystem = particleDepth <= 0.0 && viewMode == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
 
-        if (is2DSystem) {
+        // A volume occupies two world units across. Keep legacy planar framing.
+        if (particleDepth > 0.0) {
+            p = (p - vec3(0.5, 0.5, 0.0)) * 80.0;
+        } else if (is2DSystem) {
             // Center 2D coords around origin: 0-1 -> -0.5 to 0.5
             p.xy = p.xy - 0.5;
             p.z = 0.0;

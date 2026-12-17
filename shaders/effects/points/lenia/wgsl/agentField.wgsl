@@ -9,6 +9,7 @@ struct Uniforms {
     sigmaG: f32,
     repulsion: f32,
     dt: f32,
+    particleDepth: f32,
 }
 
 @group(0) @binding(0) var xyzTex: texture_2d<f32>;
@@ -41,7 +42,7 @@ fn keptBaseColor(base: vec4f) -> vec4f {
 @group(0) @binding(4) var fieldTex: texture_2d<f32>;
 @group(0) @binding(5) var<uniform> uniforms: Uniforms;
 
-const EPSILON: f32 = 0.0001;
+const TAU: f32 = 6.28318530718;
 
 // Growth function G(u) = exp(-((u - μ) / σ)²)
 fn growth(u: f32, mu: f32, sigma: f32) -> f32 {
@@ -62,84 +63,69 @@ struct FragmentOutput {
     @location(3) baseColor: vec4f,
 }
 
+// Reconstruct density at this depth from the shell's circular moments.
+fn densityAt(uv: vec2f, moment: vec2f) -> f32 {
+    let field = textureSampleLevel(fieldTex, fieldSampler, fract(uv), 0.0).rgb;
+    return field.r + dot(field.gb, moment);
+}
+
 @fragment
 fn main(@builtin(position) fragCoord: vec4f) -> FragmentOutput {
-    var output: FragmentOutput;
-
     let coord = vec2i(fragCoord.xy);
-
-    // Read current particle state
     let xyz = textureLoad(xyzTex, coord, 0);
     let vel = textureLoad(velTex, coord, 0);
     let rgba = textureLoad(rgbaTex, coord, 0);
     let base = baseColor(coord, rgba, xyz.w);
-
-    // Sample U field at particle position - MUST be in uniform control flow
-    // Do all texture samples before any early returns
-    let uv = xyz.xy;
-    // Use the field texture's actual size for correct texel stepping
-    let fieldDims = textureDimensions(fieldTex, 0);
-    let texelSize = 1.0 / vec2f(f32(fieldDims.x), f32(fieldDims.y));
-    let U = textureSampleLevel(fieldTex, fieldSampler, uv, 0.0).r;
-    let Ux_plus = textureSample(fieldTex, fieldSampler, fract(uv + vec2f(texelSize.x, 0.0))).r;
-    let Ux_minus = textureSample(fieldTex, fieldSampler, fract(uv - vec2f(texelSize.x, 0.0))).r;
-    let Uy_plus = textureSample(fieldTex, fieldSampler, fract(uv + vec2f(0.0, texelSize.y))).r;
-    let Uy_minus = textureSample(fieldTex, fieldSampler, fract(uv - vec2f(0.0, texelSize.y))).r;
-
-    let alive = xyz.w;
-
-    // Pass through dead particles
-    if (alive < 0.5) {
-        output.outXYZ = xyz;
-        output.outVel = vel;
-        output.outRGBA = rgba;
-        output.baseColor = keptBaseColor(base);
-        return output;
+    let depth = uniforms.particleDepth;
+    let spatial = depth > 0.0;
+    if (xyz.w < 0.5) {
+        return FragmentOutput(
+            vec4f(xyz.xy, select(0.0, xyz.z, spatial), xyz.w),
+            vec4f(vel.xy, select(0.0, vel.z, spatial), vel.w),
+            rgba, keptBaseColor(base)
+        );
     }
 
-    // Compute gradient of U via finite differences
-    var gradU = vec2f(
-        (Ux_plus - Ux_minus) / (2.0 * texelSize.x),
-        (Uy_plus - Uy_minus) / (2.0 * texelSize.y)
+    var height = 0.0;
+    var moment = vec2f(0.0);
+    if (spatial) {
+        height = xyz.z / depth;
+        let phase = height * TAU;
+        moment = 0.9 * vec2f(cos(phase), sin(phase));
+    }
+    let uv = xyz.xy;
+    let field = textureSampleLevel(fieldTex, fieldSampler, uv, 0.0).rgb;
+    let U = field.r + dot(field.gb, moment);
+
+    // Finite differences in the image plane. The depth derivative is
+    // analytic and already measured in units of a whole depth period.
+    let texelSize = 1.0 / vec2f(textureDimensions(fieldTex, 0));
+    let dx = vec2f(texelSize.x, 0.0);
+    let dy = vec2f(0.0, texelSize.y);
+    let gradXY = vec2f(
+        (densityAt(uv + dx, moment) - densityAt(uv - dx, moment)) / (2.0 * texelSize.x),
+        (densityAt(uv + dy, moment) - densityAt(uv - dy, moment)) / (2.0 * texelSize.y)
     );
-
-    // Scale gradient to world space
+    let gradZ = TAU * dot(field.gb, vec2f(-moment.y, moment.x));
     let worldScale = min(uniforms.resolution.x, uniforms.resolution.y) * 0.05;
-    gradU /= worldScale;
+    let gradU = vec3f(gradXY / worldScale, gradZ);
 
-    // Compute growth gradient: ∇G = dG/dU * ∇U
+    // Gradient flow towards the target density with local repulsion.
     let dGdU = growthDerivative(U, uniforms.muG, uniforms.sigmaG);
-    let gradG = dGdU * gradU;
-
-    // Repulsion gradient (approximated from U field)
-    let gradR = uniforms.repulsion * gradU;
-
-    // Total force: dp/dt = ∇G - ∇R
-    var force = gradG - gradR;
-
-    // Limit force magnitude for stability
+    var force = dGdU * gradU - uniforms.repulsion * gradU;
     let forceMag = length(force);
     if (forceMag > 10.0) {
         force = force / forceMag * 10.0;
     }
 
-    // Update position (Euler integration)
-    var newPos = uv + force * uniforms.dt * 0.01;
-
-    // Wrap to [0,1] bounds (toroidal topology)
-    newPos = fract(newPos + 1.0);
-
-    // Store velocity for visualization
-    let velocity = force * uniforms.dt * 0.01;
-
-    // Update age
-    let age = vel.z + 0.016;
-
-    // Output
-    output.outXYZ = vec4f(newPos, xyz.z, alive);
-    output.outVel = vec4f(velocity, age, vel.w);
-    output.outRGBA = select(base, selectedDiffuse(newPos), uniforms.diffuseActive > 0.5);
-    output.baseColor = keptBaseColor(base);
-
-    return output;
+    let delta = force * uniforms.dt * 0.01;
+    let newXY = fract(uv + delta.xy + vec2f(1.0));
+    let newZ = (fract(height + delta.z + 0.5) - 0.5) * depth;
+    let velocity = vec3f(delta.xy, delta.z * depth) * 60.0;
+    return FragmentOutput(
+        vec4f(newXY, newZ, xyz.w),
+        vec4f(velocity, vel.w),
+        select(base, selectedDiffuse(newXY), uniforms.diffuseActive > 0.5),
+        keptBaseColor(base)
+    );
 }

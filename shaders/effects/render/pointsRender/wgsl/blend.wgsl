@@ -20,15 +20,12 @@ fn main(@builtin(position) position : vec4<f32>) -> @location(0) vec4<f32> {
     let t = inputIntensity / 100.0;
     let matteAlpha = matteOpacity;
     
-    // Trail presence based on max RGB channel
-    let trailPresence = max(max(trailColor.r, trailColor.g), trailColor.b);
-    
     // Background contribution is scaled by matte opacity (premultiplied)
     // Trail contribution is NOT affected by matte opacity
     let rgb = trailColor.rgb + inputColor.rgb * t * matteAlpha;
     
-    // Alpha: where trail exists, full opacity; elsewhere, matte opacity
-    let alpha = max(trailPresence, matteAlpha);
+    // Cover the summed light even on a partially transparent matte.
+    let alpha = max(max(rgb.r, max(rgb.g, rgb.b)), matteAlpha);
     
     return clamp(vec4<f32>(rgb, alpha), vec4<f32>(0.0), vec4<f32>(1.0));
 }

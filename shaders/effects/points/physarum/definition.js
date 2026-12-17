@@ -204,8 +204,7 @@ export default new Effect({
             "count": "input",
             "blend": true,
             "inputs": {
-                "xyzTex": "global_xyz",
-                "rgbaTex": "global_rgba"
+                "xyzTex": "global_xyz"
             },
             "uniforms": {
                 "deposit": "deposit"

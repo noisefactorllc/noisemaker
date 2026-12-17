@@ -1,5 +1,6 @@
 struct Uniforms {
     resolution: vec2f,
+    particleDepth: f32,
     matteOpacity: f32,
 }
 
@@ -15,6 +16,19 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     let input = textureSample(inputTex, inputTexSampler, uv);
     let grid = textureSample(gridTex, gridTexSampler, uv);
     
+    // Composite the occupied layers back to front for the image output.
+    if (u.particleDepth > 0.0 && min(u.resolution.x, u.resolution.y) >= 4.0) {
+        let size = vec2i(floor(u.resolution * 0.25));
+        let pixel = vec2i(uv * vec2f(size));
+        var result = input * u.matteOpacity;
+        for (var i = 0; i < 16; i++) {
+            let value = textureLoad(gridTex, pixel + vec2i(i % 4, i / 4) * size, 0);
+            let layer = value / max(1.0, value.a);
+            result = layer + result * (1.0 - layer.a);
+        }
+        return result;
+    }
+
     // Blend grid structure over input
     // Grid alpha indicates structure presence
     let gridStrength = clamp(grid.a, 0.0, 1.0);

@@ -3,6 +3,7 @@
 struct Uniforms {
     resolution: vec2<f32>,
     deposit: f32,
+    particleDepth: f32,
 };
 
 struct VertexOutput {
@@ -12,7 +13,6 @@ struct VertexOutput {
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var xyzTex: texture_2d<f32>;
-@group(0) @binding(2) var rgbaTex: texture_2d<f32>;
 
 @vertex
 fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
@@ -34,9 +34,8 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     let x = i32(vertexIndex) % stateSize;
     let y = i32(vertexIndex) / stateSize;
     
-    // Read agent position and color
+    // Read agent position
     let pos = textureLoad(xyzTex, vec2<i32>(x, y), 0);
-    let col = textureLoad(rgbaTex, vec2<i32>(x, y), 0);
     
     // Check if agent is alive (pos.w >= 0.5 means alive)
     if (pos.w < 0.5) {
@@ -50,8 +49,13 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     
     out.position = vec4<f32>(clipPos, 0.0, 1.0);
     
-    // Apply deposit amount
-    out.color = vec4<f32>(col.rgb * u.deposit, col.a * u.deposit);
+    // Pheromone mass and its first circular moment in depth.
+    var moment = vec2f(0.0);
+    if (u.particleDepth > 0.0) {
+        let phase = (pos.z / u.particleDepth) * 6.28318530718;
+        moment = vec2f(cos(phase), sin(phase));
+    }
+    out.color = vec4f(u.deposit, moment * u.deposit, u.deposit);
     return out;
 }
 

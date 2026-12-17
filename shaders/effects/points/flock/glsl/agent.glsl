@@ -1,10 +1,12 @@
 #version 300 es
 precision highp float;
 precision highp int;
+precision highp sampler2D;
 
 // Standard uniforms
 uniform vec2 resolution;
 uniform float time;
+uniform float particleDepth;
 
 // Boids parameters
 uniform float separation;
@@ -20,7 +22,7 @@ uniform float noiseWeight;
 
 // Input state from pipeline (from pointsEmit)
 uniform sampler2D xyzTex;    // [x, y, z, alive]
-uniform sampler2D velTex;    // [vx, vy, age, seed]
+uniform sampler2D velTex;    // [vx, vy, vz, seed]
 uniform sampler2D rgbaTex;   // [r, g, b, a]
 
 // Output state (MRT)
@@ -54,8 +56,6 @@ vec4 keptBaseColor(vec4 base) {
     return diffuseActive > 0.5 ? vec4(base.rgb, max(base.a, 1.0 / 255.0)) : vec4(0.0);
 }
 
-// === ORIGINAL BOIDS HELPER FUNCTIONS (PRESERVED EXACTLY) ===
-
 uint hash_uint(uint seed) {
     uint state = seed * 747796405u + 2891336453u;
     uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
@@ -64,14 +64,6 @@ uint hash_uint(uint seed) {
 
 float hash(uint seed) {
     return float(hash_uint(seed)) / 4294967295.0;
-}
-
-vec2 hash2(uint seed) {
-    return vec2(hash(seed), hash(seed + 1u));
-}
-
-uint latticeHash(ivec2 cell) {
-    return hash_uint((uint(cell.x) * 1597334677u) ^ (uint(cell.y) * 3812015801u));
 }
 
 float hashBits(uint bits) {
@@ -90,11 +82,40 @@ float noise2D(vec2 p) {
     ) * 2.0 - 1.0;
 }
 
-vec2 wrapPosition(vec2 position, vec2 bounds) {
-    return mod(position + bounds, bounds);
+// Match the emitter's X-fast lattice. Adjacent slots on ordered layouts
+// stay useful even when there are few candidates inside the search radius.
+ivec3 latticeShape(int side) {
+    if (side == 64) { return ivec3(16, 16, 16); }
+    if (side == 128) { return ivec3(32, 32, 16); }
+    if (side == 256) { return ivec3(64, 32, 32); }
+    if (side == 512) { return ivec3(64, 64, 64); }
+    if (side == 1024) { return ivec3(128, 128, 64); }
+    return ivec3(256, 128, 128);
 }
 
-vec2 limitVec(vec2 v, float maxLen) {
+// Sample the original lattice neighbors, nearby slots on a curve and
+// reciprocal pairs from the whole pool. Rotate only part of the latter
+// so moving agents meet new neighbors without losing the entire group.
+int volumeNeighbor(int k, int id, ivec3 cell, ivec3 dims, int total, int sweep) {
+    if (k < 26) {
+        int n = k + (k >= 13 ? 1 : 0);
+        ivec3 offset = ivec3(n % 3, (n / 3) % 3, n / 9) - ivec3(1);
+        ivec3 nextCell = (cell + offset + dims) & (dims - ivec3(1));
+        return nextCell.x + dims.x * (nextCell.y + dims.y * nextCell.z);
+    }
+    int delta = 2 + (k - 26) / 2;
+    if (k >= 36) {
+        int pairId = (k - 36) / 2;
+        if (pairId >= 9) { pairId = 9 + (pairId - 9 + sweep) % 125; }
+        // An odd stride permutes the power-of-two half range.
+        uint offset = uint(pairId) * 2654435761u + 1013904223u;
+        delta = int(offset & uint(total / 2 - 1));
+    }
+    if (k % 2 == 0) { delta = -delta; }
+    return (id + delta + total) % total;
+}
+
+vec3 limitVec(vec3 v, float maxLen) {
     float len = length(v);
     if (len > maxLen && len > 0.0) {
         return v * (maxLen / len);
@@ -102,243 +123,166 @@ vec2 limitVec(vec2 v, float maxLen) {
     return v;
 }
 
-vec2 setMag(vec2 v, float mag) {
-    float len = length(v);
-    if (len > 0.0) {
-        return v * (mag / len);
-    }
-    return v;
+vec3 steerTowards(vec3 direction, vec3 velocity) {
+    float len = length(direction);
+    if (len == 0.0) { return vec3(0.0); }
+    return limitVec(direction * (maxSpeed / len) - velocity, maxForce);
 }
 
-// Spatial grid parameters - 16x16 grid cells
-const int GRID_SIZE = 16;
-
-ivec2 getGridCell(vec2 pos, vec2 res) {
-    vec2 cellSize = res / float(GRID_SIZE);
-    return ivec2(clamp(pos / cellSize, vec2(0.0), vec2(float(GRID_SIZE - 1))));
+// Each component varies only along the other two axes. This gives a
+// divergence-free current that closes at the volume faces and loop seam.
+vec3 currentAt(vec3 p) {
+    vec3 q = (p + vec3(1.0, -1.0, 1.0) * fract(time)) * 6.28318530718;
+    return (sin(q.yzx) + cos(q.zxy)) * 0.5;
 }
-
-// === END ORIGINAL HELPER FUNCTIONS ===
 
 void main() {
     ivec2 coord = ivec2(gl_FragCoord.xy);
     ivec2 stateSize = textureSize(xyzTex, 0);
-    
-    // Read input state from pipeline
     vec4 xyz = texelFetch(xyzTex, coord, 0);
     vec4 vel = texelFetch(velTex, coord, 0);
     vec4 rgba = texelFetch(rgbaTex, coord, 0);
     vec4 base = baseColor(coord, rgba, xyz.w);
-    
-    // Extract components
-    // xyz stores normalized coords [0,1], convert to pixel coords for algorithm
-    float px = xyz.x;  // normalized x
-    float py = xyz.y;  // normalized y
-    float alive = xyz.w;
-    
-    // vel stores: [vx, vy, age, seed] - velocity in pixel space
-    float vx = vel.x;
-    float vy = vel.y;
-    float age = vel.z;
-    float seed = vel.w;
-    
-    uint boidId = uint(coord.x + coord.y * stateSize.x);
-    
-    // Convert normalized to pixel coords for the algorithm
-    vec2 pos = vec2(px, py) * resolution;
-    vec2 velocity = vec2(vx, vy);
-    
-    // If not alive, pass through unchanged
-    if (alive < 0.5) {
+    if (xyz.w < 0.5) {
         outXYZ = xyz;
         outVel = vel;
         outRGBA = rgba;
         outBaseColor = keptBaseColor(base);
         return;
     }
-    
-    // Initialize velocity on first use (if zero from pointsEmit)
-    if (length(velocity) == 0.0 && seed == 0.0) {
-        seed = hash(boidId + 99999u);
-        float angle = hash(boidId + 12345u) * 6.28318530718;
-        float speed = hash(boidId + 23456u) * maxSpeed * 0.5 + maxSpeed * 0.25;
-        velocity = vec2(cos(angle), sin(angle)) * speed;
-    }
-    
-    // Attrition is now handled by pointsEmit
 
-    // === ORIGINAL BOIDS ALGORITHM (PRESERVED EXACTLY) ===
-    
-    vec2 separationForce = vec2(0.0);
-    vec2 alignmentSum = vec2(0.0);
-    vec2 cohesionSum = vec2(0.0);
+    // Steering controls are in pixels per fixed step. The shared state
+    // stores normalized displacement per second, including depth.
+    bool volume = particleDepth > 0.0;
+    vec3 units = vec3(resolution, min(resolution.x, resolution.y));
+    vec3 bounds = vec3(resolution, (volume ? particleDepth : 1.0) * units.z);
+    vec3 pos = xyz.xyz * units;
+    vec3 velocity = vel.xyz * units / 60.0;
+    if (!volume) {
+        pos.z = 0.0;
+        velocity.z = 0.0;
+    }
+
+    int id = coord.x + coord.y * stateSize.x;
+    int total = stateSize.x * stateSize.y;
+    vec3 current = vec3(0.0);
+    if (volume) {
+        current = currentAt(pos / bounds);
+        // Start resting births along a smooth current. Never replace an
+        // incoming velocity from another behavior on the birth step.
+        if (xyz.w > 1.5 && dot(velocity, velocity) == 0.0) {
+            float azimuth = hash(uint(id) + 12345u) * 6.28318530718;
+            vec3 jitter = vec3(cos(azimuth), sin(azimuth), vel.w * 2.0);
+            vec3 heading = current + 0.25 * jitter;
+            float speed = maxSpeed * (0.5 + vel.w * 0.5);
+            velocity = heading * (speed / max(length(heading), 0.0001));
+        }
+    }
+
+    vec3 separationSum = vec3(0.0);
+    vec3 alignmentSum = vec3(0.0);
+    vec3 cohesionSum = vec3(0.0);
     int separationCount = 0;
-    int alignmentCount = 0;
-    int cohesionCount = 0;
-    
-    ivec2 myCell = getGridCell(pos, resolution);
+    int neighborCount = 0;
     float perceptionSq = perceptionRadius * perceptionRadius;
     float separationSq = separationRadius * separationRadius;
-    
-    int totalBoids = stateSize.x * stateSize.y;
-    
-    // Sample neighbors - iterate through nearby agents
-    uint bucket = uint(fract(time) * 10.0);
+
+    ivec3 dims = latticeShape(stateSize.x);
+    ivec3 cell = ivec3(id % dims.x, (id / dims.x) % dims.y, id / (dims.x * dims.y));
+    ivec2 myCell = ivec2(clamp(pos.xy / (resolution / 16.0), vec2(0.0), vec2(15.0)));
+    int bucket = int(fract(time) * 10.0);
+    int sweep = int(fract(time) * 125.0);
     for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
             ivec2 checkCell = myCell + ivec2(dx, dy);
-            
-            if (boundaryMode == 0) {  // Wrap mode
-                checkCell = (checkCell + GRID_SIZE) % GRID_SIZE;
+            if (boundaryMode == 0) {
+                checkCell = (checkCell + ivec2(16)) % ivec2(16);
             } else {
-                checkCell = clamp(checkCell, ivec2(0), ivec2(GRID_SIZE - 1));
+                checkCell = clamp(checkCell, ivec2(0), ivec2(15));
             }
-            
-            uint cellSeed = uint(checkCell.y * GRID_SIZE + checkCell.x);
-            
-            for (int s = 0; s < 8; s++) {  // 8 samples per cell
-                uint sampleSeed = cellSeed * 31u + ((uint(s) + bucket) % 10u);
-                int sampleIdx = int(hash_uint(sampleSeed) % uint(totalBoids));
-                
-                int sx = sampleIdx % stateSize.x;
-                int sy = sampleIdx / stateSize.x;
-                
-                // Skip self
-                if (sx == coord.x && sy == coord.y) continue;
-                
-                vec4 otherXyz = texelFetch(xyzTex, ivec2(sx, sy), 0);
-                vec4 otherVel = texelFetch(velTex, ivec2(sx, sy), 0);
-                
-                // Skip dead agents
-                if (otherXyz.w < 0.5) continue;
-                
-                vec2 otherPos = otherXyz.xy * resolution;
-                vec2 otherVelocity = otherVel.xy;
-                
-                // Calculate distance (with wrapping if needed)
-                vec2 diff = otherPos - pos;
-                if (boundaryMode == 0) {  // Wrap
-                    if (diff.x > resolution.x * 0.5) diff.x -= resolution.x;
-                    if (diff.x < -resolution.x * 0.5) diff.x += resolution.x;
-                    if (diff.y > resolution.y * 0.5) diff.y -= resolution.y;
-                    if (diff.y < -resolution.y * 0.5) diff.y += resolution.y;
+            uint cellSeed = uint(checkCell.y * 16 + checkCell.x);
+            for (int s = 0; s < 8; s++) {
+                int nextId;
+                if (volume) {
+                    int k = ((dy + 1) * 3 + dx + 1) * 8 + s;
+                    nextId = volumeNeighbor(k, id, cell, dims, total, sweep);
+                } else {
+                    uint sampleSeed = cellSeed * 31u + uint((s + bucket) % 10);
+                    nextId = int(hash_uint(sampleSeed) % uint(total));
                 }
-                
+                if (nextId == id) { continue; }
+                ivec2 other = ivec2(nextId % stateSize.x, nextId / stateSize.x);
+                vec4 otherXyz = texelFetch(xyzTex, other, 0);
+                if (otherXyz.w < 0.5) { continue; }
+
+                vec3 diff = otherXyz.xyz * units - pos;
+                if (!volume) { diff.z = 0.0; }
+                if (boundaryMode == 0) {
+                    diff -= floor(diff / bounds + vec3(0.5)) * bounds;
+                }
                 float distSq = dot(diff, diff);
-                
-                // Separation (close neighbors)
-                if (distSq < separationSq && distSq > 0.0) {
-                    vec2 away = -diff;
-                    float dist = sqrt(distSq);
-                    separationForce += away / dist;
+                if (distSq <= 0.0) { continue; }
+                if (distSq < separationSq) {
+                    separationSum -= diff / sqrt(distSq);
                     separationCount++;
                 }
-                
-                // Alignment and Cohesion (perception radius)
-                if (distSq < perceptionSq && distSq > 0.0) {
+                if (distSq < perceptionSq) {
+                    vec3 otherVelocity = texelFetch(velTex, other, 0).xyz * units / 60.0;
+                    if (!volume) { otherVelocity.z = 0.0; }
                     alignmentSum += otherVelocity;
-                    alignmentCount++;
-                    
-                    cohesionSum += otherPos;
-                    cohesionCount++;
+                    // Shortest displacements point across the seam correctly.
+                    cohesionSum += diff;
+                    neighborCount++;
                 }
             }
         }
     }
-    
-    // Calculate steering forces
-    vec2 steer = vec2(0.0);
-    
-    // Separation
+
+    vec3 steer = vec3(0.0);
     if (separationCount > 0) {
-        separationForce /= float(separationCount);
-        if (length(separationForce) > 0.0) {
-            separationForce = setMag(separationForce, maxSpeed);
-            separationForce -= velocity;
-            separationForce = limitVec(separationForce, maxForce);
-            steer += separationForce * separation;
-        }
+        steer += steerTowards(separationSum / float(separationCount), velocity) * separation;
     }
-    
-    // Alignment
-    if (alignmentCount > 0) {
-        vec2 avgVel = alignmentSum / float(alignmentCount);
-        if (length(avgVel) > 0.0) {
-            avgVel = setMag(avgVel, maxSpeed);
-            vec2 alignSteer = avgVel - velocity;
-            alignSteer = limitVec(alignSteer, maxForce);
-            steer += alignSteer * alignment;
-        }
+    if (neighborCount > 0) {
+        steer += steerTowards(alignmentSum / float(neighborCount), velocity) * alignment;
+        steer += steerTowards(cohesionSum / float(neighborCount), velocity) * cohesion;
     }
-    
-    // Cohesion
-    if (cohesionCount > 0) {
-        vec2 avgPos = cohesionSum / float(cohesionCount);
-        vec2 desired = avgPos - pos;
-        if (length(desired) > 0.0) {
-            desired = setMag(desired, maxSpeed);
-            vec2 cohesionSteer = desired - velocity;
-            cohesionSteer = limitVec(cohesionSteer, maxForce);
-            steer += cohesionSteer * cohesion;
-        }
-    }
-    
-    // Noise/turbulence
     if (noiseWeight > 0.0) {
-        float noiseScale = 0.01;
-        float angle = fract(time) * 6.28318530718;
-        vec2 offset = vec2(cos(angle) - 1.0, sin(angle)) * 0.5;
-        float nx = noise2D(pos * noiseScale + offset);
-        float ny = noise2D(pos * noiseScale + vec2(100.0, 100.0) + offset);
-        vec2 noiseForce = vec2(nx, ny) * maxForce * noiseWeight;
-        steer += noiseForce;
-    }
-    
-    // Boundary handling
-    if (boundaryMode == 1) {  // Soft wall
-        vec2 wallForce = vec2(0.0);
-        float turnStrength = maxForce * 2.0;
-        
-        if (pos.x < wallMargin) {
-            wallForce.x = turnStrength * (1.0 - pos.x / wallMargin);
-        } else if (pos.x > resolution.x - wallMargin) {
-            wallForce.x = -turnStrength * (1.0 - (resolution.x - pos.x) / wallMargin);
+        if (!volume) {
+            float angle = fract(time) * 6.28318530718;
+            vec2 offset = vec2(cos(angle) - 1.0, sin(angle)) * 0.5;
+            float nx = noise2D(pos.xy * 0.01 + offset);
+            float ny = noise2D(pos.xy * 0.01 + vec2(100.0) + offset);
+            current = vec3(nx, ny, 0.0);
         }
-        
-        if (pos.y < wallMargin) {
-            wallForce.y = turnStrength * (1.0 - pos.y / wallMargin);
-        } else if (pos.y > resolution.y - wallMargin) {
-            wallForce.y = -turnStrength * (1.0 - (resolution.y - pos.y) / wallMargin);
-        }
-        
-        steer += wallForce;
+        steer += current * maxForce * noiseWeight;
     }
-    
-    // Apply steering and update velocity
-    velocity += steer;
-    velocity = limitVec(velocity, maxSpeed);
-    
-    // Update position
+
+    // Center Z for the simulations and use positive coordinates for walls.
+    vec3 origin = vec3(0.0, 0.0, bounds.z * 0.5);
+    pos += origin;
+    if (boundaryMode == 1) {
+        vec3 margin = min(vec3(wallMargin), bounds * 0.5);
+        vec3 low = max(vec3(0.0), vec3(1.0) - pos / margin);
+        vec3 high = max(vec3(0.0), vec3(1.0) - (bounds - pos) / margin);
+        steer += (low - high) * (maxForce * 2.0);
+    }
+    velocity = limitVec(velocity + steer, maxSpeed);
     pos += velocity;
-    
-    // Boundary wrap
     if (boundaryMode == 0) {
-        pos = wrapPosition(pos, resolution);
+        pos += bounds;
+        pos -= bounds * floor(pos / bounds);
     } else {
-        pos = clamp(pos, vec2(1.0), resolution - vec2(1.0));
+        vec3 inset = min(vec3(1.0, 1.0, 0.0), bounds * 0.5);
+        pos = clamp(pos, inset, bounds - inset);
     }
-    
-    // Update age
-    age += 0.016;
-    
-    // === END ORIGINAL ALGORITHM ===
-    
-    // Convert back to normalized coords
-    float newPx = pos.x / resolution.x;
-    float newPy = pos.y / resolution.y;
-    
-    outXYZ = vec4(newPx, newPy, xyz.z, alive);
-    outVel = vec4(velocity, age, seed);
-    outRGBA = diffuseActive > 0.5 ? selectedDiffuse(outXYZ.xy) : base;
+    vec3 newPos = (pos - origin) / units;
+    vec3 newVel = velocity * 60.0 / units;
+    if (!volume) {
+        newPos.z = 0.0;
+        newVel.z = 0.0;
+    }
+    outXYZ = vec4(newPos, xyz.w);
+    outVel = vec4(newVel, vel.w);
+    outRGBA = diffuseActive > 0.5 ? selectedDiffuse(newPos.xy) : base;
     outBaseColor = keptBaseColor(base);
 }

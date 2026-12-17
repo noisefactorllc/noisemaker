@@ -1,10 +1,11 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
 
 // Deposit Vertex Shader - Scatter agents to trail texture
 
 uniform sampler2D xyzTex;
-uniform sampler2D rgbaTex;
+uniform float particleDepth;
 uniform vec2 resolution;
 uniform float deposit;
 
@@ -28,9 +29,8 @@ void main() {
     int x = gl_VertexID % stateSize;
     int y = gl_VertexID / stateSize;
     
-    // Read agent position and color
+    // Read agent position
     vec4 pos = texelFetch(xyzTex, ivec2(x, y), 0);
-    vec4 col = texelFetch(rgbaTex, ivec2(x, y), 0);
     
     // Check if agent is alive (pos.w >= 0.5 means alive)
     if (pos.w < 0.5) {
@@ -46,6 +46,11 @@ void main() {
     gl_Position = vec4(clipPos, 0.0, 1.0);
     gl_PointSize = 1.0;
     
-    // Apply deposit amount
-    vColor = vec4(col.rgb * deposit, col.a * deposit);
+    // Pheromone mass and its first circular moment in depth.
+    vec2 moment = vec2(0.0);
+    if (particleDepth > 0.0) {
+        float phase = (pos.z / particleDepth) * 6.28318530718;
+        moment = vec2(cos(phase), sin(phase));
+    }
+    vColor = vec4(deposit, moment * deposit, deposit);
 }

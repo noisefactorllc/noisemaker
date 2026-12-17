@@ -3,10 +3,9 @@ precision highp float;
 
 uniform float depositAmount;
 
+in vec2 vMoment;
 out vec4 fragColor;
 
 void main() {
-    // Each particle deposits a constant value
-    // The kernel convolution will spread this according to K(r)
-    fragColor = vec4(depositAmount, 0.0, 0.0, 1.0);
+    fragColor = vec4(depositAmount, vMoment * depositAmount, 1.0);
 }

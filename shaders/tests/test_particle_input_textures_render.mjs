@@ -341,6 +341,152 @@ try {
         assert.notDeepEqual(lifeTiming.explicit.rgba20, lifeTiming.explicit.rgba0,
             `${backend}: life re-samples explicit diffuseTex every frame as particles move`)
 
+        // Read float state directly. Display readback clips negative depths,
+        // negative velocity and the birth marker.
+        const motion = await page.evaluate(async baseUrl => {
+            const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
+            const r = window.renderer
+            const results = []
+            for (const behavior of ['flow', 'flock', 'life', 'physical', 'physarum', 'hydraulic', 'lenia', 'dla']) {
+                const params = behavior === 'physical' ? 'gravity: 0, wander: 1' : ''
+                const dsl = `search synth, render, points
+noise(seed: 5, speed: 0).pointsEmit(stateSize: x64, layout: random, depth: 0.8, seed: 34, resetState: true)
+ .${behavior}(${params}).pointsRender(viewMode: perspective).write(o0)
+render(o0)`
+                await r.compile(dsl)
+                r.stop()
+                const p = r.pipeline
+                const owner = p.graph.passes.find(pass => pass.effectFunc === 'pointsEmit' && pass.outputs.outXYZ)
+                const read = async key => {
+                    const id = p.surfaces.get(owner.outputs[key].slice(7)).read
+                    return (await readRawRgbaTexture(p.backend, id)).data
+                }
+                await r.render(0)
+                const born = await read('outXYZ')
+                const initial = await read('outVel')
+                const step = 'step_' + owner.stepIndex
+                r.applyStepParameterValues({ [step]: { resetState: false } })
+                for (let i = 1; i <= 6; i++) await r.render(i / 600)
+                const moved = await read('outXYZ')
+                const velocity = await read('outVel')
+                let valid = 0, near = 0, far = 0, moving = 0, bad = 0
+                for (let i = 0; i < moved.length; i += 4) {
+                    if (born[i + 3] !== 2 || moved[i + 3] !== 1 || initial[i + 3] !== velocity[i + 3]) continue
+                    valid++
+                    if (moved[i + 2] > 0.15) near++
+                    if (moved[i + 2] < -0.15) far++
+                    if (Math.abs(moved[i + 2] - born[i + 2]) > 1e-6 && Math.abs(velocity[i + 2]) > 1e-6) moving++
+                    if (!Number.isFinite(velocity[i] + velocity[i + 1] + velocity[i + 2] +
+                        moved[i] + moved[i + 1] + moved[i + 2]) || Math.abs(moved[i + 2]) > 0.40001) bad++
+                }
+                r.applyStepParameterValues({ [step]: { depth: 0, resetState: true } })
+                await r.render(7 / 600)
+                const flat = await read('outXYZ')
+                const flatV = await read('outVel')
+                let leaks = 0
+                for (let i = 2; i < flat.length; i += 4) {
+                    if (flat[i] !== 0 || flatV[i] !== 0) leaks++
+                }
+                results.push({ behavior, valid, near, far, moving, bad, leaks })
+            }
+            return results
+        }, baseUrl)
+        for (const row of motion) {
+            const context = backend + ' ' + JSON.stringify(row)
+            assert.ok(row.valid > 1000 && row.near > 100 && row.far > 100, 'insufficient surviving volume ' + context)
+            assert.ok(row.moving > 100, 'no sustained Z motion ' + context)
+            assert.equal(row.bad, 0, 'non-finite or out-of-domain state ' + context)
+            assert.equal(row.leaks, 0, 'planar reset leaked depth or a private attribute ' + context)
+        }
+
+        // A seek with several due ticks and single-tick playback must leave
+        // identical particle state, including the next frame with trails on.
+        const mismatch = await page.evaluate(async ({ baseUrl, backend }) => {
+            const { CanvasRenderer } = await import(baseUrl + '/shaders/src/renderer/canvas.js')
+            const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
+            const capture = async (behavior, renderer, everyTick) => {
+                const canvas = document.createElement('canvas')
+                canvas.width = 128
+                canvas.height = 96
+                const r = new CanvasRenderer({ canvas, width: canvas.width, height: canvas.height,
+                    basePath: baseUrl + '/shaders', preferWebGPU: backend === 'webgpu' })
+                try {
+                    await r.loadManifest()
+                    await r.loadEffects(['synth/noise', 'render/pointsEmit', 'render/' + renderer, 'points/' + behavior])
+                    const args = renderer === 'pointsRender' ? '' : ', blendMode: alpha, aperture: 8'
+                    await r.compile(`search synth, points, render
+noise(seed: 7, speed: 1).pointsEmit(stateSize: x64, depth: 0.8, layout: ring).${behavior}()
+  .${renderer}(viewMode: perspective, intensity: 0${args}).write(o0)
+render(o0)`)
+                    r.stop()
+                    const p = r.pipeline
+                    const owner = p.graph.passes.find(q => q.effectFunc === 'pointsEmit' && q.outputs.outXYZ)
+                    const step = p.graph.passes.find(q => q.effectFunc === renderer).stepIndex
+                    const frames = []
+                    await r.render(0)
+                    for (let i = 1; i <= 12; i++) {
+                        if (i === 7) r.applyStepParameterValues({ ['step_' + step]: { intensity: 65 } })
+                        if (everyTick || i % 6 === 0) await r.render(i / 600)
+                        if (i % 6) continue
+                        for (const key of ['outXYZ', 'outVel', 'outRGBA']) {
+                            const target = p.surfaces.get(owner.outputs[key].slice(7)).read
+                            frames.push((await readRawRgbaTexture(p.backend, target)).data.slice())
+                        }
+                        frames.push((await p.backend.readPixels(p.surfaces.get('o0').read)).data.slice())
+                    }
+                    return frames
+                } finally {
+                    await r.dispose()
+                }
+            }
+            const issues = []
+            for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
+                for (const behavior of ['heightGrid', 'flow']) {
+                    const ref = await capture(behavior, renderer, true)
+                    const fast = await capture(behavior, renderer, false)
+                    for (let i = 0; i < ref.length; i++) {
+                        if (ref[i].some((v, j) => v !== fast[i][j])) issues.push({ renderer, behavior, buffer: i })
+                    }
+                }
+            }
+            return issues
+        }, { baseUrl, backend })
+        assert.deepEqual(mismatch, [], backend + ': catch-up state and pixels agree with single steps')
+
+        // If a previous solver already integrated, a force-free Physical
+        // step must leave its position alone, including after a wrap.
+        const differences = await page.evaluate(async baseUrl => {
+            const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
+            const r = window.renderer
+            const deltas = []
+            for (const writer of ['flow(stride: 81)', 'flock()', 'heightGrid(gridScale: 80)', 'attractor()']) {
+                const source = 'noise(seed: 3).pointsEmit(stateSize: x64, depth: 0.25, seed: 41, resetState: true).'
+                const neutral = '.physical(energy: 0, gravity: 0, wander: 0, wind: 0, drag: 0)'
+                await r.compile([
+                    'search synth, render, points',
+                    source + writer + '.pointsRender().write(o1)',
+                    source + writer + neutral + '.pointsRender().write(o0)',
+                    'render(o0)'
+                ].join('\n'))
+                r.stop()
+                await r.render(0)
+                const p = r.pipeline
+                const emitters = p.graph.passes.filter(pass => pass.effectFunc === 'pointsEmit' && pass.outputs.outXYZ)
+                const states = []
+                for (const emitter of emitters) {
+                    const id = p.surfaces.get(emitter.outputs.outXYZ.slice(7)).read
+                    states.push((await readRawRgbaTexture(p.backend, id)).data)
+                }
+                let maxDelta = 0
+                for (let i = 0; i < states[0].length; i++) {
+                    maxDelta = Math.max(maxDelta, Math.abs(states[1][i] - states[0][i]))
+                }
+                deltas.push(maxDelta)
+            }
+            return deltas
+        }, baseUrl)
+        assert.deepEqual(differences, [0, 0, 0, 0], backend + ': neutral force modifier must not advance the simulation again')
+
         assert.deepEqual(errors, [], `${backend}: clean browser console after emitter-surface checks`)
         console.log(`PASS ${backend}: emitter-only particle surfaces, inline subchains, toggle, and multi-emitter isolation`)
         await page.close()

@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
 
 // Passthrough shader - copy input to output for 2D chain continuity
 

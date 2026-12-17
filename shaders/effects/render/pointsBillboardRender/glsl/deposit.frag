@@ -10,9 +10,21 @@ uniform float depositOpacity;
 
 in vec4 vColor;
 in vec2 vSpriteUV;
-in float vBlurRadius;
+flat in vec4 vOptics;
 
 out vec4 fragColor;
+
+float circleCoverage(vec2 p, float diameter) {
+    vec2 delta = p * diameter;
+    float radius = 0.45 * diameter;
+    float area = radius * radius;
+    // A smoothstep edge with half-width h adds pi*h*h/5 to disc area.
+    float disc = (1.0 - smoothstep(-0.6, 0.6, length(delta) - radius)) * area / (area + 0.072);
+    if (diameter >= 1.4) return disc;
+    // The tent sums to one across adjacent pixel centers at any subpixel phase.
+    vec2 tent = max(vec2(0.0), 1.0 - abs(delta));
+    return mix(3.141592654 * area * tent.x * tent.y, disc, smoothstep(0.7, 1.4, diameter));
+}
 
 vec4 shadeSprite(vec2 uv) {
     float opacity = depositOpacity / 100.0;
@@ -28,8 +40,7 @@ vec4 shadeSprite(vec2 uv) {
         float alpha;
 
         if (shapeMode == 1) {
-            // Circle
-            sdf = length(p) - 0.45;
+            return vColor * (circleCoverage(p, vOptics.x) * opacity);
         } else if (shapeMode == 2) {
             // Ring
             sdf = abs(length(p) - 0.35) - 0.08;
@@ -62,8 +73,18 @@ vec4 shadeSprite(vec2 uv) {
             float h = clamp(dot(s, ba) / dot(ba, ba), 0.0, r);
             sdf = length(s - ba * h) * sign(s.y * ba.x - s.x * ba.y);
         } else {
-            // Soft (7) — gaussian falloff
-            alpha = exp(-dot(p, p) * 8.0);
+            // A radial taper reaches zero before the quad's square boundary.
+            alpha = exp(-dot(p, p) * 8.0) * (1.0 - smoothstep(0.32, 0.5, length(p)));
+        if (vOptics.x < 5.0) {
+            // This compact pixel footprint integrates to pi*q/5, the
+            // area of the tapered Gaussian at this projected diameter.
+            float q = 0.458621 * vOptics.x * vOptics.x;
+            float radius2 = q + 2.16;
+            vec2 delta = p * vOptics.x;
+            float a = max(0.0, 1.0 - dot(delta, delta) / radius2);
+            float filtered = (q / radius2) * (a * a) * (a * a);
+            alpha = mix(filtered, alpha, smoothstep(2.5, 5.0, vOptics.x));
+        }
             return vec4(vColor.rgb * alpha, alpha * vColor.a) * opacity;
         }
 
@@ -73,43 +94,44 @@ vec4 shadeSprite(vec2 uv) {
 }
 
 vec4 blurSample(vec2 uv) {
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
+    if (shapeMode != 1 && shapeMode != 7 && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))) return vec4(0.0);
     return shadeSprite(uv);
 }
 
 // Each source-grid contribution has continuous, symmetric support. Keeping
 // their locations preserves both color and coverage centers during defocus.
-float blurWeight(vec2 uv, vec2 center, float expansion) {
+float blurWeight(vec2 uv, vec2 center, float expansion, float iris) {
     vec2 p = (uv - center) / expansion;
-    float gaussian = exp(-dot(p, p) / 0.0648) * (1.0 - smoothstep(0.45, 0.5, length(p)));
-    // Integral of the tapered radial kernel is 0.19724318. Its minimum
-    // expansion keeps the normalized peak <= 1 without discarding mass.
-    float normalization = 1.0 / (0.19724318 * expansion * expansion);
-    return gaussian * normalization;
+    float r2 = dot(p, p);
+    float r = sqrt(r2);
+    // Both kernels integrate to one and have nearly equal second moments.
+    // The gently rim-weighted iris keeps distant highlights distinct.
+    float gaussian = exp(-r2 / 0.0648) * (1.0 - smoothstep(0.45, 0.5, r)) * 5.06988369;
+    float lens = (1.0 + 3.0 * r2) * (1.0 - smoothstep(0.24, 0.4, r)) * 2.63952653;
+    return mix(gaussian, lens, iris) / (expansion * expansion);
 }
 
 vec4 shadeParticle() {
 #if VIEW_MODE == 0
     return shadeSprite(vSpriteUV);
 #else
-    if (vBlurRadius <= 0.0) return shadeSprite(vSpriteUV);
-    float expansion = max(1.0 + 2.0 * vBlurRadius, 2.2516403);
+    if (vOptics.z <= 0.0) return shadeSprite(vSpriteUV);
     vec4 blurred = vec4(0.0);
     if (shapeMode == 0) {
         for (int y = 0; y < 5; y++) {
             for (int x = 0; x < 5; x++) {
                 vec4 source = texelFetch(spriteMeanTex, ivec2(x, y), 0);
-                blurred += source * blurWeight(vSpriteUV, vec2(x, y) / 4.0, expansion);
+                blurred += source * blurWeight(vSpriteUV, vec2(x, y) / 4.0, vOptics.y, vOptics.w);
             }
         }
         blurred *= vColor * (depositOpacity / 100.0);
     } else {
         vec4 meanColor = texelFetch(spriteMeanTex, ivec2(0), 0) * vColor * (depositOpacity / 100.0);
         vec2 center = shapeMode == 5 ? vec2(0.5, 0.54) : vec2(0.5);
-        blurred = meanColor * blurWeight(vSpriteUV, center, expansion);
+        blurred = meanColor * blurWeight(vSpriteUV, center, vOptics.y, vOptics.w);
     }
-    if (vBlurRadius >= 0.5) return blurred;
-    return mix(blurSample(vSpriteUV), blurred, smoothstep(0.0, 0.5, vBlurRadius));
+    if (vOptics.z >= 1.0) return blurred;
+    return mix(blurSample(vSpriteUV), blurred, vOptics.z);
 #endif
 }
 

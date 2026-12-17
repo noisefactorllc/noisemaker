@@ -75,6 +75,15 @@ try {
                 failures.push(`${backend} ${name}: expected ${expected}, got ${result.pixel}`)
             }
             const pixels = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
+            if (name.includes('translucent')) {
+                // The transparent PNG is straight RGBA. The destination is
+                // premultiplied, so both must give the same over operation.
+                const center = (32 * 64 + 32) * 4
+                const pixel = pixels.subarray(center, center + 4)
+                if (pixel.some((v, i) => Math.abs(v - [170, 0, 85, 191][i]) > 1)) {
+                    failures.push(`${backend} ${name}: straight canvas overlap was ${pixel}`)
+                }
+            }
             if (backend === 'webgl2') captures.set(name, pixels)
             else if (!pixels.equals(captures.get(name))) failures.push(`${name}: backend pixels differ`)
         }
@@ -82,8 +91,8 @@ try {
             await capture(`${view}-near-first`, { view }, [255, 0, 0, 255])
             await capture(`${view}-near-last`, { view, reverse: true }, [255, 0, 0, 255])
             // Red at 50% over blue at 50%: premultiplied (0.5, 0, 0.25), alpha 0.75.
-            await capture(`${view}-translucent`, { view, opacity: 50 }, [170, 0, 85, 191])
-            await capture(`${view}-translucent-reversed`, { view, opacity: 50, reverse: true }, [170, 0, 85, 191])
+            await capture(`${view}-translucent`, { view, opacity: 50 }, [128, 0, 64, 191])
+            await capture(`${view}-translucent-reversed`, { view, opacity: 50, reverse: true }, [128, 0, 64, 191])
             await capture(`${view}-turned`, { view, rotation: [0, 180, 0] }, [0, 0, 255, 255])
             await capture(`${view}-live-turn`, { view, live: true }, [255, 0, 0, 255])
             // The program camera decides what is near: seen from behind the

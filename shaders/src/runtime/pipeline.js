@@ -2547,7 +2547,47 @@ export class Pipeline {
         }
         for (const name of stepSurfaces) drawSurfaces.delete(name)
 
-        return { graph: this.graph, stepPasses, stateKeys, heldTextures, clearKeys, sceneDrawPasses, stepSurfaces, drawSurfaces }
+        const particleDraw = this.particleCatchUp(passes, stepPasses, stateKeys, reads, writes, definite)
+        return { graph: this.graph, stepPasses, stateKeys, heldTextures, clearKeys, sceneDrawPasses, stepSurfaces, drawSurfaces, particleDraw }
+    }
+
+    /**
+     * Find a terminal particle draw whose intermediate images are private.
+     * At zero persistence its diffuse pass replaces history. Every other
+     * simulation still advances at every tick. A height grid also replaces
+     * all spatial state from its inputs, carrying only the emitter seed.
+     */
+    particleCatchUp(passes, stepPasses, stateKeys, reads, writes, definite) {
+        let end = passes.length - 1
+        while (end >= 0 && !stepPasses.has(end)) end--
+        const tail = passes[end]
+        if (tail?.effectKey !== 'render.pointsRender' && tail?.effectKey !== 'render.pointsBillboardRender') return null
+        let first = end
+        while (first > 0 && passes[first - 1].nodeId === tail.nodeId) first--
+        const privateOutputs = new Set()
+        let decay = null
+        for (let i = first; i <= end; i++) {
+            const pass = passes[i]
+            if (pass.inputs?.trailTex && pass.outputs?.fragColor === pass.inputs.trailTex) decay = pass
+            for (const key of writes[i]) privateOutputs.add(key)
+        }
+        if (!decay) return null
+
+        const stateWriters = []
+        let pureSources = true
+        for (let i = 0; i < first; i++) {
+            if (!stepPasses.has(i)) continue
+            for (const key of reads[i]) if (privateOutputs.has(key)) return null
+            for (const key of writes[i]) if (privateOutputs.has(key)) return null
+            if (writes[i].some(key => stateKeys.has(key))) stateWriters.push(passes[i])
+            else if (!definite[i] || (passes[i].effectNamespace !== 'synth' &&
+                passes[i].effectKey !== 'render.pointsEmit' && passes[i].program !== 'blit')) pureSources = false
+        }
+        const [emit, grid] = stateWriters
+        const replacesState = pureSources && stateWriters.length === 2 &&
+            emit.effectKey === 'render.pointsEmit' && grid.effectKey === 'points.heightGrid' &&
+            emit.outputs.outXYZ === grid.outputs.outXYZ && emit.outputs.outVel === grid.outputs.outVel
+        return { first, decay, gridEmitter: replacesState ? emit : null, pinnedDecay: { ...decay, uniforms: {} } }
     }
 
     /**
@@ -3490,6 +3530,12 @@ export class Pipeline {
         for (const otherPass of this.graph.passes) {
             if (otherPass === sourcePass || !otherPass.uniforms) continue
             if (!Object.hasOwn(otherPass.uniforms, scopedName)) continue
+            if (uniformName === 'particleDepth') {
+                // A later emitter may carry earlier scoped keys in its input
+                // uniforms. Only update passes bound to this emitter.
+                if (otherPass.scopedParams?.particleDepth !== scopedName) continue
+                otherPass.uniforms.particleDepth = value
+            }
             otherPass.uniforms[scopedName] = value
             if (((uniformName === 'volumeSize' && otherPass.inheritsVolumeSize) ||
                  (uniformName === 'stateSize' && otherPass.inheritsStateSize)) &&
@@ -4360,6 +4406,13 @@ export class Pipeline {
         return { simulation, result, passes, stepSize, firstFrame, time }
     }
 
+    /** Only the initial and final grid samples can affect this frame. */
+    _rebuildsParticleGrid(plan) {
+        const draw = plan.simulation.particleDraw
+        const emitter = draw?.gridEmitter?.uniforms
+        return emitter?.attrition === 0 && !emitter.resetState && draw.decay.uniforms.intensity === 0
+    }
+
     /** @private Execute one simulation step's passes. */
     _runSimulationStep(plan, step, index) {
         this._stepSurfaceStart = this.swapPhaseSurfaces(plan.simulation.stepSurfaces, this._stepSurfaceStart)
@@ -4368,9 +4421,29 @@ export class Pipeline {
         g.time = stepTime
         g.deltaTime = plan.stepSize
         g.frame = plan.firstFrame + index
-        for (let i = 0; i < plan.passes.length; i++) {
+        let end = plan.passes.length
+        const draw = plan.simulation.particleDraw
+        // WebGPU can yield between ticks. Once we skip a trail image, hold
+        // zero persistence through this draw even if a slider moves meanwhile.
+        if (index === 0) {
+            plan.drawOnce = draw && plan.result.steps.length > 1 && draw.decay.uniforms.intensity === 0
+            plan.rebuildGrid = plan.drawOnce && this._rebuildsParticleGrid(plan)
+        }
+        if (plan.drawOnce && index < plan.result.steps.length - 1) {
+            // Keep the first tick to initialize resized or newly born slots.
+            // Live, automated and nonzero attrition require every emitter tick.
+            if (index > 0 && plan.rebuildGrid) return
+            end = draw.first
+        }
+        for (let i = 0; i < end; i++) {
             if (!plan.simulation.stepPasses.has(i)) continue
-            this._passCount += this.executeGraphPass(plan.passes[i], stepTime, this._writtenSurfaces)
+            let pass = plan.passes[i]
+            if (plan.drawOnce && pass === draw.decay && pass.uniforms.intensity !== 0) {
+                Object.assign(draw.pinnedDecay.uniforms, pass.uniforms)
+                draw.pinnedDecay.uniforms.intensity = 0
+                pass = draw.pinnedDecay
+            }
+            this._passCount += this.executeGraphPass(pass, stepTime, this._writtenSurfaces)
         }
     }
 
@@ -4463,10 +4536,18 @@ export class Pipeline {
         try {
             // For deeper catch-up bursts, start on an idle queue so total
             // in-flight work stays strictly bounded at maxInFlight steps.
-            if (steps.length > maxInFlight) {
+            // Count submitted buffers. A history-free replacement grid
+            // submits only its initial and final samples, like two ticks.
+            if (steps.length > maxInFlight && !this._rebuildsParticleGrid(plan)) {
                 await this.backend.waitForSubmittedWork()
             }
             for (let index = 0; index < steps.length; index++) {
+                // Advance the clock and buffer bindings for a dead grid tick
+                // without queuing an empty command buffer and a GPU fence.
+                if (plan.rebuildGrid && index > 0 && index < steps.length - 1) {
+                    this._runSimulationStep(plan, steps[index], index)
+                    continue
+                }
                 if (inFlight.length >= maxInFlight) {
                     await inFlight.shift()
                 }

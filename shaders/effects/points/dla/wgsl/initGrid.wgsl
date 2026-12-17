@@ -2,6 +2,7 @@
 
 struct Uniforms {
     resolution: vec2<f32>,
+    particleDepth: f32,
     decay: f32,
     anchorDensity: f32,
     resetState: i32,
@@ -83,7 +84,14 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     let rng = f32(hash21(vec2<u32>(in.position.xy * 2.0))) / 16777216.0;
     
     // Radial falloff from center - larger area for seeding
-    let radial = smoothstep(0.25, 0.0, length(uv - 0.5));
+    var radial = 1.0 - smoothstep(0.0, 0.25, length(uv - 0.5));
+    if (u.particleDepth > 0.0 && min(u.resolution.x, u.resolution.y) >= 4.0) {
+        let address = in.position.xy / floor(u.resolution * 0.25);
+        let tile = floor(address);
+        let z = (tile.y * 4.0 + tile.x + 0.5) / 16.0;
+        let p = vec3f(fract(address), z) - vec3f(0.5);
+        radial = select(0.0, 1.0 - smoothstep(0.0, 0.25, length(p)), all(tile < vec2f(4.0)));
+    }
     
     // Seed density controls threshold (higher = more seeds)
     // anchorDensity=1.0 → threshold=0.9 → 10% of radial pixels

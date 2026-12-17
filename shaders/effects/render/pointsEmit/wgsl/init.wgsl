@@ -1,4 +1,5 @@
 struct Uniforms {
+    particleDepth: f32,
     time: f32,
     resolution: vec2<f32>,
     seed: i32,
@@ -38,6 +39,55 @@ fn hash2(seed: u32) -> vec2<f32> {
     return vec2<f32>(hash(seed), hash(seed + 1u));
 }
 
+fn volumePosition(slot: u32, cycle: u32) -> vec3f {
+    // Decorrelate neighboring slots and stagger rebirths without moving survivors.
+    let key = hash_uint(slot ^ hash_uint(u32(u.seed) + 73u) ^ cycle);
+    let a = hash(key);
+    let b = hash(key + 1u);
+    let c = hash(key + 2u);
+    let t = (f32(slot) + a) / f32(u.stateSize * u.stateSize);
+    let tau = 6.28318530718;
+
+    if (u.layoutMode <= 1) {
+        // Split the slot bits across the axes. Every cell has exactly one occupant.
+        let bits = u32(log2(f32(u.stateSize))) * 2u;
+        let nx = 1u << ((bits + 2u) / 3u);
+        let ny = 1u << ((bits + 1u) / 3u);
+        let nz = 1u << (bits / 3u);
+        let cell = vec3f(f32(slot % nx), f32((slot / nx) % ny), f32(slot / (nx * ny)));
+        // Stratification keeps adjacent candidates within sensing range.
+        let offset = select(vec3f(a, b, c), vec3f(0.5), u.layoutMode == 1);
+        return (cell + offset) / vec3f(f32(nx), f32(ny), f32(nz)) - vec3f(0.5);
+    }
+    if (u.layoutMode == 2 || u.layoutMode == 4) {
+        // Uniform solid-angle samples and equal mass per unit volume.
+        let h = a * 2.0 - 1.0;
+        let r = sqrt(max(0.0, 1.0 - h * h));
+        let ball = vec3f(r * cos(tau * b), r * sin(tau * b), h) * pow(c, 1.0 / 3.0);
+        if (u.layoutMode == 2) { return ball * 0.09; }
+        let groupKey = hash_uint(u32(u.seed) * 12345u + u32(t * 5.0) * 31u);
+        let center = vec3f(hash(groupKey), hash(groupKey + 17u), hash(groupKey + 37u)) - vec3f(0.5);
+        return center * 0.68 + ball * 0.14;
+    }
+    if (u.layoutMode == 3) {
+        // A toroidal rim. Jitter neighboring slots to avoid angular banding at low density.
+        let angle = tau * t + (hash(key + 3u) - 0.5) * 0.03;
+        let tube = 0.058 * sqrt(c);
+        let major = 0.356 + tube * cos(tau * b);
+        return vec3f(major * cos(angle), major * sin(angle), tube * sin(tau * b));
+    }
+    if (u.layoutMode == 5) {
+        // A tapered helix with a fine helical strand inside the larger coil.
+        let phase = tau * (3.0 * t + hash(u32(u.seed)));
+        let radius = 0.105 + 0.29 * t;
+        let twist = phase * 5.0 + (b - 0.5) * 3.0;
+        let width = 0.028 * sqrt(c);
+        return vec3f(vec2f(cos(phase), sin(phase)) * (radius + width * cos(twist)),
+            (t - 0.5) * 0.86 + width * sin(twist));
+    }
+    return vec3f(a, b, c) - vec3f(0.5);
+}
+
 @fragment
 fn main(@builtin(position) coord: vec4<f32>) -> Outputs {
     let stateCoord = vec2<i32>(coord.xy);
@@ -70,13 +120,17 @@ fn main(@builtin(position) coord: vec4<f32>) -> Outputs {
         }
     }
     
-    // Compute spawn values unconditionally (no branching in texture access)
-    // Use integer-based hash for cross-platform determinism
+    if (!needsRespawn) {
+        return Outputs(vec4f(pPos.xyz, 1.0), pVel, pCol);
+    }
+
+    let cycle = select(u32(fract(u.time) * 16777216.0), 0u, u.resetState != 0u || u.particleDepth <= 0.0);
     let rnd = hash2(agentSeed);
-    
-    // Compute position based on layout mode
-    var newPos = vec3<f32>(0.0);
-    if (u.layoutMode == 0) { // Random
+    var newPos = vec3f(0.0);
+    if (u.particleDepth > 0.0) {
+        let p = volumePosition(agentSeed - u32(u.seed), cycle);
+        newPos = vec3f(p.xy + vec2f(0.5), p.z * u.particleDepth);
+    } else if (u.layoutMode == 0) { // Random
         newPos = vec3<f32>(rnd, 0.0);
     } else if (u.layoutMode == 1) { // Grid
         newPos = vec3<f32>(uv, 0.0);
@@ -117,26 +171,14 @@ fn main(@builtin(position) coord: vec4<f32>) -> Outputs {
         sampledCol = textureLoad(diffuseTex, dCoord, 0);
     } else {
         let texDims = textureDimensions(inputTex);
-        let texCoord = vec2<i32>(newPos.xy * vec2<f32>(texDims));
+        let texCoord = clamp(vec2i(newPos.xy * vec2f(texDims)), vec2i(0), vec2i(texDims) - vec2i(1));
         sampledCol = textureLoad(inputTex, texCoord, 0);
     }
     // Use sampled color when diffuseTex is active or chained input has content (alpha > 0), otherwise white
     let newCol = select(vec4<f32>(1.0), sampledCol, u.diffuseActive > 0.5 || sampledCol.a > 0.0);
     
-    // Select between spawned values and previous state
-    if (needsRespawn) {
-        // Store per-agent randoms in vel for downstream effects:
-        // vel.z = rotRand [0,1] for rotation variation (flow behavior)
-        // vel.w = strideRand [-0.5,0.5] for stride variation
-        let rotRand = hash(agentSeed + 100u);
-        let strideRand = hash(agentSeed + 101u) - 0.5;
-        // w = 2.0 signals alive and freshly spawned this frame; cleared to 1.0 next frame
-        return Outputs(
-            vec4<f32>(newPos, 2.0),
-            vec4<f32>(0.0, 0.0, rotRand, strideRand),
-            newCol
-        );
-    } else {
-        return Outputs(vec4<f32>(pPos.xyz, 1.0), pVel, pCol);
-    }
+    // xyz.w is the emitter's birth marker for the whole step. The velocity
+    // starts at rest, with a signed variation seed in w for this lifetime.
+    let variation = hash((agentSeed + 101u) ^ cycle) - 0.5;
+    return Outputs(vec4f(newPos, 2.0), vec4f(0.0, 0.0, 0.0, variation), newCol);
 }

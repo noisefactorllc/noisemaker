@@ -1,4 +1,5 @@
 struct Uniforms {
+    particleDepth: f32,
     gridScale: f32,
     heightScale: f32,
     heightOffset: f32,
@@ -41,10 +42,10 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let diffuse = floor(textureSampleLevel(diffuseTex, diffuseSampler, imageUV, 0.0) * 255.0 + 0.5) / 255.0;
     // The image's top row lies at -Z, so a view from above along -Y with
     // screen right on +X shows the image as authored, not mirrored.
+    let point = vec3f((uv.x - 0.5) * u.gridScale, elevation * u.heightScale + u.heightOffset, (0.5 - uv.y) * gridDepth);
+    let frame = select(point, point * vec3f(1.0, 1.0, u.particleDepth) / 80.0 + vec3f(0.5, 0.5, 0.0), u.particleDepth > 0.0);
     return Outputs(
-        vec4f((uv.x - 0.5) * u.gridScale,
-            elevation * u.heightScale + u.heightOffset,
-            (0.5 - uv.y) * gridDepth, 1.0),
+        vec4f(frame, 1.0),
         vec4f(0.0, 0.0, 0.0, textureLoad(velTex, coord, 0).w),
         diffuse
     );

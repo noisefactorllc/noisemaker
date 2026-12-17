@@ -4537,11 +4537,7 @@
     ],
     "looping": [
       "classicNoisedeck/glitch",
-      "classicNoisedeck/shapes3d",
-      "points/buddhabrot",
-      "points/flock",
-      "points/life",
-      "points/physarum"
+      "classicNoisedeck/shapes3d"
     ],
     "tiling": [],
     "inputTextures": [

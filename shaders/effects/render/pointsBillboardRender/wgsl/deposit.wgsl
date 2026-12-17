@@ -1,6 +1,7 @@
 // Billboard Deposit Shader - Scatter agents as billboard quads
 
 struct Uniforms {
+    particleDepth: f32,
     fullResolution: vec2<f32>,
     resolution: vec2<f32>,
     tileOffset: vec2<f32>,
@@ -32,7 +33,8 @@ struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) spriteUV: vec2<f32>,
-    @location(2) blurRadius: f32,
+    // Projected diameter in pixels, kernel expansion, defocus mix and iris mix.
+    @location(2) @interpolate(flat) optics: vec4f,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -98,8 +100,10 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
 
     // Density-based culling
     let cullThreshold = u.density / 100.0;
-    let particleRandom = fract(f32(particleID) * 0.618033988749895);
-    if (particleRandom > cullThreshold) {
+    // Take the high bits before the float conversion. Multiplying large
+    // slot IDs in floating point erases the fractional part.
+    let particleRandom = f32((u32(particleID) * 2654435769u) >> 8u) / 16777216.0;
+    if (particleRandom >= cullThreshold) {
         out.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
         out.color = vec4<f32>(0.0);
         out.spriteUV = vec2<f32>(0.0);
@@ -134,10 +138,12 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     } else {
         var p = pos.xyz;
 
-        // Detect if this is a 2D system or 3D attractor
-        let is2DSystem = VIEW_MODE == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
+        let is2DSystem = u.particleDepth <= 0.0 && VIEW_MODE == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
 
-        if (is2DSystem) {
+        // A volume occupies two world units across. Keep legacy planar framing.
+        if (u.particleDepth > 0.0) {
+            p = (p - vec3f(0.5, 0.5, 0.0)) * 80.0;
+        } else if (is2DSystem) {
             p = vec3<f32>(p.x - 0.5, p.y - 0.5, 0.0);
         }
 
@@ -181,32 +187,47 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
         blurPixels = min(32.0, u.aperture * abs(cameraDepth - u.focalDistance) / max(abs(cameraDepth), 0.0025));
     }
     let baseSize = u.pointSize * sizeMultiplier * projectedScale;
-    // Keep the source square padding only for textured spatial nodes.
-    let blurRadius = blurPixels / max(baseSize, 0.001);
-    // Match the normalized kernel's minimum support without changing the
-    // requested radius used by interpolation and resolution-layer selection.
-    let supportRadius = select(0.0, max(blurRadius, 0.62582015), blurPixels > 0.0);
-    let supportPixels = select(0.0, max(blurPixels, baseSize * 0.62582015), blurPixels > 0.0);
-    let lowWeight = select(0.0, smoothstep(4.0, 8.0, blurPixels * sizeFade) * smoothstep(0.5, 1.0, blurRadius), BLEND_MODE == 0);
+    let diameter = baseSize * sizeFade;
+    let blurRadius = blurPixels / max(diameter, 0.001);
+    // An opaque texture needs a wider normalized kernel than the procedural
+    // shapes to keep peak coverage bounded. Finish the crossfade at that size.
+    let fullBlur = select(0.5, 0.62582015, u.shapeMode == 0);
+    let lowWeight = select(0.0, smoothstep(4.0, 8.0, blurPixels) * smoothstep(fullBlur, 1.0, blurRadius), BLEND_MODE == 0);
     let layerWeight = select(1.0 - lowWeight, lowWeight, BLUR_LAYER == 1);
-    let proceduralPadding = select(0.0, 0.04, u.shapeMode == 5);
-    let blurPadding = select(0.0, select(proceduralPadding, 0.5, u.shapeMode == 0), blurPixels > 0.0);
-    let finalSize = (baseSize * (1.0 + 2.0 * blurPadding) + 2.0 * supportPixels) * sizeFade;
-    if (finalSize <= 0.0 || brightnessFade <= 0.0 || layerWeight <= 0.0) {
+    if (diameter <= 0.0 || brightnessFade <= 0.0 || layerWeight <= 0.0) {
         out.position = vec4f(2.0, 2.0, 0.0, 1.0);
         out.color = vec4f(0.0);
         out.spriteUV = vec2f(0.0);
         return out;
     }
-    out.blurRadius = blurRadius;
+    var expansion = 1.0;
+    var padding = 0.0;
+    if (blurPixels > 0.0) {
+        expansion = 1.0 + 2.0 * max(blurRadius, fullBlur);
+        // Full texture node grid or the triangle's displaced centroid.
+        padding = select(select(0.0, 0.04, u.shapeMode == 5), 0.5, u.shapeMode == 0);
+        if (u.shapeMode == 1 || u.shapeMode == 7) { expansion = max(expansion, 3.0 / max(diameter, 0.001)); }
+    }
+    var support = 0.5 * expansion + padding;
+    if (u.shapeMode == 1) {
+        // The pixel filter extends beyond the nominal quad for small discs.
+        support = max(support, max(1.0, 0.45 * diameter + 0.6) / max(diameter, 0.001));
+    }
+    if (u.shapeMode == 7 && diameter < 5.0) {
+        support = max(support, sqrt(0.458621 * diameter * diameter + 2.16) / max(diameter, 0.001));
+    }
+    // Keep unresolved highlights smooth on both sides of the layer handoff.
+    let iris = 0.94 * smoothstep(0.42, 1.5, blurRadius) * smoothstep(14.0, 30.0, expansion * diameter);
+    out.optics = vec4f(diameter, expansion, smoothstep(0.0, fullBlur, blurRadius), iris);
     
     // Per-particle rotation (seeded deterministic)
     let rotationNoise = hash(bitcast<u32>(f32(particleID) + 1234.5 + f32(u.seed)));
-    let spriteAngle = (u.rotationVar / 100.0) * rotationNoise * 6.283185; // 0 to 2π
+    // The disc is radial. Keep its subpixel filter on the screen axes.
+    let spriteAngle = select((u.rotationVar / 100.0) * rotationNoise * 6.283185, 0.0, u.shapeMode == 1 || u.shapeMode == 7);
 
     // Convert pixel size to the full image's normalized device units
     let pixelToNdc = 2.0 / u.fullResolution;
-    let halfSize = finalSize * 0.5;
+    let halfSize = diameter * support;
     let sizeNdc = halfSize * pixelToNdc;
     
     // Quad vertex offsets (two triangles: 0-1-2, 2-1-3)
@@ -243,8 +264,7 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     }
     out.color = col * brightnessFade * layerWeight;
     
-    // Sprite UV coordinates (0-1 range)
-    out.spriteUV = offset * (0.5 + blurPadding + supportRadius) + 0.5;
+    out.spriteUV = offset * support + 0.5;
 
     return out;
 }
@@ -253,7 +273,19 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
 @group(0) @binding(4) var spriteSampler: sampler;
 @group(0) @binding(5) var spriteMeanTex: texture_2d<f32>;
 
-fn shadeSprite(uv: vec2f, color: vec4f) -> vec4f {
+fn circleCoverage(p: vec2f, diameter: f32) -> f32 {
+    let delta = p * diameter;
+    let radius = 0.45 * diameter;
+    let area = radius * radius;
+    // A smoothstep edge with half-width h adds pi*h*h/5 to disc area.
+    let disc = (1.0 - smoothstep(-0.6, 0.6, length(delta) - radius)) * area / (area + 0.072);
+    if (diameter >= 1.4) { return disc; }
+    // The tent sums to one across adjacent pixel centers at any subpixel phase.
+    let tent = max(vec2f(0.0), vec2f(1.0) - abs(delta));
+    return mix(3.141592654 * area * tent.x * tent.y, disc, smoothstep(0.7, 1.4, diameter));
+}
+
+fn shadeSprite(uv: vec2f, color: vec4f, diameter: f32) -> vec4f {
     let opacity = u.depositOpacity / 100.0;
 
     if (u.shapeMode == 0) {
@@ -268,8 +300,7 @@ fn shadeSprite(uv: vec2f, color: vec4f) -> vec4f {
     var alpha: f32;
 
     if (u.shapeMode == 1) {
-        // Circle
-        sdf = length(p) - 0.45;
+        return color * (circleCoverage(p, diameter) * opacity);
     } else if (u.shapeMode == 2) {
         // Ring
         sdf = abs(length(p) - 0.35) - 0.08;
@@ -302,8 +333,18 @@ fn shadeSprite(uv: vec2f, color: vec4f) -> vec4f {
         let h = clamp(dot(s, ba) / dot(ba, ba), 0.0, r);
         sdf = length(s - ba * h) * sign(s.y * ba.x - s.x * ba.y);
     } else {
-        // Soft (7) — gaussian falloff
-        alpha = exp(-dot(p, p) * 8.0);
+        // A radial taper reaches zero before the quad's square boundary.
+        alpha = exp(-dot(p, p) * 8.0) * (1.0 - smoothstep(0.32, 0.5, length(p)));
+        if (diameter < 5.0) {
+            // This compact pixel footprint integrates to pi*q/5, the
+            // area of the tapered Gaussian at this projected diameter.
+            let q = 0.458621 * diameter * diameter;
+            let radius2 = q + 2.16;
+            let delta = p * diameter;
+            let a = max(0.0, 1.0 - dot(delta, delta) / radius2);
+            let filtered = (q / radius2) * (a * a) * (a * a);
+            alpha = mix(filtered, alpha, smoothstep(2.5, 5.0, diameter));
+        }
         return vec4<f32>(color.rgb * alpha, alpha * color.a) * opacity;
     }
 
@@ -311,41 +352,41 @@ fn shadeSprite(uv: vec2f, color: vec4f) -> vec4f {
     return vec4<f32>(color.rgb * alpha, alpha * color.a) * opacity;
 }
 
-fn blurSample(uv: vec2f, color: vec4f) -> vec4f {
-    if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return vec4f(0.0); }
-    return shadeSprite(uv, color);
+fn blurSample(uv: vec2f, color: vec4f, diameter: f32) -> vec4f {
+    if (u.shapeMode != 1 && u.shapeMode != 7 && (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)))) { return vec4f(0.0); }
+    return shadeSprite(uv, color, diameter);
 }
 
 // Continuous source-grid footprints retain RGBA mass and spatial centers.
-fn blurWeight(uv: vec2f, center: vec2f, expansion: f32) -> f32 {
+fn blurWeight(uv: vec2f, center: vec2f, expansion: f32, iris: f32) -> f32 {
     let p = (uv - center) / expansion;
-    let gaussian = exp(-dot(p, p) / 0.0648) * (1.0 - smoothstep(0.45, 0.5, length(p)));
-    // The tapered radial kernel has integral 0.19724318. Minimum expansion
-    // bounds its normalized peak without discarding source contribution.
-    let normalization = 1.0 / (0.19724318 * expansion * expansion);
-    return gaussian * normalization;
+    let r2 = dot(p, p);
+    let r = sqrt(r2);
+    // Both kernels integrate to one and have nearly equal second moments.
+    // The gently rim-weighted iris keeps distant highlights distinct.
+    let gaussian = exp(-r2 / 0.0648) * (1.0 - smoothstep(0.45, 0.5, r)) * 5.06988369;
+    let lens = (1.0 + 3.0 * r2) * (1.0 - smoothstep(0.24, 0.4, r)) * 2.63952653;
+    return mix(gaussian, lens, iris) / (expansion * expansion);
 }
 
 fn shadeParticle(in: VertexOutput) -> vec4f {
-    if (VIEW_MODE == 0) { return shadeSprite(in.spriteUV, in.color); }
-    if (in.blurRadius <= 0.0) { return shadeSprite(in.spriteUV, in.color); }
-    let expansion = max(1.0 + 2.0 * in.blurRadius, 2.2516403);
+    if (VIEW_MODE == 0 || in.optics.z <= 0.0) { return shadeSprite(in.spriteUV, in.color, in.optics.x); }
     var blurred = vec4f(0.0);
     if (u.shapeMode == 0) {
         for (var y = 0; y < 5; y++) {
             for (var x = 0; x < 5; x++) {
                 let source = textureLoad(spriteMeanTex, vec2i(x, y), 0);
-                blurred += source * blurWeight(in.spriteUV, vec2f(f32(x), f32(y)) / 4.0, expansion);
+                blurred += source * blurWeight(in.spriteUV, vec2f(f32(x), f32(y)) / 4.0, in.optics.y, in.optics.w);
             }
         }
         blurred *= in.color * (u.depositOpacity / 100.0);
     } else {
         let meanColor = textureLoad(spriteMeanTex, vec2i(0), 0) * in.color * (u.depositOpacity / 100.0);
         let center = select(vec2f(0.5), vec2f(0.5, 0.54), u.shapeMode == 5);
-        blurred = meanColor * blurWeight(in.spriteUV, center, expansion);
+        blurred = meanColor * blurWeight(in.spriteUV, center, in.optics.y, in.optics.w);
     }
-    if (in.blurRadius >= 0.5) { return blurred; }
-    return mix(blurSample(in.spriteUV, in.color), blurred, smoothstep(0.0, 0.5, in.blurRadius));
+    if (in.optics.z >= 1.0) { return blurred; }
+    return mix(blurSample(in.spriteUV, in.color, in.optics.x), blurred, in.optics.z);
 }
 
 @fragment

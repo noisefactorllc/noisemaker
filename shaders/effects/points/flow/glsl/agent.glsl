@@ -1,6 +1,9 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
 precision highp int;
+
+uniform float particleDepth;
 
 // Standard uniforms
 uniform vec2 resolution;
@@ -19,7 +22,7 @@ uniform float behavior;
 uniform sampler2D heightTex;
 uniform sampler2D inputTex;  // Source texture for luminance-based flow
 uniform sampler2D xyzTex;    // [x, y, z, alive]
-uniform sampler2D velTex;    // [vx, vy, rotRand, strideRand]
+uniform sampler2D velTex;    // [vx, vy, vz, seed]
 uniform sampler2D rgbaTex;   // [r, g, b, a]
 
 // Output state (MRT)
@@ -135,12 +138,10 @@ void main() {
     // Extract components (positions in normalized coords [0,1])
     float px = xyz.x;
     float py = xyz.y;
-    float pz = xyz.z;
     float alive = xyz.w;
     
-    // Flow-specific state stored in vel
-    // vel.x, vel.y unused for flow (no velocity accumulation)
-    float rotRand = vel.z;     // Per-agent rotation random [0,1] from pointsEmit
+    // Variation is birth-stable. A writer upstream can supply any velocity.
+    float rotRand = hash(floatBitsToUint(vel.w));
     float strideRand = vel.w;  // Per-agent stride random [-0.5, 0.5] from pointsEmit
     
     // If not alive, pass through unchanged
@@ -183,17 +184,23 @@ void main() {
     float devFactor = 1.0 + strideRand * 2.0 * strideDeviation;
     float actualStride = max(0.0001, (stride * 0.1) * scale * devFactor / max(resolution.x, resolution.y));
     
-    // Move agent
-    float newX = px + sin(finalAngle) * actualStride;
-    float newY = py + cos(finalAngle) * actualStride;
-    
-    // Wrap position to [0,1]
-    newX = fract(newX);
-    newY = fract(newY);
-    
-    // Output updated state - attrition is handled by pointsEmit
-    outXYZ = vec4(newX, newY, pz, alive);
-    outVel = vec4(0.0, 0.0, rotRand, strideRand);
-    outRGBA = diffuseActive > 0.5 ? selectedDiffuse(outXYZ.xy) : base;
+    // Bend streamlines through the field. The phase is continuous across
+    // the depth seam and the elevation preserves the chosen stride.
+    vec3 direction = vec3(sin(finalAngle), cos(finalAngle), 0.0);
+    if (particleDepth > 0.0) {
+        float phase = TAU * (xyz.z / particleDepth + time);
+        float yaw = finalAngle + 0.85 * sin(phase);
+        float pitch = 0.82 * sin(TAU * (px + py - time) + finalAngle) + 0.31 * cos(phase - finalAngle);
+        direction = vec3(sin(yaw) * cos(pitch), cos(yaw) * cos(pitch), sin(pitch));
+    }
+    vec3 displacement = direction * actualStride;
+    vec3 nextPos = vec3(fract(xyz.xy + displacement.xy), 0.0);
+    if (particleDepth > 0.0) {
+        nextPos.z = (fract((xyz.z + displacement.z) / particleDepth + 0.5) - 0.5) * particleDepth;
+    }
+    // Publish pre-wrap motion in normalized units per simulation second.
+    outXYZ = vec4(nextPos, xyz.w);
+    outVel = vec4(displacement * 60.0, vel.w);
+    outRGBA = diffuseActive > 0.5 ? selectedDiffuse(nextPos.xy) : base;
     outBaseColor = keptBaseColor(base);
 }

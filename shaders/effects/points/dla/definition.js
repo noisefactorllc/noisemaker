@@ -196,7 +196,7 @@ export default new Effect({
             ],
             "inputs": {
                 "xyzTex": "global_xyz",
-                "velTex": "global_vel",
+                "contactTex": "global_dla_base_color",
                 "rgbaTex": "global_rgba"
             },
             "uniforms": {
@@ -231,7 +231,7 @@ export default new Effect({
                 "param": "stateSize",
                 "default": 256
             },
-            "format": "rgba8"
+            "format": "rgba32f"
         },
         "global_dla_grid": {
             "width": "100%",

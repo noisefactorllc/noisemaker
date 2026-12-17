@@ -7,6 +7,7 @@ precision highp int;
 uniform sampler2D gridTex;
 uniform vec2 resolution;
 uniform int frame;
+uniform float particleDepth;
 uniform float decay;
 uniform float anchorDensity;
 uniform bool resetState;
@@ -80,7 +81,14 @@ void main() {
     float rng = float(hash21(uvec2(gl_FragCoord.xy * 2.0))) / 16777216.0;
     
     // Radial falloff from center - larger area for seeding
-    float radial = smoothstep(0.25, 0.0, length(uv - 0.5));
+    float radial = 1.0 - smoothstep(0.0, 0.25, length(uv - 0.5));
+    if (particleDepth > 0.0 && min(resolution.x, resolution.y) >= 4.0) {
+        vec2 address = gl_FragCoord.xy / floor(resolution * 0.25);
+        vec2 tile = floor(address);
+        float z = (tile.y * 4.0 + tile.x + 0.5) / 16.0;
+        vec3 p = vec3(fract(address), z) - vec3(0.5);
+        radial = all(lessThan(tile, vec2(4.0))) ? 1.0 - smoothstep(0.0, 0.25, length(p)) : 0.0;
+    }
     
     // Seed density controls threshold (higher = more seeds)
     // anchorDensity=1.0 → threshold=0.9 → 10% of radial pixels

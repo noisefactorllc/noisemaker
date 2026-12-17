@@ -1,6 +1,7 @@
 // Deposit Shader - Scatter agents to trail texture
 
 struct Uniforms {
+    particleDepth: f32,
     density: f32,
     // 3D view: the content's own transform, read through the program camera
     rotation: vec3<f32>,     // radians (the host converts the parameter's degrees), about the content's centre, X then Y then Z
@@ -58,8 +59,10 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
 
     // Density-based culling
     let cullThreshold = u.density / 100.0;
-    let particleRandom = fract(f32(vertexIndex) * 0.618033988749895);
-    if (particleRandom > cullThreshold) {
+    // Take the high bits before the float conversion. Multiplying large
+    // slot IDs in floating point erases the fractional part.
+    let particleRandom = f32((u32(vertexIndex) * 2654435769u) >> 8u) / 16777216.0;
+    if (particleRandom >= cullThreshold) {
         out.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
         out.color = vec4<f32>(0.0);
         return out;
@@ -88,11 +91,13 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     } else {
         var p = pos.xyz;
 
-        // Detect if this is a 2D system (coords in 0-1) or 3D attractor (coords ±40)
         // 2D systems have Z near 0 and XY in 0-1 range
-        let is2DSystem = VIEW_MODE == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
+        let is2DSystem = u.particleDepth <= 0.0 && VIEW_MODE == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
 
-        if (is2DSystem) {
+        // A volume occupies two world units across. Keep legacy planar framing.
+        if (u.particleDepth > 0.0) {
+            p = (p - vec3f(0.5, 0.5, 0.0)) * 80.0;
+        } else if (is2DSystem) {
             // Center 2D coords around origin: 0-1 -> -0.5 to 0.5
             p = vec3<f32>(p.x - 0.5, p.y - 0.5, 0.0);
         }

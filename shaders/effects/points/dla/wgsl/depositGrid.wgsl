@@ -1,5 +1,5 @@
 // DLA - Deposit stuck agents to anchor grid (WGSL)
-// Only deposits agents that just stuck (vel.y == 1.0)
+// Only deposits agents that just stuck (private contact pulse)
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -8,8 +8,10 @@ struct VertexOutput {
 }
 
 @group(0) @binding(0) var xyzTex: texture_2d<f32>;
-@group(0) @binding(1) var velTex: texture_2d<f32>;
+@group(0) @binding(1) var contactTex: texture_2d<f32>;
 @group(0) @binding(2) var rgbaTex: texture_2d<f32>;
+@group(0) @binding(4) var<uniform> particleDepth: f32;
+@group(0) @binding(5) var<uniform> resolution: vec2f;
 @group(0) @binding(3) var<uniform> deposit: f32;
 
 fn decodeIndex(index: i32, dims: vec2<i32>) -> vec2<i32> {
@@ -36,11 +38,9 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     let coord = decodeIndex(i32(vertexIndex), dims);
     
     let xyz = textureLoad(xyzTex, coord, 0);
-    let vel = textureLoad(velTex, coord, 0);
     let rgba = textureLoad(rgbaTex, coord, 0);
     
-    // vel.y == 1.0 means this agent just stuck
-    let justStuck = vel.y;
+    let justStuck = textureLoad(contactTex, coord, 0).a;
     
     output.weight = justStuck;
     output.color = rgba.rgb;
@@ -53,7 +53,14 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     
     // Position from xyz (normalized [0,1])
     // WebGPU clip y runs opposite to GL's, so negate the GLSL's clip y
-    let clip = vec2<f32>(xyz.x * 2.0 - 1.0, 1.0 - xyz.y * 2.0);
+    var center = xyz.xy;
+    if (particleDepth > 0.0 && min(resolution.x, resolution.y) >= 4.0) {
+        let size = floor(resolution * 0.25);
+        let layer = floor(fract(xyz.z / particleDepth + 0.5) * 16.0);
+        let tile = vec2f(layer - 4.0 * floor(layer * 0.25), floor(layer * 0.25));
+        center = (tile * size + floor(fract(xyz.xy) * size) + 0.5) / resolution;
+    }
+    let clip = vec2f(center.x * 2.0 - 1.0, 1.0 - center.y * 2.0);
     output.position = vec4<f32>(clip, 0.0, 1.0);
     
     return output;

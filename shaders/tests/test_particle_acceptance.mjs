@@ -168,6 +168,21 @@ try {
         }
         assert.ok(stats(soft).width > stats(sharp).width && stats(soft).height > stats(sharp).height)
         assert.deepEqual(sample(soft, 0, 0), [0, 0, 0, 0])
+        // A one-pixel particle crossing a pixel corner must retain its light.
+        // The center is on the camera axis. Offsetting it by 1/256 world
+        // units moves it half a pixel in this orthographic view.
+        for (const [shapeMode, area] of [[1, Math.PI * 0.45 ** 2], [7, 0.28816007]]) {
+            for (const phase of [0, 0.25, 0.5, 0.75, 1]) {
+                const translation = [phase / size, phase / size, 0]
+                const image = await capture(`subpixel-${shapeMode}-${phase}`, {
+                    ...camera, viewMode: 1, pointSize: 1, shapeMode, translation, blendMode: 1
+                }, [[0, 0, 2, 1, 1, 1, 1]])
+                const energy = stats(image).mass / 255
+                assert.ok(Math.abs(energy / area - 1) < 0.1,
+                    `${backend} shape ${shapeMode}, phase ${phase} energy ${energy} vs ${area}`)
+            }
+        }
+
         // Focus moves between two isolated depths; on-plane output stays sharp.
         for (const z of [-20, 20]) {
             const fixture = [[0, 0, z, 1, 1, 1, 1]]

@@ -2,10 +2,12 @@
 precision highp float;
 
 // DLA - Deposit stuck agents to anchor grid (vertex shader)
-// Only deposits agents that just stuck (vel.y == 1.0)
+// Only deposits agents that just stuck (private contact pulse)
 
+uniform vec2 resolution;
+uniform float particleDepth;
 uniform sampler2D xyzTex;
-uniform sampler2D velTex;
+uniform sampler2D contactTex;
 uniform sampler2D rgbaTex;
 
 out float v_weight;
@@ -33,11 +35,9 @@ void main() {
     ivec2 coord = decodeIndex(gl_VertexID, dims);
     
     vec4 xyz = texelFetch(xyzTex, coord, 0);
-    vec4 vel = texelFetch(velTex, coord, 0);
     vec4 rgba = texelFetch(rgbaTex, coord, 0);
     
-    // vel.y == 1.0 means this agent just stuck
-    float justStuck = vel.y;
+    float justStuck = texelFetch(contactTex, coord, 0).a;
     
     v_weight = justStuck;
     v_color = rgba.rgb;
@@ -50,7 +50,14 @@ void main() {
     }
     
     // Position from xyz (normalized [0,1])
-    vec2 clip = xyz.xy * 2.0 - 1.0;
+    vec2 center = xyz.xy;
+    if (particleDepth > 0.0 && min(resolution.x, resolution.y) >= 4.0) {
+        vec2 size = floor(resolution * 0.25);
+        float layer = floor(fract(xyz.z / particleDepth + 0.5) * 16.0);
+        vec2 tile = vec2(layer - 4.0 * floor(layer * 0.25), floor(layer * 0.25));
+        center = (tile * size + floor(fract(xyz.xy) * size) + 0.5) / resolution;
+    }
+    vec2 clip = center * 2.0 - 1.0;
     gl_Position = vec4(clip, 0.0, 1.0);
     gl_PointSize = 1.0;
 }

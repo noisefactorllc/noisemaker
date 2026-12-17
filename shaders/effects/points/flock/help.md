@@ -1,6 +1,6 @@
 # flock
 
-2D "Boids" flocking agent simulation
+Boids flocking in a plane or volume
 
 ## Description
 

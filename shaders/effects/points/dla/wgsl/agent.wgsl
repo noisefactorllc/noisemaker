@@ -2,6 +2,7 @@
 // Reads agent state from pointsEmit, performs random walk, detects sticking
 
 struct Uniforms {
+    particleDepth: f32,
     diffuseActive: f32,
     stride: f32,
     inputWeight: f32,
@@ -35,18 +36,19 @@ fn selectedDiffuse(uv: vec2f) -> vec4f {
     return textureLoad(diffuseTex, pixel, 0);
 }
 
-// The agent's color without a diffuse map. baseColorTex keeps it (alpha > 0)
-// while a diffuse map is active and is cleared otherwise. pointsEmit marks a
-// freshly spawned agent with xyz.w > 1.5 so respawns take the new birth color
-// without comparing rgba against inputTex.
-fn baseColor(coord: vec2i, rgba: vec4f, alive: f32) -> vec4f {
-    if (alive > 1.5) { return rgba; }
-    let kept = textureLoad(baseColorTex, coord, 0);
-    return select(kept, rgba, kept.a == 0.0);
+// This private texture keeps a byte-exact RGBA pair in each of RG,
+// the independent random walk in B and a single contact pulse in A.
+// Nonpositive R means no saved tint. Transparent black is valid data.
+fn saveWalk(base: vec4f, seed: f32, contact: bool) -> vec4f {
+    let bytes = floor(base * 255.0 + 0.5);
+    let packed = bytes.rb * 256.0 + bytes.ga;
+    return vec4f(select(vec2f(0.0), packed + vec2f(1.0), u.diffuseActive > 0.5), seed, select(0.0, 1.0, contact));
 }
 
-fn keptBaseColor(base: vec4f) -> vec4f {
-    return select(vec4f(0.0), vec4f(base.rgb, max(base.a, 1.0 / 255.0)), u.diffuseActive > 0.5);
+fn savedColor(state: vec4f) -> vec4f {
+    let high = floor((state.rg - vec2f(1.0)) / 256.0);
+    let low = state.rg - vec2f(1.0) - high * 256.0;
+    return vec4f(high.x, low.x, high.y, low.y) / 255.0;
 }
 
 @group(0) @binding(4) var gridTex: texture_2d<f32>;
@@ -94,7 +96,7 @@ fn directionFor(bits: u32) -> vec2<f32> {
 }
 
 fn wrap01(v: vec2<f32>) -> vec2<f32> {
-    return fract(max(v, vec2<f32>(0.0)));
+    return fract(v);
 }
 
 fn sampleGrid(uv: vec2<f32>) -> f32 {
@@ -115,6 +117,24 @@ fn neighborhood(uv: vec2<f32>, radius: f32) -> f32 {
     return accum * 0.2;
 }
 
+// Index the same private accumulation image as a stack of Z slices.
+// Address voxel centers so odd dimensions do not mix adjacent slices.
+fn voxel(pos: vec3f) -> f32 {
+    let size = max(floor(vec2f(textureDimensions(gridTex)) * 0.25), vec2f(1.0));
+    let layer = floor(fract(pos.z / u.particleDepth + 0.5) * 16.0);
+    let tile = vec2f(layer - 4.0 * floor(layer * 0.25), floor(layer * 0.25));
+    let coord = vec2i(tile * size + floor(fract(pos.xy) * size));
+    return textureLoad(gridTex, coord, 0).a;
+}
+
+fn adjacent(p: vec3f, pitch: vec2f) -> f32 {
+    let x = vec3f(pitch.x, 0.0, 0.0);
+    let y = vec3f(0.0, pitch.y, 0.0);
+    let z = vec3f(0.0, 0.0, u.particleDepth / 16.0);
+    return max(max(voxel(p + x), voxel(p - x)),
+        max(max(voxel(p + y), voxel(p - y)), max(voxel(p + z), voxel(p - z))));
+}
+
 @fragment
 fn main(in: VertexOutput) -> FragmentOutputs {
     let coord = vec2<i32>(in.position.xy);
@@ -124,41 +144,30 @@ fn main(in: VertexOutput) -> FragmentOutputs {
     let xyz = textureLoad(xyzTex, coord, 0);
     let vel = textureLoad(velTex, coord, 0);
     let rgba = textureLoad(rgbaTex, coord, 0);
-    let base = baseColor(coord, rgba, xyz.w);
+    let state = textureLoad(baseColorTex, coord, 0);
+    let base = select(savedColor(state), rgba, xyz.w > 1.5 || state.r <= 0.0);
     
     // Extract state
     var pos = xyz.xy;
     let alive = xyz.w;
     
-    // vel.x = seed, vel.y = justStuck flag, vel.w = agentRand from emitter
-    var seed = vel.x;
-    let agentRand = vel.w;
-    
-    // Initialize or evolve seed using per-particle deterministic chain (matches GLSL)
+    // Resume the same unsigned sequence after a step, irrespective of
+    // upstream momentum. Recycled slots start a fresh walk.
     let agentId = u32(coord.x + coord.y * i32(stateDims.x));
-    if (seed <= 0.0) {
-        seed = hash(agentId) + 0.001;
-    }
-    let frameSeed = hash_uint(agentId * 31u + bitcast<u32>(seed));
-    var seedBits = frameSeed;
-    seed = toUnit(seedBits);
-    
-    // If not alive, pass through (waiting for respawn from pointsEmit)
+    let seed = select(state.b, hash(agentId) + 0.001, alive > 1.5 || state.b <= 0.0);
+    var seedBits = hash_uint(agentId * 31u + bitcast<u32>(seed));
     if (alive < 0.5) {
-        return FragmentOutputs(
-            xyz,
-            vec4<f32>(seed, 0.0, 0.0, agentRand),
-            rgba,
-            keptBaseColor(base)
-        );
+        return FragmentOutputs(vec4f(xyz.xyz, 0.0), vel, rgba, saveWalk(base, 0.0, false));
     }
-    
+
     // Grid dimensions for step size
     let gridDims = vec2<f32>(textureDimensions(gridTex));
-    let texel = 1.0 / max(gridDims.x, gridDims.y);
-    
-    // Check proximity to existing structure
-    let local = neighborhood(pos, 2.0);
+    let spatial = u.particleDepth > 0.0 && min(gridDims.x, gridDims.y) >= 4.0;
+    let cell = 1.0 / max(floor(gridDims * 0.25), vec2f(1.0));
+    let texel = select(1.0, 4.0, spatial) / max(gridDims.x, gridDims.y);
+    var local: f32;
+    if (spatial) { local = adjacent(xyz.xyz, cell); }
+    else { local = neighborhood(pos, 2.0); }
     let proximity = smoothstep(0.015, 0.12, local);
     
     // Random direction for walk (each draw advances the seed state)
@@ -167,15 +176,24 @@ fn main(in: VertexOutput) -> FragmentOutputs {
     
     // Input-weighted direction
     let inputW = u.inputWeight / 100.0;
+    var lift = 0.0;
     var stepDir = randomDir;
     if (inputW > 0.0) {
         let inputDims = select(textureDimensions(inputTex), textureDimensions(heightTex), u.fieldActive > 0.5);
         let inputCoord = vec2<i32>(wrap01(pos) * vec2<f32>(inputDims));
         let inputVal = select(textureLoad(inputTex, inputCoord, 0), textureLoad(heightTex, inputCoord, 0), u.fieldActive > 0.5);
         var inputDir = inputVal.xy * 2.0 - 1.0;
+        if (spatial) {
+            // The height field supplies a scalar elevation in a volume.
+            let level = dot(inputVal.rgb, vec3f(0.2126, 0.7152, 0.0722));
+            lift = clamp(2.0 * (level - 0.5 - xyz.z / u.particleDepth), -1.0, 1.0);
+            let angle = level * 6.28318530718;
+            inputDir = vec2f(cos(angle), sin(angle));
+        }
         if (length(inputDir) > 0.01) {
             inputDir = normalize(inputDir);
-            stepDir = normalize(mix(randomDir, inputDir, inputW));
+            let biased = mix(randomDir, inputDir, inputW);
+            if (length(biased) > 0.00001) { stepDir = normalize(biased); }
         }
     }
     
@@ -187,15 +205,22 @@ fn main(in: VertexOutput) -> FragmentOutputs {
     stepDir += directionFor(seedBits) * 0.3;
     stepDir = normalize(stepDir);
     
-    // Move agent
-    let candidate = wrap01(pos + stepDir * stepSize);
-    
-    // Check for sticking - require direct adjacency (radius 1.0)
-    let here = sampleGrid(candidate);
-    let nearby = neighborhood(candidate, 1.0);
-    
-    // Stick if adjacent to structure but local spot is empty
-    let stuck = (nearby > 0.3 && here < 0.5);
+    var elevation = 0.0f;
+    if (u.particleDepth > 0.0) { elevation = mix(toUnit(hash_uint(seedBits ^ 0x63d83595u)) * 2.0 - 1.0, lift, inputW); }
+    let delta = vec3f(stepDir * sqrt(max(0.0, 1.0 - elevation * elevation)), elevation) * stepSize;
+    let candidate = fract(pos + delta.xy);
+    var z = 0.0f;
+    if (u.particleDepth > 0.0) {
+        z = (fract((xyz.z + delta.z) / u.particleDepth + 0.5) - 0.5) * u.particleDepth;
+    }
+
+    var stuck: bool;
+    if (spatial) {
+        let next = vec3f(candidate, z);
+        stuck = voxel(next) < 0.5 && adjacent(next, cell) > 0.3;
+    } else {
+        stuck = sampleGrid(candidate) < 0.5 && neighborhood(candidate, 1.0) > 0.3;
+    }
     
     // Attrition: random respawn (0-10 scale → 0-0.1)
     var needsRespawn = false;
@@ -207,31 +232,7 @@ fn main(in: VertexOutput) -> FragmentOutputs {
         }
     }
     
-    seed = toUnit(seedBits);
-    
-    if (stuck) {
-        // Agent stuck: mark as dead for respawn, flag justStuck for deposit
-        return FragmentOutputs(
-            vec4<f32>(candidate, 0.0, 0.0),  // w=0 signals death to pointsEmit
-            vec4<f32>(seed, 1.0, 0.0, agentRand),  // y=1 signals "just stuck" for depositGrid
-            select(base, selectedDiffuse(candidate), u.diffuseActive > 0.5),
-            keptBaseColor(base)
-        );
-    } else if (needsRespawn) {
-        // Attrition death: mark for respawn
-        return FragmentOutputs(
-            vec4<f32>(candidate, 0.0, 0.0),  // w=0 signals death
-            vec4<f32>(seed, 0.0, 0.0, agentRand),  // y=0, not stuck
-            select(base, selectedDiffuse(candidate), u.diffuseActive > 0.5),
-            keptBaseColor(base)
-        );
-    } else {
-        // Continue walking
-        return FragmentOutputs(
-            vec4<f32>(candidate, 0.0, alive),  // preserve alive/respawn flag
-            vec4<f32>(seed, 0.0, 0.0, agentRand),
-            select(base, selectedDiffuse(candidate), u.diffuseActive > 0.5),
-            keptBaseColor(base)
-        );
-    }
+    let status = select(alive, 0.0, stuck || needsRespawn);
+    return FragmentOutputs(vec4f(candidate, z, status), vec4f(delta * 60.0, vel.w),
+        select(base, selectedDiffuse(candidate), u.diffuseActive > 0.5), saveWalk(base, toUnit(seedBits), stuck));
 }

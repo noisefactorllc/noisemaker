@@ -2,6 +2,7 @@
 // Updates particle positions based on attractor dynamics
 
 struct Uniforms {
+    particleDepth: f32,
     diffuseActive: f32,
     time: f32,
     resolution: vec2<f32>,
@@ -138,7 +139,7 @@ fn dadras(p: vec3<f32>) -> vec3<f32> {
     );
 }
 
-fn stepAttractor(p: vec3<f32>, attractorType: i32, dt: f32) -> vec3<f32> {
+fn derivative(p: vec3<f32>, attractorType: i32) -> vec3<f32> {
     var dp: vec3<f32>;
     if (attractorType == 0) { dp = lorenz(p); }
     else if (attractorType == 1) { dp = rossler(p); }
@@ -148,7 +149,7 @@ fn stepAttractor(p: vec3<f32>, attractorType: i32, dt: f32) -> vec3<f32> {
     else if (attractorType == 5) { dp = chen(p); }
     else { dp = dadras(p); }
     
-    return p + dp * dt;
+    return dp;
 }
 
 @fragment
@@ -164,52 +165,82 @@ fn main(@builtin(position) fragCoord: vec4<f32>) -> Outputs {
     
     let agentSeed = u32(coord.x + coord.y * stateSize) + u32(u.seed);
     
-    // Check if needs 3D initialization
-    // pointsEmit initializes agents in 2D normalized coords (0-1 range for x,y, z=0)
-    // We detect this by checking if z is exactly 0.0 (never happens in attractor space)
-    // and position is in the 0-1 range typical of pointsEmit output
-    let needs3DInit = pos.w >= 0.5 && pos.z == 0.0 && pos.x >= 0.0 && pos.x <= 1.0 && pos.y >= 0.0 && pos.y <= 1.0;
-    
-    if (needs3DInit) {
-        let initSeed = agentSeed + u32(u.time * 1000.0);
-        let newX = (hash(initSeed) - 0.5) * 20.0;
-        let newY = (hash(initSeed + 1u) - 0.5) * 20.0;
-        let newZ = hash(initSeed + 2u) * 30.0 + 10.0;
-        
-        return Outputs(
-            vec4<f32>(newX, newY, newZ, 1.0),
-            vel,
-            select(col, selectedDiffuse(fract(vec2f(newX, newY))), u.diffuseActive > 0.5),
-            keptBaseColor(col)
-        );
-    }
-    
-    // Skip dead agents
-    if (pos.w < 0.5) {
-        return Outputs(pos, vel, col, keptBaseColor(baseColor(coord, col)));
-    }
-    
-    // Step the attractor
+    if (pos.w < 0.5) { return Outputs(pos, vel, col, keptBaseColor(baseColor(coord, col))); }
+
+    // Integrate in each system's natural units. The common position
+    // remains centered for the renderer and for downstream behaviors.
+    let volume = u.particleDepth > 0.0;
     let dt = u.speed * 0.01;
-    var newPos = stepAttractor(pos.xyz, u.attractor, dt);
-    
-    // Check for divergence (NaN or too far)
-    // WGSL: check for NaN by comparing value to itself (NaN != NaN)
-    let hasNaN = newPos.x != newPos.x || newPos.y != newPos.y || newPos.z != newPos.z;
-    if (hasNaN || length(newPos) > 1000.0) {
-        let respawnSeed = agentSeed + u32(u.time * 1000.0);
-        newPos = vec3<f32>(
-            (hash(respawnSeed) - 0.5) * 20.0,
-            (hash(respawnSeed + 1u) - 0.5) * 20.0,
-            hash(respawnSeed + 2u) * 30.0 + 10.0
-        );
+    var restart = pos.w > 1.5;
+    var nextPos: vec3f;
+    if (volume) {
+        var center: vec3f;
+        var span: f32;
+        var origin: vec3f;
+        var extent: vec3f;
+        if (u.attractor == 0) { // Lorenz
+            center = vec3f(0.0, 0.0, 25.0);
+            span = 65.0;
+            origin = center;
+            extent = vec3f(20.0, 20.0, 30.0);
+        } else if (u.attractor == 1) { // Rossler
+            center = vec3f(0.0, 0.0, 10.0);
+            span = 40.0;
+            origin = vec3f(0.0, 0.0, 2.0);
+            extent = vec3f(16.0, 16.0, 4.0);
+        } else if (u.attractor == 2) { // Aizawa
+            center = vec3f(0.0, 0.0, 0.5);
+            span = 4.0;
+            origin = center;
+            extent = vec3f(1.4, 1.4, 1.4);
+        } else if (u.attractor == 3) { // Thomas
+            center = vec3f(0.0, 0.0, 0.0);
+            span = 10.0;
+            origin = center;
+            extent = vec3f(7.0, 7.0, 7.0);
+        } else if (u.attractor == 4) { // Halvorsen
+            center = vec3f(-2.0, -2.0, -2.0);
+            span = 24.0;
+            origin = vec3f(-1.0, -1.0, -1.0);
+            extent = vec3f(5.0, 5.0, 5.0);
+        } else if (u.attractor == 5) { // Chen
+            center = vec3f(0.0, 0.0, 26.0);
+            span = 78.0;
+            origin = vec3f(0.0, 0.0, 25.0);
+            extent = vec3f(20.0, 20.0, 30.0);
+        } else { // Dadras
+            center = vec3f(0.0, 0.0, 0.0);
+            span = 36.0;
+            origin = center;
+            extent = vec3f(7.0, 7.0, 7.0);
+        }
+        let offset = vec3f(0.5, 0.5, 0.0);
+        let unit = vec3f(1.0, 1.0, u.particleDepth);
+        let local = (pos.xyz - offset) / unit;
+        var p = origin + local * extent;
+        if (!restart) {
+            // Midpoint integration keeps the fast attractors stable.
+            let previous = center + local * span;
+            let mid = previous + derivative(previous, u.attractor) * (dt * 0.5);
+            p = previous + derivative(mid, u.attractor) * dt;
+        }
+        if (!(length(p - center) <= 2.0 * span)) {
+            let key = agentSeed + u32(fract(u.time) * 1000.0);
+            p = origin + (vec3f(hash(key), hash(key + 1u), hash(key + 2u)) - vec3f(0.5)) * extent;
+            restart = true;
+        }
+        nextPos = offset + (p - center) / span * unit;
+    } else {
+        nextPos = pos.xyz + derivative(pos.xyz, u.attractor) * dt;
+        restart = restart || !(length(nextPos) <= 1000.0);
+        if (restart) {
+            let key = agentSeed + u32(fract(u.time) * 1000.0);
+            nextPos = vec3f((hash(key) - 0.5) * 20.0, (hash(key + 1u) - 0.5) * 20.0, hash(key + 2u) * 30.0 + 10.0);
+        }
     }
-    
-    let base = baseColor(coord, col);
-    return Outputs(
-        vec4<f32>(newPos, 1.0),
-        vel,
-        select(base, selectedDiffuse(fract(newPos.xy)), u.diffuseActive > 0.5),
-        keptBaseColor(base)
-    );
+    var velocity = (nextPos - pos.xyz) * 60.0;
+    if (restart) { velocity = vec3f(0.0); }
+    let base = select(baseColor(coord, col), col, pos.w > 1.5);
+    return Outputs(vec4f(nextPos, pos.w), vec4f(velocity, vel.w),
+        select(base, selectedDiffuse(fract(nextPos.xy)), u.diffuseActive > 0.5), keptBaseColor(base));
 }

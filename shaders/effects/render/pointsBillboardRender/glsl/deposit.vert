@@ -1,5 +1,7 @@
 #version 300 es
 precision highp float;
+
+uniform float particleDepth;
 precision highp sampler2D;
 
 // Billboard Deposit Vertex Shader - Scatter agents as billboard quads
@@ -39,7 +41,8 @@ uniform float aspect;
 
 out vec4 vColor;
 out vec2 vSpriteUV;
-out float vBlurRadius;
+// Projected diameter in pixels, kernel expansion, defocus mix and iris mix.
+flat out vec4 vOptics;
 
 // Rotate about X, then Y, then Z (R = Rz * Ry * Rx), angles in radians.
 vec3 rotateXYZ(vec3 p, vec3 a) {
@@ -69,7 +72,7 @@ float hash(uint bits) {
 }
 
 void main() {
-    vBlurRadius = 0.0;
+    vOptics = vec4(0.0);
 #if BLUR_LAYER == 1
     if (aperture <= 0.0) {
         gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
@@ -101,8 +104,10 @@ void main() {
 
     // Density-based culling
     float cullThreshold = density / 100.0;
-    float particleRandom = fract(float(particleID) * 0.618033988749895);
-    if (particleRandom > cullThreshold) {
+    // Take the high bits before the float conversion. Multiplying large
+    // slot IDs in floating point erases the fractional part.
+    float particleRandom = float((uint(particleID) * 2654435769u) >> 8u) / 16777216.0;
+    if (particleRandom >= cullThreshold) {
         gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
         vColor = vec4(0.0);
         vSpriteUV = vec2(0.0);
@@ -137,10 +142,12 @@ void main() {
     } else {
         vec3 p = pos.xyz;
 
-        // Detect if this is a 2D system (coords in 0-1) or 3D attractor (coords ±40)
-        bool is2DSystem = viewMode == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
+        bool is2DSystem = particleDepth <= 0.0 && viewMode == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0;
 
-        if (is2DSystem) {
+        // A volume occupies two world units across. Keep legacy planar framing.
+        if (particleDepth > 0.0) {
+            p = (p - vec3(0.5, 0.5, 0.0)) * 80.0;
+        } else if (is2DSystem) {
             p.xy = p.xy - 0.5;
             p.z = 0.0;
         }
@@ -185,34 +192,49 @@ void main() {
         blurPixels = min(32.0, aperture * abs(cameraDepth - focalDistance) / max(abs(cameraDepth), 0.0025));
     }
     float baseSize = pointSize * sizeMultiplier * projectedScale;
-    // Textured blur integrates nodes across the whole source square. A
-    // procedural footprint needs only its center's displacement as padding.
-    float blurRadius = blurPixels / max(baseSize, 0.001);
-    // Match the normalized fragment kernel's minimum support. Keep the
-    // requested radius for interpolation and resolution-layer selection.
-    float supportRadius = blurPixels > 0.0 ? max(blurRadius, 0.62582015) : 0.0;
-    float supportPixels = blurPixels > 0.0 ? max(blurPixels, baseSize * 0.62582015) : 0.0;
+    float diameter = baseSize * sizeFade;
+    float blurRadius = blurPixels / max(diameter, 0.001);
+    // An opaque texture needs a wider normalized kernel than the procedural
+    // shapes to keep peak coverage bounded. Finish the crossfade at that size.
+    float fullBlur = shapeMode == 0 ? 0.62582015 : 0.5;
     // Only broad, fully softened additive footprints can use the smaller
     // target. Complementary weights prevent a focus transition from popping.
-    float lowWeight = blendMode == 0 ? smoothstep(4.0, 8.0, blurPixels * sizeFade) * smoothstep(0.5, 1.0, blurRadius) : 0.0;
+    float lowWeight = blendMode == 0 ? smoothstep(4.0, 8.0, blurPixels) * smoothstep(fullBlur, 1.0, blurRadius) : 0.0;
     float layerWeight = blurLayer == 1 ? lowWeight : 1.0 - lowWeight;
-    float blurPadding = blurPixels > 0.0 ? (shapeMode == 0 ? 0.5 : (shapeMode == 5 ? 0.04 : 0.0)) : 0.0;
-    float finalSize = (baseSize * (1.0 + 2.0 * blurPadding) + 2.0 * supportPixels) * sizeFade;
-    if (finalSize <= 0.0 || brightnessFade <= 0.0 || layerWeight <= 0.0) {
+    if (diameter <= 0.0 || brightnessFade <= 0.0 || layerWeight <= 0.0) {
         gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
         vColor = vec4(0.0);
         vSpriteUV = vec2(0.0);
         return;
     }
-    vBlurRadius = blurRadius;
+    float expansion = 1.0;
+    float padding = 0.0;
+    if (blurPixels > 0.0) {
+        expansion = 1.0 + 2.0 * max(blurRadius, fullBlur);
+        // Full texture node grid or the triangle's displaced centroid.
+        padding = shapeMode == 0 ? 0.5 : (shapeMode == 5 ? 0.04 : 0.0);
+        if (shapeMode == 1 || shapeMode == 7) expansion = max(expansion, 3.0 / max(diameter, 0.001));
+    }
+    float support = 0.5 * expansion + padding;
+    if (shapeMode == 1) {
+        // The pixel filter extends beyond the nominal quad for small discs.
+        support = max(support, max(1.0, 0.45 * diameter + 0.6) / max(diameter, 0.001));
+    }
+    if (shapeMode == 7 && diameter < 5.0) {
+        support = max(support, sqrt(0.458621 * diameter * diameter + 2.16) / max(diameter, 0.001));
+    }
+    // Keep unresolved highlights smooth on both sides of the layer handoff.
+    float iris = 0.94 * smoothstep(0.42, 1.5, blurRadius) * smoothstep(14.0, 30.0, expansion * diameter);
+    vOptics = vec4(diameter, expansion, smoothstep(0.0, fullBlur, blurRadius), iris);
     
     // Per-particle rotation (seeded deterministic)
     float rotationNoise = hash(floatBitsToUint(float(particleID) + 1234.5 + seed));
-    float spriteAngle = (rotationVar / 100.0) * rotationNoise * 6.283185; // 0 to 2π
+    // The disc is radial. Keep its subpixel filter on the screen axes.
+    float spriteAngle = (shapeMode == 1 || shapeMode == 7) ? 0.0 : (rotationVar / 100.0) * rotationNoise * 6.283185;
 
     // Convert pixel size to the full image's normalized device units
     vec2 pixelToNdc = 2.0 / fullResolution;
-    float halfSize = finalSize * 0.5;
+    float halfSize = diameter * support;
     vec2 sizeNdc = halfSize * pixelToNdc;
     
     // Quad vertex offsets (two triangles: 0-1-2, 2-1-3)
@@ -249,6 +271,5 @@ void main() {
     }
     vColor = col * brightnessFade * layerWeight;
     
-    // Sprite UV coordinates (0-1 range)
-    vSpriteUV = offset * (0.5 + blurPadding + supportRadius) + 0.5;
+    vSpriteUV = offset * support + 0.5;
 }
