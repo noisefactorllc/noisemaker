@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/scanlineError",
-  "sourceHash": "8499456bdbcf0547c00acfaddd908b1bb5044270896f2d555463af54f9c66da5",
+  "sourceHash": "c575f5c2a66c7dba05e48c5d26b54740569210be4f90fd7324dcc5972bfd32b2",
   "caseHash": "d18e65962ec3c01f6b14fe953173824dbd79ddc362e94e58b54279458401f308",
   "resolution": [
     96,

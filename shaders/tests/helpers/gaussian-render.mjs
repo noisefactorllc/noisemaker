@@ -1,0 +1,335 @@
+import { PointResource, readRawRgbaTexture } from '../../src/runtime/point-resource.js'
+import { GpuMemoryBudget, GpuMemoryBudgetError, measurePipelineBytes } from '../../src/runtime/gpu-memory-budget.js'
+import { WebGL2Backend } from '../../src/runtime/backends/webgl2.js'
+import { WebGPUBackend } from '../../src/runtime/backends/webgpu.js'
+import { GaussianRenderer } from '../../src/rendering/gaussian-renderer.js'
+
+function check(condition, message) {
+    if (!condition) throw new Error(message)
+}
+
+async function openBackend(name, errors) {
+    if (name === 'webgl2') {
+        const gl = document.createElement('canvas').getContext('webgl2')
+        check(gl, 'WebGL2 unavailable')
+        return new WebGL2Backend(gl)
+    }
+    const adapter = await navigator.gpu?.requestAdapter()
+    check(adapter, 'WebGPU unavailable')
+    const device = await adapter.requestDevice()
+    device.addEventListener('uncapturederror', event => errors.push(event.error.message))
+    device.pushErrorScope('validation')
+    return new WebGPUBackend(device, null)
+}
+
+// Count the actual create/destroy calls independently of the budget ledger.
+// Exclude device initialization and count each texture once across views.
+function trackHandles({ gl, device }) {
+    const live = new Map()
+    let bytes = 0, peak = 0, allocations = 0
+    function add(handle, size) {
+        live.set(handle, size)
+        bytes += size
+        peak = Math.max(peak, bytes)
+        allocations++
+    }
+    function remove(handle) {
+        if (live.has(handle)) bytes -= live.get(handle)
+        live.delete(handle)
+    }
+    if (gl) {
+        for (const type of ['Framebuffer', 'Texture', 'Program', 'Shader', 'VertexArray', 'Buffer']) {
+            const create = gl['create' + type].bind(gl)
+            const destroy = gl['delete' + type].bind(gl)
+            gl['create' + type] = (...args) => {
+                const handle = create(...args)
+                add(handle, 0)
+                return handle
+            }
+            gl['delete' + type] = handle => { remove(handle); destroy(handle) }
+        }
+        const allocate = gl.texImage2D.bind(gl)
+        gl.texImage2D = (...args) => {
+            const handle = gl.getParameter(gl.TEXTURE_BINDING_2D)
+            const bpp = args[2] === gl.RGBA32F ? 16 : args[2] === gl.RGBA8 ? 4 : 0
+            check(bpp && live.has(handle), 'unexpected WebGL2 texture')
+            remove(handle)
+            add(handle, args[3] * args[4] * bpp)
+            allocate(...args)
+        }
+    } else {
+        for (const method of ['createBuffer', 'createTexture']) {
+            const create = device[method].bind(device)
+            device[method] = spec => {
+                const handle = create(spec)
+                const bpp = handle.format === 'rgba32float' ? 16 : handle.format === 'rgba8unorm' ? 4 : 0
+                const size = method === 'createBuffer' ? handle.size : handle.width * handle.height * bpp
+                check(size > 0, 'unexpected WebGPU allocation')
+                add(handle, size)
+                const destroy = handle.destroy.bind(handle)
+                handle.destroy = () => { remove(handle); destroy() }
+                return handle
+            }
+        }
+    }
+    return {
+        live, resetPeak() { peak = bytes },
+        get bytes() { return bytes }, get peak() { return peak }, get allocations() { return allocations },
+    }
+}
+
+async function read(backend, budget, id) {
+    const { width, height } = backend.textures.get(id)
+    // Reserve the padded copy even when the device layout needs fewer pixels.
+    const bytes = backend.device ? Math.ceil(width * 16 / 256) * 256 * height : 0
+    if (bytes) budget.reserve({ id: 'readback', category: 'view', bytes })
+    try {
+        return (await readRawRgbaTexture(backend, id)).data
+    } finally {
+        if (bytes) budget.release('readback')
+    }
+}
+
+function createResource(backend, budget, localTransform) {
+    return PointResource.createStandalone({
+        backend, budget, width: 3, height: 2, capacity: 5, kind: 'gaussians', localTransform,
+    })
+}
+
+async function populate(resource, points, slots = [2, 3, 0, 4, 1]) {
+    // Non-square storage with a sparse row boundary and an unused tail.
+    const entries = points.map(({ center, scale, rotation, color, id }, i) => ({
+        slot: slots[i], xyz: [...center, 1], scale: [...scale, 0], rotation,
+        linearColor: color, objectId: id[0] * 65536 + id[1], birthId: id[2] * 16777216 + id[3],
+    }))
+    await resource.writeSlots(entries, { clearUnlisted: true })
+}
+
+// A synthetic emitter owns the legacy surfaces. The converted resource must
+// neither claim these handles in its own budget nor destroy them on disposal.
+async function borrowedPositions(backend, budget, fixture) {
+    const emitter = PointResource.createStandalone({ backend, budget, width: 3, height: 2 })
+    const state = { global_xyz: 'xyz', global_vel: 'vel', global_rgba: 'legacyRgba' }
+    const surfaces = new Map(Object.values(state).map(key => [key, { read: emitter.getAttributeTextureId(key) }]))
+    const pipeline = {
+        backend, surfaces, parseGlobalName: name => name,
+        graph: { stepStateKeys: { 0: { op: 'pointsEmit', state } } },
+    }
+    const borrowed = PointResource.attachToLegacyEmitter({ pipeline })
+    try {
+        await borrowed.convertToGaussians()
+        check(!borrowed.attributes.xyz.owned, 'position texture should be borrowed')
+        const id = borrowed.getAttributeTextureId('xyz')
+        const prior = backend.textures.get(id).handle
+        const result = await capture(backend, borrowed.budget, fixture, borrowed)
+        check(backend.textures.get(id)?.handle === prior, 'borrowed texture retired')
+        check(borrowed.budget.liveCount === 0, 'converted resource leaked')
+        return result
+    } finally {
+        borrowed.dispose()
+        emitter.dispose()
+    }
+}
+
+// Transfer every nonzero channel, including unexpected RGB when alpha is zero.
+// Omitted pixels are exactly transparent. Both raw targets store row zero first
+// in bottom-left image space, while the oracle expects a top-first readback.
+function pixels(data, { width, height }) {
+    const result = []
+    for (let row = 0; row < height; row++) {
+        for (let x = 0; x < width; x++) {
+            const i = 4 * ((height - 1 - row) * width + x)
+            if (data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 0 || data[i + 3] !== 0) {
+                result.push([x, row, ...data.subarray(i, i + 4)])
+            }
+        }
+    }
+    return result
+}
+
+async function capture(backend, budget, fixture, resource = createResource(backend, budget, fixture.localTransform)) {
+    const { points, view, size, projection, translation } = fixture
+    const renderer = new GaussianRenderer(backend, resource)
+    try {
+        await populate(resource, points)
+        const raw = id => read(backend, budget, id)
+        if (translation) {
+            // Translate only the center of this one-point resource. The
+            // derivative must be recomputed from its new view-space position.
+            const before = renderer.render(view, { ...size, projection })
+            const transform = resource.localTransform
+            transform.set(translation, 12)
+            resource.setTransform(transform)
+            check(resource.revision > before.revision, 'translation did not advance the resource revision')
+        }
+        const revision = resource.revision
+        const output = renderer.render(view, { ...size, projection })
+        check(output.revision === revision && resource.revision === revision, 'render advanced point state')
+        if (translation) {
+            for (const name of ['scale', 'rotation']) {
+                const attr = await raw(resource.getAttributeTextureId(name))
+                check(points[0][name].every((v, i) => Math.fround(v) === attr[8 + i]), `translation changed ${name}`)
+            }
+        }
+        const order = await raw(output.order)
+        const centers = await raw(output.centers)
+        const conics = await raw(output.conics)
+        const ids = await raw(resource.getAttributeTextureId('ids'))
+        const projected = []
+        for (let i = 0; i < order.length; i += 4) {
+            if (order[i + 2] === 0) continue
+            const j = 4 * (order[i + 1] * resource.width + order[i])
+            projected.push({
+                id: Array.from(ids.subarray(j, j + 4)),
+                center: Array.from(centers.subarray(j, j + 4)),
+                conic: Array.from(conics.subarray(j, j + 4)),
+            })
+        }
+        return { projected, pixels: pixels(await raw(output.texture), size) }
+    } finally {
+        renderer.dispose()
+        resource.dispose()
+    }
+}
+
+function checkLive(budget, tracker) {
+    check(budget.liveBytes === tracker.bytes, `live bytes: ${budget.liveBytes} vs ${tracker.bytes}`)
+    for (const record of budget.entries()) {
+        check(tracker.live.get(record.handle) === record.bytes, `handle mismatch: ${record.id}`)
+    }
+}
+
+async function memory(backend, budget, tracker, { view, points, size }) {
+    const resource = createResource(backend, budget)
+    const primary = new GaussianRenderer(backend, resource)
+    const secondary = new GaussianRenderer(backend, resource)
+    const resize = { width: 257, height: 213 }
+    try {
+        await populate(resource, points)
+        const priorAllocations = tracker.allocations
+        budget.setLimitBytes(budget.liveBytes)
+        let refusal
+        try {
+            primary.render(view, size)
+        } catch (error) {
+            refusal = error
+        }
+        check(refusal instanceof GpuMemoryBudgetError && tracker.allocations === priorAllocations,
+            'initial admission allocated before checking the budget')
+        budget.setLimitBytes(Infinity)
+        const initial = primary.render(view, size)
+        secondary.render(view, { ...size, projection: 'orthographic' })
+        checkLive(budget, tracker)
+        const breakdown = budget.breakdown().byCategory
+        const measured = measurePipelineBytes({ backend }).byCategory
+        for (const category of ['object', 'order', 'view', 'target']) {
+            const uniforms = category === 'view' && backend.device ? 2 * 160 : 0
+            check(measured[category] + uniforms === breakdown[category], `wrong ${category} accounting`)
+        }
+        const prior = await read(backend, budget, initial.texture)
+        const revision = resource.revision
+        const before = new Map(tracker.live)
+        const allocationCount = tracker.allocations
+        const live = tracker.bytes
+        const required = live + resize.width * resize.height * 16
+        budget.setLimitBytes(required - 1)
+        let refused = false
+        try {
+            primary.render(view, resize)
+        } catch (e) {
+            if (!(e instanceof GpuMemoryBudgetError) || e.requiredBytes !== required) throw e
+            refused = true
+        }
+        check(refused && tracker.allocations === allocationCount, 'refusal allocated GPU handles')
+        check(resource.revision === revision && tracker.bytes === live, 'refusal changed state')
+        check(before.size === tracker.live.size && [...before.keys()].every(h => tracker.live.has(h)), 'refusal changed handles')
+        checkLive(budget, tracker)
+        const after = await read(backend, budget, initial.texture)
+        check(after.every((value, i) => value === prior[i]), 'refusal changed pixels')
+
+        const accepted = []
+        for (const extra of [0, 1]) {
+            tracker.resetPeak()
+            budget.setLimitBytes(required + extra)
+            const output = primary.render(view, extra ? size : resize)
+            checkLive(budget, tracker)
+            check(tracker.peak === required, 'simultaneous residency mismatch')
+            check(resource.revision === revision, 'resize changed point state')
+            accepted.push(tracker.peak)
+            budget.setLimitBytes(Infinity)
+            const image = await read(backend, budget, output.texture)
+            const { width, height } = extra ? size : resize
+            check(image[4 * (Math.floor(height / 2) * width + Math.floor(width / 2)) + 3] === 0.5, 'resize lost center')
+        }
+        secondary.dispose()
+        checkLive(budget, tracker)
+        const remaining = await read(backend, budget, primary.render(view, size).texture)
+        check(remaining.every((value, i) => value === prior[i]), 'view removal changed primary')
+        for (const [width, height] of [[4, 2], [1, 1]]) {
+            const capacity = width * height
+            await resource.stageReplaceOwnedAttributes({ width, height, capacity, preserveContents: false })
+            await populate(resource, [{ ...points[0], id: [0, 0, 0, capacity] }], [capacity - 1])
+            const snapshot = resource.revision
+            const peak = tracker.bytes + capacity * 4 * 16
+            budget.setLimitBytes(peak - 1)
+            const count = tracker.allocations
+            let error
+            try {
+                primary.render(view, size)
+            } catch (e) { error = e }
+            check(error instanceof GpuMemoryBudgetError && error.requiredBytes === peak &&
+                count === tracker.allocations, 'point resize missed simultaneous storage')
+            budget.setLimitBytes(peak)
+            tracker.resetPeak()
+            const current = primary.render(view, size)
+            check(tracker.peak === peak && resource.revision === snapshot, 'point resize changed state or budget')
+            checkLive(budget, tracker)
+            for (const id of [current.order, current.centers, current.conics]) {
+                const texture = backend.textures.get(id)
+                check(texture.width === width && texture.height === height, 'stale projection dimensions')
+            }
+            budget.setLimitBytes(Infinity)
+            const image = await read(backend, budget, current.texture)
+            check(image.every((v, i) => v === prior[i]), 'point resize lost the last live slot')
+        }
+        return { breakdown, required, refused, accepted }
+    } finally {
+        secondary.dispose()
+        primary.dispose()
+        resource.dispose()
+    }
+}
+
+export async function runGaussianFixtures(name, fixtures) {
+    const errors = []
+    const backend = await openBackend(name, errors)
+    try {
+        await backend.init()
+        const realized = backend.getName().toLowerCase()
+        check(realized === name, `Unexpected backend: ${realized}`)
+        const budget = new GpuMemoryBudget()
+        const tracker = trackHandles(backend)
+        const images = []
+        for (const fixture of fixtures) {
+            images.push(fixture.borrowed
+                ? await borrowedPositions(backend, budget, fixture)
+                : await capture(backend, budget, fixture))
+            check(!tracker.live.size && !budget.liveCount, `leaked resources in ${fixture.name}`)
+        }
+        const residency = await memory(backend, budget, tracker, fixtures[0])
+        if (backend.device) {
+            await backend.queue.onSubmittedWorkDone()
+            const error = await backend.device.popErrorScope()
+            if (error) errors.push(error.message)
+        } else {
+            check(backend.gl.getError() === backend.gl.NO_ERROR, 'WebGL2 error')
+        }
+        check(!errors.length, errors.join('\n'))
+        checkLive(budget, tracker)
+        check(!backend.textures.size && !tracker.live.size && !budget.liveCount, 'GPU handles survived disposal')
+        return { realized, images, residency, survivors: tracker.live.size }
+    } finally {
+        backend.destroy()
+        backend.device?.destroy()
+    }
+}
