@@ -39,9 +39,9 @@ fn shape(shapeIndex: i32, p: vec2<f32>) -> f32 {
 }
 
 fn smoothFract(x: f32) -> f32 {
-	let smoothing = i32(uniforms.data[3].w);
+	let smoothing = uniforms.data[3].w;
 	let f = fract(x);
-	let edgeWidth = f32(smoothing) * 0.01;
+	let edgeWidth = smoothing * 0.01;
 	if (f > 1.0 - edgeWidth) {
 		return smoothstep(0.0, edgeWidth, 1.0 - f);
 	}
@@ -75,7 +75,6 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 	let repeat3 = uniforms.data[3].x;
 	let blend = i32(uniforms.data[3].y);
 	let speed = i32(uniforms.data[3].z);
-	let smoothing = i32(uniforms.data[3].w);
 	let animMode = i32(uniforms.data[4].x);
 	let tileOffset = uniforms.data[5].xy;
 	let fullResolution = uniforms.data[5].zw;
