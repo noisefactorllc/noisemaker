@@ -153,6 +153,26 @@ export {
 export { normalizePortableDefinition, toPortablePackage } from './portable/definition.js'
 export { loadPortablePackage, packageFiles, fileMapFromZip, readFileMap, normalizePackagePath } from './portable/package.js'
 export {
+    POINT_ATTRIBUTE_LAYOUT_VERSION,
+    POINT_ATTRIBUTE_LAYOUT_KEYS,
+    POINT_ATTRIBUTE_ENTRY_KEYS,
+    POINT_ATTRIBUTE_FORMATS,
+    POINT_ATTRIBUTE_KINDS,
+    POINT_ATTRIBUTE_ROLES,
+} from './portable/grammar.js'
+export {
+    BUILTIN_POINT_ATTRIBUTE_SPECS,
+    CORE_REQUIRED_POINT_ATTRIBUTES,
+    GAUSSIAN_REQUIRED_POINT_ATTRIBUTES,
+    PointAttributeLayoutError,
+    expectedPointAttributePayloadBytes,
+    normalizePointAttributeLayout,
+    validatePackagePointAttributePayloads,
+    checkPointAttributeLayoutCompatibility,
+    encodePointAttributePayload,
+    decodePointAttributePayload,
+} from './portable/point-attribute-layout.js'
+export {
     SHARED_DIRECTORY,
     INCLUDE_DIGEST_DOMAIN,
     compareUtf8Bytes,

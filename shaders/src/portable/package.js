@@ -31,6 +31,11 @@ import { normalizePortableDefinition } from './definition.js'
 import { checkCapabilityDeclarations, normalizeCapabilityDescriptor } from './descriptor.js'
 import { RESERVED_KEYS } from './grammar.js'
 import { SHARED_DIRECTORY, computeStageIncludeDigest, resolvePackageIncludes } from './includes.js'
+import {
+    checkPointAttributeLayoutCompatibility,
+    normalizePointAttributeLayout,
+    validatePackagePointAttributePayloads,
+} from './point-attribute-layout.js'
 
 const DEFINITION = 'definition.json'
 const HELP = 'help.md'
@@ -213,10 +218,16 @@ function complete(language, stages) {
  *   diagnostics: Array<{code: string, path: string, message: string}>}}
  */
 export function loadPortablePackage(files, options = {}) {
-    const { backend, capabilityDescriptors = [] } = options && typeof options === 'object' ? options : {}
+    const {
+        backend,
+        capabilityDescriptors = [],
+        expectedPointLayout = null,
+        requirePointPayloads = false,
+        requireMatchingPointDimensions = false,
+    } = options && typeof options === 'object' ? options : {}
     const failed = (diagnostics, profile = null) => ({
         profile, definition: null, shaders: null, assets: null, help: null, files: null,
-        capabilities: null, capabilityDescriptors: null, diagnostics,
+        capabilities: null, capabilityDescriptors: null, pointAttributeLayout: null, diagnostics,
     })
     if (backend !== undefined && (typeof backend !== 'string' || !Object.hasOwn(BACKEND_LANGUAGE, backend))) {
         return failed([diagnostic('unsupported-backend', '', `backend must be ${Object.keys(BACKEND_LANGUAGE).join(' or ')}`)])
@@ -314,6 +325,30 @@ export function loadPortablePackage(files, options = {}) {
     const checked = checkCapabilityDeclarations(normalized.profile === 'v2' ? normalized.definition : null, descriptorList, pathOf)
     if (checked.diagnostics.length > 0) return failed(checked.diagnostics, normalized.profile)
 
+    let pointAttributeLayout = null
+    if (normalized.profile === 'v2' && declared.pointAttributeLayout !== undefined) {
+        const normalizedLayout = normalizePointAttributeLayout(declared.pointAttributeLayout)
+        if (normalizedLayout.diagnostics.length > 0) {
+            return failed(normalizedLayout.diagnostics, normalized.profile)
+        }
+        pointAttributeLayout = normalizedLayout.layout
+        if (expectedPointLayout !== null && expectedPointLayout !== undefined) {
+            const compat = checkPointAttributeLayoutCompatibility(expectedPointLayout, pointAttributeLayout, {
+                requireMatchingDimensions: requireMatchingPointDimensions === true,
+            })
+            if (!compat.ok) return failed(compat.diagnostics, normalized.profile)
+        }
+        const payloadDiagnostics = validatePackagePointAttributePayloads(pointAttributeLayout, assets, {
+            requireAllPayloads: requirePointPayloads === true,
+        })
+        if (payloadDiagnostics.length > 0) return failed(payloadDiagnostics, normalized.profile)
+    } else if (expectedPointLayout !== null && expectedPointLayout !== undefined) {
+        return failed([
+            diagnostic('missing-point-attribute-layout', 'pointAttributeLayout',
+                'package does not declare a pointAttributeLayout'),
+        ], normalized.profile)
+    }
+
     // In v2, validate and expand #include "shared/..." across ALL authored stages
     // before any backend filter so unused/missing checks see every language.
     const includeDigests = {}
@@ -398,6 +433,7 @@ export function loadPortablePackage(files, options = {}) {
         profile: normalized.profile, definition: declared, shaders, assets, help, files: read.files,
         capabilities: { complete: checked.complete, unresolved: checked.unresolved },
         capabilityDescriptors: checked.descriptors,
+        pointAttributeLayout,
         includeDigests,
         diagnostics: [],
     }

@@ -27,6 +27,16 @@ import {
     alignBytes,
     computeTextureBytes,
 } from './gpu-memory-budget.js'
+import { POINT_ATTRIBUTE_LAYOUT_VERSION } from '../portable/grammar.js'
+import {
+    PointAttributeLayoutError,
+    checkPointAttributeLayoutCompatibility,
+    decodePointAttributePayload,
+    encodePointAttributePayload,
+    normalizePointAttributeLayout,
+    validatePackagePointAttributePayloads,
+} from '../portable/point-attribute-layout.js'
+import { loadPortablePackage, packageFiles } from '../portable/package.js'
 
 export const OBJECT_ID_LO_RADIX = 65536
 export const BIRTH_ID_LO_RADIX = 16777216
@@ -599,6 +609,149 @@ function isWebGL2Backend(backend) {
 
 function isWebGPUBackend(backend) {
     return Boolean(backend && backend.device && backend.queue)
+}
+
+function resolveBackendProfile(backend, explicitProfile) {
+    if (explicitProfile !== undefined) return explicitProfile
+    if (backend && typeof backend.getName === 'function') {
+        const name = String(backend.getName()).toLowerCase()
+        if (name === 'webgl2' || name === 'webgpu') return name
+    }
+    return undefined
+}
+
+function isLoadedPortablePackage(value) {
+    return Boolean(
+        value &&
+        typeof value === 'object' &&
+        !(value instanceof Map) &&
+        Object.hasOwn(value, 'diagnostics') &&
+        Object.hasOwn(value, 'files')
+    )
+}
+
+function loadAndDecodePointLayoutPackage(packageInput, options = {}) {
+    const {
+        backendProfile,
+        expectedPointLayout = null,
+        requireMatchingDimensions = false,
+    } = options
+
+    let loaded
+    if (isLoadedPortablePackage(packageInput)) {
+        loaded = packageInput
+        if (!Array.isArray(loaded.diagnostics) || loaded.diagnostics.length > 0 || !loaded.definition) {
+            throw new PointAttributeLayoutError(
+                Array.isArray(loaded.diagnostics) && loaded.diagnostics.length > 0
+                    ? loaded.diagnostics
+                    : [{ code: 'invalid-package', path: '', message: 'package failed to load' }]
+            )
+        }
+        if (!loaded.pointAttributeLayout) {
+            throw new PointAttributeLayoutError([{
+                code: 'missing-point-attribute-layout',
+                path: 'pointAttributeLayout',
+                message: 'package does not declare a pointAttributeLayout',
+            }])
+        }
+        const normalized = normalizePointAttributeLayout(loaded.pointAttributeLayout)
+        if (normalized.diagnostics.length > 0) {
+            throw new PointAttributeLayoutError(normalized.diagnostics)
+        }
+        if (expectedPointLayout) {
+            const compat = checkPointAttributeLayoutCompatibility(expectedPointLayout, normalized.layout, {
+                requireMatchingDimensions,
+            })
+            if (!compat.ok) {
+                throw new PointAttributeLayoutError(compat.diagnostics)
+            }
+        }
+        const payloadDiagnostics = validatePackagePointAttributePayloads(normalized.layout, loaded.assets, {
+            requireAllPayloads: true,
+        })
+        if (payloadDiagnostics.length > 0) {
+            throw new PointAttributeLayoutError(payloadDiagnostics)
+        }
+        loaded = { ...loaded, pointAttributeLayout: normalized.layout }
+    } else {
+        loaded = loadPortablePackage(packageInput, {
+            backend: backendProfile,
+            expectedPointLayout,
+            requirePointPayloads: true,
+            requireMatchingPointDimensions: requireMatchingDimensions,
+        })
+        if (loaded.diagnostics.length > 0 || !loaded.definition) {
+            throw new PointAttributeLayoutError(loaded.diagnostics)
+        }
+        if (!loaded.pointAttributeLayout) {
+            throw new PointAttributeLayoutError([{
+                code: 'missing-point-attribute-layout',
+                path: 'pointAttributeLayout',
+                message: 'package does not declare a pointAttributeLayout',
+            }])
+        }
+    }
+
+    const layout = loaded.pointAttributeLayout
+    const decodedBuffers = Object.create(null)
+    for (let index = 0; index < layout.attributes.length; index++) {
+        const attr = layout.attributes[index]
+        const rawBytes = loaded.assets?.get(attr.asset)
+        if (!(rawBytes instanceof Uint8Array)) {
+            throw new PointAttributeLayoutError([{
+                code: 'missing-attribute-payload',
+                path: `pointAttributeLayout.attributes.${index}.asset`,
+                message: `attribute '${attr.name}' payload '${attr.asset}' is missing from the package`,
+            }])
+        }
+        try {
+            decodedBuffers[attr.name] = decodePointAttributePayload(rawBytes, attr.format, layout.width, layout.height)
+        } catch (error) {
+            throw new PointAttributeLayoutError([{
+                code: 'attribute-payload-size-mismatch',
+                path: `pointAttributeLayout.attributes.${index}.asset`,
+                message: error.message,
+            }])
+        }
+    }
+
+    // Validate live slot identities before reserving any budget or mutating GPU state.
+    const liveIdentities = []
+    const seenIds = new Set()
+    const xyzData = decodedBuffers.xyz
+    const idsData = decodedBuffers.ids
+    for (let slot = 0; slot < layout.capacity; slot++) {
+        const base = slot * 4
+        if (!(xyzData[base + 3] >= 0.5)) continue
+        let decoded
+        try {
+            decoded = decodePointIdLimbs(
+                idsData[base],
+                idsData[base + 1],
+                idsData[base + 2],
+                idsData[base + 3]
+            )
+        } catch (error) {
+            throw new PointAttributeLayoutError([{
+                code: 'invalid-attribute-payload',
+                path: 'pointAttributeLayout.attributes',
+                message: `slot ${slot} has invalid RGBA32F identity limbs: ${error.message}`,
+            }])
+        }
+        const idKey = pointIdKey(decoded.objectId, decoded.birthId)
+        if (seenIds.has(idKey)) {
+            throw new PointAttributeLayoutError([{
+                code: 'duplicate-point-identity',
+                path: 'pointAttributeLayout.attributes',
+                message: `duplicate live point identity (${decoded.objectId}, ${decoded.birthId}) at slot ${slot}`,
+            }])
+        }
+        seenIds.add(idKey)
+        liveIdentities.push(decoded)
+    }
+
+    const metrics = computeConservativeBounds(xyzData, layout.capacity)
+    return { loaded, layout, decodedBuffers, liveIdentities, metrics }
 }
 
 /**
@@ -1767,6 +1920,236 @@ export class PointResource {
             activeCount: this._activeCount,
             attributes: this.attributes,
         }
+    }
+
+    /**
+     * Versioned typed-point attribute layout declaration (v1) describing
+     * built-in and unknown custom attributes in declaration order.
+     * @param {{ assetPrefix?: string|null }} [options]
+     */
+    getAttributeLayout(options = {}) {
+        this._assertAlive()
+        const opts = options && typeof options === 'object' ? options : {}
+        const assetPrefix = opts.assetPrefix === undefined ? null : opts.assetPrefix
+        if (assetPrefix !== null && (typeof assetPrefix !== 'string' || !assetPrefix.startsWith('assets/'))) {
+            throw new TypeError('getAttributeLayout assetPrefix must be null or a string starting with "assets/"')
+        }
+        return {
+            version: POINT_ATTRIBUTE_LAYOUT_VERSION,
+            kind: this._kind,
+            width: this._width,
+            height: this._height,
+            capacity: this._capacity,
+            space: this._space,
+            localTransform: Array.from(this._localTransform),
+            objectId: this._objectId,
+            attributes: [...this._attributes.values()].map((desc) => {
+                const entry = {
+                    name: desc.name,
+                    format: desc.format,
+                    role: desc.role,
+                    defaultValue: [...desc.defaultValue],
+                }
+                if (assetPrefix !== null) {
+                    entry.asset = `${assetPrefix}${desc.name}.bin`
+                }
+                return entry
+            }),
+        }
+    }
+
+    /**
+     * Save this typed point resource's versioned attribute layout and raw
+     * RGBA attribute payloads (`assets/*.bin`) into a version 2 Portable
+     * package file map. Unknown custom attributes preserve their exact names,
+     * formats, defaultValue tuples, and bytes.
+     *
+     * @param {Map<string, Uint8Array|string>|Object} basePackageFiles
+     * @param {{ assetPrefix?: string, backend?: 'webgl2'|'webgpu', chargeBudget?: boolean }} [options]
+     */
+    async exportToPortablePackage(basePackageFiles, options = {}) {
+        this._assertAlive()
+        const opts = options && typeof options === 'object' ? options : {}
+        const assetPrefix = opts.assetPrefix === undefined ? 'assets/points-' : opts.assetPrefix
+        if (typeof assetPrefix !== 'string' || !assetPrefix.startsWith('assets/')) {
+            throw new TypeError('exportToPortablePackage assetPrefix must start with "assets/"')
+        }
+        const backendProfile = resolveBackendProfile(this._backend, opts.backend)
+        const baseLoaded = isLoadedPortablePackage(basePackageFiles)
+            ? basePackageFiles
+            : loadPortablePackage(basePackageFiles, { backend: backendProfile })
+        if (!Array.isArray(baseLoaded.diagnostics) || baseLoaded.diagnostics.length > 0 || !baseLoaded.definition) {
+            throw new PointAttributeLayoutError(
+                Array.isArray(baseLoaded.diagnostics) && baseLoaded.diagnostics.length > 0
+                    ? baseLoaded.diagnostics
+                    : [{ code: 'invalid-package', path: '', message: 'base package failed to load' }]
+            )
+        }
+        if (baseLoaded.profile !== 'v2') {
+            throw new PointAttributeLayoutError([{
+                code: 'unsupported-format',
+                path: 'format',
+                message: 'pointAttributeLayout export requires a version 2 Portable package',
+            }])
+        }
+
+        const layout = this.getAttributeLayout({ assetPrefix })
+        const exportedFiles = packageFiles(baseLoaded)
+        for (const attr of layout.attributes) {
+            const { data } = await this.readAttribute(attr.name, { chargeBudget: opts.chargeBudget })
+            exportedFiles.set(attr.asset, encodePointAttributePayload(data, attr.format))
+        }
+
+        const definition = JSON.parse(JSON.stringify(baseLoaded.definition))
+        definition.pointAttributeLayout = layout
+        exportedFiles.set('definition.json', new TextEncoder().encode(`${JSON.stringify(definition, null, 2)}\n`))
+
+        const verified = loadPortablePackage(exportedFiles, {
+            backend: backendProfile,
+            requirePointPayloads: true,
+        })
+        if (verified.diagnostics.length > 0 || !verified.definition) {
+            throw new PointAttributeLayoutError(verified.diagnostics)
+        }
+        return {
+            files: packageFiles(verified),
+            layout: verified.pointAttributeLayout,
+            definition: verified.definition,
+            assets: verified.assets,
+            loaded: verified,
+        }
+    }
+
+    /**
+     * Create a standalone or legacy-attached PointResource from a Portable
+     * package carrying a versioned `pointAttributeLayout` and `assets/*.bin`
+     * payloads. Refuses any invalid layout or payload before allocating any
+     * GPU texture or advancing any ID counter.
+     */
+    static async fromPortablePackage(packageInput, options = {}) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const pipeline = opts.pipeline || null
+        const backend = pipeline ? pipeline.backend : opts.backend
+        if (!backend || typeof backend.createTexture !== 'function') {
+            throw new TypeError('PointResource.fromPortablePackage requires a GPU backend or live pipeline')
+        }
+        const backendProfile = resolveBackendProfile(backend, opts.backendProfile)
+        const { layout, decodedBuffers, liveIdentities, metrics } = loadAndDecodePointLayoutPackage(packageInput, {
+            backendProfile,
+        })
+
+        const customAttributes = layout.attributes
+            .filter(attr => attr.role === 'custom')
+            .map(attr => ({ name: attr.name, format: attr.format, defaultValue: [...attr.defaultValue] }))
+        const includeLinearColor = layout.attributes.some(attr => attr.name === 'linearColor')
+
+        const budget = opts.budget || new GpuMemoryBudget()
+        const idAllocator = opts.idAllocator || new PointIdAllocator({
+            initialObjectId: opts.objectId ?? layout.objectId ?? 0,
+            initialBirthId: opts.initialBirthId ?? 0,
+        })
+        const resolvedObjectId = opts.objectId ?? layout.objectId
+
+        if (pipeline) {
+            const binding = resolveLegacyEmitterBinding(pipeline, opts.emitterStep)
+            const xyzSurface = pipeline.surfaces.get(binding.xyzSurfaceName)
+            const velSurface = pipeline.surfaces.get(binding.velSurfaceName)
+            const rgbaSurface = pipeline.surfaces.get(binding.rgbaSurfaceName)
+            const xyzTex = backend.textures.get(xyzSurface.read)
+            if (!xyzTex || xyzTex.width !== layout.width || xyzTex.height !== layout.height) {
+                throw new PointAttributeLayoutError([{
+                    code: 'layout-dimensions-mismatch',
+                    path: 'pointAttributeLayout',
+                    message: `package layout dimensions ${layout.width}x${layout.height} do not match legacy emitter ${xyzTex?.width}x${xyzTex?.height}`,
+                }])
+            }
+            const borrowedUploads = [
+                { name: 'xyz', texId: xyzSurface.read, tex: validateRgbaUpload(backend, xyzSurface.read, decodedBuffers.xyz) },
+                { name: 'vel', texId: velSurface.read, tex: validateRgbaUpload(backend, velSurface.read, decodedBuffers.vel) },
+                { name: 'legacyRgba', texId: rgbaSurface.read, tex: validateRgbaUpload(backend, rgbaSurface.read, decodedBuffers.legacyRgba) },
+            ]
+            const borrowedNames = new Set(['xyz', 'vel', 'legacyRgba'])
+            const resource = PointResource.attachToLegacyEmitter({
+                id: opts.id,
+                pipeline,
+                emitterStep: opts.emitterStep,
+                budget,
+                idAllocator,
+                objectId: resolvedObjectId,
+                initialBirthId: opts.initialBirthId,
+                capacity: layout.capacity,
+                space: layout.space ?? opts.space ?? 'agent',
+                localTransform: layout.localTransform ?? opts.localTransform,
+                kind: layout.kind,
+                includeLinearColor,
+                customAttributes,
+            })
+            try {
+                if (isWebGPUBackend(backend) && backend._pendingFrameWork?.size > 0 && typeof backend.waitForPendingFrameWork === 'function') {
+                    await backend.waitForPendingFrameWork()
+                }
+                for (const attr of layout.attributes) {
+                    if (borrowedNames.has(attr.name)) continue
+                    const texId = resource.getAttributeTextureId(attr.name)
+                    const tex = validateRgbaUpload(backend, texId, decodedBuffers[attr.name])
+                    uploadRawRgbaTexture(backend, texId, tex, decodedBuffers[attr.name])
+                }
+                for (const upload of borrowedUploads) {
+                    uploadRawRgbaTexture(backend, upload.texId, upload.tex, decodedBuffers[upload.name])
+                }
+                if (isWebGPUBackend(backend)) await backend.queue.onSubmittedWorkDone()
+            } catch (error) {
+                resource.dispose()
+                throw error
+            }
+            resource._recordSyncedStateFromXyz(decodedBuffers.xyz)
+            resource._activeCount = metrics.activeCount
+            resource._bounds = metrics.bounds
+            for (const identity of liveIdentities) {
+                resource._idAllocator.registerObjectId(identity.objectId)
+                resource._idAllocator.observeBirthId(identity.objectId, identity.birthId)
+            }
+            return resource
+        }
+
+        const resource = PointResource.createStandalone({
+            id: opts.id,
+            backend,
+            width: layout.width,
+            height: layout.height,
+            capacity: layout.capacity,
+            kind: layout.kind,
+            space: layout.space ?? opts.space ?? 'local',
+            localTransform: layout.localTransform ?? opts.localTransform,
+            objectId: resolvedObjectId,
+            initialBirthId: opts.initialBirthId,
+            idAllocator,
+            budget,
+            includeLinearColor,
+            customAttributes,
+        })
+        try {
+            if (isWebGPUBackend(backend) && backend._pendingFrameWork?.size > 0 && typeof backend.waitForPendingFrameWork === 'function') {
+                await backend.waitForPendingFrameWork()
+            }
+            for (const attr of layout.attributes) {
+                const texId = resource.getAttributeTextureId(attr.name)
+                const tex = validateRgbaUpload(backend, texId, decodedBuffers[attr.name])
+                uploadRawRgbaTexture(backend, texId, tex, decodedBuffers[attr.name])
+            }
+            if (isWebGPUBackend(backend)) await backend.queue.onSubmittedWorkDone()
+        } catch (error) {
+            resource.dispose()
+            throw error
+        }
+        resource._recordSyncedStateFromXyz(decodedBuffers.xyz)
+        resource._activeCount = metrics.activeCount
+        resource._bounds = metrics.bounds
+        for (const identity of liveIdentities) {
+            resource._idAllocator.registerObjectId(identity.objectId)
+            resource._idAllocator.observeBirthId(identity.objectId, identity.birthId)
+        }
+        return resource
     }
 
     getAttributeTextureId(name) {
@@ -2979,6 +3362,192 @@ export class PointResource {
             revision: this._revision,
             generation: this._generation,
             ownedTextureIds: this.getOwnedTextureIds(),
+        }
+    }
+
+    /**
+     * Atomically replace this live PointResource from a Portable package
+     * carrying a versioned `pointAttributeLayout` and `assets/*.bin` payloads.
+     *
+     * Validates layout version, duplicate names, built-in and live attribute
+     * format compatibility, missing or mismatched payload sizes, unknown
+     * top-level package fields, and live identity limbs BEFORE reserving GPU
+     * memory or creating any handle. Staged GPU textures count simultaneous
+     * old + new residency against GpuMemoryBudget; any refusal leaves the prior
+     * revision, live GPU handle identities, live byte total, attributes, and
+     * rendered pixels unchanged.
+     */
+    async replaceFromPortablePackage(packageInput, options = {}) {
+        this._assertAlive()
+        const opts = options && typeof options === 'object' ? options : {}
+        const backendProfile = resolveBackendProfile(this._backend, opts.backend)
+        const currentLayout = this.getAttributeLayout()
+
+        const { layout, decodedBuffers, liveIdentities, metrics } = loadAndDecodePointLayoutPackage(packageInput, {
+            backendProfile,
+            expectedPointLayout: currentLayout,
+            requireMatchingDimensions: Boolean(this._legacyBinding),
+        })
+
+        const nextObjectId = layout.objectId !== undefined ? assertValidObjectId(layout.objectId) : this._objectId
+        const nextTransform = layout.localTransform !== undefined
+            ? normalizeMat4(layout.localTransform)
+            : new Float32Array(this._localTransform)
+        const nextSpace = layout.space !== undefined ? layout.space : this._space
+
+        const borrowedNames = this._legacyBinding ? new Set(['xyz', 'vel', 'legacyRgba']) : new Set()
+        const borrowedUploads = []
+        if (this._legacyBinding) {
+            const surfaceByName = {
+                xyz: this._legacyBinding.xyzSurfaceName,
+                vel: this._legacyBinding.velSurfaceName,
+                legacyRgba: this._legacyBinding.rgbaSurfaceName,
+            }
+            for (const name of borrowedNames) {
+                const surface = this._pipeline?.surfaces?.get(surfaceByName[name])
+                if (!surface) {
+                    throw new PointResourceError(
+                        `Legacy surface for "${name}" is not allocated on pipeline`,
+                        'POINT_EMITTER_UNALLOCATED'
+                    )
+                }
+                const tex = validateRgbaUpload(this._backend, surface.read, decodedBuffers[name])
+                borrowedUploads.push({ name, surfaceName: surfaceByName[name], textureId: surface.read, tex, data: decodedBuffers[name] })
+            }
+        }
+
+        const nextGen = this._generation + 1
+        const oldOwnedDescs = [...this._attributes.values()].filter(desc => desc.owned)
+        const oldReleaseIds = oldOwnedDescs.map(desc => desc.budgetId).filter(Boolean)
+        const oldTexIds = oldOwnedDescs.map(desc => desc.textureId).filter(Boolean)
+
+        const stagedPlan = layout.attributes
+            .filter(attr => !borrowedNames.has(attr.name))
+            .map((attr) => {
+                const newTexId = `point_resource_${this._id}_${attr.name}_g${nextGen}`
+                const bytes = computeTextureBytes({ width: layout.width, height: layout.height, format: attr.format })
+                return {
+                    attr,
+                    newTexId,
+                    data: decodedBuffers[attr.name],
+                    record: {
+                        id: newTexId,
+                        category: 'object',
+                        bytes,
+                        owner: this._budgetOwnerKey,
+                        label: `${this._id}.${attr.name}`,
+                    },
+                }
+            })
+
+        const createdTexIds = []
+        await this._budget.transactionAsync(
+            stagedPlan.map(item => item.record),
+            {
+                releaseIds: oldReleaseIds,
+                context: `replace-point-layout:${this._id}`,
+                allocate: async () => {
+                    if (isWebGPUBackend(this._backend) && this._backend._pendingFrameWork?.size > 0 &&
+                        typeof this._backend.waitForPendingFrameWork === 'function') {
+                        await this._backend.waitForPendingFrameWork()
+                    }
+                    for (const item of stagedPlan) {
+                        this._backend.createTexture(item.newTexId, {
+                            width: layout.width,
+                            height: layout.height,
+                            format: item.attr.format,
+                            usage: ['render', 'sample', 'copySrc', 'copyDst'],
+                        })
+                        createdTexIds.push(item.newTexId)
+                        const tex = validateRgbaUpload(this._backend, item.newTexId, item.data)
+                        uploadRawRgbaTexture(this._backend, item.newTexId, tex, item.data)
+                    }
+                    if (isWebGPUBackend(this._backend)) {
+                        await this._backend.queue.onSubmittedWorkDone()
+                    }
+                },
+                commit: () => {
+                    for (const upload of borrowedUploads) {
+                        uploadRawRgbaTexture(this._backend, upload.textureId, upload.tex, upload.data)
+                    }
+                    for (const oldTexId of oldTexIds) {
+                        this._backend.destroyTexture(oldTexId)
+                    }
+
+                    const stagedByName = new Map(stagedPlan.map(item => [item.attr.name, item]))
+                    const borrowedByName = new Map(borrowedUploads.map(item => [item.name, item]))
+                    this._attributes.clear()
+                    this._ownedAllocationIds.clear()
+                    for (const attr of layout.attributes) {
+                        const borrowed = borrowedByName.get(attr.name)
+                        if (borrowed) {
+                            this._attributes.set(attr.name, {
+                                name: attr.name,
+                                format: attr.format,
+                                owned: false,
+                                role: attr.role,
+                                surfaceName: borrowed.surfaceName,
+                                defaultValue: [...attr.defaultValue],
+                            })
+                        } else {
+                            const staged = stagedByName.get(attr.name)
+                            this._attributes.set(attr.name, {
+                                name: attr.name,
+                                format: attr.format,
+                                owned: true,
+                                role: attr.role,
+                                textureId: staged.newTexId,
+                                budgetId: staged.newTexId,
+                                defaultValue: [...attr.defaultValue],
+                            })
+                            this._ownedAllocationIds.add(staged.newTexId)
+                        }
+                    }
+
+                    this._generation = nextGen
+                    this._width = layout.width
+                    this._height = layout.height
+                    this._capacity = layout.capacity
+                    this._space = nextSpace
+                    this._localTransform = nextTransform
+                    this._objectId = nextObjectId
+                    this._recordSyncedStateFromXyz(decodedBuffers.xyz)
+                    this._activeCount = metrics.activeCount
+                    this._bounds = metrics.bounds
+                    this._idAllocator.registerObjectId(this._objectId)
+                    for (const identity of liveIdentities) {
+                        this._idAllocator.registerObjectId(identity.objectId)
+                        this._idAllocator.observeBirthId(identity.objectId, identity.birthId)
+                    }
+                    this._revision += 1
+                },
+                rollback: () => {
+                    for (const texId of createdTexIds) {
+                        try {
+                            this._backend.destroyTexture(texId)
+                        } catch {
+                            // Preserve original error.
+                        }
+                    }
+                },
+            }
+        )
+
+        for (const item of stagedPlan) {
+            const texRecord = this._backend.textures.get(item.newTexId)
+            this._budget.updateHandle(item.newTexId, texRecord?.handle ?? null)
+        }
+        if (isWebGPUBackend(this._backend) && borrowedUploads.length > 0) {
+            await this._backend.queue.onSubmittedWorkDone()
+        }
+
+        return {
+            revision: this._revision,
+            generation: this._generation,
+            layout: this.getAttributeLayout(),
+            ownedTextureIds: this.getOwnedTextureIds(),
+            activeCount: this._activeCount,
+            bounds: this.bounds,
         }
     }
 

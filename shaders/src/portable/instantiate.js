@@ -204,6 +204,7 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
     const fields = { ...definition }
     delete fields.capabilities
     delete fields.includes
+    delete fields.pointAttributeLayout
     delete fields.starter
     const config = {}
     if (has('onInit')) {

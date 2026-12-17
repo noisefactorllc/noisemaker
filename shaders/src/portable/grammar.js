@@ -144,8 +144,28 @@ export const FEEDBACK_PREFIX = 'feedback_'
 export const MARKER_KEYS = /* @__PURE__ */ Object.freeze(['format', 'version'])
 
 // Fields that only a version 2 package has. A JS definition has its lifecycle
-// in code, so it declares no capabilities or shader includes.
-export const PACKAGE_ONLY_KEYS = /* @__PURE__ */ Object.freeze(['capabilities', 'includes'])
+// in code, so it declares no capabilities, shader includes or point attribute layouts.
+export const PACKAGE_ONLY_KEYS = /* @__PURE__ */ Object.freeze(['capabilities', 'includes', 'pointAttributeLayout'])
+
+// Versioned typed-point attribute layout grammar (v1).
+export const POINT_ATTRIBUTE_LAYOUT_VERSION = 1
+
+export const POINT_ATTRIBUTE_LAYOUT_KEYS = /* @__PURE__ */ Object.freeze([
+    'version', 'kind', 'width', 'height', 'capacity', 'space', 'localTransform', 'objectId', 'attributes',
+])
+
+export const POINT_ATTRIBUTE_ENTRY_KEYS = /* @__PURE__ */ Object.freeze([
+    'name', 'format', 'role', 'defaultValue', 'asset',
+])
+
+export const POINT_ATTRIBUTE_FORMATS = /* @__PURE__ */ Object.freeze(['rgba32f', 'rgba8'])
+
+export const POINT_ATTRIBUTE_KINDS = /* @__PURE__ */ Object.freeze(['points', 'gaussians'])
+
+export const POINT_ATTRIBUTE_ROLES = /* @__PURE__ */ Object.freeze([
+    'position-liveness', 'velocity', 'legacy-premul-srgb', 'identity-limbs',
+    'straight-linear-color', 'gaussian-scale', 'gaussian-rotation', 'custom',
+])
 
 export const DECLARATIVE_TOP_LEVEL_KEYS = /* @__PURE__ */ (() => Object.freeze([...TOP_LEVEL_KEYS.filter(key =>
     !LIFECYCLE_KEYS.includes(key) && !RUNTIME_STATE_KEYS.includes(key) && key !== 'shaders' && key !== 'paramAliases'),

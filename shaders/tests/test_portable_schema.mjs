@@ -455,6 +455,69 @@ const AGREEMENT = {
         ...minimal(),
         cooperatingGroups: [{ group: 'loop', role: 'reader', resources: { accum: 'read' } }],
     },
+    'a version 1 point attribute layout': {
+        ...minimal(),
+        pointAttributeLayout: {
+            version: 1,
+            kind: 'points',
+            width: 4,
+            height: 4,
+            capacity: 16,
+            attributes: [
+                { name: 'xyz', format: 'rgba32f', role: 'position-liveness', defaultValue: [0, 0, 0, 0] },
+                { name: 'vel', format: 'rgba32f', role: 'velocity', defaultValue: [0, 0, 0, 0] },
+                { name: 'legacyRgba', format: 'rgba8', role: 'legacy-premul-srgb', defaultValue: [0, 0, 0, 0] },
+                { name: 'ids', format: 'rgba32f', role: 'identity-limbs', defaultValue: [0, 0, 0, 0] },
+                { name: 'customSignal', format: 'rgba32f', role: 'custom', defaultValue: [0.25, -0.5, 1.5, 2.0] },
+                { name: 'customFlags', format: 'rgba8', role: 'custom', defaultValue: [17, 34, 51, 255] },
+            ],
+        },
+    },
+    'a point attribute layout with unsupported version': {
+        ...minimal(),
+        pointAttributeLayout: {
+            version: 2,
+            kind: 'points',
+            width: 4,
+            height: 4,
+            capacity: 16,
+            attributes: [{ name: 'xyz', format: 'rgba32f' }],
+        },
+    },
+    'a point attribute layout with invalid format': {
+        ...minimal(),
+        pointAttributeLayout: {
+            version: 1,
+            kind: 'points',
+            width: 4,
+            height: 4,
+            capacity: 16,
+            attributes: [
+                { name: 'xyz', format: 'rgba32f' },
+                { name: 'vel', format: 'rgba32f' },
+                { name: 'legacyRgba', format: 'rgba8' },
+                { name: 'ids', format: 'rgba32f' },
+                { name: 'customBad', format: 'rgba16f' },
+            ],
+        },
+    },
+    'a point attribute layout with unknown field': {
+        ...minimal(),
+        pointAttributeLayout: {
+            version: 1,
+            kind: 'points',
+            width: 4,
+            height: 4,
+            capacity: 16,
+            extraField: true,
+            attributes: [
+                { name: 'xyz', format: 'rgba32f' },
+                { name: 'vel', format: 'rgba32f' },
+                { name: 'legacyRgba', format: 'rgba8' },
+                { name: 'ids', format: 'rgba32f' },
+            ],
+        },
+    },
 }
 
 test('the schema and the normalizer agree', () => {

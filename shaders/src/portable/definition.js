@@ -30,6 +30,7 @@ import {
     PIPELINE_INPUTS, PIPELINE_OUTPUTS, FEEDBACK_PREFIX, LOOP_LEVELS, DEFAULT_LOOP_LEVEL,
 } from './grammar.js'
 import { validateDeclaredIncludes } from './includes.js'
+import { normalizePointAttributeLayout } from './point-attribute-layout.js'
 import { validateEffectDefinition } from '../runtime/effect-validator.js'
 import { validateTilingDeclaration } from './tiling-spec.js'
 
@@ -632,6 +633,10 @@ export function normalizePortableDefinition(pkg, options = {}) {
     checkCooperatingGroups(declared.cooperatingGroups, diagnostics)
     checkCapabilities(declared.capabilities, declared, diagnostics)
     validateDeclaredIncludes(declared.includes, diagnostics)
+    if (declared.pointAttributeLayout !== undefined) {
+        const layoutResult = normalizePointAttributeLayout(declared.pointAttributeLayout)
+        diagnostics.push(...layoutResult.diagnostics)
+    }
     const passes = normalizePasses(declared.passes, diagnostics)
     checkHandedOn(declared, passes, diagnostics)
     for (const d of validateTilingDeclaration({ ...declared, passes })) {

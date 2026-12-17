@@ -1,0 +1,243 @@
+/**
+ * Canonical fixtures for versioned typed-point attribute layout tests.
+ *
+ * - `layout-v1-roundtrip`: version 1 layout with built-in attributes (`xyz`,
+ *   `vel`, `legacyRgba`, `ids`) and two unknown custom attributes, one
+ *   `rgba32f` (`customSignal`) and one `rgba8` (`customFlags`), each with a
+ *   non-zero `defaultValue`, stored as `assets/*.bin` files in a v2 package.
+ * - `layout-mismatch`: the same package with exactly one change per variant:
+ *   1. `changed-attribute-format`
+ *   2. `missing-payload`
+ *   3. `wrong-payload-size`
+ *   4. `unsupported-layout-version`
+ *   5. `duplicate-attribute-name`
+ */
+
+import {
+    MAX_POINT_BIRTH_ID,
+    MAX_POINT_OBJECT_ID,
+    encodePointIdLimbs,
+} from '../../src/runtime/point-resource.js'
+import { encodePointAttributePayload } from '../../src/portable/point-attribute-layout.js'
+
+export const POINT_LAYOUT_GLSL = '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n'
+export const POINT_LAYOUT_WGSL = '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n'
+
+export const CUSTOM_SIGNAL_DEFAULT = Object.freeze([0.25, -0.5, 1.5, 2.0])
+export const CUSTOM_FLAGS_DEFAULT = Object.freeze([17, 34, 51, 255])
+
+export function buildLayoutV1RoundtripFixture(options = {}) {
+    const width = options.width ?? 4
+    const height = options.height ?? 4
+    const slots = width * height
+    const capacity = options.capacity ?? Math.max(1, slots - 2)
+    const objectId = options.objectId ?? 7
+    const centerColor = options.centerColor ?? [255, 0, 0, 255]
+    const func = options.func ?? 'pointLayoutRoundtrip'
+    const customSignalDefault = options.customSignalDefault ?? [...CUSTOM_SIGNAL_DEFAULT]
+    const customFlagsDefault = options.customFlagsDefault ?? [...CUSTOM_FLAGS_DEFAULT]
+    const customSignalSlot0 = options.customSignalSlot0 ?? [11.25, -22.5, 33.75, 44.125]
+    const customFlagsSlot0 = options.customFlagsSlot0 ?? [101, 102, 103, 254]
+    const customSignalSlot1 = options.customSignalSlot1 ?? [-7.5, 8.25, -9.125, 10.5]
+    const customFlagsSlot1 = options.customFlagsSlot1 ?? [201, 202, 203, 128]
+    const centerSlot = options.centerSlot ?? 2
+    const secondarySlot = options.secondarySlot ?? (slots > 5 ? 5 : 1)
+
+    const xyz = new Float32Array(slots * 4)
+    const vel = new Float32Array(slots * 4)
+    const legacyRgba = new Uint8Array(slots * 4)
+    const ids = new Float32Array(slots * 4)
+    const customSignal = new Float32Array(slots * 4)
+    const customFlags = new Uint8Array(slots * 4)
+
+    for (let slot = 0; slot < slots; slot++) {
+        customSignal.set(customSignalDefault, slot * 4)
+        customFlags.set(customFlagsDefault, slot * 4)
+    }
+
+    // Slot centerSlot: alive (W = 1), visible at camera center [0, 0, 20]
+    xyz.set([0, 0, 20, 1], centerSlot * 4)
+    vel.set([1.25, -2.5, 0.375, -0.125], centerSlot * 4)
+    legacyRgba.set(centerColor, centerSlot * 4)
+    encodePointIdLimbs(objectId, 0, ids, centerSlot * 4)
+    customSignal.set(customSignalSlot0, centerSlot * 4)
+    customFlags.set(customFlagsSlot0, centerSlot * 4)
+
+    // Slot secondarySlot: respawn-marked (W = 2), offscreen, exercises boundary 32/48-bit IDs
+    xyz.set([120, -15, -10, 2], secondarySlot * 4)
+    vel.set([-3.5, 4.25, 0.5, 0.75], secondarySlot * 4)
+    legacyRgba.set([0, 0, 255, 255], secondarySlot * 4)
+    encodePointIdLimbs(MAX_POINT_OBJECT_ID, MAX_POINT_BIRTH_ID, ids, secondarySlot * 4)
+    customSignal.set(customSignalSlot1, secondarySlot * 4)
+    customFlags.set(customFlagsSlot1, secondarySlot * 4)
+
+    const layout = {
+        version: 1,
+        kind: 'points',
+        width,
+        height,
+        capacity,
+        space: options.space ?? 'agent',
+        localTransform: [
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1,
+        ],
+        objectId,
+        attributes: [
+            { name: 'xyz', format: 'rgba32f', role: 'position-liveness', defaultValue: [0, 0, 0, 0], asset: 'assets/points-xyz.bin' },
+            { name: 'vel', format: 'rgba32f', role: 'velocity', defaultValue: [0, 0, 0, 0], asset: 'assets/points-vel.bin' },
+            { name: 'legacyRgba', format: 'rgba8', role: 'legacy-premul-srgb', defaultValue: [0, 0, 0, 0], asset: 'assets/points-legacyRgba.bin' },
+            { name: 'ids', format: 'rgba32f', role: 'identity-limbs', defaultValue: [0, 0, 0, 0], asset: 'assets/points-ids.bin' },
+            { name: 'customSignal', format: 'rgba32f', role: 'custom', defaultValue: [...customSignalDefault], asset: 'assets/points-customSignal.bin' },
+            { name: 'customFlags', format: 'rgba8', role: 'custom', defaultValue: [...customFlagsDefault], asset: 'assets/points-customFlags.bin' },
+        ],
+    }
+
+    const definition = {
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        name: 'Layout V1 Roundtrip',
+        func,
+        pointAttributeLayout: layout,
+        passes: {
+            main: {
+                program: 'main',
+                inputs: {},
+                outputs: { fragColor: 'outputTex' },
+            },
+        },
+    }
+
+    const payloads = {
+        'assets/points-xyz.bin': encodePointAttributePayload(xyz, 'rgba32f'),
+        'assets/points-vel.bin': encodePointAttributePayload(vel, 'rgba32f'),
+        'assets/points-legacyRgba.bin': encodePointAttributePayload(legacyRgba, 'rgba8'),
+        'assets/points-ids.bin': encodePointAttributePayload(ids, 'rgba32f'),
+        'assets/points-customSignal.bin': encodePointAttributePayload(customSignal, 'rgba32f'),
+        'assets/points-customFlags.bin': encodePointAttributePayload(customFlags, 'rgba8'),
+    }
+
+    const encoder = new TextEncoder()
+    const files = new Map([
+        ['definition.json', encoder.encode(`${JSON.stringify(definition, null, 2)}\n`)],
+        ['glsl/main.glsl', encoder.encode(POINT_LAYOUT_GLSL)],
+        ['wgsl/main.wgsl', encoder.encode(POINT_LAYOUT_WGSL)],
+        ...Object.entries(payloads).map(([assetPath, bytes]) => [assetPath, new Uint8Array(bytes)]),
+    ])
+
+    return {
+        files,
+        definition,
+        layout,
+        payloads,
+        buffers: { xyz, vel, legacyRgba, ids, customSignal, customFlags },
+        centerSlot,
+        secondarySlot,
+    }
+}
+
+function clonePackageFiles(files) {
+    return new Map([...files].map(([key, bytes]) => [key, new Uint8Array(bytes)]))
+}
+
+function mutateDefinition(files, mutator) {
+    const next = clonePackageFiles(files)
+    const def = JSON.parse(new TextDecoder().decode(next.get('definition.json')))
+    mutator(def)
+    next.set('definition.json', new TextEncoder().encode(`${JSON.stringify(def, null, 2)}\n`))
+    return next
+}
+
+/**
+ * Build the five canonical single-change `layout-mismatch` variants from a
+ * `layout-v1-roundtrip` package file map.
+ */
+export function buildLayoutMismatchVariants(baseFiles) {
+    return [
+        {
+            name: 'changed-attribute-format',
+            expectedCode: 'attribute-format-mismatch',
+            expectedPath: 'pointAttributeLayout.attributes.2.format',
+            files: mutateDefinition(baseFiles, (def) => {
+                def.pointAttributeLayout.attributes[2].format = 'rgba32f'
+            }),
+        },
+        {
+            name: 'missing-payload',
+            expectedCode: 'missing-attribute-payload',
+            expectedPath: 'pointAttributeLayout.attributes.4.asset',
+            files: (() => {
+                const next = clonePackageFiles(baseFiles)
+                next.delete('assets/points-customSignal.bin')
+                return next
+            })(),
+        },
+        {
+            name: 'wrong-payload-size',
+            expectedCode: 'attribute-payload-size-mismatch',
+            expectedPath: 'pointAttributeLayout.attributes.5.asset',
+            files: (() => {
+                const next = clonePackageFiles(baseFiles)
+                const orig = next.get('assets/points-customFlags.bin')
+                next.set('assets/points-customFlags.bin', orig.slice(0, orig.byteLength - 4))
+                return next
+            })(),
+        },
+        {
+            name: 'unsupported-layout-version',
+            expectedCode: 'unsupported-layout-version',
+            expectedPath: 'pointAttributeLayout.version',
+            files: mutateDefinition(baseFiles, (def) => {
+                def.pointAttributeLayout.version = 2
+            }),
+        },
+        {
+            name: 'duplicate-attribute-name',
+            expectedCode: 'duplicate-attribute-name',
+            expectedPath: 'pointAttributeLayout.attributes.5.name',
+            files: mutateDefinition(baseFiles, (def) => {
+                def.pointAttributeLayout.attributes[5].name = 'customSignal'
+            }),
+        },
+    ]
+}
+
+/**
+ * Additional single-change and replacement-boundary negative fixtures:
+ * - unknown top-level field still fails `unknown-field`
+ * - custom attribute format changed to a disallowed non-RGBA format (`rgba16f`)
+ * - standalone-valid package whose custom attribute `customFlags` changed from
+ *   `rgba8` to `rgba32f` (with a matching `rgba32f` payload) so standalone load
+ *   passes while replacement against a live `rgba8` resource refuses with
+ *   `attribute-format-mismatch`.
+ */
+export function buildExtraLayoutNegativeVariants(baseFiles, width, height) {
+    const unknownTopLevel = mutateDefinition(baseFiles, (def) => {
+        def.outputIds = 'global_ids'
+    })
+
+    const disallowedFormat = mutateDefinition(baseFiles, (def) => {
+        def.pointAttributeLayout.attributes[4].format = 'rgba16f'
+    })
+
+    const customFormatSingleChange = mutateDefinition(baseFiles, (def) => {
+        def.pointAttributeLayout.attributes[5].format = 'rgba32f'
+    })
+
+    const customFormatStandaloneValid = mutateDefinition(baseFiles, (def) => {
+        def.pointAttributeLayout.attributes[5].format = 'rgba32f'
+    })
+    customFormatStandaloneValid.set(
+        'assets/points-customFlags.bin',
+        encodePointAttributePayload(new Float32Array(width * height * 4), 'rgba32f')
+    )
+
+    return {
+        unknownTopLevel,
+        disallowedFormat,
+        customFormatSingleChange,
+        customFormatStandaloneValid,
+    }
+}

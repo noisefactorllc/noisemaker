@@ -133,6 +133,9 @@
         "pattern": "^shared/.+\\.(?:glsl|wgsl)$"
       }
     },
+    "pointAttributeLayout": {
+      "$ref": "#/$defs/pointAttributeLayout"
+    },
     "starter": {
       "type": "boolean"
     }
@@ -807,6 +810,109 @@
         "group",
         "role",
         "resources"
+      ]
+    },
+    "pointAttributeEntry": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "format": {
+          "enum": [
+            "rgba32f",
+            "rgba8"
+          ]
+        },
+        "role": {
+          "enum": [
+            "position-liveness",
+            "velocity",
+            "legacy-premul-srgb",
+            "identity-limbs",
+            "straight-linear-color",
+            "gaussian-scale",
+            "gaussian-rotation",
+            "custom"
+          ]
+        },
+        "defaultValue": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number"
+          }
+        },
+        "asset": {
+          "type": "string",
+          "pattern": "^assets/(?:[^/]+/)*[^/]+\\.bin$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "format"
+      ]
+    },
+    "pointAttributeLayout": {
+      "description": "Versioned typed-point attribute layout declaration (version 1). This schema checks structural fields; the normalizer also enforces built-in formats and roles, unique attribute names, capacity bounds, rgba8 defaultValue byte bounds, and package asset payload sizes.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "enum": [
+            "points",
+            "gaussians"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "space": {
+          "type": "string",
+          "minLength": 1
+        },
+        "localTransform": {
+          "type": "array",
+          "minItems": 16,
+          "maxItems": 16,
+          "items": {
+            "type": "number"
+          }
+        },
+        "objectId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attributes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/pointAttributeEntry"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "width",
+        "height",
+        "capacity",
+        "attributes"
       ]
     }
   }

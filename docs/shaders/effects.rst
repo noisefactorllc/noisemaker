@@ -1237,6 +1237,12 @@ programs reference only ``user`` effects.
      - Version 2 only. Capability declarations, in composition order
        (Section 8.10). A legacy package's ``capabilities`` field is not read,
        and a JS definition has none.
+   * - ``pointAttributeLayout``
+     - object
+     -
+     - Version 2 only. Versioned typed-point attribute layout declaration
+       (Section 8.11). Preserves built-in and unknown custom RGBA attributes
+       and validates any declared ``assets/*.bin`` payloads on load.
 
 At least one of ``name`` and ``func`` must be present. When ``func`` is
 absent, ``name`` is the function name and must be a valid DSL identifier.
@@ -1714,7 +1720,64 @@ building another pipeline. An ``onInit`` of the candidate that ran before the
 failure is not run again in that pipeline, as each effect's ``onInit`` runs
 once per pipeline.
 
-8.11 Proposing Format Extensions
+8.11 Typed-Point Attribute Layout
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A version 2 package may declare a versioned ``pointAttributeLayout`` for a
+typed point resource. Unknown custom attributes declared in ``attributes`` keep
+their names, RGBA formats (``rgba32f`` or ``rgba8``), four-element
+``defaultValue`` tuples, and ``assets/*.bin`` payload bytes verbatim across
+packaging and reopening in a fresh process.
+
+.. code-block:: json
+
+   {
+     "format": "noisemaker-portable-effect",
+     "version": 2,
+     "name": "Typed Point Layout",
+     "func": "typedPointLayout",
+     "pointAttributeLayout": {
+       "version": 1,
+       "kind": "points",
+       "width": 4,
+       "height": 4,
+       "capacity": 16,
+       "attributes": [
+         { "name": "xyz", "format": "rgba32f", "role": "position-liveness", "defaultValue": [0, 0, 0, 0] },
+         { "name": "vel", "format": "rgba32f", "role": "velocity", "defaultValue": [0, 0, 0, 0] },
+         { "name": "legacyRgba", "format": "rgba8", "role": "legacy-premul-srgb", "defaultValue": [0, 0, 0, 0] },
+         { "name": "ids", "format": "rgba32f", "role": "identity-limbs", "defaultValue": [0, 0, 0, 0] },
+         { "name": "customSignal", "format": "rgba32f", "role": "custom", "defaultValue": [0.25, -0.5, 1.5, 2.0] },
+         { "name": "customFlags", "format": "rgba8", "role": "custom", "defaultValue": [17, 34, 51, 255] }
+       ]
+     },
+     "passes": {
+       "main": {
+         "program": "main",
+         "inputs": {},
+         "outputs": { "fragColor": "outputTex" }
+       }
+     }
+   }
+
+Version 1 requires ``version: 1``, ``kind`` (``"points"`` or ``"gaussians"``),
+positive integer ``width`` and ``height``, ``capacity`` within
+``width * height``, and an ordered ``attributes`` list containing the required
+built-in attributes (``xyz``, ``vel``, ``legacyRgba``, ``ids``, plus
+``linearColor``, ``scale``, and ``rotation`` when ``kind`` is ``"gaussians"``).
+When any attribute declares an ``asset`` path (``assets/<name>.bin``), every
+attribute must declare its own ``assets/*.bin`` file, and ``loadPortablePackage()``
+verifies that each file exists and has exact byte length
+``width * height * bytesPerPixel`` (16 bytes per slot for ``rgba32f``, 4 bytes
+per slot for ``rgba8``).
+
+Layout mismatches fail with named diagnostics before any resource replacement
+or GPU allocation: ``unsupported-layout-version``, ``duplicate-attribute-name``,
+``attribute-format-mismatch``, ``invalid-attribute-format``,
+``missing-attribute-payload``, and ``attribute-payload-size-mismatch``. Unknown
+top-level package fields continue to fail with ``unknown-field``.
+
+8.12 Proposing Format Extensions
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Every feature available to built-in catalog effects is expressible in the

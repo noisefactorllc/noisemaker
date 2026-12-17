@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/hexagonalCrystals",
-  "sourceHash": "6dbdb3d7fe859ffdb35c2c74d43fd52ca8edb4bba04654031b3406060a09423c",
+  "sourceHash": "f75b383fba9fd4030e6034fcfd1079e660095c4a14e149cc86976fdd8dd57115",
   "caseHash": "86435dadfda19573057328904e2111bba559ae752d714bb87b0d1fbf3a2e9036",
   "resolution": [
     64,

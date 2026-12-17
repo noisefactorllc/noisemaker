@@ -1,0 +1,693 @@
+/**
+ * Versioned typed-point attribute layout declaration and payload validation
+ * for Portable version 2 effect packages.
+ *
+ * A version 1 `pointAttributeLayout` describes a typed point resource's kind,
+ * backing dimensions, logical capacity, optional header metadata, and ordered
+ * RGBA attribute list (built-in attributes plus any unknown caller-declared
+ * custom attributes). Each attribute carries its name, RGBA format
+ * (`rgba32f` or `rgba8`), role, 4-element `defaultValue` tuple, and optional
+ * `assets/*.bin` payload path.
+ *
+ * All validation functions are pure, deterministic, side-effect-free, and
+ * never execute package data or mutate their inputs.
+ */
+
+import {
+    IDENTIFIER_PATTERN,
+    POINT_ATTRIBUTE_ENTRY_KEYS,
+    POINT_ATTRIBUTE_FORMATS,
+    POINT_ATTRIBUTE_KINDS,
+    POINT_ATTRIBUTE_LAYOUT_KEYS,
+    POINT_ATTRIBUTE_LAYOUT_VERSION,
+    POINT_ATTRIBUTE_ROLES,
+    RESERVED_KEYS,
+} from './grammar.js'
+
+const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
+const VALID_FORMATS = new Set(POINT_ATTRIBUTE_FORMATS)
+const VALID_KINDS = new Set(POINT_ATTRIBUTE_KINDS)
+const VALID_ROLES = new Set(POINT_ATTRIBUTE_ROLES)
+const MAX_OBJECT_ID = 0xFFFFFFFF
+const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)/i
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+
+export const BUILTIN_POINT_ATTRIBUTE_SPECS = /* @__PURE__ */ Object.freeze({
+    xyz: Object.freeze({
+        format: 'rgba32f',
+        role: 'position-liveness',
+        required: true,
+        requiredForGaussian: true,
+        gaussianOnly: false,
+        defaultValue: Object.freeze([0, 0, 0, 0]),
+    }),
+    vel: Object.freeze({
+        format: 'rgba32f',
+        role: 'velocity',
+        required: true,
+        requiredForGaussian: true,
+        gaussianOnly: false,
+        defaultValue: Object.freeze([0, 0, 0, 0]),
+    }),
+    legacyRgba: Object.freeze({
+        format: 'rgba8',
+        role: 'legacy-premul-srgb',
+        required: true,
+        requiredForGaussian: true,
+        gaussianOnly: false,
+        defaultValue: Object.freeze([0, 0, 0, 0]),
+    }),
+    ids: Object.freeze({
+        format: 'rgba32f',
+        role: 'identity-limbs',
+        required: true,
+        requiredForGaussian: true,
+        gaussianOnly: false,
+        defaultValue: Object.freeze([0, 0, 0, 0]),
+    }),
+    linearColor: Object.freeze({
+        format: 'rgba32f',
+        role: 'straight-linear-color',
+        required: false,
+        requiredForGaussian: true,
+        gaussianOnly: false,
+        defaultValue: Object.freeze([0, 0, 0, 0]),
+    }),
+    scale: Object.freeze({
+        format: 'rgba32f',
+        role: 'gaussian-scale',
+        required: false,
+        requiredForGaussian: true,
+        gaussianOnly: true,
+        defaultValue: Object.freeze([1, 1, 1, 0]),
+    }),
+    rotation: Object.freeze({
+        format: 'rgba32f',
+        role: 'gaussian-rotation',
+        required: false,
+        requiredForGaussian: true,
+        gaussianOnly: true,
+        defaultValue: Object.freeze([0, 0, 0, 1]),
+    }),
+})
+
+export const CORE_REQUIRED_POINT_ATTRIBUTES = /* @__PURE__ */ Object.freeze(['xyz', 'vel', 'legacyRgba', 'ids'])
+export const GAUSSIAN_REQUIRED_POINT_ATTRIBUTES = /* @__PURE__ */ Object.freeze([
+    'xyz',
+    'vel',
+    'legacyRgba',
+    'ids',
+    'linearColor',
+    'scale',
+    'rotation',
+])
+
+export class PointAttributeLayoutError extends Error {
+    constructor(diagnostics, message = null) {
+        const list = Array.isArray(diagnostics) && diagnostics.length > 0
+            ? diagnostics.map(entry => ({
+                code: String(entry?.code || 'invalid-point-attribute-layout'),
+                path: typeof entry?.path === 'string' ? entry.path : '',
+                message: typeof entry?.message === 'string' ? entry.message : 'invalid point attribute layout',
+            }))
+            : [{ code: 'invalid-point-attribute-layout', path: 'pointAttributeLayout', message: message || 'invalid point attribute layout' }]
+        const summary = message || `Point attribute layout: ${list.map(entry => (entry.path ? `${entry.message} (${entry.path})` : entry.message)).join('; ')}`
+        super(summary)
+        this.name = 'PointAttributeLayoutError'
+        this.code = list[0].code
+        this.diagnostics = list
+    }
+}
+
+function diagnostic(code, path, message) {
+    return { code, path, message }
+}
+
+function isPlainRecord(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+    const proto = Object.getPrototypeOf(value)
+    return proto === Object.prototype || proto === null
+}
+
+function formatValue(value) {
+    if (typeof value === 'bigint') return `${value}n`
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        const json = JSON.stringify(value)
+        if (json !== undefined) return json
+    } catch {
+        // Fall through to String().
+    }
+    try {
+        return String(value)
+    } catch {
+        return typeof value
+    }
+}
+
+function readOwnValue(record, key, path, diagnostics) {
+    const desc = Object.getOwnPropertyDescriptor(record, key)
+    if (!desc) return { present: false, value: undefined }
+    if (!('value' in desc)) {
+        diagnostics.push(diagnostic('accessor-value', path, `${path} is an accessor; a point attribute layout holds data only`))
+        return { present: true, accessor: true, value: undefined }
+    }
+    return { present: true, accessor: false, value: desc.value }
+}
+
+function readOwnArrayValues(arr, path, diagnostics) {
+    const out = new Array(arr.length)
+    let ok = true
+    for (let i = 0; i < arr.length; i++) {
+        const desc = Object.getOwnPropertyDescriptor(arr, i)
+        if (!desc) {
+            diagnostics.push(diagnostic('invalid-value', `${path}.${i}`, `${path}.${i} is a hole; arrays must be dense`))
+            ok = false
+            continue
+        }
+        if (!('value' in desc)) {
+            diagnostics.push(diagnostic('accessor-value', `${path}.${i}`, `${path}.${i} is an accessor; a point attribute layout holds data only`))
+            ok = false
+            continue
+        }
+        out[i] = desc.value
+    }
+    return { ok, values: out }
+}
+
+function isValidAssetPath(value) {
+    if (typeof value !== 'string' || value.length === 0) return false
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f]/.test(value)) return false
+    if (value.normalize('NFC') !== value) return false
+    if (value.includes('\\') || value.startsWith('/') || /^[A-Za-z]:/.test(value)) return false
+    const segments = value.split('/')
+    if (segments.length < 2 || segments[0] !== 'assets') return false
+    for (const segment of segments) {
+        if (segment === '' || segment === '.' || segment === '..') return false
+        if (/[. ]$/.test(segment) || /[<>:"|?*]/.test(segment) || DEVICE_NAME.test(segment)) return false
+    }
+    const leaf = segments[segments.length - 1]
+    return leaf.endsWith('.bin') && leaf.length > '.bin'.length
+}
+
+/**
+ * Exact tight binary payload byte count for one 2D RGBA point attribute buffer.
+ * @param {number} width
+ * @param {number} height
+ * @param {'rgba32f'|'rgba8'} format
+ * @returns {number}
+ */
+export function expectedPointAttributePayloadBytes(width, height, format) {
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+        throw new RangeError(`Point attribute dimensions must be positive safe integers, got ${width}x${height}`)
+    }
+    if (!VALID_FORMATS.has(format)) {
+        throw new TypeError(`Point attribute format must be 'rgba32f' or 'rgba8', got ${String(format)}`)
+    }
+    const bpp = format === 'rgba32f' ? 16 : 4
+    if (width > Math.floor(Number.MAX_SAFE_INTEGER / height)) {
+        throw new RangeError('Point attribute slot count exceeds Number.MAX_SAFE_INTEGER')
+    }
+    const slots = width * height
+    if (slots > Math.floor(Number.MAX_SAFE_INTEGER / bpp)) {
+        throw new RangeError('Point attribute payload bytes exceed Number.MAX_SAFE_INTEGER')
+    }
+    return slots * bpp
+}
+
+/**
+ * Validate and normalize a versioned `pointAttributeLayout` declaration.
+ * Never throws and never mutates its input.
+ *
+ * @param {unknown} rawLayout
+ * @param {{ basePath?: string }} [options]
+ * @returns {{ layout: object|null, diagnostics: Array<{code: string, path: string, message: string}> }}
+ */
+export function normalizePointAttributeLayout(rawLayout, options = {}) {
+    const basePath = (options && typeof options === 'object' && typeof options.basePath === 'string' && options.basePath.length > 0)
+        ? options.basePath
+        : 'pointAttributeLayout'
+    const diagnostics = []
+
+    if (!isPlainRecord(rawLayout)) {
+        return {
+            layout: null,
+            diagnostics: [diagnostic('invalid-value', basePath, `${basePath} must be an object`)],
+        }
+    }
+
+    const versionProp = readOwnValue(rawLayout, 'version', `${basePath}.version`, diagnostics)
+    if (diagnostics.length > 0) return { layout: null, diagnostics }
+    if (!versionProp.present || versionProp.value !== POINT_ATTRIBUTE_LAYOUT_VERSION) {
+        const message = !versionProp.present || versionProp.value === undefined
+            ? `${basePath}.version is required and must be ${POINT_ATTRIBUTE_LAYOUT_VERSION}`
+            : `point attribute layout version ${formatValue(versionProp.value)} is not supported; this core reads version ${POINT_ATTRIBUTE_LAYOUT_VERSION}`
+        return {
+            layout: null,
+            diagnostics: [diagnostic('unsupported-layout-version', `${basePath}.version`, message)],
+        }
+    }
+
+    for (const key of Object.keys(rawLayout)) {
+        if (RESERVED_KEYS.includes(key)) {
+            diagnostics.push(diagnostic('reserved-key', `${basePath}.${key}`, `${basePath}.${key} uses the reserved key ${key}`))
+        } else if (!POINT_ATTRIBUTE_LAYOUT_KEYS.includes(key)) {
+            diagnostics.push(diagnostic('unknown-field', `${basePath}.${key}`, `${basePath}.${key} is not a field of a version ${POINT_ATTRIBUTE_LAYOUT_VERSION} point attribute layout`))
+        }
+    }
+
+    const kindProp = readOwnValue(rawLayout, 'kind', `${basePath}.kind`, diagnostics)
+    let kind = null
+    if (!kindProp.accessor) {
+        if (typeof kindProp.value !== 'string' || !VALID_KINDS.has(kindProp.value)) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.kind`, `${basePath}.kind must be one of ${POINT_ATTRIBUTE_KINDS.join(', ')}`))
+        } else {
+            kind = kindProp.value
+        }
+    }
+
+    const widthProp = readOwnValue(rawLayout, 'width', `${basePath}.width`, diagnostics)
+    const heightProp = readOwnValue(rawLayout, 'height', `${basePath}.height`, diagnostics)
+    let width = null
+    let height = null
+    if (!widthProp.accessor) {
+        if (typeof widthProp.value !== 'number' || !Number.isSafeInteger(widthProp.value) || widthProp.value < 1) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.width`, `${basePath}.width must be a positive safe integer`))
+        } else {
+            width = widthProp.value
+        }
+    }
+    if (!heightProp.accessor) {
+        if (typeof heightProp.value !== 'number' || !Number.isSafeInteger(heightProp.value) || heightProp.value < 1) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.height`, `${basePath}.height must be a positive safe integer`))
+        } else {
+            height = heightProp.value
+        }
+    }
+
+    let storageSlots = null
+    if (width !== null && height !== null) {
+        if (width > Math.floor(Number.MAX_SAFE_INTEGER / height) || width * height > Math.floor(Number.MAX_SAFE_INTEGER / 16)) {
+            diagnostics.push(diagnostic('invalid-value', basePath, `${basePath} dimensions ${width}x${height} overflow RGBA32F payload addressing`))
+        } else {
+            storageSlots = width * height
+        }
+    }
+
+    const capacityProp = readOwnValue(rawLayout, 'capacity', `${basePath}.capacity`, diagnostics)
+    let capacity = null
+    if (!capacityProp.accessor) {
+        if (typeof capacityProp.value !== 'number' || !Number.isSafeInteger(capacityProp.value) || capacityProp.value < 0) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.capacity`, `${basePath}.capacity must be a non-negative safe integer`))
+        } else if (storageSlots !== null && capacityProp.value > storageSlots) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.capacity`, `${basePath}.capacity (${capacityProp.value}) exceeds backing slot count ${storageSlots}`))
+        } else {
+            capacity = capacityProp.value
+        }
+    }
+
+    const spaceProp = readOwnValue(rawLayout, 'space', `${basePath}.space`, diagnostics)
+    let space
+    if (spaceProp.present && !spaceProp.accessor && spaceProp.value !== undefined) {
+        if (typeof spaceProp.value !== 'string' || spaceProp.value.trim().length === 0) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.space`, `${basePath}.space must be a non-empty string`))
+        } else {
+            space = spaceProp.value
+        }
+    }
+
+    const transformProp = readOwnValue(rawLayout, 'localTransform', `${basePath}.localTransform`, diagnostics)
+    let localTransform
+    if (transformProp.present && !transformProp.accessor && transformProp.value !== undefined) {
+        if (!Array.isArray(transformProp.value) || transformProp.value.length !== 16) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.localTransform`, `${basePath}.localTransform must be a 16-element finite number array`))
+        } else {
+            const items = readOwnArrayValues(transformProp.value, `${basePath}.localTransform`, diagnostics)
+            if (items.ok) {
+                if (items.values.some(v => typeof v !== 'number' || !Number.isFinite(v))) {
+                    diagnostics.push(diagnostic('invalid-value', `${basePath}.localTransform`, `${basePath}.localTransform must be a 16-element finite number array`))
+                } else {
+                    localTransform = items.values
+                }
+            }
+        }
+    }
+
+    const objectIdProp = readOwnValue(rawLayout, 'objectId', `${basePath}.objectId`, diagnostics)
+    let objectId
+    if (objectIdProp.present && !objectIdProp.accessor && objectIdProp.value !== undefined) {
+        if (typeof objectIdProp.value !== 'number' || !Number.isSafeInteger(objectIdProp.value) || objectIdProp.value < 0 || objectIdProp.value > MAX_OBJECT_ID) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.objectId`, `${basePath}.objectId must be an integer in [0, ${MAX_OBJECT_ID}]`))
+        } else {
+            objectId = objectIdProp.value
+        }
+    }
+
+    const attrsProp = readOwnValue(rawLayout, 'attributes', `${basePath}.attributes`, diagnostics)
+    const normalizedAttributes = []
+    const seenNames = new Set()
+    const seenAssets = new Set()
+    let anyAssetDeclared = false
+    let anyAssetOmitted = false
+
+    if (!attrsProp.accessor) {
+        if (!Array.isArray(attrsProp.value) || attrsProp.value.length === 0) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.attributes`, `${basePath}.attributes must be a non-empty array of attribute declarations`))
+        } else {
+            const rawEntries = readOwnArrayValues(attrsProp.value, `${basePath}.attributes`, diagnostics)
+            for (let index = 0; index < rawEntries.values.length; index++) {
+                const entryPath = `${basePath}.attributes.${index}`
+                const rawEntry = rawEntries.values[index]
+                if (rawEntry === undefined && !Object.hasOwn(attrsProp.value, index)) continue
+                if (Object.getOwnPropertyDescriptor(attrsProp.value, index)?.get || Object.getOwnPropertyDescriptor(attrsProp.value, index)?.set) continue
+                if (!isPlainRecord(rawEntry)) {
+                    diagnostics.push(diagnostic('invalid-value', entryPath, `${entryPath} must be an attribute declaration object`))
+                    continue
+                }
+
+                for (const key of Object.keys(rawEntry)) {
+                    if (RESERVED_KEYS.includes(key)) {
+                        diagnostics.push(diagnostic('reserved-key', `${entryPath}.${key}`, `${entryPath}.${key} uses the reserved key ${key}`))
+                    } else if (!POINT_ATTRIBUTE_ENTRY_KEYS.includes(key)) {
+                        diagnostics.push(diagnostic('unknown-field', `${entryPath}.${key}`, `${entryPath}.${key} is not a field of a point attribute entry`))
+                    }
+                }
+
+                const nameProp = readOwnValue(rawEntry, 'name', `${entryPath}.name`, diagnostics)
+                let name = null
+                let isDuplicateName = false
+                if (!nameProp.accessor) {
+                    if (typeof nameProp.value !== 'string' || !IDENTIFIER.test(nameProp.value)) {
+                        diagnostics.push(diagnostic('invalid-name', `${entryPath}.name`, `${entryPath}.name must be a DSL identifier`))
+                    } else if (RESERVED_KEYS.includes(nameProp.value)) {
+                        diagnostics.push(diagnostic('reserved-key', `${entryPath}.name`, `${entryPath}.name uses reserved name ${nameProp.value}`))
+                    } else if (seenNames.has(nameProp.value)) {
+                        isDuplicateName = true
+                        diagnostics.push(diagnostic('duplicate-attribute-name', `${entryPath}.name`, `${entryPath}.name declares attribute '${nameProp.value}' more than once`))
+                    } else {
+                        name = nameProp.value
+                        seenNames.add(name)
+                    }
+                }
+
+                const builtinSpec = name !== null && Object.hasOwn(BUILTIN_POINT_ATTRIBUTE_SPECS, name)
+                    ? BUILTIN_POINT_ATTRIBUTE_SPECS[name]
+                    : null
+
+                if (builtinSpec && builtinSpec.gaussianOnly && kind === 'points') {
+                    diagnostics.push(diagnostic('gaussian-attribute-not-allowed', `${entryPath}.name`,
+                        `${entryPath}.name: ordinary point layout cannot declare Gaussian attribute '${name}'`))
+                }
+
+                const formatProp = readOwnValue(rawEntry, 'format', `${entryPath}.format`, diagnostics)
+                let format = null
+                if (!formatProp.accessor) {
+                    if (typeof formatProp.value !== 'string' || !VALID_FORMATS.has(formatProp.value)) {
+                        diagnostics.push(diagnostic('invalid-attribute-format', `${entryPath}.format`,
+                            `${entryPath}.format must be one of ${POINT_ATTRIBUTE_FORMATS.join(', ')}, got ${formatValue(formatProp.value)}`))
+                    } else if (builtinSpec && formatProp.value !== builtinSpec.format) {
+                        diagnostics.push(diagnostic('attribute-format-mismatch', `${entryPath}.format`,
+                            `${entryPath}.format: built-in attribute '${name}' requires format '${builtinSpec.format}', got '${formatProp.value}'`))
+                    } else {
+                        format = formatProp.value
+                    }
+                }
+
+                const expectedRole = builtinSpec ? builtinSpec.role : 'custom'
+                const roleProp = readOwnValue(rawEntry, 'role', `${entryPath}.role`, diagnostics)
+                let role = expectedRole
+                if (roleProp.present && !roleProp.accessor && roleProp.value !== undefined) {
+                    if (typeof roleProp.value !== 'string' || !VALID_ROLES.has(roleProp.value)) {
+                        diagnostics.push(diagnostic('invalid-value', `${entryPath}.role`,
+                            `${entryPath}.role must be one of ${POINT_ATTRIBUTE_ROLES.join(', ')}`))
+                    } else if (!isDuplicateName && name !== null && roleProp.value !== expectedRole) {
+                        diagnostics.push(diagnostic('invalid-value', `${entryPath}.role`,
+                            `${entryPath}.role: attribute '${name}' must use role '${expectedRole}', got '${roleProp.value}'`))
+                    } else {
+                        role = roleProp.value
+                    }
+                }
+
+                const defaultProp = readOwnValue(rawEntry, 'defaultValue', `${entryPath}.defaultValue`, diagnostics)
+                let defaultValue = builtinSpec ? [...builtinSpec.defaultValue] : [0, 0, 0, 0]
+                if (defaultProp.present && !defaultProp.accessor && defaultProp.value !== undefined) {
+                    if (!Array.isArray(defaultProp.value) || defaultProp.value.length !== 4) {
+                        diagnostics.push(diagnostic('invalid-default-value', `${entryPath}.defaultValue`,
+                            `${entryPath}.defaultValue must be a 4-element numeric tuple`))
+                    } else if (format !== null) {
+                        const tupleItems = readOwnArrayValues(defaultProp.value, `${entryPath}.defaultValue`, diagnostics)
+                        let tupleValid = tupleItems.ok
+                        if (tupleItems.ok) {
+                            for (let c = 0; c < 4; c++) {
+                                const v = tupleItems.values[c]
+                                if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
+                                    diagnostics.push(diagnostic('invalid-default-value', `${entryPath}.defaultValue.${c}`,
+                                        `${entryPath}.defaultValue.${c} must be a finite float32 number`))
+                                    tupleValid = false
+                                } else if (format === 'rgba8' && (!Number.isInteger(v) || v < 0 || v > 255)) {
+                                    diagnostics.push(diagnostic('invalid-default-value', `${entryPath}.defaultValue.${c}`,
+                                        `${entryPath}.defaultValue.${c} must be an integer in [0, 255] for rgba8`))
+                                    tupleValid = false
+                                }
+                            }
+                        }
+                        if (tupleValid) defaultValue = tupleItems.values
+                    }
+                }
+
+                const assetProp = readOwnValue(rawEntry, 'asset', `${entryPath}.asset`, diagnostics)
+                let asset
+                if (assetProp.present && !assetProp.accessor && assetProp.value !== undefined) {
+                    anyAssetDeclared = true
+                    if (!isValidAssetPath(assetProp.value)) {
+                        diagnostics.push(diagnostic('invalid-attribute-asset', `${entryPath}.asset`,
+                            `${entryPath}.asset must be a normalized relative assets/*.bin path`))
+                    } else if (seenAssets.has(assetProp.value)) {
+                        diagnostics.push(diagnostic('duplicate-attribute-asset', `${entryPath}.asset`,
+                            `${entryPath}.asset references '${assetProp.value}' more than once`))
+                    } else {
+                        seenAssets.add(assetProp.value)
+                        asset = assetProp.value
+                    }
+                } else if (!assetProp.accessor) {
+                    anyAssetOmitted = true
+                }
+
+                if (name !== null && format !== null && !isDuplicateName) {
+                    const normalizedEntry = { name, format, role, defaultValue }
+                    if (asset !== undefined) normalizedEntry.asset = asset
+                    normalizedAttributes.push(normalizedEntry)
+                }
+            }
+
+            if (kind !== null) {
+                const requiredNames = kind === 'gaussians' ? GAUSSIAN_REQUIRED_POINT_ATTRIBUTES : CORE_REQUIRED_POINT_ATTRIBUTES
+                for (const req of requiredNames) {
+                    if (!seenNames.has(req)) {
+                        diagnostics.push(diagnostic('missing-required-attribute', `${basePath}.attributes`,
+                            `${basePath}.attributes is missing required ${kind} attribute '${req}'`))
+                    }
+                }
+            }
+
+            if (anyAssetDeclared && anyAssetOmitted) {
+                for (let index = 0; index < rawEntries.values.length; index++) {
+                    const rawEntry = rawEntries.values[index]
+                    if (isPlainRecord(rawEntry) && Object.getOwnPropertyDescriptor(rawEntry, 'asset') === undefined) {
+                        diagnostics.push(diagnostic('missing-attribute-payload', `${basePath}.attributes.${index}.asset`,
+                            `${basePath}.attributes.${index}.asset is required when any layout attribute carries a payload`))
+                    }
+                }
+            }
+        }
+    }
+
+    if (diagnostics.length > 0) {
+        return { layout: null, diagnostics }
+    }
+
+    const layout = {
+        version: POINT_ATTRIBUTE_LAYOUT_VERSION,
+        kind,
+        width,
+        height,
+        capacity,
+        ...(space !== undefined ? { space } : {}),
+        ...(localTransform !== undefined ? { localTransform } : {}),
+        ...(objectId !== undefined ? { objectId } : {}),
+        attributes: normalizedAttributes,
+    }
+    return { layout, diagnostics: [] }
+}
+
+/**
+ * Validate binary payload assets declared by a normalized `pointAttributeLayout`.
+ *
+ * @param {object} layout - Normalized pointAttributeLayout
+ * @param {Map<string, Uint8Array>} assets - Package asset map
+ * @param {{ requireAllPayloads?: boolean, basePath?: string }} [options]
+ * @returns {Array<{code: string, path: string, message: string}>}
+ */
+export function validatePackagePointAttributePayloads(layout, assets, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
+    const requireAllPayloads = opts.requireAllPayloads === true
+    const basePath = typeof opts.basePath === 'string' && opts.basePath.length > 0 ? opts.basePath : 'pointAttributeLayout'
+    const diagnostics = []
+    if (!layout || typeof layout !== 'object' || !Array.isArray(layout.attributes)) {
+        return [diagnostic('invalid-value', basePath, `${basePath} must be a normalized point attribute layout`)]
+    }
+    const assetMap = assets instanceof Map ? assets : new Map()
+
+    for (let index = 0; index < layout.attributes.length; index++) {
+        const attr = layout.attributes[index]
+        const assetPath = `${basePath}.attributes.${index}.asset`
+        if (attr.asset === undefined) {
+            if (requireAllPayloads) {
+                diagnostics.push(diagnostic('missing-attribute-payload', assetPath,
+                    `attribute '${attr.name}' is missing its binary payload asset declaration`))
+            }
+            continue
+        }
+        const bytes = assetMap.get(attr.asset)
+        if (!(bytes instanceof Uint8Array)) {
+            diagnostics.push(diagnostic('missing-attribute-payload', assetPath,
+                `attribute '${attr.name}' payload '${attr.asset}' is missing from the package`))
+            continue
+        }
+        const expected = expectedPointAttributePayloadBytes(layout.width, layout.height, attr.format)
+        if (bytes.byteLength !== expected) {
+            diagnostics.push(diagnostic('attribute-payload-size-mismatch', assetPath,
+                `attribute '${attr.name}' payload '${attr.asset}' has ${bytes.byteLength} bytes, expected ${expected} bytes for ${layout.width}x${layout.height} ${attr.format}`))
+        }
+    }
+    return diagnostics
+}
+
+/**
+ * Check whether a candidate point attribute layout is compatible with an
+ * existing live PointResource layout before replacement.
+ *
+ * @param {object} currentLayout - Existing live PointResource layout
+ * @param {object} candidateLayout - Candidate normalized layout
+ * @param {{ requireMatchingDimensions?: boolean, basePath?: string }} [options]
+ * @returns {{ ok: boolean, diagnostics: Array<{code: string, path: string, message: string}> }}
+ */
+export function checkPointAttributeLayoutCompatibility(currentLayout, candidateLayout, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
+    const basePath = typeof opts.basePath === 'string' && opts.basePath.length > 0 ? opts.basePath : 'pointAttributeLayout'
+    const diagnostics = []
+
+    if (!currentLayout || typeof currentLayout !== 'object' || !Array.isArray(currentLayout.attributes)) {
+        return {
+            ok: false,
+            diagnostics: [diagnostic('invalid-value', basePath, 'current point attribute layout is invalid')],
+        }
+    }
+    if (!candidateLayout || typeof candidateLayout !== 'object' || !Array.isArray(candidateLayout.attributes)) {
+        return {
+            ok: false,
+            diagnostics: [diagnostic('invalid-value', basePath, 'candidate point attribute layout is invalid')],
+        }
+    }
+
+    if (candidateLayout.version !== POINT_ATTRIBUTE_LAYOUT_VERSION) {
+        diagnostics.push(diagnostic('unsupported-layout-version', `${basePath}.version`,
+            `point attribute layout version ${formatValue(candidateLayout.version)} is not supported; expected ${POINT_ATTRIBUTE_LAYOUT_VERSION}`))
+        return { ok: false, diagnostics }
+    }
+    if (candidateLayout.kind !== currentLayout.kind) {
+        diagnostics.push(diagnostic('layout-kind-mismatch', `${basePath}.kind`,
+            `cannot replace '${currentLayout.kind}' point resource with '${candidateLayout.kind}' layout`))
+    }
+    if (opts.requireMatchingDimensions === true &&
+        (candidateLayout.width !== currentLayout.width || candidateLayout.height !== currentLayout.height)) {
+        diagnostics.push(diagnostic('layout-dimensions-mismatch', basePath,
+            `replacement layout dimensions ${candidateLayout.width}x${candidateLayout.height} must match attached resource ${currentLayout.width}x${currentLayout.height}`))
+    }
+
+    const currentByName = new Map(currentLayout.attributes.map(attr => [attr.name, attr]))
+    for (let index = 0; index < candidateLayout.attributes.length; index++) {
+        const attr = candidateLayout.attributes[index]
+        const existing = currentByName.get(attr.name)
+        if (existing && existing.format !== attr.format) {
+            diagnostics.push(diagnostic('attribute-format-mismatch', `${basePath}.attributes.${index}.format`,
+                `attribute '${attr.name}' format '${attr.format}' does not match live resource format '${existing.format}'`))
+        }
+    }
+
+    return { ok: diagnostics.length === 0, diagnostics }
+}
+
+/**
+ * Encode a typed attribute buffer into tight little-endian binary asset bytes.
+ * @param {Float32Array|Uint8Array} data
+ * @param {'rgba32f'|'rgba8'} format
+ * @returns {Uint8Array}
+ */
+export function encodePointAttributePayload(data, format) {
+    if (!VALID_FORMATS.has(format)) {
+        throw new TypeError(`encodePointAttributePayload: format must be 'rgba32f' or 'rgba8', got ${String(format)}`)
+    }
+    if (format === 'rgba8') {
+        if (!(data instanceof Uint8Array)) {
+            throw new TypeError('encodePointAttributePayload(rgba8) requires a Uint8Array')
+        }
+        if (data.length % 4 !== 0) {
+            throw new RangeError(`encodePointAttributePayload(rgba8) requires a multiple of 4 channels, got ${data.length}`)
+        }
+        return new Uint8Array(data)
+    }
+    if (!(data instanceof Float32Array)) {
+        throw new TypeError('encodePointAttributePayload(rgba32f) requires a Float32Array')
+    }
+    if (data.length % 4 !== 0) {
+        throw new RangeError(`encodePointAttributePayload(rgba32f) requires a multiple of 4 channels, got ${data.length}`)
+    }
+    if (IS_LITTLE_ENDIAN) {
+        return new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength))
+    }
+    const raw = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    const out = new Uint8Array(data.byteLength)
+    for (let i = 0; i < raw.length; i += 4) {
+        out[i] = raw[i + 3]
+        out[i + 1] = raw[i + 2]
+        out[i + 2] = raw[i + 1]
+        out[i + 3] = raw[i]
+    }
+    return out
+}
+
+/**
+ * Decode tight little-endian binary asset bytes into an owned Float32Array or Uint8Array.
+ * @param {Uint8Array} bytes
+ * @param {'rgba32f'|'rgba8'} format
+ * @param {number} width
+ * @param {number} height
+ * @returns {Float32Array|Uint8Array}
+ */
+export function decodePointAttributePayload(bytes, format, width, height) {
+    if (!(bytes instanceof Uint8Array)) {
+        throw new TypeError('decodePointAttributePayload requires a Uint8Array')
+    }
+    const expected = expectedPointAttributePayloadBytes(width, height, format)
+    if (bytes.byteLength !== expected) {
+        throw new RangeError(`Point attribute payload length ${bytes.byteLength} does not match expected ${expected} bytes for ${width}x${height} ${format}`)
+    }
+    if (format === 'rgba8') {
+        return new Uint8Array(bytes)
+    }
+    if (IS_LITTLE_ENDIAN) {
+        const copy = new Uint8Array(bytes.byteLength)
+        copy.set(bytes)
+        return new Float32Array(copy.buffer)
+    }
+    const copy = new Uint8Array(bytes.byteLength)
+    for (let i = 0; i < bytes.byteLength; i += 4) {
+        copy[i] = bytes[i + 3]
+        copy[i + 1] = bytes[i + 2]
+        copy[i + 2] = bytes[i + 1]
+        copy[i + 3] = bytes[i]
+    }
+    return new Float32Array(copy.buffer)
+}

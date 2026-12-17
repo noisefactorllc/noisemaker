@@ -2375,6 +2375,43 @@
           "wgsl"
         ]
       }
+    },
+    {
+      "id": "grammar-point-attribute-layout",
+      "kind": "positive",
+      "definition": {
+        "pointAttributeLayout": {
+          "version": 1,
+          "kind": "points",
+          "width": 4,
+          "height": 4,
+          "capacity": 16,
+          "space": "local",
+          "attributes": [
+            { "name": "xyz", "format": "rgba32f", "role": "position-liveness", "defaultValue": [0, 0, 0, 0] },
+            { "name": "vel", "format": "rgba32f", "role": "velocity", "defaultValue": [0, 0, 0, 0] },
+            { "name": "legacyRgba", "format": "rgba8", "role": "legacy-premul-srgb", "defaultValue": [0, 0, 0, 0] },
+            { "name": "ids", "format": "rgba32f", "role": "identity-limbs", "defaultValue": [0, 0, 0, 0] },
+            { "name": "customSignal", "format": "rgba32f", "role": "custom", "defaultValue": [0.25, -0.5, 1.5, 2.0] },
+            { "name": "customFlags", "format": "rgba8", "role": "custom", "defaultValue": [17, 34, 51, 255] }
+          ]
+        },
+        "passes": {
+          "main": {
+            "program": "main",
+            "inputs": {},
+            "outputs": {
+              "fragColor": "outputTex"
+            }
+          }
+        }
+      },
+      "shaders": {
+        "main": [
+          "glsl",
+          "wgsl"
+        ]
+      }
     }
   ],
   "descriptorFixtures": [

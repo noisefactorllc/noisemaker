@@ -206,6 +206,31 @@ export function buildPortableSchema() {
         }),
         required: ['group', 'role', 'resources'],
     }
+    const pointAttributeEntry = {
+        ...closedObject(grammar.POINT_ATTRIBUTE_ENTRY_KEYS, {
+            name: IDENTIFIER,
+            format: { enum: [...grammar.POINT_ATTRIBUTE_FORMATS] },
+            role: { enum: [...grammar.POINT_ATTRIBUTE_ROLES] },
+            defaultValue: { type: 'array', minItems: 4, maxItems: 4, items: NUMBER },
+            asset: { type: 'string', pattern: '^assets/(?:[^/]+/)*[^/]+\\.bin$' },
+        }),
+        required: ['name', 'format'],
+    }
+    const pointAttributeLayout = {
+        description: 'Versioned typed-point attribute layout declaration (version 1). This schema checks structural fields; the normalizer also enforces built-in formats and roles, unique attribute names, capacity bounds, rgba8 defaultValue byte bounds, and package asset payload sizes.',
+        ...closedObject(grammar.POINT_ATTRIBUTE_LAYOUT_KEYS, {
+            version: { const: grammar.POINT_ATTRIBUTE_LAYOUT_VERSION },
+            kind: { enum: [...grammar.POINT_ATTRIBUTE_KINDS] },
+            width: POSITIVE_INTEGER,
+            height: POSITIVE_INTEGER,
+            capacity: { type: 'integer', minimum: 0 },
+            space: NAME,
+            localTransform: { type: 'array', minItems: 16, maxItems: 16, items: NUMBER },
+            objectId: { type: 'integer', minimum: 0 },
+            attributes: { type: 'array', minItems: 1, items: { $ref: '#/$defs/pointAttributeEntry' } },
+        }),
+        required: ['version', 'kind', 'width', 'height', 'capacity', 'attributes'],
+    }
     const topLevel = {
         format: { const: grammar.PORTABLE_FORMAT },
         version: { const: grammar.PORTABLE_VERSION },
@@ -223,6 +248,7 @@ export function buildPortableSchema() {
         hidden: BOOLEAN,
         capabilities: { type: 'array', items: { $ref: '#/$defs/capability' } },
         includes: { type: 'array', items: { type: 'string', pattern: '^shared/.+\\.(?:glsl|wgsl)$' } },
+        pointAttributeLayout: { $ref: '#/$defs/pointAttributeLayout' },
         cooperatingGroups: { type: 'array', minItems: 1, items: { $ref: '#/$defs/cooperatingGroup' } },
         starter: BOOLEAN,
         outputTex: TEXTURE_NAME,
@@ -241,7 +267,7 @@ export function buildPortableSchema() {
         ...closedObject(PACKAGE_KEYS, topLevel),
         required: ['format', 'version', 'passes'],
         anyOf: [{ required: ['func'] }, { required: ['name'] }],
-        $defs: { ui, parameter, pass, texture, dimension, capability, radiusExpr, cooperatingGroup },
+        $defs: { ui, parameter, pass, texture, dimension, capability, radiusExpr, cooperatingGroup, pointAttributeEntry, pointAttributeLayout },
     }
 }
 
