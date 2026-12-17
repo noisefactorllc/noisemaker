@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/blur",
-  "sourceHash": "604dbd915464602699a39fa0f56b8c67101dc497a691bcf140344015aa007bf7",
+  "sourceHash": "3df0ebba7833c2235cd4d9bb818efa461465adb168a9d62c01706e9ecf0b53f3",
   "caseHash": "ddd67beac3cee136cf1d31ad2e21dda58a4ec901d93ce39def897b7652cb9bbd",
   "resolution": [
     64,
