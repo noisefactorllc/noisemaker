@@ -173,6 +173,25 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
 
     const mismatchVariants = buildLayoutMismatchVariants(replacementFixture.files)
     const extraVariants = buildExtraLayoutNegativeVariants(replacementFixture.files, 64, 64)
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+
+    const missingLiveFlagsFiles = new Map([...replacementFixture.files].map(([k, v]) => [k, new Uint8Array(v)]))
+    missingLiveFlagsFiles.delete('assets/points-customFlags.bin')
+    const missingLiveDef = JSON.parse(decoder.decode(missingLiveFlagsFiles.get('definition.json')))
+    missingLiveDef.pointAttributeLayout.attributes = missingLiveDef.pointAttributeLayout.attributes.filter(a => a.name !== 'customFlags')
+    missingLiveFlagsFiles.set('definition.json', encoder.encode(`${JSON.stringify(missingLiveDef, null, 2)}\n`))
+
+    const renamedLiveFlagsFiles = new Map([...replacementFixture.files].map(([k, v]) => [k, new Uint8Array(v)]))
+    const flagsBytesForRename = renamedLiveFlagsFiles.get('assets/points-customFlags.bin')
+    renamedLiveFlagsFiles.delete('assets/points-customFlags.bin')
+    renamedLiveFlagsFiles.set('assets/points-customFlagsRenamed.bin', flagsBytesForRename)
+    const renamedLiveDef = JSON.parse(decoder.decode(renamedLiveFlagsFiles.get('definition.json')))
+    const renamedEntry = renamedLiveDef.pointAttributeLayout.attributes.find(a => a.name === 'customFlags')
+    renamedEntry.name = 'customFlagsRenamed'
+    renamedEntry.asset = 'assets/points-customFlagsRenamed.bin'
+    renamedLiveFlagsFiles.set('definition.json', encoder.encode(`${JSON.stringify(renamedLiveDef, null, 2)}\n`))
+
     const refusedPayloads = [
         ...mismatchVariants.map(v => ({
             name: v.name,
@@ -188,6 +207,16 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
             name: 'custom-format-standalone-valid',
             expectedCode: 'attribute-format-mismatch',
             entries: serializeFileMap(extraVariants.customFormatStandaloneValid),
+        },
+        {
+            name: 'missing-live-customFlags',
+            expectedCode: 'missing-live-attribute',
+            entries: serializeFileMap(missingLiveFlagsFiles),
+        },
+        {
+            name: 'renamed-live-customFlags',
+            expectedCode: 'missing-live-attribute',
+            entries: serializeFileMap(renamedLiveFlagsFiles),
         },
     ]
 
@@ -210,6 +239,17 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
 
                 const gpuBackend = r.pipeline.backend
                 const realizedBackend = gpuBackend.getName().toLowerCase()
+                const gpuValidationErrors = []
+                const checkGlError = (phase) => {
+                    if (!gpuBackend.gl) return
+                    const gl = gpuBackend.gl
+                    for (let err = gl.getError(); err !== gl.NO_ERROR; err = gl.getError()) {
+                        gpuValidationErrors.push(`${phase}: gl.getError()=0x${err.toString(16)}`)
+                    }
+                }
+                if (gpuBackend.device) {
+                    gpuBackend.device.pushErrorScope('validation')
+                }
                 const budget = new GpuMemoryBudget({ limitBytes: Infinity })
                 const fileMap = new Map(initialEntries.map(([k, arr]) => [k, new Uint8Array(arr)]))
 
@@ -223,6 +263,12 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
                 const o0Initial = Array.from((await gpuBackend.readPixels(r.pipeline.surfaces.get('o0').read)).data)
                 const exported = await points.exportToPortablePackage(fileMap, { chargeBudget: false })
                 const exportedEntries = [...exported.files.entries()].map(([k, v]) => [k, Array.from(v)])
+                checkGlError('initial-upload-and-export')
+                if (gpuBackend.device) {
+                    await gpuBackend.queue.onSubmittedWorkDone()
+                    const wgpuErr = await gpuBackend.device.popErrorScope()
+                    if (wgpuErr) gpuValidationErrors.push(`initial-upload-and-export: ${wgpuErr.message}`)
+                }
 
                 window._testBudget = budget
                 window._testPoints = points
@@ -234,10 +280,12 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
                     capacity: points.capacity,
                     o0Initial,
                     exportedEntries,
+                    gpuValidationErrors,
                 }
             }, { dsl: EMIT_BILLBOARD_DSL, initialEntries })
 
             assert.equal(initResult.realizedBackend, backend, 'requested backend must execute with zero fallback')
+            assert.deepEqual(initResult.gpuValidationErrors, [], `${backend}: zero GPU validation errors on initial phase`)
             assert.equal(initResult.activeCount, 2)
             assert.equal(initResult.capacity, 4000)
             const centerIdx = (32 * VIEWPORT_SIZE + 32) * 4
@@ -292,6 +340,17 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
                 const gpuBackend = pipeline.backend
                 const points = window._testPoints
                 const budget = window._testBudget
+                const gpuValidationErrors = []
+                const checkGlError = (phase) => {
+                    if (!gpuBackend.gl) return
+                    const gl = gpuBackend.gl
+                    for (let err = gl.getError(); err !== gl.NO_ERROR; err = gl.getError()) {
+                        gpuValidationErrors.push(`${phase}: gl.getError()=0x${err.toString(16)}`)
+                    }
+                }
+                if (gpuBackend.device) {
+                    gpuBackend.device.pushErrorScope('validation')
+                }
 
                 // Register live pipeline textures + secondary view so all 4 budget categories are active.
                 const measuredBefore = measurePipelineBytes(pipeline, {
@@ -359,6 +418,7 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
                         isLayoutError = err instanceof PointAttributeLayoutError
                     }
                     const after = await snapshotState()
+                    checkGlError(`refused:${item.name}`)
                     mismatchChecks.push({
                         name: item.name,
                         expectedCode: item.expectedCode,
@@ -394,6 +454,7 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
                     budgetRefusedRequired = err.requiredBytes ?? null
                 }
                 const afterBudgetRefusal = await snapshotState()
+                checkGlError('budget-refusal')
 
                 // (b) limit = required -> MUST ADMIT, peak === required, old handles retired, green pixels & custom attrs live!
                 const oldOwnedHandles = points.getOwnedGpuHandles()
@@ -415,10 +476,12 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
                 await points.respawnIntoSlot(0, { position: [100, 100, 100] })
                 const slot0Signal = Array.from((await points.readAttribute('customSignal', { chargeBudget: false })).data.slice(0, 4))
                 const slot0Flags = Array.from((await points.readAttribute('customFlags', { chargeBudget: false })).data.slice(0, 4))
+                checkGlError('admitted-replace-exact')
 
                 // (c) limit = required + 1 -> MUST ADMIT cleanly.
                 budget.setLimitBytes(required + 1)
                 const replacePlusOne = await points.replaceFromPortablePackage(initialMap)
+                checkGlError('admitted-replace-plus-one')
 
                 // Verify point resource handles survive viewport resize (64x64 -> 97x67 -> 64x64).
                 const handlesBeforeResize = new Map()
@@ -439,6 +502,7 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
                         break
                     }
                 }
+                checkGlError('viewport-resize')
 
                 // Exercise standalone PointResource refused replacement + exact-budget replacement as well.
                 const standaloneBudget = new window.nm.GpuMemoryBudget({ limitBytes: Infinity })
@@ -486,10 +550,18 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
 
                 // Dispose resource + renderer -> assert 0 surviving GPU handles and 0 live budget bytes.
                 points.dispose()
+                checkGlError('dispose-points')
                 budget.releaseOwner('pipeline')
                 await r.dispose()
+                checkGlError('dispose-renderer')
+                if (gpuBackend.device) {
+                    await gpuBackend.queue.onSubmittedWorkDone()
+                    const wgpuErr = await gpuBackend.device.popErrorScope()
+                    if (wgpuErr) gpuValidationErrors.push(`replace-and-dispose: ${wgpuErr.message}`)
+                }
 
                 return {
+                    gpuValidationErrors,
                     breakdownAll,
                     npotStagingBytes,
                     mismatchChecks,
@@ -606,6 +678,7 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
             assert.equal(replaceAndMemory.survivingFbos, 0, `${backend}: 0 surviving FBOs after dispose`)
             assert.equal(replaceAndMemory.survivingDepthBuffers, 0, `${backend}: 0 surviving depth buffers after dispose`)
 
+            assert.deepEqual(replaceAndMemory.gpuValidationErrors, [], `${backend}: zero GPU validation errors across replace/resize/dispose phases`)
             assert.deepEqual(errors, [], `${backend}: zero console, page, or GPU validation errors permitted`)
 
             backendResults.set(backend, {

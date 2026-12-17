@@ -607,6 +607,13 @@ export function checkPointAttributeLayoutCompatibility(currentLayout, candidateL
     }
 
     const currentByName = new Map(currentLayout.attributes.map(attr => [attr.name, attr]))
+    const candidateByName = new Map(candidateLayout.attributes.map(attr => [attr.name, attr]))
+    for (const existing of currentLayout.attributes) {
+        if (!candidateByName.has(existing.name)) {
+            diagnostics.push(diagnostic('missing-live-attribute', `${basePath}.attributes`,
+                `replacement layout is missing live attribute '${existing.name}' (${existing.format})`))
+        }
+    }
     for (let index = 0; index < candidateLayout.attributes.length; index++) {
         const attr = candidateLayout.attributes[index]
         const existing = currentByName.get(attr.name)

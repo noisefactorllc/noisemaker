@@ -1925,15 +1925,19 @@ export class PointResource {
     /**
      * Versioned typed-point attribute layout declaration (v1) describing
      * built-in and unknown custom attributes in declaration order.
-     * @param {{ assetPrefix?: string|null }} [options]
+     * @param {{ assetPrefix?: string|null, includeAssets?: boolean }} [options]
      */
     getAttributeLayout(options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
-        const assetPrefix = opts.assetPrefix === undefined ? null : opts.assetPrefix
+        const hasAssetPrefix = Object.hasOwn(opts, 'assetPrefix') && opts.assetPrefix !== undefined
+        const assetPrefix = hasAssetPrefix ? opts.assetPrefix : null
         if (assetPrefix !== null && (typeof assetPrefix !== 'string' || !assetPrefix.startsWith('assets/'))) {
             throw new TypeError('getAttributeLayout assetPrefix must be null or a string starting with "assets/"')
         }
+        const descs = [...this._attributes.values()]
+        const allHaveStoredAssets = descs.length > 0 && descs.every(desc => typeof desc.asset === 'string')
+        const includeStoredAssets = !hasAssetPrefix && opts.includeAssets !== false && allHaveStoredAssets
         return {
             version: POINT_ATTRIBUTE_LAYOUT_VERSION,
             kind: this._kind,
@@ -1943,7 +1947,7 @@ export class PointResource {
             space: this._space,
             localTransform: Array.from(this._localTransform),
             objectId: this._objectId,
-            attributes: [...this._attributes.values()].map((desc) => {
+            attributes: descs.map((desc) => {
                 const entry = {
                     name: desc.name,
                     format: desc.format,
@@ -1952,17 +1956,44 @@ export class PointResource {
                 }
                 if (assetPrefix !== null) {
                     entry.asset = `${assetPrefix}${desc.name}.bin`
+                } else if (includeStoredAssets) {
+                    entry.asset = desc.asset
                 }
                 return entry
             }),
         }
     }
 
+    _applyImportedLayoutDeclaration(layout) {
+        const reordered = new Map()
+        for (const attr of layout.attributes) {
+            const existing = this._attributes.get(attr.name)
+            if (!existing) {
+                throw new PointResourceError(
+                    `Imported attribute "${attr.name}" is missing from PointResource`,
+                    'POINT_ATTRIBUTE_NOT_FOUND'
+                )
+            }
+            const updated = {
+                ...existing,
+                defaultValue: [...attr.defaultValue],
+            }
+            if (attr.asset !== undefined) {
+                updated.asset = attr.asset
+            } else {
+                delete updated.asset
+            }
+            reordered.set(attr.name, updated)
+        }
+        this._attributes = reordered
+    }
+
     /**
      * Save this typed point resource's versioned attribute layout and raw
      * RGBA attribute payloads (`assets/*.bin`) into a version 2 Portable
-     * package file map. Unknown custom attributes preserve their exact names,
-     * formats, defaultValue tuples, and bytes.
+     * package file map. Preserves imported declaration order, defaults, and
+     * payload paths by default; routes only new or explicitly relocated
+     * payloads to new paths after checking for asset collisions.
      *
      * @param {Map<string, Uint8Array|string>|Object} basePackageFiles
      * @param {{ assetPrefix?: string, backend?: 'webgl2'|'webgpu', chargeBudget?: boolean }} [options]
@@ -1970,8 +2001,10 @@ export class PointResource {
     async exportToPortablePackage(basePackageFiles, options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
-        const assetPrefix = opts.assetPrefix === undefined ? 'assets/points-' : opts.assetPrefix
-        if (typeof assetPrefix !== 'string' || !assetPrefix.startsWith('assets/')) {
+        const hasExplicitPrefix = Object.hasOwn(opts, 'assetPrefix') && opts.assetPrefix !== undefined
+        const defaultPrefix = 'assets/points-'
+        const explicitPrefix = hasExplicitPrefix ? opts.assetPrefix : null
+        if (explicitPrefix !== null && (typeof explicitPrefix !== 'string' || !explicitPrefix.startsWith('assets/'))) {
             throw new TypeError('exportToPortablePackage assetPrefix must start with "assets/"')
         }
         const backendProfile = resolveBackendProfile(this._backend, opts.backend)
@@ -1993,11 +2026,68 @@ export class PointResource {
             }])
         }
 
-        const layout = this.getAttributeLayout({ assetPrefix })
         const exportedFiles = packageFiles(baseLoaded)
+        const baseOwnedAssetPaths = new Set(
+            (baseLoaded.pointAttributeLayout?.attributes || [])
+                .map(attr => attr.asset)
+                .filter(assetPath => typeof assetPath === 'string')
+        )
+
+        const baseLayout = this.getAttributeLayout({ assetPrefix: null })
+        const descs = [...this._attributes.values()]
+        const plannedAttributes = []
+        const usedAssetPaths = new Set()
+        const collisionDiagnostics = []
+
+        for (let index = 0; index < descs.length; index++) {
+            const desc = descs[index]
+            const entry = baseLayout.attributes[index]
+            const targetAsset = explicitPrefix !== null
+                ? `${explicitPrefix}${desc.name}.bin`
+                : (typeof desc.asset === 'string' ? desc.asset : `${defaultPrefix}${desc.name}.bin`)
+
+            if (usedAssetPaths.has(targetAsset)) {
+                collisionDiagnostics.push({
+                    code: 'duplicate-attribute-asset',
+                    path: `pointAttributeLayout.attributes.${index}.asset`,
+                    message: `attribute '${desc.name}' payload path '${targetAsset}' collides with another point attribute`,
+                })
+                continue
+            }
+            if (exportedFiles.has(targetAsset) && !baseOwnedAssetPaths.has(targetAsset)) {
+                collisionDiagnostics.push({
+                    code: 'attribute-asset-collision',
+                    path: `pointAttributeLayout.attributes.${index}.asset`,
+                    message: `attribute '${desc.name}' payload path '${targetAsset}' collides with an existing unrelated package asset`,
+                })
+                continue
+            }
+            usedAssetPaths.add(targetAsset)
+            plannedAttributes.push({ ...entry, asset: targetAsset })
+        }
+
+        if (collisionDiagnostics.length > 0) {
+            throw new PointAttributeLayoutError(collisionDiagnostics)
+        }
+
+        const layout = {
+            ...baseLayout,
+            attributes: plannedAttributes,
+        }
+
+        const encodedPayloads = []
         for (const attr of layout.attributes) {
             const { data } = await this.readAttribute(attr.name, { chargeBudget: opts.chargeBudget })
-            exportedFiles.set(attr.asset, encodePointAttributePayload(data, attr.format))
+            encodedPayloads.push([attr.asset, encodePointAttributePayload(data, attr.format)])
+        }
+
+        for (const oldAssetPath of baseOwnedAssetPaths) {
+            if (!usedAssetPaths.has(oldAssetPath)) {
+                exportedFiles.delete(oldAssetPath)
+            }
+        }
+        for (const [assetPath, bytes] of encodedPayloads) {
+            exportedFiles.set(assetPath, bytes)
         }
 
         const definition = JSON.parse(JSON.stringify(baseLoaded.definition))
@@ -2102,6 +2192,7 @@ export class PointResource {
                 resource.dispose()
                 throw error
             }
+            resource._applyImportedLayoutDeclaration(layout)
             resource._recordSyncedStateFromXyz(decodedBuffers.xyz)
             resource._activeCount = metrics.activeCount
             resource._bounds = metrics.bounds
@@ -2142,6 +2233,7 @@ export class PointResource {
             resource.dispose()
             throw error
         }
+        resource._applyImportedLayoutDeclaration(layout)
         resource._recordSyncedStateFromXyz(decodedBuffers.xyz)
         resource._activeCount = metrics.activeCount
         resource._bounds = metrics.bounds
@@ -3488,6 +3580,7 @@ export class PointResource {
                                 role: attr.role,
                                 surfaceName: borrowed.surfaceName,
                                 defaultValue: [...attr.defaultValue],
+                                ...(attr.asset !== undefined ? { asset: attr.asset } : {}),
                             })
                         } else {
                             const staged = stagedByName.get(attr.name)
@@ -3499,6 +3592,7 @@ export class PointResource {
                                 textureId: staged.newTexId,
                                 budgetId: staged.newTexId,
                                 defaultValue: [...attr.defaultValue],
+                                ...(attr.asset !== undefined ? { asset: attr.asset } : {}),
                             })
                             this._ownedAllocationIds.add(staged.newTexId)
                         }

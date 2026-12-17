@@ -498,3 +498,205 @@ test('normalizePointAttributeLayout rejects malformed inputs, reserved keys, Gau
     assert.equal(elemGetterRan, false, 'array element getters must never execute during layout normalization')
     assert.ok(elemGetterRes.diagnostics.some(d => d.code === 'accessor-value' && d.path === 'pointAttributeLayout.attributes.0'))
 })
+
+test('PointResource preserves imported attribute order, built-in defaults, and custom payload paths without clobbering unrelated sentinel assets', async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-point-layout-preserve-'))
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }))
+
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+    const sentinelBytes = Uint8Array.of(17, 22, 13)
+    const extraSentinelBytes = Uint8Array.of(99, 88, 77, 66)
+
+    const baseFixture = buildLayoutV1RoundtripFixture({ width: 4, height: 4, capacity: 14, objectId: 7 })
+    const customFiles = new Map([...baseFixture.files].map(([k, v]) => [k, new Uint8Array(v)]))
+    const def = JSON.parse(decoder.decode(customFiles.get('definition.json')))
+
+    // Move customFlags payload to a non-default path, place a sentinel at the default path,
+    // move customFlags to index 0 of attributes, and customize vel.defaultValue.
+    const flagsPayload = customFiles.get('assets/points-customFlags.bin')
+    customFiles.set('assets/my-special.bin', new Uint8Array(flagsPayload))
+    customFiles.set('assets/points-customFlags.bin', new Uint8Array(sentinelBytes))
+    customFiles.set('assets/points-extraTag.bin', new Uint8Array(extraSentinelBytes))
+
+    const flagsIdx = def.pointAttributeLayout.attributes.findIndex(attr => attr.name === 'customFlags')
+    const [flagsEntry] = def.pointAttributeLayout.attributes.splice(flagsIdx, 1)
+    flagsEntry.asset = 'assets/my-special.bin'
+    def.pointAttributeLayout.attributes.unshift(flagsEntry)
+    const velEntry = def.pointAttributeLayout.attributes.find(attr => attr.name === 'vel')
+    velEntry.defaultValue = [1, 2, 3, 4]
+    customFiles.set('definition.json', encoder.encode(`${JSON.stringify(def, null, 2)}\n`))
+
+    const validated = loadPortablePackage(customFiles, { backend: 'webgpu', requirePointPayloads: true })
+    assert.deepEqual(validated.diagnostics, [])
+
+    const backend = createMemoryTrackedMockBackend()
+    const budget = new GpuMemoryBudget({ limitBytes: Infinity })
+    const resource = await PointResource.fromPortablePackage(customFiles, {
+        id: 'preserve_declaration_points',
+        backend,
+        budget,
+    })
+
+    // Live resource layout declaration preserves imported order, vel.defaultValue, and non-default asset path.
+    const liveLayout = resource.getAttributeLayout()
+    assert.equal(liveLayout.attributes[0].name, 'customFlags')
+    assert.equal(liveLayout.attributes[0].asset, 'assets/my-special.bin')
+    assert.deepEqual(liveLayout.attributes.find(a => a.name === 'vel').defaultValue, [1, 2, 3, 4])
+
+    // Default save preserves exact declaration, writes customFlags to assets/my-special.bin,
+    // creates no duplicates, and leaves unrelated sentinel bytes untouched.
+    const exported = await resource.exportToPortablePackage(customFiles, { chargeBudget: false })
+    assert.deepEqual(exported.layout, validated.pointAttributeLayout)
+    assert.deepEqual([...exported.files.get('assets/points-customFlags.bin')], [...sentinelBytes])
+    assert.deepEqual([...exported.files.get('assets/my-special.bin')], [...flagsPayload])
+    assert.deepEqual([...exported.files.get('assets/points-extraTag.bin')], [...extraSentinelBytes])
+
+    const pkgDir = path.join(tmpDir, 'preserved')
+    writeFileMapToDir(pkgDir, exported.files)
+    const zipPath = path.join(tmpDir, 'preserved.zip')
+    fs.writeFileSync(zipPath, zipEntries(packageEntries(pkgDir)))
+
+    const reopened = reopenZipInFreshProcess(zipPath, 'webgpu')
+    assert.equal(reopened.layout.attributes[0].name, 'customFlags')
+    assert.equal(reopened.layout.attributes[0].asset, 'assets/my-special.bin')
+    assert.deepEqual(reopened.layout.attributes.find(a => a.name === 'vel').defaultValue, [1, 2, 3, 4])
+    assert.deepEqual(
+        [...new Uint8Array(Buffer.from(reopened.assetsB64['assets/points-customFlags.bin'], 'base64'))],
+        [...sentinelBytes]
+    )
+    assert.deepEqual(
+        [...new Uint8Array(Buffer.from(reopened.assetsB64['assets/my-special.bin'], 'base64'))],
+        [...flagsPayload]
+    )
+
+    // Explicit relocation onto an unrelated sentinel path must be refused without overwriting sentinel bytes.
+    await assert.rejects(
+        () => resource.exportToPortablePackage(customFiles, { assetPrefix: 'assets/points-', chargeBudget: false }),
+        (err) => err instanceof PointAttributeLayoutError && err.code === 'attribute-asset-collision'
+    )
+    assert.deepEqual([...customFiles.get('assets/points-customFlags.bin')], [...sentinelBytes])
+
+    // Explicit relocation to a clean free prefix succeeds, removes stale base point payloads, and keeps sentinels.
+    const relocated = await resource.exportToPortablePackage(customFiles, { assetPrefix: 'assets/relocated-', chargeBudget: false })
+    assert.equal(relocated.layout.attributes[0].asset, 'assets/relocated-customFlags.bin')
+    assert.equal(relocated.files.has('assets/my-special.bin'), false, 'stale relocated point payload must be removed')
+    assert.deepEqual([...relocated.files.get('assets/points-customFlags.bin')], [...sentinelBytes])
+
+    // Replacement with another reordered/custom-path declaration (plus a brand-new custom attribute)
+    // updates the preserved declaration and survives a default export.
+    const replaceFiles = new Map([...customFiles].map(([k, v]) => [k, new Uint8Array(v)]))
+    const replaceDef = JSON.parse(decoder.decode(replaceFiles.get('definition.json')))
+    const extraPayload = new Uint8Array(4 * 4 * 4).fill(77)
+    replaceFiles.set('assets/replaced-extra.bin', extraPayload)
+    replaceFiles.set('assets/replaced-flags.bin', new Uint8Array(flagsPayload))
+    replaceDef.pointAttributeLayout.attributes[0].asset = 'assets/replaced-flags.bin'
+    replaceDef.pointAttributeLayout.attributes.find(a => a.name === 'vel').defaultValue = [5, 6, 7, 8]
+    replaceDef.pointAttributeLayout.attributes.push({
+        name: 'customExtra',
+        format: 'rgba8',
+        role: 'custom',
+        defaultValue: [9, 8, 7, 255],
+        asset: 'assets/replaced-extra.bin',
+    })
+    replaceFiles.set('definition.json', encoder.encode(`${JSON.stringify(replaceDef, null, 2)}\n`))
+
+    const replaced = await resource.replaceFromPortablePackage(replaceFiles)
+    assert.equal(replaced.layout.attributes[0].name, 'customFlags')
+    assert.equal(replaced.layout.attributes[0].asset, 'assets/replaced-flags.bin')
+    assert.deepEqual(replaced.layout.attributes.find(a => a.name === 'vel').defaultValue, [5, 6, 7, 8])
+    assert.equal(replaced.layout.attributes.at(-1).name, 'customExtra')
+    assert.equal(replaced.layout.attributes.at(-1).asset, 'assets/replaced-extra.bin')
+
+    const exportedAfterReplace = await resource.exportToPortablePackage(replaceFiles, { chargeBudget: false })
+    assert.equal(exportedAfterReplace.layout.attributes[0].asset, 'assets/replaced-flags.bin')
+    assert.deepEqual(exportedAfterReplace.layout.attributes.find(a => a.name === 'vel').defaultValue, [5, 6, 7, 8])
+    assert.equal(exportedAfterReplace.layout.attributes.at(-1).asset, 'assets/replaced-extra.bin')
+    assert.deepEqual([...exportedAfterReplace.files.get('assets/points-customFlags.bin')], [...sentinelBytes])
+
+    // Adding a brand-new attribute via applyOperator whose default path collides with an unrelated sentinel
+    // must be refused by exportToPortablePackage before overwriting unrelated bytes.
+    await resource.applyOperator({
+        name: 'addExtraTag',
+        reads: ['xyz'],
+        writes: ['extraTag'],
+        creates: [{ name: 'extraTag', format: 'rgba8', defaultValue: [1, 2, 3, 255] }],
+        preserves: 'all-untouched',
+        drops: [],
+        topologyChange: 'none',
+    })
+    await assert.rejects(
+        () => resource.exportToPortablePackage(replaceFiles, { chargeBudget: false }),
+        (err) => err instanceof PointAttributeLayoutError && err.code === 'attribute-asset-collision'
+    )
+    assert.deepEqual([...replaceFiles.get('assets/points-extraTag.bin')], [...extraSentinelBytes])
+
+    resource.dispose()
+    assert.equal(budget.liveBytes, 0)
+})
+
+test('replaceFromPortablePackage refuses missing or renamed live attributes before mutating revision, handles, budget, or bytes', async () => {
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+    const backend = createMemoryTrackedMockBackend()
+    const budget = new GpuMemoryBudget({ limitBytes: Infinity })
+    const initialFixture = buildLayoutV1RoundtripFixture({ width: 4, height: 4, capacity: 14, objectId: 7 })
+
+    const resource = await PointResource.fromPortablePackage(initialFixture.files, {
+        id: 'missing_live_attr_points',
+        backend,
+        budget,
+    })
+
+    const revBefore = resource.revision
+    const handlesBefore = resource.getOwnedGpuHandles()
+    const liveBytesBefore = budget.liveBytes
+    const flagsBefore = Array.from((await resource.readAttribute('customFlags', { chargeBudget: false })).data)
+
+    // 1. Omitting live customFlags and its payload must fail with missing-live-attribute.
+    const omittedFiles = new Map([...initialFixture.files].map(([k, v]) => [k, new Uint8Array(v)]))
+    omittedFiles.delete('assets/points-customFlags.bin')
+    const omittedDef = JSON.parse(decoder.decode(omittedFiles.get('definition.json')))
+    omittedDef.pointAttributeLayout.attributes = omittedDef.pointAttributeLayout.attributes.filter(a => a.name !== 'customFlags')
+    omittedFiles.set('definition.json', encoder.encode(`${JSON.stringify(omittedDef, null, 2)}\n`))
+
+    assert.deepEqual(loadPortablePackage(omittedFiles, { backend: 'webgpu', requirePointPayloads: true }).diagnostics, [])
+    await assert.rejects(
+        () => resource.replaceFromPortablePackage(omittedFiles),
+        (err) => err instanceof PointAttributeLayoutError &&
+            err.code === 'missing-live-attribute' &&
+            err.diagnostics.some(d => d.code === 'missing-live-attribute' && d.message.includes('customFlags'))
+    )
+
+    // 2. Renaming live customFlags -> customFlagsRenamed must also fail with missing-live-attribute.
+    const renamedFiles = new Map([...initialFixture.files].map(([k, v]) => [k, new Uint8Array(v)]))
+    const flagsBytes = renamedFiles.get('assets/points-customFlags.bin')
+    renamedFiles.delete('assets/points-customFlags.bin')
+    renamedFiles.set('assets/points-customFlagsRenamed.bin', flagsBytes)
+    const renamedDef = JSON.parse(decoder.decode(renamedFiles.get('definition.json')))
+    const flagsEntry = renamedDef.pointAttributeLayout.attributes.find(a => a.name === 'customFlags')
+    flagsEntry.name = 'customFlagsRenamed'
+    flagsEntry.asset = 'assets/points-customFlagsRenamed.bin'
+    renamedFiles.set('definition.json', encoder.encode(`${JSON.stringify(renamedDef, null, 2)}\n`))
+
+    assert.deepEqual(loadPortablePackage(renamedFiles, { backend: 'webgpu', requirePointPayloads: true }).diagnostics, [])
+    await assert.rejects(
+        () => resource.replaceFromPortablePackage(renamedFiles),
+        (err) => err instanceof PointAttributeLayoutError &&
+            err.code === 'missing-live-attribute' &&
+            err.diagnostics.some(d => d.code === 'missing-live-attribute' && d.message.includes('customFlags'))
+    )
+
+    // Prior revision, live bytes, live handle identities, and live customFlags bytes stay completely untouched.
+    assert.equal(resource.revision, revBefore)
+    assert.equal(budget.liveBytes, liveBytesBefore)
+    const handlesAfter = resource.getOwnedGpuHandles()
+    assert.equal(handlesAfter.size, handlesBefore.size)
+    for (const [texId, handle] of handlesBefore.entries()) {
+        assert.equal(handlesAfter.get(texId), handle)
+    }
+    assert.deepEqual(Array.from((await resource.readAttribute('customFlags', { chargeBudget: false })).data), flagsBefore)
+
+    resource.dispose()
+    assert.equal(budget.liveBytes, 0)
+})
