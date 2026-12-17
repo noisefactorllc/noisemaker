@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
@@ -107,37 +108,75 @@ function maxRgbDiff(a, b, width = 0, height = 0, flipYB = false) {
     return maxDiff
 }
 
-const EXPECTED_RIDGES_OFF_SHA256_PREFIX = {
-    'curl-160-off:webgl2': 'aa0ad236bf52f129',
-    'curl-160-off:webgpu': 'd657f7110806f3b6',
-    'curl-320-off:webgl2': '4ebdd6ab73e58642',
-    'curl-320-off:webgpu': 'e7a74d50e7235615',
-    'perlin2d-160-off:webgl2': '3f8aa9a0bcca21d1',
-    'perlin2d-160-off:webgpu': '18a24f71c72a7a79',
-    'perlin2d-320-off:webgl2': '05d1b0eedefaa431',
-    'perlin2d-320-off:webgpu': 'bba926afa5506b2b',
-    'perlin3d-160-off:webgl2': '5dccc47a226a3b1a',
-    'perlin3d-160-off:webgpu': '263a8b93b10b89b0',
-    'perlin3d-320-off:webgl2': 'cb6e1c513c7b2505',
-    'perlin3d-320-off:webgpu': '01f8537b5c290b6e',
+const HOST_CHIP = String(os.cpus()?.[0]?.model || '').trim()
+
+const APPLE_CHIP_REFERENCES = {
+    'Apple M4': {
+        subdir: '',
+        digests: {
+            'curl-160-off:webgl2': 'aa0ad236bf52f129',
+            'curl-160-off:webgpu': 'd657f7110806f3b6',
+            'curl-320-off:webgl2': '4ebdd6ab73e58642',
+            'curl-320-off:webgpu': 'e7a74d50e7235615',
+            'perlin2d-160-off:webgl2': '3f8aa9a0bcca21d1',
+            'perlin2d-160-off:webgpu': '18a24f71c72a7a79',
+            'perlin2d-320-off:webgl2': '05d1b0eedefaa431',
+            'perlin2d-320-off:webgpu': 'bba926afa5506b2b',
+            'perlin3d-160-off:webgl2': '5dccc47a226a3b1a',
+            'perlin3d-160-off:webgpu': '263a8b93b10b89b0',
+            'perlin3d-320-off:webgl2': 'cb6e1c513c7b2505',
+            'perlin3d-320-off:webgpu': '01f8537b5c290b6e',
+        },
+    },
+    'Apple M2': {
+        subdir: 'apple-m2',
+        digests: {
+            'curl-160-off:webgl2': '1915a26e19c06e74',
+            'curl-160-off:webgpu': '8720159c823531f7',
+            'curl-320-off:webgl2': '35bb1d4d34bb94bc',
+            'curl-320-off:webgpu': '2e1abda83d970eaf',
+            'perlin2d-160-off:webgl2': '3f8aa9a0bcca21d1',
+            'perlin2d-160-off:webgpu': '18a24f71c72a7a79',
+            'perlin2d-320-off:webgl2': '6f4ea1bc3bff40a5',
+            'perlin2d-320-off:webgpu': '98975163af52085e',
+            'perlin3d-160-off:webgl2': '5dccc47a226a3b1a',
+            'perlin3d-160-off:webgpu': '263a8b93b10b89b0',
+            'perlin3d-320-off:webgl2': 'cb6e1c513c7b2505',
+            'perlin3d-320-off:webgpu': '01f8537b5c290b6e',
+        },
+    },
 }
 
-function classifyRenderer(gpuInfo, isFallbackAdapter) {
+function classifyRenderer(gpuInfo, isFallbackAdapter, hostChip = HOST_CHIP) {
     const info = String(gpuInfo || '').trim()
     if (/swiftshader/i.test(info)) {
-        return { kind: 'swiftshader', limit: 1 }
+        return { kind: 'swiftshader', chip: null, subdir: '', digests: null, limit: 1 }
     }
     if (!isFallbackAdapter && !SOFTWARE_RENDERER_RE.test(info) && /\bapple\b/i.test(info)) {
-        return { kind: 'apple', limit: 0 }
+        const chip = String(hostChip || '').trim()
+        const chipRef = chip && Object.hasOwn(APPLE_CHIP_REFERENCES, chip) ? APPLE_CHIP_REFERENCES[chip] : null
+        if (!chipRef) {
+            return { kind: 'unknown', chip, subdir: '', digests: null, limit: null }
+        }
+        return { kind: 'apple', chip, subdir: chipRef.subdir, digests: chipRef.digests, limit: 0 }
     }
-    return { kind: 'unknown', limit: null }
+    return { kind: 'unknown', chip: null, subdir: '', digests: null, limit: null }
 }
 
-function loadOffReference(specId, backend, width, height) {
-    const backendPath = path.join(REFERENCE_DIR, `${specId}-${backend}.png`)
-    const sharedPath = path.join(REFERENCE_DIR, `${specId}.png`)
-    const refPath = fs.existsSync(backendPath) ? backendPath : sharedPath
-    assert.ok(fs.existsSync(refPath), `Missing ridges:false reference fixture for ${specId} [${backend}]`)
+function loadOffReference(specId, backend, width, height, subdir = '') {
+    const candidates = subdir
+        ? [
+            path.join(REFERENCE_DIR, subdir, `${specId}-${backend}.png`),
+            path.join(REFERENCE_DIR, subdir, `${specId}.png`),
+            path.join(REFERENCE_DIR, `${specId}-${backend}.png`),
+            path.join(REFERENCE_DIR, `${specId}.png`),
+        ]
+        : [
+            path.join(REFERENCE_DIR, `${specId}-${backend}.png`),
+            path.join(REFERENCE_DIR, `${specId}.png`),
+        ]
+    const refPath = candidates.find((candidate) => fs.existsSync(candidate))
+    assert.ok(refPath, `Missing ridges:false reference fixture for ${specId} [${backend}]`)
     const png = PNG.sync.read(fs.readFileSync(refPath))
     assert.equal(png.width, width, `${specId} [${backend}] reference width mismatch`)
     assert.equal(png.height, height, `${specId} [${backend}] reference height mismatch`)
@@ -396,7 +435,7 @@ async function main() {
                                     gpuInfo: item.gpuInfo,
                                     isFallbackAdapter: item.isFallbackAdapter,
                                 }
-                                console.log(`[${b} ${width}px] active renderer="${item.gpuInfo}" fallback=${item.isFallbackAdapter}`)
+                                console.log(`[${b} ${width}px] active renderer="${item.gpuInfo}" fallback=${item.isFallbackAdapter} hostChip="${HOST_CHIP}"`)
                             } else {
                                 assert.equal(
                                     item.gpuInfo,
@@ -529,12 +568,14 @@ async function main() {
             if (!spec.ridges) {
                 const classified = classifyRenderer(frame.gpuInfo, frame.isFallbackAdapter)
                 if (classified.kind === 'unknown') {
-                    failures.push(`${spec.id} [${b}] no reference for this renderer (renderer="${frame.gpuInfo}")`)
+                    const chipDetail = classified.chip !== null ? `, chip="${classified.chip}"` : ''
+                    failures.push(`${spec.id} [${b}] no reference for this renderer (renderer="${frame.gpuInfo}"${chipDetail})`)
                 } else {
-                    const refBytes = loadOffReference(spec.id, b, frame.width, frame.height)
+                    const refBytes = loadOffReference(spec.id, b, frame.width, frame.height, classified.subdir)
                     const cmp = compareAgainstReference(frame.bytes, frame.width, frame.height, refBytes, b === 'webgl2')
+                    const chipLog = classified.chip ? ` chip="${classified.chip}"` : ''
                     console.log(
-                        `${spec.id} [${b}] refCompare kind=${classified.kind} maxDiff=${cmp.maxDiff} `
+                        `${spec.id} [${b}] refCompare kind=${classified.kind}${chipLog} maxDiff=${cmp.maxDiff} `
                         + `diffPixels=${cmp.diffPixels}/${cmp.totalPixels} limit=${classified.limit}`,
                     )
                     if (cmp.maxDiff > classified.limit) {
@@ -547,8 +588,8 @@ async function main() {
                         )
                     }
                     if (classified.kind === 'apple') {
-                        const expectedPrefix = EXPECTED_RIDGES_OFF_SHA256_PREFIX[`${spec.id}:${b}`]
-                        assert.ok(expectedPrefix, `Missing expected Apple digest prefix for ${spec.id} [${b}]`)
+                        const expectedPrefix = classified.digests[`${spec.id}:${b}`]
+                        assert.ok(expectedPrefix, `Missing expected Apple digest prefix for ${spec.id} [${b}] (${classified.chip})`)
                         if (!hash.startsWith(expectedPrefix)) {
                             failures.push(`${spec.id} [${b}] ridges:false output changed: got ${hash.slice(0, 16)}, expected ${expectedPrefix}`)
                         }
