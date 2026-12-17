@@ -342,6 +342,10 @@ export function parse(tokens, options = {}) {
             }
         }
 
+        if (posCursor < args.length) {
+            throw parserError('P003', `osc() has an excess positional argument at line ${nameToken.line} col ${nameToken.col}`, nameToken)
+        }
+
         const typeNode = resolved.type
 
         return {
@@ -1669,7 +1673,7 @@ export function parse(tokens, options = {}) {
             const oscKwargs = new Set(['type', 'min', 'max', 'speed', 'offset', 'seed'])
             const hasTypeKwarg = kwargs && Object.hasOwn(kwargs, 'type')
             const first = args[0]
-            const firstArgIsOscKind = first?.type === 'Member' && first.path[0] === 'oscKind' ||
+            const firstArgIsOscKind = first?.type === 'Member' && (first.path[0] === 'oscKind' || first.path[0] === 'oscType') ||
                 first?.type === 'Ident' && Object.hasOwn(stdEnums.oscKind, first.name)
             const isBareOsc = args.length === 0 && (!kwargs || Object.keys(kwargs).length === 0)
             // Check if all kwargs are valid oscillator parameters

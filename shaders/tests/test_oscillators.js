@@ -571,6 +571,25 @@ test('osc() all-positional form is unchanged', () => {
     assertEqual(o.max, 0.8, 'max')
 })
 
+test('osc(oscType.*) compiles cleanly and excess positional args throw P003 (GAP-431)', () => {
+    const compiled = compile('search synth\nnoise(scale: osc(oscType.sawtooth, 0.2, 0.8)).write(o0)')
+    assertEqual(compiled.diagnostics.length, 0, 'osc(oscType.sawtooth) diagnostics')
+    const oscArg = compiled.plans[0].chain[0].args.scale
+    assertEqual(oscArg.type, 'Oscillator', 'compiled type')
+    assertEqual(oscArg.oscType, 2, 'compiled oscType.sawtooth value')
+    assertEqual(oscArg.min, 0.2, 'min')
+    assertEqual(oscArg.max, 0.8, 'max')
+
+    let caught = null
+    try {
+        parse(lex('search synth\nnoise(scale: osc(oscType.sine, 0, 1, 1, 0, 1, extra)).write(o0)'))
+    } catch (e) {
+        caught = e
+    }
+    assert(caught instanceof SyntaxError && caught.diagnostic?.code === 'P003',
+        `Expected P003 SyntaxError for excess positional osc arg, got ${caught}`)
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

@@ -481,6 +481,33 @@ test('osc(type: oscKind.sine, __proto__: { a: 1 }) rejects __proto__ with P003',
         }
     })
 
+test('osc() rejects excess positional arguments with P003 (GAP-431)',
+    'search synth\nnoise(scale: osc(sine, 0, 1, 1, 0, 1, extra)).write(o0)', null, (err) => {
+        if (!(err instanceof SyntaxError) || err.diagnostic?.code !== 'P003') {
+            throw new Error(`Expected P003 SyntaxError, got ${err?.constructor?.name} ${err?.diagnostic?.code} ${err?.message}`)
+        }
+    })
+
+test('osc() rejects excess positional argument after keyword with P003 (GAP-431)',
+    'search synth\nnoise(scale: osc(type: sine, 0, 1, 1, 0, 1, extra)).write(o0)', null, (err) => {
+        if (!(err instanceof SyntaxError) || err.diagnostic?.code !== 'P003') {
+            throw new Error(`Expected P003 SyntaxError, got ${err?.constructor?.name} ${err?.diagnostic?.code} ${err?.message}`)
+        }
+    })
+
+test('osc(oscType.*) parses as Oscillator while osc(2), osc(w), and osc(pick(...)) stay Call (GAP-431)',
+    'search synth\nnoise(scale: osc(oscType.sine), a: osc(2), b: osc(w), c: osc(pick(sine, tri))).write(o0)', (ast) => {
+        const kw = ast.plans[0].chain[0].kwargs
+        if (kw.scale.type !== 'Oscillator' || kw.scale.oscType?.type !== 'Member' || kw.scale.oscType.path.join('.') !== 'oscType.sine') {
+            throw new Error(`Expected Oscillator for osc(oscType.sine), got ${JSON.stringify(kw.scale)}`)
+        }
+        for (const k of ['a', 'b', 'c']) {
+            if (kw[k].type !== 'Call') {
+                throw new Error(`Expected Call fallback for ${k}, got ${JSON.stringify(kw[k])}`)
+            }
+        }
+    })
+
 test('midi(__proto__: { a: 1 }) rejects __proto__ with P003',
     'search synth\nnoise(scale: midi(__proto__: { a: 1 })).write(o0)', null, (err) => {
         if (err.diagnostic?.code !== 'P003' || !err.message.includes("unknown parameter '__proto__'")) {
