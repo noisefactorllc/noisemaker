@@ -70,8 +70,12 @@ vec2 hash2(uint seed) {
     return vec2(hash(seed), hash(seed + 1u));
 }
 
-float hashFloat(float n) {
-    return float(hash_uint(floatBitsToUint(n))) / 4294967295.0;
+uint latticeHash(ivec2 cell) {
+    return hash_uint((uint(cell.x) * 1597334677u) ^ (uint(cell.y) * 3812015801u));
+}
+
+float hashBits(uint bits) {
+    return float(hash_uint(bits)) / 4294967295.0;
 }
 
 float noise2D(vec2 p) {
@@ -80,8 +84,8 @@ float noise2D(vec2 p) {
     f = f * f * (3.0 - 2.0 * f);
     float n = i.x + i.y * 57.0;
     return mix(
-        mix(hashFloat(n), hashFloat(n + 1.0), f.x),
-        mix(hashFloat(n + 57.0), hashFloat(n + 58.0), f.x),
+        mix(hashBits(floatBitsToUint(n)), hashBits(floatBitsToUint(n + 1.0)), f.x),
+        mix(hashBits(floatBitsToUint(n + 57.0)), hashBits(floatBitsToUint(n + 58.0)), f.x),
         f.y
     ) * 2.0 - 1.0;
 }
@@ -192,7 +196,7 @@ void main() {
             uint cellSeed = uint(checkCell.y * GRID_SIZE + checkCell.x);
             
             for (int s = 0; s < 8; s++) {  // 8 samples per cell
-                uint sampleSeed = cellSeed * 31u + uint(s) + uint(time * 10.0);
+                uint sampleSeed = cellSeed * 31u + uint(s) + uint(fract(time) * 10.0);
                 int sampleIdx = int(hash_uint(sampleSeed) % uint(totalBoids));
                 
                 int sx = sampleIdx % stateSize.x;
@@ -281,8 +285,8 @@ void main() {
     // Noise/turbulence
     if (noiseWeight > 0.0) {
         float noiseScale = 0.01;
-        float nx = noise2D(pos * noiseScale + time * 0.5);
-        float ny = noise2D(pos * noiseScale + vec2(100.0, 100.0) + time * 0.5);
+        float nx = noise2D(pos * noiseScale + fract(time) * 0.5);
+        float ny = noise2D(pos * noiseScale + vec2(100.0, 100.0) + fract(time) * 0.5);
         vec2 noiseForce = vec2(nx, ny) * maxForce * noiseWeight;
         steer += noiseForce;
     }

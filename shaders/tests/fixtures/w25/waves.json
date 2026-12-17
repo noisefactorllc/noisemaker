@@ -478,10 +478,6 @@
         "classicNoisedeck/glitch",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes3d",
-        "points/dla",
-        "points/flock",
-        "points/physarum",
-        "render/pointsBillboardRender",
         "synth3d/cell3d",
         "synth3d/cellularAutomata3d",
         "synth3d/noise3d",
@@ -4107,6 +4103,12 @@
     ]
   },
   "awaiting": [
+    "points/buddhabrot",
+    "points/dla",
+    "points/flock",
+    "points/life",
+    "points/physarum",
+    "render/pointsBillboardRender",
     "render/render3d",
     "synth3d/flythrough3d"
   ],
@@ -4127,10 +4129,6 @@
       "classicNoisedeck/glitch",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes3d",
-      "points/dla",
-      "points/flock",
-      "points/physarum",
-      "render/pointsBillboardRender",
       "synth3d/cell3d",
       "synth3d/cellularAutomata3d",
       "synth3d/noise3d",
@@ -4141,11 +4139,7 @@
     ],
     "looping": [
       "classicNoisedeck/glitch",
-      "classicNoisedeck/shapes3d",
-      "points/buddhabrot",
-      "points/flock",
-      "points/life",
-      "points/physarum"
+      "classicNoisedeck/shapes3d"
     ],
     "tiling": [],
     "inputTextures": [

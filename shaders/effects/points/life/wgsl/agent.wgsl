@@ -166,7 +166,7 @@ fn main(@builtin(position) position: vec4f) -> Outputs {
     
     // Initialize data on first use (typeId=0 and mass=0 means uninitialized)
     if (typeId == 0.0 && mass == 0.0) {
-        let initSeed = particleId + u32(u.time * 1000.0);
+        let initSeed = particleId + u32(fract(u.time) * 1000.0);
         typeId = floor(hash(initSeed + 4u) * f32(u.typeCount));
         mass = 0.8 + hash(initSeed + 5u) * 0.4;
         
@@ -204,7 +204,7 @@ fn main(@builtin(position) position: vec4f) -> Outputs {
             
             // Sample particles from this cell
             for (var s = 0; s < 12; s++) {
-                let sampleSeed = cellSeed * 31u + u32(s) + u32(u.time * 7.0);
+                let sampleSeed = cellSeed * 31u + u32(s) + u32(fract(u.time) * 7.0);
                 let sampleIdx = i32(hash_uint(sampleSeed) % u32(totalParticles));
                 
                 let sx = sampleIdx % stateSize.x;

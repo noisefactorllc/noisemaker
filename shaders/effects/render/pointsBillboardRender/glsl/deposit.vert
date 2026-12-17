@@ -64,8 +64,8 @@ uint hash_uint(uint s) {
     return (word >> 22u) ^ word;
 }
 
-float hash(float n) {
-    return float(hash_uint(floatBitsToUint(n + seed))) / 4294967295.0;
+float hash(uint bits) {
+    return float(hash_uint(bits)) / 4294967295.0;
 }
 
 void main() {
@@ -174,7 +174,7 @@ void main() {
     }
 
     // Per-particle size variation (seeded deterministic)
-    float sizeNoise = hash(float(particleID));
+    float sizeNoise = hash(floatBitsToUint(float(particleID) + seed));
     float sizeMultiplier = 1.0 - (sizeVariation / 100.0) * (sizeNoise - 0.5);
     float sizeFade = 1.0;
     float brightnessFade = 1.0;
@@ -207,7 +207,7 @@ void main() {
     vBlurRadius = blurRadius;
     
     // Per-particle rotation (seeded deterministic)
-    float rotationNoise = hash(float(particleID) + 1234.5);
+    float rotationNoise = hash(floatBitsToUint(float(particleID) + 1234.5 + seed));
     float spriteAngle = (rotationVar / 100.0) * rotationNoise * 6.283185; // 0 to 2π
 
     // Convert pixel size to the full image's normalized device units

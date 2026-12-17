@@ -15,10 +15,15 @@ struct VertexOutput {
 @group(0) @binding(0) var gridTex: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> u: Uniforms;
 
-fn hash21(p: vec2<f32>) -> f32 {
-    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
-    p3 += dot(p3, vec3<f32>(p3.z, p3.y, p3.x) + 31.32);
-    return fract((p3.x + p3.y) * p3.z);
+fn hash_uint(seed: u32) -> u32 {
+    var state = seed * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+// The lattice key keeps the half-pixel sample center as its low bit.
+fn hash21(cell: vec2<u32>) -> f32 {
+    return f32(hash_uint((cell.x * 1597334677u) ^ (cell.y * 3812015801u))) / 4294967295.0;
 }
 
 @fragment
@@ -46,7 +51,7 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     energy = min(energy, 3.0);
     
     // Seed initial structure - always try, but only where grid is empty
-    let rng = hash21(in.position.xy);
+    let rng = hash21(vec2<u32>(in.position.xy * 2.0));
     
     // Radial falloff from center - larger area for seeding
     let radial = smoothstep(0.25, 0.0, length(uv - 0.5));

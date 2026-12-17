@@ -70,8 +70,12 @@ fn hash2(seed: u32) -> vec2f {
     return vec2f(hash(seed), hash(seed + 1u));
 }
 
-fn hashFloat(n: f32) -> f32 {
-    return hash(bitcast<u32>(n));
+fn latticeHash(cell: vec2<i32>) -> u32 {
+    return hash_uint((u32(cell.x) * 1597334677u) ^ (u32(cell.y) * 3812015801u));
+}
+
+fn hashBits(bits: u32) -> f32 {
+    return f32(hash_uint(bits)) / 4294967295.0;
 }
 
 fn noise2D(p: vec2f) -> f32 {
@@ -80,8 +84,8 @@ fn noise2D(p: vec2f) -> f32 {
     let ff = f * f * (3.0 - 2.0 * f);
     let n = i.x + i.y * 57.0;
     return mix(
-        mix(hashFloat(n), hashFloat(n + 1.0), ff.x),
-        mix(hashFloat(n + 57.0), hashFloat(n + 58.0), ff.x),
+        mix(hashBits(bitcast<u32>(n)), hashBits(bitcast<u32>(n + 1.0)), ff.x),
+        mix(hashBits(bitcast<u32>(n + 57.0)), hashBits(bitcast<u32>(n + 58.0)), ff.x),
         ff.y
     ) * 2.0 - 1.0;
 }
@@ -187,7 +191,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
             let cellSeed = u32(checkCell.y * GRID_SIZE + checkCell.x);
             
             for (var s = 0; s < 8; s++) {
-                let sampleSeed = cellSeed * 31u + u32(s) + u32(u.time * 10.0);
+                let sampleSeed = cellSeed * 31u + u32(s) + u32(fract(u.time) * 10.0);
                 let sampleIdx = i32(hash_uint(sampleSeed) % u32(totalBoids));
                 
                 let sx = sampleIdx % i32(stateSize.x);
@@ -279,8 +283,8 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     // Noise/turbulence
     if (u.noiseWeight > 0.0) {
         let noiseScale = 0.01;
-        let nx = noise2D(pos * noiseScale + u.time * 0.5);
-        let ny = noise2D(pos * noiseScale + vec2f(100.0, 100.0) + u.time * 0.5);
+        let nx = noise2D(pos * noiseScale + fract(u.time) * 0.5);
+        let ny = noise2D(pos * noiseScale + vec2f(100.0, 100.0) + fract(u.time) * 0.5);
         let noiseForce = vec2f(nx, ny) * u.maxForce * u.noiseWeight;
         steer += noiseForce;
     }

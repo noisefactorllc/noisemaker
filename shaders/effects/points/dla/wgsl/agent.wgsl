@@ -64,18 +64,19 @@ fn hash(seed: u32) -> f32 {
     return f32(hash_uint(seed)) / 4294967295.0;
 }
 
-// PCG-style random using float seed (stored as bits)
-fn rand(seed: ptr<function, f32>) -> f32 {
-    var bits = bitcast<u32>(*seed);
-    bits = hash_uint(bits);
-    *seed = bitcast<f32>((bits & 0x007FFFFFu) | 0x3F800000u) - 1.0;
-    bits = hash_uint(bits + 1u);
-    *seed = bitcast<f32>((bits & 0x007FFFFFu) | 0x3F800000u) - 1.0;
-    return *seed;
+// PCG-style random carried in the seed's integer bits. Each draw returns the
+// next state; the call sites store it back before the next draw.
+fn randBits(bits: u32) -> u32 {
+    let inner = hash_uint(bits);
+    return hash_uint(inner + 1u);
 }
 
-fn randomDirection(seed: ptr<function, f32>) -> vec2<f32> {
-    let theta = rand(seed) * 6.28318530718;
+fn toUnit(bits: u32) -> f32 {
+    return bitcast<f32>((bits & 0x007FFFFFu) | 0x3F800000u) - 1.0;
+}
+
+fn directionFor(bits: u32) -> vec2<f32> {
+    let theta = toUnit(bits) * 6.28318530718;
     return vec2<f32>(cos(theta), sin(theta));
 }
 
@@ -126,7 +127,8 @@ fn main(in: VertexOutput) -> FragmentOutputs {
         seed = hash(agentId) + 0.001;
     }
     let frameSeed = hash_uint(agentId * 31u + bitcast<u32>(seed));
-    seed = bitcast<f32>((frameSeed & 0x007FFFFFu) | 0x3F800000u) - 1.0;
+    var seedBits = frameSeed;
+    seed = toUnit(seedBits);
     
     // If not alive, pass through (waiting for respawn from pointsEmit)
     if (alive < 0.5) {
@@ -146,8 +148,9 @@ fn main(in: VertexOutput) -> FragmentOutputs {
     let local = neighborhood(pos, 2.0);
     let proximity = smoothstep(0.015, 0.12, local);
     
-    // Random direction for walk
-    let randomDir = randomDirection(&seed);
+    // Random direction for walk (each draw advances the seed state)
+    seedBits = randBits(seedBits);
+    let randomDir = directionFor(seedBits);
     
     // Input-weighted direction
     let inputW = u.inputWeight / 100.0;
@@ -167,7 +170,8 @@ fn main(in: VertexOutput) -> FragmentOutputs {
     let stepSize = (u.stride / 10.0) * texel * mix(3.0, 0.5, proximity);
     
     // Add wander jitter
-    stepDir += randomDirection(&seed) * 0.3;
+    seedBits = randBits(seedBits);
+    stepDir += directionFor(seedBits) * 0.3;
     stepDir = normalize(stepDir);
     
     // Move agent
@@ -184,10 +188,13 @@ fn main(in: VertexOutput) -> FragmentOutputs {
     var needsRespawn = false;
     if (u.attrition > 0.0) {
         let attritionRate = u.attrition * 0.01;
-        if (rand(&seed) < attritionRate) {
+        seedBits = randBits(seedBits);
+        if (toUnit(seedBits) < attritionRate) {
             needsRespawn = true;
         }
     }
+    
+    seed = toUnit(seedBits);
     
     if (stuck) {
         // Agent stuck: mark as dead for respawn, flag justStuck for deposit

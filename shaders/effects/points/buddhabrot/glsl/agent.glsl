@@ -91,9 +91,9 @@ void main() {
         return;
     }
 
-    // Seed varies per agent and per respawn cycle via time
+    // Seed varies per agent and per respawn cycle via the loop phase
     uint agentSeed = hash_uint(uint(coord.x + coord.y * stateSize))
-                   ^ uint(time * 65536.0)
+                   ^ uint(fract(time) * 65536.0)
                    ^ uint(vel.z * 137.0);
 
     bool needsInit = pos.z < 0.25;

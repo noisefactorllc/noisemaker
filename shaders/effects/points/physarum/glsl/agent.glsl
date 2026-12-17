@@ -63,8 +63,8 @@ float hash(uint seed) {
     return float(hash_uint(seed)) / 4294967295.0;
 }
 
-float hash_f(float n) {
-    return float(hash_uint(floatBitsToUint(n))) / 4294967295.0;
+float unitFromBits(uint bits) {
+    return float(bits) / 4294967295.0;
 }
 
 // Wrap position to [0,1]
@@ -104,6 +104,7 @@ void main() {
     float alive = xyz.w;
     float age = vel.z;
     float seed = vel.w;
+    float phase = fract(time);
     
     // Check if agent is dead (needs respawn by pointsEmit)
     if (alive < 0.5) {
@@ -138,7 +139,7 @@ void main() {
         // Forward is best, keep going
     } else if (valF < valL && valF < valR) {
         // Forward is worst, turn randomly
-        newHeading += (hash_f(time + pos.x) - 0.5) * 2.0 * turnSpeed * moveSpeed;
+        newHeading += (unitFromBits(hash_uint(floatBitsToUint(phase + pos.x))) - 0.5) * 2.0 * turnSpeed * moveSpeed;
     } else if (valL > valR) {
         // Turn left
         newHeading -= turnSpeed * moveSpeed;

@@ -86,7 +86,7 @@ fn main(@builtin(position) fragCoord: vec4<f32>) -> Outputs {
     }
 
     let agentSeed = hash_uint(u32(coord.x + coord.y * stateSize))
-                  ^ u32(u.time * 65536.0)
+                  ^ u32(fract(u.time) * 65536.0)
                   ^ u32(vel.z * 137.0);
 
     let needsInit = pos.z < 0.25;

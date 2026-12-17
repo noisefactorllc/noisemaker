@@ -172,7 +172,7 @@ void main() {
     
     // Initialize data on first use (typeId=0 and mass=0 means uninitialized)
     if (typeId == 0.0 && mass == 0.0) {
-        uint initSeed = particleId + uint(time * 1000.0);
+        uint initSeed = particleId + uint(fract(time) * 1000.0);
         typeId = floor(hash(initSeed + 4u) * float(typeCount));
         mass = 0.8 + hash(initSeed + 5u) * 0.4;
         
@@ -210,7 +210,7 @@ void main() {
             
             // Sample particles from this cell
             for (int s = 0; s < 12; s++) {
-                uint sampleSeed = cellSeed * 31u + uint(s) + uint(time * 7.0);
+                uint sampleSeed = cellSeed * 31u + uint(s) + uint(fract(time) * 7.0);
                 int sampleIdx = int(hash_uint(sampleSeed) % uint(totalParticles));
                 
                 int sx = sampleIdx % stateSize.x;

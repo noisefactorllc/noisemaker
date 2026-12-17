@@ -67,8 +67,8 @@ fn hash(seed: u32) -> f32 {
     return f32(hash_uint(seed)) / 4294967295.0;
 }
 
-fn hash_f(n: f32) -> f32 {
-    return hash(bitcast<u32>(n));
+fn unitFromBits(bits: u32) -> f32 {
+    return f32(bits) / 4294967295.0;
 }
 
 // Wrap position to [0,1]
@@ -109,6 +109,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let alive = xyz.w;
     let age = vel.z;
     let seed = vel.w;
+    let phase = fract(u.time);
     
     // Check if agent is dead (needs respawn by pointsEmit)
     if (alive < 0.5) {
@@ -144,7 +145,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
         // Forward is best, keep going
     } else if (valF < valL && valF < valR) {
         // Forward is worst, turn randomly
-        newHeading += (hash_f(u.time + pos.x) - 0.5) * 2.0 * u.turnSpeed * u.moveSpeed;
+        newHeading += (unitFromBits(hash_uint(bitcast<u32>(phase + pos.x))) - 0.5) * 2.0 * u.turnSpeed * u.moveSpeed;
     } else if (valL > valR) {
         // Turn left
         newHeading -= u.turnSpeed * u.moveSpeed;

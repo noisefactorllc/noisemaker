@@ -46,8 +46,8 @@ fn hash_uint_bb(seed: u32) -> u32 {
     return (word >> 22u) ^ word;
 }
 
-fn hash(n: f32) -> f32 {
-    return f32(hash_uint_bb(bitcast<u32>(n + f32(u.seed)))) / 4294967295.0;
+fn hash(bits: u32) -> f32 {
+    return f32(hash_uint_bb(bits)) / 4294967295.0;
 }
 
 // Rotate about X, then Y, then Z (R = Rz * Ry * Rx), angles in radians.
@@ -170,7 +170,7 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     }
     
     // Per-particle size variation (seeded deterministic)
-    let sizeNoise = hash(f32(particleID));
+    let sizeNoise = hash(bitcast<u32>(f32(particleID) + f32(u.seed)));
     let sizeMultiplier = 1.0 - (u.sizeVariation / 100.0) * (sizeNoise - 0.5);
     var sizeFade = 1.0;
     var brightnessFade = 1.0;
@@ -201,7 +201,7 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     out.blurRadius = blurRadius;
     
     // Per-particle rotation (seeded deterministic)
-    let rotationNoise = hash(f32(particleID) + 1234.5);
+    let rotationNoise = hash(bitcast<u32>(f32(particleID) + 1234.5 + f32(u.seed)));
     let spriteAngle = (u.rotationVar / 100.0) * rotationNoise * 6.283185; // 0 to 2π
 
     // Convert pixel size to the full image's normalized device units

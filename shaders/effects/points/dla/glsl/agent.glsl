@@ -67,19 +67,19 @@ float hash(uint seed) {
     return float(hash_uint(seed)) / 4294967295.0;
 }
 
-// PCG-style random using float seed (stored as bits)
-float rand(inout float seed) {
-    uint bits = floatBitsToUint(seed);
+// PCG-style random carried in the seed's integer bits. Each draw returns the
+// next state; the call sites store it back before the next draw.
+uint randBits(uint bits) {
     bits = hash_uint(bits);
-    seed = uintBitsToFloat(bits | 0x3F800000u) - 1.0; // Map to [0,1)
-    // Ensure we get a different value next time
-    bits = hash_uint(bits + 1u);
-    seed = uintBitsToFloat((bits & 0x007FFFFFu) | 0x3F800000u) - 1.0;
-    return seed;
+    return hash_uint(bits + 1u);
 }
 
-vec2 randomDirection(inout float seed) {
-    float theta = rand(seed) * 6.28318530718;
+float toUnit(uint bits) {
+    return uintBitsToFloat((bits & 0x007FFFFFu) | 0x3F800000u) - 1.0;
+}
+
+vec2 directionFor(uint bits) {
+    float theta = toUnit(bits) * 6.28318530718;
     return vec2(cos(theta), sin(theta));
 }
 
@@ -131,7 +131,8 @@ void main() {
         seed = hash(agentId) + 0.001;
     }
     uint frameSeed = hash_uint(agentId * 31u + floatBitsToUint(seed));
-    seed = uintBitsToFloat((frameSeed & 0x007FFFFFu) | 0x3F800000u) - 1.0;
+    uint seedBits = frameSeed;
+    seed = toUnit(seedBits);
     
     // If not alive, pass through (waiting for respawn from pointsEmit)
     if (alive < 0.5) {
@@ -150,8 +151,9 @@ void main() {
     float local = neighborhood(pos, 2.0);
     float proximity = smoothstep(0.015, 0.12, local);
     
-    // Random direction for walk
-    vec2 randomDir = randomDirection(seed);
+    // Random direction for walk (each draw advances the seed state)
+    seedBits = randBits(seedBits);
+    vec2 randomDir = directionFor(seedBits);
     
     // Input-weighted direction
     float inputW = inputWeight / 100.0;
@@ -171,7 +173,8 @@ void main() {
     float stepSize = (stride / 10.0) * texel * mix(3.0, 0.5, proximity);
     
     // Add wander jitter
-    stepDir += randomDirection(seed) * 0.3;
+    seedBits = randBits(seedBits);
+    stepDir += directionFor(seedBits) * 0.3;
     stepDir = normalize(stepDir);
     
     // Move agent
@@ -188,10 +191,13 @@ void main() {
     bool needsRespawn = false;
     if (attrition > 0.0) {
         float attritionRate = attrition * 0.01;
-        if (rand(seed) < attritionRate) {
+        seedBits = randBits(seedBits);
+        if (toUnit(seedBits) < attritionRate) {
             needsRespawn = true;
         }
     }
+    
+    seed = toUnit(seedBits);
     
     if (stuck) {
         // Agent stuck: mark as dead for respawn, flag justStuck for deposit

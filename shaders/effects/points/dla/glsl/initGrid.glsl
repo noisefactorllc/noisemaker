@@ -12,10 +12,15 @@ uniform bool resetState;
 
 out vec4 fragColor;
 
-float hash21(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.zyx + 31.32);
-    return fract((p3.x + p3.y) * p3.z);
+uint hash_uint(uint seed) {
+    uint state = seed * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+// The lattice key keeps the half-pixel sample center as its low bit.
+float hash21(uvec2 cell) {
+    return float(hash_uint((cell.x * 1597334677u) ^ (cell.y * 3812015801u))) / 4294967295.0;
 }
 
 void main() {
@@ -42,7 +47,7 @@ void main() {
     energy = min(energy, 3.0);
     
     // Seed initial structure - always try, but only where grid is empty
-    float rng = hash21(gl_FragCoord.xy);
+    float rng = hash21(uvec2(gl_FragCoord.xy * 2.0));
     
     // Radial falloff from center - larger area for seeding
     float radial = smoothstep(0.25, 0.0, length(uv - 0.5));
