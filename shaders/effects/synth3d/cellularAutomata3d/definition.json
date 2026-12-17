@@ -1,10 +1,6 @@
 {
     "format": "noisemaker-portable-effect",
     "version": 2,
-    "includes": [
-        "shared/hash.glsl",
-        "shared/hash.wgsl"
-    ],
     "name": "Cellular Automata 3D",
     "namespace": "synth3d",
     "func": "cellularAutomata3d",

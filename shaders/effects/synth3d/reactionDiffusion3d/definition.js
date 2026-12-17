@@ -2,10 +2,6 @@
 import { Effect } from '../../../src/runtime/effect.js'
 
 export default new Effect({
-    "includes": [
-        "shared/hash.glsl",
-        "shared/hash.wgsl"
-    ],
     "name": "Reaction-Diffusion 3D",
     "namespace": "synth3d",
     "func": "reactionDiffusion3d",
