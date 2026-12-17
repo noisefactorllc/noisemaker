@@ -45,7 +45,7 @@ uniform sampler2D baseColorTex;  // Agent color kept while a diffuse map is acti
 layout(location = 3) out vec4 outBaseColor;
 
 // This private texture keeps a byte-exact RGBA pair in each of RG,
-// the independent random walk in B and a single contact pulse in A.
+// a walk seed or negative attachment flag in B and a contact pulse in A.
 // Nonpositive R means no saved tint. Transparent black is valid data.
 vec4 saveWalk(vec4 base, float seed, bool contact) {
     vec4 bytes = floor(base * 255.0 + 0.5);
@@ -100,12 +100,13 @@ vec2 directionFor(uint bits) {
 }
 
 vec2 wrap01(vec2 v) {
-    return fract(v);
+    // A tiny negative value can round up to one after fract.
+    return min(fract(v), vec2(0.99999994));
 }
 
 float sampleGrid(vec2 uv) {
     ivec2 dims = textureSize(gridTex, 0);
-    ivec2 coord = ivec2(wrap01(uv) * vec2(dims));
+    ivec2 coord = min(ivec2(wrap01(uv) * vec2(dims)), dims - 1);
     return texelFetch(gridTex, coord, 0).a;
 }
 
@@ -125,9 +126,9 @@ float neighborhood(vec2 uv, float radius) {
 // Address voxel centers so odd dimensions do not mix adjacent slices.
 float voxel(vec3 pos) {
     vec2 size = max(floor(vec2(textureSize(gridTex, 0)) * 0.25), vec2(1.0));
-    float layer = floor(fract(pos.z / particleDepth + 0.5) * 16.0);
+    float layer = min(floor(fract(pos.z / particleDepth + 0.5) * 16.0), 15.0);
     vec2 tile = vec2(layer - 4.0 * floor(layer * 0.25), floor(layer * 0.25));
-    ivec2 coord = ivec2(tile * size + floor(fract(pos.xy) * size));
+    ivec2 coord = ivec2(tile * size + min(floor(fract(pos.xy) * size), size - 1.0));
     return texelFetch(gridTex, coord, 0).a;
 }
 
@@ -170,6 +171,16 @@ void main() {
     // Grid dimensions for step size
     vec2 gridDims = vec2(textureSize(gridTex, 0));
     bool spatial = particleDepth > 0.0 && min(gridDims.x, gridDims.y) >= 4.0;
+    // A contact stays in the point stream while its voxel is occupied.
+    // Its deposit pulse lasts one tick, so the field can still decay.
+    if (spatial && alive < 1.5 && state.b < 0.0) {
+        bool held = voxel(xyz.xyz) > 0.05;
+        outXYZ = vec4(xyz.xyz, held ? alive : 0.0);
+        outVel = vec4(0.0, 0.0, 0.0, vel.w);
+        outRGBA = diffuseActive > 0.5 ? selectedDiffuse(pos) : base;
+        outBaseColor = saveWalk(base, -1.0, false);
+        return;
+    }
     vec2 cell = 1.0 / max(floor(gridDims * 0.25), vec2(1.0));
     float texel = (spatial ? 4.0 : 1.0) / max(gridDims.x, gridDims.y);
     float local = spatial ? adjacent(xyz.xyz, cell) : neighborhood(pos, 2.0);
@@ -185,7 +196,7 @@ void main() {
     vec2 stepDir = randomDir;
     if (inputW > 0.0) {
         ivec2 inputDims = fieldActive > 0.5 ? textureSize(heightTex, 0) : textureSize(inputTex, 0);
-        ivec2 inputCoord = ivec2(wrap01(pos) * vec2(inputDims));
+        ivec2 inputCoord = min(ivec2(wrap01(pos) * vec2(inputDims)), inputDims - 1);
         vec4 inputVal = fieldActive > 0.5 ? texelFetch(heightTex, inputCoord, 0) : texelFetch(inputTex, inputCoord, 0);
         vec2 inputDir = inputVal.xy * 2.0 - 1.0;
         if (spatial) {
@@ -213,10 +224,10 @@ void main() {
     float elevation = 0.0;
     if (particleDepth > 0.0) { elevation = mix(toUnit(hash_uint(seedBits ^ 0x63d83595u)) * 2.0 - 1.0, lift, inputW); }
     vec3 delta = vec3(stepDir * sqrt(max(0.0, 1.0 - elevation * elevation)), elevation) * stepSize;
-    vec2 candidate = fract(pos + delta.xy);
+    vec2 candidate = wrap01(pos + delta.xy);
     float z = 0.0;
     if (particleDepth > 0.0) {
-        z = (fract((xyz.z + delta.z) / particleDepth + 0.5) - 0.5) * particleDepth;
+        z = (min(fract((xyz.z + delta.z) / particleDepth + 0.5), 0.99999994) - 0.5) * particleDepth;
     }
 
     bool stuck;
@@ -237,9 +248,12 @@ void main() {
         }
     }
     
-    float status = stuck || needsRespawn ? 0.0 : alive;
+    bool attached = stuck && spatial;
+    float status = !attached && (stuck || needsRespawn) ? 0.0 : alive;
+    vec3 motion = attached ? vec3(0.0) : delta * 60.0;
+    float nextSeed = attached ? -1.0 : toUnit(seedBits);
     outXYZ = vec4(candidate, z, status);
-    outVel = vec4(delta * 60.0, vel.w);
+    outVel = vec4(motion, vel.w);
     outRGBA = diffuseActive > 0.5 ? selectedDiffuse(candidate) : base;
-    outBaseColor = saveWalk(base, toUnit(seedBits), stuck);
+    outBaseColor = saveWalk(base, nextSeed, stuck);
 }

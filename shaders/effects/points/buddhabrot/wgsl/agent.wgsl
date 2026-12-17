@@ -72,5 +72,5 @@ fn main(@builtin(position) fragCoord: vec4<f32>) -> Outputs {
     let base = select(baseColor(coord, col), birth, progress == 1.0);
     let tint = selectedDiffuse(screen);
     return Outputs(vec4f(screen, depth, pos.w), rest,
-        select(base, vec4f(tint.rgb * select(0.03, 1.0, u.particleDepth > 0.0), tint.a), u.diffuseActive > 0.5), keptBaseColor(base));
+        select(base, vec4f(tint.rgb * select(0.03, 1.0, u.particleDepth > 0.0), select(1.0, tint.a, u.particleDepth > 0.0)), u.diffuseActive > 0.5), keptBaseColor(base));
 }

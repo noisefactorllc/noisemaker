@@ -14,17 +14,10 @@ void main() {
     vec4 inputCol = texture(inputTex, uv);
     vec4 grid = texture(gridTex, uv);
     
-    // Composite the occupied layers back to front for the image output.
+    // In a volume, both walkers and contacts go through the downstream
+    // camera. The private atlas is simulation data, never a flat overlay.
     if (particleDepth > 0.0 && min(resolution.x, resolution.y) >= 4.0) {
-        ivec2 size = ivec2(floor(resolution * 0.25));
-        ivec2 pixel = ivec2(uv * vec2(size));
-        vec4 result = inputCol * matteOpacity;
-        for (int i = 0; i < 16; i++) {
-            vec4 value = texelFetch(gridTex, pixel + ivec2(i % 4, i / 4) * size, 0);
-            vec4 layer = value / max(1.0, value.a);
-            result = layer + result * (1.0 - layer.a);
-        }
-        fragColor = result;
+        fragColor = inputCol * matteOpacity;
         return;
     }
 

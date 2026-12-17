@@ -56,9 +56,9 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     var center = xyz.xy;
     if (particleDepth > 0.0 && min(resolution.x, resolution.y) >= 4.0) {
         let size = floor(resolution * 0.25);
-        let layer = floor(fract(xyz.z / particleDepth + 0.5) * 16.0);
+        let layer = min(floor(fract(xyz.z / particleDepth + 0.5) * 16.0), 15.0);
         let tile = vec2f(layer - 4.0 * floor(layer * 0.25), floor(layer * 0.25));
-        center = (tile * size + floor(fract(xyz.xy) * size) + 0.5) / resolution;
+        center = (tile * size + min(floor(fract(xyz.xy) * size), size - 1.0) + 0.5) / resolution;
     }
     let clip = vec2f(center.x * 2.0 - 1.0, 1.0 - center.y * 2.0);
     output.position = vec4<f32>(clip, 0.0, 1.0);

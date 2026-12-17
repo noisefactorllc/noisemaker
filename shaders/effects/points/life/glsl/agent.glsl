@@ -12,6 +12,7 @@ precision highp sampler2D;
 uniform vec2 resolution;
 uniform float time;
 uniform float particleDepth;
+uniform int particleAdvanced;
 
 // Particle Life parameters
 uniform int typeCount;
@@ -175,6 +176,9 @@ void main() {
     bool volume = particleDepth > 0.0;
     vec3 pos = xyz.xyz;
     vec3 velocity = vel.xyz / 60.0;
+    // Upstream has already integrated this part of the motion.
+    bool advanced = particleAdvanced != 0;
+    vec3 consumed = advanced ? velocity : vec3(0.0);
     if (!volume) {
         pos.z = 0.0;
         velocity.z = 0.0;
@@ -189,7 +193,7 @@ void main() {
         uint initSeed = uint(id) + epoch;
         myType = birthType(id, epoch);
         mass = 0.8 + hash(initSeed + 5u) * 0.4;
-        if (dot(velocity, velocity) == 0.0) {
+        if (!advanced && dot(velocity, velocity) == 0.0) {
             float angle = hash(initSeed + 2u) * 6.28318530718;
             float speed = hash(initSeed + 3u) * maxSpeed * 0.3;
             float z = volume ? vel.w * 2.0 : 0.0;
@@ -212,12 +216,18 @@ void main() {
     ivec3 cell = ivec3(id % dims.x, (id / dims.x) % dims.y, id / (dims.x * dims.y));
     ivec2 myCell = ivec2(clamp(pos.xy * 16.0, vec2(0.0), vec2(15.0)));
     int bucket = int(fract(time) * 7.0);
+    // Exchange one sampled neighbor continuously across each interval.
+    // Keep the sum of weights and the accumulation order constant.
+    float phase = fract(time * 7.0);
+    float transfer = phase * phase * phase * (phase * (phase * 6.0 - 15.0) + 10.0);
+    int samples = volume ? 12 : 13;
     int sweep = int(fract(time) * 125.0);
     for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
             ivec2 checkCell = (myCell + ivec2(dx, dy) + ivec2(16)) % ivec2(16);
             uint cellSeed = uint(checkCell.y * 16 + checkCell.x);
-            for (int s = 0; s < 12; s++) {
+            for (int s = 0; s < samples; s++) {
+                float weight = 1.0;
                 int nextId;
                 if (volume) {
                     int k = ((dy + 1) * 3 + dx + 1) * 12 + s;
@@ -228,8 +238,12 @@ void main() {
                         if (hasNeighbor && nextId == remembered.y * stateSize.x + remembered.x) { continue; }
                     }
                 } else {
-                    int slot = s < 6 ? s : 6 + (s - 6 + bucket) % 7;
-                    uint sampleSeed = cellSeed * 31u + uint(slot);
+                    if (s >= 6) {
+                        int offset = (s + 1 - bucket) % 7;
+                        if (offset == 0) { weight = 1.0 - transfer; }
+                        if (offset == 6) { weight = transfer; }
+                    }
+                    uint sampleSeed = cellSeed * 31u + uint(s);
                     nextId = int(hash_uint(sampleSeed) % uint(total));
                 }
                 if (nextId == id) { continue; }
@@ -250,13 +264,13 @@ void main() {
                 }
                 vec4 otherData = texelFetch(dataTex, other, 0);
                 int otherType = int(otherData.x) % typeCount;
-                if (volume && (otherXyz.w > 1.5 || otherData.y == 0.0)) {
+                if (otherXyz.w > 1.5 || otherData.y == 0.0) {
                     otherType = birthType(nextId, epoch);
                 }
                 vec4 params = texelFetch(forceMatrix, ivec2(myType, otherType), 0);
                 float dist = sqrt(distSq);
                 float forceMag = radialForce(dist, params.x, params.y, params.z);
-                totalForce += (diff / dist) * forceMag;
+                totalForce += (diff / dist) * (forceMag * weight);
             }
         }
     }
@@ -268,7 +282,7 @@ void main() {
     velocity += totalForce / max(mass, 0.1);
     velocity *= 1.0 - friction;
     velocity = limitVec(velocity, maxSpeed);
-    pos += velocity;
+    pos += velocity - consumed;
     if (boundaryMode == 0) {
         vec3 origin = vec3(0.0, 0.0, bounds.z * 0.5);
         pos += vec3(1.0, 1.0, 0.0);
@@ -287,6 +301,12 @@ void main() {
         }
     }
 
+    vec3 newVel = velocity * 60.0;
+    if (advanced && boundaryMode == 0 && all(equal(velocity, consumed))) {
+        pos = xyz.xyz;
+        newVel = vel.xyz;
+    }
+
     vec4 color = texelFetch(baseColorTex, coord, 0);
     if (diffuseActive > 0.5) {
         color = texture(diffuseTex, pos.xy);
@@ -294,7 +314,7 @@ void main() {
         color = vec4(typeColor(myType, typeCount), 1.0);
     }
     outXYZ = vec4(pos, xyz.w);
-    outVel = vec4(velocity * 60.0, vel.w);
+    outVel = vec4(newVel, vel.w);
     outRGBA = color;
     outData = vec4(float(myType), mass, nextNeighbor);
 }

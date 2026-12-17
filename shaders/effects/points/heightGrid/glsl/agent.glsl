@@ -25,11 +25,9 @@ void main() {
     vec2 uv = (vec2(coord) + 0.5) / vec2(stateSize);
     vec3 heightColor = texture(heightTex, uv).rgb;
     float elevation = dot(heightColor, vec3(0.2126, 0.7152, 0.0722));
-    // The grid is gridScale wide, and as deep as the frame's shape makes it.
-    // Every surface has the frame's shape, so what is drawn on the grid keeps
-    // its proportions. aspectInv is the frame's height over its width. It is
-    // computed outside the shader, so both backends multiply by one value,
-    // and on a square frame it is exactly 1.
+    // The base grid follows the frame aspect. A positive emitter depth
+    // scales the spacing between image rows along Z, leaving X spacing
+    // and height-map elevation along Y unchanged.
     float gridDepth = gridScale * aspectInv;
     // The image's top row lies at -Z, so a view from above along -Y with
     // screen right on +X shows the image as authored, not mirrored.

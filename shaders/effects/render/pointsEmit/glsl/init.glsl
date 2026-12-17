@@ -54,7 +54,9 @@ vec3 volumePosition(uint slot, uint cycle) {
 
     if (layoutMode <= 1) {
         // Split the slot bits across the axes. Every cell has exactly one occupant.
-        uint bits = uint(log2(float(stateSize))) * 2u;
+        // GLSL ES 3.00 has no findMSB. Count the bits of the power-of-two side.
+        uint bits = 0u;
+        for (uint side = uint(stateSize); side > 1u; side >>= 1u) { bits += 2u; }
         uint nx = 1u << ((bits + 2u) / 3u);
         uint ny = 1u << ((bits + 1u) / 3u);
         uint nz = 1u << (bits / 3u);

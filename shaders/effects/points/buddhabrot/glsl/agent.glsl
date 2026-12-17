@@ -78,6 +78,6 @@ void main() {
     vec4 tint = selectedDiffuse(screen);
     outXYZ = vec4(screen, depth, pos.w);
     outVel = rest;
-    outRGBA = diffuseActive > 0.5 ? vec4(tint.rgb * (particleDepth > 0.0 ? 1.0 : 0.03), tint.a) : base;
+    outRGBA = diffuseActive > 0.5 ? vec4(tint.rgb * (particleDepth > 0.0 ? 1.0 : 0.03), particleDepth > 0.0 ? tint.a : 1.0) : base;
     outBaseColor = keptBaseColor(base);
 }

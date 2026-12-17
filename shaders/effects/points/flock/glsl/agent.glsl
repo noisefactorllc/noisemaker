@@ -7,6 +7,7 @@ precision highp sampler2D;
 uniform vec2 resolution;
 uniform float time;
 uniform float particleDepth;
+uniform int particleAdvanced;
 
 // Boids parameters
 uniform float separation;
@@ -154,10 +155,15 @@ void main() {
     // Steering controls are in pixels per fixed step. The shared state
     // stores normalized displacement per second, including depth.
     bool volume = particleDepth > 0.0;
-    vec3 units = vec3(resolution, min(resolution.x, resolution.y));
-    vec3 bounds = vec3(resolution, (volume ? particleDepth : 1.0) * units.z);
+    // A world-space sphere stays a sphere at every viewport aspect.
+    float side = min(resolution.x, resolution.y);
+    vec3 units = volume ? vec3(side) : vec3(resolution, side);
+    vec3 bounds = vec3(units.xy, (volume ? particleDepth : 1.0) * units.z);
     vec3 pos = xyz.xyz * units;
     vec3 velocity = vel.xyz * units / 60.0;
+    // Upstream has already integrated this part of the motion.
+    bool advanced = particleAdvanced != 0;
+    vec3 consumed = advanced ? velocity : vec3(0.0);
     if (!volume) {
         pos.z = 0.0;
         velocity.z = 0.0;
@@ -170,7 +176,7 @@ void main() {
         current = currentAt(pos / bounds);
         // Start resting births along a smooth current. Never replace an
         // incoming velocity from another behavior on the birth step.
-        if (xyz.w > 1.5 && dot(velocity, velocity) == 0.0) {
+        if (!advanced && xyz.w > 1.5 && dot(velocity, velocity) == 0.0) {
             float azimuth = hash(uint(id) + 12345u) * 6.28318530718;
             vec3 jitter = vec3(cos(azimuth), sin(azimuth), vel.w * 2.0);
             vec3 heading = current + 0.25 * jitter;
@@ -189,7 +195,7 @@ void main() {
 
     ivec3 dims = latticeShape(stateSize.x);
     ivec3 cell = ivec3(id % dims.x, (id / dims.x) % dims.y, id / (dims.x * dims.y));
-    ivec2 myCell = ivec2(clamp(pos.xy / (resolution / 16.0), vec2(0.0), vec2(15.0)));
+    ivec2 myCell = ivec2(clamp(pos.xy / (units.xy / 16.0), vec2(0.0), vec2(15.0)));
     int bucket = int(fract(time) * 10.0);
     int sweep = int(fract(time) * 125.0);
     for (int dy = -1; dy <= 1; dy++) {
@@ -267,7 +273,7 @@ void main() {
         steer += (low - high) * (maxForce * 2.0);
     }
     velocity = limitVec(velocity + steer, maxSpeed);
-    pos += velocity;
+    pos += velocity - consumed;
     if (boundaryMode == 0) {
         pos += bounds;
         pos -= bounds * floor(pos / bounds);
@@ -277,7 +283,11 @@ void main() {
     }
     vec3 newPos = (pos - origin) / units;
     vec3 newVel = velocity * 60.0 / units;
-    if (!volume) {
+    // Avoid a lossy units and wrap round trip on untouched slots.
+    if (advanced && boundaryMode == 0 && all(equal(velocity, consumed))) {
+        newPos = xyz.xyz;
+        newVel = vel.xyz;
+    } else if (!volume) {
         newPos.z = 0.0;
         newVel.z = 0.0;
     }

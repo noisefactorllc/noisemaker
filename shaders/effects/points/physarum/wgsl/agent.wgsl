@@ -12,6 +12,7 @@ struct Uniforms {
     inputWeight: f32,
     fieldActive: f32,
     particleDepth: f32,
+    particleAdvanced: i32,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -165,12 +166,16 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
 
     var speedScale = 1.0;
     if (weight > 0.0) {
-        speedScale = mix(1.0, mix(1.8, 0.35, fieldValue(pos.xy)), weight);
+        let brightness = clamp(fieldValue(pos.xy), 0.0, 1.0);
+        speedScale = mix(1.0, mix(1.8, 0.35, brightness), weight);
     }
     let direction = forward * cos(turn) + tangent * sin(turn);
     let delta = direction * (u.moveSpeed * 0.001 * speedScale);
-    let newXY = fract(pos.xy + delta.xy + vec2f(1.0));
-    let newZ = (fract(pos.z + delta.z + 0.5) - 0.5) * depth;
+    // Propulsion sets the final velocity. Correct any displacement already
+    // applied this step in the same unit domain used for steering.
+    let advance = select(delta, delta - motion, u.particleAdvanced != 0);
+    let newXY = fract(pos.xy + advance.xy + vec2f(1.0));
+    let newZ = (fract(pos.z + advance.z + 0.5) - 0.5) * depth;
     let velocity = vec3f(delta.xy, delta.z * depth) * 60.0;
     return Outputs(
         vec4f(newXY, newZ, xyz.w),

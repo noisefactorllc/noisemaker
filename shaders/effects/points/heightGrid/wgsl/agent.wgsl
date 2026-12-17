@@ -28,11 +28,9 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let imageUV = uv;
     let heightColor = textureSampleLevel(heightTex, heightSampler, imageUV, 0.0).rgb;
     let elevation = dot(heightColor, vec3f(0.2126, 0.7152, 0.0722));
-    // The grid is gridScale wide, and as deep as the frame's shape makes it.
-    // Every surface has the frame's shape, so what is drawn on the grid keeps
-    // its proportions. aspectInv is the frame's height over its width. It is
-    // computed outside the shader, so both backends multiply by one value,
-    // and on a square frame it is exactly 1.
+    // The base grid follows the frame aspect. A positive emitter depth
+    // scales the spacing between image rows along Z, leaving X spacing
+    // and height-map elevation along Y unchanged.
     let gridDepth = u.gridScale * u.aspectInv;
     // The rgba8 state texture's float-to-unorm8 rounding of the 127.5 halfway
     // value differs per driver (measured 128 on SwiftShader, 127 on ANGLE

@@ -8,6 +8,7 @@ struct Uniforms {
     resolution: vec2f,
     time: f32,
     particleDepth: f32,
+    particleAdvanced: i32,
     separation: f32,
     alignment: f32,
     cohesion: f32,
@@ -149,10 +150,15 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     // Steering controls are in pixels per fixed step. The shared state
     // stores normalized displacement per second, including depth.
     let volume = u.particleDepth > 0.0;
-    let units = vec3f(u.resolution, min(u.resolution.x, u.resolution.y));
-    let bounds = vec3f(u.resolution, (select(1.0, u.particleDepth, volume)) * units.z);
+    // A world-space sphere stays a sphere at every viewport aspect.
+    let side = min(u.resolution.x, u.resolution.y);
+    let units = select(vec3f(u.resolution, side), vec3f(side), volume);
+    let bounds = vec3f(units.xy, select(1.0, u.particleDepth, volume) * units.z);
     var pos = xyz.xyz * units;
     var velocity = vel.xyz * units / 60.0;
+    // Upstream has already integrated this part of the motion.
+    let advanced = u.particleAdvanced != 0;
+    let consumed = select(vec3f(0.0), velocity, advanced);
     if (!volume) {
         pos.z = 0.0;
         velocity.z = 0.0;
@@ -165,7 +171,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
         current = currentAt(pos / bounds);
         // Start resting births along a smooth current. Never replace an
         // incoming velocity from another behavior on the birth step.
-        if (xyz.w > 1.5 && dot(velocity, velocity) == 0.0) {
+        if (!advanced && xyz.w > 1.5 && dot(velocity, velocity) == 0.0) {
             let azimuth = hash(u32(id) + 12345u) * 6.28318530718;
             let jitter = vec3f(cos(azimuth), sin(azimuth), vel.w * 2.0);
             let heading = current + 0.25 * jitter;
@@ -184,7 +190,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
 
     let dims = latticeShape(stateSize.x);
     let cell = vec3i(id % dims.x, (id / dims.x) % dims.y, id / (dims.x * dims.y));
-    let myCell = vec2i(clamp(pos.xy / (u.resolution / 16.0), vec2f(0.0), vec2f(15.0)));
+    let myCell = vec2i(clamp(pos.xy / (units.xy / 16.0), vec2f(0.0), vec2f(15.0)));
     let bucket = i32(fract(u.time) * 10.0);
     let sweep = i32(fract(u.time) * 125.0);
     for (var dy = -1; dy <= 1; dy++) {
@@ -262,7 +268,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
         steer += (low - high) * (u.maxForce * 2.0);
     }
     velocity = limitVec(velocity + steer, u.maxSpeed);
-    pos += velocity;
+    pos += velocity - consumed;
     if (u.boundaryMode == 0) {
         pos += bounds;
         pos -= bounds * floor(pos / bounds);
@@ -272,7 +278,11 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     }
     var newPos = (pos - origin) / units;
     var newVel = velocity * 60.0 / units;
-    if (!volume) {
+    // Avoid a lossy units and wrap round trip on untouched slots.
+    if (advanced && u.boundaryMode == 0 && all(velocity == consumed)) {
+        newPos = xyz.xyz;
+        newVel = vel.xyz;
+    } else if (!volume) {
         newPos.z = 0.0;
         newVel.z = 0.0;
     }

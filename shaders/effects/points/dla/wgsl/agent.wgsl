@@ -37,7 +37,7 @@ fn selectedDiffuse(uv: vec2f) -> vec4f {
 }
 
 // This private texture keeps a byte-exact RGBA pair in each of RG,
-// the independent random walk in B and a single contact pulse in A.
+// a walk seed or negative attachment flag in B and a contact pulse in A.
 // Nonpositive R means no saved tint. Transparent black is valid data.
 fn saveWalk(base: vec4f, seed: f32, contact: bool) -> vec4f {
     let bytes = floor(base * 255.0 + 0.5);
@@ -96,12 +96,13 @@ fn directionFor(bits: u32) -> vec2<f32> {
 }
 
 fn wrap01(v: vec2<f32>) -> vec2<f32> {
-    return fract(v);
+    // A tiny negative value can round up to one after fract.
+    return min(fract(v), vec2f(0.99999994));
 }
 
 fn sampleGrid(uv: vec2<f32>) -> f32 {
     let dims = vec2<f32>(textureDimensions(gridTex));
-    let coord = vec2<i32>(wrap01(uv) * dims);
+    let coord = min(vec2i(wrap01(uv) * dims), vec2i(dims) - 1);
     return textureLoad(gridTex, coord, 0).a;
 }
 
@@ -121,9 +122,9 @@ fn neighborhood(uv: vec2<f32>, radius: f32) -> f32 {
 // Address voxel centers so odd dimensions do not mix adjacent slices.
 fn voxel(pos: vec3f) -> f32 {
     let size = max(floor(vec2f(textureDimensions(gridTex)) * 0.25), vec2f(1.0));
-    let layer = floor(fract(pos.z / u.particleDepth + 0.5) * 16.0);
+    let layer = min(floor(fract(pos.z / u.particleDepth + 0.5) * 16.0), 15.0);
     let tile = vec2f(layer - 4.0 * floor(layer * 0.25), floor(layer * 0.25));
-    let coord = vec2i(tile * size + floor(fract(pos.xy) * size));
+    let coord = vec2i(tile * size + min(floor(fract(pos.xy) * size), size - 1.0));
     return textureLoad(gridTex, coord, 0).a;
 }
 
@@ -163,6 +164,13 @@ fn main(in: VertexOutput) -> FragmentOutputs {
     // Grid dimensions for step size
     let gridDims = vec2<f32>(textureDimensions(gridTex));
     let spatial = u.particleDepth > 0.0 && min(gridDims.x, gridDims.y) >= 4.0;
+    // A contact stays in the point stream while its voxel is occupied.
+    // Its deposit pulse lasts one tick, so the field can still decay.
+    if (spatial && alive < 1.5 && state.b < 0.0) {
+        let held = voxel(xyz.xyz) > 0.05;
+        return FragmentOutputs(vec4f(xyz.xyz, select(0.0, alive, held)), vec4f(0.0, 0.0, 0.0, vel.w),
+            select(base, selectedDiffuse(pos), u.diffuseActive > 0.5), saveWalk(base, -1.0, false));
+    }
     let cell = 1.0 / max(floor(gridDims * 0.25), vec2f(1.0));
     let texel = select(1.0, 4.0, spatial) / max(gridDims.x, gridDims.y);
     var local: f32;
@@ -180,8 +188,10 @@ fn main(in: VertexOutput) -> FragmentOutputs {
     var stepDir = randomDir;
     if (inputW > 0.0) {
         let inputDims = select(textureDimensions(inputTex), textureDimensions(heightTex), u.fieldActive > 0.5);
-        let inputCoord = vec2<i32>(wrap01(pos) * vec2<f32>(inputDims));
-        let inputVal = select(textureLoad(inputTex, inputCoord, 0), textureLoad(heightTex, inputCoord, 0), u.fieldActive > 0.5);
+        let inputCoord = min(vec2i(wrap01(pos) * vec2f(inputDims)), vec2i(inputDims) - 1);
+        var inputVal: vec4f;
+        if (u.fieldActive > 0.5) { inputVal = textureLoad(heightTex, inputCoord, 0); }
+        else { inputVal = textureLoad(inputTex, inputCoord, 0); }
         var inputDir = inputVal.xy * 2.0 - 1.0;
         if (spatial) {
             // The height field supplies a scalar elevation in a volume.
@@ -208,10 +218,10 @@ fn main(in: VertexOutput) -> FragmentOutputs {
     var elevation = 0.0f;
     if (u.particleDepth > 0.0) { elevation = mix(toUnit(hash_uint(seedBits ^ 0x63d83595u)) * 2.0 - 1.0, lift, inputW); }
     let delta = vec3f(stepDir * sqrt(max(0.0, 1.0 - elevation * elevation)), elevation) * stepSize;
-    let candidate = fract(pos + delta.xy);
+    let candidate = wrap01(pos + delta.xy);
     var z = 0.0f;
     if (u.particleDepth > 0.0) {
-        z = (fract((xyz.z + delta.z) / u.particleDepth + 0.5) - 0.5) * u.particleDepth;
+        z = (min(fract((xyz.z + delta.z) / u.particleDepth + 0.5), 0.99999994) - 0.5) * u.particleDepth;
     }
 
     var stuck: bool;
@@ -232,7 +242,10 @@ fn main(in: VertexOutput) -> FragmentOutputs {
         }
     }
     
-    let status = select(alive, 0.0, stuck || needsRespawn);
-    return FragmentOutputs(vec4f(candidate, z, status), vec4f(delta * 60.0, vel.w),
-        select(base, selectedDiffuse(candidate), u.diffuseActive > 0.5), saveWalk(base, toUnit(seedBits), stuck));
+    let attached = stuck && spatial;
+    let status = select(alive, 0.0, !attached && (stuck || needsRespawn));
+    let motion = select(delta * 60.0, vec3f(0.0), attached);
+    let nextSeed = select(toUnit(seedBits), -1.0, attached);
+    return FragmentOutputs(vec4f(candidate, z, status), vec4f(motion, vel.w),
+        select(base, selectedDiffuse(candidate), u.diffuseActive > 0.5), saveWalk(base, nextSeed, stuck));
 }

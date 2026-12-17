@@ -7,6 +7,7 @@ struct Uniforms {
     resolution: vec2f,
     time: f32,
     particleDepth: f32,
+    particleAdvanced: i32,
     typeCount: i32,
     attractionScale: f32,
     repulsionScale: f32,
@@ -168,6 +169,9 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let volume = u.particleDepth > 0.0;
     var pos = xyz.xyz;
     var velocity = vel.xyz / 60.0;
+    // Upstream has already integrated this part of the motion.
+    let advanced = u.particleAdvanced != 0;
+    let consumed = select(vec3f(0.0), velocity, advanced);
     if (!volume) {
         pos.z = 0.0;
         velocity.z = 0.0;
@@ -182,7 +186,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
         let initSeed = u32(id) + epoch;
         myType = birthType(id, epoch);
         mass = 0.8 + hash(initSeed + 5u) * 0.4;
-        if (dot(velocity, velocity) == 0.0) {
+        if (!advanced && dot(velocity, velocity) == 0.0) {
             let angle = hash(initSeed + 2u) * 6.28318530718;
             let speed = hash(initSeed + 3u) * u.maxSpeed * 0.3;
             let z = select(0.0, vel.w * 2.0, volume);
@@ -205,12 +209,18 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let cell = vec3i(id % dims.x, (id / dims.x) % dims.y, id / (dims.x * dims.y));
     let myCell = vec2i(clamp(pos.xy * 16.0, vec2f(0.0), vec2f(15.0)));
     let bucket = i32(fract(u.time) * 7.0);
+    // Exchange one sampled neighbor continuously across each interval.
+    // Keep the sum of weights and the accumulation order constant.
+    let phase = fract(u.time * 7.0);
+    let transfer = phase * phase * phase * (phase * (phase * 6.0 - 15.0) + 10.0);
+    let samples = select(13, 12, volume);
     let sweep = i32(fract(u.time) * 125.0);
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
             var checkCell = (myCell + vec2i(dx, dy) + vec2i(16)) % vec2i(16);
             let cellSeed = u32(checkCell.y * 16 + checkCell.x);
-            for (var s = 0; s < 12; s++) {
+            for (var s = 0; s < samples; s++) {
+                var weight = 1.0;
                 var nextId: i32;
                 if (volume) {
                     let k = ((dy + 1) * 3 + dx + 1) * 12 + s;
@@ -221,8 +231,12 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
                         if (hasNeighbor && nextId == remembered.y * stateSize.x + remembered.x) { continue; }
                     }
                 } else {
-                    let slot = select(6 + (s - 6 + bucket) % 7, s, s < 6);
-                    let sampleSeed = cellSeed * 31u + u32(slot);
+                    if (s >= 6) {
+                        let offset = (s + 1 - bucket) % 7;
+                        if (offset == 0) { weight = 1.0 - transfer; }
+                        if (offset == 6) { weight = transfer; }
+                    }
+                    let sampleSeed = cellSeed * 31u + u32(s);
                     nextId = i32(hash_uint(sampleSeed) % u32(total));
                 }
                 if (nextId == id) { continue; }
@@ -243,13 +257,13 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
                 }
                 let otherData = textureLoad(dataTex, other, 0);
                 var otherType = i32(otherData.x) % u.typeCount;
-                if (volume && (otherXyz.w > 1.5 || otherData.y == 0.0)) {
+                if (otherXyz.w > 1.5 || otherData.y == 0.0) {
                     otherType = birthType(nextId, epoch);
                 }
                 let params = textureLoad(forceMatrix, vec2i(myType, otherType), 0);
                 let dist = sqrt(distSq);
                 let forceMag = radialForce(dist, params.x, params.y, params.z);
-                totalForce += (diff / dist) * forceMag;
+                totalForce += (diff / dist) * (forceMag * weight);
             }
         }
     }
@@ -261,7 +275,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     velocity += totalForce / max(mass, 0.1);
     velocity *= 1.0 - u.friction;
     velocity = limitVec(velocity, u.maxSpeed);
-    pos += velocity;
+    pos += velocity - consumed;
     if (u.boundaryMode == 0) {
         let origin = vec3f(0.0, 0.0, bounds.z * 0.5);
         pos += vec3f(1.0, 1.0, 0.0);
@@ -280,11 +294,17 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
         }
     }
 
+    var newVel = velocity * 60.0;
+    if (advanced && u.boundaryMode == 0 && all(velocity == consumed)) {
+        pos = xyz.xyz;
+        newVel = vel.xyz;
+    }
+
     var color = textureLoad(baseColorTex, coord, 0);
     if (u.diffuseActive > 0.5) {
         color = textureSampleLevel(diffuseTex, inputSampler, pos.xy, 0.0);
     } else if (u.useTypeColor != 0) {
         color = vec4f(typeColor(myType, u.typeCount), 1.0);
     }
-    return Outputs(vec4f(pos, xyz.w), vec4f(velocity * 60.0, vel.w), color, vec4f(f32(myType), mass, nextNeighbor));
+    return Outputs(vec4f(pos, xyz.w), vec4f(newVel, vel.w), color, vec4f(f32(myType), mass, nextNeighbor));
 }

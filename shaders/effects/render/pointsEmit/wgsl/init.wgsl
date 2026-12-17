@@ -50,7 +50,7 @@ fn volumePosition(slot: u32, cycle: u32) -> vec3f {
 
     if (u.layoutMode <= 1) {
         // Split the slot bits across the axes. Every cell has exactly one occupant.
-        let bits = u32(log2(f32(u.stateSize))) * 2u;
+        let bits = firstLeadingBit(u32(u.stateSize)) * 2u;
         let nx = 1u << ((bits + 2u) / 3u);
         let ny = 1u << ((bits + 1u) / 3u);
         let nz = 1u << (bits / 3u);

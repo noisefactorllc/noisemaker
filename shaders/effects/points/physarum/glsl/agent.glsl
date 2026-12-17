@@ -14,6 +14,7 @@ uniform sampler2D inputTex;    // Input texture for field attraction
 uniform vec2 resolution;
 uniform float time;
 uniform float particleDepth;
+uniform int particleAdvanced;
 uniform float moveSpeed;
 uniform float turnSpeed;
 uniform float sensorAngle;
@@ -161,12 +162,16 @@ void main() {
 
     float speedScale = 1.0;
     if (weight > 0.0) {
-        speedScale = mix(1.0, mix(1.8, 0.35, fieldValue(pos.xy)), weight);
+        float brightness = clamp(fieldValue(pos.xy), 0.0, 1.0);
+        speedScale = mix(1.0, mix(1.8, 0.35, brightness), weight);
     }
     vec3 direction = forward * cos(turn) + tangent * sin(turn);
     vec3 delta = direction * (moveSpeed * 0.001 * speedScale);
-    vec2 newXY = fract(pos.xy + delta.xy + vec2(1.0));
-    float newZ = (fract(pos.z + delta.z + 0.5) - 0.5) * depth;
+    // Propulsion sets the final velocity. Correct any displacement already
+    // applied this step in the same unit domain used for steering.
+    vec3 advance = particleAdvanced != 0 ? delta - motion : delta;
+    vec2 newXY = fract(pos.xy + advance.xy + vec2(1.0));
+    float newZ = (fract(pos.z + advance.z + 0.5) - 0.5) * depth;
     vec3 velocity = vec3(delta.xy, delta.z * depth) * 60.0;
     outXYZ = vec4(newXY, newZ, xyz.w);
     outVel = vec4(velocity, vel.w);

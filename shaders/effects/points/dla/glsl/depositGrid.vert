@@ -53,9 +53,9 @@ void main() {
     vec2 center = xyz.xy;
     if (particleDepth > 0.0 && min(resolution.x, resolution.y) >= 4.0) {
         vec2 size = floor(resolution * 0.25);
-        float layer = floor(fract(xyz.z / particleDepth + 0.5) * 16.0);
+        float layer = min(floor(fract(xyz.z / particleDepth + 0.5) * 16.0), 15.0);
         vec2 tile = vec2(layer - 4.0 * floor(layer * 0.25), floor(layer * 0.25));
-        center = (tile * size + floor(fract(xyz.xy) * size) + 0.5) / resolution;
+        center = (tile * size + min(floor(fract(xyz.xy) * size), size - 1.0) + 0.5) / resolution;
     }
     vec2 clip = center * 2.0 - 1.0;
     gl_Position = vec4(clip, 0.0, 1.0);
