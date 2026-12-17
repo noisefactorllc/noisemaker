@@ -13,13 +13,29 @@ struct Uniforms {
 
 const LUMA_WEIGHTS: vec3<f32> = vec3<f32>(0.299, 0.587, 0.114);
 
-@group(0) @binding(0) var inputSampler: sampler;
+// binding(0) deliberately unused — sampler declared previously was dead
+// (only textureLoad is used below, which doesn't need a sampler).
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var edgeTex: texture_2d<f32>;
 @group(0) @binding(3) var<uniform> uniforms: Uniforms;
 
 fn luminance(rgb: vec3<f32>) -> f32 {
     return dot(rgb, LUMA_WEIGHTS);
+}
+
+// Manual bilinear interpolation matching GLSL (surface inputs use nearest sampling)
+fn sampleBilinear(uv: vec2<f32>, texSize: vec2<i32>) -> vec4<f32> {
+    let texCoord = uv * vec2<f32>(texSize) - vec2<f32>(0.5);
+    let base = vec2<i32>(floor(texCoord));
+    let f = texCoord - vec2<f32>(base);
+    let maxC = texSize - vec2<i32>(1);
+
+    let tl = textureLoad(inputTex, clamp(base, vec2<i32>(0), maxC), 0);
+    let tr = textureLoad(inputTex, clamp(base + vec2<i32>(1, 0), vec2<i32>(0), maxC), 0);
+    let bl = textureLoad(inputTex, clamp(base + vec2<i32>(0, 1), vec2<i32>(0), maxC), 0);
+    let br = textureLoad(inputTex, clamp(base + vec2<i32>(1, 1), vec2<i32>(0), maxC), 0);
+
+    return mix(mix(tl, tr, f.x), mix(bl, br, f.x), f.y);
 }
 
 // --- MSAA: rotated grid sample offsets ---
@@ -53,19 +69,17 @@ fn getSampleOffset(i: i32, count: i32) -> vec2<f32> {
     return sampleOffset8x(i);
 }
 
-fn msaaBlend(uv: vec2<f32>, texelSize: vec2<f32>, threshold: f32, sampleCount: i32, radius: f32) -> vec4<f32> {
-    // Use textureSampleLevel throughout — the supersample loop below depends
-    // on per-pixel maxDiff (non-uniform control flow), so plain textureSample
-    // would be illegal in WGSL. textureSampleLevel takes an explicit mip level
-    // and has no derivative requirement. These shaders don't use mipmaps.
-    let center = textureSampleLevel(inputTex, inputSampler, uv, 0.0);
+fn msaaBlend(fragPos: vec2<f32>, uv: vec2<f32>, texelSize: vec2<f32>, texSize: vec2<i32>, threshold: f32, sampleCount: i32, radius: f32) -> vec4<f32> {
+    let coord = vec2<i32>(i32(fragPos.x), i32(fragPos.y));
+    let maxC = texSize - vec2<i32>(1);
+    let center = textureLoad(inputTex, coord, 0);
 
     // Threshold check: skip AA for low-contrast pixels
     let L = luminance(center.rgb);
-    let Ln = luminance(textureSampleLevel(inputTex, inputSampler, uv + vec2<f32>(0.0, -texelSize.y), 0.0).rgb);
-    let Ls = luminance(textureSampleLevel(inputTex, inputSampler, uv + vec2<f32>(0.0,  texelSize.y), 0.0).rgb);
-    let Lw = luminance(textureSampleLevel(inputTex, inputSampler, uv + vec2<f32>(-texelSize.x, 0.0), 0.0).rgb);
-    let Le = luminance(textureSampleLevel(inputTex, inputSampler, uv + vec2<f32>( texelSize.x, 0.0), 0.0).rgb);
+    let Ln = luminance(textureLoad(inputTex, clamp(coord + vec2<i32>(0, -1), vec2<i32>(0), maxC), 0).rgb);
+    let Ls = luminance(textureLoad(inputTex, clamp(coord + vec2<i32>(0,  1), vec2<i32>(0), maxC), 0).rgb);
+    let Lw = luminance(textureLoad(inputTex, clamp(coord + vec2<i32>(-1, 0), vec2<i32>(0), maxC), 0).rgb);
+    let Le = luminance(textureLoad(inputTex, clamp(coord + vec2<i32>( 1, 0), vec2<i32>(0), maxC), 0).rgb);
 
     let maxDiff = max(max(abs(L - Ln), abs(L - Ls)),
                       max(abs(L - Lw), abs(L - Le)));
@@ -74,12 +88,12 @@ fn msaaBlend(uv: vec2<f32>, texelSize: vec2<f32>, threshold: f32, sampleCount: i
         return center;
     }
 
-    // Supersample at radius-scaled offsets (WebGPU sampler provides bilinear filtering)
+    // Supersample at radius-scaled offsets with manual bilinear interpolation
     var sum = vec4<f32>(0.0);
     for (var i = 0; i < 8; i = i + 1) {
         if (i >= sampleCount) { break; }
         let offset = getSampleOffset(i, sampleCount) * radius;
-        sum = sum + textureSampleLevel(inputTex, inputSampler, uv + offset * texelSize, 0.0);
+        sum = sum + sampleBilinear(uv + offset * texelSize, texSize);
     }
     return sum / f32(sampleCount);
 }
@@ -193,15 +207,16 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let searchSteps = i32(uniforms.data[1].x);
     let radius = uniforms.data[1].y;
 
-    let texSize = vec2<f32>(textureDimensions(inputTex, 0));
+    let texSizeI = vec2<i32>(textureDimensions(inputTex, 0));
+    let texSize = vec2<f32>(texSizeI);
     let uv = pos.xy / texSize;
     let texelSize = 1.0 / texSize;
 
-    let original = textureSampleLevel(inputTex, inputSampler, uv, 0.0);
+    let original = textureLoad(inputTex, vec2<i32>(i32(pos.x), i32(pos.y)), 0);
     var result: vec4<f32>;
 
     if (smoothType == 0) {
-        result = msaaBlend(uv, texelSize, threshold, samples, radius);
+        result = msaaBlend(pos.xy, uv, texelSize, texSizeI, threshold, samples, radius);
     } else if (smoothType == 1) {
         result = smaaBlend(pos.xy, searchSteps, radius);
     } else {
