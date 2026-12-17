@@ -144,11 +144,160 @@ export async function scanCatalogLoopTerms(repoRoot = REPO_ROOT) {
     }
 }
 
+// A periodic oscillator can be time-even. Its judgment applies only while the
+// reviewed expressions are present in executable code on both backends.
+export function validateTimeEvenReview(effectId, review, shaders) {
+    if (typeof review?.reviewer !== 'string' || !review.reviewer.trim()) {
+        throw new Error(`${effectId}: missing time-even reviewer`)
+    }
+    for (const language of ['glsl', 'wgsl']) {
+        const expression = review[language]
+        const stages = language === 'glsl' ? ['glsl', 'vertex', 'fragment'] : ['wgsl']
+        if (typeof expression !== 'string' || !expression.trim() || !Object.values(shaders).some(program =>
+            stages.some(stage => stripShaderComments(program[stage] ?? '').includes(expression)))) {
+            throw new Error(`${effectId}: missing or stale time-even ${language} expression`)
+        }
+    }
+}
+
+export async function measureLoopMotion(first, sample, {
+    maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2, zeroSpeed = false, review = null,
+} = {}) {
+    const pairs = []
+    // Dyadic phases keep both timestamps exact in the shader. Avoid the
+    // quarter turns where faster periodic motions can revisit the same point.
+    for (const phase of [5 / 32, 11 / 32]) {
+        const mirror = 1 - phase
+        const a = await sample(phase)
+        const b = await sample(mirror)
+        const movedPixels = Math.max(compareSeamFrames(first, a).pixelsAbove2, compareSeamFrames(first, b).pixelsAbove2)
+        const { pixelsAbove2, maxDifference } = compareSeamFrames(a, b)
+        pairs.push({ phase, mirror, movedPixels, pixelsAbove2, maxDifference })
+    }
+    if (pairs.some(pair => pair.pixelsAbove2 > maxPixelsAbove2)) return { kind: 'moving', pairs, passed: true }
+    if (!pairs.some(pair => pair.movedPixels > maxPixelsAbove2)) {
+        return { kind: zeroSpeed ? 'zero-speed' : 'stationary', pairs, passed: true }
+    }
+    return { kind: 'time-even', pairs, review, passed: Boolean(review) }
+}
+
+// A half-cycle blend can look smooth across the seam. Likewise a hash or a
+// paused input can obscure a special case in the rendered image. Check these
+// constructions in the shader as well as comparing the actual playback steps.
+export function scanPlaybackTerms(source) {
+    const code = stripShaderComments(source)
+    const rules = new Set()
+    const aliases = new Set(['time'])
+    const halfSines = new Set()
+    const envelopes = new Set()
+    for (const statement of code.split(';')) {
+        const assignment = statement.match(/\b(\w+)\s*(?::\s*f32\s*)?=\s*([^=][\s\S]*)$/)
+        if (assignment) {
+            const [, name, value] = assignment
+            if (/^fract\s*\(\s*(?:\w+\.)?time\s*\)\s*$/.test(value)) aliases.add(name)
+            if (/^sin\s*\([^;]*(?:\bPI\b|\*\s*0\.5\b)/.test(value)) halfSines.add(name)
+            const square = value.match(/^(\w+)\s*\*\s*\1\s*$/)
+            if (square && halfSines.has(square[1])) envelopes.add(name)
+        }
+        for (const match of statement.matchAll(/\b(\w+)\s*==\s*0(?:\.0+)?\b/g)) {
+            if (aliases.has(match[1])) rules.add('frame-zero-branch')
+        }
+        const blend = statement.match(/\b(\w+)\s*\+\s*\([^;]+-\s*\1\s*\)\s*\*\s*(\w+)\b/)
+        const mix = statement.match(/\bmix\s*\([^;]*,\s*(\w+)\s*\)/)
+        if (envelopes.has(blend?.[2]) || envelopes.has(mix?.[1])) rules.add('seam-envelope')
+        for (const call of statement.matchAll(NOISE_OR_HASH_CALL)) {
+            const args = extractBalancedArgs(statement, call.index + call[0].length - 1)
+            if (/\bfract\s*\(\s*(?:\w+\.)?time\s*\)/.test(args) && !/\b(?:sin|cos)\s*\(/.test(args)) {
+                rules.add('wrapped-linear-noise')
+            }
+        }
+    }
+    return [...rules]
+}
+
+// Match the wrap of a stepped time input with its interior bucket changes.
+export function quantizedLoopRates(shaders) {
+    const rates = new Set()
+    const bucket = /\b(?:uint|u32|int|i32|floor)\s*\(\s*fract\s*\(\s*(?:\w+\.)?time\s*\)\s*\*\s*(\d+)(?:\.0+)?\s*\)/g
+    for (const stages of Object.values(shaders)) {
+        for (const source of Object.values(stages)) {
+            for (const [, rate] of stripShaderComments(source).matchAll(bucket)) rates.add(Number(rate))
+        }
+    }
+    return [...rates].sort((a, b) => a - b)
+}
+
+// Compare equally spaced steps on either side of the wrap to a step away
+// from it and one immediately before it. A single large jump can be isolated
+// to the incoming step (wrapped ramp) or affect both steps (frame-zero cut).
+export async function measurePlaybackWrap(frames, sample, maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2, rates = []) {
+    const boundaries = new Set()
+    for (const rate of rates) {
+        if (rate >= frames) continue
+        for (let k = 1; k < rate; k++) boundaries.add(Math.ceil(k * frames / rate) - 1)
+    }
+    const interiorSteps = []
+    for (const frame of boundaries.size ? boundaries : [Math.floor(frames / 6)]) {
+        const a = await sample(frame / frames, true)
+        const b = await sample((frame + 1) / frames, false)
+        interiorSteps.push({ frame, ...compareSeamFrames(a, b) })
+    }
+    const lead = await sample((frames - 2) / frames, true)
+    const before = await sample((frames - 1) / frames, false)
+    const at = await sample(0, false)
+    const after = await sample(1 / frames, false)
+    const maxInterior = Math.max(...interiorSteps.map(step => step.meanAbsoluteDifference))
+    const adjacent = compareSeamFrames(lead, before)
+    const incoming = compareSeamFrames(before, at)
+    const outgoing = compareSeamFrames(at, after)
+    // Only continuous motion uses the pixel tolerance and speed margin.
+    const reference = Math.max(maxInterior, adjacent.meanAbsoluteDifference)
+    const jump = step => step.pixelsAbove2 > maxPixelsAbove2 && step.meanAbsoluteDifference > 8 * reference
+    // A bucket transition is deterministic. Compare raw means against all
+    // interior bucket changes, including in the equal-state probe. Even a
+    // one-byte wrap fails when every interior change is zero.
+    const passed = boundaries.size
+        ? incoming.meanAbsoluteDifference <= maxInterior && !jump(outgoing)
+        : !jump(incoming) && !jump(outgoing)
+    return { frames, interiorSteps, maxInterior, adjacent, incoming, outgoing, passed }
+}
+
+async function probeMotion({ evaluate, readFrame, failIfErrors, first }, { effectId, review, rates, warmupSteps, maxPixelsAbove2 }) {
+    const { zeroSpeed, hasSimulation, frames } = await evaluate(id => {
+        const r = window.w25LoopProbe?.r ?? window.loopSeam.renderer
+        const passes = r.pipeline.graph.passes.filter(pass => !id || pass.effectKey?.replace('.', '/') === id)
+        if (!passes.length) throw new Error(`No render pass for ${id}`)
+        const speeds = passes.map(pass => pass.uniforms?.speed).filter(speed => speed !== undefined)
+        return {
+            zeroSpeed: speeds.length > 0 && speeds.every(speed => speed === 0),
+            hasSimulation: r.pipeline.hasSimulation,
+            frames: r.pipeline.clock.stepsPerLoop,
+        }
+    }, effectId)
+    const sample = async (phase, playbackStart) => {
+        await evaluate(runIsolatedPhase, { phase, warmupSteps, effectId, playbackStart })
+        failIfErrors(`motion at ${phase}`)
+        return readFrame()
+    }
+    // An exact seam can include accumulated simulation state. Compare each
+    // interior measurement with a reference from the same reset state.
+    const motion = await measureLoopMotion(hasSimulation ? await sample(0) : first, sample, { maxPixelsAbove2, zeroSpeed, review })
+    const wrap = await measurePlaybackWrap(frames, sample, maxPixelsAbove2, rates)
+    // Particle displacement can hide a jump in a force field. Repeat the
+    // comparison with the same initial state for each phase, as at the seam.
+    const isolated = hasSimulation ? await measurePlaybackWrap(frames, phase => sample(phase), maxPixelsAbove2, rates) : null
+    return { ...motion, wrap, isolated, passed: motion.passed && wrap.passed && (isolated?.passed ?? true) }
+}
+
 /**
  * Check a program with `loopLevel === 'exact'` on WebGL2 and/or WebGPU via
  * loop-seam harness (`scripts/lib/loop-seam.mjs`).
  */
 export async function measureExactLoopSeam(dsl, {
+    effectId = null,
+    rates = [],
+    review = null,
+    warmupSteps = 2,
     backend = 'both',
     width = DEFAULT_SIZE.width,
     height = DEFAULT_SIZE.height,
@@ -170,10 +319,11 @@ export async function measureExactLoopSeam(dsl, {
         effects,
         meshInputs,
         shared,
+        inspectMotion: context => probeMotion(context, { effectId, review, rates, warmupSteps, maxPixelsAbove2 }),
     })
     const backends = result.backends.map((entry) => ({
         ...entry,
-        passed: entry.pixelsAbove2 <= maxPixelsAbove2 && entry.irregularSteps.filter((s) => s.frame > 0).length === 0,
+        passed: entry.motion.passed && entry.pixelsAbove2 <= maxPixelsAbove2 && entry.irregularSteps.filter((s) => s.frame > 0).length === 0,
     }))
     return {
         mode: 'exact',
@@ -200,6 +350,9 @@ export async function measureExactLoopSeam(dsl, {
  * For stateless effects, renders directly at `time = 0.0` (frame 0) and `time = 1.0` (frame 1).
  */
 export async function measureNoiseLoopSeam(dsl, {
+    effectId = null,
+    rates = [],
+    review = null,
     backend = 'both',
     width = DEFAULT_SIZE.width,
     height = DEFAULT_SIZE.height,
@@ -284,13 +437,15 @@ export async function measureNoiseLoopSeam(dsl, {
                 const second = await readFrame()
 
                 const comparison = compareSeamFrames(first, second)
+                const motion = await probeMotion({ evaluate, readFrame, failIfErrors, first }, { effectId, review, rates, warmupSteps, maxPixelsAbove2 })
                 backends.push({
                     backend: name,
                     hasSimulation: setup.hasSimulation,
                     stepsPerLoop: phase0.stepsPerLoop,
                     probeSteps: [phase0.probeSteps, phase1.probeSteps],
                     ...comparison,
-                    passed: comparison.pixelsAbove2 <= maxPixelsAbove2,
+                    motion,
+                    passed: motion.passed && comparison.pixelsAbove2 <= maxPixelsAbove2,
                     gpu: setup.gpu,
                     browser: browserBuild,
                 })
@@ -416,8 +571,11 @@ async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl, effects, 
     return { gpu, hasSimulation: Boolean(r.pipeline?.hasSimulation), settleRenders: 1 }
 }
 
-async function runIsolatedPhase({ phase, warmupSteps }) {
-    const { r, errors, hasSimulation } = window.w25LoopProbe
+async function runIsolatedPhase({ phase, warmupSteps, effectId = null, playbackStart }) {
+    const probe = window.w25LoopProbe ?? window.loopSeam
+    const r = probe.r ?? probe.renderer
+    const { errors } = probe
+    const { pipeline } = r
     const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
     const renderOnce = async (t) => {
         for (let attempt = 0; ; attempt++) {
@@ -429,8 +587,38 @@ async function runIsolatedPhase({ phase, warmupSteps }) {
         }
     }
 
-    if (!hasSimulation) {
-        await renderOnce(phase)
+    // Hold the rest of the program at phase zero during motion probes.
+    // An animated downstream camera can otherwise conceal a reversing path.
+    const renderProbe = async t => {
+        const execute = pipeline.executeGraphPass
+        const previousTime = pipeline.globalUniforms.time
+        pipeline.executeGraphPass = (pass, _time, written) => {
+            const time = !effectId || pass.effectKey?.replace('.', '/') === effectId ? phase : 0
+            pipeline.globalUniforms.time = time
+            return execute.call(pipeline, pass, time, written)
+        }
+        try {
+            await renderOnce(t)
+            await pipeline.backend.waitForIdle()
+        } finally {
+            pipeline.executeGraphPass = execute
+            pipeline.globalUniforms.time = previousTime
+        }
+    }
+    if (playbackStart !== undefined) {
+        // Keep the native clock and accumulated state between adjacent frames.
+        if (playbackStart) pipeline.resetSimulation()
+        const before = pipeline.clock.stepsSinceStart
+        await renderProbe(phase)
+        if (errors.length) throw new Error(errors.join('; '))
+        if (pipeline.hasSimulation && pipeline.clock.stepsSinceStart - before !== 1) {
+            throw new Error(`Playback at ${phase} did not advance by one step`)
+        }
+        return
+    }
+    if (!pipeline.hasSimulation) {
+        if (effectId) await renderProbe(phase)
+        else await renderOnce(phase)
         if (errors.length) throw new Error(errors.join('; '))
         return { stepsPerLoop: null, probeSteps: 0 }
     }
@@ -450,18 +638,12 @@ async function runIsolatedPhase({ phase, warmupSteps }) {
     // so phase 0 and phase 1 evaluate from bit-identical state S0 without
     // clock.stepTime wrapping phase 1 back to 0.
     const stepsBeforeProbe = clock.stepsSinceStart
-    const origStepTime = clock.stepTime.bind(clock)
-    const origExec = r.pipeline.executeGraphPass.bind(r.pipeline)
+    const origStepTime = clock.stepTime
     clock.stepTime = () => phase
-    r.pipeline.executeGraphPass = (pass, _time, written) => {
-        r.pipeline.globalUniforms.time = phase
-        return origExec(pass, phase, written)
-    }
     try {
-        await renderOnce(warmupSteps / loopSteps)
+        await renderProbe(warmupSteps / loopSteps)
     } finally {
         clock.stepTime = origStepTime
-        r.pipeline.executeGraphPass = origExec
     }
     const probeSteps = clock.stepsSinceStart - stepsBeforeProbe
     if (probeSteps !== 1) {
@@ -469,6 +651,21 @@ async function runIsolatedPhase({ phase, warmupSteps }) {
     }
     if (errors.length) throw new Error(errors.join('; '))
     return { stepsPerLoop: loopSteps, probeSteps }
+}
+
+// Keep the original endpoint programs. Exercise motion separately when a
+// paused input or the stepped neighbor selection masks the animated term.
+const flockProgram = args => `search synth, points, render
+noise(seed: 1).pointsEmit(stateSize: x64).flock(${args}).pointsRender().write(o0)
+render(o0)`
+const PLAYBACK_CONTROLS = {
+    'filter/snow': {
+        active: 'search synth, filter\nnoise(seed: 1, scaleX: 50, scaleY: 50).snow(pause: false).write(o0)\nrender(o0)',
+    },
+    'points/flock': {
+        force: flockProgram('separation: 0, alignment: 0, cohesion: 0, noiseWeight: 0.1'),
+        seed: flockProgram('noiseWeight: 0'),
+    },
 }
 
 /**
@@ -495,31 +692,35 @@ export async function checkEffectLoop(repoRoot, effectId, {
     const renderCase = cases[effectId] || null
     const resolvedDsl = dsl ?? renderCase?.dsl ?? def.defaultProgram
     if (!resolvedDsl) throw new Error(`No DSL program available for ${effectId}`)
-    if (level === 'exact') {
-        const result = await measureExactLoopSeam(resolvedDsl, {
-            backend,
-            width,
-            height,
-            frames,
-            warmupLoops,
-            maxPixelsAbove2,
-            effects: dsl ? null : (renderCase?.effects ?? null),
-            meshInputs: dsl ? [] : (renderCase?.meshInputs ?? []),
-            shared,
-        })
-        return { effectId, level, ...result }
+    const judgments = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/w25/time-even.json'), 'utf8'))
+    const review = dsl === undefined ? judgments[effectId] ?? null : null
+    const shaders = readShaderFiles(path.dirname(defPath))
+    const rates = quantizedLoopRates(shaders)
+    if (review) validateTimeEvenReview(effectId, review, shaders)
+    const playbackFindings = []
+    for (const [program, stages] of Object.entries(shaders)) {
+        for (const [stage, source] of Object.entries(stages)) {
+            for (const rule of scanPlaybackTerms(source)) playbackFindings.push({ program, stage, rule })
+        }
     }
-    const result = await measureNoiseLoopSeam(resolvedDsl, {
-        backend,
-        width,
-        height,
-        warmupSteps,
-        maxPixelsAbove2,
+    const measure = level === 'exact' ? measureExactLoopSeam : measureNoiseLoopSeam
+    const options = {
+        effectId, rates, backend, width, height, frames, warmupLoops, warmupSteps, maxPixelsAbove2, shared,
         effects: dsl ? null : (renderCase?.effects ?? null),
         meshInputs: dsl ? [] : (renderCase?.meshInputs ?? []),
-        shared,
+    }
+    const result = await measure(resolvedDsl, { ...options, review })
+    const controls = []
+    for (const [name, program] of Object.entries(dsl ? {} : PLAYBACK_CONTROLS[effectId] ?? {})) {
+        const measured = await measure(program, options)
+        for (const entry of measured.backends) controls.push({ name, ...entry })
+    }
+    const backends = result.backends.map(entry => {
+        const findings = playbackFindings.filter(f => (f.stage === 'wgsl') === (entry.backend === 'webgpu'))
+        const probes = controls.filter(control => control.backend === entry.backend)
+        return { ...entry, controls: probes, passed: entry.passed && !findings.length && probes.every(p => p.passed) }
     })
-    return { effectId, level, ...result }
+    return { effectId, level, ...result, playbackFindings, backends, passed: backends.every(b => b.passed) }
 }
 
 /**
@@ -576,10 +777,17 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, {
                 results.push(res)
                 if (!res.passed) {
                     failingIds.push(id)
-                    const summary = res.backends.map((b) => `${b.backend}:px>2=${b.pixelsAbove2},max=${b.maxDifference}`).join(' ')
-                    log(`FAIL ${id} [${res.level}] ${summary}`)
+                    const summary = res.backends.flatMap(b => [b, ...b.controls]).map(b => {
+                        const { kind, wrap, isolated, pairs } = b.motion
+                        const steps = probe => [probe.maxInterior, probe.adjacent.meanAbsoluteDifference,
+                            probe.incoming.meanAbsoluteDifference, probe.outgoing.meanAbsoluteDifference]
+                            .map(value => value.toFixed(5)).join(',')
+                        return `${b.backend}/${b.name ?? 'main'}:px>2=${b.pixelsAbove2},max=${b.maxDifference},motion=${kind},wrap=${wrap.passed},steps=[${steps(wrap)}]`
+                            + (isolated ? `,isolated=${isolated.passed},steps=[${steps(isolated)}]` : '') + ` ${JSON.stringify(pairs)}`
+                    }).join(' ')
+                    log(`FAIL ${id} [${res.level}] ${summary} ${JSON.stringify(res.playbackFindings)}`)
                 } else {
-                    log(`ok ${id} [${res.level}]`)
+                    log(`ok ${id} [${res.level}] ${res.backends.map(b => `${b.backend}:${b.motion.kind}`).join(' ')}`)
                 }
             } catch (error) {
                 const message = error?.message || String(error)

@@ -68,7 +68,17 @@ async function main() {
         log: (line) => console.log(line),
     })
 
+    // An existing endpoint failure cannot excuse a retrace, a masked seam
+    // or a failing independent control.
+    const playbackProblems = run.results.filter(result => result.error || result.playbackFindings.length || result.backends.some(b =>
+        (b.motion.kind === 'time-even' && !b.motion.review) || b.motion.isolated?.passed === false ||
+        (!b.motion.wrap.passed && b.pixelsAbove2 === 0) || b.controls.some(control => !control.passed)
+    )).map(r => `${r.effectId} failed the motion check`)
+
     if (writeExpected) {
+        if (playbackProblems.length) {
+            throw new Error('Cannot record a playback or harness failure as an expected endpoint failure')
+        }
         const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
         const doc = readW25Waves(REPO_ROOT)
         doc.expectedFailures = {
@@ -85,7 +95,7 @@ async function main() {
     const ratchetProblems = await validateW25Ratchet(REPO_ROOT, {
         checkFailures: { looping: run.failingIds },
     })
-    const problems = [...new Set([...checkProblems, ...ratchetProblems])]
+    const problems = [...new Set([...playbackProblems, ...checkProblems, ...ratchetProblems])]
     console.log(`Checked ${run.checked} effects (${backend}): ${run.failingIds.length} failing IDs`)
     if (problems.length > 0) {
         for (const problem of problems) console.error(`FAILED: ${problem}`)

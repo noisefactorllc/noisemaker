@@ -5,10 +5,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { readPortableCatalog } from '../../scripts/lib/portable-catalog.mjs'
+import { readPortableCatalog, readShaderFiles } from '../../scripts/lib/portable-catalog.mjs'
 import { timelineTimes, validateParityCase } from '../../scripts/lib/shader-parity-attestation.mjs'
 import {
     REPO_ROOT,
+    measureLoopMotion,
+    measurePlaybackWrap,
+    quantizedLoopRates,
+    scanPlaybackTerms,
+    validateTimeEvenReview,
     scanCatalogLoopTerms,
     scanEffectLoopTerms,
     scanShaderLoopTerms,
@@ -27,6 +32,129 @@ import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 const MUTATION = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/w25/mutations/loop-non-periodic.json'), 'utf8'),
 )
+
+const pixel = v => ({ width: 1, height: 1, data: [Math.round(v), 0, 0, 255] })
+const motion = (wave, options) => measureLoopMotion(pixel(wave(0)), async t => pixel(wave(t)), options)
+
+test('playback compares consecutive steps through the wrap and in the interior', async () => {
+    const steps = []
+    const regular = await measurePlaybackWrap(600, async (phase, start) => {
+        steps.push([phase, start])
+        return pixel(120 + 80 * Math.sin(2 * Math.PI * phase))
+    })
+    assert.equal(regular.passed, true)
+    assert.deepEqual(steps.slice(-3), [[599 / 600, false], [0, false], [1 / 600, false]])
+    assert.ok(steps[0][1])
+    assert.ok(steps[0][0] > 0 && steps[0][0] < 0.5)
+    assert.equal(steps[1][0], steps[0][0] + 1 / 600)
+    for (const wave of [t => t === 0 ? 0 : 120, t => 200 * (t % 1)]) {
+        const jump = await measurePlaybackWrap(600, async t => pixel(wave(t)))
+        assert.equal(jump.passed, false)
+        assert.ok(jump.incoming.pixelsAbove2 > 0)
+    }
+})
+
+test('playback finds the seed cadence in both particle shader languages', () => {
+    for (const [id, rate] of [['points/life', 7], ['points/flock', 10]]) {
+        const { agent } = readShaderFiles(path.join(REPO_ROOT, 'shaders/effects', id))
+        for (const language of ['glsl', 'wgsl']) {
+            const rates = quantizedLoopRates({ agent: { [language]: agent[language] } })
+            assert.ok(rates.includes(rate), `${id} ${language} lost its seed-boundary comparison`)
+        }
+    }
+})
+
+test('playback compares a wrapped stepped seed with every interior seed change', async () => {
+    for (const [rate, frame] of [[7, 85], [10, 59]]) {
+        const source = `uint n = uint(fract(time) * 1000.0); let seed = u32(fract(u.time) * ${rate}.0);`
+        const rates = quantizedLoopRates({ main: { wgsl: source, glsl: '// uint(fract(time) * 2.0)' } })
+        assert.deepEqual(rates, [rate, 1000])
+        const wrap = await measurePlaybackWrap(600, async phase => pixel(Math.floor(phase * rate) % 2 ? 240 : Math.floor(phase * rate) * 10), 0, rates)
+        assert.equal(wrap.interiorSteps[0].frame, frame)
+        assert.deepEqual(wrap.interiorSteps.map(step => step.frame), Array.from({ length: rate - 1 }, (_, k) => Math.ceil(600 * (k + 1) / rate) - 1))
+        assert.equal(wrap.interiorSteps[0].pixelsAbove2, 1)
+        assert.equal(wrap.incoming.pixelsAbove2, 1)
+        assert.equal(wrap.passed, true)
+        const ramp = await measurePlaybackWrap(600, async t => pixel(10 * Math.floor(t * rate)), 0, rates)
+        assert.equal(ramp.passed, false)
+        assert.ok(ramp.incoming.meanAbsoluteDifference > ramp.maxInterior)
+        const peak = await measurePlaybackWrap(600, async t => pixel([0, 5, 70, 40][Math.min(3, Math.floor(t * rate))]), 0, rates)
+        assert.equal(peak.passed, true)
+        assert.ok(peak.incoming.meanAbsoluteDifference > peak.interiorSteps[0].meanAbsoluteDifference)
+    }
+})
+
+test('stepped wraps use the raw interior maximum without a pixel tolerance or margin', async () => {
+    const oneByte = async t => pixel(t === 0 ? 1 : 0)
+    const continuous = await measurePlaybackWrap(600, oneByte)
+    assert.equal(continuous.passed, true)
+    for (const rate of [7, 10]) {
+        const seam = await measurePlaybackWrap(600, oneByte, 0, [rate])
+        assert.equal(seam.incoming.pixelsAbove2, 0)
+        assert.equal(seam.incoming.meanAbsoluteDifference, 0.25)
+        assert.equal(seam.maxInterior, 0)
+        assert.equal(seam.passed, false)
+
+        for (const last of [12, 13]) {
+            const sample = async t => pixel([0, 12, last][Math.min(2, Math.floor(t * rate))])
+            const step = await measurePlaybackWrap(600, sample, 0, [rate])
+            assert.equal(step.maxInterior, 12 / 4)
+            assert.equal(step.incoming.meanAbsoluteDifference, last / 4)
+            assert.equal(step.passed, last === 12)
+        }
+    }
+})
+
+test('playback source checks catch a masked seam, an aliased zero branch and a wrapped linear noise coordinate', () => {
+    const envelope = 'let fade : f32 = sin(t * (TAU * 0.5)); let k = fade * fade; return base + (next - base) * k;'
+    assert.deepEqual(scanPlaybackTerms(envelope), ['seam-envelope'])
+    assert.deepEqual(scanPlaybackTerms(envelope.replace('base + (next - base) * k', 'mix(base, next, k)')), ['seam-envelope'])
+    assert.deepEqual(scanPlaybackTerms('float p = fract(time); if (speed == 0.0 || p == 0.0) return base;'), ['frame-zero-branch'])
+    assert.deepEqual(scanPlaybackTerms('float v = noise2D(pos + fract(u.time) * 0.5);'), ['wrapped-linear-noise'])
+    assert.deepEqual(scanPlaybackTerms('// ' + envelope + '\nif (speed == 0.0) return base;'), [])
+    assert.deepEqual(scanPlaybackTerms('let v = noise2D(pos + vec2f(cos(TAU * fract(u.time)), sin(TAU * fract(u.time))));'), [])
+})
+
+test('loop motion distinguishes a forward loop from a retraced path with identical endpoints', async () => {
+    const forward = await motion(t => 120 + 80 * Math.sin(2 * Math.PI * t))
+    assert.equal(forward.passed, true)
+    assert.equal(forward.kind, 'moving')
+    for (const wave of [t => 240 * Math.min(t, 1 - t), t => 200 * Math.sin(Math.PI * t)]) {
+        const reverse = await motion(wave)
+        assert.equal(reverse.passed, false)
+        assert.equal(reverse.kind, 'time-even')
+        assert.ok(reverse.pairs.length > 1)
+        for (const pair of reverse.pairs) {
+            assert.ok(pair.phase > 0 && pair.phase < 0.5)
+            assert.equal(pair.phase + pair.mirror, 1)
+            assert.equal(pair.pixelsAbove2, 0)
+            assert.ok(pair.movedPixels > 0)
+        }
+    }
+})
+
+test('loop motion uses the seam tolerance for both motion and mirror comparisons', async () => {
+    assert.equal((await motion(t => t ? 2 : 0)).kind, 'stationary')
+    assert.equal((await motion(() => 12, { zeroSpeed: true })).kind, 'zero-speed')
+    const within = await motion(t => t === 0 ? 0 : t < 0.5 ? 10 : 12)
+    assert.equal(within.passed, false)
+    const above = await motion(t => t === 0 ? 0 : t < 0.5 ? 10 : 13)
+    assert.equal(above.kind, 'moving')
+    assert.equal(above.passed, true)
+})
+
+test('loop motion requires a source-backed review for a time-even oscillation', async () => {
+    const wave = t => 120 + 80 * Math.cos(2 * Math.PI * t)
+    const review = { reviewer: 'shader reviewer', glsl: 'cos(TAU * time)', wgsl: 'cos(TAU * u.time)' }
+    const shaders = { main: { glsl: 'float x = cos(TAU * time);', wgsl: 'let x = cos(TAU * u.time);' } }
+    assert.equal((await motion(wave)).passed, false)
+    validateTimeEvenReview('user/probe', review, shaders)
+    assert.equal((await motion(wave, { review })).passed, true)
+    assert.throws(() => validateTimeEvenReview('user/probe', { ...review, reviewer: ' ' }, shaders), /reviewer/)
+    assert.throws(() => validateTimeEvenReview('user/probe', review, {
+        main: { ...shaders.main, wgsl: '// cos(TAU * u.time)\nlet x = sin(PI * u.time);' },
+    }), /wgsl/)
+})
 
 function minimalV2(extra = {}) {
     return {

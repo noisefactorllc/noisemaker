@@ -121,6 +121,7 @@ function checkOptions({ backend, width, height, frames, warmupLoops }) {
  * @param {number} [options.frames]
  * @param {number} [options.warmupLoops]
  * @param {number[]} [options.seekFrames] - After measuring the seam, compare these loop-relative frames with phase zero.
+ * @param {Function} [options.inspectMotion] - Optional W25 probe after the endpoint and timing measurements.
  * @param {string} [options.out] - A directory for the two compared frames of each backend, as PNG files
  * @returns {Promise<{run: object, backends: object[]}>}
  */
@@ -128,6 +129,7 @@ export async function measureLoopSeam(dsl, {
     backend = 'both', width = DEFAULT_SIZE.width, height = DEFAULT_SIZE.height,
     frames = DEFAULT_FRAMES, warmupLoops = 0, out,
     effects = null, meshInputs = [], shared = null, seekFrames = [],
+    inspectMotion = null,
 } = {}) {
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
     for (const frame of seekFrames) {
@@ -203,6 +205,7 @@ export async function measureLoopSeam(dsl, {
                         failIfErrors('seek')
                     }
                 }
+                if (inspectMotion) result.motion = await inspectMotion({ evaluate, readFrame, failIfErrors, first })
                 backends.push(result)
             } catch (error) {
                 // The cause, without Playwright's prefix and the page's stack.

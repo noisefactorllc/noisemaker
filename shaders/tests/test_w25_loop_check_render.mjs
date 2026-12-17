@@ -17,12 +17,47 @@
 import assert from 'node:assert/strict'
 
 import {
+    checkEffectLoop,
     measureExactLoopSeam,
     measureNoiseLoopSeam,
+    REPO_ROOT,
 } from '../../scripts/lib/w25-loop-check.mjs'
 
 const backendArg = process.argv.indexOf('--backend')
 const backend = backendArg >= 0 ? process.argv[backendArg + 1] : 'both'
+
+const flight = await checkEffectLoop(REPO_ROOT, 'synth3d/flythrough3d', { backend })
+for (const b of flight.backends) {
+    assert.equal(b.passed, true, JSON.stringify(b))
+    assert.equal(b.motion.kind, 'moving')
+    assert.ok(b.motion.pairs.some(pair => pair.pixelsAbove2 > 0))
+    console.log(`PASS forward flythrough with the downstream camera held still (${b.backend})`)
+}
+
+const reverseDsl = [
+    'search synth, filter',
+    'gradient(rotation: osc(type: oscKind.tri, speed: 1, min: 0, max: 90))',
+    '  .adjust(brightness: osc(type: oscKind.sine, speed: 1, min: 0.1, max: 0.4)).write(o0)',
+    'render(o0)',
+].join('\n')
+for (const measure of [measureExactLoopSeam, measureNoiseLoopSeam]) {
+    const reverse = await measure(reverseDsl, { backend, effectId: 'synth/gradient', frames: 12 })
+    for (const b of reverse.backends) {
+        assert.equal(b.pixelsAbove2, 0)
+        assert.equal(b.motion.kind, 'time-even', JSON.stringify(b))
+        assert.equal(b.motion.passed, false)
+        assert.equal(b.passed, false)
+        console.log(`PASS ${reverse.mode} detects retrace behind an animated filter (${b.backend})`)
+    }
+}
+
+const still = await measureNoiseLoopSeam('search synth\nnoise(speed: 0).write(o0)\nrender(o0)', {
+    backend, effectId: 'synth/noise',
+})
+for (const b of still.backends) {
+    assert.equal(b.motion.kind, 'zero-speed', JSON.stringify(b))
+    assert.equal(b.passed, true)
+}
 
 const PHYSICAL_DSL = [
     'search synth, points, render',
