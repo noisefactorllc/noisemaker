@@ -6268,6 +6268,36 @@
       "change": "added",
       "commit": "2b04cafdae9e147e7581fa23ee168c6d906560ef",
       "reason": "Register the Nano microscopy collection as built-in starters with portable ZIP exports."
+    },
+    {
+      "effectId": "points/buddhabrot",
+      "change": "changed",
+      "commit": "838ece15b01859df0869c9e914538aa2e998307c",
+      "reason": "Expose emitter depth, preserve spatial motion across behaviors and keep orbit, aggregation and trail data local to their solvers."
+    },
+    {
+      "effectId": "points/flock",
+      "change": "changed",
+      "commit": "838ece15b01859df0869c9e914538aa2e998307c",
+      "reason": "Expose emitter depth, preserve spatial motion across behaviors and keep orbit, aggregation and trail data local to their solvers."
+    },
+    {
+      "effectId": "points/physarum",
+      "change": "changed",
+      "commit": "838ece15b01859df0869c9e914538aa2e998307c",
+      "reason": "Expose emitter depth, preserve spatial motion across behaviors and keep orbit, aggregation and trail data local to their solvers."
+    },
+    {
+      "effectId": "render/pointsEmit",
+      "change": "changed",
+      "commit": "838ece15b01859df0869c9e914538aa2e998307c",
+      "reason": "Expose emitter depth, preserve spatial motion across behaviors and keep orbit, aggregation and trail data local to their solvers."
+    },
+    {
+      "effectId": "points/dla",
+      "change": "changed",
+      "commit": "6a212f0f81357e9ef10059271b06a50d88d0436a",
+      "reason": "Simulate contact, growth and motion in complete iterations on planar and volumetric lattices."
     }
   ],
   "exportKinds": [
@@ -68312,13 +68342,13 @@
       "customMethods": [],
       "passOrder": [
         [
-          "agent",
-          "agent",
+          "zWrite",
+          "zWrite",
           null
         ],
         [
-          "zWrite",
-          "zWrite",
+          "agent",
+          "agent",
           null
         ],
         [
@@ -68474,6 +68504,23 @@
         },
         "passes": [
           {
+            "name": "zWrite",
+            "program": "zWrite",
+            "inputs": {
+              "xyzTex": "global_xyz",
+              "velTex": "global_vel",
+              "orbitTex": "global_zState"
+            },
+            "uniforms": {
+              "maxIter": "maxIter",
+              "minIter": "minIter",
+              "mode": "mode"
+            },
+            "outputs": {
+              "fragColor": "global_zState"
+            }
+          },
+          {
             "name": "agent",
             "program": "agent",
             "drawBuffers": 4,
@@ -68482,13 +68529,11 @@
               "velTex": "global_vel",
               "rgbaTex": "global_rgba",
               "diffuseTex": "diffuseTex",
-              "baseColorTex": "global_buddhabrot_base_color"
+              "baseColorTex": "global_buddhabrot_base_color",
+              "orbitTex": "global_zState"
             },
             "uniforms": {
               "diffuseActive": "diffuseActive",
-              "maxIter": "maxIter",
-              "minIter": "minIter",
-              "mode": "mode",
               "centerX": "centerX",
               "centerY": "centerY",
               "zoom": "zoom"
@@ -68498,17 +68543,6 @@
               "outVel": "global_vel",
               "outRGBA": "global_rgba",
               "outBaseColor": "global_buddhabrot_base_color"
-            }
-          },
-          {
-            "name": "zWrite",
-            "program": "zWrite",
-            "inputs": {
-              "xyzTex": "global_xyz",
-              "velTex": "global_vel"
-            },
-            "outputs": {
-              "fragColor": "global_zState"
             }
           },
           {
@@ -68596,23 +68630,78 @@
       "customMethods": [],
       "passOrder": [
         [
-          "initGrid",
-          "initGrid",
+          "prepare",
+          "prepare",
           null
         ],
         [
-          "copyGrid",
-          "copyGrid",
+          "anchors",
+          "depositGrid",
+          null
+        ],
+        [
+          "contact0",
+          "depositGrid",
+          null
+        ],
+        [
+          "reach0",
+          "reach",
+          null
+        ],
+        [
+          "walk0",
+          "walk",
+          null
+        ],
+        [
+          "contact1",
+          "depositGrid",
+          null
+        ],
+        [
+          "reach1",
+          "reach",
+          null
+        ],
+        [
+          "walk1",
+          "walk",
+          null
+        ],
+        [
+          "contact2",
+          "depositGrid",
+          null
+        ],
+        [
+          "reach2",
+          "reach",
+          null
+        ],
+        [
+          "walk2",
+          "walk",
+          null
+        ],
+        [
+          "contact3",
+          "depositGrid",
+          null
+        ],
+        [
+          "reach3",
+          "reach",
+          null
+        ],
+        [
+          "walk3",
+          "walk",
           null
         ],
         [
           "agent",
           "agent",
-          null
-        ],
-        [
-          "depositGrid",
-          "depositGrid",
           null
         ],
         [
@@ -68629,13 +68718,14 @@
         "description": "Diffusion-limited aggregation",
         "glsl": {
           "agent": "combined",
-          "copyGrid": "combined",
           "depositGrid": {
             "f": 1,
             "v": 1
           },
-          "initGrid": "combined",
-          "passthrough": "combined"
+          "passthrough": "combined",
+          "prepare": "combined",
+          "reach": "combined",
+          "walk": "combined"
         },
         "starter": false,
         "tags": [
@@ -68643,26 +68733,29 @@
         ],
         "wgsl": {
           "agent": 1,
-          "copyGrid": 1,
           "depositGrid": 1,
-          "initGrid": 1,
-          "passthrough": 1
+          "passthrough": 1,
+          "prepare": 1,
+          "reach": 1,
+          "walk": 1
         }
       },
       "attachments": [
         "definition.js",
         "glsl/agent.glsl",
-        "glsl/copyGrid.glsl",
         "glsl/depositGrid.frag",
         "glsl/depositGrid.vert",
-        "glsl/initGrid.glsl",
         "glsl/passthrough.glsl",
+        "glsl/prepare.glsl",
+        "glsl/reach.glsl",
+        "glsl/walk.glsl",
         "help.md",
         "wgsl/agent.wgsl",
-        "wgsl/copyGrid.wgsl",
         "wgsl/depositGrid.wgsl",
-        "wgsl/initGrid.wgsl",
-        "wgsl/passthrough.wgsl"
+        "wgsl/passthrough.wgsl",
+        "wgsl/prepare.wgsl",
+        "wgsl/reach.wgsl",
+        "wgsl/walk.wgsl"
       ],
       "definition": {
         "name": "Dla",
@@ -68705,7 +68798,7 @@
           },
           "anchorDensity": {
             "type": "float",
-            "default": 0.5,
+            "default": 0.01,
             "uniform": "anchorDensity",
             "min": 0.01,
             "max": 5,
@@ -68713,12 +68806,13 @@
             "ui": {
               "label": "anchors",
               "control": "slider",
-              "category": "chemistry"
+              "category": "chemistry",
+              "resetOnChange": true
             }
           },
           "stride": {
             "type": "int",
-            "default": 15,
+            "default": 8,
             "uniform": "stride",
             "min": 1,
             "max": 50,
@@ -68731,7 +68825,7 @@
           },
           "inputWeight": {
             "type": "int",
-            "default": 15,
+            "default": 0,
             "uniform": "inputWeight",
             "min": 0,
             "max": 100,
@@ -68744,7 +68838,7 @@
           },
           "decay": {
             "type": "float",
-            "default": 0.25,
+            "default": 0,
             "uniform": "decay",
             "min": 0,
             "max": 0.5,
@@ -68770,7 +68864,7 @@
           },
           "attrition": {
             "type": "float",
-            "default": 7.5,
+            "default": 0,
             "uniform": "attrition",
             "min": 0,
             "max": 10,
@@ -68792,31 +68886,433 @@
               "control": "slider",
               "category": "output"
             }
+          },
+          "iterations": {
+            "type": "int",
+            "default": 2,
+            "uniform": "iterations",
+            "min": 1,
+            "max": 4,
+            "step": 1,
+            "ui": {
+              "label": "iterations per tick",
+              "control": "slider",
+              "category": "agents"
+            }
+          },
+          "padding": {
+            "type": "int",
+            "default": 2,
+            "uniform": "cellSpacing",
+            "min": 2,
+            "max": 8,
+            "step": 1,
+            "ui": {
+              "label": "cell spacing",
+              "control": "slider",
+              "category": "agents",
+              "resetOnChange": true
+            }
+          },
+          "density": {
+            "type": "float",
+            "default": 0.125,
+            "uniform": "walkerDensity",
+            "min": 0.001,
+            "max": 1,
+            "step": 0.001,
+            "ui": {
+              "label": "walker density",
+              "control": "slider",
+              "category": "agents",
+              "resetOnChange": true
+            }
+          },
+          "alpha": {
+            "type": "float",
+            "default": 0,
+            "uniform": "alpha",
+            "min": 0,
+            "max": 1,
+            "step": 0.01,
+            "ui": {
+              "label": "image blend",
+              "control": "slider",
+              "category": "output"
+            }
           }
         },
         "passes": [
           {
-            "name": "initGrid",
-            "program": "initGrid",
+            "name": "prepare",
+            "program": "prepare",
             "inputs": {
+              "xyzTex": "global_xyz",
+              "walkTex": "global_dla_walk",
               "gridTex": "global_dla_grid"
             },
             "uniforms": {
+              "cellSpacing": "padding",
+              "anchorDensity": "anchorDensity",
+              "walkerDensity": "density"
+            },
+            "outputs": {
+              "fragColor": "global_dla_walk"
+            }
+          },
+          {
+            "name": "anchors",
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
+            "inputs": {
+              "xyzTex": "global_dla_walk",
+              "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
               "decay": "decay",
-              "anchorDensity": "anchorDensity"
+              "initial": 1
             },
             "outputs": {
               "fragColor": "global_dla_grid"
             }
           },
           {
-            "name": "copyGrid",
-            "program": "copyGrid",
+            "name": "contact0",
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
             "inputs": {
+              "xyzTex": "global_dla_walk",
               "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "decay": "decay",
+              "initial": 0,
+              "iterations": "iterations"
             },
             "outputs": {
               "fragColor": "global_dla_grid"
+            }
+          },
+          {
+            "name": "reach0",
+            "program": "reach",
+            "inputs": {
+              "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_reach"
+            }
+          },
+          {
+            "name": "walk0",
+            "program": "walk",
+            "inputs": {
+              "walkTex": "global_dla_walk",
+              "gridTex": "global_dla_grid",
+              "reachTex": "global_dla_reach",
+              "velTex": "global_vel",
+              "inputTex": "inputTex",
+              "heightTex": "heightTex"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "fieldActive": "fieldActive",
+              "stride": "stride",
+              "inputWeight": "inputWeight",
+              "attrition": "attrition",
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_walk"
+            }
+          },
+          {
+            "name": "contact1",
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
+            "inputs": {
+              "xyzTex": "global_dla_walk",
+              "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "decay": "decay",
+              "initial": 0,
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_grid"
+            },
+            "conditions": {
+              "skipIf": [
+                {
+                  "uniform": "iterations",
+                  "equals": 1
+                }
+              ]
+            }
+          },
+          {
+            "name": "reach1",
+            "program": "reach",
+            "inputs": {
+              "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_reach"
+            },
+            "conditions": {
+              "skipIf": [
+                {
+                  "uniform": "iterations",
+                  "equals": 1
+                }
+              ]
+            }
+          },
+          {
+            "name": "walk1",
+            "program": "walk",
+            "inputs": {
+              "walkTex": "global_dla_walk",
+              "gridTex": "global_dla_grid",
+              "reachTex": "global_dla_reach",
+              "velTex": "global_vel",
+              "inputTex": "inputTex",
+              "heightTex": "heightTex"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "fieldActive": "fieldActive",
+              "stride": "stride",
+              "inputWeight": "inputWeight",
+              "attrition": "attrition",
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_walk"
+            },
+            "conditions": {
+              "skipIf": [
+                {
+                  "uniform": "iterations",
+                  "equals": 1
+                }
+              ]
+            }
+          },
+          {
+            "name": "contact2",
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
+            "inputs": {
+              "xyzTex": "global_dla_walk",
+              "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "decay": "decay",
+              "initial": 0,
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_grid"
+            },
+            "conditions": {
+              "skipIf": [
+                {
+                  "uniform": "iterations",
+                  "equals": 1
+                },
+                {
+                  "uniform": "iterations",
+                  "equals": 2
+                }
+              ]
+            }
+          },
+          {
+            "name": "reach2",
+            "program": "reach",
+            "inputs": {
+              "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_reach"
+            },
+            "conditions": {
+              "skipIf": [
+                {
+                  "uniform": "iterations",
+                  "equals": 1
+                },
+                {
+                  "uniform": "iterations",
+                  "equals": 2
+                }
+              ]
+            }
+          },
+          {
+            "name": "walk2",
+            "program": "walk",
+            "inputs": {
+              "walkTex": "global_dla_walk",
+              "gridTex": "global_dla_grid",
+              "reachTex": "global_dla_reach",
+              "velTex": "global_vel",
+              "inputTex": "inputTex",
+              "heightTex": "heightTex"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "fieldActive": "fieldActive",
+              "stride": "stride",
+              "inputWeight": "inputWeight",
+              "attrition": "attrition",
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_walk"
+            },
+            "conditions": {
+              "skipIf": [
+                {
+                  "uniform": "iterations",
+                  "equals": 1
+                },
+                {
+                  "uniform": "iterations",
+                  "equals": 2
+                }
+              ]
+            }
+          },
+          {
+            "name": "contact3",
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
+            "inputs": {
+              "xyzTex": "global_dla_walk",
+              "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "decay": "decay",
+              "initial": 0,
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_grid"
+            },
+            "conditions": {
+              "skipIf": [
+                {
+                  "uniform": "iterations",
+                  "equals": 1
+                },
+                {
+                  "uniform": "iterations",
+                  "equals": 2
+                },
+                {
+                  "uniform": "iterations",
+                  "equals": 3
+                }
+              ]
+            }
+          },
+          {
+            "name": "reach3",
+            "program": "reach",
+            "inputs": {
+              "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_reach"
+            },
+            "conditions": {
+              "skipIf": [
+                {
+                  "uniform": "iterations",
+                  "equals": 1
+                },
+                {
+                  "uniform": "iterations",
+                  "equals": 2
+                },
+                {
+                  "uniform": "iterations",
+                  "equals": 3
+                }
+              ]
+            }
+          },
+          {
+            "name": "walk3",
+            "program": "walk",
+            "inputs": {
+              "walkTex": "global_dla_walk",
+              "gridTex": "global_dla_grid",
+              "reachTex": "global_dla_reach",
+              "velTex": "global_vel",
+              "inputTex": "inputTex",
+              "heightTex": "heightTex"
+            },
+            "uniforms": {
+              "cellSpacing": "padding",
+              "fieldActive": "fieldActive",
+              "stride": "stride",
+              "inputWeight": "inputWeight",
+              "attrition": "attrition",
+              "iterations": "iterations"
+            },
+            "outputs": {
+              "fragColor": "global_dla_walk"
+            },
+            "conditions": {
+              "skipIf": [
+                {
+                  "uniform": "iterations",
+                  "equals": 1
+                },
+                {
+                  "uniform": "iterations",
+                  "equals": 2
+                },
+                {
+                  "uniform": "iterations",
+                  "equals": 3
+                }
+              ]
             }
           },
           {
@@ -68831,14 +69327,14 @@
               "inputTex": "inputTex",
               "heightTex": "heightTex",
               "diffuseTex": "diffuseTex",
-              "baseColorTex": "global_dla_base_color"
+              "baseColorTex": "global_dla_base_color",
+              "walkTex": "global_dla_walk"
             },
             "uniforms": {
               "diffuseActive": "diffuseActive",
               "fieldActive": "fieldActive",
-              "stride": "stride",
-              "inputWeight": "inputWeight",
-              "attrition": "attrition",
+              "cellSpacing": "padding",
+              "deposit": "deposit",
               "stateSize": "stateSize"
             },
             "outputs": {
@@ -68849,27 +69345,6 @@
             }
           },
           {
-            "name": "depositGrid",
-            "program": "depositGrid",
-            "drawMode": "points",
-            "count": "input",
-            "blend": [
-              "one",
-              "one"
-            ],
-            "inputs": {
-              "xyzTex": "global_xyz",
-              "velTex": "global_vel",
-              "rgbaTex": "global_rgba"
-            },
-            "uniforms": {
-              "deposit": "deposit"
-            },
-            "outputs": {
-              "fragColor": "global_dla_grid"
-            }
-          },
-          {
             "name": "passthrough",
             "program": "passthrough",
             "inputs": {
@@ -68877,7 +69352,9 @@
               "gridTex": "global_dla_grid"
             },
             "uniforms": {
-              "matteOpacity": "matteOpacity"
+              "cellSpacing": "padding",
+              "matteOpacity": "matteOpacity",
+              "alpha": "alpha"
             },
             "outputs": {
               "fragColor": "outputTex"
@@ -68885,6 +69362,27 @@
           }
         ],
         "textures": {
+          "global_dla_walk": {
+            "width": {
+              "param": "stateSize",
+              "default": 256
+            },
+            "height": {
+              "param": "stateSize",
+              "default": 256
+            },
+            "format": "rgba32f"
+          },
+          "global_dla_grid": {
+            "width": "100%",
+            "height": "100%",
+            "format": "rgba16f"
+          },
+          "global_dla_reach": {
+            "width": "50%",
+            "height": "50%",
+            "format": "rgba8"
+          },
           "global_dla_base_color": {
             "width": {
               "param": "stateSize",
@@ -68895,11 +69393,6 @@
               "default": 256
             },
             "format": "rgba8"
-          },
-          "global_dla_grid": {
-            "width": "100%",
-            "height": "100%",
-            "format": "rgba16f"
           }
         },
         "outputXyz": "global_xyz",
@@ -68966,7 +69459,7 @@
         "uniforms": []
       },
       "manifest": {
-        "description": "2D \"Boids\" flocking agent simulation",
+        "description": "Boids flocking in a plane or volume",
         "glsl": {
           "agent": "combined",
           "passthrough": "combined"
@@ -68992,7 +69485,7 @@
         "name": "Flock",
         "namespace": "points",
         "func": "flock",
-        "description": "2D \"Boids\" flocking agent simulation",
+        "description": "Boids flocking in a plane or volume",
         "tags": [
           "sim"
         ],
@@ -70918,8 +71411,7 @@
             "count": "input",
             "blend": true,
             "inputs": {
-              "xyzTex": "global_xyz",
-              "rgbaTex": "global_rgba"
+              "xyzTex": "global_xyz"
             },
             "uniforms": {
               "deposit": "deposit"
@@ -74062,6 +74554,18 @@
               "label": "diffuse map",
               "category": "input",
               "control": "surface"
+            }
+          },
+          "depth": {
+            "type": "float",
+            "default": 0,
+            "min": 0,
+            "max": 1,
+            "uniform": "particleDepth",
+            "ui": {
+              "label": "depth",
+              "control": "slider",
+              "resetOnChange": true
             }
           }
         },

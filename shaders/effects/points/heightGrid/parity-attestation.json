@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/heightGrid",
-  "sourceHash": "f6002e3832fd605887b799e75149af792745791980816c99fe279fed05c15733",
+  "sourceHash": "5209a12f833eca657bbdb2063786071648d166cdae9a6427042f2bc621fd9c19",
   "caseHash": "94f448c2054c7911e153e95d0b2746657187c670a38c10dd003f1a2b5045621c",
   "resolution": [
     96,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 96,
       "height": 80,
-      "nonzeroRgbPixels": 3119,
-      "nonzeroAlphaPixels": 3119,
-      "uniqueColors": 1088
+      "nonzeroRgbPixels": 3194,
+      "nonzeroAlphaPixels": 3194,
+      "uniqueColors": 1071
     },
     "webgpu": {
       "width": 96,
       "height": 80,
-      "nonzeroRgbPixels": 3119,
-      "nonzeroAlphaPixels": 3119,
-      "uniqueColors": 1088
+      "nonzeroRgbPixels": 3194,
+      "nonzeroAlphaPixels": 3194,
+      "uniqueColors": 1071
     }
   },
   "execution": {

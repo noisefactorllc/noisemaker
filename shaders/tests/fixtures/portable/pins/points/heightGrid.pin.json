@@ -10,27 +10,55 @@
         "surface": "global_o0_write",
         "width": 96,
         "height": 80,
-        "nonzeroRgbPixels": 3119,
-        "uniqueColors": 1088,
+        "nonzeroRgbPixels": 3194,
+        "uniqueColors": 1071,
         "alpha": [
           0,
-          162
+          104
         ],
         "readbackOrder": "top-down",
-        "sha256": "5e5c2c14e4919add581b5669ce6c192ba74657e7e679d5ef2ef730a317f09f9d"
+        "sha256": "690baa7e63c3cdbfb66b2bfeb21298d28360d5d8892e03db2cb943ff66969eb5"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 96,
         "height": 80,
-        "nonzeroRgbPixels": 3119,
-        "uniqueColors": 1088,
+        "nonzeroRgbPixels": 3194,
+        "uniqueColors": 1071,
         "alpha": [
           0,
-          162
+          104
         ],
         "readbackOrder": "top-down",
-        "sha256": "5e5c2c14e4919add581b5669ce6c192ba74657e7e679d5ef2ef730a317f09f9d"
+        "sha256": "661038cdedff74daf74888ab4324d851352c8d4516179c6e3bafbc3a75b77c0f"
+      }
+    },
+    "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)": {
+      "webgl2": {
+        "surface": "global_o0_write",
+        "width": 96,
+        "height": 80,
+        "nonzeroRgbPixels": 3194,
+        "uniqueColors": 1071,
+        "alpha": [
+          0,
+          104
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "661038cdedff74daf74888ab4324d851352c8d4516179c6e3bafbc3a75b77c0f"
+      },
+      "webgpu": {
+        "surface": "global_o0_write",
+        "width": 96,
+        "height": 80,
+        "nonzeroRgbPixels": 3194,
+        "uniqueColors": 1071,
+        "alpha": [
+          0,
+          104
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "661038cdedff74daf74888ab4324d851352c8d4516179c6e3bafbc3a75b77c0f"
       }
     }
   }

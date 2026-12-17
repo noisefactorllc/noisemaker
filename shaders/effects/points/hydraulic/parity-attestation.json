@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/hydraulic",
-  "sourceHash": "97f5e1231caa6674aaeff52fd609e6223190a5071f668b7b6dedc2cc4aaf8bbf",
+  "sourceHash": "96a5d83260c3fc429958f900a3b71866a65b56da2566b19aa3c8edd1e49bf22e",
   "caseHash": "6b048fd5b353ee7988330cef5cbd71b04e9678deb0ffdc4ea53dd7fbfdd403f8",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4087,
+      "nonzeroRgbPixels": 4090,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3610
+      "uniqueColors": 3641
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4087,
+      "nonzeroRgbPixels": 4090,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3610
+      "uniqueColors": 3641
     }
   },
   "execution": {

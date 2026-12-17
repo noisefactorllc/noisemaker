@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/dla",
-  "sourceHash": "96ea7c738ab8f7b4fa1174e662f2af39ad66304dc7eca5ec031fdfe51dd57026",
+  "sourceHash": "db03a126e77d8fc5bf7de8adb4c2f56a96e2b0c426fb3e7d2631ac3189934fba",
   "caseHash": "d5567fa77850058cad2ac802109aa6d14a7c51ee473a5e5706599613f6da8890",
   "resolution": [
     64,
@@ -11,21 +11,21 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4085,
+      "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3628
+      "uniqueColors": 3279
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4085,
+      "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3628
+      "uniqueColors": 3279
     }
   },
   "execution": {
-    "webgl2TargetPasses": 5,
-    "webgpuTargetPasses": 5
+    "webgl2TargetPasses": 16,
+    "webgpuTargetPasses": 16
   },
   "parity": {
     "epsilon": 0,
