@@ -137,7 +137,7 @@ export function clamp(value, min, max) {
 // A chain link's `leadingComments` is carried only where it is non-enumerable,
 // as substitute() keeps it inside scene(); an enumerable one is copied with
 // the node's other fields.
-const KEPT_COMMENTS = ['commentsBefore', 'commentsAtEnd', 'leadingComments']
+const KEPT_COMMENTS = ['commentsBefore', 'commentsAtEnd', 'leadingComments', '_choiceLiteral']
 function carrySourceInfo(from, to) {
     if (!from || typeof from !== 'object' || !to || typeof to !== 'object' || from === to) return to
     copySourceLocation(from, to)
@@ -600,8 +600,9 @@ export function validate(ast, options = {}) {
         if (!def) {
             throw new RandomCallError(param, `choices(): effect '${effectName}' has no parameter named '${param.name}'`)
         }
-        const names = def.choices && typeof def.choices === 'object'
-            ? Object.keys(def.choices).filter(name => !name.endsWith(':'))
+        const table = parameterChoices(def)
+        const names = table && typeof table === 'object'
+            ? Object.keys(table).filter(name => !name.endsWith(':'))
             : []
         if (names.length === 0) {
             throw new RandomCallError(param, `choices(): parameter '${param.name}' of '${effectName}' has no choices`)
@@ -991,6 +992,9 @@ export function validate(ast, options = {}) {
         if (!source || typeof source !== 'object' || !copy || typeof copy !== 'object') return copy
         if (typeof source.toJSON === 'function') return copy
         copySourceLocation(source, copy)
+        if (source._choiceLiteral && !Object.prototype.hasOwnProperty.call(copy, '_choiceLiteral')) {
+            Object.defineProperty(copy, '_choiceLiteral', { value: true, enumerable: false, configurable: true, writable: true })
+        }
         for (const key of Object.keys(source)) {
             if (!Object.hasOwn(copy, key)) continue
             const value = source[key]
@@ -1254,6 +1258,7 @@ export function validate(ast, options = {}) {
     function substitute(node, resolving = { path: [], names: new Set() }) {
         if (!node) return node
         if (literals.has(node)) return node
+        if (node.type === 'Ident' && node._choiceLiteral) return node
         if (node.type === 'Call' || (typeof node.type === 'string' && Object.hasOwn(descriptorEnumFields, node.type))) markChoices(node)
         if (node.type === 'Ident' && resolving.names.has(node.name)) {
             // Outside scene() nothing reads the resolved elements of an array
@@ -1294,7 +1299,13 @@ export function validate(ast, options = {}) {
             return result
         }
         if (node.type === 'Random') {
-            const mapped = {...node, args: (node.args || []).map(a => substitute(a, resolving))}
+            const isChoicesCall = node.fn === 'choices' && !symbols.has('choices')
+            const mapped = {
+                ...node,
+                args: isChoicesCall
+                    ? [...(node.args || [])]
+                    : (node.args || []).map(a => substitute(a, resolving))
+            }
             // The call as written in the source, for pinning. Not enumerable.
             Object.defineProperty(mapped, '_origin', { value: node._origin || node })
             if (node.kwargs) {
@@ -1776,11 +1787,11 @@ export function validate(ast, options = {}) {
             nextLetBinding = outerScope.get(v.expr.name)
         }
         markLetIds(expr)
-        if (expr == null || (expr.type === 'Ident' && (expr.name === 'null' || expr.name === 'undefined'))) {
+        if (expr == null || (expr.type === 'Ident' && !expr._choiceLiteral && (expr.name === 'null' || expr.name === 'undefined'))) {
             pushDiag('S004', v)
             return
         }
-        if (expr.type === 'Ident' && !symbols.has(expr.name) && !stateValues.has(expr.name) && !ops[expr.name] && !canResolveOpName(expr.name)) {
+        if (expr.type === 'Ident' && !expr._choiceLiteral && !symbols.has(expr.name) && !stateValues.has(expr.name) && !ops[expr.name] && !canResolveOpName(expr.name)) {
             pushDiag('S003', expr)
             return
         }
@@ -1810,6 +1821,9 @@ export function validate(ast, options = {}) {
     function readsRandomLet(node) {
         if (!node || typeof node !== 'object') return false
         if (Array.isArray(node)) return node.some(readsRandomLet)
+        if (node.type === 'Random' && node.fn === 'choices') {
+            return node.kwargs ? readsRandomLet(node.kwargs) : false
+        }
         if (node.type === 'Ident' && symbolLets.has(node.name)) return true
         return Object.entries(node).some(([key, value]) => key !== 'loc' && readsRandomLet(value))
     }
@@ -1840,6 +1854,10 @@ export function validate(ast, options = {}) {
             return
         }
         if (literals.has(node)) return
+        if (node.type === 'Random' && node.fn === 'choices') {
+            if (node.kwargs) reportReadsBeforeLet(node.kwargs)
+            return
+        }
         if (node.type === 'Call' || (typeof node.type === 'string' && Object.hasOwn(descriptorEnumFields, node.type))) markChoices(node)
         if (node.type === 'Ident' && pendingLets.has(node.name) && !symbols.has(node.name)) {
             if (!readsBeforeLet.has(node)) {

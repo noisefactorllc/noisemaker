@@ -198,7 +198,11 @@ function resolveChoices(node, ctx) {
         throw new RandomCallError(node, 'choices(effect, parameter) requires an effect and a parameter')
     }
     const names = ctx.choicesFor(effect, param)
-    return names.map(name => withLoc({ type: 'Ident', name }, node))
+    return names.map(name => {
+        const ident = withLoc({ type: 'Ident', name }, node)
+        Object.defineProperty(ident, '_choiceLiteral', { value: true, configurable: true, writable: true })
+        return ident
+    })
 }
 
 /**

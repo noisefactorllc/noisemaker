@@ -7,6 +7,7 @@ import { PIN_KEY, chanceFrom, drawU32, pickIndex, randColorFrom, randFrom, randI
 import noise from '../effects/synth/noise/definition.js'
 import sacredGeometry from '../effects/synth/sacredGeometry/definition.js'
 import tint from '../effects/filter/tint/definition.js'
+import palette from '../effects/filter/palette/definition.js'
 import blendMode from '../effects/mixer/blendMode/definition.js'
 import { Effect } from '../src/runtime/effect.js'
 import { pinParameter, setProgramSeed } from '../src/lang/seeding.js'
@@ -14,7 +15,7 @@ import { argValueKey } from '../src/lang/argValues.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from '../src/lang/randomize.js'
 
 const renderer = new CanvasRenderer()
-for (const [namespace, name, instance] of [['synth', 'Noise', noise], ['synth', 'SacredGeometry', sacredGeometry], ['filter', 'Tint', tint], ['mixer', 'BlendMode', blendMode]]) {
+for (const [namespace, name, instance] of [['synth', 'Noise', noise], ['synth', 'SacredGeometry', sacredGeometry], ['filter', 'Tint', tint], ['filter', 'Palette', palette], ['mixer', 'BlendMode', blendMode]]) {
     const choices = renderer.registerEffectWithRuntime({ namespace, name, instance })
     if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
 }
@@ -1118,4 +1119,43 @@ test('multi-element starter let chains compile without S006 after CanvasRenderer
 
     const manifestStarterNoWrite = compile('search synth, filter\nsacredGeometry().tint()\nrender(o0)')
     assert.deepEqual(codes(manifestStarterNoWrite), ['S006', 'S001'])
+})
+
+test('choices() supports enum-backed params, ignores same-named lets, and works in let bindings (GAP-439)', () => {
+    const enumBacked = compile('search synth, filter\nseed 3\nnoise().palette(index: pick(choices(palette, index))).write(o0)')
+    assert.deepEqual(errors(enumBacked), [])
+    assert.equal(typeof plain(args(enumBacked, 0, 1).index), 'number')
+
+    const qualifiedShadow = compile('search synth, filter\nseed 3\nlet filter = 5\nlet palette = 7\nnoise().palette(index: pick(choices(filter.palette, index))).write(o0)')
+    assert.deepEqual(errors(qualifiedShadow), [])
+    assert.equal(plain(args(qualifiedShadow, 0, 1).index), plain(args(enumBacked, 0, 1).index))
+
+    const letBefore = compile('search synth\nseed 3\nlet geometry = 5\nsacredGeometry(geometry: pick(choices(sacredGeometry, geometry))).write(o0)')
+    assert.deepEqual(errors(letBefore), [])
+    assert.equal(typeof plain(args(letBefore, 0, 0).geometry), 'number')
+
+    const letAfter = compile('search synth\nseed 3\nsacredGeometry(geometry: pick(choices(sacredGeometry, geometry))).write(o0)\nlet geometry = 5')
+    assert.deepEqual(errors(letAfter), [])
+    assert.equal(typeof plain(args(letAfter, 0, 0).geometry), 'number')
+
+    const letBinding = compile('search synth\nseed 3\nlet m = pick(choices(sacredGeometry, geometry))\nsacredGeometry(geometry: m).write(o0)')
+    assert.deepEqual(errors(letBinding), [])
+    assert.equal(typeof plain(args(letBinding, 0, 0).geometry), 'number')
+
+    // Re-aliasing a choice let and shadowing the drawn choice name (including self-named let) keep the choice literal
+    const aliased = compile('search synth\nseed 3\nlet m = pick(choices(sacredGeometry, geometry))\nlet m2 = m\nsacredGeometry(geometry: m2).write(o0)')
+    assert.deepEqual(errors(aliased), [])
+    assert.equal(plain(args(aliased, 0, 0).geometry), plain(args(letBinding, 0, 0).geometry))
+
+    const shadowedChoice = compile('search synth\nseed 3\nlet metatron = 99\nlet m = pick(choices(sacredGeometry, geometry))\nsacredGeometry(geometry: m).write(o0)')
+    assert.deepEqual(errors(shadowedChoice), [])
+    assert.equal(plain(args(shadowedChoice, 0, 0).geometry), plain(args(letBinding, 0, 0).geometry))
+
+    const selfNamedChoice = compile('search synth\nseed 3\nlet metatron = pick(choices(sacredGeometry, geometry))\nsacredGeometry(geometry: metatron).write(o0)')
+    assert.deepEqual(errors(selfNamedChoice), [])
+    assert.equal(typeof plain(args(selfNamedChoice, 0, 0).geometry), 'number')
+
+    // Shadowing `choices` itself still blocks calling choices()
+    const shadowedChoicesFn = compile('search synth\nseed 3\nlet choices = 5\nsacredGeometry(geometry: pick(choices(sacredGeometry, geometry))).write(o0)')
+    assert.deepEqual(codes(shadowedChoicesFn), ['S012'])
 })
