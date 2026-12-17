@@ -94,7 +94,6 @@ export const SURFACE = Object.freeze({
         'geometry/gltf-loader.js': 'gltf',
         'geometry/primitives.js': 'scene',
         'geometry/procedural.js': 'scene',
-        'lang/descriptorEnums.js': 'scene.inputs',
         'rendering/gaussian-passes.js': 'scene',
         'rendering/gaussian-renderer.js': 'scene',
         'rendering/gaussian-shaders.js': 'scene',
@@ -109,8 +108,6 @@ export const SURFACE = Object.freeze({
         'scene/camera.js': 'scene',
         'scene/clock.js': 'scene',
         'scene/light.js': 'scene',
-        'scene/linalg.js': 'scene',
-        'scene/math.js': 'scene',
         'scene/mesh-node.js': 'scene',
         'scene/node.js': 'scene',
         'scene/tree.js': 'scene',
@@ -121,8 +118,11 @@ export const SURFACE = Object.freeze({
     // one must render every existing program as before.
     sharedModules: Object.freeze([
         'geometry/geometry.js',
+        'lang/descriptorEnums.js',
         'rendering/marcher-fragments.js',
-        'scene/camera-contract.js'
+        'scene/camera-contract.js',
+        'scene/linalg.js',
+        'scene/math.js'
     ])
 })
 

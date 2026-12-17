@@ -38,6 +38,10 @@ const srcRoot = path.join(repoRoot, 'shaders', 'src')
 /** The directories whose every file belongs to a feature or is declared shared. */
 const FEATURE_DIRECTORIES = ['scene', 'rendering', 'geometry']
 
+// The stable DSL validator resolves descriptor enums. The program camera and
+// view uniforms use the same matrix helpers as scene programs.
+const STABLE_DEPENDENCIES = ['lang/descriptorEnums.js', 'scene/linalg.js', 'scene/math.js']
+
 /** Status wording that only the generator may write. */
 const STATUS_WORDING = [CALLOUT, GRAMMAR_MARKER, '(Preview)', '(preview)', 'Preview feature']
 
@@ -302,12 +306,15 @@ function registryProblems({ features, surface, prose, members, sources, definiti
         if (!productions.has(production)) add('F7', `SURFACE.grammar.${production}`, surface.grammar[production], 'the grammar has no production of that name')
     }
 
-    // F8: a file in a feature directory that is neither a feature's nor shared
-    for (const file of sources) {
+    // F8: stable dependencies must be shared, including those outside feature directories.
+    for (const file of new Set([...sources, ...STABLE_DEPENDENCIES])) {
         const owned = Object.hasOwn(surface.modules, file)
         const shared = surface.sharedModules.includes(file)
         if (!owned && !shared) add('F8', `shaders/src/${file}`, null, 'the file is in neither SURFACE.modules nor SURFACE.sharedModules')
         if (owned && shared) add('F8', `shaders/src/${file}`, surface.modules[file], 'the file is in both SURFACE.modules and SURFACE.sharedModules')
+        if (owned && !shared && STABLE_DEPENDENCIES.includes(file)) {
+            add('F8', `shaders/src/${file}`, surface.modules[file], 'a stable path uses this file')
+        }
     }
 
     // F10: a public member of CanvasRenderer with no feature that is not a stable member
@@ -453,6 +460,13 @@ for (const wording of STATUS_WORDING) {
     const both = { ...SURFACE, sharedModules: [...SURFACE.sharedModules, 'scene/tree.js'] }
     assert.ok(cases(registryProblems({ ...actual, surface: both }), 'F8')
         .includes('F8 shaders/src/scene/tree.js [scene]: the file is in both SURFACE.modules and SURFACE.sharedModules'))
+    const exclusive = {
+        ...SURFACE,
+        modules: { ...SURFACE.modules, 'lang/descriptorEnums.js': 'scene.inputs' },
+        sharedModules: SURFACE.sharedModules.filter(file => file !== 'lang/descriptorEnums.js')
+    }
+    assert.deepEqual(cases(registryProblems({ ...actual, surface: exclusive }), 'F8'),
+        ['F8 shaders/src/lang/descriptorEnums.js [scene.inputs]: a stable path uses this file'])
 }
 
 // F9: a stability that is neither experimental nor stable
