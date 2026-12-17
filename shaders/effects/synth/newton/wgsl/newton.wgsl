@@ -28,28 +28,37 @@ const PHI: f32 = 1.6180339887;
 // df64 emulated double-precision
 // ============================================================================
 
+// Match the GLSL rounding barriers. Without them, reassociation can erase
+// the low part. The runtime mask is zero for every valid render width.
+fn pin(x: f32) -> f32 {
+    let mask = select(0u, 1u, uniforms.data[0].x < 0.0);
+    return bitcast<f32>(bitcast<u32>(x) ^ mask);
+}
+
 fn df64_quick_two_sum(a: f32, b: f32) -> vec2<f32> {
-    let s = a + b;
-    let e = b - (s - a);
+    let s = pin(a + b);
+    let e = pin(b - pin(s - a));
     return vec2<f32>(s, e);
 }
 
 fn df64_two_sum(a: f32, b: f32) -> vec2<f32> {
-    let s = a + b;
-    let v = s - a;
-    let e = (a - (s - v)) + (b - v);
+    let s = pin(a + b);
+    let v = pin(s - a);
+    let e = pin(pin(a - pin(s - v)) + pin(b - v));
     return vec2<f32>(s, e);
 }
 
 fn df64_two_prod(a: f32, b: f32) -> vec2<f32> {
-    let p = a * b;
-    let ca = 4097.0 * a;
-    let ah = ca - (ca - a);
-    let al = a - ah;
-    let cb = 4097.0 * b;
-    let bh = cb - (cb - b);
-    let bl = b - bh;
-    let e = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+    let p = pin(a * b);
+    let ca = pin(4097.0 * a);
+    let ah = pin(ca - pin(ca - a));
+    let al = pin(a - ah);
+    let cb = pin(4097.0 * b);
+    let bh = pin(cb - pin(cb - b));
+    let bl = pin(b - bh);
+    let highError = pin(pin(ah * bh) - p);
+    let crossError = pin(pin(highError + pin(ah * bl)) + pin(al * bh));
+    let e = crossError + pin(al * bl);
     return vec2<f32>(p, e);
 }
 
@@ -277,10 +286,12 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         // Degenerate derivative guard
         let fpzr_f = df64_to_float(fpzr);
         let fpzi_f = df64_to_float(fpzi);
-        if (fpzr_f * fpzr_f + fpzi_f * fpzi_f < 1e-20) { break; }
+        // Round the imaginary square first, then accumulate the real square
+        // in the reference order for both the guard and the division.
+        let denom = fma(fpzr_f, fpzr_f, pin(fpzi_f * fpzi_f));
+        if (denom < 1e-20) { break; }
 
         // delta = f(z) / f'(z) via df64 complex division
-        let denom = fpzr_f * fpzr_f + fpzi_f * fpzi_f;
         let inv_denom = 1.0 / denom;
         let nr = df64_add(df64_mul(fzr, fpzr), df64_mul(fzi, fpzi));
         let ni = df64_sub(df64_mul(fzi, fpzr), df64_mul(fzr, fpzi));
