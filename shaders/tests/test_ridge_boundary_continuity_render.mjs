@@ -13,7 +13,11 @@ import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import { withPageDeadline } from '../../scripts/lib/agreement-browser.mjs'
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
+
+const CASE_DEADLINE_MS = 60_000
+const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|softpipe|microsoft basic render driver|apple software renderer/i
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '../..')
@@ -117,6 +121,38 @@ const EXPECTED_RIDGES_OFF_SHA256_PREFIX = {
     'perlin3d-320-off:webgpu': '01f8537b5c290b6e',
 }
 
+// Independently pinned 4x4 top-down RGB reference probes for all six
+// ridges:false cases (160px and 320px). Enforced unconditionally on every
+// renderer and backend (exact 0 on Apple hardware, <= 1 on software/other GPUs
+// where transcendental rounding can shift individual pixels by 1 LSB).
+const EXPECTED_RIDGES_OFF_RGB_PROBES = {
+    'curl-160-off': [[197, 166, 194], [81, 169, 100], [72, 191, 199], [159, 99, 108], [60, 104, 181], [153, 105, 147], [53, 184, 92], [174, 60, 135], [131, 110, 201], [113, 105, 38], [181, 64, 105], [89, 156, 123], [118, 216, 60], [114, 95, 136], [146, 142, 162], [142, 150, 95]],
+    'curl-320-off': [[199, 167, 197], [79, 167, 99], [73, 190, 198], [158, 103, 108], [60, 104, 181], [156, 105, 147], [53, 185, 93], [175, 60, 137], [136, 109, 201], [113, 106, 37], [180, 64, 105], [88, 157, 125], [122, 216, 59], [119, 93, 138], [147, 141, 161], [141, 145, 94]],
+    'perlin2d-160-off': [[85, 92, 206], [120, 78, 185], [164, 144, 74], [172, 146, 64], [146, 122, 114], [139, 177, 66], [1, 172, 209], [54, 181, 147], [157, 54, 171], [206, 86, 91], [137, 80, 165], [121, 52, 209], [107, 249, 26], [169, 166, 48], [83, 146, 153], [78, 178, 126]],
+    'perlin2d-320-off': [[86, 91, 205], [118, 78, 187], [166, 142, 74], [171, 146, 65], [146, 123, 113], [138, 179, 65], [1, 172, 209], [55, 180, 147], [156, 53, 173], [206, 86, 90], [135, 82, 165], [123, 52, 207], [108, 249, 26], [167, 167, 49], [84, 147, 151], [77, 178, 127]],
+    'perlin3d-160-off': [[66, 181, 110], [133, 149, 119], [120, 96, 116], [77, 171, 94], [163, 134, 126], [154, 64, 179], [128, 110, 130], [198, 99, 105], [137, 103, 85], [159, 103, 163], [138, 163, 120], [201, 49, 148], [149, 85, 154], [86, 80, 113], [55, 144, 98], [151, 127, 116]],
+    'perlin3d-320-off': [[65, 180, 110], [134, 149, 119], [120, 97, 117], [76, 172, 95], [163, 134, 127], [155, 65, 180], [129, 108, 130], [197, 99, 105], [137, 104, 83], [158, 102, 162], [138, 164, 119], [201, 49, 149], [150, 86, 154], [87, 80, 114], [54, 144, 98], [151, 126, 117]],
+}
+
+function maxOffProbeDiff(bytes, width, height, expectedProbes, flipY) {
+    let maxDiff = 0
+    let idx = 0
+    for (let gy = 0; gy < 4; gy++) {
+        for (let gx = 0; gx < 4; gx++) {
+            const x = Math.floor(((gx + 0.5) * width) / 4)
+            const yTop = Math.floor(((gy + 0.5) * height) / 4)
+            const y = flipY ? (height - 1 - yTop) : yTop
+            const off = (y * width + x) * 4
+            const exp = expectedProbes[idx++]
+            for (let c = 0; c < 3; c++) {
+                const d = Math.abs(bytes[off + c] - exp[c])
+                if (d > maxDiff) maxDiff = d
+            }
+        }
+    }
+    return maxDiff
+}
+
 function assertContinuousFoldFormulaInShaders() {
     const shaderPaths = [
         'shaders/effects/synth/curl/glsl/curl.glsl',
@@ -199,10 +235,9 @@ async function main() {
         page.on('pageerror', (e) => pageErrors.push(e.message))
         page.on('console', (m) => {
             if (isReadbackPerformanceWarning(m.type(), m.text())) return
+            if (m.type() === 'warning' && /Software WebGL|swiftshader/i.test(m.text())) return
             if (['warning', 'error'].includes(m.type())) {
-                const text = m.text()
-                if (/Software WebGL|swiftshader/i.test(text)) return
-                pageErrors.push(text)
+                pageErrors.push(`${m.type()}: ${m.text()}`)
             }
         })
         try {
@@ -214,7 +249,7 @@ async function main() {
                 for (const width of widths) {
                     const widthSpecs = specs.filter((spec) => spec.width === width)
                     const setupStart = performance.now()
-                    const initInfo = await page.evaluate(async ({ base, useGpu, size }) => {
+                    const initInfo = await withPageDeadline(page, () => page.evaluate(async ({ base, useGpu, size }) => {
                         const { CanvasRenderer } = await import(`${base}/shaders/src/index.js`)
                         const canvas = document.createElement('canvas')
                         canvas.width = size
@@ -250,7 +285,7 @@ async function main() {
                         base: baseUrl,
                         useGpu: b === 'webgpu',
                         size: width,
-                    })
+                    }), CASE_DEADLINE_MS)
                     assert.deepEqual(initInfo.errors, [], `${b} (${width}px) init errors`)
                     if (!gpuInfoByBackend.has(b)) {
                         gpuInfoByBackend.set(b, initInfo.gpuInfo)
@@ -260,7 +295,7 @@ async function main() {
                     try {
                         const renderSpec = async (spec) => {
                             const caseStart = performance.now()
-                            const item = await page.evaluate(async ({ dsl, size }) => {
+                            const item = await withPageDeadline(page, () => page.evaluate(async ({ dsl, size }) => {
                                 const state = window.__ridgeState
                                 const { canvas, renderer, localErrors } = state
                                 const toBase64 = (uint8) => {
@@ -326,8 +361,12 @@ async function main() {
                             }, {
                                 dsl: spec.dsl,
                                 size: width,
-                            })
+                            }), CASE_DEADLINE_MS)
                             const totalMs = performance.now() - caseStart
+                            assert.ok(
+                                totalMs < CASE_DEADLINE_MS,
+                                `${spec.id} [${b}] exceeded ${CASE_DEADLINE_MS}ms per-case deadline (${totalMs.toFixed(0)}ms)`,
+                            )
                             assert.ok(item.ok, `${spec.id} [${b}] failed in phase=${item.phase}: ${item.error}`)
                             assert.deepEqual(item.errors, [], `${spec.id} [${b}] renderer errors`)
                             assert.equal(
@@ -366,20 +405,22 @@ async function main() {
                             }
                         }
                     } finally {
-                        await page.evaluate(() => {
-                            const state = window.__ridgeState
-                            if (state) {
-                                state.renderer.dispose?.()
-                                state.canvas.remove()
-                                delete window.__ridgeState
-                            }
-                        })
+                        if (!page.isClosed()) {
+                            await page.evaluate(() => {
+                                const state = window.__ridgeState
+                                if (state) {
+                                    state.renderer.dispose?.()
+                                    state.canvas.remove()
+                                    delete window.__ridgeState
+                                }
+                            })
+                        }
                     }
                 }
             }
             assert.deepEqual(pageErrors, [], 'Unexpected browser page/console errors')
         } finally {
-            await page.close()
+            if (!page.isClosed()) await page.close()
         }
     } finally {
         await browser.close()
@@ -440,12 +481,20 @@ async function main() {
 
             if (!spec.ridges) {
                 const gpuInfo = gpuInfoByBackend.get(b) || ''
-                const isAppleMetal = /Apple M\d|apple metal/i.test(gpuInfo)
-                    && !/swiftshader|llvmpipe|softpipe|software/i.test(gpuInfo)
-                if (isAppleMetal) {
+                const isSoftware = SOFTWARE_RENDERER_RE.test(gpuInfo)
+                const isAppleHardware = !isSoftware && (process.platform === 'darwin' || /\bapple\b/i.test(gpuInfo))
+                if (isAppleHardware) {
                     const expectedPrefix = EXPECTED_RIDGES_OFF_SHA256_PREFIX[`${spec.id}:${b}`]
                     if (expectedPrefix && !hash.startsWith(expectedPrefix)) {
                         failures.push(`${spec.id} [${b}] ridges:false output changed: got ${hash.slice(0, 16)}, expected ${expectedPrefix}`)
+                    }
+                }
+                const expectedProbes = EXPECTED_RIDGES_OFF_RGB_PROBES[spec.id]
+                if (expectedProbes) {
+                    const probeDiff = maxOffProbeDiff(frame.bytes, frame.width, frame.height, expectedProbes, b === 'webgl2')
+                    const probeLimit = isAppleHardware ? 0 : 1
+                    if (probeDiff > probeLimit) {
+                        failures.push(`${spec.id} [${b}] ridges:false diverged from pinned off probes: maxChannelDiff=${probeDiff} > limit=${probeLimit}`)
                     }
                 }
             }

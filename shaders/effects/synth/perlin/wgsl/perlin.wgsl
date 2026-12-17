@@ -266,25 +266,11 @@ fn domainWarp3D(st: vec2<f32>, z: f32, iterations: i32, wScale: f32, wIntensity:
     let wFreq = max(0.1, 100.0 / max(wScale, 0.01));
     let disp = wIntensity * 0.02;
     var p = st;
-    let count = clamp(iterations, 0, 4);
-    let axisCount: i32 = select(0, 2, params.resolution.x >= 0.0);
-    for (var i: i32 = 0; i < count; i = i + 1) {
+    for (var i: i32 = 0; i < 4; i = i + 1) {
+        if (i >= iterations) { break; }
         let fi = f32(i);
-        var nx: f32 = 0.0;
-        var ny: f32 = 0.0;
-        for (var axis: i32 = 0; axis < axisCount; axis = axis + 1) {
-            let offset = select(
-                vec2<f32>(fi * 2.8 + 7.3, fi * 4.1 + 3.9),
-                vec2<f32>(fi * 5.2 + 1.7, fi * 1.3 + 13.7),
-                axis == 0
-            );
-            let n = warpNoise3D(p * wFreq + offset, z);
-            if (axis == 0) {
-                nx = n;
-            } else {
-                ny = n;
-            }
-        }
+        let nx = warpNoise3D(p * wFreq + vec2<f32>(fi * 5.2 + 1.7, fi * 1.3 + 13.7), z);
+        let ny = warpNoise3D(p * wFreq + vec2<f32>(fi * 2.8 + 7.3, fi * 4.1 + 3.9), z);
         p = p + vec2<f32>(nx, ny) * disp;
     }
     return p;

@@ -278,23 +278,11 @@ vec2 domainWarp3D(vec2 st, float z, int iterations, float wScale, float wIntensi
     float wFreq = max(0.1, 100.0 / max(wScale, 0.01));
     float disp = wIntensity * 0.02;
     vec2 p = st;
-    int count = clamp(iterations, 0, 4);
-    int axisCount = (resolution.x >= 0.0) ? 2 : 0;
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < 4; i++) {
+        if (i >= iterations) break;
         float fi = float(i);
-        float nx = 0.0;
-        float ny = 0.0;
-        for (int axis = 0; axis < axisCount; axis++) {
-            vec2 offset = (axis == 0)
-                ? vec2(fi * 5.2 + 1.7, fi * 1.3 + 13.7)
-                : vec2(fi * 2.8 + 7.3, fi * 4.1 + 3.9);
-            float n = warpNoise3D(p * wFreq + offset, z);
-            if (axis == 0) {
-                nx = n;
-            } else {
-                ny = n;
-            }
-        }
+        float nx = warpNoise3D(p * wFreq + vec2(fi * 5.2 + 1.7, fi * 1.3 + 13.7), z);
+        float ny = warpNoise3D(p * wFreq + vec2(fi * 2.8 + 7.3, fi * 4.1 + 3.9), z);
         p += vec2(nx, ny) * disp;
     }
     return p;
