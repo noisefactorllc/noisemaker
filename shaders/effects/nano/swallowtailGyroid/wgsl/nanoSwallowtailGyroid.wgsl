@@ -105,7 +105,7 @@ fn renderAt(coord: vec2f) -> vec4f {
     var drive: f32 = motion;
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
-    var q: vec2f = uv * (1.0 + 0.012 * dot(uv, uv));
+    var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
     var track: f32 = t + 3.999;
     var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
     var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -angle * TAU + 0.065 * drive * sin(track)) / zoom;

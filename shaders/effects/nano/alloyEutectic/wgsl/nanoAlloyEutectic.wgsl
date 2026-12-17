@@ -44,10 +44,6 @@ fn fbm(p: vec2f) -> f32 {
     return value;
 }
 
-fn pulse(x: f32) -> f32 {
-    return 0.5 + 0.5 * cos(x);
-}
-
 fn cycle() -> f32 {
     if (motion == 0.0) { return TAU * fract(phase); }
     return TAU * fract(time + phase);
@@ -63,6 +59,11 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var d: f32 = 2.0;
     var l: f32 = 0.0;
     var m: f32 = 0.0;
+    // Approximate the pixel footprint with a Gaussian of equal variance.
+    let pitch = 2.0 * (1.0 - 0.080 * drive * cos(t)) / (zoom * fullResolution.y);
+    let frequency = 36.0 + 83.0 * shape;
+    let span = frequency * pitch;
+    let contrast = exp(-(span * span) / 24.0);
     for (var j: i32 = -1; j <= 1; j++) {
         for (var i: i32 = -1; i <= 1; i++) {
             var id: vec2f = floor(q) + vec2f(f32(i),f32(j));
@@ -71,7 +72,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
             var dist: f32 = length(a);
             if (dist < d) {
                 var axis: vec2f = rot(a, seed * 3.1);
-                l = pulse(axis.x * (36.0 + 83.0 * shape) + 3.1 * sin(axis.y * 5.3 + slide.x) + 8.4 * n);
+                l = 0.5 + 0.5 * contrast * cos(axis.x * frequency + 3.1 * sin(axis.y * 5.3 + slide.x) + 8.4 * n);
                 m = seed;
                 d = dist;
             }
@@ -87,10 +88,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     var drive: f32 = motion;
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
-    var q: vec2f = uv * (1.0 + 0.012 * dot(uv, uv));
+    var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
     var track: f32 = t + 4.1925;
     var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * ((1.0 - 0.080 * drive * cos(t)) / zoom), -angle * TAU + 0.065 * drive * sin(track));
+    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -angle * TAU + 0.065 * drive * sin(track)) / zoom;
     p += rot(orbit, 4.752) * drive;
     var surface: vec4f = specimen(p, t, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;

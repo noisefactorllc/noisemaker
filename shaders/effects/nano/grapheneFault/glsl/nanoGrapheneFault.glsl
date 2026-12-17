@@ -64,7 +64,8 @@ float cycle() {
 
 // Height toward the detector, reflectance, material mix and grain.
 vec4 specimen(vec2 p, float t, float drive) {
-    vec2 q = rot(p + vec2(0.13, 0.0), -0.38);
+    // Fixed specimen orientation at -0.38 radians.
+    vec2 q = mat2(0.9286646356, -0.3709204694, 0.3709204694, 0.9286646356) * (p + vec2(0.13, 0.0));
     float grit = fbm(q * 6.1);
     float bed = fbm(q * vec2(4.1, 15.8));
     float fault = noise2(vec2(1.8 * q.x, 0.35 * q.y));
@@ -91,7 +92,7 @@ vec4 renderAt(vec2 coord) {
     float drive = motion;
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
-    vec2 q = uv * (1.0 + 0.012 * dot(uv, uv));
+    vec2 q = uv + uv * (0.012 * dot(uv, uv));
     float track = t + 1.7415;
     vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
     vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -angle * TAU + 0.065 * drive * sin(track)) / zoom;

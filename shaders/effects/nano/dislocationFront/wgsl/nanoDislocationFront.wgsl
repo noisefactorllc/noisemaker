@@ -43,7 +43,8 @@ fn cycle() -> f32 {
 
 // Height toward the detector, reflectance, material mix and grain.
 fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
-    var q: vec2f = rot(p, 0.42);
+    // Fixed specimen orientation at 0.42 radians.
+    var q: vec2f = mat2x2f(0.9130889403, 0.4077604531, -0.4077604531, 0.9130889403) * p;
     q += vec2f(0.076 * drive * cos(t), 0.11 * drive * sin(t));
     var bend: f32 = atan2(q.y, q.x + 0.00001);
     var r: f32 = length(q);
@@ -51,16 +52,20 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var vac: f32 = 1.0 - smoothstep(0.01, 0.39, r);
     var u: vec2f = 5.3 * q;
     u.x += bend / TAU + shear * cos(q.x * 4.1);
-    u.y *= 1.1547;
+    u.y *= 2.0 / sqrt(3.0);
     u.y += 0.55 * shear * sin(4.1 * q.x + 0.8 * drive * cos(t));
     var sum: f32 = 0.0;
     var gold: f32 = 0.0;
+    // Convolve each Gaussian site with the pixel footprint, preserving its integral.
+    let pitch = 5.3 * (2.0 * (1.0 - 0.080 * drive * cos(t)) / (zoom * fullResolution.y));
+    let weight = vec2f(1.0) / (vec2f(1.0) + (26.0 / 12.0) * pitch * pitch * vec2f(1.0, 4.0 / 3.0));
+    let peak = sqrt(weight.x * weight.y);
     for (var i: i32 = -1; i <= 1; i++) {
         var row: f32 = floor(u.y) + f32(i);
         var x: f32 = u.x - 0.5 * row;
         var atom: f32 = hash21(latticeCell(vec2f(floor(x + 0.5), row)));
         var d: vec2f = vec2f(cell(x), u.y - row - 0.5);
-        var core: f32 = exp(-dot(d, d) * 13.0);
+        var core: f32 = peak * exp(-dot(d * weight, d) * 13.0);
         sum += core * (0.62 + 0.31 * atom + 0.31 * shear);
         gold += core * step(0.74, atom);
     }
@@ -74,10 +79,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     var drive: f32 = motion;
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
-    var q: vec2f = uv * (1.0 + 0.012 * dot(uv, uv));
+    var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
     var track: f32 = t + 1.161;
     var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * ((1.0 - 0.080 * drive * cos(t)) / zoom), -angle * TAU + 0.065 * drive * sin(track));
+    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -angle * TAU + 0.065 * drive * sin(track)) / zoom;
     p += rot(orbit, 4.104) * drive;
     var surface: vec4f = specimen(p, t, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;

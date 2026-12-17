@@ -48,7 +48,8 @@ float cycle() {
 
 // Height toward the detector, reflectance, material mix and grain.
 vec4 specimen(vec2 p, float t, float drive) {
-    vec2 q = rot(p, 0.42);
+    // Fixed specimen orientation at 0.42 radians.
+    vec2 q = mat2(0.9130889403, 0.4077604531, -0.4077604531, 0.9130889403) * p;
     q += vec2(0.076 * drive * cos(t), 0.11 * drive * sin(t));
     float bend = atan(q.y, q.x + 0.00001);
     float r = length(q);
@@ -56,16 +57,20 @@ vec4 specimen(vec2 p, float t, float drive) {
     float vac = 1.0 - smoothstep(0.01, 0.39, r);
     vec2 u = 5.3 * q;
     u.x += bend / TAU + shear * cos(q.x * 4.1);
-    u.y *= 1.1547;
+    u.y *= 2.0 / sqrt(3.0);
     u.y += 0.55 * shear * sin(4.1 * q.x + 0.8 * drive * cos(t));
     float sum = 0.0;
     float gold = 0.0;
+    // Convolve each Gaussian site with the pixel footprint, preserving its integral.
+    float pitch = 5.3 * (2.0 * (1.0 - 0.080 * drive * cos(t)) / (zoom * fullResolution.y));
+    vec2 weight = vec2(1.0) / (vec2(1.0) + (26.0 / 12.0) * pitch * pitch * vec2(1.0, 4.0 / 3.0));
+    float peak = sqrt(weight.x * weight.y);
     for (int i = -1; i <= 1; i++) {
         float row = floor(u.y) + float(i);
         float x = u.x - 0.5 * row;
         float atom = hash21(latticeCell(vec2(floor(x + 0.5), row)));
         vec2 d = vec2(cell(x), u.y - row - 0.5);
-        float core = exp(-dot(d, d) * 13.0);
+        float core = peak * exp(-dot(d * weight, d) * 13.0);
         sum += core * (0.62 + 0.31 * atom + 0.31 * shear);
         gold += core * step(0.74, atom);
     }
@@ -79,10 +84,10 @@ vec4 renderAt(vec2 coord) {
     float drive = motion;
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
-    vec2 q = uv * (1.0 + 0.012 * dot(uv, uv));
+    vec2 q = uv + uv * (0.012 * dot(uv, uv));
     float track = t + 1.161;
     vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * ((1.0 - 0.080 * drive * cos(t)) / zoom), -angle * TAU + 0.065 * drive * sin(track));
+    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -angle * TAU + 0.065 * drive * sin(track)) / zoom;
     p += rot(orbit, 4.104) * drive;
     vec4 surface = specimen(p, t, drive);
     float grain = noise2(p * 87.0) - 0.5;

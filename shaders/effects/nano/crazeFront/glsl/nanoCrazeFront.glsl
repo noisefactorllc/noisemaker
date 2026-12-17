@@ -104,7 +104,7 @@ vec4 renderAt(vec2 coord) {
     float drive = motion;
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
-    vec2 q = uv * (1.0 + 0.012 * dot(uv, uv));
+    vec2 q = uv + uv * (0.012 * dot(uv, uv));
     float track = t + 6.192;
     vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
     vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -angle * TAU + 0.065 * drive * sin(track)) / zoom;
