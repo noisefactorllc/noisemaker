@@ -58,6 +58,8 @@ These are new features that exist to seed the Noisemaker 2.x feature set. Node n
 
 ## Agent Tooling
 
+For a looping landscape or a moving camera through a procedural world, use the [Noisemaker scenery skill](https://raw.githubusercontent.com/noisefactorllc/noisemaker/main/.agents/skills/noisemaker-scenery/SKILL.md). It covers composition, independent particles, world-space trails, lighting, finishing and playback checks for Portable effects.
+
 For the roles and control paths of the Noise Factor apps, including
 Timeline, start from the [platform guide](https://noisefactor.io/llms.txt).
 
