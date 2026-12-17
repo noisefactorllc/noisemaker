@@ -2893,6 +2893,439 @@ function isCallSkipped(bound) {
     return skipEntry?.astArg?.type === 'Boolean' && skipEntry.astArg.value === true
 }
 
+const CLASSIC_NOISE_UNSAFE_CALL_PARAMS = new Set([
+    'xScale', 'yScale', 'refractMode', 'refractAmt', 'kaleido', 'metric',
+    'colorMode', ...CLASSIC_NOISE_PALETTE_PARAMS
+])
+const CLASSIC_NOISE_INT_CALL_PARAMS = new Map([['speed', { min: -100, max: 100 }]])
+const CLASSIC_SHAPES_UNSAFE_CALL_PARAMS = new Set([...CLASSIC_NOISE_PALETTE_PARAMS])
+const CLASSIC_SHAPES_INT_CALL_PARAMS = new Map([
+    ['speedA', { min: -100, max: 100 }],
+    ['speedB', { min: -100, max: 100 }]
+])
+const CLASSIC_CELL_NOISE_UNSAFE_CALL_PARAMS = new Set([
+    'smooth', 'colorMode', 'tex', 'texInfluence', 'texIntensity',
+    ...CLASSIC_NOISE_PALETTE_PARAMS
+])
+const CLASSIC_CELL_NOISE_INT_CALL_PARAMS = new Map([
+    ['speed', { min: 0, max: 5 }],
+    ['seed', { min: 1, max: 100 }]
+])
+
+function bindingsOfEnvEntry(entry) {
+    if (!entry) return []
+    if (entry.kind === 'ambiguous') return [...entry.bindings]
+    return [entry]
+}
+
+function mergeEnvIntoPartState(state, snapEnv) {
+    if (!state.initialized) {
+        state.initialized = true
+        for (const [k, v] of snapEnv.entries()) {
+            state.map.set(k, v?.kind === 'ambiguous'
+                ? { kind: 'ambiguous', bindings: new Set(v.bindings) }
+                : v)
+        }
+        return true
+    }
+    let changed = false
+    for (const [k, prev] of state.map.entries()) {
+        if (!snapEnv.has(k)) {
+            if (prev?.kind !== 'ambiguous') {
+                state.map.set(k, { kind: 'ambiguous', bindings: new Set(bindingsOfEnvEntry(prev)) })
+                changed = true
+            }
+            continue
+        }
+        const next = snapEnv.get(k)
+        if (prev === next) continue
+        const merged = new Set(bindingsOfEnvEntry(prev))
+        const beforeSize = merged.size
+        for (const b of bindingsOfEnvEntry(next)) merged.add(b)
+        if (prev?.kind !== 'ambiguous' || merged.size > beforeSize) {
+            state.map.set(k, { kind: 'ambiguous', bindings: merged })
+            changed = true
+        }
+    }
+    for (const [k, next] of snapEnv.entries()) {
+        if (!state.map.has(k)) {
+            state.map.set(k, { kind: 'ambiguous', bindings: new Set(bindingsOfEnvEntry(next)) })
+            changed = true
+        }
+    }
+    return changed
+}
+
+/**
+ * Resolve each `VarAssign` binding in `ast` to its lexical `Call`, alias
+ * (`let m = n`), bare `Ident`, and `part`-scope uses so the Classic merge rules
+ * can preserve call sites when splitting filters or fail cleanly under M3.
+ */
+function analyzeClassicLetBindings(ast, src) {
+    const infoByDecl = new Map()
+    const bindingOfExpr = new Map()
+    const getInfo = (decl) => {
+        let info = infoByDecl.get(decl)
+        if (!info) {
+            info = {
+                node: decl,
+                name: decl.name,
+                calls: [],
+                aliases: [],
+                identUses: [],
+                ambiguousCall: false,
+                overriddenByUse: false
+            }
+            infoByDecl.set(decl, info)
+        }
+        return info
+    }
+
+    const recordUseSnapshot = (partStates, partOverrides, useNode, env) => {
+        const names = new Set()
+        collectUseTargetNames(useNode.target, names)
+        let changed = false
+        for (const name of names) {
+            let state = partStates.get(name)
+            if (!state) {
+                state = { initialized: false, map: new Map() }
+                partStates.set(name, state)
+                changed = true
+            }
+            if (mergeEnvIntoPartState(state, env)) changed = true
+            if (useNode.kwargs) {
+                let overrides = partOverrides.get(name)
+                if (!overrides) {
+                    overrides = new Set()
+                    partOverrides.set(name, overrides)
+                }
+                for (const key of Object.keys(useNode.kwargs)) {
+                    if (!overrides.has(key)) {
+                        overrides.add(key)
+                        changed = true
+                    }
+                }
+            }
+        }
+        return changed
+    }
+
+    const walkExpr = (node, env, record, onUse, enclosingVarAssign = null, inUseOverride = false) => {
+        if (!node || typeof node !== 'object') return
+        if (Array.isArray(node)) {
+            for (const item of node) walkExpr(item, env, record, onUse, null, false)
+            return
+        }
+        if (node.type === 'VarAssign') {
+            if (record) {
+                getInfo(node)
+                if (node.expr && typeof node.expr === 'object') {
+                    bindingOfExpr.set(node.expr, node)
+                }
+            }
+            walkExpr(node.expr, env, record, onUse, node, false)
+            return
+        }
+        if (node.type === 'Call') {
+            if (record && typeof node.name === 'string' && env.has(node.name)) {
+                const entry = env.get(node.name)
+                if (entry?.kind === 'ambiguous') {
+                    for (const decl of entry.bindings) getInfo(decl).ambiguousCall = true
+                } else if (entry) {
+                    const callIndex = src.indexAt(node.loc)
+                    const span = callIndex !== undefined ? src.args(callIndex) : null
+                    getInfo(entry).calls.push({ node, callIndex, span, enclosingVarAssign, inUseOverride })
+                }
+            }
+            if (Array.isArray(node.args)) {
+                for (const arg of node.args) walkExpr(arg, env, record, onUse, null, false)
+            }
+            if (node.kwargs && typeof node.kwargs === 'object') {
+                for (const val of Object.values(node.kwargs)) walkExpr(val, env, record, onUse, null, false)
+            }
+            return
+        }
+        if (node.type === 'Ident') {
+            if (record && typeof node.name === 'string' && env.has(node.name)) {
+                const entry = env.get(node.name)
+                if (entry?.kind === 'ambiguous') {
+                    for (const decl of entry.bindings) getInfo(decl).identUses.push(node)
+                } else if (entry) {
+                    if (enclosingVarAssign) {
+                        getInfo(entry).aliases.push(enclosingVarAssign)
+                    } else {
+                        getInfo(entry).identUses.push(node)
+                    }
+                }
+            }
+            return
+        }
+        if (node.type === 'Use') {
+            if (onUse) onUse(node, env)
+            if (node.kwargs && typeof node.kwargs === 'object') {
+                for (const val of Object.values(node.kwargs)) walkExpr(val, env, record, onUse, null, true)
+            }
+            return
+        }
+        if (node.type === 'IfStmt') {
+            walkExpr(node.condition, env, record, onUse, null)
+            walkBlock(node.then, env, record, onUse)
+            for (const branch of node.elif ?? []) {
+                if (!branch || typeof branch !== 'object') continue
+                walkExpr(branch.condition, env, record, onUse, null)
+                walkBlock(branch.then, env, record, onUse)
+            }
+            if (node.else) walkBlock(node.else, env, record, onUse)
+            return
+        }
+        if (node.type === 'MaybeStmt') {
+            walkExpr(node.probability, env, record, onUse, null)
+            walkBlock(node.body, env, record, onUse)
+            return
+        }
+        if (node.type === 'PartDecl') {
+            walkBlock(node.body, env, record, onUse)
+            return
+        }
+        if (node.type === 'Member' || node.type === 'Render') return
+        if (node.type === 'Read' || node.type === 'Write' || node.type === 'Read3D' || node.type === 'Write3D') {
+            return
+        }
+        for (const [key, value] of Object.entries(node)) {
+            if (key === 'loc' || key === 'namespace') continue
+            walkExpr(value, env, record, onUse, null)
+        }
+    }
+
+    const walkBlock = (statements, outerEnv, record, onUse, overrideNames = null) => {
+        if (!Array.isArray(statements)) return
+        const env = new Map(outerEnv)
+        for (const stmt of statements) {
+            if (!stmt || typeof stmt !== 'object') continue
+            if (stmt.type === 'VarAssign') {
+                walkExpr(stmt, env, record, onUse, null)
+                if (typeof stmt.name === 'string') {
+                    if (record && overrideNames?.has(stmt.name)) {
+                        getInfo(stmt).overriddenByUse = true
+                    }
+                    env.set(stmt.name, stmt)
+                }
+                continue
+            }
+            walkExpr(stmt, env, record, onUse, null)
+        }
+    }
+
+    if (ast?.type === 'Program') {
+        const env = new Map()
+        const plans = Array.isArray(ast.plans) ? ast.plans : []
+        const vars = Array.isArray(ast.vars) ? ast.vars : []
+        const parts = Array.isArray(ast.parts) ? ast.parts : []
+        const cameraStatements = Array.isArray(ast.cameraStatements) ? ast.cameraStatements : []
+        const partDeclEnvs = new Map()
+        const partStates = new Map()
+        const partOverrides = new Map()
+        let nextVar = 0
+        let nextPart = 0
+        let nextCamera = 0
+
+        const onUse = (useNode, useEnv) => recordUseSnapshot(partStates, partOverrides, useNode, useEnv)
+
+        const walkVar = (v) => {
+            if (!v || typeof v !== 'object') return
+            if (v.type === 'VarAssign') {
+                walkExpr(v, env, true, onUse, null)
+                if (typeof v.name === 'string') env.set(v.name, v)
+            } else {
+                walkExpr(v, env, true, onUse, null)
+            }
+        }
+        const walkVarsToCount = (count) => {
+            while (nextVar < vars.length && nextVar < count) walkVar(vars[nextVar++])
+        }
+        const walkVarsBefore = (planIndex) => {
+            while (nextVar < vars.length && (vars[nextVar]?.planIndex ?? 0) <= planIndex) walkVar(vars[nextVar++])
+        }
+        const snapshotPartsBefore = (planIndex) => {
+            while (nextPart < parts.length && (parts[nextPart]?.planIndex ?? 0) <= planIndex) {
+                partDeclEnvs.set(parts[nextPart++], new Map(env))
+            }
+        }
+        const walkCamerasBefore = (planIndex) => {
+            while (nextCamera < cameraStatements.length &&
+                (cameraStatements[nextCamera]?.planIndex ?? 0) <= planIndex) {
+                const stmt = cameraStatements[nextCamera++]
+                walkVarsToCount(stmt.varsBefore ?? 0)
+                walkExpr(stmt, env, true, onUse, null)
+            }
+        }
+
+        for (let index = 0; index < plans.length; index++) {
+            walkCamerasBefore(index)
+            walkVarsBefore(index)
+            snapshotPartsBefore(index)
+            walkExpr(plans[index], env, true, onUse, null)
+        }
+        walkCamerasBefore(Infinity)
+        walkVarsBefore(Infinity)
+        snapshotPartsBefore(Infinity)
+        if (ast.render) walkExpr(ast.render, env, true, onUse, null)
+
+        let changed = true
+        while (changed) {
+            changed = false
+            for (const part of parts) {
+                const state = partStates.get(part?.name)
+                if (!state?.initialized) continue
+                walkBlock(part.body, state.map, false, (useNode, useEnv) => {
+                    if (recordUseSnapshot(partStates, partOverrides, useNode, useEnv)) changed = true
+                })
+            }
+        }
+
+        for (const part of parts) {
+            const state = partStates.get(part?.name)
+            const partEnv = state?.initialized ? state.map : (partDeclEnvs.get(part) ?? new Map())
+            walkBlock(part.body, partEnv, true, null, partOverrides.get(part?.name) ?? null)
+        }
+    }
+
+    const collectTransitiveAliases = (decl) => {
+        const visited = new Set([decl])
+        const queue = [...(infoByDecl.get(decl)?.aliases ?? [])]
+        while (queue.length) {
+            const alias = queue.shift()
+            if (visited.has(alias)) continue
+            visited.add(alias)
+            for (const next of infoByDecl.get(alias)?.aliases ?? []) queue.push(next)
+        }
+        visited.delete(decl)
+        return [...visited]
+    }
+
+    const hasAnyCalls = (decl) => {
+        const info = infoByDecl.get(decl)
+        if (!info) return false
+        if (info.calls.length > 0 || info.ambiguousCall) return true
+        for (const alias of collectTransitiveAliases(decl)) {
+            const aInfo = infoByDecl.get(alias)
+            if (aInfo && (aInfo.calls.length > 0 || aInfo.ambiguousCall)) return true
+        }
+        return false
+    }
+
+    return { infoByDecl, bindingOfExpr, collectTransitiveAliases, hasAnyCalls }
+}
+
+/**
+ * Decide how a Classic merge handles a target that is the direct RHS of a `let`
+ * binding (`let name = classicCall(...)`).
+ *
+ * - Non-called bindings migrate in place (preserving surface uses like
+ *   `blendMode(blendTex: s)`).
+ * - Called split bindings keep the `let` as a single core `Call` and append
+ *   `chainSuffix` at each safe call site `name(...)`.
+ * - Unsafe call sites (classic-only/renamed/positional/float-coerced/split-skip
+ *   arguments, mixed call+surface uses on a split let, called aliases, chained
+ *   called lets, or ambiguous part scopes) fail under M3 preserving source bytes.
+ */
+function planClassicLetTarget(analysis, src, targetNode, chainSteps, {
+    effectName,
+    unsafeParams,
+    intParams,
+    extraUnsafeParams = null
+}) {
+    const letDecl = analysis.bindingOfExpr.get(targetNode)
+    if (!letDecl) return { mode: 'inline' }
+    const info = analysis.infoByDecl.get(letDecl)
+    if (!info) return { mode: 'inline' }
+
+    const isSplit = chainSteps.length > 0
+    const aliases = analysis.collectTransitiveAliases(letDecl)
+    const aliasCalls = []
+    let aliasAmbiguous = false
+    for (const alias of aliases) {
+        const aInfo = analysis.infoByDecl.get(alias)
+        if (!aInfo) continue
+        if (aInfo.ambiguousCall) aliasAmbiguous = true
+        aliasCalls.push(...aInfo.calls)
+    }
+
+    const called = info.calls.length > 0 || info.ambiguousCall || aliasCalls.length > 0 || aliasAmbiguous
+    if (!called) return { mode: 'inline' }
+
+    const fail = (note) => ({
+        mode: 'fail',
+        inputName: letDecl.name,
+        value: `let ${letDecl.name}`,
+        conversion: `${effectName} let binding -> split call sites`,
+        note
+    })
+
+    if (info.ambiguousCall || aliasAmbiguous || info.overriddenByUse) {
+        return fail(`let '${letDecl.name}' binds ${effectName} across an ambiguous or overridden part scope and cannot be safely rewritten at its call sites; the original program is preserved.`)
+    }
+
+    if (isSplit) {
+        if (aliasCalls.length > 0 || aliases.length > 0) {
+            return fail(`let '${letDecl.name}' binds ${effectName} with chained filters and is aliased by another let; the original program is preserved.`)
+        }
+        if (info.identUses.length > 0) {
+            return fail(`let '${letDecl.name}' binds ${effectName} with chained filters and is used both as a call and as a surface value; the original program is preserved.`)
+        }
+    }
+
+    const allCalls = isSplit ? info.calls : [...info.calls, ...aliasCalls]
+    for (const call of allCalls) {
+        if (call.callIndex === undefined || !call.span) {
+            return fail(`Call site of let '${letDecl.name}' (${effectName}) could not be located in source; the original program is preserved.`)
+        }
+        if (call.node.namespace?.fromOverride) {
+            return fail(`Call site of let '${letDecl.name}' (${effectName}) uses an explicit from(...) namespace override; the original program is preserved.`)
+        }
+        if (isSplit && call.inUseOverride) {
+            return fail(`Call site of split ${effectName} let '${letDecl.name}' is passed as a use(...) let override; the original program is preserved.`)
+        }
+        if (isSplit && call.enclosingVarAssign && analysis.hasAnyCalls(call.enclosingVarAssign)) {
+            return fail(`let '${call.enclosingVarAssign.name}' wraps a call to split ${effectName} let '${letDecl.name}' and is itself called; the original program is preserved.`)
+        }
+        for (const item of call.span.items) {
+            if (!item.name) {
+                return fail(`Call site of let '${letDecl.name}' (${effectName}) passes a positional argument '${src.valueText(item)}' whose slot does not match the merged core effect; the original program is preserved.`)
+            }
+            if (isSplit && item.name === '_skip') {
+                return fail(`Call site of let '${letDecl.name}' (${effectName}) overrides '_skip' on a split filter chain; the original program is preserved.`)
+            }
+            if (unsafeParams.has(item.name) || extraUnsafeParams?.has(item.name)) {
+                return fail(`Call site of let '${letDecl.name}' (${effectName}) passes classic-specific parameter '${item.name}'; the original program is preserved.`)
+            }
+            const intRange = intParams.get(item.name)
+            if (intRange) {
+                const num = plainNumberValue(src, call.node.kwargs?.[item.name], item)
+                if (num !== null) {
+                    const coerced = coerceDiscreteInt(num, intRange)
+                    if (!coerced.ok || coerced.value !== num || String(coerced.value) !== src.valueText(item)) {
+                        return fail(`Call site of let '${letDecl.name}' (${effectName}) passes discrete-int '${item.name}: ${src.valueText(item)}' requiring coercion; the original program is preserved.`)
+                    }
+                }
+            }
+        }
+    }
+
+    if (!isSplit) return { mode: 'inline' }
+    return { mode: 'splitAtCalls', calls: info.calls, letName: letDecl.name }
+}
+
+function editsOverlap(edits) {
+    const sorted = edits.map((e, k) => ({ ...e, k })).sort((a, b) => b.start - a.start || b.k - a.k)
+    let last = Infinity
+    for (const e of sorted) {
+        if (e.end > last) return true
+        last = e.start
+    }
+    return false
+}
+
 /**
  * Migrate `classicNoisedeck/noise` calls into `synth/noise` with chained
  * `filter/refract`, `filter/kaleido` (static `speed: 0`), and `filter/palette`
@@ -2969,6 +3402,7 @@ function migrateMergeClassicNoise(text) {
 
     if (!targets.length) return { source: text, report }
     const mayDraw = programMayDraw(ast)
+    const letAnalysis = analyzeClassicLetBindings(ast, src)
 
     const formatFilterStep = (name, argsList, skipped = false) => {
         const finalArgs = skipped ? [...argsList, '_skip: true'] : argsList
@@ -3317,26 +3751,44 @@ function migrateMergeClassicNoise(text) {
         }
 
         const chainSuffix = chainSteps.join('')
+        const letPlan = planClassicLetTarget(letAnalysis, src, node, chainSteps, {
+            effectName: 'classicNoisedeck/noise',
+            unsafeParams: CLASSIC_NOISE_UNSAFE_CALL_PARAMS,
+            intParams: CLASSIC_NOISE_INT_CALL_PARAMS,
+            extraUnsafeParams: isLegacyColorMode5 ? new Set(['ridges', 'hueRotation']) : null
+        })
+        if (letPlan.mode === 'fail') {
+            return failM3(line, letPlan.inputName, letPlan.value, letPlan.conversion, letPlan.note)
+        }
+        const targetSuffix = letPlan.mode === 'splitAtCalls' ? '' : chainSuffix
+
         if (fromOverride) {
             const nsBefore = parseable.slice(src.end(nsSpan.nsEnd), src.start(callIndex))
             const afterNoise = parseable.slice(src.end(span.close), src.end(fromClose))
             edits.push({
                 start: src.start(nsSpan.nsStart),
                 end: src.end(fromClose),
-                text: `synth${nsBefore}noise${rebuiltArgs}${afterNoise}${chainSuffix}`
+                text: `synth${nsBefore}noise${rebuiltArgs}${afterNoise}${targetSuffix}`
             })
         } else if (canBareSynth) {
             edits.push({
                 start: src.start(callIndex),
                 end: src.end(span.close),
-                text: `noise${rebuiltArgs}${chainSuffix}`
+                text: `noise${rebuiltArgs}${targetSuffix}`
             })
         } else {
             edits.push({
                 start: src.start(callIndex),
                 end: src.end(span.close),
-                text: `from(synth, noise${rebuiltArgs})${chainSuffix}`
+                text: `from(synth, noise${rebuiltArgs})${targetSuffix}`
             })
+        }
+
+        if (letPlan.mode === 'splitAtCalls') {
+            for (const call of letPlan.calls) {
+                const pos = src.end(call.span.close)
+                edits.push({ start: pos, end: pos, text: chainSuffix })
+            }
         }
 
         report.push({
@@ -3348,6 +3800,11 @@ function migrateMergeClassicNoise(text) {
                 ? `Merged classicNoisedeck.noise into synth.noise with chained ${chainSteps.join('')}.`
                 : 'Merged classicNoisedeck.noise into synth.noise.'
         })
+    }
+
+    if (editsOverlap(edits)) {
+        return failM3(1, 'let', 'classicNoisedeck/noise', 'classicNoisedeck/noise let call rewrite',
+            'Rewriting classicNoisedeck/noise let call sites would overlap another migration edit; the original program is preserved.')
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }
@@ -3525,6 +3982,7 @@ function migrateMergeClassicShapes(text) {
 
     if (!targets.length) return { source: text, report }
     const mayDraw = programMayDraw(ast)
+    const letAnalysis = analyzeClassicLetBindings(ast, src)
 
     const formatFilterStep = (name, argsList, skipped = false) => {
         const finalArgs = skipped ? [...argsList, '_skip: true'] : argsList
@@ -3727,26 +4185,43 @@ function migrateMergeClassicShapes(text) {
         }
 
         const chainSuffix = chainSteps.join('')
+        const letPlan = planClassicLetTarget(letAnalysis, src, node, chainSteps, {
+            effectName: 'classicNoisedeck/shapes',
+            unsafeParams: CLASSIC_SHAPES_UNSAFE_CALL_PARAMS,
+            intParams: CLASSIC_SHAPES_INT_CALL_PARAMS
+        })
+        if (letPlan.mode === 'fail') {
+            return failM3(line, letPlan.inputName, letPlan.value, letPlan.conversion, letPlan.note)
+        }
+        const targetSuffix = letPlan.mode === 'splitAtCalls' ? '' : chainSuffix
+
         if (fromOverride) {
             const nsBefore = parseable.slice(src.end(nsSpan.nsEnd), src.start(callIndex))
             const afterCall = parseable.slice(src.end(span.close), src.end(fromClose))
             edits.push({
                 start: src.start(nsSpan.nsStart),
                 end: src.end(fromClose),
-                text: `synth${nsBefore}shape${rebuiltArgs}${afterCall}${chainSuffix}`
+                text: `synth${nsBefore}shape${rebuiltArgs}${afterCall}${targetSuffix}`
             })
         } else if (canBareSynth) {
             edits.push({
                 start: src.start(callIndex),
                 end: src.end(span.close),
-                text: `shape${rebuiltArgs}${chainSuffix}`
+                text: `shape${rebuiltArgs}${targetSuffix}`
             })
         } else {
             edits.push({
                 start: src.start(callIndex),
                 end: src.end(span.close),
-                text: `from(synth, shape${rebuiltArgs})${chainSuffix}`
+                text: `from(synth, shape${rebuiltArgs})${targetSuffix}`
             })
+        }
+
+        if (letPlan.mode === 'splitAtCalls') {
+            for (const call of letPlan.calls) {
+                const pos = src.end(call.span.close)
+                edits.push({ start: pos, end: pos, text: chainSuffix })
+            }
         }
 
         report.push({
@@ -3758,6 +4233,11 @@ function migrateMergeClassicShapes(text) {
                 ? `Merged classicNoisedeck.shapes into synth.shape with chained ${chainSteps.join('')}.`
                 : 'Merged classicNoisedeck.shapes into synth.shape.'
         })
+    }
+
+    if (editsOverlap(edits)) {
+        return failM3(1, 'let', 'classicNoisedeck/shapes', 'classicNoisedeck/shapes let call rewrite',
+            'Rewriting classicNoisedeck/shapes let call sites would overlap another migration edit; the original program is preserved.')
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }
@@ -3853,6 +4333,7 @@ function migrateMergeClassicCellNoise(text) {
 
     if (!targets.length) return { source: text, report }
     const mayDraw = programMayDraw(ast)
+    const letAnalysis = analyzeClassicLetBindings(ast, src)
 
     const formatFilterStep = (name, argsList, skipped = false) => {
         const finalArgs = skipped ? [...argsList, '_skip: true'] : argsList
@@ -4137,26 +4618,43 @@ function migrateMergeClassicCellNoise(text) {
         }
 
         const chainSuffix = chainSteps.join('')
+        const letPlan = planClassicLetTarget(letAnalysis, src, node, chainSteps, {
+            effectName: 'classicNoisedeck/cellNoise',
+            unsafeParams: CLASSIC_CELL_NOISE_UNSAFE_CALL_PARAMS,
+            intParams: CLASSIC_CELL_NOISE_INT_CALL_PARAMS
+        })
+        if (letPlan.mode === 'fail') {
+            return failM3(line, letPlan.inputName, letPlan.value, letPlan.conversion, letPlan.note)
+        }
+        const targetSuffix = letPlan.mode === 'splitAtCalls' ? '' : chainSuffix
+
         if (fromOverride) {
             const nsBefore = parseable.slice(src.end(nsSpan.nsEnd), src.start(callIndex))
             const afterCellNoise = parseable.slice(src.end(span.close), src.end(fromClose))
             edits.push({
                 start: src.start(nsSpan.nsStart),
                 end: src.end(fromClose),
-                text: `synth${nsBefore}cell${rebuiltArgs}${afterCellNoise}${chainSuffix}`
+                text: `synth${nsBefore}cell${rebuiltArgs}${afterCellNoise}${targetSuffix}`
             })
         } else if (canBareSynth) {
             edits.push({
                 start: src.start(callIndex),
                 end: src.end(span.close),
-                text: `cell${rebuiltArgs}${chainSuffix}`
+                text: `cell${rebuiltArgs}${targetSuffix}`
             })
         } else {
             edits.push({
                 start: src.start(callIndex),
                 end: src.end(span.close),
-                text: `from(synth, cell${rebuiltArgs})${chainSuffix}`
+                text: `from(synth, cell${rebuiltArgs})${targetSuffix}`
             })
+        }
+
+        if (letPlan.mode === 'splitAtCalls') {
+            for (const call of letPlan.calls) {
+                const pos = src.end(call.span.close)
+                edits.push({ start: pos, end: pos, text: chainSuffix })
+            }
         }
 
         report.push({
@@ -4168,6 +4666,11 @@ function migrateMergeClassicCellNoise(text) {
                 ? `Merged classicNoisedeck.cellNoise into synth.cell with chained ${chainSteps.join('')}.`
                 : 'Merged classicNoisedeck.cellNoise into synth.cell.'
         })
+    }
+
+    if (editsOverlap(edits)) {
+        return failM3(1, 'let', 'classicNoisedeck/cellNoise', 'classicNoisedeck/cellNoise let call rewrite',
+            'Rewriting classicNoisedeck/cellNoise let call sites would overlap another migration edit; the original program is preserved.')
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }

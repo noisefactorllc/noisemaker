@@ -1839,3 +1839,167 @@ test('revisions 6, 8, and 9 propagate _skip: true onto split filter steps withou
         `search synth, filter, classicNoisedeck\nmigration ${MIGRATION_REVISION}\ncell(_skip: false, cellSmooth: 11).invert().write(o0)\ncell(_skip: false, cellSmooth: 11).palette(index: netOfGems, rotation: fwd).bloom(_skip: true).write(o1)\nrender(o0)`
     )
 })
+
+test('Classic merge migrations keep called let-bound effects compilable or fail M3 cleanly', async () => {
+    const { mergeIntoEnums } = await import('../src/lang/enums.js')
+    const renderer = new engineIndex.CanvasRenderer()
+    for (const id of [
+        'synth/noise', 'synth/shape', 'synth/cell', 'synth/solid',
+        'filter/refract', 'filter/kaleido', 'filter/palette', 'filter/invert', 'filter/bloom',
+        'mixer/blendMode'
+    ]) {
+        const { default: exported } = await import(`../effects/${id}/definition.js`)
+        const instance = typeof exported === 'function' ? new exported() : exported
+        const namespace = id.slice(0, id.indexOf('/'))
+        const choices = renderer.registerEffectWithRuntime({ namespace, name: instance.name, instance })
+        if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
+        if (namespace === 'synth') engineIndex.registerStarterOps([`${namespace}.${instance.func}`])
+    }
+
+    const assertCompilesClean = (source, label) => {
+        const compiled = langIndex.compile(source)
+        assert.deepEqual(compiled.diagnostics, [], `${label} diagnostics:\n${source}`)
+    }
+
+    // 1. Called split let-bound noise (refractAmt, kaleido, palette), shapes (default & explicit palette), and cellNoise (monoInverse & palette).
+    const calledSplitCases = [
+        [
+            'noise kaleido',
+            'search classicNoisedeck\nlet n = noise(xScale: 40, kaleido: 6)\nn().write(o0)\nrender(o0)',
+            `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet n = from(synth, noise(scaleX: 40, colorMode: hsv))\nn().from(filter, kaleido(sides: 6, speed: 0)).write(o0)\nrender(o0)`
+        ],
+        [
+            'noise refractAmt + kaleido + palette + safe call-site override',
+            'search classicNoisedeck\nlet n = noise(xScale: 40, refractAmt: 20, kaleido: 6, colorMode: palette, palette: barstow)\nn(seed: 5).from(filter, bloom()).write(o0)\nrender(o0)',
+            `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet n = from(synth, noise(scaleX: 40, colorMode: mono))\nn(seed: 5).from(filter, refract(amount: 20)).from(filter, kaleido(sides: 6, speed: 0)).from(filter, palette(index: barstow, rotation: fwd)).from(filter, bloom()).write(o0)\nrender(o0)`
+        ],
+        [
+            'noise self-shadowing split let',
+            'search classicNoisedeck\nlet noise = noise(xScale: 40, kaleido: 6)\nnoise().write(o0)\nrender(o0)',
+            `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet noise = from(synth, noise(scaleX: 40, colorMode: hsv))\nnoise().from(filter, kaleido(sides: 6, speed: 0)).write(o0)\nrender(o0)`
+        ],
+        [
+            'shapes default palette',
+            'search classicNoisedeck\nlet s = shapes(speedA: 20)\ns().write(o0)\nrender(o0)',
+            `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet s = from(synth, shape(speedA: 20))\ns().from(filter, palette(index: sulphur, rotation: fwd)).write(o0)\nrender(o0)`
+        ],
+        [
+            'shapes explicit palette + multiple call sites',
+            'search classicNoisedeck\nlet s = shapes(speedA: 20, palette: netOfGems)\ns().write(o0)\ns(seed: 3).write(o1)\nrender(o0)',
+            `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet s = from(synth, shape(speedA: 20))\ns().from(filter, palette(index: netOfGems, rotation: fwd)).write(o0)\ns(seed: 3).from(filter, palette(index: netOfGems, rotation: fwd)).write(o1)\nrender(o0)`
+        ],
+        [
+            'cellNoise monoInverse',
+            'search classicNoisedeck\nlet c = cellNoise(colorMode: monoInverse)\nc().write(o0)\nrender(o0)',
+            `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet c = from(synth, cell(cellSmooth: 11))\nc().from(filter, invert()).write(o0)\nrender(o0)`
+        ],
+        [
+            'cellNoise palette with safe call-site override',
+            'search classicNoisedeck\nlet c = cellNoise(colorMode: palette, palette: barstow)\nc(scale: 50).write(o0)\nrender(o0)',
+            `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nlet c = from(synth, cell(cellSmooth: 11))\nc(scale: 50).from(filter, palette(index: barstow, rotation: fwd)).write(o0)\nrender(o0)`
+        ],
+        [
+            'from-override split let called in part',
+            'search synth, filter\nlet n = from(classicNoisedeck, noise(xScale: 40, kaleido: 6))\npart p { n().write(o0) }\nuse(p)\nrender(o0)',
+            `search synth, filter\nmigration ${MIGRATION_REVISION}\nlet n = from(synth, noise(scaleX: 40, colorMode: hsv))\npart p { n().kaleido(sides: 6, speed: 0).write(o0) }\nuse(p)\nrender(o0)`
+        ],
+        [
+            'block shadowing keeps outer split let calls distinct from inner shadow',
+            'search classicNoisedeck, synth\nlet n = from(classicNoisedeck, noise(xScale: 40, kaleido: 6))\nn().write(o0)\nif (true) {\n  let n = solid()\n  n().write(o1)\n}\nn().write(o2)\nrender(o0)',
+            `search classicNoisedeck, synth\nmigration ${MIGRATION_REVISION}\nlet n = from(synth, noise(scaleX: 40, colorMode: hsv))\nn().from(filter, kaleido(sides: 6, speed: 0)).write(o0)\nif (true) {\n  let n = solid()\n  n().write(o1)\n}\nn().from(filter, kaleido(sides: 6, speed: 0)).write(o2)\nrender(o0)`
+        ],
+        [
+            'split let called inside argument expression',
+            'search classicNoisedeck, synth, mixer\nlet n = from(classicNoisedeck, noise(xScale: 40, kaleido: 6))\nsolid().blendMode(blendTex: n()).write(o0)\nrender(o0)',
+            `search classicNoisedeck, synth, mixer\nmigration ${MIGRATION_REVISION}\nlet n = from(synth, noise(scaleX: 40, colorMode: hsv))\nsolid().blendMode(blendTex: n().from(filter, kaleido(sides: 6, speed: 0))).write(o0)\nrender(o0)`
+        ],
+        [
+            'seeded program preserves draw origin across split let call sites',
+            'search classicNoisedeck\nseed 1\nlet n = noise(xScale: 40, kaleido: 6)\nn().write(o0)\nrender(o0)',
+            `search classicNoisedeck\nmigration ${MIGRATION_REVISION}\nseed 1\nlet n = from(synth, noise(scaleX: 40, colorMode: hsv, _drawOp: "classicNoisedeck.noise"))\nn().from(filter, kaleido(sides: 6, speed: 0, _drawOp: "classicNoisedeck.noise")).write(o0)\nrender(o0)`
+        ]
+    ]
+
+    for (const [label, input, expected] of calledSplitCases) {
+        const res = migrate(input)
+        assert.equal(res.revision.to, MIGRATION_REVISION, `${label}: expected revision ${MIGRATION_REVISION}`)
+        assert.equal(res.source, expected, `${label}: migrated source mismatch`)
+        assertCompilesClean(res.source, label)
+        assert.equal(migrate(res.source).changed, false, `${label}: idempotence`)
+    }
+
+    // 2. Non-called surface let bindings continue to migrate in place and compile cleanly.
+    const surfaceCases = [
+        [
+            'surface noise split',
+            'search classicNoisedeck, synth, filter, mixer\nlet s = from(classicNoisedeck, noise(xScale: 40, kaleido: 6))\nsolid().blendMode(blendTex: s).write(o0)\nrender(o0)'
+        ],
+        [
+            'surface shapes split',
+            'search classicNoisedeck, synth, filter, mixer\nlet s = shapes(speedA: 20)\nsolid().blendMode(blendTex: s).write(o0)\nrender(o0)'
+        ],
+        [
+            'surface cellNoise split',
+            'search classicNoisedeck, synth, filter, mixer\nlet s = cellNoise(colorMode: monoInverse)\nsolid().blendMode(blendTex: s).write(o0)\nrender(o0)'
+        ]
+    ]
+
+    for (const [label, input] of surfaceCases) {
+        const res = migrate(input)
+        assert.equal(res.revision.to, MIGRATION_REVISION, `${label}: expected revision ${MIGRATION_REVISION}`)
+        assertCompilesClean(res.source, label)
+        assert.equal(migrate(res.source).changed, false, `${label}: idempotence`)
+    }
+
+    // 3. Unsafe called let-bound Classic usages fail cleanly under M3 and preserve original bytes.
+    const m3FailureCases = [
+        [
+            'mixed call and surface use on split let',
+            'search classicNoisedeck, synth, mixer\nlet n = from(classicNoisedeck, noise(xScale: 40, kaleido: 6))\nn().write(o0)\nsolid().blendMode(blendTex: n).write(o1)\nrender(o1)'
+        ],
+        [
+            'alias of split let invoked as call',
+            'search classicNoisedeck\nlet n = noise(xScale: 40, kaleido: 6)\nlet m = n\nm().write(o0)\nrender(o0)'
+        ],
+        [
+            'chained let calling split let then invoked as call',
+            'search classicNoisedeck\nlet n = noise(xScale: 40, kaleido: 6)\nlet m = n()\nm().write(o0)\nrender(o0)'
+        ],
+        [
+            'call site overrides classic split/renamed parameter',
+            'search classicNoisedeck\nlet n = noise(xScale: 40, kaleido: 6)\nn(kaleido: 4).write(o0)\nrender(o0)'
+        ],
+        [
+            'call site overrides classic parameter on non-split let',
+            'search classicNoisedeck\nlet n = noise(xScale: 40)\nn(yScale: 60).write(o0)\nrender(o0)'
+        ],
+        [
+            'call site passes positional arg to classic let',
+            'search classicNoisedeck\nlet s = shapes(speedA: 20)\ns(1).write(o0)\nrender(o0)'
+        ],
+        [
+            'call site overrides _skip on split let',
+            'search classicNoisedeck\nlet c = cellNoise(colorMode: monoInverse)\nc(_skip: true).write(o0)\nrender(o0)'
+        ],
+        [
+            'ambiguous part call site across different bindings',
+            'search classicNoisedeck, synth\npart p { s().write(o0) }\nlet s = shapes(speedA: 20)\nuse(p)\nlet s = solid()\nuse(p)\nrender(o0)'
+        ],
+        [
+            'split let call passed as use() override',
+            'search classicNoisedeck, synth\nlet n = from(classicNoisedeck, noise(xScale: 40, kaleido: 6))\npart p {\n  let x = solid()\n  x().write(o0)\n}\nuse(p, x: n())\nrender(o0)'
+        ],
+        [
+            'call site passes fractional discrete-int value requiring coercion',
+            'search classicNoisedeck\nlet c = cellNoise(colorMode: monoInverse)\nc(speed: 1.5).write(o0)\nrender(o0)'
+        ]
+    ]
+
+    for (const [label, input] of m3FailureCases) {
+        const res = migrate(input)
+        assert.equal(res.revision.to, 0, `${label}: expected M3 failure leaving revision at 0`)
+        assert.equal(res.changed, false, `${label}: expected unchanged`)
+        assert.equal(res.source, input, `${label}: expected original bytes preserved`)
+        assert.ok(res.report.some(r => r.kind === 'failed'), `${label}: expected failed report entry`)
+    }
+})
