@@ -418,6 +418,9 @@
         "shaders/tests/test_median_exact.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_mesh_wireframe_agreement_render.mjs": {
+            "role": "generated-module"
+        },
         "shaders/tests/test_mixer_input_convention.js": {
             "role": "generated-module"
         },
