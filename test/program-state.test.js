@@ -579,8 +579,10 @@ console.log('Testing ProgramState...')
 
     state.deserialize(data)
 
-    assert.strictEqual(state._writeTargetOverrides.get('0'), 'o2')
-    assert.strictEqual(state._readSourceOverrides.get('1'), 'fb1')
+    assert.strictEqual(state.getWriteTarget(0), 'o2')
+    assert.strictEqual(state.getReadSource(1), 'fb1')
+    assert.strictEqual(state._writeTargetOverrides.get(0), 'o2')
+    assert.strictEqual(state._readSourceOverrides.get(1), 'fb1')
 
     console.log('  ✓ deserialize restores state')
 }
@@ -1309,6 +1311,87 @@ console.log('\nTesting ProgramState search directive preservation...')
     assert.strictEqual(Object.hasOwn(emitted.previousValues, '__proto__'), true)
 
     console.log('  ✓ ProgramState _validateValue Symbol/null-prototype, setStepValues null/non-object, and _flushBatchedChanges __proto__ guards (GAP-358)')
+}
+
+// Test: GAP-426 deserialize restores numeric keys for routing, media, and text override maps
+{
+    const dsl2d = [
+        'search synth',
+        'noise().write(o1)',
+        'read(o1).write(o0)',
+        'render(o0)'
+    ].join('\n')
+
+    const before2d = new ProgramState({ renderer: { currentDsl: dsl2d, enums: null, pipeline: null } })
+    before2d.fromDsl(dsl2d)
+    before2d.setWriteTarget(0, 'o2')
+    before2d.setWriteStepTarget(1, 'o3')
+    before2d.setReadSource(2, 'o2')
+    before2d.setMediaInput(0, { type: 'image', textureId: 'tex_0', filename: 'a.png' })
+    before2d.setTextInput(0, { text: 'hello', font: 'sans' })
+
+    const dsl2dBefore = before2d.toDsl()
+    const snapshot2d = JSON.parse(JSON.stringify(before2d.serialize()))
+
+    const after2d = new ProgramState({ renderer: { currentDsl: dsl2d, enums: null, pipeline: null } })
+    after2d.deserialize(snapshot2d)
+
+    assert.strictEqual(after2d.getWriteTarget(0), 'o2', 'getWriteTarget(0) must survive deserialize')
+    assert.strictEqual(after2d.getWriteStepTarget(1), 'o3', 'getWriteStepTarget(1) must survive deserialize')
+    assert.strictEqual(after2d.getReadSource(2), 'o2', 'getReadSource(2) must survive deserialize')
+    assert.deepStrictEqual(after2d.getMediaInput(0), { type: 'image', textureId: 'tex_0', filename: 'a.png' })
+    assert.deepStrictEqual(after2d.getTextInput(0), { text: 'hello', font: 'sans' })
+    assert.strictEqual(after2d.toDsl(), dsl2dBefore, '2D routing overrides in toDsl() must survive deserialize')
+
+    const dsl3d = [
+        'search synth',
+        'read3d(vol0, geo0).write3d(vol1, geo1)',
+        'noise().write(o0)',
+        'render(o0)'
+    ].join('\n')
+
+    const before3d = new ProgramState({ renderer: { currentDsl: dsl3d, enums: null, pipeline: null } })
+    before3d.fromDsl(dsl3d)
+    before3d.setRead3dVolume(0, 'vol2')
+    before3d.setRead3dGeometry(0, 'geo2')
+    before3d.setWrite3dVolume(1, 'vol3')
+    before3d.setWrite3dGeometry(1, 'geo3')
+
+    const dsl3dBefore = before3d.toDsl()
+    assert.ok(dsl3dBefore.includes('read3d(vol2, geo2)'), `expected overridden read3d in:\n${dsl3dBefore}`)
+    assert.ok(dsl3dBefore.includes('.write3d(vol3, geo3)'), `expected overridden write3d in:\n${dsl3dBefore}`)
+
+    const snapshot3d = JSON.parse(JSON.stringify(before3d.serialize()))
+    const after3d = new ProgramState({ renderer: { currentDsl: dsl3d, enums: null, pipeline: null } })
+    after3d.deserialize(snapshot3d)
+
+    assert.strictEqual(after3d._read3dVolOverrides.get(0), 'vol2')
+    assert.strictEqual(after3d._read3dGeoOverrides.get(0), 'geo2')
+    assert.strictEqual(after3d._write3dVolOverrides.get(1), 'vol3')
+    assert.strictEqual(after3d._write3dGeoOverrides.get(1), 'geo3')
+    assert.strictEqual(after3d.toDsl(), dsl3dBefore, '3D routing overrides in toDsl() must survive deserialize')
+
+    // Non-numeric and malformed map sections stay safe and preserve non-index string keys
+    const customState = new ProgramState()
+    assert.doesNotThrow(() => customState.deserialize({
+        version: 1,
+        dsl: '',
+        overrides: {
+            writeTargets: { '0': 'o1', customKey: 'o4' },
+            readSources: null,
+            writeStepTargets: ['ignored']
+        },
+        mediaInputs: 'bad',
+        textInputs: null
+    }))
+    assert.strictEqual(customState.getWriteTarget(0), 'o1')
+    assert.strictEqual(customState.getWriteTarget('customKey'), 'o4')
+    assert.strictEqual(customState._readSourceOverrides.size, 0)
+    assert.strictEqual(customState._writeStepTargetOverrides.size, 0)
+    assert.strictEqual(customState._mediaInputs.size, 0)
+    assert.strictEqual(customState._textInputs.size, 0)
+
+    console.log('  ✓ ProgramState.deserialize restores numeric keys for routing, media, and text override maps (GAP-426)')
 }
 
 // ============================================================================

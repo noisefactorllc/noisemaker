@@ -60,6 +60,20 @@ function safeNumber(value) {
 }
 
 /**
+ * Restore a Map whose keys are numeric plan or step indices serialized through
+ * Object.fromEntries() / JSON. Preserves non-index string keys as strings.
+ */
+function restoreIndexMap(source) {
+    const map = new Map()
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return map
+    for (const [key, value] of Object.entries(source)) {
+        const parsed = /^(?:0|[1-9]\d*)$/.test(key) ? Number(key) : key
+        map.set(Number.isSafeInteger(parsed) ? parsed : key, value)
+    }
+    return map
+}
+
+/**
  * @typedef {object} StepState
  * @property {string} effectKey - Effect identifier (e.g., "synth.noise")
  * @property {object} effectDef - Effect definition with globals
@@ -1511,19 +1525,19 @@ export class ProgramState extends Emitter {
         // Saved step values can override compile-time defines even without a DSL change.
         const definesBefore = this._defineValues()
 
-        // Restore overrides
-        this._writeTargetOverrides = new Map(Object.entries(data.overrides?.writeTargets || {}))
-        this._writeStepTargetOverrides = new Map(Object.entries(data.overrides?.writeStepTargets || {}))
-        this._readSourceOverrides = new Map(Object.entries(data.overrides?.readSources || {}))
-        this._read3dVolOverrides = new Map(Object.entries(data.overrides?.read3dVol || {}))
-        this._read3dGeoOverrides = new Map(Object.entries(data.overrides?.read3dGeo || {}))
-        this._write3dVolOverrides = new Map(Object.entries(data.overrides?.write3dVol || {}))
-        this._write3dGeoOverrides = new Map(Object.entries(data.overrides?.write3dGeo || {}))
+        // Restore overrides (JSON/Object.fromEntries stringifies numeric Map keys)
+        this._writeTargetOverrides = restoreIndexMap(data.overrides?.writeTargets)
+        this._writeStepTargetOverrides = restoreIndexMap(data.overrides?.writeStepTargets)
+        this._readSourceOverrides = restoreIndexMap(data.overrides?.readSources)
+        this._read3dVolOverrides = restoreIndexMap(data.overrides?.read3dVol)
+        this._read3dGeoOverrides = restoreIndexMap(data.overrides?.read3dGeo)
+        this._write3dVolOverrides = restoreIndexMap(data.overrides?.write3dVol)
+        this._write3dGeoOverrides = restoreIndexMap(data.overrides?.write3dGeo)
         this._renderTargetOverride = data.overrides?.renderTarget || null
 
         // Restore media/text metadata
-        this._mediaInputs = new Map(Object.entries(data.mediaInputs || {}))
-        this._textInputs = new Map(Object.entries(data.textInputs || {}))
+        this._mediaInputs = restoreIndexMap(data.mediaInputs)
+        this._textInputs = restoreIndexMap(data.textInputs)
 
         // Load DSL (this rebuilds stepStates from structure). A snapshot can
         // hold another program than the compiled one, as an undo across an
