@@ -259,9 +259,9 @@ def _resolve_preset_layers(preset_name: str, presets: dict[str, Any], cache: dic
     raw_layers = prototype.get("layers", [])
     dummy_settings: dict[str, Any] = defaultdict(lambda: None)
     resolved = _resolve_metadata_value(raw_layers, dummy_settings)
-    cache[preset_name] = tuple(_flatten_layer_entries(resolved))
-    result = cache[preset_name]
-    return result
+    resolved_layers: tuple[Any, ...] = tuple(_flatten_layer_entries(resolved))
+    cache[preset_name] = resolved_layers
+    return resolved_layers
 
 
 def _flatten_ancestors(

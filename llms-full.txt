@@ -1009,6 +1009,8 @@ Sources: `shaders/src/lang/diagnostics.js` - default export;
 <!-- SURFACE:EFFECT -->
 ## Portable effect authoring
 
+For an authored environment with a moving camera, use the [Noisemaker scenery skill](https://raw.githubusercontent.com/noisefactorllc/noisemaker/main/.agents/skills/noisemaker-scenery/SKILL.md) alongside this contract. Start from the silhouette and parallax, keep sampled depth with the scene, then check particles, glow and lens effects at matched loop phases. The skill describes a Portable starter made from render passes. For native `scene()` programs consult the scene graph specification.
+
 ### Introspect
 
 Use this workflow for the browser shader engine, paired GLSL/WGSL programs,
