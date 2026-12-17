@@ -124,6 +124,9 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
 
 @fragment
 fn main(in: VertexOutput) -> @location(0) vec4<f32> {
+    // Measure the interpolated normal before normalization, in uniform control flow.
+    let normalEdge = length(dpdx(in.normal)) + length(dpdy(in.normal));
+
     // Normalize inputs
     let normal = normalize(in.normal);
     var lightDir = vec3<f32>(0.0, 1.0, 0.0);
@@ -163,8 +166,11 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Combine lighting
     var color = ambient + diffuse + specular + rimLight;
 
-    // Wireframe mode (simplified - just flat color)
+    // Wireframe mode: draw edges only
     if (u.wireframe == 1) {
+        if (normalEdge < 0.1) {
+            discard;
+        }
         color = u.meshColor;
     }
 
