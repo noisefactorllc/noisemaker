@@ -1856,15 +1856,20 @@ export class ProgramState extends Emitter {
         for (const effect of effects) {
             const stepKey = `step_${effect.stepIndex}`
             const stepState = this._stepStates.get(stepKey)
+            if (!stepState) continue
 
-            if (stepState && effect.args) {
-                for (const [paramName, value] of Object.entries(effect.args)) {
+            const args = effect.args
+            if (args) {
+                for (const [paramName, value] of Object.entries(args)) {
                     // Only update if different (avoid unnecessary events)
                     const currentValue = stepState.values[paramName]
                     if (JSON.stringify(currentValue) !== JSON.stringify(value)) {
                         stepState.values[paramName] = this._cloneValue(value)
                     }
                 }
+            }
+            if (!args || !Object.hasOwn(args, '_skip')) {
+                delete stepState.values._skip
             }
         }
     }

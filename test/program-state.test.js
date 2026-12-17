@@ -1394,6 +1394,38 @@ console.log('\nTesting ProgramState search directive preservation...')
     console.log('  ✓ ProgramState.deserialize restores numeric keys for routing, media, and text override maps (GAP-426)')
 }
 
+// Test: GAP-427 fromDsl clears stale _skip flag on same-structure DSL reload without _skip
+{
+    const skippedDsl = 'search synth\nnoise(_skip: true).write(o0)\nrender(o0)'
+    const activeDsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+    const host = { currentDsl: skippedDsl, enums: null, pipeline: null }
+    const ps = new ProgramState({ renderer: host })
+
+    ps.fromDsl(skippedDsl)
+    assert.strictEqual(ps.isSkipped('step_0'), true)
+    assert.ok(ps.toDsl().includes('_skip: true'))
+
+    // Reload same structure with _skip removed
+    host.currentDsl = activeDsl
+    ps.fromDsl(activeDsl)
+    assert.strictEqual(ps.isSkipped('step_0'), false, 'same-structure reload without _skip must clear isSkipped')
+    assert.ok(!ps.toDsl().includes('_skip'), `toDsl() must not re-emit stale _skip:\n${ps.toDsl()}`)
+
+    // Reload same structure after imperative setSkip(true)
+    ps.setSkip('step_0', true)
+    assert.strictEqual(ps.isSkipped('step_0'), true)
+    ps.fromDsl(activeDsl)
+    assert.strictEqual(ps.isSkipped('step_0'), false, 'same-structure reload without _skip must clear imperative setSkip')
+
+    // Reloading with explicit _skip: true still sets isSkipped
+    host.currentDsl = skippedDsl
+    ps.fromDsl(skippedDsl)
+    assert.strictEqual(ps.isSkipped('step_0'), true)
+    assert.ok(ps.toDsl().includes('_skip: true'))
+
+    console.log('  ✓ ProgramState.fromDsl clears stale _skip on same-structure DSL reload (GAP-427)')
+}
+
 // ============================================================================
 // Summary
 // ============================================================================
