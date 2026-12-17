@@ -50,7 +50,11 @@ fn sampleState(voxel: vec3<i32>, volSize: i32) -> vec4<f32> {
 
 // Sample seed texture at voxel coordinate (for inputTex3d seeding)
 fn sampleSeed(voxel: vec3<i32>, volSize: i32) -> vec4<f32> {
-    return textureLoad(seedTex, atlasTexel(voxel, volSize), 0);
+    let coord = atlasTexel(voxel, volSize);
+    let dims = vec2<i32>(textureDimensions(seedTex, 0));
+    let inBounds = all(coord >= vec2<i32>(0)) && all(coord < dims);
+    let safeCoord = clamp(coord, vec2<i32>(0), max(dims - vec2<i32>(1), vec2<i32>(0)));
+    return select(vec4<f32>(0.0), textureLoad(seedTex, safeCoord, 0), inBounds);
 }
 
 // 3D Laplacian using 6-neighbor stencil
