@@ -89,7 +89,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     var lurch: vec2f = vec2f(0.18 * cos(2.0 * t), 0.23 * sin(3.0 * t + 0.4));
     var origin: vec3f = vec3f(lurch, (16.0 * t + 1.22 * sin(4.0 * t)) / TAU);
-    var view: vec2f = rot(p, 0.38 * sin(2.0 * t) + 0.29 * mid) - 0.78 * lurch;
+    // Interpolate the camera offset to stabilize the first hit on grazing rays.
+    let rotated = rot(p, 0.38 * sin(2.0 * t) + 0.29 * mid);
+    let view = mix(rotated, rotated - lurch, 0.78);
     var rd: vec3f = normalize(vec3f(view, 1.28));
     // The tallest cap at full bass still clears this central cylinder.
     var travel: f32 = max(0.143, (0.517 - length(lurch)) / max(0.08, length(rd.xy)));
