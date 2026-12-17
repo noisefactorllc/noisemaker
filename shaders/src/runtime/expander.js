@@ -1761,6 +1761,7 @@ export function expand(compilationResult, options = {}) {
                         // Handle standard and legacy pipeline inputs (2D)
                         const isPipelineInput =
                             texRef === 'inputTex' ||
+                            texRef === 'inputColor' ||
                             OUTPUT_SURFACE_REF_PATTERN.test(texRef)
 
                         // Handle 3D pipeline input
@@ -1874,6 +1875,8 @@ export function expand(compilationResult, options = {}) {
                         } else if (texRef.startsWith('global_')) {
                             // Explicit global reference - scope to chain/particle
                             pass.inputs[uniformName] = scopeChainTex(texRef)
+                        } else if (texRef.startsWith('feedback_') && !hasOwn(effectDef.textures, texRef) && !hasOwn(effectDef.textures3d, texRef)) {
+                            pass.inputs[uniformName] = texRef
                         } else if (texRef === 'outputTex') {
                             // Reference to this node's main output (e.g., in feedback passes)
                             pass.inputs[uniformName] = `${nodeId}_out`
@@ -1912,6 +1915,8 @@ export function expand(compilationResult, options = {}) {
                             textureMap.set(`${nodeId}_out`, pass.storageTextures[binding])
                         } else if (texRef.startsWith('global_')) {
                             pass.storageTextures[binding] = scopeChainTex(texRef)
+                        } else if (texRef.startsWith('feedback_') && !hasOwn(effectDef.textures, texRef) && !hasOwn(effectDef.textures3d, texRef)) {
+                            pass.storageTextures[binding] = texRef
                         } else {
                             pass.storageTextures[binding] = `${stateId}_${texRef}`
                             const storageSpec = textureSpecs[pass.storageTextures[binding]]
@@ -1986,7 +1991,7 @@ export function expand(compilationResult, options = {}) {
                             virtualTex = currentInputRgba || `${nodeId}_inputRgba`
                         } else if (texRef.startsWith('global_')) {
                             virtualTex = scopeChainTex(texRef)
-                        } else if (texRef.startsWith('feedback_')) {
+                        } else if (texRef.startsWith('feedback_') && !hasOwn(effectDef.textures, texRef) && !hasOwn(effectDef.textures3d, texRef)) {
                             virtualTex = texRef
                         } else {
                             // Node-local texture - add node prefix

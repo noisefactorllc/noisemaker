@@ -795,3 +795,51 @@ await testAsync('GAP-445: write(none), write(xyz0), read(xyz0|none), read3d(...,
         unregisterEffect('render.r3d445')
     }
 })
+
+// GAP-447: bind Portable inputColor to upstream 2D chain texture and scope declared feedback_* textures consistently
+await testAsync('GAP-447: inputColor binds upstream 2D texture and declared feedback_* matches across specs, inputs, outputs, and storageTextures', async () => {
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerOp('filter.portableFeedback447', { name: 'portableFeedback447', args: [] })
+    registerEffect('filter.portableFeedback447', {
+        name: 'portableFeedback447',
+        textures: {
+            feedback_trail: { width: 'screen', height: 'screen' }
+        },
+        passes: [
+            {
+                type: 'render',
+                program: 'advance',
+                inputs: { colorTex: 'inputColor', prev: 'feedback_trail' },
+                outputs: { trail: 'feedback_trail', fragColor: 'outputTex' }
+            },
+            {
+                type: 'compute',
+                program: 'computeTrail',
+                inputs: { prev: 'feedback_trail' },
+                storageTextures: { dst: 'feedback_trail' }
+            }
+        ]
+    })
+    try {
+        const graph = expand(compile('search synth, filter\nosc(10).portableFeedback447().write(o0)\nrender(o0)'))
+        if (graph.errors.length !== 0) {
+            throw new Error(`Expected zero expand errors, got ${JSON.stringify(graph.errors)}`)
+        }
+        const adv = graph.passes.find(p => p.program === 'node_1_advance')
+        const comp = graph.passes.find(p => p.program === 'node_1_computeTrail')
+        if (!adv || adv.inputs?.colorTex !== 'node_0_out') {
+            throw new Error(`Expected inputColor to bind node_0_out, got ${JSON.stringify(adv?.inputs)}`)
+        }
+        if (!Object.hasOwn(graph.textureSpecs, 'node_1_feedback_trail')) {
+            throw new Error(`Expected textureSpecs.node_1_feedback_trail, got ${JSON.stringify(Object.keys(graph.textureSpecs))}`)
+        }
+        if (adv.inputs?.prev !== 'node_1_feedback_trail' ||
+            adv.outputs?.trail !== 'node_1_feedback_trail' ||
+            comp?.inputs?.prev !== 'node_1_feedback_trail' ||
+            comp?.storageTextures?.dst !== 'node_1_feedback_trail') {
+            throw new Error(`Expected node_1_feedback_trail across inputs/outputs/storageTextures, got adv=${JSON.stringify({ inputs: adv.inputs, outputs: adv.outputs })} comp=${JSON.stringify({ inputs: comp?.inputs, storageTextures: comp?.storageTextures })}`)
+        }
+    } finally {
+        unregisterEffect('filter.portableFeedback447')
+    }
+})
