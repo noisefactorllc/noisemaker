@@ -331,3 +331,22 @@ test('nested maybe tails, comments before braces, and trailing comments in maybe
     const trailingComment = `${HEAD}noise().maybe(0.5) {\n  .edge()\n  // trailing comment\n}.write(o0)`
     assert.deepEqual(errors(compile(trailingComment)), [])
 })
+
+test('write and write3d inside maybe tails are rejected with P005 in expression context and allowed in statement context (GAP-430)', () => {
+    const badCases = [
+        `${HEAD}let a = noise().maybe(0.5) { .write(o0) }\nnoise().write(o1)`,
+        `${HEAD}let a = noise().maybe(0.5) { .maybe(0.5) { .write(o0) } }\nnoise().write(o1)`,
+        `search synth3d, render\nseed 3\nlet a = noise3d().maybe(0.5) { .write3d(vol0, geo0) }\nnoise3d().render3d().write(o0)`,
+        `${HEAD}noise().blendMode(blendTex: noise().maybe(0.5) { .write(o1) }).write(o0)`,
+    ]
+    for (const src of badCases) {
+        assert.throws(
+            () => compile(src),
+            (err) => err instanceof SyntaxError && err.diagnostic?.code === 'P005',
+            `Expected SyntaxError(P005) for:\n${src}`,
+        )
+    }
+
+    const okStmt = `${HEAD}noise().maybe(0.5) { .write(o0) }.write(o1)`
+    assert.deepEqual(errors(compile(okStmt)), [])
+})

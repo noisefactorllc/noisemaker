@@ -1182,14 +1182,14 @@ export function parse(tokens, options = {}) {
         return node
     }
 
-    function parseMaybeTail() {
+    function parseMaybeTail(context = 'statement') {
         const t = advance() // consume 'maybe'
         expect('LPAREN', "Expect '('")
         const probability = parseAdditive()
         expect('RPAREN', "Expect ')'")
         collectComments()
         expect('LBRACE', "Expect '{'")
-        const body = parseChainTail()
+        const body = parseChainTail(context)
         const trailingComments = collectComments()
         if (trailingComments.length > 0) {
             Object.defineProperty(body, 'trailingComments', { value: trailingComments, enumerable: false })
@@ -1200,13 +1200,13 @@ export function parse(tokens, options = {}) {
 
     // A chain fragment that continues another chain: '.' elements and
     // `maybe` tails, up to a token that cannot continue it.
-    function parseChainTail() {
+    function parseChainTail(context = 'statement') {
         const calls = []
         while (true) {
             const savedPos = current
             const leadingComments = collectComments()
             if (isMaybeStart(current) && maybeBodyIsTail(current)) {
-                const tail = parseMaybeTail()
+                const tail = parseMaybeTail(context)
                 if (leadingComments.length > 0) tail.leadingComments = leadingComments
                 calls.push(tail)
                 continue
@@ -1217,7 +1217,7 @@ export function parse(tokens, options = {}) {
             }
             advance()
             const allComments = [...leadingComments, ...collectComments()]
-            const element = parseChainElement('statement')
+            const element = parseChainElement(context)
             if (allComments.length > 0) element.leadingComments = allComments
             calls.push(element)
         }
@@ -1234,7 +1234,7 @@ export function parse(tokens, options = {}) {
             return parseWriteCall()
         }
         if (nextType === 'SUBCHAIN') return parseSubchainCall()
-        if (isMaybeStart(current)) return parseMaybeTail()
+        if (isMaybeStart(current)) return parseMaybeTail(context)
         const call = parseCall()
         return call.type === 'Call' && call.name === 'use' ? toUse(call) : call
     }
@@ -1271,7 +1271,7 @@ export function parse(tokens, options = {}) {
             // Collect any comments that might precede the DOT
             const leadingComments = collectComments()
             if (context === 'statement' && isMaybeStart(current) && maybeBodyIsTail(current)) {
-                const tail = parseMaybeTail()
+                const tail = parseMaybeTail(context)
                 if (leadingComments.length > 0) tail.leadingComments = leadingComments
                 calls.push(tail)
                 continue
@@ -1316,7 +1316,7 @@ export function parse(tokens, options = {}) {
                 continue
             }
             if (isMaybeStart(current)) {
-                const tail = parseMaybeTail()
+                const tail = parseMaybeTail(context)
                 if (allComments.length > 0) tail.leadingComments = allComments
                 calls.push(tail)
                 continue
