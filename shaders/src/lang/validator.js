@@ -2778,6 +2778,7 @@ export function validate(ast, options = {}) {
                         }
                         let surf = null
                         let invalidStarterChain = false
+                        let alreadyDiagnosed = false
                         const starter = node ? getStarterInfo(node) : null
                     // Handle Read nodes (parser creates special Read type for read() calls)
                     if (node && (node.type === 'Read' || node.type === 'Read3D')) {
@@ -2797,6 +2798,7 @@ export function validate(ast, options = {}) {
                         valueAbsolute.push(absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
                         seedScopes.push(callSeed)
                         seedScopeOwn.push(restartsKeys || inOwnSeed())
+                        const diagCountBefore = diagnosticsList.length
                         let idx
                         try {
                             idx = processChain(node.chain, null, {allowStarterless: true})
@@ -2808,12 +2810,15 @@ export function validate(ast, options = {}) {
                         }
                         if (idx !== null && idx !== undefined) {
                             surf = {kind:'temp', index: idx}
+                        } else if (diagnosticsList.length > diagCountBefore) {
+                            alreadyDiagnosed = true
                         }
                     } else if (node && node.type === 'Call') {
                         valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, paramKey(argKey)))
                         valueAbsolute.push(absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
                         seedScopes.push(callSeed)
                         seedScopeOwn.push(restartsKeys || inOwnSeed())
+                        const diagCountBefore = diagnosticsList.length
                         let idx
                         try {
                             idx = processChain([node], null, {allowStarterless: true})
@@ -2825,6 +2830,8 @@ export function validate(ast, options = {}) {
                         }
                         if (idx !== null && idx !== undefined) {
                             surf = {kind:'temp', index: idx}
+                        } else if (diagnosticsList.length > diagCountBefore) {
+                            alreadyDiagnosed = true
                         }
                     } else if (starter) {
                         pushDiag('S005', starter.call)
@@ -2837,14 +2844,15 @@ export function validate(ast, options = {}) {
                                 args[argKey] = surf
                                 continue
                             }
-                            // Only report error if there's no default to fall back to
-                            if (!def.default) {
+                            if (!alreadyDiagnosed) {
                                 if (!node) {
-                                    pushDiag('S001', call, `Missing required surface argument '${def.name}' for ${call.name}()`)
+                                    if (!def.default) {
+                                        pushDiag('S001', call, `Missing required surface argument '${def.name}' for ${call.name}()`)
+                                    }
                                 } else if (node.type === 'Ident' && !symbols.has(node.name)) {
                                     pushDiag('S003', node, `Undefined variable '${node.name}' for '${def.name}' in ${call.name}()`)
                                 } else {
-                                    const nodeName = node.name || node.path?.join('.') || node.value || node.type || 'invalid'
+                                    const nodeName = node.name ?? node.path?.join('.') ?? node.value ?? node.type ?? 'invalid'
                                     pushDiag('S001', node, `Invalid surface reference '${nodeName}' for '${def.name}' in ${call.name}()`)
                                 }
                             }

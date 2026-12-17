@@ -1553,3 +1553,30 @@ test('non-finite numbers emit diagnostics in maybe(), random arithmetic, and mem
     assert.ok(memberLetInf.diagnostics.some(d => d.code === 'S002'), `expected S002 for let x = 1 / 0 in member: ${JSON.stringify(memberLetInf.diagnostics)}`)
     assert.equal(memberLetInf.plans[0].chain[0].args.kind, 1)
 })
+
+test('explicit invalid arguments to defaulted surface parameters emit diagnostics (GAP-436)', 'search synth', () => {
+    registerOp('filter.gap436', {
+        name: 'gap436',
+        args: [{ name: 'blendTex', type: 'surface', default: 'none' }]
+    })
+
+    const undefVar = compile('search synth, filter\nnoise().gap436(blendTex: nonexistent).write(o0)')
+    assert.deepEqual(undefVar.diagnostics.map(d => d.code), ['S003'])
+    assert.deepEqual(undefVar.plans[0].chain[1].args.blendTex, { kind: 'output', name: 'none' })
+
+    const numArg = compile('search synth, filter\nnoise().gap436(blendTex: 42).write(o0)')
+    assert.deepEqual(numArg.diagnostics.map(d => d.code), ['S001'])
+    assert.deepEqual(numArg.plans[0].chain[1].args.blendTex, { kind: 'output', name: 'none' })
+
+    const volArg = compile('search synth, filter\nnoise().gap436(blendTex: vol0).write(o0)')
+    assert.deepEqual(volArg.diagnostics.map(d => d.code), ['S001'])
+    assert.deepEqual(volArg.plans[0].chain[1].args.blendTex, { kind: 'output', name: 'none' })
+
+    const omitted = compile('search synth, filter\nnoise().gap436().write(o0)')
+    assert.deepEqual(omitted.diagnostics, [])
+    assert.deepEqual(omitted.plans[0].chain[1].args.blendTex, { kind: 'output', name: 'none' })
+
+    const explicitNone = compile('search synth, filter\nnoise().gap436(blendTex: none).write(o0)')
+    assert.deepEqual(explicitNone.diagnostics, [])
+    assert.deepEqual(explicitNone.plans[0].chain[1].args.blendTex, { kind: 'output', name: 'none' })
+})
