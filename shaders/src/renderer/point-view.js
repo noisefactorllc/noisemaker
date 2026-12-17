@@ -1,0 +1,164 @@
+import { Pipeline } from '../runtime/pipeline.js'
+import { computeTextureBytes, measurePipelineBytes } from '../runtime/gpu-memory-budget.js'
+import { validateProgramCamera } from '../scene/camera-contract.js'
+
+let nextView = 0
+
+// Only the read-only billboard consumer may run against committed particles.
+// The step is required when the emitter has more than one such consumer.
+function billboardStep(pipeline, resource, step) {
+    if (!pipeline || !resource || resource.disposed || pipeline.getPointResource(resource.id) !== resource) {
+        throw new TypeError('Expected an attached point resource from this renderer')
+    }
+    const matches = resource.consumers.filter(consumer =>
+        consumer.op === 'render.pointsBillboardRender' && (step === undefined || step === consumer.step))
+    if (matches.length !== 1) throw new RangeError('Select one pointsBillboardRender consumer step')
+    const index = matches[0].step
+    const binding = pipeline.graph.stepStateKeys[index]
+    const particles = Object.values(binding.shared).filter(entry => entry.group === 'particles')
+    if (!particles.length || particles.some(entry => entry.ownerStep !== resource.ownerStep ||
+        entry.role !== 'reader' || entry.resourceRole !== 'read')) {
+        throw new Error('Point views require a read-only billboard consumer')
+    }
+    return index
+}
+
+function planTargets(frame, resource, step, width, height, owner) {
+    const { graph } = frame
+    const state = graph.stepStateKeys[step].state
+    const source = graph.passes.filter(pass => pass.stepIndex === step && pass.effectFunc === 'pointsBillboardRender')
+    const trail = state.global_billboard_trail
+    const output = source.at(-1)?.outputs?.fragColor
+    const prefix = `pointCamera${++nextView}`
+    const records = []
+    const names = new Map()
+    function allocate(id, category, name) {
+        const spec = graph.textures.get(id)
+        const sized = {
+            ...spec,
+            width: category === 'order' ? resource.width : frame.resolveDimension(spec.width, width),
+            height: category === 'order' ? resource.height : frame.resolveDimension(spec.height, height),
+        }
+        const key = `${prefix}_${name}`
+        records.push({ id: key, category, owner, spec: sized, bytes: computeTextureBytes(sized) })
+        return key
+    }
+    for (const pass of source) {
+        for (const id of Object.values(pass.outputs)) {
+            if (id === trail || names.has(id)) continue
+            if (frame.parseGlobalName(id)) throw new Error('Unexpected point view surface write')
+            const order = id === state.depthOrderA || id === state.depthOrderB
+            const category = order ? 'order' : id === output ? 'target' : 'view'
+            names.set(id, allocate(id, category, `${category}_${id}`))
+        }
+    }
+    const remap = slots => Object.fromEntries(Object.entries(slots).map(([key, id]) => [key, names.get(id) ?? id]))
+    const passes = source.map(pass => ({ ...pass, inputs: remap(pass.inputs), outputs: remap(pass.outputs) }))
+    const surface = {
+        read: allocate(trail, 'target', 'trailRead'),
+        write: allocate(trail, 'target', 'trailWrite'),
+    }
+    return {
+        width, height, records, passes, surface, trail: frame.parseGlobalName(trail),
+        color: names.get(output), order: names.get(state.depthOrderA),
+        pointWidth: resource.width, pointHeight: resource.height,
+    }
+}
+
+// Count primary textures and other consumers which the resource's budget
+// does not own. Texture aliases share a physical handle.
+function unchargedBytes(pipeline, budget) {
+    const { textures, handleMap } = measurePipelineBytes(pipeline)
+    const charged = new Set(budget.entries().map(record => record.handle).filter(Boolean))
+    return textures.reduce((sum, record) => sum + (charged.has(handleMap.get(record.id)) ? 0 : record.bytes), 0)
+}
+
+export function createPointView(pipeline, resource, { step } = {}) {
+    const index = billboardStep(pipeline, resource, step)
+    // Borrow only the compiled graph and GPU. Construct without a backend so
+    // the view cannot install a canvas sink or replace the primary gamut hook.
+    const frame = new Pipeline(pipeline.graph, null)
+    const backend = frame.backend = pipeline.backend
+    const budget = resource.budget
+    const owner = `pointCamera:${++nextView}`
+    let current = null
+    let disposed = false
+
+    function draw(targets, camera) {
+        const { width, height, surface, passes } = targets
+        frame.width = width
+        frame.height = height
+        frame.frameIndex = pipeline.frameIndex
+        frame.lastTime = pipeline.lastTime
+        frame.externalState = pipeline.externalState
+        frame.viewContext.camera.set(camera)
+        frame.updateGlobalUniforms(frame.lastTime, 0, false)
+        frame.surfaces.clear()
+        for (const [name, binding] of pipeline.surfaces) frame.surfaces.set(name, binding)
+        frame.surfaces.set(targets.trail, surface)
+        frame.frameReadTextures.clear()
+        frame.frameWriteTextures.clear()
+        frame.frameReadTextures.set(targets.trail, surface.read)
+        frame.frameWriteTextures.set(targets.trail, surface.write)
+        backend.clearTexture(surface.read)
+        backend.clearTexture(surface.write)
+        backend.beginFrame(frame.getFrameState())
+        try {
+            for (const pass of passes) frame.executeGraphPass(pass, frame.lastTime)
+            backend.endFrame()
+        } catch (error) {
+            backend.abortFrame?.()
+            throw error
+        }
+        return { width, height, color: targets.color, order: targets.order, revision: resource.revision }
+    }
+
+    function destroy(targets) {
+        for (const { id } of targets?.records ?? []) backend.destroyTexture(id)
+    }
+
+    function render(camera, { width = pipeline.width, height = pipeline.height } = {}) {
+        if (disposed || pipeline.graph !== frame.graph || resource.disposed) throw new Error('Point view is no longer active')
+        if (pipeline._frameOpen || pipeline.isCompiling) throw new Error('Cannot render a point view during a frame or compilation')
+        validateProgramCamera(camera)
+        if (![width, height].every(n => Number.isSafeInteger(n) && n > 0)) {
+            throw new RangeError('Point view dimensions must be positive integers')
+        }
+        if (current && width === current.width && height === current.height &&
+            resource.width === current.pointWidth && resource.height === current.pointHeight) {
+            return draw(current, camera)
+        }
+
+        const next = planTargets(frame, resource, index, width, height, owner)
+        const bytes = next.records.reduce((sum, entry) => sum + entry.bytes, 0)
+        budget.assertCanAdmit(unchargedBytes(pipeline, budget) + bytes, 'point view')
+        const result = budget.transaction(next.records, {
+            releaseIds: current?.records.map(entry => entry.id),
+            allocate() {
+                for (const { id, spec } of next.records) backend.createTexture(id, spec)
+                return draw(next, camera)
+            },
+            rollback() { destroy(next) },
+            commit(rendered) {
+                destroy(current)
+                current = next
+                return rendered
+            },
+        })
+        for (const { id } of next.records) budget.updateHandle(id, backend.textures.get(id).handle)
+        return result
+    }
+
+    function dispose({ backendLost = false } = {}) {
+        if (disposed) return
+        disposed = true
+        if (!backendLost) destroy(current)
+        current = null
+        budget.releaseOwner(owner)
+        resource._views.delete(view)
+    }
+
+    const view = { render, dispose }
+    resource._views.add(view)
+    return view
+}

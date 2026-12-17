@@ -29,6 +29,7 @@ import { registerEffectAlias } from '../lang/effectAliases.js'
 import { registerStarterOps, validate } from '../lang/validator.js'
 import { createRuntime, compileGraph, compileGraphFor, swapGraph } from '../runtime/compiler.js'
 import { isRuntimeIntegerFunction } from '../runtime/pipeline.js'
+import { createPointView } from './point-view.js'
 import { WebGPUBackend } from '../runtime/backends/webgpu.js'
 import { resolveSoftwareRendering } from './software-rendering.js'
 import { registerEffect, getEffect, unregisterEffect } from '../runtime/registry.js'
@@ -1267,6 +1268,19 @@ export class CanvasRenderer {
             throw new Error('Cannot attachPointResource before compiling a pipeline')
         }
         return this._pipeline.attachPointResource(options)
+    }
+
+    /**
+     * Create an independent camera view of a committed billboard emitter.
+     * render(camera, { width, height }) returns borrowed color and order texture
+     * IDs valid until the next render or disposal. It never presents the canvas.
+     * Dispose the view before recompiling to release its textures if the
+     * point resource survives the graph change.
+     * @param {import('../runtime/point-resource.js').PointResource} resource
+     * @param {{step?: number}} [options] Select the billboard step if ambiguous.
+     */
+    createPointView(resource, options = {}) {
+        return createPointView(this._pipeline, resource, options)
     }
 
     /**

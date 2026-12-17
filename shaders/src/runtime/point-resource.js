@@ -1406,6 +1406,7 @@ export class PointResource {
         this._revision = 0
         this._generation = 0
         this._disposed = false
+        this._views = new Set()
         this._attributes = new Map()
         this._ownedAllocationIds = new Set()
         this._syncedAlive = new Uint8Array(config.capacity)
@@ -3082,6 +3083,7 @@ export class PointResource {
         if (this._disposed) return
         this._disposed = true
         const backendLost = Boolean(options && typeof options === 'object' && options.backendLost)
+        for (const view of this._views) view.dispose({ backendLost })
 
         if (!backendLost) {
             for (const desc of this._attributes.values()) {

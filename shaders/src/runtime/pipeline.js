@@ -4645,7 +4645,7 @@ export class Pipeline {
      * Update global uniforms (time, resolution, etc.)
      * Mutates existing object to avoid per-frame allocation
      */
-    updateGlobalUniforms(time, deltaTime) {
+    updateGlobalUniforms(time, deltaTime, refreshMidi = true) {
         const g = this.globalUniforms
         const safeWidth = (typeof this.width === 'number' && Number.isFinite(this.width) && this.width > 0) ? this.width : 1
         const safeHeight = (typeof this.height === 'number' && Number.isFinite(this.height) && this.height > 0) ? this.height : 1
@@ -4732,10 +4732,12 @@ export class Pipeline {
 
         // MIDI note grid (128x16 RGBA float texture)
         if (this.externalState.midi) {
-            this.externalState.midi.updateNoteGrid()
-            this.backend.uploadDataTexture('midiNoteGrid', this.externalState.midi.noteGrid, 128, 16)
+            if (refreshMidi) {
+                this.externalState.midi.updateNoteGrid()
+                this.backend.uploadDataTexture('midiNoteGrid', this.externalState.midi.noteGrid, 128, 16)
+            }
             g.midiClockCount = this.externalState.midi.clockCount
-        } else if (this._needsMidiNoteGrid) {
+        } else if (refreshMidi && this._needsMidiNoteGrid) {
             if (!this._emptyNoteGrid) this._emptyNoteGrid = new Float32Array(128 * 16 * 4)
             this.backend.uploadDataTexture('midiNoteGrid', this._emptyNoteGrid, 128, 16)
         }

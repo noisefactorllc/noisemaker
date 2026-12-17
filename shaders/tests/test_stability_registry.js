@@ -49,7 +49,7 @@ const STATUS_WORDING = [CALLOUT, GRAMMAR_MARKER, '(Preview)', '(preview)', 'Prev
 const STABLE_HOST_MEMBERS = new Set([
     'addSink', 'applyParameterValues', 'applyStepParameterValues', 'attachPointResource', 'audioState', 'backend', 'buildUniformBindings',
     'bundlePath', 'canvas', 'capabilities', 'clearTileRegion', 'colorOutput', 'compile', 'convertParameterForUniform',
-    'createFrameExportQueue', 'currentDsl', 'currentEffect', 'currentFPS', 'deferredFrameCount', 'dispose', 'enums',
+    'createFrameExportQueue', 'createPointView', 'currentDsl', 'currentEffect', 'currentFPS', 'deferredFrameCount', 'dispose', 'enums',
     'frameCount', 'getEffectDescription', 'getEffectsFromManifest', 'getFrameTimeStats', 'getLoadedEffectIds',
     'getLoadedEffectIdsByNamespace', 'getLocale', 'getMediaSteps', 'getPointResource', 'getSeed', 'hasEffect', 'initEnums', 'isContextLost',
     'isRunning', 'keyOf', 'lastPassCount', 'lastRenderTime', 'lastTime', 'loadEffect', 'loadEffectDefinition',
