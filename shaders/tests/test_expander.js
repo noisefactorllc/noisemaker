@@ -474,3 +474,89 @@ await testAsync('GAP-443: partial shaderOverrides merges over effectDef.shaders 
         unregisterEffect('synth.multiPassOverride443')
     }
 })
+
+// GAP-444: passDef.uniforms alias resolution must prefer the current step's global over upstream pipelineUniforms
+await testAsync('GAP-444: passDef.uniforms prefers step global over upstream pipelineUniforms and propagates float uniformSpecs', async () => {
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerOp('filter.upShape444', {
+        name: 'upShape444',
+        args: [{ name: 'shape', type: 'int', default: 0 }, { name: 'layoutMode', type: 'int', default: 0 }]
+    })
+    registerOp('filter.downEdge444', {
+        name: 'downEdge444',
+        args: [
+            { name: 'shape', type: 'int', default: 0 },
+            { name: 'layout', type: 'int', default: 0 },
+            { name: 'mix', type: 'float', default: 0.5, min: 0, max: 1 }
+        ]
+    })
+    registerEffect('filter.upShape444', {
+        name: 'upShape444',
+        namespace: 'filter',
+        globals: {
+            shape: { type: 'int', default: 0, uniform: 'shape' },
+            layoutMode: { type: 'int', default: 0, uniform: 'layoutMode' }
+        },
+        passes: [{ name: 'main', program: 'main', inputs: { inputTex: 'inputTex' }, outputs: { fragColor: 'outputTex' } }],
+        shaders: { main: { glsl: 'void main(){}' } }
+    })
+    registerEffect('filter.downEdge444', {
+        name: 'downEdge444',
+        namespace: 'filter',
+        globals: {
+            shape: { type: 'int', default: 0, uniform: 'sobelMetric' },
+            layout: { type: 'int', default: 0, uniform: 'layout' },
+            mix: { type: 'float', default: 0.5, uniform: 'mixAmt', min: 0, max: 1 },
+            gain: { type: 'float', default: 0.25, min: 0, max: 1 }
+        },
+        passes: [{
+            name: 'main',
+            program: 'main',
+            inputs: { inputTex: 'inputTex' },
+            uniforms: { shape: 'sobelMetric', layoutMode: 'layout', blendFactor: 'mix', gainAlias: 'gain' },
+            outputs: { fragColor: 'outputTex' }
+        }],
+        shaders: { main: { glsl: 'void main(){}' } }
+    })
+    try {
+        const compiled = compile('search synth, filter\nosc(10).upShape444(shape: 2, layoutMode: 9).downEdge444(shape: 0, layout: 3, mix: 0.9).write(o0)\nrender(o0)')
+        if (compiled.diagnostics.length !== 0) {
+            throw new Error(`Expected zero diagnostics, got ${JSON.stringify(compiled.diagnostics)}`)
+        }
+        const graph = expand(compiled)
+        if (graph.errors.length !== 0) {
+            throw new Error(`Expected zero expand errors, got ${JSON.stringify(graph.errors)}`)
+        }
+        const downPass = graph.passes.find(p => p.nodeId === 'node_2')
+        if (!downPass) throw new Error('Expected node_2 pass')
+        if (downPass.uniforms.shape !== 0) {
+            throw new Error(`Expected downEdge444 shape=0 (not upstream 2), got ${downPass.uniforms.shape}`)
+        }
+        if (downPass.uniforms.layoutMode !== 3) {
+            throw new Error(`Expected downEdge444 layoutMode=3 (not upstream 9), got ${downPass.uniforms.layoutMode}`)
+        }
+        if (downPass.uniforms.blendFactor !== 0.9) {
+            throw new Error(`Expected downEdge444 blendFactor=0.9 (not default 0.5), got ${downPass.uniforms.blendFactor}`)
+        }
+        if (downPass.uniforms.gainAlias !== 0.25) {
+            throw new Error(`Expected downEdge444 gainAlias=0.25 default, got ${downPass.uniforms.gainAlias}`)
+        }
+        if (downPass.uniformSpecs?.blendFactor?.type !== 'float' ||
+            downPass.uniformSpecs.blendFactor.min !== 0 ||
+            downPass.uniformSpecs.blendFactor.max !== 1) {
+            throw new Error(`Expected float uniformSpecs for aliased blendFactor, got ${JSON.stringify(downPass.uniformSpecs?.blendFactor)}`)
+        }
+        if (downPass.uniformSpecs?.shape?.type !== 'int') {
+            throw new Error(`Expected int uniformSpecs for aliased shape, got ${JSON.stringify(downPass.uniformSpecs?.shape)}`)
+        }
+        // Omitted downstream args must still take downEdge444's own defaults rather than upstream shape/layoutMode
+        const defaultGraph = expand(compile('search synth, filter\nosc(10).upShape444(shape: 2, layoutMode: 9).downEdge444().write(o0)\nrender(o0)'))
+        const defaultPass = defaultGraph.passes.find(p => p.nodeId === 'node_2')
+        if (!defaultPass || defaultPass.uniforms.shape !== 0 || defaultPass.uniforms.layoutMode !== 0 || defaultPass.uniforms.blendFactor !== 0.5) {
+            throw new Error(`Expected default downEdge444 uniforms {shape:0, layoutMode:0, blendFactor:0.5}, got ${JSON.stringify(defaultPass?.uniforms)}`)
+        }
+    } finally {
+        unregisterEffect('filter.upShape444')
+        unregisterEffect('filter.downEdge444')
+    }
+})

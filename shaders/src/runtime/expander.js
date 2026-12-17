@@ -1581,39 +1581,50 @@ export function expand(compilationResult, options = {}) {
                             pass.uniforms[uniformName] = globalRef
                             continue
                         }
-                        // globalRef is the name of the global parameter.
+                        let globalDef = ownProp(effectDef.globals, globalRef)
+                        if (!globalDef && effectDef.globals) {
+                            for (const def of Object.values(effectDef.globals)) {
+                                if (def && def.uniform === globalRef) {
+                                    globalDef = def
+                                    break
+                                }
+                            }
+                        }
+                        const resolvedUniformName = globalDef?.uniform || globalRef
+                        // globalRef is the name of the global parameter (or its uniform).
                         // Record a renamed mapping so runtime parameter
                         // updates reach this shader uniform too
                         // (runtime/uniform-aliases.js).
                         if (globalRef !== uniformName) {
                             if (!pass.uniformAliases) pass.uniformAliases = {}
                             pass.uniformAliases[uniformName] = globalRef
-                            // A renamed vec3 uniform keeps its parameter's
-                            // component ranges, so its bound components scale
-                            // as they do under the parameter's own name.
-                            const globalDef = ownProp(effectDef.globals, globalRef)
-                            const existingSpec = ownProp(pass.uniformSpecs, globalDef?.uniform || globalRef)
-                            if (existingSpec && (globalDef?.type === 'vec3' || (globalDef?.type === 'int' && !hasOwn(pass.uniformSpecs, uniformName)))) {
+                            // A renamed uniform keeps its parameter's declared
+                            // range so bound/automated values scale as they do
+                            // under the parameter's own name.
+                            const existingSpec = ownProp(pass.uniformSpecs, resolvedUniformName) ?? ownProp(pass.uniformSpecs, globalRef)
+                            if (existingSpec && (globalDef?.type === 'vec3' || ((globalDef?.type === 'int' || globalDef?.type === 'float') && !hasOwn(pass.uniformSpecs, uniformName)))) {
                                 pass.uniformSpecs[uniformName] = existingSpec
                             }
                         }
-                        // Look up the value from pipelineUniforms (includes defaults and DSL args)
-                        if (hasOwn(pipelineUniforms, uniformName) && pipelineUniforms[uniformName] !== undefined) {
-                            pass.uniforms[uniformName] = pipelineUniforms[uniformName]
+                        // Resolve from this pass's own uniform / globalRef before falling back
+                        // to global defaults so an unrelated upstream pipelineUniform with the
+                        // shader alias name cannot shadow this step's parameter value.
+                        if (hasOwn(pass.uniforms, resolvedUniformName) && pass.uniforms[resolvedUniformName] !== undefined) {
+                            pass.uniforms[uniformName] = pass.uniforms[resolvedUniformName]
+                        } else if (hasOwn(pass.uniforms, globalRef) && pass.uniforms[globalRef] !== undefined) {
+                            pass.uniforms[uniformName] = pass.uniforms[globalRef]
+                        } else if (hasOwn(pipelineUniforms, resolvedUniformName) && pipelineUniforms[resolvedUniformName] !== undefined) {
+                            pass.uniforms[uniformName] = pipelineUniforms[resolvedUniformName]
                         } else if (hasOwn(pipelineUniforms, globalRef) && pipelineUniforms[globalRef] !== undefined) {
                             // Value stored under param name (e.g. "mix") not shader var (e.g. "mixAmt")
                             pass.uniforms[uniformName] = pipelineUniforms[globalRef]
-                        } else if (hasOwn(effectDef.globals, globalRef)) {
-                            // Try looking up by the global param name and use its default
-                            const globalDef = effectDef.globals[globalRef]
-                            if (globalDef && globalDef.default !== undefined) {
-                                let val = globalDef.default
-                                if (globalDef.type === 'member' && typeof val === 'string') {
-                                    const resolved = resolveEnum(val)
-                                    if (resolved !== null) val = resolved
-                                }
-                                pass.uniforms[uniformName] = val
+                        } else if (globalDef && globalDef.default !== undefined) {
+                            let val = globalDef.default
+                            if (globalDef.type === 'member' && typeof val === 'string') {
+                                const resolved = resolveEnum(val)
+                                if (resolved !== null) val = resolved
                             }
+                            pass.uniforms[uniformName] = val
                         }
                     }
                 }
