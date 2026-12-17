@@ -199,6 +199,7 @@ void main() {
     int totalParticles = stateSize.x * stateSize.y;
     
     // Sample neighbors using spatial grid
+    int bucket = int(fract(time) * 7.0);
     for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
             ivec2 checkCell = myCell + ivec2(dx, dy);
@@ -210,7 +211,9 @@ void main() {
             
             // Sample particles from this cell
             for (int s = 0; s < 12; s++) {
-                uint sampleSeed = cellSeed * 31u + uint(s) + uint(fract(time) * 7.0);
+                // Keep the prefix fixed and rotate the remaining samples without duplicates.
+                int slot = s < 6 ? s : 6 + (s - 6 + bucket) % 7;
+                uint sampleSeed = cellSeed * 31u + uint(slot);
                 int sampleIdx = int(hash_uint(sampleSeed) % uint(totalParticles));
                 
                 int sx = sampleIdx % stateSize.x;

@@ -67,11 +67,24 @@ float hash(uint seed) {
     return float(hash_uint(seed)) / 4294967295.0;
 }
 
-// PCG-style random carried in the seed's integer bits. Each draw returns the
-// next state; the call sites store it back before the next draw.
+// Each draw starts from the binary32 bits of the previous unit sample.
+// Normalize the mantissa in integers, including the exact zero case.
+uint unitBits(uint bits) {
+    uint mantissa = bits & 0x007fffffu;
+    if (mantissa == 0u) {
+        return 0u;
+    }
+    uint exponent = 127u;
+    while (mantissa < 0x00800000u) {
+        mantissa <<= 1u;
+        exponent -= 1u;
+    }
+    return (exponent << 23u) | (mantissa & 0x007fffffu);
+}
+
 uint randBits(uint bits) {
-    bits = hash_uint(bits);
-    return hash_uint(bits + 1u);
+    uint inner = hash_uint(unitBits(bits));
+    return hash_uint(inner + 1u);
 }
 
 float toUnit(uint bits) {

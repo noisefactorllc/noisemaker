@@ -15,15 +15,44 @@ struct VertexOutput {
 @group(0) @binding(0) var gridTex: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> u: Uniforms;
 
-fn hash_uint(seed: u32) -> u32 {
-    var state = seed * 747796405u + 2891336453u;
-    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
+// Keep the legacy half-cell lattice in Q24. Split the scale product
+// before finding its rounding mask so large coordinates cannot wrap it.
+fn latticePhase(cell: u32) -> u32 {
+    let scale = 1729731u;
+    let raw = cell * scale;
+    var mask = (cell * (scale >> 6u) + ((cell * (scale & 63u)) >> 6u)) >> 18u;
+    mask |= mask >> 1u;
+    mask |= mask >> 2u;
+    mask |= mask >> 4u;
+    mask |= mask >> 8u;
+    // An odd half-cell product can be exactly halfway only at this spacing.
+    if (mask == 1u) {
+        mask = 3u;
+    }
+    let halfStep = (mask + 1u) >> 1u;
+    let rounded = (raw + halfStep) & ~mask;
+    return (rounded >> 1u) & 0x00ffffffu;
 }
 
-// The lattice key keeps the half-pixel sample center as its low bit.
-fn hash21(cell: vec2<u32>) -> f32 {
-    return f32(hash_uint((cell.x * 1597334677u) ^ (cell.y * 3812015801u))) / 4294967295.0;
+// Split each Q24 factor into high and low limbs. Carry the discarded
+// fractions before rounding and retain the low word of the product.
+fn mulQ24(a: u32, b: u32) -> u32 {
+    let ah = a >> 12u;
+    let al = a & 4095u;
+    let bh = b >> 12u;
+    let bl = b & 4095u;
+    let ab = ah * bl;
+    let ba = bh * al;
+    let carry = ((ab & 4095u) + (ba & 4095u) + ((al * bl) >> 12u) + 2048u) >> 12u;
+    return ah * bh + (ab >> 12u) + (ba >> 12u) + carry;
+}
+
+fn hash21(cell: vec2<u32>) -> u32 {
+    let x = latticePhase(cell.x);
+    let y = latticePhase(cell.y);
+    let bias = 525462400u;
+    let mixTerm = 2u * mulQ24(x, x + bias) + mulQ24(y, y + bias);
+    return mulQ24(2u * mixTerm + x + y, mixTerm + x) & 0x00ffffffu;
 }
 
 @fragment
@@ -51,7 +80,7 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     energy = min(energy, 3.0);
     
     // Seed initial structure - always try, but only where grid is empty
-    let rng = hash21(vec2<u32>(in.position.xy * 2.0));
+    let rng = f32(hash21(vec2<u32>(in.position.xy * 2.0))) / 16777216.0;
     
     // Radial falloff from center - larger area for seeding
     let radial = smoothstep(0.25, 0.0, length(uv - 0.5));

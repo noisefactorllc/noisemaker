@@ -183,6 +183,7 @@ void main() {
     int totalBoids = stateSize.x * stateSize.y;
     
     // Sample neighbors - iterate through nearby agents
+    uint bucket = uint(fract(time) * 10.0);
     for (int dy = -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
             ivec2 checkCell = myCell + ivec2(dx, dy);
@@ -196,7 +197,7 @@ void main() {
             uint cellSeed = uint(checkCell.y * GRID_SIZE + checkCell.x);
             
             for (int s = 0; s < 8; s++) {  // 8 samples per cell
-                uint sampleSeed = cellSeed * 31u + uint(s) + uint(fract(time) * 10.0);
+                uint sampleSeed = cellSeed * 31u + ((uint(s) + bucket) % 10u);
                 int sampleIdx = int(hash_uint(sampleSeed) % uint(totalBoids));
                 
                 int sx = sampleIdx % stateSize.x;
@@ -285,8 +286,10 @@ void main() {
     // Noise/turbulence
     if (noiseWeight > 0.0) {
         float noiseScale = 0.01;
-        float nx = noise2D(pos * noiseScale + fract(time) * 0.5);
-        float ny = noise2D(pos * noiseScale + vec2(100.0, 100.0) + fract(time) * 0.5);
+        float angle = fract(time) * 6.28318530718;
+        vec2 offset = vec2(cos(angle) - 1.0, sin(angle)) * 0.5;
+        float nx = noise2D(pos * noiseScale + offset);
+        float ny = noise2D(pos * noiseScale + vec2(100.0, 100.0) + offset);
         vec2 noiseForce = vec2(nx, ny) * maxForce * noiseWeight;
         steer += noiseForce;
     }

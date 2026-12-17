@@ -64,10 +64,23 @@ fn hash(seed: u32) -> f32 {
     return f32(hash_uint(seed)) / 4294967295.0;
 }
 
-// PCG-style random carried in the seed's integer bits. Each draw returns the
-// next state; the call sites store it back before the next draw.
+// Each draw starts from the binary32 bits of the previous unit sample.
+// Normalize the mantissa in integers, including the exact zero case.
+fn unitBits(bits: u32) -> u32 {
+    var mantissa = bits & 0x007fffffu;
+    if (mantissa == 0u) {
+        return 0u;
+    }
+    var exponent = 127u;
+    while (mantissa < 0x00800000u) {
+        mantissa <<= 1u;
+        exponent -= 1u;
+    }
+    return (exponent << 23u) | (mantissa & 0x007fffffu);
+}
+
 fn randBits(bits: u32) -> u32 {
-    let inner = hash_uint(bits);
+    let inner = hash_uint(unitBits(bits));
     return hash_uint(inner + 1u);
 }
 

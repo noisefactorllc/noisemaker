@@ -178,6 +178,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let totalBoids = i32(stateSize.x * stateSize.y);
     
     // Sample neighbors
+    let bucket = u32(fract(u.time) * 10.0);
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
             var checkCell = myCell + vec2i(dx, dy);
@@ -191,7 +192,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
             let cellSeed = u32(checkCell.y * GRID_SIZE + checkCell.x);
             
             for (var s = 0; s < 8; s++) {
-                let sampleSeed = cellSeed * 31u + u32(s) + u32(fract(u.time) * 10.0);
+                let sampleSeed = cellSeed * 31u + ((u32(s) + bucket) % 10u);
                 let sampleIdx = i32(hash_uint(sampleSeed) % u32(totalBoids));
                 
                 let sx = sampleIdx % i32(stateSize.x);
@@ -283,8 +284,10 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     // Noise/turbulence
     if (u.noiseWeight > 0.0) {
         let noiseScale = 0.01;
-        let nx = noise2D(pos * noiseScale + fract(u.time) * 0.5);
-        let ny = noise2D(pos * noiseScale + vec2f(100.0, 100.0) + fract(u.time) * 0.5);
+        let angle = fract(u.time) * 6.28318530718;
+        let offset = vec2f(cos(angle) - 1.0, sin(angle)) * 0.5;
+        let nx = noise2D(pos * noiseScale + offset);
+        let ny = noise2D(pos * noiseScale + vec2f(100.0, 100.0) + offset);
         let noiseForce = vec2f(nx, ny) * u.maxForce * u.noiseWeight;
         steer += noiseForce;
     }

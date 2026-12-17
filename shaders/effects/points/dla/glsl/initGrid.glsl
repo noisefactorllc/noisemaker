@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+precision highp int;
 
 // DLA - Initialize and decay anchor grid
 
@@ -12,15 +13,44 @@ uniform bool resetState;
 
 out vec4 fragColor;
 
-uint hash_uint(uint seed) {
-    uint state = seed * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
+// Keep the legacy half-cell lattice in Q24. Split the scale product
+// before finding its rounding mask so large coordinates cannot wrap it.
+uint latticePhase(uint cell) {
+    uint scale = 1729731u;
+    uint raw = cell * scale;
+    uint mask = (cell * (scale >> 6u) + ((cell * (scale & 63u)) >> 6u)) >> 18u;
+    mask |= mask >> 1u;
+    mask |= mask >> 2u;
+    mask |= mask >> 4u;
+    mask |= mask >> 8u;
+    // An odd half-cell product can be exactly halfway only at this spacing.
+    if (mask == 1u) {
+        mask = 3u;
+    }
+    uint halfStep = (mask + 1u) >> 1u;
+    uint rounded = (raw + halfStep) & ~mask;
+    return (rounded >> 1u) & 0x00ffffffu;
 }
 
-// The lattice key keeps the half-pixel sample center as its low bit.
-float hash21(uvec2 cell) {
-    return float(hash_uint((cell.x * 1597334677u) ^ (cell.y * 3812015801u))) / 4294967295.0;
+// Split each Q24 factor into high and low limbs. Carry the discarded
+// fractions before rounding and retain the low word of the product.
+uint mulQ24(uint a, uint b) {
+    uint ah = a >> 12u;
+    uint al = a & 4095u;
+    uint bh = b >> 12u;
+    uint bl = b & 4095u;
+    uint ab = ah * bl;
+    uint ba = bh * al;
+    uint carry = ((ab & 4095u) + (ba & 4095u) + ((al * bl) >> 12u) + 2048u) >> 12u;
+    return ah * bh + (ab >> 12u) + (ba >> 12u) + carry;
+}
+
+uint hash21(uvec2 cell) {
+    uint x = latticePhase(cell.x);
+    uint y = latticePhase(cell.y);
+    uint bias = 525462400u;
+    uint mixTerm = 2u * mulQ24(x, x + bias) + mulQ24(y, y + bias);
+    return mulQ24(2u * mixTerm + x + y, mixTerm + x) & 0x00ffffffu;
 }
 
 void main() {
@@ -47,7 +77,7 @@ void main() {
     energy = min(energy, 3.0);
     
     // Seed initial structure - always try, but only where grid is empty
-    float rng = hash21(uvec2(gl_FragCoord.xy * 2.0));
+    float rng = float(hash21(uvec2(gl_FragCoord.xy * 2.0))) / 16777216.0;
     
     // Radial falloff from center - larger area for seeding
     float radial = smoothstep(0.25, 0.0, length(uv - 0.5));

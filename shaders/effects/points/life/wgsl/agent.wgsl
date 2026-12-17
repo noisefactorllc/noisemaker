@@ -193,6 +193,7 @@ fn main(@builtin(position) position: vec4f) -> Outputs {
     let totalParticles = stateSize.x * stateSize.y;
     
     // Sample neighbors using spatial grid
+    let bucket = i32(fract(u.time) * 7.0);
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
             var checkCell = myCell + vec2i(dx, dy);
@@ -204,7 +205,9 @@ fn main(@builtin(position) position: vec4f) -> Outputs {
             
             // Sample particles from this cell
             for (var s = 0; s < 12; s++) {
-                let sampleSeed = cellSeed * 31u + u32(s) + u32(fract(u.time) * 7.0);
+                // Keep the prefix fixed and rotate the remaining samples without duplicates.
+                let slot = select(6 + (s - 6 + bucket) % 7, s, s < 6);
+                let sampleSeed = cellSeed * 31u + u32(slot);
                 let sampleIdx = i32(hash_uint(sampleSeed) % u32(totalParticles));
                 
                 let sx = sampleIdx % stateSize.x;
