@@ -606,6 +606,16 @@ function isWebGPUBackend(backend) {
  * into a registered backend 2D texture with zero filtering, clamping, or Y-flip.
  */
 export async function writeRawRgbaTexture(backend, textureId, data) {
+    const tex = validateRgbaUpload(backend, textureId, data)
+    const webgpu = isWebGPUBackend(backend)
+    if (webgpu && backend._pendingFrameWork?.size > 0 && typeof backend.waitForPendingFrameWork === 'function') {
+        await backend.waitForPendingFrameWork()
+    }
+    uploadRawRgbaTexture(backend, textureId, tex, data)
+    if (webgpu) await backend.queue.onSubmittedWorkDone()
+}
+
+function validateRgbaUpload(backend, textureId, data) {
     const tex = backend?.textures?.get?.(textureId)
     if (!tex) {
         throw new Error(`writeRawRgbaTexture: texture "${textureId}" not found`)
@@ -620,7 +630,12 @@ export async function writeRawRgbaTexture(backend, textureId, data) {
     } else if (!(data instanceof Uint8Array) || data.length !== expectedLength) {
         throw new TypeError(`writeRawRgbaTexture("${textureId}") expects Uint8Array(${expectedLength})`)
     }
+    return tex
+}
 
+function uploadRawRgbaTexture(backend, textureId, tex, data) {
+    const { width, height } = tex
+    const format = normalizeRgbaTextureFormat(tex.format || tex.gpuFormat)
     if (isWebGL2Backend(backend)) {
         const gl = backend.gl
         const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D)
@@ -654,9 +669,6 @@ export async function writeRawRgbaTexture(backend, textureId, data) {
     }
 
     if (isWebGPUBackend(backend)) {
-        if (backend._pendingFrameWork?.size > 0 && typeof backend.waitForPendingFrameWork === 'function') {
-            await backend.waitForPendingFrameWork()
-        }
         const bpp = format === 'rgba32f' ? 16 : 4
         const srcRowBytes = width * bpp
         const alignedBytesPerRow = alignBytes(srcRowBytes, 256)
@@ -677,7 +689,6 @@ export async function writeRawRgbaTexture(backend, textureId, data) {
             { bytesPerRow: alignedBytesPerRow, rowsPerImage: height },
             { width, height, depthOrArrayLayers: 1 }
         )
-        await backend.queue.onSubmittedWorkDone()
         return
     }
 
@@ -1249,6 +1260,15 @@ function fillAllDefaults(buffer, slotCount, defaultValue) {
     return buffer
 }
 
+function initializeAttributeDefaults(backend, textureId, spec, storageSlots) {
+    if (spec.defaultValue.every(value => value === 0)) return
+    const data = fillAllDefaults(createZeroBuffer(spec.format, storageSlots), storageSlots, spec.defaultValue)
+    // No earlier frame can reference this new texture. Submit its data before
+    // the synchronous budget transaction publishes the handle to consumers.
+    const tex = validateRgbaUpload(backend, textureId, data)
+    uploadRawRgbaTexture(backend, textureId, tex, data)
+}
+
 function normalizeCustomAttributes(customAttributes, kind) {
     if (customAttributes === undefined || customAttributes === null) return []
     const entries = Array.isArray(customAttributes)
@@ -1491,6 +1511,7 @@ export class PointResource {
                             usage: ['render', 'sample', 'copySrc', 'copyDst'],
                         })
                         createdTexIds.push(item.texId)
+                        initializeAttributeDefaults(backend, item.texId, item.spec, storageSlots)
                     }
                 },
                 rollback: () => {
@@ -1635,6 +1656,7 @@ export class PointResource {
                             usage: ['render', 'sample', 'copySrc', 'copyDst'],
                         })
                         createdTexIds.push(item.texId)
+                        initializeAttributeDefaults(backend, item.texId, item.spec, storageSlots)
                     }
                 },
                 rollback: () => {
@@ -2723,6 +2745,7 @@ export class PointResource {
                                 usage: ['render', 'sample', 'copySrc', 'copyDst'],
                             })
                             createdIds.push(entry.texId)
+                            initializeAttributeDefaults(this._backend, entry.texId, entry.item, this._width * this._height)
                         }
                     },
                     rollback: () => {
@@ -3009,6 +3032,8 @@ export class PointResource {
                         created.push(item.texId)
                         if (item.spec.data) {
                             await writeRawRgbaTexture(this._backend, item.texId, item.spec.data)
+                        } else {
+                            initializeAttributeDefaults(this._backend, item.texId, item.spec, this._width * this._height)
                         }
                     }
                 },

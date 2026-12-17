@@ -442,6 +442,95 @@ function createAttachedEmitterDouble(backend, width, height, budget) {
     }
 }
 
+test('standalone Gaussian and custom defaults cover storage beyond capacity and survive partial writes', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const tag = [19, 0, 73, 255]
+    const points = PointResource.createStandalone({
+        backend, width: 3, height: 2, capacity: 4, kind: 'gaussians',
+        customAttributes: [{ name: 'tag', format: 'rgba8', defaultValue: tag }],
+    })
+    const scale = [1, 1, 1, 0]
+    const rotation = [0, 0, 0, 1]
+    for (const [name, value] of Object.entries({ scale, rotation, tag })) {
+        const { data } = await points.readAttribute(name)
+        assert.deepEqual(Array.from(data), Array(6).fill(value).flat(), name)
+    }
+    await points.writeSlots([{ slot: 0, xyz: [1, 0, 0, 1], custom: { tag: [1, 2, 3, 4] } }], { clearUnlisted: false })
+    const { slots } = await points.readSnapshot()
+    assert.deepEqual(slots[0].custom.tag, [1, 2, 3, 4])
+    assert.deepEqual(slots[3].custom.tag, tag)
+    assert.deepEqual(slots[3].scale, scale)
+    assert.deepEqual(slots[3].rotation, rotation)
+    points.dispose()
+})
+
+test('conversion gives live points Gaussian defaults and respects explicit attribute data', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const points = PointResource.createStandalone({ backend, width: 2, height: 1 })
+    await points.writeSlots([{ slot: 1, xyz: [2, 3, 4, 1] }])
+    await points.convertToGaussians()
+    const { slots } = await points.readSnapshot()
+    assert.equal(slots[1].alive, true)
+    assert.deepEqual(slots[1].scale, [1, 1, 1, 0])
+    assert.deepEqual(slots[1].rotation, [0, 0, 0, 1])
+    points.dispose()
+
+    const explicit = PointResource.createStandalone({ backend, width: 1, height: 1 })
+    const scaleData = new Float32Array([2, 3, 4, 0])
+    const rotationData = new Float32Array([0, 1, 0, 0])
+    const linearColorData = new Float32Array([0.25, 0.5, 0.75, 1])
+    await explicit.convertToGaussians({ scaleData, rotationData, linearColorData })
+    assert.deepEqual((await explicit.readAttribute('scale')).data, scaleData)
+    assert.deepEqual((await explicit.readAttribute('rotation')).data, rotationData)
+    assert.deepEqual((await explicit.readAttribute('linearColor')).data, linearColorData)
+    explicit.dispose()
+})
+
+test('attachment initializes owned defaults without writing to borrowed textures', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const pipeline = createAttachedEmitterDouble(backend, 2, 1)
+    const xyz = new Float32Array([1, 2, 3, 1, 0, 0, 0, 0])
+    await writeRawRgbaTexture(backend, 'global_xyz_node_1_read', xyz)
+    const value = [-1, 0, 0.5, 3]
+    const points = PointResource.attachToLegacyEmitter({
+        pipeline, customAttributes: [{ name: 'weight', format: 'rgba32f', defaultValue: value }],
+    })
+    assert.deepEqual((await points.readAttribute('xyz')).data, xyz)
+    assert.deepEqual((await points.readAttribute('weight')).data, new Float32Array([...value, ...value]))
+    points.dispose()
+})
+
+test('operator defaults are visible before execution and existing attributes keep their data', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const points = PointResource.createStandalone({ backend, width: 1, height: 2 })
+    const value = [0, 9, 127, 255]
+    const operator = {
+        name: 'label', topologyChange: 'none',
+        creates: [{ name: 'tag', format: 'rgba8', defaultValue: value }],
+    }
+    await points.applyOperator(operator, async resource => {
+        assert.deepEqual((await resource.readAttribute('tag')).data, new Uint8Array([...value, ...value]))
+    })
+    const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])
+    await writeRawRgbaTexture(backend, points.getAttributeTextureId('tag'), bytes)
+    await points.applyOperator(operator)
+    assert.deepEqual((await points.readAttribute('tag')).data, bytes)
+    points.dispose()
+})
+
+test('a synchronous default upload failure rolls back the texture and its budget reservation', () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const budget = new GpuMemoryBudget()
+    backend.queue.writeTexture = () => { throw new Error('upload failed') }
+    assert.throws(() => PointResource.createStandalone({
+        backend, budget, width: 2, height: 1, kind: 'gaussians',
+    }), /upload failed/)
+    assert.equal(backend.textures.size, 0)
+    assert.equal(backend.getMemoryStats().liveTotalBytes, 0)
+    assert.equal(budget.liveBytes, 0)
+    assert.equal(budget.liveCount, 0)
+})
+
 test('writeSlots preflights mixed explicit and automatic births in both orders and at MAX_POINT_BIRTH_ID without aliasing', async () => {
     const backend = createMemoryTrackedWebGpuDouble()
     const makeResource = (initialBirthId = 0) => PointResource.createStandalone({

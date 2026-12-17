@@ -1203,6 +1203,9 @@ test('mixed explicit/auto births, legacy sync survivor preservation on W=2 respa
                 ], { clearUnlisted: true })
                 const snapMixedA = await mixedA.readSnapshot()
                 const mixedANext = mixedA.idAllocator.nextBirthIdFor(7)
+                await mixedA.convertToGaussians()
+                const scale = await mixedA.readAttribute('scale')
+                const rotation = await mixedA.readAttribute('rotation')
                 mixedA.dispose()
 
                 const mixedB = PointResource.createStandalone({
@@ -1491,6 +1494,8 @@ test('mixed explicit/auto births, legacy sync survivor preservation on W=2 respa
 
                 return {
                     realizedBackend,
+                    scale: Array.from(scale.data),
+                    rotation: Array.from(rotation.data),
                     mixedA: {
                         activeCount: snapMixedA.header.activeCount,
                         byIdSize: snapMixedA.byIdentity.size,
@@ -1531,6 +1536,8 @@ test('mixed explicit/auto births, legacy sync survivor preservation on W=2 respa
             }, { dsl: EMIT_BILLBOARD_DSL })
 
             assert.equal(res.realizedBackend, backend)
+            assert.deepEqual(res.scale, [1, 1, 1, 0, 1, 1, 1, 0])
+            assert.deepEqual(res.rotation, [0, 0, 0, 1, 0, 0, 0, 1])
             assert.deepEqual(res.mixedA, { activeCount: 2, byIdSize: 2, slot0Birth: 0, slot1Birth: 1, nextBirth: 2 })
             assert.deepEqual(res.mixedB, { activeCount: 2, byIdSize: 2, slot0Birth: 1, slot1Birth: 0, nextBirth: 2 })
             assert.equal(res.mixedMax.maxOrder1Code, 'POINT_BIRTH_ID_EXHAUSTED')

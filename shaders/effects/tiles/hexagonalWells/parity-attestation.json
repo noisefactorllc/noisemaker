@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/hexagonalWells",
-  "sourceHash": "70786c809383233bcc4af99a4b67d14d66dd6f86e5acd38cc1640c7df7c2473b",
+  "sourceHash": "c3cc69f81f8b14f2a6bfa2fa90be42feed2fdf2cf0cea6206f5ca14c9ebb3d16",
   "caseHash": "6a80edaf4c26d1dfa1cea4f1de1cf18e2b9fbcf8d1124278839fcdc3d78ad30b",
   "resolution": [
     64,
