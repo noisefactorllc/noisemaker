@@ -7,8 +7,6 @@
 #version 300 es
 precision highp float;
 
-#include "shared/hash.glsl"
-
 
 uniform float time;
 uniform int seed;
@@ -27,8 +25,15 @@ out vec4 fragColor;
 
 // Integer-lattice random value in [0, 1), from the shared cell hash.
 // The cell coordinate and the seed are integers, so both backends agree bit for bit.
+uint cellHashU32(uint u) {
+    uint state = u * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
 float cellRandom(ivec3 cell) {
-    return nm_hash_to_unorm(nm_cell_hash3(cell, nm_seed_u32(seed)));
+    uint h = cellHashU32(uint(cell.x) ^ cellHashU32(uint(cell.y) ^ cellHashU32(uint(cell.z) ^ cellHashU32(uint(seed)))));
+    return float(h >> 8u) * (1.0 / 16777216.0);
 }
 
 // Helper to convert 3D voxel coords to 2D atlas texel coords

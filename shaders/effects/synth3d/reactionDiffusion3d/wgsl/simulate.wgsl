@@ -3,7 +3,6 @@
  * Implements Gray-Scott model in 3D with 6-neighbor Laplacian
  * Self-initializing: detects empty buffer and seeds on first frame
  */
-#include "shared/hash.wgsl"
 
 
 @group(0) @binding(0) var<uniform> volumeSize: i32;
@@ -22,8 +21,15 @@
 
 // Integer-lattice random value in [0, 1), from the shared cell hash.
 // The cell coordinate and the seed are integers, so both backends agree bit for bit.
+fn cellHashU32(u: u32) -> u32 {
+    let state = u * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
 fn cellRandom(cell: vec3<i32>) -> f32 {
-    return nm_hash_to_unorm(nm_cell_hash3(cell, nm_seed_u32(seed)));
+    let h = cellHashU32(bitcast<u32>(cell.x) ^ cellHashU32(bitcast<u32>(cell.y) ^ cellHashU32(bitcast<u32>(cell.z) ^ cellHashU32(bitcast<u32>(seed)))));
+    return f32(h >> 8u) * (1.0 / 16777216.0);
 }
 
 // Helper to convert 3D voxel coords to 2D atlas texel coords with wrapping
