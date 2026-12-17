@@ -6272,31 +6272,31 @@
     {
       "effectId": "points/buddhabrot",
       "change": "changed",
-      "commit": "10fa770b88f334f52ec54fc836ab7b746628d592",
+      "commit": "3b51b175f3864298066b7377422109b65ae598d6",
       "reason": "Expose emitter depth, preserve spatial motion across behaviors and keep orbit, aggregation and trail data local to their solvers."
     },
     {
       "effectId": "points/flock",
       "change": "changed",
-      "commit": "10fa770b88f334f52ec54fc836ab7b746628d592",
+      "commit": "3b51b175f3864298066b7377422109b65ae598d6",
       "reason": "Expose emitter depth, preserve spatial motion across behaviors and keep orbit, aggregation and trail data local to their solvers."
     },
     {
       "effectId": "points/physarum",
       "change": "changed",
-      "commit": "10fa770b88f334f52ec54fc836ab7b746628d592",
+      "commit": "3b51b175f3864298066b7377422109b65ae598d6",
       "reason": "Expose emitter depth, preserve spatial motion across behaviors and keep orbit, aggregation and trail data local to their solvers."
     },
     {
       "effectId": "render/pointsEmit",
       "change": "changed",
-      "commit": "10fa770b88f334f52ec54fc836ab7b746628d592",
+      "commit": "3b51b175f3864298066b7377422109b65ae598d6",
       "reason": "Expose emitter depth, preserve spatial motion across behaviors and keep orbit, aggregation and trail data local to their solvers."
     },
     {
       "effectId": "points/dla",
       "change": "changed",
-      "commit": "8c1e9aeca066f30d3c5ed8789a55b728300889f8",
+      "commit": "b0552525120066f380cf6e45ee8195ddfb8def85",
       "reason": "Simulate contact, growth and motion in complete iterations on planar and volumetric lattices."
     }
   ],
