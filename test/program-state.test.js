@@ -1426,6 +1426,55 @@ console.log('\nTesting ProgramState search directive preservation...')
     console.log('  ✓ ProgramState.fromDsl clears stale _skip on same-structure DSL reload (GAP-427)')
 }
 
+// Test: GAP-428 toDsl emits setValue and resetStep changes on parameters automated in the initial DSL
+withEffectsMap(new Map([
+    ['synth/noise', { func: 'noise', namespace: 'synth', globals: { scale: { type: 'float', default: 1, min: 0, max: 100 } } }],
+    ['filter/grade', { func: 'grade', namespace: 'filter', globals: { brightness: { type: 'float', default: 0, min: -1, max: 1 } } }]
+]), () => {
+    const autoDsl = 'search synth\nnoise(scale: osc(sine)).write(o0)\nrender(o0)'
+    const host = { currentDsl: autoDsl, enums: stdEnums, pipeline: null }
+    const ps = new ProgramState({ renderer: host })
+    ps.fromDsl(autoDsl)
+
+    // Untouched automated parameter still preserves original DSL automation syntax
+    assert.ok(ps.toDsl().includes('scale: osc('), `untouched automation must pass through:\n${ps.toDsl()}`)
+
+    // Replacing automated parameter with a static value via setValue must appear in toDsl()
+    ps.setValue('step_0', 'scale', 42)
+    assert.strictEqual(ps.getValue('step_0', 'scale'), 42)
+    const staticDsl = ps.toDsl()
+    assert.ok(staticDsl.includes('scale: 42'), `toDsl() must reflect static setValue on automated param:\n${staticDsl}`)
+    assert.ok(!staticDsl.includes('osc('), `toDsl() must not retain stale osc() after static setValue:\n${staticDsl}`)
+
+    // Editing automated parameter to a different oscillator config via setValue must appear in toDsl()
+    ps.setValue('step_0', 'scale', { type: 'Oscillator', oscType: 1, min: 0.2, max: 0.8, speed: 2, offset: 0, seed: 1 })
+    const editedAutoDsl = ps.toDsl()
+    assert.ok(editedAutoDsl.includes('osc(type: tri, min: 0.2, max: 0.8, speed: 2)'),
+        `toDsl() must reflect edited automation config:\n${editedAutoDsl}`)
+
+    // Resetting step via resetStep() must clear automation back to default (omitted in DSL)
+    ps.fromDsl(autoDsl)
+    ps.resetStep('step_0')
+    const resetDsl = ps.toDsl()
+    assert.ok(!resetDsl.includes('osc('), `toDsl() must clear osc() after resetStep:\n${resetDsl}`)
+    assert.ok(!resetDsl.includes('scale:'), `toDsl() must omit scale at default after resetStep:\n${resetDsl}`)
+
+    // Same for midi() and audio() bindings
+    const midiAudioDsl = 'search synth, filter\nnoise(scale: midi(channel: 1)).grade(brightness: audio(band: low)).write(o0)\nrender(o0)'
+    const host2 = { currentDsl: midiAudioDsl, enums: stdEnums, pipeline: null }
+    const ps2 = new ProgramState({ renderer: host2 })
+    ps2.fromDsl(midiAudioDsl)
+    assert.ok(ps2.toDsl().includes('midi(') && ps2.toDsl().includes('audio('))
+    ps2.setValue('step_0', 'scale', 30)
+    ps2.setValue('step_1', 'brightness', 0.5)
+    const replacedDsl = ps2.toDsl()
+    assert.ok(replacedDsl.includes('scale: 30') && replacedDsl.includes('brightness: 0.5'),
+        `toDsl() must reflect static edits on midi/audio params:\n${replacedDsl}`)
+    assert.ok(!replacedDsl.includes('midi(') && !replacedDsl.includes('audio('))
+
+    console.log('  ✓ ProgramState.toDsl emits setValue and resetStep changes on initially automated parameters (GAP-428)')
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

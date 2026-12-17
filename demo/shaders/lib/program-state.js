@@ -73,6 +73,34 @@ function restoreIndexMap(source) {
     return map
 }
 
+function valuesDeepEqual(a, b, seen = new WeakMap()) {
+    if (Object.is(a, b)) return true
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+    if (Array.isArray(a) !== Array.isArray(b)) return false
+    let pair = seen.get(a)
+    if (pair?.has(b)) return true
+    if (!pair) {
+        pair = new WeakSet()
+        seen.set(a, pair)
+    }
+    pair.add(b)
+    if (Array.isArray(a)) {
+        if (a.length !== b.length) return false
+        for (let i = 0; i < a.length; i++) {
+            if (!valuesDeepEqual(a[i], b[i], seen)) return false
+        }
+        return true
+    }
+    const keysA = Object.keys(a)
+    const keysB = Object.keys(b)
+    if (keysA.length !== keysB.length) return false
+    for (const key of keysA) {
+        if (!Object.hasOwn(b, key)) return false
+        if (!valuesDeepEqual(a[key], b[key], seen)) return false
+    }
+    return true
+}
+
 /**
  * @typedef {object} StepState
  * @property {string} effectKey - Effect identifier (e.g., "synth.noise")
@@ -1903,7 +1931,8 @@ export class ProgramState extends Emitter {
                 // Skip button params (actions like resetState, not persistent state)
                 if (spec?.ui?.control === 'button') continue
 
-                // Check if this param is automated in the original DSL
+                // Skip untouched automated parameters so original DSL syntax passes through,
+                // while still emitting static edits, modified automation, and resetStep() defaults.
                 const rawKwarg = effectInfo?.rawKwargs?.[paramName]
                 const isAutomatedInDsl = rawKwarg && typeof rawKwarg === 'object' && (
                     rawKwarg.type === 'Oscillator' ||
@@ -1911,8 +1940,7 @@ export class ProgramState extends Emitter {
                     rawKwarg.type === 'Audio'
                 )
 
-                // Skip automated parameters - let original DSL pass through
-                if (isAutomatedInDsl) {
+                if (isAutomatedInDsl && valuesDeepEqual(value, effectInfo?.args?.[paramName])) {
                     continue
                 }
 
