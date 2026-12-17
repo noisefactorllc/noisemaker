@@ -1317,6 +1317,14 @@ function formatSourceStatement(node, options = {}, indent = '') {
         }
         case 'VarAssign':
             return `${comments}${indent}let ${node.name} = ${expr(node.expr)}`
+        case 'Break':
+            return `${comments}${indent}break`
+        case 'Continue':
+            return `${comments}${indent}continue`
+        case 'Return':
+            return node.value !== undefined
+                ? `${comments}${indent}return ${expr(node.value)}`
+                : `${comments}${indent}return`
         case 'ChainTail':
             return `${comments}${tail(node.chain, indent)}`
         default:

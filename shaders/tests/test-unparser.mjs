@@ -1224,6 +1224,28 @@ test('unparse handles Symbol/null-prototype scene AST fields, null/NaN Color lit
     assertEqual(typeof nullProtoOpOut, 'string', 'null-prototype step.op must not crash ownProp');
 });
 
+test('unparse round-trips return, break, and continue inside maybe blocks, nested if blocks, and part bodies', () => {
+    const cases = [
+        ['maybe_return_1', 'search synth\nseed 1\nmaybe(1) { return }\nnoise().write(o0)\nrender(o0)', 'return'],
+        ['maybe_return_0', 'search synth\nseed 1\nmaybe(0) { return }\nnoise().write(o0)\nrender(o0)', 'return'],
+        ['maybe_return_val', 'search synth\nseed 1\nmaybe(1) { return 42 }\nnoise().write(o0)\nrender(o0)', 'return 42'],
+        ['maybe_break', 'search synth\nseed 1\nmaybe(1) { break }\nnoise().write(o0)\nrender(o0)', 'break'],
+        ['maybe_continue', 'search synth\nseed 1\nmaybe(1) { continue }\nnoise().write(o0)\nrender(o0)', 'continue'],
+        ['maybe_nested_if_return', 'search synth\nseed 1\nmaybe(1) { if (true) { return } else { continue } }\nnoise().write(o0)\nrender(o0)', 'return'],
+        ['part_return', 'search synth\npart p { return }\nnoise().write(o0)\nrender(o0)', 'return'],
+        ['part_break_continue', 'search synth\npart p {\n  if (true) { break } else { continue }\n}\nnoise().write(o0)\nrender(o0)', 'break']
+    ];
+    for (const [label, src, expectedStmt] of cases) {
+        const first = compile(src);
+        assert.deepEqual(first.diagnostics, [], `${label}: initial compile diagnostics`);
+        const emitted = unparse(first, {}, inlineOptions);
+        assertIncludes(emitted, expectedStmt, `${label}: emitted control-flow statement`);
+        const second = compile(emitted);
+        assert.deepEqual(second.diagnostics, [], `${label}: recompile diagnostics:\n${emitted}`);
+        assertEqual(unparse(second, {}, inlineOptions), emitted, `${label}: round-trip idempotence`);
+    }
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
