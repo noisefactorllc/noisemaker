@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/dendriteComb",
-  "sourceHash": "81a8bfcc2e5cc909a37ad3e3162495e96802d449b554a713cfc847812a9cb471",
+  "sourceHash": "44bc2aaab7071ca650511854851bf0218ab2ae9bf2bba21377308ff6190b6034",
   "caseHash": "29da0f2a746fa13d0021d9332a7f5f098487d79b4d50c15e33c11c96d9e08358",
   "resolution": [
     64,
