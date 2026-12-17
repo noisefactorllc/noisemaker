@@ -1508,6 +1508,9 @@ export class ProgramState extends Emitter {
             console.warn('[ProgramState] Unknown serialization version:', data.version)
         }
 
+        // Saved step values can override compile-time defines even without a DSL change.
+        const definesBefore = this._defineValues()
+
         // Restore overrides
         this._writeTargetOverrides = new Map(Object.entries(data.overrides?.writeTargets || {}))
         this._writeStepTargetOverrides = new Map(Object.entries(data.overrides?.writeStepTargets || {}))
@@ -1529,7 +1532,6 @@ export class ProgramState extends Emitter {
         // describe it, and ask the host to recompile once the state is
         // restored when its structure or a compile-time define differs.
         let programChanged = false
-        let definesBefore = null
         let recompileKeyBefore = null
         if (data.dsl) {
             if (this._renderer && this._renderer.currentDsl !== data.dsl) {
@@ -1546,7 +1548,6 @@ export class ProgramState extends Emitter {
                 programChanged = (currentCompiled?.shaders ?? null) !== nextShaders ||
                     !this._structuresMatch(compiled, nextEffects)
                 if (!programChanged) {
-                    definesBefore = this._defineValues()
                     recompileKeyBefore = this._recompileKeyOf(currentCompiled)
                 }
                 this._renderer.currentDsl = data.dsl
@@ -1562,7 +1563,7 @@ export class ProgramState extends Emitter {
             }
         }
 
-        if (definesBefore !== null && this._defineValues() !== definesBefore) programChanged = true
+        if (!programChanged && this._defineValues() !== definesBefore) programChanged = true
         if (recompileKeyBefore !== null) {
             const recompileKeyAfter = this._recompileKeyOf(this._compiled)
             if (recompileKeyAfter !== recompileKeyBefore) programChanged = true

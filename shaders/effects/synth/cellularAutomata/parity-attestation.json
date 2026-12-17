@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/cellularAutomata",
-  "sourceHash": "59b4e9f324d989ca5528e1904378507f2069586c686862a35bd82d8538d5adcb",
+  "sourceHash": "6271dc193114ab35c9c8b352a29690ffb18ad196207f870927bfdfd7adcfd41b",
   "caseHash": "65454de2a000db1192f214fad6f08a9c7d2c5930302b7dfdb250209c1f2b0db3",
   "resolution": [
     128,

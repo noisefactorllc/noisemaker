@@ -13,7 +13,8 @@ import { registerOp } from '../shaders/src/lang/ops.js'
 import { registerStarterOps } from '../shaders/src/lang/validator.js'
 import { stdEnums } from '../shaders/src/lang/std_enums.js'
 import { Effect } from '../shaders/src/runtime/effect.js'
-import { getEffect } from '../shaders/src/runtime/registry.js'
+import { getEffect, withEffectsMap } from '../shaders/src/runtime/registry.js'
+import noiseEffect from '../shaders/effects/synth/noise/definition.js'
 import {
     createLegacyEdition,
     registerLegacyEffectInEdition,
@@ -712,6 +713,34 @@ console.log('ProgramState tests passed!\n')
 registerOp('synth.noise', { name: 'noise', args: [{ name: 'scale', type: 'float', default: 1 }] })
 registerOp('filter.grade', { name: 'grade', args: [{ name: 'brightness', type: 'float', default: 0 }] })
 registerStarterOps(['synth.noise'])
+
+// A snapshot can change a compile-time define without changing the DSL.
+withEffectsMap(new Map([['synth/noise', noiseEffect]]), () => {
+    const dsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+    for (const scenario of ['same DSL', 'empty DSL', 'standalone']) {
+        const renderer = scenario === 'standalone' ? null : { currentDsl: dsl, enums: stdEnums }
+        const state = new ProgramState({ renderer })
+        state.fromDsl(dsl)
+        state.setValue('step_0', 'type', 2)
+        const snapshot = state.serialize()
+        if (scenario === 'empty DSL') snapshot.dsl = ''
+        state.setValue('step_0', 'type', 1)
+
+        const events = []
+        state.on('load', () => events.push('load'))
+        state.on('recompileNeeded', () => events.push(state.getValue('step_0', 'type')))
+        state.deserialize(snapshot)
+        assert.deepStrictEqual(events.slice(-2), ['load', 2], scenario)
+        assert.strictEqual(events.filter(event => event !== 'load').length, 1, scenario)
+
+        state.setValue('step_0', 'octaves', 5)
+        events.length = 0
+        state.deserialize(snapshot)
+        assert.strictEqual(state.getValue('step_0', 'octaves'), snapshot.stepStates.step_0.values.octaves)
+        assert.ok(events.includes('load') && events.every(event => event === 'load'), scenario)
+    }
+    console.log('  ✓ deserialize recompiles only for changed defines with unchanged or absent DSL')
+})
 
 console.log('Testing extractEffectsFromDsl...')
 
