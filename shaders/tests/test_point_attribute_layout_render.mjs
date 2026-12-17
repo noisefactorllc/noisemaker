@@ -551,14 +551,14 @@ test('refused layout-mismatch replacement, round-trip persistence, and bounded-m
                 // Dispose resource + renderer -> assert 0 surviving GPU handles and 0 live budget bytes.
                 points.dispose()
                 checkGlError('dispose-points')
-                budget.releaseOwner('pipeline')
-                await r.dispose()
-                checkGlError('dispose-renderer')
                 if (gpuBackend.device) {
                     await gpuBackend.queue.onSubmittedWorkDone()
                     const wgpuErr = await gpuBackend.device.popErrorScope()
                     if (wgpuErr) gpuValidationErrors.push(`replace-and-dispose: ${wgpuErr.message}`)
                 }
+                budget.releaseOwner('pipeline')
+                await r.dispose()
+                checkGlError('dispose-renderer')
 
                 return {
                     gpuValidationErrors,
