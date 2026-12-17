@@ -1503,3 +1503,12 @@ test('let rebinding and block/part shadowing read prior binding without false S0
     const mutualCycle = compile('search synth\nlet a = osc(type: sine, speed: b)\nlet b = osc(type: sine, speed: a)\nnoise(scale: b).write(o0)')
     assert.ok(mutualCycle.diagnostics.some(d => d.code === 'S001' && /cycle/i.test(d.message)), JSON.stringify(mutualCycle.diagnostics))
 })
+
+test('nested statement-parts compile without S005 while recursive statement-parts still fail with cycle diagnostic (GAP-446)', 'search synth', () => {
+    const nested = compile('search synth\npart inner {\n  noise().write(o0)\n}\npart outer {\n  use(inner)\n}\nuse(outer)')
+    assert.deepEqual(nested.diagnostics, [])
+    assert.equal(nested.plans.length, 1)
+
+    const recursive = compile('search synth\npart a {\n  use(b)\n}\npart b {\n  use(a)\n}\nuse(a)')
+    assert.ok(recursive.diagnostics.some(d => d.code === 'S012' && /circular/i.test(d.message)), JSON.stringify(recursive.diagnostics))
+})

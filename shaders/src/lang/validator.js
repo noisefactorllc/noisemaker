@@ -3688,7 +3688,8 @@ export function validate(ast, options = {}) {
             }
             return withSource({type: 'Branch', cond: evalCondition({type: 'Boolean', value: taken}), then: taken ? body : [], elif: [], else: []}, stmt)
         }
-        if (stmt.chain?.length === 1 && stmt.chain[0].type === 'Use' && !stmt.write && !stmt.write3d) {
+        const isStandaloneUseStmt = (node) => node?.chain?.length === 1 && node.chain[0].type === 'Use' && !node.write && !node.write3d
+        if (isStandaloneUseStmt(stmt)) {
             const use = stmt.chain[0]
             const useKey = `use@${useKeyName(use)}`
             const decl = resolvePartTarget(use, useKey)
@@ -3699,7 +3700,7 @@ export function validate(ast, options = {}) {
                     for (const item of decl.body) {
                         if (item.type === 'VarAssign') {
                             declare(item)
-                        } else if (item.type === 'MaybeStmt' || item.type === 'IfStmt' || item.write || item.write3d) {
+                        } else if (item.type === 'MaybeStmt' || item.type === 'IfStmt' || item.write || item.write3d || isStandaloneUseStmt(item)) {
                             const compiled = compileStmt(item)
                             if (compiled) body.push(compiled)
                         } else {
