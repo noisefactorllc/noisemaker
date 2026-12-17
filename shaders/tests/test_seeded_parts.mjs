@@ -304,3 +304,30 @@ test('replaceEffect updates a part declaration across single and multiple uses a
     assert.match(refused.error, /use\(p, a:/)
     assert.equal(unparse(incompatible), before)
 })
+
+test('nested maybe tails, comments before braces, and trailing comments in maybe tails parse and round-trip (GAP-429)', () => {
+    const dotlessNested = `${HEAD}noise()\n  maybe(0.5) {\n    maybe(0.5) {\n      .edge()\n    }\n  }\n  .write(o0)`
+    const compiledDotless = compile(dotlessNested)
+    assert.deepEqual(errors(compiledDotless), [])
+    const unparsedDotless = unparse(compiledDotless)
+    const recompiledDotless = compile(unparsedDotless)
+    assert.deepEqual(errors(recompiledDotless), [], unparsedDotless)
+    assert.equal(unparse(recompiledDotless), unparsedDotless)
+
+    const dottedNested = `${HEAD}noise().maybe(0.5) {\n  .maybe(0.5) {\n    .edge()\n  }\n}.write(o0)`
+    const compiledDotted = compile(dottedNested)
+    assert.deepEqual(errors(compiledDotted), [])
+    const unparsedDotted = unparse(compiledDotted)
+    const recompiledDotted = compile(unparsedDotted)
+    assert.deepEqual(errors(recompiledDotted), [], unparsedDotted)
+    assert.equal(unparse(recompiledDotted), unparsedDotted)
+
+    const commentBeforeBrace = `${HEAD}noise().maybe(0.5) /* half */ {\n  .edge()\n}.write(o0)`
+    assert.deepEqual(errors(compile(commentBeforeBrace)), [])
+
+    const dotlessCommentBeforeBrace = `${HEAD}noise()\n  maybe(0.5) /* half */ {\n    .edge()\n  }\n  .write(o0)`
+    assert.deepEqual(errors(compile(dotlessCommentBeforeBrace)), [])
+
+    const trailingComment = `${HEAD}noise().maybe(0.5) {\n  .edge()\n  // trailing comment\n}.write(o0)`
+    assert.deepEqual(errors(compile(trailingComment)), [])
+})

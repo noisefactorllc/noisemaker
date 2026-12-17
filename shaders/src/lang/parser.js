@@ -1084,6 +1084,7 @@ export function parse(tokens, options = {}) {
             expect('LPAREN', "Expect '('")
             const probability = parseAdditive()
             expect('RPAREN', "Expect ')'")
+            collectComments()
             const body = parseBlock()
             return {type: 'MaybeStmt', probability, body, loc: locOf(t)}
         }
@@ -1155,7 +1156,7 @@ export function parse(tokens, options = {}) {
     }
 
     // Whether the block after `maybe(...)` at `index` is a chain tail, that
-    // is, whether its first token after comments is '.'.
+    // is, whether its first token after comments is '.' or a nested maybe tail.
     function maybeBodyIsTail(index) {
         let i = index + 1
         let depth = 0
@@ -1165,10 +1166,11 @@ export function parse(tokens, options = {}) {
             else if (type === 'RPAREN' && --depth === 0) break
         }
         i++
+        while (tokens[i] && tokens[i].type === 'COMMENT') i++
         if (tokens[i]?.type !== 'LBRACE') return false
         i++
         while (tokens[i] && tokens[i].type === 'COMMENT') i++
-        return tokens[i]?.type === 'DOT'
+        return tokens[i]?.type === 'DOT' || (isMaybeStart(i) && maybeBodyIsTail(i))
     }
 
     function toUse(call) {
@@ -1185,8 +1187,13 @@ export function parse(tokens, options = {}) {
         expect('LPAREN', "Expect '('")
         const probability = parseAdditive()
         expect('RPAREN', "Expect ')'")
+        collectComments()
         expect('LBRACE', "Expect '{'")
         const body = parseChainTail()
+        const trailingComments = collectComments()
+        if (trailingComments.length > 0) {
+            Object.defineProperty(body, 'trailingComments', { value: trailingComments, enumerable: false })
+        }
         expect('RBRACE', "Expect '}'")
         return {type: 'MaybeTail', probability, body, loc: locOf(t)}
     }
