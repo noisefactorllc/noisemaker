@@ -350,3 +350,20 @@ test('write and write3d inside maybe tails are rejected with P005 in expression 
     const okStmt = `${HEAD}noise().maybe(0.5) { .write(o0) }.write(o1)`
     assert.deepEqual(errors(compile(okStmt)), [])
 })
+
+test('use() inside a subchain block parses as a Use node, compiles cleanly, and round-trips (GAP-434)', () => {
+    const src = `${HEAD}part p {\n  .edge()\n}\nnoise().subchain(name: "s") {\n  .use(p)\n}.write(o0)`
+    const ast = parse(lex(src))
+    const subchainNode = ast.plans[0].chain[1]
+    assert.equal(subchainNode.type, 'Subchain')
+    assert.equal(subchainNode.body[0].type, 'Use')
+    assert.equal(subchainNode.body[0].target?.name, 'p')
+
+    const compiled = compile(src)
+    assert.deepEqual(errors(compiled), [])
+    const saved = unparse(compiled)
+    assert.ok(saved.includes('.use(p)'), saved)
+    const recompiled = compile(saved)
+    assert.deepEqual(errors(recompiled), [], saved)
+    assert.equal(unparse(recompiled), saved)
+})

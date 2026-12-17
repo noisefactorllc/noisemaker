@@ -1349,8 +1349,12 @@ function formatSourceStatement(node, options = {}, indent = '') {
     }
 }
 
-const hasStructure = node => node?.type === 'MaybeStmt' ||
-    (node?.chain || []).some(el => el && (el.type === 'Use' || el.type === 'MaybeTail'))
+const hasStructureCalls = calls => (calls || []).some(el => el && (
+    el.type === 'Use' ||
+    el.type === 'MaybeTail' ||
+    (el.type === 'Subchain' && hasStructureCalls(el.body))
+))
+const hasStructure = node => node?.type === 'MaybeStmt' || hasStructureCalls(node?.chain)
 
 /**
  * Collect per-Call edits for steps serialized via `formatSourceStatement`

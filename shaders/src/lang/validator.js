@@ -860,7 +860,11 @@ export function validate(ast, options = {}) {
     }
 
     function hasStructure(calls) {
-        return (calls || []).some(c => c && (c.type === 'Use' || c.type === 'MaybeTail'))
+        return (calls || []).some(c => c && (
+            c.type === 'Use' ||
+            c.type === 'MaybeTail' ||
+            (c.type === 'Subchain' && hasStructure(c.body))
+        ))
     }
 
     // Whether an effect call, or a chain of them, has a random call among

@@ -1535,7 +1535,8 @@ export function parse(tokens, options = {}) {
             const allComments = [...leadingComments, ...postDotComments]
 
             // Parse the call
-            const call = parseCall()
+            const parsed = parseCall()
+            const call = parsed.type === 'Call' && parsed.name === 'use' ? toUse(parsed) : parsed
             if (allComments.length > 0) {
                 call.leadingComments = allComments
             }
