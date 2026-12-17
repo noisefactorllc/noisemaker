@@ -30,9 +30,10 @@ const PROJECT_ROOT = resolve(SCRIPT_DIR, '..', '..')
 const EFFECTS_ROOT = join(PROJECT_ROOT, 'shaders', 'effects')
 const OUTPUT_FILE = join(EFFECTS_ROOT, 'strings.en.json')
 
+const COLLECTION_LABELS = { nano: 'Nano', tiles: 'Tiles', vj: 'VJ' }
 const NAMESPACES = [
     'classicNoisedeck', 'filter', 'filter3d',
-    'mixer', 'points', 'render', 'synth', 'synth3d', 'tiles', 'vj',
+    'mixer', 'nano', 'points', 'render', 'synth', 'synth3d', 'tiles', 'vj',
 ]
 
 // Derive a readable English default from an identifier when an effect provides
@@ -86,7 +87,7 @@ export async function buildCatalog() {
     for (const namespace of NAMESPACES) {
         const nsDir = join(EFFECTS_ROOT, namespace)
         if (!existsSync(nsDir)) continue
-        catalog[`@ns/${namespace}`] = namespace === 'vj' ? 'VJ' : namespace === 'tiles' ? 'Tiles' : camelToSpaceCase(namespace)
+        catalog[`@ns/${namespace}`] = COLLECTION_LABELS[namespace] ?? camelToSpaceCase(namespace)
 
         for (const entry of readdirSync(nsDir).sort()) {
             const effectDir = join(nsDir, entry)

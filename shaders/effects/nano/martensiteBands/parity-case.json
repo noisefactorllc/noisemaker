@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "surface": "o0",
+  "resolution": [
+    64,
+    64
+  ],
+  "epsilon": 0,
+  "requireColorVariation": true,
+  "effects": [
+    "nano/martensiteBands"
+  ],
+  "dsl": "search nano\n\nmartensiteBands().write(o0)\nrender(o0)"
+}

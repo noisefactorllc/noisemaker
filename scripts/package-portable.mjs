@@ -41,6 +41,12 @@ function crc32(bytes) {
     return (c ^ 0xffffffff) >>> 0
 }
 
+const collections = new Map([
+    ['nano', { prefix: 'nano', pass: 'specimen' }],
+    ['tiles', { prefix: 'tile', pass: 'render' }],
+    ['vj', { prefix: 'vj', pass: 'render' }],
+])
+
 /**
  * Export a collection member with its original user identity. Keep the
  * catalog as the sole source of its controls, program and shader passes.
@@ -48,10 +54,12 @@ function crc32(bytes) {
 export function collectionPackage(dir, output) {
     const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
     const { namespace, func } = def
-    const prefix = namespace === 'vj' ? 'vj' : 'tile'
+    const collection = collections.get(namespace)
+    if (!collection) throw new Error('Expected a Nano, VJ or Tiles catalog definition')
+    const { prefix, pass } = collection
     const portableFunc = prefix + func[0].toUpperCase() + func.slice(1)
-    if (!['tiles', 'vj'].includes(namespace) || def.passes.render?.program !== portableFunc) {
-        throw new Error('Expected a VJ or Tiles catalog definition')
+    if (def.passes[pass]?.program !== portableFunc) {
+        throw new Error('Unexpected ' + pass + ' program for ' + namespace + '/' + func)
     }
     const slug = func.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
     const folder = path.join(output, slug)
@@ -219,7 +227,7 @@ export function packagePortable(effectDir, outputPath) {
     let archive
     const dir = fs.realpathSync(effectDir)
     const parent = path.dirname(dir)
-    if (['tiles', 'vj'].some(ns => parent === path.join(REPO_ROOT, 'shaders/effects', ns))) {
+    if (path.dirname(parent) === path.join(REPO_ROOT, 'shaders/effects') && collections.has(path.basename(parent))) {
         const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-collection-'))
         try {
             archive = zipEntries(packageEntries(collectionPackage(dir, temp)))

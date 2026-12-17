@@ -8414,6 +8414,2606 @@
         }
       }
     },
+    "nano/abaloneFault": {
+      "source": "parity-case",
+      "effects": [
+        "nano/abaloneFault"
+      ],
+      "dsl": "search nano\n\nabaloneFault().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/aerogelCaverns": {
+      "source": "parity-case",
+      "effects": [
+        "nano/aerogelCaverns"
+      ],
+      "dsl": "search nano\n\naerogelCaverns().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/aerogelVeins": {
+      "source": "parity-case",
+      "effects": [
+        "nano/aerogelVeins"
+      ],
+      "dsl": "search nano\n\naerogelVeins().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/alloyEutectic": {
+      "source": "parity-case",
+      "effects": [
+        "nano/alloyEutectic"
+      ],
+      "dsl": "search nano\n\nalloyEutectic().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/amberGlands": {
+      "source": "parity-case",
+      "effects": [
+        "nano/amberGlands"
+      ],
+      "dsl": "search nano\n\namberGlands().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/antimonyTwins": {
+      "source": "parity-case",
+      "effects": [
+        "nano/antimonyTwins"
+      ],
+      "dsl": "search nano\n\nantimonyTwins().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/aragoniteSuns": {
+      "source": "parity-case",
+      "effects": [
+        "nano/aragoniteSuns"
+      ],
+      "dsl": "search nano\n\naragoniteSuns().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/basaltBreath": {
+      "source": "parity-case",
+      "effects": [
+        "nano/basaltBreath"
+      ],
+      "dsl": "search nano\n\nbasaltBreath().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/bismuthHopper": {
+      "source": "parity-case",
+      "effects": [
+        "nano/bismuthHopper"
+      ],
+      "dsl": "search nano\n\nbismuthHopper().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/bismutiteRosettes": {
+      "source": "parity-case",
+      "effects": [
+        "nano/bismutiteRosettes"
+      ],
+      "dsl": "search nano\n\nbismutiteRosettes().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/calciteTwins": {
+      "source": "parity-case",
+      "effects": [
+        "nano/calciteTwins"
+      ],
+      "dsl": "search nano\n\ncalciteTwins().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/capillaryBreach": {
+      "source": "parity-case",
+      "effects": [
+        "nano/capillaryBreach"
+      ],
+      "dsl": "search nano\n\ncapillaryBreach().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/carbonCleavage": {
+      "source": "parity-case",
+      "effects": [
+        "nano/carbonCleavage"
+      ],
+      "dsl": "search nano\n\ncarbonCleavage().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/carbonSoot": {
+      "source": "parity-case",
+      "effects": [
+        "nano/carbonSoot"
+      ],
+      "dsl": "search nano\n\ncarbonSoot().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/carbonUnderstory": {
+      "source": "parity-case",
+      "effects": [
+        "nano/carbonUnderstory"
+      ],
+      "dsl": "search nano\n\ncarbonUnderstory().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/ceramicThroats": {
+      "source": "parity-case",
+      "effects": [
+        "nano/ceramicThroats"
+      ],
+      "dsl": "search nano\n\nceramicThroats().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/cholestericFold": {
+      "source": "parity-case",
+      "effects": [
+        "nano/cholestericFold"
+      ],
+      "dsl": "search nano\n\ncholestericFold().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/cobaltScales": {
+      "source": "parity-case",
+      "effects": [
+        "nano/cobaltScales"
+      ],
+      "dsl": "search nano\n\ncobaltScales().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/coccolithDrift": {
+      "source": "parity-case",
+      "effects": [
+        "nano/coccolithDrift"
+      ],
+      "dsl": "search nano\n\ncoccolithDrift().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/conchLamellae": {
+      "source": "parity-case",
+      "effects": [
+        "nano/conchLamellae"
+      ],
+      "dsl": "search nano\n\nconchLamellae().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/copperFronds": {
+      "source": "parity-case",
+      "effects": [
+        "nano/copperFronds"
+      ],
+      "dsl": "search nano\n\ncopperFronds().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/cottonConvolution": {
+      "source": "parity-case",
+      "effects": [
+        "nano/cottonConvolution"
+      ],
+      "dsl": "search nano\n\ncottonConvolution().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/crazeFront": {
+      "source": "parity-case",
+      "effects": [
+        "nano/crazeFront"
+      ],
+      "dsl": "search nano\n\ncrazeFront().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/crazedEnamel": {
+      "source": "parity-case",
+      "effects": [
+        "nano/crazedEnamel"
+      ],
+      "dsl": "search nano\n\ncrazedEnamel().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/crocusFurrows": {
+      "source": "parity-case",
+      "effects": [
+        "nano/crocusFurrows"
+      ],
+      "dsl": "search nano\n\ncrocusFurrows().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/ctenoidFringe": {
+      "source": "parity-case",
+      "effects": [
+        "nano/ctenoidFringe"
+      ],
+      "dsl": "search nano\n\nctenoidFringe().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/dendriteComb": {
+      "source": "parity-case",
+      "effects": [
+        "nano/dendriteComb"
+      ],
+      "dsl": "search nano\n\ndendriteComb().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/dewlineJunction": {
+      "source": "parity-case",
+      "effects": [
+        "nano/dewlineJunction"
+      ],
+      "dsl": "search nano\n\ndewlineJunction().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/dislocationFront": {
+      "source": "parity-case",
+      "effects": [
+        "nano/dislocationFront"
+      ],
+      "dsl": "search nano\n\ndislocationFront().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/elasticRift": {
+      "source": "parity-case",
+      "effects": [
+        "nano/elasticRift"
+      ],
+      "dsl": "search nano\n\nelasticRift().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/electretCoils": {
+      "source": "parity-case",
+      "effects": [
+        "nano/electretCoils"
+      ],
+      "dsl": "search nano\n\nelectretCoils().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/etchedVias": {
+      "source": "parity-case",
+      "effects": [
+        "nano/etchedVias"
+      ],
+      "dsl": "search nano\n\netchedVias().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/ferrofluidSpires": {
+      "source": "parity-case",
+      "effects": [
+        "nano/ferrofluidSpires"
+      ],
+      "dsl": "search nano\n\nferrofluidSpires().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/fluoriteWindows": {
+      "source": "parity-case",
+      "effects": [
+        "nano/fluoriteWindows"
+      ],
+      "dsl": "search nano\n\nfluoriteWindows().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/foamedSheath": {
+      "source": "parity-case",
+      "effects": [
+        "nano/foamedSheath"
+      ],
+      "dsl": "search nano\n\nfoamedSheath().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/frayedFrontier": {
+      "source": "parity-case",
+      "effects": [
+        "nano/frayedFrontier"
+      ],
+      "dsl": "search nano\n\nfrayedFrontier().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/furnaceWeave": {
+      "source": "parity-case",
+      "effects": [
+        "nano/furnaceWeave"
+      ],
+      "dsl": "search nano\n\nfurnaceWeave().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/galenaRift": {
+      "source": "parity-case",
+      "effects": [
+        "nano/galenaRift"
+      ],
+      "dsl": "search nano\n\ngalenaRift().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/girdleRings": {
+      "source": "parity-case",
+      "effects": [
+        "nano/girdleRings"
+      ],
+      "dsl": "search nano\n\ngirdleRings().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/glassKeel": {
+      "source": "parity-case",
+      "effects": [
+        "nano/glassKeel"
+      ],
+      "dsl": "search nano\n\nglassKeel().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/goldLigaments": {
+      "source": "parity-case",
+      "effects": [
+        "nano/goldLigaments"
+      ],
+      "dsl": "search nano\n\ngoldLigaments().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/grapheneFault": {
+      "source": "parity-case",
+      "effects": [
+        "nano/grapheneFault"
+      ],
+      "dsl": "search nano\n\ngrapheneFault().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/grapheneScroll": {
+      "source": "parity-case",
+      "effects": [
+        "nano/grapheneScroll"
+      ],
+      "dsl": "search nano\n\ngrapheneScroll().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/guardCells": {
+      "source": "parity-case",
+      "effects": [
+        "nano/guardCells"
+      ],
+      "dsl": "search nano\n\nguardCells().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/hoarFiligree": {
+      "source": "parity-case",
+      "effects": [
+        "nano/hoarFiligree"
+      ],
+      "dsl": "search nano\n\nhoarFiligree().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/hollowTow": {
+      "source": "parity-case",
+      "effects": [
+        "nano/hollowTow"
+      ],
+      "dsl": "search nano\n\nhollowTow().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/honeyExine": {
+      "source": "parity-case",
+      "effects": [
+        "nano/honeyExine"
+      ],
+      "dsl": "search nano\n\nhoneyExine().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/horsetailCoil": {
+      "source": "parity-case",
+      "effects": [
+        "nano/horsetailCoil"
+      ],
+      "dsl": "search nano\n\nhorsetailCoil().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/keratinShingle": {
+      "source": "parity-case",
+      "effects": [
+        "nano/keratinShingle"
+      ],
+      "dsl": "search nano\n\nkeratinShingle().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/lotusWax": {
+      "source": "parity-case",
+      "effects": [
+        "nano/lotusWax"
+      ],
+      "dsl": "search nano\n\nlotusWax().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/magneticDomains": {
+      "source": "parity-case",
+      "effects": [
+        "nano/magneticDomains"
+      ],
+      "dsl": "search nano\n\nmagneticDomains().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/malachiteBloom": {
+      "source": "parity-case",
+      "effects": [
+        "nano/malachiteBloom"
+      ],
+      "dsl": "search nano\n\nmalachiteBloom().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/martensiteBands": {
+      "source": "parity-case",
+      "effects": [
+        "nano/martensiteBands"
+      ],
+      "dsl": "search nano\n\nmartensiteBands().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/meltPool": {
+      "source": "parity-case",
+      "effects": [
+        "nano/meltPool"
+      ],
+      "dsl": "search nano\n\nmeltPool().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/mercuryNeck": {
+      "source": "parity-case",
+      "effects": [
+        "nano/mercuryNeck"
+      ],
+      "dsl": "search nano\n\nmercuryNeck().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/microtome": {
+      "source": "parity-case",
+      "effects": [
+        "nano/microtome"
+      ],
+      "dsl": "search nano\n\nmicrotome().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/monarchShingles": {
+      "source": "parity-case",
+      "effects": [
+        "nano/monarchShingles"
+      ],
+      "dsl": "search nano\n\nmonarchShingles().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/mulberryFelt": {
+      "source": "parity-case",
+      "effects": [
+        "nano/mulberryFelt"
+      ],
+      "dsl": "search nano\n\nmulberryFelt().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/myelinWhorl": {
+      "source": "parity-case",
+      "effects": [
+        "nano/myelinWhorl"
+      ],
+      "dsl": "search nano\n\nmyelinWhorl().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/ommatidium": {
+      "source": "parity-case",
+      "effects": [
+        "nano/ommatidium"
+      ],
+      "dsl": "search nano\n\nommatidium().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/opalineNecklace": {
+      "source": "parity-case",
+      "effects": [
+        "nano/opalineNecklace"
+      ],
+      "dsl": "search nano\n\nopalineNecklace().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/oxideColumns": {
+      "source": "parity-case",
+      "effects": [
+        "nano/oxideColumns"
+      ],
+      "dsl": "search nano\n\noxideColumns().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/oxideScroll": {
+      "source": "parity-case",
+      "effects": [
+        "nano/oxideScroll"
+      ],
+      "dsl": "search nano\n\noxideScroll().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/peacockBarbules": {
+      "source": "parity-case",
+      "effects": [
+        "nano/peacockBarbules"
+      ],
+      "dsl": "search nano\n\npeacockBarbules().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/pearlTerraces": {
+      "source": "parity-case",
+      "effects": [
+        "nano/pearlTerraces"
+      ],
+      "dsl": "search nano\n\npearlTerraces().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/petalVelvet": {
+      "source": "parity-case",
+      "effects": [
+        "nano/petalVelvet"
+      ],
+      "dsl": "search nano\n\npetalVelvet().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/platinumSteps": {
+      "source": "parity-case",
+      "effects": [
+        "nano/platinumSteps"
+      ],
+      "dsl": "search nano\n\nplatinumSteps().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/polymerGyroid": {
+      "source": "parity-case",
+      "effects": [
+        "nano/polymerGyroid"
+      ],
+      "dsl": "search nano\n\npolymerGyroid().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/pyriteFramboid": {
+      "source": "parity-case",
+      "effects": [
+        "nano/pyriteFramboid"
+      ],
+      "dsl": "search nano\n\npyriteFramboid().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/quartzDruse": {
+      "source": "parity-case",
+      "effects": [
+        "nano/quartzDruse"
+      ],
+      "dsl": "search nano\n\nquartzDruse().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/radiolarian": {
+      "source": "parity-case",
+      "effects": [
+        "nano/radiolarian"
+      ],
+      "dsl": "search nano\n\nradiolarian().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/ruptureBasin": {
+      "source": "parity-case",
+      "effects": [
+        "nano/ruptureBasin"
+      ],
+      "dsl": "search nano\n\nruptureBasin().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/rustLamellae": {
+      "source": "parity-case",
+      "effects": [
+        "nano/rustLamellae"
+      ],
+      "dsl": "search nano\n\nrustLamellae().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/saltBlister": {
+      "source": "parity-case",
+      "effects": [
+        "nano/saltBlister"
+      ],
+      "dsl": "search nano\n\nsaltBlister().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/satinGypsum": {
+      "source": "parity-case",
+      "effects": [
+        "nano/satinGypsum"
+      ],
+      "dsl": "search nano\n\nsatinGypsum().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/sharkDenticles": {
+      "source": "parity-case",
+      "effects": [
+        "nano/sharkDenticles"
+      ],
+      "dsl": "search nano\n\nsharkDenticles().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/silicaAperture": {
+      "source": "parity-case",
+      "effects": [
+        "nano/silicaAperture"
+      ],
+      "dsl": "search nano\n\nsilicaAperture().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/siliconPits": {
+      "source": "parity-case",
+      "effects": [
+        "nano/siliconPits"
+      ],
+      "dsl": "search nano\n\nsiliconPits().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/silkUndertow": {
+      "source": "parity-case",
+      "effects": [
+        "nano/silkUndertow"
+      ],
+      "dsl": "search nano\n\nsilkUndertow().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/silverDendrite": {
+      "source": "parity-case",
+      "effects": [
+        "nano/silverDendrite"
+      ],
+      "dsl": "search nano\n\nsilverDendrite().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/sinteredLace": {
+      "source": "parity-case",
+      "effects": [
+        "nano/sinteredLace"
+      ],
+      "dsl": "search nano\n\nsinteredLace().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/sinteredPearls": {
+      "source": "parity-case",
+      "effects": [
+        "nano/sinteredPearls"
+      ],
+      "dsl": "search nano\n\nsinteredPearls().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/solarValve": {
+      "source": "parity-case",
+      "effects": [
+        "nano/solarValve"
+      ],
+      "dsl": "search nano\n\nsolarValve().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/spindleRain": {
+      "source": "parity-case",
+      "effects": [
+        "nano/spindleRain"
+      ],
+      "dsl": "search nano\n\nspindleRain().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/spinodalCurrent": {
+      "source": "parity-case",
+      "effects": [
+        "nano/spinodalCurrent"
+      ],
+      "dsl": "search nano\n\nspinodalCurrent().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/splitBraid": {
+      "source": "parity-case",
+      "effects": [
+        "nano/splitBraid"
+      ],
+      "dsl": "search nano\n\nsplitBraid().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/sporeLabyrinth": {
+      "source": "parity-case",
+      "effects": [
+        "nano/sporeLabyrinth"
+      ],
+      "dsl": "search nano\n\nsporeLabyrinth().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/stellateHairs": {
+      "source": "parity-case",
+      "effects": [
+        "nano/stellateHairs"
+      ],
+      "dsl": "search nano\n\nstellateHairs().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/swallowtailGyroid": {
+      "source": "parity-case",
+      "effects": [
+        "nano/swallowtailGyroid"
+      ],
+      "dsl": "search nano\n\nswallowtailGyroid().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/telluriumHollows": {
+      "source": "parity-case",
+      "effects": [
+        "nano/telluriumHollows"
+      ],
+      "dsl": "search nano\n\ntelluriumHollows().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/tendonFugue": {
+      "source": "parity-case",
+      "effects": [
+        "nano/tendonFugue"
+      ],
+      "dsl": "search nano\n\ntendonFugue().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/thistleCrown": {
+      "source": "parity-case",
+      "effects": [
+        "nano/thistleCrown"
+      ],
+      "dsl": "search nano\n\nthistleCrown().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/tinWhiskers": {
+      "source": "parity-case",
+      "effects": [
+        "nano/tinWhiskers"
+      ],
+      "dsl": "search nano\n\ntinWhiskers().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/tungstenIslands": {
+      "source": "parity-case",
+      "effects": [
+        "nano/tungstenIslands"
+      ],
+      "dsl": "search nano\n\ntungstenIslands().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/urchinStereom": {
+      "source": "parity-case",
+      "effects": [
+        "nano/urchinStereom"
+      ],
+      "dsl": "search nano\n\nurchinStereom().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/vaporTowers": {
+      "source": "parity-case",
+      "effects": [
+        "nano/vaporTowers"
+      ],
+      "dsl": "search nano\n\nvaporTowers().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/wettingFront": {
+      "source": "parity-case",
+      "effects": [
+        "nano/wettingFront"
+      ],
+      "dsl": "search nano\n\nwettingFront().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/xylemVessel": {
+      "source": "parity-case",
+      "effects": [
+        "nano/xylemVessel"
+      ],
+      "dsl": "search nano\n\nxylemVessel().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/zeoliteSheaves": {
+      "source": "parity-case",
+      "effects": [
+        "nano/zeoliteSheaves"
+      ],
+      "dsl": "search nano\n\nzeoliteSheaves().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
+    "nano/zincCorona": {
+      "source": "parity-case",
+      "effects": [
+        "nano/zincCorona"
+      ],
+      "dsl": "search nano\n\nzincCorona().write(o0)\nrender(o0)",
+      "surface": "o0",
+      "resolution": [
+        64,
+        64
+      ],
+      "times": [
+        0
+      ],
+      "backends": [
+        "webgl2",
+        "webgpu"
+      ],
+      "comparison": "exact",
+      "warmup": {
+        "afterCompile": 1,
+        "beforeEachReading": 2
+      },
+      "orientation": "readback",
+      "withoutTarget": null
+    },
     "points/attractor": {
       "source": "authored",
       "effects": [

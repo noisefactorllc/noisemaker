@@ -152,6 +152,7 @@ const _builtinDescriptors = [
     { id: 'filter3d',         description: '3D volumetric processors' },
     { id: 'vj',               description: 'Audio-reactive generators and filters' },
     { id: 'tiles',            description: 'Tiling patterns and repeating forms' },
+    { id: 'nano',             description: 'Microscopic surfaces, structures and materials' },
     { id: 'user',             description: 'User-defined effects' }
 ]
 

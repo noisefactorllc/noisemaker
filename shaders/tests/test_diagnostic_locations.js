@@ -409,7 +409,7 @@ const searchFailures = [
     ['empty program', '', missingSearchMessage, 1, 1],
     ['missing directive after statements', 'let x = 1', missingSearchMessage, 1, 10],
     ['duplicate directive', 'search synth search filter', 'Only one search directive is allowed per program at line 1 col 14', 1, 14],
-    ['invalid namespace', 'search bogus', "Invalid namespace 'bogus' at line 1 col 8. Valid namespaces: io, classicNoisedeck, synth, mixer, filter, render, points, synth3d, filter3d, vj, tiles, user", 1, 8],
+    ['invalid namespace', 'search bogus', "Invalid namespace 'bogus' at line 1 col 8. Valid namespaces: io, classicNoisedeck, synth, mixer, filter, render, points, synth3d, filter3d, vj, tiles, nano, user", 1, 8],
     ['missing first namespace', 'search', 'Expected namespace identifier after search at line 1 col 7', 1, 7],
     ['missing additional namespace', 'search synth,', 'Expected namespace identifier after comma at line 1 col 14', 1, 14],
     ['misplaced directive', 'let x = 1; search synth', "'search' directive must appear before other statements at line 1 col 12", 1, 12],

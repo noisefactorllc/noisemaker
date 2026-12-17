@@ -1,18 +1,36 @@
-// Exercise the ZIP import and the program presented when each Nano effect opens.
+// Exercise each Nano starter through the catalog and its original user ZIP identity.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { withPageDeadline } from '../../scripts/lib/agreement-browser.mjs'
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
-import { packageEntries, zipEntries } from '../../scripts/package-portable.mjs'
+import { collectionPackage, packageEntries, zipEntries } from '../../scripts/package-portable.mjs'
 import { validatePortable } from '../../scripts/validate-portable.mjs'
 import { acquireServer, releaseServer } from '../../vendor/shade-mcp/harness/index.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const collection = path.join(root, 'shaders/portable/nano')
+const catalog = path.join(root, 'shaders/effects/nano')
+const collection = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-nano-'))
+process.once('exit', () => fs.rmSync(collection, { recursive: true, force: true }))
+const builtins = new Map()
+for (const entry of fs.readdirSync(catalog, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const dir = path.join(catalog, entry.name)
+    const definition = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json')))
+    assert.equal(definition.func, entry.name)
+    assert.equal(definition.namespace, 'nano')
+    assert.equal(definition.defaultProgram, 'search nano\n\n' + entry.name + '().write(o0)\nrender(o0)')
+    const folder = collectionPackage(dir, collection)
+    builtins.set(path.basename(folder), {
+        effectId: definition.namespace + '/' + entry.name,
+        func: definition.func,
+        program: definition.defaultProgram,
+    })
+}
 const output = path.join(root, 'shaders/tests/.artifacts/nano')
 const ids = fs.readdirSync(collection, { withFileTypes: true }).filter(item => item.isDirectory()).map(item => item.name).sort()
 const selection = process.argv.slice(2).filter(arg => !arg.startsWith('--'))
@@ -58,11 +76,11 @@ for (const id of selection.length ? selection : ids) {
         fs.mkdirSync(output, { recursive: true })
         fs.writeFileSync(path.join(output, id + '.zip'), bytes)
     }
-    jobs.push({ id, bytes: Array.from(bytes) })
+    jobs.push({ id, builtin: builtins.get(id), bytes: Array.from(bytes) })
 }
 
 async function render(page, backend, job) {
-    return withPageDeadline(page, () => page.evaluate(async ({ bytes, backend, width, height }) => {
+    return withPageDeadline(page, () => page.evaluate(async ({ bytes, builtin, backend, width, height }) => {
         const { CanvasRenderer, loadPortablePackage } = await import('/shaders/src/index.js')
         const { fileMapFromZip } = await import('/shaders/src/portable/package.js')
         const { readPresentedCanvas } = await import('/shaders/tests/portable-presented-canvas.js')
@@ -73,6 +91,11 @@ async function render(page, backend, job) {
             const archive = await fileMapFromZip(new Uint8Array(bytes))
             const data = loadPortablePackage(archive.files, { backend })
             if (data.diagnostics.length) throw new Error(JSON.stringify(data.diagnostics))
+            await renderer.loadManifest()
+            if (renderer.manifest[builtin.effectId]?.starter !== true) {
+                throw new Error('Missing or misclassified built-in ' + builtin.effectId)
+            }
+            await renderer.loadEffects([builtin.effectId])
             await renderer.registerPortableEffect({ ...data.definition, shaders: data.shaders })
             let frame, finite
             const captureProgram = async program => {
@@ -90,7 +113,6 @@ async function render(page, backend, job) {
                 }
                 return () => { device.present = present }
             }
-            const restore = await captureProgram(data.definition.defaultProgram)
             const draw = async phase => {
                 frame = null
                 await renderer.render(phase)
@@ -101,8 +123,17 @@ async function render(page, backend, job) {
                 }
                 return frame.data
             }
+            const restoreZip = await captureProgram(data.definition.defaultProgram)
+            const portable = [await draw(0), await draw(0.31), await draw(0.73)]
+            restoreZip()
+            const restore = await captureProgram(builtin.program)
             const frames = []
             for (const t of [0, 0.31, 0.35, 0.39, 0.43, 0.73]) frames.push(await draw(t))
+            for (const [i, index] of [0, 1, 5].entries()) {
+                if (portable[i].some((value, j) => value !== frames[index][j])) {
+                    throw new Error('Portable and built-in frames differ for ' + builtin.effectId)
+                }
+            }
             const delta = (a, b) => a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / (width * height * 3)
             const seam = delta(frames[0], await draw(1))
             // Endpoints alone would miss a non-periodic term hidden by fract(time).
@@ -142,7 +173,7 @@ async function render(page, backend, job) {
             }
             const small = frames.slice(1, 5).map(thumbnail)
             const motion = small.slice(1).map((frame, i) => delta(frame, small[i]))
-            const step = renderer.pipeline.graph.passes.find(pass => pass.effectFunc === data.definition.func).stepIndex
+            const step = renderer.pipeline.graph.passes.find(pass => pass.effectFunc === builtin.func).stepIndex
             const change = {}
             const set = values => renderer.applyStepParameterValues({ ['step_' + step]: values })
             const controls = data.definition.globals
@@ -183,7 +214,7 @@ async function render(page, backend, job) {
         } finally {
             await renderer.dispose({ loseContext: backend === 'webgl2' })
         }
-    }, { bytes: job.bytes, backend, width, height }))
+    }, { bytes: job.bytes, builtin: job.builtin, backend, width, height }))
 }
 
 const baseUrl = await acquireServer(0, root, path.join(root, 'shaders/effects'))
