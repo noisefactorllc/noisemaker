@@ -87,21 +87,6 @@ fn getOrbitTangent(t: f32) -> vec3f {
     return normalize(p1 - p0);
 }
 
-fn getWobbleOffset(t: f32, tangent: vec3f) -> vec3f {
-    var up = vec3f(0.0, 1.0, 0.0);
-    if (abs(dot(tangent, up)) > 0.99) {
-        up = vec3f(1.0, 0.0, 0.0);
-    }
-    let right = normalize(cross(tangent, up));
-    let realUp = normalize(cross(right, tangent));
-    
-    let wobbleAmp = 0.15;
-    let wx = sin(t * 2.7 + seed * PI) * wobbleAmp;
-    let wy = sin(t * 1.9 + seed * TAU) * wobbleAmp * 0.7;
-    
-    return right * wx + realUp * wy;
-}
-
 // ============================================================================
 // CAMERA STATE
 // ============================================================================
@@ -113,27 +98,34 @@ struct CameraState {
 }
 
 fn getCameraState(t: f32) -> CameraState {
-    // Retrace the same flight with zero velocity and acceleration at each turn.
-    let phase = fract(t);
-    let leg = 2.0 * min(phase, 1.0 - phase);
-    // Evaluate the quintic near zero to avoid cancellation at the far end.
-    let x = min(leg, 1.0 - leg);
-    let eased = x * x * x * (x * (6.0 * x - 15.0) + 10.0);
-    let travel = select(1.0 - eased, eased, leg < 0.5);
-    let orbitTime = travel * speed * 0.3;
-    
-    let orbitPos = getOrbitPosition(orbitTime);
-    let tangent = getOrbitTangent(orbitTime);
-    let wobble = getWobbleOffset(orbitTime, tangent);
-    let pos = orbitPos + wobble;
-    
-    let dir = tangent;
-    
+    // Integer seeds start at zero. Evaluate both samples of the opening
+    // tangent at runtime to retain the original GPU rounding.
+    let anchor = fract(seed);
+    let tangent = getOrbitTangent(anchor);
+    let lateral = normalize(cross(tangent, vec3f(0.0, 1.0, 0.0)));
+    let vertical = normalize(cross(lateral, tangent));
+    let azimuth = seed * PI;
+    let bend = lateral * cos(azimuth) + vertical * sin(azimuth);
+    let lift = cross(bend, tangent);
+    let offset = lateral * (sin(azimuth) * 0.15) + vertical * (sin(seed * TAU) * 0.15 * 0.7);
+    let start = getOrbitPosition(anchor) + offset;
+
+    // The trefoil's initial speed is the length of its derivative at zero.
+    let radius = 0.7 * length(vec2f(1.4, 0.9)) * 0.3 * speed / TAU;
+    let angle = TAU * fract(t);
+    let along = radius * sin(angle);
+    let across = radius * (1.0 - cos(angle));
+    let pos = start + tangent * along + bend * across;
+
+    // Let the lens sway with the orbit. Both harmonics vanish at speed zero.
+    let wobble = 0.3 * radius * sin(2.0 * angle);
+    let dir = (tangent + bend * along + lift * wobble) * inverseSqrt(1.0 + along * along + wobble * wobble);
+
     let worldUp = vec3f(0.0, 1.0, 0.0);
     var right = normalize(cross(worldUp, dir));
     var up = normalize(cross(dir, right));
     
-    let roll = sin(orbitTime * 0.5) * 0.1;
+    let roll = 0.05 * along;
     let rollRight = right * cos(roll) + up * sin(roll);
     up = normalize(cross(rollRight, dir));
     

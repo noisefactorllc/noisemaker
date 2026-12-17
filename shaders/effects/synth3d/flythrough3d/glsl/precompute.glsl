@@ -26,15 +26,6 @@ const float TAU = 6.283185307179586;
 // ============================================================================
 // FLYTHROUGH ENGINE - Orbital path through fractal interior
 // ============================================================================
-// 
-// The fractal has interior voids and corridors. The camera follows an orbital
-// path that weaves through these spaces, creating a true flythrough effect.
-//
-// Path design:
-// 1. Base orbit: tilted ellipse or trefoil knot inside the fractal boundary
-// 2. The path stays in empty space (positive distance field)
-// 3. Camera looks along the path tangent (forward motion)
-// 4. Wobble adds exploration perpendicular to the main path
 
 // ============================================================================
 // ORBIT PATH GENERATION
@@ -111,58 +102,40 @@ vec3 getOrbitTangent(float t) {
     return normalize(p1 - p0);
 }
 
-// Add wobble/exploration perpendicular to path
-vec3 getWobbleOffset(float t, vec3 tangent) {
-    // Create perpendicular basis
-    vec3 up = vec3(0.0, 1.0, 0.0);
-    if (abs(dot(tangent, up)) > 0.99) {
-        up = vec3(1.0, 0.0, 0.0);
-    }
-    vec3 right = normalize(cross(tangent, up));
-    vec3 realUp = normalize(cross(right, tangent));
-    
-    // Multi-frequency wobble for organic motion
-    float wobbleAmp = 0.15;
-    float wx = sin(t * 2.7 + seed * PI) * wobbleAmp;
-    float wy = sin(t * 1.9 + seed * TAU) * wobbleAmp * 0.7;
-    
-    return right * wx + realUp * wy;
-}
-
 // ============================================================================
 // CAMERA STATE
 // ============================================================================
 
 void getCameraState(float t, out vec3 pos, out vec3 dir, out vec3 up) {
-    // Retrace the same flight with zero velocity and acceleration at each turn.
-    float phase = fract(t);
-    float leg = 2.0 * min(phase, 1.0 - phase);
-    // Evaluate the quintic near zero to avoid cancellation at the far end.
-    float x = min(leg, 1.0 - leg);
-    float eased = x * x * x * (x * (6.0 * x - 15.0) + 10.0);
-    float travel = leg < 0.5 ? eased : 1.0 - eased;
-    float orbitTime = travel * speed * 0.3;
-    
-    // Base position on orbit
-    vec3 orbitPos = getOrbitPosition(orbitTime);
-    
-    // Tangent gives forward direction
-    vec3 tangent = getOrbitTangent(orbitTime);
-    
-    // Add wobble for exploration
-    vec3 wobble = getWobbleOffset(orbitTime, tangent);
-    pos = orbitPos + wobble;
-    
-    // Look along the path (forward motion)
-    dir = tangent;
-    
-    // Up vector: maintain consistent orientation
+    // Integer seeds start at zero. Evaluate both samples of the opening
+    // tangent at runtime to retain the original GPU rounding.
+    float anchor = fract(seed);
+    vec3 tangent = getOrbitTangent(anchor);
+    vec3 lateral = normalize(cross(tangent, vec3(0.0, 1.0, 0.0)));
+    vec3 vertical = normalize(cross(lateral, tangent));
+    float azimuth = seed * PI;
+    vec3 bend = lateral * cos(azimuth) + vertical * sin(azimuth);
+    vec3 lift = cross(bend, tangent);
+    vec3 offset = lateral * (sin(azimuth) * 0.15) + vertical * (sin(seed * TAU) * 0.15 * 0.7);
+    vec3 start = getOrbitPosition(anchor) + offset;
+
+    // The trefoil's initial speed is the length of its derivative at zero.
+    float radius = 0.7 * length(vec2(1.4, 0.9)) * 0.3 * speed / TAU;
+    float angle = TAU * fract(t);
+    float along = radius * sin(angle);
+    float across = radius * (1.0 - cos(angle));
+    pos = start + tangent * along + bend * across;
+
+    // Let the lens sway with the orbit. Both harmonics vanish at speed zero.
+    float wobble = 0.3 * radius * sin(2.0 * angle);
+    dir = (tangent + bend * along + lift * wobble) * inversesqrt(1.0 + along * along + wobble * wobble);
+
     vec3 worldUp = vec3(0.0, 1.0, 0.0);
     vec3 right = normalize(cross(worldUp, dir));
     up = normalize(cross(dir, right));
     
     // Add slight roll for dynamism
-    float roll = sin(orbitTime * 0.5) * 0.1;
+    float roll = 0.05 * along;
     vec3 rollRight = right * cos(roll) + up * sin(roll);
     up = normalize(cross(rollRight, dir));
 }
