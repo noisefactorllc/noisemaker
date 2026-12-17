@@ -4,9 +4,10 @@ import { expandPalette } from './palette-expansion.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
 
-const SURFACE_REF_PATTERN = /^(?:o|vol|geo|xyz|vel|rgba)[0-7]$/
+const SURFACE_REF_PATTERN = /^(?:o|vol|geo|xyz|vel|rgba|mesh)[0-7]$/
 const OUTPUT_SURFACE_REF_PATTERN = /^o[0-7]$/
-const TEXTURE_ARG_KINDS = new Set(['temp', 'output', 'source', 'feedback', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'pipeline'])
+const TEXTURE_ARG_KINDS = new Set(['temp', 'output', 'source', 'feedback', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh', 'pipeline'])
+const READ_SURFACE_KINDS = new Set(['output', 'source', 'xyz', 'vel', 'rgba', 'mesh'])
 
 function hasOwn(obj, key) {
     return (typeof key === 'string' || typeof key === 'number') &&
@@ -587,12 +588,12 @@ export function expand(compilationResult, options = {}) {
                     continue
                 }
                 const tex = step.args?.tex
-                if (tex && tex.kind === 'output') {
-                    currentInput = `global_${tex.name}`  // e.g., 'global_o0'
+                if (tex && READ_SURFACE_KINDS.has(tex.kind) && tex.name && tex.name !== 'none') {
+                    currentInput = `global_${tex.name}`  // e.g., 'global_o0', 'global_xyz0', 'global_mesh0'
                 }
                 // Register the read output so subsequent steps can find it via step.from
                 const nodeId = `node_${step.temp}`
-                textureMap.set(`${nodeId}_out`, currentInput)
+                if (currentInput) textureMap.set(`${nodeId}_out`, currentInput)
                 stepStates.set(step.temp, snapshotStepState())
                 continue
             }
@@ -610,19 +611,25 @@ export function expand(compilationResult, options = {}) {
                 const tex3d = step.args?.tex3d
                 const geo = step.args?.geo
                 if (tex3d) {
-                    // Handle VolRef (vol0-vol7) or plain name
-                    if (tex3d.kind === 'vol' || tex3d.type === 'VolRef') {
-                        currentInput3d = `global_${tex3d.name}`  // e.g., 'global_vol0'
-                    } else {
-                        currentInput3d = tex3d.name || tex3d
+                    const tex3dName = typeof tex3d === 'string' ? tex3d : tex3d.name
+                    if (tex3dName && tex3dName !== 'none') {
+                        // Handle VolRef (vol0-vol7) or plain name
+                        if (tex3d.kind === 'vol' || tex3d.type === 'VolRef') {
+                            currentInput3d = `global_${tex3dName}`  // e.g., 'global_vol0'
+                        } else {
+                            currentInput3d = tex3dName
+                        }
                     }
                 }
                 if (geo) {
-                    // Handle GeoRef (geo0-geo7) or plain name
-                    if (geo.kind === 'geo' || geo.type === 'GeoRef') {
-                        currentInputGeo = `global_${geo.name}`  // e.g., 'global_geo0'
-                    } else {
-                        currentInputGeo = geo.name || geo
+                    const geoName = typeof geo === 'string' ? geo : geo.name
+                    if (geoName && geoName !== 'none') {
+                        // Handle GeoRef (geo0-geo7) or plain name
+                        if (geo.kind === 'geo' || geo.type === 'GeoRef') {
+                            currentInputGeo = `global_${geoName}`  // e.g., 'global_geo0'
+                        } else {
+                            currentInputGeo = geoName
+                        }
                     }
                 }
                 // Resolve the producer scope after all plans have been expanded:
@@ -1045,7 +1052,7 @@ export function expand(compilationResult, options = {}) {
                     return currentInput || arg.name
                 }
                 if (arg.kind === 'output' || arg.kind === 'source' || arg.kind === 'vol' ||
-                    arg.kind === 'geo' || arg.kind === 'xyz' || arg.kind === 'vel' || arg.kind === 'rgba') {
+                    arg.kind === 'geo' || arg.kind === 'xyz' || arg.kind === 'vel' || arg.kind === 'rgba' || arg.kind === 'mesh') {
                     return arg.name === 'none' ? null : `global_${arg.name}`
                 }
                 if (typeof arg === 'string') {
@@ -1791,8 +1798,8 @@ export function expand(compilationResult, options = {}) {
                         } else if (texRef === 'feedback' || texRef === 'selfTex') {
                             // Handle feedback texture (selfTex is an alias for feedback)
                             // Read from the surface we're writing to for this chain
-                            if (plan.write) {
-                                const outName = typeof plan.write === 'object' ? plan.write.name : plan.write
+                            const outName = plan.write ? (typeof plan.write === 'object' ? plan.write.name : plan.write) : null
+                            if (outName && outName !== 'none') {
                                 const outKind = plan.write.kind || 'output'
                                 const prefix = outKind === 'feedback' ? 'feedback' : 'global'
                                 pass.inputs[uniformName] = `${prefix}_${outName}`
@@ -1843,7 +1850,7 @@ export function expand(compilationResult, options = {}) {
                             } else if (arg.kind === 'pipeline' && (arg.name === 'inputTex' || arg.name === 'inputColor')) {
                                 pass.inputs[uniformName] = currentInput || arg.name
                             } else if (arg.kind === 'output' || arg.kind === 'source' || arg.kind === 'vol' ||
-                                       arg.kind === 'geo' || arg.kind === 'xyz' || arg.kind === 'vel' || arg.kind === 'rgba') {
+                                       arg.kind === 'geo' || arg.kind === 'xyz' || arg.kind === 'vel' || arg.kind === 'rgba' || arg.kind === 'mesh') {
                                 pass.inputs[uniformName] = arg.name === 'none' ? 'none' : `global_${arg.name}`
                             } else if (typeof arg === 'string') {
                                 // "none" binds to blank/default texture
@@ -1889,16 +1896,16 @@ export function expand(compilationResult, options = {}) {
                             const nextStep = plan.chain[plan.chain.indexOf(step) + 1]
                             const inlineWrite = isLastPass && nextStep?.builtin && nextStep.op === '_write'
                                 ? nextStep.args?.tex : null
+                            const planWriteName = plan.write ? (typeof plan.write === 'object' ? plan.write.name : plan.write) : null
                             if (inlineWrite && inlineWrite.name !== 'none') {
                                 const prefix = inlineWrite.kind === 'feedback' ? 'feedback' : 'global'
                                 pass.storageTextures[binding] = `${prefix}_${inlineWrite.name}`
                                 lastWrittenSurface = inlineWrite.name
-                            } else if (isLastStep && isLastPass && plan.write) {
-                                const outName = typeof plan.write === 'object' ? plan.write.name : plan.write
+                            } else if (isLastStep && isLastPass && planWriteName && planWriteName !== 'none') {
                                 const outKind = plan.write.kind || 'output'
                                 const prefix = outKind === 'feedback' ? 'feedback' : 'global'
-                                pass.storageTextures[binding] = `${prefix}_${outName}`
-                                lastWrittenSurface = outName
+                                pass.storageTextures[binding] = `${prefix}_${planWriteName}`
+                                lastWrittenSurface = planWriteName
                             } else {
                                 pass.storageTextures[binding] = `${nodeId}_out`
                             }
@@ -2173,34 +2180,36 @@ export function expand(compilationResult, options = {}) {
         // Handle the final output of the chain (.write(o0))
         if (plan.write && currentInput) {
             const outName = typeof plan.write === 'object' ? plan.write.name : plan.write
+            const outKind = typeof plan.write === 'object' ? (plan.write.kind || 'output') : 'output'
+            if (outName && outName !== 'none') {
+                // Track the last written surface
+                lastWrittenSurface = outName
 
-            // Track the last written surface
-            lastWrittenSurface = outName
-
-            // Skip the final blit if the last step was an inline write to the same surface
-            // This avoids redundant blits when write() is at the end of the chain
-            const alreadyWritten = lastInlineWriteTarget &&
-                lastInlineWriteTarget.kind === 'output' &&
-                lastInlineWriteTarget.name === outName
-            if (alreadyWritten) {
-                continue
-            }
-
-            const targetSurface = `global_${outName}`
-
-            // Only add blit if the current input is not already the target surface
-            if (currentInput !== targetSurface) {
-                const blitPass = {
-                    id: `final_blit_${outName}`,
-                    program: 'blit',
-                    type: 'render',
-                    inputs: { src: currentInput },
-                    outputs: { color: targetSurface },
-                    uniforms: {}
+                // Skip the final blit if the last step was an inline write to the same surface
+                // This avoids redundant blits when write() is at the end of the chain
+                const alreadyWritten = lastInlineWriteTarget &&
+                    lastInlineWriteTarget.name === outName &&
+                    (lastInlineWriteTarget.kind === 'feedback') === (outKind === 'feedback')
+                if (alreadyWritten) {
+                    continue
                 }
-                passes.push(blitPass)
 
-                ensureBlitProgram(programs)
+                const targetSurface = `global_${outName}`
+
+                // Only add blit if the current input is not already the target surface
+                if (currentInput !== targetSurface) {
+                    const blitPass = {
+                        id: `final_blit_${outName}`,
+                        program: 'blit',
+                        type: 'render',
+                        inputs: { src: currentInput },
+                        outputs: { color: targetSurface },
+                        uniforms: {}
+                    }
+                    passes.push(blitPass)
+
+                    ensureBlitProgram(programs)
+                }
             }
         }
     }

@@ -724,3 +724,74 @@ await testAsync('GAP-442: inline args, read3d inline starters, and sequential 3D
         for (const key of loaded) unregisterEffect(key)
     }
 })
+
+// GAP-445: guard write(none) / read(none) / read3d(..., none), avoid duplicate write(xyz0) blits, and support mesh0 surface args
+await testAsync('GAP-445: write(none), write(xyz0), read(xyz0|none), read3d(..., none), and mesh0 surface args expand cleanly', async () => {
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerOp('filter.inv445', { name: 'inv445', args: [] })
+    registerOp('filter.meshMix445', { name: 'meshMix445', args: [{ name: 'tex', type: 'surface', default: 'none' }] })
+    registerOp('render.r3d445', { name: 'r3d445', args: [] })
+    registerEffect('filter.inv445', {
+        name: 'inv445',
+        passes: [{ type: 'render', program: 'inv445', inputs: { inputTex: 'inputTex' }, outputs: { color: 'outputTex' } }]
+    })
+    registerEffect('filter.meshMix445', {
+        name: 'meshMix445',
+        globals: { tex: { type: 'surface', default: 'none' } },
+        passes: [{ type: 'render', program: 'meshMix445', inputs: { inputTex: 'inputTex', tex: 'tex' }, outputs: { color: 'outputTex' } }]
+    })
+    registerEffect('render.r3d445', {
+        name: 'r3d445',
+        passes: [{ type: 'render', program: 'r3d445', inputs: { volumeCache: 'inputTex3d', geoBuffer: 'inputGeo' }, outputs: { color: 'outputTex' } }]
+    })
+    try {
+        // 1. write(o0) followed by write(none) emits no global_none blit and keeps renderSurface: 'o0'
+        const g1 = expand(compile('search synth\nosc(10).write(o0)\nosc(20).write(none)'))
+        const noneBlits = g1.passes.filter(p => p.outputs?.color === 'global_none' || p.id === 'final_blit_none')
+        if (noneBlits.length !== 0 || g1.renderSurface !== 'o0') {
+            throw new Error(`Expected no global_none blit and renderSurface=o0, got noneBlits=${noneBlits.length} renderSurface=${g1.renderSurface}`)
+        }
+
+        // 2. write(xyz0) emits only ONE blit to global_xyz0 (no duplicate final_blit_xyz0)
+        const g2 = expand(compile('search synth\nosc(10).write(xyz0)\nrender(o0)'))
+        const xyzBlits = g2.passes.filter(p => p.outputs?.color === 'global_xyz0')
+        if (xyzBlits.length !== 1) {
+            throw new Error(`Expected exactly 1 blit to global_xyz0, got ${xyzBlits.length}: ${JSON.stringify(xyzBlits.map(p => p.id))}`)
+        }
+
+        // 3. read(xyz0) binds global_xyz0; read(none) does not bind global_none
+        const g3 = expand(compile('search synth, filter\nosc(10).write(xyz0)\nread(xyz0).inv445().write(o0)\nrender(o0)'))
+        const invXyz = g3.passes.find(p => p.effectKey === 'filter.inv445')
+        if (!invXyz || invXyz.inputs?.inputTex !== 'global_xyz0') {
+            throw new Error(`Expected read(xyz0) to bind global_xyz0, got ${JSON.stringify(invXyz?.inputs)}`)
+        }
+        const g4 = expand(compile('search filter\nread(none).inv445().write(o0)\nrender(o0)'))
+        const invNone = g4.passes.find(p => p.effectKey === 'filter.inv445')
+        if (!invNone || invNone.inputs?.inputTex === 'global_none') {
+            throw new Error(`Expected read(none) not to bind global_none, got ${JSON.stringify(invNone?.inputs)}`)
+        }
+
+        // 4. read3d(vol0, none) and read3d(none, geo0) do not bind global_none
+        const g5 = expand(compile('search synth3d, render\nnoise3d().write3d(vol0, geo0)\nread3d(vol0, none).r3d445().write(o0)\nrender(o0)'))
+        const r3dVol = g5.passes.find(p => p.effectKey === 'render.r3d445')
+        if (!r3dVol || r3dVol.inputs?.volumeCache !== 'global_vol0' || r3dVol.inputs?.geoBuffer === 'global_none') {
+            throw new Error(`Expected read3d(vol0, none) volumeCache=global_vol0 and no global_none, got ${JSON.stringify(r3dVol?.inputs)}`)
+        }
+        const g6 = expand(compile('search synth3d, render\nnoise3d().write3d(vol0, geo0)\nread3d(none, geo0).r3d445().write(o0)\nrender(o0)'))
+        const r3dGeo = g6.passes.find(p => p.effectKey === 'render.r3d445')
+        if (!r3dGeo || r3dGeo.inputs?.geoBuffer !== 'global_geo0' || r3dGeo.inputs?.volumeCache === 'global_none') {
+            throw new Error(`Expected read3d(none, geo0) geoBuffer=global_geo0 and no global_none, got ${JSON.stringify(r3dGeo?.inputs)}`)
+        }
+
+        // 5. mesh0 surface argument binds global_mesh0 without leaking into uniforms
+        const g7 = expand(compile('search synth, filter\nosc(10).meshMix445(tex: mesh0).write(o0)\nrender(o0)'))
+        const meshPass = g7.passes.find(p => p.effectKey === 'filter.meshMix445')
+        if (!meshPass || meshPass.inputs?.tex !== 'global_mesh0' || Object.hasOwn(meshPass.uniforms || {}, 'tex')) {
+            throw new Error(`Expected mesh0 to bind inputs.tex=global_mesh0 with no uniforms.tex, got inputs=${JSON.stringify(meshPass?.inputs)} uniforms=${JSON.stringify(meshPass?.uniforms)}`)
+        }
+    } finally {
+        unregisterEffect('filter.inv445')
+        unregisterEffect('filter.meshMix445')
+        unregisterEffect('render.r3d445')
+    }
+})
