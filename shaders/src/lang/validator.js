@@ -1487,6 +1487,21 @@ export function validate(ast, options = {}) {
                 max: substitute(node.max)
             })
         }
+        if (node.type === 'Read') {
+            return withLiteralSource(node, {
+                ...node,
+                surface: substitute(node.surface),
+                ...(node._skip && typeof node._skip === 'object' ? { _skip: substitute(node._skip) } : {})
+            })
+        }
+        if (node.type === 'Read3D') {
+            return withLiteralSource(node, {
+                ...node,
+                tex3d: substitute(node.tex3d),
+                geo: node.geo ? substitute(node.geo) : null,
+                ...(node._skip && typeof node._skip === 'object' ? { _skip: substitute(node._skip) } : {})
+            })
+        }
         return node
     }
 
@@ -2247,11 +2262,12 @@ export function validate(ast, options = {}) {
                         pushDiag('S001', original, 'read() is a starter node and cannot be chained inline. Use standalone read() to start a new chain.')
                         continue
                     }
-                    if (containsRandom(original.surface)) {
+                    const surfaceNode = substitute(original.surface)
+                    if (containsRandom(surfaceNode)) {
                         pushDiag('S013', original, 'A random call cannot choose a surface')
                         continue
                     }
-                    const surface = toSurface(original.surface)
+                    const surface = toSurface(surfaceNode)
                     if (!surface) {
                         pushDiag('S001', original, 'read() requires a valid surface reference')
                         continue
@@ -2286,24 +2302,30 @@ export function validate(ast, options = {}) {
                 // Handle Read3D node (pipeline built-in for reading 3D textures)
                 // Two-arg form: read3d(vol0, geo0) - starter node
                 // Single-arg form is handled in param resolution, not here
-                if (original.type === 'Read3D' && original.geo) {
+                if (original.type === 'Read3D') {
                     // GUARD: read3d() is a STARTER NODE. It MUST NOT be chained inline.
                     // If current !== null, someone wrote .read3d() which is semantically invalid.
                     if (current !== null) {
                         pushDiag('S001', original, 'read3d() is a starter node and cannot be chained inline. Use standalone read3d() to start a new chain.')
                         continue
                     }
+                    const tex3dNode = substitute(original.tex3d)
+                    const geoNode = original.geo ? substitute(original.geo) : null
+                    if (containsRandom(tex3dNode) || containsRandom(geoNode)) {
+                        pushDiag('S013', original, 'A random call cannot choose a surface')
+                        continue
+                    }
                     // Preserve the type for VolRef/GeoRef vs plain Ident
-                    const tex3d = original.tex3d?.name
+                    const tex3d = tex3dNode?.name
                         ? {
-                            kind: original.tex3d.type === 'VolRef' ? 'vol' : 'tex3d',
-                            name: original.tex3d.name
+                            kind: tex3dNode.type === 'VolRef' ? 'vol' : 'tex3d',
+                            name: tex3dNode.name
                         }
                         : null
-                    const geo = original.geo?.name
+                    const geo = geoNode?.name
                         ? {
-                            kind: original.geo.type === 'GeoRef' ? 'geo' : 'geo',
-                            name: original.geo.name
+                            kind: geoNode.type === 'GeoRef' ? 'geo' : 'geo',
+                            name: geoNode.name
                         }
                         : null
                     if (!tex3d || !geo) {
@@ -2788,7 +2810,12 @@ export function validate(ast, options = {}) {
                         }
                     }
                     if (node && node.type === 'Read' && node.surface) {
-                        surf = toSurface(node.surface)
+                        if (containsRandom(node.surface)) {
+                            pushDiag('S013', node, 'A random call cannot choose a surface')
+                            alreadyDiagnosed = true
+                        } else {
+                            surf = toSurface(node.surface)
+                        }
                     }
                     const inlineSurface = surf || callToSurface(node)
                     if (inlineSurface) {
@@ -3160,12 +3187,17 @@ export function validate(ast, options = {}) {
                             }
                         }
                         if (node && node.type === 'Read3D' && node.tex3d && !node.geo) {
-                            const volName = node.tex3d.name
-                            if (/^vol[0-7]$/.test(volName)) {
-                                value = { kind: 'vol', name: volName }
-                            } else {
-                                pushDiag('S001', node, `Invalid volume reference '${volName}' in read3d() for '${def.name}' - expected vol0-vol7`)
+                            if (containsRandom(node.tex3d)) {
+                                pushDiag('S013', node, 'A random call cannot choose a surface')
                                 value = def.default ? { kind: 'vol', name: def.default } : null
+                            } else {
+                                const volName = node.tex3d.name
+                                if (/^vol[0-7]$/.test(volName)) {
+                                    value = { kind: 'vol', name: volName }
+                                } else {
+                                    pushDiag('S001', node, `Invalid volume reference '${volName}' in read3d() for '${def.name}' - expected vol0-vol7`)
+                                    value = def.default ? { kind: 'vol', name: def.default } : null
+                                }
                             }
                         } else if (node && node.type === 'VolRef') {
                             value = { kind: 'vol', name: node.name }
@@ -3202,12 +3234,17 @@ export function validate(ast, options = {}) {
                             }
                         }
                         if (node && node.type === 'Read3D' && node.tex3d && !node.geo) {
-                            const geoName = node.tex3d.name
-                            if (/^geo[0-7]$/.test(geoName)) {
-                                value = { kind: 'geo', name: geoName }
-                            } else {
-                                pushDiag('S001', node, `Invalid geometry reference '${geoName}' in read3d() for '${def.name}' - expected geo0-geo7`)
+                            if (containsRandom(node.tex3d)) {
+                                pushDiag('S013', node, 'A random call cannot choose a surface')
                                 value = def.default ? { kind: 'geo', name: def.default } : null
+                            } else {
+                                const geoName = node.tex3d.name
+                                if (/^geo[0-7]$/.test(geoName)) {
+                                    value = { kind: 'geo', name: geoName }
+                                } else {
+                                    pushDiag('S001', node, `Invalid geometry reference '${geoName}' in read3d() for '${def.name}' - expected geo0-geo7`)
+                                    value = def.default ? { kind: 'geo', name: def.default } : null
+                                }
                             }
                         } else if (node && node.type === 'GeoRef') {
                             value = { kind: 'geo', name: node.name }

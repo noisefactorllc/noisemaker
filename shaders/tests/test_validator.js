@@ -1580,3 +1580,39 @@ test('explicit invalid arguments to defaulted surface parameters emit diagnostic
     assert.deepEqual(explicitNone.diagnostics, [])
     assert.deepEqual(explicitNone.plans[0].chain[1].args.blendTex, { kind: 'output', name: 'none' })
 })
+
+test('read() and read3d() resolve let bindings, diagnose single-arg read3d() starters, and reject random read3d refs with S013 (GAP-438)', 'search synth', () => {
+    const letReadChain = compile('search synth\nlet s = o0\nread(s).write(o1)\nrender(o1)')
+    assert.deepEqual(letReadChain.diagnostics, [])
+    assert.deepEqual(letReadChain.plans[0].chain[0].args.tex, { kind: 'output', name: 'o0' })
+
+    const letReadParam = compile('search synth, filter\nlet s = o1\nnoise().gap436(blendTex: read(s)).write(o0)\nrender(o0)')
+    assert.deepEqual(letReadParam.diagnostics, [])
+    assert.deepEqual(letReadParam.plans[0].chain[1].args.blendTex, { kind: 'output', name: 'o1' })
+
+    const letRead3dChain = compile('search synth\nlet v = vol1\nlet g = geo1\nread3d(v, g).write3d(vol0, geo0)\nrender(o0)')
+    assert.deepEqual(letRead3dChain.diagnostics, [])
+    assert.deepEqual(letRead3dChain.plans[0].chain[0].args.tex3d, { kind: 'vol', name: 'vol1' })
+    assert.deepEqual(letRead3dChain.plans[0].chain[0].args.geo, { kind: 'geo', name: 'geo1' })
+
+    const letRead3dParams = compile('search synth\nlet v = vol1\nlet g = geo2\ngap170(seedVol: read3d(v), seedGeo: read3d(g)).write(o0)\nrender(o0)')
+    assert.deepEqual(letRead3dParams.diagnostics, [])
+    assert.deepEqual(letRead3dParams.plans[0].chain[0].args.seedVol, { kind: 'vol', name: 'vol1' })
+    assert.deepEqual(letRead3dParams.plans[0].chain[0].args.seedGeo, { kind: 'geo', name: 'geo2' })
+
+    const singleRead3d = compile('search synth\nread3d(vol0).write3d(vol1, geo1)\nrender(o0)')
+    assert.ok(singleRead3d.diagnostics.some(d => d.code === 'S001' && d.message.includes('read3d()')), `expected read3d() diagnostic, got ${JSON.stringify(singleRead3d.diagnostics)}`)
+    assert.ok(!singleRead3d.diagnostics.some(d => d.message.includes("Unknown effect: 'undefined'")), `must not emit Unknown effect 'undefined': ${JSON.stringify(singleRead3d.diagnostics)}`)
+
+    const randRead3dVol = compile('search synth\nread3d(pick(vol0, vol1), geo0).write3d(vol1, geo1)\nrender(o0)')
+    assert.ok(randRead3dVol.diagnostics.some(d => d.code === 'S013'), `expected S013 for random read3d tex3d: ${JSON.stringify(randRead3dVol.diagnostics)}`)
+
+    const randRead3dGeo = compile('search synth\nread3d(vol0, pick(geo0, geo1)).write3d(vol1, geo1)\nrender(o0)')
+    assert.ok(randRead3dGeo.diagnostics.some(d => d.code === 'S013'), `expected S013 for random read3d geo: ${JSON.stringify(randRead3dGeo.diagnostics)}`)
+
+    const randParamRead = compile('search synth, filter\nnoise().gap436(blendTex: read(pick(o0, o1))).write(o0)\nrender(o0)')
+    assert.ok(randParamRead.diagnostics.some(d => d.code === 'S013'), `expected S013 for random param read: ${JSON.stringify(randParamRead.diagnostics)}`)
+
+    const randParamVol = compile('search synth\ngap170(seedVol: read3d(pick(vol0, vol1))).write(o0)\nrender(o0)')
+    assert.ok(randParamVol.diagnostics.some(d => d.code === 'S013'), `expected S013 for random param read3d vol: ${JSON.stringify(randParamVol.diagnostics)}`)
+})
