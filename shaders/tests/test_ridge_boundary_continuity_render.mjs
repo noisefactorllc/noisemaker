@@ -241,7 +241,6 @@ async function main() {
 
     const backends = backend === 'both' ? ['webgl2', 'webgpu'] : [backend]
     const frames = new Map()
-    const rendererInfoByBackend = new Map()
     const defaultSpecs = [
         { id: 'curl-160-on', width: 160, dsl: 'search synth\ncurl().write(o0)\nrender(o0)' },
         { id: 'perlin2d-160-off', width: 160, dsl: 'search synth\nperlin(seed: 3, dimensions: 2).write(o0)\nrender(o0)' },
@@ -300,6 +299,7 @@ async function main() {
                     console.log(`[${b} ${width}px] init=${(performance.now() - setupStart).toFixed(0)}ms`)
 
                     try {
+                        let widthRenderer = null
                         const renderSpec = async (spec) => {
                             const caseStart = performance.now()
                             const item = await withPageDeadline(page, () => page.evaluate(async ({ dsl, size }) => {
@@ -391,12 +391,23 @@ async function main() {
                                 b,
                                 `${spec.id}: expected ${b}, got ${item.backend}`,
                             )
-                            if (!rendererInfoByBackend.has(b)) {
-                                rendererInfoByBackend.set(b, {
+                            if (!widthRenderer) {
+                                widthRenderer = {
                                     gpuInfo: item.gpuInfo,
                                     isFallbackAdapter: item.isFallbackAdapter,
-                                })
-                                console.log(`[${b}] active renderer="${item.gpuInfo}" fallback=${item.isFallbackAdapter}`)
+                                }
+                                console.log(`[${b} ${width}px] active renderer="${item.gpuInfo}" fallback=${item.isFallbackAdapter}`)
+                            } else {
+                                assert.equal(
+                                    item.gpuInfo,
+                                    widthRenderer.gpuInfo,
+                                    `${spec.id} [${b} ${width}px]: renderer changed mid-run from "${widthRenderer.gpuInfo}" to "${item.gpuInfo}"`,
+                                )
+                                assert.equal(
+                                    item.isFallbackAdapter,
+                                    widthRenderer.isFallbackAdapter,
+                                    `${spec.id} [${b} ${width}px]: fallback adapter flag changed mid-run`,
+                                )
                             }
                             return { item, totalMs }
                         }
@@ -411,12 +422,24 @@ async function main() {
                             if (item.method === 'readPixels') {
                                 const bytes = Buffer.from(item.b64, 'base64')
                                 assert.equal(bytes.length, width * width * 4, `${spec.id}: unexpected readPixels byte length`)
-                                frames.set(`${spec.id}:${b}`, { width, height: width, bytes })
+                                frames.set(`${spec.id}:${b}`, {
+                                    width,
+                                    height: width,
+                                    bytes,
+                                    gpuInfo: item.gpuInfo,
+                                    isFallbackAdapter: item.isFallbackAdapter,
+                                })
                             } else {
                                 const png = PNG.sync.read(Buffer.from(item.b64, 'base64'))
                                 assert.equal(png.width, width, `${spec.id}: unexpected PNG width`)
                                 assert.equal(png.height, width, `${spec.id}: unexpected PNG height`)
-                                frames.set(`${spec.id}:${b}`, { width: png.width, height: png.height, bytes: png.data })
+                                frames.set(`${spec.id}:${b}`, {
+                                    width: png.width,
+                                    height: png.height,
+                                    bytes: png.data,
+                                    gpuInfo: item.gpuInfo,
+                                    isFallbackAdapter: item.isFallbackAdapter,
+                                })
                             }
                         }
 
@@ -504,10 +527,9 @@ async function main() {
             }
 
             if (!spec.ridges) {
-                const info = rendererInfoByBackend.get(b) || { gpuInfo: '', isFallbackAdapter: false }
-                const classified = classifyRenderer(info.gpuInfo, info.isFallbackAdapter)
+                const classified = classifyRenderer(frame.gpuInfo, frame.isFallbackAdapter)
                 if (classified.kind === 'unknown') {
-                    failures.push(`${spec.id} [${b}] no reference for this renderer (renderer="${info.gpuInfo}")`)
+                    failures.push(`${spec.id} [${b}] no reference for this renderer (renderer="${frame.gpuInfo}")`)
                 } else {
                     const refBytes = loadOffReference(spec.id, b, frame.width, frame.height)
                     const cmp = compareAgainstReference(frame.bytes, frame.width, frame.height, refBytes, b === 'webgl2')
