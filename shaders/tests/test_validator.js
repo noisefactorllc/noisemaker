@@ -1528,3 +1528,28 @@ test('read() and read3d() reject random _skip with S013 and accept mixed read3d 
     const paramReadSkip = compile('search synth, filter\nnoise().surfprobe(tex: read(o0, _skip: chance(0.5))).write(o0)\nrender(o0)')
     assert.ok(paramReadSkip.diagnostics.some(d => d.code === 'S013'), `expected S013 for param read random _skip: ${JSON.stringify(paramReadSkip.diagnostics)}`)
 })
+
+test('non-finite numbers emit diagnostics in maybe(), random arithmetic, and member params without throwing (GAP-435)', 'search synth', () => {
+    for (const expr of ['1 / 0', '0 / 0', '-1 / 0']) {
+        const res = compile(`search synth\nmaybe(${expr}) { noise().write(o0) }\nrender(o0)`)
+        assert.ok(res.diagnostics.some(d => d.code === 'S012'), `expected S012 for maybe(${expr}): ${JSON.stringify(res.diagnostics)}`)
+    }
+
+    const letMaybe = compile('search synth\nlet p = 1 / 0\nmaybe(p) { noise().write(o0) }\nrender(o0)')
+    assert.ok(letMaybe.diagnostics.some(d => d.code === 'S012'), `expected S012 for let p = 1 / 0 in maybe(p): ${JSON.stringify(letMaybe.diagnostics)}`)
+
+    const randMath = compile('search synth\nlet x = 1 / 0\nnoise(scale: rand(0, 1) * x).write(o0)\nrender(o0)')
+    assert.ok(randMath.diagnostics.some(d => d.code === 'S012'), `expected S012 for rand(0, 1) * (1 / 0): ${JSON.stringify(randMath.diagnostics)}`)
+
+    const memberInf = compile('search synth\ngap170(kind: 1 / 0).write(o0)\nrender(o0)')
+    assert.ok(memberInf.diagnostics.some(d => d.code === 'S002'), `expected S002 for member 1 / 0: ${JSON.stringify(memberInf.diagnostics)}`)
+    assert.equal(memberInf.plans[0].chain[0].args.kind, 1)
+
+    const memberNaN = compile('search synth\ngap170(kind: 0 / 0).write(o0)\nrender(o0)')
+    assert.ok(memberNaN.diagnostics.some(d => d.code === 'S002'), `expected S002 for member 0 / 0: ${JSON.stringify(memberNaN.diagnostics)}`)
+    assert.equal(memberNaN.plans[0].chain[0].args.kind, 1)
+
+    const memberLetInf = compile('search synth\nlet x = 1 / 0\ngap170(kind: x).write(o0)\nrender(o0)')
+    assert.ok(memberLetInf.diagnostics.some(d => d.code === 'S002'), `expected S002 for let x = 1 / 0 in member: ${JSON.stringify(memberLetInf.diagnostics)}`)
+    assert.equal(memberLetInf.plans[0].chain[0].args.kind, 1)
+})

@@ -852,7 +852,7 @@ export function validate(ast, options = {}) {
     function maybeDecision(node, maybeKey) {
         let p = substitute(clone(node.probability))
         if (containsRandom(p)) p = resolveRandomAt(p, joinKey(maybeKey, 'p'))
-        if (!p || p.type !== 'Number' || !(p.value >= 0 && p.value <= 1)) {
+        if (!p || p.type !== 'Number' || typeof p.value !== 'number' || !Number.isFinite(p.value) || !(p.value >= 0 && p.value <= 1)) {
             if (p) pushDiag('S012', node, 'maybe(p): the probability must be a number between 0 and 1')
             return false
         }
@@ -3069,8 +3069,16 @@ export function validate(ast, options = {}) {
                             }
                             path = normalizeMemberPath(node.path)
                             rawMemberPath = path ? path.slice() : null
-                        } else if (node && (node.type === 'Number' || node.type === 'Boolean')) {
-                            args[argKey] = node.type === 'Boolean' ? (node.value ? 1 : 0) : node.value
+                        } else if (node && node.type === 'Number') {
+                            if (typeof node.value !== 'number' || !Number.isFinite(node.value)) {
+                                pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${node.value}, requires a finite number)`)
+                                invalidMemberNode = true
+                            } else {
+                                args[argKey] = node.value
+                                continue
+                            }
+                        } else if (node && node.type === 'Boolean') {
+                            args[argKey] = node.value ? 1 : 0
                             continue
                         } else if (node?.type === 'Ident' && isOwnChoice(def, node.name)) {
                             args[argKey] = choiceValue(parameterChoices(def), node.name)

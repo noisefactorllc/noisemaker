@@ -116,7 +116,9 @@ export function sourceCallsRandom(src) {
 }
 
 function numberOf(node, what) {
-    if (node && node.type === 'Number') return node.value
+    if (node && node.type === 'Number' && typeof node.value === 'number' && Number.isFinite(node.value)) {
+        return node.value
+    }
     throw new RandomCallError(node, `${what} requires a numeric argument`)
 }
 
