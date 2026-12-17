@@ -428,3 +428,49 @@ await testAsync('GAP-440: expander unwraps validator-resolved statement-level us
         throw new Error(`Expected if-statement control-flow error, got ${JSON.stringify(ifGraph.errors)}`)
     }
 })
+
+// GAP-443: Partial shaderOverrides on a multi-pass effect must keep unmodified sibling programs
+await testAsync('GAP-443: partial shaderOverrides merges over effectDef.shaders instead of dropping sibling programs', async () => {
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerOp('synth.multiPassOverride443', { name: 'multiPassOverride443', args: [] })
+    registerStarterOps(['synth.multiPassOverride443'])
+    registerEffect('synth.multiPassOverride443', {
+        name: 'multiPassOverride443',
+        namespace: 'synth',
+        passes: [
+            { name: 'sim', program: 'sim', outputs: { fragColor: 'stateA' } },
+            { name: 'render', program: 'render', inputs: { src: 'stateA' }, outputs: { fragColor: 'outputTex' } }
+        ],
+        shaders: {
+            sim: { glsl: '// original sim\nvoid main(){}' },
+            render: { glsl: '// original render\nvoid main(){}' }
+        }
+    })
+    try {
+        const compiled = compile('search synth\nmultiPassOverride443().write(o0)\nrender(o0)')
+        if (compiled.diagnostics.length !== 0) {
+            throw new Error(`Expected zero diagnostics, got ${JSON.stringify(compiled.diagnostics)}`)
+        }
+        const graph = expand(compiled, {
+            shaderOverrides: {
+                0: {
+                    render: { glsl: '// overridden render\nvoid main(){}' }
+                }
+            }
+        })
+        if (graph.errors.length !== 0) {
+            throw new Error(`Expected zero expand errors, got ${JSON.stringify(graph.errors)}`)
+        }
+        if (!graph.programs.node_0_sim) {
+            throw new Error(`Expected unmodified sibling program node_0_sim to remain in graph.programs, got ${JSON.stringify(Object.keys(graph.programs))}`)
+        }
+        if (graph.programs.node_0_sim.glsl !== '// original sim\nvoid main(){}') {
+            throw new Error(`Expected original sim shader, got ${graph.programs.node_0_sim.glsl}`)
+        }
+        if (graph.programs.node_0_render?.glsl !== '// overridden render\nvoid main(){}') {
+            throw new Error(`Expected overridden render shader, got ${graph.programs.node_0_render?.glsl}`)
+        }
+    } finally {
+        unregisterEffect('synth.multiPassOverride443')
+    }
+})

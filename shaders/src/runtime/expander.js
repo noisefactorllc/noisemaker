@@ -1019,9 +1019,13 @@ export function expand(compilationResult, options = {}) {
                 .join('')
 
             // Collect programs - check for per-step shader overrides first
-            // Overrides are keyed by step.temp (the unique step index)
+            // Overrides are keyed by step.temp (the unique step index) and
+            // may contain only a subset of a multi-pass effect's programs.
             const stepOverrides = ownProp(shaderOverrides, step.temp)
-            const shadersSource = stepOverrides || effectDef.shaders
+            const shadersSource = (stepOverrides && typeof stepOverrides === 'object' &&
+                effectDef.shaders && typeof effectDef.shaders === 'object')
+                ? { ...effectDef.shaders, ...stepOverrides }
+                : (stepOverrides || effectDef.shaders)
 
             if (shadersSource) {
                 for (const [progName, shaders] of Object.entries(shadersSource)) {
