@@ -1,4 +1,6 @@
 // WGSL version – WebGPU
+#include "shared/hash.wgsl"
+
 @group(0) @binding(0) var<uniform> scale: f32;
 @group(0) @binding(1) var<uniform> seed: i32;
 @group(0) @binding(2) var<uniform> metric: i32;
@@ -9,25 +11,12 @@
 // Volume dimensions - stored as 2D atlas
 // Atlas layout: volumeSize x (volumeSize * volumeSize)
 
-// Bit-exact 32-bit integer PCG hash. The cell coordinate and the seed are
-// integers, so both backends agree bit for bit.
-fn cellPcg3d(v_in: vec3<u32>) -> vec3<u32> {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
-
-// Integer-lattice random offset in [0, 1) per axis.
+// Integer-lattice random offset in [0, 1) per axis, from the shared PCG hash.
+// The cell coordinate and the seed are integers, so both backends agree bit for bit.
 fn cellRandom(cell: vec3<i32>) -> vec3<f32> {
-    let q = cellPcg3d(vec3<u32>(bitcast<u32>(cell.x), bitcast<u32>(cell.y), bitcast<u32>(cell.z))
-        + vec3<u32>(bitcast<u32>(seed)));
-    return vec3<f32>(f32(q.x >> 8u), f32(q.y >> 8u), f32(q.z >> 8u)) * (1.0 / 16777216.0);
+    let q = nm_pcg3d(vec3<u32>(bitcast<u32>(cell.x), bitcast<u32>(cell.y), bitcast<u32>(cell.z))
+        + vec3<u32>(nm_seed_u32(seed)));
+    return vec3<f32>(nm_hash_to_unorm(q.x), nm_hash_to_unorm(q.y), nm_hash_to_unorm(q.z));
 }
 
 // 3D Worley/Cell noise - returns distance to nearest cell and cell ID

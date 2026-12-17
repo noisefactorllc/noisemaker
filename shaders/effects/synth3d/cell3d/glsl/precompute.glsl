@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+#include "shared/hash.glsl"
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform float scale;
@@ -18,24 +20,11 @@ layout(location = 1) out vec4 geoOut;
 // Atlas layout: volumeSize x (volumeSize * volumeSize)
 // Pixel (x, y) maps to 3D coordinate (x, y % volumeSize, y / volumeSize)
 
-// Bit-exact 32-bit integer PCG hash. The cell coordinate and the seed are
-// integers, so both backends agree bit for bit.
-uvec3 cellPcg3d(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-// Integer-lattice random offset in [0, 1) per axis.
+// Integer-lattice random offset in [0, 1) per axis, from the shared PCG hash.
+// The cell coordinate and the seed are integers, so both backends agree bit for bit.
 vec3 cellRandom(ivec3 cell) {
-    uvec3 q = cellPcg3d(uvec3(uint(cell.x), uint(cell.y), uint(cell.z)) + uvec3(uint(seed)));
-    return vec3(float(q.x >> 8u), float(q.y >> 8u), float(q.z >> 8u)) * (1.0 / 16777216.0);
+    uvec3 q = nm_pcg3d(uvec3(uint(cell.x), uint(cell.y), uint(cell.z)) + uvec3(nm_seed_u32(seed)));
+    return vec3(nm_hash_to_unorm(q.x), nm_hash_to_unorm(q.y), nm_hash_to_unorm(q.z));
 }
 
 // 3D Worley/Cell noise - returns distance to nearest cell and cell ID

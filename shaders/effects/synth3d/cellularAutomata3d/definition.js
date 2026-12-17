@@ -2,6 +2,10 @@
 import { Effect } from '../../../src/runtime/effect.js'
 
 export default new Effect({
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "name": "Cellular Automata 3D",
     "namespace": "synth3d",
     "func": "cellularAutomata3d",
