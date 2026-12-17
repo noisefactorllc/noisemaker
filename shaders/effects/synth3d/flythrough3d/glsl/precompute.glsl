@@ -106,7 +106,7 @@ vec3 getOrbitTangent(float t) {
 // CAMERA STATE
 // ============================================================================
 
-void getCameraState(float t, out vec3 pos, out vec3 dir, out vec3 up) {
+void getCameraState(float t, out vec3 pos, out vec3 dir, out vec3 up, out vec3 origin) {
     // Integer seeds start at zero. Evaluate both samples of the opening
     // tangent at runtime to retain the original GPU rounding.
     float anchor = fract(seed);
@@ -124,6 +124,7 @@ void getCameraState(float t, out vec3 pos, out vec3 dir, out vec3 up) {
     float angle = TAU * fract(t);
     float along = radius * sin(angle);
     float across = radius * (1.0 - cos(angle));
+    origin = start;
     pos = start + tangent * along + bend * across;
 
     // Let the lens sway with the orbit. Both harmonics vanish at speed zero.
@@ -277,6 +278,32 @@ vec3 applyCollisionAvoidance(vec3 pos) {
     return pos;
 }
 
+// Filter the Mandelbox collision field in space. A tiny gradient can reverse
+// between adjacent samples and send a full push in the opposite direction.
+vec3 collisionOffset(vec3 p) {
+    return applyCollisionAvoidance(p) - p;
+}
+
+vec3 cameraPosition(vec3 pos, vec3 origin) {
+    vec3 center = applyCollisionAvoidance(noiseType == 0 ? pos : origin);
+    if (noiseType == 0) return center;
+
+    // The support spans twice the maximum push. The squared axis weights
+    // sum to less than one over the orbit and vanish smoothly on each plane.
+    float span = 3.0 * SAFETY_RADIUS;
+    vec3 delta = pos - origin;
+    vec3 axis = sign(delta) * span;
+    vec3 scaled = delta / span;
+    vec3 weights = scaled * scaled;
+    vec3 offset = center - origin;
+    vec3 dx = collisionOffset(origin + vec3(axis.x, 0.0, 0.0));
+    vec3 dy = collisionOffset(origin + vec3(0.0, axis.y, 0.0));
+    vec3 dz = collisionOffset(origin + vec3(0.0, 0.0, axis.z));
+    return center + delta + (dx - offset) * weights.x
+                          + (dy - offset) * weights.y
+                          + (dz - offset) * weights.z;
+}
+
 // ============================================================================
 // MAIN
 // ============================================================================
@@ -300,11 +327,11 @@ void main() {
     }
     
     // Get camera state
-    vec3 camPos, camDir, camUp;
-    getCameraState(time, camPos, camDir, camUp);
+    vec3 camPos, camDir, camUp, origin;
+    getCameraState(time, camPos, camDir, camUp, origin);
     
     // Apply collision avoidance
-    camPos = applyCollisionAvoidance(camPos);
+    camPos = cameraPosition(camPos, origin);
     
     // Build camera basis
     vec3 camRight = normalize(cross(camDir, camUp));

@@ -95,6 +95,7 @@ struct CameraState {
     pos: vec3f,
     dir: vec3f,
     up: vec3f,
+    origin: vec3f,
 }
 
 fn getCameraState(t: f32) -> CameraState {
@@ -129,7 +130,7 @@ fn getCameraState(t: f32) -> CameraState {
     let rollRight = right * cos(roll) + up * sin(roll);
     up = normalize(cross(rollRight, dir));
     
-    return CameraState(pos, dir, up);
+    return CameraState(pos, dir, up, start);
 }
 
 // ============================================================================
@@ -255,6 +256,32 @@ fn applyCollisionAvoidance(pos: vec3f) -> vec3f {
     return pos;
 }
 
+// Filter the Mandelbox collision field in space. A tiny gradient can reverse
+// between adjacent samples and send a full push in the opposite direction.
+fn collisionOffset(p: vec3f) -> vec3f {
+    return applyCollisionAvoidance(p) - p;
+}
+
+fn cameraPosition(pos: vec3f, origin: vec3f) -> vec3f {
+    let center = applyCollisionAvoidance(select(origin, pos, noiseType == 0));
+    if (noiseType == 0) { return center; }
+
+    // The support spans twice the maximum push. The squared axis weights
+    // sum to less than one over the orbit and vanish smoothly on each plane.
+    let span = 3.0 * SAFETY_RADIUS;
+    let delta = pos - origin;
+    let axis = sign(delta) * span;
+    let scaled = delta / span;
+    let weights = scaled * scaled;
+    let offset = center - origin;
+    let dx = collisionOffset(origin + vec3f(axis.x, 0.0, 0.0));
+    let dy = collisionOffset(origin + vec3f(0.0, axis.y, 0.0));
+    let dz = collisionOffset(origin + vec3f(0.0, 0.0, axis.z));
+    return center + delta + (dx - offset) * weights.x
+                          + (dy - offset) * weights.y
+                          + (dz - offset) * weights.z;
+}
+
 // ============================================================================
 // MAIN
 // ============================================================================
@@ -285,7 +312,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> FragmentOutput {
     let cam = getCameraState(time);
     
     // Apply collision avoidance
-    let camPos = applyCollisionAvoidance(cam.pos);
+    let camPos = cameraPosition(cam.pos, cam.origin);
     
     // Build camera basis
     let camRight = normalize(cross(cam.dir, cam.up));

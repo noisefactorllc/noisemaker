@@ -151,12 +151,13 @@ function assertRegistered(mask, reference, width, label, { least = 0.95, margin 
         `${label}: in register ${(direct * 100).toFixed(1)}%, turned over ${(flipped * 100).toFixed(1)}%`)
 }
 
-async function inPage(browser, baseUrl, backend, size, fn, arg) {
+async function inPage(browser, baseUrl, backend, size, fn, arg, prepare) {
     const page = await browser.newPage()
     const diagnostics = []
     page.on('pageerror', error => diagnostics.push(error.message))
     page.on('console', message => { if (message.type() === 'error') diagnostics.push(message.text()) })
     try {
+        if (prepare) await prepare(page)
         await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
         await page.setContent(`<canvas width="${size}" height="${size}"></canvas>`)
         const result = await page.evaluate(fn, { ...arg, baseUrl, backend, size })
@@ -421,6 +422,110 @@ async function renderScene({ baseUrl, backend, size, dsl, targets, readDepth = f
     }
 }
 
+// Each row samples one phase. Pack a float per texel so readPixels keeps
+// the camera position, push length and direct correction through the half-float atlas.
+const FLIGHT_STEPS = 600
+async function installFlightProbe(page) {
+    await page.route('**/synth3d/flythrough3d/*/precompute.*', async route => {
+        const response = await route.fetch()
+        const shader = await response.text()
+        const gl = route.request().url().endsWith('.glsl')
+        const cut = shader.indexOf('// Build camera basis')
+        assert.ok(cut > 0)
+        const phase = `${gl ? 'float' : 'f32'}(pixelCoord.y) / ${FLIGHT_STEPS}.0`
+        const prefix = shader.slice(0, cut).replace('getCameraState(time', `getCameraState(${phase}`)
+            .replace('// Apply collision avoidance', gl ? 'vec3 rawPos = camPos;' : 'let rawPos = cam.pos;')
+        assert.ok(prefix.includes(phase) && prefix.includes('rawPos'))
+        const probe = gl ? `
+    vec4 sampleData = vec4(camPos, length(camPos - rawPos));
+    float value = vx == 4 ? float(pixelCoord.y) : sampleData[vx % 4];
+    vec3 direct = applyCollisionAvoidance(rawPos);
+    if (vx >= 5 && vx <= 7) value = direct[vx - 5];
+    uint bits = floatBitsToUint(value);
+    fragColor = vec4(uvec4(bits, bits >> 8, bits >> 16, bits >> 24) & 255u) / 255.0;
+    geoOut = fragColor;
+}` : `
+    let sampleData = vec4f(camPos, length(camPos - rawPos));
+    var value = select(sampleData[vx % 4], f32(pixelCoord.y), vx == 4);
+    let direct = applyCollisionAvoidance(rawPos);
+    if (vx >= 5 && vx <= 7) { value = direct[vx - 5]; }
+    let bits = bitcast<u32>(value);
+    let bytes = vec4u(bits, bits >> 8u, bits >> 16u, bits >> 24u) & vec4u(255u);
+    let color = vec4f(bytes) / 255.0;
+    return FragmentOutput(color, color);
+}`
+        await route.fulfill({ response, body: prefix + probe })
+    })
+}
+
+async function readFlight({ baseUrl, backend, size, steps }) {
+    const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
+    const renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: size, height: size,
+        basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+    try {
+        await renderer.loadManifest()
+        await renderer.loadEffects(['synth3d/flythrough3d', 'render/render3d'])
+        const tracks = []
+        for (const args of ['', ', type: mandelbox, power: -1.8, seed: 2', ', type: mandelbox, power: -1.8, seed: 2, speed: 0']) {
+            await renderer.compile(`search synth3d, render
+flythrough3d(volumeSize: x32${args}).render3d(orbitSpeed: 0).write(o0)
+render(o0)`)
+            renderer.stop()
+            const pipeline = renderer.pipeline
+            await pipeline.whenAsyncInitsSettled()
+            await renderer.render(0)
+            const pass = pipeline.graph.passes.find(p => p.effectFunc === 'flythrough3d')
+            const { data, width, height } = await pipeline.backend.readPixels(pass.outputs.color)
+            const bytes = new DataView(data.buffer, data.byteOffset, data.byteLength)
+            tracks.push(Array.from({ length: steps + 1 }, (_, i) => {
+                // Both volume atlases store row zero at the bottom of the image.
+                const row = height - 1 - i
+                const value = x => bytes.getFloat32((row * width + x) * 4, true)
+                if (value(4) !== i) throw new Error(`Missing camera sample ${i}`)
+                return [0, 1, 2, 3, 5, 6, 7].map(value)
+            }))
+        }
+        return { backend: renderer.pipeline.backend.getName().toLowerCase(), tracks }
+    } finally {
+        await renderer.dispose()
+    }
+}
+
+function assertFlight(tracks, backend) {
+    const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+    const radius = 0.7 * Math.hypot(1.4, 0.9) * 0.3 * 0.2 / (2 * Math.PI)
+    const chord = 2 * radius * Math.sin(Math.PI / FLIGHT_STEPS)
+    for (const [index, track] of tracks.entries()) {
+        const name = ['default', 'Mandelbox', 'stationary'][index]
+        const label = `${backend} flythrough3d ${name}`
+        assert.ok(track.flat().every(Number.isFinite), label)
+        assert.deepEqual(track[0], track.at(-1), label)
+        const peak = Math.max(...track.slice(1).map((p, i) => distance(p, track[i])))
+        const push = track.map(p => p[3])
+        const variation = Math.max(...push) - Math.min(...push)
+        console.log(`${label} maximum step ${peak}, push variation ${variation}`)
+        if (index !== 0) {
+            assert.ok(push[0] > 0.08, `${label} lost the opening collision response`)
+        }
+        if (index === 2) {
+            assert.equal(peak, 0, label)
+            assert.equal(variation, 0, label)
+            assert.deepEqual(track[0], tracks[1][0], label)
+            continue
+        }
+        if (index === 1) assert.ok(variation > 1e-5, `${label} froze the collision response`)
+        // The filtered Mandelbox field bounds the step by twice the chord.
+        // The direct Mandelbulb gradient can exceed that on software WebGL2.
+        // Require the original correction at every sample as well as smooth steps.
+        if (index === 0) assert.ok(track.every(p => distance(p, p.slice(4)) === 0), `${label} differs from direct correction`)
+        const limit = (index === 0 ? 3 : 2) * chord
+        assert.ok(peak <= limit + 1e-6, `${label} jumps by ${peak}`)
+        for (let i = 1; i < FLIGHT_STEPS / 2; i++) {
+            assert.ok(distance(track[i], track[FLIGHT_STEPS - i]) > 0, `${label} retraces at ${i}`)
+        }
+    }
+}
+
 test('readback returns the top row first, and the image conversion holds untiled and in a tile',
     { timeout: 300000 }, async t => {
         process.env.SHADE_PROJECT_ROOT = root
@@ -431,6 +536,12 @@ test('readback returns the top row first, and the image conversion holds untiled
         try {
             browser = await launchShaderTestBrowser({ timeout: 30000 })
             for (const backend of backends) {
+                await t.test(`${backend}: flythrough3d collision correction bounds camera steps`,
+                    { timeout: 60000 }, async () => {
+                        const { tracks } = await inPage(browser, baseUrl, backend, SCENE_SIZE, readFlight,
+                            { steps: FLIGHT_STEPS }, installFlightProbe)
+                        assertFlight(tracks, backend)
+                    })
                 await t.test(`${backend}: a 2D program's top row comes back first, at its image coordinates`,
                     { timeout: 60000 }, async () => {
                         const offsets = [[TILE, 0], [0, TILE]]
