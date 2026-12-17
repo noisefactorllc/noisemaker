@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/meltPool",
+  "sourceHash": "eb05bec665fc920c018bb2a0cd4070d37d648cd1f73e363b7d94334bf7e98f2f",
+  "caseHash": "1affeeb4a768e03f5ceb117d955448e847d8d97460b35a81f3b134b4e661d0c8",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3276
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3276
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

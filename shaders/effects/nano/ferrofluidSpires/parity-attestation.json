@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/ferrofluidSpires",
+  "sourceHash": "55fd325a09041bc206cb627fa7818b05e47f29f6bb1428fa6ab5faa96c0dea52",
+  "caseHash": "b0a7b3c9d5b5c59c63cf35ed1f39b732ed59663daa321bf237e5c6e859b9633d",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1639
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1639
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

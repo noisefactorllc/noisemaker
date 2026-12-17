@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/sporeLabyrinth",
+  "sourceHash": "345bd0e133f5f6e4e0fee2074ae10ee8c79bf5c152cab98059c4b67b2eea3d07",
+  "caseHash": "071df4c0dedbf2226bc293e669ee5d69febac7d67b2d84f5ffdcb59e00f434c5",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2749
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2749
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

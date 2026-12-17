@@ -30,8 +30,8 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
         'filter/refract': 'classicNoisedeck/refract', 'mixer/coalesce': 'classicNoisedeck/coalesce',
         'mixer/composite': 'classicNoisedeck/composite',
     })
-    assert.deepEqual(introducedIds, Object.keys(cases).filter(id => /^(tiles|vj)\//.test(id)).sort())
-    assert.equal(introducedIds.length, 200)
+    assert.deepEqual(introducedIds, Object.keys(cases).filter(id => /^(nano|tiles|vj)\//.test(id)).sort())
+    assert.equal(introducedIds.length, 300)
     assert.deepEqual(caseIds['2.x'].sort(), Object.keys(cases).sort())
     assert.deepEqual([...caseIds['1.x'].map(id => targetFor('1.x', id)), ...retiredIds].sort(), [...referenceIds].sort())
     assert.deepEqual(Object.keys(requiredRefusals), ['points/attractor', 'points/buddhabrot', 'points/dla',
@@ -78,16 +78,17 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
 test('the delivery matrix rejects invented, missing, duplicated or misclassified additions', () => {
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const read = name => JSON.parse(fs.readFileSync(new URL('./fixtures/portable/' + name + '.json', import.meta.url), 'utf8'))
-    const commit = read('delivery-migrations').collectionCommit
-    const changes = read('catalog-baseline').explainedDifferences.filter(item => item.commit === commit)
-    const [first, ...others] = changes
-    for (const bad of [
-        [...others, { ...first, effectId: 'vj/unknown' }],
-        others,
-        [...others, first, first],
-        [...others, { ...first, change: 'changed' }],
-        [...others, { ...first, commit: '0'.repeat(40) }],
-    ]) assert.throws(() => collectionAdditions(root, commit, bad), /recorded additions/)
+    for (const commit of read('delivery-migrations').collectionCommits) {
+        const changes = read('catalog-baseline').explainedDifferences.filter(item => item.commit === commit)
+        const [first, ...others] = changes
+        for (const bad of [
+            [...others, { ...first, effectId: first.effectId + 'Unknown' }],
+            others,
+            [...others, first, first],
+            [...others, { ...first, change: 'changed' }],
+            [...others, { ...first, commit: '0'.repeat(40) }],
+        ]) assert.throws(() => collectionAdditions(root, commit, bad), /recorded additions/)
+    }
 })
 
 test('moved effects pair one to one with the 1.x ID of the same effect', () => {

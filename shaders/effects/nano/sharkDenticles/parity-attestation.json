@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/sharkDenticles",
+  "sourceHash": "e89c10495af84d7d1ce7e2df0399ee3cb89789ec41fc4b4322a486010d974cf0",
+  "caseHash": "9f7a2faf5ccc95482c2e7c97139547fa18613bd30aa56a47facc14c764225c23",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3176
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3176
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/grapheneScroll",
+  "sourceHash": "ce96f6a0bc92df2a542ca75e62de3ff2c75f546265ce8bcd6ad326c6eb7466cd",
+  "caseHash": "9c5c47e1e419eb37d9eb2f79585a2e216e532e79589abe359d51a3b076e8d9e6",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2432
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2432
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

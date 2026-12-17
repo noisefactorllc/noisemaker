@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/pearlTerraces",
+  "sourceHash": "dd3baf3ef8c6b05ac3d2e81060cc8ddd88f051bad44ec143708fc7b1668f2e34",
+  "caseHash": "b7ad32d3c6fe5e6e14e8d7aeb0ae75e9004915a70bcb312a029d403c82727bba",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3508
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3508
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

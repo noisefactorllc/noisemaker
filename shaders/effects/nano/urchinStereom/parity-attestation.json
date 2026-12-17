@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/urchinStereom",
+  "sourceHash": "6e41f5aa7779f7c4ceb8837b71d61bdb219ea95c02f14acc77bd6ccfae573e6c",
+  "caseHash": "ef6512f2eb117f14812005b2012464a2250c2043fcccab8f5e778e66491cbd6e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2217
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2217
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

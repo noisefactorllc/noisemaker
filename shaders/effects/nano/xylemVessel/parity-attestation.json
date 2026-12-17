@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/xylemVessel",
+  "sourceHash": "1cc27cfd6f4a42cd3f0953de77702050c611fb6152728499d0835ad074290c62",
+  "caseHash": "ff23a065e92d63e80bf66bc6e9d0af56a42d1af609f5d9730d67ed5ccc5ab97a",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2264
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2264
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

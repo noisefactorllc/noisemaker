@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/foamedSheath",
+  "sourceHash": "279faea9f7530d824046f7c392462e0aa1cfa5cbf3bdf65134ec1e62e0f3d616",
+  "caseHash": "155e0b717644701997a92ba3b80b0c8d1599d579dfba6d9ea646750c9dbfe20f",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3080
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3080
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

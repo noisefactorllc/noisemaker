@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/oxideColumns",
+  "sourceHash": "c7b436a3b48fa038fdae90c64404ff08a545bea3e496bb9ac8ea0e28f55b6299",
+  "caseHash": "e2c94ff0a432ddeaa06bdd489c68dc555947095a406f8f8e16808bcf18ae6546",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2260
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2260
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

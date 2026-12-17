@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/magneticDomains",
+  "sourceHash": "194f71002ff87f3d523a8fa7c40e0ca5d9131bc7f68afe3db4f8b9389d170191",
+  "caseHash": "a52838c612933d691799350089745d8b89a672f84956712bb56ecbe674d23d2e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1414
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1414
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

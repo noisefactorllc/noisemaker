@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/zeoliteSheaves",
+  "sourceHash": "79a147e12e0e624c51aae7f6cfe1155997e91d15ae4353897558f63e2b0d6a9d",
+  "caseHash": "49e43b7db3a1feb8c148256cc5db7afcf3b6a9a7f1efea174eae535e15e639dc",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3124
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3124
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/honeyExine",
+  "sourceHash": "f8dc3125cf3ae27cb2ae8cf0582a9ffcf5bfef575fd00a71bc7b717f9ab00c44",
+  "caseHash": "6e7fb562f352d7d76ef66f128c3bcf8019e2531c4b3228b6243a10d94012a7db",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3297
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3297
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

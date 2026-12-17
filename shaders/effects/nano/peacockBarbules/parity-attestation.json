@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/peacockBarbules",
+  "sourceHash": "995a64bc72526338be94b356d55eb7dccd4beb6e12344913be5b63f505a88637",
+  "caseHash": "5d0452158476111b65e76a79498abe2a2ebae5dd5c10027f0798125cca7d4d1e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2762
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2762
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

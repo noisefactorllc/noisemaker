@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/fluoriteWindows",
+  "sourceHash": "8b6f9516e0d1744a05b14e6d06b7418eadd2f242d212dd2a79e6b27c779f780f",
+  "caseHash": "a57b8e16b5f1e4b994b566254f7be970b576f4d48c2bcaeb89ea7615074f8925",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2437
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2437
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

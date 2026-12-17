@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/dislocationFront",
+  "sourceHash": "ac70d79f452a31ff3e0aa2b6dbd3b38b56a27138efeeeb25fd3e91859a5a4c98",
+  "caseHash": "2439442f9c8fe77c186998eabbf11ec9697a2ae719b9df3a190e047b2790667b",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1883
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1883
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

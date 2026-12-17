@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/guardCells",
+  "sourceHash": "68abb58f99a2a6d7ce051a08775da62b8ac219c13b9ff2c757ccc5acba5c122a",
+  "caseHash": "9fb1c757e43e51c700c15af841159648621d34ca8c93e0a0e398e2edcf0c833f",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2054
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2054
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

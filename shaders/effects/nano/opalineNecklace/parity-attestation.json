@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/opalineNecklace",
+  "sourceHash": "b99389a677efb0eeecb0ab0ee69a588e18e5b5d1a239cd1660bb734981b759ad",
+  "caseHash": "583d6b03fabae97055ccf81e64ea46aa87039916019995d784b7da43ac071db2",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2080
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2080
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

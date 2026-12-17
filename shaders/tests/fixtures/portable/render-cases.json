@@ -8438,7 +8438,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/aerogelCaverns": {
       "source": "parity-case",
@@ -8464,7 +8487,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
+      }
     },
     "nano/aerogelVeins": {
       "source": "parity-case",
@@ -8490,7 +8536,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/alloyEutectic": {
       "source": "parity-case",
@@ -8516,7 +8585,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/amberGlands": {
       "source": "parity-case",
@@ -8542,7 +8634,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
+      }
     },
     "nano/antimonyTwins": {
       "source": "parity-case",
@@ -8568,7 +8683,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
+      }
     },
     "nano/aragoniteSuns": {
       "source": "parity-case",
@@ -8594,7 +8732,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
+      }
     },
     "nano/basaltBreath": {
       "source": "parity-case",
@@ -8620,7 +8781,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/bismuthHopper": {
       "source": "parity-case",
@@ -8646,7 +8830,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/bismutiteRosettes": {
       "source": "parity-case",
@@ -8672,7 +8879,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/calciteTwins": {
       "source": "parity-case",
@@ -8698,7 +8928,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/capillaryBreach": {
       "source": "parity-case",
@@ -8724,7 +8977,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/carbonCleavage": {
       "source": "parity-case",
@@ -8750,7 +9026,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/carbonSoot": {
       "source": "parity-case",
@@ -8776,7 +9075,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/carbonUnderstory": {
       "source": "parity-case",
@@ -8802,7 +9124,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/ceramicThroats": {
       "source": "parity-case",
@@ -8828,7 +9173,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/cholestericFold": {
       "source": "parity-case",
@@ -8854,7 +9222,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/cobaltScales": {
       "source": "parity-case",
@@ -8880,7 +9271,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/coccolithDrift": {
       "source": "parity-case",
@@ -8906,7 +9320,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/conchLamellae": {
       "source": "parity-case",
@@ -8932,7 +9369,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/copperFronds": {
       "source": "parity-case",
@@ -8958,7 +9418,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/cottonConvolution": {
       "source": "parity-case",
@@ -8984,7 +9467,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/crazeFront": {
       "source": "parity-case",
@@ -9010,7 +9516,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/crazedEnamel": {
       "source": "parity-case",
@@ -9036,7 +9565,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/crocusFurrows": {
       "source": "parity-case",
@@ -9062,7 +9614,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/ctenoidFringe": {
       "source": "parity-case",
@@ -9088,7 +9663,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/dendriteComb": {
       "source": "parity-case",
@@ -9114,7 +9712,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/dewlineJunction": {
       "source": "parity-case",
@@ -9140,7 +9761,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/dislocationFront": {
       "source": "parity-case",
@@ -9166,7 +9810,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/elasticRift": {
       "source": "parity-case",
@@ -9192,7 +9859,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/electretCoils": {
       "source": "parity-case",
@@ -9218,7 +9908,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/etchedVias": {
       "source": "parity-case",
@@ -9244,7 +9957,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/ferrofluidSpires": {
       "source": "parity-case",
@@ -9270,7 +10006,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
+      }
     },
     "nano/fluoriteWindows": {
       "source": "parity-case",
@@ -9296,7 +10055,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.55
+        }
+      }
     },
     "nano/foamedSheath": {
       "source": "parity-case",
@@ -9322,7 +10104,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/frayedFrontier": {
       "source": "parity-case",
@@ -9348,7 +10153,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/furnaceWeave": {
       "source": "parity-case",
@@ -9374,7 +10202,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
+      }
     },
     "nano/galenaRift": {
       "source": "parity-case",
@@ -9400,7 +10251,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/girdleRings": {
       "source": "parity-case",
@@ -9426,7 +10300,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/glassKeel": {
       "source": "parity-case",
@@ -9452,7 +10349,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/goldLigaments": {
       "source": "parity-case",
@@ -9478,7 +10398,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
+      }
     },
     "nano/grapheneFault": {
       "source": "parity-case",
@@ -9504,7 +10447,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
+      }
     },
     "nano/grapheneScroll": {
       "source": "parity-case",
@@ -9530,7 +10496,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/guardCells": {
       "source": "parity-case",
@@ -9556,7 +10545,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
+      }
     },
     "nano/hoarFiligree": {
       "source": "parity-case",
@@ -9582,7 +10594,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/hollowTow": {
       "source": "parity-case",
@@ -9608,7 +10643,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.55
+        }
+      }
     },
     "nano/honeyExine": {
       "source": "parity-case",
@@ -9634,7 +10692,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/horsetailCoil": {
       "source": "parity-case",
@@ -9660,7 +10741,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
+      }
     },
     "nano/keratinShingle": {
       "source": "parity-case",
@@ -9686,7 +10790,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/lotusWax": {
       "source": "parity-case",
@@ -9712,7 +10839,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/magneticDomains": {
       "source": "parity-case",
@@ -9738,7 +10888,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/malachiteBloom": {
       "source": "parity-case",
@@ -9764,7 +10937,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/martensiteBands": {
       "source": "parity-case",
@@ -9790,7 +10986,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/meltPool": {
       "source": "parity-case",
@@ -9816,7 +11035,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/mercuryNeck": {
       "source": "parity-case",
@@ -9842,7 +11084,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.85
+        }
+      }
     },
     "nano/microtome": {
       "source": "parity-case",
@@ -9868,7 +11133,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
+      }
     },
     "nano/monarchShingles": {
       "source": "parity-case",
@@ -9894,7 +11182,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/mulberryFelt": {
       "source": "parity-case",
@@ -9920,7 +11231,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/myelinWhorl": {
       "source": "parity-case",
@@ -9946,7 +11280,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/ommatidium": {
       "source": "parity-case",
@@ -9972,7 +11329,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/opalineNecklace": {
       "source": "parity-case",
@@ -9998,7 +11378,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/oxideColumns": {
       "source": "parity-case",
@@ -10024,7 +11427,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/oxideScroll": {
       "source": "parity-case",
@@ -10050,7 +11476,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/peacockBarbules": {
       "source": "parity-case",
@@ -10076,7 +11525,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/pearlTerraces": {
       "source": "parity-case",
@@ -10102,7 +11574,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/petalVelvet": {
       "source": "parity-case",
@@ -10128,7 +11623,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/platinumSteps": {
       "source": "parity-case",
@@ -10154,7 +11672,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/polymerGyroid": {
       "source": "parity-case",
@@ -10180,7 +11721,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/pyriteFramboid": {
       "source": "parity-case",
@@ -10206,7 +11770,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/quartzDruse": {
       "source": "parity-case",
@@ -10232,7 +11819,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/radiolarian": {
       "source": "parity-case",
@@ -10258,7 +11868,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/ruptureBasin": {
       "source": "parity-case",
@@ -10284,7 +11917,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
+      }
     },
     "nano/rustLamellae": {
       "source": "parity-case",
@@ -10310,7 +11966,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/saltBlister": {
       "source": "parity-case",
@@ -10336,7 +12015,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/satinGypsum": {
       "source": "parity-case",
@@ -10362,7 +12064,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/sharkDenticles": {
       "source": "parity-case",
@@ -10388,7 +12113,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/silicaAperture": {
       "source": "parity-case",
@@ -10414,7 +12162,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/siliconPits": {
       "source": "parity-case",
@@ -10440,7 +12211,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
+      }
     },
     "nano/silkUndertow": {
       "source": "parity-case",
@@ -10466,7 +12260,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
+      }
     },
     "nano/silverDendrite": {
       "source": "parity-case",
@@ -10492,7 +12309,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/sinteredLace": {
       "source": "parity-case",
@@ -10518,7 +12358,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/sinteredPearls": {
       "source": "parity-case",
@@ -10544,7 +12407,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/solarValve": {
       "source": "parity-case",
@@ -10570,7 +12456,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/spindleRain": {
       "source": "parity-case",
@@ -10596,7 +12505,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/spinodalCurrent": {
       "source": "parity-case",
@@ -10622,7 +12554,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/splitBraid": {
       "source": "parity-case",
@@ -10648,7 +12603,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/sporeLabyrinth": {
       "source": "parity-case",
@@ -10674,7 +12652,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/stellateHairs": {
       "source": "parity-case",
@@ -10700,7 +12701,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/swallowtailGyroid": {
       "source": "parity-case",
@@ -10726,7 +12750,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/telluriumHollows": {
       "source": "parity-case",
@@ -10752,7 +12799,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/tendonFugue": {
       "source": "parity-case",
@@ -10778,7 +12848,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/thistleCrown": {
       "source": "parity-case",
@@ -10804,7 +12897,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
+      }
     },
     "nano/tinWhiskers": {
       "source": "parity-case",
@@ -10830,7 +12946,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/tungstenIslands": {
       "source": "parity-case",
@@ -10856,7 +12995,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/urchinStereom": {
       "source": "parity-case",
@@ -10882,7 +13044,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
+      }
     },
     "nano/vaporTowers": {
       "source": "parity-case",
@@ -10908,7 +13093,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
+      }
     },
     "nano/wettingFront": {
       "source": "parity-case",
@@ -10934,7 +13142,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/xylemVessel": {
       "source": "parity-case",
@@ -10960,7 +13191,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/zeoliteSheaves": {
       "source": "parity-case",
@@ -10986,7 +13240,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
+      }
     },
     "nano/zincCorona": {
       "source": "parity-case",
@@ -11012,7 +13289,30 @@
         "beforeEachReading": 2
       },
       "orientation": "readback",
-      "withoutTarget": null
+      "withoutTarget": null,
+      "seeds": [],
+      "parameters": [
+        {}
+      ],
+      "expectedAlpha": {
+        "webgl2": [
+          255,
+          255
+        ],
+        "webgpu": [
+          255,
+          255
+        ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
+      }
     },
     "points/attractor": {
       "source": "authored",

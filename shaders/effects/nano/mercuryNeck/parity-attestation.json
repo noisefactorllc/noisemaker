@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/mercuryNeck",
+  "sourceHash": "c9f556f5b20aafb4aab8fa87f3b62fd179be3354cbcd7d2d320b015821d6ad4b",
+  "caseHash": "4886a4495893bf679a8708d8a49bf2f7e434ff342f6c27bd6d40d494cc815cb9",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1358
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1358
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/ceramicThroats",
+  "sourceHash": "c803b1e266724a83472f294bee2101e0d3c86005954c9dd01eed60c1983c500e",
+  "caseHash": "37badbea22e98754667c0e0b8991b948efd7306e82219a9124801fa2614a16cd",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3098
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3098
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

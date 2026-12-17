@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/saltBlister",
+  "sourceHash": "f826fa40015aba23c611347a12005d5c30cb634e50280503b1d0cb465b5bfb40",
+  "caseHash": "abd79b61ccf288d05fa8be9cf860a611fbac12885debf250f93d7bc8b8212046",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2080
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2080
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

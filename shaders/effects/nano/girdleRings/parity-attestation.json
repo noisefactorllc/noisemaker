@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/girdleRings",
+  "sourceHash": "b0c2afd40b34d62ac897d4f2d4f71413162487a15a027241ed6ee0eaabaaf7ea",
+  "caseHash": "47297a7eb3418ce640f5fae0c22b9e6e623efd1e7740c89dfc87d35dbddb303a",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2476
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2476
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

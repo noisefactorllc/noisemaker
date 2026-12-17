@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/wettingFront",
+  "sourceHash": "d69887d4289d8bd3b6e3c351cfd1e48aba171b0b5230c9b87e083ac702e4a5ce",
+  "caseHash": "0a8381a282cdce8c57f2fcf658686a08928ab98e49ec37aed23b76a970230c4a",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2426
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2426
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

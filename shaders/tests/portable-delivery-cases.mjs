@@ -39,7 +39,7 @@ export function collectionAdditions(root, commit, differences) {
     const after = treeEffectIds(root, commit)
     const added = after.filter(id => !before.has(id))
     assert.deepEqual(after.filter(id => before.has(id)), [...before], 'the collection commit removed effects')
-    assert.ok(added.length && added.every(id => /^(tiles|vj)\//.test(id)), 'expected only collection additions')
+    assert.ok(added.length && added.every(id => /^(nano|tiles|vj)\//.test(id)), 'expected only collection additions')
     const recorded = differences.filter(item => item.commit === commit && item.change === 'added').map(item => item.effectId)
     assert.deepEqual(recorded.sort(), added, 'recorded additions differ from the introducing commit')
     return added
@@ -73,7 +73,9 @@ export function prepareDeliveryCases(root, cases) {
     const retiredIds = [...(policy.retiredReferenceIds ?? [])].sort()
     // Only recorded additions in new namespaces can lack a counterpart.
     // Keep the one-to-one move check for the entire shared catalog.
-    const introducedIds = collectionAdditions(root, policy.collectionCommit, baseline.explainedDifferences)
+    const introducedIds = policy.collectionCommits.flatMap(commit =>
+        collectionAdditions(root, commit, baseline.explainedDifferences)).sort()
+    assert.equal(new Set(introducedIds).size, introducedIds.length, 'duplicate catalog additions')
     assert.deepEqual(Object.keys(cases).sort(), baseline.effectIds, 'delivery cases differ from the catalog')
     for (const id of introducedIds) {
         assert.ok(cases[id], `${id}: missing introduced delivery case`)

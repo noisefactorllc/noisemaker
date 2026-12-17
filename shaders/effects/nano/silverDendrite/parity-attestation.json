@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "nano/silverDendrite",
+  "sourceHash": "e476c7dcdbbf7af1cd5307df256f8676e274561fc635a8dc54cd49b1443f77b9",
+  "caseHash": "e2365442bc9e9bbd8484c795fcd906e9ed9bb5cf5cbdfd52986706fbbb15f37c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2358
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2358
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 3,
+    "webgpuTargetPasses": 3
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}
