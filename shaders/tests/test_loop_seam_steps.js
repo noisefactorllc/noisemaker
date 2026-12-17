@@ -63,7 +63,7 @@ test('the last frame of a loop is at time 1, and no frame time is accumulated', 
 })
 
 test('a render that the runtime skips is not a step', async () => {
-    const pipeline = { frameIndex: 0, globalUniforms: { deltaTime: 0 } }
+    const pipeline = { frameIndex: 0, globalUniforms: { deltaTime: 0 }, backend: new MockBackend() }
     let calls = 0
     const steps = await renderSeamFrames({
         pipeline, frames: 2, warmupLoops: 0, from: 0, to: 2,
@@ -72,6 +72,35 @@ test('a render that the runtime skips is not a step', async () => {
     })
     assert.equal(calls, 4)
     assert.deepEqual(steps, [0, 0.5, 1])
+})
+
+test('a phase waits for GPU completion once after its final frame', async () => {
+    const backend = new MockBackend()
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)
+    await pipeline.init(8, 8)
+    const events = []
+    const idle = Promise.withResolvers()
+    backend.waitForIdle = () => { events.push('wait'); return idle.promise }
+    const phase = renderSeamFrames({
+        pipeline, frames: 2, warmupLoops: 0, from: 0, to: 2,
+        render: time => { events.push(time); pipeline.render(time) },
+    }).then(() => events.push('ready'))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(events, [0, 0.5, 1, 'wait'])
+    idle.resolve()
+    await phase
+    assert.deepEqual(events, [0, 0.5, 1, 'wait', 'ready'])
+})
+
+test('a failed GPU wait rejects the phase before capture', async () => {
+    const backend = new MockBackend()
+    backend.waitForIdle = async () => { throw new Error('GPU wait failed') }
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)
+    await pipeline.init(8, 8)
+    await assert.rejects(renderSeamFrames({
+        pipeline, frames: 2, warmupLoops: 0, from: 0, to: 0,
+        render: time => pipeline.render(time),
+    }), /GPU wait failed/)
 })
 
 test('a render that fails stops the loop with its own cause, and is not retried', async () => {

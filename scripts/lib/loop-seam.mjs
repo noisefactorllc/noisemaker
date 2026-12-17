@@ -38,7 +38,7 @@ export function seamFrames(frames, warmupLoops) {
  * when `pipeline.frameIndex` advances; a render that the runtime skips while
  * it compiles is not a step, and the frame is rendered again after `settle()`.
  * @param {object} options
- * @param {{frameIndex: number, globalUniforms: {deltaTime: number}}} options.pipeline
+ * @param {{frameIndex: number, globalUniforms: {deltaTime: number}, backend: {waitForIdle: () => Promise<void>}}} options.pipeline
  * @param {(time: number) => (void|Promise<void>)} options.render
  * @param {number} options.frames
  * @param {number} options.warmupLoops
@@ -61,6 +61,8 @@ export async function renderSeamFrames({ pipeline, render, frames, warmupLoops, 
         }
         steps.push(pipeline.globalUniforms.deltaTime)
     }
+    // Finish the phase on the GPU before the canvas capture starts its own deadline.
+    await pipeline.backend.waitForIdle()
     return steps
 }
 
@@ -325,6 +327,5 @@ async function renderPhase({ baseUrl, frames, warmupLoops, from, to }) {
         pipeline: renderer.pipeline, render, frames, warmupLoops, from, to,
         settle: () => renderer.pipeline.whenAsyncInitsSettled(),
     }))
-    await renderer.pipeline.backend.device?.queue.onSubmittedWorkDone()
     if (errors.length) throw new Error(`The program did not render: ${errors.join('\n')}`)
 }
