@@ -578,10 +578,7 @@
         "classicNoisedeck/glitch",
         "classicNoisedeck/shapeMixer",
         "classicNoisedeck/shapes3d",
-        "synth3d/cell3d",
-        "synth3d/cellularAutomata3d",
-        "synth3d/noise3d",
-        "synth3d/reactionDiffusion3d"
+        "synth3d/noise3d"
       ],
       "intParams": [
         {
@@ -4510,7 +4507,10 @@
     "points/physarum",
     "render/pointsBillboardRender",
     "render/render3d",
-    "synth3d/flythrough3d"
+    "synth3d/cell3d",
+    "synth3d/cellularAutomata3d",
+    "synth3d/flythrough3d",
+    "synth3d/reactionDiffusion3d"
   ],
   "expectedFailures": {
     "dropdowns": [
@@ -4529,10 +4529,7 @@
       "classicNoisedeck/glitch",
       "classicNoisedeck/shapeMixer",
       "classicNoisedeck/shapes3d",
-      "synth3d/cell3d",
-      "synth3d/cellularAutomata3d",
-      "synth3d/noise3d",
-      "synth3d/reactionDiffusion3d"
+      "synth3d/noise3d"
     ],
     "noiseRange": [
       "synth3d/noise3d"

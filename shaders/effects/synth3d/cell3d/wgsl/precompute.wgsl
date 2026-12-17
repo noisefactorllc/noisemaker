@@ -1,4 +1,6 @@
 // WGSL version – WebGPU
+#include "shared/hash.wgsl"
+
 @group(0) @binding(0) var<uniform> scale: f32;
 @group(0) @binding(1) var<uniform> seed: i32;
 @group(0) @binding(2) var<uniform> metric: i32;
@@ -9,29 +11,19 @@
 // Volume dimensions - stored as 2D atlas
 // Atlas layout: volumeSize x (volumeSize * volumeSize)
 
-// PCG-based 3D hash for reproducible randomness
-fn pcg3d(v_in: vec3<u32>) -> vec3<u32> {
-    var v = v_in * 1664525u + 1013904223u;
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    v = v ^ (v >> vec3<u32>(16u));
-    v.x = v.x + v.y * v.z;
-    v.y = v.y + v.z * v.x;
-    v.z = v.z + v.x * v.y;
-    return v;
-}
-
-fn hash3(p: vec3<f32>) -> vec3<f32> {
-    let ps = p + f32(seed) * 0.1;
-    let q = pcg3d(vec3<u32>(vec3<i32>(ps * 1000.0) + 65536));
-    return vec3<f32>(q) / 4294967295.0;
+// Integer-lattice random offset in [0, 1) per axis, from the shared PCG hash.
+// The cell coordinate and the seed are integers, so both backends agree bit for bit.
+fn cellRandom(cell: vec3<i32>) -> vec3<f32> {
+    let q = nm_pcg3d(vec3<u32>(bitcast<u32>(cell.x), bitcast<u32>(cell.y), bitcast<u32>(cell.z))
+        + vec3<u32>(nm_seed_u32(seed)));
+    return vec3<f32>(q) / f32(0xffffffffu);
 }
 
 // 3D Worley/Cell noise - returns distance to nearest cell and cell ID
 fn cellNoise3D(p: vec3<f32>) -> vec2<f32> {
     let i = floor(p);
     let f = fract(p);
+    let base = vec3<i32>(i);
     
     var minDist: f32 = 10.0;
     var cellId: f32 = 0.0;
@@ -40,12 +32,12 @@ fn cellNoise3D(p: vec3<f32>) -> vec2<f32> {
     for (var z: i32 = -1; z <= 1; z = z + 1) {
         for (var y: i32 = -1; y <= 1; y = y + 1) {
             for (var x: i32 = -1; x <= 1; x = x + 1) {
-                let neighbor = vec3<f32>(f32(x), f32(y), f32(z));
-                let cellPos = i + neighbor;
+                let neighbor = vec3<i32>(x, y, z);
+                let cell = base + neighbor;
                 
-                let randomOffset = hash3(cellPos);
+                let randomOffset = cellRandom(cell);
                 let jitter = cellVariation * 0.01;
-                let cellPoint = neighbor + mix(vec3<f32>(0.5), randomOffset, jitter);
+                let cellPoint = vec3<f32>(neighbor) + mix(vec3<f32>(0.5), randomOffset, jitter);
                 
                 let diff = cellPoint - f;
                 
@@ -60,7 +52,7 @@ fn cellNoise3D(p: vec3<f32>) -> vec2<f32> {
                 
                 if (dist < minDist) {
                     minDist = dist;
-                    cellId = cellPos.x * 73.0 + cellPos.y * 157.0 + cellPos.z * 311.0;
+                    cellId = f32(cell.x) * 73.0 + f32(cell.y) * 157.0 + f32(cell.z) * 311.0;
                 }
             }
         }

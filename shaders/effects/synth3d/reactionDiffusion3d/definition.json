@@ -1,6 +1,10 @@
 {
     "format": "noisemaker-portable-effect",
     "version": 2,
+    "includes": [
+        "shared/hash.glsl",
+        "shared/hash.wgsl"
+    ],
     "name": "Reaction-Diffusion 3D",
     "namespace": "synth3d",
     "func": "reactionDiffusion3d",

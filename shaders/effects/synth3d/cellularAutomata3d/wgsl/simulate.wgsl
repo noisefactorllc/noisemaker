@@ -4,6 +4,8 @@
  * Self-initializing: detects empty buffer and seeds on first frame
  */
 
+#include "shared/hash.wgsl"
+
 @group(0) @binding(0) var<uniform> volumeSize: i32;
 @group(0) @binding(1) var<uniform> seed: i32;
 @group(0) @binding(2) var<uniform> ruleIndex: i32;
@@ -16,12 +18,10 @@
 @group(0) @binding(9) var seedTex: texture_2d<f32>;  // 3D input volume atlas (inputTex3d)
 @group(0) @binding(10) var<uniform> colorMode: i32;
 
-// Hash for initialization
-fn hash3(p: vec3<f32>, s: f32) -> f32 {
-    var pp = p + s * 0.1;
-    pp = fract(pp * vec3<f32>(0.1031, 0.1030, 0.0973));
-    pp = pp + dot(pp, pp.yxz + 33.33);
-    return fract((pp.x + pp.y) * pp.z);
+// Integer-lattice random value in [0, 1), from the shared cell hash.
+// The cell coordinate and the seed are integers, so both backends agree bit for bit.
+fn cellRandom(cell: vec3<i32>) -> f32 {
+    return nm_hash_to_unorm(nm_cell_hash3(cell, nm_seed_u32(seed)));
 }
 
 // Helper to convert 3D voxel coords to 2D atlas texel coords with wrapping
@@ -165,7 +165,7 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         } else {
             // Initialize with random sparse distribution
             let p = vec3<f32>(f32(x), f32(y), f32(z));
-            let h = hash3(p, f32(seed));
+            let h = cellRandom(vec3<i32>(x, y, z));
             let thresh = density * 0.01;
             
             // Seed a sphere in the center plus random cells

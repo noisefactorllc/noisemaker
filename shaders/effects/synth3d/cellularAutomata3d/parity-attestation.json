@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth3d/cellularAutomata3d",
-  "sourceHash": "88cb6e486cd286dc16eca258c048d806b8a2afd14fb33574cfab8fe402efc827",
+  "sourceHash": "f69e66515581e88eb8547e21e7b070e6d87f1e4e401380de764a89d5ffd762fb",
   "caseHash": "b04841e8e826ef1c7e4f2b6c93039c14e66ebcaef50df74945d6ce4e97fd13ea",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 729
+      "uniqueColors": 766
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 729
+      "uniqueColors": 766
     }
   },
   "execution": {

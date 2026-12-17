@@ -7,6 +7,8 @@
 #version 300 es
 precision highp float;
 
+#include "shared/hash.glsl"
+
 uniform float time;
 uniform int seed;
 uniform int volumeSize;
@@ -22,12 +24,10 @@ uniform sampler2D seedTex;  // 3D input volume atlas (inputTex3d)
 
 out vec4 fragColor;
 
-// Hash for initialization
-float hash3(vec3 p) {
-    p = p + float(seed) * 0.1;
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yxz + 33.33);
-    return fract((p.x + p.y) * p.z);
+// Integer-lattice random value in [0, 1), from the shared cell hash.
+// The cell coordinate and the seed are integers, so both backends agree bit for bit.
+float cellRandom(ivec3 cell) {
+    return nm_hash_to_unorm(nm_cell_hash3(cell, nm_seed_u32(seed)));
 }
 
 // Helper to convert 3D voxel coords to 2D atlas texel coords
@@ -181,7 +181,7 @@ void main() {
         } else {
             // Initialize with random sparse distribution
             vec3 p = vec3(float(x), float(y), float(z));
-            float h = hash3(p);
+            float h = cellRandom(ivec3(x, y, z));
             float threshold = density * 0.01;
             
             // Seed a sphere in the center plus random cells

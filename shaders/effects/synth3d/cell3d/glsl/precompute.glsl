@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+#include "shared/hash.glsl"
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform float scale;
@@ -18,30 +20,18 @@ layout(location = 1) out vec4 geoOut;
 // Atlas layout: volumeSize x (volumeSize * volumeSize)
 // Pixel (x, y) maps to 3D coordinate (x, y % volumeSize, y / volumeSize)
 
-// PCG-based 3D hash for reproducible randomness
-uvec3 pcg3d(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-vec3 hash3(vec3 p) {
-    p = p + float(seed) * 0.1;
-    uvec3 q = uvec3(ivec3(p * 1000.0) + 65536);
-    q = pcg3d(q);
-    return vec3(q) / 4294967295.0;
+// Integer-lattice random offset in [0, 1) per axis, from the shared PCG hash.
+// The cell coordinate and the seed are integers, so both backends agree bit for bit.
+vec3 cellRandom(ivec3 cell) {
+    uvec3 q = nm_pcg3d(uvec3(uint(cell.x), uint(cell.y), uint(cell.z)) + uvec3(nm_seed_u32(seed)));
+    return vec3(q) / float(0xffffffffu);
 }
 
 // 3D Worley/Cell noise - returns distance to nearest cell and cell ID
 vec2 cellNoise3D(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
+    ivec3 base = ivec3(i);
     
     float minDist = 10.0;
     float cellId = 0.0;
@@ -50,12 +40,12 @@ vec2 cellNoise3D(vec3 p) {
     for (int z = -1; z <= 1; z++) {
         for (int y = -1; y <= 1; y++) {
             for (int x = -1; x <= 1; x++) {
-                vec3 neighbor = vec3(float(x), float(y), float(z));
-                vec3 cellPos = i + neighbor;
+                ivec3 neighbor = ivec3(x, y, z);
+                ivec3 cell = base + neighbor;
                 
-                vec3 randomOffset = hash3(cellPos);
+                vec3 randomOffset = cellRandom(cell);
                 float jitter = cellVariation * 0.01;
-                vec3 cellPoint = neighbor + mix(vec3(0.5), randomOffset, jitter);
+                vec3 cellPoint = vec3(neighbor) + mix(vec3(0.5), randomOffset, jitter);
                 
                 vec3 diff = cellPoint - f;
                 
@@ -71,7 +61,7 @@ vec2 cellNoise3D(vec3 p) {
                 if (dist < minDist) {
                     minDist = dist;
                     // Encode cell ID for coloring
-                    cellId = cellPos.x * 73.0 + cellPos.y * 157.0 + cellPos.z * 311.0;
+                    cellId = float(cell.x) * 73.0 + float(cell.y) * 157.0 + float(cell.z) * 311.0;
                 }
             }
         }

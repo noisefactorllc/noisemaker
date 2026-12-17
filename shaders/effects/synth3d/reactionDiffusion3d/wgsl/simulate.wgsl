@@ -4,6 +4,8 @@
  * Self-initializing: detects empty buffer and seeds on first frame
  */
 
+#include "shared/hash.wgsl"
+
 @group(0) @binding(0) var<uniform> volumeSize: i32;
 @group(0) @binding(1) var<uniform> seed: i32;
 @group(0) @binding(2) var<uniform> feed: f32;
@@ -18,12 +20,10 @@
 @group(0) @binding(11) var<uniform> colorMode: i32;
 @group(0) @binding(12) var<uniform> resetState: i32;
 
-// Hash for initialization
-fn hash3(p: vec3<f32>, s: f32) -> f32 {
-    var pp = p + s * 0.1;
-    pp = fract(pp * vec3<f32>(0.1031, 0.1030, 0.0973));
-    pp = pp + dot(pp, pp.yxz + 33.33);
-    return fract((pp.x + pp.y) * pp.z);
+// Integer-lattice random value in [0, 1), from the shared cell hash.
+// The cell coordinate and the seed are integers, so both backends agree bit for bit.
+fn cellRandom(cell: vec3<i32>) -> f32 {
+    return nm_hash_to_unorm(nm_cell_hash3(cell, nm_seed_u32(seed)));
 }
 
 // Helper to convert 3D voxel coords to 2D atlas texel coords with wrapping
@@ -116,8 +116,7 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
                 }
             } else {
                 // Fallback: sparse random seeding of B
-                let p = vec3<f32>(f32(x), f32(y), f32(z));
-                if (hash3(p, f32(seed)) > 0.97) {
+                if (cellRandom(vec3<i32>(x, y, z)) > 0.97) {
                     b = 1.0;
                 }
             }
