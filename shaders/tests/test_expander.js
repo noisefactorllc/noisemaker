@@ -560,3 +560,71 @@ await testAsync('GAP-444: passDef.uniforms prefers step global over upstream pip
         unregisterEffect('filter.downEdge444')
     }
 })
+
+// GAP-441: _skip must restore upstream from step.from, not leak outer input into skipped starter args, and skip read/read3d
+await testAsync('GAP-441: _skip honors step.from, skips starter surface args without leaking, and skips read/read3d', async () => {
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerOp('synth.solid441', { name: 'solid441', args: [] })
+    registerStarterOps(['synth.solid441'])
+    registerOp('filter.inv441', { name: 'inv441', args: [] })
+    registerOp('filter.mix441', { name: 'mix441', args: [{ name: 'tex', type: 'surface', default: 'none' }] })
+    registerOp('render.r3d441', { name: 'r3d441', args: [] })
+    registerEffect('synth.solid441', {
+        name: 'solid441',
+        passes: [{ type: 'render', program: 'solid441', outputs: { color: 'outputTex' } }]
+    })
+    registerEffect('filter.inv441', {
+        name: 'inv441',
+        passes: [{ type: 'render', program: 'inv441', inputs: { inputTex: 'inputTex' }, outputs: { color: 'outputTex' } }]
+    })
+    registerEffect('filter.mix441', {
+        name: 'mix441',
+        globals: { tex: { type: 'surface', default: 'none', colorModeUniform: 'texActive' } },
+        passes: [{ type: 'render', program: 'mix441', inputs: { inputTex: 'inputTex', tex: 'tex' }, outputs: { color: 'outputTex' } }]
+    })
+    registerEffect('render.r3d441', {
+        name: 'r3d441',
+        passes: [{ type: 'render', program: 'r3d441', inputs: { volumeCache: 'inputTex3d', geoBuffer: 'inputGeo' }, outputs: { color: 'outputTex' } }]
+    })
+    try {
+        // 1. Skipped chained step with inline surface arg passes through upstream osc (node_0_out), not solid441 (node_1_out)
+        const g1 = expand(compile('search synth, filter\nosc(10).mix441(tex: solid441(), _skip: true).write(o0)\nrender(o0)'))
+        const blit1 = g1.passes.find(p => p.outputs?.color === 'global_o0')
+        if (!blit1 || blit1.inputs?.src !== 'node_0_out') {
+            throw new Error(`Expected blit to global_o0 from node_0_out, got ${JSON.stringify(blit1?.inputs)}`)
+        }
+
+        // 2. Skipped starter surface argument does not leak outer osc (node_0_out) into tex
+        const g2 = expand(compile('search synth, filter\nosc(10).mix441(tex: solid441(_skip: true)).write(o0)\nrender(o0)'))
+        const mix2 = g2.passes.find(p => p.effectKey === 'filter.mix441')
+        if (!mix2 || mix2.inputs?.inputTex !== 'node_0_out' || mix2.inputs?.tex !== 'none' || mix2.uniforms?.texActive !== 0) {
+            throw new Error(`Expected mix441 inputTex=node_0_out tex=none texActive=0, got inputs=${JSON.stringify(mix2?.inputs)} uniforms=${JSON.stringify(mix2?.uniforms)}`)
+        }
+
+        // 3. _skip: true on read() skips reading o0
+        const g3 = expand(compile('search synth, filter\nosc(10).write(o0)\nread(o0, _skip: true).inv441().write(o1)\nrender(o1)'))
+        const inv3 = g3.passes.find(p => p.effectKey === 'filter.inv441')
+        if (!inv3 || inv3.inputs?.inputTex === 'global_o0') {
+            throw new Error(`Expected skipped read(o0) not to bind global_o0, got ${JSON.stringify(inv3?.inputs)}`)
+        }
+
+        // 4. _skip: true on read3d() skips reading vol0/geo0 and volumeSize
+        const g4 = expand(compile('search synth3d, render\nnoise3d(volumeSize: x32).write3d(vol0, geo0)\nread3d(vol0, geo0, _skip: true).r3d441().write(o1)\nrender(o1)'))
+        const r3d4 = g4.passes.find(p => p.effectKey === 'render.r3d441')
+        if (!r3d4 || r3d4.inputs?.volumeCache === 'global_vol0' || r3d4.inputs?.geoBuffer === 'global_geo0' || r3d4.uniforms?.volumeSize === 32) {
+            throw new Error(`Expected skipped read3d not to bind global_vol0/global_geo0/volumeSize=32, got inputs=${JSON.stringify(r3d4?.inputs)} uniforms=${JSON.stringify(r3d4?.uniforms)}`)
+        }
+
+        // 5. Chained inline starter with _skip: true passes upstream through
+        const g5 = expand(compile('search synth\nosc(10).solid441(_skip: true).write(o0)\nrender(o0)'))
+        const blit5 = g5.passes.find(p => p.outputs?.color === 'global_o0')
+        if (!blit5 || blit5.inputs?.src !== 'node_0_out') {
+            throw new Error(`Expected skipped inline starter to pass through node_0_out, got ${JSON.stringify(blit5?.inputs)}`)
+        }
+    } finally {
+        unregisterEffect('synth.solid441')
+        unregisterEffect('filter.inv441')
+        unregisterEffect('filter.mix441')
+        unregisterEffect('render.r3d441')
+    }
+})

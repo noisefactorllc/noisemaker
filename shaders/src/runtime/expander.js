@@ -525,6 +525,16 @@ export function expand(compilationResult, options = {}) {
             if (!step || typeof step !== 'object') continue
             // Handle builtin read operations - these just set the current input
             if (step.builtin && step.op === '_read') {
+                if (step.args?._skip === true) {
+                    if (step.from !== null) {
+                        const prevNodeId = `node_${step.from}`
+                        currentInput = textureMap.get(`${prevNodeId}_out`) ?? null
+                        registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
+                    } else {
+                        currentInput = null
+                    }
+                    continue
+                }
                 const tex = step.args?.tex
                 if (tex && tex.kind === 'output') {
                     currentInput = `global_${tex.name}`  // e.g., 'global_o0'
@@ -535,6 +545,19 @@ export function expand(compilationResult, options = {}) {
                 continue
             }
             if (step.builtin && step.op === '_read3d') {
+                if (step.args?._skip === true) {
+                    if (step.from !== null) {
+                        const prevNodeId = `node_${step.from}`
+                        currentInput = textureMap.get(`${prevNodeId}_out`) ?? null
+                        currentInput3d = textureMap.get(`${prevNodeId}_out3d`) ?? null
+                        currentInputGeo = textureMap.get(`${prevNodeId}_outGeo`) ?? null
+                        registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
+                    } else {
+                        currentInput3d = null
+                        currentInputGeo = null
+                    }
+                    continue
+                }
                 const tex3d = step.args?.tex3d
                 const geo = step.args?.geo
                 if (tex3d) {
@@ -701,10 +724,26 @@ export function expand(compilationResult, options = {}) {
             lastInlineWriteTarget = null
 
             // Handle _skip flag - skip this effect in the pipeline
-            // When an effect is skipped, we pass through the current input unchanged
-            // The step still gets a nodeId for tracking, but no passes are generated
+            // When an effect is skipped, we pass through its upstream step.from inputs unchanged.
+            // A skipped starter (step.from === null) has no upstream chain input.
             if (step.args?._skip === true) {
-                registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
+                if (step.from !== null) {
+                    const prevNodeId = `node_${step.from}`
+                    currentInput = textureMap.get(`${prevNodeId}_out`) ?? null
+                    currentInput3d = textureMap.get(`${prevNodeId}_out3d`) ?? null
+                    currentInputGeo = textureMap.get(`${prevNodeId}_outGeo`) ?? null
+                    currentInputXyz = textureMap.get(`${prevNodeId}_outXyz`) ?? null
+                    currentInputVel = textureMap.get(`${prevNodeId}_outVel`) ?? null
+                    currentInputRgba = textureMap.get(`${prevNodeId}_outRgba`) ?? null
+                    registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
+                } else {
+                    currentInput = null
+                    currentInput3d = null
+                    currentInputGeo = null
+                    currentInputXyz = null
+                    currentInputVel = null
+                    currentInputRgba = null
+                }
                 continue
             }
 
@@ -1297,8 +1336,12 @@ export function expand(compilationResult, options = {}) {
                         // Check if this global has a colorModeUniform property
                         const globalDef = ownProp(effectDef.globals, argName)
                         if (globalDef?.colorModeUniform) {
-                            // Set colorMode: 0 if surface is 'none', 1 otherwise (inline-bound inputs are active)
-                            const isNone = !inlineBoundInputs.has(argName) && (arg === 'none' || arg?.name === 'none')
+                            // Set colorMode: 0 if surface is 'none' (or a skipped starter arg), 1 otherwise
+                            const isNone = !inlineBoundInputs.has(argName) && (
+                                arg === 'none' ||
+                                arg?.name === 'none' ||
+                                (arg?.kind === 'temp' && textureMap.get(`node_${arg.index}_out`) == null)
+                            )
                             const activeVal = isNone ? 0 : 1
                             stepColorModeUniforms[globalDef.colorModeUniform] = activeVal
                             if (!isParticleForwardedFlag(argName, globalDef.colorModeUniform)) {
@@ -1742,7 +1785,8 @@ export function expand(compilationResult, options = {}) {
                             }
 
                             if (arg.kind === 'temp') {
-                                pass.inputs[uniformName] = textureMap.get(`node_${arg.index}_out`)
+                                const resolvedTemp = textureMap.get(`node_${arg.index}_out`)
+                                pass.inputs[uniformName] = resolvedTemp !== undefined ? resolvedTemp : 'none'
                             } else if (arg.kind === 'pipeline' && (arg.name === 'inputTex' || arg.name === 'inputColor')) {
                                 pass.inputs[uniformName] = currentInput || arg.name
                             } else if (arg.kind === 'output' || arg.kind === 'source' || arg.kind === 'vol' ||
