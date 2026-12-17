@@ -484,7 +484,6 @@
         "render/pointsBillboardRender",
         "synth3d/cell3d",
         "synth3d/cellularAutomata3d",
-        "synth3d/flythrough3d",
         "synth3d/noise3d",
         "synth3d/reactionDiffusion3d"
       ],
@@ -4108,7 +4107,8 @@
     ]
   },
   "awaiting": [
-    "render/render3d"
+    "render/render3d",
+    "synth3d/flythrough3d"
   ],
   "expectedFailures": {
     "dropdowns": [
@@ -4133,7 +4133,6 @@
       "render/pointsBillboardRender",
       "synth3d/cell3d",
       "synth3d/cellularAutomata3d",
-      "synth3d/flythrough3d",
       "synth3d/noise3d",
       "synth3d/reactionDiffusion3d"
     ],
@@ -4146,8 +4145,7 @@
       "points/buddhabrot",
       "points/flock",
       "points/life",
-      "points/physarum",
-      "synth3d/flythrough3d"
+      "points/physarum"
     ],
     "tiling": [],
     "inputTextures": [

@@ -36,11 +36,6 @@ const float TAU = 6.283185307179586;
 // 3. Camera looks along the path tangent (forward motion)
 // 4. Wobble adds exploration perpendicular to the main path
 
-// Simple hash for procedural variation
-float hash(float n) {
-    return fract(sin(n + seed) * 43758.5453123);
-}
-
 // ============================================================================
 // ORBIT PATH GENERATION
 // ============================================================================
@@ -139,8 +134,14 @@ vec3 getWobbleOffset(float t, vec3 tangent) {
 // ============================================================================
 
 void getCameraState(float t, out vec3 pos, out vec3 dir, out vec3 up) {
-    // Time along orbit - speed controls how fast we travel
-    float orbitTime = t * speed * 0.3;  // 0.3 gives comfortable pace
+    // Retrace the same flight with zero velocity and acceleration at each turn.
+    float phase = fract(t);
+    float leg = 2.0 * min(phase, 1.0 - phase);
+    // Evaluate the quintic near zero to avoid cancellation at the far end.
+    float x = min(leg, 1.0 - leg);
+    float eased = x * x * x * (x * (6.0 * x - 15.0) + 10.0);
+    float travel = leg < 0.5 ? eased : 1.0 - eased;
+    float orbitTime = travel * speed * 0.3;
     
     // Base position on orbit
     vec3 orbitPos = getOrbitPosition(orbitTime);

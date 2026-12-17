@@ -19,10 +19,6 @@ const TAU: f32 = 6.283185307179586;
 // FLYTHROUGH ENGINE - Orbital path through fractal interior
 // ============================================================================
 
-fn hash(n: f32) -> f32 {
-    return fract(sin(n + seed) * 43758.5453123);
-}
-
 // ============================================================================
 // ORBIT PATH GENERATION
 // ============================================================================
@@ -117,7 +113,14 @@ struct CameraState {
 }
 
 fn getCameraState(t: f32) -> CameraState {
-    let orbitTime = t * speed * 0.3;
+    // Retrace the same flight with zero velocity and acceleration at each turn.
+    let phase = fract(t);
+    let leg = 2.0 * min(phase, 1.0 - phase);
+    // Evaluate the quintic near zero to avoid cancellation at the far end.
+    let x = min(leg, 1.0 - leg);
+    let eased = x * x * x * (x * (6.0 * x - 15.0) + 10.0);
+    let travel = select(1.0 - eased, eased, leg < 0.5);
+    let orbitTime = travel * speed * 0.3;
     
     let orbitPos = getOrbitPosition(orbitTime);
     let tangent = getOrbitTangent(orbitTime);
