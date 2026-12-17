@@ -228,7 +228,9 @@ fn mandelbrot_df64(c_re: vec2<f32>, c_im: vec2<f32>, maxIter: i32,
         let zr2 = df64_mul(zr, zr);
         let zi2 = df64_mul(zi, zi);
         let zri = df64_mul(zr, zi);
-        let new_zr = df64_add(df64_sub(zr2, zi2), c_re);
+        // Keep the offset first. Swapping the operands changes contraction
+        // order on Metal and shifts escape times along the boundary.
+        let new_zr = df64_add(c_re, df64_sub(zr2, zi2));
         let new_zi = df64_add(df64_mul_f(zri, 2.0), c_im);
         zr = new_zr;
         zi = new_zi;
