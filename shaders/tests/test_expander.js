@@ -378,3 +378,53 @@ await testAsync('expand handles null-prototype and Symbol plan types and step ke
         unregisterEffect('user.srcGap348')
     }
 })
+
+// GAP-440: Statically resolved statement-level use(part) and maybe() blocks must expand cleanly
+await testAsync('GAP-440: expander unwraps validator-resolved statement-level use(part) and maybe() blocks', async () => {
+    const partProgram = compile('search synth\npart bg {\n  osc(10).write(o0)\n}\nuse(bg)\nrender(o0)')
+    if (partProgram.diagnostics.length !== 0) {
+        throw new Error(`Expected zero diagnostics for statement use(bg), got ${JSON.stringify(partProgram.diagnostics)}`)
+    }
+    const partGraph = expand(partProgram)
+    if (partGraph.errors.length !== 0) {
+        throw new Error(`Expected zero expand errors for statement use(bg), got ${JSON.stringify(partGraph.errors)}`)
+    }
+    if (!partGraph.passes.some(p => p.program === 'node_0_osc')) {
+        throw new Error(`Expected node_0_osc pass from statement use(bg), got ${JSON.stringify(partGraph.passes.map(p => p.program))}`)
+    }
+
+    const maybeTaken = compile('search synth\nseed 1\nosc(10).write(o0)\nmaybe(1) {\n  let f = 120\n  osc(freq: f).write(o1)\n}\nrender(o1)')
+    if (maybeTaken.diagnostics.length !== 0) {
+        throw new Error(`Expected zero diagnostics for maybe(1), got ${JSON.stringify(maybeTaken.diagnostics)}`)
+    }
+    const takenGraph = expand(maybeTaken)
+    if (takenGraph.errors.length !== 0) {
+        throw new Error(`Expected zero expand errors for maybe(1), got ${JSON.stringify(takenGraph.errors)}`)
+    }
+    const o1Pass = takenGraph.passes.find(p => p.uniforms?.freq === 120)
+    if (!o1Pass) {
+        throw new Error(`Expected maybe(1) body chain with freq=120 to expand, got ${JSON.stringify(takenGraph.passes.map(p => p.uniforms))}`)
+    }
+
+    const maybeSkipped = compile('search synth\nseed 1\nosc(10).write(o0)\nmaybe(0) {\n  osc(freq: 120).write(o1)\n}\nrender(o0)')
+    const skippedGraph = expand(maybeSkipped)
+    if (skippedGraph.errors.length !== 0) {
+        throw new Error(`Expected zero expand errors for maybe(0), got ${JSON.stringify(skippedGraph.errors)}`)
+    }
+    if (skippedGraph.passes.some(p => p.uniforms?.freq === 120)) {
+        throw new Error('Untaken maybe(0) body must not emit passes')
+    }
+
+    const nested = compile('search synth\nseed 1\npart inner {\n  maybe(1) {\n    osc(freq: 90).write(o0)\n  }\n}\nuse(inner)\nrender(o0)')
+    const nestedGraph = expand(nested)
+    if (nestedGraph.errors.length !== 0 || !nestedGraph.passes.some(p => p.uniforms?.freq === 90)) {
+        throw new Error(`Expected nested use/maybe to expand cleanly, got errors=${JSON.stringify(nestedGraph.errors)}`)
+    }
+
+    // Real if-statements (even with static true) must still report unsupported control flow ('if')
+    const dynamicIf = compile('search synth\nif (true) {\n  osc(10).write(o0)\n}\nrender(o0)')
+    const ifGraph = expand(dynamicIf)
+    if (!ifGraph.errors.some(e => e.message === "The runtime does not yet execute control flow ('if')")) {
+        throw new Error(`Expected if-statement control-flow error, got ${JSON.stringify(ifGraph.errors)}`)
+    }
+})

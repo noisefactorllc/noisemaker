@@ -433,7 +433,36 @@ export function expand(compilationResult, options = {}) {
     }
 
     // 1. Expand each plan into passes
-    const plans = Array.isArray(compilationResult.plans) ? compilationResult.plans : []
+    // Flatten statically resolved statement-level `use(part)` and `maybe(p) { ... }`
+    // blocks emitted by validator.js as Branch plans with source MaybeStmt or
+    // statement Use. Dynamic/if Branch plans remain intact and are rejected below.
+    const isResolvedStatementBlock = (entry) => {
+        if (!entry || typeof entry !== 'object' || entry.type !== 'Branch') return false
+        if (typeof entry.cond !== 'boolean') return false
+        const src = entry.source
+        if (!src || typeof src !== 'object') return false
+        if (src.type === 'MaybeStmt') return true
+        return Array.isArray(src.chain) && src.chain.length === 1 &&
+            src.chain[0]?.type === 'Use' && !src.write && !src.write3d
+    }
+    const flattenPlans = (list, out = [], seen = new Set()) => {
+        for (const entry of list) {
+            if (isResolvedStatementBlock(entry)) {
+                if (seen.has(entry)) continue
+                seen.add(entry)
+                if (entry.cond && Array.isArray(entry.then)) {
+                    for (const child of entry.then) {
+                        if (child && typeof child === 'object' && child.type === 'VarAssign') continue
+                        flattenPlans([child], out, seen)
+                    }
+                }
+                continue
+            }
+            out.push(entry)
+        }
+        return out
+    }
+    const plans = Array.isArray(compilationResult.plans) ? flattenPlans(compilationResult.plans) : []
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
         const plan = plans[planIndex]
         if (!plan || typeof plan !== 'object') {
