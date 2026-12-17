@@ -628,3 +628,99 @@ await testAsync('GAP-441: _skip honors step.from, skips starter surface args wit
         unregisterEffect('render.r3d441')
     }
 })
+
+// GAP-442: isolate 3D/particle channels, volumeSize, and stateSize across inline args, read3d inline starters, and sequential pipelines
+await testAsync('GAP-442: inline args, read3d inline starters, and sequential 3D/particle pipelines keep isolated channels and size scopes', async () => {
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    const { mergeIntoEnums, stdEnums } = await import('../src/index.js')
+    mergeIntoEnums(stdEnums)
+
+    async function loadReal(ns, name, starter = false) {
+        const def = (await import(`../effects/${ns}/${name}/definition.js`)).default
+        registerEffect(`${ns}.${def.func}`, def)
+        const choices = {}
+        const args = Object.entries(def.globals || {}).map(([key, spec]) => {
+            let enumPath = spec.enum || spec.enumPath
+            if (spec.choices && !enumPath) {
+                enumPath = `${ns}.${def.func}.${key}`
+                choices[key] = Object.fromEntries(Object.entries(spec.choices)
+                    .filter(([n]) => !n.endsWith(':'))
+                    .map(([n, v]) => [n, { type: 'Number', value: v }]))
+            }
+            return {
+                name: key,
+                type: spec.type === 'vec4' ? 'color' : spec.type,
+                default: spec.default,
+                enum: enumPath,
+                enumPath,
+                min: spec.min,
+                max: spec.max,
+                uniform: spec.uniform,
+                choices: spec.choices
+            }
+        })
+        registerOp(`${ns}.${def.func}`, { name: def.func, args })
+        if (starter) registerStarterOps([`${ns}.${def.func}`])
+        mergeIntoEnums({ [ns]: { [def.func]: choices } })
+        return `${ns}.${def.func}`
+    }
+
+    const loaded = []
+    for (const [ns, name, starter] of [
+        ['synth', 'noise', true],
+        ['synth', 'solid', true],
+        ['mixer', 'blendMode', false],
+        ['render', 'render3d', false],
+        ['render', 'pointsEmit', false],
+        ['points', 'flow', false],
+        ['render', 'pointsRender', false]
+    ]) {
+        loaded.push(await loadReal(ns, name, starter))
+    }
+
+    try {
+        // 1. Inline 3D starter inside blendTex: must own its own volumeSize (64) and not inherit outer 32
+        const g1 = expand(compile('search synth3d, render, mixer\nnoise3d(volumeSize: x32).render3d().blendMode(blendTex: noise3d(volumeSize: x64).render3d()).write(o0)\nrender(o0)'))
+        const innerNoise3d = g1.passes.find(p => p.nodeId === 'node_2')
+        if (!innerNoise3d || innerNoise3d.uniforms?.volumeSize !== 64 || innerNoise3d.inheritsVolumeSize) {
+            throw new Error(`Expected inner noise3d volumeSize=64 inheritsVolumeSize=falsy, got volumeSize=${innerNoise3d?.uniforms?.volumeSize} inherits=${innerNoise3d?.inheritsVolumeSize}`)
+        }
+
+        // 2. Inline particle pipeline inside flow(diffuseTex: ...) must not hijack outer flow/pointsRender xyz or stateSize
+        const g2 = expand(compile('search synth, points, render\nnoise().pointsEmit(stateSize: x256).flow(diffuseTex: solid().pointsEmit(stateSize: x64).pointsRender()).pointsRender().write(o0)\nrender(o0)'))
+        const outerFlowPasses = g2.passes.filter(p => p.nodeId === 'node_5')
+        const outerRenderPasses = g2.passes.filter(p => p.nodeId === 'node_6')
+        const outerFlowAgent = outerFlowPasses.find(p => p.inputs?.xyzTex)
+        const outerRenderDraw = outerRenderPasses.find(p => p.inputs?.xyzTex)
+        if (!outerFlowAgent || outerFlowAgent.inputs.xyzTex !== 'global_xyz_node_1' || outerFlowAgent.uniforms?.stateSize !== 256) {
+            throw new Error(`Expected outer flow to bind global_xyz_node_1 and stateSize=256, got xyzTex=${outerFlowAgent?.inputs?.xyzTex} stateSize=${outerFlowAgent?.uniforms?.stateSize}`)
+        }
+        if (!outerRenderDraw || outerRenderDraw.inputs.xyzTex !== 'global_xyz_node_1' || outerRenderDraw.uniforms?.stateSize !== 256) {
+            throw new Error(`Expected outer pointsRender to bind global_xyz_node_1 and stateSize=256, got xyzTex=${outerRenderDraw?.inputs?.xyzTex} stateSize=${outerRenderDraw?.uniforms?.stateSize}`)
+        }
+
+        // 3. read3d().render3d().noise3d(x64).render3d() must keep volumeSize=64 for both keyed and unkeyed inline starters
+        for (const starterExpr of ['noise3d(_id: "v2", volumeSize: x64)', 'noise3d(volumeSize: x64)']) {
+            const g3 = expand(compile(`search synth3d, render\nnoise3d(volumeSize: x32).write3d(vol0, geo0)\nread3d(vol0, geo0).render3d().${starterExpr}.render3d().write(o0)\nrender(o0)`))
+            const inlineN3d = g3.passes.find(p => p.nodeId === 'node_4')
+            const inlineR3d = g3.passes.find(p => p.nodeId === 'node_5')
+            if (!inlineN3d || inlineN3d.uniforms?.volumeSize !== 64 || !inlineR3d || inlineR3d.uniforms?.volumeSize !== 64) {
+                throw new Error(`Expected ${starterExpr} + render3d volumeSize=64, got n3d=${inlineN3d?.uniforms?.volumeSize} r3d=${inlineR3d?.uniforms?.volumeSize}`)
+            }
+        }
+
+        // 4. Sequential particle pipelines in one chain must clear prior stateSize_* keys from pipeline 2 passes
+        const g4 = expand(compile('search synth, points, render\nnoise().pointsEmit(stateSize: x256).flow().pointsRender().pointsEmit(stateSize: x64).flow().pointsRender().write(o0)\nrender(o0)'))
+        const p2Passes = g4.passes.filter(p => p.nodeId === 'node_4' || p.nodeId === 'node_5' || p.nodeId === 'node_6')
+        for (const p of p2Passes) {
+            if (Object.hasOwn(p.uniforms || {}, 'stateSize_node_1')) {
+                throw new Error(`Expected pipeline 2 pass ${p.id} not to inherit stale stateSize_node_1, got ${JSON.stringify(Object.keys(p.uniforms).filter(k => k.startsWith('stateSize')))}`)
+            }
+            if (p.uniforms?.stateSize !== 64) {
+                throw new Error(`Expected pipeline 2 pass ${p.id} stateSize=64, got ${p.uniforms?.stateSize}`)
+            }
+        }
+    } finally {
+        for (const key of loaded) unregisterEffect(key)
+    }
+})

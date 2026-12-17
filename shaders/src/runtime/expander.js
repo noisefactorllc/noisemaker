@@ -504,7 +504,7 @@ export function expand(compilationResult, options = {}) {
 
         // Pipeline uniforms accumulate from upstream effects for downstream consumption
         // Example: noise3d sets volumeSize, cellularAutomata3d uses it without declaring it
-        const pipelineUniforms = Object.create(null)
+        let pipelineUniforms = Object.create(null)
         const chainScopeId = `chain_${planIndex}`
         const volumeSizeParam = `volumeSize_${chainScopeId}`
         let currentVolumeSizeParam = volumeSizeParam
@@ -520,19 +520,70 @@ export function expand(compilationResult, options = {}) {
             }
         }
         const sizeParamOwners = new Map() // chain-scoped sizing param -> first node that sizes from it
+        const stepStates = new Map() // step.temp -> per-step snapshot of channels, scopes, and pipelineUniforms
+        const snapshotStepState = () => ({
+            currentInput,
+            currentInput3d,
+            currentInputGeo,
+            currentInputXyz,
+            currentInputVel,
+            currentInputRgba,
+            currentParticlePipelineId,
+            currentParticleOwner,
+            currentParticleHeightTex,
+            currentParticleDiffuseTex,
+            currentParticleFieldActive,
+            currentParticleDiffuseActive,
+            currentVolumeSizeParam,
+            pipelineUniforms: Object.assign(Object.create(null), pipelineUniforms)
+        })
+        const restoreStepState = (fromTemp) => {
+            const saved = fromTemp !== null && fromTemp !== undefined ? stepStates.get(fromTemp) : null
+            if (saved) {
+                currentInput = saved.currentInput
+                currentInput3d = saved.currentInput3d
+                currentInputGeo = saved.currentInputGeo
+                currentInputXyz = saved.currentInputXyz
+                currentInputVel = saved.currentInputVel
+                currentInputRgba = saved.currentInputRgba
+                currentParticlePipelineId = saved.currentParticlePipelineId
+                currentParticleOwner = saved.currentParticleOwner
+                currentParticleHeightTex = saved.currentParticleHeightTex
+                currentParticleDiffuseTex = saved.currentParticleDiffuseTex
+                currentParticleFieldActive = saved.currentParticleFieldActive
+                currentParticleDiffuseActive = saved.currentParticleDiffuseActive
+                currentVolumeSizeParam = saved.currentVolumeSizeParam
+                pipelineUniforms = Object.assign(Object.create(null), saved.pipelineUniforms)
+            } else if (fromTemp === null) {
+                currentInput = null
+                currentInput3d = null
+                currentInputGeo = null
+                currentInputXyz = null
+                currentInputVel = null
+                currentInputRgba = null
+                currentParticlePipelineId = null
+                currentParticleOwner = null
+                currentParticleHeightTex = null
+                currentParticleDiffuseTex = null
+                currentParticleFieldActive = 0
+                currentParticleDiffuseActive = 0
+                currentVolumeSizeParam = volumeSizeParam
+                pipelineUniforms = Object.create(null)
+            }
+        }
 
         for (const step of plan.chain) {
             if (!step || typeof step !== 'object') continue
+            restoreStepState(step.from)
             // Handle builtin read operations - these just set the current input
             if (step.builtin && step.op === '_read') {
                 if (step.args?._skip === true) {
-                    if (step.from !== null) {
-                        const prevNodeId = `node_${step.from}`
-                        currentInput = textureMap.get(`${prevNodeId}_out`) ?? null
+                    if (step.from !== null && step.from !== undefined) {
                         registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
                     } else {
                         currentInput = null
                     }
+                    stepStates.set(step.temp, snapshotStepState())
                     continue
                 }
                 const tex = step.args?.tex
@@ -542,20 +593,18 @@ export function expand(compilationResult, options = {}) {
                 // Register the read output so subsequent steps can find it via step.from
                 const nodeId = `node_${step.temp}`
                 textureMap.set(`${nodeId}_out`, currentInput)
+                stepStates.set(step.temp, snapshotStepState())
                 continue
             }
             if (step.builtin && step.op === '_read3d') {
                 if (step.args?._skip === true) {
-                    if (step.from !== null) {
-                        const prevNodeId = `node_${step.from}`
-                        currentInput = textureMap.get(`${prevNodeId}_out`) ?? null
-                        currentInput3d = textureMap.get(`${prevNodeId}_out3d`) ?? null
-                        currentInputGeo = textureMap.get(`${prevNodeId}_outGeo`) ?? null
+                    if (step.from !== null && step.from !== undefined) {
                         registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
                     } else {
                         currentInput3d = null
                         currentInputGeo = null
                     }
+                    stepStates.set(step.temp, snapshotStepState())
                     continue
                 }
                 const tex3d = step.args?.tex3d
@@ -578,19 +627,24 @@ export function expand(compilationResult, options = {}) {
                 }
                 // Resolve the producer scope after all plans have been expanded:
                 // readers may precede writers to consume the previous frame.
+                const nodeId = `node_${step.temp}`
                 const volume = writtenVolumes.get(currentInput3d)
                 if (currentInput3d) {
                     // Preserve the writer visible at this read. A later filter
                     // may rewrite the same surface without becoming its size owner.
-                    currentVolumeSizeParam = volumeSizeParam
+                    const existingOwner = sizeParamOwners.get(volumeSizeParam)
+                    currentVolumeSizeParam = (existingOwner !== undefined && existingOwner !== nodeId)
+                        ? `${volumeSizeParam}_${nodeId}`
+                        : volumeSizeParam
+                    sizeParamOwners.set(currentVolumeSizeParam, nodeId)
                     readVolumes.set(currentVolumeSizeParam, { surface: currentInput3d, writer: volume })
                     pipelineUniforms.volumeSize = volume?.value ?? 64
                     pipelineUniforms[currentVolumeSizeParam] = pipelineUniforms.volumeSize
                 }
                 // Register the read3d output so subsequent steps can find it via step.from
-                const nodeId = `node_${step.temp}`
                 if (currentInput3d) textureMap.set(`${nodeId}_out3d`, currentInput3d)
                 if (currentInputGeo) textureMap.set(`${nodeId}_outGeo`, currentInputGeo)
+                stepStates.set(step.temp, snapshotStepState())
                 continue
             }
 
@@ -634,6 +688,7 @@ export function expand(compilationResult, options = {}) {
                     textureMap.set(`${nodeId}_out`, currentInput)
                     // currentInput stays the same - we pass through the input texture
                 }
+                stepStates.set(step.temp, snapshotStepState())
                 continue
             }
 
@@ -704,6 +759,7 @@ export function expand(compilationResult, options = {}) {
                 textureMap.set(`${nodeId}_out3d`, currentInput3d)
                 textureMap.set(`${nodeId}_outGeo`, currentInputGeo)
                 // currentInput3d and currentInputGeo stay the same - we pass through
+                stepStates.set(step.temp, snapshotStepState())
                 continue
             }
 
@@ -711,11 +767,13 @@ export function expand(compilationResult, options = {}) {
             // They don't generate any passes, just maintain chain continuity and carry metadata
             if (step.builtin && step.op === '_subchain_begin') {
                 registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
+                stepStates.set(step.temp, snapshotStepState())
                 continue
             }
 
             if (step.builtin && step.op === '_subchain_end') {
                 registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
+                stepStates.set(step.temp, snapshotStepState())
                 continue
             }
 
@@ -727,23 +785,10 @@ export function expand(compilationResult, options = {}) {
             // When an effect is skipped, we pass through its upstream step.from inputs unchanged.
             // A skipped starter (step.from === null) has no upstream chain input.
             if (step.args?._skip === true) {
-                if (step.from !== null) {
-                    const prevNodeId = `node_${step.from}`
-                    currentInput = textureMap.get(`${prevNodeId}_out`) ?? null
-                    currentInput3d = textureMap.get(`${prevNodeId}_out3d`) ?? null
-                    currentInputGeo = textureMap.get(`${prevNodeId}_outGeo`) ?? null
-                    currentInputXyz = textureMap.get(`${prevNodeId}_outXyz`) ?? null
-                    currentInputVel = textureMap.get(`${prevNodeId}_outVel`) ?? null
-                    currentInputRgba = textureMap.get(`${prevNodeId}_outRgba`) ?? null
+                if (step.from !== null && step.from !== undefined) {
                     registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
-                } else {
-                    currentInput = null
-                    currentInput3d = null
-                    currentInputGeo = null
-                    currentInputXyz = null
-                    currentInputVel = null
-                    currentInputRgba = null
                 }
+                stepStates.set(step.temp, snapshotStepState())
                 continue
             }
 
@@ -761,6 +806,7 @@ export function expand(compilationResult, options = {}) {
                     }
                 }
                 registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
+                stepStates.set(step.temp, snapshotStepState())
                 continue
             }
 
@@ -831,6 +877,9 @@ export function expand(compilationResult, options = {}) {
                 currentInputXyz = null
                 currentInputVel = null
                 currentInputRgba = null
+                for (const key of Object.keys(pipelineUniforms)) {
+                    if (key.startsWith('stateSize_')) delete pipelineUniforms[key]
+                }
             }
 
             // Resolve a private global_* texture's scope for this node. Name matching
@@ -965,6 +1014,7 @@ export function expand(compilationResult, options = {}) {
             const declaresVolumeSize = Boolean(ownProp(effectDef.globals, 'volumeSize'))
             const inheritsUpstreamVolumeSize = Boolean(
                 declaresVolumeSize &&
+                step.from !== null &&
                 currentInput3d &&
                 !step.inlineStarter &&
                 hasOwn(pipelineUniforms, 'volumeSize') &&
@@ -973,6 +1023,9 @@ export function expand(compilationResult, options = {}) {
             const ownsVolumeSize = Boolean(declaresVolumeSize && !inheritsUpstreamVolumeSize)
             let stepVolumeSizeParam = currentVolumeSizeParam
             if (ownsVolumeSize) {
+                for (const key of Object.keys(pipelineUniforms)) {
+                    if (key.startsWith('volumeSize_')) delete pipelineUniforms[key]
+                }
                 if (stateKey) {
                     stepVolumeSizeParam = `volumeSize_${stateKey}`
                 } else {
@@ -2114,6 +2167,7 @@ export function expand(compilationResult, options = {}) {
                     currentInputRgba = virtualId
                 }
             }
+            stepStates.set(step.temp, snapshotStepState())
         }
 
         // Handle the final output of the chain (.write(o0))
