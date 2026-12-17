@@ -478,6 +478,26 @@ test('live emission depth follows its owner through behavior, sort and draw with
     }
 })
 
+test('DLA reset follows only the owning emitter through solvers with a local reset', () => {
+    const graph = compileGraph([
+        'search synth, points, render',
+        'noise(seed: 2).pointsEmit(resetState: true).physarum(resetState: false).dla().pointsRender()',
+        ' .pointsEmit().dla().pointsRender().write(o0)',
+        'render(o0)'
+    ].join('\n'))
+    const emitters = graph.passes.filter(p => p.effectFunc === 'pointsEmit' && p.outputs.outXYZ)
+    const prepare = graph.passes.filter(p => p.effectFunc === 'dla' && p.program.endsWith('_prepare'))
+    const local = graph.passes.find(p => p.effectFunc === 'physarum' && p.outputs.outXYZ)
+    assert.deepEqual(prepare.map(p => Boolean(p.uniforms.particleReset)), [true, false])
+    assert.equal(Boolean(local.uniforms.resetState), false)
+    for (const [owner, value] of [[emitters[0], false], [emitters[1], true]]) {
+        owner.uniforms.resetState = value
+        Pipeline.prototype.broadcastChainScopedParam.call({ graph }, owner, 'resetState', owner.scopedParams.resetState)
+    }
+    assert.deepEqual(prepare.map(p => Boolean(p.uniforms.particleReset)), [false, true])
+    assert.equal(Boolean(local.uniforms.resetState), false)
+})
+
 test('a second pointsEmit in the same chain resets forwarded heightTex and diffuseTex cleanly', () => {
     const graph = compileGraph([
         'search synth, render, points',

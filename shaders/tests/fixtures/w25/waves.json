@@ -1619,6 +1619,14 @@
         },
         {
           "effectId": "points/dla",
+          "param": "iterations"
+        },
+        {
+          "effectId": "points/dla",
+          "param": "padding"
+        },
+        {
+          "effectId": "points/dla",
           "param": "stateSize"
         },
         {
@@ -4500,12 +4508,6 @@
     ]
   },
   "awaiting": [
-    "points/buddhabrot",
-    "points/dla",
-    "points/flock",
-    "points/life",
-    "points/physarum",
-    "render/pointsBillboardRender",
     "render/render3d",
     "synth3d/cell3d",
     "synth3d/cellularAutomata3d",

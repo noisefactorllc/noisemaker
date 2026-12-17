@@ -3535,6 +3535,8 @@ export class Pipeline {
                 // uniforms. Only update passes bound to this emitter.
                 if (otherPass.scopedParams?.particleDepth !== scopedName) continue
                 otherPass.uniforms.particleDepth = value
+            } else if (uniformName === 'resetState' && otherPass.scopedParams?.particleReset === scopedName) {
+                otherPass.uniforms.particleReset = value
             }
             otherPass.uniforms[scopedName] = value
             if (((uniformName === 'volumeSize' && otherPass.inheritsVolumeSize) ||

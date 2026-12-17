@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
+import { checkDla } from './helpers/dla-lattice.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -348,7 +349,8 @@ try {
             const r = window.renderer
             const results = []
             for (const behavior of ['flow', 'flock', 'life', 'physical', 'physarum', 'hydraulic', 'lenia', 'dla']) {
-                const params = behavior === 'physical' ? 'gravity: 0, wander: 1' : ''
+                // Run a full lattice population for the volume-motion probe.
+                const params = behavior === 'physical' ? 'gravity: 0, wander: 1' : behavior === 'dla' ? 'density: 1' : ''
                 const dsl = `search synth, render, points
 noise(seed: 5, speed: 0).pointsEmit(stateSize: x64, layout: random, depth: 0.8, seed: 34, resetState: true)
  .${behavior}(${params}).pointsRender(viewMode: perspective).write(o0)
@@ -453,43 +455,9 @@ render(o0)`)
         }, { baseUrl, backend })
         assert.deepEqual(mismatch, [], backend + ': catch-up state and pixels agree with single steps')
 
-        // Contacts must survive in projected state. The atlas holds
-        // neighborhood data and must never paint a second, flat image.
-        const contacts = await page.evaluate(async baseUrl => {
-            const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
-            const r = window.renderer
-            await r.compile(`search synth, points, render
-noise(seed: 3).pointsEmit(stateSize: x64, depth: 0.8, seed: 41, attrition: 0)
-  .dla(anchorDensity: 5, attrition: 0, decay: 0, matteOpacity: 0)
-  .pointsRender(viewMode: perspective).write(o0)
-render(o0)`)
-            r.stop()
-            const p = r.pipeline
-            const agent = p.graph.passes.find(q => q.effectFunc === 'dla' && q.outputs.outXYZ)
-            const read = async name => {
-                const id = p.surfaces.get(agent.outputs[name].slice(7)).read
-                return (await readRawRgbaTexture(p.backend, id)).data.slice()
-            }
-            for (let tick = 0; tick < 4; tick++) await r.render(tick / 600)
-            const previous = await read('outXYZ')
-            const field = await read('outBaseColor')
-            await r.render(4 / 600)
-            const next = await read('outXYZ')
-            const velocity = await read('outVel')
-            const updated = await read('outBaseColor')
-            let held = 0, lost = 0
-            for (let i = 0; i < next.length; i += 4) {
-                if (!(field[i + 2] < 0)) continue
-                held++
-                if (next[i + 3] !== 1 || updated[i + 3] !== 0) lost++
-                for (let k = 0; k < 3; k++) {
-                    if (next[i + k] !== previous[i + k] || velocity[i + k] !== 0) lost++
-                }
-            }
-            return { held, lost }
-        }, baseUrl)
-        assert.ok(contacts.held > 0 && contacts.lost === 0,
-            backend + ': DLA retains projected contacts without depositing again ' + JSON.stringify(contacts))
+        // Compare the projected particle stream to explicit Python-style
+        // contact sets, including simultaneous arrivals and grouped ticks.
+        await checkDla(page, baseUrl, backend)
 
         // An inertial modifier may change the velocity, but must not
         // integrate a previous solver's displacement a second time.

@@ -1052,6 +1052,14 @@ export function expand(compilationResult, options = {}) {
                 (createsParticleTextures ? effectDef.globals?.depth?.uniform === 'particleDepth'
                     : hasOwn(pipelineUniforms, 'particleDepth'))) {
                 scopedParamMap.set('particleDepth', `particleDepth_${currentParticlePipelineId}`)
+                // Local solvers may own their own resetState. Give the emitter's
+                // reset a distinct downstream name even through those solvers.
+                const resetKey = `particleReset_${currentParticlePipelineId}`
+                if (createsParticleTextures && effectDef.globals?.resetState?.uniform === 'resetState') {
+                    scopedParamMap.set('resetState', resetKey)
+                } else if (hasOwn(pipelineUniforms, resetKey)) {
+                    scopedParamMap.set('particleReset', resetKey)
+                }
             }
 
             const resolveSurfaceArg = (arg) => {
@@ -1077,6 +1085,7 @@ export function expand(compilationResult, options = {}) {
                 currentParticleDiffuseActive = 0
                 delete pipelineUniforms.fieldActive
                 delete pipelineUniforms.diffuseActive
+                delete pipelineUniforms.resetState
                 const heightResolved = inlineBoundInputs.get('heightTex') ??
                     (step.args && Object.prototype.hasOwnProperty.call(step.args, 'heightTex')
                         ? resolveSurfaceArg(step.args.heightTex)
@@ -2016,6 +2025,7 @@ export function expand(compilationResult, options = {}) {
                 // 'zoom' -> 'zoom_chain_0'). We need to copy the uniform value to the scoped
                 // name so resolveDimension() can find it.
                 for (const [originalParam, scopedParam] of scopedParamMap) {
+                    if (originalParam === 'particleReset') pass.uniforms.particleReset = pipelineUniforms[scopedParam]
                     if (hasOwn(pass.uniforms, originalParam) && pass.uniforms[originalParam] !== undefined) {
                         pass.uniforms[scopedParam] = pass.uniforms[originalParam]
                         pipelineUniforms[scopedParam] = pass.uniforms[originalParam]
