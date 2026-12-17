@@ -105,8 +105,8 @@ try {
     }
 
     const hash = crypto.createHash('sha256').update(full.WebGL2.data).digest('hex')
-    assert.equal(hash, '5f310272067f9215247d2503e14ea1a993164c237cc8170a66137acf495885d3',
-        'Grain default pixels must retain the pre-extension output contract')
+    assert.equal(hash, '992c0750c5d71f5cdc5172ac8c76942213a318b26ba9cd3e7459a7bf05ba615f',
+        'Grain default pixels must match the periodic frame-zero output contract')
     assert.deepEqual(full.WebGPU.data, full.WebGL2.data,
         'Grain full-frame output must match across backends')
 

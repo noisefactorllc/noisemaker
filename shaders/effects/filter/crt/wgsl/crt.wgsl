@@ -207,10 +207,7 @@ fn animated_simplex_value(uv : vec2<f32>, time : f32, speed : f32, seedI : i32) 
         ));
         let time_value : f32 = clamp(time_noise * 0.5 + 0.5, 0.0, 1.0);
         let scaled_time : f32 = periodic_value(time, time_value) * speed;
-        let warped : f32 = clamp01(periodic_value(scaled_time, value));
-        let anchor_s : f32 = sin(angle * 0.5);
-        let anchor : f32 = anchor_s * anchor_s;
-        value = value + (warped - value) * anchor;
+        value = clamp01(periodic_value(scaled_time, value));
     }
 
     return clamp01(value);

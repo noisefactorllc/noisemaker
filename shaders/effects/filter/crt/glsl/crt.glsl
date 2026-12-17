@@ -210,10 +210,7 @@ float animated_simplex_value(vec2 uv, float time, float speed) {
         ));
         float time_value = clamp(time_noise * 0.5 + 0.5, 0.0, 1.0);
         float scaled_time = periodic_value(time, time_value) * speed;
-        float warped = clamp01(periodic_value(scaled_time, value));
-        float anchor_s = sin(angle * 0.5);
-        float anchor = anchor_s * anchor_s;
-        value = value + (warped - value) * anchor;
+        value = clamp01(periodic_value(scaled_time, value));
     }
 
     return clamp01(value);

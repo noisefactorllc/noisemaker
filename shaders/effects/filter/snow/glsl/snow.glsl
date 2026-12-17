@@ -60,7 +60,7 @@ float snow_noise(vec2 coord, float time, float speed, vec3 seed) {
     ivec2 base_cell = ivec2(coord + seed.xy);
     float base_value = snow_hash(base_cell, floatBitsToUint(z_base + seed.z));
 
-    if (speed == 0.0 || phase == 0.0) {
+    if (speed == 0.0) {
         return base_value;
     }
 

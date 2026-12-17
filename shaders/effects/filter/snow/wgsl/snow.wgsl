@@ -66,7 +66,7 @@ fn snow_noise(coord : vec2<f32>, time : f32, speed : f32, seed : vec3<f32>) -> f
     let base_cell : vec2<i32> = vec2<i32>(coord + seed.xy);
     let base_value : f32 = snow_hash(base_cell, bitcast<u32>(z_base + seed.z));
 
-    if (speed == 0.0 || phase == 0.0) {
+    if (speed == 0.0) {
         return base_value;
     }
 
