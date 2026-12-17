@@ -7,6 +7,7 @@ uniform mat4 objectView;
 uniform mat4 projection;
 uniform vec4 viewport; // width, height, near, far
 uniform int capacity;
+uniform int firstRow;
 layout(location = 0) out vec4 center;
 layout(location = 1) out vec4 conic;
 
@@ -22,8 +23,9 @@ bool outside(float margin, vec3 normal, mat3 axes) {
 void main() {
     center = vec4(0);
     conic = vec4(0);
-    ivec2 slot = ivec2(gl_FragCoord.xy);
-    if (slot.y * textureSize(positions, 0).x + slot.x >= capacity) return;
+    ivec2 slot = ivec2(gl_FragCoord.xy) - ivec2(0, firstRow);
+    int width = textureSize(positions, 0).x;
+    if (slot.x >= width || slot.y * width + slot.x >= capacity) return;
     vec4 pos = texelFetch(positions, slot, 0);
     vec4 q = texelFetch(rotations, slot, 0);
     vec3 s = texelFetch(extents, slot, 0).xyz;
@@ -69,13 +71,17 @@ void main() {
 }
 `
 
-const projectionWGSL = `
+const cameraWGSL = `
 struct Camera {
     objectView: mat4x4f,
     projection: mat4x4f,
     viewport: vec4f,
     capacity: i32,
+    firstRow: i32,
 }
+`
+const projectionWGSL = `
+${cameraWGSL}
 @group(0) @binding(4) var<uniform> camera: Camera;
 struct Projected {
     @location(0) center: vec4f,
@@ -93,8 +99,9 @@ fn outside(margin: f32, normal: vec3f, axes: mat3x3f) -> bool {
 
 @fragment fn fs(@builtin(position) pixel: vec4f) -> Projected {
     let empty = Projected(vec4f(0), vec4f(0));
-    let slot = vec2i(pixel.xy);
-    if (slot.y * i32(textureDimensions(positions).x) + slot.x >= camera.capacity) { return empty; }
+    let slot = vec2i(pixel.xy) - vec2i(0, camera.firstRow);
+    let width = i32(textureDimensions(positions).x);
+    if (slot.x >= width || slot.y * width + slot.x >= camera.capacity) { return empty; }
     let pos = textureLoad(positions, slot, 0);
     let quat = textureLoad(rotations, slot, 0);
     let s = textureLoad(extents, slot, 0).xyz;
@@ -221,16 +228,19 @@ fn before(a: vec4f, b: vec4f) -> bool {
 
 // Accumulate the synthetic set in float32 without requiring optional float
 // blending. Stop at the first dead or culled slot of the sorted stream.
-const resolveGLSL = `
+const resolveGLSL = scene => `
 out vec4 result;
 void main() {
     ivec2 size = textureSize(orderTex, 0);
     vec4 dst = vec4(0);
+    ${scene ? 'float wall = texelFetch(opaqueDepth, ivec2(gl_FragCoord.xy), 0).r;' : ''}
     for (int i = 0; i < size.x * size.y; ++i) {
         vec4 entry = texelFetch(orderTex, ivec2(i % size.x, i / size.x), 0);
         if (entry.z == 0.0) break;
         ivec2 slot = ivec2(entry.xy);
-        vec2 dp = gl_FragCoord.xy - texelFetch(centers, slot, 0).xy;
+        vec4 center = texelFetch(centers, slot, 0);
+        ${scene ? 'if (wall > 0.0 && max(center.z, 1e-6) >= max(wall, 1e-6)) continue;' : ''}
+        vec2 dp = gl_FragCoord.xy - center.xy;
         vec4 inv = texelFetch(conics, slot, 0);
         float r2 = dot(dp, vec2(dot(inv.xy, dp), dot(inv.yz, dp))) / inv.w;
         if (r2 <= 9.0) {
@@ -243,15 +253,18 @@ void main() {
 }
 `
 
-const resolveWGSL = `
+const resolveWGSL = scene => `
 @fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let size = vec2i(textureDimensions(orderTex));
     var dst = vec4f(0);
+    ${scene ? 'let wall = textureLoad(opaqueDepth, vec2i(pos.xy), 0).r;' : ''}
     for (var i = 0; i < size.x * size.y; i++) {
         let entry = textureLoad(orderTex, vec2i(i % size.x, i / size.x), 0);
         if (entry.z == 0.0) { break; }
         let slot = vec2i(entry.xy);
-        let dp = pos.xy - textureLoad(centers, slot, 0).xy;
+        let center = textureLoad(centers, slot, 0);
+        ${scene ? 'if (wall > 0.0 && max(center.z, 1e-6) >= max(wall, 1e-6)) { continue; }' : ''}
+        let dp = pos.xy - center.xy;
         let inv = textureLoad(conics, slot, 0);
         let r2 = dot(dp, vec2f(dot(inv.xy, dp), dot(inv.yz, dp))) / inv.w;
         if (r2 <= 9.0) {
@@ -279,6 +292,30 @@ ${glsl}`,
 
 export const gaussianPasses = {
     project: pass(['positions', 'extents', 'rotations', 'colors'], projectionGLSL, projectionWGSL),
+    // Pack the matching IDs and colors separately to stay within the MRT byte limit.
+    pack: pass(['ids', 'colors'], `
+uniform int firstRow;
+layout(location = 0) out vec4 packedId;
+layout(location = 1) out vec4 packedColor;
+void main() {
+    ivec2 slot = ivec2(gl_FragCoord.xy) - ivec2(0, firstRow);
+    bool valid = slot.x < textureSize(ids, 0).x;
+    packedId = valid ? texelFetch(ids, slot, 0) : vec4(0);
+    packedColor = valid ? texelFetch(colors, slot, 0) : vec4(0);
+}
+`, `
+${cameraWGSL}
+@group(0) @binding(2) var<uniform> camera: Camera;
+struct Payload {
+    @location(0) id: vec4f,
+    @location(1) color: vec4f,
+}
+@fragment fn fs(@builtin(position) pos: vec4f) -> Payload {
+    let slot = vec2i(pos.xy) - vec2i(0, camera.firstRow);
+    if (slot.x >= i32(textureDimensions(ids).x)) { return Payload(vec4f(0), vec4f(0)); }
+    return Payload(textureLoad(ids, slot, 0), textureLoad(colors, slot, 0));
+}
+`),
     keys: pass(['centers'], `
 out vec4 result;
 void main() {
@@ -292,5 +329,19 @@ void main() {
 }
 `),
     merge: pass(['orderTex', 'ids'], mergeGLSL, mergeWGSL),
-    resolve: pass(['orderTex', 'centers', 'conics', 'colors'], resolveGLSL, resolveWGSL),
+    resolve: pass(['orderTex', 'centers', 'conics', 'colors'], resolveGLSL(false), resolveWGSL(false)),
+    visible: pass(['orderTex', 'centers', 'conics', 'colors', 'opaqueDepth'], resolveGLSL(true), resolveWGSL(true)),
+    // The G-buffer and splat image use bottom-first rows. WebGPU stores
+    // the fullscreen lighting target top-first, so flip only that write.
+    over: pass(['layer'], `
+out vec4 result;
+void main() {
+    result = texelFetch(layer, ivec2(gl_FragCoord.xy), 0);
+}
+`, `
+@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let pixel = vec2i(pos.xy);
+    return textureLoad(layer, vec2i(pixel.x, i32(textureDimensions(layer).y) - 1 - pixel.y), 0);
+}
+`),
 }

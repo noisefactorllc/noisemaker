@@ -4,11 +4,11 @@ import { WebGL2Backend } from '../../src/runtime/backends/webgl2.js'
 import { WebGPUBackend } from '../../src/runtime/backends/webgpu.js'
 import { GaussianRenderer } from '../../src/rendering/gaussian-renderer.js'
 
-function check(condition, message) {
+export function check(condition, message) {
     if (!condition) throw new Error(message)
 }
 
-async function openBackend(name, errors) {
+export async function openBackend(name, errors) {
     if (name === 'webgl2') {
         const gl = document.createElement('canvas').getContext('webgl2')
         check(gl, 'WebGL2 unavailable')
@@ -24,7 +24,7 @@ async function openBackend(name, errors) {
 
 // Count the actual create/destroy calls independently of the budget ledger.
 // Exclude device initialization and count each texture once across views.
-function trackHandles({ gl, device }) {
+export function trackHandles({ gl, device }) {
     const live = new Map()
     let bytes = 0, peak = 0, allocations = 0
     function add(handle, size) {
@@ -78,7 +78,7 @@ function trackHandles({ gl, device }) {
     }
 }
 
-async function read(backend, budget, id) {
+export async function read(backend, budget, id) {
     const { width, height } = backend.textures.get(id)
     // Reserve the padded copy even when the device layout needs fewer pixels.
     const bytes = backend.device ? Math.ceil(width * 16 / 256) * 256 * height : 0
@@ -96,7 +96,7 @@ function createResource(backend, budget, localTransform) {
     })
 }
 
-async function populate(backend, resource, points, slots = [2, 3, 0, 4, 1]) {
+export async function populate(backend, resource, points, slots = [2, 3, 0, 4, 1]) {
     // Non-square storage with a sparse row boundary and an unused tail.
     const entries = points.map(({ center, scale, rotation, color, id }, i) => ({
         slot: slots[i], xyz: [...center, 1], scale: [...scale, 0], rotation,
@@ -207,7 +207,7 @@ async function capture(backend, budget, fixture, resource = createResource(backe
     }
 }
 
-function checkLive(budget, tracker) {
+export function checkLive(budget, tracker) {
     check(budget.liveBytes === tracker.bytes, `live bytes: ${budget.liveBytes} vs ${tracker.bytes}`)
     for (const record of budget.entries()) {
         check(tracker.live.get(record.handle) === record.bytes, `handle mismatch: ${record.id}`)

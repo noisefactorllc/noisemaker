@@ -1,44 +1,53 @@
 import { assertGaussianRenderable } from '../runtime/point-resource.js'
-import { computeTextureBytes } from '../runtime/gpu-memory-budget.js'
-import { projectionMatrix, validateProgramCamera, viewMatrix } from '../scene/camera-contract.js'
+import { alignBytes, computeTextureBytes } from '../runtime/gpu-memory-budget.js'
+import { projectionMatrix, toWebGPUClip, validateProgramCamera, viewMatrix } from '../scene/camera-contract.js'
 import { mat4 } from '../scene/math.js'
 import { createGaussianGL, createGaussianGPU } from './gaussian-passes.js'
 
 let nextView = 0
 
-// Two matrices, image dimensions and clipping planes, then capacity rounded
-// up to the uniform struct's vec4 alignment.
+// The last uniform vector holds the live capacity and the object's first row.
 function cameraBlock() {
     const bytes = new ArrayBuffer(160)
     return {
         bytes, view: new Float32Array(bytes, 0, 16), projection: new Float32Array(bytes, 64, 16),
         viewport: new Float32Array(bytes, 128, 4), capacity: new Int32Array(bytes, 144, 1),
+        firstRow: new Int32Array(bytes, 148, 1), offset: 0,
     }
 }
 
 /**
- * A single camera's projection of one Gaussian PointResource. The caller owns
- * the resource and supplies a complete program camera on each render. The returned
+ * A single camera's projection of Gaussian point resources on a shared budget.
+ * The caller owns the objects and supplies the camera on each render. The returned
  * texture is linear premultiplied RGBA32F in image coordinates, valid until
  * the next render or disposal. Views share only the source point textures.
+ * Give each owner a distinct object ID in the scene for deterministic ties.
  */
 export class GaussianRenderer {
     constructor(backend, resource) {
-        assertGaussianRenderable(resource)
+        const resources = Array.isArray(resource) ? resource.slice() : [resource]
+        if (!resources.length) throw new RangeError('A Gaussian view requires a point resource')
+        for (const item of resources) {
+            assertGaussianRenderable(item)
+            if (item.budget !== resources[0].budget) throw new Error('Gaussian objects must share a GPU budget')
+        }
         this.backend = backend
-        this.resource = resource
-        this.budget = resource.budget
+        this.resource = resources.length === 1 ? resources[0] : null
+        this.resources = Object.freeze(resources)
+        this.budget = resources[0].budget
+        this.view = mat4.create()
         this.owner = `gaussian_${++nextView}`
         this.camera = cameraBlock()
+        this.uniformStride = backend.device
+            ? alignBytes(this.camera.bytes.byteLength, backend.device.limits.minUniformBufferOffsetAlignment) : 0
         this.passes = null
         this.storage = null
         this.disposed = false
     }
 
-    _renderView(width, height, render) {
+    _renderView(width, height, resourceWidth, resourceHeight, render) {
         const old = this.storage
-        const { backend, resource, budget, owner } = this
-        const resourceWidth = resource.width, resourceHeight = resource.height
+        const { backend, resources, budget, owner } = this
         const resizePoints = old?.resourceWidth !== resourceWidth || old?.resourceHeight !== resourceHeight
         const resizeImage = old?.width !== width || old?.height !== height
         if (!resizePoints && !resizeImage) {
@@ -59,13 +68,17 @@ export class GaussianRenderer {
         if (resizePoints) {
             texture('centers', 'view', resourceWidth, resourceHeight)
             texture('conics', 'view', resourceWidth, resourceHeight)
+            if (resources.length > 1) {
+                texture('colors', 'view', resourceWidth, resourceHeight)
+                texture('mergedOrderIds', 'order', resourceWidth, resourceHeight)
+            }
             texture('mergedOrderA', 'order', resourceWidth, resourceHeight)
             texture('mergedOrderB', 'order', resourceWidth, resourceHeight)
         }
         if (!old && backend.device) {
             records.push({
                 id: `${owner}_uniform`, name: 'uniform', category: 'view', owner,
-                bytes: this.camera.bytes.byteLength,
+                bytes: (resources.length - 1) * this.uniformStride + this.camera.bytes.byteLength,
             })
         }
         if (resizeImage) texture('color', 'target', width, height)
@@ -113,53 +126,97 @@ export class GaussianRenderer {
     }
 
     render(camera, { width, height, projection = 'perspective' }) {
-        const { resource, backend, camera: block } = this
-        if (this.disposed || resource.disposed) throw new Error('Cannot render a disposed Gaussian view or resource')
         validateProgramCamera(camera)
-        const name = backend.getName().toLowerCase()
+        const { camera: block, backend } = this
+        viewMatrix(this.view, camera)
+        projectionMatrix(block.projection, camera, { width, height }, { projection, backend: backend.getName().toLowerCase() })
+        return this._draw(camera, width, height, null)
+    }
+
+    // Use exactly the latched mesh matrices, including the tile sub-frustum.
+    renderScene(camera, width, height) {
+        const { backend, camera: block } = this
+        const depth = backend.textures.get('scene_gbuf_depth')
+        const color = backend.textures.get('scene_lit_color')
+        if (!depth || !color || depth.width !== width || depth.height !== height ||
+            color.width !== width || color.height !== height) throw new Error('Missing Gaussian scene targets')
+        this.view.set(camera.getViewMatrix())
+        block.projection.set(camera.getProjectionMatrix(width / height))
+        if (backend.device) toWebGPUClip(block.projection)
+        return this._draw(camera, width, height, { depth, color })
+    }
+
+    _draw(camera, width, height, scene) {
+        const { resources, backend, camera: block } = this
+        if (this.disposed) throw new Error('Cannot render a disposed Gaussian view')
         const limit = backend.capabilities.maxTextureSize
-        if (![width, height].every(n => Number.isSafeInteger(n) && n > 0 && n <= limit)) {
+        let resourceWidth = 0, resourceHeight = 0
+        for (const resource of resources) {
+            if (resource.disposed) throw new Error('Cannot render a disposed Gaussian resource')
+            resourceWidth = Math.max(resourceWidth, resource.width)
+            resourceHeight += resource.height
+        }
+        if (![width, height, resourceWidth, resourceHeight].every(n => Number.isSafeInteger(n) && n > 0 && n <= limit)) {
             throw new RangeError('Invalid Gaussian view dimensions')
         }
-        viewMatrix(block.view, camera)
-        mat4.multiply(block.view, block.view, resource.localTransform)
-        projectionMatrix(block.projection, camera, { width, height }, { projection, backend: name })
         block.viewport.set([width, height, camera.near, camera.far])
-        block.capacity[0] = resource.capacity
-
-        const textures = backend.textures
-        const attributes = resource.attributes
-        const attribute = key => {
-            const descriptor = attributes[key]
-            const id = descriptor?.textureId
-            const tex = textures.get(id)
-            // A converted emitter borrows its positions from the pipeline.
-            // Only owned textures have records in this resource's budget.
-            if (!tex || tex.format !== 'rgba32f' || tex.width !== resource.width || tex.height !== resource.height ||
-                (descriptor.owned && resource.budget.get(id)?.handle !== tex.handle)) {
-                throw new Error(`Missing Gaussian ${key} texture on ${name}`)
+        const { textures } = backend
+        const inputs = resources.map(resource => {
+            const attributes = resource.attributes
+            const attribute = key => {
+                const descriptor = attributes[key]
+                const id = descriptor?.textureId
+                const tex = textures.get(id)
+                // Converted emitters borrow positions from their pipeline.
+                if (!tex || tex.format !== 'rgba32f' || tex.width !== resource.width || tex.height !== resource.height ||
+                    (descriptor.owned && resource.budget.get(id)?.handle !== tex.handle)) {
+                    throw new Error(`Missing Gaussian ${key} texture on ${backend.getName()}`)
+                }
+                return tex
             }
-            return tex
-        }
-        const positions = attribute('xyz')
-        const scale = attribute('scale')
-        const rotation = attribute('rotation')
-        const colors = attribute('linearColor')
-        const ids = attribute('ids')
-        return this._renderView(width, height, (draw, view) => {
+            return {
+                project: [attribute('xyz'), attribute('scale'), attribute('rotation'), attribute('linearColor')],
+                ids: attribute('ids'),
+            }
+        })
+        return this._renderView(width, height, resourceWidth, resourceHeight, (draw, view) => {
             const centers = textures.get(view.centers)
             const conics = textures.get(view.conics)
-            draw('project', [positions, scale, rotation, colors], [centers, conics], block, view.uniform)
+            const merged = resources.length > 1
+            const colors = merged ? textures.get(view.colors) : inputs[0].project[3]
+            const ids = merged ? textures.get(view.mergedOrderIds) : inputs[0].ids
+            block.firstRow[0] = 0
+            for (let i = 0; i < resources.length; i++) {
+                const resource = resources[i]
+                mat4.multiply(block.view, this.view, resource.localTransform)
+                block.capacity[0] = resource.capacity
+                block.offset = i * this.uniformStride
+                draw('project', inputs[i].project, [centers, conics], block, view.uniform)
+                if (merged) draw('pack', [inputs[i].ids, inputs[i].project[3]], [ids, colors], block, view.uniform)
+                block.firstRow[0] += resource.height
+            }
+
             let order = view.mergedOrderA, scratch = view.mergedOrderB
             draw('keys', [centers], [textures.get(order)])
-            for (let run = 1; run < resource.width * resource.height; run *= 2) {
+            for (let run = 1; run < resourceWidth * resourceHeight; run *= 2) {
                 draw('merge', [textures.get(order), ids], [textures.get(scratch)])
                 const prior = order
                 order = scratch
                 scratch = prior
             }
-            draw('resolve', [textures.get(order), centers, conics, colors], [textures.get(view.color)])
-            return { texture: view.color, centers: view.centers, conics: view.conics, order, revision: resource.revision }
+            const layer = textures.get(view.color)
+            const sorted = [textures.get(order), centers, conics, colors]
+            if (scene) {
+                draw('visible', [...sorted, scene.depth], [layer])
+                draw('over', [layer], [scene.color])
+            } else {
+                draw('resolve', sorted, [layer])
+            }
+            return {
+                texture: view.color, centers: view.centers, conics: view.conics, order,
+                ids: view.mergedOrderIds ?? resources[0].getAttributeTextureId('ids'),
+                revision: merged ? resources.map(resource => resource.revision) : resources[0].revision,
+            }
         })
     }
 
@@ -170,8 +227,8 @@ export class GaussianRenderer {
         this.passes = null
         const view = this.storage
         if (view) {
-            for (const id of [view.centers, view.conics, view.mergedOrderA, view.mergedOrderB, view.color]) {
-                this.backend.destroyTexture(id)
+            for (const id of [view.centers, view.conics, view.mergedOrderIds, view.colors, view.mergedOrderA, view.mergedOrderB, view.color]) {
+                if (id) this.backend.destroyTexture(id)
             }
             view.uniform?.destroy()
             this.budget.releaseOwner(this.owner)

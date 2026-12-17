@@ -372,6 +372,8 @@ export class SceneRenderer {
     this._height = 0
     this._initialized = false
     this._frameIndex = 0
+    // The caller owns the optional Gaussian view and its point resources.
+    this.gaussianView = null
     this._probeSize = 0
     this._filteredEnvWidth = 0
     this._filteredEnvHeight = 0
@@ -1069,6 +1071,10 @@ export class SceneRenderer {
       0
     )
     this.backend.executePass(lighting.pass, frameState)
+    if (this.gaussianView) {
+      if (this.gaussianView.backend !== this.backend) throw new Error('Gaussian view belongs to a different backend')
+      this.gaussianView.renderScene(camera, width, height)
+    }
 
     // --- 2b. Reflections ---
     // The existing reflection stage composites the mirrored scene on the

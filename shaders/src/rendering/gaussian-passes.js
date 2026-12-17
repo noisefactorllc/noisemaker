@@ -28,7 +28,7 @@ function compileGL(backend, spec) {
         return {
             program, inputs: spec.inputs.map(location),
             view: location('objectView'), projection: location('projection'),
-            viewport: location('viewport'), capacity: location('capacity'),
+            viewport: location('viewport'), capacity: location('capacity'), firstRow: location('firstRow'),
         }
     } catch (error) {
         gl.deleteProgram(program)
@@ -40,14 +40,14 @@ function compileGL(backend, spec) {
 }
 
 // Keep projection and accumulation independent of the caller's GL state.
-// No filtered sampling, blending or fixed-function depth test is involved.
+// Only the final scene overlay enables premultiplied source-over blending.
 export function createGaussianGL(backend) {
     const gl = backend.gl
     const programs = {}
     const vao = gl.createVertexArray()
     const fbo = gl.createFramebuffer()
     const flags = [gl.BLEND, gl.CULL_FACE, gl.DEPTH_TEST, gl.SCISSOR_TEST, gl.STENCIL_TEST, gl.RASTERIZER_DISCARD]
-    const units = [0, 1, 2, 3]
+    const units = Array.from({ length: Math.max(...Object.values(gaussianPasses).map(spec => spec.inputs.length)) }, (_, i) => i)
     function dispose() {
         for (const { program } of Object.values(programs)) gl.deleteProgram(program)
         gl.deleteVertexArray(vao)
@@ -65,7 +65,8 @@ export function createGaussianGL(backend) {
         gl.useProgram(pass.program)
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo)
         const { width, height } = outputs[0]
-        gl.viewport(0, 0, width, height)
+        if (camera) gl.viewport(0, camera.firstRow[0], width, inputs[0].height)
+        else gl.viewport(0, 0, width, height)
         for (const i of [0, 1]) {
             gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, outputs[i]?.handle ?? null, 0)
         }
@@ -83,8 +84,25 @@ export function createGaussianGL(backend) {
             gl.uniformMatrix4fv(pass.projection, false, camera.projection)
             gl.uniform4fv(pass.viewport, camera.viewport)
             gl.uniform1i(pass.capacity, camera.capacity[0])
+            gl.uniform1i(pass.firstRow, camera.firstRow[0])
         }
-        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        if (name === 'over') {
+            const rgb = gl.getParameter(gl.BLEND_EQUATION_RGB), alpha = gl.getParameter(gl.BLEND_EQUATION_ALPHA)
+            const src = gl.getParameter(gl.BLEND_SRC_RGB), dst = gl.getParameter(gl.BLEND_DST_RGB)
+            const srcA = gl.getParameter(gl.BLEND_SRC_ALPHA), dstA = gl.getParameter(gl.BLEND_DST_ALPHA)
+            try {
+                gl.enable(gl.BLEND)
+                gl.blendEquation(gl.FUNC_ADD)
+                gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+                gl.drawArrays(gl.TRIANGLES, 0, 3)
+            } finally {
+                gl.disable(gl.BLEND)
+                gl.blendEquationSeparate(rgb, alpha)
+                gl.blendFuncSeparate(src, dst, srcA, dstA)
+            }
+        } else {
+            gl.drawArrays(gl.TRIANGLES, 0, 3)
+        }
         const error = gl.getError()
         if (error !== gl.NO_ERROR) throw new Error(`Gaussian ${name} failed with GL error ${error}`)
     }
@@ -134,12 +152,16 @@ export function createGaussianGPU(backend) {
         const entries = spec.inputs.map((_, binding) => ({
             binding, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' },
         }))
-        if (name === 'project') {
+        const perObject = name === 'project' || name === 'pack'
+        if (perObject) {
             entries.push({ binding: entries.length, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } })
         }
         const layout = device.createBindGroupLayout({ entries })
-        const targets = [{ format: 'rgba32float' }]
-        if (name === 'project') targets.push({ format: 'rgba32float' })
+        const over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }
+        const targets = name === 'over'
+            ? [{ format: 'rgba16float', blend: { color: over, alpha: over } }]
+            : [{ format: 'rgba32float' }]
+        if (perObject) targets.push({ format: 'rgba32float' })
         const pipeline = device.createRenderPipeline({
             label: name,
             layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
@@ -150,26 +172,30 @@ export function createGaussianGPU(backend) {
     }
 
     function run(render) {
-        const encoder = device.createCommandEncoder({ label: 'Gaussian projection' })
+        // Scene lighting and depth are still in the open frame's command encoder.
+        const encoder = backend.commandEncoder ?? device.createCommandEncoder({ label: 'Gaussian projection' })
         const output = render((name, inputs, outputs, camera, buffer) => {
             const { pipeline, layout } = pipelines[name]
             const entries = inputs.map((input, binding) => ({ binding, resource: input.renderView }))
             if (camera) {
-                queue.writeBuffer(buffer, 0, camera.bytes)
-                entries.push({ binding: entries.length, resource: { buffer } })
+                const { offset, bytes } = camera
+                if (name === 'project') queue.writeBuffer(buffer, offset, bytes)
+                entries.push({ binding: entries.length, resource: { buffer, offset, size: bytes.byteLength } })
             }
             const pass = encoder.beginRenderPass({
                 label: name,
                 colorAttachments: outputs.map(output => ({
-                    view: output.renderView, loadOp: 'clear', storeOp: 'store',
+                    view: output.renderView, storeOp: 'store',
+                    loadOp: name === 'over' || camera?.firstRow[0] > 0 ? 'load' : 'clear',
                 })),
             })
+            if (camera) pass.setViewport(0, camera.firstRow[0], outputs[0].width, inputs[0].height, 0, 1)
             pass.setPipeline(pipeline)
             pass.setBindGroup(0, device.createBindGroup({ layout, entries }))
             pass.draw(3)
             pass.end()
         })
-        queue.submit([encoder.finish()])
+        if (!backend.commandEncoder) queue.submit([encoder.finish()])
         return output
     }
     return { run, dispose() { for (const name of Object.keys(pipelines)) delete pipelines[name] } }
