@@ -1115,10 +1115,10 @@ let a0 = a0
 let a0 = group([{p: a1}, [4, a0]], [4, [1, a0], [a1, 0.59]])
 let a1 = a1(noise(scale: noise(scale: a0)))
 let a1 = noise(scale: a0)
-let a0 = a0
+let a0 = 0
 noise().texprobe(scene(camera(pos: a0), a1)).write(o0)`
     const result = compile(source)
-    assert.deepEqual(result.diagnostics.map(diagnostic => diagnostic.code), ['S001'])
+    assert.deepEqual(result.diagnostics, [])
     assert.throws(() => compileScene(result), {
         name: 'SyntaxError', message: `${literalLimitMessage} at line 9 col 41`
     })
@@ -1475,4 +1475,31 @@ test('numeric clamp leaves non-numeric values alone', 'search synth', () => {
 test('arrow function with trailing line comment compiles cleanly (GAP-433)', 'search synth\nlet cond = () => time > 1 // after 1s\nif (cond) {\n  noise().write(o0)\n}', (result) => {
     assert.deepEqual(result.diagnostics, [])
     assert.equal(result.plans.length, 1)
+})
+
+test('let rebinding and block/part shadowing read prior binding without false S001 cycle (GAP-437)', 'search synth', () => {
+    const rebindRand = compile('search synth\nseed 3\nlet x = 5\nlet x = rand(0, x)\nnoise(scale: x).write(o0)')
+    assert.deepEqual(rebindRand.diagnostics, [])
+    const scaleArg = rebindRand.plans[0].chain[0].args.scale
+    const scaleVal = typeof scaleArg === 'object' ? scaleArg.value : scaleArg
+    assert.ok(typeof scaleVal === 'number' && scaleVal >= 0 && scaleVal <= 5, `expected rand in [0, 5], got ${JSON.stringify(scaleArg)}`)
+
+    const rebindOsc = compile('search synth\nlet x = 5\nlet x = osc(type: sine, speed: x)\nnoise(scale: x).write(o0)')
+    assert.deepEqual(rebindOsc.diagnostics, [])
+    assert.equal(rebindOsc.plans[0].chain[0].args.scale.speed, 5)
+
+    const shadowIf = compile('search synth\nlet x = 5\nif (true) {\n  let x = osc(type: sine, speed: x)\n  noise(scale: x).write(o0)\n}')
+    assert.deepEqual(shadowIf.diagnostics, [])
+    const ifChain = shadowIf.plans[0].then.find(p => Array.isArray(p.chain))
+    assert.equal(ifChain.chain[0].args.scale.speed, 5)
+
+    const shadowPart = compile('search synth, filter\nlet x = 5\npart p {\n  let x = osc(type: sine, speed: x)\n  .kaleid(nSides: x)\n}\nnoise().use(p).write(o0)')
+    assert.deepEqual(shadowPart.diagnostics, [])
+    assert.equal(shadowPart.plans[0].chain[1].args.nSides.speed, 5)
+
+    // Genuine self-cycle and mutual cycle still report S001
+    const selfCycle = compile('search synth\nlet a = osc(type: sine, speed: a)\nnoise(scale: a).write(o0)')
+    assert.ok(selfCycle.diagnostics.some(d => d.code === 'S001' && /cycle/i.test(d.message)), JSON.stringify(selfCycle.diagnostics))
+    const mutualCycle = compile('search synth\nlet a = osc(type: sine, speed: b)\nlet b = osc(type: sine, speed: a)\nnoise(scale: b).write(o0)')
+    assert.ok(mutualCycle.diagnostics.some(d => d.code === 'S001' && /cycle/i.test(d.message)), JSON.stringify(mutualCycle.diagnostics))
 })

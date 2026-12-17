@@ -1744,7 +1744,10 @@ export function validate(ast, options = {}) {
         recordLetCalls(v.expr)
         const outerScope = new Map(symbolLets)
         let nextLetBinding = null
-        let expr = substitute(clone(v.expr), { path: [v.name], names: new Set([v.name]) })
+        const resolving = symbols.has(v.name)
+            ? { path: [], names: new Set() }
+            : { path: [v.name], names: new Set([v.name]) }
+        let expr = substitute(clone(v.expr), resolving)
         if (expr && (expr.type === 'Chain' || expr.type === 'Call') && !(expr.type === 'Call' && /^vec[234]$/.test(expr.name))) {
             if (callsHaveRandom(expr)) {
                 pushDiag('S013', v, `Random calls in an effect held by a let are not supported yet: '${v.name}'`)
