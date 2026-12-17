@@ -9,7 +9,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { chromium } from 'playwright'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { captureCanvas, fileFor, startPortableViewerServer, VIEWER_PATH } from '../../scripts/lib/portable-viewer-server.mjs'
 
 const effectDir = fileFor('/effect/')
@@ -92,11 +92,42 @@ let server
 let origin
 test.before(async () => {
     ({ server, origin } = await startPortableViewerServer())
-    browser = await chromium.launch({ headless: true })
+    browser = await launchShaderTestBrowser()
 })
 test.after(async () => {
     await browser?.close()
     await new Promise(resolve => server.close(resolve))
+})
+
+test('the viewer renders a version 2 package with shared includes on both backends', async t => {
+    const { page, errors, edit } = await openViewer(browser)
+    t.after(() => page.close())
+    edit({
+        definition: {
+            format: 'noisemaker-portable-effect', version: 2,
+            name: DEFINITION.name, func: DEFINITION.func, starter: true,
+            includes: ['shared/color.glsl', 'shared/color.wgsl'],
+            passes: { main: { program: 'gradientSweep', inputs: {}, outputs: { color: 'outputTex' } } },
+        },
+        shader: SHADER.replace(GRADIENT, '#include "shared/color.glsl"'),
+    })
+    const serve = body => route => route.fulfill({ contentType: 'text/plain', body })
+    await page.route('**/effect/shared/color.glsl', serve('vec3 color = vec3(1.0, 0.0, 1.0);'))
+    await page.route('**/effect/shared/color.wgsl', serve('let color = vec3f(1.0, 0.0, 1.0);'))
+    await page.route('**/effect/wgsl/gradientSweep.wgsl', serve(`
+        @fragment fn main() -> @location(0) vec4f {
+            #include "shared/color.wgsl"
+            return vec4f(color, 1.0);
+        }
+    `))
+
+    await page.goto(`${origin}${VIEWER_PATH}?package=/effect/`)
+    await page.waitForFunction(() => ['success', 'error'].includes(document.getElementById('status').className))
+    assert.match(await page.locator('#status').textContent(), /^Loaded: user\.gradientSweep \(WebGL\)/)
+    assert.deepEqual(await centerPixel(page), [255, 0, 255])
+    assert.deepEqual(await page.evaluate(() => window.__portableSetBackend('wgsl')), { ok: true })
+    assert.deepEqual(await centerPixel(page), [255, 0, 255])
+    assert.deepEqual(errors, [])
 })
 
 test('a revision refused for a missing capability leaves the last good realm in place', async () => {

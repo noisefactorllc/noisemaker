@@ -143,7 +143,7 @@ export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPaus
             if (Object.hasOwn(definition, 'paramAliases')) {
                 throw new Error('paramAliases is retired: use the canonical parameter names in the program')
             }
-            const cached = await renderer.registerPortableEffect({ ...definition, shaders: loaded.shaders })
+            const cached = await renderer.registerPortableEffect({ ...definition, shaders: loaded.shaders }, { files: loaded.files })
             func = cached.instance?.func ?? definition.func
             const dsl = packageProgram({ ...definition, func }, Boolean(cached.instance?.starter))
             ui.setDsl(dsl)
