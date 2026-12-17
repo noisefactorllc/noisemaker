@@ -562,6 +562,31 @@ function normalizeDefaultTuple(defaultValue, format, label) {
     })
 }
 
+// Copy before the first readback so callers cannot change a validated tuple
+// while the batch is waiting for the GPU.
+function snapshotSlotTuple(tuple, format, label) {
+    if (!(Array.isArray(tuple) || ArrayBuffer.isView(tuple)) || tuple.length !== 4) {
+        throw new TypeError(`${label} must be a 4-element numeric tuple`)
+    }
+    const values = [tuple[0], tuple[1], tuple[2], tuple[3]]
+    for (const value of values) {
+        if (!Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
+            throw new RangeError(`${label} must contain finite float32 values`)
+        }
+        if (format === 'rgba8' && (!Number.isInteger(value) || value < 0 || value > 255)) {
+            throw new RangeError(`${label} must contain integers in [0, 255]`)
+        }
+    }
+    return values
+}
+
+function customSlotEntries(custom) {
+    if (!custom || typeof custom !== 'object' || Array.isArray(custom) || ArrayBuffer.isView(custom)) {
+        throw new TypeError('Point custom attributes must be an object of named tuples')
+    }
+    return Object.entries(custom)
+}
+
 function normalizeRgbaTextureFormat(rawFormat) {
     if (rawFormat === 'rgba32f' || rawFormat === 'rgba32float') return 'rgba32f'
     if (rawFormat === 'rgba8' || rawFormat === 'rgba8unorm') return 'rgba8'
@@ -2039,11 +2064,12 @@ export class PointResource {
         }
 
         const seenSlots = new Set()
-        for (const entry of entries) {
-            if (!entry || typeof entry !== 'object') {
+        const prepared = []
+        for (const input of entries) {
+            if (!input || typeof input !== 'object') {
                 throw new TypeError('writeSlots entry must be an object')
             }
-            const { slot } = entry
+            const { slot, objectId, birthId, allocateBirthId, xyz, custom } = input
             if (!Number.isSafeInteger(slot) || slot < 0 || slot >= this._capacity) {
                 throw new RangeError(`Slot ${slot} out of bounds [0, ${this._capacity - 1}]`)
             }
@@ -2051,9 +2077,10 @@ export class PointResource {
                 throw new RangeError(`Duplicate slot ${slot} in writeSlots batch`)
             }
             seenSlots.add(slot)
-            if (!Array.isArray(entry.xyz) || entry.xyz.length !== 4) {
+            if (!Array.isArray(xyz) || xyz.length !== 4) {
                 throw new TypeError(`Slot ${slot} requires a 4-element xyz array [x, y, z, w]`)
             }
+            const entry = { slot, objectId, birthId, allocateBirthId, xyz: snapshotSlotTuple(xyz, 'rgba32f', `Slot ${slot} xyz`) }
             const alive = entry.xyz[3] >= 0.5
             if (entry.objectId !== undefined && entry.objectId !== null) {
                 assertValidObjectId(entry.objectId)
@@ -2063,20 +2090,30 @@ export class PointResource {
             } else if (alive && entry.allocateBirthId === false && clearUnlisted) {
                 throw new RangeError(`Slot ${slot} requires a birthId or allocateBirthId when clearUnlisted is true`)
             }
+            for (const name of ['vel', 'legacyRgba', 'linearColor', 'scale', 'rotation']) {
+                const tuple = input[name]
+                if (tuple !== undefined) {
+                    const format = name === 'legacyRgba' ? 'rgba8' : 'rgba32f'
+                    entry[name] = snapshotSlotTuple(tuple, format, `Slot ${slot} ${name}`)
+                }
+            }
             if ((entry.scale !== undefined || entry.rotation !== undefined) && this._kind !== 'gaussians') {
                 throw new PointResourceError(
                     'Cannot write Gaussian scale/rotation to an ordinary point resource',
                     'POINT_RESOURCE_NOT_GAUSSIAN'
                 )
             }
-            if (entry.custom && typeof entry.custom === 'object') {
-                for (const cName of Object.keys(entry.custom)) {
+            if (custom !== undefined) {
+                entry.custom = Object.create(null)
+                for (const [cName, tuple] of customSlotEntries(custom)) {
                     const desc = this._attributes.get(cName)
                     if (!desc || desc.role !== 'custom') {
                         throw new PointResourceError(`Undeclared custom attribute "${cName}"`, 'POINT_ATTRIBUTE_NOT_FOUND')
                     }
+                    entry.custom[cName] = snapshotSlotTuple(tuple, desc.format, `Slot ${slot} custom.${cName}`)
                 }
             }
+            prepared.push(entry)
         }
 
         const storageSlots = this._width * this._height
@@ -2119,7 +2156,7 @@ export class PointResource {
 
         const autoCountByObj = new Map()
         const resolvedEntryPlan = []
-        for (const entry of entries) {
+        for (const entry of prepared) {
             const alive = entry.xyz[3] >= 0.5
             if (!alive) {
                 resolvedEntryPlan.push({ entry, alive: false })
@@ -2487,66 +2524,23 @@ export class PointResource {
         // Preflight birthId capacity BEFORE mutating state.
         this._idAllocator.preflightBirthIds(this._objectId, 1)
 
-        if (payload.custom && typeof payload.custom === 'object') {
-            for (const cName of Object.keys(payload.custom)) {
-                const desc = this._attributes.get(cName)
-                if (!desc || desc.role !== 'custom') {
-                    throw new PointResourceError(`Undeclared custom attribute "${cName}"`, 'POINT_ATTRIBUTE_NOT_FOUND')
-                }
+        // Use the batch preflight and staging path for a single fresh identity.
+        // A respawn resets omitted attributes instead of inheriting dead data.
+        const { position, vel = [0, 0, 0, 0], legacyRgba = [255, 255, 255, 255], custom = {} } = payload
+        const entry = {
+            slot, xyz: [position[0], position[1], position[2], 2], vel, legacyRgba,
+            linearColor: payload.linearColor, scale: payload.scale, rotation: payload.rotation,
+            custom: Object.fromEntries(customSlotEntries(custom)),
+        }
+        for (const [name, desc] of this._attributes) {
+            if (desc.role === 'custom') {
+                if (!Object.hasOwn(entry.custom, name)) entry.custom[name] = desc.defaultValue
+            } else if (entry[name] === undefined && (name === 'linearColor' || name === 'scale' || name === 'rotation')) {
+                entry[name] = desc.defaultValue
             }
         }
-
-        const freshBirthId = this._idAllocator.allocateBirthId(this._objectId)
-        const base = slot * 4
-        const vel = payload.vel || [0, 0, 0, 0]
-        const legacyRgba = payload.legacyRgba || [255, 255, 255, 255]
-
-        let updatedXyz = null
-        for (const [name, desc] of this._attributes.entries()) {
-            const { data } = await this.readAttribute(name)
-            if (name === 'xyz') {
-                data[base] = payload.position[0]
-                data[base + 1] = payload.position[1]
-                data[base + 2] = payload.position[2]
-                data[base + 3] = 2
-                updatedXyz = data
-            } else if (name === 'vel') {
-                data.set(vel, base)
-            } else if (name === 'legacyRgba') {
-                data.set(legacyRgba, base)
-            } else if (name === 'ids') {
-                encodePointIdLimbs(this._objectId, freshBirthId, data, base)
-            } else if (name === 'linearColor') {
-                const next = payload.linearColor || desc.defaultValue
-                data.set(next, base)
-            } else if (name === 'scale') {
-                const next = payload.scale || desc.defaultValue
-                data.set(next, base)
-            } else if (name === 'rotation') {
-                const next = payload.rotation || desc.defaultValue
-                data.set(next, base)
-            } else if (desc.role === 'custom') {
-                // Never carry over the prior dead slot's custom payload.
-                const next = payload.custom && Object.hasOwn(payload.custom, name)
-                    ? payload.custom[name]
-                    : desc.defaultValue
-                data.set(next, base)
-            }
-            await writeRawRgbaTexture(this._backend, this.getAttributeTextureId(name), data)
-        }
-
-        const { activeCount, bounds } = computeConservativeBounds(updatedXyz, this._capacity)
-        this._recordSyncedStateFromXyz(updatedXyz)
-        this._activeCount = activeCount
-        this._bounds = bounds
-        this._revision += 1
-        return {
-            revision: this._revision,
-            slot,
-            objectId: this._objectId,
-            birthId: freshBirthId,
-            w: 2,
-        }
+        const { revision, writtenIdentities } = await this.writeSlots([entry])
+        return { revision, ...writtenIdentities[0], w: 2 }
     }
 
     /**
@@ -2761,7 +2755,14 @@ export class PointResource {
 
         let result
         if (typeof executeFn === 'function') {
-            result = await executeFn(this, validated)
+            try {
+                result = await executeFn(this, validated)
+            } catch (error) {
+                // Only retire allocations owned by this invocation. Requested
+                // drops still belong to the last successful revision.
+                this._dropAttributes(planned.map(({ item }) => item.name))
+                throw error
+            }
         }
         this._dropAttributes(validated.drops)
         this._revision += 1

@@ -1,4 +1,4 @@
-import { PointResource, readRawRgbaTexture } from '../../src/runtime/point-resource.js'
+import { PointResource, readRawRgbaTexture, writeRawRgbaTexture } from '../../src/runtime/point-resource.js'
 import { GpuMemoryBudget, GpuMemoryBudgetError, measurePipelineBytes } from '../../src/runtime/gpu-memory-budget.js'
 import { WebGL2Backend } from '../../src/runtime/backends/webgl2.js'
 import { WebGPUBackend } from '../../src/runtime/backends/webgpu.js'
@@ -96,13 +96,28 @@ function createResource(backend, budget, localTransform) {
     })
 }
 
-async function populate(resource, points, slots = [2, 3, 0, 4, 1]) {
+async function populate(backend, resource, points, slots = [2, 3, 0, 4, 1]) {
     // Non-square storage with a sparse row boundary and an unused tail.
     const entries = points.map(({ center, scale, rotation, color, id }, i) => ({
         slot: slots[i], xyz: [...center, 1], scale: [...scale, 0], rotation,
         linearColor: color, objectId: id[0] * 65536 + id[1], birthId: id[2] * 16777216 + id[3],
     }))
+    // Inject nonfinite renderer probes directly into storage. Normal slot
+    // writes reject these values before the shader can exercise its cull.
+    const probes = []
+    for (const entry of entries) {
+        for (const name of ['xyz', 'rotation', 'linearColor']) {
+            if (entry[name].every(Number.isFinite)) continue
+            probes.push({ slot: entry.slot, name, tuple: entry[name] })
+            entry[name] = entry[name].map(v => Number.isFinite(v) ? v : 0)
+        }
+    }
     await resource.writeSlots(entries, { clearUnlisted: true })
+    for (const { slot, name, tuple } of probes) {
+        const { data } = await resource.readAttribute(name)
+        data.set(tuple, slot * 4)
+        await writeRawRgbaTexture(backend, resource.getAttributeTextureId(name), data)
+    }
 }
 
 // A synthetic emitter owns the legacy surfaces. The converted resource must
@@ -151,7 +166,7 @@ async function capture(backend, budget, fixture, resource = createResource(backe
     const { points, view, size, projection, translation } = fixture
     const renderer = new GaussianRenderer(backend, resource)
     try {
-        await populate(resource, points)
+        await populate(backend, resource, points)
         const raw = id => read(backend, budget, id)
         if (translation) {
             // Translate only the center of this one-point resource. The
@@ -205,7 +220,7 @@ async function memory(backend, budget, tracker, { view, points, size }) {
     const secondary = new GaussianRenderer(backend, resource)
     const resize = { width: 257, height: 213 }
     try {
-        await populate(resource, points)
+        await populate(backend, resource, points)
         const priorAllocations = tracker.allocations
         budget.setLimitBytes(budget.liveBytes)
         let refusal
@@ -268,7 +283,7 @@ async function memory(backend, budget, tracker, { view, points, size }) {
         for (const [width, height] of [[4, 2], [1, 1]]) {
             const capacity = width * height
             await resource.stageReplaceOwnedAttributes({ width, height, capacity, preserveContents: false })
-            await populate(resource, [{ ...points[0], id: [0, 0, 0, capacity] }], [capacity - 1])
+            await populate(backend, resource, [{ ...points[0], id: [0, 0, 0, capacity] }], [capacity - 1])
             const snapshot = resource.revision
             const peak = tracker.bytes + capacity * 4 * 16
             budget.setLimitBytes(peak - 1)

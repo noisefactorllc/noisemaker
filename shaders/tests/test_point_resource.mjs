@@ -877,3 +877,110 @@ test('Pipeline.renderFrozenPointConsumers preflights trail backup reservations a
     assert.equal(budget.liveBytes, 32)
     assert.deepEqual(Array.from(trailRead.data), [0.25, 0.5, 0.75, 1.0])
 })
+
+async function mutationFixture() {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const points = PointResource.createStandalone({
+        backend, width: 2, height: 1, kind: 'gaussians', objectId: 7,
+        customAttributes: [{ name: 'tag', format: 'rgba8', defaultValue: [1, 2, 3, 4] }],
+    })
+    await points.writeSlots([
+        { slot: 0, xyz: [0, 0, 0, 0], custom: { tag: [99, 88, 77, 255] } },
+        { slot: 1, xyz: [1, 0, 0, 1], vel: [50, 60, 70, 80] },
+    ], { clearUnlisted: true })
+    const snapshot = () => ({
+        header: points.getHeader(),
+        nextBirth: points.idAllocator.nextBirthIdFor(points.objectId),
+        owned: [...points._ownedAllocationIds],
+        budget: [points.budget.liveBytes, points.budget.liveCount],
+        live: backend.getMemoryStats().liveTotalBytes,
+        textures: [...backend.textures].map(([id, { handle }]) => [id, handle._raw.slice()]),
+    })
+    return { points, backend, snapshot }
+}
+
+for (const refused of ['xyz', 'tag']) {
+    test(`respawnIntoSlot refuses staging at ${refused} without consuming a birth or writing any texture`, async () => {
+        const { points, backend, snapshot } = await mutationFixture()
+        const before = snapshot()
+        const read = points.readAttribute.bind(points)
+        points.readAttribute = (name, ...args) => {
+            if (name === refused) points.budget.setLimitBytes(before.budget[0] + 255)
+            return read(name, ...args)
+        }
+        let writes = 0
+        const write = backend.queue.writeTexture
+        backend.queue.writeTexture = (...args) => { writes++; return write(...args) }
+        const payload = { position: [9, 9, 9] }
+        await assert.rejects(points.respawnIntoSlot(0, payload), GpuMemoryBudgetError)
+        assert.equal(writes, 0)
+        assert.deepEqual(snapshot(), before)
+        points.readAttribute = read
+        points.budget.setLimitBytes(Infinity)
+        const result = await points.respawnIntoSlot(0, payload)
+        assert.deepEqual(result, { revision: before.header.revision + 1, slot: 0, objectId: 7, birthId: before.nextBirth, w: 2 })
+        assert.equal(points.activeCount, 2)
+        assert.deepEqual(Array.from((await read('tag')).data.slice(0, 4)), [1, 2, 3, 4])
+        assert.deepEqual(Array.from((await read('legacyRgba')).data.slice(0, 4)), [255, 255, 255, 255])
+        points.dispose()
+    })
+}
+
+test('applyOperator rolls back creates and retains drops after a thrown or rejected callback', async () => {
+    const { points, snapshot } = await mutationFixture()
+    const before = snapshot()
+    const op = {
+        name: 'replaceTag', creates: [{ name: 'tempAttr', format: 'rgba32f' }, { name: 'mask', format: 'rgba8' }],
+        preserves: 'all-untouched', drops: ['tag'], topologyChange: 'none',
+    }
+    const failure = new Error('operator failed')
+    const fail = resource => {
+        assert.ok(resource.attributes.tempAttr && resource.attributes.mask && resource.attributes.tag)
+        throw failure
+    }
+    for (const callback of [fail, async resource => fail(resource)]) {
+        await assert.rejects(points.applyOperator(op, callback), err => err === failure)
+        assert.deepEqual(snapshot(), before)
+    }
+    const result = await points.applyOperator(op, () => 'ok')
+    assert.equal(result.result, 'ok')
+    assert.equal(points.revision, before.header.revision + 1)
+    assert.ok(points.attributes.tempAttr && points.attributes.mask && !points.attributes.tag)
+    points.dispose()
+    assert.equal(points.budget.liveBytes, 0)
+})
+
+test('writeSlots and respawnIntoSlot reject malformed tuples before staging, identity allocation or adjacent writes', async () => {
+    const { points, backend, snapshot } = await mutationFixture()
+    const before = snapshot()
+    backend.resetPeak()
+    const xyz = [1, 2, 3, 1]
+    for (const invalid of [
+        { vel: [1, 2, 3, 4, 99] }, { vel: [1, 2, 3] }, { vel: '1234' },
+        { legacyRgba: [0, 0, 0, 256] }, { linearColor: [1, 0, NaN, 1] },
+        { scale: [1, , 1, 0] }, { rotation: [0, '0', 0, 1] },
+        { custom: { tag: [1, 2, 3, 4, 5] } }, { custom: { tag: [0, 1.5, 2, 3] } },
+    ]) {
+        await assert.rejects(points.writeSlots([{ slot: 0, xyz, ...invalid }]))
+        await assert.rejects(points.writeSlots([{ slot: 0, xyz, birthId: 50 }, { slot: 1, xyz, ...invalid }]))
+        await assert.rejects(points.respawnIntoSlot(0, { position: [1, 2, 3], ...invalid }))
+        assert.deepEqual(snapshot(), before)
+    }
+    await assert.rejects(points.writeSlots([{ slot: 0, xyz: [Infinity, 0, 0, 1] }]))
+    await assert.rejects(points.respawnIntoSlot(1, { position: [0, 1e100, 0] }))
+    assert.deepEqual(snapshot(), before)
+    assert.equal(backend.getMemoryStats().peakTotalBytes, before.live)
+    points.dispose()
+})
+
+test('writeSlots snapshots validated tuples before awaiting readback', async () => {
+    const { points } = await mutationFixture()
+    const entry = { slot: 0, xyz: [1, 2, 3, 1], vel: [1, 2, 3, 4], custom: { tag: new Uint8Array([7, 8, 9, 10]) } }
+    const pending = points.writeSlots([entry])
+    entry.vel.push(99)
+    entry.custom.tag.fill(0)
+    await pending
+    assert.deepEqual(Array.from((await points.readAttribute('vel')).data), [1, 2, 3, 4, 50, 60, 70, 80])
+    assert.deepEqual(Array.from((await points.readAttribute('tag')).data.slice(0, 4)), [7, 8, 9, 10])
+    points.dispose()
+})
