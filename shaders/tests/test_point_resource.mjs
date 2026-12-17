@@ -1073,3 +1073,170 @@ test('writeSlots snapshots validated tuples before awaiting readback', async () 
     assert.deepEqual(Array.from((await points.readAttribute('tag')).data.slice(0, 4)), [7, 8, 9, 10])
     points.dispose()
 })
+
+test('createStandalone and attachToLegacyEmitter validate initialBirthId and localTransform before allocating textures or advancing IDs (GAP-448)', () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const budget = new GpuMemoryBudget()
+    const idAllocator = new PointIdAllocator()
+
+    assert.throws(
+        () => PointResource.createStandalone({ backend, budget, idAllocator, width: 2, height: 2, initialBirthId: -1 }),
+        RangeError
+    )
+    assert.equal(backend.textures.size, 0)
+    assert.equal(budget.liveCount, 0)
+    assert.equal(budget.liveBytes, 0)
+    assert.equal(idAllocator.nextObjectId, 0)
+
+    assert.throws(
+        () => PointResource.createStandalone({ backend, budget, idAllocator, width: 2, height: 2, localTransform: [1, 2, 3] }),
+        TypeError
+    )
+    assert.equal(backend.textures.size, 0)
+    assert.equal(budget.liveCount, 0)
+    assert.equal(budget.liveBytes, 0)
+    assert.equal(idAllocator.nextObjectId, 0)
+
+    // Same preflight on attachToLegacyEmitter with a minimal legacy pipeline fixture.
+    backend.createTexture('legacy_xyz_r', { width: 2, height: 2, format: 'rgba32f', usage: ['render', 'sample', 'copySrc', 'copyDst'] })
+    backend.createTexture('legacy_vel_r', { width: 2, height: 2, format: 'rgba32f', usage: ['render', 'sample', 'copySrc', 'copyDst'] })
+    backend.createTexture('legacy_rgba_r', { width: 2, height: 2, format: 'rgba8', usage: ['render', 'sample', 'copySrc', 'copyDst'] })
+    const fakePipeline = {
+        backend,
+        graph: {
+            stepStateKeys: {
+                0: { op: 'points.pointsEmit', state: { global_xyz: 'global_xyz', global_vel: 'global_vel', global_rgba: 'global_rgba' } },
+            },
+        },
+        parseGlobalName: (name) => name,
+        surfaces: new Map([
+            ['global_xyz', { read: 'legacy_xyz_r' }],
+            ['global_vel', { read: 'legacy_vel_r' }],
+            ['global_rgba', { read: 'legacy_rgba_r' }],
+        ]),
+    }
+
+    assert.throws(
+        () => PointResource.attachToLegacyEmitter({ pipeline: fakePipeline, budget, idAllocator, initialBirthId: -1 }),
+        RangeError
+    )
+    assert.equal(backend.textures.size, 3)
+    assert.equal(budget.liveCount, 0)
+    assert.equal(budget.liveBytes, 0)
+    assert.equal(idAllocator.nextObjectId, 0)
+
+    assert.throws(
+        () => PointResource.attachToLegacyEmitter({ pipeline: fakePipeline, budget, idAllocator, localTransform: [NaN] }),
+        TypeError
+    )
+    assert.equal(backend.textures.size, 3)
+    assert.equal(budget.liveCount, 0)
+    assert.equal(budget.liveBytes, 0)
+    assert.equal(idAllocator.nextObjectId, 0)
+})
+
+test('writeLinearColor validates data before allocating or attaching linearColor (GAP-448)', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const budget = new GpuMemoryBudget()
+    const points = PointResource.createStandalone({ backend, budget, width: 2, height: 2 })
+    const beforeTexCount = backend.textures.size
+    const beforeBytes = budget.liveBytes
+    const beforeAttrs = Object.keys(points.attributes)
+
+    await assert.rejects(() => points.writeLinearColor(new Float32Array(1)), TypeError)
+    await assert.rejects(() => points.writeLinearColor(new Uint8Array(16)), TypeError)
+    assert.equal(backend.textures.size, beforeTexCount)
+    assert.equal(budget.liveBytes, beforeBytes)
+    assert.deepEqual(Object.keys(points.attributes), beforeAttrs)
+
+    const valid = new Float32Array(16).fill(0.5)
+    await points.writeLinearColor(valid)
+    assert.ok(points.attributes.linearColor)
+    assert.deepEqual(Array.from((await points.readAttribute('linearColor')).data), Array.from(valid))
+    points.dispose()
+})
+
+test('writeSlots with allocateBirthId: false preserves existing non-default objectId when objectId is omitted (GAP-448)', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const points = PointResource.createStandalone({ backend, width: 2, height: 2, objectId: 1 })
+    await points.writeSlots([{ slot: 0, objectId: 7, birthId: 42, xyz: [1, 2, 3, 1] }])
+    await points.writeSlots([{ slot: 0, xyz: [4, 5, 6, 1], allocateBirthId: false }])
+    const snap = await points.readSnapshot()
+    assert.equal(snap.slots[0].objectId, 7)
+    assert.equal(snap.slots[0].birthId, 42)
+    assert.deepEqual(snap.slots[0].xyz, [4, 5, 6, 1])
+    points.dispose()
+})
+
+test('stageReplaceOwnedAttributes initializes defaults on reset and recomputes activeCount and bounds on reset or capacity shrink (GAP-448)', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const points = PointResource.createStandalone({
+        backend,
+        width: 2,
+        height: 2,
+        kind: 'gaussians',
+        customAttributes: [{ name: 'tag', format: 'rgba32f', defaultValue: [9, 8, 7, 6] }],
+    })
+    await points.writeSlots([
+        { slot: 0, xyz: [1, 2, 3, 1], scale: [2, 2, 2, 0], rotation: [0, 0, 0, 1], custom: { tag: [1, 1, 1, 1] } },
+        { slot: 3, xyz: [100, 200, 300, 1], scale: [3, 3, 3, 0], rotation: [0, 0, 0, 1], custom: { tag: [2, 2, 2, 2] } },
+    ])
+
+    // Capacity shrink on same dimensions keeps slot 0 only and drops slot 3 from activeCount and bounds.
+    await points.stageReplaceOwnedAttributes({ capacity: 2 })
+    assert.equal(points.activeCount, 1)
+    assert.deepEqual(points.bounds, { min: [1, 2, 3], max: [1, 2, 3], valid: true })
+
+    // Resetting contents clears activeCount/bounds and initializes non-zero Gaussian & custom defaults.
+    await points.stageReplaceOwnedAttributes({ preserveContents: false })
+    assert.equal(points.activeCount, 0)
+    assert.deepEqual(points.bounds, { min: [0, 0, 0], max: [0, 0, 0], valid: false })
+    const snap = await points.readSnapshot()
+    assert.deepEqual(snap.slots[0].scale, [1, 1, 1, 0])
+    assert.deepEqual(snap.slots[0].rotation, [0, 0, 0, 1])
+    assert.deepEqual(snap.slots[0].custom.tag, [9, 8, 7, 6])
+
+    // Resizing dimensions also resets activeCount/bounds and initializes defaults.
+    await points.writeSlots([{ slot: 0, xyz: [5, 6, 7, 1] }])
+    assert.equal(points.activeCount, 1)
+    await points.stageReplaceOwnedAttributes({ width: 4, height: 2 })
+    assert.equal(points.activeCount, 0)
+    assert.deepEqual(points.bounds, { min: [0, 0, 0], max: [0, 0, 0], valid: false })
+    const resized = await points.readSnapshot()
+    assert.deepEqual(resized.slots[0].scale, [1, 1, 1, 0])
+    assert.deepEqual(resized.slots[0].rotation, [0, 0, 0, 1])
+    assert.deepEqual(resized.slots[0].custom.tag, [9, 8, 7, 6])
+    points.dispose()
+})
+
+test('validatePointOperator and applyOperator refuse dropping required core and Gaussian attributes (GAP-448)', async () => {
+    const pointAttrs = { xyz: {}, vel: {}, legacyRgba: {}, ids: {}, tag: {} }
+    for (const core of ['xyz', 'vel', 'legacyRgba', 'ids']) {
+        assert.throws(
+            () => validatePointOperator({ name: `drop_${core}`, reads: [], writes: [], drops: [core], topologyChange: 'none' }, pointAttrs, { kind: 'points' }),
+            (err) => err instanceof PointOperatorContractError && err.code === 'POINT_OPERATOR_REQUIRED_ATTRIBUTE_DROP'
+        )
+    }
+
+    const gaussianAttrs = { xyz: {}, vel: {}, legacyRgba: {}, ids: {}, linearColor: {}, scale: {}, rotation: {}, tag: {} }
+    for (const req of ['xyz', 'vel', 'legacyRgba', 'ids', 'linearColor', 'scale', 'rotation']) {
+        assert.throws(
+            () => validatePointOperator({ name: `drop_${req}`, reads: [], writes: [], drops: [req], topologyChange: 'none' }, gaussianAttrs, { kind: 'gaussians' }),
+            (err) => err instanceof PointOperatorContractError && err.code === 'POINT_OPERATOR_REQUIRED_ATTRIBUTE_DROP'
+        )
+    }
+
+    // Ordinary points can still drop optional linearColor and custom tag.
+    assert.ok(validatePointOperator({ name: 'drop_opt', reads: [], writes: [], drops: ['tag'], topologyChange: 'none' }, pointAttrs, { kind: 'points' }))
+    const withLinear = { ...pointAttrs, linearColor: {} }
+    assert.ok(validatePointOperator({ name: 'drop_linear', reads: [], writes: [], drops: ['linearColor'], topologyChange: 'none' }, withLinear, { kind: 'points' }))
+
+    const { points, snapshot } = await mutationFixture()
+    const before = snapshot()
+    await assert.rejects(
+        () => points.applyOperator({ name: 'dropXyz', reads: [], writes: [], drops: ['xyz'], topologyChange: 'none' }),
+        (err) => err instanceof PointOperatorContractError && err.code === 'POINT_OPERATOR_REQUIRED_ATTRIBUTE_DROP'
+    )
+    assert.deepEqual(snapshot(), before)
+    points.dispose()
+})

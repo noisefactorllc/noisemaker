@@ -60,6 +60,8 @@ const BUILTIN_ATTRIBUTE_NAMES = new Set([
     'scale',
     'rotation',
 ])
+const CORE_REQUIRED_ATTRIBUTE_NAMES = new Set(['xyz', 'vel', 'legacyRgba', 'ids'])
+const GAUSSIAN_REQUIRED_ATTRIBUTE_NAMES = new Set(['linearColor', 'scale', 'rotation'])
 
 const IDENTITY_MAT4 = Object.freeze([
     1, 0, 0, 0,
@@ -470,6 +472,17 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
             throw new PointOperatorContractError(
                 `Operator "${operator.name}" reads missing attribute "${name}"`,
                 'POINT_OPERATOR_MISSING_ATTRIBUTE',
+                { operator: operator.name, attribute: name }
+            )
+        }
+    }
+
+    for (const name of drops) {
+        if (CORE_REQUIRED_ATTRIBUTE_NAMES.has(name) ||
+            (options.kind === 'gaussians' && GAUSSIAN_REQUIRED_ATTRIBUTE_NAMES.has(name))) {
+            throw new PointOperatorContractError(
+                `Operator "${operator.name}" cannot drop required attribute "${name}"`,
+                'POINT_OPERATOR_REQUIRED_ATTRIBUTE_DROP',
                 { operator: operator.name, attribute: name }
             )
         }
@@ -1607,11 +1620,17 @@ export class PointResource {
             throw new RangeError(`capacity must be an integer in [0, ${storageSlots}], got ${capacity}`)
         }
 
+        const localTransform = normalizeMat4(opts.localTransform)
+        const initialBirthId = opts.initialBirthId ?? 0
+        if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
+            throw new RangeError(`initialBirthId out of range: ${initialBirthId}`)
+        }
+
         const customDefs = normalizeCustomAttributes(opts.customAttributes, kind)
         const budget = opts.budget || new GpuMemoryBudget()
         const idAllocator = opts.idAllocator || new PointIdAllocator({
             initialObjectId: opts.objectId ?? 0,
-            initialBirthId: opts.initialBirthId ?? 0,
+            initialBirthId,
         })
 
         // Preflight objectId BEFORE touching any GPU resources.
@@ -1686,8 +1705,8 @@ export class PointResource {
         }
 
         const objectId = useExplicitObjectId
-            ? idAllocator.registerObjectId(opts.objectId, opts.initialBirthId ?? 0)
-            : idAllocator.allocateObjectId(opts.initialBirthId ?? 0)
+            ? idAllocator.registerObjectId(opts.objectId, initialBirthId)
+            : idAllocator.allocateObjectId(initialBirthId)
 
         const initialAttributes = [
             { name: 'xyz', format: 'rgba32f', owned: false, role: 'position-liveness', surfaceName: binding.xyzSurfaceName, defaultValue: [0, 0, 0, 0] },
@@ -1714,7 +1733,7 @@ export class PointResource {
             objectId,
             kind,
             space: opts.space || 'agent',
-            localTransform: opts.localTransform,
+            localTransform,
             width,
             height,
             capacity,
@@ -1746,11 +1765,17 @@ export class PointResource {
             throw new TypeError(`Invalid point resource kind: ${String(kind)}`)
         }
 
+        const localTransform = normalizeMat4(opts.localTransform)
+        const initialBirthId = opts.initialBirthId ?? 0
+        if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
+            throw new RangeError(`initialBirthId out of range: ${initialBirthId}`)
+        }
+
         const customDefs = normalizeCustomAttributes(opts.customAttributes, kind)
         const budget = opts.budget || new GpuMemoryBudget()
         const idAllocator = opts.idAllocator || new PointIdAllocator({
             initialObjectId: opts.objectId ?? 0,
-            initialBirthId: opts.initialBirthId ?? 0,
+            initialBirthId,
         })
 
         const useExplicitObjectId = opts.objectId !== undefined && opts.objectId !== null
@@ -1831,8 +1856,8 @@ export class PointResource {
         }
 
         const objectId = useExplicitObjectId
-            ? idAllocator.registerObjectId(opts.objectId, opts.initialBirthId ?? 0)
-            : idAllocator.allocateObjectId(opts.initialBirthId ?? 0)
+            ? idAllocator.registerObjectId(opts.objectId, initialBirthId)
+            : idAllocator.allocateObjectId(initialBirthId)
 
         return new PointResource({
             id,
@@ -1844,7 +1869,7 @@ export class PointResource {
             objectId,
             kind,
             space: opts.space || 'local',
-            localTransform: opts.localTransform,
+            localTransform,
             width,
             height,
             capacity,
@@ -2660,7 +2685,8 @@ export class PointResource {
                 resolvedEntryPlan.push({ entry, alive: false })
                 continue
             }
-            const objId = entry.objectId !== undefined && entry.objectId !== null ? entry.objectId : this._objectId
+            const hasExplicitObjectId = entry.objectId !== undefined && entry.objectId !== null
+            const objId = hasExplicitObjectId ? entry.objectId : this._objectId
             if (entry.birthId !== undefined && entry.birthId !== null) {
                 const idKey = pointIdKey(objId, entry.birthId)
                 if (activeIdKeys.has(idKey)) {
@@ -2688,17 +2714,18 @@ export class PointResource {
                     buffers.ids[base + 2],
                     buffers.ids[base + 3]
                 )
-                const idKey = pointIdKey(objId, existing.birthId)
+                const retainedObjId = hasExplicitObjectId ? entry.objectId : existing.objectId
+                const idKey = pointIdKey(retainedObjId, existing.birthId)
                 if (activeIdKeys.has(idKey)) {
                     throw new PointResourceError(
-                        `Duplicate retained point identity (${objId}, ${existing.birthId}) in writeSlots`,
+                        `Duplicate retained point identity (${retainedObjId}, ${existing.birthId}) in writeSlots`,
                         'POINT_IDENTITY_DUPLICATE',
-                        { objectId: objId, birthId: existing.birthId, slot: entry.slot }
+                        { objectId: retainedObjId, birthId: existing.birthId, slot: entry.slot }
                     )
                 }
                 activeIdKeys.add(idKey)
-                observeFloor(objId, existing.birthId)
-                resolvedEntryPlan.push({ entry, alive: true, mode: 'retained', objId, birthId: existing.birthId })
+                observeFloor(retainedObjId, existing.birthId)
+                resolvedEntryPlan.push({ entry, alive: true, mode: 'retained', objId: retainedObjId, birthId: existing.birthId })
             } else {
                 autoCountByObj.set(objId, (autoCountByObj.get(objId) || 0) + 1)
                 resolvedEntryPlan.push({ entry, alive: true, mode: 'auto', objId })
@@ -3061,6 +3088,7 @@ export class PointResource {
         validatePointOperator(operator, this.attributes, { kind: this._kind })
 
         let linearDesc = this._attributes.get('linearColor')
+        let createdNew = false
         if (!linearDesc) {
             const texId = `point_resource_${this._id}_linearColor_g${this._generation}`
             const bytes = computeTextureBytes({ width: this._width, height: this._height, format: 'rgba32f' })
@@ -3106,12 +3134,27 @@ export class PointResource {
                 budgetId: texId,
                 defaultValue: [0, 0, 0, 0],
             }
-            this._attributes.set('linearColor', linearDesc)
-            this._ownedAllocationIds.add(texId)
+            createdNew = true
         }
 
         const srcTexId = this.getAttributeTextureId('legacyRgba')
-        await runLegacyRgba8ToLinearGpuPass(this._backend, srcTexId, linearDesc.textureId)
+        try {
+            await runLegacyRgba8ToLinearGpuPass(this._backend, srcTexId, linearDesc.textureId)
+        } catch (error) {
+            if (createdNew) {
+                try {
+                    this._backend.destroyTexture(linearDesc.textureId)
+                } catch {
+                    // Preserve original error.
+                }
+                this._budget.release(linearDesc.budgetId)
+            }
+            throw error
+        }
+        if (createdNew) {
+            this._attributes.set('linearColor', linearDesc)
+            this._ownedAllocationIds.add(linearDesc.budgetId)
+        }
         this._revision += 1
         return {
             revision: this._revision,
@@ -3127,7 +3170,12 @@ export class PointResource {
      */
     async writeLinearColor(data) {
         this._assertAlive()
+        const expectedLength = this._width * this._height * 4
+        if (!(data instanceof Float32Array) || data.length !== expectedLength) {
+            throw new TypeError(`writeLinearColor expects Float32Array(${expectedLength})`)
+        }
         let linearDesc = this._attributes.get('linearColor')
+        let createdNew = false
         if (!linearDesc) {
             const texId = `point_resource_${this._id}_linearColor_g${this._generation}`
             const bytes = computeTextureBytes({ width: this._width, height: this._height, format: 'rgba32f' })
@@ -3173,10 +3221,25 @@ export class PointResource {
                 budgetId: texId,
                 defaultValue: [0, 0, 0, 0],
             }
-            this._attributes.set('linearColor', linearDesc)
-            this._ownedAllocationIds.add(texId)
+            createdNew = true
         }
-        await writeRawRgbaTexture(this._backend, linearDesc.textureId, data)
+        try {
+            await writeRawRgbaTexture(this._backend, linearDesc.textureId, data)
+        } catch (error) {
+            if (createdNew) {
+                try {
+                    this._backend.destroyTexture(linearDesc.textureId)
+                } catch {
+                    // Preserve original error.
+                }
+                this._budget.release(linearDesc.budgetId)
+            }
+            throw error
+        }
+        if (createdNew) {
+            this._attributes.set('linearColor', linearDesc)
+            this._ownedAllocationIds.add(linearDesc.budgetId)
+        }
         this._revision += 1
         return this._revision
     }
@@ -3402,6 +3465,20 @@ export class PointResource {
                                 await writeRawRgbaTexture(this._backend, item.newTexId, data)
                             }
                         }
+                    } else {
+                        const needsDefaultUpload = stagedPlan.some(item => !item.desc.defaultValue.every(v => v === 0))
+                        if (needsDefaultUpload) {
+                            if (isWebGPUBackend(this._backend) && this._backend._pendingFrameWork?.size > 0 &&
+                                typeof this._backend.waitForPendingFrameWork === 'function') {
+                                await this._backend.waitForPendingFrameWork()
+                            }
+                            for (const item of stagedPlan) {
+                                initializeAttributeDefaults(this._backend, item.newTexId, item.desc, storageSlots)
+                            }
+                            if (isWebGPUBackend(this._backend) && this._backend.queue?.onSubmittedWorkDone) {
+                                await this._backend.queue.onSubmittedWorkDone()
+                            }
+                        }
                     }
                 },
                 commit: () => {
@@ -3421,7 +3498,13 @@ export class PointResource {
                     this._generation = nextGen
                     this._width = nextWidth
                     this._height = nextHeight
-                    if (nextCapacity !== this._capacity) {
+                    if (!preserveSameDims && !this._legacyBinding) {
+                        this._syncedAlive = new Uint8Array(nextCapacity)
+                        this._syncedXyz = new Float32Array(nextCapacity * 4)
+                        this._activeCount = 0
+                        this._bounds = { min: [0, 0, 0], max: [0, 0, 0], valid: false }
+                        this._capacity = nextCapacity
+                    } else if (nextCapacity !== this._capacity) {
                         const nextAlive = new Uint8Array(nextCapacity)
                         const nextXyz = new Float32Array(nextCapacity * 4)
                         const copyLen = Math.min(this._capacity, nextCapacity)
@@ -3430,6 +3513,9 @@ export class PointResource {
                         this._syncedAlive = nextAlive
                         this._syncedXyz = nextXyz
                         this._capacity = nextCapacity
+                        const { activeCount, bounds } = computeConservativeBounds(nextXyz, nextCapacity)
+                        this._activeCount = activeCount
+                        this._bounds = bounds
                     }
                     this._revision += 1
                 },
