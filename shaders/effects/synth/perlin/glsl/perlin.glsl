@@ -49,20 +49,25 @@ uvec3 foldIvec3(ivec3 p) {
     );
 }
 
-float latticeHash(ivec3 p, int seed, int k) {
-    uvec3 f = foldIvec3(p + ivec3(seed));
-    f.z ^= uint(k) * 0x9E3779B9u;
-    return nm_hash_to_unorm(nm_hash_uvec3(f));
-}
-
 // Gradient from hash - returns normalized 3D vector
 vec3 grad3(ivec3 p, int seed) {
-    // Generate independent gradient components - each component is [-1, 1]
-    vec3 g = vec3(
-        latticeHash(p, seed, 0) * 2.0 - 1.0,
-        latticeHash(p, seed, 1) * 2.0 - 1.0,
-        latticeHash(p, seed, 2) * 2.0 - 1.0
-    );
+    // Compute the folded base lattice once and evaluate the three axis hashes
+    // in a runtime-bounded loop so software WebGL2 does not unroll 24 hashes
+    // into a single basic block.
+    uvec3 base = foldIvec3(p + ivec3(seed));
+    vec3 g = vec3(0.0);
+    int axisCount = (resolution.x >= 0.0) ? 3 : 0;
+    for (int k = 0; k < axisCount; k++) {
+        uvec3 f = uvec3(base.x, base.y, base.z ^ (uint(k) * 0x9E3779B9u));
+        float h = nm_hash_to_unorm(nm_hash_uvec3(f)) * 2.0 - 1.0;
+        if (k == 0) {
+            g.x = h;
+        } else if (k == 1) {
+            g.y = h;
+        } else {
+            g.z = h;
+        }
+    }
 
     return normalize(g);
 }
@@ -133,15 +138,26 @@ float noise3D(vec3 p) {
     ivec3 cellA = ivec3(int(i.x), int(i.y), int(iz0));
     ivec3 cellB = ivec3(int(i.x), int(i.y), int(iz1));
 
-    // 8 corners of 3D cube with wrapped z
-    float n000 = dot(grad3(cellA + ivec3(0, 0, 0), seed), f - vec3(0,0,0));
-    float n100 = dot(grad3(cellA + ivec3(1, 0, 0), seed), f - vec3(1,0,0));
-    float n010 = dot(grad3(cellA + ivec3(0, 1, 0), seed), f - vec3(0,1,0));
-    float n110 = dot(grad3(cellA + ivec3(1, 1, 0), seed), f - vec3(1,1,0));
-    float n001 = dot(grad3(cellB + ivec3(0, 0, 0), seed), f - vec3(0,0,1));
-    float n101 = dot(grad3(cellB + ivec3(1, 0, 0), seed), f - vec3(1,0,1));
-    float n011 = dot(grad3(cellB + ivec3(0, 1, 0), seed), f - vec3(0,1,1));
-    float n111 = dot(grad3(cellB + ivec3(1, 1, 0), seed), f - vec3(1,1,1));
+    // 8 corners of 3D cube with wrapped z, evaluated in a runtime-bounded loop
+    // to keep software WebGL2 shader compilation fast while preserving exact mix order.
+    float n000 = 0.0, n100 = 0.0, n010 = 0.0, n110 = 0.0;
+    float n001 = 0.0, n101 = 0.0, n011 = 0.0, n111 = 0.0;
+    int cornerCount = (resolution.x >= 0.0) ? 8 : 0;
+    for (int idx = 0; idx < cornerCount; idx++) {
+        int dx = idx & 1;
+        int dy = (idx >> 1) & 1;
+        int dz = (idx >> 2) & 1;
+        ivec3 cell = (dz == 0 ? cellA : cellB) + ivec3(dx, dy, 0);
+        float v = dot(grad3(cell, seed), f - vec3(float(dx), float(dy), float(dz)));
+        if (idx == 0) n000 = v;
+        else if (idx == 1) n100 = v;
+        else if (idx == 2) n010 = v;
+        else if (idx == 3) n110 = v;
+        else if (idx == 4) n001 = v;
+        else if (idx == 5) n101 = v;
+        else if (idx == 6) n011 = v;
+        else n111 = v;
+    }
     
     // Trilinear interpolation along x
     float nx00 = mix(n000, n100, u.x);
@@ -202,15 +218,13 @@ float fbm3D(vec2 st, float timeAngle, float channelOffset, int ridgedMode) {
     float frequency = 1.0;
     float sum = 0.0;
     float weightNormAcc = 0.0;
-    int oct = octaves;
-    if (oct < 1) oct = 1;
-    
+    int oct = clamp(octaves, 1, MAX_OCT);
+
     // Linear time traversal with periodic z-axis
     // time goes 0->1, map to 0->Z_PERIOD for one complete loop
     float z = timeAngle / TAU * Z_PERIOD + channelOffset;
-    
-    for (int i = 0; i < MAX_OCT; i++) {
-        if (i >= oct) break;
+
+    for (int i = 0; i < oct; i++) {
         vec3 p = vec3(st * frequency, z);
         if (ridgedMode == 1) {
             // ridges folds the sampling domain, not the field
@@ -264,11 +278,23 @@ vec2 domainWarp3D(vec2 st, float z, int iterations, float wScale, float wIntensi
     float wFreq = max(0.1, 100.0 / max(wScale, 0.01));
     float disp = wIntensity * 0.02;
     vec2 p = st;
-    for (int i = 0; i < 4; i++) {
-        if (i >= iterations) break;
+    int count = clamp(iterations, 0, 4);
+    int axisCount = (resolution.x >= 0.0) ? 2 : 0;
+    for (int i = 0; i < count; i++) {
         float fi = float(i);
-        float nx = warpNoise3D(p * wFreq + vec2(fi * 5.2 + 1.7, fi * 1.3 + 13.7), z);
-        float ny = warpNoise3D(p * wFreq + vec2(fi * 2.8 + 7.3, fi * 4.1 + 3.9), z);
+        float nx = 0.0;
+        float ny = 0.0;
+        for (int axis = 0; axis < axisCount; axis++) {
+            vec2 offset = (axis == 0)
+                ? vec2(fi * 5.2 + 1.7, fi * 1.3 + 13.7)
+                : vec2(fi * 2.8 + 7.3, fi * 4.1 + 3.9);
+            float n = warpNoise3D(p * wFreq + offset, z);
+            if (axis == 0) {
+                nx = n;
+            } else {
+                ny = n;
+            }
+        }
         p += vec2(nx, ny) * disp;
     }
     return p;
@@ -305,28 +331,32 @@ void main() {
     }
 #endif
 
-    float r, g, b;
-
 #if DIMENSIONS == 2
     // 2D periodic noise (faster)
-    r = fbm2D(st, timeAngle, 0.0, ridges);
-    g = fbm2D(st, timeAngle, 0.333, ridges);
-    b = fbm2D(st, timeAngle, 0.667, ridges);
+    float r = fbm2D(st, timeAngle, 0.0, ridges);
+    float g = fbm2D(st, timeAngle, 0.333, ridges);
+    float b = fbm2D(st, timeAngle, 0.667, ridges);
+    vec3 col = (colorMode == 0) ? vec3(r) : vec3(r, g, b);
 #else
-    // 3D cross-section noise (original)
-    r = fbm3D(st, timeAngle, 0.0, ridges);
-    g = fbm3D(st, timeAngle, 1.33, ridges);
-    b = fbm3D(st, timeAngle, 2.67, ridges);
-#endif
-    
-    vec3 col;
-    if (colorMode == 0) {
-        // Mono mode
-        col = vec3(r);
-    } else {
-        // RGB mode
-        col = vec3(r, g, b);
+    // 3D cross-section noise (original), evaluated in a single channel loop
+    // to avoid inlining three separate fbm3D copies into main().
+    int numChannels = (colorMode == 0) ? 1 : 3;
+    vec3 col = vec3(0.0);
+    for (int c = 0; c < numChannels; c++) {
+        float chOffset = (c == 0) ? 0.0 : ((c == 1) ? 1.33 : 2.67);
+        float val = fbm3D(st, timeAngle, chOffset, ridges);
+        if (c == 0) {
+            col.r = val;
+        } else if (c == 1) {
+            col.g = val;
+        } else {
+            col.b = val;
+        }
     }
+    if (colorMode == 0) {
+        col = vec3(col.r);
+    }
+#endif
     
     fragColor = vec4(col, 1.0);
 }

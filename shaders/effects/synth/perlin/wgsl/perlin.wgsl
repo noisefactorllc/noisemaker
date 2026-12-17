@@ -48,20 +48,24 @@ fn foldIvec3(p: vec3<i32>) -> vec3<u32> {
     );
 }
 
-fn latticeHash(p: vec3<i32>, seed: i32, k: i32) -> f32 {
-    var f = foldIvec3(p + vec3<i32>(seed));
-    f.z = f.z ^ (u32(k) * 0x9E3779B9u);
-    return nm_hash_to_unorm(nm_hash_uvec3(f));
-}
-
 // Gradient from hash - returns normalized 3D vector
 fn grad3(p: vec3<i32>, seed: i32) -> vec3<f32> {
-    // Generate independent gradient components - each component is [-1, 1]
-    let g = vec3<f32>(
-        latticeHash(p, seed, 0) * 2.0 - 1.0,
-        latticeHash(p, seed, 1) * 2.0 - 1.0,
-        latticeHash(p, seed, 2) * 2.0 - 1.0
-    );
+    // Compute the folded base lattice once and evaluate the three axis hashes
+    // in a runtime-bounded loop to mirror the GLSL shader structure.
+    let base = foldIvec3(p + vec3<i32>(seed));
+    var g = vec3<f32>(0.0);
+    let axisCount: i32 = select(0, 3, params.resolution.x >= 0.0);
+    for (var k: i32 = 0; k < axisCount; k = k + 1) {
+        let f = vec3<u32>(base.x, base.y, base.z ^ (u32(k) * 0x9E3779B9u));
+        let h = nm_hash_to_unorm(nm_hash_uvec3(f)) * 2.0 - 1.0;
+        if (k == 0) {
+            g.x = h;
+        } else if (k == 1) {
+            g.y = h;
+        } else {
+            g.z = h;
+        }
+    }
 
     return normalize(g);
 }
@@ -121,15 +125,32 @@ fn noise3D(p: vec3<f32>) -> f32 {
     let cellA = vec3<i32>(i32(i.x), i32(i.y), i32(iz0));
     let cellB = vec3<i32>(i32(i.x), i32(i.y), i32(iz1));
 
-    // 8 corners of 3D cube with wrapped z
-    let n000 = dot(grad3(cellA + vec3<i32>(0, 0, 0), params.seed), f - vec3<f32>(0.0, 0.0, 0.0));
-    let n100 = dot(grad3(cellA + vec3<i32>(1, 0, 0), params.seed), f - vec3<f32>(1.0, 0.0, 0.0));
-    let n010 = dot(grad3(cellA + vec3<i32>(0, 1, 0), params.seed), f - vec3<f32>(0.0, 1.0, 0.0));
-    let n110 = dot(grad3(cellA + vec3<i32>(1, 1, 0), params.seed), f - vec3<f32>(1.0, 1.0, 0.0));
-    let n001 = dot(grad3(cellB + vec3<i32>(0, 0, 0), params.seed), f - vec3<f32>(0.0, 0.0, 1.0));
-    let n101 = dot(grad3(cellB + vec3<i32>(1, 0, 0), params.seed), f - vec3<f32>(1.0, 0.0, 1.0));
-    let n011 = dot(grad3(cellB + vec3<i32>(0, 1, 0), params.seed), f - vec3<f32>(0.0, 1.0, 1.0));
-    let n111 = dot(grad3(cellB + vec3<i32>(1, 1, 0), params.seed), f - vec3<f32>(1.0, 1.0, 1.0));
+    // 8 corners of 3D cube with wrapped z, evaluated in a runtime-bounded loop
+    // while preserving exact trilinear mix order.
+    var n000: f32 = 0.0;
+    var n100: f32 = 0.0;
+    var n010: f32 = 0.0;
+    var n110: f32 = 0.0;
+    var n001: f32 = 0.0;
+    var n101: f32 = 0.0;
+    var n011: f32 = 0.0;
+    var n111: f32 = 0.0;
+    let cornerCount: i32 = select(0, 8, params.resolution.x >= 0.0);
+    for (var idx: i32 = 0; idx < cornerCount; idx = idx + 1) {
+        let dx = idx & 1;
+        let dy = (idx >> 1u) & 1;
+        let dz = (idx >> 2u) & 1;
+        let cell = select(cellB, cellA, dz == 0) + vec3<i32>(dx, dy, 0);
+        let v = dot(grad3(cell, params.seed), f - vec3<f32>(f32(dx), f32(dy), f32(dz)));
+        if (idx == 0) { n000 = v; }
+        else if (idx == 1) { n100 = v; }
+        else if (idx == 2) { n010 = v; }
+        else if (idx == 3) { n110 = v; }
+        else if (idx == 4) { n001 = v; }
+        else if (idx == 5) { n101 = v; }
+        else if (idx == 6) { n011 = v; }
+        else { n111 = v; }
+    }
 
     let nx00 = mix(n000, n100, u.x);
     let nx10 = mix(n010, n110, u.x);
@@ -190,15 +211,13 @@ fn fbm3D(st: vec2<f32>, timeAngle: f32, channelOffset: f32, ridgedMode: i32) -> 
     var frequency: f32 = 1.0;
     var sum: f32 = 0.0;
     var weightNormAcc: f32 = 0.0;
-    var oct = params.octaves;
-    if (oct < 1) { oct = 1; }
+    let oct = clamp(params.octaves, 1, MAX_OCT);
 
     // Linear time traversal with periodic z-axis
     // time goes 0->1, map to 0->Z_PERIOD for one complete loop
     let z = timeAngle / TAU * Z_PERIOD + channelOffset;
 
-    for (var i: i32 = 0; i < MAX_OCT; i = i + 1) {
-        if (i >= oct) { break; }
+    for (var i: i32 = 0; i < oct; i = i + 1) {
         var p = vec3<f32>(st * frequency, z);
         if (ridgedMode == 1) {
             // ridges folds the sampling domain, not the field
@@ -247,11 +266,25 @@ fn domainWarp3D(st: vec2<f32>, z: f32, iterations: i32, wScale: f32, wIntensity:
     let wFreq = max(0.1, 100.0 / max(wScale, 0.01));
     let disp = wIntensity * 0.02;
     var p = st;
-    for (var i: i32 = 0; i < 4; i = i + 1) {
-        if (i >= iterations) { break; }
+    let count = clamp(iterations, 0, 4);
+    let axisCount: i32 = select(0, 2, params.resolution.x >= 0.0);
+    for (var i: i32 = 0; i < count; i = i + 1) {
         let fi = f32(i);
-        let nx = warpNoise3D(p * wFreq + vec2<f32>(fi * 5.2 + 1.7, fi * 1.3 + 13.7), z);
-        let ny = warpNoise3D(p * wFreq + vec2<f32>(fi * 2.8 + 7.3, fi * 4.1 + 3.9), z);
+        var nx: f32 = 0.0;
+        var ny: f32 = 0.0;
+        for (var axis: i32 = 0; axis < axisCount; axis = axis + 1) {
+            let offset = select(
+                vec2<f32>(fi * 2.8 + 7.3, fi * 4.1 + 3.9),
+                vec2<f32>(fi * 5.2 + 1.7, fi * 1.3 + 13.7),
+                axis == 0
+            );
+            let n = warpNoise3D(p * wFreq + offset, z);
+            if (axis == 0) {
+                nx = n;
+            } else {
+                ny = n;
+            }
+        }
         p = p + vec2<f32>(nx, ny) * disp;
     }
     return p;
@@ -285,29 +318,35 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         }
     }
 
-    var r: f32;
-    var g: f32;
-    var b: f32;
-
+    var col = vec3<f32>(0.0);
     if (DIMENSIONS == 2) {
         // 2D periodic noise (faster)
-        r = fbm2D(st, timeAngle, 0.0, params.ridges);
-        g = fbm2D(st, timeAngle, 0.333, params.ridges);
-        b = fbm2D(st, timeAngle, 0.667, params.ridges);
+        let r = fbm2D(st, timeAngle, 0.0, params.ridges);
+        let g = fbm2D(st, timeAngle, 0.333, params.ridges);
+        let b = fbm2D(st, timeAngle, 0.667, params.ridges);
+        if (params.colorMode == 0) {
+            col = vec3<f32>(r);
+        } else {
+            col = vec3<f32>(r, g, b);
+        }
     } else {
-        // 3D cross-section noise (original)
-        r = fbm3D(st, timeAngle, 0.0, params.ridges);
-        g = fbm3D(st, timeAngle, 1.33, params.ridges);
-        b = fbm3D(st, timeAngle, 2.67, params.ridges);
-    }
-
-    var col: vec3<f32>;
-    if (params.colorMode == 0) {
-        // Mono mode
-        col = vec3<f32>(r);
-    } else {
-        // RGB mode
-        col = vec3<f32>(r, g, b);
+        // 3D cross-section noise (original), evaluated in a single channel loop
+        // to mirror the GLSL shader structure.
+        let numChannels: i32 = select(3, 1, params.colorMode == 0);
+        for (var c: i32 = 0; c < numChannels; c = c + 1) {
+            let chOffset = select(select(2.67, 1.33, c == 1), 0.0, c == 0);
+            let val = fbm3D(st, timeAngle, chOffset, params.ridges);
+            if (c == 0) {
+                col.x = val;
+            } else if (c == 1) {
+                col.y = val;
+            } else {
+                col.z = val;
+            }
+        }
+        if (params.colorMode == 0) {
+            col = vec3<f32>(col.x);
+        }
     }
 
     return vec4<f32>(col, 1.0);

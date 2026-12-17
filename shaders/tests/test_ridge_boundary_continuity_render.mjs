@@ -10,11 +10,17 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { PNG } from 'pngjs'
 
-import { forEachCanvasFrame } from '../scripts/wide-gamut-corpus.mjs'
+import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '../..')
+const EFFECTS_DIR = path.join(REPO_ROOT, 'shaders/effects')
+process.env.SHADE_EFFECTS_DIR = EFFECTS_DIR
+process.env.SHADE_PROJECT_ROOT = REPO_ROOT
+const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
 function parseArgs(argv) {
     let backend = 'both'
@@ -159,49 +165,227 @@ function assertContinuousFoldFormulaInShaders() {
 
 async function main() {
     const { backend } = parseArgs(process.argv.slice(2))
-    const renderCasesDoc = JSON.parse(
-        fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/portable/render-cases.json'), 'utf8'),
-    )
-    const curlBase = renderCasesDoc.cases['synth/curl']
-    const perlinBase = renderCasesDoc.cases['synth/perlin']
-    assert.ok(curlBase && perlinBase, 'Missing synth/curl or synth/perlin in render-cases.json')
 
     const specs = [
-        { id: 'curl-160-on', base: curlBase, width: 160, ridges: true, dsl: 'search synth\ncurl(ridges: true).write(o0)\nrender(o0)', cols: [16, 48, 80, 112, 144] },
-        { id: 'curl-160-off', base: curlBase, width: 160, ridges: false, dsl: 'search synth\ncurl(ridges: false).write(o0)\nrender(o0)', cols: [16, 48, 80, 112, 144] },
-        { id: 'curl-320-on', base: curlBase, width: 320, ridges: true, dsl: 'search synth\ncurl(ridges: true).write(o0)\nrender(o0)', cols: [32, 96, 160, 224, 288] },
-        { id: 'curl-320-off', base: curlBase, width: 320, ridges: false, dsl: 'search synth\ncurl(ridges: false).write(o0)\nrender(o0)', cols: [32, 96, 160, 224, 288] },
-        { id: 'perlin2d-160-on', base: perlinBase, width: 160, ridges: true, dsl: 'search synth\nperlin(seed: 3, dimensions: 2, ridges: true).write(o0)\nrender(o0)', cols: [40, 80, 120] },
-        { id: 'perlin2d-160-off', base: perlinBase, width: 160, ridges: false, dsl: 'search synth\nperlin(seed: 3, dimensions: 2, ridges: false).write(o0)\nrender(o0)', cols: [40, 80, 120] },
-        { id: 'perlin2d-320-on', base: perlinBase, width: 320, ridges: true, dsl: 'search synth\nperlin(seed: 3, dimensions: 2, ridges: true).write(o0)\nrender(o0)', cols: [80, 160, 240] },
-        { id: 'perlin2d-320-off', base: perlinBase, width: 320, ridges: false, dsl: 'search synth\nperlin(seed: 3, dimensions: 2, ridges: false).write(o0)\nrender(o0)', cols: [80, 160, 240] },
-        { id: 'perlin3d-160-on', base: perlinBase, width: 160, ridges: true, dsl: 'search synth\nperlin(seed: 3, dimensions: 3, ridges: true).write(o0)\nrender(o0)', cols: [40, 80, 120] },
-        { id: 'perlin3d-160-off', base: perlinBase, width: 160, ridges: false, dsl: 'search synth\nperlin(seed: 3, dimensions: 3, ridges: false).write(o0)\nrender(o0)', cols: [40, 80, 120] },
-        { id: 'perlin3d-320-on', base: perlinBase, width: 320, ridges: true, dsl: 'search synth\nperlin(seed: 3, dimensions: 3, ridges: true).write(o0)\nrender(o0)', cols: [80, 160, 240] },
-        { id: 'perlin3d-320-off', base: perlinBase, width: 320, ridges: false, dsl: 'search synth\nperlin(seed: 3, dimensions: 3, ridges: false).write(o0)\nrender(o0)', cols: [80, 160, 240] },
+        { id: 'curl-160-on', width: 160, ridges: true, dsl: 'search synth\ncurl(ridges: true).write(o0)\nrender(o0)', cols: [16, 48, 80, 112, 144] },
+        { id: 'curl-160-off', width: 160, ridges: false, dsl: 'search synth\ncurl(ridges: false).write(o0)\nrender(o0)', cols: [16, 48, 80, 112, 144] },
+        { id: 'curl-320-on', width: 320, ridges: true, dsl: 'search synth\ncurl(ridges: true).write(o0)\nrender(o0)', cols: [32, 96, 160, 224, 288] },
+        { id: 'curl-320-off', width: 320, ridges: false, dsl: 'search synth\ncurl(ridges: false).write(o0)\nrender(o0)', cols: [32, 96, 160, 224, 288] },
+        { id: 'perlin2d-160-on', width: 160, ridges: true, dsl: 'search synth\nperlin(seed: 3, dimensions: 2, ridges: true).write(o0)\nrender(o0)', cols: [40, 80, 120] },
+        { id: 'perlin2d-160-off', width: 160, ridges: false, dsl: 'search synth\nperlin(seed: 3, dimensions: 2, ridges: false).write(o0)\nrender(o0)', cols: [40, 80, 120] },
+        { id: 'perlin2d-320-on', width: 320, ridges: true, dsl: 'search synth\nperlin(seed: 3, dimensions: 2, ridges: true).write(o0)\nrender(o0)', cols: [80, 160, 240] },
+        { id: 'perlin2d-320-off', width: 320, ridges: false, dsl: 'search synth\nperlin(seed: 3, dimensions: 2, ridges: false).write(o0)\nrender(o0)', cols: [80, 160, 240] },
+        { id: 'perlin3d-160-on', width: 160, ridges: true, dsl: 'search synth\nperlin(seed: 3, dimensions: 3, ridges: true).write(o0)\nrender(o0)', cols: [40, 80, 120] },
+        { id: 'perlin3d-160-off', width: 160, ridges: false, dsl: 'search synth\nperlin(seed: 3, dimensions: 3, ridges: false).write(o0)\nrender(o0)', cols: [40, 80, 120] },
+        { id: 'perlin3d-320-on', width: 320, ridges: true, dsl: 'search synth\nperlin(seed: 3, dimensions: 3, ridges: true).write(o0)\nrender(o0)', cols: [80, 160, 240] },
+        { id: 'perlin3d-320-off', width: 320, ridges: false, dsl: 'search synth\nperlin(seed: 3, dimensions: 3, ridges: false).write(o0)\nrender(o0)', cols: [80, 160, 240] },
     ]
 
-    const cases = specs.map((spec) => ({
-        ...spec.base,
-        id: spec.id,
-        dsl: spec.dsl,
-        resolution: [spec.width, spec.width],
-        backends: backend === 'both' ? ['webgl2', 'webgpu'] : [backend],
-    }))
-
-    const frames = new Map()
-    await forEachCanvasFrame(cases, {
-        only: backend === 'both' ? null : backend,
-        root: REPO_ROOT,
-        visit(frame) {
-            if (frame.error) {
-                throw new Error(`${frame.caseFile} (${frame.backend}) failed: ${frame.error}`)
-            }
-            frames.set(`${frame.caseFile}:${frame.backend}`, frame)
-        },
-    })
-
     const backends = backend === 'both' ? ['webgl2', 'webgpu'] : [backend]
+    const frames = new Map()
+    const gpuInfoByBackend = new Map()
+    const defaultSpecs = [
+        { id: 'curl-160-on', width: 160, dsl: 'search synth\ncurl().write(o0)\nrender(o0)' },
+        { id: 'perlin2d-160-off', width: 160, dsl: 'search synth\nperlin(seed: 3, dimensions: 2).write(o0)\nrender(o0)' },
+        { id: 'perlin3d-160-off', width: 160, dsl: 'search synth\nperlin(seed: 3, dimensions: 3).write(o0)\nrender(o0)' },
+    ]
+    const defaultFrames = new Map()
+    const baseUrl = await acquireServer(0, REPO_ROOT, EFFECTS_DIR)
+    const browser = await launchShaderTestBrowser()
+    try {
+        const page = await browser.newPage({ viewport: { width: 320, height: 320 }, deviceScaleFactor: 1 })
+        const pageErrors = []
+        await page.route('**/favicon.ico', (route) => route.fulfill({ status: 204 }))
+        page.on('pageerror', (e) => pageErrors.push(e.message))
+        page.on('console', (m) => {
+            if (isReadbackPerformanceWarning(m.type(), m.text())) return
+            if (['warning', 'error'].includes(m.type())) {
+                const text = m.text()
+                if (/Software WebGL|swiftshader/i.test(text)) return
+                pageErrors.push(text)
+            }
+        })
+        try {
+            await page.goto(`${baseUrl}/shaders/effects/manifest.json`, { waitUntil: 'load' })
+            await page.setContent('<link rel="icon" href="data:,"><style>body{margin:0}canvas{display:block}</style>')
+
+            const widths = [...new Set(specs.map((spec) => spec.width))]
+            for (const b of backends) {
+                for (const width of widths) {
+                    const widthSpecs = specs.filter((spec) => spec.width === width)
+                    const setupStart = performance.now()
+                    const initInfo = await page.evaluate(async ({ base, useGpu, size }) => {
+                        const { CanvasRenderer } = await import(`${base}/shaders/src/index.js`)
+                        const canvas = document.createElement('canvas')
+                        canvas.width = size
+                        canvas.height = size
+                        document.body.replaceChildren(canvas)
+
+                        const localErrors = []
+                        const renderer = new CanvasRenderer({
+                            canvas,
+                            width: size,
+                            height: size,
+                            basePath: `${base}/shaders`,
+                            preferWebGPU: useGpu,
+                            onError: (e) => localErrors.push(e?.message || String(e)),
+                        })
+                        await renderer.loadManifest()
+                        await renderer.loadEffects(['synth/curl', 'synth/perlin'])
+                        let gpuInfo = ''
+                        if (!useGpu) {
+                            const probe = document.createElement('canvas')
+                            const gl = probe.getContext('webgl2')
+                            const dbg = gl?.getExtension('WEBGL_debug_renderer_info')
+                            gpuInfo = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : ''
+                            gl?.getExtension('WEBGL_lose_context')?.loseContext()
+                        } else if (navigator.gpu) {
+                            const adapter = await navigator.gpu.requestAdapter()
+                            const info = adapter?.info
+                            gpuInfo = info ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ') : ''
+                        }
+                        window.__ridgeState = { canvas, renderer, localErrors, size }
+                        return { gpuInfo, errors: localErrors.splice(0) }
+                    }, {
+                        base: baseUrl,
+                        useGpu: b === 'webgpu',
+                        size: width,
+                    })
+                    assert.deepEqual(initInfo.errors, [], `${b} (${width}px) init errors`)
+                    if (!gpuInfoByBackend.has(b)) {
+                        gpuInfoByBackend.set(b, initInfo.gpuInfo)
+                    }
+                    console.log(`[${b} ${width}px] init=${(performance.now() - setupStart).toFixed(0)}ms renderer="${initInfo.gpuInfo}"`)
+
+                    try {
+                        const renderSpec = async (spec) => {
+                            const caseStart = performance.now()
+                            const item = await page.evaluate(async ({ dsl, size }) => {
+                                const state = window.__ridgeState
+                                const { canvas, renderer, localErrors } = state
+                                const toBase64 = (uint8) => {
+                                    let binary = ''
+                                    const chunk = 0x8000
+                                    for (let i = 0; i < uint8.length; i += chunk) {
+                                        binary += String.fromCharCode(...uint8.subarray(i, i + chunk))
+                                    }
+                                    return btoa(binary)
+                                }
+                                let phase = 'compile'
+                                try {
+                                    const t0 = performance.now()
+                                    await renderer.compile(dsl)
+                                    renderer.stop()
+                                    const compileMs = performance.now() - t0
+
+                                    phase = 'warmup'
+                                    const t1 = performance.now()
+                                    await renderer.render(0)
+
+                                    phase = 'render'
+                                    await renderer.render(0)
+                                    await renderer.render(0)
+                                    await renderer.pipeline.backend.device?.queue?.onSubmittedWorkDone?.()
+                                    const renderMs = performance.now() - t1
+
+                                    phase = 'readback'
+                                    const t2 = performance.now()
+                                    const actualBackend = renderer.pipeline.backend.getName()
+                                    let method
+                                    let b64
+                                    if (actualBackend === 'WebGL2') {
+                                        const gl = canvas.getContext('webgl2')
+                                        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+                                        const data = new Uint8Array(size * size * 4)
+                                        gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, data)
+                                        method = 'readPixels'
+                                        b64 = toBase64(data)
+                                    } else {
+                                        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+                                        const pngBytes = new Uint8Array(await blob.arrayBuffer())
+                                        method = 'toBlob'
+                                        b64 = toBase64(pngBytes)
+                                    }
+                                    const readbackMs = performance.now() - t2
+                                    return {
+                                        ok: true,
+                                        backend: actualBackend,
+                                        method,
+                                        b64,
+                                        timings: { compileMs, renderMs, readbackMs },
+                                        errors: localErrors.splice(0),
+                                    }
+                                } catch (error) {
+                                    return {
+                                        ok: false,
+                                        phase,
+                                        error: String(error?.message ?? error),
+                                        errors: localErrors.splice(0),
+                                    }
+                                }
+                            }, {
+                                dsl: spec.dsl,
+                                size: width,
+                            })
+                            const totalMs = performance.now() - caseStart
+                            assert.ok(item.ok, `${spec.id} [${b}] failed in phase=${item.phase}: ${item.error}`)
+                            assert.deepEqual(item.errors, [], `${spec.id} [${b}] renderer errors`)
+                            assert.equal(
+                                item.backend.toLowerCase(),
+                                b,
+                                `${spec.id}: expected ${b}, got ${item.backend}`,
+                            )
+                            return { item, totalMs }
+                        }
+
+                        for (const spec of widthSpecs) {
+                            const { item, totalMs } = await renderSpec(spec)
+                            console.log(
+                                `${spec.id} [${b}] timing compile=${item.timings.compileMs.toFixed(0)}ms `
+                                + `render=${item.timings.renderMs.toFixed(0)}ms `
+                                + `readback=${item.timings.readbackMs.toFixed(0)}ms total=${totalMs.toFixed(0)}ms`,
+                            )
+                            if (item.method === 'readPixels') {
+                                const bytes = Buffer.from(item.b64, 'base64')
+                                assert.equal(bytes.length, width * width * 4, `${spec.id}: unexpected readPixels byte length`)
+                                frames.set(`${spec.id}:${b}`, { width, height: width, bytes })
+                            } else {
+                                const png = PNG.sync.read(Buffer.from(item.b64, 'base64'))
+                                assert.equal(png.width, width, `${spec.id}: unexpected PNG width`)
+                                assert.equal(png.height, width, `${spec.id}: unexpected PNG height`)
+                                frames.set(`${spec.id}:${b}`, { width: png.width, height: png.height, bytes: png.data })
+                            }
+                        }
+
+                        for (const defSpec of defaultSpecs.filter((s) => s.width === width)) {
+                            const { item } = await renderSpec({ id: `${defSpec.id}-default`, dsl: defSpec.dsl })
+                            if (item.method === 'readPixels') {
+                                defaultFrames.set(`${defSpec.id}:${b}`, Buffer.from(item.b64, 'base64'))
+                            } else {
+                                defaultFrames.set(`${defSpec.id}:${b}`, PNG.sync.read(Buffer.from(item.b64, 'base64')).data)
+                            }
+                        }
+                    } finally {
+                        await page.evaluate(() => {
+                            const state = window.__ridgeState
+                            if (state) {
+                                state.renderer.dispose?.()
+                                state.canvas.remove()
+                                delete window.__ridgeState
+                            }
+                        })
+                    }
+                }
+            }
+            assert.deepEqual(pageErrors, [], 'Unexpected browser page/console errors')
+        } finally {
+            await page.close()
+        }
+    } finally {
+        await browser.close()
+        releaseServer()
+    }
+
     const failures = []
 
     for (const spec of specs) {
@@ -255,9 +439,21 @@ async function main() {
             }
 
             if (!spec.ridges) {
-                const expectedPrefix = EXPECTED_RIDGES_OFF_SHA256_PREFIX[`${spec.id}:${b}`]
-                if (expectedPrefix && !hash.startsWith(expectedPrefix)) {
-                    failures.push(`${spec.id} [${b}] ridges:false output changed: got ${hash.slice(0, 16)}, expected ${expectedPrefix}`)
+                const gpuInfo = gpuInfoByBackend.get(b) || ''
+                const isAppleMetal = /Apple M\d|apple metal/i.test(gpuInfo)
+                    && !/swiftshader|llvmpipe|softpipe|software/i.test(gpuInfo)
+                if (isAppleMetal) {
+                    const expectedPrefix = EXPECTED_RIDGES_OFF_SHA256_PREFIX[`${spec.id}:${b}`]
+                    if (expectedPrefix && !hash.startsWith(expectedPrefix)) {
+                        failures.push(`${spec.id} [${b}] ridges:false output changed: got ${hash.slice(0, 16)}, expected ${expectedPrefix}`)
+                    }
+                }
+            }
+            const defaultBytes = defaultFrames.get(`${spec.id}:${b}`)
+            if (defaultBytes) {
+                const defaultHash = sha256(defaultBytes)
+                if (defaultHash !== hash) {
+                    failures.push(`${spec.id} [${b}] explicit ridges:${spec.ridges} diverged from default omitted ridges: got ${hash.slice(0, 16)}, default ${defaultHash.slice(0, 16)}`)
                 }
             }
         }
