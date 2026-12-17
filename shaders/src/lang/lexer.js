@@ -242,13 +242,14 @@ export function lex(src) {
                 while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++
                 let scanLine = startLine
                 let scanCol = startCol + (j - i)
-                let parenDepth = 0
-                let bracketDepth = 0
-                let braceDepth = 0
+                const delims = []
+                const closeFor = { '(': ')', '[': ']', '{': '}' }
+                let hasContent = false
                 const exprStart = j
                 while (j < src.length) {
                     const c = src[j]
                     if (c === '/' && src[j + 1] === '/') {
+                        if (delims.length === 0) break
                         while (j < src.length && src[j] !== '\n') { j++; scanCol++ }
                         continue
                     }
@@ -271,6 +272,7 @@ export function lex(src) {
                         continue
                     }
                     if (c === '"' || c === '\'' || c === '`') {
+                        hasContent = true
                         const quote = c
                         const sStart = j
                         const sLine = scanLine
@@ -295,29 +297,33 @@ export function lex(src) {
                         scanCol++
                         continue
                     }
-                    if (c === '(') {
-                        parenDepth++
-                    } else if (c === ')') {
-                        if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) break
-                        if (parenDepth > 0) parenDepth--
-                    } else if (c === '[') {
-                        bracketDepth++
-                    } else if (c === ']') {
-                        if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) break
-                        if (bracketDepth > 0) bracketDepth--
-                    } else if (c === '{') {
-                        braceDepth++
-                    } else if (c === '}') {
-                        if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) break
-                        if (braceDepth > 0) braceDepth--
-                    } else if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
-                        if (c === ',' || c === ';' || c === '\n') break
+                    if (c === '(' || c === '[' || c === '{') {
+                        hasContent = true
+                        delims.push({ open: c, close: closeFor[c], offset: j, line: scanLine, col: scanCol })
+                    } else if (c === ')' || c === ']' || c === '}') {
+                        if (delims.length === 0) break
+                        const top = delims[delims.length - 1]
+                        if (top.close !== c) {
+                            fail('L001', `Mismatched '${c}' in arrow function at line ${scanLine} col ${scanCol} (expected '${top.close}')`, j, j + 1)
+                        }
+                        delims.pop()
+                    } else if (delims.length === 0 && (c === ',' || c === ';' || c === '\n')) {
+                        break
+                    } else if (c !== ' ' && c !== '\t' && c !== '\r' && c !== '\n') {
+                        hasContent = true
                     }
                     if (c === '\n') { scanLine++; scanCol = 1 }
                     else { scanCol++ }
                     j++
                 }
+                if (delims.length > 0) {
+                    const unclosed = delims[delims.length - 1]
+                    fail('L001', `Unclosed '${unclosed.open}' in arrow function at line ${unclosed.line} col ${unclosed.col}`, unclosed.offset, src.length)
+                }
                 const expr = src.slice(exprStart, j).trim()
+                if (!hasContent || expr.length === 0) {
+                    fail('L001', `Empty arrow function body at line ${startLine} col ${startCol}`, i, Math.max(j, i + 2))
+                }
                 add('FUNC', expr, startLine, startCol, j)
                 line = srcLine
                 col = srcCol

@@ -704,4 +704,60 @@ test('audio(__proto__: { a: 1 }) rejects __proto__ with P003',
             throw new Error(`Unexpected valid escaped strings: ${JSON.stringify(strs)}`)
         }
     })
+
+    runLexTest('lex stops arrow functions before depth-0 // comments and rejects unbalanced or empty bodies (GAP-433)', () => {
+        const trailing = lex('let cond = () => time > 1 // after 1s\nnoise()')
+        const trailingPairs = trailing.map(t => [t.type, t.lexeme])
+        const expectedTrailing = [
+            ['LET', 'let'],
+            ['IDENT', 'cond'],
+            ['EQUAL', '='],
+            ['FUNC', 'time > 1'],
+            ['COMMENT', '// after 1s'],
+            ['IDENT', 'noise'],
+            ['LPAREN', '('],
+            ['RPAREN', ')'],
+            ['EOF', '']
+        ]
+        if (JSON.stringify(trailingPairs) !== JSON.stringify(expectedTrailing)) {
+            throw new Error(`Unexpected trailing-comment tokens: got ${JSON.stringify(trailingPairs)}, expected ${JSON.stringify(expectedTrailing)}`)
+        }
+        const commentTok = trailing.find(t => t.type === 'COMMENT')
+        if (!commentTok || commentTok.line !== 1 || commentTok.col !== 27) {
+            throw new Error(`Unexpected trailing comment coordinates: ${JSON.stringify(commentTok)}`)
+        }
+
+        // Line comments inside grouped delimiters stay inside FUNC
+        const grouped = lex('foo(() => (\n1 // )\n + 2\n))')
+        const groupedFunc = grouped.find(t => t.type === 'FUNC')
+        if (!groupedFunc || groupedFunc.lexeme !== '(\n1 // )\n + 2\n)') {
+            throw new Error(`Unexpected grouped multiline arrow lexeme: ${JSON.stringify(groupedFunc)}`)
+        }
+
+        // Mismatched closers, unclosed delimiters, and empty bodies all throw L001
+        const badCases = [
+            'let f = () => [1)\nnoise().write(o0)',
+            'let f = () => (1]\nnoise().write(o0)',
+            'let f = () => {1)\nnoise().write(o0)',
+            'let f = () => (1 + 2',
+            'let f = () => [1, 2',
+            'let f = () => { a: 1',
+            'if (() => ) { noise().write(o0) }',
+            'let f = () => ',
+            'let f = () => // only comment\nnoise().write(o0)',
+            'foo(() => , 1)',
+            'let f = () => /* comment only */'
+        ]
+        for (const bad of badCases) {
+            let caught = null
+            try {
+                lex(bad)
+            } catch (e) {
+                caught = e
+            }
+            if (!caught || !(caught instanceof SyntaxError) || caught.diagnostic?.code !== 'L001') {
+                throw new Error(`Expected SyntaxError(L001) for ${JSON.stringify(bad)}, got ${caught}`)
+            }
+        }
+    })
 }

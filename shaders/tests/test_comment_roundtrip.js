@@ -209,4 +209,28 @@ scene(
     if (roundTrip(result) !== result) throw new Error(`Expected a fixed point. Got:\n${roundTrip(result)}`)
 })
 
+test('Trailing // comment after arrow function compiles and survives round-trip (GAP-433)', () => {
+    const source = `search synth
+
+let cond = () => time > 1 // after 1s
+if (cond) {
+  noise().write(o0)
+}`
+    const tokens = lex(source)
+    const funcTok = tokens.find(t => t.type === 'FUNC')
+    if (!funcTok || funcTok.lexeme !== 'time > 1') {
+        throw new Error(`Expected FUNC lexeme 'time > 1', got ${JSON.stringify(funcTok)}`)
+    }
+    const ast = parse(tokens)
+    const compiled = validate(ast)
+    if (compiled.diagnostics.length > 0) {
+        throw new Error(`Expected zero diagnostics, got ${JSON.stringify(compiled.diagnostics)}`)
+    }
+    const result = unparse(compiled, {}, { getEffectDef })
+    if (!result.includes('// after 1s')) {
+        throw new Error(`Expected trailing comment to survive round-trip. Got:\n${result}`)
+    }
+    if (roundTrip(result) !== result) throw new Error(`Expected a fixed point. Got:\n${roundTrip(result)}`)
+})
+
 console.log('\n=== Comment Round-Trip Tests Complete ===')

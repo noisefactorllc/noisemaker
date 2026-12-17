@@ -1471,3 +1471,8 @@ test('numeric clamp leaves non-numeric values alone', 'search synth', () => {
     }
     assert.strictEqual(clamp(2, 0, 1), 1)
 })
+
+test('arrow function with trailing line comment compiles cleanly (GAP-433)', 'search synth\nlet cond = () => time > 1 // after 1s\nif (cond) {\n  noise().write(o0)\n}', (result) => {
+    assert.deepEqual(result.diagnostics, [])
+    assert.equal(result.plans.length, 1)
+})
