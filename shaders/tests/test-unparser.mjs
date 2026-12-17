@@ -1246,6 +1246,27 @@ test('unparse round-trips return, break, and continue inside maybe blocks, neste
     }
 });
 
+test('unparse round-trips let object literals with Random, Binary, Unary, Func, Read, Read3D, and nested values', () => {
+    const cases = [
+        ['obj_rand', 'search synth\nseed 7\nlet cfg = { a: rand(0, 1) }\nnoise().write(o0)\nrender(o0)', 'let cfg = {a: rand(0, 1)}'],
+        ['obj_binary', 'search synth\nseed 7\nlet cfg = { a: rand(0, 1) + 1 }\nnoise().write(o0)\nrender(o0)', 'let cfg = {a: rand(0, 1) + 1}'],
+        ['obj_unary', 'search synth\nseed 7\nlet cfg = { a: -rand(0, 1) }\nnoise().write(o0)\nrender(o0)', 'let cfg = {a: -rand(0, 1)}'],
+        ['obj_func', 'search synth\nlet cfg = { f: () => 1 }\nnoise().write(o0)\nrender(o0)', 'let cfg = {f: () => 1}'],
+        ['obj_read', 'search synth\nlet cfg = { s: read(o1) }\nnoise().write(o0)\nrender(o0)', 'let cfg = {s: read(o1)}'],
+        ['obj_read3d', 'search synth\nlet cfg = { v: read3d(vol0), v2: read3d(vol0, geo0) }\nnoise().write(o0)\nrender(o0)', 'let cfg = {v: read3d(vol0), v2: read3d(vol0, geo0)}'],
+        ['obj_refs_and_nested', 'search synth\nseed 7\nlet cfg = { arr: [rand(0, 1), { g: () => 2, x: -(rand(0, 1) + 2), s: read(o1) }], refs: { m: mesh0, r: rgba0, v: vel0, x: xyz0 }, empty: {} }\nnoise().write(o0)\nrender(o0)', 'let cfg = {arr: [rand(0, 1), {g: () => 2, x: -(rand(0, 1) + 2), s: read(o1)}], refs: {m: mesh0, r: rgba0, v: vel0, x: xyz0}, empty: {}}']
+    ];
+    for (const [label, src, expectedLine] of cases) {
+        const first = compile(src);
+        assert.deepEqual(first.diagnostics, [], `${label}: initial compile diagnostics`);
+        const emitted = unparse(first, {}, inlineOptions);
+        assertIncludes(emitted, expectedLine, `${label}: emitted let object`);
+        const second = compile(emitted);
+        assert.deepEqual(second.diagnostics, [], `${label}: recompile diagnostics:\n${emitted}`);
+        assertEqual(unparse(second, {}, inlineOptions), emitted, `${label}: round-trip idempotence`);
+    }
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

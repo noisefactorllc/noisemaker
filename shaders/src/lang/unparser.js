@@ -1094,11 +1094,25 @@ function formatLetExpr(expr, options = {}, spec) {
             // with formatLetExpr so Random, Binary, Unary, and nested values
             // round-trip without failing in the scene-only AST emitter.
             return `[${(expr.elements || []).map(el => formatLetExpr(el, options)).join(', ')}]`
-        case 'Object':
+        case 'Object': {
             // Object literals were added to serve scene(), but they are a
             // general expression form and can appear in a let binding, where
-            // there is no arg spec to format against.
-            return formatSceneAst(expr, null, options.searchNamespaces)
+            // property values may be deferred or general DSL expressions
+            // (Random, Binary, Unary, Func, Read, Read3D, etc.) that the
+            // scene-only AST emitter does not handle.
+            const entries = Object.entries(expr.properties || {})
+                .map(([key, value]) => `${key}: ${formatLetExpr(value, options)}`)
+            return `{${entries.join(', ')}}`
+        }
+        case 'OutputRef':
+        case 'SourceRef':
+        case 'VolRef':
+        case 'GeoRef':
+        case 'MeshRef':
+        case 'RgbaRef':
+        case 'VelRef':
+        case 'XyzRef':
+            return expr.name
         case 'Oscillator': {
             // Raw AST Oscillator: sub-fields are AST nodes
             const typeStr = expr.oscType?.type === 'Number'
@@ -1174,6 +1188,9 @@ function formatLetExpr(expr, options = {}, spec) {
             return `audio(${parts.join(', ')})`
         }
         case 'Call': {
+            if (expr.name === 'scene') {
+                return formatSceneAst(expr, null, options.searchNamespaces)
+            }
             // A vector constructor with a bound component is a value, not an
             // effect call: its osc(), midi() and audio() arguments are parser
             // nodes, which unparseCall would format as compiled values
