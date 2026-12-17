@@ -110,7 +110,8 @@ uniform sampler2D volumeCache;`,
 
     // Camera setup - orbiting view
     float camDist = 3.5;
-    float angle = -time * TAU * float(orbitSpeed);
+    // Give both ends of the loop the same ray even on a voxel boundary.
+    float angle = -fract(time) * TAU * float(orbitSpeed);
     vec3 ro = vec3(sin(angle) * camDist, 0.5, cos(angle) * camDist);
     vec3 lookAt = vec3(0.0);
 
@@ -199,7 +200,8 @@ fn main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
 
     let uv = ((position.xy + tileOffset) - 0.5 * fullRes) / fullRes.y;
 
-    let camAngle = -time * TAU * f32(orbitSpeed);
+    // Give both ends of the loop the same ray even on a voxel boundary.
+    let camAngle = -fract(time) * TAU * f32(orbitSpeed);
     let camDist: f32 = 3.5;
     let ro = vec3<f32>(sin(camAngle) * camDist, 0.5, cos(camAngle) * camDist);
     let lookAt = vec3<f32>(0.0);

@@ -4107,7 +4107,9 @@
       "filter/strayHair"
     ]
   },
-  "awaiting": [],
+  "awaiting": [
+    "render/render3d"
+  ],
   "expectedFailures": {
     "dropdowns": [
       "classicNoisedeck/bitEffects",
@@ -4145,7 +4147,6 @@
       "points/flock",
       "points/life",
       "points/physarum",
-      "render/render3d",
       "synth3d/flythrough3d"
     ],
     "tiling": [],

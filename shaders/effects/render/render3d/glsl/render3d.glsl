@@ -392,7 +392,8 @@ void main() {
 
     // Camera setup - orbiting view
     float camDist = 3.5;
-    float angle = -time * TAU * float(orbitSpeed);
+    // Give both ends of the loop the same ray even on a voxel boundary.
+    float angle = -fract(time) * TAU * float(orbitSpeed);
     vec3 ro = vec3(sin(angle) * camDist, 0.5, cos(angle) * camDist);
     vec3 lookAt = vec3(0.0);
 
