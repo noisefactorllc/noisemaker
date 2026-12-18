@@ -28,6 +28,7 @@ const testEntries = [
   { file: 'shaders/tests/test_w25_loop_camera_guards.mjs', parity: false },
   { file: 'shaders/tests/test_particle_near_viewer_server_guards.mjs', parity: false },
   { file: 'shaders/tests/test_pin_baselines_stability_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_generate_uniform_layouts_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

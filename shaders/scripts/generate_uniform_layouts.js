@@ -26,12 +26,20 @@ import { fileURLToPath } from 'url'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
-const EFFECTS_ROOT = path.join(__dirname, '..', 'shaders', 'effects')
+export const EFFECTS_ROOT = path.resolve(__dirname, '..', 'effects')
+
+function stripWgslComments(source) {
+    return String(source)
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/[^\n]*/g, '')
+}
 
 /**
  * Parse a WGSL shader and extract uniform layout from uniforms.data[N] patterns.
  */
-function parseUniformLayout(source) {
+export function parseUniformLayout(source) {
+    if (typeof source !== 'string' || !source) return {}
+    const cleaned = stripWgslComments(source)
     const layout = {}
 
     // Match swizzled access patterns:
@@ -43,7 +51,7 @@ function parseUniformLayout(source) {
     const swizzleRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*)?uniforms\.data\[(\d+)\]\.([xyzw]+)/g
 
     let match
-    while ((match = swizzleRegex.exec(source)) !== null) {
+    while ((match = swizzleRegex.exec(cleaned)) !== null) {
         const name = match[1]
         const slot = parseInt(match[2], 10)
         const components = match[3]
@@ -60,7 +68,7 @@ function parseUniformLayout(source) {
     // - let varName: vec4<f32> = uniforms.data[N];
     const fullVec4Regex = /let\s+(\w+)\s*:\s*vec4<f32>\s*=\s*uniforms\.data\[(\d+)\]/g
 
-    while ((match = fullVec4Regex.exec(source)) !== null) {
+    while ((match = fullVec4Regex.exec(cleaned)) !== null) {
         const name = match[1]
         const slot = parseInt(match[2], 10)
 
@@ -92,11 +100,23 @@ function findWGSLShaders(effectDir) {
  * Process a single effect and generate per-program uniformLayouts.
  * Returns { programs: { [name]: layout }, isSingleProgram: boolean }
  */
-function processEffect(effectId) {
+function resolveEffectDir(effectId, effectsRoot) {
+    if (typeof effectId !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(effectId)) {
+        return null
+    }
     const [namespace, effectName] = effectId.split('/')
-    const effectDir = path.join(EFFECTS_ROOT, namespace, effectName)
+    const baseRoot = path.resolve(effectsRoot)
+    const effectDir = path.resolve(baseRoot, namespace, effectName)
+    const rel = path.relative(baseRoot, effectDir)
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+        return null
+    }
+    return effectDir
+}
 
-    if (!fs.existsSync(effectDir)) {
+export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
+    const effectDir = resolveEffectDir(effectId, effectsRoot)
+    if (!effectDir || !fs.existsSync(effectDir)) {
         console.error(`Effect not found: ${effectId}`)
         return null
     }
@@ -159,19 +179,20 @@ function processEffect(effectId) {
 /**
  * Find all effects in the effects directory.
  */
-function findAllEffects() {
+export function findAllEffects(effectsRoot = EFFECTS_ROOT) {
     const effects = []
+    if (!fs.existsSync(effectsRoot)) return effects
 
-    for (const namespace of fs.readdirSync(EFFECTS_ROOT)) {
-        const namespaceDir = path.join(EFFECTS_ROOT, namespace)
+    for (const namespace of fs.readdirSync(effectsRoot).sort()) {
+        const namespaceDir = path.join(effectsRoot, namespace)
         if (!fs.statSync(namespaceDir).isDirectory()) continue
 
-        for (const effectName of fs.readdirSync(namespaceDir)) {
+        for (const effectName of fs.readdirSync(namespaceDir).sort()) {
             const effectDir = path.join(namespaceDir, effectName)
             if (!fs.statSync(effectDir).isDirectory()) continue
 
-            // Check if it has a definition.js
-            if (fs.existsSync(path.join(effectDir, 'definition.js'))) {
+            // Check if it has a definition.json or definition.js
+            if (fs.existsSync(path.join(effectDir, 'definition.json')) || fs.existsSync(path.join(effectDir, 'definition.js'))) {
                 effects.push(`${namespace}/${effectName}`)
             }
         }
@@ -200,7 +221,7 @@ function formatLayoutEntries(layout, indent = '        ') {
 /**
  * Format layouts for output - chooses between single layout and per-program layouts.
  */
-function formatLayouts(result) {
+export function formatLayouts(result) {
     const { programs, isSingleProgram, areLayoutsIdentical } = result
     const programNames = Object.keys(programs)
 
@@ -220,57 +241,67 @@ function formatLayouts(result) {
     return `  // WGSL uniform packing layouts (per-program for multi-pass effects)\n  uniformLayouts = {\n${programSections}\n  };`
 }
 
-// Main
-const args = process.argv.slice(2)
-
-if (args.length === 0) {
-    console.log('Usage:')
-    console.log('  node scripts/generate_uniform_layouts.js <effect-id>')
-    console.log('  node scripts/generate_uniform_layouts.js nd/noise')
-    console.log('  node scripts/generate_uniform_layouts.js nd/cellularAutomata')
-    console.log('  node scripts/generate_uniform_layouts.js --all')
-    process.exit(1)
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename)
+    } catch {
+        return path.resolve(process.argv[1]) === __filename
+    }
 }
 
-if (args[0] === '--all') {
-    const effects = findAllEffects()
-    let singleCount = 0
-    let multiCount = 0
+// Main
+if (isDirectEntry()) {
+    const args = process.argv.slice(2)
 
-    for (const effectId of effects) {
+    if (args.length === 0) {
+        console.log('Usage:')
+        console.log('  node shaders/scripts/generate_uniform_layouts.js <effect-id>')
+        console.log('  node shaders/scripts/generate_uniform_layouts.js synth/noise')
+        console.log('  node shaders/scripts/generate_uniform_layouts.js --all')
+        process.exit(1)
+    }
+
+    if (args[0] === '--all') {
+        const effects = findAllEffects()
+        let singleCount = 0
+        let multiCount = 0
+
+        for (const effectId of effects) {
+            const result = processEffect(effectId)
+            if (result && Object.keys(result.programs).length > 0) {
+                console.log(`\n// ${effectId}`)
+                console.log(formatLayouts(result))
+
+                if (result.isSingleProgram || result.areLayoutsIdentical) {
+                    singleCount++
+                } else {
+                    multiCount++
+                }
+            }
+        }
+
+        console.log(`\nGenerated layouts for ${singleCount + multiCount} effects`)
+        console.log(`  ${singleCount} single-layout effects`)
+        console.log(`  ${multiCount} multi-layout effects`)
+    } else {
+        const effectId = args[0]
         const result = processEffect(effectId)
+
         if (result && Object.keys(result.programs).length > 0) {
             console.log(`\n// ${effectId}`)
             console.log(formatLayouts(result))
 
-            if (result.isSingleProgram || result.areLayoutsIdentical) {
-                singleCount++
-            } else {
-                multiCount++
+            // Show individual program details
+            const programNames = Object.keys(result.programs)
+            if (programNames.length > 1) {
+                console.log(`\n// Programs: ${programNames.join(', ')}`)
+                if (result.areLayoutsIdentical) {
+                    console.log('// Note: All programs have identical layouts, using single uniformLayout')
+                }
             }
+        } else {
+            console.log('No layout generated')
         }
-    }
-
-    console.log(`\nGenerated layouts for ${singleCount + multiCount} effects`)
-    console.log(`  ${singleCount} single-layout effects`)
-    console.log(`  ${multiCount} multi-layout effects`)
-} else {
-    const effectId = args[0]
-    const result = processEffect(effectId)
-
-    if (result && Object.keys(result.programs).length > 0) {
-        console.log(`\n// ${effectId}`)
-        console.log(formatLayouts(result))
-
-        // Show individual program details
-        const programNames = Object.keys(result.programs)
-        if (programNames.length > 1) {
-            console.log(`\n// Programs: ${programNames.join(', ')}`)
-            if (result.areLayoutsIdentical) {
-                console.log('// Note: All programs have identical layouts, using single uniformLayout')
-            }
-        }
-    } else {
-        console.log('No layout generated')
     }
 }
