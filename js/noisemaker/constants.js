@@ -10,16 +10,20 @@ export const WormBehavior = Object.freeze(constants.WormBehavior)
 export const OctaveBlending = Object.freeze(constants.OctaveBlending)
 export const ColorSpace = Object.freeze(constants.ColorSpace)
 
+function isFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
 export function isAbsolute(metric) {
-  return metric !== DistanceMetric.none && metric < DistanceMetric.triangular
+  return isFiniteNumber(metric) && metric > DistanceMetric.none && metric < DistanceMetric.triangular
 }
 
 export function isCenterDistribution(distrib) {
-  return distrib && distrib >= ValueDistribution.center_circle && distrib < 40
+  return isFiniteNumber(distrib) && distrib >= ValueDistribution.center_circle && distrib < 40
 }
 
 export function isSigned(metric) {
-  return metric !== DistanceMetric.none && !isAbsolute(metric)
+  return isFiniteNumber(metric) && metric >= DistanceMetric.triangular
 }
 
 function enumArray(name, values) {
@@ -54,13 +58,14 @@ export function isNativeSize(distrib) {
 
 export function isGrid(distrib) {
   return (
+    isFiniteNumber(distrib) &&
     distrib >= PointDistribution.square &&
     distrib < PointDistribution.spiral
   )
 }
 
 export function isCircular(distrib) {
-  return distrib >= PointDistribution.circular
+  return isFiniteNumber(distrib) && distrib >= PointDistribution.circular
 }
 
 export const gridMembers = enumArray('PointDistribution',
@@ -72,11 +77,11 @@ export const circularMembers = enumArray('PointDistribution',
 )
 
 export function isNoise(distrib) {
-  return distrib && distrib < ValueDistribution.ones
+  return isFiniteNumber(distrib) && distrib > 0 && distrib < ValueDistribution.ones
 }
 
 export function isValueMaskProcedural(mask) {
-  return mask >= ValueMask.sparse
+  return isFiniteNumber(mask) && mask >= ValueMask.sparse
 }
 
 export const valueMaskNonproceduralMembers = enumArray('ValueMask',
@@ -102,7 +107,7 @@ export const valueMaskGridMembers = enumArray('ValueMask',
 )
 
 export function isValueMaskGrid(mask) {
-  return mask < ValueMask.alphanum_0
+  return isFiniteNumber(mask) && mask > 0 && mask < ValueMask.alphanum_0
 }
 
 export const valueMaskRgbMembers = enumArray('ValueMask',
@@ -112,7 +117,7 @@ export const valueMaskRgbMembers = enumArray('ValueMask',
 )
 
 export function isValueMaskRgb(mask) {
-  return mask >= ValueMask.rgb && mask < ValueMask.sparse
+  return isFiniteNumber(mask) && mask >= ValueMask.rgb && mask < ValueMask.sparse
 }
 
 export const valueMaskGlyphMembers = enumArray('ValueMask',
@@ -143,7 +148,7 @@ export const wormBehaviorAll = enumArray('WormBehavior',
 )
 
 export function isColor(space) {
-  return space && space > ColorSpace.grayscale
+  return isFiniteNumber(space) && space > ColorSpace.grayscale
 }
 
 export function colorSpaceMembers() {
