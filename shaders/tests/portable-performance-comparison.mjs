@@ -7,6 +7,9 @@ const metrics = ['startupMs', 'loadRegisterMs', 'frameCpuMs', 'frameGpuMs', 'fra
     'renderbufferAllocations', 'jsAllocationBytesSampled', 'overlayInitMs']
 
 function measurementFingerprints(recording) {
+    if (recording.instrumentation !== undefined && (!recording.instrumentation || typeof recording.instrumentation !== 'object' || Array.isArray(recording.instrumentation))) {
+        throw new TypeError('recording.instrumentation must be a plain object')
+    }
     // A candidate driver may select another source; its shared measurement code
     // and frozen input files must still be exactly the historical method.
     const fingerprints = Object.fromEntries(Object.entries(recording.instrumentation ?? {})
@@ -25,7 +28,20 @@ function measurementFingerprints(recording) {
 }
 
 /** Compare complete validated recordings without hiding flags or changing budgets. */
-export function comparePerformanceReference(reference, candidate, { effectIds }) {
+export function comparePerformanceReference(reference, candidate, options) {
+    if (!reference || typeof reference !== 'object' || Array.isArray(reference)) {
+        throw new TypeError('comparePerformanceReference requires a plain reference object')
+    }
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+        throw new TypeError('comparePerformanceReference requires a plain candidate object')
+    }
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('comparePerformanceReference requires a plain options object')
+    }
+    const { effectIds } = options
+    if (typeof effectIds === 'string' || !effectIds || typeof effectIds[Symbol.iterator] !== 'function') {
+        throw new TypeError('comparePerformanceReference requires effectIds to be a non-string iterable')
+    }
     assert.equal(reference.source, '15c60822f6c234c994028f668e2b1e4e57909de9', 'Historical reference source changed')
     assert.deepEqual(measurementFingerprints(candidate), measurementFingerprints(reference), 'Measurement fingerprints changed')
     const ids = [...effectIds].sort()

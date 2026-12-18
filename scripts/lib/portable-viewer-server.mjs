@@ -27,6 +27,9 @@ export const CANVAS_SCREENSHOT_STYLE = '#status, .hf-toast-container { visibilit
 
 /** A PNG of the realm's canvas, as the page shows it, without its overlays. */
 export function captureCanvas(frame) {
+    if (!frame || typeof frame !== 'object' || typeof frame.locator !== 'function') {
+        throw new TypeError('captureCanvas requires a Playwright frame with a locator() method')
+    }
     return frame.locator('#canvas').screenshot({ style: CANVAS_SCREENSHOT_STYLE, scale: 'css' })
 }
 
@@ -57,14 +60,14 @@ const MIME = {
 
 /** The checkout file a request path names, or null. */
 export function fileFor(pathname) {
-    if (typeof pathname !== 'string' || pathname.length === 0 || pathname.includes('\0')) return null
+    if (typeof pathname !== 'string' || pathname.length === 0 || pathname.includes('\0') || pathname.includes('\\')) return null
     let decoded
     try {
         decoded = decodeURIComponent(pathname)
     } catch {
         return null
     }
-    if (decoded.includes('\0')) return null
+    if (decoded.includes('\0') || decoded.includes('\\')) return null
     let relative = decoded.startsWith('/') ? decoded : `/${decoded}`
     for (const [prefix, directory] of Object.entries(PORTABLE_ALIASES)) {
         if (relative.startsWith(prefix)) {
