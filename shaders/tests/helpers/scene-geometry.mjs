@@ -42,17 +42,26 @@ export function triangleGLB() {
 }
 
 export async function loadSceneTriangles(renderer) {
+    if (!renderer || typeof renderer !== 'object' || typeof renderer.loadOBJFromString !== 'function' || typeof renderer.loadGLTFFromString !== 'function') {
+        throw new TypeError('loadSceneTriangles requires a renderer with loadOBJFromString and loadGLTFFromString')
+    }
     const obj = await renderer.loadOBJFromString(triangleOBJ, 'mesh0')
     const gltf = await renderer.loadGLTFFromString(triangleGLB(), 'mesh7')
     for (const result of [obj, gltf]) {
-        if (!result.success || result.vertexCount !== 3) {
-            throw new Error(result.error ?? 'expected a complete triangle')
+        if (!result || typeof result !== 'object' || !result.success || result.vertexCount !== 3) {
+            throw new Error(result?.error ?? 'expected a complete triangle')
         }
     }
 }
 
 // Exercise the instancing renderer using the fixture's authored transforms.
 export function instanceGeometry(renderer, includePlane = false) {
+    if (!renderer || typeof renderer !== 'object' || !renderer.sceneTree || typeof renderer.sceneTree.getMeshNodes !== 'function') {
+        throw new TypeError('instanceGeometry requires a renderer with sceneTree.getMeshNodes')
+    }
+    if (typeof includePlane !== 'boolean') {
+        throw new TypeError('instanceGeometry includePlane must be a boolean')
+    }
     const shapes = ['cone', 'capsule', 'icosphere', 'grid', 'loaded']
     if (includePlane) shapes.push('plane')
     const meshes = renderer.sceneTree.getMeshNodes().filter(node => shapes.includes(node.meshType))
@@ -65,6 +74,15 @@ export function instanceGeometry(renderer, includePlane = false) {
 // Change the backing slot between faces, before the visible -Z face. The
 // compiled scene must retain its snapshot until the next successful compile.
 export async function replaceDuringExport(renderer, fixture, prepare, original) {
+    if (!renderer || typeof renderer !== 'object' || !renderer.sceneRenderer || typeof renderer.sceneRenderer.renderCubemapFace !== 'function') {
+        throw new TypeError('replaceDuringExport requires a renderer with sceneRenderer.renderCubemapFace')
+    }
+    if (typeof prepare !== 'function') {
+        throw new TypeError('replaceDuringExport requires a prepare function')
+    }
+    if (!Array.isArray(original) || original.length !== 6) {
+        throw new TypeError('replaceDuringExport requires original to be a 6-face array')
+    }
     const sr = renderer.sceneRenderer
     const drawFace = sr.renderCubemapFace
     let draws = 0

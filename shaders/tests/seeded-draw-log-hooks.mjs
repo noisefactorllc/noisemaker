@@ -2,8 +2,17 @@
 // shaders/src/lang/draws.js so that each draw a compile makes is logged with
 // its seed and key. It changes no value.
 export async function load(url, context, nextLoad) {
+    if (typeof url !== 'string' || !url.trim()) {
+        throw new TypeError('seeded-draw-log-hooks load requires a non-empty url string')
+    }
+    if (typeof nextLoad !== 'function') {
+        throw new TypeError('seeded-draw-log-hooks load requires a nextLoad function')
+    }
     const result = await nextLoad(url, context)
     if (!url.endsWith('/shaders/src/lang/draws.js')) return result
+    if (!result || typeof result !== 'object' || result.source === undefined || result.source === null) {
+        throw new TypeError('seeded-draw-log-hooks load expected a module result with source')
+    }
     const original = String(result.source)
     const source = original.replace(
         'export function drawU32(seed, key) {',

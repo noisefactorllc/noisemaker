@@ -4,7 +4,14 @@ export function check(condition, message) {
 
 // Count the actual create/destroy calls independently of the budget ledger.
 // Exclude device initialization and count each texture once across views.
-export function trackHandles({ gl, device }) {
+export function trackHandles(backend) {
+    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+        throw new TypeError('trackHandles requires a plain backend object')
+    }
+    const { gl, device } = backend
+    if (!gl && !device) {
+        throw new TypeError('trackHandles requires backend.gl or backend.device')
+    }
     const live = new Map()
     let bytes = 0, peak = 0, allocations = 0
     function add(handle, size) {
