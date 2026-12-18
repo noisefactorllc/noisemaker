@@ -23,7 +23,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FEATURES, SURFACE } from '../src/stability.js'
+import { FEATURE_DETAILS, FEATURES, SURFACE } from '../src/stability.js'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -120,7 +120,7 @@ export function regionBody(file, key, prose, features = FEATURES) {
         return marked ? [`Productions marked \`\`${GRAMMAR_MARKER}\`\` are experimental. See :ref:\`${PAGE_LABEL}\`.`] : []
     }
     if (!Object.hasOwn(features, key)) throw new Error(`${file}: stability region names '${key}', which the registry does not hold`)
-    if (features[key] !== 'experimental') return []
+    if (features[key] !== 'experimental' || !FEATURE_DETAILS[key]?.onMain) return []
     return isRst(file)
         ? ['.. note::', '', `   ${CALLOUT} See :ref:\`${PAGE_LABEL}\`.`]
         : [`> ${CALLOUT} See [Experimental features](${PAGE_URL}).`]

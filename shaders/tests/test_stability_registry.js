@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { FEATURES, SURFACE, featureStability, listFeatures } from '../src/stability.js'
+import { FEATURE_DETAILS, FEATURES, SURFACE, featureStability, listFeatures } from '../src/stability.js'
 import {
     CALLOUT, GRAMMAR_FILE, GRAMMAR_MARKER, GRAMMAR_REGION, GUIDE_FILES, PAGE_FILE, SECTION_REGION,
     findRegions, generateFrom, grammarProduction, readDocumentation, readProse, unmarked
@@ -130,8 +130,19 @@ function documentationProblems({ features, texts, prose }) {
             const home = label ? pageOfLabel(label) : undefined
             if (!home) {
                 add('F2', label ? `label ${label}` : 'no page', id, 'no documentation page is named for the feature')
-            } else if (!regionsOf.get(home).some((region) => region.key === id && region.body.some((line) => line.includes(CALLOUT)))) {
-                add('F2', home, id, 'the feature has no callout region on its page')
+            } else {
+                const onMain = FEATURE_DETAILS[id]?.onMain
+                const matching = regionsOf.get(home).filter(region => region.key === id)
+                if (!matching.length || (onMain && !matching.some(region => region.body.some(line => line.includes(CALLOUT))))) {
+                    add('F2', home, id, 'the feature has no callout region on its page')
+                }
+                if (onMain === false) {
+                    for (const [file, regions] of regionsOf) {
+                        if (regions.some(region => region.key === id && written(region))) {
+                            add('F2', file, id, 'unexpected 1.x callout')
+                        }
+                    }
+                }
             }
             if (!pageLists(id)) add('F2', PAGE_FILE, id, 'the Experimental features page does not list the feature')
             for (const guide of GUIDE_FILES) {
@@ -355,6 +366,14 @@ assert.deepEqual(found, [], `the registry and the documentation disagree:\n  ${f
 const cases = (problems, kase) => problems.filter((problem) => problem.startsWith(`${kase} `))
 const everyExperimental = Object.fromEntries(Object.keys(FEATURES).map((id) => [id, 'experimental']))
 const fixture = generateFrom(texts, prose, everyExperimental)
+const sceneRegions = findRegions(fixture.get('docs/shaders/scene.rst'))
+for (const id of ['scene.fog', 'scene.hierarchy2']) {
+    const region = sceneRegions.find(r => r.key === id)
+    assert.ok(region, id)
+    assert.equal(region.body.join('').trim(), '', id)
+    assert.equal(FEATURE_DETAILS[id].onMain, false, id)
+}
+assert.ok(sceneRegions.find(r => r.key === 'scene').body.some(line => line.includes(CALLOUT)))
 assert.deepEqual(documentationProblems({ features: everyExperimental, texts: fixture, prose }), [],
     'the documentation generated for every feature experimental has no problem')
 const withText = (file, change) => new Map([...fixture, [file, change(fixture.get(file))]])
@@ -379,6 +398,14 @@ const withoutRegion = (text, key) => {
     const problems = cases(documentationProblems({ features: everyExperimental, texts: broken, prose }), 'F2')
     assert.deepEqual(problems, ['F2 docs/shaders/language.rst [gltf]: the feature has no callout region on its page'])
 }
+for (const id of ['scene.fog', 'scene.hierarchy2']) {
+    const file = 'docs/shaders/scene.rst'
+    const begin = '.. stability:begin ' + id
+    const broken = withText(file, text => text.replace(begin, begin + '\n\n' + CALLOUT))
+    assert.deepEqual(cases(documentationProblems({ features: everyExperimental, texts: broken, prose }), 'F2'),
+        [`F2 ${file} [${id}]: unexpected 1.x callout`])
+}
+
 // F2: the page, a guide section and a grammar marker each missing a feature
 {
     const noEntry = withText(PAGE_FILE, (text) => text.replace('``gltf``', '``other``'))
@@ -487,7 +514,10 @@ for (const wording of STATUS_WORDING) {
 // What the runtime exposes, and what the engine refuses
 // ---------------------------------------------------------------------------
 
-for (const id of Object.keys(FEATURES)) assert.equal(featureStability(id), FEATURES[id])
+for (const id of Object.keys(FEATURES)) {
+    assert.equal(typeof FEATURE_DETAILS[id].onMain, 'boolean', id)
+    assert.equal(featureStability(id), FEATURES[id])
+}
 assert.equal(featureStability('scene.shadows'), undefined, 'an ID the registry does not hold has no stability')
 assert.equal(featureStability('toString'), undefined, 'an inherited property is not a feature')
 for (const badId of [Object.create(null), Symbol('feat'), null, undefined, 123, {}]) {

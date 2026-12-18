@@ -286,10 +286,6 @@ Camera
 
 .. stability:begin scene.hierarchy2
 
-.. note::
-
-   Experimental. Complete and supported in Noisemaker 1.x, outside the 1.x stability guarantee. It seeds the Noisemaker 2.x feature set. See :ref:`shader-experimental`.
-
 .. stability:end scene.hierarchy2
 
 ``camera()`` declares the program's one camera (see
@@ -473,10 +469,6 @@ Fog
 ---
 
 .. stability:begin scene.fog
-
-.. note::
-
-   Experimental. Complete and supported in Noisemaker 1.x, outside the 1.x stability guarantee. It seeds the Noisemaker 2.x feature set. See :ref:`shader-experimental`.
 
 .. stability:end scene.fog
 

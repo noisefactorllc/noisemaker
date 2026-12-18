@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/steppedPyramids",
-  "sourceHash": "b25dd55414f4e293a479b80aacbe656cd3f9bae1a56bf265fd1178efc91ec511",
+  "sourceHash": "be29ce2247a62739e5fbaf2fce92585ea92480515d42bc307107f15068db09bb",
   "caseHash": "4f8fc65b312a2cf47965f5711599b174bf3d9f02c96d3494f5e82fb51cb756aa",
   "resolution": [
     64,
