@@ -266,6 +266,7 @@ const testEntries = [
   { file: 'shaders/tests/test_portable_package_validate_attest_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_loop_seam_minifier_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_dropdowns_inputtex_migrate_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_loopseam_agreement_tables_strict_guards.mjs', parity: false },
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

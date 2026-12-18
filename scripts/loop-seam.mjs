@@ -52,27 +52,43 @@ export function parseLoopSeamArgs(args = []) {
         args,
         allowPositionals: true,
         options: {
-            backend: { type: 'string', default: 'both' },
-            size: { type: 'string', default: `${DEFAULT_SIZE.width}x${DEFAULT_SIZE.height}` },
-            frames: { type: 'string', default: String(DEFAULT_FRAMES) },
-            'warmup-loops': { type: 'string', default: '0' },
-            out: { type: 'string' },
+            backend: { type: 'string', multiple: true },
+            size: { type: 'string', multiple: true },
+            frames: { type: 'string', multiple: true },
+            'warmup-loops': { type: 'string', multiple: true },
+            out: { type: 'string', multiple: true },
         },
     })
-    if (positionals.length !== 1 || !positionals[0].trim()) throw new Error(USAGE)
-    if (!VALID_BACKENDS.has(values.backend)) {
-        throw new Error(`--backend must be webgl2, webgpu or both, not ${values.backend}`)
+    for (const flag of ['backend', 'size', 'frames', 'warmup-loops', 'out']) {
+        if (values[flag] && values[flag].length > 1) {
+            throw new Error(`--${flag} may only be passed once`)
+        }
     }
-    if (values.out !== undefined && (!values.out.trim() || values.out.startsWith('-'))) {
+    const backend = values.backend?.[0] ?? 'both'
+    const size = values.size?.[0] ?? `${DEFAULT_SIZE.width}x${DEFAULT_SIZE.height}`
+    const frames = values.frames?.[0] ?? String(DEFAULT_FRAMES)
+    const warmupLoops = values['warmup-loops']?.[0] ?? '0'
+    const out = values.out?.[0]
+    if (positionals.length !== 1 || !positionals[0].trim()) throw new Error(USAGE)
+    if (positionals[0].includes('\0')) {
+        throw new Error('program path must not contain NUL bytes')
+    }
+    if (!VALID_BACKENDS.has(backend)) {
+        throw new Error(`--backend must be webgl2, webgpu or both, not ${backend}`)
+    }
+    if (out !== undefined && (!out.trim() || out.startsWith('-'))) {
         throw new Error('--out requires a directory path')
+    }
+    if (out !== undefined && out.includes('\0')) {
+        throw new Error('--out path must not contain NUL bytes')
     }
     return {
         programPath: positionals[0],
-        backend: values.backend,
-        ...parseSize(values.size),
-        frames: parseInteger('frames', values.frames, 1),
-        warmupLoops: parseInteger('warmup-loops', values['warmup-loops'], 0),
-        out: values.out,
+        backend,
+        ...parseSize(size),
+        frames: parseInteger('frames', frames, 1),
+        warmupLoops: parseInteger('warmup-loops', warmupLoops, 0),
+        out,
     }
 }
 

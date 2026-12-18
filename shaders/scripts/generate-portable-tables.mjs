@@ -125,7 +125,10 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
                 return `object with ${Object.keys(node.properties).map(key => `\`\`${key}\`\``).join(', ')}`
             }
         }
-        if (node.additionalProperties && typeof node.additionalProperties === 'object') {
+        if (hasOwn(node, 'additionalProperties') && node.additionalProperties !== undefined && typeof node.additionalProperties !== 'boolean') {
+            if (!node.additionalProperties || typeof node.additionalProperties !== 'object' || Array.isArray(node.additionalProperties)) {
+                throw new TypeError('Schema node.additionalProperties must be a boolean or plain object')
+            }
             return `object of names to: ${describeSchemaNode(node.additionalProperties, defs, seen)}`
         }
         return 'object'
@@ -180,6 +183,9 @@ export function parseGeneratePortableTablesArgs(args = []) {
             throw new TypeError('CLI arguments must be strings')
         }
         if (arg === '--check') {
+            if (check) {
+                throw new Error('--check may only be passed once')
+            }
             check = true
         } else {
             throw new Error(`Unknown argument: ${arg}`)

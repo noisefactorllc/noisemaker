@@ -20,6 +20,9 @@ export function parseCommaList(raw, flagName) {
     if (typeof raw !== 'string') {
         throw new Error(`${flagName} must be a non-empty comma-separated list`)
     }
+    if (raw.includes('\0')) {
+        throw new Error(`${flagName} must not contain NUL bytes`)
+    }
     const parts = raw.split(',').map((entry) => entry.trim())
     if (parts.length === 0 || parts.some((entry) => entry.length === 0)) {
         throw new Error(`${flagName} must be a non-empty comma-separated list without empty entries`)
@@ -37,9 +40,9 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     const { values } = parseArgs({
         args: argv,
         options: {
-            effects: { type: 'string' },
-            cases: { type: 'string' },
-            list: { type: 'boolean', default: false },
+            effects: { type: 'string', multiple: true },
+            cases: { type: 'string', multiple: true },
+            list: { type: 'boolean', multiple: true },
             help: { type: 'boolean', short: 'h', default: false },
         },
         strict: true,
@@ -48,9 +51,14 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     if (values.help) {
         return { help: true, effects: null, cases: null, list: false }
     }
-    const effects = values.effects !== undefined ? parseCommaList(values.effects, '--effects') : null
-    const cases = values.cases !== undefined ? parseCommaList(values.cases, '--cases') : null
-    return { help: false, effects, cases, list: Boolean(values.list) }
+    for (const flag of ['effects', 'cases', 'list']) {
+        if (values[flag] && values[flag].length > 1) {
+            throw new Error(`--${flag} may only be passed once`)
+        }
+    }
+    const effects = values.effects?.length ? parseCommaList(values.effects[0], '--effects') : null
+    const cases = values.cases?.length ? parseCommaList(values.cases[0], '--cases') : null
+    return { help: false, effects, cases, list: Boolean(values.list?.length) }
 }
 
 export async function main(argv = process.argv.slice(2)) {
