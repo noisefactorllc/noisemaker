@@ -123,6 +123,19 @@ function assertFiniteOrBoolOption(value, name) {
   }
 }
 
+function assertValidSeedOption(seed, fnName) {
+  if (seed === undefined || seed === null) {
+    return null
+  }
+  if (typeof seed !== 'number') {
+    throw new TypeError(`${fnName} seed must be a number, got ${formatInvalidValue(seed)}`)
+  }
+  if (!Number.isFinite(seed)) {
+    throw new RangeError(`${fnName} seed must be a finite number, got ${formatInvalidValue(seed)}`)
+  }
+  return seed
+}
+
 function resolveParam(value, settings, proxy = null, seen = new Set(), resolved = new WeakMap()) {
   const context = proxy ?? createSettingsProxy(settings)
   if (typeof value === 'function') {
@@ -366,6 +379,7 @@ export async function basic(freq, shape, opts = {}) {
   assertFiniteOption(hueRange, 'basic hueRange')
   assertFiniteOption(saturation, 'basic saturation')
   assertFiniteOrBoolOption(sin, 'basic sin')
+  assertFiniteOption(octave, 'basic octave')
   if (hueRotation !== null && hueRotation !== undefined) {
     assertFiniteOption(hueRotation, 'basic hueRotation')
   }
@@ -396,7 +410,7 @@ export async function basic(freq, shape, opts = {}) {
   // Python treats a seed value of ``0`` as falsy and therefore skips reseeding
   // the RNG modules. Mirror that behaviour here so that ``seed=0`` preserves
   // the existing generator state instead of forcing a fresh sequence.
-  const numericSeed = Number.isFinite(seed) ? seed : null
+  const numericSeed = assertValidSeedOption(seed, 'basic')
   if (numericSeed) {
     setRngSeed(numericSeed)
     setValueSeed(numericSeed)
@@ -500,7 +514,10 @@ export async function basic(freq, shape, opts = {}) {
   }
 
   if (cSpace === ColorSpace.hsv) {
-    const [h, w] = shape
+    const [h, w, c] = tensor.shape
+    if (c !== 3) {
+      throw new RangeError(`hsv color space requires 3 color channels, got ${formatInvalidValue(c)}`)
+    }
     const data = await tensor.read()
     const out = new Float32Array(h * w * 3)
     const f32 = Math.fround
@@ -692,13 +709,28 @@ export async function multires(freq, shape, opts = {}) {
   const withFxaa = opts.withFxaa ?? opts.with_fxaa ?? false
   const withUpscale = opts.withUpscale ?? opts.with_upscale ?? false
   const inputTensor = opts.tensor ?? null
-  if (inputTensor !== null && (typeof inputTensor !== 'object' || !Array.isArray(inputTensor.shape))) {
-    throw new TypeError('multires tensor must be a Tensor with a valid shape')
+  if (inputTensor !== null) {
+    if (
+      typeof inputTensor !== 'object' ||
+      !Array.isArray(inputTensor.shape) ||
+      typeof inputTensor.read !== 'function'
+    ) {
+      throw new TypeError('multires tensor must be a Tensor with a valid shape')
+    }
+    assertValidGeneratorShape(inputTensor.shape, 'multires tensor')
+    const inputData = await inputTensor.read()
+    const [ih, iw, ic] = inputTensor.shape
+    const expectedLength = ih * iw * ic
+    if (!inputData || typeof inputData.length !== 'number' || inputData.length < expectedLength) {
+      throw new RangeError(
+        `multires tensor data length ${inputData?.length} is smaller than required ${expectedLength}`,
+      )
+    }
   }
 
   // Preserve Python's behaviour where ``seed=0`` leaves the previous global
   // RNG state untouched instead of reseeding with zero.
-  const numericSeed = Number.isFinite(seed) ? seed : null
+  const numericSeed = assertValidSeedOption(seed, 'multires')
   if (numericSeed) {
     setRngSeed(numericSeed)
     setValueSeed(numericSeed)

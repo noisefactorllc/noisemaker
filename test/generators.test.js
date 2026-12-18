@@ -30,7 +30,7 @@ function captureEffect(tensor, shape, time, speed, displacement = 0) {
 }
 register('test_octave_displacement', captureEffect, { displacement: 1 })
 const eff = Effect('test_octave_displacement', { displacement: 1 })
-await basic(1, [2, 2, 1], { octaveEffects: [eff], octave: 3 })
+await basic(1, [2, 2, 1], { color_space: ColorSpace.grayscale, octaveEffects: [eff], octave: 3 })
 assert.strictEqual(captured, 1 / 8)
 delete EFFECTS['test_octave_displacement']
 delete EFFECT_METADATA['test_octave_displacement']
