@@ -534,9 +534,13 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
     const unknownArgs = []
     const flags = {}
     let allowBlank = false
+    const pathFlags = new Set(['--case', '--out', '--check', '--pins', '--bundles'])
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         if (arg === '--allow-blank') {
+            if (allowBlank) {
+                throw new Error(`Duplicate flag: --allow-blank\n${PIN_USAGE}`)
+            }
             allowBlank = true
         } else if (PIN_VALUE_FLAGS.has(arg)) {
             if (Object.hasOwn(flags, arg)) {
@@ -546,6 +550,9 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
             if (typeof next !== 'string' || !next.trim() || next.startsWith('-')) {
                 missingValues.push(arg)
                 continue
+            }
+            if (pathFlags.has(arg) && next.includes('\0')) {
+                throw new Error(`${arg} path must not contain NUL bytes\n${PIN_USAGE}`)
             }
             flags[arg] = next
             i++

@@ -124,8 +124,8 @@ function resolveEffectDir(effectId, effectsRoot) {
 }
 
 export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
-    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
-        throw new TypeError('processEffect requires a non-empty effectsRoot path')
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
+        throw new TypeError('processEffect requires a non-empty effectsRoot path without NUL bytes')
     }
     const effectDir = resolveEffectDir(effectId, effectsRoot)
     if (!effectDir || !fs.existsSync(effectDir)) {
@@ -192,8 +192,8 @@ export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
  * Find all effects in the effects directory.
  */
 export function findAllEffects(effectsRoot = EFFECTS_ROOT) {
-    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
-        throw new TypeError('findAllEffects requires a non-empty effectsRoot path')
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
+        throw new TypeError('findAllEffects requires a non-empty effectsRoot path without NUL bytes')
     }
     const effects = []
     if (!fs.existsSync(effectsRoot)) return effects
@@ -299,6 +299,9 @@ export function parseGenerateUniformLayoutsArgs(args = []) {
     }
     if (args.length > 1) {
         throw new Error(`Unexpected extra argument: ${args[1]}`)
+    }
+    if (!args[0].trim()) {
+        throw new Error('Effect ID must be a non-empty string')
     }
     return { all: false, effectId: args[0] }
 }

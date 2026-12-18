@@ -185,8 +185,8 @@ export function programCases() {
 
 /** The surface-pin baseline of a case. */
 export function pinPath(caseFile) {
-    if (typeof caseFile !== 'string' || !caseFile.trim()) {
-        throw new TypeError('pinPath requires a non-empty caseFile string')
+    if (typeof caseFile !== 'string' || !caseFile.trim() || caseFile.includes('\0')) {
+        throw new TypeError('pinPath requires a non-empty caseFile string without NUL bytes')
     }
     const match = caseFile.match(/^shaders\/effects\/([^/]+)\/([^/]+)\/parity-case\.json$/)
     const name = match ? path.join('parity', `${match[1]}-${match[2]}`) : caseFile.replace(/^shaders\/tests\/fixtures\/wide-gamut\/cases\//, '').replace(/\.json$/, '')
@@ -1167,9 +1167,13 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     const valueFlags = new Set(spec.valueFlags)
     const boolFlags = new Set(spec.boolFlags)
     const flags = {}
+    const pathFlags = new Set(['--programs', '--root', '--frames', '--excluded', '--scene-pins'])
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]
         if (boolFlags.has(arg)) {
+            if (Object.hasOwn(flags, arg)) {
+                throw new Error(`Duplicate flag for ${command}: ${arg}`)
+            }
             flags[arg] = true
         } else if (valueFlags.has(arg)) {
             if (Object.hasOwn(flags, arg)) {
@@ -1178,6 +1182,9 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
             const next = rest[i + 1]
             if (typeof next !== 'string' || !next.trim() || next.startsWith('-')) {
                 throw new Error(`${arg} requires a value`)
+            }
+            if (pathFlags.has(arg) && next.includes('\0')) {
+                throw new Error(`${arg} path must not contain NUL bytes`)
             }
             flags[arg] = next
             i++
