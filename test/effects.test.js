@@ -1335,6 +1335,38 @@ arraysClose(Array.from(fxOut), fxExpected)
     () => convolve(unitTensor, [4, 4, 3], 0, 1, []),
     (err) => err instanceof TypeError && /kernel/i.test(err.message),
   )
+
+  // DataView/BigInt rejection in warp/kaleido and saturation amount/HDR bounds
+  await assert.rejects(
+    () => warp(unitTensor, [4, 4, 3], 0, 1, 2, 1, 0.25, 1, new DataView(new ArrayBuffer(16))),
+    /warpMap must be a Tensor or array-like/,
+  )
+  await assert.rejects(
+    () => warp(unitTensor, [4, 4, 3], 0, 1, 2, 1, 0.25, 1, new BigInt64Array(16)),
+    /warpMap must be a Tensor or array-like/,
+  )
+  const kOut = await kaleido(
+    unitTensor,
+    [4, 4, 3],
+    0,
+    1,
+    3,
+    5,
+    true,
+    1,
+    1,
+    undefined,
+    0,
+    false,
+    [new DataView(new ArrayBuffer(8)), new BigInt64Array(2), 1],
+  )
+  assert.deepStrictEqual(kOut.shape, [4, 4, 3])
+
+  assert.throws(() => saturation(unitTensor, [4, 4, 3], 0, 1, Number.NaN), RangeError)
+  assert.throws(() => saturation(unitTensor, [4, 4, 3], 0, 1, Number.POSITIVE_INFINITY), RangeError)
+  const hdrInf = Tensor.fromArray(null, new Float32Array([Number.POSITIVE_INFINITY, 0, 1]), [1, 1, 3])
+  const satHdr = saturation(hdrInf, [1, 1, 3], 0, 1, 1.0)
+  assert.strictEqual(satHdr.read().length, 3)
 }
 
 console.log("Effects tests passed")

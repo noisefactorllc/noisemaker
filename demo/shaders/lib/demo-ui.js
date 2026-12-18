@@ -42,6 +42,7 @@ let showError = (m) => console.error(m)
 let showInfo = (m) => console.log(m)
 
 export function setToastProvider(provider) {
+    if (!provider || typeof provider !== 'object') return
     if (provider.showSuccess) showSuccess = provider.showSuccess
     if (provider.showError) showError = provider.showError
     if (provider.showInfo) showInfo = provider.showInfo
@@ -96,12 +97,13 @@ export function camelToSpaceCase(str) {
  * @returns {string} Formatted name
  */
 export function formatEnumName(name) {
-    const sanitized = sanitizeEnumName(name)
+    const str = typeof name === 'string' ? name : String(name ?? '')
+    const sanitized = sanitizeEnumName(str)
     if (sanitized !== null) {
         return sanitized
     }
     // Can't be an identifier - quote it as a string
-    return `"${name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+    return `"${str.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 }
 
 /**
@@ -112,6 +114,7 @@ export function formatEnumName(name) {
  */
 export function createEffectDefCallback(getEffect) {
     return (effectName, namespace) => {
+        if (typeof effectName !== 'string' || !effectName) return null
         // effectName might be "filter.grade" or just "grade"
         // Try direct lookup first
         let def = getEffect(effectName)

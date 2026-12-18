@@ -121,14 +121,29 @@ async function scaleTensor(tensor, factor) {
 
 let multiresGeneratorPromise = null
 
+function isNumericTypedArray(value) {
+  return (
+    typeof ArrayBuffer !== "undefined" &&
+    ArrayBuffer.isView(value) &&
+    !(value instanceof DataView) &&
+    !(typeof BigInt64Array !== "undefined" && value instanceof BigInt64Array) &&
+    !(typeof BigUint64Array !== "undefined" && value instanceof BigUint64Array)
+  )
+}
+
 async function loadMultiresGenerator() {
   if (!multiresGeneratorPromise) {
-    multiresGeneratorPromise = import("./generators.js").then((mod) => {
-      if (!mod || typeof mod.multires !== "function") {
-        throw new Error("Failed to load multires generator implementation")
-      }
-      return mod.multires
-    })
+    multiresGeneratorPromise = import("./generators.js")
+      .then((mod) => {
+        if (!mod || typeof mod.multires !== "function") {
+          throw new Error("Failed to load multires generator implementation")
+        }
+        return mod.multires
+      })
+      .catch((err) => {
+        multiresGeneratorPromise = null
+        throw err
+      })
   }
   return multiresGeneratorPromise
 }
@@ -272,7 +287,7 @@ async function prepareWarpMap(
   }
   if (!(mapTensor instanceof Tensor)) {
     let arr
-    if (ArrayBuffer.isView(mapTensor)) {
+    if (isNumericTypedArray(mapTensor)) {
       const view = mapTensor
       let scale = 1
       if (view instanceof Uint8Array || view instanceof Uint8ClampedArray) {
@@ -1698,8 +1713,7 @@ export async function kaleido(
     const rawY = xy[1]
     const rawCount = xy[2]
     const isArrayLike = (value) =>
-      Array.isArray(value) ||
-      (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(value))
+      Array.isArray(value) || isNumericTypedArray(value)
     if (isArrayLike(rawX) && isArrayLike(rawY)) {
       const lengthFromParam = Number(rawCount)
       const xLength = Number(rawX.length ?? 0)
@@ -4486,6 +4500,9 @@ register("snow", snow, { alpha: 0.25 })
 // Emulates the float32 kernel behind tf.image.adjust_saturation, which clamps
 // the scaled saturation to [0, 1].
 export function saturation(tensor, shape, time, speed, amount = 0.75) {
+  if (typeof amount !== "number" || !Number.isFinite(amount)) {
+    throw new RangeError("saturation amount must be a finite number")
+  }
   if (shape[2] < 3) return tensor
   const [h, w, c] = tensor.shape
   const f32 = Math.fround
@@ -4516,6 +4533,11 @@ export function saturation(tensor, shape, time, speed, amount = 0.75) {
       const dh = f32(hue * 6)
       const category = Math.trunc(dh)
       let fmodu = dh
+      if (!Number.isFinite(fmodu)) {
+        fmodu = 0
+      } else if (fmodu < -4 || fmodu > 6) {
+        fmodu = f32(fmodu % 2)
+      }
       while (fmodu <= 0) fmodu = f32(fmodu + 2)
       while (fmodu >= 2) fmodu = f32(fmodu - 2)
       const x = f32(chroma * f32(1 - Math.abs(f32(fmodu - 1))))

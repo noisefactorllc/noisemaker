@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { extractEffectNamesFromDsl, UIController } from '../demo/shaders/lib/demo-ui.js'
+import { extractEffectNamesFromDsl, UIController, setToastProvider, formatEnumName, createEffectDefCallback } from '../demo/shaders/lib/demo-ui.js'
 import { ProgramState } from '../demo/shaders/lib/program-state.js'
 import { defaultControlFactory } from '../demo/shaders/lib/control-factory.js'
 import { Effect } from '../shaders/src/runtime/effect.js'
@@ -787,5 +787,22 @@ test('UIController treats vec3 parameters with osc, midi, audio, or let automati
       unregisterEffect('vecAutoFx')
       delete ops['synth.vecAutoFx']
     }
+  })
+
+  test('setToastProvider, formatEnumName, and createEffectDefCallback guard non-object/non-string inputs', () => {
+    assert.doesNotThrow(() => setToastProvider(null))
+    assert.doesNotThrow(() => setToastProvider(undefined))
+    assert.doesNotThrow(() => setToastProvider(42))
+
+    assert.equal(formatEnumName(42), '"42"')
+    assert.equal(formatEnumName(null), '""')
+    assert.equal(formatEnumName('validName'), 'validName')
+
+    const cb = createEffectDefCallback((name) => ({ name }))
+    assert.equal(cb(null), null)
+    assert.equal(cb(undefined), null)
+    assert.equal(cb(''), null)
+    assert.equal(cb(123), null)
+    assert.deepEqual(cb('filter.grade'), { name: 'filter.grade' })
   })
 })
