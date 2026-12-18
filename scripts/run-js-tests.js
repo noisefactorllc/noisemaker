@@ -64,6 +64,7 @@ const testEntries = [
   { file: 'shaders/tests/test_loop_seam_manifest_guards.mjs', parity: false },
   { file: 'shaders/tests/test_bundler_site_schema_guards.mjs', parity: false },
   { file: 'shaders/tests/test_bundle_effects_discrete_starters_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_w25_particles_tiling_loops_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

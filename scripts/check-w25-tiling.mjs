@@ -147,6 +147,9 @@ async function registerCatalogForTilingCheck(repoRoot) {
  * across all catalog effects (pure CPU, no browser).
  */
 export async function checkCatalogTilingDeclarations(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('checkCatalogTilingDeclarations requires a non-empty repoRoot path')
+    }
     const { catalog, byId } = await registerCatalogForTilingCheck(repoRoot)
     const checkedEffects = []
     const declarationFailures = {}
@@ -229,6 +232,16 @@ function comparePixels(a, b) {
  * mutation fixture check.
  */
 export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {}) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('checkCatalogTilingRender requires a non-empty repoRoot path')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('checkCatalogTilingRender options must be a plain object')
+    }
+    const safeOptions = options && typeof options === 'object' ? options : {}
+    if (safeOptions.effects !== undefined && safeOptions.effects !== null && !Array.isArray(safeOptions.effects)) {
+        throw new TypeError('checkCatalogTilingRender options.effects must be an array')
+    }
     const staticReport = await checkCatalogTilingDeclarations(repoRoot)
     if (staticReport.failingDeclarations.length > 0) {
         return {
@@ -239,7 +252,7 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
         }
     }
 
-    const subset = options.effects ? new Set(options.effects) : null
+    const subset = safeOptions.effects ? new Set(safeOptions.effects) : null
     const candidates = [...staticReport.summary.exact, ...staticReport.summary.overlap]
         .filter(id => !subset || subset.has(id))
         .sort(compareIds)
@@ -463,6 +476,9 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
 }
 
 export function parseTilingArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseTilingArgs requires an argument array')
+    }
     let staticOnly = false
     let writeExpected = false
     let skipGitCheck = false
@@ -470,6 +486,9 @@ export function parseTilingArgs(args = []) {
 
     for (let i = 0; i < args.length; i++) {
         const arg = args[i]
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseTilingArgs requires string arguments')
+        }
         if (arg === '--static-only') {
             staticOnly = true
         } else if (arg === '--write-expected') {

@@ -201,6 +201,9 @@ async function registerCatalogEffect(repoRoot, id, starter = false) {
 }
 
 export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('checkCatalogParticles requires a non-empty repoRoot path')
+    }
     const failingById = new Map()
     const addFailure = (id, reason) => {
         if (!failingById.has(id)) failingById.set(id, [])
@@ -384,9 +387,15 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
 }
 
 export function parseParticleArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseParticleArgs requires an argument array')
+    }
     let fixture = null
     for (let i = 0; i < args.length; i++) {
         const arg = args[i]
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseParticleArgs requires string arguments')
+        }
         if (arg === '--fixture' || arg.startsWith('--fixture=')) {
             if (fixture !== null) {
                 throw new Error('--fixture may only be passed once')

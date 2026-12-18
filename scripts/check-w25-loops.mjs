@@ -41,9 +41,13 @@ export function parseLoopCheckArgs(argv = []) {
         levelOverride: null,
         dsl: null,
     }
-    const readValue = (flag, index) => {
+    const readValue = (flag, index, { allowNegative = false } = {}) => {
         const value = argv[index + 1]
-        if (typeof value !== 'string' || value.length === 0 || value.startsWith('--')) {
+        if (
+            typeof value !== 'string'
+            || !value.trim()
+            || (allowNegative ? value.startsWith('--') : value.startsWith('-'))
+        ) {
             throw new Error(`${flag} requires a value`)
         }
         return value
@@ -71,17 +75,19 @@ export function parseLoopCheckArgs(argv = []) {
         } else if (arg === '--dsl') {
             out.dsl = readValue('--dsl', i++)
         } else if (arg === '--frames') {
-            const raw = readValue('--frames', i++)
-            if (!/^\d+$/.test(raw) || Number.parseInt(raw, 10) < 1) {
+            const raw = readValue('--frames', i++, { allowNegative: true })
+            const parsed = Number(raw)
+            if (!/^\d+$/.test(raw) || !Number.isSafeInteger(parsed) || parsed < 1) {
                 throw new Error(`Invalid --frames '${raw}' (expected positive integer)`)
             }
-            out.frames = Number.parseInt(raw, 10)
+            out.frames = parsed
         } else if (arg === '--warmup-steps') {
-            const raw = readValue('--warmup-steps', i++)
-            if (!/^\d+$/.test(raw)) {
+            const raw = readValue('--warmup-steps', i++, { allowNegative: true })
+            const parsed = Number(raw)
+            if (!/^\d+$/.test(raw) || !Number.isSafeInteger(parsed)) {
                 throw new Error(`Invalid --warmup-steps '${raw}' (expected non-negative integer)`)
             }
-            out.warmupSteps = Number.parseInt(raw, 10)
+            out.warmupSteps = parsed
         } else {
             throw new Error(`Unknown argument: ${arg}`)
         }
