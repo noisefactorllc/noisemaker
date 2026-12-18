@@ -523,6 +523,9 @@
         "shaders/tests/test_portable_docs.mjs": {
             "role": "portable-package"
         },
+        "shaders/tests/test_portable_host_guards.mjs": {
+            "role": "comment"
+        },
         "shaders/tests/test_portable_package.mjs": {
             "role": "portable-package"
         },
