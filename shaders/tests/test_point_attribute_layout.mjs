@@ -29,6 +29,7 @@ import {
     PointResource,
     checkPointAttributeLayoutCompatibility,
     decodePointAttributePayload,
+    encodePointAttributePayload,
     fileMapFromZip,
     loadPortablePackage,
     normalizePointAttributeLayout,
@@ -457,6 +458,30 @@ test('normalizePointAttributeLayout rejects malformed inputs, reserved keys, Gau
     })
     assert.equal(partialAssets.layout, null)
     assert.ok(partialAssets.diagnostics.some(d => d.code === 'missing-attribute-payload' && d.path === 'pointAttributeLayout.attributes.1.asset'))
+
+    const partialExplicitUndefinedAsset = normalizePointAttributeLayout({
+        version: 1,
+        kind: 'points',
+        width: 2,
+        height: 2,
+        capacity: 4,
+        attributes: [
+            { name: 'xyz', format: 'rgba32f', asset: 'assets/points-xyz.bin' },
+            { name: 'vel', format: 'rgba32f', asset: undefined },
+            { name: 'legacyRgba', format: 'rgba8', asset: 'assets/points-legacyRgba.bin' },
+            { name: 'ids', format: 'rgba32f', asset: 'assets/points-ids.bin' },
+        ],
+    })
+    assert.equal(partialExplicitUndefinedAsset.layout, null)
+    assert.ok(
+        partialExplicitUndefinedAsset.diagnostics.some(d => d.code === 'missing-attribute-payload' && d.path === 'pointAttributeLayout.attributes.1.asset'),
+        'explicit asset: undefined alongside declared assets must still emit missing-attribute-payload'
+    )
+
+    assert.throws(
+        () => encodePointAttributePayload(new Float32Array(4), Symbol('bad-format')),
+        (err) => err instanceof TypeError && /format must be 'rgba32f' or 'rgba8'/.test(err.message)
+    )
 
     const accessorLayout = {
         version: 1,

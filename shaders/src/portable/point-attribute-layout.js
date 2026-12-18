@@ -349,7 +349,7 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
     const seenNames = new Set()
     const seenAssets = new Set()
     let anyAssetDeclared = false
-    let anyAssetOmitted = false
+    const omittedAssetIndices = []
 
     if (!attrsProp.accessor) {
         if (!Array.isArray(attrsProp.value) || attrsProp.value.length === 0) {
@@ -471,7 +471,7 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
                         asset = assetProp.value
                     }
                 } else if (!assetProp.accessor) {
-                    anyAssetOmitted = true
+                    omittedAssetIndices.push(index)
                 }
 
                 if (name !== null && format !== null && !isDuplicateName) {
@@ -491,13 +491,10 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
                 }
             }
 
-            if (anyAssetDeclared && anyAssetOmitted) {
-                for (let index = 0; index < rawEntries.values.length; index++) {
-                    const rawEntry = rawEntries.values[index]
-                    if (isPlainRecord(rawEntry) && Object.getOwnPropertyDescriptor(rawEntry, 'asset') === undefined) {
-                        diagnostics.push(diagnostic('missing-attribute-payload', `${basePath}.attributes.${index}.asset`,
-                            `${basePath}.attributes.${index}.asset is required when any layout attribute carries a payload`))
-                    }
+            if (anyAssetDeclared && omittedAssetIndices.length > 0) {
+                for (const index of omittedAssetIndices) {
+                    diagnostics.push(diagnostic('missing-attribute-payload', `${basePath}.attributes.${index}.asset`,
+                        `${basePath}.attributes.${index}.asset is required when any layout attribute carries a payload`))
                 }
             }
         }
@@ -634,7 +631,7 @@ export function checkPointAttributeLayoutCompatibility(currentLayout, candidateL
  */
 export function encodePointAttributePayload(data, format) {
     if (!VALID_FORMATS.has(format)) {
-        throw new TypeError(`encodePointAttributePayload: format must be 'rgba32f' or 'rgba8', got ${String(format)}`)
+        throw new TypeError(`encodePointAttributePayload: format must be 'rgba32f' or 'rgba8', got ${formatValue(format)}`)
     }
     if (format === 'rgba8') {
         if (!(data instanceof Uint8Array)) {
