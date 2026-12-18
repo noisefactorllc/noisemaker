@@ -34,6 +34,12 @@ function assertTensorWithShape(tensor, fnName) {
   if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
     throw new TypeError(`${fnName} requires a Tensor with a valid shape`)
   }
+  if (tensor.shape.length < 3) {
+    throw new RangeError(
+      `${fnName} requires a [height, width, channels] shape, got length ${tensor.shape.length}`,
+    )
+  }
+  assertPositiveIntShape(tensor.shape, fnName)
 }
 
 function assertTensorDataLength(data, shape, fnName) {
@@ -395,21 +401,13 @@ export function values(freq, shape, opts = {}) {
     throw new TypeError('values requires a [height, width, channels?] shape array')
   }
   const [height, width, channels = 1] = shape
-  if (!Number.isSafeInteger(channels) || channels <= 0) {
-    throw new RangeError(`values channels must be a positive safe integer, got ${formatValueArg(channels)}`)
-  }
+  assertPositiveIntShape([height, width, channels], 'values')
   let freqX, freqY
   if (Array.isArray(freq)) {
     // Python's freq argument is [height, width]; mirror that here
     [freqY, freqX] = freq
     if (!Number.isFinite(freqY) || freqY <= 0 || !Number.isFinite(freqX) || freqX <= 0) {
       throw new Error(`Invalid frequency: [${formatValueArg(freqY)}, ${formatValueArg(freqX)}]. Frequency must be positive finite numbers.`)
-    }
-    if (!Number.isFinite(height) || height <= 0) {
-      throw new Error(`Invalid height: ${formatValueArg(height)}. Height must be a positive finite number.`)
-    }
-    if (!Number.isFinite(width) || width <= 0) {
-      throw new Error(`Invalid width: ${formatValueArg(width)}. Width must be a positive finite number.`)
     }
   } else {
     // Match Python's freq_for_shape behavior for scalar input
@@ -428,6 +426,14 @@ export function values(freq, shape, opts = {}) {
     seed,
     speed = 1,
   } = options
+  if (seed !== undefined && seed !== null) {
+    if (typeof seed !== 'number') {
+      throw new TypeError(`values seed must be a number, got ${formatValueArg(seed)}`)
+    }
+    if (!Number.isFinite(seed)) {
+      throw new RangeError(`values seed must be a finite number, got ${formatValueArg(seed)}`)
+    }
+  }
   if (typeof time !== 'number' || !Number.isFinite(time)) {
     throw new RangeError(`values time must be a finite number, got ${formatValueArg(time)}`)
   }
@@ -465,6 +471,11 @@ export function values(freq, shape, opts = {}) {
   const initWidth = needsFullSize ? width : fx
   const initHeight = needsFullSize ? height : fy
   const size = initHeight * initWidth * channels
+  if (!Number.isSafeInteger(size) || size <= 0) {
+    throw new RangeError(
+      `values lattice size [${initHeight}, ${initWidth}, ${channels}] exceeds safe integer element count`,
+    )
+  }
   const freqPair = [fy, fx]
   let tensor
   if (CENTER_DISTRIBUTIONS.has(distrib)) {
@@ -641,9 +652,7 @@ export function values(freq, shape, opts = {}) {
  * @returns {Tensor|Promise<Tensor>}
  */
 export function resample(tensor, shape, splineOrder = InterpolationType.bicubic) {
-  if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
-    throw new TypeError('resample requires a Tensor with a valid shape')
-  }
+  assertTensorWithShape(tensor, 'resample')
   if (!Array.isArray(shape) || shape.length < 2) {
     throw new TypeError('resample requires a target [height, width, channels?] shape array')
   }
@@ -1104,7 +1113,22 @@ export function normalize(tensor) {
   if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
     throw new TypeError('normalize requires a Tensor with a valid shape')
   }
+  if (tensor.shape.length < 3) {
+    throw new RangeError(
+      `normalize requires a [height, width, channels] shape, got length ${tensor.shape.length}`,
+    )
+  }
   const [h, w, c] = tensor.shape
+  if (
+    !Number.isSafeInteger(h) || h < 0 ||
+    !Number.isSafeInteger(w) || w < 0 ||
+    !Number.isSafeInteger(c) || c <= 0 ||
+    !Number.isSafeInteger(h * w * c)
+  ) {
+    throw new RangeError(
+      `normalize shape dimensions must be non-negative safe integers with positive channels, got [${formatValueArg(h)}, ${formatValueArg(w)}, ${formatValueArg(c)}]`,
+    )
+  }
   const ctx = tensor.ctx
   const compute = (src) => {
     assertTensorDataLength(src, tensor.shape, 'normalize')
@@ -1163,6 +1187,11 @@ export function distance(
   metric = DistanceMetric.euclidean,
   sdfSides = 5,
 ) {
+  if (typeof dx !== 'number' || typeof dy !== 'number') {
+    throw new TypeError(
+      `distance requires numeric coordinates, received (${formatValueArg(dx)}, ${formatValueArg(dy)})`,
+    )
+  }
   switch (metric) {
     case DistanceMetric.manhattan:
       return Math.abs(dx) + Math.abs(dy)
