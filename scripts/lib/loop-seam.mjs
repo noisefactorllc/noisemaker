@@ -24,11 +24,16 @@ export const SETTLE_RENDERS = 1
 
 /** The time of frame `k`: (k mod frames) / frames, and 1 for the frame at phase 1. */
 export function seamFrameTime(k, frames, warmupLoops) {
+    if (!Number.isInteger(k) || k < 0) throw new Error(`Invalid frame index: ${k}`)
+    if (!Number.isInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
+    if (!Number.isInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${warmupLoops}`)
     return k === (warmupLoops + 1) * frames ? 1 : (k % frames) / frames
 }
 
 /** The frame indexes at phase 0 and at phase 1. */
 export function seamFrames(frames, warmupLoops) {
+    if (!Number.isInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
+    if (!Number.isInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${warmupLoops}`)
     return { phase0: warmupLoops * frames, phase1: (warmupLoops + 1) * frames }
 }
 
@@ -68,6 +73,8 @@ export async function renderSeamFrames({ pipeline, render, frames, warmupLoops, 
 
 /** The frames whose step differs from one frame of the loop, 1 / frames, by more than STEP_TOLERANCE. */
 export function irregularSteps(steps, frames) {
+    if (!Array.isArray(steps)) throw new Error('steps must be an array')
+    if (!Number.isInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
     return steps.map((step, frame) => ({ frame, step })).filter(({ step }) => !(Math.abs(step - 1 / frames) <= STEP_TOLERANCE))
 }
 
@@ -78,6 +85,7 @@ export function irregularSteps(steps, frames) {
  * @returns {{maxDifference: number, pixelsAbove2: number, fractionAbove2: number, meanAbsoluteDifference: number, pixelCount: number}}
  */
 export function compareSeamFrames(a, b) {
+    if (!a || !b || !a.data || !b.data) throw new Error('Both frames must provide width, height, and data')
     if (a.width !== b.width || a.height !== b.height || !(a.width > 0 && a.height > 0)) throw new Error('Frame dimensions differ or are empty')
     const pixelCount = a.width * a.height
     if (a.data.length !== pixelCount * 4 || b.data.length !== pixelCount * 4) throw new Error('Invalid frame data length')
@@ -87,7 +95,12 @@ export function compareSeamFrames(a, b) {
     for (let i = 0; i < a.data.length; i += 4) {
         let difference = 0
         for (let c = 0; c < 4; c++) {
-            const channel = Math.abs(a.data[i + c] - b.data[i + c])
+            const av = a.data[i + c]
+            const bv = b.data[i + c]
+            if (!Number.isFinite(av) || !Number.isFinite(bv)) {
+                throw new Error(`Non-finite pixel channel at index ${i + c}`)
+            }
+            const channel = Math.abs(av - bv)
             total += channel
             difference = Math.max(difference, channel)
         }
@@ -125,12 +138,13 @@ function checkOptions({ backend, width, height, frames, warmupLoops }) {
  * @param {string} [options.out] - A directory for the two compared frames of each backend, as PNG files
  * @returns {Promise<{run: object, backends: object[]}>}
  */
-export async function measureLoopSeam(dsl, {
-    backend = 'both', width = DEFAULT_SIZE.width, height = DEFAULT_SIZE.height,
-    frames = DEFAULT_FRAMES, warmupLoops = 0, out,
-    effects = null, meshInputs = [], shared = null, seekFrames = [],
-    inspectMotion = null,
-} = {}) {
+export async function measureLoopSeam(dsl, options = {}) {
+    const {
+        backend = 'both', width = DEFAULT_SIZE.width, height = DEFAULT_SIZE.height,
+        frames = DEFAULT_FRAMES, warmupLoops = 0, out,
+        effects = null, meshInputs = [], shared = null, seekFrames = [],
+        inspectMotion = null,
+    } = options ?? {}
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
     for (const frame of seekFrames) {
         if (!Number.isInteger(frame) || frame < 0 || frame > frames) throw new Error(`Invalid seek frame: ${frame}`)
