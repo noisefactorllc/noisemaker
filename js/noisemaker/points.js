@@ -37,6 +37,9 @@ const hashView = new DataView(new ArrayBuffer(8))
 
 // hash() of a finite float or int: |value| modulo 2**61 - 1, with its sign.
 function pyHashNumber(value) {
+  if (!Number.isFinite(value)) {
+    throw new RangeError(`pyHashNumber requires a finite number, received ${value}`)
+  }
   if (value === 0) return 0n
   hashView.setFloat64(0, Math.abs(value))
   const bits = hashView.getBigUint64(0)
@@ -158,6 +161,7 @@ class PendingPoints {
   }
 
   pop() {
+    if (this.used === 0) return undefined
     let i = this.finger & this.mask
     while (this.table[i] === null || this.table[i] === DELETED) {
       i = i === this.mask ? 0 : i + 1
@@ -185,9 +189,17 @@ export function pointCloud(freq, opts = {}) {
     time = 0,
     speed = 1,
     seed,
-  } = opts && typeof opts === 'object' ? opts : {}
+  } = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   let distrib = initialDistrib
-  if (!validPointInputs(freq) || !Number.isFinite(generations)) return [[], []]
+  if (
+    !validPointInputs(freq) ||
+    !Number.isFinite(generations) ||
+    !Number.isFinite(drift) ||
+    !Number.isFinite(time) ||
+    !Number.isFinite(speed)
+  ) {
+    return [[], []]
+  }
 
   if (seed !== undefined) setUtilSeed(seed)
 
@@ -345,8 +357,16 @@ export function rand(opts = {}) {
     width = 1,
     height = 1,
     seed,
-  } = opts && typeof opts === 'object' ? opts : {}
-  if (!validPointInputs(freq, width, height)) return [[], []]
+  } = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+  if (
+    !validPointInputs(freq, width, height) ||
+    !Number.isFinite(centerX) ||
+    !Number.isFinite(centerY) ||
+    !Number.isFinite(rangeX) ||
+    !Number.isFinite(rangeY)
+  ) {
+    return [[], []]
+  }
   if (seed !== undefined) setUtilSeed(seed)
   const x = []
   const y = []
@@ -370,8 +390,16 @@ export function squareGrid(opts = {}) {
     rangeY = 1,
     width = 1,
     height = 1,
-  } = opts && typeof opts === 'object' ? opts : {}
-  if (!validPointInputs(freq, width, height)) return [[], []]
+  } = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+  if (
+    !validPointInputs(freq, width, height) ||
+    !Number.isFinite(centerX) ||
+    !Number.isFinite(centerY) ||
+    !Number.isFinite(rangeX) ||
+    !Number.isFinite(rangeY)
+  ) {
+    return [[], []]
+  }
   const x = []
   const y = []
   const driftAmount = 0.5 / freq
@@ -415,8 +443,16 @@ export function spiral(opts = {}) {
     width = 1,
     height = 1,
     seed,
-  } = opts && typeof opts === 'object' ? opts : {}
-  if (!validPointInputs(freq, width, height)) return [[], []]
+  } = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+  if (
+    !validPointInputs(freq, width, height) ||
+    !Number.isFinite(centerX) ||
+    !Number.isFinite(centerY) ||
+    !Number.isFinite(rangeX) ||
+    !Number.isFinite(rangeY)
+  ) {
+    return [[], []]
+  }
   if (seed !== undefined) setUtilSeed(seed)
   const kink = 0.5 + seededRandom() * 0.5
   const x = []
@@ -442,8 +478,16 @@ export function circular(opts = {}) {
     width = 1,
     height = 1,
     seed,
-  } = opts && typeof opts === 'object' ? opts : {}
-  if (!validPointInputs(freq, width, height)) return [[], []]
+  } = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+  if (
+    !validPointInputs(freq, width, height) ||
+    !Number.isFinite(centerX) ||
+    !Number.isFinite(centerY) ||
+    !Number.isFinite(rangeX) ||
+    !Number.isFinite(rangeY)
+  ) {
+    return [[], []]
+  }
   if (seed !== undefined) setUtilSeed(seed)
   const x = []
   const y = []

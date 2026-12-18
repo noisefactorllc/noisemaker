@@ -75,6 +75,15 @@ function evalNode(node, ctx) {
       return name
     }
     case 'MemberExpr': {
+      if (
+        !node.object ||
+        typeof node.object !== 'object' ||
+        !node.property ||
+        typeof node.property !== 'object' ||
+        typeof node.property.name !== 'string'
+      ) {
+        throw new TypeError('Invalid MemberExpr node')
+      }
       const prop = node.property.name
       if (node.object.type === 'Identifier') {
         const objName = node.object.name
@@ -95,6 +104,9 @@ function evalNode(node, ctx) {
       return undefined
     }
     case 'ArrayExpr': {
+      if (!Array.isArray(node.elements)) {
+        throw new TypeError('Invalid ArrayExpr node')
+      }
       const arr = node.elements.map((el) => evalNode(el, ctx))
       const enumNames = node.elements.map((el) => {
         if (el.type !== 'MemberExpr' || el.object.type !== 'Identifier') return null
@@ -118,6 +130,9 @@ function evalNode(node, ctx) {
       return arr
     }
     case 'ObjectExpr': {
+      if (!Array.isArray(node.properties)) {
+        throw new TypeError('Invalid ObjectExpr node')
+      }
       const out = {}
       for (const { key, value } of node.properties) {
         defineOwnDataProperty(out, key, evalNode(value, ctx))
@@ -233,7 +248,13 @@ function evalNode(node, ctx) {
 }
 
 function evalArgs(arglist, ctx) {
+  if (!arglist || typeof arglist !== 'object' || Array.isArray(arglist)) {
+    throw new TypeError('Invalid CallExpr args')
+  }
   if (arglist.named) {
+    if (typeof arglist.named !== 'object' || Array.isArray(arglist.named)) {
+      throw new TypeError('Invalid CallExpr named args')
+    }
     const params = {}
     const names = []
     for (const [k, v] of Object.entries(arglist.named)) {
@@ -241,6 +262,9 @@ function evalArgs(arglist, ctx) {
       names.push(k)
     }
     return { args: [params], params, paramNames: names }
+  }
+  if (!Array.isArray(arglist.positional)) {
+    throw new TypeError('Invalid CallExpr positional args')
   }
   const arr = arglist.positional.map((a) => evalNode(a, ctx))
   return { args: arr, params: null, paramNames: null }
@@ -302,6 +326,9 @@ function resolveValue(v, settings, seen = new WeakMap()) {
 }
 
 function evalCall(node, ctx) {
+  if (!node.callee || typeof node.callee !== 'object') {
+    throw new TypeError('Invalid CallExpr callee')
+  }
   const input = node.input ? evalNode(node.input, ctx) : undefined
   const { args, params, paramNames } = evalArgs(node.args, ctx)
   const callee = node.callee
@@ -336,7 +363,7 @@ export function evaluate(ast, ctx = defaultContext) {
   if (!ast || typeof ast !== 'object' || !ast.body || typeof ast.body !== 'object') {
     throw new TypeError('evaluate(ast[, ctx]) requires an AST object with a body node')
   }
-  if (!ctx || typeof ctx !== 'object') {
+  if (!ctx || typeof ctx !== 'object' || Array.isArray(ctx)) {
     throw new TypeError('evaluate(ast[, ctx]) requires a context object')
   }
   return evalNode(ast.body, ctx)

@@ -424,6 +424,8 @@ export function maskShape(mask) {
 }
 
 export function getAtlas(mask) {
+  const validKey = (typeof mask === 'number' || typeof mask === 'string') && Object.hasOwn(Masks, mask)
+  if (!validKey) return null
   if (maskAtlas.has(mask)) return maskAtlas.get(mask)
   let atlas = null
   if (mask === ValueMask.truetype) {
@@ -485,20 +487,44 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
     time = 0,
     speed = 1,
     uvNoise: uvNoiseOverride = null,
-  } = opts && typeof opts === 'object' ? opts : {}
+  } = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   const shape = maskShape(mask)
-  glyphShape = glyphShape ? [...glyphShape] : [...shape]
+  if (glyphShape != null) {
+    if (!Array.isArray(glyphShape) || glyphShape.length < 2) {
+      throw new TypeError('glyphShape must be a [height, width, channels?] array')
+    }
+    glyphShape = [...glyphShape]
+  } else {
+    glyphShape = [...shape]
+  }
   if (shape.length === 3) glyphShape[2] = shape[2]
+
+  const [h, w, c] = glyphShape
+  if (!Number.isSafeInteger(h) || h <= 0 || !Number.isSafeInteger(w) || w <= 0 || !Number.isSafeInteger(c) || c <= 0) {
+    throw new RangeError(`Invalid glyphShape dimensions: [${h}, ${w}, ${c}]`)
+  }
+  const totalSize = h * w * c
+  if (!Number.isSafeInteger(totalSize) || totalSize <= 0) {
+    throw new RangeError(`glyphShape total size exceeds safe integer limit: ${totalSize}`)
+  }
 
   const atlasData = atlas ?? getAtlas(mask)
 
-  const [h, w, c] = glyphShape
-  const data = new Float32Array(h * w * c)
+  const data = new Float32Array(totalSize)
   const fn = Masks[mask]
 
   const uvShape = [Math.floor(h / shape[0]) || 1, Math.floor(w / shape[1]) || 1]
   let uvNoise
-  if (uvNoiseOverride) {
+  if (uvNoiseOverride != null) {
+    if (
+      !Array.isArray(uvNoiseOverride) ||
+      uvNoiseOverride.length < uvShape[0] ||
+      !uvNoiseOverride.slice(0, uvShape[0]).every(
+        (row) => (Array.isArray(row) || ArrayBuffer.isView(row)) && row.length >= uvShape[1],
+      )
+    ) {
+      throw new RangeError(`uvNoise override must be a 2D array of at least [${uvShape[0]}, ${uvShape[1]}]`)
+    }
     uvNoise = uvNoiseOverride
   } else {
     const noiseTensor = simplex([...uvShape, 1], {
