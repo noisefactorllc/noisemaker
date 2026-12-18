@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/fpPlainsofSilence",
+  "sourceHash": "5e4c0cbea36b037e2a176e21ad3ad9ebda4ebb9fd570cc1c43708667c2b2047d",
+  "caseHash": "77a6b989f11a3d9f476745e96765a2b752c780b3c1257871686734f6308becb9",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3212
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3212
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

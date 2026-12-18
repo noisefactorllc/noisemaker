@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/fpMonumentofRain",
+  "sourceHash": "5d375ee4b3dc3191f3854e48a7bd29e93cfb2f890dd3255868805d71b6ab0612",
+  "caseHash": "d82a2cd581b8d73dd5b5cb143e5f06430503662adc2875ade7a631c27a82cb2c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3630
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3630
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "cd7d0eb03288505f2a1961bdb6e39bbf632391ca3d365edf28092075d7dd3a90",
+    "differences": [
+      {
+        "x": 41,
+        "y": 62,
+        "channel": 0,
+        "webgl2": 126,
+        "webgpu": 127,
+        "difference": 1
+      }
+    ]
+  }
+}

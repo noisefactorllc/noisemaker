@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/fpSevenTombs",
+  "sourceHash": "a863e88ab9e4ad7bfaab3c9086dc230220624acc1b52fe911a48f9bef65bf7e4",
+  "caseHash": "5a465c9262d7b65184381e037dc99312cd70bd43488d2efcb4061ee4d780df4c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3687
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3687
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

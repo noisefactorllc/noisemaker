@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/fpPharaohPassage",
+  "sourceHash": "b341df3db23599980ed614846b00e3e686ca468db9e02c1bd4c57febcb5bf4b9",
+  "caseHash": "dae0d2fddd603cd35956cef049143f96275d171a2058966207b789c700c95b85",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3316
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3316
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

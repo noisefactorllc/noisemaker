@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/fluidSimApertureInk",
+  "sourceHash": "c5e5d054833452a5e6d00e46efa320c06dfb1896159798b11b6f8b1ffc993e0a",
+  "caseHash": "3ce8caa3de29b3fed95542bbb800603fa1cbb292b5a9703337cbde6f53b2713c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4088,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3478
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4088,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3478
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 8,
+    "webgpuTargetPasses": 8
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

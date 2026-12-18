@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/fluidSimUndertow",
+  "sourceHash": "ca0bc3dda9b24d7be12e7ce1aae4306d3908916d1b9292b7a5ada8b7ea578fc7",
+  "caseHash": "beb21c6f5fa9ad6e8b538d3b614bec1d468d0e709e03a013f553959a5e48e385",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4084,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3436
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4084,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3436
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 8,
+    "webgpuTargetPasses": 8
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/flSiroccoOrbit",
+  "sourceHash": "6828e7cc9b04e1e31cffdbd69313add4ba44574b3533131f1ccbadba64c3d464",
+  "caseHash": "2d591f82066ee10b669bb06776393903df745651a0907ad7078c6773a0b80501",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4083,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3274
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4083,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3274
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

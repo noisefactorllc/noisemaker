@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/flFluorescentTangle",
+  "sourceHash": "af386d3017baad9cd90425cf5001a05de762a5249a78387d08e002482ce41e37",
+  "caseHash": "ed0ca350948bafc767db197f762592981844812ea4564ce422053ead0c96a293",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4080,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3287
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4080,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3287
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

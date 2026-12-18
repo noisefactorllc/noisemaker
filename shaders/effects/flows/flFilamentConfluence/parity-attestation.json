@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/flFilamentConfluence",
+  "sourceHash": "7859be6bd92cf8c42afb5be2ab12f79fb67a2d3b803f685c13eb0bd936e7d518",
+  "caseHash": "1b2eca0a46fbcca8d3b8cb45fd27489c93503d8cefda621451b26fdecc8421bf",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4087,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3447
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4087,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3447
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

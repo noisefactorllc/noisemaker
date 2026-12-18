@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/flSiroccoOverfall",
+  "sourceHash": "c1ecba340620fc28ea06e999c65e84205f51109eea0c193490a7fa1739bd152f",
+  "caseHash": "7b8c3df3bbb6b95bfd5fc71df98384153b708829c758e30c499ece29ac11cd67",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4085,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3516
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4085,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3516
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

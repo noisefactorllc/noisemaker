@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/flPlasmaGyre",
+  "sourceHash": "559d9c0e441f2fc77f959b63b099606927ee900b18f5d5875514da826230ecf9",
+  "caseHash": "8fbeffea711d7424efd75b61502ed18d115f805f6686762f0b4c73bbddb5e1fb",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4083,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3297
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4083,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3297
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

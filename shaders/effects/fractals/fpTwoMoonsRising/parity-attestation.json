@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/fpTwoMoonsRising",
+  "sourceHash": "56aca12d9699e7ebfbdfd384b819af634b7e6753609093475485090a1b7ca4e3",
+  "caseHash": "9305fdfe4425d7f191682db870779c7d5de2ff79ecb4779bd6649443a880c873",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3200
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3200
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "3539b1e9fb170d2bf6974c03e10c2db88532c07cda2922f73b77f3bb77f54528",
+    "differences": [
+      {
+        "x": 61,
+        "y": 32,
+        "channel": 2,
+        "webgl2": 141,
+        "webgpu": 140,
+        "difference": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/fpDeepRoot",
+  "sourceHash": "51e99dfec253b1bbcb335c85e24cf249dbe6f3580d78959fb6985054f6d65329",
+  "caseHash": "ccc28ccb6aaaa29268fb01ddc3d036c8e81dab4abef25b65def366396760640e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3034
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3034
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "c616798fc85f6c48714be6b1274095ed350324eb77e1b873f78fddac7669bef2",
+    "differences": [
+      {
+        "x": 3,
+        "y": 6,
+        "channel": 1,
+        "webgl2": 121,
+        "webgpu": 122,
+        "difference": 1
+      }
+    ]
+  }
+}
