@@ -231,11 +231,7 @@ test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', 
   assert.match(jobBlock(line, 'gpu'), /\n {6}group: noisemaker-gpu\n/)
   const pragmaFull = jobBlock(line, 'gpu-pragma-p3')
   assert.match(pragmaFull, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease'\n/)
-  assert.match(pragmaFull, /\n {6}group: noisemaker-gpu\n/)
-  assert.match(pragmaFull, /\n {6}labels: \[noisemaker-gpu\]\n/)
   assert.match(pragmaFull, /\n {4}timeout-minutes: 90\n/)
-  assert.match(pragmaFull, /persist-credentials: false/)
-  assert.match(pragmaFull, /run: npm ci --ignore-scripts/)
   assert.match(pragmaFull, /^ {6}run: npm run test:shaders:pragma:gpu$/m)
   assert.doesNotMatch(pragmaFull.replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}(if|continue-on-error):/m)
 })
@@ -247,6 +243,8 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
   assert.doesNotMatch(linux, /^ {4}strategy:/m)
   for (const job of [linux, matrix]) {
     assert.match(job, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/)
+  }
+  for (const job of [linux, matrix, jobBlock(line, 'gpu-pragma-p3')]) {
     assert.match(job, /\n {6}group: noisemaker-linux-gpu\n/)
     assert.match(job, /\n {6}labels: \[noisemaker-linux-gpu\]\n/)
     assert.match(job, /\n {6}NOISEMAKER_TEST_GPU: nvidia\n/)

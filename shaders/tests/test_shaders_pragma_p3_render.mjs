@@ -107,6 +107,7 @@ async function renderCaseInPage({
     backend,
     caseSpec,
     captureTimes,
+    feedbackTimes,
     loopSeconds,
     matchesTargetSrc,
 }) {
@@ -303,10 +304,19 @@ async function renderCaseInPage({
         }
     }
 
-    const dataUrl = canvas.toDataURL('image/png')
+    const capture = () => canvas.toDataURL('image/png').slice('data:image/png;base64,'.length)
+    let checkpoint = null
+    if (feedbackTimes.length) {
+        checkpoint = capture()
+        for (const t of feedbackTimes) await renderer.render(t)
+        await renderer.pipeline.backend.waitForIdle?.()
+        if (errors.length) throw new Error(errors.join('; '))
+    }
+    const pngB64 = capture()
     renderer.dispose?.()
     return {
-        pngB64: dataUrl.slice('data:image/png;base64,'.length),
+        pngB64,
+        checkpoint,
         particleSnapshot,
     }
 }
@@ -375,12 +385,14 @@ try {
     for (const caseSpec of selectedCases) {
         const rel = releases[caseSpec.pragmaVersion]
         const times = caseSpec.timeline ? timelineTimes(caseSpec.timeline) : [caseSpec.time]
+        const feedbackTimes = caseSpec.feedbackTimeline ? timelineTimes(caseSpec.feedbackTimeline) : []
         const loopSeconds = caseSpec.timeline?.loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS
         const backends = caseSpec.backends.filter((b) => allowedBackends.has(b))
 
         for (const backend of backends) {
             try {
                 const captures = {}
+                const checkpoints = {}
                 const snapshots = {}
                 for (const line of ['1.x', '2.x']) {
                     const page = await browser.newPage({
@@ -406,6 +418,7 @@ try {
                                 backend,
                                 caseSpec,
                                 captureTimes: times,
+                                feedbackTimes,
                                 loopSeconds,
                                 matchesTargetSrc: matchesTargetEffectPass.toString(),
                             }),
@@ -413,12 +426,19 @@ try {
                         )
                         assert.deepEqual(errors, [], `${caseSpec.id}/${backend}/${line} errors: ${errors.join('; ')}`)
                         captures[line] = PNG.sync.read(Buffer.from(out.pngB64, 'base64')).data
+                        if (feedbackTimes.length) checkpoints[line] = PNG.sync.read(Buffer.from(out.checkpoint, 'base64')).data
                         snapshots[line] = out.particleSnapshot
                     } finally {
                         await page.close()
                     }
                 }
 
+                if (feedbackTimes.length) {
+                    // Compare even a black startup frame exactly. The later
+                    // capture below must also contain spatial variation.
+                    assert.ok(checkpoints['1.x'].equals(checkpoints['2.x']),
+                        `${caseSpec.id}/${backend}: feedback startup frame differs`)
+                }
                 if (caseSpec.legacyStateSizeRefEdits?.length > 0) {
                     const refAudit = auditInheritedParticleStateSize({
                         ...snapshots['1.x'],

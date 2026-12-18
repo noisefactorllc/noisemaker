@@ -12,6 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stepsPerLoop } from '../../shaders/src/runtime/simulation-clock.js'
 
 import {
     DEFAULT_SHADERS_CDN_ORIGIN,
@@ -266,6 +267,20 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     for (const refEntry of legacyStateSizeRefEntries) {
         if (!corpusIds.has(refEntry.id)) {
             throw new Error(`Unknown legacyStateSizeRefIds entry "${refEntry.id}" in ${manifestRel}`)
+        }
+    }
+    // Keep the recorded checkpoint intact. Some feedback loops need more
+    // simulation steps before any color reaches the display range.
+    for (const [id, frame] of Object.entries(config.feedbackCaptureFrames || {})) {
+        const entry = corpusCases.find(c => c.id === id)
+        const last = entry?.timeline?.frames?.at(-1)
+        const loopSeconds = entry?.timeline?.loopSeconds
+        if (!Number.isInteger(last) || !Number.isInteger(frame) || frame <= last || frame >= stepsPerLoop(loopSeconds)) {
+            throw new Error(`Invalid feedback capture frame for "${id}" in ${manifestRel}`)
+        }
+        entry.feedbackTimeline = {
+            frames: Array.from({ length: frame - last }, (_, i) => last + i + 1),
+            loopSeconds,
         }
     }
     const pushSubsetIds = config.pushSubsetIds || []

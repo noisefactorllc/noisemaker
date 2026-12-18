@@ -81,6 +81,9 @@
       "webgpu"
     ]
   },
+  "feedbackCaptureFrames": {
+    "curated/e2wekg": 16
+  },
   "uniformAllowedIds": [
     {
       "id": "classic/eyewiggle",
