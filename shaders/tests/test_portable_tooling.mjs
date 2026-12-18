@@ -180,7 +180,11 @@ test('each catalog effect that converts reads the same from its version 2 JSON a
             const dir = path.join(EFFECTS_ROOT, ...id.split('/'))
             const exported = (await import(pathToFileURL(path.join(dir, 'definition.js')).href)).default
             const instance = typeof exported === 'function' ? new exported() : exported
-            if (definedMethods(instance).length) { refused[id] = 'methods'; continue }
+            const spatial = instance.feature === 'effects.spatialCamera'
+            const methods = definedMethods(instance)
+            if (spatial) {
+                assert.deepEqual(methods, ['onUpdate'], `${id}: only the generated camera hook`)
+            } else if (methods.length) { refused[id] = 'methods'; continue }
             const before = definitionSchema(instance)
             const out = path.join(root, ...id.split('/'))
             fs.mkdirSync(out, { recursive: true })
@@ -190,9 +194,16 @@ test('each catalog effect that converts reads the same from its version 2 JSON a
             const json = toPortablePackage(structuredClone(before))
             if (before.paramAliases !== undefined) json.paramAliases = before.paramAliases
             const nativeJsonPath = path.join(dir, 'definition.json')
+            assert.ok(!spatial || fs.existsSync(nativeJsonPath), `${id}: spatial effects require a native declaration`)
             if (fs.existsSync(nativeJsonPath)) {
                 const nativeJson = JSON.parse(fs.readFileSync(nativeJsonPath, 'utf8'))
                 if (Array.isArray(nativeJson.includes) && nativeJson.includes.length > 0) json.includes = nativeJson.includes
+                // The provider consumes the declaration when it installs onUpdate.
+                // Carry it through the round trip alongside the live fields.
+                if (spatial) {
+                    assert.deepEqual(nativeJson.capabilities, [{ id: 'noisemaker/program-camera', version: 1 }], id)
+                    json.capabilities = nativeJson.capabilities
+                }
             }
             fs.writeFileSync(path.join(out, 'definition.json'), JSON.stringify(json, null, 4))
             const read = readDefinitionJson(out, { catalog: true })
@@ -204,6 +215,14 @@ test('each catalog effect that converts reads the same from its version 2 JSON a
             }
             const generated = await importGenerated(generateWrapper({ definition: read.definition, ...shapes.get(id) }), out)
             assert.deepEqual(definitionSchema(generated), before, `${id}: its generated module exports the same effect`)
+            if (spatial) {
+                assert.deepEqual(definedMethods(generated), methods, id)
+                for (const effect of [instance, generated]) {
+                    assert.throws(() => effect.onUpdate({ uniforms: {} }), {
+                        code: 'ERR_PORTABLE_EXECUTION_CAPABILITY', capability: 'noisemaker/program-camera', uniform: 'viewMatrix',
+                    }, `${id}: the camera guard survives conversion`)
+                }
+            }
         }
     } finally {
         fs.rmSync(root, { recursive: true, force: true })
