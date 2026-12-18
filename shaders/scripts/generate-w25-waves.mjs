@@ -18,8 +18,8 @@ import {
 } from '../../scripts/lib/w25-waves.mjs'
 
 export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     if (existing !== null && existing !== undefined && (typeof existing !== 'object' || Array.isArray(existing))) {
         throw new TypeError('existing wave document must be a plain object')
@@ -55,8 +55,10 @@ export function parseGenerateW25WavesArgs(args = []) {
             throw new TypeError('CLI arguments must be strings')
         }
         if (arg === '--write') {
+            if (write) throw new Error('--write may only be passed once')
             write = true
         } else if (arg === '--check') {
+            if (check) throw new Error('--check may only be passed once')
             check = true
         } else {
             throw new Error(`Unknown argument: ${arg}`)

@@ -27,6 +27,9 @@ export function pinCaseErrors(pinCase, target, otherFields = null) {
     if (otherFields !== null && !Array.isArray(otherFields)) {
         throw new TypeError('pinCaseErrors otherFields must be an array or null')
     }
+    if (otherFields && otherFields.some((field) => typeof field !== 'string' || !field.trim())) {
+        throw new TypeError('pinCaseErrors otherFields entries must be non-empty strings')
+    }
     const fields = Object.fromEntries(
         PARITY_FIELDS
             .filter((field) => Object.hasOwn(pinCase, field) && pinCase[field] !== undefined)
@@ -77,8 +80,14 @@ export function baselineForGpu(pinFile, gpu) {
 }
 
 export function withGpuBaseline(pinFile, pin) {
+    if (pinFile !== null && pinFile !== undefined && (typeof pinFile !== 'object' || Array.isArray(pinFile))) {
+        throw new TypeError('withGpuBaseline pinFile must be a plain object or nullish')
+    }
     if (!pin || typeof pin !== 'object' || Array.isArray(pin) || typeof pin.gpu !== 'string' || !pin.gpu.trim()) {
         throw new Error('The GPU could not be identified, so no pin baseline can be recorded')
+    }
+    if (typeof pin.case !== 'string' || !pin.case.trim()) {
+        throw new TypeError('withGpuBaseline requires a non-empty pin.case string')
     }
     const sameCase = pinFile?.case === pin.case &&
         JSON.stringify(pinFile?.resolution) === JSON.stringify(pin.resolution)
@@ -155,7 +164,7 @@ export function rowsInOrder(data, width, height, from, to) {
     if (!READBACK_ORDERS.includes(to)) {
         throw new Error(`Unknown target readback order ${JSON.stringify(to)}: it is 'top-down' or 'bottom-up'`)
     }
-    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
         throw new Error(`Invalid frame dimensions ${width} x ${height}`)
     }
     if (!(Array.isArray(data) || (ArrayBuffer.isView(data) && !(data instanceof DataView)))) {

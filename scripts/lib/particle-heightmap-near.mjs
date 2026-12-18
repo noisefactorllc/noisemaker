@@ -108,8 +108,8 @@ export function validateParticleHeightmapNearPolicy(policy) {
 }
 
 export function readParticleHeightmapNearPolicy(filePath = DEFAULT_PARTICLE_HEIGHTMAP_NEAR_PATH) {
-    if (typeof filePath !== 'string' || !filePath.trim()) {
-        throw new TypeError('readParticleHeightmapNearPolicy requires a non-empty filePath string')
+    if (typeof filePath !== 'string' || !filePath.trim() || filePath.includes('\0')) {
+        throw new TypeError('readParticleHeightmapNearPolicy requires a non-empty filePath string without NUL bytes')
     }
     const bytes = fs.readFileSync(filePath)
     const policy = validateParticleHeightmapNearPolicy(JSON.parse(bytes.toString('utf8')))
@@ -251,6 +251,9 @@ export function evaluateParticleHeightmapComparison(options = {}) {
     if (!Number.isFinite(changedChannels) || !Number.isFinite(changedPixels) || !Number.isFinite(maxChannelDelta)) {
         throw new Error('evaluateParticleHeightmapComparison requires finite diff metrics')
     }
+    if (changedChannels < 0 || changedPixels < 0 || maxChannelDelta < 0) {
+        throw new RangeError('evaluateParticleHeightmapComparison requires non-negative diff metrics')
+    }
     if (!Number.isFinite(strictMaxChannels) || strictMaxChannels < 0 || !Number.isFinite(strictMaxDelta) || strictMaxDelta < 0) {
         throw new RangeError('evaluateParticleHeightmapComparison requires non-negative finite strictMaxChannels and strictMaxDelta')
     }
@@ -261,7 +264,10 @@ export function evaluateParticleHeightmapComparison(options = {}) {
         return { ok: true, mode: 'strict', entry: null, message: null }
     }
     if (nearEntry) {
-        if (!nearEntry || typeof nearEntry !== 'object' || !nearEntry.bounds || typeof nearEntry.bounds !== 'object') {
+        if (
+            !nearEntry || typeof nearEntry !== 'object' || Array.isArray(nearEntry) ||
+            !nearEntry.bounds || typeof nearEntry.bounds !== 'object' || Array.isArray(nearEntry.bounds)
+        ) {
             throw new TypeError('evaluateParticleHeightmapComparison requires nearEntry.bounds object')
         }
         const { maxChangedChannels, maxChangedPixels, maxChannelDelta: maxAllowedDelta } = nearEntry.bounds
