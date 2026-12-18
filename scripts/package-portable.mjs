@@ -93,7 +93,7 @@ export function collectionPackage(dir, output) {
 
 /** The package's files under `dir`, as [archive name, absolute path], in name order. */
 export function packageEntries(dir) {
-    if (typeof dir !== 'string' || !dir) {
+    if (typeof dir !== 'string' || !dir.trim()) {
         throw new TypeError('packageEntries requires a non-empty directory path')
     }
     const entries = []
@@ -185,7 +185,7 @@ export function zipEntries(entries) {
             throw new TypeError('zipEntries requires [name, path] entry pairs')
         }
         const [name, file] = entry
-        if (typeof name !== 'string' || !name || typeof file !== 'string' || !file) {
+        if (typeof name !== 'string' || !name.trim() || typeof file !== 'string' || !file.trim()) {
             throw new Error('Invalid ZIP entry: name and file path must be non-empty strings')
         }
         if (name.includes('\0') || name.includes('\\') || name.startsWith('/') || name.split('/').some(seg => seg === '..')) {
@@ -273,10 +273,10 @@ function formatSize(bytes) {
  * opens removes the output, so no partial archive is left.
  */
 export function packagePortable(effectDir, outputPath) {
-    if (typeof effectDir !== 'string' || !effectDir) {
+    if (typeof effectDir !== 'string' || !effectDir.trim()) {
         throw new TypeError('packagePortable requires a non-empty effectDir string')
     }
-    if (typeof outputPath !== 'string' || !outputPath) {
+    if (typeof outputPath !== 'string' || !outputPath.trim()) {
         throw new TypeError('packagePortable requires a non-empty outputPath string')
     }
     if (!fs.existsSync(effectDir) || !fs.statSync(effectDir).isDirectory()) {
@@ -321,6 +321,9 @@ export function parsePackagePortableArgs(argv = []) {
         }
         if (arg.startsWith('-')) {
             throw new Error(`Unknown option: ${arg}`)
+        }
+        if (!arg.trim()) {
+            throw new Error('Package and output paths must be non-empty')
         }
         positional.push(arg)
     }

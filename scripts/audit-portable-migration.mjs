@@ -70,6 +70,15 @@ function git(repo, args, env = process.env) {
 
 /** True when `ancestor` is an ancestor of (or equal to) `descendant`. */
 export function isAncestor(repo, ancestor, descendant) {
+    if (typeof repo !== 'string' || !repo.trim()) {
+        throw new TypeError('isAncestor requires a non-empty repository path')
+    }
+    if (typeof ancestor !== 'string' || !ancestor.trim()) {
+        throw new TypeError('isAncestor requires a non-empty ancestor ref')
+    }
+    if (typeof descendant !== 'string' || !descendant.trim()) {
+        throw new TypeError('isAncestor requires a non-empty descendant ref')
+    }
     const result = spawnSync('git', ['-C', repo, 'merge-base', '--is-ancestor', ancestor, descendant])
     if (result.status === 0) return true
     if (result.status === 1) return false
@@ -407,6 +416,12 @@ export function extractTarArchive(archive, destDir) {
  * copy, and never a Git worktree. Returns `dir`.
  */
 export function exportReferenceSource(repo, sha, dir) {
+    if (typeof repo !== 'string' || !repo.trim()) {
+        throw new TypeError('exportReferenceSource requires a non-empty repository path')
+    }
+    if (typeof dir !== 'string' || !dir.trim()) {
+        throw new TypeError('exportReferenceSource requires a non-empty output directory path')
+    }
     if (!/^[0-9a-f]{40}$/.test(sha || '')) throw new Error('exportReferenceSource needs a full commit SHA')
     if (fs.existsSync(dir)) throw new Error(`${dir} already exists`)
     fs.mkdirSync(dir, { recursive: true })
@@ -476,6 +491,9 @@ function writeJson(file, value) {
 
 /** True once the migration is closed (`closed` in `waves.json`). */
 export function migrationClosed(repo) {
+    if (typeof repo !== 'string' || !repo.trim()) {
+        throw new TypeError('migrationClosed requires a non-empty repository path')
+    }
     const file = path.join(repo, WAVES_RELATIVE)
     return fs.existsSync(file) && readJson(file).closed === true
 }
@@ -1779,6 +1797,11 @@ export function parseArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseArgs requires an argument array')
     }
+    for (const item of argv) {
+        if (typeof item !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
     if (argv.includes('--help') || argv.includes('-h')) {
         return { help: true }
     }
@@ -1802,16 +1825,22 @@ export function parseArgs(argv = process.argv.slice(2)) {
             args.consumers = true
         } else if (arg === '--versions') {
             const next = argv[i + 1]
-            if (next === undefined || next.startsWith('--')) throw new Error('--versions needs a value')
-            args.versions.push(...argv[++i].split(',').filter(Boolean))
+            if (next === undefined || !next.trim() || next.startsWith('-')) throw new Error('--versions needs a value')
+            const parts = argv[++i].split(',').map(part => part.trim()).filter(Boolean)
+            if (parts.length === 0) throw new Error('--versions needs a value')
+            args.versions.push(...parts)
         } else if (arg === '--effects') {
             args.effectsGiven = true
-            while (argv[i + 1] && !argv[i + 1].startsWith('--')) args.effects.push(...argv[++i].split(',').filter(Boolean))
+            while (argv[i + 1] !== undefined && !argv[i + 1].startsWith('-')) {
+                const parts = argv[++i].split(',').map(part => part.trim()).filter(Boolean)
+                if (parts.length === 0) throw new Error('--effects needs at least one effect ID')
+                args.effects.push(...parts)
+            }
         } else if (arg === '--commit' || arg === '--reason' || arg === '--reference') {
             const key = arg.slice(2)
             if (args[key] !== null) throw new Error(`Duplicate flag ${arg}`)
             const next = argv[i + 1]
-            if (next === undefined || next.startsWith('--')) throw new Error(`${arg} needs a value`)
+            if (next === undefined || !next.trim() || next.startsWith('-')) throw new Error(`${arg} needs a value`)
             args[key] = argv[++i]
         } else {
             throw new Error(`Unknown argument ${arg}`)

@@ -98,6 +98,11 @@ export function parseSurfaceCheckArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseSurfaceCheckArgs requires an argument array')
     }
+    for (const item of argv) {
+        if (typeof item !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
     if (argv.includes('--help') || argv.includes('-h')) {
         return { help: true }
     }
@@ -109,7 +114,7 @@ export function parseSurfaceCheckArgs(argv = []) {
         }
         seen.add(flag)
         const value = argv[index + 1]
-        if (typeof value !== 'string' || value.length === 0 || value.startsWith('--')) {
+        if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
             throw new Error(`Unknown or incomplete argument: ${flag}`)
         }
         return value
@@ -131,8 +136,14 @@ export function parseSurfaceCheckArgs(argv = []) {
 }
 
 export function runSceneCompositionSurfaceCheck(args) {
-    if (!args || typeof args !== 'object' || typeof args.feature !== 'string' || !args.feature) {
-        throw new TypeError('runSceneCompositionSurfaceCheck requires an options object with a string feature')
+    if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.feature !== 'string' || !args.feature.trim()) {
+        throw new TypeError('runSceneCompositionSurfaceCheck requires an options object with a non-empty string feature')
+    }
+    if (args.ports !== undefined && (typeof args.ports !== 'string' || !args.ports.trim())) {
+        throw new TypeError('runSceneCompositionSurfaceCheck ports must be a non-empty string')
+    }
+    if (args.kits !== undefined && (typeof args.kits !== 'string' || !args.kits.trim())) {
+        throw new TypeError('runSceneCompositionSurfaceCheck kits must be a non-empty string')
     }
     const selected = args.feature === 'all' ? Object.keys(FEATURE_SPECS) : [args.feature]
 
