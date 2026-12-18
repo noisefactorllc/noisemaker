@@ -935,6 +935,31 @@ export async function multires(freq, shape, opts = {}) {
       tensor = await combineOctaves(tensor, layer, combineMode, weight)
       currentShape = tensor.shape.slice()
     }
+
+    if (
+      needsAlphaChannel &&
+      (originalShape[2] === 1 || originalShape[2] === 3) &&
+      tensor.shape[2] > originalShape[2]
+    ) {
+      const [h, w, c] = tensor.shape
+      const outChannels = originalShape[2]
+      const data = await tensor.read()
+      const out = new Float32Array(h * w * outChannels)
+      for (let i = 0; i < h * w; i++) {
+        const src = i * c
+        const dst = i * outChannels
+        const alpha = data[src + c - 1]
+        if (outChannels === 1) {
+          out[dst] = data[src] * alpha
+        } else {
+          out[dst] = data[src] * alpha
+          out[dst + 1] = data[src + 1] * alpha
+          out[dst + 2] = data[src + 2] * alpha
+        }
+      }
+      tensor = Tensor.fromArray(ctx, out, [h, w, outChannels])
+      currentShape = tensor.shape.slice()
+    }
   } else if (octaveEffects && octaveEffects.length) {
     for (const effect of octaveEffects) {
       await yieldCtrl.checkYield()
@@ -951,27 +976,6 @@ export async function multires(freq, shape, opts = {}) {
       currentShape = tensor.shape.slice()
     }
   } else if (tensor) {
-    currentShape = tensor.shape.slice()
-  }
-
-  if (needsAlphaChannel && (originalShape[2] === 1 || originalShape[2] === 3)) {
-    const [h, w, c] = tensor.shape
-    const outChannels = originalShape[2]
-    const data = await tensor.read()
-    const out = new Float32Array(h * w * outChannels)
-    for (let i = 0; i < h * w; i++) {
-      const src = i * c
-      const dst = i * outChannels
-      const alpha = data[src + c - 1]
-      if (outChannels === 1) {
-        out[dst] = data[src] * alpha
-      } else {
-        out[dst] = data[src] * alpha
-        out[dst + 1] = data[src + 1] * alpha
-        out[dst + 2] = data[src + 2] * alpha
-      }
-    }
-    tensor = Tensor.fromArray(ctx, out, [h, w, outChannels])
     currentShape = tensor.shape.slice()
   }
 

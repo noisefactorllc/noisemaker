@@ -288,7 +288,8 @@ const testEntries = [
   { file: 'shaders/tests/test_generators_resolve_and_octave_effect_guards.mjs', parity: false },
   { file: 'shaders/tests/test_oklab_util_float32_presets_cubeexport_guards.mjs', parity: false },
   { file: 'shaders/tests/test_value_shape_seed_distance_guards.mjs', parity: false },
-  { file: 'shaders/tests/test_composer_depth_debug_symbol_guards.mjs', parity: false }
+  { file: 'shaders/tests/test_composer_depth_debug_symbol_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_generators_multires_input_alpha_blending.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')
