@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "abstract/abOpalVeil",
+  "sourceHash": "37034aa61a5379364df8257489faf641026df9c5d1ccd0478b49d62b6ae0a44d",
+  "caseHash": "9d252381b7203b64cf8d6deafec05105d5eb6a843b858b95e20458340ff4f4c9",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2790
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2790
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

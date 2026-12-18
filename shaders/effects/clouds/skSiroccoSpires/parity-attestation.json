@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "clouds/skSiroccoSpires",
+  "sourceHash": "9ead1f7dd6b1e53622e16f3b2b82ec92227689af562261579598eb8044061e75",
+  "caseHash": "612ce5e3c15a688a6863e015f0f1bcd7937c8c678b2b08f8043a8714c1a52a98",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2930
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2930
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

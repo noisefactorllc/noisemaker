@@ -50,6 +50,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abAfterglowConfluence": {
@@ -90,6 +99,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abAfterglowCurrent": {
@@ -130,6 +148,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abAfterglowFold": {
@@ -170,6 +197,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
       }
     },
     "abstract/abAfterglowInterference": {
@@ -210,6 +246,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abAfterglowLagoon": {
@@ -250,6 +295,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abAfterglowMelt": {
@@ -290,6 +344,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.85
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abAfterglowMist": {
@@ -330,6 +393,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "abstract/abAfterglowPlume": {
@@ -370,6 +442,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abAfterglowRefraction": {
@@ -410,6 +491,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "abstract/abAfterglowReverie": {
@@ -450,6 +540,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "abstract/abAfterglowTorsion": {
@@ -490,6 +589,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 7.5
+        }
       }
     },
     "abstract/abAfterglowUndertow": {
@@ -530,6 +638,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 2.55
+        }
       }
     },
     "abstract/abAfterglowVeil": {
@@ -570,6 +687,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abChiffonCaress": {
@@ -610,6 +736,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
       }
     },
     "abstract/abChiffonConfluence": {
@@ -650,6 +785,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "abstract/abChiffonCurrent": {
@@ -690,6 +834,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abChiffonFold": {
@@ -730,6 +883,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abChiffonInterference": {
@@ -770,6 +932,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
       }
     },
     "abstract/abChiffonLagoon": {
@@ -810,6 +981,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 7.2
+        },
+        "webgpu": {
+          "budgetMs": 7.5
+        }
       }
     },
     "abstract/abChiffonMelt": {
@@ -850,6 +1030,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.5
+        },
+        "webgpu": {
+          "budgetMs": 7.5
+        }
       }
     },
     "abstract/abChiffonMist": {
@@ -890,6 +1079,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.75
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "abstract/abChiffonPlume": {
@@ -930,6 +1128,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 8.7
+        },
+        "webgpu": {
+          "budgetMs": 7.8
+        }
       }
     },
     "abstract/abChiffonRefraction": {
@@ -970,6 +1177,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 7.2
+        },
+        "webgpu": {
+          "budgetMs": 7.8
+        }
       }
     },
     "abstract/abChiffonReverie": {
@@ -1010,6 +1226,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.55
+        }
       }
     },
     "abstract/abChiffonTorsion": {
@@ -1050,6 +1275,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
       }
     },
     "abstract/abChiffonUndertow": {
@@ -1090,6 +1324,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
       }
     },
     "abstract/abChiffonVeil": {
@@ -1130,6 +1373,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abGossamerCaress": {
@@ -1170,6 +1422,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abGossamerConfluence": {
@@ -1210,6 +1471,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 4.05
+        }
       }
     },
     "abstract/abGossamerCurrent": {
@@ -1250,6 +1520,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abGossamerFold": {
@@ -1290,6 +1569,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abGossamerInterference": {
@@ -1330,6 +1618,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abGossamerLagoon": {
@@ -1370,6 +1667,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "abstract/abGossamerMelt": {
@@ -1410,6 +1716,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abGossamerMist": {
@@ -1450,6 +1765,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abGossamerPlume": {
@@ -1490,6 +1814,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.85
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abGossamerRefraction": {
@@ -1530,6 +1863,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.75
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "abstract/abGossamerReverie": {
@@ -1570,6 +1912,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abGossamerTorsion": {
@@ -1610,6 +1961,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.8
+        },
+        "webgpu": {
+          "budgetMs": 4.35
+        }
       }
     },
     "abstract/abGossamerUndertow": {
@@ -1650,6 +2010,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abGossamerVeil": {
@@ -1690,6 +2059,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abHaloCaress": {
@@ -1730,6 +2108,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abHaloConfluence": {
@@ -1770,6 +2157,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.15
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "abstract/abHaloCurrent": {
@@ -1810,6 +2206,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "abstract/abHaloFold": {
@@ -1850,6 +2255,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abHaloInterference": {
@@ -1890,6 +2304,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abHaloLagoon": {
@@ -1930,6 +2353,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abHaloMelt": {
@@ -1970,6 +2402,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abHaloMist": {
@@ -2010,6 +2451,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abHaloPlume": {
@@ -2050,6 +2500,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.55
+        }
       }
     },
     "abstract/abHaloRefraction": {
@@ -2090,6 +2549,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abHaloReverie": {
@@ -2130,6 +2598,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abHaloTorsion": {
@@ -2170,6 +2647,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abHaloUndertow": {
@@ -2210,6 +2696,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abHaloVeil": {
@@ -2250,6 +2745,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abMeltingCaress": {
@@ -2290,6 +2794,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.45
+        }
       }
     },
     "abstract/abMeltingConfluence": {
@@ -2330,6 +2843,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abMeltingCurrent": {
@@ -2370,6 +2892,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abMeltingFold": {
@@ -2410,6 +2941,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abMeltingInterference": {
@@ -2450,6 +2990,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 3.45
+        }
       }
     },
     "abstract/abMeltingLagoon": {
@@ -2490,6 +3039,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "abstract/abMeltingMelt": {
@@ -2530,6 +3088,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "abstract/abMeltingMist": {
@@ -2570,6 +3137,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abMeltingPlume": {
@@ -2610,6 +3186,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 7.65
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "abstract/abMeltingRefraction": {
@@ -2650,6 +3235,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 4.5
+        }
       }
     },
     "abstract/abMeltingReverie": {
@@ -2690,6 +3284,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "abstract/abMeltingTorsion": {
@@ -2730,6 +3333,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abMeltingUndertow": {
@@ -2770,6 +3382,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 4.05
+        }
       }
     },
     "abstract/abMeltingVeil": {
@@ -2810,6 +3431,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abMirageCaress": {
@@ -2850,6 +3480,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 5.7
+        },
+        "webgpu": {
+          "budgetMs": 5.7
+        }
       }
     },
     "abstract/abMirageConfluence": {
@@ -2890,6 +3529,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.85
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "abstract/abMirageCurrent": {
@@ -2930,6 +3578,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.85
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
       }
     },
     "abstract/abMirageFold": {
@@ -2970,6 +3627,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "abstract/abMirageInterference": {
@@ -3010,6 +3676,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
       }
     },
     "abstract/abMirageLagoon": {
@@ -3050,6 +3725,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
       }
     },
     "abstract/abMirageMelt": {
@@ -3090,6 +3774,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
       }
     },
     "abstract/abMirageMist": {
@@ -3130,6 +3823,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.8
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abMiragePlume": {
@@ -3170,6 +3872,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
       }
     },
     "abstract/abMirageRefraction": {
@@ -3210,6 +3921,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "abstract/abMirageReverie": {
@@ -3250,6 +3970,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 8.4
+        },
+        "webgpu": {
+          "budgetMs": 8.4
+        }
       }
     },
     "abstract/abMirageTorsion": {
@@ -3290,6 +4019,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abMirageUndertow": {
@@ -3330,6 +4068,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 7.2
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "abstract/abMirageVeil": {
@@ -3370,6 +4117,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abOpalCaress": {
@@ -3410,6 +4166,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "abstract/abOpalConfluence": {
@@ -3450,6 +4215,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abOpalCurrent": {
@@ -3490,6 +4264,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
       }
     },
     "abstract/abOpalFold": {
@@ -3530,6 +4313,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
       }
     },
     "abstract/abOpalInterference": {
@@ -3570,6 +4362,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abOpalLagoon": {
@@ -3610,6 +4411,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "abstract/abOpalMelt": {
@@ -3650,6 +4460,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abOpalMist": {
@@ -3690,6 +4509,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3.45
+        }
       }
     },
     "abstract/abOpalPlume": {
@@ -3730,6 +4558,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.85
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abOpalRefraction": {
@@ -3770,6 +4607,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/abOpalReverie": {
@@ -3810,6 +4656,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "abstract/abOpalTorsion": {
@@ -3850,6 +4705,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
       }
     },
     "abstract/abOpalUndertow": {
@@ -3890,6 +4754,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.1
+        }
       }
     },
     "abstract/abOpalVeil": {
@@ -3930,6 +4803,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "abstract/colorDrift": {
@@ -3970,6 +4852,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "abstract/silkFlare": {
@@ -4010,6 +4901,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.55
+        }
       }
     },
     "classicNoisedeck/bitEffects": {
@@ -4524,6 +5424,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.2
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "clouds/skAlpenglowAnvil": {
@@ -4564,6 +5473,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.5
+        },
+        "webgpu": {
+          "budgetMs": 9.75
+        }
       }
     },
     "clouds/skAlpenglowArch": {
@@ -4604,6 +5522,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6.3
+        },
+        "webgpu": {
+          "budgetMs": 13.5
+        }
       }
     },
     "clouds/skAlpenglowBreakers": {
@@ -4644,6 +5571,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.2
+        },
+        "webgpu": {
+          "budgetMs": 10.8
+        }
       }
     },
     "clouds/skAlpenglowCaldera": {
@@ -4684,6 +5620,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 5.4
+        },
+        "webgpu": {
+          "budgetMs": 4.35
+        }
       }
     },
     "clouds/skAlpenglowCascade": {
@@ -4724,6 +5669,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.5
+        },
+        "webgpu": {
+          "budgetMs": 6.15
+        }
       }
     },
     "clouds/skAlpenglowCurtain": {
@@ -4764,6 +5718,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 9.45
+        },
+        "webgpu": {
+          "budgetMs": 9.3
+        }
       }
     },
     "clouds/skAlpenglowEye": {
@@ -4804,6 +5767,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12
+        },
+        "webgpu": {
+          "budgetMs": 12
+        }
       }
     },
     "clouds/skAlpenglowFleece": {
@@ -4844,6 +5816,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.7
+        },
+        "webgpu": {
+          "budgetMs": 15.3
+        }
       }
     },
     "clouds/skAlpenglowFlock": {
@@ -4884,6 +5865,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.1
+        },
+        "webgpu": {
+          "budgetMs": 14.1
+        }
       }
     },
     "clouds/skAlpenglowFront": {
@@ -4924,6 +5914,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.1
+        },
+        "webgpu": {
+          "budgetMs": 13.8
+        }
       }
     },
     "clouds/skAlpenglowLenticular": {
@@ -4964,6 +5963,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12
+        },
+        "webgpu": {
+          "budgetMs": 11.4
+        }
       }
     },
     "clouds/skAlpenglowSpires": {
@@ -5004,6 +6012,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12.6
+        },
+        "webgpu": {
+          "budgetMs": 12.3
+        }
       }
     },
     "clouds/skAlpenglowStrands": {
@@ -5044,6 +6061,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 16.5
+        },
+        "webgpu": {
+          "budgetMs": 15.9
+        }
       }
     },
     "clouds/skAlpenglowThermals": {
@@ -5084,6 +6110,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.25
+        },
+        "webgpu": {
+          "budgetMs": 8.4
+        }
       }
     },
     "clouds/skArcticAnvil": {
@@ -5124,6 +6159,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.2
+        },
+        "webgpu": {
+          "budgetMs": 13.2
+        }
       }
     },
     "clouds/skArcticArch": {
@@ -5164,6 +6208,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.7
+        },
+        "webgpu": {
+          "budgetMs": 11.1
+        }
       }
     },
     "clouds/skArcticBreakers": {
@@ -5204,6 +6257,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.4
+        },
+        "webgpu": {
+          "budgetMs": 13.8
+        }
       }
     },
     "clouds/skArcticCaldera": {
@@ -5244,6 +6306,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.55
+        },
+        "webgpu": {
+          "budgetMs": 8.4
+        }
       }
     },
     "clouds/skArcticCascade": {
@@ -5284,6 +6355,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12.9
+        },
+        "webgpu": {
+          "budgetMs": 12.9
+        }
       }
     },
     "clouds/skArcticCurtain": {
@@ -5324,6 +6404,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 7.2
+        },
+        "webgpu": {
+          "budgetMs": 7.65
+        }
       }
     },
     "clouds/skArcticEye": {
@@ -5364,6 +6453,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12.15
+        },
+        "webgpu": {
+          "budgetMs": 9.6
+        }
       }
     },
     "clouds/skArcticFleece": {
@@ -5404,6 +6502,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.25
+        },
+        "webgpu": {
+          "budgetMs": 14.4
+        }
       }
     },
     "clouds/skArcticFlock": {
@@ -5444,6 +6551,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 15.6
+        },
+        "webgpu": {
+          "budgetMs": 16.05
+        }
       }
     },
     "clouds/skArcticFront": {
@@ -5484,6 +6600,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 15.3
+        },
+        "webgpu": {
+          "budgetMs": 15
+        }
       }
     },
     "clouds/skArcticLenticular": {
@@ -5524,6 +6649,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 7.5
+        },
+        "webgpu": {
+          "budgetMs": 7.5
+        }
       }
     },
     "clouds/skArcticSpires": {
@@ -5564,6 +6698,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 16.8
+        },
+        "webgpu": {
+          "budgetMs": 16.2
+        }
       }
     },
     "clouds/skArcticStrands": {
@@ -5604,6 +6747,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 9.45
+        },
+        "webgpu": {
+          "budgetMs": 11.7
+        }
       }
     },
     "clouds/skArcticThermals": {
@@ -5644,6 +6796,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 15
+        },
+        "webgpu": {
+          "budgetMs": 15
+        }
       }
     },
     "clouds/skDaybreakAnvil": {
@@ -5684,6 +6845,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 7.8
+        },
+        "webgpu": {
+          "budgetMs": 6.9
+        }
       }
     },
     "clouds/skDaybreakArch": {
@@ -5724,6 +6894,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.8
+        },
+        "webgpu": {
+          "budgetMs": 13.5
+        }
       }
     },
     "clouds/skDaybreakBreakers": {
@@ -5764,6 +6943,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.1
+        },
+        "webgpu": {
+          "budgetMs": 13.8
+        }
       }
     },
     "clouds/skDaybreakCaldera": {
@@ -5804,6 +6992,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.4
+        },
+        "webgpu": {
+          "budgetMs": 14.4
+        }
       }
     },
     "clouds/skDaybreakCascade": {
@@ -5844,6 +7041,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.8
+        },
+        "webgpu": {
+          "budgetMs": 11.1
+        }
       }
     },
     "clouds/skDaybreakCurtain": {
@@ -5884,6 +7090,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.4
+        },
+        "webgpu": {
+          "budgetMs": 13.8
+        }
       }
     },
     "clouds/skDaybreakEye": {
@@ -5924,6 +7139,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12.3
+        },
+        "webgpu": {
+          "budgetMs": 7.95
+        }
       }
     },
     "clouds/skDaybreakFleece": {
@@ -5964,6 +7188,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.2
+        },
+        "webgpu": {
+          "budgetMs": 5.7
+        }
       }
     },
     "clouds/skDaybreakFlock": {
@@ -6004,6 +7237,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 8.85
+        },
+        "webgpu": {
+          "budgetMs": 8.1
+        }
       }
     },
     "clouds/skDaybreakFront": {
@@ -6044,6 +7286,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6
+        },
+        "webgpu": {
+          "budgetMs": 10.95
+        }
       }
     },
     "clouds/skDaybreakLenticular": {
@@ -6084,6 +7335,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.65
+        },
+        "webgpu": {
+          "budgetMs": 5.25
+        }
       }
     },
     "clouds/skDaybreakSpires": {
@@ -6124,6 +7384,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 14.4
+        },
+        "webgpu": {
+          "budgetMs": 14.55
+        }
       }
     },
     "clouds/skDaybreakStrands": {
@@ -6164,6 +7433,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 17.7
+        },
+        "webgpu": {
+          "budgetMs": 17.85
+        }
       }
     },
     "clouds/skDaybreakThermals": {
@@ -6204,6 +7482,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.2
+        },
+        "webgpu": {
+          "budgetMs": 6.9
+        }
       }
     },
     "clouds/skHaloAnvil": {
@@ -6244,6 +7531,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.8
+        },
+        "webgpu": {
+          "budgetMs": 9.6
+        }
       }
     },
     "clouds/skHaloArch": {
@@ -6284,6 +7580,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 15.3
+        },
+        "webgpu": {
+          "budgetMs": 15.6
+        }
       }
     },
     "clouds/skHaloBreakers": {
@@ -6324,6 +7629,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.1
+        },
+        "webgpu": {
+          "budgetMs": 6.6
+        }
       }
     },
     "clouds/skHaloCaldera": {
@@ -6364,6 +7678,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6.45
+        },
+        "webgpu": {
+          "budgetMs": 11.4
+        }
       }
     },
     "clouds/skHaloCascade": {
@@ -6404,6 +7727,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.8
+        },
+        "webgpu": {
+          "budgetMs": 6
+        }
       }
     },
     "clouds/skHaloCurtain": {
@@ -6444,6 +7776,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.1
+        },
+        "webgpu": {
+          "budgetMs": 10.5
+        }
       }
     },
     "clouds/skHaloEye": {
@@ -6484,6 +7825,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6.3
+        },
+        "webgpu": {
+          "budgetMs": 14.1
+        }
       }
     },
     "clouds/skHaloFleece": {
@@ -6524,6 +7874,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 8.1
+        },
+        "webgpu": {
+          "budgetMs": 13.35
+        }
       }
     },
     "clouds/skHaloFlock": {
@@ -6564,6 +7923,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.7
+        },
+        "webgpu": {
+          "budgetMs": 11.7
+        }
       }
     },
     "clouds/skHaloFront": {
@@ -6604,6 +7972,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.1
+        },
+        "webgpu": {
+          "budgetMs": 11.1
+        }
       }
     },
     "clouds/skHaloLenticular": {
@@ -6644,6 +8021,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 9.3
+        },
+        "webgpu": {
+          "budgetMs": 8.7
+        }
       }
     },
     "clouds/skHaloSpires": {
@@ -6684,6 +8070,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.8
+        },
+        "webgpu": {
+          "budgetMs": 13.2
+        }
       }
     },
     "clouds/skHaloStrands": {
@@ -6724,6 +8119,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.4
+        },
+        "webgpu": {
+          "budgetMs": 6.6
+        }
       }
     },
     "clouds/skHaloThermals": {
@@ -6764,6 +8168,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 16.35
+        },
+        "webgpu": {
+          "budgetMs": 8.1
+        }
       }
     },
     "clouds/skMoonriseAnvil": {
@@ -6804,6 +8217,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.1
+        },
+        "webgpu": {
+          "budgetMs": 11.4
+        }
       }
     },
     "clouds/skMoonriseArch": {
@@ -6844,6 +8266,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.4
+        },
+        "webgpu": {
+          "budgetMs": 11.25
+        }
       }
     },
     "clouds/skMoonriseBreakers": {
@@ -6884,6 +8315,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6.45
+        },
+        "webgpu": {
+          "budgetMs": 12.6
+        }
       }
     },
     "clouds/skMoonriseCaldera": {
@@ -6924,6 +8364,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 16.05
+        },
+        "webgpu": {
+          "budgetMs": 16.05
+        }
       }
     },
     "clouds/skMoonriseCascade": {
@@ -6964,6 +8413,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.05
+        },
+        "webgpu": {
+          "budgetMs": 9
+        }
       }
     },
     "clouds/skMoonriseCurtain": {
@@ -7004,6 +8462,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.8
+        },
+        "webgpu": {
+          "budgetMs": 6.45
+        }
       }
     },
     "clouds/skMoonriseEye": {
@@ -7044,6 +8511,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.4
+        },
+        "webgpu": {
+          "budgetMs": 13.05
+        }
       }
     },
     "clouds/skMoonriseFleece": {
@@ -7084,6 +8560,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 17.1
+        },
+        "webgpu": {
+          "budgetMs": 16.2
+        }
       }
     },
     "clouds/skMoonriseFlock": {
@@ -7124,6 +8609,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 16.2
+        },
+        "webgpu": {
+          "budgetMs": 16.35
+        }
       }
     },
     "clouds/skMoonriseFront": {
@@ -7164,6 +8658,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12.15
+        },
+        "webgpu": {
+          "budgetMs": 12.3
+        }
       }
     },
     "clouds/skMoonriseLenticular": {
@@ -7204,6 +8707,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12
+        },
+        "webgpu": {
+          "budgetMs": 12.6
+        }
       }
     },
     "clouds/skMoonriseSpires": {
@@ -7244,6 +8756,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12
+        },
+        "webgpu": {
+          "budgetMs": 6.45
+        }
       }
     },
     "clouds/skMoonriseStrands": {
@@ -7284,6 +8805,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.5
+        },
+        "webgpu": {
+          "budgetMs": 8.7
+        }
       }
     },
     "clouds/skMoonriseThermals": {
@@ -7324,6 +8854,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 15.75
+        },
+        "webgpu": {
+          "budgetMs": 8.85
+        }
       }
     },
     "clouds/skRainAnvil": {
@@ -7364,6 +8903,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.8
+        },
+        "webgpu": {
+          "budgetMs": 11.1
+        }
       }
     },
     "clouds/skRainArch": {
@@ -7404,6 +8952,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 9.6
+        },
+        "webgpu": {
+          "budgetMs": 10.05
+        }
       }
     },
     "clouds/skRainBreakers": {
@@ -7444,6 +9001,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 5.55
+        },
+        "webgpu": {
+          "budgetMs": 10.05
+        }
       }
     },
     "clouds/skRainCaldera": {
@@ -7484,6 +9050,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.95
+        },
+        "webgpu": {
+          "budgetMs": 11.7
+        }
       }
     },
     "clouds/skRainCascade": {
@@ -7524,6 +9099,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 5.1
+        },
+        "webgpu": {
+          "budgetMs": 11.4
+        }
       }
     },
     "clouds/skRainCurtain": {
@@ -7564,6 +9148,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 9.9
+        },
+        "webgpu": {
+          "budgetMs": 10.5
+        }
       }
     },
     "clouds/skRainEye": {
@@ -7604,6 +9197,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.8
+        },
+        "webgpu": {
+          "budgetMs": 13.5
+        }
       }
     },
     "clouds/skRainFleece": {
@@ -7644,6 +9246,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12.3
+        },
+        "webgpu": {
+          "budgetMs": 11.4
+        }
       }
     },
     "clouds/skRainFlock": {
@@ -7684,6 +9295,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.2
+        },
+        "webgpu": {
+          "budgetMs": 13.5
+        }
       }
     },
     "clouds/skRainFront": {
@@ -7724,6 +9344,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 8.55
+        },
+        "webgpu": {
+          "budgetMs": 8.7
+        }
       }
     },
     "clouds/skRainLenticular": {
@@ -7764,6 +9393,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 9.9
+        }
       }
     },
     "clouds/skRainSpires": {
@@ -7804,6 +9442,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 8.7
+        },
+        "webgpu": {
+          "budgetMs": 9
+        }
       }
     },
     "clouds/skRainStrands": {
@@ -7844,6 +9491,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.8
+        },
+        "webgpu": {
+          "budgetMs": 13.2
+        }
       }
     },
     "clouds/skRainThermals": {
@@ -7884,6 +9540,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.8
+        },
+        "webgpu": {
+          "budgetMs": 14.1
+        }
       }
     },
     "clouds/skSiroccoAnvil": {
@@ -7924,6 +9589,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.7
+        },
+        "webgpu": {
+          "budgetMs": 12.45
+        }
       }
     },
     "clouds/skSiroccoArch": {
@@ -7964,6 +9638,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.8
+        },
+        "webgpu": {
+          "budgetMs": 4.8
+        }
       }
     },
     "clouds/skSiroccoBreakers": {
@@ -8004,6 +9687,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.8
+        },
+        "webgpu": {
+          "budgetMs": 10.5
+        }
       }
     },
     "clouds/skSiroccoCaldera": {
@@ -8044,6 +9736,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 15.15
+        },
+        "webgpu": {
+          "budgetMs": 7.2
+        }
       }
     },
     "clouds/skSiroccoCascade": {
@@ -8084,6 +9785,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 7.8
+        },
+        "webgpu": {
+          "budgetMs": 12.9
+        }
       }
     },
     "clouds/skSiroccoCurtain": {
@@ -8124,6 +9834,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 8.4
+        },
+        "webgpu": {
+          "budgetMs": 5.1
+        }
       }
     },
     "clouds/skSiroccoEye": {
@@ -8164,6 +9883,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12
+        },
+        "webgpu": {
+          "budgetMs": 11.1
+        }
       }
     },
     "clouds/skSiroccoFleece": {
@@ -8204,6 +9932,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.2
+        },
+        "webgpu": {
+          "budgetMs": 13.65
+        }
       }
     },
     "clouds/skSiroccoFlock": {
@@ -8244,6 +9981,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 12.45
+        },
+        "webgpu": {
+          "budgetMs": 12.3
+        }
       }
     },
     "clouds/skSiroccoFront": {
@@ -8284,6 +10030,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6.6
+        },
+        "webgpu": {
+          "budgetMs": 10.8
+        }
       }
     },
     "clouds/skSiroccoLenticular": {
@@ -8324,6 +10079,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.85
+        },
+        "webgpu": {
+          "budgetMs": 12.15
+        }
       }
     },
     "clouds/skSiroccoSpires": {
@@ -8364,6 +10128,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 5.7
+        }
       }
     },
     "clouds/skSiroccoStrands": {
@@ -8404,6 +10177,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.2
+        },
+        "webgpu": {
+          "budgetMs": 12.6
+        }
       }
     },
     "clouds/skSiroccoThermals": {
@@ -8444,6 +10226,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.65
+        },
+        "webgpu": {
+          "budgetMs": 13.8
+        }
       }
     },
     "clouds/stormAnvil": {
@@ -8484,6 +10275,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 4.8
+        }
       }
     },
     "filter/adjust": {

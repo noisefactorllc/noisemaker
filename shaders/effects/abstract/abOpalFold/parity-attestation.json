@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "abstract/abOpalFold",
+  "sourceHash": "9e8657397c86e28241cee7681dfaf767b036f521dba4f0d0ddfc03838861db8a",
+  "caseHash": "187c5174f1ad32d70a359de7d82f6f456d51020c30268eab8ddc7e48e7269b65",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2543
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2543
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "81b46b0396764f758b4f104de62b8205c5bc9c0ebbb5a72e2e381511c879f22d",
+    "differences": [
+      {
+        "x": 42,
+        "y": 29,
+        "channel": 0,
+        "webgl2": 164,
+        "webgpu": 163,
+        "difference": 1
+      }
+    ]
+  }
+}

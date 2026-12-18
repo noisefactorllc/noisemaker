@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "abstract/abAfterglowCaress",
+  "sourceHash": "75900505afa74d10ebdc08d5a52c399114ff81fa4f68792c2e27fac29bc5d87a",
+  "caseHash": "0f305504e76b634939f996bafd1f0882de2cfad6fac1b22a6a09937ad661a94e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3274
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3274
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "cd32e788c8ecc42ecb1d2583fade0666e4828dad22131c7e6d5550fd0aef19d6",
+    "differences": [
+      {
+        "x": 14,
+        "y": 34,
+        "channel": 0,
+        "webgl2": 157,
+        "webgpu": 158,
+        "difference": 1
+      }
+    ]
+  }
+}
