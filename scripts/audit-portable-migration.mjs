@@ -63,6 +63,7 @@ export const MAIN_REF = 'origin/main'
 export const LINE_REF = 'origin/2.x'
 
 const CHANGES = ['added', 'removed', 'changed']
+const EFFECT_ID_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
 
 function git(repo, args, env = process.env) {
     return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env })
@@ -873,6 +874,9 @@ export const ENTRY_SOURCES = Object.freeze(['runtime'])
  * empty directory: git for Windows cannot read the null device as one.
  */
 export function isolatedGitEnv(home) {
+    if (typeof home !== 'string' || !home.trim() || home.includes('\0')) {
+        throw new TypeError('isolatedGitEnv requires a non-empty directory path without NUL bytes')
+    }
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
     const global = path.join(home, 'gitconfig')
     if (fs.readdirSync(home).length > 0) throw new Error(`isolatedGitEnv needs an empty directory, and ${home} is not empty`)
@@ -1010,6 +1014,9 @@ export async function recordEffects(repo, { ids, commit, reason }) {
  * `shaders[program].glsl` and `.wgsl`. Other files are not shaders.
  */
 export function readPackageDir(dir) {
+    if (typeof dir !== 'string' || !dir.trim() || dir.includes('\0')) {
+        throw new TypeError('readPackageDir requires a non-empty directory path without NUL bytes')
+    }
     const definition = readJson(path.join(dir, 'definition.json'))
     if (definition.shaders) return definition
     const shaders = {}
@@ -1201,6 +1208,12 @@ async function runRealm({ coreUrl, options, packages }) {
 
 /** An effect's pin baseline: `pins/<namespace>/<name>.pin.json`. */
 export function pinPath(repo, id) {
+    if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
+        throw new TypeError('pinPath requires a non-empty repository path without NUL bytes')
+    }
+    if (typeof id !== 'string' || !EFFECT_ID_RE.test(id)) {
+        throw new Error(`Invalid effect ID: ${id}`)
+    }
     return path.join(repo, PINS_RELATIVE, `${id}.pin.json`)
 }
 
@@ -1313,6 +1326,9 @@ export async function runsTarget(repo, id, dsl) {
  * It returns the variants, or the problem that keeps one from being built.
  */
 export function caseVariants(id, renderCase) {
+    if (!renderCase || typeof renderCase !== 'object' || Array.isArray(renderCase)) {
+        throw new TypeError('caseVariants requires a plain renderCase object')
+    }
     if (renderCase.withoutTarget === undefined) return { problem: 'it declares no withoutTarget (its program without the target, or null)' }
     const variants = {}
     if (renderCase.withoutTarget !== null) {
@@ -1565,6 +1581,12 @@ export const PROVIDER_PINS_RELATIVE = 'shaders/tests/fixtures/portable/provider-
  * @returns {string}
  */
 export function providerPinPath(repo, id) {
+    if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
+        throw new TypeError('providerPinPath requires a non-empty repository path without NUL bytes')
+    }
+    if (typeof id !== 'string' || !EFFECT_ID_RE.test(id)) {
+        throw new Error(`Invalid effect ID: ${id}`)
+    }
     const dedicated = path.join(repo, PROVIDER_PINS_RELATIVE, `${id}.pin.json`)
     return fs.existsSync(dedicated) ? dedicated : pinPath(repo, id)
 }
@@ -1642,6 +1664,20 @@ export const PERF_POLICY = Object.freeze({ warmupFrames: 10, measuredFrames: 30,
 
 /** A case's budget from its recorded round medians, by the frozen policy. */
 export function perfBudget(roundMediansMs, policy = PERF_POLICY) {
+    if (!Array.isArray(roundMediansMs)) {
+        throw new TypeError('perfBudget requires an array of round medians')
+    }
+    if (roundMediansMs.length === 0) {
+        throw new RangeError('perfBudget requires a non-empty array of round medians')
+    }
+    for (const ms of roundMediansMs) {
+        if (typeof ms !== 'number') {
+            throw new TypeError('perfBudget round medians must be finite non-negative numbers')
+        }
+        if (!Number.isFinite(ms) || ms < 0) {
+            throw new RangeError('perfBudget round medians must be finite non-negative numbers')
+        }
+    }
     const worst = Math.max(...roundMediansMs)
     return Math.round(Math.max(policy.budgetFloorMs, worst * policy.budgetFactor) * 100) / 100
 }
@@ -1840,22 +1876,37 @@ export function parseArgs(argv = process.argv.slice(2)) {
         return { help: true }
     }
     const args = { mode: null, effects: [], commit: null, reason: null, reference: null, versions: [], replace: false, consumers: false, pins: false, perf: false, replaceBudgets: false, effectsGiven: false, providers: false }
+    const seenBooleanFlags = new Set()
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         if (arg === '--record' || arg === '--check' || arg === '--realms') {
+            if (seenBooleanFlags.has(arg)) throw new Error(`Duplicate flag ${arg}`)
+            seenBooleanFlags.add(arg)
             if (args.mode && args.mode !== arg.slice(2)) throw new Error('Give one of --record, --check and --realms')
             args.mode = arg.slice(2)
         } else if (arg === '--pins') {
+            if (seenBooleanFlags.has(arg)) throw new Error(`Duplicate flag ${arg}`)
+            seenBooleanFlags.add(arg)
             args.pins = true
         } else if (arg === '--providers') {
+            if (seenBooleanFlags.has(arg)) throw new Error(`Duplicate flag ${arg}`)
+            seenBooleanFlags.add(arg)
             args.providers = true
         } else if (arg === '--perf') {
+            if (seenBooleanFlags.has(arg)) throw new Error(`Duplicate flag ${arg}`)
+            seenBooleanFlags.add(arg)
             args.perf = true
         } else if (arg === '--replace-budgets') {
+            if (seenBooleanFlags.has(arg)) throw new Error(`Duplicate flag ${arg}`)
+            seenBooleanFlags.add(arg)
             args.replaceBudgets = true
         } else if (arg === '--replace-baseline') {
+            if (seenBooleanFlags.has(arg)) throw new Error(`Duplicate flag ${arg}`)
+            seenBooleanFlags.add(arg)
             args.replace = true
         } else if (arg === '--consumers') {
+            if (seenBooleanFlags.has(arg)) throw new Error(`Duplicate flag ${arg}`)
+            seenBooleanFlags.add(arg)
             args.consumers = true
         } else if (arg === '--versions') {
             const next = argv[i + 1]
