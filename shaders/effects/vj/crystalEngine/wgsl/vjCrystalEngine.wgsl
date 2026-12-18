@@ -94,7 +94,10 @@ fn field(point: vec3f, t: f32) -> vec2f {
     let shaftRadius: f32 = length(q.yz);
     q = vec3f(q.x, rot(q.yz, t + 0.44 * sin(3.0 * q.x - 2.0 * t)));
     var v: vec2f = fold(q.yz);
-    var lift: f32 = 0.56 + 0.17 * bass + 0.19 * cos(q.x * 4.0 - 3.0 * t);
+    // Accumulate the bass offset first. Reassociation can change which
+    // surface sample is nearest along a grazing ray.
+    let bassLift = fma(0.17, bass, 0.56);
+    let lift = fma(0.19, cos(q.x * 4.0 - 3.0 * t), bassLift);
     var beam: f32 = box(v - vec2f(lift, 0.0), vec2f(0.11, 0.135));
     var d: f32 = max(max(beam, abs(q.x) - 1.09), 0.049 - abs(cell(q.x * 2.0)) * 0.5) - 0.032;
     d = min(d * 0.58, max(shaftRadius - 0.157, abs(q.x) - 1.16));
