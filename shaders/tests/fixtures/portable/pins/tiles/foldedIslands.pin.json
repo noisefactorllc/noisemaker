@@ -45,7 +45,7 @@
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "674106a4faf4344823ba57c5c9d928234810cd61709881386f14bc117a7f447b"
+        "sha256": "7271c2756dc335c8636c2e7df8f2cb6fab9f4ed829fa2bab587d194144eee520"
       },
       "webgpu": {
         "surface": "global_o0_write",
