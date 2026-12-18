@@ -25,6 +25,9 @@ export const normal = (...args) => rngNormal(...args)
 export const randomNormal = (mean = 0, stddev = 1) => rngNormal(undefined, mean, stddev)
 
 export function withTensorData(tensor, fn) {
+  if (typeof fn !== 'function') {
+    throw new TypeError('withTensorData requires a callback function')
+  }
   const handle = (t) => {
     const res = t && typeof t.read === 'function' ? t.read() : t
     if (res && typeof res.then === 'function') {
@@ -40,8 +43,11 @@ export function withTensorData(tensor, fn) {
 }
 
 export function withTensorDatas(tensors, fn) {
+  if (typeof fn !== 'function') {
+    throw new TypeError('withTensorDatas requires a callback function')
+  }
   if (!Array.isArray(tensors)) {
-    return typeof fn === 'function' ? fn() : undefined
+    return fn()
   }
   const reads = tensors.map((t) => {
     if (t && typeof t.then === 'function') {
@@ -93,8 +99,26 @@ export function shuffle(arr) {
 
 // --------------------- Shape helpers ---------------------
 export function shapeFromParams(width, height, colorSpace = 'rgb', withAlpha = false) {
+  if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+    throw new RangeError(`shapeFromParams requires positive integer dimensions, got ${width}x${height}`)
+  }
   const channels = colorSpace === 'grayscale' ? 1 : 3
   return [height, width, withAlpha ? channels + 1 : channels]
+}
+
+function validateTensor3dShape(tensor, fnName, { requirePositive = false, maxChannels = Infinity } = {}) {
+  if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape) || tensor.shape.length < 3) {
+    throw new TypeError(`${fnName} requires a Tensor with a valid [height, width, channels] shape`)
+  }
+  const [h, w, c] = tensor.shape
+  const minDim = requirePositive ? 1 : 0
+  if (!Number.isSafeInteger(h) || h < minDim || !Number.isSafeInteger(w) || w < minDim) {
+    throw new RangeError(`${fnName} requires valid integer height and width, got [${h}, ${w}, ${c}]`)
+  }
+  if (!Number.isSafeInteger(c) || c < 1 || c > maxChannels) {
+    throw new RangeError(`${fnName} requires valid channel count, got ${c}`)
+  }
+  return [h, w, c]
 }
 
 // --------------------- Canvas/Tensor helpers ---------------------
@@ -102,10 +126,21 @@ export function tensorFromImage(image) {
   if (typeof document === 'undefined') {
     throw new Error('tensorFromImage requires a browser environment')
   }
+  if (!image || typeof image !== 'object') {
+    throw new TypeError('tensorFromImage requires an image object')
+  }
+  const width = image.width
+  const height = image.height
+  if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+    throw new RangeError(`tensorFromImage requires positive integer image dimensions, got ${width}x${height}`)
+  }
   const canvas = document.createElement('canvas')
-  canvas.width = image.width
-  canvas.height = image.height
+  canvas.width = width
+  canvas.height = height
   const ctx2d = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx2d) {
+    throw new Error('tensorFromImage failed to acquire a 2D canvas context')
+  }
   ctx2d.drawImage(image, 0, 0)
   const imgData = ctx2d.getImageData(0, 0, canvas.width, canvas.height).data
   const arr = new Float32Array(canvas.width * canvas.height * 4)
@@ -116,15 +151,25 @@ export function tensorFromImage(image) {
 }
 
 export function savePNG(tensor, filename = 'image.png') {
+  if (tensor && typeof tensor.then === 'function') {
+    return tensor.then((resolved) => savePNG(resolved, filename))
+  }
   if (typeof document === 'undefined') {
     throw new Error('savePNG requires a browser environment')
   }
-  const [h, w, c] = tensor.shape
+  const [h, w, c] = validateTensor3dShape(tensor, 'savePNG', { requirePositive: true, maxChannels: 4 })
+  const expectedLength = h * w * c
   const draw = (data) => {
+    if (!data || typeof data.length !== 'number' || data.length < expectedLength) {
+      throw new RangeError(`savePNG tensor data length ${data?.length} is smaller than required ${expectedLength}`)
+    }
     const canvas = document.createElement('canvas')
     canvas.width = w
     canvas.height = h
     const ctx2d = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx2d) {
+      throw new Error('savePNG failed to acquire a 2D canvas context')
+    }
     const imgData = ctx2d.createImageData(w, h)
     const grayscale = c === 1 || c === 2
     let useAlpha = false
@@ -180,8 +225,15 @@ export function linToSRGB(v) {
 }
 
 export function fromSRGB(tensor) {
-  const [h, w, c] = tensor.shape
+  if (tensor && typeof tensor.then === 'function') {
+    return tensor.then(fromSRGB)
+  }
+  const [h, w, c] = validateTensor3dShape(tensor, 'fromSRGB')
+  const expectedLength = h * w * c
   return withTensorData(tensor, (data) => {
+    if (!data || typeof data.length !== 'number' || data.length < expectedLength) {
+      throw new RangeError(`fromSRGB tensor data length ${data?.length} is smaller than required ${expectedLength}`)
+    }
     const out = new Float32Array(data.length)
     const channels = Math.min(c, 3)
     for (let i = 0; i < h * w; i++) {
@@ -198,8 +250,15 @@ export function fromSRGB(tensor) {
 }
 
 export function toSRGB(tensor) {
-  const [h, w, c] = tensor.shape
+  if (tensor && typeof tensor.then === 'function') {
+    return tensor.then(toSRGB)
+  }
+  const [h, w, c] = validateTensor3dShape(tensor, 'toSRGB')
+  const expectedLength = h * w * c
   return withTensorData(tensor, (data) => {
+    if (!data || typeof data.length !== 'number' || data.length < expectedLength) {
+      throw new RangeError(`toSRGB tensor data length ${data?.length} is smaller than required ${expectedLength}`)
+    }
     const out = new Float32Array(data.length)
     const channels = Math.min(c, 3)
     for (let i = 0; i < h * w; i++) {

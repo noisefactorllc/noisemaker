@@ -11,8 +11,15 @@ export function rgbToOklab(tensor) {
   }
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('rgbToOklab expects 3-channel tensor')
+  if (!Number.isSafeInteger(h) || h < 0 || !Number.isSafeInteger(w) || w < 0) {
+    throw new RangeError(`rgbToOklab requires non-negative integer dimensions, got [${h}, ${w}, ${c}]`)
+  }
+  const expectedLength = h * w * 3
   return withTensorData(tensor, (src) => {
-    const out = new Float32Array(h * w * 3)
+    if (!src || typeof src.length !== 'number' || src.length < expectedLength) {
+      throw new RangeError(`rgbToOklab tensor data length ${src?.length} is smaller than required ${expectedLength}`)
+    }
+    const out = new Float32Array(expectedLength)
     // Float32 operations in the reference's order.
     const f32 = Math.fround
     const dot = (c0, x0, c1, x1, c2, x2) =>
@@ -45,8 +52,15 @@ export function oklabToRgb(tensor) {
   }
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('oklabToRgb expects 3-channel tensor')
+  if (!Number.isSafeInteger(h) || h < 0 || !Number.isSafeInteger(w) || w < 0) {
+    throw new RangeError(`oklabToRgb requires non-negative integer dimensions, got [${h}, ${w}, ${c}]`)
+  }
+  const expectedLength = h * w * 3
   return withTensorData(tensor, (src) => {
-    const out = new Float32Array(h * w * 3)
+    if (!src || typeof src.length !== 'number' || src.length < expectedLength) {
+      throw new RangeError(`oklabToRgb tensor data length ${src?.length} is smaller than required ${expectedLength}`)
+    }
+    const out = new Float32Array(expectedLength)
     const f32 = Math.fround
     const c1 = f32(0.3963377774)
     const c2 = f32(0.2158037573)

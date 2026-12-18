@@ -13,8 +13,12 @@ export function loadFonts() {
 
   loadedFonts = []
 
-  if (typeof document !== 'undefined' && document.fonts) {
-    document.fonts.forEach((f) => loadedFonts.push(f.family))
+  if (typeof document !== 'undefined' && document.fonts && typeof document.fonts.forEach === 'function') {
+    document.fonts.forEach((f) => {
+      if (f && typeof f.family === 'string' && f.family.trim().length > 0) {
+        loadedFonts.push(f.family)
+      }
+    })
   }
 
   if (!loadedFonts.length) {
@@ -39,8 +43,8 @@ export function loadGlyphs(shape) {
   }
   for (let index = 0; index < shape.length; index++) {
     const dimension = shape[index]
-    if (!Number.isFinite(dimension) || dimension <= 0) {
-      throw new RangeError('Glyph shape dimensions must be positive finite numbers')
+    if (!Number.isSafeInteger(dimension) || dimension <= 0) {
+      throw new RangeError('Glyph shape dimensions must be positive integers')
     }
   }
   const key = shape.join('x')
@@ -68,6 +72,9 @@ export function loadGlyphs(shape) {
   canvas.height = h
   // willReadFrequently improves performance when repeatedly calling getImageData
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) {
+    throw new Error('loadGlyphs failed to acquire a 2D canvas context')
+  }
 
   for (let i = 32; i < 127; i++) {
     ctx.clearRect(0, 0, w, h)
