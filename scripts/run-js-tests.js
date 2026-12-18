@@ -22,6 +22,7 @@ const testEntries = [
   { file: 'shaders/tests/test_w25_noise_range_guards.mjs', parity: false },
   { file: 'shaders/tests/test_loop_seam_guards.mjs', parity: false },
   { file: 'shaders/tests/test_site_serve_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_migrate_portable_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

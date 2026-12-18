@@ -44,8 +44,26 @@ function jsonEffects(effectsRoot) {
     return found.sort((a, b) => (a.effectId < b.effectId ? -1 : a.effectId > b.effectId ? 1 : 0))
 }
 
+const EFFECT_ID_PATTERN = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
+
+function resolveEffectDirectory(effectsRoot, effectId) {
+    if (typeof effectId !== 'string' || !EFFECT_ID_PATTERN.test(effectId)) {
+        throw new Error(`${String(effectId)}: invalid effect ID (expected <namespace>/<effect>)`)
+    }
+    const root = path.resolve(effectsRoot)
+    const directory = path.resolve(root, ...effectId.split('/'))
+    const relative = path.relative(root, directory)
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new Error(`${effectId}: effect path escapes effects root`)
+    }
+    return directory
+}
+
 /** The generated module of the effect at `directory`. */
 export function wrapperFor(effectId, directory, shapes) {
+    if (!shapes || typeof shapes.get !== 'function') {
+        throw new Error(`${effectId}: shapes map is required`)
+    }
     const shape = shapes.get(effectId)
     if (!shape) throw new Error(`${effectId}: no export kind is recorded for it`)
     const read = readDefinitionJson(directory, { catalog: true })
@@ -57,7 +75,8 @@ export function wrapperFor(effectId, directory, shapes) {
  * The effects whose definition.js differs from the module generated from
  * their definition.json, as { effectId, file, expected }.
  */
-export function wrapperDrift({ effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = {}) {
+export function wrapperDrift(options = {}) {
+    const { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = options ?? {}
     const drift = []
     for (const { effectId, directory } of jsonEffects(effectsRoot)) {
         const expected = wrapperFor(effectId, directory, shapes)
@@ -70,7 +89,7 @@ export function wrapperDrift({ effectsRoot = EFFECTS_ROOT, shapes = baselineExpo
 
 /** Write the generated definition.js of every effect that has a definition.json. */
 export function writeWrappers(options = {}) {
-    const drift = wrapperDrift(options)
+    const drift = wrapperDrift(options ?? {})
     for (const { file, expected } of drift) fs.writeFileSync(file, expected)
     return drift.map(entry => entry.effectId)
 }
@@ -120,22 +139,27 @@ async function effectConfigKeys(effectsRoot, ids) {
  */
 export function unheldMembers(module, exported, instance) {
     const held = []
-    held.push(...Object.keys(module).filter(name => name !== 'default').map(name => `the named export ${name}`))
+    if (module && (typeof module === 'object' || typeof module === 'function')) {
+        held.push(...Object.keys(module).filter(name => name !== 'default').map(name => `the named export ${name}`))
+    }
     if (typeof exported === 'function') {
         held.push(...Reflect.ownKeys(exported).filter(name => !['length', 'name', 'prototype'].includes(name)).map(name => `the static member ${String(name)}`))
+    }
+    if (!instance || (typeof instance !== 'object' && typeof instance !== 'function')) {
+        return held
     }
     const chain = []
     for (let proto = Object.getPrototypeOf(instance); proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) chain.push(proto)
     for (const proto of chain.slice(0, -1)) {
         for (const name of Reflect.ownKeys(proto)) {
             const descriptor = Object.getOwnPropertyDescriptor(proto, name)
-            if (descriptor.get || descriptor.set) held.push(`the accessor ${String(name)}`)
+            if (descriptor?.get || descriptor?.set) held.push(`the accessor ${String(name)}`)
         }
     }
     const enumerable = new Set(Object.keys(instance))
     for (const name of Reflect.ownKeys(instance)) {
         const descriptor = Object.getOwnPropertyDescriptor(instance, name)
-        if (descriptor.get || descriptor.set) held.push(`the accessor ${String(name)}`)
+        if (descriptor?.get || descriptor?.set) held.push(`the accessor ${String(name)}`)
         else if (!enumerable.has(name) && name !== 'starter') held.push(`the hidden property ${String(name)}`)
     }
     return held
@@ -166,11 +190,21 @@ function stripInertDimKeys(declaration) {
     return copy
 }
 
-export async function convertEffects(ids, { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = {}) {
-    const converted = []
-    const unkept = await effectConfigKeys(effectsRoot, ids.filter(effectId => !fs.existsSync(path.join(effectsRoot, ...effectId.split('/'), 'definition.json'))))
+export async function convertEffects(ids, options = {}) {
+    if (!Array.isArray(ids)) throw new Error('ids must be an array of <namespace>/<effect> strings')
+    const { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = options ?? {}
+    if (!shapes || typeof shapes.get !== 'function') throw new Error('shapes map is required')
+    const resolvedDirs = new Map()
     for (const effectId of ids) {
-        const directory = path.join(effectsRoot, ...effectId.split('/'))
+        resolvedDirs.set(effectId, resolveEffectDirectory(effectsRoot, effectId))
+    }
+    const converted = []
+    const unkept = await effectConfigKeys(
+        effectsRoot,
+        ids.filter(effectId => !fs.existsSync(path.join(resolvedDirs.get(effectId), 'definition.json')))
+    )
+    for (const effectId of ids) {
+        const directory = resolvedDirs.get(effectId)
         const jsonFile = path.join(directory, 'definition.json')
         if (fs.existsSync(jsonFile)) throw new Error(`${effectId}: already has a definition.json`)
         const shape = shapes.get(effectId)
