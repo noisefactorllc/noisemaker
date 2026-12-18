@@ -153,6 +153,9 @@ export function parseSurfaceCheckArgs(argv = []) {
         if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
             throw new Error(`Unknown or incomplete argument: ${flag}`)
         }
+        if (value.includes('\0')) {
+            throw new Error(`${flag} value must be without NUL bytes`)
+        }
         return value
     }
     for (let i = 0; i < argv.length; i++) {
@@ -172,14 +175,14 @@ export function parseSurfaceCheckArgs(argv = []) {
 }
 
 export function runSceneCompositionSurfaceCheck(args) {
-    if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.feature !== 'string' || !args.feature.trim()) {
-        throw new TypeError('runSceneCompositionSurfaceCheck requires an options object with a non-empty string feature')
+    if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.feature !== 'string' || !args.feature.trim() || args.feature.includes('\0')) {
+        throw new TypeError('runSceneCompositionSurfaceCheck requires an options object with a non-empty string feature without NUL bytes')
     }
-    if (args.ports !== undefined && (typeof args.ports !== 'string' || !args.ports.trim())) {
-        throw new TypeError('runSceneCompositionSurfaceCheck ports must be a non-empty string')
+    if (args.ports !== undefined && (typeof args.ports !== 'string' || !args.ports.trim() || args.ports.includes('\0'))) {
+        throw new TypeError('runSceneCompositionSurfaceCheck ports must be a non-empty string without NUL bytes')
     }
-    if (args.kits !== undefined && (typeof args.kits !== 'string' || !args.kits.trim())) {
-        throw new TypeError('runSceneCompositionSurfaceCheck kits must be a non-empty string')
+    if (args.kits !== undefined && (typeof args.kits !== 'string' || !args.kits.trim() || args.kits.includes('\0'))) {
+        throw new TypeError('runSceneCompositionSurfaceCheck kits must be a non-empty string without NUL bytes')
     }
     const selected = args.feature === 'all' ? Object.keys(FEATURE_SPECS) : [args.feature]
 

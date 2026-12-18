@@ -43,9 +43,15 @@ export function parseVerifierArgs(argv = process.argv.slice(2)) {
             if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
                 throw new Error('--files requires a comma-separated list of file paths')
             }
+            if (raw.includes('\0')) {
+                throw new Error('--files paths must be without NUL bytes')
+            }
             const parts = raw.split(',').map((file) => file.trim())
             if (parts.length === 0 || parts.some((file) => file.length === 0)) {
                 throw new Error('--files must be a non-empty comma-separated list without empty entries')
+            }
+            if (parts.some((file) => file.startsWith('-'))) {
+                throw new Error('--files entries must not start with a flag prefix')
             }
             files = parts
         } else {

@@ -169,10 +169,20 @@ export function applyLegacy1xReferenceStateSize(dsl, options = {}) {
     if (emitterLines !== null && emitterLines !== undefined && (typeof emitterLines === 'string' || typeof emitterLines[Symbol.iterator] !== 'function')) {
         throw new TypeError('applyLegacy1xReferenceStateSize emitterLines must be an iterable')
     }
+    const allowedLines = emitterLines ? new Set(emitterLines) : null
+    if (allowedLines) {
+        for (const line of allowedLines) {
+            if (typeof line !== 'number') {
+                throw new TypeError('applyLegacy1xReferenceStateSize emitterLines entries must be positive safe integers')
+            }
+            if (!Number.isSafeInteger(line) || line < 1) {
+                throw new RangeError('applyLegacy1xReferenceStateSize emitterLines entries must be positive safe integers')
+            }
+        }
+    }
     const tokens = lex(dsl)
     const ast = parse(tokens)
     const segments = findParticleEmitterSegments(ast)
-    const allowedLines = emitterLines ? new Set(emitterLines) : null
     if (allowedLines) {
         const present = new Set(segments.map((s) => s.emitterLine))
         for (const line of allowedLines) {
@@ -481,7 +491,7 @@ function resolveGpuTexture(texId, backendTextures, surfaces, frameReadTextures) 
  *     exact scoped param binding and actual GPU dimensions `expectedSize x expectedSize`.
  */
 export function auditInheritedParticleStateSize(options = {}) {
-    if (Array.isArray(options)) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
         return { ok: false, problems: ['options must be a plain object'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
     }
     const {
