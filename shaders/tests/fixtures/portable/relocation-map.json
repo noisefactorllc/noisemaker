@@ -478,6 +478,9 @@
         "shaders/tests/test_point_attribute_layout_render.mjs": {
             "role": "portable-package"
         },
+        "shaders/tests/test_point_resource.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_pond_ripples_plastic_wrap_invariants.mjs": {
             "role": "generated-module"
         },

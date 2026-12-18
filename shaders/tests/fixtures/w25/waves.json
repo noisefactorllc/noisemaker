@@ -4509,6 +4509,9 @@
   },
   "awaiting": [
     "render/render3d",
+    "render/renderCubemap3d",
+    "render/renderCubemapSurface",
+    "render/renderLit3d",
     "synth3d/cell3d",
     "synth3d/cellularAutomata3d",
     "synth3d/flythrough3d",
