@@ -341,7 +341,8 @@ test('migrateInputTextures respects search-order shadowing for user effects', ()
 test('live catalog input-texture check passes against waves.json expectedFailures.inputTextures', async () => {
     const report = await checkCatalogInputTextures(REPO_ROOT)
     assert.deepEqual(report.globalProblems, [])
-    assert.equal(report.checkedParams, 70)
+    assert.equal(report.checkedParams, 186)
+    assert.equal(report.checkedEffects.filter(id => id.startsWith('flows/')).length, 100)
     assert.deepEqual(report.failingEffects, [
         'classicNoisedeck/shapeMixer',
         'classicNoisedeck/shapes3d',

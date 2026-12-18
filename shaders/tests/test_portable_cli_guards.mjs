@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { fileMapFromZip, loadPortablePackage } from '../src/portable/package.js'
 import {
     collectionPackage,
     packageEntries,
@@ -17,6 +18,38 @@ import {
 } from '../../scripts/validate-portable.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+test('artwork exports retain the Portable identity, passes and complete example program', async () => {
+    const effects = path.join(REPO_ROOT, 'shaders', 'effects')
+    const manifest = JSON.parse(fs.readFileSync(path.join(effects, 'manifest.json'), 'utf8'))
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'artwork-export-'))
+    try {
+        for (const id of [
+            'abstract/abAfterglowCaress', 'clouds/highCirrus', 'fractals/dolmenReach',
+            'materials/hammeredCopper', 'retro/phaseGarden',
+            'flows/flFilamentBreaker', 'flows/fluidSimApertureInk',
+        ]) {
+            const dir = path.join(effects, id)
+            const source = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
+            assert.equal(manifest[id].name, source.name)
+            assert.equal(manifest[id].starter, source.namespace !== 'flows')
+            const file = path.join(tmp, source.func + '.zip')
+            packagePortable(dir, file)
+            const { files, diagnostics } = await fileMapFromZip(fs.readFileSync(file))
+            assert.deepEqual(diagnostics, [], id)
+            for (const backend of ['webgl2', 'webgpu']) {
+                const loaded = loadPortablePackage(files, { backend })
+                assert.deepEqual(loaded.diagnostics, [], id)
+                assert.equal(loaded.definition.namespace, 'user')
+                assert.equal(loaded.definition.func, source.func)
+                assert.deepEqual(Object.keys(loaded.definition.passes), Object.keys(source.passes))
+                assert.equal(loaded.definition.defaultProgram, source.defaultProgram.replace(source.namespace, 'user'))
+            }
+        }
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
 
 test('collectionPackage rejects null definition and missing func, passes, or defaultProgram', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-col-guards-'))
