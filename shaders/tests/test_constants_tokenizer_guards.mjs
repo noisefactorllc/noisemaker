@@ -18,6 +18,7 @@ import {
   isValueMaskProcedural,
   isValueMaskRgb,
 } from '../../js/noisemaker/constants.js'
+import { tokenize } from '../../js/noisemaker/dsl/tokenizer.js'
 
 test('constants predicates reject null, undefined, NaN, non-numbers, and out-of-range values and return strict booleans', () => {
   const predicates = [
@@ -53,4 +54,20 @@ test('constants predicates reject null, undefined, NaN, non-numbers, and out-of-
   assert.strictEqual(isValueMaskRgb(ValueMask.rgb), true)
   assert.strictEqual(isColor(ColorSpace.rgb), true)
   assert.strictEqual(isColor(ColorSpace.grayscale), false)
+})
+
+test('preset DSL tokenizer rejects hex colors followed by identifier characters and bare CR in strings', () => {
+  assert.throws(() => tokenize('#123g'), /Invalid color/)
+  assert.throws(() => tokenize('#ffffffzz'), /Invalid color/)
+  assert.throws(() => tokenize('#abc_'), /Invalid color/)
+  assert.throws(() => tokenize('"line1\rline2"'), /Unterminated string literal/)
+  assert.throws(() => tokenize("'line1\rline2'"), /Unterminated string literal/)
+
+  const valid = tokenize('#abc #123456 "a\\nb\\tc"')
+  assert.equal(valid[0].type, 'color')
+  assert.equal(valid[0].value, '#abc')
+  assert.equal(valid[1].type, 'color')
+  assert.equal(valid[1].value, '#123456')
+  assert.equal(valid[2].type, 'string')
+  assert.equal(valid[2].value, 'a\nb\tc')
 })

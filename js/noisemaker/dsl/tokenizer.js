@@ -146,8 +146,8 @@ export function tokenize(source) {
           }
           const esc = advance()
           const map = { n: '\n', r: '\r', t: '\t', '\\': '\\', '"': '"', '\'': '\'' }
-          str += map[esc] !== undefined ? map[esc] : esc
-        } else if (c === '\n') {
+          str += Object.hasOwn(map, esc) ? map[esc] : esc
+        } else if (c === '\n' || c === '\r') {
           throw makeError('Unterminated string literal', tokenLine, tokenColumn)
         } else {
           str += c
@@ -173,7 +173,7 @@ export function tokenize(source) {
       while (i < length && isHex(peek())) {
         hex += advance()
       }
-      if (hex.length !== 3 && hex.length !== 6) {
+      if ((hex.length !== 3 && hex.length !== 6) || (i < length && isIdent(peek()))) {
         throw makeError('Invalid color', tokenLine, tokenColumn)
       }
       tokens.push({
