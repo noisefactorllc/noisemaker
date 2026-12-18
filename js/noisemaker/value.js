@@ -46,13 +46,37 @@ function assertTensorDataLength(data, shape, fnName) {
   }
 }
 
+function assertPositiveIntShape(shape, fnName, { requireChannels = true } = {}) {
+  const [h, w, c] = shape
+  if (!Number.isSafeInteger(h) || h <= 0 || !Number.isSafeInteger(w) || w <= 0) {
+    throw new RangeError(
+      `${fnName} shape dimensions must be positive safe integers, got [${formatValueArg(h)}, ${formatValueArg(w)}${requireChannels || c !== undefined ? `, ${formatValueArg(c)}` : ''}]`,
+    )
+  }
+  if (requireChannels || c !== undefined) {
+    if (!Number.isSafeInteger(c) || c <= 0) {
+      throw new RangeError(
+        `${fnName} shape channel count must be a positive safe integer, got ${formatValueArg(c)}`,
+      )
+    }
+    if (!Number.isSafeInteger(h * w * c)) {
+      throw new RangeError(
+        `${fnName} shape [${h}, ${w}, ${c}] exceeds safe integer element count`,
+      )
+    }
+  }
+}
+
 export function setSeed(s) {
   if (s !== undefined && s !== null && typeof s !== 'number') {
     throw new TypeError('value seed must be a number')
   }
-  _seed = (s === undefined || s === null) ? 0 : (s >>> 0)
+  if (typeof s === 'number' && !Number.isFinite(s)) {
+    throw new RangeError(`value seed must be a finite number, got ${formatValueArg(s)}`)
+  }
   setRNGSeed(s)
   setSimplexSeed(s)
+  _seed = (s === undefined || s === null) ? 0 : (s >>> 0)
 }
 
 export function getSeedValue() {
@@ -87,6 +111,7 @@ export function offsetTensor(tensor, shape, x = 0, y = 0) {
   if (!Array.isArray(shape) || shape.length < 3) {
     throw new TypeError('offsetTensor requires a [height, width, channels] shape array')
   }
+  assertPositiveIntShape(shape, 'offsetTensor')
   if (typeof x !== 'number' || !Number.isFinite(x) || typeof y !== 'number' || !Number.isFinite(y)) {
     throw new RangeError('offsetTensor x and y offsets must be finite numbers')
   }
@@ -624,6 +649,7 @@ export function resample(tensor, shape, splineOrder = InterpolationType.bicubic)
   }
   const [h, w, c] = tensor.shape
   const [nh, nw, nc = c] = shape
+  assertPositiveIntShape([nh, nw, nc], 'resample')
 
   const cpuResample = (src) => {
     assertTensorDataLength(src, tensor.shape, 'resample')
@@ -748,6 +774,11 @@ export function downsample(tensor, factor) {
   const ctx = tensor.ctx
   const nh = Math.floor(h / factor)
   const nw = Math.floor(w / factor)
+  if (!Number.isSafeInteger(nh) || nh <= 0 || !Number.isSafeInteger(nw) || nw <= 0) {
+    throw new RangeError(
+      `downsample factor ${formatValueArg(factor)} produces non-positive dimensions [${nh}, ${nw}] for shape [${formatValueArg(h)}, ${formatValueArg(w)}]`,
+    )
+  }
   const cpuDownsample = (src) => {
     assertTensorDataLength(src, tensor.shape, 'downsample')
     const out = new Float32Array(nh * nw * c)
@@ -780,6 +811,8 @@ export function proportionalDownsample(tensor, shape, newShape) {
   if (!Array.isArray(newShape) || newShape.length < 2) {
     throw new TypeError('proportionalDownsample requires a [height, width] newShape array')
   }
+  assertPositiveIntShape(shape, 'proportionalDownsample')
+  assertPositiveIntShape(newShape, 'proportionalDownsample newShape', { requireChannels: false })
   const [h, w, c] = shape
   const [nh, nw] = newShape
   const kH = Math.max(1, Math.floor(h / nh))
@@ -1208,6 +1241,9 @@ export function sobel(tensor) {
 export function hsvToRgb(tensor) {
   assertTensorWithShape(tensor, 'hsvToRgb')
   const [h, w, c] = tensor.shape
+  if (!Number.isInteger(c) || c < 3) {
+    throw new RangeError(`hsvToRgb requires at least 3 channels, got ${formatValueArg(c)}`)
+  }
   const ctx = tensor.ctx
   const cpuHsvToRgb = (src) => {
     assertTensorDataLength(src, tensor.shape, 'hsvToRgb')
@@ -1257,6 +1293,9 @@ export function hsvToRgb(tensor) {
 export function rgbToHsv(tensor) {
   assertTensorWithShape(tensor, 'rgbToHsv')
   const [h, w, c] = tensor.shape
+  if (!Number.isInteger(c) || c < 3) {
+    throw new RangeError(`rgbToHsv requires at least 3 channels, got ${formatValueArg(c)}`)
+  }
   const ctx = tensor.ctx
   const cpuRgbToHsv = (src) => {
     assertTensorDataLength(src, tensor.shape, 'rgbToHsv')
@@ -1557,6 +1596,17 @@ export function convolution(tensor, kernel, opts = {}) {
     !kernel.every((row) => Array.isArray(row) && row.length === kernel[0].length)
   ) {
     throw new TypeError('convolution requires a non-empty rectangular 2D kernel')
+  }
+  for (let j = 0; j < kernel.length; j++) {
+    for (let i = 0; i < kernel[j].length; i++) {
+      const entry = kernel[j][i]
+      if (typeof entry !== 'number') {
+        throw new TypeError(`convolution kernel[${j}][${i}] must be a number, got ${formatValueArg(entry)}`)
+      }
+      if (!Number.isFinite(entry)) {
+        throw new RangeError(`convolution kernel[${j}][${i}] must be finite, got ${formatValueArg(entry)}`)
+      }
+    }
   }
   if (typeof alpha !== 'number' || !Number.isFinite(alpha)) {
     throw new RangeError('convolution alpha must be a finite number')

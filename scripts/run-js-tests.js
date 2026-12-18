@@ -257,7 +257,8 @@ const testEntries = [
   { file: 'shaders/tests/test_value_blend_octaves_guards.mjs', parity: false },
   { file: 'shaders/tests/test_rng_simplex_composer_presets_guards.mjs', parity: false },
   { file: 'shaders/tests/test_noisemaker_cli_guards.mjs', parity: false },
-  { file: 'shaders/tests/test_value_truncated_buffer_guards.mjs', parity: false }
+  { file: 'shaders/tests/test_value_truncated_buffer_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_value_seed_channels_kernel_shape_guards.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')
