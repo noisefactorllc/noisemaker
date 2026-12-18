@@ -147,8 +147,8 @@ async function registerCatalogForTilingCheck(repoRoot) {
  * across all catalog effects (pure CPU, no browser).
  */
 export async function checkCatalogTilingDeclarations(repoRoot = REPO_ROOT) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('checkCatalogTilingDeclarations requires a non-empty repoRoot path')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('checkCatalogTilingDeclarations requires a non-empty repoRoot path without NUL bytes')
     }
     const { catalog, byId } = await registerCatalogForTilingCheck(repoRoot)
     const checkedEffects = []
@@ -232,15 +232,22 @@ function comparePixels(a, b) {
  * mutation fixture check.
  */
 export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {}) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('checkCatalogTilingRender requires a non-empty repoRoot path')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('checkCatalogTilingRender requires a non-empty repoRoot path without NUL bytes')
     }
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('checkCatalogTilingRender options must be a plain object')
     }
     const safeOptions = options && typeof options === 'object' ? options : {}
-    if (safeOptions.effects !== undefined && safeOptions.effects !== null && !Array.isArray(safeOptions.effects)) {
-        throw new TypeError('checkCatalogTilingRender options.effects must be an array')
+    if (safeOptions.effects !== undefined && safeOptions.effects !== null) {
+        if (!Array.isArray(safeOptions.effects)) {
+            throw new TypeError('checkCatalogTilingRender options.effects must be an array')
+        }
+        for (const id of safeOptions.effects) {
+            if (typeof id !== 'string' || !id.trim()) {
+                throw new TypeError('checkCatalogTilingRender options.effects entries must be non-empty strings')
+            }
+        }
     }
     const staticReport = await checkCatalogTilingDeclarations(repoRoot)
     if (staticReport.failingDeclarations.length > 0) {
@@ -490,10 +497,19 @@ export function parseTilingArgs(args = []) {
             throw new TypeError('parseTilingArgs requires string arguments')
         }
         if (arg === '--static-only') {
+            if (staticOnly) {
+                throw new Error('Duplicate argument: --static-only')
+            }
             staticOnly = true
         } else if (arg === '--write-expected') {
+            if (writeExpected) {
+                throw new Error('Duplicate argument: --write-expected')
+            }
             writeExpected = true
         } else if (arg === '--skip-git-check') {
+            if (skipGitCheck) {
+                throw new Error('Duplicate argument: --skip-git-check')
+            }
             skipGitCheck = true
         } else if (arg === '--effects' || arg.startsWith('--effects=')) {
             const raw = arg === '--effects' ? args[++i] : arg.slice('--effects='.length)

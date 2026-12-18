@@ -201,8 +201,8 @@ async function registerCatalogEffect(repoRoot, id, starter = false) {
 }
 
 export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('checkCatalogParticles requires a non-empty repoRoot path')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('checkCatalogParticles requires a non-empty repoRoot path without NUL bytes')
     }
     const failingById = new Map()
     const addFailure = (id, reason) => {
@@ -403,6 +403,9 @@ export function parseParticleArgs(args = []) {
             const value = arg === '--fixture' ? args[++i] : arg.slice('--fixture='.length)
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path')
+            }
+            if (value.includes('\0')) {
+                throw new Error('--fixture path must not contain NUL bytes')
             }
             fixture = value
         } else {

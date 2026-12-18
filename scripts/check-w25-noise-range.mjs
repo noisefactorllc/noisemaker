@@ -42,20 +42,32 @@ export function parseNoiseRangeArgs(argv = []) {
         }
         return value
     }
+    const seen = new Set()
+    const claimFlag = (flag) => {
+        if (seen.has(flag)) {
+            throw new Error(`Duplicate argument: ${flag}`)
+        }
+        seen.add(flag)
+    }
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         if (typeof arg !== 'string') {
             throw new TypeError('parseNoiseRangeArgs requires string arguments')
         }
         if (arg === '--all') {
+            claimFlag(arg)
             out.all = true
         } else if (arg === '--record-tolerances') {
+            claimFlag(arg)
             out.recordTolerances = true
         } else if (arg === '--skip-git-check') {
+            claimFlag(arg)
             out.skipGitCheck = true
         } else if (arg === '--effect') {
+            claimFlag(arg)
             out.single = readValue('--effect', i++)
         } else if (arg === '--backend') {
+            claimFlag(arg)
             const value = readValue('--backend', i++)
             if (!VALID_BACKENDS.has(value)) {
                 throw new Error(`Invalid --backend '${value}' (expected webgl2, webgpu, or both)`)
@@ -64,6 +76,9 @@ export function parseNoiseRangeArgs(argv = []) {
         } else {
             throw new Error(`Unknown argument: ${arg}`)
         }
+    }
+    if (out.all && out.single !== null) {
+        throw new Error('--all cannot be combined with --effect')
     }
     return out
 }

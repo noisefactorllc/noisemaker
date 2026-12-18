@@ -82,6 +82,7 @@ const testEntries = [
   { file: 'shaders/tests/test_regress_effects_strings_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_schema_stability_discrete_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_intmath_starters_loops_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_noise_particles_tiling_strict_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },
