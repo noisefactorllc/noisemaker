@@ -281,7 +281,8 @@ const testEntries = [
   { file: 'shaders/tests/test_composer_presets_value_normalize_guards.mjs', parity: false },
   { file: 'shaders/tests/test_effects_pixelsort_tiling_blend_offset_guards.mjs', parity: false },
   { file: 'shaders/tests/test_effects_builtins_composer_guards.mjs', parity: false },
-  { file: 'shaders/tests/test_dsl_presets_recursion_depth_guards.mjs', parity: false }
+  { file: 'shaders/tests/test_dsl_presets_recursion_depth_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_effects_param_symbol_finite_guards.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

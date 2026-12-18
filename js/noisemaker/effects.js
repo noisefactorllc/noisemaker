@@ -86,9 +86,9 @@ function getRippleRandomSeedCache(ctx) {
 
 function rippleReferenceCacheKey(freq, height, width, splineOrder) {
   const freqKey = Array.isArray(freq)
-    ? freq.map((v) => `${v}`).join("x")
-    : `${freq}`
-  return `${height}x${width}|${freqKey}|${splineOrder}`
+    ? freq.map((v) => formatEffectValue(v)).join("x")
+    : formatEffectValue(freq)
+  return `${height}x${width}|${freqKey}|${formatEffectValue(splineOrder)}`
 }
 
 async function screenBlend(base, leak, shape) {
@@ -179,6 +179,22 @@ async function multiresEffect(
   if (!Array.isArray(targetShape) || targetShape.length < 2) {
     throw new Error("multires effect requires a valid tensor shape")
   }
+
+  assertFiniteEffectParam(freqX, "multires", "freqX")
+  assertFiniteEffectParam(freqY, "multires", "freqY")
+  assertFiniteEffectParam(octaves, "multires", "octaves")
+  if (typeof ridges !== "boolean" && (typeof ridges !== "number" || !Number.isFinite(ridges))) {
+    throw new RangeError(
+      `multires ridges must be a boolean or finite number, received ${formatEffectValue(ridges)}`,
+    )
+  }
+  assertFiniteEffectParam(sinAmount, "multires", "sinAmount")
+  assertFiniteEffectParam(latticeDrift, "multires", "latticeDrift")
+  assertFiniteEffectParam(colorSpace, "multires", "colorSpace")
+  assertFiniteEffectParam(hueRange, "multires", "hueRange")
+  assertFiniteEffectParam(hueRotation, "multires", "hueRotation")
+  assertFiniteEffectParam(saturation, "multires", "saturation")
+  assertFiniteEffectParam(octaveBlend, "multires", "octaveBlend")
 
   const resolveFrequencyComponent = (value, fallback) => {
     const numeric = Number(value)
@@ -680,6 +696,7 @@ register("shadow", shadow, { alpha: 1, reference: null })
 export async function bloom(tensor, shape, time, speed, alpha = 0.5) {
   assertEffectTensor(tensor, "bloom")
   assertEffectShape(shape, "bloom")
+  assertFiniteEffectParam(alpha, "bloom", "alpha")
   const [h, w] = shape
   const resolveChannels = (value) =>
     Number.isFinite(value) && value > 0 ? Math.floor(value) : null
@@ -1170,7 +1187,18 @@ export async function voronoi(
 ) {
   if (tensor != null) assertEffectTensor(tensor, "voronoi")
   assertEffectShape(shape, "voronoi")
+  if (typeof nth !== "boolean" && (typeof nth !== "number" || !Number.isFinite(nth))) {
+    throw new RangeError(
+      `voronoi nth must be a boolean or finite number, received ${formatEffectValue(nth)}`,
+    )
+  }
+  assertFiniteEffectParam(sdfSides, "voronoi", "sdfSides")
   assertFiniteEffectParam(alpha, "voronoi", "alpha")
+  if (typeof withRefract !== "boolean" && (typeof withRefract !== "number" || !Number.isFinite(withRefract))) {
+    throw new RangeError(
+      `voronoi withRefract must be a boolean or finite number, received ${formatEffectValue(withRefract)}`,
+    )
+  }
   const originalShape = shape
   if (downsample) {
     const dh = Math.max(1, Math.floor(shape[0] * 0.5))
@@ -1565,7 +1593,7 @@ export async function voronoi(
       source,
       rx,
       ry,
-      withRefract,
+      Number(withRefract),
       InterpolationType.bicubic,
       true,
     )
@@ -1794,6 +1822,7 @@ export async function kaleido(
       `kaleido sides must be a positive finite number, received ${formatEffectValue(sides)}`,
     )
   }
+  assertFiniteEffectParam(sdfSides, "kaleido", "sdfSides")
   assertFiniteEffectParam(pointFreq, "kaleido", "pointFreq")
   if (xy === null && pointFreq <= 0) {
     throw new RangeError(
@@ -2430,6 +2459,7 @@ export async function convFeedback(
 ) {
   assertEffectTensor(tensor, "convFeedback")
   assertEffectShape(shape, "convFeedback")
+  assertFiniteEffectParam(iterations, "convFeedback", "iterations")
   assertFiniteEffectParam(alpha, "convFeedback", "alpha")
   const halfShape = [
     Math.max(1, Math.floor(shape[0] * 0.5)),
@@ -3064,6 +3094,7 @@ register("invert", invert, {})
 export async function vortex(tensor, shape, time, speed, displacement = 64) {
   assertEffectTensor(tensor, "vortex")
   assertEffectShape(shape, "vortex")
+  assertFiniteEffectParam(displacement, "vortex", "displacement")
   const valueShape = [shape[0], shape[1], 1]
   const staticTime = 0
   const staticSpeed = 1
@@ -3300,6 +3331,7 @@ register("lens_warp", lensWarp, { displacement: 0.0625 })
 export async function lensDistortion(tensor, shape, time, speed, displacement = 1) {
   assertEffectTensor(tensor, "lensDistortion")
   assertEffectShape(shape, "lensDistortion")
+  assertFiniteEffectParam(displacement, "lensDistortion", "displacement")
   const [h, w, c] = shape
   const src = await tensor.read()
   assertEffectDataLength(src, shape, "lensDistortion")
@@ -3604,8 +3636,28 @@ export async function ripple(
 ) {
   assertEffectTensor(tensor, "ripple")
   assertEffectShape(shape, "ripple")
+  if (Array.isArray(freq)) {
+    if (
+      freq.length < 2 ||
+      typeof freq[0] !== "number" ||
+      !Number.isFinite(freq[0]) ||
+      freq[0] <= 0 ||
+      typeof freq[1] !== "number" ||
+      !Number.isFinite(freq[1]) ||
+      freq[1] <= 0
+    ) {
+      throw new RangeError(
+        `ripple freq must contain positive finite numbers, received ${formatEffectValue(freq)}`,
+      )
+    }
+  } else if (typeof freq !== "number" || !Number.isFinite(freq) || freq <= 0) {
+    throw new RangeError(
+      `ripple freq must be a positive finite number, received ${formatEffectValue(freq)}`,
+    )
+  }
   assertFiniteEffectParam(displacement, "ripple", "displacement")
   assertFiniteEffectParam(kink, "ripple", "kink")
+  assertFiniteEffectParam(splineOrder, "ripple", "splineOrder")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   let ref = reference
@@ -4192,6 +4244,7 @@ export async function erosionWorms(
   assertEffectShape(shape, "erosionWorms")
   assertFiniteEffectParam(density, "erosionWorms", "density")
   assertFiniteEffectParam(iterations, "erosionWorms", "iterations")
+  assertFiniteEffectParam(contraction, "erosionWorms", "contraction")
   assertFiniteEffectParam(alpha, "erosionWorms", "alpha")
   assertFiniteEffectParam(xyBlend, "erosionWorms", "xyBlend")
   const [h, w, c] = shape
@@ -4384,9 +4437,13 @@ export async function worms(
   colors = colors ? await colors : null
   assertEffectTensor(tensor, "worms")
   assertEffectShape(shape, "worms")
+  assertFiniteEffectParam(time, "worms", "time")
+  assertFiniteEffectParam(speed, "worms", "speed")
   assertFiniteEffectParam(density, "worms", "density")
   assertFiniteEffectParam(duration, "worms", "duration")
   assertFiniteEffectParam(alpha, "worms", "alpha")
+  assertFiniteEffectParam(kink, "worms", "kink")
+  assertFiniteEffectParam(drunkenness, "worms", "drunkenness")
   const [h, w, c] = shape
   const count = Math.floor(Math.max(w, h) * density)
   const wormsY = randomUniform(count, 0, 1)
@@ -4496,6 +4553,8 @@ export async function wormhole(
 ) {
   assertEffectTensor(tensor, "wormhole")
   assertEffectShape(shape, "wormhole")
+  assertFiniteEffectParam(kink, "wormhole", "kink")
+  assertFiniteEffectParam(inputStride, "wormhole", "inputStride")
   assertFiniteEffectParam(alpha, "wormhole", "alpha")
   const [h, w, c] = shape
   const valueTensorMaybe = toValueMap(tensor)
@@ -4686,6 +4745,7 @@ register("dither", dither, { levels: 2 })
 export function grain(tensor, shape, time, speed, alpha = 0.25) {
   assertEffectTensor(tensor, "grain")
   assertEffectShape(shape, "grain")
+  assertFiniteEffectParam(alpha, "grain", "alpha")
   const [h, w] = shape
   const alphaVal = Number.isFinite(alpha) ? alpha : 0.25
   if (alphaVal <= 0) {
@@ -4871,6 +4931,7 @@ export const adjust_saturation = saturation
 export function randomHue(tensor, shape, time, speed, range = 0.05) {
   assertEffectTensor(tensor, "randomHue")
   assertEffectShape(shape, "randomHue")
+  assertFiniteEffectParam(range, "randomHue", "range")
   const shift = random() * range * 2 - range
   return adjustHue(tensor, shift)
 }
