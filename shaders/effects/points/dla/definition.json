@@ -41,7 +41,7 @@
         },
         "anchorDensity": {
             "type": "float",
-            "default": 0.5,
+            "default": 0.01,
             "uniform": "anchorDensity",
             "min": 0.01,
             "max": 5,
@@ -49,12 +49,13 @@
             "ui": {
                 "label": "anchors",
                 "control": "slider",
-                "category": "chemistry"
+                "category": "chemistry",
+                "resetOnChange": true
             }
         },
         "stride": {
             "type": "int",
-            "default": 15,
+            "default": 8,
             "uniform": "stride",
             "min": 1,
             "max": 50,
@@ -67,7 +68,7 @@
         },
         "inputWeight": {
             "type": "int",
-            "default": 15,
+            "default": 0,
             "uniform": "inputWeight",
             "min": 0,
             "max": 100,
@@ -80,7 +81,7 @@
         },
         "decay": {
             "type": "float",
-            "default": 0.25,
+            "default": 0,
             "uniform": "decay",
             "min": 0,
             "max": 0.5,
@@ -106,7 +107,7 @@
         },
         "attrition": {
             "type": "float",
-            "default": 7.5,
+            "default": 0,
             "uniform": "attrition",
             "min": 0,
             "max": 10,
@@ -128,29 +129,419 @@
                 "control": "slider",
                 "category": "output"
             }
+        },
+        "iterations": {
+            "type": "int",
+            "default": 2,
+            "uniform": "iterations",
+            "min": 1,
+            "max": 4,
+            "step": 1,
+            "ui": {
+                "label": "iterations per tick",
+                "control": "slider",
+                "category": "agents"
+            }
+        },
+        "padding": {
+            "type": "int",
+            "default": 2,
+            "uniform": "cellSpacing",
+            "min": 2,
+            "max": 8,
+            "step": 1,
+            "ui": {
+                "label": "cell spacing",
+                "control": "slider",
+                "category": "agents",
+                "resetOnChange": true
+            }
+        },
+        "density": {
+            "type": "float",
+            "default": 0.125,
+            "uniform": "walkerDensity",
+            "min": 0.001,
+            "max": 1,
+            "step": 0.001,
+            "ui": {
+                "label": "walker density",
+                "control": "slider",
+                "category": "agents",
+                "resetOnChange": true
+            }
+        },
+        "alpha": {
+            "type": "float",
+            "default": 0,
+            "uniform": "alpha",
+            "min": 0,
+            "max": 1,
+            "step": 0.01,
+            "ui": {
+                "label": "image blend",
+                "control": "slider",
+                "category": "output"
+            }
         }
     },
     "passes": {
-        "initGrid": {
-            "program": "initGrid",
+        "prepare": {
+            "program": "prepare",
             "inputs": {
+                "xyzTex": "global_xyz",
+                "walkTex": "global_dla_walk",
                 "gridTex": "global_dla_grid"
             },
             "uniforms": {
+                "cellSpacing": "padding",
+                "anchorDensity": "anchorDensity",
+                "walkerDensity": "density"
+            },
+            "outputs": {
+                "fragColor": "global_dla_walk"
+            }
+        },
+        "anchors": {
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
+            "inputs": {
+                "xyzTex": "global_dla_walk",
+                "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
                 "decay": "decay",
-                "anchorDensity": "anchorDensity"
+                "initial": 1
             },
             "outputs": {
                 "fragColor": "global_dla_grid"
             }
         },
-        "copyGrid": {
-            "program": "copyGrid",
+        "contact0": {
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
             "inputs": {
+                "xyzTex": "global_dla_walk",
                 "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "decay": "decay",
+                "initial": 0,
+                "iterations": "iterations"
             },
             "outputs": {
                 "fragColor": "global_dla_grid"
+            }
+        },
+        "reach0": {
+            "program": "reach",
+            "inputs": {
+                "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_reach"
+            }
+        },
+        "walk0": {
+            "program": "walk",
+            "inputs": {
+                "walkTex": "global_dla_walk",
+                "gridTex": "global_dla_grid",
+                "reachTex": "global_dla_reach",
+                "velTex": "global_vel",
+                "inputTex": "inputTex",
+                "heightTex": "heightTex"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "fieldActive": "fieldActive",
+                "stride": "stride",
+                "inputWeight": "inputWeight",
+                "attrition": "attrition",
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_walk"
+            }
+        },
+        "contact1": {
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
+            "inputs": {
+                "xyzTex": "global_dla_walk",
+                "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "decay": "decay",
+                "initial": 0,
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_grid"
+            },
+            "conditions": {
+                "skipIf": [
+                    {
+                        "uniform": "iterations",
+                        "equals": 1
+                    }
+                ]
+            }
+        },
+        "reach1": {
+            "program": "reach",
+            "inputs": {
+                "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_reach"
+            },
+            "conditions": {
+                "skipIf": [
+                    {
+                        "uniform": "iterations",
+                        "equals": 1
+                    }
+                ]
+            }
+        },
+        "walk1": {
+            "program": "walk",
+            "inputs": {
+                "walkTex": "global_dla_walk",
+                "gridTex": "global_dla_grid",
+                "reachTex": "global_dla_reach",
+                "velTex": "global_vel",
+                "inputTex": "inputTex",
+                "heightTex": "heightTex"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "fieldActive": "fieldActive",
+                "stride": "stride",
+                "inputWeight": "inputWeight",
+                "attrition": "attrition",
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_walk"
+            },
+            "conditions": {
+                "skipIf": [
+                    {
+                        "uniform": "iterations",
+                        "equals": 1
+                    }
+                ]
+            }
+        },
+        "contact2": {
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
+            "inputs": {
+                "xyzTex": "global_dla_walk",
+                "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "decay": "decay",
+                "initial": 0,
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_grid"
+            },
+            "conditions": {
+                "skipIf": [
+                    {
+                        "uniform": "iterations",
+                        "equals": 1
+                    },
+                    {
+                        "uniform": "iterations",
+                        "equals": 2
+                    }
+                ]
+            }
+        },
+        "reach2": {
+            "program": "reach",
+            "inputs": {
+                "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_reach"
+            },
+            "conditions": {
+                "skipIf": [
+                    {
+                        "uniform": "iterations",
+                        "equals": 1
+                    },
+                    {
+                        "uniform": "iterations",
+                        "equals": 2
+                    }
+                ]
+            }
+        },
+        "walk2": {
+            "program": "walk",
+            "inputs": {
+                "walkTex": "global_dla_walk",
+                "gridTex": "global_dla_grid",
+                "reachTex": "global_dla_reach",
+                "velTex": "global_vel",
+                "inputTex": "inputTex",
+                "heightTex": "heightTex"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "fieldActive": "fieldActive",
+                "stride": "stride",
+                "inputWeight": "inputWeight",
+                "attrition": "attrition",
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_walk"
+            },
+            "conditions": {
+                "skipIf": [
+                    {
+                        "uniform": "iterations",
+                        "equals": 1
+                    },
+                    {
+                        "uniform": "iterations",
+                        "equals": 2
+                    }
+                ]
+            }
+        },
+        "contact3": {
+            "program": "depositGrid",
+            "drawMode": "points",
+            "count": "input",
+            "clear": true,
+            "inputs": {
+                "xyzTex": "global_dla_walk",
+                "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "decay": "decay",
+                "initial": 0,
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_grid"
+            },
+            "conditions": {
+                "skipIf": [
+                    {
+                        "uniform": "iterations",
+                        "equals": 1
+                    },
+                    {
+                        "uniform": "iterations",
+                        "equals": 2
+                    },
+                    {
+                        "uniform": "iterations",
+                        "equals": 3
+                    }
+                ]
+            }
+        },
+        "reach3": {
+            "program": "reach",
+            "inputs": {
+                "gridTex": "global_dla_grid"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_reach"
+            },
+            "conditions": {
+                "skipIf": [
+                    {
+                        "uniform": "iterations",
+                        "equals": 1
+                    },
+                    {
+                        "uniform": "iterations",
+                        "equals": 2
+                    },
+                    {
+                        "uniform": "iterations",
+                        "equals": 3
+                    }
+                ]
+            }
+        },
+        "walk3": {
+            "program": "walk",
+            "inputs": {
+                "walkTex": "global_dla_walk",
+                "gridTex": "global_dla_grid",
+                "reachTex": "global_dla_reach",
+                "velTex": "global_vel",
+                "inputTex": "inputTex",
+                "heightTex": "heightTex"
+            },
+            "uniforms": {
+                "cellSpacing": "padding",
+                "fieldActive": "fieldActive",
+                "stride": "stride",
+                "inputWeight": "inputWeight",
+                "attrition": "attrition",
+                "iterations": "iterations"
+            },
+            "outputs": {
+                "fragColor": "global_dla_walk"
+            },
+            "conditions": {
+                "skipIf": [
+                    {
+                        "uniform": "iterations",
+                        "equals": 1
+                    },
+                    {
+                        "uniform": "iterations",
+                        "equals": 2
+                    },
+                    {
+                        "uniform": "iterations",
+                        "equals": 3
+                    }
+                ]
             }
         },
         "agent": {
@@ -164,14 +555,14 @@
                 "inputTex": "inputTex",
                 "heightTex": "heightTex",
                 "diffuseTex": "diffuseTex",
-                "baseColorTex": "global_dla_base_color"
+                "baseColorTex": "global_dla_base_color",
+                "walkTex": "global_dla_walk"
             },
             "uniforms": {
                 "diffuseActive": "diffuseActive",
                 "fieldActive": "fieldActive",
-                "stride": "stride",
-                "inputWeight": "inputWeight",
-                "attrition": "attrition",
+                "cellSpacing": "padding",
+                "deposit": "deposit",
                 "stateSize": "stateSize"
             },
             "outputs": {
@@ -181,26 +572,6 @@
                 "outBaseColor": "global_dla_base_color"
             }
         },
-        "depositGrid": {
-            "program": "depositGrid",
-            "drawMode": "points",
-            "count": "input",
-            "blend": [
-                "one",
-                "one"
-            ],
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "velTex": "global_vel",
-                "rgbaTex": "global_rgba"
-            },
-            "uniforms": {
-                "deposit": "deposit"
-            },
-            "outputs": {
-                "fragColor": "global_dla_grid"
-            }
-        },
         "passthrough": {
             "program": "passthrough",
             "inputs": {
@@ -208,7 +579,9 @@
                 "gridTex": "global_dla_grid"
             },
             "uniforms": {
-                "matteOpacity": "matteOpacity"
+                "cellSpacing": "padding",
+                "matteOpacity": "matteOpacity",
+                "alpha": "alpha"
             },
             "outputs": {
                 "fragColor": "outputTex"
@@ -216,6 +589,27 @@
         }
     },
     "textures": {
+        "global_dla_walk": {
+            "width": {
+                "param": "stateSize",
+                "default": 256
+            },
+            "height": {
+                "param": "stateSize",
+                "default": 256
+            },
+            "format": "rgba32f"
+        },
+        "global_dla_grid": {
+            "width": "100%",
+            "height": "100%",
+            "format": "rgba16f"
+        },
+        "global_dla_reach": {
+            "width": "50%",
+            "height": "50%",
+            "format": "rgba8"
+        },
         "global_dla_base_color": {
             "width": {
                 "param": "stateSize",
@@ -226,11 +620,6 @@
                 "default": 256
             },
             "format": "rgba8"
-        },
-        "global_dla_grid": {
-            "width": "100%",
-            "height": "100%",
-            "format": "rgba16f"
         }
     },
     "outputXyz": "global_xyz",

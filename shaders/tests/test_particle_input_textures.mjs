@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { compile, compileGraph, unparse, getEffect, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import { analyzeLiveness } from '../src/runtime/resources.js'
 import { checkCatalogParticles, checkDownstreamParticleStateSize, checkPointsEmitDefinition } from '../../scripts/check-w25-particles.mjs'
 
@@ -366,6 +367,135 @@ test('inline emitter surface subchains stay live through downstream consumers an
     const ownedByEmitter = Object.values(graph.elementKeys.em.state)
     assert.equal(ownedByEmitter.includes(flowPass.inputs.heightTex), false)
     assert.equal(ownedByEmitter.includes(flowPass.inputs.diffuseTex), false)
+})
+
+test('catch-up can discard unobserved particle draws but preserves motion, animated history and feedback', () => {
+    for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
+        const run = (behavior, intensity, attrition = 0, extra = '') => {
+            const graph = compileGraph([
+                'search synth, render, points',
+                'noise(seed: 2).pointsEmit(attrition: ' + attrition + ').' + behavior +
+                    '.' + renderer + '(intensity: ' + intensity + ')' + extra + '.write(o0)',
+                'render(o0)'
+            ].join('\n'))
+            const pipeline = Object.assign(Object.create(Pipeline.prototype), { graph, globalUniforms: {} })
+            const simulation = pipeline.analyzeSimulation()
+            const steps = []
+            pipeline.swapPhaseSurfaces = () => null
+            pipeline.clock = { stepTime: i => i / 600 }
+            pipeline.executeGraphPass = pass => { steps.push(pass.effectFunc); return 1 }
+            const plan = { simulation, result: { steps: [1, 2, 3] }, passes: graph.passes, stepSize: 1 / 60, firstFrame: 1 }
+            for (const index of [0, 1, 2]) pipeline._runSimulationStep(plan, index + 1, index)
+            if (simulation.particleDraw && intensity === 0) {
+                const { decay } = simulation.particleDraw
+                const values = []
+                pipeline.executeGraphPass = pass => {
+                    if (pass.program === decay.program) values.push(pass.uniforms.intensity)
+                    return 1
+                }
+                pipeline._runSimulationStep(plan, 4, 0)
+                pipeline._runSimulationStep(plan, 5, 1)
+                decay.uniforms.intensity = 70
+                pipeline._runSimulationStep(plan, 6, 2)
+                pipeline._runSimulationStep(plan, 7, 0)
+                assert.deepEqual(values, [0, 70], 'new trail persistence starts with the next render')
+            }
+            return name => steps.filter(s => s === name).length
+        }
+        const grid = run('heightGrid()', 0)
+        const moving = run('flock()', 0)
+        assert.ok(grid(renderer) > 0)
+        assert.equal(grid('heightGrid'), 2)
+        assert.equal(moving('flock'), 3)
+        assert.equal(moving(renderer), grid(renderer))
+        assert.equal(run('heightGrid()', 0, 1)('heightGrid'), 3)
+        assert.equal(run('heightGrid()', 20)(renderer), grid(renderer) * 3)
+        assert.equal(run('flow()', 'osc(min: 0, max: 1)')(renderer), grid(renderer) * 3)
+        const feedback = '.pointsEmit().physical()'
+        assert.equal(run('heightGrid()', 0, 0, feedback)(renderer), run('heightGrid()', 20, 0, feedback)(renderer))
+    }
+})
+
+test('paced height grid queues only the seed and final draws when trail persistence is zero', async () => {
+    const graph = compileGraph('search synth, render, points\nnoise(seed: 3).pointsEmit().heightGrid().pointsBillboardRender(intensity: 0).write(o0)\nrender(o0)')
+    let submissions = 0, ticks = 0, completions = 0
+    const pipeline = Object.assign(Object.create(Pipeline.prototype), {
+        graph, globalUniforms: {}, clock: { stepTime: i => i / 600 },
+        swapPhaseSurfaces: () => { ticks++ },
+        executeGraphPass: () => 1, getFrameState: () => ({}), _flushPendingAsyncUploads() {},
+        backend: {
+            beginFrame() { submissions++ },
+            endFrame() {},
+            waitForSubmittedWork: async () => { completions++ }
+        }
+    })
+    const simulation = pipeline.analyzeSimulation()
+    const plan = { simulation, result: { steps: [1, 2, 3, 4, 5, 6] }, passes: graph.passes, stepSize: 1 / 60, firstFrame: 1 }
+    await pipeline._runPacedSteps(plan)
+    assert.equal(ticks, 6)
+    assert.equal(submissions, 2)
+    assert.equal(completions, 1, 'an empty tick adds no queue barrier')
+    simulation.particleDraw.decay.uniforms.intensity = 50
+    submissions = ticks = 0
+    await pipeline._runPacedSteps(plan)
+    assert.equal(ticks, 6)
+    assert.equal(submissions, 6)
+})
+
+test('a force modifier only integrates fresh velocity once per emitter step', () => {
+    const graph = compileGraph([
+        'search synth, points, render',
+        'noise(seed: 2).pointsEmit(depth: 0.8).flow().physical().physical().pointsRender()',
+        ' .pointsEmit(depth: 0.6).physical().pointsRender().write(o0)',
+        'render(o0)'
+    ].join('\n'))
+    const forces = graph.passes.filter(p => p.effectFunc === 'physical' && p.outputs.outXYZ)
+    assert.deepEqual(forces.map(p => p.uniforms.particleAdvanced), [1, 1, 0])
+})
+
+test('live emission depth follows its owner through behavior, sort and draw without crossing emitters', () => {
+    const graph = compileGraph([
+        'search synth, points, render',
+        'noise(seed: 2).pointsEmit(depth: 0.7).flow().flock().pointsBillboardRender(viewMode: perspective, blendMode: alpha)',
+        ' .pointsEmit().physical().pointsRender().write(o0)',
+        'render(o0)'
+    ].join('\n'))
+    const emitters = graph.passes.filter(p => p.effectFunc === 'pointsEmit' && p.outputs.outXYZ)
+    assert.equal(emitters.length, 2)
+    const groups = emitters.map((emitter, i) => graph.passes.filter(p =>
+        p.stepIndex >= emitter.stepIndex && p.stepIndex < (emitters[i + 1]?.stepIndex ?? Infinity) && p.effectFunc))
+    const verify = expected => groups.forEach((passes, i) => {
+        for (const p of passes) assert.equal(p.uniforms.particleDepth, expected[i], p.program)
+    })
+    verify([0.7, 0])
+    for (const [i, value] of [[0, 0.4], [1, 0.8]]) {
+        const owner = emitters[i]
+        owner.uniforms.particleDepth = value
+        const scoped = owner.scopedParams?.particleDepth
+        assert.ok(scoped)
+        Pipeline.prototype.broadcastChainScopedParam.call({ graph }, owner, 'particleDepth', scoped)
+        verify([0.4, i === 0 ? 0 : 0.8])
+    }
+})
+
+test('DLA reset follows only the owning emitter through solvers with a local reset', () => {
+    const graph = compileGraph([
+        'search synth, points, render',
+        'noise(seed: 2).pointsEmit(resetState: true).physarum(resetState: false).dla().pointsRender()',
+        ' .pointsEmit().dla().pointsRender().write(o0)',
+        'render(o0)'
+    ].join('\n'))
+    const emitters = graph.passes.filter(p => p.effectFunc === 'pointsEmit' && p.outputs.outXYZ)
+    const prepare = graph.passes.filter(p => p.effectFunc === 'dla' && p.program.endsWith('_prepare'))
+    const local = graph.passes.find(p => p.effectFunc === 'physarum' && p.outputs.outXYZ)
+    assert.deepEqual(prepare.map(p => Boolean(p.uniforms.particleReset)), [true, false])
+    assert.equal(Boolean(local.uniforms.resetState), false)
+    for (const [owner, value] of [[emitters[0], false], [emitters[1], true]]) {
+        owner.uniforms.resetState = value
+        Pipeline.prototype.broadcastChainScopedParam.call({ graph }, owner, 'resetState', owner.scopedParams.resetState)
+    }
+    assert.deepEqual(prepare.map(p => Boolean(p.uniforms.particleReset)), [false, true])
+    assert.equal(Boolean(local.uniforms.resetState), false)
 })
 
 test('a second pointsEmit in the same chain resets forwarded heightTex and diffuseTex cleanly', () => {

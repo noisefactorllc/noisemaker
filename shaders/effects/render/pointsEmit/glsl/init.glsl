@@ -1,5 +1,8 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
+
+uniform float particleDepth;
 
 // Standard uniforms
 uniform float time;
@@ -40,6 +43,57 @@ vec2 hash2(uint seed) {
     return vec2(hash(seed), hash(seed + 1u));
 }
 
+vec3 volumePosition(uint slot, uint cycle) {
+    // Decorrelate neighboring slots and stagger rebirths without moving survivors.
+    uint key = hash_uint(slot ^ hash_uint(uint(seed) + 73u) ^ cycle);
+    float a = hash(key);
+    float b = hash(key + 1u);
+    float c = hash(key + 2u);
+    float t = (float(slot) + a) / float(stateSize * stateSize);
+    float tau = 6.28318530718;
+
+    if (layoutMode <= 1) {
+        // Split the slot bits across the axes. Every cell has exactly one occupant.
+        // GLSL ES 3.00 has no findMSB. Count the bits of the power-of-two side.
+        uint bits = 0u;
+        for (uint side = uint(stateSize); side > 1u; side >>= 1u) { bits += 2u; }
+        uint nx = 1u << ((bits + 2u) / 3u);
+        uint ny = 1u << ((bits + 1u) / 3u);
+        uint nz = 1u << (bits / 3u);
+        vec3 cell = vec3(float(slot % nx), float((slot / nx) % ny), float(slot / (nx * ny)));
+        // Stratification keeps adjacent candidates within sensing range.
+        vec3 offset = layoutMode == 1 ? vec3(0.5) : vec3(a, b, c);
+        return (cell + offset) / vec3(float(nx), float(ny), float(nz)) - vec3(0.5);
+    }
+    if (layoutMode == 2 || layoutMode == 4) {
+        // Uniform solid-angle samples and equal mass per unit volume.
+        float h = a * 2.0 - 1.0;
+        float r = sqrt(max(0.0, 1.0 - h * h));
+        vec3 ball = vec3(r * cos(tau * b), r * sin(tau * b), h) * pow(c, 1.0 / 3.0);
+        if (layoutMode == 2) { return ball * 0.09; }
+        uint groupKey = hash_uint(uint(seed) * 12345u + uint(t * 5.0) * 31u);
+        vec3 center = vec3(hash(groupKey), hash(groupKey + 17u), hash(groupKey + 37u)) - vec3(0.5);
+        return center * 0.68 + ball * 0.14;
+    }
+    if (layoutMode == 3) {
+        // A toroidal rim. Jitter neighboring slots to avoid angular banding at low density.
+        float angle = tau * t + (hash(key + 3u) - 0.5) * 0.03;
+        float tube = 0.058 * sqrt(c);
+        float major = 0.356 + tube * cos(tau * b);
+        return vec3(major * cos(angle), major * sin(angle), tube * sin(tau * b));
+    }
+    if (layoutMode == 5) {
+        // A tapered helix with a fine helical strand inside the larger coil.
+        float phase = tau * (3.0 * t + hash(uint(seed)));
+        float radius = 0.105 + 0.29 * t;
+        float twist = phase * 5.0 + (b - 0.5) * 3.0;
+        float width = 0.028 * sqrt(c);
+        return vec3(vec2(cos(phase), sin(phase)) * (radius + width * cos(twist)),
+            (t - 0.5) * 0.86 + width * sin(twist));
+    }
+    return vec3(a, b, c) - vec3(0.5);
+}
+
 void main() {
     // Current coordinate in state texture
     ivec2 stateCoord = ivec2(gl_FragCoord.xy);
@@ -75,13 +129,20 @@ void main() {
         }
     }
     
-    // Compute spawn values unconditionally (no branching in texture access)
-    // Use integer-based hash for cross-platform determinism
+    if (!needsRespawn) {
+        outXYZ = vec4(pPos.xyz, 1.0);
+        outVel = pVel;
+        outRGBA = pCol;
+        return;
+    }
+
+    uint cycle = resetState || particleDepth <= 0.0 ? 0u : uint(fract(time) * 16777216.0);
     vec2 rnd = hash2(agentSeed);
-    
-    // Compute position based on layout mode
     vec3 newPos = vec3(0.0);
-    if (layoutMode == 0) { // Random
+    if (particleDepth > 0.0) {
+        vec3 p = volumePosition(agentSeed - uint(seed), cycle);
+        newPos = vec3(p.xy + 0.5, p.z * particleDepth);
+    } else if (layoutMode == 0) { // Random
         newPos = vec3(rnd, 0.0);
     } else if (layoutMode == 1) { // Grid
         newPos = vec3(uv, 0.0);
@@ -122,26 +183,16 @@ void main() {
         sampledCol = texelFetch(diffuseTex, dCoord, 0);
     } else {
         ivec2 texDims = textureSize(inputTex, 0);
-        ivec2 texCoord = ivec2(newPos.xy * vec2(texDims));
+        ivec2 texCoord = clamp(ivec2(newPos.xy * vec2(texDims)), ivec2(0), texDims - 1);
         sampledCol = texelFetch(inputTex, texCoord, 0);
     }
     // Use sampled color when diffuseTex is active or chained input has content (alpha > 0), otherwise white
     vec4 newCol = (diffuseActive > 0.5 || sampledCol.a > 0.0) ? sampledCol : vec4(1.0);
     
-    // Select between spawned values and previous state
-    if (needsRespawn) {
-        // Store per-agent randoms in vel for downstream effects:
-        // vel.z = rotRand [0,1] for rotation variation (flow behavior)
-        // vel.w = strideRand [-0.5,0.5] for stride variation
-        float rotRand = hash(agentSeed + 100u);
-        float strideRand = hash(agentSeed + 101u) - 0.5;
-        // w = 2.0 signals alive and freshly spawned this frame; cleared to 1.0 next frame
-        outXYZ = vec4(newPos, 2.0);
-        outVel = vec4(0.0, 0.0, rotRand, strideRand);
-        outRGBA = newCol;
-    } else {
-        outXYZ = vec4(pPos.xyz, 1.0);
-        outVel = pVel;
-        outRGBA = pCol;
-    }
+    // xyz.w is the emitter's birth marker for the whole step. The velocity
+    // starts at rest, with a signed variation seed in w for this lifetime.
+    float variation = hash((agentSeed + 101u) ^ cycle) - 0.5;
+    outXYZ = vec4(newPos, 2.0);
+    outVel = vec4(0.0, 0.0, 0.0, variation);
+    outRGBA = newCol;
 }

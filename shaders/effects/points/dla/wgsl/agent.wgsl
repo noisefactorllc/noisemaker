@@ -1,237 +1,144 @@
-// DLA - Agent Walk Pass (Common Agent Architecture)
-// Reads agent state from pointsEmit, performs random walk, detects sticking
-
 struct Uniforms {
-    diffuseActive: f32,
-    stride: f32,
-    inputWeight: f32,
+    particleDepth: f32,
+    cellSpacing: i32,
     fieldActive: f32,
-    attrition: f32,
-    stateSize: i32,
-}
-
-struct VertexOutput {
-    @builtin(position) position: vec4<f32>,
-    @location(0) uv: vec2<f32>,
-}
-
-struct FragmentOutputs {
-    @location(0) outXYZ: vec4<f32>,
-    @location(1) outVel: vec4<f32>,
-    @location(2) outRGBA: vec4<f32>,
-    @location(3) baseColor: vec4<f32>,
+    diffuseActive: f32,
+    deposit: f32,
+    particleReset: i32,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var xyzTex: texture_2d<f32>;
 @group(0) @binding(2) var velTex: texture_2d<f32>;
 @group(0) @binding(3) var rgbaTex: texture_2d<f32>;
-@group(0) @binding(6) var diffuseTex: texture_2d<f32>;
-@group(0) @binding(8) var baseColorTex: texture_2d<f32>;
-
-fn selectedDiffuse(uv: vec2f) -> vec4f {
-    let size = textureDimensions(diffuseTex, 0);
-    let pixel = clamp(vec2i(clamp(uv, vec2f(0.0), vec2f(0.999999)) * vec2f(size)), vec2i(0), vec2i(size) - vec2i(1));
-    return textureLoad(diffuseTex, pixel, 0);
-}
-
-// The agent's color without a diffuse map. baseColorTex keeps it (alpha > 0)
-// while a diffuse map is active and is cleared otherwise. pointsEmit marks a
-// freshly spawned agent with xyz.w > 1.5 so respawns take the new birth color
-// without comparing rgba against inputTex.
-fn baseColor(coord: vec2i, rgba: vec4f, alive: f32) -> vec4f {
-    if (alive > 1.5) { return rgba; }
-    let kept = textureLoad(baseColorTex, coord, 0);
-    return select(kept, rgba, kept.a == 0.0);
-}
-
-fn keptBaseColor(base: vec4f) -> vec4f {
-    return select(vec4f(0.0), vec4f(base.rgb, max(base.a, 1.0 / 255.0)), u.diffuseActive > 0.5);
-}
-
 @group(0) @binding(4) var gridTex: texture_2d<f32>;
 @group(0) @binding(5) var inputTex: texture_2d<f32>;
-@group(0) @binding(7) var heightTex: texture_2d<f32>;
+@group(0) @binding(6) var heightTex: texture_2d<f32>;
+@group(0) @binding(7) var diffuseTex: texture_2d<f32>;
+@group(0) @binding(8) var baseColorTex: texture_2d<f32>;
+@group(0) @binding(9) var walkTex: texture_2d<f32>;
 
-// Integer-based hash for deterministic randomness
-fn hash_uint(seed: u32) -> u32 {
-    var state = seed * 747796405u + 2891336453u;
-    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
-fn hash(seed: u32) -> f32 {
-    return f32(hash_uint(seed)) / 4294967295.0;
-}
-
-// Each draw starts from the binary32 bits of the previous unit sample.
-// Normalize the mantissa in integers, including the exact zero case.
-fn unitBits(bits: u32) -> u32 {
-    var mantissa = bits & 0x007fffffu;
-    if (mantissa == 0u) {
-        return 0u;
+// Preserve the canvas aspect and the cell budget as the source gains depth.
+// Pack more Z layers at production sizes to avoid stretching the branches.
+fn lattice() -> vec3i {
+    let canvas = vec2i(textureDimensions(gridTex));
+    if (u.particleDepth > 0.0 && min(canvas.x, canvas.y) >= 4) {
+        if (min(canvas.x, canvas.y) >= 256) {
+            return vec3i(max(canvas / (4 * u.cellSpacing), vec2i(1)), 64);
+        }
+        return vec3i(max(canvas / (2 * u.cellSpacing), vec2i(1)), 16);
     }
-    var exponent = 127u;
-    while (mantissa < 0x00800000u) {
-        mantissa <<= 1u;
-        exponent -= 1u;
+    return vec3i(max(canvas / u.cellSpacing, vec2i(1)), 1);
+}
+
+// Remainder on a negative signed operand is not portable in GLSL ES.
+fn torus(p: vec3i, dims: vec3i) -> vec3i {
+    return (p + 256 * dims) % dims;
+}
+
+fn atlas(p: vec3i, dims: vec3i) -> vec2i {
+    let columns = select(4, 8, dims.z == 64);
+    return p.xy + vec2i(p.z % columns, p.z / columns) * dims.xy;
+}
+
+fn cellAt(p: vec3f, dims: vec3i) -> vec3i {
+    var z: f32 = 0.0;
+    if (dims.z > 1) { z = p.z / u.particleDepth + 0.5; }
+    return clamp(vec3i(floor(vec3f(p.xy, z) * vec3f(dims))), vec3i(0), dims - vec3i(1));
+}
+
+// Jitter only within the cell. A settled grain stays put as the camera
+// moves, and quantizing its position always recovers the same lattice site.
+fn grain(cell: vec3i) -> vec3f {
+    var v: u32 = (u32(cell.x) * 0x8da6b343u) ^ (u32(cell.y) * 0xd8163841u) ^ (u32(cell.z) * 0xcb1ab31fu);
+    v = (v ^ (v >> 16u)) * 0x7feb352du;
+    v = (v ^ (v >> 15u)) * 0x846ca68bu;
+    v ^= v >> 16u;
+    return vec3f(f32(v & 255u), f32((v >> 8u) & 255u), f32((v >> 16u) & 255u)) / 255.0;
+}
+
+// Nearby crystals screen one another from a broad overhead light.
+fn exposure(cell: vec3i, dims: vec3i) -> f32 {
+    var nearby: f32 = 0.0;
+    var shade: f32 = 0.0;
+    for (var z: i32 = -1; z <= 1; z++) {
+        for (var y: i32 = -1; y <= 1; y++) {
+            for (var x: i32 = -1; x <= 1; x++) {
+                let q = torus(cell + vec3i(x, y, z), dims);
+                if (textureLoad(gridTex, atlas(q, dims), 0).x > 0.0) {
+                    nearby += 1.0;
+                    shade += max(0.0, f32(2 * y + z - x));
+                }
+            }
+        }
     }
-    return (exponent << 23u) | (mantissa & 0x007fffffu);
+    return clamp(1.32 - 0.082 * nearby - 0.065 * shade, 0.23, 1.0);
 }
 
-fn randBits(bits: u32) -> u32 {
-    let inner = hash_uint(unitBits(bits));
-    return hash_uint(inner + 1u);
-}
-
-fn toUnit(bits: u32) -> f32 {
-    return bitcast<f32>((bits & 0x007FFFFFu) | 0x3F800000u) - 1.0;
-}
-
-fn directionFor(bits: u32) -> vec2<f32> {
-    let theta = toUnit(bits) * 6.28318530718;
-    return vec2<f32>(cos(theta), sin(theta));
-}
-
-fn wrap01(v: vec2<f32>) -> vec2<f32> {
-    return fract(max(v, vec2<f32>(0.0)));
-}
-
-fn sampleGrid(uv: vec2<f32>) -> f32 {
-    let dims = vec2<f32>(textureDimensions(gridTex));
-    let coord = vec2<i32>(wrap01(uv) * dims);
-    return textureLoad(gridTex, coord, 0).a;
-}
-
-fn neighborhood(uv: vec2<f32>, radius: f32) -> f32 {
-    let dims = vec2<f32>(textureDimensions(gridTex));
-    let texel = radius / dims;
-    var accum = 0.0;
-    accum += sampleGrid(uv);
-    accum += sampleGrid(uv + vec2<f32>(texel.x, 0.0));
-    accum += sampleGrid(uv - vec2<f32>(texel.x, 0.0));
-    accum += sampleGrid(uv + vec2<f32>(0.0, texel.y));
-    accum += sampleGrid(uv - vec2<f32>(0.0, texel.y));
-    return accum * 0.2;
+struct Outputs {
+    @location(0) outXYZ: vec4f,
+    @location(1) outVel: vec4f,
+    @location(2) outRGBA: vec4f,
+    @location(3) outBaseColor: vec4f,
 }
 
 @fragment
-fn main(in: VertexOutput) -> FragmentOutputs {
-    let coord = vec2<i32>(in.position.xy);
-    let stateDims = textureDimensions(xyzTex);
-    
-    // Read input state from pipeline (from pointsEmit)
-    let xyz = textureLoad(xyzTex, coord, 0);
-    let vel = textureLoad(velTex, coord, 0);
-    let rgba = textureLoad(rgbaTex, coord, 0);
-    let base = baseColor(coord, rgba, xyz.w);
-    
-    // Extract state
-    var pos = xyz.xy;
-    let alive = xyz.w;
-    
-    // vel.x = seed, vel.y = justStuck flag, vel.w = agentRand from emitter
-    var seed = vel.x;
-    let agentRand = vel.w;
-    
-    // Initialize or evolve seed using per-particle deterministic chain (matches GLSL)
-    let agentId = u32(coord.x + coord.y * i32(stateDims.x));
-    if (seed <= 0.0) {
-        seed = hash(agentId) + 0.001;
+fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
+    let slot = vec2i(fragCoord.xy);
+    let xyz = textureLoad(xyzTex, slot, 0);
+    let vel = textureLoad(velTex, slot, 0);
+    var state: vec4f = textureLoad(walkTex, slot, 0);
+    let along = select(0.0, state.z, state.w == 0.0);
+    if (along > 0.0) {
+        state = textureLoad(walkTex, vec2i(state.xy), 0);
+        if (state.w >= 0.0 || state.w <= -65536.0) { state = vec4f(0.0); }
     }
-    let frameSeed = hash_uint(agentId * 31u + bitcast<u32>(seed));
-    var seedBits = frameSeed;
-    seed = toUnit(seedBits);
-    
-    // If not alive, pass through (waiting for respawn from pointsEmit)
-    if (alive < 0.5) {
-        return FragmentOutputs(
-            xyz,
-            vec4<f32>(seed, 0.0, 0.0, agentRand),
-            rgba,
-            keptBaseColor(base)
-        );
-    }
-    
-    // Grid dimensions for step size
-    let gridDims = vec2<f32>(textureDimensions(gridTex));
-    let texel = 1.0 / max(gridDims.x, gridDims.y);
-    
-    // Check proximity to existing structure
-    let local = neighborhood(pos, 2.0);
-    let proximity = smoothstep(0.015, 0.12, local);
-    
-    // Random direction for walk (each draw advances the seed state)
-    seedBits = randBits(seedBits);
-    let randomDir = directionFor(seedBits);
-    
-    // Input-weighted direction
-    let inputW = u.inputWeight / 100.0;
-    var stepDir = randomDir;
-    if (inputW > 0.0) {
-        let inputDims = select(textureDimensions(inputTex), textureDimensions(heightTex), u.fieldActive > 0.5);
-        let inputCoord = vec2<i32>(wrap01(pos) * vec2<f32>(inputDims));
-        let inputVal = select(textureLoad(inputTex, inputCoord, 0), textureLoad(heightTex, inputCoord, 0), u.fieldActive > 0.5);
-        var inputDir = inputVal.xy * 2.0 - 1.0;
-        if (length(inputDir) > 0.01) {
-            inputDir = normalize(inputDir);
-            stepDir = normalize(mix(randomDir, inputDir, inputW));
+    let dims = lattice();
+    let cell = torus(vec3i(state.xyz), dims);
+    var offset: vec3f = vec3f(0.5);
+    if (dims.z > 1 && state.w < 0.0) { offset = mix(offset, grain(cell), 0.74); }
+    var p: vec3f = (vec3f(cell) + offset) / vec3f(dims);
+    if (along > 0.0 && state.w < 0.0) {
+        let delta = vec3i(fract(state.xyz) * 4.0) - vec3i(1);
+        let parent = torus(cell + delta, dims);
+        let node = textureLoad(gridTex, atlas(parent, dims), 0);
+        if (node.x == 0.0 || all(parent == cell) || node.z < min(-state.w, 1024.0)) {
+            state = vec4f(0.0);
+        } else {
+            let end = vec3f(cell + delta) + mix(vec3f(0.5), grain(parent), 0.74);
+            p = fract(mix(p, end / vec3f(dims), along));
         }
     }
-    
-    // Step size: slow down near structure for finer aggregation
-    let stepSize = (u.stride / 10.0) * texel * mix(3.0, 0.5, proximity);
-    
-    // Add wander jitter
-    seedBits = randBits(seedBits);
-    stepDir += directionFor(seedBits) * 0.3;
-    stepDir = normalize(stepDir);
-    
-    // Move agent
-    let candidate = wrap01(pos + stepDir * stepSize);
-    
-    // Check for sticking - require direct adjacency (radius 1.0)
-    let here = sampleGrid(candidate);
-    let nearby = neighborhood(candidate, 1.0);
-    
-    // Stick if adjacent to structure but local spot is empty
-    let stuck = (nearby > 0.3 && here < 0.5);
-    
-    // Attrition: random respawn (0-10 scale → 0-0.1)
-    var needsRespawn = false;
-    if (u.attrition > 0.0) {
-        let attritionRate = u.attrition * 0.01;
-        seedBits = randBits(seedBits);
-        if (toUnit(seedBits) < attritionRate) {
-            needsRespawn = true;
-        }
+    let z = (p.z - 0.5) * u.particleDepth;
+    let start = cellAt(xyz.xyz, dims);
+    let travel = (state.xyz - vec3f(start)) * vec3f(1.0, 1.0, u.particleDepth) / vec3f(dims);
+    let respawn = state.w >= 8388608.0 || state.w == 0.0;
+    let nextXYZ = select(vec4f(p.xy, z, xyz.w), vec4f(0.0), respawn);
+    let moving = state.w > 0.0 && !respawn;
+    let nextVel = vec4f(select(vec3f(0.0), travel * 60.0, moving), vel.w);
+
+    // The full birth color remains independent of diffuse overrides,
+    // opacity and contact age. Never feed presentation back into the walk.
+    var base: vec4f = textureLoad(baseColorTex, slot, 0);
+    if (u.particleReset != 0 || xyz.w > 1.5 || base.a == 0.0) { base = textureLoad(rgbaTex, slot, 0); }
+    var color: vec4f = base;
+    if (u.diffuseActive > 0.5) {
+        let size = vec2i(textureDimensions(diffuseTex));
+        color = textureLoad(diffuseTex, min(vec2i(p.xy * vec2f(size)), size - vec2i(1)), 0);
     }
-    
-    seed = toUnit(seedBits);
-    
-    if (stuck) {
-        // Agent stuck: mark as dead for respawn, flag justStuck for deposit
-        return FragmentOutputs(
-            vec4<f32>(candidate, 0.0, 0.0),  // w=0 signals death to pointsEmit
-            vec4<f32>(seed, 1.0, 0.0, agentRand),  // y=1 signals "just stuck" for depositGrid
-            select(base, selectedDiffuse(candidate), u.diffuseActive > 0.5),
-            keptBaseColor(base)
-        );
-    } else if (needsRespawn) {
-        // Attrition death: mark for respawn
-        return FragmentOutputs(
-            vec4<f32>(candidate, 0.0, 0.0),  // w=0 signals death
-            vec4<f32>(seed, 0.0, 0.0, agentRand),  // y=0, not stuck
-            select(base, selectedDiffuse(candidate), u.diffuseActive > 0.5),
-            keptBaseColor(base)
-        );
-    } else {
-        // Continue walking
-        return FragmentOutputs(
-            vec4<f32>(candidate, 0.0, alive),  // preserve alive/respawn flag
-            vec4<f32>(seed, 0.0, 0.0, agentRand),
-            select(base, selectedDiffuse(candidate), u.diffuseActive > 0.5),
-            keptBaseColor(base)
-        );
+
+    // Approximate Python's reverse insertion rank by contact age. Roots
+    // mature first. A free walker stays faint against a grown branch.
+    let age = max(0.0, -state.w);
+    let maturity = age / (age + 23.0);
+    let energy = min(1.0, u.deposit * (0.012 + 0.046 * maturity));
+    let intensity = select(0.018, energy, state.w < 0.0);
+    color *= select(intensity, 0.0, respawn || xyz.w < 0.5);
+    if (along > 0.0) {
+        color *= 0.48;
+    } else if (dims.z > 1 && state.w < 0.0) {
+        let light = exposure(cell, dims);
+        color = vec4f(color.rgb * light, color.a);
     }
+    return Outputs(nextXYZ, nextVel, color, base);
 }

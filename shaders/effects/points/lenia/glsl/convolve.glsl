@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
 
 // Kernel convolution pass
 // Applies K(r) gaussian shell kernel to the density field
@@ -41,7 +42,7 @@ void main() {
     wK = 1.0 / max(wK * 2.0 * PI, EPSILON);
 
     // Accumulate kernel-weighted density from neighbors
-    float U = 0.0;
+    vec3 U = vec3(0.0);
     int iRadius = int(ceil(searchRadius));
 
     for (int dy = -iRadius; dy <= iRadius; dy++) {
@@ -53,7 +54,7 @@ void main() {
 
             // Sample density at neighbor (wrap around edges)
             vec2 sampleUV = fract(uv + vec2(float(dx), float(dy)) * texelSize);
-            float density = texture(densityTex, sampleUV).r;
+            vec3 density = texture(densityTex, sampleUV).rgb;
 
             // Apply kernel weight
             float kVal = kernel(r, muK, sigmaK) * wK;
@@ -61,6 +62,6 @@ void main() {
         }
     }
 
-    // Output: r = U field, g = 0, b = 0, a = 1
-    fragColor = vec4(U, 0.0, 0.0, 1.0);
+    // Keep narrow shell peaks finite in the half-float field.
+    fragColor = vec4(clamp(U, -65504.0, 65504.0), 1.0);
 }

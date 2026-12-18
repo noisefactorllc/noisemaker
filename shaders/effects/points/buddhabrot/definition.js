@@ -116,6 +116,23 @@ export default new Effect({
     },
     "passes": [
         {
+            "name": "zWrite",
+            "program": "zWrite",
+            "inputs": {
+                "xyzTex": "global_xyz",
+                "velTex": "global_vel",
+                "orbitTex": "global_zState"
+            },
+            "uniforms": {
+                "maxIter": "maxIter",
+                "minIter": "minIter",
+                "mode": "mode"
+            },
+            "outputs": {
+                "fragColor": "global_zState"
+            }
+        },
+        {
             "name": "agent",
             "program": "agent",
             "drawBuffers": 4,
@@ -124,13 +141,11 @@ export default new Effect({
                 "velTex": "global_vel",
                 "rgbaTex": "global_rgba",
                 "diffuseTex": "diffuseTex",
-                "baseColorTex": "global_buddhabrot_base_color"
+                "baseColorTex": "global_buddhabrot_base_color",
+                "orbitTex": "global_zState"
             },
             "uniforms": {
                 "diffuseActive": "diffuseActive",
-                "maxIter": "maxIter",
-                "minIter": "minIter",
-                "mode": "mode",
                 "centerX": "centerX",
                 "centerY": "centerY",
                 "zoom": "zoom"
@@ -140,17 +155,6 @@ export default new Effect({
                 "outVel": "global_vel",
                 "outRGBA": "global_rgba",
                 "outBaseColor": "global_buddhabrot_base_color"
-            }
-        },
-        {
-            "name": "zWrite",
-            "program": "zWrite",
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "velTex": "global_vel"
-            },
-            "outputs": {
-                "fragColor": "global_zState"
             }
         },
         {

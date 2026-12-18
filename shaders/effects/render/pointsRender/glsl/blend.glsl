@@ -20,15 +20,12 @@ void main() {
     float t = inputIntensity / 100.0;
     float matteAlpha = matteOpacity;
     
-    // Trail presence based on max RGB channel
-    float trailPresence = max(max(trailColor.r, trailColor.g), trailColor.b);
-    
     // Background contribution is scaled by matte opacity (premultiplied)
     // Trail contribution is NOT affected by matte opacity
     vec3 rgb = trailColor.rgb + inputColor.rgb * t * matteAlpha;
     
-    // Alpha: where trail exists, full opacity; elsewhere, matte opacity
-    float alpha = max(trailPresence, matteAlpha);
+    // Cover the summed light even on a partially transparent matte.
+    float alpha = max(max(rgb.r, max(rgb.g, rgb.b)), matteAlpha);
     
     fragColor = clamp(vec4(rgb, alpha), 0.0, 1.0);
 }

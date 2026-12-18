@@ -1,4 +1,5 @@
 struct Uniforms {
+    particleDepth: f32,
     gridScale: f32,
     heightScale: f32,
     heightOffset: f32,
@@ -27,11 +28,9 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let imageUV = uv;
     let heightColor = textureSampleLevel(heightTex, heightSampler, imageUV, 0.0).rgb;
     let elevation = dot(heightColor, vec3f(0.2126, 0.7152, 0.0722));
-    // The grid is gridScale wide, and as deep as the frame's shape makes it.
-    // Every surface has the frame's shape, so what is drawn on the grid keeps
-    // its proportions. aspectInv is the frame's height over its width. It is
-    // computed outside the shader, so both backends multiply by one value,
-    // and on a square frame it is exactly 1.
+    // The base grid follows the frame aspect. A positive emitter depth
+    // scales the spacing between image rows along Z, leaving X spacing
+    // and height-map elevation along Y unchanged.
     let gridDepth = u.gridScale * u.aspectInv;
     // The rgba8 state texture's float-to-unorm8 rounding of the 127.5 halfway
     // value differs per driver (measured 128 on SwiftShader, 127 on ANGLE
@@ -41,10 +40,10 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let diffuse = floor(textureSampleLevel(diffuseTex, diffuseSampler, imageUV, 0.0) * 255.0 + 0.5) / 255.0;
     // The image's top row lies at -Z, so a view from above along -Y with
     // screen right on +X shows the image as authored, not mirrored.
+    let point = vec3f((uv.x - 0.5) * u.gridScale, elevation * u.heightScale + u.heightOffset, (0.5 - uv.y) * gridDepth);
+    let frame = select(point, point * vec3f(1.0, 1.0, u.particleDepth) / 80.0 + vec3f(0.5, 0.5, 0.0), u.particleDepth > 0.0);
     return Outputs(
-        vec4f((uv.x - 0.5) * u.gridScale,
-            elevation * u.heightScale + u.heightOffset,
-            (0.5 - uv.y) * gridDepth, 1.0),
+        vec4f(frame, 1.0),
         vec4f(0.0, 0.0, 0.0, textureLoad(velTex, coord, 0).w),
         diffuse
     );

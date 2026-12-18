@@ -107,6 +107,18 @@ export default new Effect({
                 "category": "input",
                 "control": "surface"
             }
+        },
+        "depth": {
+            "type": "float",
+            "default": 0,
+            "min": 0,
+            "max": 1,
+            "uniform": "particleDepth",
+            "ui": {
+                "label": "depth",
+                "control": "slider",
+                "resetOnChange": true
+            }
         }
     },
     "passes": [

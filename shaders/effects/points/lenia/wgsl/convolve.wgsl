@@ -40,7 +40,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     wK = 1.0 / max(wK * 2.0 * PI, EPSILON);
 
     // Accumulate kernel-weighted density from neighbors
-    var U: f32 = 0.0;
+    var U = vec3f(0.0);
     let iRadius = i32(ceil(uniforms.searchRadius));
 
     for (var dy: i32 = -iRadius; dy <= iRadius; dy++) {
@@ -54,7 +54,7 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
 
             // Sample density at neighbor (wrap around edges)
             let sampleUV = fract(uv + vec2f(f32(dx), f32(dy)) * texelSize);
-            let density = textureSampleLevel(densityTex, densitySampler, sampleUV, 0.0).r;
+            let density = textureSampleLevel(densityTex, densitySampler, sampleUV, 0.0).rgb;
 
             // Apply kernel weight
             let kVal = kernel(r, uniforms.muK, uniforms.sigmaK) * wK;
@@ -62,5 +62,6 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
         }
     }
 
-    return vec4f(U, 0.0, 0.0, 1.0);
+    // Keep narrow shell peaks finite in the half-float field.
+    return vec4f(clamp(U, vec3f(-65504.0), vec3f(65504.0)), 1.0);
 }

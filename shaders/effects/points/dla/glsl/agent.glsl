@@ -1,234 +1,144 @@
 #version 300 es
 precision highp float;
 precision highp int;
+precision highp sampler2D;
 
-// Standard uniforms
-uniform vec2 resolution;
-uniform float time;
-uniform int frame;
-
-// DLA parameters
-uniform float stride;
-uniform float inputWeight;
-uniform float fieldActive;
-uniform float attrition;
-uniform int stateSize;
-uniform bool resetState;
-
-// Input state from pipeline (from pointsEmit)
-uniform sampler2D xyzTex;    // [x, y, z, alive]
-uniform sampler2D velTex;    // [seed, justStuck, 0, agentRand]
-uniform sampler2D rgbaTex;   // [r, g, b, a]
-
-// DLA internal textures
-uniform sampler2D gridTex;   // Anchor grid (internal, not rendered)
+uniform sampler2D xyzTex;
+uniform sampler2D velTex;
+uniform sampler2D rgbaTex;
+uniform sampler2D gridTex;
+uniform sampler2D inputTex;
 uniform sampler2D heightTex;
-uniform sampler2D inputTex;  // For input-weighted movement
+uniform sampler2D diffuseTex;
+uniform sampler2D baseColorTex;
+uniform sampler2D walkTex;
+uniform float particleDepth;
+uniform int cellSpacing;
+uniform float fieldActive;
+uniform float diffuseActive;
+uniform float deposit;
+uniform int particleReset;
 
-// Output state (MRT)
 layout(location = 0) out vec4 outXYZ;
 layout(location = 1) out vec4 outVel;
 layout(location = 2) out vec4 outRGBA;
-
-uniform sampler2D diffuseTex;
-uniform float diffuseActive;
-
-vec4 selectedDiffuse(vec2 uv) {
-    ivec2 size = textureSize(diffuseTex, 0);
-    ivec2 pixel = clamp(ivec2(clamp(uv, vec2(0.0), vec2(0.999999)) * vec2(size)), ivec2(0), size - 1);
-    return texelFetch(diffuseTex, pixel, 0);
-}
-
-uniform sampler2D baseColorTex;  // Agent color kept while a diffuse map is active
 layout(location = 3) out vec4 outBaseColor;
-
-// The agent's color without a diffuse map. baseColorTex keeps it (alpha > 0)
-// while a diffuse map is active and is cleared otherwise. pointsEmit marks a
-// freshly spawned agent with xyz.w > 1.5 so respawns take the new birth color
-// without comparing rgba against inputTex.
-vec4 baseColor(ivec2 coord, vec4 rgba, float alive) {
-    if (alive > 1.5) return rgba;
-    vec4 kept = texelFetch(baseColorTex, coord, 0);
-    return kept.a == 0.0 ? rgba : kept;
-}
-
-vec4 keptBaseColor(vec4 base) {
-    return diffuseActive > 0.5 ? vec4(base.rgb, max(base.a, 1.0 / 255.0)) : vec4(0.0);
-}
-
-// Integer-based hash for deterministic randomness
-uint hash_uint(uint seed) {
-    uint state = seed * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
-float hash(uint seed) {
-    return float(hash_uint(seed)) / 4294967295.0;
-}
-
-// Each draw starts from the binary32 bits of the previous unit sample.
-// Normalize the mantissa in integers, including the exact zero case.
-uint unitBits(uint bits) {
-    uint mantissa = bits & 0x007fffffu;
-    if (mantissa == 0u) {
-        return 0u;
+// Preserve the canvas aspect and the cell budget as the source gains depth.
+// Pack more Z layers at production sizes to avoid stretching the branches.
+ivec3 lattice() {
+    ivec2 canvas = ivec2(textureSize(gridTex, 0));
+    if (particleDepth > 0.0 && min(canvas.x, canvas.y) >= 4) {
+        if (min(canvas.x, canvas.y) >= 256) {
+            return ivec3(max(canvas / (4 * cellSpacing), ivec2(1)), 64);
+        }
+        return ivec3(max(canvas / (2 * cellSpacing), ivec2(1)), 16);
     }
-    uint exponent = 127u;
-    while (mantissa < 0x00800000u) {
-        mantissa <<= 1u;
-        exponent -= 1u;
+    return ivec3(max(canvas / cellSpacing, ivec2(1)), 1);
+}
+
+// Remainder on a negative signed operand is not portable in GLSL ES.
+ivec3 torus(ivec3 p, ivec3 dims) {
+    return (p + 256 * dims) % dims;
+}
+
+ivec2 atlas(ivec3 p, ivec3 dims) {
+    int columns = (dims.z == 64 ? 8 : 4);
+    return p.xy + ivec2(p.z % columns, p.z / columns) * dims.xy;
+}
+
+ivec3 cellAt(vec3 p, ivec3 dims) {
+    float z = 0.0;
+    if (dims.z > 1) { z = p.z / particleDepth + 0.5; }
+    return clamp(ivec3(floor(vec3(p.xy, z) * vec3(dims))), ivec3(0), dims - ivec3(1));
+}
+
+// Jitter only within the cell. A settled grain stays put as the camera
+// moves, and quantizing its position always recovers the same lattice site.
+vec3 grain(ivec3 cell) {
+    uint v = (uint(cell.x) * 0x8da6b343u) ^ (uint(cell.y) * 0xd8163841u) ^ (uint(cell.z) * 0xcb1ab31fu);
+    v = (v ^ (v >> 16u)) * 0x7feb352du;
+    v = (v ^ (v >> 15u)) * 0x846ca68bu;
+    v ^= v >> 16u;
+    return vec3(float(v & 255u), float((v >> 8u) & 255u), float((v >> 16u) & 255u)) / 255.0;
+}
+
+// Nearby crystals screen one another from a broad overhead light.
+float exposure(ivec3 cell, ivec3 dims) {
+    float nearby = 0.0;
+    float shade = 0.0;
+    for (int z = -1; z <= 1; z++) {
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                ivec3 q = torus(cell + ivec3(x, y, z), dims);
+                if (texelFetch(gridTex, atlas(q, dims), 0).x > 0.0) {
+                    nearby += 1.0;
+                    shade += max(0.0, float(2 * y + z - x));
+                }
+            }
+        }
     }
-    return (exponent << 23u) | (mantissa & 0x007fffffu);
-}
-
-uint randBits(uint bits) {
-    uint inner = hash_uint(unitBits(bits));
-    return hash_uint(inner + 1u);
-}
-
-float toUnit(uint bits) {
-    return uintBitsToFloat((bits & 0x007FFFFFu) | 0x3F800000u) - 1.0;
-}
-
-vec2 directionFor(uint bits) {
-    float theta = toUnit(bits) * 6.28318530718;
-    return vec2(cos(theta), sin(theta));
-}
-
-vec2 wrap01(vec2 v) {
-    return fract(max(v, 0.0));
-}
-
-float sampleGrid(vec2 uv) {
-    ivec2 dims = textureSize(gridTex, 0);
-    ivec2 coord = ivec2(wrap01(uv) * vec2(dims));
-    return texelFetch(gridTex, coord, 0).a;
-}
-
-float neighborhood(vec2 uv, float radius) {
-    vec2 gridDims = vec2(textureSize(gridTex, 0));
-    vec2 texel = radius / gridDims;
-    float accum = 0.0;
-    accum += sampleGrid(uv);
-    accum += sampleGrid(uv + vec2(texel.x, 0.0));
-    accum += sampleGrid(uv - vec2(texel.x, 0.0));
-    accum += sampleGrid(uv + vec2(0.0, texel.y));
-    accum += sampleGrid(uv - vec2(0.0, texel.y));
-    return accum * 0.2;
+    return clamp(1.32 - 0.082 * nearby - 0.065 * shade, 0.23, 1.0);
 }
 
 void main() {
-    ivec2 coord = ivec2(gl_FragCoord.xy);
-    ivec2 stateDims = textureSize(xyzTex, 0);
-    
-    // Read input state from pipeline (from pointsEmit)
-    vec4 xyz = texelFetch(xyzTex, coord, 0);
-    vec4 vel = texelFetch(velTex, coord, 0);
-    vec4 rgba = texelFetch(rgbaTex, coord, 0);
-    vec4 base = baseColor(coord, rgba, xyz.w);
-    
-    // Extract state
-    vec2 pos = xyz.xy;
-    float alive = xyz.w;
-    
-    // vel.x = seed for randomness (initialized from agentRand if needed)
-    // vel.y = justStuck flag (1.0 if this agent just stuck, used by depositGrid)
-    // vel.w = agentRand from pointsEmit
-    float seed = vel.x;
-    float agentRand = vel.w;
-    
-    // Initialize or evolve seed using per-particle deterministic chain
-    uint agentId = uint(coord.x + coord.y * stateDims.x);
-    if (seed <= 0.0) {
-        seed = hash(agentId) + 0.001;
+    ivec2 slot = ivec2(gl_FragCoord.xy);
+    vec4 xyz = texelFetch(xyzTex, slot, 0);
+    vec4 vel = texelFetch(velTex, slot, 0);
+    vec4 state = texelFetch(walkTex, slot, 0);
+    float along = (state.w == 0.0 ? state.z : 0.0);
+    if (along > 0.0) {
+        state = texelFetch(walkTex, ivec2(state.xy), 0);
+        if (state.w >= 0.0 || state.w <= -65536.0) { state = vec4(0.0); }
     }
-    uint frameSeed = hash_uint(agentId * 31u + floatBitsToUint(seed));
-    uint seedBits = frameSeed;
-    seed = toUnit(seedBits);
-    
-    // If not alive, pass through (waiting for respawn from pointsEmit)
-    if (alive < 0.5) {
-        outXYZ = xyz;
-        outVel = vec4(seed, 0.0, 0.0, agentRand);
-        outRGBA = rgba;
-        outBaseColor = keptBaseColor(base);
-        return;
-    }
-    
-    // Grid dimensions for step size
-    vec2 gridDims = vec2(textureSize(gridTex, 0));
-    float texel = 1.0 / max(gridDims.x, gridDims.y);
-    
-    // Check proximity to existing structure
-    float local = neighborhood(pos, 2.0);
-    float proximity = smoothstep(0.015, 0.12, local);
-    
-    // Random direction for walk (each draw advances the seed state)
-    seedBits = randBits(seedBits);
-    vec2 randomDir = directionFor(seedBits);
-    
-    // Input-weighted direction
-    float inputW = inputWeight / 100.0;
-    vec2 stepDir = randomDir;
-    if (inputW > 0.0) {
-        ivec2 inputDims = fieldActive > 0.5 ? textureSize(heightTex, 0) : textureSize(inputTex, 0);
-        ivec2 inputCoord = ivec2(wrap01(pos) * vec2(inputDims));
-        vec4 inputVal = fieldActive > 0.5 ? texelFetch(heightTex, inputCoord, 0) : texelFetch(inputTex, inputCoord, 0);
-        vec2 inputDir = inputVal.xy * 2.0 - 1.0;
-        if (length(inputDir) > 0.01) {
-            inputDir = normalize(inputDir);
-            stepDir = normalize(mix(randomDir, inputDir, inputW));
+    ivec3 dims = lattice();
+    ivec3 cell = torus(ivec3(state.xyz), dims);
+    vec3 offset = vec3(0.5);
+    if (dims.z > 1 && state.w < 0.0) { offset = mix(offset, grain(cell), 0.74); }
+    vec3 p = (vec3(cell) + offset) / vec3(dims);
+    if (along > 0.0 && state.w < 0.0) {
+        ivec3 delta = ivec3(fract(state.xyz) * 4.0) - ivec3(1);
+        ivec3 parent = torus(cell + delta, dims);
+        vec4 node = texelFetch(gridTex, atlas(parent, dims), 0);
+        if (node.x == 0.0 || all(equal(parent, cell)) || node.z < min(-state.w, 1024.0)) {
+            state = vec4(0.0);
+        } else {
+            vec3 end = vec3(cell + delta) + mix(vec3(0.5), grain(parent), 0.74);
+            p = fract(mix(p, end / vec3(dims), along));
         }
     }
-    
-    // Step size: slow down near structure for finer aggregation
-    float stepSize = (stride / 10.0) * texel * mix(3.0, 0.5, proximity);
-    
-    // Add wander jitter
-    seedBits = randBits(seedBits);
-    stepDir += directionFor(seedBits) * 0.3;
-    stepDir = normalize(stepDir);
-    
-    // Move agent
-    vec2 candidate = wrap01(pos + stepDir * stepSize);
-    
-    // Check for sticking - require direct adjacency (radius 1.0)
-    float here = sampleGrid(candidate);
-    float nearby = neighborhood(candidate, 1.0);
-    
-    // Stick if adjacent to structure but local spot is empty
-    bool stuck = (nearby > 0.3 && here < 0.5);
-    
-    // Attrition: random respawn (0-10 scale → 0-0.1)
-    bool needsRespawn = false;
-    if (attrition > 0.0) {
-        float attritionRate = attrition * 0.01;
-        seedBits = randBits(seedBits);
-        if (toUnit(seedBits) < attritionRate) {
-            needsRespawn = true;
-        }
+    float z = (p.z - 0.5) * particleDepth;
+    ivec3 start = cellAt(xyz.xyz, dims);
+    vec3 travel = (state.xyz - vec3(start)) * vec3(1.0, 1.0, particleDepth) / vec3(dims);
+    bool respawn = state.w >= 8388608.0 || state.w == 0.0;
+    vec4 nextXYZ = (respawn ? vec4(0.0) : vec4(p.xy, z, xyz.w));
+    bool moving = state.w > 0.0 && !respawn;
+    vec4 nextVel = vec4((moving ? travel * 60.0 : vec3(0.0)), vel.w);
+
+    // The full birth color remains independent of diffuse overrides,
+    // opacity and contact age. Never feed presentation back into the walk.
+    vec4 base = texelFetch(baseColorTex, slot, 0);
+    if (particleReset != 0 || xyz.w > 1.5 || base.a == 0.0) { base = texelFetch(rgbaTex, slot, 0); }
+    vec4 color = base;
+    if (diffuseActive > 0.5) {
+        ivec2 size = ivec2(textureSize(diffuseTex, 0));
+        color = texelFetch(diffuseTex, min(ivec2(p.xy * vec2(size)), size - ivec2(1)), 0);
     }
-    
-    seed = toUnit(seedBits);
-    
-    if (stuck) {
-        // Agent stuck: mark as dead for respawn, flag justStuck for deposit
-        outXYZ = vec4(candidate, 0.0, 0.0);  // w=0 signals death to pointsEmit
-        outVel = vec4(seed, 1.0, 0.0, agentRand);  // y=1 signals "just stuck" for depositGrid
-        outRGBA = diffuseActive > 0.5 ? selectedDiffuse(candidate) : base;
-        outBaseColor = keptBaseColor(base);
-    } else if (needsRespawn) {
-        // Attrition death: mark for respawn
-        outXYZ = vec4(candidate, 0.0, 0.0);  // w=0 signals death
-        outVel = vec4(seed, 0.0, 0.0, agentRand);  // y=0, not stuck
-        outRGBA = diffuseActive > 0.5 ? selectedDiffuse(candidate) : base;
-        outBaseColor = keptBaseColor(base);
-    } else {
-        // Continue walking
-        outXYZ = vec4(candidate, 0.0, alive);  // preserve alive/respawn flag
-        outVel = vec4(seed, 0.0, 0.0, agentRand);
-        outRGBA = diffuseActive > 0.5 ? selectedDiffuse(candidate) : base;
-        outBaseColor = keptBaseColor(base);
+
+    // Approximate Python's reverse insertion rank by contact age. Roots
+    // mature first. A free walker stays faint against a grown branch.
+    float age = max(0.0, -state.w);
+    float maturity = age / (age + 23.0);
+    float energy = min(1.0, deposit * (0.012 + 0.046 * maturity));
+    float intensity = (state.w < 0.0 ? energy : 0.018);
+    color *= (respawn || xyz.w < 0.5 ? 0.0 : intensity);
+    if (along > 0.0) {
+        color *= 0.48;
+    } else if (dims.z > 1 && state.w < 0.0) {
+        float light = exposure(cell, dims);
+        color = vec4(color.rgb * light, color.a);
     }
+    outXYZ = nextXYZ;
+    outVel = nextVel;
+    outRGBA = color;
+    outBaseColor = base;
 }

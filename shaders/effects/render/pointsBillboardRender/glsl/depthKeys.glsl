@@ -1,5 +1,7 @@
 #version 300 es
 precision highp float;
+
+uniform float particleDepth;
 precision highp sampler2D;
 precision highp int;
 
@@ -22,7 +24,9 @@ void main() {
     ivec2 dims = textureSize(xyzTex, 0);
     vec4 pos = texelFetch(xyzTex, coord, 0);
     vec3 p = pos.xyz;
-    if (viewMode == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0) {
+    if (particleDepth > 0.0) {
+        p = (p - vec3(0.5, 0.5, 0.0)) * 80.0;
+    } else if (viewMode == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0) {
         p.xy -= 0.5;
         p.z = 0.0;
     }

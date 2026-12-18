@@ -1,4 +1,5 @@
 struct Uniforms {
+    particleDepth: f32,
     rotation: vec3<f32>,      // radians (the host converts the parameter's degrees), about the content's centre, X then Y then Z
     translation: vec3<f32>,   // world units
     viewMatrix: mat4x4<f32>,  // the program camera's view
@@ -19,7 +20,9 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     let dims = vec2i(textureDimensions(xyzTex, 0));
     let pos = textureLoad(xyzTex, coord, 0);
     var p = pos.xyz;
-    if (VIEW_MODE == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0) {
+    if (u.particleDepth > 0.0) {
+        p = (p - vec3f(0.5, 0.5, 0.0)) * 80.0;
+    } else if (VIEW_MODE == 1 && abs(p.z) < 1.0 && p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0) {
         p = vec3f(p.xy - 0.5, 0.0);
     }
     // The deposit's own transform: content to world, then into the view. The

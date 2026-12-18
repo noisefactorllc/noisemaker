@@ -56,6 +56,15 @@ try {
                 failures.push(`${backend} ${name}: expected ${expected}, got ${result.pixel}`)
             }
             const png = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true }))
+            if (name === 'single-alpha' || name === 'alpha-trail' || name === 'half-input') {
+                const offset = (Math.floor(size / 2) * size + Math.floor(size / 2)) * 4
+                const straight = png.data.subarray(offset, offset + 4)
+                // Unassociation can magnify half a stored byte by 1/alpha.
+                const tolerance = Math.ceil(127.5 / expected[3])
+                if (straight[3] !== expected[3] || [128, 64, 32].some((v, i) => Math.abs(straight[i] - v) > tolerance)) {
+                    failures.push(`${backend} ${name}: canvas color or opacity changed, got ${straight}`)
+                }
+            }
             if (backend === 'webgl2') captures.set(name, png.data)
             else if (!png.data.equals(captures.get(name))) failures.push(`${name}: backend pixels must match exactly`)
         }
@@ -78,11 +87,18 @@ render(o0)`
         // additive light doubles; alpha coverage is 0.2 + 0.2 * 0.8 = 0.36.
         await capture('single-additive', dsl('flat', 'additive').replace('density: 100', 'density: 0.001'), null, [26, 13, 6, 26])
         await capture('additive-trail', null, { intensity: 100 }, [51, 26, 13, 51])
-        await capture('single-alpha', dsl('flat', 'alpha').replace('density: 100', 'density: 0.001'), null, [128, 64, 32, 51])
-        await capture('alpha-trail', null, { intensity: 100 }, [128, 64, 32, 92])
-        await capture('global-default-base', dsl('flat', 'alpha').replace('density: 100', 'density: 0.001'), null, [128, 64, 32, 51])
+        await capture('screen-partial-input', dsl('flat', 'additive').replace('inputIntensity: 0', 'inputIntensity: 50')
+            .replace('density: 100', 'density: 0.001').replace('#804020', '#ffffff'), null, [153, 153, 153, 153])
+        await capture('single-alpha', dsl('flat', 'alpha').replace('density: 100', 'density: 0.001'), null, [26, 13, 6, 51])
+        await capture('alpha-trail', null, { intensity: 100 }, [46, 23, 12, 92])
+        // A partial input mix changes coverage once. Straight color stays
+        // constant when the foreground and the input are the same color.
+        await capture('half-input', dsl('flat', 'alpha').replace('inputIntensity: 0', 'inputIntensity: 50')
+            .replace('density: 100', 'density: 0.001'), null, [77, 38, 19, 153])
+        await capture('hidden-pool', dsl('flat', 'alpha').replace('density: 100', 'density: 0'), null, [0, 0, 0, 0])
+        await capture('global-default-base', dsl('flat', 'alpha').replace('density: 100', 'density: 0.001'), null, [26, 13, 6, 51])
         await page.evaluate(() => window.renderer.setUniform('blendMode', 0))
-        await capture('step-overrides-global', null, { blendMode: 1, intensity: 100 }, [128, 64, 32, 92])
+        await capture('step-overrides-global', null, { blendMode: 1, intensity: 100 }, [46, 23, 12, 92])
         for (const [control, expected] of [
             ['osc(min: 0, max: 0)', [255, 255, 255, 255]],
             ['osc(min: 1, max: 1)', [128, 64, 32, 255]],

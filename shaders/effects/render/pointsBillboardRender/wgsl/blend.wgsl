@@ -22,17 +22,16 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     var outAlpha: f32;
 
     if (blendMode == 1) {
-        // Alpha mode: trail stores premultiplied values (rgb = actual_color * alpha).
-        // Use premultiplied OVER operator then convert to straight for output.
+        // Both inputs and the canvas are premultiplied. Dividing by
+        // coverage here turns a faint defocus tail into an opaque rim.
         outAlpha = trailColor.a + scaledInput.a * (1.0 - trailColor.a);
-        let outRGB_pre = trailColor.rgb + scaledInput.rgb * scaledInput.a * (1.0 - trailColor.a);
-        outRGB = select(vec3<f32>(0.0), outRGB_pre / outAlpha, outAlpha > 0.0);
+        outRGB = trailColor.rgb + scaledInput.rgb * (1.0 - trailColor.a);
     } else {
         // Additive mode: clamp trail to [0,1] then screen-blend with input (avoids overflow).
         let trail = clamp(trailColor.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         let trailPresence = max(max(trail.r, trail.g), trail.b);
         outRGB = trail + scaledInput.rgb * (1.0 - trail);
-        outAlpha = max(trailPresence, scaledInput.a);
+        outAlpha = trailPresence + scaledInput.a * (1.0 - trailPresence);
     }
 
     return clamp(vec4<f32>(outRGB, outAlpha), vec4<f32>(0.0), vec4<f32>(1.0));

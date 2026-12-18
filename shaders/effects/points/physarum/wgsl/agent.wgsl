@@ -11,6 +11,8 @@ struct Uniforms {
     sensorDistance: f32,
     inputWeight: f32,
     fieldActive: f32,
+    particleDepth: f32,
+    particleAdvanced: i32,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -56,129 +58,129 @@ struct Outputs {
 
 const TAU: f32 = 6.28318530718;
 
-// Hash functions
-fn hash_uint(seed: u32) -> u32 {
-    var state = seed * 747796405u + 2891336453u;
-    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
 fn hash(seed: u32) -> f32 {
-    return f32(hash_uint(seed)) / 4294967295.0;
-}
-
-fn unitFromBits(bits: u32) -> f32 {
-    return f32(bits) / 4294967295.0;
-}
-
-// Wrap position to [0,1]
-fn wrapPosition(pos: vec2f) -> vec2f {
-    return fract(pos + vec2f(1.0));
+    let state = seed * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return f32((word >> 22u) ^ word) / 4294967295.0;
 }
 
 fn luminance(color: vec3f) -> f32 {
     return dot(color, vec3f(0.2126, 0.7152, 0.0722));
 }
 
-// Sample trail at normalized UV
-fn sampleTrail(uv: vec2f) -> f32 {
-    return luminance(textureSampleLevel(trailTex, trailSampler, uv, 0.0).rgb);
+fn fieldValue(uv: vec2f) -> f32 {
+    if (u.fieldActive > 0.5) {
+        return luminance(textureSampleLevel(heightTex, heightSampler, uv, 0.0).rgb);
+    }
+    return luminance(textureSampleLevel(inputTex, inputSampler, uv, 0.0).rgb);
 }
 
-// Sample input texture for external field attraction
-fn sampleExternalField(uv: vec2f, weight: f32) -> f32 {
-    if (weight <= 0.0) { return 0.0; }
-    let blend = clamp(weight * 0.01, 0.0, 1.0);
-    let field = select(textureSampleLevel(inputTex, inputSampler, uv, 0.0).rgb, textureSampleLevel(heightTex, heightSampler, uv, 0.0).rgb, u.fieldActive > 0.5);
-    return luminance(field) * blend * 0.05;
+// Sensor depth is measured in periods, with equal response across the wrap.
+fn sense(pos: vec3f, weight: f32) -> f32 {
+    let uv = fract(pos.xy + vec2f(1.0));
+    let trail = textureSampleLevel(trailTex, trailSampler, uv, 0.0).rgb;
+    var signal = trail.r;
+    if (u.particleDepth > 0.0) {
+        let phase = pos.z * TAU;
+        signal += 0.9 * dot(trail.gb, vec2f(cos(phase), sin(phase)));
+    }
+    if (weight > 0.0) {
+        signal += fieldValue(uv) * weight * 0.05;
+    }
+    return signal;
+}
+
+// Start a stationary spatial agent with a seed-stable direction on the sphere.
+fn heading(motion: vec3f, seed: f32) -> vec3f {
+    if (dot(motion, motion) > 1e-16) { return normalize(motion); }
+    if (u.particleDepth <= 0.0) { return vec3f(1.0, 0.0, 0.0); }
+    let angle = (seed + 0.5) * TAU;
+    let z = hash(bitcast<u32>(seed)) * 2.0 - 1.0;
+    let radius = sqrt(max(0.0, 1.0 - z * z));
+    return vec3f(vec2f(cos(angle), sin(angle)) * radius, z);
 }
 
 @fragment
 fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
-    let stateSize = vec2i(textureDimensions(xyzTex, 0));
-    let coord = vec2i(i32(fragCoord.x), i32(fragCoord.y));
-    
-    // Read current state
+    let coord = vec2i(fragCoord.xy);
     let xyz = textureLoad(xyzTex, coord, 0);
     let vel = textureLoad(velTex, coord, 0);
     let rgba = textureLoad(rgbaTex, coord, 0);
     let base = baseColor(coord, rgba, xyz.w);
-    
-    var pos = xyz.xy;           // Normalized [0,1]
-    var heading = xyz.z;        // Radians
-    let alive = xyz.w;
-    let age = vel.z;
-    let seed = vel.w;
-    let phase = fract(u.time);
-    
-    // Check if agent is dead (needs respawn by pointsEmit)
-    if (alive < 0.5) {
-        // Pass through - pointsEmit will handle respawn
-        // Initialize heading from seed
+    let depth = u.particleDepth;
+    let spatial = depth > 0.0;
+    if (xyz.w < 0.5) {
         return Outputs(
-            vec4f(pos, hash(u32(seed * 1000.0)) * TAU, 0.0),
-            vel,
-            rgba,
-            keptBaseColor(base)
+            vec4f(xyz.xy, select(0.0, xyz.z, spatial), xyz.w),
+            vec4f(vel.xy, select(0.0, vel.z, spatial), vel.w),
+            rgba, keptBaseColor(base)
         );
     }
-    
-    // Attrition is now handled by pointsEmit
-    
-    // Compute sensor positions in normalized coords
-    let forwardDir = vec2f(cos(heading), sin(heading));
-    let leftDir = vec2f(cos(heading - u.sensorAngle), sin(heading - u.sensorAngle));
-    let rightDir = vec2f(cos(heading + u.sensorAngle), sin(heading + u.sensorAngle));
-    
-    let sensorPosF = wrapPosition(pos + forwardDir * u.sensorDistance);
-    let sensorPosL = wrapPosition(pos + leftDir * u.sensorDistance);
-    let sensorPosR = wrapPosition(pos + rightDir * u.sensorDistance);
-    
-    // Sample trail + external field at sensor positions
-    let valF = sampleTrail(sensorPosF) + sampleExternalField(sensorPosF, u.inputWeight);
-    let valL = sampleTrail(sensorPosL) + sampleExternalField(sensorPosL, u.inputWeight);
-    let valR = sampleTrail(sensorPosR) + sampleExternalField(sensorPosR, u.inputWeight);
-    
-    // Steering logic
-    var newHeading = heading;
-    if (valF > valL && valF > valR) {
-        // Forward is best, keep going
-    } else if (valF < valL && valF < valR) {
-        // Forward is worst, turn randomly
-        newHeading += (unitFromBits(hash_uint(bitcast<u32>(phase + pos.x))) - 0.5) * 2.0 * u.turnSpeed * u.moveSpeed;
-    } else if (valL > valR) {
-        // Turn left
-        newHeading -= u.turnSpeed * u.moveSpeed;
-    } else if (valR > valL) {
-        // Turn right
-        newHeading += u.turnSpeed * u.moveSpeed;
+
+    // Map the periodic slab to a unit domain for sensing and steering.
+    var pos = vec3f(xyz.xy, 0.0);
+    var motion = vec3f(vel.xy / 60.0, 0.0);
+    if (spatial) {
+        pos.z = xyz.z / depth;
+        motion.z = (vel.z / 60.0) / depth;
     }
-    
-    // Move forward
-    let moveDir = vec2f(cos(newHeading), sin(newHeading));
-    
-    // Speed modulation from input texture
+    let forward = heading(motion, vel.w);
+    var side = vec3f(-forward.y, forward.x, 0.0);
+    if (dot(side, side) < 1e-8) { side = vec3f(forward.z, 0.0, -forward.x); }
+    side = normalize(side);
+    let weight = clamp(u.inputWeight * 0.01, 0.0, 1.0);
+    let center = pos + forward * (cos(u.sensorAngle) * u.sensorDistance);
+    let span = sin(u.sensorAngle) * u.sensorDistance;
+    let front = sense(pos + forward * u.sensorDistance, weight);
+    let left = sense(center - side * span, weight);
+    let right = sense(center + side * span, weight);
+
+    var turn = 0.0;
+    var tangent = side;
+    let turnLimit = u.turnSpeed * u.moveSpeed;
+    if (spatial) {
+        let up = cross(forward, side);
+        let above = sense(center + up * span, weight);
+        let below = sense(center - up * span, weight);
+        let peak = max(max(left, right), max(above, below));
+        if (peak > front) {
+            let slope = vec2f(right - left, above - below);
+            if (dot(slope, slope) > 1e-16) {
+                let axis = normalize(slope);
+                tangent = side * axis.x + up * axis.y;
+            } else {
+                // Break a symmetric fork without biasing motion to an axis.
+                let azimuth = (vel.w + u.time) * TAU;
+                tangent = side * cos(azimuth) + up * sin(azimuth);
+            }
+            let contrast = clamp((peak - front) / max(peak, 1e-6), 0.0, 1.0);
+            turn = min(turnLimit, u.sensorAngle) * contrast;
+        }
+    } else if (front < left && front < right) {
+        turn = sin((vel.w + 3.0 * u.time) * TAU) * turnLimit;
+    } else if (left >= front && left > right) {
+        turn = -turnLimit;
+    } else if (right >= front && right > left) {
+        turn = turnLimit;
+    }
+
     var speedScale = 1.0;
-    let blend = clamp(u.inputWeight * 0.01, 0.0, 1.0);
-    if (blend > 0.0) {
-        let field = select(textureSampleLevel(inputTex, inputSampler, pos, 0.0).rgb, textureSampleLevel(heightTex, heightSampler, pos, 0.0).rgb, u.fieldActive > 0.5);
-        let localInput = luminance(field);
-        // Invert: slow in bright, fast in dark
-        speedScale = mix(1.0, mix(1.8, 0.35, localInput), blend);
+    if (weight > 0.0) {
+        let brightness = clamp(fieldValue(pos.xy), 0.0, 1.0);
+        speedScale = mix(1.0, mix(1.8, 0.35, brightness), weight);
     }
-    
-    // Scale moveSpeed to normalized coords
-    let normalizedSpeed = u.moveSpeed * 0.001 * speedScale;
-    let newPos = wrapPosition(pos + moveDir * normalizedSpeed);
-    
-    // Update age
-    let newAge = age + 0.016;
-    
-    // Output
+    let direction = forward * cos(turn) + tangent * sin(turn);
+    let delta = direction * (u.moveSpeed * 0.001 * speedScale);
+    // Propulsion sets the final velocity. Correct any displacement already
+    // applied this step in the same unit domain used for steering.
+    let advance = select(delta, delta - motion, u.particleAdvanced != 0);
+    let newXY = fract(pos.xy + advance.xy + vec2f(1.0));
+    let newZ = (fract(pos.z + advance.z + 0.5) - 0.5) * depth;
+    let velocity = vec3f(delta.xy, delta.z * depth) * 60.0;
     return Outputs(
-        vec4f(newPos, newHeading, alive),  // preserve alive/respawn flag
-        vec4f(0.0, 0.0, newAge, seed),
-        select(base, selectedDiffuse(newPos), u.diffuseActive > 0.5),
+        vec4f(newXY, newZ, xyz.w),
+        vec4f(velocity, vel.w),
+        select(base, selectedDiffuse(newXY), u.diffuseActive > 0.5),
         keptBaseColor(base)
     );
 }

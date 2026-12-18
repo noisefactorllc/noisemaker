@@ -73,7 +73,7 @@ try {
                     r.stop()
                 }
                 if (values) {
-                    const step = r.pipeline.graph.passes.find(pass => pass.effectFunc === 'pointsRender').stepIndex
+                    const step = r.pipeline.graph.passes.find(pass => pass.effectFunc === 'pointsRender' || pass.effectFunc === 'pointsBillboardRender').stepIndex
                     r.applyStepParameterValues({ [`step_${step}`]: values })
                 }
                 if (camera) r.camera = camera
@@ -254,6 +254,34 @@ try {
                     const center = billboard.reduce((sum, pixel) => sum + pixel[axis], 0) / billboard.length
                     assert.ok(Math.abs(point[axis] - center) <= 1, `${label}, ${mode}: the two renderers must put the particle on the same pixel`)
                 }
+            }
+        }
+        // With full persistence, an object move must leave a trail. A camera
+        // cut must remove those old screen positions exactly once, including
+        // on a frozen consumer draw which restores the borrowed history.
+        for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
+            for (const mode of ['perspective', 'ortho']) {
+                const label = renderer + '-' + mode
+                const point = x => makeDsl({ renderer, mode, grid: false, translation: [x, 0, 0] })
+                    .replace('layout: center', 'layout: center, depth: 1')
+                const dsl = point(-0.4).replace('intensity: 0', 'intensity: 100')
+                const before = occupied(await capture(label + '-start', dsl))
+                const trail = occupied(await capture(label + '-trail', null, { translation: [0.45, 0, 0] }))
+                assert.ok(before.length && trail.length > before.length, label + ' retains motion')
+                const lens = mode === 'perspective' ? { fov: 60 } : { height: 1.4 }
+                await page.evaluate(async lens => {
+                    pointsCamera.camera = lens
+                    await pointsCamera.renderFrozenPointConsumers()
+                    await pointsCamera.pipeline.backend.device?.queue.onSubmittedWorkDone()
+                }, lens)
+                const frozen = PNG.sync.read(await page.locator('canvas').screenshot({ omitBackground: true })).data
+                const cut = await capture(label + '-cut', null)
+                assert.deepEqual(occupied(frozen), occupied(cut), label + ' frozen and advancing views agree')
+                const moved = occupied(await capture(label + '-resume', null, { translation: [0, 0, 0] }))
+                assert.ok(moved.length > occupied(cut).length, label + ' resumes persistence')
+                const fresh = await capture(label + '-fresh', point(0.45), null, lens)
+                assert.deepEqual(occupied(cut), occupied(fresh), label + ' leaves no stale deposits')
+                assert.ok(occupied(fresh).length, label + ' new projection is visible')
             }
         }
         assert.deepEqual(errors, [], `${backend}: no browser or GPU errors`)

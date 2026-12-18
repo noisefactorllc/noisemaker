@@ -1,6 +1,9 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
 precision highp int;
+
+uniform float particleDepth;
 
 // Standard uniforms
 uniform float time;
@@ -140,7 +143,7 @@ vec3 dadras(vec3 p) {
     );
 }
 
-vec3 stepAttractor(vec3 p, int type, float dt) {
+vec3 derivative(vec3 p, int type) {
     vec3 dp;
     if (type == 0) dp = lorenz(p);
     else if (type == 1) dp = rossler(p);
@@ -150,7 +153,7 @@ vec3 stepAttractor(vec3 p, int type, float dt) {
     else if (type == 5) dp = chen(p);
     else dp = dadras(p);
     
-    return p + dp * dt;
+    return dp;
 }
 
 void main() {
@@ -165,28 +168,6 @@ void main() {
     
     uint agentSeed = uint(coord.x + coord.y * stateSize) + uint(seed);
     
-    // Check if needs 3D initialization
-    // pointsEmit initializes agents in 2D normalized coords (0-1 range for x,y, z=0)
-    // We detect this by checking if z is exactly 0.0 (never happens in attractor space)
-    // and position is in the 0-1 range typical of pointsEmit output
-    bool needs3DInit = pos.w >= 0.5 && pos.z == 0.0 && pos.x >= 0.0 && pos.x <= 1.0 && pos.y >= 0.0 && pos.y <= 1.0;
-    
-    if (needs3DInit) {
-        // Transform from 2D normalized coords to attractor space
-        // Lorenz-like attractors need roughly ±20 x/y and 10-40 z
-        uint initSeed = agentSeed + uint(time * 1000.0);
-        pos.x = (hash(initSeed) - 0.5) * 20.0;
-        pos.y = (hash(initSeed + 1u) - 0.5) * 20.0;
-        pos.z = hash(initSeed + 2u) * 30.0 + 10.0;
-        
-        outXYZ = vec4(pos.xyz, 1.0);
-        outVel = vel;
-        outRGBA = diffuseActive > 0.5 ? selectedDiffuse(fract(outXYZ.xy)) : col;
-        outBaseColor = keptBaseColor(col);
-        return;
-    }
-    
-    // Skip dead agents
     if (pos.w < 0.5) {
         outXYZ = pos;
         outVel = vel;
@@ -194,23 +175,83 @@ void main() {
         outBaseColor = keptBaseColor(baseColor(coord, col));
         return;
     }
-    
-    // Step the attractor
+
+    // Integrate in each system's natural units. The common position
+    // remains centered for the renderer and for downstream behaviors.
+    bool volume = particleDepth > 0.0;
     float dt = speed * 0.01;
-    vec3 newPos = stepAttractor(pos.xyz, attractor, dt);
-    
-    // Check for divergence (NaN or too far)
-    if (any(isnan(newPos)) || length(newPos) > 1000.0) {
-        // Reinitialize in attractor space
-        uint respawnSeed = agentSeed + uint(time * 1000.0);
-        newPos.x = (hash(respawnSeed) - 0.5) * 20.0;
-        newPos.y = (hash(respawnSeed + 1u) - 0.5) * 20.0;
-        newPos.z = hash(respawnSeed + 2u) * 30.0 + 10.0;
+    bool restart = pos.w > 1.5;
+    vec3 nextPos;
+    if (volume) {
+        vec3 center;
+        float span;
+        vec3 origin;
+        vec3 extent;
+        if (attractor == 0) { // Lorenz
+            center = vec3(0.0, 0.0, 25.0);
+            span = 65.0;
+            origin = center;
+            extent = vec3(20.0, 20.0, 30.0);
+        } else if (attractor == 1) { // Rossler
+            center = vec3(0.0, 0.0, 10.0);
+            span = 40.0;
+            origin = vec3(0.0, 0.0, 2.0);
+            extent = vec3(16.0, 16.0, 4.0);
+        } else if (attractor == 2) { // Aizawa
+            center = vec3(0.0, 0.0, 0.5);
+            span = 4.0;
+            origin = center;
+            extent = vec3(1.4, 1.4, 1.4);
+        } else if (attractor == 3) { // Thomas
+            center = vec3(0.0, 0.0, 0.0);
+            span = 10.0;
+            origin = center;
+            extent = vec3(7.0, 7.0, 7.0);
+        } else if (attractor == 4) { // Halvorsen
+            center = vec3(-2.0, -2.0, -2.0);
+            span = 24.0;
+            origin = vec3(-1.0, -1.0, -1.0);
+            extent = vec3(5.0, 5.0, 5.0);
+        } else if (attractor == 5) { // Chen
+            center = vec3(0.0, 0.0, 26.0);
+            span = 78.0;
+            origin = vec3(0.0, 0.0, 25.0);
+            extent = vec3(20.0, 20.0, 30.0);
+        } else { // Dadras
+            center = vec3(0.0, 0.0, 0.0);
+            span = 36.0;
+            origin = center;
+            extent = vec3(7.0, 7.0, 7.0);
+        }
+        vec3 offset = vec3(0.5, 0.5, 0.0);
+        vec3 unit = vec3(1.0, 1.0, particleDepth);
+        vec3 local = (pos.xyz - offset) / unit;
+        vec3 p = origin + local * extent;
+        if (!restart) {
+            // Midpoint integration keeps the fast attractors stable.
+            vec3 previous = center + local * span;
+            vec3 mid = previous + derivative(previous, attractor) * (dt * 0.5);
+            p = previous + derivative(mid, attractor) * dt;
+        }
+        if (!(length(p - center) <= 2.0 * span)) {
+            uint key = agentSeed + uint(fract(time) * 1000.0);
+            p = origin + (vec3(hash(key), hash(key + 1u), hash(key + 2u)) - vec3(0.5)) * extent;
+            restart = true;
+        }
+        nextPos = offset + (p - center) / span * unit;
+    } else {
+        nextPos = pos.xyz + derivative(pos.xyz, attractor) * dt;
+        restart = restart || !(length(nextPos) <= 1000.0);
+        if (restart) {
+            uint key = agentSeed + uint(fract(time) * 1000.0);
+            nextPos = vec3((hash(key) - 0.5) * 20.0, (hash(key + 1u) - 0.5) * 20.0, hash(key + 2u) * 30.0 + 10.0);
+        }
     }
-    
-    vec4 base = baseColor(coord, col);
-    outXYZ = vec4(newPos, 1.0);
-    outVel = vel;
-    outRGBA = diffuseActive > 0.5 ? selectedDiffuse(fract(outXYZ.xy)) : base;
+    vec3 velocity = (nextPos - pos.xyz) * 60.0;
+    if (restart) { velocity = vec3(0.0); }
+    vec4 base = pos.w > 1.5 ? col : baseColor(coord, col);
+    outXYZ = vec4(nextPos, pos.w);
+    outVel = vec4(velocity, vel.w);
+    outRGBA = diffuseActive > 0.5 ? selectedDiffuse(fract(nextPos.xy)) : base;
     outBaseColor = keptBaseColor(base);
 }

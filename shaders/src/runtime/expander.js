@@ -494,6 +494,7 @@ export function expand(compilationResult, options = {}) {
         // Shared particle surfaces (`global_xyz`, `global_vel`, `global_rgba`) suffix
         // with this ID; behavior and renderer private textures keep their own instance scope.
         let currentParticlePipelineId = null
+        let particleAdvanced = false
         let currentParticleOwner = null
         // Forwarded particle pipeline surfaces set on the owning emitter (render/pointsEmit).
         // Inherited by downstream behaviors unless a behavior explicitly overrides the surface;
@@ -873,6 +874,7 @@ export function expand(compilationResult, options = {}) {
             const createsParticleTextures = Boolean(effectDef.textures && effectDef.textures.global_xyz)
             if (createsParticleTextures) {
                 currentParticlePipelineId = stateId
+                particleAdvanced = false
                 currentParticleOwner = {
                     ownerStep: step.temp,
                     ownerOp: step.op,
@@ -1043,6 +1045,21 @@ export function expand(compilationResult, options = {}) {
             // Track scoped params for this node's textures
             // Maps original param names to scoped names (e.g., 'stateSize' -> 'stateSize_node_1')
             const scopedParamMap = new Map()
+            // Depth is shared like the state size, but does not size a texture.
+            // Carry its owner key on the participating passes for live edits.
+            if (currentParticlePipelineId && findCooperatingGroupResource(effectDef, 'global_xyz') &&
+                (createsParticleTextures ? effectDef.globals?.depth?.uniform === 'particleDepth'
+                    : hasOwn(pipelineUniforms, 'particleDepth'))) {
+                scopedParamMap.set('particleDepth', `particleDepth_${currentParticlePipelineId}`)
+                // Local solvers may own their own resetState. Give the emitter's
+                // reset a distinct downstream name even through those solvers.
+                const resetKey = `particleReset_${currentParticlePipelineId}`
+                if (createsParticleTextures && effectDef.globals?.resetState?.uniform === 'resetState') {
+                    scopedParamMap.set('resetState', resetKey)
+                } else if (hasOwn(pipelineUniforms, resetKey)) {
+                    scopedParamMap.set('particleReset', resetKey)
+                }
+            }
 
             const resolveSurfaceArg = (arg) => {
                 if (arg == null) return null
@@ -1067,6 +1084,7 @@ export function expand(compilationResult, options = {}) {
                 currentParticleDiffuseActive = 0
                 delete pipelineUniforms.fieldActive
                 delete pipelineUniforms.diffuseActive
+                delete pipelineUniforms.resetState
                 const heightResolved = inlineBoundInputs.get('heightTex') ??
                     (step.args && Object.prototype.hasOwnProperty.call(step.args, 'heightTex')
                         ? resolveSurfaceArg(step.args.heightTex)
@@ -2025,10 +2043,18 @@ export function expand(compilationResult, options = {}) {
                 // 'zoom' -> 'zoom_chain_0'). We need to copy the uniform value to the scoped
                 // name so resolveDimension() can find it.
                 for (const [originalParam, scopedParam] of scopedParamMap) {
+                    if (originalParam === 'particleReset') pass.uniforms.particleReset = pipelineUniforms[scopedParam]
                     if (hasOwn(pass.uniforms, originalParam) && pass.uniforms[originalParam] !== undefined) {
                         pass.uniforms[scopedParam] = pass.uniforms[originalParam]
                         pipelineUniforms[scopedParam] = pass.uniforms[originalParam]
                     }
+                }
+
+                // A force modifier following an integrator applies only the
+                // change in displacement. Birth itself never advances a slot.
+                if (currentParticlePipelineId && !createsParticleTextures && passDef.outputs?.outXYZ === 'global_xyz') {
+                    pass.uniforms.particleAdvanced = particleAdvanced ? 1 : 0
+                    particleAdvanced = true
                 }
 
                 // Store scoped param mappings on pass so runtime updates

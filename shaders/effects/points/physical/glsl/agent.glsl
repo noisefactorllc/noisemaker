@@ -1,6 +1,10 @@
 #version 300 es
 precision highp float;
+precision highp sampler2D;
 precision highp int;
+
+uniform float particleDepth;
+uniform int particleAdvanced;
 
 // Standard uniforms
 uniform vec2 resolution;
@@ -90,7 +94,6 @@ float fbm(vec2 p) {
 
 void main() {
     ivec2 coord = ivec2(gl_FragCoord.xy);
-    ivec2 stateSize = textureSize(xyzTex, 0);
     
     // Read input state from pipeline
     vec4 xyz = texelFetch(xyzTex, coord, 0);
@@ -98,76 +101,55 @@ void main() {
     vec4 rgba = texelFetch(rgbaTex, coord, 0);
     vec4 base = baseColor(coord, rgba, xyz.w);
     
-    // Extract components
-    float px = xyz.x;  // Position in normalized coords [0,1]
-    float py = xyz.y;
-    float pz = xyz.z;
-    float alive = xyz.w;
-    
-    float vx = vel.x;
-    float vy = vel.y;
-    float vz = vel.z;
-    float seed_f = vel.w;
-    
-    // If not alive, pass through unchanged
-    if (alive < 0.5) {
+    if (xyz.w < 0.5) {
         outXYZ = xyz;
         outVel = vel;
         outRGBA = rgba;
         outBaseColor = keptBaseColor(base);
         return;
     }
-    
-    // Per-particle deviation (0 = all same speed, 1 = highly varied)
-    float deviationMultiplier = 1.0 + (seed_f - 0.5) * deviation * 2.0;
-    
-    // Smooth wander perturbation using 1-periodic noise field anchored at (0, 0) at time = 0
-    float noiseScale = 2.0;  // Adjust for normalized coords
-    float wanderPhase = time * 6.28318530718;
-    float wanderAngle = fbm(vec2(px, py) * noiseScale + vec2(cos(wanderPhase) - 1.0, sin(wanderPhase)) * 0.5) * 6.283185 * 2.0;
-    float wanderStrength = wander * 0.002;  // Scaled for normalized coords
-    float wanderX = cos(wanderAngle) * wanderStrength;
-    float wanderY = sin(wanderAngle) * wanderStrength;
-    
-    // Physics forces (scaled for normalized coords)
-    // Use energy as a global multiplier for visible movement
-    float ax = (wind * 0.01 + wanderX) * energy;
-    float ay = (-gravity * 0.01 + wanderY) * energy;  // Negate: positive gravity pulls down
-    
-    // Update velocity with deviation
-    vx += ax * deviationMultiplier;
-    vy += ay * deviationMultiplier;
-    
-    // Apply drag coefficient (0 = no drag, 0.2 = heavy drag)
-    float dragFactor = 1.0 - drag;
-    vx *= dragFactor;
-    vy *= dragFactor;
-    
-    // Update position (deviation already factored into velocity)
-    px += vx;
-    py += vy;
-    
-    // Check for respawn conditions - set alive=0 to signal respawn
-    bool needsRespawn = false;
-    
-    // Respawn if out of bounds (normalized coords)
-    if (px < 0.0 || px > 1.0 || py < 0.0 || py > 1.0) {
-        needsRespawn = true;
-    }
-    
-    // Attrition is now handled by pointsEmit
-    
-    if (needsRespawn) {
-        // Signal respawn by setting alive flag to 0
-        // pointsEmit will handle actual respawn on next frame
-        outXYZ = vec4(px, py, pz, 0.0);
-        outVel = vec4(vx, vy, vz, seed_f);
-        outRGBA = rgba;
+
+    // A direct writer may have placed a point outside the emitter box.
+    // Preserve its frame and lifecycle when this modifier adds no motion.
+    if (particleAdvanced != 0 && drag == 0.0 &&
+        (energy == 0.0 || (wind == 0.0 && gravity == 0.0 && wander == 0.0))) {
+        outXYZ = xyz;
+        outVel = vel;
+        outRGBA = diffuseActive > 0.5 ? selectedDiffuse(xyz.xy) : base;
         outBaseColor = keptBaseColor(base);
+        return;
+    }
+
+    // Integrate one fixed tick. Shared velocity is in normalized units per
+    // second.
+    // Keep the established planar deviation curve. In a volume use the
+    // centered seed so grains can fan out without reversing gravity.
+    float variation = 1.0 + (particleDepth > 0.0 ? vel.w : vel.w - 0.5) * deviation * 2.0;
+    float phase = time * 6.28318530718;
+    vec3 drift;
+    if (particleDepth > 0.0) {
+        // Two periodic ABC flows. Each component depends only on the
+        // other coordinates, so the spatial divergence is zero.
+        vec3 q = xyz.xyz * 6.28318530718;
+        vec3 p = q + vec3(phase, -phase, phase);
+        vec3 fine = q * 3.0 - vec3(phase, phase, -phase);
+        drift = (sin(p.zxy) + cos(p.yzx)) * 0.64
+              + (cos(fine.zxy) - sin(fine.yzx)) * 0.22;
     } else {
-        outXYZ = vec4(px, py, pz, alive);
-        outVel = vec4(vx, vy, vz, seed_f);
-        outRGBA = diffuseActive > 0.5 ? selectedDiffuse(outXYZ.xy) : base;
-        outBaseColor = keptBaseColor(base);
+        float angle = fbm(xyz.xy * 2.0 + vec2(cos(phase) - 1.0, sin(phase)) * 0.5) * 12.56637;
+        drift = vec3(cos(angle), sin(angle), 0.0);
     }
+    vec3 impulse = (vec3(wind, -gravity, 0.0) * 0.01 + drift * (wander * 0.002)) * (energy * variation);
+    vec3 stepVelocity = (vel.xyz / 60.0 + impulse) * (1.0 - drag);
+    if (particleDepth <= 0.0) { stepVelocity.z = 0.0; }
+    // An upstream integrator has already displaced the particle. Apply
+    // only the difference so a force-free modifier preserves its path.
+    vec3 consumed = particleAdvanced != 0 ? vel.xyz / 60.0 : vec3(0.0);
+    vec3 nextPos = xyz.xyz + (stepVelocity - consumed);
+    bool outside = nextPos.x < 0.0 || nextPos.x > 1.0 || nextPos.y < 0.0 || nextPos.y > 1.0
+        || (particleDepth > 0.0 && abs(nextPos.z) > particleDepth * 0.5);
+    outXYZ = vec4(nextPos, outside ? 0.0 : xyz.w);
+    outVel = vec4(stepVelocity * 60.0, vel.w);
+    outRGBA = diffuseActive > 0.5 ? selectedDiffuse(nextPos.xy) : base;
+    outBaseColor = keptBaseColor(base);
 }

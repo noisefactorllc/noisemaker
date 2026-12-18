@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth3d/cell3d",
-  "sourceHash": "ba5bc44316f96531c55fcb6d393a2e15789b84f378cfd94176e50fba649137ee",
+  "sourceHash": "4d6e3df0da0871923931562427ac800048226988a96ae5791b3e9f6e5a1f6101",
   "caseHash": "80011c3fe71a9e4a3025dd137a101919d39352c0daeeedbf8704bf7397c326bf",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1764
+      "uniqueColors": 1763
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1764
+      "uniqueColors": 1763
     }
   },
   "execution": {

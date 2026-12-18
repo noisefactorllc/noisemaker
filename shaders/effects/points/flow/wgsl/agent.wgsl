@@ -1,9 +1,10 @@
 // Flow agent pass - Common Agent Architecture middleware
 // Reads from global_xyz/vel/rgba, applies flow-field movement, writes back
-// State format: xyz=[x, y, z, alive] vel=[vx, vy, rotRand, strideRand] rgba=[r, g, b, a]
+// State format: xyz=[x, y, z, alive] vel=[vx, vy, vz, seed] rgba=[r, g, b, a]
 // Positions in normalized coords [0,1]
 
 struct Uniforms {
+    particleDepth: f32,
     diffuseActive: f32,
     resolution: vec2f,
     time: f32,
@@ -135,11 +136,10 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     // Extract components (positions in normalized coords [0,1])
     var px = xyz.x;
     var py = xyz.y;
-    let pz = xyz.z;
     let alive = xyz.w;
     
-    // Flow-specific state stored in vel
-    let rotRand = vel.z;     // Per-agent rotation random [0,1] from pointsEmit
+    // Variation is birth-stable. A writer upstream can supply any velocity.
+    let rotRand = hash(bitcast<u32>(vel.w));
     let strideRand = vel.w;  // Per-agent stride random [-0.5, 0.5] from pointsEmit
     
     // If not alive, pass through unchanged
@@ -177,19 +177,21 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let devFactor = 1.0 + strideRand * 2.0 * u.strideDeviation;
     let actualStride = max(0.0001, (u.stride * 0.1) * scale * devFactor / max(u.resolution.x, u.resolution.y));
     
-    // Move agent
-    var newX = px + sin(finalAngle) * actualStride;
-    var newY = py + cos(finalAngle) * actualStride;
-    
-    // Wrap position to [0,1]
-    newX = fract(newX);
-    newY = fract(newY);
-    
-    // Output updated state - attrition is handled by pointsEmit
-    return Outputs(
-        vec4f(newX, newY, pz, alive),
-        vec4f(0.0, 0.0, rotRand, strideRand),
-        select(base, selectedDiffuse(vec2f(newX, newY)), u.diffuseActive > 0.5),
-        keptBaseColor(base)
-    );
+    // Bend streamlines through the field. The phase is continuous across
+    // the depth seam and the elevation preserves the chosen stride.
+    var direction = vec3f(sin(finalAngle), cos(finalAngle), 0.0);
+    if (u.particleDepth > 0.0) {
+        let phase = TAU * (xyz.z / u.particleDepth + u.time);
+        let yaw = finalAngle + 0.85 * sin(phase);
+        let pitch = 0.82 * sin(TAU * (px + py - u.time) + finalAngle) + 0.31 * cos(phase - finalAngle);
+        direction = vec3f(sin(yaw) * cos(pitch), cos(yaw) * cos(pitch), sin(pitch));
+    }
+    let displacement = direction * actualStride;
+    var nextPos = vec3f(fract(xyz.xy + displacement.xy), 0.0);
+    if (u.particleDepth > 0.0) {
+        nextPos.z = (fract((xyz.z + displacement.z) / u.particleDepth + 0.5) - 0.5) * u.particleDepth;
+    }
+    // Publish pre-wrap motion in normalized units per simulation second.
+    return Outputs(vec4f(nextPos, xyz.w), vec4f(displacement * 60.0, vel.w),
+        select(base, selectedDiffuse(nextPos.xy), u.diffuseActive > 0.5), keptBaseColor(base));
 }

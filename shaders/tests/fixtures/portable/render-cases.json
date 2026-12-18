@@ -13669,11 +13669,11 @@
       "expectedAlpha": {
         "webgl2": [
           0,
-          162
+          104
         ],
         "webgpu": [
           0,
-          162
+          104
         ]
       },
       "performance": {
@@ -14348,11 +14348,11 @@
       "expectedAlpha": {
         "webgl2": [
           0,
-          236
+          232
         ],
         "webgpu": [
           0,
-          236
+          232
         ]
       },
       "performance": {

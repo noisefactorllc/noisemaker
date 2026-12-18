@@ -1,9 +1,11 @@
 // Hflow agent pass - Common Agent Architecture middleware
 // Reads from global_xyz/vel/rgba, applies gradient descent, writes back
 // State format: xyz=[x, y, z, alive] vel=[vx, vy, vz, seed] rgba=[r, g, b, a]
-// Positions in normalized coords [0,1], velocities in pixel-space
+// Velocity is in normalized position units per simulation second.
 
 struct Uniforms {
+    particleDepth: f32,
+    particleAdvanced: i32,
     diffuseActive: f32,
     resolution: vec2f,
     time: f32,
@@ -51,7 +53,7 @@ fn keptBaseColor(base: vec4f) -> vec4f {
 }
 
 
-// === ORIGINAL HFLOW HELPER FUNCTIONS (PRESERVED EXACTLY) ===
+// Height sampling helpers
 
 fn hash2(seed: u32) -> vec2f {
     var state = seed * 747796405u + 2891336453u;
@@ -73,7 +75,7 @@ fn wrap_float(value: f32, size: f32) -> f32 {
 
 fn wrap_int(value: i32, size: i32) -> i32 {
     if (size <= 0) { return 0; }
-    var result = value % size;
+    var result = value - (value / size) * size;
     if (result < 0) { result += size; }
     return result;
 }
@@ -110,12 +112,9 @@ fn luminance_at(x: i32, y: i32, width: i32, height: i32) -> f32 {
     return oklab_l(texel.xyz);
 }
 
-// === END ORIGINAL HELPER FUNCTIONS ===
-
 @fragment
 fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let coord = vec2i(fragCoord.xy);
-    let stateSize = textureDimensions(xyzTex, 0);
     
     // Read input state from pipeline
     let xyz = textureLoad(xyzTex, coord, 0);
@@ -123,110 +122,53 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     let rgba = textureLoad(rgbaTex, coord, 0);
     let base = baseColor(coord, rgba, xyz.w);
     
-    // Extract components
-    // xyz stores normalized coords [0,1], convert to pixel coords for algorithm
-    let px = xyz.x;  // normalized x
-    let py = xyz.y;  // normalized y
-    let alive = xyz.w;
-    
-    // vel stores: [vx, vy, vz, seed] - standard velocity format
-    // Compatible with physical() and other particle effects
-    var vx = vel.x;
-    var vy = vel.y;
-    let vz = vel.z;
-    var seed_f = vel.w;
-    
-    let width = i32(u.resolution.x);
-    let height = i32(u.resolution.y);
-    
-    let agent_id = u32(coord.x) + u32(coord.y) * u32(stateSize.x);
-    
-    // Convert normalized to pixel coords for the algorithm
-    var x = px * u.resolution.x;
-    var y = py * u.resolution.y;
-    
-    // If not alive, pass through unchanged
-    if (alive < 0.5) {
-        return Outputs(xyz, vel, rgba, keptBaseColor(base));
-    }
-    
-    // Initialize seed on first spawn (when seed is 0)
-    if (seed_f == 0.0) {
-        seed_f = hash2(agent_id + 99999u).x;
-    }
-    
-    // Per-agent inertia derived from seed (for gradient blending)
-    let inertia = 0.7 + seed_f * 0.3;
-    
-    // Attrition is now handled by pointsEmit
+    if (xyz.w < 0.5) { return Outputs(xyz, vel, rgba, keptBaseColor(base)); }
 
-    // === GRADIENT DESCENT ALGORITHM ===
-    
-    let xi = wrap_int(i32(floor(x)), width);
-    let yi = wrap_int(i32(floor(y)), height);
-    let x1i = wrap_int(xi + 1, width);
-    let y1i = wrap_int(yi + 1, height);
-    
-    let uu = x - floor(x);
-    let vv = y - floor(y);
-    
-    let c00 = luminance_at(xi, yi, width, height);
-    let c10 = luminance_at(x1i, yi, width, height);
-    let c01 = luminance_at(xi, y1i, width, height);
-    let c11 = luminance_at(x1i, y1i, width, height);
-    
-    var gx = mix(c01 - c00, c11 - c10, uu);
-    var gy = mix(c10 - c00, c11 - c01, vv);
-    
-    // Apply inverse if requested
-    if (u.inverse > 0.5) {
-        gx = -gx;
-        gy = -gy;
+    // Preserve a neutral modifier exactly, including wrapped positions.
+    if (u.particleAdvanced != 0 && u.inputWeight <= 0.0) {
+        return Outputs(xyz, vel, select(base, selectedDiffuse(xyz.xy), u.diffuseActive > 0.5), keptBaseColor(base));
     }
-    
+
+    let dims = vec2i(select(textureDimensions(inputTex), textureDimensions(heightTex), u.fieldActive > 0.5));
+    // Differentiate bilinear height at texel centers in the source's
+    // coordinates. The downhill step itself is measured in output pixels.
+    let p = xyz.xy * vec2f(dims) - vec2f(0.5);
+    let q = vec2i(floor(p));
+    let f = fract(p);
+    let c00 = luminance_at(q.x, q.y, dims.x, dims.y);
+    let c10 = luminance_at(q.x + 1, q.y, dims.x, dims.y);
+    let c01 = luminance_at(q.x, q.y + 1, dims.x, dims.y);
+    let c11 = luminance_at(q.x + 1, q.y + 1, dims.x, dims.y);
+
+    var slope = vec2f(mix(c00 - c10, c01 - c11, f.y), mix(c00 - c01, c10 - c11, f.x));
+    slope *= vec2f(dims) / u.resolution;
+    if (u.inverse > 0.5) { slope = -slope; }
+    var dir = slope / max(length(slope), 0.000001);
     if (u.quantize > 0.5) {
-        gx = floor(gx);
-        gy = floor(gy);
+        dir = floor(dir + vec2f(0.5));
+        dir = dir / max(1.0, length(dir));
     }
-    
-    // Convert gradient to velocity contribution
-    // Stride controls the speed (in 1/10th pixels per frame)
-    let glen = length(vec2f(gx, gy));
-    var targetVx = 0.0;
-    var targetVy = 0.0;
-    if (glen > 1e-6) {
-        let scale = (u.stride * 0.1) / glen;
-        targetVx = gx * scale;
-        targetVy = gy * scale;
+
+    let response = (0.7 + vel.w * 0.3) * clamp(u.inputWeight * 0.01, 0.0, 1.0);
+    // Publish the blended velocity but apply only the displacement
+    // that the upstream solver has not already integrated this tick.
+    let incoming = vel.xyz / 60.0;
+    let consumed = select(vec3f(0.0), incoming, u.particleAdvanced != 0);
+    let travel = mix(incoming.xy, dir * (0.1 * u.stride) / u.resolution, response);
+    var dz = 0.0f;
+    var nextZ = xyz.z;
+    if (u.particleDepth > 0.0) {
+        // Approach the sampled relief with inertia, keeping a thin
+        // distribution around the surface instead of snapping to it.
+        let relief = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+        let level = (0.86 * (relief - 0.5) + 0.12 * vel.w) * u.particleDepth;
+        let speed = u.stride * 0.1 / max(u.resolution.x, u.resolution.y);
+        dz = mix(incoming.z, clamp((level - xyz.z) * 0.15, -speed, speed), response);
+        let startZ = xyz.z - consumed.z;
+        dz = clamp(dz, -u.particleDepth * 0.5 - startZ, u.particleDepth * 0.5 - startZ);
+        nextZ = startZ + dz;
     }
-    
-    // inputWeight controls how much gradient influences velocity
-    // 0 = keep current velocity, 100 = fully gradient-driven
-    let weightBlend = clamp(u.inputWeight * 0.01, 0.0, 1.0);
-    let blendFactor = inertia * weightBlend;
-    
-    // Blend current velocity with gradient-derived target velocity
-    vx = mix(vx, targetVx, blendFactor);
-    vy = mix(vy, targetVy, blendFactor);
-    
-    // === END GRADIENT ALGORITHM ===
-    
-    // Integrate position with velocity (in pixel space)
-    x = wrap_float(x + vx, u.resolution.x);
-    y = wrap_float(y + vy, u.resolution.y);
-    
-    // Convert back to normalized coords [0,1]
-    let newPx = x / u.resolution.x;
-    let newPy = y / u.resolution.y;
-    
-    // Output: position updated, velocity in normalized space for compatibility
-    let normVx = vx / u.resolution.x;
-    let normVy = vy / u.resolution.y;
-    
-    return Outputs(
-        vec4f(newPx, newPy, xyz.z, alive),
-        vec4f(normVx, normVy, vz, seed_f),
-        select(base, selectedDiffuse(vec2f(newPx, newPy)), u.diffuseActive > 0.5),
-        keptBaseColor(base)
-    );
+    let nextPos = vec3f(fract(xyz.xy + (travel - consumed.xy)), nextZ);
+    return Outputs(vec4f(nextPos, xyz.w), vec4f(vec3f(travel, dz) * 60.0, vel.w),
+        select(base, selectedDiffuse(nextPos.xy), u.diffuseActive > 0.5), keptBaseColor(base));
 }

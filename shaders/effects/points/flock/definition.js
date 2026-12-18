@@ -5,7 +5,7 @@ export default new Effect({
     "name": "Flock",
     "namespace": "points",
     "func": "flock",
-    "description": "2D \"Boids\" flocking agent simulation",
+    "description": "Boids flocking in a plane or volume",
     "tags": [
         "sim"
     ],

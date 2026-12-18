@@ -114,6 +114,22 @@
         }
     },
     "passes": {
+        "zWrite": {
+            "program": "zWrite",
+            "inputs": {
+                "xyzTex": "global_xyz",
+                "velTex": "global_vel",
+                "orbitTex": "global_zState"
+            },
+            "uniforms": {
+                "maxIter": "maxIter",
+                "minIter": "minIter",
+                "mode": "mode"
+            },
+            "outputs": {
+                "fragColor": "global_zState"
+            }
+        },
         "agent": {
             "program": "agent",
             "drawBuffers": 4,
@@ -122,13 +138,11 @@
                 "velTex": "global_vel",
                 "rgbaTex": "global_rgba",
                 "diffuseTex": "diffuseTex",
-                "baseColorTex": "global_buddhabrot_base_color"
+                "baseColorTex": "global_buddhabrot_base_color",
+                "orbitTex": "global_zState"
             },
             "uniforms": {
                 "diffuseActive": "diffuseActive",
-                "maxIter": "maxIter",
-                "minIter": "minIter",
-                "mode": "mode",
                 "centerX": "centerX",
                 "centerY": "centerY",
                 "zoom": "zoom"
@@ -138,16 +152,6 @@
                 "outVel": "global_vel",
                 "outRGBA": "global_rgba",
                 "outBaseColor": "global_buddhabrot_base_color"
-            }
-        },
-        "zWrite": {
-            "program": "zWrite",
-            "inputs": {
-                "xyzTex": "global_xyz",
-                "velTex": "global_vel"
-            },
-            "outputs": {
-                "fragColor": "global_zState"
             }
         },
         "passthrough": {

@@ -7,16 +7,15 @@ struct Uniforms {
 @group(0) @binding(1) var<uniform> u: Uniforms;
 
 fn proceduralCoverage() -> f32 {
-    // Means of the same 5x5 centered SDF samples, evaluated in double
-    // precision and rounded once to f32. Recompute if a shape changes.
-    // Fixed values avoid driver-dependent coverage drift during defocus.
-    if (u.shapeMode == 1) { return 0.713220537; }
-    if (u.shapeMode == 2) { return 0.310907274; }
-    if (u.shapeMode == 3) { return 0.680000007; }
-    if (u.shapeMode == 4) { return 0.519999981; }
-    if (u.shapeMode == 5) { return 0.0951406509; }
-    if (u.shapeMode == 6) { return 0.103062622; }
-    return 0.362012237; // Soft shape and the existing fallback.
+    // Unit-square integrals of the sharp coverage functions in deposit.wgsl.
+    // The pixel-filtered circle conserves the area of the underlying disc.
+    if (u.shapeMode == 1) { return 0.636172512; }
+    if (u.shapeMode == 2) { return 0.351858377; }
+    if (u.shapeMode == 3) { return 0.640320005; }
+    if (u.shapeMode == 4) { return 0.405159995; }
+    if (u.shapeMode == 5) { return 0.108586684; }
+    if (u.shapeMode == 6) { return 0.144569251; }
+    return 0.288160070;
 }
 
 @fragment
