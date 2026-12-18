@@ -76,16 +76,16 @@ async function getJsMasks() {
 }
 
 export function compare(pyEnums, jsEnums) {
-  const py = pyEnums && typeof pyEnums === 'object' ? pyEnums : {}
-  const js = jsEnums && typeof jsEnums === 'object' ? jsEnums : {}
+  const py = pyEnums && typeof pyEnums === 'object' && !Array.isArray(pyEnums) ? pyEnums : {}
+  const js = jsEnums && typeof jsEnums === 'object' && !Array.isArray(jsEnums) ? jsEnums : {}
   const mismatches = []
   for (const [name, pyEnum] of Object.entries(py)) {
     const jsEnum = Object.hasOwn(js, name) ? js[name] : null
-    if (!jsEnum || typeof jsEnum !== 'object') {
+    if (!jsEnum || typeof jsEnum !== 'object' || Array.isArray(jsEnum)) {
       mismatches.push(`Missing enum ${name} in JS`)
       continue
     }
-    const pyEntries = pyEnum && typeof pyEnum === 'object' ? pyEnum : {}
+    const pyEntries = pyEnum && typeof pyEnum === 'object' && !Array.isArray(pyEnum) ? pyEnum : {}
     for (const [member, value] of Object.entries(pyEntries)) {
       if (!Object.hasOwn(jsEnum, member) || jsEnum[member] !== value) {
         const jsVal = Object.hasOwn(jsEnum, member) ? jsEnum[member] : undefined
@@ -109,8 +109,8 @@ export function compare(pyEnums, jsEnums) {
 }
 
 export function compareMasks(pyMasks, jsMasks) {
-  const py = pyMasks && typeof pyMasks === 'object' ? pyMasks : {}
-  const js = jsMasks && typeof jsMasks === 'object' ? jsMasks : {}
+  const py = pyMasks && typeof pyMasks === 'object' && !Array.isArray(pyMasks) ? pyMasks : {}
+  const js = jsMasks && typeof jsMasks === 'object' && !Array.isArray(jsMasks) ? jsMasks : {}
   const mismatches = []
   for (const [name, jsShape] of Object.entries(js)) {
     const pyShape = Object.hasOwn(py, name) ? py[name] : null
@@ -130,12 +130,29 @@ export function compareMasks(pyMasks, jsMasks) {
   return mismatches
 }
 
+const SAFE_JS_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/
+
 export function generateEnums(pyEnums) {
+  if (!pyEnums || typeof pyEnums !== 'object' || Array.isArray(pyEnums)) {
+    throw new TypeError('generateEnums requires a plain object mapping enum names to members')
+  }
   const lines = ['// Auto-generated enumeration maps']
   for (const name of Object.keys(pyEnums)) {
+    if (!SAFE_JS_IDENT.test(name)) {
+      throw new Error(`Invalid enum name: ${name}`)
+    }
     const members = pyEnums[name]
+    if (!members || typeof members !== 'object' || Array.isArray(members)) {
+      throw new TypeError(`Enum ${name} members must be a plain object`)
+    }
     lines.push(`export const ${name} = Object.freeze({`)
     for (const [k, v] of Object.entries(members)) {
+      if (!SAFE_JS_IDENT.test(k)) {
+        throw new Error(`Invalid enum member ${name}.${k}`)
+      }
+      if (typeof v !== 'number' || !Number.isFinite(v)) {
+        throw new RangeError(`Enum value ${name}.${k} must be a finite number`)
+      }
       lines.push(`  ${k}: ${v},`)
     }
     lines.push('});', '')
@@ -143,8 +160,29 @@ export function generateEnums(pyEnums) {
   return lines.join('\n')
 }
 
+export function parseCheckEnumsArgs(argv = []) {
+  if (!Array.isArray(argv)) {
+    throw new TypeError('parseCheckEnumsArgs requires an argument array')
+  }
+  let update = false
+  for (const arg of argv) {
+    if (arg === '--update') {
+      update = true
+    } else {
+      throw new Error(`Unknown argument: ${arg}`)
+    }
+  }
+  return { update }
+}
+
 async function main() {
-  const update = process.argv.includes('--update')
+  let update
+  try {
+    ;({ update } = parseCheckEnumsArgs(process.argv.slice(2)))
+  } catch (err) {
+    console.error(err?.message || String(err))
+    process.exit(2)
+  }
   const pyEnums = getPythonEnums()
   const jsEnums = await getJsEnums()
   const pyMasks = getPythonMasks()

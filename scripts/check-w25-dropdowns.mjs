@@ -43,8 +43,8 @@ export const APPROVED_DROPDOWN_EXCEPTIONS = Object.freeze(new Set([
 const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 
 export function compareChoiceName(a, b) {
-    const sa = String(a ?? '')
-    const sb = String(b ?? '')
+    const sa = typeof a === 'symbol' ? a.toString() : String(a ?? '')
+    const sb = typeof b === 'symbol' ? b.toString() : String(b ?? '')
     const la = sa.toLowerCase()
     const lb = sb.toLowerCase()
     if (la < lb) return -1
@@ -100,7 +100,7 @@ function resolveStdEnumTable(enumPath) {
 }
 
 export function resolveDropdownChoices(spec) {
-    if (!spec || typeof spec !== 'object') return null
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return null
     if (spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)) {
         const selectableKeys = []
         const headers = []
@@ -145,7 +145,8 @@ export function resolveDropdownChoices(spec) {
  * Evaluate a single global parameter specification against the long-dropdown
  * display-order contract.
  */
-export function checkDropdownSpec(effectId, paramName, spec, { baselineSpec = null } = {}) {
+export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
+    const { baselineSpec = null } = options && typeof options === 'object' ? options : {}
     const resolved = resolveDropdownChoices(spec)
     if (!resolved || resolved.selectableKeys.length <= LONG_DROPDOWN_THRESHOLD) {
         return { checked: false, problems: [] }
@@ -259,9 +260,14 @@ export function checkDropdownSpec(effectId, paramName, spec, { baselineSpec = nu
 /**
  * Evaluate a single definition object (e.g. a mutation fixture).
  */
-export function checkDefinitionDropdowns(effectId, definition, { baselineDefinition = null } = {}) {
-    const globals = definition?.globals || {}
-    const baselineGlobals = baselineDefinition?.globals || {}
+export function checkDefinitionDropdowns(effectId, definition, options = {}) {
+    const { baselineDefinition = null } = options && typeof options === 'object' ? options : {}
+    const rawGlobals = definition?.globals
+    const globals = rawGlobals && typeof rawGlobals === 'object' && !Array.isArray(rawGlobals) ? rawGlobals : {}
+    const rawBaselineGlobals = baselineDefinition?.globals
+    const baselineGlobals = rawBaselineGlobals && typeof rawBaselineGlobals === 'object' && !Array.isArray(rawBaselineGlobals)
+        ? rawBaselineGlobals
+        : {}
     let checkedParams = 0
     const problems = []
 
@@ -280,7 +286,8 @@ export function checkDefinitionDropdowns(effectId, definition, { baselineDefinit
  * Check every long dropdown across the catalog against the display-order
  * policy and the recorded baseline's choice-value maps and key order.
  */
-export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, { baseline = null } = {}) {
+export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, options = {}) {
+    const { baseline = null } = options && typeof options === 'object' ? options : {}
     const catalog = await readPortableCatalog({ root: repoRoot })
     let baselineDoc = baseline
     if (baselineDoc === null) {
@@ -321,20 +328,53 @@ export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, { baseline = n
     }
 }
 
-async function main() {
-    const args = process.argv.slice(2)
-    const writeExpected = args.includes('--write-expected')
-    const skipGitCheck = args.includes('--skip-git-check')
-    const fixtureIndex = args.indexOf('--fixture')
+export function parseDropdownArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseDropdownArgs requires an argument array')
+    }
+    const out = { writeExpected: false, skipGitCheck: false, fixture: null }
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg === '--write-expected') {
+            out.writeExpected = true
+        } else if (arg === '--skip-git-check') {
+            out.skipGitCheck = true
+        } else if (arg === '--fixture' || (typeof arg === 'string' && arg.startsWith('--fixture='))) {
+            if (out.fixture !== null) {
+                throw new Error('--fixture may only be passed once')
+            }
+            const value = arg === '--fixture' ? argv[++i] : arg.slice('--fixture='.length)
+            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
+                throw new Error('--fixture requires a path to a definition JSON file')
+            }
+            out.fixture = value
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    if (out.fixture !== null && out.writeExpected) {
+        throw new Error('--fixture and --write-expected cannot be combined')
+    }
+    return out
+}
 
-    if (fixtureIndex !== -1) {
-        const fixturePath = args[fixtureIndex + 1]
-        if (!fixturePath || fixturePath.startsWith('--')) {
-            console.error('--fixture requires a path to a definition JSON file')
+async function main() {
+    let parsed
+    try {
+        parsed = parseDropdownArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error?.message || String(error))
+        process.exit(2)
+    }
+    const { writeExpected, skipGitCheck, fixture } = parsed
+
+    if (fixture !== null) {
+        const resolvedPath = path.resolve(REPO_ROOT, fixture)
+        const def = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'))
+        if (!def || typeof def !== 'object' || Array.isArray(def)) {
+            console.error(`FAIL: ${resolvedPath} must contain a JSON object`)
             process.exit(1)
         }
-        const resolvedPath = path.resolve(REPO_ROOT, fixturePath)
-        const def = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'))
         const id = def.namespace && (def.func || def.name) ? `${def.namespace}/${def.func || def.name}` : path.basename(resolvedPath)
         const result = checkDefinitionDropdowns(id, def)
         if (result.problems.length > 0) {

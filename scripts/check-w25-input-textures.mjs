@@ -82,8 +82,11 @@ export function checkInputTextureName(name, type) {
  * @param {{ migrationEntries?: object[] }} [options]
  * @returns {{ checkedParams: number, problems: string[] }}
  */
-export function checkDefinitionInputTextures(effectId, definition, { migrationEntries = MIGRATION_ENTRIES } = {}) {
-    const globals = definition?.globals || {}
+export function checkDefinitionInputTextures(effectId, definition, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
+    const { migrationEntries = MIGRATION_ENTRIES } = opts
+    const rawGlobals = definition?.globals
+    const globals = rawGlobals && typeof rawGlobals === 'object' && !Array.isArray(rawGlobals) ? rawGlobals : {}
     const problems = []
     let checkedParams = 0
 
@@ -129,8 +132,9 @@ export function checkDefinitionInputTextures(effectId, definition, { migrationEn
     }
 
     // Verify migration entries for this effect match catalog paramAliases and live globals.
-    const opName = String(effectId ?? '').replace('/', '.')
-    const aliases = definition?.paramAliases && typeof definition.paramAliases === 'object' ? definition.paramAliases : {}
+    const opName = typeof effectId === 'string' ? effectId.replace('/', '.') : ''
+    const rawAliases = definition?.paramAliases
+    const aliases = rawAliases && typeof rawAliases === 'object' && !Array.isArray(rawAliases) ? rawAliases : {}
     for (const [oldName, newName] of Object.entries(aliases)) {
         if (!Object.hasOwn(globals, newName)) {
             problems.push(`${effectId}: paramAliases['${oldName}'] targets missing global '${newName}'`)
@@ -193,20 +197,53 @@ export async function checkCatalogInputTextures(repoRoot = REPO_ROOT) {
     }
 }
 
-async function main() {
-    const args = process.argv.slice(2)
-    const writeExpected = args.includes('--write-expected')
-    const skipGitCheck = args.includes('--skip-git-check')
-    const fixtureIndex = args.indexOf('--fixture')
+export function parseInputTextureArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseInputTextureArgs requires an argument array')
+    }
+    const out = { writeExpected: false, skipGitCheck: false, fixture: null }
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg === '--write-expected') {
+            out.writeExpected = true
+        } else if (arg === '--skip-git-check') {
+            out.skipGitCheck = true
+        } else if (arg === '--fixture' || (typeof arg === 'string' && arg.startsWith('--fixture='))) {
+            if (out.fixture !== null) {
+                throw new Error('--fixture may only be passed once')
+            }
+            const value = arg === '--fixture' ? argv[++i] : arg.slice('--fixture='.length)
+            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
+                throw new Error('--fixture requires a path to a definition JSON file')
+            }
+            out.fixture = value
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    if (out.fixture !== null && out.writeExpected) {
+        throw new Error('--fixture and --write-expected cannot be combined')
+    }
+    return out
+}
 
-    if (fixtureIndex !== -1) {
-        const fixturePath = args[fixtureIndex + 1]
-        if (!fixturePath || fixturePath.startsWith('--')) {
-            console.error('--fixture requires a path to a definition JSON file')
+async function main() {
+    let parsed
+    try {
+        parsed = parseInputTextureArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error?.message || String(error))
+        process.exit(2)
+    }
+    const { writeExpected, skipGitCheck, fixture } = parsed
+
+    if (fixture !== null) {
+        const resolvedPath = path.resolve(REPO_ROOT, fixture)
+        const def = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'))
+        if (!def || typeof def !== 'object' || Array.isArray(def)) {
+            console.error(`FAIL: ${resolvedPath} must contain a JSON object`)
             process.exit(1)
         }
-        const resolvedPath = path.resolve(REPO_ROOT, fixturePath)
-        const def = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'))
         const id = def.namespace && (def.func || def.name) ? `${def.namespace}/${def.func || def.name}` : path.basename(resolvedPath)
         const result = checkDefinitionInputTextures(id, def)
         if (result.problems.length > 0) {
