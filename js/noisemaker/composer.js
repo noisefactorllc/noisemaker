@@ -45,39 +45,68 @@ function defineOwnProp(obj, key, value) {
   })
 }
 
-function resolveValue(v, settings, seen = new WeakMap(), fnSeen = new Set()) {
+const MAX_RESOLVE_DEPTH = 64
+const MAX_CONTAINER_DEPTH = 512
+const MAX_ANCESTOR_DEPTH = 256
+
+function resolveValue(
+  v,
+  settings,
+  seen = new WeakMap(),
+  fnSeen = new Set(),
+  fnDepth = 0,
+  containerDepth = 0,
+) {
   if (typeof v === 'function') {
     if (fnSeen.has(v)) return v
+    if (fnDepth >= MAX_RESOLVE_DEPTH) {
+      throw new Error(
+        `Dynamic preset value exceeded maximum resolution depth (${MAX_RESOLVE_DEPTH})`,
+      )
+    }
+    const arity = v.length
+    if (arity !== 0 && arity !== 1) return v
     fnSeen.add(v)
     // Mirror Python's arity-sensitive resolution: functions expecting zero
     // args are invoked with no params, those expecting one arg receive the
     // settings object, and others are left untouched.
     try {
-      const arity = v.length
-      if (arity === 0) return resolveValue(v(), settings, seen, fnSeen)
-      if (arity === 1) return resolveValue(v(settings), settings, seen, fnSeen)
-      return v
-    } catch {
-      return v
+      let result
+      try {
+        result = arity === 0 ? v() : v(settings)
+      } catch {
+        return v
+      }
+      return resolveValue(result, settings, seen, fnSeen, fnDepth + 1, containerDepth)
     } finally {
       fnSeen.delete(v)
     }
   }
   if (Array.isArray(v)) {
     if (seen.has(v)) return seen.get(v)
+    if (containerDepth >= MAX_CONTAINER_DEPTH) {
+      throw new RangeError(
+        `Preset value container nesting exceeded maximum depth (${MAX_CONTAINER_DEPTH})`,
+      )
+    }
     const out = []
     seen.set(v, out)
     for (let i = 0; i < v.length; i++) {
-      out.push(resolveValue(v[i], settings, seen, fnSeen))
+      out.push(resolveValue(v[i], settings, seen, fnSeen, 0, containerDepth + 1))
     }
     return out
   }
   if (v && typeof v === 'object' && !ArrayBuffer.isView(v)) {
     if (seen.has(v)) return seen.get(v)
+    if (containerDepth >= MAX_CONTAINER_DEPTH) {
+      throw new RangeError(
+        `Preset value container nesting exceeded maximum depth (${MAX_CONTAINER_DEPTH})`,
+      )
+    }
     const out = {}
     seen.set(v, out)
     for (const [k, val] of Object.entries(v)) {
-      defineOwnProp(out, k, resolveValue(val, settings, seen, fnSeen))
+      defineOwnProp(out, k, resolveValue(val, settings, seen, fnSeen, 0, containerDepth + 1))
     }
     return out
   }
@@ -155,7 +184,7 @@ function gatherStageSnapshots(preset) {
   const generatorParams = cloneStageParams(preset.generator || {})
   const generatorName = generatorParams.generator || 'multires'
   stages.push({
-    signature: `generator:${generatorName}`,
+    signature: `generator:${formatComposerValue(generatorName)}`,
     params: generatorParams,
   })
 
@@ -551,7 +580,9 @@ export class Preset {
         ...this.octave_effects,
         ...this.post_effects,
         ...this.final_effects,
-      ].map((e) => e.__effectName || e.name || '')
+      ]
+        .filter((e) => e != null)
+        .map((e) => e.__effectName || e.name || '')
       const calls = getCallCount()
       if (debug) {
         debugLog(true, 'effect order', effectNames, 'rng calls', calls)
@@ -693,16 +724,24 @@ export async function render(presetOrName, seed = 0, opts = {}) {
 
 export { gatherStageSnapshots, writeProgramUniforms }
 
-function _flattenLayerEntries(value, seen = new Set()) {
+function _flattenLayerEntries(value, seen = new Set(), depth = 0) {
+  if (depth > MAX_CONTAINER_DEPTH) {
+    throw new RangeError(
+      `Preset layer list nesting exceeded maximum depth (${MAX_CONTAINER_DEPTH})`,
+    )
+  }
   if (Array.isArray(value)) {
     if (seen.has(value)) return []
     seen.add(value)
-    const out = []
-    for (const item of value) {
-      out.push(..._flattenLayerEntries(item, seen))
+    try {
+      const out = []
+      for (const item of value) {
+        out.push(..._flattenLayerEntries(item, seen, depth + 1))
+      }
+      return out
+    } finally {
+      seen.delete(value)
     }
-    seen.delete(value)
-    return out
   }
   if (value === null || value === undefined) return []
   return [value]
@@ -727,6 +766,11 @@ function _flattenAncestors(presetName, presets, unique, ancestors, layerCache, s
     const cycle = stack.slice(stack.indexOf(presetName)).concat(presetName).join(' -> ')
     debugLog(debug, 'cycle detected', cycle)
     throw new Error(`Cycle detected in preset layers: ${cycle}`)
+  }
+  if (stack.length >= MAX_ANCESTOR_DEPTH) {
+    throw new RangeError(
+      `Preset ancestor inheritance depth exceeded maximum (${MAX_ANCESTOR_DEPTH})`,
+    )
   }
   stack.push(presetName)
   const layers = _resolvePresetLayers(presetName, presets, layerCache)
