@@ -32,6 +32,34 @@
         "readbackOrder": "top-down",
         "sha256": "239ad8a5710e3e329dedcf2c7381b92485483c5213003f966fe27ed6891cd3ea"
       }
+    },
+    "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)": {
+      "webgl2": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 3458,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "dd900337e7b6f1291973bd990a8d17f17b8c14928f211c0318956e77f0326e6a"
+      },
+      "webgpu": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 3458,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "dd900337e7b6f1291973bd990a8d17f17b8c14928f211c0318956e77f0326e6a"
+      }
     }
   }
 }
