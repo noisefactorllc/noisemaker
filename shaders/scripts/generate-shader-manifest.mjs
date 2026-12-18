@@ -121,13 +121,19 @@ function sortKeys(obj) {
  * main() writes it.
  */
 export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
-    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
-        throw new TypeError('buildManifest requires a non-empty effectsRoot path string');
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
+        throw new TypeError('buildManifest requires a non-empty effectsRoot path string without NUL bytes');
     }
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('buildManifest options must be a plain object');
     }
     const opts = options && typeof options === 'object' ? options : {};
+    if (opts.exportShapes !== undefined && (!opts.exportShapes || typeof opts.exportShapes.get !== 'function')) {
+        throw new TypeError('buildManifest exportShapes must be a Map');
+    }
+    if (opts.allowLegacyCatalog !== undefined && typeof opts.allowLegacyCatalog !== 'boolean') {
+        throw new TypeError('buildManifest allowLegacyCatalog must be a boolean');
+    }
     const exportShapes = opts.exportShapes ?? baselineExportShapes().shapes;
     const allowLegacyCatalog = opts.allowLegacyCatalog ?? false;
     assertNativeCatalogIfRetired(effectsRoot, { allowLegacyCatalog });
@@ -208,6 +214,11 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
 export function parseGenerateShaderManifestArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseGenerateShaderManifestArgs requires an argument array');
+    }
+    for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings');
+        }
     }
     if (args.length > 0) {
         throw new Error(`Unknown argument: ${args[0]}`);

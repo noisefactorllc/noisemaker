@@ -14,12 +14,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const USAGE = 'Usage: node scripts/cross-backend-agreement.mjs [--effects <patterns>] [--cases <names>] [--list] [--help]'
 
 export function parseCommaList(raw, flagName) {
+    if (typeof flagName !== 'string' || !flagName.trim()) {
+        throw new TypeError('flagName must be a non-empty string')
+    }
     if (typeof raw !== 'string') {
         throw new Error(`${flagName} must be a non-empty comma-separated list`)
     }
     const parts = raw.split(',').map((entry) => entry.trim())
     if (parts.length === 0 || parts.some((entry) => entry.length === 0)) {
         throw new Error(`${flagName} must be a non-empty comma-separated list without empty entries`)
+    }
+    if (parts.some((entry) => entry.startsWith('-'))) {
+        throw new Error(`${flagName} entries must not start with a flag prefix`)
     }
     return parts
 }
