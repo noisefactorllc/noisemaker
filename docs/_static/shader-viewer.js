@@ -153,20 +153,35 @@
             rangeWrapper.style.gap = '8px';
             rangeWrapper.style.flex = '1';
 
+            const min = typeof spec.min === 'number' && Number.isFinite(spec.min) ? spec.min : 0;
+            const defaultMax = type === 'int' ? 10 : 1;
+            const rawMax = typeof spec.max === 'number' && Number.isFinite(spec.max) ? spec.max : defaultMax;
+            const max = rawMax >= min ? rawMax : min;
+            const rawStep = type === 'int' ? 1 : (max - min) / 100;
+            const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : (type === 'int' ? 1 : 0.01);
+            const rawInitial = currentValue ?? spec.default ?? min;
+            const initialNum = typeof rawInitial === 'number' && Number.isFinite(rawInitial)
+                ? rawInitial
+                : (typeof rawInitial === 'string' && rawInitial.trim() !== '' && Number.isFinite(Number(rawInitial))
+                    ? Number(rawInitial)
+                    : min);
+
             input = document.createElement('input');
             input.type = 'range';
-            input.min = spec.min ?? 0;
-            input.max = spec.max ?? (type === 'int' ? 10 : 1);
-            input.step = type === 'int' ? 1 : ((spec.max ?? 1) - (spec.min ?? 0)) / 100 || 0.01;
-            input.value = currentValue ?? spec.default ?? 0;
+            input.min = min;
+            input.max = max;
+            input.step = step;
+            input.value = initialNum;
             input.style.flex = '1';
 
             const valueDisplay = document.createElement('span');
             valueDisplay.className = 'control-value';
-            valueDisplay.textContent = type === 'int' ? Math.round(input.value) : parseFloat(input.value).toFixed(2);
+            const initialDisplay = type === 'int' ? Math.round(initialNum) : initialNum;
+            valueDisplay.textContent = type === 'int' ? initialDisplay : initialDisplay.toFixed(2);
 
             input.addEventListener('input', () => {
-                const val = type === 'int' ? parseInt(input.value) : parseFloat(input.value);
+                const val = type === 'int' ? parseInt(input.value, 10) : parseFloat(input.value);
+                if (!Number.isFinite(val)) return;
                 valueDisplay.textContent = type === 'int' ? val : val.toFixed(2);
                 onChange(key, val);
             });
@@ -183,6 +198,7 @@
     }
 
     function buildControlsForEffect(container, effect, onChange) {
+        if (!container) return { values: Object.create(null), uniformMap: Object.create(null) };
         container.innerHTML = '';
 
         if (!effect || !effect.globals) {
@@ -190,11 +206,11 @@
             msg.className = 'no-params-message';
             msg.textContent = 'No adjustable parameters';
             container.appendChild(msg);
-            return { values: {}, uniformMap: {} };
+            return { values: Object.create(null), uniformMap: Object.create(null) };
         }
 
-        const values = {};
-        const uniformMap = {};  // Maps control key to uniform name
+        const values = Object.create(null);
+        const uniformMap = Object.create(null);  // Maps control key to uniform name
         const globals = effect.globals;
 
         for (const [key, spec] of Object.entries(globals)) {
@@ -233,7 +249,8 @@
         const namespacesAttr = container.dataset.namespaces;
         let EFFECT_DIRS;
         if (namespacesAttr) {
-            EFFECT_DIRS = namespacesAttr.split(',').map(ns => ({ namespace: ns.trim() }));
+            const parsed = namespacesAttr.split(',').map(ns => ns.trim()).filter(Boolean).map(ns => ({ namespace: ns }));
+            EFFECT_DIRS = parsed.length > 0 ? parsed : DEFAULT_EFFECT_DIRS;
         } else {
             EFFECT_DIRS = DEFAULT_EFFECT_DIRS;
         }
@@ -302,6 +319,7 @@
         const effects = [];
         for (const dir of EFFECT_DIRS) {
             const effectNames = renderer.getEffectsFromManifest(dir.namespace);
+            if (!Array.isArray(effectNames)) continue;
             for (const effectName of effectNames) {
                 const effectId = `${dir.namespace}/${effectName}`;
                 effects.push({
@@ -317,7 +335,7 @@
         // Populate effect selector - matches demo-ui.js populateEffectSelector() exactly
         select.innerHTML = '';
         
-        const grouped = {};
+        const grouped = Object.create(null);
         effects.forEach(effect => {
             if (!grouped[effect.namespace]) {
                 grouped[effect.namespace] = [];
@@ -355,20 +373,26 @@
 
         // Reuse the core bundle's DSL builder and effect extractor so docs
         // examples stay aligned with the 2.x demo UI and effect catalog.
-        const dslBuilder = Object.create(NoisemakerShaders.UIController.prototype);
-        dslBuilder._parameterValues = {};
+        const dslBuilder = NoisemakerShaders?.UIController?.prototype
+            ? Object.create(NoisemakerShaders.UIController.prototype)
+            : null;
+        if (dslBuilder) dslBuilder._parameterValues = {};
 
         function buildDslSource(effect) {
+            if (!dslBuilder || !effect || !effect.instance || typeof dslBuilder.buildDslSource !== 'function') return '';
             return dslBuilder.buildDslSource(effect);
         }
 
         function extractEffectNamesFromDsl(dsl, manifest) {
-            return NoisemakerShaders.extractEffectNamesFromDsl(dsl, manifest);
+            if (typeof NoisemakerShaders?.extractEffectNamesFromDsl !== 'function') return [];
+            const result = NoisemakerShaders.extractEffectNamesFromDsl(dsl, manifest || {});
+            return Array.isArray(result) ? result : [];
         }
 
         async function selectEffect(effectPath) {
             const currentSelect = ++selectSequence;
-            const [namespace, name] = String(effectPath || '').split('/');
+            const pathStr = typeof effectPath === 'string' ? effectPath : '';
+            const [namespace, name] = pathStr.split('/');
             
             const placeholderEntry = effects.find(e => e.namespace === namespace && e.name === name);
             
@@ -388,6 +412,9 @@
                 const effectId = `${namespace}/${name}`;
                 const loadedEffect = await renderer.loadEffect(effectId);
                 if (currentSelect !== selectSequence) return;
+                if (!loadedEffect || !loadedEffect.instance) {
+                    throw new Error(`Effect ${effectId} failed to load`);
+                }
                 
                 placeholderEntry.instance = loadedEffect.instance;
                 placeholderEntry.loaded = true;
@@ -401,18 +428,24 @@
 
                 // Build controls - for points namespace, show controls for entire chain
                 paramsContainer.innerHTML = '';
-                const allUniforms = {};
-                const allUniformMaps = {};
+                const allUniforms = Object.create(null);
+                const allUniformMaps = Object.create(null);
                 
                 if (namespace === 'points') {
                     // Load pointsEmit and the active points renderer effect
-                    const pointsRenderId = effectsInDsl.some(e => e.effectId === 'render/pointsBillboardRender')
+                    const pointsRenderId = effectsInDsl.some(e => e?.effectId === 'render/pointsBillboardRender')
                         ? 'render/pointsBillboardRender'
                         : 'render/pointsRender';
                     const pointsEmitEffect = await renderer.loadEffect('render/pointsEmit');
                     if (currentSelect !== selectSequence) return;
+                    if (!pointsEmitEffect || !pointsEmitEffect.instance) {
+                        throw new Error('Effect render/pointsEmit failed to load');
+                    }
                     const pointsRenderEffect = await renderer.loadEffect(pointsRenderId);
                     if (currentSelect !== selectSequence) return;
+                    if (!pointsRenderEffect || !pointsRenderEffect.instance) {
+                        throw new Error(`Effect ${pointsRenderId} failed to load`);
+                    }
                     
                     // Build controls for pointsEmit
                     const emitSection = document.createElement('div');
@@ -427,7 +460,7 @@
                         Object.assign(allUniformMaps, uniformMap);
                         if (renderer._pipeline) {
                             for (const [k, v] of Object.entries(newValues)) {
-                                const uniformName = uniformMap[k] || k;
+                                const uniformName = Object.hasOwn(uniformMap, k) ? uniformMap[k] : k;
                                 renderer._pipeline.setUniform(uniformName, v);
                             }
                         }
@@ -448,7 +481,7 @@
                         Object.assign(allUniformMaps, uniformMap);
                         if (renderer._pipeline) {
                             for (const [k, v] of Object.entries(newValues)) {
-                                const uniformName = uniformMap[k] || k;
+                                const uniformName = Object.hasOwn(uniformMap, k) ? uniformMap[k] : k;
                                 renderer._pipeline.setUniform(uniformName, v);
                             }
                         }
@@ -485,7 +518,7 @@
                         Object.assign(allUniformMaps, uniformMap);
                         if (renderer._pipeline) {
                             for (const [k, v] of Object.entries(newValues)) {
-                                const uniformName = uniformMap[k] || k;
+                                const uniformName = Object.hasOwn(uniformMap, k) ? uniformMap[k] : k;
                                 renderer._pipeline.setUniform(uniformName, v);
                             }
                         }
@@ -500,7 +533,7 @@
                         currentUniforms = newValues;
                         if (renderer._pipeline) {
                             for (const [k, v] of Object.entries(newValues)) {
-                                const uniformName = uniformMap[k] || k;
+                                const uniformName = Object.hasOwn(uniformMap, k) ? uniformMap[k] : k;
                                 renderer._pipeline.setUniform(uniformName, v);
                             }
                         }
@@ -519,9 +552,11 @@
                 }
 
                 // Load any dependencies in the DSL - matches demo exactly
+                const loadedSet = renderer.loadedEffects;
+                const manifest = renderer.manifest && typeof renderer.manifest === 'object' ? renderer.manifest : null;
                 const effectIdsToLoad = effectsInDsl
-                    .map(e => e.effectId)
-                    .filter(id => !renderer.loadedEffects.has(id) && renderer.manifest[id]);
+                    .map(e => e?.effectId)
+                    .filter(id => typeof id === 'string' && !(loadedSet && typeof loadedSet.has === 'function' && loadedSet.has(id)) && manifest && Object.hasOwn(manifest, id) && manifest[id]);
                 
                 if (effectIdsToLoad.length > 0) {
                     if (loadingIndicator) {
@@ -562,7 +597,7 @@
         if (randomButton) {
             randomButton.addEventListener('click', () => {
                 const newSeed = Math.floor(Math.random() * 100) + 1;
-                if (renderer._pipeline) {
+                if (renderer?._pipeline) {
                     renderer._pipeline.setUniform('seed', newSeed);
                 }
             });

@@ -297,3 +297,283 @@ test('shader-viewer escapes init errors, formats cyclic/BigInt errors safely, an
   await flushMicrotasks()
   assert.ok(params.innerHTML.includes('Error: [object Object]'), params.innerHTML)
 })
+
+test('effect-reference guards missing optional DOM nodes, prototype uniform/manifest keys, non-finite sliders, and null effect loads', async () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/effect-reference.js'), 'utf8')
+
+  // 1. Missing #effect-ref-loading and #effect-ref-help-content must not reject when init fails
+  {
+    const select = new MockElement('select')
+    const canvas = new MockElement('canvas')
+    const win = {
+      location: { pathname: '/shaders/effect-reference/' },
+      NoisemakerShadersCore: {
+        CanvasRenderer: class {
+          async loadManifest() { throw new Error('manifest offline') }
+        },
+      },
+    }
+    const ctx = {
+      window: win,
+      document: {
+        readyState: 'complete',
+        getElementById: (id) => (id === 'effect-ref-select' ? select : id === 'effect-ref-canvas' ? canvas : null),
+        createElement: (tag) => new MockElement(tag),
+      },
+      console: { error() {}, log() {}, warn() {} },
+      setTimeout,
+    }
+    assert.doesNotThrow(() => vm.runInNewContext(src, ctx))
+    await flushMicrotasks()
+    await flushMicrotasks()
+  }
+
+  // 2. Non-iterable getEffectsFromManifest, prototype-named parameter "toString", non-finite slider bounds/inputs,
+  //    prototype manifest key in DSL deps, and null loadEffect result
+  {
+    const select = new MockElement('select')
+    const canvas = new MockElement('canvas')
+    const params = new MockElement('div')
+    const help = new MockElement('div')
+    const uniformCalls = []
+    const loadedDeps = []
+    let loadNull = false
+
+    const win = {
+      location: { pathname: '/shaders/effect-reference/' },
+      NoisemakerShadersCore: {
+        UIController: class {
+          buildDslSource() { return 'search synth\nnoise().write(o0)\nrender(o0)' }
+        },
+        extractEffectNamesFromDsl: () => [{ effectId: 'toString' }, null],
+        CanvasRenderer: class {
+          constructor() {
+            this.manifest = { 'synth/noise': {} }
+            this.loadedEffects = new Set()
+            this._pipeline = { setUniform: (k, v) => uniformCalls.push([k, v]) }
+          }
+          async loadManifest() {}
+          getEffectsFromManifest(ns) { return ns === 'synth' ? ['noise'] : null }
+          getEffectDescription() { return 'Noise' }
+          async loadEffect() {
+            if (loadNull) return null
+            return {
+              instance: {
+                globals: {
+                  toString: { type: 'float', min: Number.NaN, max: Number.POSITIVE_INFINITY, default: Number.NaN },
+                  steps: { type: 'int', min: 1, max: 8, default: 3 },
+                },
+              },
+            }
+          }
+          async dispose() {}
+          async loadEffects(ids) { loadedDeps.push(...ids) }
+          async compile() {}
+          start() {}
+        },
+      },
+    }
+    const ctx = {
+      window: win,
+      document: {
+        readyState: 'complete',
+        getElementById: (id) => {
+          if (id === 'effect-ref-select') return select
+          if (id === 'effect-ref-canvas') return canvas
+          if (id === 'effect-ref-params') return params
+          if (id === 'effect-ref-help-content') return help
+          return null
+        },
+        createElement: (tag) => new MockElement(tag),
+      },
+      console: { error() {}, log() {}, warn() {} },
+      setTimeout,
+    }
+    vm.runInNewContext(src, ctx)
+    for (let i = 0; i < 8; i++) await flushMicrotasks()
+
+    assert.deepEqual(loadedDeps, [])
+    // Find the two range inputs created for toString and steps
+    const rangeWrappers = params.children.map((w) => w.children[1])
+    const floatInput = rangeWrappers[0].children[0]
+    const floatDisplay = rangeWrappers[0].children[1]
+    assert.equal(floatInput.min, 0)
+    assert.equal(floatInput.max, 1)
+    assert.equal(floatInput.step, 0.01)
+    assert.equal(floatDisplay.textContent, '0.00')
+
+    // Non-numeric input must not write NaN or update display to NaN
+    floatInput.value = 'not-a-number'
+    floatInput.dispatch('input')
+    assert.equal(uniformCalls.length, 0)
+    assert.equal(floatDisplay.textContent, '0.00')
+
+    // Valid input on prototype-named parameter must pass string 'toString', never Object.prototype.toString
+    floatInput.value = '0.5'
+    floatInput.dispatch('input')
+    assert.ok(uniformCalls.some(([k, v]) => k === 'toString' && v === 0.5))
+    assert.ok(uniformCalls.every(([k]) => typeof k === 'string'))
+
+    // Int input uses radix 10 and ignores non-numeric input
+    const intInput = rangeWrappers[1].children[0]
+    intInput.value = ''
+    intInput.dispatch('input')
+    assert.ok(uniformCalls.every(([, v]) => !Number.isNaN(v)))
+    intInput.value = '08'
+    intInput.dispatch('input')
+    assert.ok(uniformCalls.some(([k, v]) => k === 'steps' && v === 8))
+
+    // Null loadEffect result reports clean error in helpContentEl
+    loadNull = true
+    select.value = 'synth/noise'
+    select.dispatch('change')
+    for (let i = 0; i < 6; i++) await flushMicrotasks()
+    assert.ok(help.innerHTML.includes('failed to load'), help.innerHTML)
+  }
+})
+
+test('shader-viewer filters empty namespaces, handles prototype namespaces/uniforms, missing UIController, and non-finite sliders', async () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/shader-viewer.js'), 'utf8')
+  const canvas = new MockElement('canvas'); canvas.className = 'shader-viewer-canvas'
+  const select = new MockElement('select'); select.className = 'shader-viewer-select'
+  const params = new MockElement('div'); params.className = 'shader-viewer-params'
+  const container = new MockElement('div')
+  container.className = 'shader-viewer-container'
+  container.dataset.namespaces = 'toString, , '
+  container.appendChild(canvas)
+  container.appendChild(select)
+  container.appendChild(params)
+
+  const uniformCalls = []
+  const queriedNamespaces = []
+  const loadedDeps = []
+  const win = {
+    location: { pathname: '/shaders/' },
+    NoisemakerShadersCore: {
+      // Omit UIController intentionally to verify null guard
+      extractEffectNamesFromDsl: () => [{ effectId: 'constructor' }],
+      CanvasRenderer: class {
+        constructor() {
+          this.manifest = { 'toString/demo': {} }
+          this.loadedEffects = new Set()
+          this._pipeline = { setUniform: (k, v) => uniformCalls.push([k, v]) }
+        }
+        async loadManifest() {}
+        getEffectsFromManifest(ns) {
+          queriedNamespaces.push(ns)
+          return ns === 'toString' ? ['demo'] : null
+        }
+        getEffectDescription() { return 'Proto ns effect' }
+        async loadEffect() {
+          return {
+            instance: {
+              globals: {
+                constructor: { type: 'float', min: 5, max: 2, default: 'bad' },
+              },
+            },
+          }
+        }
+        async dispose() {}
+        async loadEffects(ids) { loadedDeps.push(...ids) }
+        async compile() {}
+        start() {}
+      },
+    },
+  }
+  const ctx = {
+    window: win,
+    document: {
+      readyState: 'complete',
+      querySelectorAll: (sel) => (sel === '.shader-viewer-container' ? [container] : []),
+      createElement: (tag) => new MockElement(tag),
+    },
+    console: { error() {}, log() {}, warn() {} },
+    setTimeout,
+  }
+  vm.runInNewContext(src, ctx)
+  for (let i = 0; i < 8; i++) await flushMicrotasks()
+
+  assert.deepEqual(queriedNamespaces, ['toString'])
+  assert.deepEqual(loadedDeps, [])
+  const rangeWrapper = params.children[0].children[1]
+  const input = rangeWrapper.children[0]
+  const display = rangeWrapper.children[1]
+  assert.equal(input.min, 5)
+  assert.equal(input.max, 5)
+  assert.equal(input.step, 0.01)
+  assert.equal(display.textContent, '5.00')
+
+  input.value = 'NaN'
+  input.dispatch('input')
+  assert.equal(uniformCalls.length, 0)
+
+  input.value = '5'
+  input.dispatch('input')
+  assert.deepEqual(uniformCalls, [['constructor', 5]])
+})
+
+test('scene-viewer guards throwing error getters, missing documentElement.style, and prototype manifest keys', async () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/scene-viewer.js'), 'utf8')
+  const safeStringMatch = src.match(/function safeString\(value\) \{[\s\S]*?\n {4}\}/)
+  const formatErrorMatch = src.match(/function formatError\(err\) \{[\s\S]*?\n {4}\}/)
+  assert.ok(safeStringMatch && formatErrorMatch)
+
+  const formatError = vm.runInNewContext(`${safeStringMatch[0]}\n${formatErrorMatch[0]}\nformatError`)
+  const throwingErr = {
+    get diagnostics() { throw new Error('diag boom') },
+    get errors() { throw new Error('err boom') },
+    get message() { throw new Error('msg boom') },
+    get detail() { throw new Error('detail boom') },
+    toString() { return 'fallback error' },
+  }
+  assert.equal(formatError(throwingErr), 'fallback error')
+  assert.equal(formatError({ diagnostics: [{ get message() { throw new Error('item boom') }, toString() { return 'item fallback' } }] }), 'item fallback')
+
+  const canvas = new MockElement('canvas'); canvas.className = 'scene-viewer-canvas'
+  const select = new MockElement('select'); select.className = 'scene-viewer-select'
+  const code = new MockElement('textarea'); code.className = 'scene-viewer-code'
+  const status = new MockElement('div'); status.className = 'scene-viewer-status'
+  const container = new MockElement('div')
+  container.className = 'scene-viewer-container'
+  container.appendChild(canvas)
+  container.appendChild(select)
+  container.appendChild(code)
+  container.appendChild(status)
+
+  const loadedDeps = []
+  let compiledCount = 0
+  const win = {
+    location: { pathname: '/shaders/scene/' },
+    addEventListener() {},
+    NoisemakerShadersCore: {
+      extractEffectNamesFromDsl: () => [{ effectId: 'toString' }, null],
+      CanvasRenderer: class {
+        constructor() {
+          this.manifest = {}
+          this.loadedEffects = null
+        }
+        async loadManifest() {}
+        async loadEffects(ids) { loadedDeps.push(...ids) }
+        async compile() { compiledCount++ }
+        start() {}
+        stop() {}
+      },
+    },
+  }
+  const ctx = {
+    window: win,
+    document: {
+      readyState: 'complete',
+      documentElement: {},
+      querySelectorAll: (sel) => (sel === '.scene-viewer-container' ? [container] : []),
+      createElement: (tag) => new MockElement(tag),
+    },
+    console: { error() {}, log() {}, warn() {} },
+    setTimeout,
+  }
+  assert.doesNotThrow(() => vm.runInNewContext(src, ctx))
+  for (let i = 0; i < 8; i++) await flushMicrotasks()
+  assert.equal(compiledCount, 1)
+  assert.deepEqual(loadedDeps, [])
+  assert.equal(container.dataset.ready, 'true')
+})

@@ -258,25 +258,51 @@
     function formatError(err) {
         if (!err) return 'Unknown error';
         if (typeof err === 'object') {
-            if (Array.isArray(err.diagnostics)) {
-                return err.diagnostics
-                    .map((d) => {
-                        if (!d || typeof d !== 'object') return safeString(d);
-                        const where = d.location && typeof d.location === 'object'
-                            ? ` (line ${d.location.line}, col ${d.location.column})`
-                            : '';
-                        const prefix = [d.severity || 'error', d.code].filter(Boolean).join(' ');
-                        return `${prefix}: ${safeString(d.message)}${where}`;
-                    })
-                    .join('\n');
+            try {
+                if (Array.isArray(err.diagnostics)) {
+                    return err.diagnostics
+                        .map((d) => {
+                            if (!d || typeof d !== 'object') return safeString(d);
+                            try {
+                                const where = d.location && typeof d.location === 'object'
+                                    ? ` (line ${d.location.line}, col ${d.location.column})`
+                                    : '';
+                                const prefix = [d.severity || 'error', d.code].filter(Boolean).join(' ');
+                                return `${prefix}: ${safeString(d.message)}${where}`;
+                            } catch {
+                                return safeString(d);
+                            }
+                        })
+                        .join('\n');
+                }
+            } catch {
+                // Fall through on throwing diagnostics getter.
             }
-            if (Array.isArray(err.errors)) {
-                return err.errors
-                    .map((e) => (e && typeof e === 'object' && typeof e.message === 'string' && e.message) ? e.message : safeString(e))
-                    .join('\n');
+            try {
+                if (Array.isArray(err.errors)) {
+                    return err.errors
+                        .map((e) => {
+                            try {
+                                return (e && typeof e === 'object' && typeof e.message === 'string' && e.message) ? e.message : safeString(e);
+                            } catch {
+                                return safeString(e);
+                            }
+                        })
+                        .join('\n');
+                }
+            } catch {
+                // Fall through on throwing errors getter.
             }
-            if (typeof err.message === 'string' && err.message) return err.message;
-            if (typeof err.detail === 'string' && err.detail) return err.detail;
+            try {
+                if (typeof err.message === 'string' && err.message) return err.message;
+            } catch {
+                // Fall through on throwing message getter.
+            }
+            try {
+                if (typeof err.detail === 'string' && err.detail) return err.detail;
+            } catch {
+                // Fall through on throwing detail getter.
+            }
         }
         return safeString(err);
     }
@@ -411,7 +437,7 @@
         }
 
         // Pause WebGL scene rendering when the viewer is scrolled offscreen.
-        if ('contentVisibility' in document.documentElement.style) {
+        if (document.documentElement?.style && 'contentVisibility' in document.documentElement.style) {
             container.addEventListener('contentvisibilityautostatechange', (event) => {
                 if (event.skipped) {
                     pauseRendering();
@@ -474,10 +500,13 @@
             canvas.style.opacity = '0.5';
 
             try {
-                const effectsInDsl = extractEffects(dsl, renderer.manifest);
+                const rawEffects = extractEffects(dsl, renderer.manifest || {});
+                const effectsInDsl = Array.isArray(rawEffects) ? rawEffects : [];
+                const loadedSet = renderer.loadedEffects;
+                const manifest = renderer.manifest && typeof renderer.manifest === 'object' ? renderer.manifest : null;
                 const needed = effectsInDsl
-                    .map((e) => e.effectId)
-                    .filter((id) => !renderer.loadedEffects.has(id) && renderer.manifest[id]);
+                    .map((e) => e?.effectId)
+                    .filter((id) => typeof id === 'string' && !(loadedSet && typeof loadedSet.has === 'function' && loadedSet.has(id)) && manifest && Object.hasOwn(manifest, id) && manifest[id]);
 
                 if (needed.length > 0) {
                     setLoading('Loading effects...');
