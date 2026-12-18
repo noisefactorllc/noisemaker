@@ -1361,8 +1361,8 @@ export class Pipeline {
             this._lifecycleEffects.set(pass.effectKey, effectDef)
 
             if (hasLifecycleHook(effectDef, 'onInit') && !this._initLifecycleDone.has(pass.effectKey)) {
-                this._initLifecycleDone.add(pass.effectKey)
                 effectDef.onInit()
+                this._initLifecycleDone.add(pass.effectKey)
             }
         }
     }
@@ -2270,19 +2270,21 @@ export class Pipeline {
             if (oldSurface) {
                 const existingReadTex = this.backend.textures?.get?.(oldSurface.read)
                 const existingWriteTex = this.backend.textures?.get?.(oldSurface.write)
-                if (existingReadTex && existingWriteTex &&
-                    existingReadTex.width === surfaceWidth &&
-                    existingReadTex.height === surfaceHeight &&
-                    existingReadTex.format === surfaceFormat &&
-                    existingWriteTex.width === surfaceWidth &&
-                    existingWriteTex.height === surfaceHeight &&
-                    existingWriteTex.format === surfaceFormat) {
+                const surfaceSpec = {
+                    width: surfaceWidth,
+                    height: surfaceHeight,
+                    format: surfaceFormat,
+                    mipmaps: texSpec?.mipmaps === true,
+                    persistent: texSpec?.persistent === true
+                }
+                if (this._textureMatchesSpec(existingReadTex, surfaceSpec) &&
+                    this._textureMatchesSpec(existingWriteTex, surfaceSpec)) {
                     // Surface has a matching allocation, preserve it.
                     continue
                 }
                 // Allocation changed, destroy the old surface (preserving contents of
                 // persistent surfaces across the resize).
-                this.recreateTexturePreserving(`global_${name}_read`, {
+                this.recreateTexturePreserving(oldSurface.read, {
                     width: surfaceWidth,
                     height: surfaceHeight,
                     format: surfaceFormat,
@@ -2290,7 +2292,7 @@ export class Pipeline {
                     mipmaps: texSpec?.mipmaps === true,
                     persistent: texSpec?.persistent === true
                 })
-                this.recreateTexturePreserving(`global_${name}_write`, {
+                this.recreateTexturePreserving(oldSurface.write, {
                     width: surfaceWidth,
                     height: surfaceHeight,
                     format: surfaceFormat,
@@ -2675,13 +2677,15 @@ export class Pipeline {
                 const expectedFormat = spec.format || 'rgba16f'
                 const existingReadTex = this.backend.textures?.get?.(readTexId)
                 const existingWriteTex = this.backend.textures?.get?.(writeTexId)
-                if (existingReadTex && existingWriteTex &&
-                    existingReadTex.width === width &&
-                    existingReadTex.height === height &&
-                    existingReadTex.format === expectedFormat &&
-                    existingWriteTex.width === width &&
-                    existingWriteTex.height === height &&
-                    existingWriteTex.format === expectedFormat) {
+                const surfaceSpec = {
+                    width,
+                    height,
+                    format: expectedFormat,
+                    mipmaps: spec.mipmaps === true,
+                    persistent: spec.persistent === true
+                }
+                if (this._textureMatchesSpec(existingReadTex, surfaceSpec) &&
+                    this._textureMatchesSpec(existingWriteTex, surfaceSpec)) {
                     continue  // No change needed
                 }
 
@@ -2712,26 +2716,30 @@ export class Pipeline {
                 const storageId = this._textureAliases.get(texId)
                 if (storageId && storageId !== texId) continue
 
-                // Reuse only when dimensions, format, and depth all match, and
-                // the texture's usage covers the spec's (a recompile can make a
-                // node's output a storage target at the same size).
+                // Reuse only when dimensions, dimensionality, format, policy,
+                // and usage all match (a recompile can switch 3D <-> 2D, change
+                // 3D filtering, toggle mipmaps/persistence, or add storage usage
+                // at the same dimensions).
                 const existingTex = this.backend.textures?.get?.(texId)
-                if (existingTex &&
-                    existingTex.width === width &&
-                    existingTex.height === height &&
-                    existingTex.format === spec.format &&
-                    this.textureUsageCovers(existingTex, spec.usage)) {
-                    // For 3D textures, also check depth
-                    if (!spec.is3D || existingTex.depth === this.resolveDimension(spec.depth, width, uniforms)) {
-                        continue  // No change needed
-                    }
+                const depth = spec.is3D ? this.resolveDimension(spec.depth, width, uniforms) : null
+                if (this._textureMatchesSpec(existingTex, {
+                    width,
+                    height,
+                    format: spec.format,
+                    is3D: spec.is3D === true,
+                    depth,
+                    filter: spec.filter,
+                    mipmaps: spec.mipmaps === true,
+                    persistent: spec.persistent === true,
+                    usage: spec.usage
+                })) {
+                    continue  // No change needed
                 }
 
                 // Destroy old texture (persistent textures keep their contents through
                 // backend.copyTexture resampling)
                 if (existingTex) destroyedRecords.add(existingTex)
                 if (spec.is3D) {
-                    const depth = this.resolveDimension(spec.depth, width, uniforms)
                     this.backend.destroyTexture(texId)
                     this.backend.createTexture3D(texId, {
                         ...spec,
@@ -2750,6 +2758,44 @@ export class Pipeline {
         }
         this.applyTextureAliases(destroyedRecords)
         this.refreshMipTargets()
+    }
+
+    /**
+     * Whether an existing backend texture record satisfies the graph's texture
+     * spec without needing recreation (matching dimensions, format, 2D vs 3D
+     * dimensionality, 3D depth/filter, 2D mipmap/persistence policies, and
+     * required usage flags).
+     */
+    _textureMatchesSpec(existingTex, {
+        width,
+        height,
+        format,
+        is3D = false,
+        depth = null,
+        filter = 'linear',
+        mipmaps = false,
+        persistent = false,
+        usage = null
+    }) {
+        if (!existingTex) return false
+        if (existingTex.width !== width || existingTex.height !== height || existingTex.format !== format) {
+            return false
+        }
+        if (Boolean(existingTex.is3D) !== Boolean(is3D)) return false
+        if (usage && !this.textureUsageCovers(existingTex, usage)) return false
+        if (is3D) {
+            if (existingTex.depth !== depth) return false
+            if (typeof existingTex.filter === 'string' && existingTex.filter !== (filter || 'linear')) return false
+            return true
+        }
+        const wantsMipmaps = mipmaps === true && Math.max(width, height) > 1
+        if (typeof existingTex.mipmaps === 'boolean' && Math.max(width, height) > 1 && existingTex.mipmaps !== wantsMipmaps) {
+            return false
+        }
+        if (typeof existingTex.persistent === 'boolean' && existingTex.persistent !== (persistent === true)) {
+            return false
+        }
+        return true
     }
 
     /**

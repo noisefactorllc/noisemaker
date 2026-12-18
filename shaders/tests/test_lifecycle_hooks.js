@@ -483,6 +483,41 @@ await test('hook-less effects keep byte-identical pass execution', async () => {
     pipeline.dispose()
 })
 
+await test('initLifecycleEffects does not suppress retry after a throwing onInit', async () => {
+    let attempts = 0
+    let shouldThrow = true
+    const flakyKey = 'synth.lifecycleFlakyInit'
+    const flakyEffect = new Effect({
+        name: 'Flaky Init Probe',
+        namespace: 'synth',
+        func: 'lifecycleFlakyInit',
+        description: 'Lifecycle retry probe',
+        tags: ['noise'],
+        passes: [{ program: 'probe', inputs: {}, outputs: { color: 'outputTex' } }],
+        onInit() {
+            attempts++
+            if (shouldThrow) throw new Error('transient init failure')
+        }
+    })
+    const backend = new RecordingBackend()
+    const graph = {
+        passes: [{ id: 'p0', effectKey: flakyKey, program: 'node_0_probe', inputs: {}, outputs: { color: 'global_o0' }, uniforms: {} }],
+        textures: new Map(),
+        effectRegistry: new Map([[flakyKey, flakyEffect]])
+    }
+    const pipeline = new Pipeline(graph, backend)
+    assert.throws(() => pipeline.initLifecycleEffects(), /transient init failure/)
+    assert.equal(attempts, 1)
+
+    shouldThrow = false
+    pipeline.initLifecycleEffects()
+    assert.equal(attempts, 2, 'subsequent initLifecycleEffects must retry after a failed onInit')
+
+    pipeline.initLifecycleEffects()
+    assert.equal(attempts, 2, 'once onInit succeeds it must not re-run')
+    pipeline.dispose()
+})
+
 // ---------------------------------------------------------------------------
 
 console.log(`\n${passed} passed, ${failed} failed`)

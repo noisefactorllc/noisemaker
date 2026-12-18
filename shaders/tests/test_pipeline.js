@@ -2442,4 +2442,103 @@ test('GAP-356: Pipeline._withRotationRadians excludes DataView and BigInt typed 
     }
 })
 
+test('Pipeline recreates textures when 3D/2D kind, 3D filter, mipmaps, or persistent policy changes at same dimensions', async () => {
+    const created2d = []
+    const created3d = []
+    const destroyed = []
+    const backend = {
+        textures: new Map(),
+        programs: new Map(),
+        async init() {},
+        createTexture(id, spec) {
+            created2d.push({ id, spec })
+            this.textures.set(id, {
+                width: spec.width,
+                height: spec.height,
+                format: spec.format,
+                mipmaps: spec.mipmaps === true && Math.max(spec.width, spec.height) > 1,
+                persistent: spec.persistent === true
+            })
+        },
+        createTexture3D(id, spec) {
+            created3d.push({ id, spec })
+            this.textures.set(id, {
+                width: spec.width,
+                height: spec.height,
+                depth: spec.depth,
+                format: spec.format,
+                is3D: true,
+                filter: spec.filter || 'linear'
+            })
+        },
+        destroyTexture(id) {
+            destroyed.push(id)
+            this.textures.delete(id)
+        },
+        copyTexture() {},
+        generateMipmaps() {},
+        async compileProgram(id) { return { handle: id } },
+        executePass() {},
+        beginFrame() {},
+        endFrame() {},
+        resize() {},
+        getName() { return 'Mock' }
+    }
+
+    const graph1 = {
+        passes: [],
+        textures: new Map([
+            ['node_0_buf', { width: 16, height: 16, depth: 16, format: 'rgba16f', is3D: true, filter: 'linear' }],
+            ['node_0_mip', { width: 16, height: 16, format: 'rgba16f', mipmaps: false, persistent: false }],
+            ['global_custom', { width: 16, height: 16, format: 'rgba16f', mipmaps: false, persistent: false }]
+        ])
+    }
+    const pipeline = new Pipeline(graph1, backend)
+    await pipeline.init(64, 64)
+    pipeline.graph.passes = [{ inputs: {}, outputs: { color: 'global_custom' } }]
+    pipeline.createSurfaces()
+
+    // 1. Changing 3D filter at identical 16x16x16 dimensions recreates the 3D texture
+    created3d.length = 0
+    pipeline.graph.textures.set('node_0_buf', { width: 16, height: 16, depth: 16, format: 'rgba16f', is3D: true, filter: 'nearest' })
+    pipeline.recreateTextures({})
+    if (created3d.length !== 1 || backend.textures.get('node_0_buf')?.filter !== 'nearest') {
+        throw new Error(`Expected 3D texture recreation on filter change, created3d=${JSON.stringify(created3d)}`)
+    }
+
+    // 2. Switching 3D -> 2D under the same id and width/height/format recreates as 2D
+    created2d.length = 0
+    pipeline.graph.textures.set('node_0_buf', { width: 16, height: 16, format: 'rgba16f', mipmaps: false, persistent: false })
+    pipeline.recreateTextures({})
+    if (created2d.filter(c => c.id === 'node_0_buf').length !== 1 || backend.textures.get('node_0_buf')?.is3D) {
+        throw new Error(`Expected 3D->2D recreation for node_0_buf, rec=${JSON.stringify(backend.textures.get('node_0_buf'))}`)
+    }
+
+    // 3. Toggling mipmaps or persistent on a 2D texture at same size recreates it
+    created2d.length = 0
+    pipeline.graph.textures.set('node_0_mip', { width: 16, height: 16, format: 'rgba16f', mipmaps: true, persistent: false })
+    pipeline.recreateTextures({})
+    if (created2d.filter(c => c.id === 'node_0_mip').length !== 1 || backend.textures.get('node_0_mip')?.mipmaps !== true) {
+        throw new Error(`Expected recreation when mipmaps toggled on, rec=${JSON.stringify(backend.textures.get('node_0_mip'))}`)
+    }
+
+    created2d.length = 0
+    pipeline.graph.textures.set('node_0_mip', { width: 16, height: 16, format: 'rgba16f', mipmaps: true, persistent: true })
+    pipeline.recreateTextures({})
+    if (created2d.filter(c => c.id === 'node_0_mip').length !== 1 || backend.textures.get('node_0_mip')?.persistent !== true) {
+        throw new Error(`Expected recreation when persistent toggled on, rec=${JSON.stringify(backend.textures.get('node_0_mip'))}`)
+    }
+
+    // 4. Toggling mipmaps on a global surface recreates both halves in createSurfaces()
+    created2d.length = 0
+    pipeline.graph.textures.set('global_custom', { width: 16, height: 16, format: 'rgba16f', mipmaps: true, persistent: false })
+    pipeline.createSurfaces()
+    const customRecs = created2d.filter(c => c.id.startsWith('global_custom_'))
+    if (customRecs.length !== 2 ||
+        backend.textures.get('global_custom_read')?.mipmaps !== true ||
+        backend.textures.get('global_custom_write')?.mipmaps !== true) {
+        throw new Error(`Expected global_custom read/write recreation on mipmaps change, created=${JSON.stringify(customRecs)}`)
+    }
+})
+
 runTests()
