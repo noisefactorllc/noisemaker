@@ -10,6 +10,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 uniform vec2 resolution;
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
@@ -39,7 +41,7 @@ void main() {
     float v1 = mix(v01, v11, f.x);
     float state = mix(v0, v1, f.y);
 
-    float intensity = clamp(state, 0.0, 1.0);
+    float intensity = nmExtendedColor ? max(state, 0.0) : clamp(state, 0.0, 1.0);
     vec3 outCol = vec3(intensity);
 
     float blend = clamp(inputIntensity, 0.0, 100.0) * 0.01;

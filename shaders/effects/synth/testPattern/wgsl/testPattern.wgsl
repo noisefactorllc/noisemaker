@@ -1,5 +1,23 @@
 // WGSL version – WebGPU
 
+const nmExtendedColor: bool = false;
+
+// Linear Display P3 to linear sRGB (D65).
+fn nmP3Linear(c: vec3f) -> vec3f {
+    return vec3f(dot(c.rg, vec2f(1.22493995, -0.224940095)),
+                dot(c.rg, vec2f(-0.042056822, 1.04205693)),
+                dot(c, vec3f(-0.019637657, -0.078635984, 1.09827363)));
+}
+
+// Convert the authored P3 palette to signed, encoded sRGB.
+fn nmP3ToWorking(c: vec3f) -> vec3f {
+    var m: vec3f = abs(c);
+    var decoded: vec3f = sign(c) * select(pow((m + vec3f(0.055)) / 1.055, vec3f(2.4)), m / 12.92, m <= vec3f(0.04045));
+    var rgb: vec3f = nmP3Linear(decoded);
+    m = abs(rgb);
+    return sign(rgb) * select(1.055 * pow(m, vec3f(1.0 / 2.4)) - vec3f(0.055), m * 12.92, m <= vec3f(0.0031308));
+}
+
 struct Uniforms {
     resolution: vec2f,
     gridSize: i32,
@@ -124,6 +142,7 @@ fn colorBars(uv: vec2f) -> vec4f {
         vec3f(0.0, 0.0, 0.0)
     );
 
+    if (nmExtendedColor) { return vec4f(nmP3ToWorking(colors[bar]), 1.0); }
     return vec4f(colors[bar], 1.0);
 }
 
@@ -168,6 +187,7 @@ fn colorGrid(uv: vec2f) -> vec4f {
     let cellY = i32(uv.y * f32(n)) % n;
     let cellIndex = cellY * n + cellX;
     let hue = fract(f32(cellIndex) * 0.618033988749895);
+    if (nmExtendedColor) { return vec4f(nmP3ToWorking(hue2rgb(hue)), 1.0); }
     return vec4f(hue2rgb(hue), 1.0);
 }
 

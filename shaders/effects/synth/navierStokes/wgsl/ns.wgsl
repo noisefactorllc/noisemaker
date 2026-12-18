@@ -3,6 +3,8 @@
  * Plain bilinear blit of the intermediate smoothed canvas. No smoothing math here.
  */
 
+const nmExtendedColor: bool = false;
+
 struct Uniforms {
     // data[0] = (resolution.x, resolution.y, _, _)
     // data[1] = (inputIntensity, _, _, _)
@@ -41,7 +43,7 @@ fn main(@builtin(position) pos : vec4<f32>) -> @location(0) vec4<f32> {
     let v1 = mix(v01, v11, f.x);
     let state = mix(v0, v1, f.y);
 
-    let intensity = clamp(state, 0.0, 1.0);
+    let intensity = select(clamp(state, 0.0, 1.0), max(state, 0.0), nmExtendedColor);
     var outCol = vec3<f32>(intensity);
 
     let blend = clamp(inputIntensity, 0.0, 100.0) * 0.01;

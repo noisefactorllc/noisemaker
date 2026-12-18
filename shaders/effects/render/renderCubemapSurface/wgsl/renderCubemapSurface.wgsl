@@ -15,6 +15,8 @@
  * node shaders/scripts/generate-marcher-shaders.mjs
  */
 
+const nmExtendedColor: bool = false;
+
 @group(0) @binding(0) var<uniform> resolution: vec2<f32>;
 @group(0) @binding(1) var<uniform> volumeSize: i32;
 @group(0) @binding(2) var<uniform> cubeBasis: mat3x3<f32>;
@@ -115,14 +117,17 @@ fn main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
         var t = t0;
         for (var i = 0; i < MAX_STEPS; i = i + 1) {
             let s = sampleVolume(ro + rd * t);
-            let a = 1.0 - exp(-s.r * density * absorption * dt);
+            // Only optical density must be nonnegative. Emitted RGB stays signed.
+            let opacity = select(s.r, max(s.r, 0.0), nmExtendedColor);
+            let a = 1.0 - exp(-opacity * density * absorption * dt);
             col = col + trans * a * s.rgb * emission;
             trans = trans * (1.0 - a);
             if (trans < 0.01) { break; }
             t = t + dt;
         }
     }
-    let outc = col + bgColor * trans;
+    let background = select(bgColor, bgColor * bgAlpha, nmExtendedColor);
+    let outc = col + background * trans;
     var output: FragmentOutput;
     output.color = vec4<f32>(outc, 1.0 - trans + bgAlpha * trans);
     output.geoOut = vec4<f32>(0.5, 0.5, 0.5, 1.0);

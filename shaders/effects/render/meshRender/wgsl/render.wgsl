@@ -1,6 +1,8 @@
 // Mesh Render Shader - Combined vertex and fragment
 // Blinn-Phong lighting with diffuse, specular, ambient, and rim
 
+const nmExtendedColor: bool = false;
+
 struct Uniforms {
     resolution: vec2<f32>,
     aspect: f32,
@@ -175,7 +177,11 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Gamma correction
-    color = pow(max(color, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    if (nmExtendedColor) {
+        color = sign(color) * pow(abs(color), vec3<f32>(1.0 / 2.2));
+    } else {
+        color = pow(max(color, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    }
 
     return vec4<f32>(color, 1.0);
 }

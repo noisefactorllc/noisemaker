@@ -1,4 +1,22 @@
 // WGSL version – WebGPU
+const nmExtendedColor: bool = false;
+
+// Linear Display P3 to linear sRGB (D65).
+fn nmP3Linear(c: vec3f) -> vec3f {
+    return vec3f(dot(c.rg, vec2f(1.22493995, -0.224940095)),
+                dot(c.rg, vec2f(-0.042056822, 1.04205693)),
+                dot(c, vec3f(-0.019637657, -0.078635984, 1.09827363)));
+}
+
+// Convert the authored P3 palette to signed, encoded sRGB.
+fn nmP3ToWorking(c: vec3f) -> vec3f {
+    var m: vec3f = abs(c);
+    var decoded: vec3f = sign(c) * select(pow((m + vec3f(0.055)) / 1.055, vec3f(2.4)), m / 12.92, m <= vec3f(0.04045));
+    var rgb: vec3f = nmP3Linear(decoded);
+    m = abs(rgb);
+    return sign(rgb) * select(1.055 * pow(m, vec3f(1.0 / 2.4)) - vec3f(0.055), m * 12.92, m <= vec3f(0.0031308));
+}
+
 // Pack uniforms into a struct to stay within WebGPU's 12 uniform buffer limit
 struct Uniforms {
     // Slot 0: resolution.xy, time, operation
@@ -90,6 +108,7 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         // Scale hue to avoid wrapping both ends to red
         let v = bitOp(x, y, operation, mask);
         let hueScale = f32(mask) / f32(mask + 1);
+        if (nmExtendedColor) { return vec4<f32>(nmP3ToWorking(hsv2rgb(vec3<f32>(v * hueScale, 1.0, 1.0))), 1.0); }
         return vec4<f32>(hsv2rgb(vec3<f32>(v * hueScale, 1.0, 1.0)), 1.0);
     }
 }

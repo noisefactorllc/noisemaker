@@ -8,6 +8,8 @@
  * Lighting: diffuse, specular, ambient, rim
  */
 
+const nmExtendedColor: bool = false;
+
 // Uniforms struct matching definition.json uniform names and VIEW_GLOBALS
 struct Uniforms {
     resolution: vec2f,
@@ -476,7 +478,11 @@ fn fragmentMain(input: VertexOutput) -> FragmentOutput {
     }
 
     // Gamma correction
-    color = pow(color, vec3f(1.0 / 2.2));
+    if (nmExtendedColor) {
+        color = sign(color) * pow(abs(color), vec3f(1.0 / 2.2)) * alpha;
+    } else {
+        color = pow(color, vec3f(1.0 / 2.2));
+    }
 
     var output: FragmentOutput;
     output.color = vec4f(color, alpha);

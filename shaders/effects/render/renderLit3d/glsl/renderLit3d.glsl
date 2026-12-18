@@ -11,6 +11,8 @@
 #version 300 es
 precision highp float;
 
+const bool nmExtendedColor = false;
+
 uniform vec2 resolution;
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
@@ -452,7 +454,11 @@ void main() {
     }
 
     // Gamma correction
-    color = pow(color, vec3(1.0 / 2.2));
+    if (nmExtendedColor) {
+        color = sign(color) * pow(abs(color), vec3(1.0 / 2.2)) * alpha;
+    } else {
+        color = pow(color, vec3(1.0 / 2.2));
+    }
 
     fragColor = vec4(color, alpha);
     geoOut = vec4(normal * 0.5 + 0.5, depth);

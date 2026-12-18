@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+const bool nmExtendedColor = false;
+
 // Mesh Render Fragment Shader
 // Blinn-Phong lighting with diffuse, specular, ambient, and rim
 
@@ -72,7 +74,11 @@ void main() {
     }
 
     // Gamma correction
-    color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+    if (nmExtendedColor) {
+        color = sign(color) * pow(abs(color), vec3(1.0 / 2.2));
+    } else {
+        color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+    }
 
     fragColor = vec4(color, 1.0);
 }

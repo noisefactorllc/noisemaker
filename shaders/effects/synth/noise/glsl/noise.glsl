@@ -9,6 +9,24 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
+// Linear Display P3 to linear sRGB (D65).
+vec3 nmP3Linear(vec3 c) {
+    return vec3(dot(c.rg, vec2(1.22493995, -0.224940095)),
+                dot(c.rg, vec2(-0.042056822, 1.04205693)),
+                dot(c, vec3(-0.019637657, -0.078635984, 1.09827363)));
+}
+
+// Convert the authored P3 palette to signed, encoded sRGB.
+vec3 nmP3ToWorking(vec3 c) {
+    vec3 m = abs(c);
+    vec3 decoded = sign(c) * mix(pow((m + vec3(0.055)) / 1.055, vec3(2.4)), m / 12.92, lessThanEqual(m, vec3(0.04045)));
+    vec3 rgb = nmP3Linear(decoded);
+    m = abs(rgb);
+    return sign(rgb) * mix(1.055 * pow(m, vec3(1.0 / 2.4)) - vec3(0.055), m * 12.92, lessThanEqual(m, vec3(0.0031308)));
+}
+
 #include "shared/hash.glsl"
 
 // NOISE_TYPE is a compile-time define injected by the runtime (see definition.js
@@ -511,6 +529,11 @@ vec3 linear_srgb_from_oklab(vec3 c) {
 }
 
 vec3 linearToSrgb(vec3 linear) {
+    if (nmExtendedColor) {
+        vec3 m = abs(linear);
+        return sign(linear) * mix(1.055 * pow(m, vec3(1.0 / 2.4)) - vec3(0.055),
+                                  m * 12.92, lessThanEqual(m, vec3(0.0031308)));
+    }
     vec3 clamped = clamp(linear, 0.0, 1.0);
     vec3 srgb = vec3(0.0);
     for (int i = 0; i < 3; ++i) {
@@ -585,6 +608,20 @@ vec3 multires(vec2 st, vec2 freq, int oct, float s, float blend) {
     color.g = color.g * -0.509 + 0.276;
     color.b = color.b * -0.509 + 0.198;
     color = linearToSrgb(linear_srgb_from_oklab(color));
+    if (nmExtendedColor) {
+        // Shift signed colors above black for HSV, then restore their original range.
+        float low = min(color.r, min(color.g, color.b));
+        float peak = max(color.r, max(color.g, color.b));
+        vec3 shifted = color;
+        if (peak > low && fract(hueRotation / 360.0) != 0.0) {
+            vec3 hue = rgb2hsv(color - vec3(low));
+            hue.x = fract(hue.x + 1.0 - fract(hueRotation / 360.0));
+            shifted = hsv2rgb(hue) + vec3(low);
+        }
+        // Reflect the ridge gain above white so highlights never flip hue.
+        if (ridges) { shifted *= 4.0 * abs(1.0 - peak); }
+        return shifted;
+    }
     color = rgb2hsv(color);
     color.r = fract(color.r + 1.0 - (hueRotation / 360.0));
     if (ridges) color.b = 4.0 * color.b * (1.0 - color.b);
@@ -593,6 +630,7 @@ vec3 multires(vec2 st, vec2 freq, int oct, float s, float blend) {
     // hsv (COLOR_MODE == 4)
     if (ridges) color.b = 4.0 * color.b * (1.0 - color.b);
     color.r = color.r * hueRange * 0.01 + 1.0 - (hueRotation / 360.0);
+    if (nmExtendedColor) { return nmP3ToWorking(hsv2rgb(color)); }
     return hsv2rgb(color);
 #endif
 }

@@ -15,6 +15,8 @@
  * the generator: node shaders/scripts/generate-marcher-shaders.mjs
  */
 
+const nmExtendedColor: bool = false;
+
 // FILTERING and INVERT are compile-time defines injected by the expander
 // (see definition.js). They eliminate the unused raymarching path and the
 // per-sample invert branch respectively, dramatically reducing the work the
@@ -416,7 +418,11 @@ fn main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
         }
     }
 
-    color = pow(color, vec3<f32>(1.0 / 2.2));
+    if (nmExtendedColor) {
+        color = sign(color) * pow(abs(color), vec3<f32>(1.0 / 2.2)) * alpha;
+    } else {
+        color = pow(color, vec3<f32>(1.0 / 2.2));
+    }
 
     var output: FragmentOutput;
     output.color = vec4<f32>(color, alpha);

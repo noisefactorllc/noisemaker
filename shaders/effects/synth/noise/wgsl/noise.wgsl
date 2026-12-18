@@ -3,6 +3,24 @@
  * From nd/noise with colorization simplified to mono and rgb only.
  */
 
+const nmExtendedColor: bool = false;
+
+// Linear Display P3 to linear sRGB (D65).
+fn nmP3Linear(c: vec3f) -> vec3f {
+    return vec3f(dot(c.rg, vec2f(1.22493995, -0.224940095)),
+                dot(c.rg, vec2f(-0.042056822, 1.04205693)),
+                dot(c, vec3f(-0.019637657, -0.078635984, 1.09827363)));
+}
+
+// Convert the authored P3 palette to signed, encoded sRGB.
+fn nmP3ToWorking(c: vec3f) -> vec3f {
+    var m: vec3f = abs(c);
+    var decoded: vec3f = sign(c) * select(pow((m + vec3f(0.055)) / 1.055, vec3f(2.4)), m / 12.92, m <= vec3f(0.04045));
+    var rgb: vec3f = nmP3Linear(decoded);
+    m = abs(rgb);
+    return sign(rgb) * select(1.055 * pow(m, vec3f(1.0 / 2.4)) - vec3f(0.055), m * 12.92, m <= vec3f(0.0031308));
+}
+
 #include "shared/hash.wgsl"
 
 struct Uniforms {
@@ -431,6 +449,11 @@ fn linear_srgb_from_oklab(c: vec3<f32>) -> vec3<f32> {
 }
 
 fn linearToSrgb(linear: vec3<f32>) -> vec3<f32> {
+    if (nmExtendedColor) {
+        let m = abs(linear);
+        return sign(linear) * select(1.055 * pow(m, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055),
+                                     m * 12.92, m <= vec3<f32>(0.0031308));
+    }
     let clamped = clamp(linear, vec3<f32>(0.0), vec3<f32>(1.0));
     var srgb = vec3<f32>(0.0);
     for (var i: i32 = 0; i < 3; i = i + 1) {
@@ -507,6 +530,20 @@ fn multires(st_in: vec2<f32>, freq: vec2<f32>, oct: i32, s: f32, blend: f32) -> 
         lab.y = lab.y * -0.509 + 0.276;
         lab.z = lab.z * -0.509 + 0.198;
         let srgb = linearToSrgb(linear_srgb_from_oklab(lab));
+        if (nmExtendedColor) {
+            // Shift signed colors above black for HSV, then restore their original range.
+            let low = min(srgb.r, min(srgb.g, srgb.b));
+            let peak = max(srgb.r, max(srgb.g, srgb.b));
+            var shifted = srgb;
+            if (peak > low && fract(hueRotation / 360.0) != 0.0) {
+                var hue = rgb2hsv(srgb - vec3<f32>(low));
+                hue.x = fract(hue.x + 1.0 - fract(hueRotation / 360.0));
+                shifted = hsv2rgb(hue) + vec3<f32>(low);
+            }
+            // Reflect the ridge gain above white so highlights never flip hue.
+            if (ridges) { shifted *= 4.0 * abs(1.0 - peak); }
+            return shifted;
+        }
         var hsv = rgb2hsv(srgb);
         hsv.x = fract(hsv.x + 1.0 - fract(hueRotation / 360.0));
         if (ridges) { hsv.z = 4.0 * hsv.z * (1.0 - hsv.z); }
@@ -516,6 +553,7 @@ fn multires(st_in: vec2<f32>, freq: vec2<f32>, oct: i32, s: f32, blend: f32) -> 
         var hsv = color;
         if (ridges) { hsv.z = 4.0 * hsv.z * (1.0 - hsv.z); }
         hsv.x = hsv.x * hueRange * 0.01 + 1.0 - fract(hueRotation / 360.0);
+        if (nmExtendedColor) { return nmP3ToWorking(hsv2rgb(hsv)); }
         return hsv2rgb(hsv);
     }
 }

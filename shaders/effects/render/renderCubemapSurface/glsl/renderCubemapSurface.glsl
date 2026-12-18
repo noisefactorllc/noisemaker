@@ -18,6 +18,8 @@
 #version 300 es
 precision highp float;
 
+const bool nmExtendedColor = false;
+
 uniform vec2 resolution;
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
@@ -115,14 +117,17 @@ void main() {
         float t = t0;
         for (int i = 0; i < MAX_STEPS; i++) {
             vec4 s = sampleVolume(ro + rd * t);
-            float a = 1.0 - exp(-s.r * density * absorption * dt);
+            // Only optical density must be nonnegative. Emitted RGB stays signed.
+            float opacity = nmExtendedColor ? max(s.r, 0.0) : s.r;
+            float a = 1.0 - exp(-opacity * density * absorption * dt);
             col += trans * a * s.rgb * emission;
             trans *= (1.0 - a);
             if (trans < 0.01) break;
             t += dt;
         }
     }
-    vec3 outc = col + bgColor * trans;
+    vec3 background = nmExtendedColor ? bgColor * bgAlpha : bgColor;
+    vec3 outc = col + background * trans;
     fragColor = vec4(outc, 1.0 - trans + bgAlpha * trans);
     geoOut = vec4(0.5, 0.5, 0.5, 1.0);
 }

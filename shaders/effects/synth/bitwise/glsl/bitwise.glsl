@@ -2,6 +2,24 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
+// Linear Display P3 to linear sRGB (D65).
+vec3 nmP3Linear(vec3 c) {
+    return vec3(dot(c.rg, vec2(1.22493995, -0.224940095)),
+                dot(c.rg, vec2(-0.042056822, 1.04205693)),
+                dot(c, vec3(-0.019637657, -0.078635984, 1.09827363)));
+}
+
+// Convert the authored P3 palette to signed, encoded sRGB.
+vec3 nmP3ToWorking(vec3 c) {
+    vec3 m = abs(c);
+    vec3 decoded = sign(c) * mix(pow((m + vec3(0.055)) / 1.055, vec3(2.4)), m / 12.92, lessThanEqual(m, vec3(0.04045)));
+    vec3 rgb = nmP3Linear(decoded);
+    m = abs(rgb);
+    return sign(rgb) * mix(1.055 * pow(m, vec3(1.0 / 2.4)) - vec3(0.055), m * 12.92, lessThanEqual(m, vec3(0.0031308)));
+}
+
 uniform vec2 resolution;
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
@@ -85,6 +103,7 @@ void main() {
         // Scale hue to avoid wrapping both ends to red
         v = bitOp(x, y, operation, mask);
         float hueScale = float(mask) / float(mask + 1);
+        if (nmExtendedColor) { fragColor = vec4(nmP3ToWorking(hsv2rgb(vec3(v * hueScale, 1.0, 1.0))), 1.0); return; }
         fragColor = vec4(hsv2rgb(vec3(v * hueScale, 1.0, 1.0)), 1.0);
     }
 }

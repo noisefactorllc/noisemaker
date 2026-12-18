@@ -56,7 +56,18 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 
 /** Every emitted GLSL file opens with this, directly under its header comment. */
 const GLSL_PREAMBLE = `#version 300 es
-precision highp float;`
+precision highp float;
+
+const bool nmExtendedColor = false;`
+
+const WGSL_PREAMBLE = `const nmExtendedColor: bool = false;`
+
+// Keep out-of-gamut channels signed through the transfer. Only the background can be translucent.
+const litTransfer = (vec) => `if (nmExtendedColor) {
+        color = sign(color) * pow(abs(color), ${vec}(1.0 / 2.2)) * alpha;
+    } else {
+        color = pow(color, ${vec}(1.0 / 2.2));
+    }`
 
 /**
  * Per-effect recipe. `sections` is the file in order, one blank line between
@@ -154,7 +165,7 @@ uniform sampler2D volumeCache;`,
     }
 
     // Gamma correction
-    color = pow(color, vec3(1.0 / 2.2));
+    ${litTransfer('vec3')}
 
     fragColor = vec4(color, alpha);
     // Geometry buffer: RGB = normal (remapped to 0-1), A = depth
@@ -242,7 +253,7 @@ fn main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
         }
     }
 
-    color = pow(color, vec3<f32>(1.0 / 2.2));
+    ${litTransfer('vec3<f32>')}
 
     var output: FragmentOutput;
     output.color = vec4<f32>(color, alpha);
@@ -329,7 +340,7 @@ uniform sampler2D volumeCache;`,
     }
 
     // Gamma correction
-    color = pow(color, vec3(1.0 / 2.2));
+    ${litTransfer('vec3')}
 
     fragColor = vec4(color, alpha);
     // Geometry buffer: RGB = normal (remapped to 0-1), A = depth
@@ -410,7 +421,7 @@ fn main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
         }
     }
 
-    color = pow(color, vec3<f32>(1.0 / 2.2));
+    ${litTransfer('vec3<f32>')}
 
     var output: FragmentOutput;
     output.color = vec4<f32>(color, alpha);
@@ -492,14 +503,17 @@ vec2 intersectBox(vec3 ro, vec3 rd) {
         float t = t0;
         for (int i = 0; i < MAX_STEPS; i++) {
             vec4 s = sampleVolume(ro + rd * t);
-            float a = 1.0 - exp(-s.r * density * absorption * dt);
+            // Only optical density must be nonnegative. Emitted RGB stays signed.
+            float opacity = nmExtendedColor ? max(s.r, 0.0) : s.r;
+            float a = 1.0 - exp(-opacity * density * absorption * dt);
             col += trans * a * s.rgb * emission;
             trans *= (1.0 - a);
             if (trans < 0.01) break;
             t += dt;
         }
     }
-    vec3 outc = col + bgColor * trans;
+    vec3 background = nmExtendedColor ? bgColor * bgAlpha : bgColor;
+    vec3 outc = col + background * trans;
     fragColor = vec4(outc, 1.0 - trans + bgAlpha * trans);
     geoOut = vec4(0.5, 0.5, 0.5, 1.0);
 }`,
@@ -575,14 +589,17 @@ fn main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
         var t = t0;
         for (var i = 0; i < MAX_STEPS; i = i + 1) {
             let s = sampleVolume(ro + rd * t);
-            let a = 1.0 - exp(-s.r * density * absorption * dt);
+            // Only optical density must be nonnegative. Emitted RGB stays signed.
+            let opacity = select(s.r, max(s.r, 0.0), nmExtendedColor);
+            let a = 1.0 - exp(-opacity * density * absorption * dt);
             col = col + trans * a * s.rgb * emission;
             trans = trans * (1.0 - a);
             if (trans < 0.01) { break; }
             t = t + dt;
         }
     }
-    let outc = col + bgColor * trans;
+    let background = select(bgColor, bgColor * bgAlpha, nmExtendedColor);
+    let outc = col + background * trans;
     var output: FragmentOutput;
     output.color = vec4<f32>(outc, 1.0 - trans + bgAlpha * trans);
     output.geoOut = vec4<f32>(0.5, 0.5, 0.5, 1.0);
@@ -603,13 +620,12 @@ export function emitGLSL(recipe) {
 }
 
 /**
- * Assemble one effect's WGSL file: header, then its sections. WGSL has no
- * version/precision preamble.
+ * Assemble one effect's WGSL file: header, color mode, then its sections.
  * @param {{header: string, sections: string[]}} recipe
  * @returns {string}
  */
 export function emitWGSL(recipe) {
-  return [recipe.header, ...recipe.sections].join('\n\n') + '\n'
+  return [recipe.header, WGSL_PREAMBLE, ...recipe.sections].join('\n\n') + '\n'
 }
 
 /**

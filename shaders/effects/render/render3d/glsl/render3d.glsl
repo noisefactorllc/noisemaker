@@ -16,6 +16,8 @@
 #version 300 es
 precision highp float;
 
+const bool nmExtendedColor = false;
+
 // FILTERING and INVERT are compile-time #defines injected by the expander
 // (see definition.js). Baking them lets the compiler eliminate the unused
 // raymarching path and the per-sample invert branch.
@@ -436,7 +438,11 @@ void main() {
     }
 
     // Gamma correction
-    color = pow(color, vec3(1.0 / 2.2));
+    if (nmExtendedColor) {
+        color = sign(color) * pow(abs(color), vec3(1.0 / 2.2)) * alpha;
+    } else {
+        color = pow(color, vec3(1.0 / 2.2));
+    }
 
     fragColor = vec4(color, alpha);
     // Geometry buffer: RGB = normal (remapped to 0-1), A = depth
