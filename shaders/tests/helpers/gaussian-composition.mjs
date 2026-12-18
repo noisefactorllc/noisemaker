@@ -301,6 +301,15 @@ render(o0)`)
 }
 
 export async function runComposition(name, points, views) {
+    if (name !== 'webgl2' && name !== 'webgpu') {
+        throw new TypeError(`runComposition backend must be webgl2 or webgpu (got ${String(name)})`)
+    }
+    if (!Array.isArray(points) || points.length === 0) {
+        throw new RangeError('runComposition requires a non-empty points array')
+    }
+    if (!Array.isArray(views) || views.length === 0) {
+        throw new RangeError('runComposition requires a non-empty views array')
+    }
     const memory = await residency(name, points)
     const layers = await overlays(name)
     const scene = await sceneCases(name, points, views)
