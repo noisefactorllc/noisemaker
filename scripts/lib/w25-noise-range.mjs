@@ -38,7 +38,8 @@ export function encodeFloat16(value) {
     if (abs === 0) return sign
     if (abs < Math.pow(2, -14)) {
         const frac = Math.round(abs / Math.pow(2, -24))
-        return sign | Math.min(0x03ff, frac)
+        if (frac >= 0x0400) return sign | 0x0400
+        return sign | frac
     }
     const exp = Math.floor(Math.log2(abs))
     if (exp > 15) return sign | 0x7c00
@@ -56,9 +57,16 @@ export function encodeFloat16(value) {
  */
 export function decodeRawTextureValues(bytes, format) {
     const normalized = String(format || '').toLowerCase()
-    const view = bytes instanceof Uint8Array
-        ? bytes
-        : new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    let view
+    if (bytes instanceof Uint8Array) {
+        view = bytes
+    } else if (bytes instanceof ArrayBuffer) {
+        view = new Uint8Array(bytes)
+    } else if (ArrayBuffer.isView(bytes)) {
+        view = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    } else {
+        throw new TypeError('decodeRawTextureValues requires a TypedArray, DataView, or ArrayBuffer')
+    }
 
     let out
     if (normalized === 'rgba32f' || normalized === 'rgba32float') {
@@ -107,18 +115,22 @@ export function percentile(values, p) {
 /**
  * Compute 0.5th and 99.5th percentiles independently for each requested RGBA channel.
  */
-export function measureChannelPercentiles(rgbaValues, {
-    channels = ['r', 'g', 'b'],
-    low = 0.005,
-    high = 0.995,
-} = {}) {
+export function measureChannelPercentiles(rgbaValues, options = {}) {
+    const {
+        channels = ['r', 'g', 'b'],
+        low = 0.005,
+        high = 0.995,
+    } = options ?? {}
     if (!rgbaValues || rgbaValues.length === 0 || rgbaValues.length % 4 !== 0) {
         throw new Error('rgbaValues must be a non-empty array whose length is a multiple of 4')
+    }
+    if (!(low >= 0 && low <= 1) || !(high >= 0 && high <= 1) || low > high) {
+        throw new Error(`Invalid percentile bounds: low=${low}, high=${high}`)
     }
     const pixelCount = rgbaValues.length / 4
     const result = {}
     for (const channel of channels) {
-        const offset = CHANNEL_INDEX[channel]
+        const offset = Object.hasOwn(CHANNEL_INDEX, channel) ? CHANNEL_INDEX[channel] : undefined
         if (offset === undefined) throw new Error(`Unknown channel ${channel}`)
         const samples = new Float64Array(pixelCount)
         for (let i = 0; i < pixelCount; i++) {
@@ -158,8 +170,10 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
         let max995 = -Infinity
         let sum995 = 0
         for (const m of seedMeasurements) {
-            const c = m[channel]
-            if (!c) throw new Error(`Missing channel ${channel} in reference measurement`)
+            const c = m && typeof m === 'object' && Object.hasOwn(m, channel) ? m[channel] : null
+            if (!c || !Number.isFinite(c.p005) || !Number.isFinite(c.p995)) {
+                throw new Error(`Missing or non-finite channel ${channel} in reference measurement`)
+            }
             if (c.p005 < min005) min005 = c.p005
             if (c.p005 > max005) max005 = c.p005
             sum005 += c.p005
@@ -181,21 +195,28 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
  * Evaluate candidate `(ridges, octaves)` grid measurements against reference percentiles
  * and recorded seed-spread tolerances.
  */
-export function evaluateNoiseRangeGrid({
-    reference,
-    tolerances,
-    gridMeasurements,
-    channels = ['r', 'g', 'b'],
-}) {
+export function evaluateNoiseRangeGrid(options = {}) {
+    const {
+        reference,
+        tolerances,
+        gridMeasurements,
+        channels = ['r', 'g', 'b'],
+    } = options ?? {}
+    if (!reference || typeof reference !== 'object') throw new Error('reference measurements are required')
+    if (!tolerances || typeof tolerances !== 'object') throw new Error('tolerances are required')
+    if (!Array.isArray(gridMeasurements)) throw new Error('gridMeasurements must be an array')
     const violations = []
     for (const entry of gridMeasurements) {
         for (const channel of channels) {
-            const ref = reference[channel]
-            const tol = tolerances[channel]
-            const obs = entry.percentiles[channel]
+            const ref = Object.hasOwn(reference, channel) ? reference[channel] : null
+            const tol = Object.hasOwn(tolerances, channel) ? tolerances[channel] : null
+            const obs = entry?.percentiles && Object.hasOwn(entry.percentiles, channel) ? entry.percentiles[channel] : null
+            if (!ref || !tol || !obs) {
+                throw new Error(`Missing reference, tolerance, or observation for channel ${channel}`)
+            }
             const diff005 = Math.abs(obs.p005 - ref.p005)
             const diff995 = Math.abs(obs.p995 - ref.p995)
-            if (diff005 > tol.p005Spread + 1e-12) {
+            if (!(diff005 <= tol.p005Spread + 1e-12)) {
                 violations.push({
                     setting: entry.setting,
                     channel,
@@ -206,7 +227,7 @@ export function evaluateNoiseRangeGrid({
                     tolerance: tol.p005Spread,
                 })
             }
-            if (diff995 > tol.p995Spread + 1e-12) {
+            if (!(diff995 <= tol.p995Spread + 1e-12)) {
                 violations.push({
                     setting: entry.setting,
                     channel,
@@ -241,12 +262,15 @@ export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
  * is true (the tolerance table already exists), a missing record fails closed
  * instead of silently falling back to the current run's measured spread.
  */
-export function resolveActiveTolerances(effectId, backendName, {
-    recordedTolerances = null,
-    measuredTolerances = null,
-    requireRecordedTolerance = false,
-} = {}) {
-    const recorded = recordedTolerances?.[backendName] ?? null
+export function resolveActiveTolerances(effectId, backendName, options = {}) {
+    const {
+        recordedTolerances = null,
+        measuredTolerances = null,
+        requireRecordedTolerance = false,
+    } = options ?? {}
+    const recorded = recordedTolerances && typeof recordedTolerances === 'object' && Object.hasOwn(recordedTolerances, backendName)
+        ? recordedTolerances[backendName] ?? null
+        : null
     if (recorded) {
         return { ok: true, tolerances: recorded, violation: null }
     }
