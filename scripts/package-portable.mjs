@@ -53,13 +53,19 @@ const collections = new Map([
  */
 export function collectionPackage(dir, output) {
     const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
-    const { namespace, func } = def
+    const { namespace, func } = def && typeof def === 'object' ? def : {}
     const collection = collections.get(namespace)
     if (!collection) throw new Error('Expected a Nano, VJ or Tiles catalog definition')
+    if (typeof func !== 'string' || !func) {
+        throw new Error('Catalog definition is missing a valid func name')
+    }
     const { prefix, pass } = collection
     const portableFunc = prefix + func[0].toUpperCase() + func.slice(1)
-    if (def.passes[pass]?.program !== portableFunc) {
+    if (!def.passes || typeof def.passes !== 'object' || def.passes[pass]?.program !== portableFunc) {
         throw new Error('Unexpected ' + pass + ' program for ' + namespace + '/' + func)
+    }
+    if (typeof def.defaultProgram !== 'string') {
+        throw new Error('Catalog definition is missing a valid defaultProgram')
     }
     const slug = func.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
     const folder = path.join(output, slug)
@@ -77,6 +83,9 @@ export function collectionPackage(dir, output) {
 
 /** The package's files under `dir`, as [archive name, absolute path], in name order. */
 export function packageEntries(dir) {
+    if (typeof dir !== 'string' || !dir) {
+        throw new TypeError('packageEntries requires a non-empty directory path')
+    }
     const entries = []
     const walk = (folder, prefix) => {
         for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
@@ -101,13 +110,22 @@ export function packageEntries(dir) {
         const raw = JSON.parse(fs.readFileSync(defPath, 'utf8'))
         if (Array.isArray(raw?.includes) && raw.includes.length > 0) {
             const entryMap = new Map(entries)
+            const sharedRoot = path.join(REPO_ROOT, 'shaders', 'shared')
+            const resolvedSharedRoot = fs.existsSync(sharedRoot) ? fs.realpathSync(sharedRoot) : path.resolve(sharedRoot)
             for (const inc of raw.includes) {
-                if (typeof inc !== 'string' || !inc.startsWith('shared/')) {
+                if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) {
                     throw new Error(`Invalid catalog include path: ${inc}`)
                 }
-                const sharedFile = path.join(REPO_ROOT, 'shaders', inc)
+                const sharedFile = path.resolve(resolvedSharedRoot, inc.slice('shared/'.length))
+                if (!sharedFile.startsWith(`${resolvedSharedRoot}${path.sep}`)) {
+                    throw new Error(`Invalid catalog include path: ${inc}`)
+                }
                 if (!fs.existsSync(sharedFile) || !fs.statSync(sharedFile).isFile()) {
                     throw new Error(`Missing catalog shared shader: shaders/${inc}`)
+                }
+                const realSharedFile = fs.realpathSync(sharedFile)
+                if (!realSharedFile.startsWith(`${resolvedSharedRoot}${path.sep}`)) {
+                    throw new Error(`Invalid catalog include path: ${inc}`)
                 }
                 if (entryMap.has(inc)) {
                     const existingBytes = fs.readFileSync(entryMap.get(inc))
@@ -128,7 +146,7 @@ export function packageEntries(dir) {
 
 // An MS-DOS date and time, as a ZIP entry records them; 1980 is the earliest.
 function dosDateTime(date) {
-    const year = Math.max(1980, date.getFullYear())
+    const year = Math.min(2107, Math.max(1980, date.getFullYear()))
     return {
         time: (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2),
         date: ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate(),
@@ -141,6 +159,9 @@ function dosDateTime(date) {
  * central directory record. It refuses what needs ZIP64.
  */
 export function zipEntries(entries) {
+    if (!Array.isArray(entries)) {
+        throw new TypeError('zipEntries requires an array of [name, path] entries')
+    }
     const UTF8_NAMES = 0x0800
     const DEFLATE = 8
     const VERSION = 20
@@ -165,6 +186,9 @@ export function zipEntries(entries) {
         }
         const compressed = deflateRawSync(data, { level: 9 })
         const nameBytes = Buffer.from(name, 'utf8')
+        if (nameBytes.length > 0xffff) {
+            throw new Error(`filename is too long for a ZIP archive: ${name}`)
+        }
         const { time, date } = dosDateTime(fs.statSync(file).mtime)
         const crc = crc32(data)
         if (data.length > 0xfffffffe || compressed.length > 0xfffffffe || offset > 0xfffffffe) {
@@ -200,6 +224,9 @@ export function zipEntries(entries) {
         offset += local.length + nameBytes.length + compressed.length
     }
     const directory = Buffer.concat(centrals)
+    if (offset > 0xfffffffe || directory.length > 0xfffffffe) {
+        throw new Error('archive is too large for a ZIP archive without ZIP64')
+    }
     const end = Buffer.alloc(22)
     end.writeUInt32LE(0x06054b50, 0)
     end.writeUInt16LE(entries.length, 8)
@@ -221,13 +248,21 @@ function formatSize(bytes) {
  * opens removes the output, so no partial archive is left.
  */
 export function packagePortable(effectDir, outputPath) {
+    if (typeof effectDir !== 'string' || !effectDir) {
+        throw new TypeError('packagePortable requires a non-empty effectDir string')
+    }
+    if (typeof outputPath !== 'string' || !outputPath) {
+        throw new TypeError('packagePortable requires a non-empty outputPath string')
+    }
     if (!fs.existsSync(effectDir) || !fs.statSync(effectDir).isDirectory()) {
         throw new Error(`Effect directory not found: ${effectDir}`)
     }
     let archive
     const dir = fs.realpathSync(effectDir)
     const parent = path.dirname(dir)
-    if (path.dirname(parent) === path.join(REPO_ROOT, 'shaders/effects') && collections.has(path.basename(parent))) {
+    const effectsRoot = path.join(REPO_ROOT, 'shaders', 'effects')
+    const resolvedEffectsRoot = fs.existsSync(effectsRoot) ? fs.realpathSync(effectsRoot) : path.resolve(effectsRoot)
+    if (path.dirname(parent) === resolvedEffectsRoot && collections.has(path.basename(parent))) {
         const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-collection-'))
         try {
             archive = zipEntries(packageEntries(collectionPackage(dir, temp)))

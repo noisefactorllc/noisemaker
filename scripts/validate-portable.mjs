@@ -43,7 +43,11 @@ export function readPackageDirectory(dir) {
  * The problems of the package at `location`, as { code, path, message }.
  * An empty list means that the engine loads and registers it.
  */
-export async function validatePortable(location, { backend } = {}) {
+export async function validatePortable(location, options = {}) {
+    const { backend } = options && typeof options === 'object' ? options : {}
+    if (typeof location !== 'string' || !location) {
+        return [{ code: 'missing-package', path: '', message: 'invalid package location' }]
+    }
     let stat
     try {
         stat = fs.statSync(location)
@@ -51,12 +55,16 @@ export async function validatePortable(location, { backend } = {}) {
         return [{ code: 'missing-package', path: '', message: `no package at ${location}` }]
     }
     let files
-    if (stat.isDirectory()) {
-        files = readPackageDirectory(location)
-    } else {
-        const read = await fileMapFromZip(new Uint8Array(fs.readFileSync(location)))
-        if (!read.files) return read.diagnostics
-        files = read.files
+    try {
+        if (stat.isDirectory()) {
+            files = readPackageDirectory(location)
+        } else {
+            const read = await fileMapFromZip(new Uint8Array(fs.readFileSync(location)))
+            if (!read.files) return read.diagnostics
+            files = read.files
+        }
+    } catch (error) {
+        return [{ code: 'unreadable-package', path: '', message: error?.message || `could not read package at ${location}` }]
     }
     const loaded = loadPortablePackage(files, backend === undefined ? {} : { backend })
     const problems = [...loaded.diagnostics]
@@ -83,8 +91,12 @@ async function main(argv) {
     let backend
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index]
-        if (arg === '--backend') backend = argv[++index]
-        else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`)
+        if (arg === '--backend') {
+            if (index + 1 >= argv.length || argv[index + 1].startsWith('--')) {
+                throw new Error('--backend requires a value')
+            }
+            backend = argv[++index]
+        } else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`)
         else location = path.resolve(arg)
     }
     console.log(`Checking ${location}...`)
