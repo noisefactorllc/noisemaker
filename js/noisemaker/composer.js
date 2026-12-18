@@ -36,6 +36,15 @@ function formatComposerValue(value) {
   }
 }
 
+function defineOwnProp(obj, key, value) {
+  Object.defineProperty(obj, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  })
+}
+
 function resolveValue(v, settings, seen = new WeakMap(), fnSeen = new Set()) {
   if (typeof v === 'function') {
     if (fnSeen.has(v)) return v
@@ -68,7 +77,7 @@ function resolveValue(v, settings, seen = new WeakMap(), fnSeen = new Set()) {
     const out = {}
     seen.set(v, out)
     for (const [k, val] of Object.entries(v)) {
-      out[k] = resolveValue(val, settings, seen, fnSeen)
+      defineOwnProp(out, k, resolveValue(val, settings, seen, fnSeen))
     }
     return out
   }
@@ -129,11 +138,11 @@ function cloneStageParams(params = {}) {
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue
     if (Array.isArray(value)) {
-      out[key] = value.slice()
+      defineOwnProp(out, key, value.slice())
     } else if (ArrayBuffer.isView(value)) {
-      out[key] = Array.from(value)
+      defineOwnProp(out, key, Array.from(value))
     } else {
-      out[key] = value
+      defineOwnProp(out, key, value)
     }
   }
   return out
@@ -169,7 +178,7 @@ function gatherStageSnapshots(preset) {
         params = cloneStageParams(effect.params || {})
       }
       stages.push({
-        signature: `${category}:${name}`,
+        signature: `${category}:${formatComposerValue(name)}`,
         params,
       })
     }
@@ -182,7 +191,8 @@ function normalizeUniformComponents(primary, secondary, fallback, components, bo
   const primaryArr = valueToArray(primary)
   const secondaryArr = valueToArray(secondary)
   const fallbackArr = valueToArray(fallback)
-  const result = new Array(Math.max(components, 0))
+  const count = Number.isInteger(components) && components > 0 ? components : 0
+  const result = new Array(count)
   for (let i = 0; i < result.length; i += 1) {
     let value = primaryArr[i]
     if (value === undefined) value = secondaryArr[i]
@@ -196,7 +206,14 @@ function normalizeUniformComponents(primary, secondary, fallback, components, bo
     if (bool) {
       result[i] = value ? 1 : 0
     } else {
-      const num = Number(value)
+      let num = NaN
+      if (typeof value !== 'symbol') {
+        try {
+          num = Number(value)
+        } catch {
+          num = NaN
+        }
+      }
       result[i] = Number.isFinite(num) ? num : 0
     }
   }
@@ -207,7 +224,14 @@ function writeUniformLayout(view, layout, params, defaults) {
   if (!view || !layout || !Array.isArray(layout.fields)) {
     return
   }
+  const maxViewSlots = Math.floor(view.byteLength / 4)
   for (const field of layout.fields) {
+    if (!field || typeof field !== 'object' || typeof field.name !== 'string') {
+      continue
+    }
+    if (typeof field.size !== 'number' || !Number.isFinite(field.size) || field.size < 0) {
+      continue
+    }
     const paramVal = params && typeof params === 'object' && Object.hasOwn(params, field.name)
       ? params[field.name]
       : undefined
@@ -221,7 +245,7 @@ function writeUniformLayout(view, layout, params, defaults) {
       field.components,
       Boolean(field.bool),
     )
-    const slots = Math.max(1, Math.floor(field.size / 4))
+    const slots = Math.min(Math.max(1, Math.floor(field.size / 4)), maxViewSlots)
     for (let i = 0; i < slots; i += 1) {
       const offset = field.offset + i * 4
       if (!Number.isInteger(offset) || offset < 0 || offset + 4 > view.byteLength) {
@@ -246,13 +270,22 @@ function writeUniformLayout(view, layout, params, defaults) {
 }
 
 function writeProgramUniforms(program, stageSnapshots, frameIndex = 0) {
-  if (!program || typeof program.stageCount !== 'number') {
+  if (
+    !program ||
+    typeof program.stageCount !== 'number' ||
+    !Number.isSafeInteger(program.stageCount) ||
+    program.stageCount <= 0 ||
+    typeof program.getStageDescriptor !== 'function' ||
+    typeof program.getUniformBufferView !== 'function'
+  ) {
     return
   }
   const stageMap = new Map()
-  for (const stage of stageSnapshots || []) {
-    if (stage && stage.signature) {
-      stageMap.set(stage.signature, stage)
+  if (stageSnapshots && typeof stageSnapshots !== 'string' && typeof stageSnapshots[Symbol.iterator] === 'function') {
+    for (const stage of stageSnapshots) {
+      if (stage && stage.signature) {
+        stageMap.set(stage.signature, stage)
+      }
     }
   }
   const bufferIndex = Number.isFinite(frameIndex) ? frameIndex : 0

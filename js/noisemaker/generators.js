@@ -83,6 +83,46 @@ function formatInvalidValue(value) {
   }
 }
 
+function defineOwnProp(obj, key, value) {
+  Object.defineProperty(obj, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  })
+}
+
+function assertValidGeneratorShape(shape, fnName) {
+  if (!Array.isArray(shape) || shape.length !== 3) {
+    throw new Error('Shape must be a [height, width, channels] array')
+  }
+  const [h, w, c] = shape
+  if (
+    !Number.isSafeInteger(h) || h <= 0 ||
+    !Number.isSafeInteger(w) || w <= 0 ||
+    !Number.isSafeInteger(c) || c <= 0
+  ) {
+    throw new RangeError(`${fnName} shape dimensions must be positive safe integers`)
+  }
+  const total = h * w * c
+  if (!Number.isSafeInteger(total) || total <= 0) {
+    throw new RangeError(`${fnName} shape element count exceeds safe integer limit`)
+  }
+}
+
+function assertFiniteOption(value, name) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new RangeError(`${name} must be a finite number`)
+  }
+}
+
+function assertFiniteOrBoolOption(value, name) {
+  if (typeof value === 'boolean') return
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new RangeError(`${name} must be a finite number or boolean`)
+  }
+}
+
 function resolveParam(value, settings, proxy = null, seen = new Set(), resolved = new WeakMap()) {
   const context = proxy ?? createSettingsProxy(settings)
   if (typeof value === 'function') {
@@ -127,7 +167,7 @@ function resolveParam(value, settings, proxy = null, seen = new Set(), resolved 
     const out = {}
     resolved.set(value, out)
     for (const [k, v] of Object.entries(value)) {
-      out[k] = resolveParam(v, settings, context, new Set(seen), resolved)
+      defineOwnProp(out, k, resolveParam(v, settings, context, new Set(seen), resolved))
     }
     return out
   }
@@ -292,9 +332,7 @@ async function _applyOctaveEffectOrPreset(effect, tensor, shape, time, speed, oc
 }
 
 export async function basic(freq, shape, opts = {}) {
-  if (!Array.isArray(shape) || shape.length !== 3) {
-    throw new Error('Shape must be a [height, width, channels] array')
-  }
+  assertValidGeneratorShape(shape, 'basic')
   opts = opts && typeof opts === 'object' ? opts : {}
   const {
     ridges = false,
@@ -321,6 +359,19 @@ export async function basic(freq, shape, opts = {}) {
     ctx = null,
     seed = undefined,
   } = opts
+
+  assertFiniteOption(time, 'basic time')
+  assertFiniteOption(speed, 'basic speed')
+  assertFiniteOrBoolOption(latticeDrift, 'basic latticeDrift')
+  assertFiniteOption(hueRange, 'basic hueRange')
+  assertFiniteOption(saturation, 'basic saturation')
+  assertFiniteOrBoolOption(sin, 'basic sin')
+  if (hueRotation !== null && hueRotation !== undefined) {
+    assertFiniteOption(hueRotation, 'basic hueRotation')
+  }
+  if (octaveEffects !== null && octaveEffects !== undefined && !Array.isArray(octaveEffects)) {
+    throw new TypeError('basic octaveEffects must be an array')
+  }
 
   const f = Array.isArray(freq) ? freq : freqForShape(freq, shape)
   const common = {
@@ -362,7 +413,7 @@ export async function basic(freq, shape, opts = {}) {
   if (latticeDrift) {
     // Validate frequency values to prevent NaN in lattice drift calculation
     if (!Number.isFinite(f[0]) || f[0] <= 0 || !Number.isFinite(f[1]) || f[1] <= 0) {
-      throw new Error(`Invalid frequency values for lattice drift: f=[${f[0]}, ${f[1]}]. Both values must be positive finite numbers.`)
+      throw new Error(`Invalid frequency values for lattice drift: f=[${formatInvalidValue(f[0])}, ${formatInvalidValue(f[1])}]. Both values must be positive finite numbers.`)
     }
 
     const warpShape = [shape[0], shape[1], 1]
@@ -577,9 +628,7 @@ export async function basic(freq, shape, opts = {}) {
 }
 
 export async function multires(freq, shape, opts = {}) {
-  if (!Array.isArray(shape) || shape.length !== 3) {
-    throw new Error('Shape must be a [height, width, channels] array')
-  }
+  assertValidGeneratorShape(shape, 'multires')
   opts = opts && typeof opts === 'object' ? opts : {}
   const {
     octaves = 1,
@@ -607,16 +656,45 @@ export async function multires(freq, shape, opts = {}) {
     seed = undefined,
   } = opts
 
+  if (typeof octaves !== 'number' || !Number.isSafeInteger(octaves) || octaves < 1) {
+    throw new RangeError('multires octaves must be a positive safe integer')
+  }
+  assertFiniteOption(time, 'multires time')
+  assertFiniteOption(speed, 'multires speed')
+  assertFiniteOrBoolOption(latticeDrift, 'multires latticeDrift')
+  assertFiniteOption(hueRange, 'multires hueRange')
+  assertFiniteOption(saturation, 'multires saturation')
+  assertFiniteOrBoolOption(sin, 'multires sin')
+  if (hueRotation !== null && hueRotation !== undefined) {
+    assertFiniteOption(hueRotation, 'multires hueRotation')
+  }
+
   const octaveEffects = opts.octaveEffects ?? opts.octave_effects ?? []
   const postEffects = opts.postEffects ?? opts.post_effects ?? []
   const finalEffects = opts.finalEffects ?? opts.final_effects ?? []
   const progressCallback = opts.progressCallback ?? null
+
+  if (!Array.isArray(octaveEffects)) {
+    throw new TypeError('multires octaveEffects must be an array')
+  }
+  if (!Array.isArray(postEffects)) {
+    throw new TypeError('multires postEffects must be an array')
+  }
+  if (!Array.isArray(finalEffects)) {
+    throw new TypeError('multires finalEffects must be an array')
+  }
+  if (progressCallback !== null && typeof progressCallback !== 'function') {
+    throw new TypeError('multires progressCallback must be a function')
+  }
 
   const withSupersample =
     opts.withSupersample ?? opts.with_supersample ?? false
   const withFxaa = opts.withFxaa ?? opts.with_fxaa ?? false
   const withUpscale = opts.withUpscale ?? opts.with_upscale ?? false
   const inputTensor = opts.tensor ?? null
+  if (inputTensor !== null && (typeof inputTensor !== 'object' || !Array.isArray(inputTensor.shape))) {
+    throw new TypeError('multires tensor must be a Tensor with a valid shape')
+  }
 
   // Preserve Python's behaviour where ``seed=0`` leaves the previous global
   // RNG state untouched instead of reseeding with zero.
@@ -654,6 +732,7 @@ export async function multires(freq, shape, opts = {}) {
     combineShape = combineShape.slice()
     combineShape[2] += 1
   }
+  assertValidGeneratorShape(combineShape, 'multires')
 
   let tensor = inputTensor
   let currentShape = tensor ? tensor.shape.slice() : combineShape.slice()
