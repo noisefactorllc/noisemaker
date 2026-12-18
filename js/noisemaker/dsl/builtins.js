@@ -106,7 +106,12 @@ export function mask_freq(...args) {
     throw new RangeError('mask_freq(mask, repeat) repeat must be a non-negative finite number')
   }
   const [h, w] = _maskShape(mask)
-  return [Math.floor(h * 0.5 + h * repeat), Math.floor(w * 0.5 + w * repeat)]
+  const freqH = Math.floor(h * 0.5 + h * repeat)
+  const freqW = Math.floor(w * 0.5 + w * repeat)
+  if (!Number.isSafeInteger(freqH) || !Number.isSafeInteger(freqW)) {
+    throw new RangeError('mask_freq(mask, repeat) result exceeds safe integer bounds')
+  }
+  return [freqH, freqW]
 }
 
 export function preset(...args) {

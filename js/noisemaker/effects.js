@@ -343,6 +343,12 @@ export async function warp(
 ) {
   assertEffectTensor(tensor, "warp")
   assertEffectShape(shape, "warp")
+  if (typeof octaves !== "number" || !Number.isFinite(octaves) || octaves < 0) {
+    throw new RangeError(
+      `warp octaves must be a non-negative finite number, received ${formatEffectValue(octaves)}`,
+    )
+  }
+  assertFiniteEffectParam(displacement, "warp", "displacement")
   const [h, w] = shape
   const ctx = tensor.ctx
 
@@ -356,8 +362,8 @@ export async function warp(
           "Unresolved frequency function in warp. Frequency values must be resolved to numbers before calling warp.",
         )
       }
-      if (!Number.isFinite(f) || f <= 0) {
-        throw new Error(`Invalid frequency value: ${f}. Frequency must be a positive finite number.`)
+      if (typeof f !== "number" || !Number.isFinite(f) || f <= 0) {
+        throw new Error(`Invalid frequency value: ${formatEffectValue(f)}. Frequency must be a positive finite number.`)
       }
       return f
     })
@@ -365,8 +371,8 @@ export async function warp(
     throw new Error(
       "Unresolved frequency function in warp. Frequency value must be resolved to a number before calling warp.",
     )
-  } else if (!Number.isFinite(freq) || freq <= 0) {
-    throw new Error(`Invalid frequency value: ${freq}. Frequency must be a positive finite number.`)
+  } else if (typeof freq !== "number" || !Number.isFinite(freq) || freq <= 0) {
+    throw new Error(`Invalid frequency value: ${formatEffectValue(freq)}. Frequency must be a positive finite number.`)
   }
 
   const baseFreq = Array.isArray(resolvedFreq)
@@ -2928,9 +2934,17 @@ register("fbm", fbm, { freq: 4, octaves: 4, lacunarity: 2, gain: 0.5 })
 
 const TAU = Math.PI * 2
 
-export async function palette(tensor, shape, time, speed, name = null, alpha = 1) {
+export async function palette(tensor, shape, time = 0, speed = 1, name = null, alpha = 1) {
   assertEffectTensor(tensor, "palette")
   assertEffectShape(shape, "palette")
+  assertFiniteEffectParam(time, "palette", "time")
+  assertFiniteEffectParam(speed, "palette", "speed")
+  if (typeof alpha === "number") {
+    assertFiniteEffectParam(alpha, "palette", "alpha")
+  } else {
+    assertEffectTensor(alpha, "palette alpha")
+    assertEffectShape(alpha.shape, "palette alpha")
+  }
   if (!name) return tensor
   const [h, w, c] = shape
   if (c === 1 || c === 2) return tensor
@@ -2996,6 +3010,7 @@ export async function palette(tensor, shape, time, speed, name = null, alpha = 1
       aDataMaybe && typeof aDataMaybe.then === "function"
         ? await aDataMaybe
         : aDataMaybe
+    assertEffectDataLength(aData, alpha.shape, "palette alpha")
     const arr =
       aData instanceof Float32Array ? aData : Float32Array.from(aData ?? [])
     const tData = new Float32Array(arr.length)
@@ -4087,36 +4102,29 @@ function wrapFloat(value, size) {
 }
 
 function offsetTensor(tensor, xOff, yOff) {
+  assertEffectTensor(tensor, "offsetTensor")
+  assertEffectShape(tensor.shape, "offsetTensor")
   const [h, w, c] = tensor.shape
   if (xOff === 0 && yOff === 0) return tensor
+  const run = (src) => {
+    assertEffectDataLength(src, [h, w, c], "offsetTensor")
+    const out = new Float32Array(h * w * c)
+    for (let y = 0; y < h; y++) {
+      const yy = (((y + yOff) % h) + h) % h
+      for (let x = 0; x < w; x++) {
+        const xx = (((x + xOff) % w) + w) % w
+        const srcIdx = (yy * w + xx) * c
+        const dstIdx = (y * w + x) * c
+        for (let k = 0; k < c; k++) out[dstIdx + k] = src[srcIdx + k]
+      }
+    }
+    return Tensor.fromArray(tensor.ctx, out, [h, w, c])
+  }
   const srcMaybe = tensor.read()
   if (srcMaybe && typeof srcMaybe.then === "function") {
-    return srcMaybe.then((src) => {
-      const out = new Float32Array(h * w * c)
-      for (let y = 0; y < h; y++) {
-        const yy = (((y + yOff) % h) + h) % h
-        for (let x = 0; x < w; x++) {
-          const xx = (((x + xOff) % w) + w) % w
-          const srcIdx = (yy * w + xx) * c
-          const dstIdx = (y * w + x) * c
-          for (let k = 0; k < c; k++) out[dstIdx + k] = src[srcIdx + k]
-        }
-      }
-      return Tensor.fromArray(tensor.ctx, out, [h, w, c])
-    })
+    return srcMaybe.then(run)
   }
-  const src = srcMaybe
-  const out = new Float32Array(h * w * c)
-  for (let y = 0; y < h; y++) {
-    const yy = (((y + yOff) % h) + h) % h
-    for (let x = 0; x < w; x++) {
-      const xx = (((x + xOff) % w) + w) % w
-      const srcIdx = (yy * w + xx) * c
-      const dstIdx = (y * w + x) * c
-      for (let k = 0; k < c; k++) out[dstIdx + k] = src[srcIdx + k]
-    }
-  }
-  return Tensor.fromArray(tensor.ctx, out, [h, w, c])
+  return run(srcMaybe)
 }
 
 async function centerMaskInternal(

@@ -351,7 +351,7 @@ export class Preset {
     this.debug = Boolean(safeOpts.debug)
     debugLog(this.debug, 'Constructing preset', presetName)
     this.name = presetName
-    if (!presets || typeof presets !== 'object') {
+    if (!presets || typeof presets !== 'object' || Array.isArray(presets)) {
       throw new TypeError('Preset requires a presets object')
     }
     const prototype = typeof presetName === 'string' && Object.hasOwn(presets, presetName)
@@ -382,6 +382,9 @@ export class Preset {
     this.settings = new SettingsDict(
       _flattenAncestorMetadata(this, null, SETTINGS_KEY, {}, presets, this.debug)
     )
+    if (settings !== undefined && settings !== null && (typeof settings !== 'object' || Array.isArray(settings))) {
+      throw new TypeError(`Preset "${presetName}" settings must be a plain object`)
+    }
     Object.assign(this.settings, toCamelKeys(settings))
     debugLog(this.debug, 'settings', this.settings)
 
@@ -430,6 +433,9 @@ export class Preset {
       if (!Number.isFinite(seed)) {
         throw new RangeError(`Preset.render seed must be a finite number, received ${formatComposerValue(seed)}`)
       }
+    }
+    if (opts !== undefined && opts !== null && (typeof opts !== 'object' || Array.isArray(opts))) {
+      throw new TypeError('Preset.render options must be an object')
     }
     opts = toCamelKeys(opts)
     const {
@@ -559,6 +565,12 @@ export class Preset {
       const [h, w, c] = tensor.shape
 
       const draw2D = (data) => {
+        const expected = h * w * c
+        if (!data || typeof data.length !== 'number' || data.length < expected) {
+          throw new RangeError(
+            `Preset.render canvas tensor data length ${data ? data.length : 0} is smaller than required ${expected}`
+          )
+        }
         const ctx2d = ctx.canvas.getContext('2d', { willReadFrequently: true })
         if (!ctx2d) return
         ctx.canvas.width = w
