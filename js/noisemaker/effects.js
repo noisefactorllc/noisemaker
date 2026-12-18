@@ -339,6 +339,8 @@ export async function warp(
   warpMap = null,
   signedRange = true,
 ) {
+  assertEffectTensor(tensor, "warp")
+  assertEffectShape(shape, "warp")
   const [h, w] = shape
   const ctx = tensor.ctx
 
@@ -668,6 +670,8 @@ export async function shadow(
 register("shadow", shadow, { alpha: 1, reference: null })
 
 export async function bloom(tensor, shape, time, speed, alpha = 0.5) {
+  assertEffectTensor(tensor, "bloom")
+  assertEffectShape(shape, "bloom")
   const [h, w] = shape
   const resolveChannels = (value) =>
     Number.isFinite(value) && value > 0 ? Math.floor(value) : null
@@ -749,6 +753,9 @@ export function derivative(
   withNormalize = true,
   alpha = 1,
 ) {
+  assertEffectTensor(tensor, "derivative")
+  assertEffectShape(shape, "derivative")
+  assertFiniteEffectParam(alpha, "derivative", "alpha")
   const [h, w, c] = shape
   // Python expands each derivative kernel through mask_values(), which
   // consumes one RNG seed even though these masks are static.
@@ -860,6 +867,9 @@ export async function sobel(
   rgb = false,
   alpha = 1,
 ) {
+  assertEffectTensor(tensor, "sobel")
+  assertEffectShape(shape, "sobel")
+  assertFiniteEffectParam(alpha, "sobel", "alpha")
   if (rgb) {
     let out = await sobelOperator(tensor, shape, time, speed, distMetric)
     if (alpha !== 1) {
@@ -889,6 +899,8 @@ export async function outline(
   sobelMetric = DistanceMetric.euclidean,
   invert = false,
 ) {
+  assertEffectTensor(tensor, "outline")
+  assertEffectShape(shape, "outline")
   const [h, w, c] = shape
   // GPU path removed; CPU implementation only.
 
@@ -949,6 +961,9 @@ export async function glowingEdges(
   sobelMetric = DistanceMetric.manhattan,
   alpha = 1,
 ) {
+  assertEffectTensor(tensor, "glowingEdges")
+  assertEffectShape(shape, "glowingEdges")
+  assertFiniteEffectParam(alpha, "glowingEdges", "alpha")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const metric = sobelMetric ?? DistanceMetric.manhattan
@@ -1140,6 +1155,9 @@ export async function voronoi(
   xy = null,
   downsample = true,
 ) {
+  if (tensor != null) assertEffectTensor(tensor, "voronoi")
+  assertEffectShape(shape, "voronoi")
+  assertFiniteEffectParam(alpha, "voronoi", "alpha")
   const originalShape = shape
   if (downsample) {
     const dh = Math.max(1, Math.floor(shape[0] * 0.5))
@@ -1739,9 +1757,17 @@ export async function kaleido(
   pointCorners = false,
   xy = null,
 ) {
+  assertEffectTensor(tensor, "kaleido")
+  assertEffectShape(shape, "kaleido")
   if (!Number.isFinite(sides) || sides <= 0) {
     throw new RangeError(
       `kaleido sides must be a positive finite number, received ${formatEffectValue(sides)}`,
+    )
+  }
+  assertFiniteEffectParam(pointFreq, "kaleido", "pointFreq")
+  if (xy === null && pointFreq <= 0) {
+    throw new RangeError(
+      `kaleido pointFreq must be a positive finite number, received ${formatEffectValue(pointFreq)}`,
     )
   }
   const [h, w, c] = shape
@@ -1850,6 +1876,8 @@ register("kaleido", kaleido, {
 })
 
 export async function texture(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "texture")
+  assertEffectShape(shape, "texture")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -2271,6 +2299,9 @@ export async function jpegDecimate(
   speed,
   iterations = 25,
 ) {
+  assertEffectTensor(tensor, "jpegDecimate")
+  assertEffectShape(shape, "jpegDecimate")
+  assertFiniteEffectParam(iterations, "jpegDecimate", "iterations")
   const [h, w, c] = shape
   if (iterations <= 0) {
     return tensor
@@ -2361,6 +2392,9 @@ export async function convFeedback(
   iterations = 100,
   alpha = 0.5,
 ) {
+  assertEffectTensor(tensor, "convFeedback")
+  assertEffectShape(shape, "convFeedback")
+  assertFiniteEffectParam(alpha, "convFeedback", "alpha")
   const halfShape = [
     Math.max(1, Math.floor(shape[0] * 0.5)),
     Math.max(1, Math.floor(shape[1] * 0.5)),
@@ -2658,6 +2692,8 @@ export async function posterize(tensor, shape, time, speed, levels = 9) {
 register("posterize", posterize, { levels: 9 })
 
 export async function smoothstep(tensor, shape, time, speed, a = 0, b = 1) {
+  assertEffectTensor(tensor, "smoothstep")
+  assertEffectShape(shape, "smoothstep")
   if (!Number.isFinite(a) || !Number.isFinite(b)) {
     throw new RangeError(
       `smoothstep bounds must be finite numbers, received a=${formatEffectValue(a)}, b=${formatEffectValue(b)}`,
@@ -2800,6 +2836,8 @@ register("fbm", fbm, { freq: 4, octaves: 4, lacunarity: 2, gain: 0.5 })
 const TAU = Math.PI * 2
 
 export async function palette(tensor, shape, time, speed, name = null, alpha = 1) {
+  assertEffectTensor(tensor, "palette")
+  assertEffectShape(shape, "palette")
   if (!name) return tensor
   const [h, w, c] = shape
   if (c === 1 || c === 2) return tensor
@@ -2914,6 +2952,8 @@ export async function invert(tensor, shape, time, speed) {
 register("invert", invert, {})
 
 export async function vortex(tensor, shape, time, speed, displacement = 64) {
+  assertEffectTensor(tensor, "vortex")
+  assertEffectShape(shape, "vortex")
   const valueShape = [shape[0], shape[1], 1]
   const staticTime = 0
   const staticSpeed = 1
@@ -3062,6 +3102,8 @@ export async function aberration(
 register("aberration", aberration, { displacement: 0.005 })
 
 export async function vhs(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "vhs")
+  assertEffectShape(shape, "vhs")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const scanNoise = await values(Math.floor(h * 0.5) + 1, [h, w, 1], {
@@ -3103,6 +3145,8 @@ export async function vhs(tensor, shape, time, speed) {
 register("vhs", vhs, {})
 
 export async function lensWarp(tensor, shape, time, speed, displacement = 0.0625) {
+  assertEffectTensor(tensor, "lensWarp")
+  assertEffectShape(shape, "lensWarp")
   const [h, w] = [shape[0], shape[1]]
   const valueShape = [h, w, 1]
   const ctx = tensor?.ctx ?? null
@@ -3141,6 +3185,8 @@ register("lensWarp", lensWarp, { displacement: 0.0625 })
 register("lens_warp", lensWarp, { displacement: 0.0625 })
 
 export async function lensDistortion(tensor, shape, time, speed, displacement = 1) {
+  assertEffectTensor(tensor, "lensDistortion")
+  assertEffectShape(shape, "lensDistortion")
   const [h, w, c] = shape
   const src = await tensor.read()
   const out = new Float32Array(h * w * c)
@@ -3200,6 +3246,8 @@ register("lensDistortion", lensDistortion, { displacement: 1 })
 register("lens_distortion", lensDistortion, { displacement: 1 })
 
 export async function degauss(tensor, shape, time, speed, displacement = 0.0625) {
+  assertEffectTensor(tensor, "degauss")
+  assertEffectShape(shape, "degauss")
   const [h, w, c] = shape
   const channelShape = [h, w, 1]
   const src = await tensor.read()
@@ -3231,6 +3279,8 @@ export async function degauss(tensor, shape, time, speed, displacement = 0.0625)
 register("degauss", degauss, { displacement: 0.0625 })
 
 export async function scanlineError(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "scanlineError")
+  assertEffectShape(shape, "scanlineError")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -3309,6 +3359,8 @@ export async function scanlineError(tensor, shape, time, speed) {
 register("scanline_error", scanlineError, {})
 
 export async function crt(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "crt")
+  assertEffectShape(shape, "crt")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -3429,6 +3481,10 @@ export async function ripple(
   reference = null,
   splineOrder = InterpolationType.bicubic,
 ) {
+  assertEffectTensor(tensor, "ripple")
+  assertEffectShape(shape, "ripple")
+  assertFiniteEffectParam(displacement, "ripple", "displacement")
+  assertFiniteEffectParam(kink, "ripple", "kink")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   let ref = reference
@@ -3516,6 +3572,8 @@ export async function colorMap(
   horizontal = false,
   displacement = 0.5,
 ) {
+  assertEffectTensor(tensor, "colorMap")
+  assertEffectShape(shape, "colorMap")
   if (!clut) return tensor
   const [h, w, c] = shape
   const [ch, cw, cc] = clut.shape
@@ -3570,6 +3628,8 @@ export function falseColor(
   horizontal = false,
   displacement = 0.5,
 ) {
+  assertEffectTensor(tensor, "falseColor")
+  assertEffectShape(shape, "falseColor")
   const clut = values(2, shape, { ctx: tensor.ctx, time, speed })
   return normalize(
     colorMap(tensor, shape, time, speed, clut, horizontal, displacement),
@@ -3655,6 +3715,8 @@ export async function valueRefract(
   distrib = ValueDistribution.center_circle,
   displacement = 0.125,
 ) {
+  assertEffectTensor(tensor, "valueRefract")
+  assertEffectShape(shape, "valueRefract")
   const valueShape = [shape[0], shape[1], 1]
   const blendValues = await values(freq, valueShape, {
     ctx: tensor.ctx,
@@ -3691,6 +3753,8 @@ export async function refractEffect(
   signedRange = true,
   yFromOffset = false,
 ) {
+  assertEffectTensor(tensor, "refractEffect")
+  assertEffectShape(shape, "refractEffect")
   const [h, w, c] = shape
 
   const valueShape = [h, w, 1]
@@ -3992,6 +4056,12 @@ export async function erosionWorms(
   inverse = false,
   xyBlend = 0,
 ) {
+  assertEffectTensor(tensor, "erosionWorms")
+  assertEffectShape(shape, "erosionWorms")
+  assertFiniteEffectParam(density, "erosionWorms", "density")
+  assertFiniteEffectParam(iterations, "erosionWorms", "iterations")
+  assertFiniteEffectParam(alpha, "erosionWorms", "alpha")
+  assertFiniteEffectParam(xyBlend, "erosionWorms", "xyBlend")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const count = Math.max(0, Math.floor(Math.sqrt(h * w) * density))
@@ -4180,6 +4250,11 @@ export async function worms(
 ) {
   tensor = await tensor
   colors = colors ? await colors : null
+  assertEffectTensor(tensor, "worms")
+  assertEffectShape(shape, "worms")
+  assertFiniteEffectParam(density, "worms", "density")
+  assertFiniteEffectParam(duration, "worms", "duration")
+  assertFiniteEffectParam(alpha, "worms", "alpha")
   const [h, w, c] = shape
   const count = Math.floor(Math.max(w, h) * density)
   const wormsY = randomUniform(count, 0, 1)
@@ -4287,6 +4362,9 @@ export async function wormhole(
   inputStride = 1.0,
   alpha = 1.0,
 ) {
+  assertEffectTensor(tensor, "wormhole")
+  assertEffectShape(shape, "wormhole")
+  assertFiniteEffectParam(alpha, "wormhole", "alpha")
   const [h, w, c] = shape
   const valueTensorMaybe = toValueMap(tensor)
   const valueTensor =
@@ -4440,6 +4518,8 @@ register("lightLeak", lightLeak, { alpha: 0.25 })
 register("light_leak", lightLeak, { alpha: 0.25 })
 
 export async function dither(tensor, shape, time, speed, levels = 2) {
+  assertEffectTensor(tensor, "dither")
+  assertEffectShape(shape, "dither")
   if (!Number.isFinite(levels) || levels <= 0) {
     throw new RangeError(
       `dither levels must be a positive finite number, received ${formatEffectValue(levels)}`,
@@ -4469,6 +4549,8 @@ export async function dither(tensor, shape, time, speed, levels = 2) {
 register("dither", dither, { levels: 2 })
 
 export function grain(tensor, shape, time, speed, alpha = 0.25) {
+  assertEffectTensor(tensor, "grain")
+  assertEffectShape(shape, "grain")
   const [h, w] = shape
   const alphaVal = Number.isFinite(alpha) ? alpha : 0.25
   if (alphaVal <= 0) {
@@ -4563,6 +4645,8 @@ register("snow", snow, { alpha: 0.25 })
 // Emulates the float32 kernel behind tf.image.adjust_saturation, which clamps
 // the scaled saturation to [0, 1].
 export function saturation(tensor, shape, time, speed, amount = 0.75) {
+  assertEffectTensor(tensor, "saturation")
+  assertEffectShape(shape, "saturation")
   if (typeof amount !== "number" || !Number.isFinite(amount)) {
     throw new RangeError("saturation amount must be a finite number")
   }
@@ -4843,6 +4927,8 @@ register("blur", blur, {
 })
 
 export async function wobble(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "wobble")
+  assertEffectShape(shape, "wobble")
   const xOffset = Math.floor(
     simplexRandom(time, undefined, speed * 0.5) * shape[1],
   )
@@ -4863,6 +4949,10 @@ export async function reverb(
   iterations = 1,
   ridges = true,
 ) {
+  assertEffectTensor(tensor, "reverb")
+  assertEffectShape(shape, "reverb")
+  assertFiniteEffectParam(octaves, "reverb", "octaves")
+  assertFiniteEffectParam(iterations, "reverb", "iterations")
   if (!octaves) return tensor
   const [h, w, c] = shape
   const reference = ridges ? await ridge(tensor) : tensor
@@ -5049,7 +5139,13 @@ export async function squareCropAndResize(tensor, shape, length = 1024) {
 }
 
 export async function rotate(tensor, shape, time, speed, angle = null) {
-  if (angle === null || angle === undefined) angle = random() * 360
+  assertEffectTensor(tensor, "rotate")
+  assertEffectShape(shape, "rotate")
+  if (angle === null || angle === undefined) {
+    angle = random() * 360
+  } else {
+    assertFiniteEffectParam(angle, "rotate", "angle")
+  }
   const [h, w, c] = shape
   const want = Math.max(h, w) * 2
   let padded = await expandTileInternal(tensor, shape, [want, want, c])
@@ -5206,6 +5302,8 @@ export async function pixelSort(
   angled = false,
   darkest = false,
 ) {
+  assertEffectTensor(tensor, "pixelSort")
+  assertEffectShape(shape, "pixelSort")
   let angle = false
   if (angled) angle = angled === true ? random() * 360 : angled
   return _pixelSort(tensor, shape, angle, darkest)
@@ -5231,6 +5329,8 @@ export async function glyphMap(
   alpha = 1,
   splineOrder = InterpolationType.constant,
 ) {
+  assertEffectTensor(tensor, "glyphMap")
+  assertEffectShape(shape, "glyphMap")
   if (mask === null || mask === undefined) mask = ValueMask.truetype
   const ctx = tensor.ctx
   let glyphShape
@@ -5424,6 +5524,16 @@ export async function dla(
   xy = null,
   alpha = 1,
 ) {
+  assertEffectTensor(tensor, "dla")
+  assertEffectShape(shape, "dla")
+  if (typeof padding !== "number" || !Number.isFinite(padding) || padding <= 0) {
+    throw new RangeError(
+      `dla padding must be a positive finite number, received ${formatEffectValue(padding)}`,
+    )
+  }
+  assertFiniteEffectParam(seedDensity, "dla", "seedDensity")
+  assertFiniteEffectParam(density, "dla", "density")
+  assertFiniteEffectParam(alpha, "dla", "alpha")
   const [height, width, channels] = shape
   const neighborhoods = new Set()
   const expandedNeighborhoods = new Set()
@@ -5568,6 +5678,9 @@ register("dla", dla, {
 })
 
 export async function simpleFrame(tensor, shape, time, speed, brightness = 0) {
+  assertEffectTensor(tensor, "simpleFrame")
+  assertEffectShape(shape, "simpleFrame")
+  assertFiniteEffectParam(brightness, "simpleFrame", "brightness")
   const rawH = shape?.[0]
   const rawW = shape?.[1]
   const rawC = shape?.[2]
@@ -5652,6 +5765,8 @@ async function simpleMultiresTensor(
 }
 
 export async function frame(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "frame")
+  assertEffectShape(shape, "frame")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const halfH = Math.max(1, Math.floor(h * 0.5))
@@ -5975,6 +6090,8 @@ async function computeNebulaMask(ctx, shape, time, speed) {
 }
 
 export async function nebula(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "nebula")
+  assertEffectShape(shape, "nebula")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const rotatedArr = await computeNebulaMask(ctx, [h, w], time, speed)
@@ -6026,6 +6143,8 @@ export async function nebula(tensor, shape, time, speed) {
 register("nebula", nebula, {})
 
 export async function spatter(tensor, shape, time, speed, color = true) {
+  assertEffectTensor(tensor, "spatter")
+  assertEffectShape(shape, "spatter")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -6158,6 +6277,8 @@ export async function spatter(tensor, shape, time, speed, color = true) {
 register("spatter", spatter, { color: true })
 
 export async function clouds(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "clouds")
+  assertEffectShape(shape, "clouds")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const preH = Math.max(1, Math.floor(h * 0.25))
@@ -6236,6 +6357,8 @@ export async function clouds(tensor, shape, time, speed) {
 register("clouds", clouds, {})
 
 export async function fibers(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "fibers")
+  assertEffectShape(shape, "fibers")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -6323,12 +6446,16 @@ async function buildScratches(tensor, shape, time, speed) {
 }
 
 export async function scratches(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "scratches")
+  assertEffectShape(shape, "scratches")
   const base = await buildScratches(tensor, shape, time, speed)
   return strayHair(base, shape, time, speed)
 }
 register("scratches", scratches, {})
 
 export async function strayHair(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "strayHair")
+  assertEffectShape(shape, "strayHair")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -6360,6 +6487,8 @@ register("stray_hair", strayHair, {})
 register("stray_hair", strayHair, {})
 
 export async function grime(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "grime")
+  assertEffectShape(shape, "grime")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -6544,6 +6673,8 @@ export async function grime(tensor, shape, time, speed) {
 register("grime", grime, {})
 
 export async function onScreenDisplay(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "onScreenDisplay")
+  assertEffectShape(shape, "onScreenDisplay")
   const [h, w, c] = shape
   const ctx = tensor?.ctx ?? null
   const glyphCount = randomInt(3, 6)
@@ -6693,6 +6824,8 @@ export async function onScreenDisplay(tensor, shape, time, speed) {
 register("on_screen_display", onScreenDisplay, {})
 
 export async function spookyTicker(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "spookyTicker")
+  assertEffectShape(shape, "spookyTicker")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   if (random() > 0.75) {
@@ -6795,6 +6928,8 @@ export async function spookyTicker(tensor, shape, time, speed) {
 register("spooky_ticker", spookyTicker, {})
 
 export function skew(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "skew")
+  assertEffectShape(shape, "skew")
   // Placeholder implementation; performs no skewing.
   return tensor
 }
