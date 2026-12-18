@@ -30,8 +30,17 @@ import {
 
 let _seed = 0x12345678
 
+function assertTensorWithShape(tensor, fnName) {
+  if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
+    throw new TypeError(`${fnName} requires a Tensor with a valid shape`)
+  }
+}
+
 export function setSeed(s) {
-  _seed = s >>> 0
+  if (s !== undefined && s !== null && typeof s !== 'number') {
+    throw new TypeError('value seed must be a number')
+  }
+  _seed = (s === undefined || s === null) ? 0 : (s >>> 0)
   setRNGSeed(s)
   setSimplexSeed(s)
 }
@@ -64,6 +73,13 @@ function periodicValue(t, v, sin = sin32) {
 }
 
 export function offsetTensor(tensor, shape, x = 0, y = 0) {
+  assertTensorWithShape(tensor, 'offsetTensor')
+  if (!Array.isArray(shape) || shape.length < 3) {
+    throw new TypeError('offsetTensor requires a [height, width, channels] shape array')
+  }
+  if (typeof x !== 'number' || !Number.isFinite(x) || typeof y !== 'number' || !Number.isFinite(y)) {
+    throw new RangeError('offsetTensor x and y offsets must be finite numbers')
+  }
   const [h, w, c] = shape
   if (x === 0 && y === 0) return tensor
   return withTensorData(tensor, (src) => {
@@ -703,8 +719,9 @@ export function resample(tensor, shape, splineOrder = InterpolationType.bicubic)
   return cpuResample(srcMaybe)
 }
 export function downsample(tensor, factor) {
+  assertTensorWithShape(tensor, 'downsample')
   if (!Number.isInteger(factor) || factor <= 0) {
-    throw new RangeError(`Invalid downsample factor: ${factor}. Factor must be a positive integer.`)
+    throw new RangeError(`Invalid downsample factor: ${formatValueArg(factor)}. Factor must be a positive integer.`)
   }
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
@@ -733,6 +750,13 @@ export function downsample(tensor, factor) {
 export function proportionalDownsample(tensor, shape, newShape) {
   if (tensor && typeof tensor.then === 'function') {
     return tensor.then((t) => proportionalDownsample(t, shape, newShape))
+  }
+  assertTensorWithShape(tensor, 'proportionalDownsample')
+  if (!Array.isArray(shape) || shape.length < 3) {
+    throw new TypeError('proportionalDownsample requires a [height, width, channels] shape array')
+  }
+  if (!Array.isArray(newShape) || newShape.length < 2) {
+    throw new TypeError('proportionalDownsample requires a [height, width] newShape array')
   }
   const [h, w, c] = shape
   const [nh, nw] = newShape
@@ -770,6 +794,10 @@ export function proportionalDownsample(tensor, shape, newShape) {
 }
 
 export function upsample(tensor, factor, splineOrder = InterpolationType.bicubic) {
+  assertTensorWithShape(tensor, 'upsample')
+  if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) {
+    throw new RangeError('upsample factor must be a positive finite number')
+  }
   const [h, w, c] = tensor.shape
   return resample(tensor, [h * factor, w * factor, c], splineOrder)
 }
@@ -784,6 +812,11 @@ function cubicInterpolate(a, b, c, d, t) {
 }
 
 export function warp(tensor, flow, amount = 1, splineOrder = InterpolationType.bicubic) {
+  assertTensorWithShape(tensor, 'warp')
+  assertTensorWithShape(flow, 'warp')
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+    throw new RangeError('warp amount must be a finite number')
+  }
   const [h, w, c] = tensor.shape
   return withTensorDatas([tensor, flow], (src, flowData) => {
     const out = new Float32Array(h * w * c)
@@ -928,6 +961,8 @@ export function blend(a, b, t) {
     )
   }
 
+  assertTensorWithShape(a, 'blend')
+  assertTensorWithShape(b, 'blend')
   const [h, w, c] = a.shape
   const ctx = a.ctx
 
@@ -1028,6 +1063,7 @@ export function normalize(tensor) {
 }
 
 export function clamp01(tensor) {
+  assertTensorWithShape(tensor, 'clamp01')
   const compute = (src) => {
     const out = new Float32Array(src.length)
     for (let i = 0; i < src.length; i++) {
@@ -1088,6 +1124,7 @@ export function sobel(tensor) {
   if (tensor && typeof tensor.then === 'function') {
     return tensor.then(sobel)
   }
+  assertTensorWithShape(tensor, 'sobel')
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const cpuSobel = (src) => {
@@ -1123,6 +1160,7 @@ export function sobel(tensor) {
 }
 
 export function hsvToRgb(tensor) {
+  assertTensorWithShape(tensor, 'hsvToRgb')
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const cpuHsvToRgb = (src) => {
@@ -1170,6 +1208,7 @@ export function hsvToRgb(tensor) {
 }
 
 export function rgbToHsv(tensor) {
+  assertTensorWithShape(tensor, 'rgbToHsv')
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const cpuRgbToHsv = (src) => {
@@ -1217,6 +1256,7 @@ export function rgbToHsv(tensor) {
 // Emulates the float32 kernel behind tf.image.adjust_hue: the hue moves in
 // the range [0, 6) between the minimum and maximum channel values.
 export function adjustHue(tensor, amount) {
+  assertTensorWithShape(tensor, 'adjustHue')
   if (typeof amount !== 'number' || !Number.isFinite(amount)) {
     throw new RangeError('adjustHue amount must be a finite number')
   }
@@ -1337,6 +1377,7 @@ export function randomHue(tensor, range = 0.05) {
 }
 
 export function valueMap(tensor, palette) {
+  assertTensorWithShape(tensor, 'valueMap')
   const [h, w, c] = tensor.shape
   if (c !== 1) throw new Error('valueMap expects single-channel tensor')
   if (!Array.isArray(palette) || palette.length === 0) {
@@ -1427,6 +1468,7 @@ export function toValueMap(tensor) {
 }
 
 export function ridge(tensor) {
+  assertTensorWithShape(tensor, 'ridge')
   return withTensorData(tensor, (data) => {
     const out = new Float32Array(data.length)
     // Float32 operations of the reference: 1 - |t * 2 - 1|.
@@ -1438,9 +1480,23 @@ export function ridge(tensor) {
 }
 
 export function convolution(tensor, kernel, opts = {}) {
-  const { normalize: doNormalize = true, alpha = 1 } = opts
+  const safeOpts = opts && typeof opts === 'object' ? opts : {}
+  const { normalize: doNormalize = true, alpha = 1 } = safeOpts
+  if (
+    !Array.isArray(kernel) ||
+    kernel.length === 0 ||
+    !Array.isArray(kernel[0]) ||
+    kernel[0].length === 0 ||
+    !kernel.every((row) => Array.isArray(row) && row.length === kernel[0].length)
+  ) {
+    throw new TypeError('convolution requires a non-empty rectangular 2D kernel')
+  }
+  if (typeof alpha !== 'number' || !Number.isFinite(alpha)) {
+    throw new RangeError('convolution alpha must be a finite number')
+  }
 
   const handle = (t) => {
+    assertTensorWithShape(t, 'convolution')
     const [h, w, c] = t.shape
     const finish = (tensorOut) => {
       if (!tensorOut) return tensorOut
@@ -1566,8 +1622,12 @@ export function refract(
   splineOrder = InterpolationType.bicubic,
   signedRange = true,
 ) {
+  if (typeof displacement !== 'number' || !Number.isFinite(displacement)) {
+    throw new RangeError('refract displacement must be a finite number')
+  }
   const quadDirectional = !!signedRange
   const run = (t, rx, ry) => {
+    assertTensorWithShape(t, 'refract')
     let [h, w, c] = t.shape
 
     const rxChannels = rx?.shape?.[2] || 1
@@ -1678,6 +1738,7 @@ export function refract(
 }
 
 export function fft(tensor) {
+  assertTensorWithShape(tensor, 'fft')
   const [h, w, c] = tensor.shape
   return withTensorData(tensor, (src) => {
     const out = new Float32Array(h * w * c * 2)
@@ -1704,6 +1765,7 @@ export function fft(tensor) {
 }
 
 export function ifft(tensor) {
+  assertTensorWithShape(tensor, 'ifft')
   const [h, w, c2] = tensor.shape
   if (!Number.isInteger(c2) || c2 <= 0 || c2 % 2 !== 0) {
     throw new RangeError('ifft requires a positive even channel count')
@@ -1733,6 +1795,10 @@ export function ifft(tensor) {
 }
 
 export function rotate(tensor, angle) {
+  assertTensorWithShape(tensor, 'rotate')
+  if (typeof angle !== 'number' || !Number.isFinite(angle)) {
+    throw new RangeError('rotate angle must be a finite number')
+  }
   const [h, w, c] = tensor.shape
   return withTensorData(tensor, (src) => {
     const out = new Float32Array(h * w * c)
@@ -1760,6 +1826,7 @@ export function rotate(tensor, angle) {
 }
 
 export function zoom(tensor, factor) {
+  assertTensorWithShape(tensor, 'zoom')
   if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) {
     throw new RangeError('zoom factor must be a positive finite number')
   }
@@ -1788,6 +1855,7 @@ export function zoom(tensor, factor) {
 }
 
 export function fxaa(tensor) {
+  assertTensorWithShape(tensor, 'fxaa')
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const cpuFxaa = (src) => {
@@ -1889,6 +1957,7 @@ export function fxaa(tensor) {
 }
 
 export function gaussianBlur(tensor, radius = 1) {
+  assertTensorWithShape(tensor, 'gaussianBlur')
   if (typeof radius !== 'number' || !Number.isInteger(radius) || radius < 0) {
     throw new RangeError('gaussianBlur radius must be a non-negative integer')
   }
