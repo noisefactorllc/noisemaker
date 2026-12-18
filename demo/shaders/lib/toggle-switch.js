@@ -18,6 +18,11 @@ let stylesInjected = false
  */
 function injectStyles() {
     if (stylesInjected) return
+    if (typeof document === 'undefined' || !document.head) return
+    if (typeof document.getElementById === 'function' && document.getElementById('toggle-switch-styles')) {
+        stylesInjected = true
+        return
+    }
     stylesInjected = true
 
     const style = document.createElement('style')
@@ -117,6 +122,15 @@ class ToggleSwitch extends HTMLElement {
 
         /** @type {HTMLElement|null} */
         this._track = null
+
+        this._hostClickAttached = false
+        this._handleHostClick = (e) => {
+            if (this._disabled) return
+            // Prevent double-toggle if event came from track
+            if (e.target === this._track || this._track?.contains?.(e.target)) return
+            e.preventDefault()
+            this._toggle()
+        }
     }
 
     static get observedAttributes() {
@@ -127,6 +141,13 @@ class ToggleSwitch extends HTMLElement {
         injectStyles()
         this._render()
         this._setupEventListeners()
+    }
+
+    disconnectedCallback() {
+        if (this._hostClickAttached) {
+            this.removeEventListener('click', this._handleHostClick)
+            this._hostClickAttached = false
+        }
     }
 
     attributeChangedCallback(name, oldVal, newVal) {
@@ -208,14 +229,11 @@ class ToggleSwitch extends HTMLElement {
             this._toggle()
         })
 
-        // Also listen on host element for clicks that miss the track
-        this.addEventListener('click', (e) => {
-            if (this._disabled) return
-            // Prevent double-toggle if event came from track
-            if (e.target === this._track || this._track?.contains(e.target)) return
-            e.preventDefault()
-            this._toggle()
-        })
+        // Also listen on host element for clicks that miss the track (attach once per connection)
+        if (!this._hostClickAttached) {
+            this.addEventListener('click', this._handleHostClick)
+            this._hostClickAttached = true
+        }
 
         this._track.addEventListener('keydown', (e) => {
             if (this._disabled) return
@@ -247,7 +265,11 @@ class ToggleSwitch extends HTMLElement {
 }
 
 // Guard against re-definition (allows local overrides to take precedence)
-if (!customElements.get('toggle-switch')) {
+if (
+    typeof customElements !== 'undefined' &&
+    typeof customElements.define === 'function' &&
+    (typeof customElements.get !== 'function' || !customElements.get('toggle-switch'))
+) {
     customElements.define('toggle-switch', ToggleSwitch)
 }
 

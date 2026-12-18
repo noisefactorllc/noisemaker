@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+function installComponentEnv() {
+    const defined = new Map()
+    const headChildren = []
+
+    class MockClassList {
+        constructor() { this.set = new Set() }
+        add(c) { this.set.add(c) }
+        remove(c) { this.set.delete(c) }
+        toggle(c, force) {
+            if (force === undefined) {
+                if (this.set.has(c)) this.set.delete(c)
+                else this.set.add(c)
+            } else if (force) {
+                this.set.add(c)
+            } else {
+                this.set.delete(c)
+            }
+        }
+        has(c) { return this.set.has(c) }
+    }
+
+    class MockElement {
+        constructor(tag = 'div') {
+            this.tagName = tag
+            this.attributes = new Map()
+            this.listeners = new Map()
+            this.classList = new MockClassList()
+            this.dataset = {}
+            this.children = []
+            this.textContent = ''
+            this._innerHTML = ''
+            this._queries = new Map()
+        }
+        setAttribute(k, v) { this.attributes.set(k, String(v)) }
+        removeAttribute(k) { this.attributes.delete(k) }
+        hasAttribute(k) { return this.attributes.has(k) }
+        getAttribute(k) { return this.attributes.get(k) ?? null }
+        addEventListener(type, fn) {
+            if (!this.listeners.has(type)) this.listeners.set(type, [])
+            this.listeners.get(type).push(fn)
+        }
+        removeEventListener(type, fn) {
+            const list = this.listeners.get(type)
+            if (!list) return
+            const idx = list.indexOf(fn)
+            if (idx >= 0) list.splice(idx, 1)
+        }
+        dispatchEvent(ev) {
+            const list = [...(this.listeners.get(ev.type) || [])]
+            for (const fn of list) fn(ev)
+            return true
+        }
+        appendChild(child) { this.children.push(child); return child }
+        replaceChildren(...nodes) { this.children = [...nodes] }
+        contains(target) { return target === this || this.children.includes(target) }
+        querySelector(sel) { return this._queries.get(sel) || null }
+        querySelectorAll() { return [] }
+        set innerHTML(html) {
+            this._innerHTML = html
+            if (html.includes('ts-track')) {
+                const track = new MockElement('div')
+                this._queries.set('.ts-track', track)
+            }
+            if (html.includes('es-trigger')) {
+                const trigger = new MockElement('button')
+                const triggerText = new MockElement('span')
+                const dropdown = new MockElement('div')
+                this._queries.set('.es-trigger', trigger)
+                this._queries.set('.es-trigger-text', triggerText)
+                this._queries.set('.es-dropdown', dropdown)
+            }
+        }
+        get innerHTML() { return this._innerHTML }
+    }
+
+    const prev = {
+        HTMLElement: globalThis.HTMLElement,
+        customElements: globalThis.customElements,
+        document: globalThis.document,
+    }
+
+    globalThis.HTMLElement = MockElement
+    globalThis.customElements = {
+        get(name) { return defined.get(name) },
+        define(name, ctor) { defined.set(name, ctor) },
+    }
+    globalThis.document = {
+        head: { appendChild(el) { headChildren.push(el) } },
+        getElementById(id) { return headChildren.find(el => el.id === id) || null },
+        createElement(tag) { return new MockElement(tag) },
+        addEventListener() {},
+        removeEventListener() {},
+    }
+
+    return {
+        defined,
+        restore() {
+            for (const [k, v] of Object.entries(prev)) {
+                if (v === undefined) delete globalThis[k]
+                else globalThis[k] = v
+            }
+        },
+    }
+}
+
+test('ToggleSwitch does not stack duplicate host click listeners across reconnect cycles', async () => {
+    const env = installComponentEnv()
+    try {
+        const { ToggleSwitch } = await import('../../demo/shaders/lib/toggle-switch.js')
+        const sw = new ToggleSwitch()
+        sw.connectedCallback()
+        sw.disconnectedCallback()
+        sw.connectedCallback()
+
+        assert.equal((sw.listeners.get('click') || []).length, 1)
+        assert.equal(sw.checked, false)
+        sw.dispatchEvent({ type: 'click', target: sw, preventDefault() {}, stopPropagation() {} })
+        assert.equal(sw.checked, true)
+    } finally {
+        env.restore()
+    }
+})
+
+test('EffectSelect guards null values, malformed effects, out-of-range focusedIndex Enter, and pending timers', async () => {
+    const env = installComponentEnv()
+    try {
+        const { EffectSelect } = await import('../../demo/shaders/lib/effect-select.js')
+        const sel = new EffectSelect()
+        sel.ownerDocument = globalThis.document
+
+        // Calling _openDropdown before connect must not crash
+        assert.doesNotThrow(() => sel._openDropdown())
+
+        sel.connectedCallback()
+
+        // Malformed or null setEffects inputs must not crash
+        assert.doesNotThrow(() => sel.setEffects(null))
+        assert.doesNotThrow(() => sel.setEffects([null, { namespace: 'synth' }, { namespace: 'synth', name: 'noise' }]))
+        assert.equal(sel.options.length, 1)
+
+        // Setting value to null must clear attribute instead of storing literal 'null'
+        sel.value = 'synth/noise'
+        assert.equal(sel.getAttribute('value'), 'synth/noise')
+        sel.value = null
+        assert.equal(sel.value, '')
+        assert.equal(sel.getAttribute('value'), null)
+
+        // Removing attribute must normalize to ''
+        sel.attributeChangedCallback('value', 'synth/noise', null)
+        assert.equal(sel.value, '')
+
+        // Out-of-bounds _focusedIndex on dropdown Enter must close cleanly without TypeError
+        sel._isOpen = true
+        sel._focusedIndex = 99
+        const dropdown = sel.querySelector('.es-dropdown')
+        assert.doesNotThrow(() => {
+            dropdown.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {} })
+        })
+        assert.equal(sel._isOpen, false)
+
+        // Type-ahead timeout is cleared cleanly on disconnect
+        sel._handleTypeAhead('n')
+        assert.ok(sel._searchTimeout !== null)
+        sel.disconnectedCallback()
+        assert.equal(sel._searchTimeout, null)
+    } finally {
+        env.restore()
+    }
+})

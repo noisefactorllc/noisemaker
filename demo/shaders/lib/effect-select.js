@@ -14,7 +14,7 @@
  * @returns {string} Space-separated string
  */
 function camelToSpaceCase(str) {
-    return str
+    return String(str ?? '')
         .replace(/([a-z])([A-Z])/g, '$1 $2')
         .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
         .toLowerCase()
@@ -235,6 +235,10 @@ class EffectSelect extends HTMLElement {
     disconnectedCallback() {
         this._outsideClickDocument?.removeEventListener('click', this._handleOutsideClick)
         this._outsideClickDocument = null
+        if (this._searchTimeout) {
+            clearTimeout(this._searchTimeout)
+            this._searchTimeout = null
+        }
         this._closeDropdown()
     }
 
@@ -244,7 +248,7 @@ class EffectSelect extends HTMLElement {
 
     attributeChangedCallback(name, oldValue, newValue) {
         if (name === 'value' && oldValue !== newValue) {
-            this._value = newValue
+            this._value = newValue == null ? '' : String(newValue)
             this._updateDisplay()
         }
     }
@@ -255,13 +259,18 @@ class EffectSelect extends HTMLElement {
 
     set value(val) {
         const oldValue = this._value
-        this._value = val
-        this.setAttribute('value', val)
+        const nextValue = val == null ? '' : String(val)
+        this._value = nextValue
+        if (nextValue === '') {
+            this.removeAttribute?.('value')
+        } else {
+            this.setAttribute('value', nextValue)
+        }
         this._updateDisplay()
 
         // If value changed, dispatch change event (for test harness compatibility)
         // This ensures setting .value programmatically triggers change handlers
-        if (oldValue !== val && this._flatOptions.some(opt => opt.value === val)) {
+        if (oldValue !== nextValue && this._flatOptions.some(opt => opt.value === nextValue)) {
             this.dispatchEvent(new Event('change', { bubbles: true }))
         }
     }
@@ -298,7 +307,9 @@ class EffectSelect extends HTMLElement {
      * @param {Array} effects - Array of { namespace, name, description? }
      */
     setEffects(effects) {
-        this._effects = effects
+        this._effects = Array.isArray(effects)
+            ? effects.filter(effect => effect && typeof effect === 'object' && typeof effect.namespace === 'string' && typeof effect.name === 'string')
+            : []
         this._buildFlatOptions()
         this._renderDropdown()
         this._updateDisplay()
@@ -522,8 +533,10 @@ class EffectSelect extends HTMLElement {
                     break
                 case 'Enter':
                     e.preventDefault()
-                    if (this._focusedIndex >= 0) {
+                    if (this._focusedIndex >= 0 && this._focusedIndex < this._flatOptions.length) {
                         this._selectOption(this._flatOptions[this._focusedIndex].value)
+                    } else {
+                        this._closeDropdown()
                     }
                     break
                 case 'Escape':
@@ -562,12 +575,13 @@ class EffectSelect extends HTMLElement {
     }
 
     _openDropdown() {
+        const dropdown = this.querySelector('.es-dropdown')
+        const trigger = this.querySelector('.es-trigger')
+        if (!dropdown || !trigger) return
         this._isOpen = true
         this.classList.add('open')
 
         // Determine if we need to flip upward
-        const dropdown = this.querySelector('.es-dropdown')
-        const trigger = this.querySelector('.es-trigger')
         const triggerRect = trigger.getBoundingClientRect()
         const dropdownHeight = Math.min(400, this._flatOptions.length * 28 + 100) // Estimate
         const spaceBelow = window.innerHeight - triggerRect.bottom
@@ -655,6 +669,7 @@ class EffectSelect extends HTMLElement {
         if (this._focusedIndex >= 0 && this._focusedIndex < this._flatOptions.length) {
             const value = this._flatOptions[this._focusedIndex].value
             const dropdown = this.querySelector('.es-dropdown')
+            if (!dropdown) return
             const option = dropdown.querySelector(`.es-option[data-value="${CSS.escape(value)}"]`)
             if (option) {
                 option.classList.add('focused')
@@ -782,6 +797,12 @@ class EffectSelect extends HTMLElement {
     }
 }
 
-customElements.define('effect-select', EffectSelect)
+if (
+    typeof customElements !== 'undefined' &&
+    typeof customElements.define === 'function' &&
+    (typeof customElements.get !== 'function' || !customElements.get('effect-select'))
+) {
+    customElements.define('effect-select', EffectSelect)
+}
 
 export { EffectSelect }
