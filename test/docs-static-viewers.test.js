@@ -577,3 +577,114 @@ test('scene-viewer guards throwing error getters, missing documentElement.style,
   assert.deepEqual(loadedDeps, [])
   assert.equal(container.dataset.ready, 'true')
 })
+
+test('effect-reference and shader-viewer initialize range slider labels from the snapped input.value', async () => {
+  class SnappingInput extends MockElement {
+    constructor() {
+      super('input')
+      this._rawValue = ''
+      this.min = 0
+      this.max = 1
+      this.step = 1
+    }
+    set value(v) {
+      const n = Number(v)
+      const min = Number(this.min)
+      const step = Number(this.step)
+      if (this.type === 'range' && Number.isFinite(n) && Number.isFinite(min) && Number.isFinite(step) && step > 0) {
+        const snapped = min + Math.round((n - min) / step) * step
+        this._rawValue = String(Number(snapped.toFixed(6)))
+      } else {
+        this._rawValue = String(v)
+      }
+    }
+    get value() { return this._rawValue }
+  }
+
+  // Matches filter/bloom intensity (min 0, max 3, step 0.03, default 1 -> snaps to 0.99)
+  const bloomGlobals = {
+    intensity: { type: 'float', min: 0, max: 3, default: 1 },
+  }
+
+  // 1. effect-reference.js
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/effect-reference.js'), 'utf8')
+    const select = new MockElement('select')
+    const canvas = new MockElement('canvas')
+    const params = new MockElement('div')
+    const ctx = {
+      window: {
+        location: { pathname: '/shaders/effect-reference/' },
+        NoisemakerShadersCore: {
+          UIController: class { buildDslSource() { return 'search filter\nbloom().write(o0)\nrender(o0)' } },
+          extractEffectNamesFromDsl: () => [],
+          CanvasRenderer: class {
+            constructor() { this.manifest = { 'filter/bloom': {} }; this.loadedEffects = new Set() }
+            async loadManifest() {}
+            getEffectsFromManifest(ns) { return ns === 'filter' ? ['bloom'] : [] }
+            getEffectDescription() { return 'Bloom' }
+            async loadEffect() { return { instance: { globals: bloomGlobals } } }
+            async dispose() {}
+            async compile() {}
+            start() {}
+          },
+        },
+      },
+      document: {
+        readyState: 'complete',
+        getElementById: (id) => (id === 'effect-ref-select' ? select : id === 'effect-ref-canvas' ? canvas : id === 'effect-ref-params' ? params : null),
+        createElement: (tag) => (tag === 'input' ? new SnappingInput() : new MockElement(tag)),
+      },
+      console: { error() {}, log() {}, warn() {} },
+      setTimeout,
+    }
+    vm.runInNewContext(src, ctx)
+    for (let i = 0; i < 8; i++) await flushMicrotasks()
+    const display = params.children[0].children[1].children[1]
+    assert.equal(display.textContent, '0.99')
+  }
+
+  // 2. shader-viewer.js
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/shader-viewer.js'), 'utf8')
+    const canvas = new MockElement('canvas'); canvas.className = 'shader-viewer-canvas'
+    const select = new MockElement('select'); select.className = 'shader-viewer-select'
+    const params = new MockElement('div'); params.className = 'shader-viewer-params'
+    const container = new MockElement('div')
+    container.className = 'shader-viewer-container'
+    container.dataset.namespaces = 'filter'
+    container.appendChild(canvas)
+    container.appendChild(select)
+    container.appendChild(params)
+    const ctx = {
+      window: {
+        location: { pathname: '/shaders/' },
+        NoisemakerShadersCore: {
+          UIController: class { buildDslSource() { return 'search filter\nbloom().write(o0)\nrender(o0)' } },
+          extractEffectNamesFromDsl: () => [],
+          CanvasRenderer: class {
+            constructor() { this.manifest = { 'filter/bloom': {} }; this.loadedEffects = new Set() }
+            async loadManifest() {}
+            getEffectsFromManifest(ns) { return ns === 'filter' ? ['bloom'] : [] }
+            getEffectDescription() { return 'Bloom' }
+            async loadEffect() { return { instance: { globals: bloomGlobals } } }
+            async dispose() {}
+            async compile() {}
+            start() {}
+          },
+        },
+      },
+      document: {
+        readyState: 'complete',
+        querySelectorAll: (sel) => (sel === '.shader-viewer-container' ? [container] : []),
+        createElement: (tag) => (tag === 'input' ? new SnappingInput() : new MockElement(tag)),
+      },
+      console: { error() {}, log() {}, warn() {} },
+      setTimeout,
+    }
+    vm.runInNewContext(src, ctx)
+    for (let i = 0; i < 8; i++) await flushMicrotasks()
+    const display = params.children[0].children[1].children[1]
+    assert.equal(display.textContent, '0.99')
+  }
+})

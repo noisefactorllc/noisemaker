@@ -180,8 +180,9 @@
 
             const valueDisplay = document.createElement('span');
             valueDisplay.className = 'control-value';
-            const initialDisplay = type === 'int' ? Math.round(initialNum) : initialNum;
-            valueDisplay.textContent = type === 'int' ? initialDisplay : initialDisplay.toFixed(2);
+            const parsedInitial = parseFloat(input.value);
+            const initialDisplay = Number.isFinite(parsedInitial) ? parsedInitial : initialNum;
+            valueDisplay.textContent = type === 'int' ? Math.round(initialDisplay) : initialDisplay.toFixed(2);
 
             input.addEventListener('input', () => {
                 const val = type === 'int' ? parseInt(input.value, 10) : parseFloat(input.value);
