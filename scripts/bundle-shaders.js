@@ -19,7 +19,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { build } from 'esbuild'
-import { execSync } from 'child_process'
+import { execFileSync, execSync } from 'child_process'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
@@ -55,31 +55,31 @@ function relPath(target) {
  *   module is written; relative to the build's temp directory by default
  */
 export function generateCoreModule(pathOf = relPath) {
-    const srcPath = pathOf(path.join(srcDir, 'index.js'))
-    const demoUiPath = pathOf(path.join(demoDir, 'demo-ui.js'))
-    const programStatePath = pathOf(path.join(demoDir, 'program-state.js'))
-    const emitterPath = pathOf(path.join(demoDir, 'emitter.js'))
-    const dslUtilsPath = pathOf(path.join(demoDir, 'dsl-utils.js'))
-    const effectSelectPath = pathOf(path.join(demoDir, 'effect-select.js'))
-    const toggleSwitchPath = pathOf(path.join(demoDir, 'toggle-switch.js'))
+    const srcPath = JSON.stringify(pathOf(path.join(srcDir, 'index.js')))
+    const demoUiPath = JSON.stringify(pathOf(path.join(demoDir, 'demo-ui.js')))
+    const programStatePath = JSON.stringify(pathOf(path.join(demoDir, 'program-state.js')))
+    const emitterPath = JSON.stringify(pathOf(path.join(demoDir, 'emitter.js')))
+    const dslUtilsPath = JSON.stringify(pathOf(path.join(demoDir, 'dsl-utils.js')))
+    const effectSelectPath = JSON.stringify(pathOf(path.join(demoDir, 'effect-select.js')))
+    const toggleSwitchPath = JSON.stringify(pathOf(path.join(demoDir, 'toggle-switch.js')))
     return `
 // Noisemaker Shader Runtime - Core Module
 // Includes: Core runtime + CanvasRenderer + UIController + ProgramState + EffectSelect + ToggleSwitch
 
 // Core runtime exports
-export * from '${srcPath}';
+export * from ${srcPath};
 
 // Demo UI exports
-export * from '${demoUiPath}';
+export * from ${demoUiPath};
 
 // ProgramState and supporting utilities
-export { ProgramState } from '${programStatePath}';
-export { Emitter } from '${emitterPath}';
-export { extractEffectsFromDsl } from '${dslUtilsPath}';
+export { ProgramState } from ${programStatePath};
+export { Emitter } from ${emitterPath};
+export { extractEffectsFromDsl } from ${dslUtilsPath};
 
 // UI components
-export { EffectSelect } from '${effectSelectPath}';
-export { ToggleSwitch } from '${toggleSwitchPath}';
+export { EffectSelect } from ${effectSelectPath};
+export { ToggleSwitch } from ${toggleSwitchPath};
 `
 }
 
@@ -152,12 +152,29 @@ function cleanup() {
     }
 }
 
+export function parseBundleShadersArgs(args = []) {
+    let minifyShaders = false
+    for (const arg of args) {
+        if (arg === '--minify-shaders') {
+            minifyShaders = true
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    return { minifyShaders }
+}
+
 /**
  * Main entry point
  */
 async function main() {
-    const args = process.argv.slice(2)
-    const minifyShaders = args.includes('--minify-shaders')
+    let minifyShaders
+    try {
+        ;({ minifyShaders } = parseBundleShadersArgs(process.argv.slice(2)))
+    } catch (err) {
+        console.error(err?.message || String(err))
+        process.exit(2)
+    }
 
     console.log('Bundling Noisemaker Shaders with esbuild...')
 
@@ -177,8 +194,11 @@ async function main() {
         if (fs.existsSync(manifestSrc)) {
             fs.mkdirSync(manifestDestDir, { recursive: true })
             const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
+            if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+                throw new Error('manifest.json root must be a JSON object')
+            }
             for (const entry of Object.values(manifest)) {
-                if (entry && typeof entry === 'object') delete entry.includes
+                if (entry && typeof entry === 'object' && !Array.isArray(entry)) delete entry.includes
             }
             fs.writeFileSync(manifestDest, `${JSON.stringify(manifest, null, 2)}\n`)
             console.log('  ✓ manifest.json copied to dist/shaders/effects/')
@@ -223,8 +243,9 @@ async function main() {
         // Build effect mini-bundles
         console.log('\nBuilding effect mini-bundles...')
         const bundleEffectsPath = path.join(__dirname, 'bundle-effects.js')
-        execSync(
-            `node "${bundleEffectsPath}"${minifyShaders ? ' --minify-shaders' : ''}`,
+        execFileSync(
+            process.execPath,
+            [bundleEffectsPath, ...(minifyShaders ? ['--minify-shaders'] : [])],
             { stdio: 'inherit' }
         )
 
@@ -233,8 +254,17 @@ async function main() {
     }
 }
 
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
 // Build only when run as a script, so that a test can read the core module.
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectEntry()) {
     main().catch((err) => {
         console.error(err)
         cleanup()

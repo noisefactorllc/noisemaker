@@ -42,6 +42,7 @@ const testEntries = [
   { file: 'shaders/tests/test_w25_waves_tiling_particles_guards.mjs', parity: false },
   { file: 'shaders/tests/test_portable_generators_guards.mjs', parity: false },
   { file: 'shaders/tests/test_manifest_serve_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_bundle_shaders_site_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

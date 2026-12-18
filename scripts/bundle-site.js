@@ -18,7 +18,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { execSync } from 'child_process'
+import { execFileSync } from 'child_process'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
@@ -381,13 +381,26 @@ export function stripBundledManifest(manifest) {
     if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return manifest
     const stripped = {}
     for (const [key, entry] of Object.entries(manifest)) {
+        let value = entry
         if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-            const rest = { ...entry }
-            delete rest.includes
-            stripped[key] = rest
-        } else {
-            stripped[key] = entry
+            const rest = {}
+            for (const [ek, ev] of Object.entries(entry)) {
+                if (ek === 'includes') continue
+                Object.defineProperty(rest, ek, {
+                    value: ev,
+                    enumerable: true,
+                    writable: true,
+                    configurable: true,
+                })
+            }
+            value = rest
         }
+        Object.defineProperty(stripped, key, {
+            value,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        })
     }
     return stripped
 }
@@ -395,13 +408,18 @@ export function stripBundledManifest(manifest) {
 /**
  * Copy shader manifest (needed by CanvasRenderer), stripping build-time includes.
  */
-export function copyShaderManifest({
-    manifestSrc = path.join(repoRoot, 'shaders', 'effects', 'manifest.json'),
-    manifestDest = path.join(siteDir, 'lib', 'shaders', 'effects', 'manifest.json')
-} = {}) {
+export function copyShaderManifest(options) {
+    const safeOptions = options && typeof options === 'object' ? options : {}
+    const {
+        manifestSrc = path.join(repoRoot, 'shaders', 'effects', 'manifest.json'),
+        manifestDest = path.join(siteDir, 'lib', 'shaders', 'effects', 'manifest.json')
+    } = safeOptions
     if (fs.existsSync(manifestSrc)) {
-        fs.mkdirSync(path.dirname(manifestDest), { recursive: true })
         const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
+        if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+            throw new Error('manifest.json root must be a JSON object')
+        }
+        fs.mkdirSync(path.dirname(manifestDest), { recursive: true })
         const stripped = stripBundledManifest(manifest)
         fs.writeFileSync(manifestDest, `${JSON.stringify(stripped, null, 2)}\n`)
         console.log('  ✓ lib/shaders/effects/manifest.json')
@@ -427,10 +445,24 @@ function copyMeshFiles() {
     }
 }
 
+export function parseBundleSiteArgs(args = []) {
+    if (args.length > 0) {
+        throw new Error(`Unknown argument: ${args[0]}`)
+    }
+    return {}
+}
+
 /**
  * Main entry point
  */
 async function main() {
+    try {
+        parseBundleSiteArgs(process.argv.slice(2))
+    } catch (err) {
+        console.error(err?.message || String(err))
+        process.exit(2)
+    }
+
     console.log('Building Noisemaker site bundle...\n')
 
     // Ensure bundles exist
@@ -440,12 +472,12 @@ async function main() {
 
     if (!fs.existsSync(jsBundle)) {
         console.log('Building JS bundle...')
-        execSync('node scripts/bundle.js', { cwd: repoRoot, stdio: 'inherit' })
+        execFileSync(process.execPath, [path.join(__dirname, 'bundle.js')], { cwd: repoRoot, stdio: 'inherit' })
     }
 
     if (!fs.existsSync(shaderBundle) || !fs.existsSync(effectsBundle)) {
         console.log('Building shader bundles...')
-        execSync('node scripts/bundle-shaders.js', { cwd: repoRoot, stdio: 'inherit' })
+        execFileSync(process.execPath, [path.join(__dirname, 'bundle-shaders.js')], { cwd: repoRoot, stdio: 'inherit' })
     }
 
     // Clean and create site directory
@@ -494,7 +526,16 @@ async function main() {
     console.log('  open http://localhost:8080/demo/shaders/')
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
     main().catch((err) => {
         console.error(err)
         process.exit(1)
