@@ -163,7 +163,11 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
                 out.spriteUV = vec2f(0.0);
                 return out;
             }
-            ndc = v.xy / (cameraDepth * u.viewTanHalfFov * vec2<f32>(u.aspect, 1.0));
+            // The runtime bound keeps the frustum half-height rounded to f32
+            // before applying aspect, as in WebGL2. Reassociating the products
+            // can move a quad edge across a subpixel boundary and change coverage.
+            let halfHeight = min(cameraDepth * u.viewTanHalfFov, 1e30 * u.resolution.y);
+            ndc = v.xy / (halfHeight * vec2<f32>(u.aspect, 1.0));
             // Point size is normalized to the size at 2 world units under a 60 degree view.
             projectedScale = 2.0 * u.zoom / (u.viewTanHalfFov * 1.732050808 * cameraDepth);
         } else {
