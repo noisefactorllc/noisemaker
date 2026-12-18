@@ -163,7 +163,8 @@ test('demo/shaders/index.html guards computeCanvasSize unset padding, selectEffe
   assert.equal(renderer.currentEffect.name, 'second')
   assert.deepEqual(rebuildCalls, ['second'])
 
-  // Backend tab click handler reconciles tabs in finally on switch errors
+  // Backend tab click handler reconciles tabs in finally on switch errors without adding a new status banner
   const tabSection = html.slice(html.indexOf('// Backend selector (pill tabs)'), html.indexOf('// Duration input'))
-  assert.ok(tabSection.includes('finally {\n                    syncBackendTabs();\n                }'), tabSection)
+  assert.match(tabSection, /finally\s*\{\s*syncBackendTabs\(\);\s*\}/)
+  assert.ok(!tabSection.includes('backend switch failed:'), tabSection)
 })

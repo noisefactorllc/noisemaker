@@ -825,7 +825,6 @@
                     ui.showStatus(`switched to ${renderer.backend}`, 'success');
                 } catch (err) {
                     console.error('Backend switch failed:', err);
-                    ui.showStatus(`backend switch failed: ${safeErrorMessage(err)}`, 'error');
                 } finally {
                     syncBackendTabs();
                 }
