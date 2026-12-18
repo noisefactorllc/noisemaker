@@ -83,6 +83,50 @@
  * Default control factory using native HTML elements.
  * Override methods to substitute custom web components.
  */
+function clampUnit(value, fallback = 0) {
+    return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback
+}
+
+function parseHexColorRgb(hex) {
+    if (typeof hex !== 'string') return [0, 0, 0]
+    const trimmed = hex.trim()
+    const full = /^#([0-9a-fA-F]{6})$/.exec(trimmed)
+    if (full) {
+        const raw = full[1]
+        return [
+            parseInt(raw.slice(0, 2), 16) / 255,
+            parseInt(raw.slice(2, 4), 16) / 255,
+            parseInt(raw.slice(4, 6), 16) / 255,
+        ]
+    }
+    const short = /^#([0-9a-fA-F]{3})$/.exec(trimmed)
+    if (short) {
+        const raw = short[1]
+        return [
+            parseInt(raw[0] + raw[0], 16) / 255,
+            parseInt(raw[1] + raw[1], 16) / 255,
+            parseInt(raw[2] + raw[2], 16) / 255,
+        ]
+    }
+    return [0, 0, 0]
+}
+
+function serializeDatasetValue(val) {
+    if (val === null || val === undefined) return ''
+    if (typeof val === 'object') {
+        try {
+            return JSON.stringify(val)
+        } catch {
+            return String(val)
+        }
+    }
+    return String(val)
+}
+
+function finiteOr(value, fallback = 0) {
+    return Number.isFinite(value) ? value : fallback
+}
+
 export class ControlFactory {
     /**
      * Create a select/dropdown control
@@ -93,31 +137,33 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createSelect(options) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const choices = Array.isArray(opts.choices) ? opts.choices.filter(c => c && typeof c === 'object') : []
         const select = document.createElement('select')
-        if (options.className) select.className = options.className
-        select.name = options.name || 'select'
+        if (opts.className) select.className = opts.className
+        select.name = opts.name || 'select'
 
         let selectedIndex = 0
-        options.choices.forEach((choice, i) => {
+        choices.forEach((choice, i) => {
             const option = document.createElement('option')
             option.value = i
-            option.textContent = choice.label
+            option.textContent = choice.label ?? ''
             // Store custom data attributes
-            if (choice.data) {
+            if (choice.data && typeof choice.data === 'object') {
                 for (const [key, val] of Object.entries(choice.data)) {
-                    option.dataset[key] = typeof val === 'object' ? JSON.stringify(val) : val
+                    option.dataset[key] = serializeDatasetValue(val)
                 }
             }
             // Match by value
-            if (this._valuesEqual(choice.value, options.value)) {
+            if (this._valuesEqual(choice.value, opts.value)) {
                 selectedIndex = i
             }
             select.appendChild(option)
         })
-        select.selectedIndex = selectedIndex
+        select.selectedIndex = choices.length ? selectedIndex : -1
 
         // Keep reference to choices for getValue/setValue
-        let currentChoices = options.choices
+        let currentChoices = choices
 
         return {
             element: select,
@@ -127,14 +173,14 @@ export class ControlFactory {
             },
             setValue: (v) => {
                 for (let i = 0; i < currentChoices.length; i++) {
-                    if (this._valuesEqual(currentChoices[i].value, v)) {
+                    if (this._valuesEqual(currentChoices[i]?.value, v)) {
                         select.selectedIndex = i
                         return
                     }
                 }
             },
             getSelectedData: () => {
-                const opt = select.options[select.selectedIndex]
+                const opt = select.options?.[select.selectedIndex]
                 return opt?.dataset || {}
             },
             /**
@@ -144,22 +190,23 @@ export class ControlFactory {
             setChoices: (newChoices) => {
                 // Clear existing options
                 select.innerHTML = ''
-                currentChoices = newChoices
+                const safeChoices = Array.isArray(newChoices) ? newChoices.filter(c => c && typeof c === 'object') : []
+                currentChoices = safeChoices
 
                 // Add new options
-                newChoices.forEach((choice, i) => {
+                safeChoices.forEach((choice, i) => {
                     const option = document.createElement('option')
                     option.value = i
-                    option.textContent = choice.label
-                    if (choice.data) {
+                    option.textContent = choice.label ?? ''
+                    if (choice.data && typeof choice.data === 'object') {
                         for (const [key, val] of Object.entries(choice.data)) {
-                            option.dataset[key] = typeof val === 'object' ? JSON.stringify(val) : val
+                            option.dataset[key] = serializeDatasetValue(val)
                         }
                     }
                     select.appendChild(option)
                 })
 
-                select.selectedIndex = 0
+                select.selectedIndex = safeChoices.length ? 0 : -1
             }
         }
     }
@@ -175,13 +222,14 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createSlider(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const slider = document.createElement('input')
         slider.type = 'range'
-        if (options.className) slider.className = options.className
-        slider.min = options.min
-        slider.max = options.max
-        if (options.step !== undefined) slider.step = options.step
-        slider.value = options.value
+        if (opts.className) slider.className = opts.className
+        slider.min = opts.min
+        slider.max = opts.max
+        if (opts.step !== undefined) slider.step = opts.step
+        slider.value = opts.value
 
         return {
             element: slider,
@@ -198,8 +246,9 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createToggle(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const toggle = document.createElement('toggle-switch')
-        toggle.checked = !!options.value
+        toggle.checked = !!opts.value
 
         return {
             element: toggle,
@@ -217,13 +266,14 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createColorPicker(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const colorInput = document.createElement('input')
         colorInput.type = 'color'
-        if (options.className) colorInput.className = options.className
+        if (opts.className) colorInput.className = opts.className
 
         // Convert array to hex
         const toHexChannel = (value) => {
-            const clamped = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0
+            const clamped = clampUnit(value, 0)
             return Math.round(clamped * 255).toString(16).padStart(2, '0')
         }
         const toHex = (arr) => {
@@ -231,24 +281,23 @@ export class ControlFactory {
             return `#${toHexChannel(arr[0])}${toHexChannel(arr[1])}${toHexChannel(arr[2])}`
         }
 
-        colorInput.value = toHex(options.value)
+        colorInput.value = toHex(opts.value)
 
         // Store alpha separately since HTML color input doesn't support it
-        let currentAlpha = Array.isArray(options.value) && options.value.length >= 4 ? options.value[3] : 1
+        let currentAlpha = Array.isArray(opts.value) && opts.value.length >= 4
+            ? clampUnit(opts.value[3], 1)
+            : 1
 
         return {
             element: colorInput,
             getValue: () => {
-                const hex = colorInput.value
-                const r = parseInt(hex.slice(1, 3), 16) / 255
-                const g = parseInt(hex.slice(3, 5), 16) / 255
-                const b = parseInt(hex.slice(5, 7), 16) / 255
-                return options.hasAlpha ? [r, g, b, currentAlpha] : [r, g, b]
+                const [r, g, b] = parseHexColorRgb(colorInput.value)
+                return opts.hasAlpha ? [r, g, b, currentAlpha] : [r, g, b]
             },
             setValue: (v) => {
                 colorInput.value = toHex(v)
-                if (options.hasAlpha && Array.isArray(v) && v.length >= 4) {
-                    currentAlpha = v[3]
+                if (opts.hasAlpha && Array.isArray(v) && v.length >= 4) {
+                    currentAlpha = clampUnit(v[3], 1)
                 }
             }
         }
@@ -264,14 +313,15 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createVector2dPicker(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         // Default: two sliders as fallback
         const container = document.createElement('div')
         container.className = 'vector-picker-fallback'
 
-        const min = options.min ?? -1
-        const max = options.max ?? 1
-        const step = options.step ?? 0.01
-        const val = Array.isArray(options.value) ? options.value : [0, 0]
+        const min = opts.min ?? -1
+        const max = opts.max ?? 1
+        const step = opts.step ?? 0.01
+        const val = Array.isArray(opts.value) ? opts.value : [0, 0]
 
         const sliders = ['x', 'y'].map((axis, i) => {
             const row = document.createElement('div')
@@ -282,7 +332,7 @@ export class ControlFactory {
             slider.min = min
             slider.max = max
             slider.step = step
-            slider.value = val[i] || 0
+            slider.value = finiteOr(val[i], 0)
             row.appendChild(label)
             row.appendChild(slider)
             container.appendChild(row)
@@ -291,10 +341,10 @@ export class ControlFactory {
 
         return {
             element: container,
-            getValue: () => sliders.map(s => parseFloat(s.value)),
+            getValue: () => sliders.map(s => finiteOr(parseFloat(s.value), 0)),
             setValue: (v) => {
                 if (Array.isArray(v)) {
-                    sliders.forEach((s, i) => { s.value = v[i] ?? 0 })
+                    sliders.forEach((s, i) => { s.value = finiteOr(v[i], 0) })
                 }
             }
         }
@@ -310,14 +360,15 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createVector3dPicker(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         // Default: three sliders as fallback
         const container = document.createElement('div')
         container.className = 'vector-picker-fallback'
 
-        const min = options.min ?? -1
-        const max = options.max ?? 1
-        const step = options.step ?? 0.01
-        const val = Array.isArray(options.value) ? options.value : [0, 0, 0]
+        const min = opts.min ?? -1
+        const max = opts.max ?? 1
+        const step = opts.step ?? 0.01
+        const val = Array.isArray(opts.value) ? opts.value : [0, 0, 0]
 
         const sliders = ['x', 'y', 'z'].map((axis, i) => {
             const row = document.createElement('div')
@@ -328,7 +379,7 @@ export class ControlFactory {
             slider.min = min
             slider.max = max
             slider.step = step
-            slider.value = val[i] || 0
+            slider.value = finiteOr(val[i], 0)
             row.appendChild(label)
             row.appendChild(slider)
             container.appendChild(row)
@@ -337,10 +388,10 @@ export class ControlFactory {
 
         return {
             element: container,
-            getValue: () => sliders.map(s => parseFloat(s.value)),
+            getValue: () => sliders.map(s => finiteOr(parseFloat(s.value), 0)),
             setValue: (v) => {
                 if (Array.isArray(v)) {
-                    sliders.forEach((s, i) => { s.value = v[i] ?? 0 })
+                    sliders.forEach((s, i) => { s.value = finiteOr(v[i], 0) })
                 }
             }
         }
@@ -355,12 +406,13 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createButton(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const button = document.createElement('button')
-        button.textContent = options.label
-        if (options.className) button.className = options.className
-        if (options.tooltip) {
+        button.textContent = opts.label ?? ''
+        if (opts.className) button.className = opts.className
+        if (opts.tooltip) {
             button.classList.add('tooltip')
-            button.dataset.title = options.tooltip
+            button.dataset.title = opts.tooltip
         }
 
         // Buttons don't have get/set values in the traditional sense
@@ -380,14 +432,15 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createTextDisplay(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const span = document.createElement('span')
-        span.textContent = options.text
-        if (options.className) span.className = options.className
+        span.textContent = opts.text ?? ''
+        if (opts.className) span.className = opts.className
 
         return {
             element: span,
-            getValue: () => options.text,
-            setValue: (v) => { span.textContent = v }
+            getValue: () => span.textContent,
+            setValue: (v) => { span.textContent = v ?? '' }
         }
     }
 
@@ -399,14 +452,15 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createValueDisplay(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const span = document.createElement('span')
-        if (options.className) span.className = options.className
-        span.textContent = options.value
+        if (opts.className) span.className = opts.className
+        span.textContent = opts.value ?? ''
 
         return {
             element: span,
             getValue: () => span.textContent,
-            setValue: (v) => { span.textContent = v }
+            setValue: (v) => { span.textContent = v ?? '' }
         }
     }
 

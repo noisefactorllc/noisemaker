@@ -44,6 +44,7 @@ const testEntries = [
   { file: 'shaders/tests/test_manifest_serve_guards.mjs', parity: false },
   { file: 'shaders/tests/test_bundle_shaders_site_guards.mjs', parity: false },
   { file: 'shaders/tests/test_loop_seam_validate_cli_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_control_factories_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

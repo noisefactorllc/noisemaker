@@ -7,15 +7,67 @@
 
 import { ControlFactory } from './control-factory.js'
 
+function clampUnit(value, fallback = 0) {
+    return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback
+}
+
+function parseHexColorRgb(hex) {
+    if (typeof hex !== 'string') return [0, 0, 0]
+    const trimmed = hex.trim()
+    const full = /^#([0-9a-fA-F]{6})$/.exec(trimmed)
+    if (full) {
+        const raw = full[1]
+        return [
+            parseInt(raw.slice(0, 2), 16) / 255,
+            parseInt(raw.slice(2, 4), 16) / 255,
+            parseInt(raw.slice(4, 6), 16) / 255,
+        ]
+    }
+    const short = /^#([0-9a-fA-F]{3})$/.exec(trimmed)
+    if (short) {
+        const raw = short[1]
+        return [
+            parseInt(raw[0] + raw[0], 16) / 255,
+            parseInt(raw[1] + raw[1], 16) / 255,
+            parseInt(raw[2] + raw[2], 16) / 255,
+        ]
+    }
+    return [0, 0, 0]
+}
+
+function finiteOr(value, fallback = 0) {
+    return Number.isFinite(value) ? value : fallback
+}
+
+function readVectorValue(raw, dims) {
+    let parsed = raw
+    if (typeof parsed === 'string') {
+        try {
+            parsed = JSON.parse(parsed)
+        } catch {
+            parsed = null
+        }
+    }
+    if (Array.isArray(parsed)) {
+        return Array.from({ length: dims }, (_, i) => finiteOr(parsed[i], 0))
+    }
+    if (parsed && typeof parsed === 'object') {
+        const axes = dims === 2 ? ['x', 'y'] : ['x', 'y', 'z']
+        return axes.map(axis => finiteOr(parsed[axis], 0))
+    }
+    return new Array(dims).fill(0)
+}
+
 export class HandfishControlFactory extends ControlFactory {
     createSlider(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const slider = document.createElement('slider-value')
-        slider.setAttribute('min', options.min)
-        slider.setAttribute('max', options.max)
-        if (options.step !== undefined) slider.setAttribute('step', options.step)
-        slider.setAttribute('value', options.value)
+        slider.setAttribute('min', opts.min)
+        slider.setAttribute('max', opts.max)
+        if (opts.step !== undefined) slider.setAttribute('step', opts.step)
+        slider.setAttribute('value', opts.value)
         // Detect int type from step value
-        if (options.step !== undefined && Number.isInteger(options.step) && options.step >= 1) {
+        if (opts.step !== undefined && Number.isInteger(opts.step) && opts.step >= 1) {
             slider.setAttribute('type', 'int')
         }
 
@@ -27,36 +79,46 @@ export class HandfishControlFactory extends ControlFactory {
     }
 
     createSelect(options) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const choices = Array.isArray(opts.choices) ? opts.choices.filter(c => c && typeof c === 'object') : []
         const dropdown = document.createElement('select-dropdown')
-        dropdown.style.width = '100%'
+        if (dropdown.style) dropdown.style.width = '100%'
 
         // Build items using SelectDropdown's {value, text} format
         let selectedIndex = 0
-        const items = options.choices.map((choice, i) => {
-            if (this._valuesEqual(choice.value, options.value)) {
+        const items = choices.map((choice, i) => {
+            if (this._valuesEqual(choice.value, opts.value)) {
                 selectedIndex = i
             }
-            return { value: String(i), text: choice.label }
+            return { value: String(i), text: choice.label ?? '' }
         })
 
-        // Set options after connected
-        let currentChoices = options.choices
-        requestAnimationFrame(() => {
+        // Set options after connected without overwriting newer setChoices() calls
+        let currentChoices = choices
+        let choicesVersion = 0
+        const initialVersion = choicesVersion
+        const applyInitialOptions = () => {
+            if (choicesVersion !== initialVersion) return
             if (dropdown.setOptions) {
                 dropdown.setOptions(items)
-                dropdown.value = String(selectedIndex)
+                if (choices.length) dropdown.value = String(selectedIndex)
             }
-        })
+        }
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(applyInitialOptions)
+        } else {
+            applyInitialOptions()
+        }
 
         return {
             element: dropdown,
             getValue: () => {
                 const idx = parseInt(dropdown.value, 10)
-                return currentChoices[idx]?.value
+                return Number.isInteger(idx) && idx >= 0 ? currentChoices[idx]?.value : undefined
             },
             setValue: (v) => {
                 for (let i = 0; i < currentChoices.length; i++) {
-                    if (this._valuesEqual(currentChoices[i].value, v)) {
+                    if (this._valuesEqual(currentChoices[i]?.value, v)) {
                         dropdown.value = String(i)
                         return
                     }
@@ -64,26 +126,29 @@ export class HandfishControlFactory extends ControlFactory {
             },
             getSelectedData: () => {
                 const idx = parseInt(dropdown.value, 10)
-                const choice = currentChoices[idx]
+                const choice = Number.isInteger(idx) && idx >= 0 ? currentChoices[idx] : null
                 return choice?.data || {}
             },
             setChoices: (newChoices) => {
-                currentChoices = newChoices
-                const newItems = newChoices.map((choice, i) => ({
+                choicesVersion++
+                const safeChoices = Array.isArray(newChoices) ? newChoices.filter(c => c && typeof c === 'object') : []
+                currentChoices = safeChoices
+                const newItems = safeChoices.map((choice, i) => ({
                     value: String(i),
-                    text: choice.label
+                    text: choice.label ?? ''
                 }))
                 if (dropdown.setOptions) {
                     dropdown.setOptions(newItems)
-                    dropdown.value = '0'
+                    dropdown.value = safeChoices.length ? '0' : ''
                 }
             }
         }
     }
 
     createToggle(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const toggle = document.createElement('toggle-switch')
-        if (options.value) toggle.setAttribute('checked', '')
+        if (opts.value) toggle.setAttribute('checked', '')
 
         return {
             element: toggle,
@@ -93,12 +158,13 @@ export class HandfishControlFactory extends ControlFactory {
     }
 
     createColorPicker(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const picker = document.createElement('color-picker')
-        picker.dataset.alphaSupported = String(Boolean(options.hasAlpha))
+        picker.dataset.alphaSupported = String(Boolean(opts.hasAlpha))
 
         // Convert 0-1 RGB array to hex
         const toHexChannel = (value) => {
-            const clamped = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0
+            const clamped = clampUnit(value, 0)
             return Math.round(clamped * 255).toString(16).padStart(2, '0')
         }
         const toHex = (arr) => {
@@ -106,81 +172,81 @@ export class HandfishControlFactory extends ControlFactory {
             return `#${toHexChannel(arr[0])}${toHexChannel(arr[1])}${toHexChannel(arr[2])}`
         }
 
-        picker.setAttribute('value', toHex(options.value))
+        picker.setAttribute('value', toHex(opts.value))
 
-        let currentAlpha = Array.isArray(options.value) && options.value.length >= 4 ? options.value[3] : 1
+        let currentAlpha = Array.isArray(opts.value) && opts.value.length >= 4
+            ? clampUnit(opts.value[3], 1)
+            : 1
 
         return {
             element: picker,
             getValue: () => {
-                const hex = picker.value || '#000000'
-                const r = parseInt(hex.slice(1, 3), 16) / 255
-                const g = parseInt(hex.slice(3, 5), 16) / 255
-                const b = parseInt(hex.slice(5, 7), 16) / 255
-                return options.hasAlpha ? [r, g, b, currentAlpha] : [r, g, b]
+                const [r, g, b] = parseHexColorRgb(picker.value)
+                return opts.hasAlpha ? [r, g, b, currentAlpha] : [r, g, b]
             },
             setValue: (v) => {
                 picker.value = toHex(v)
-                if (options.hasAlpha && Array.isArray(v) && v.length >= 4) {
-                    currentAlpha = v[3]
+                if (opts.hasAlpha && Array.isArray(v) && v.length >= 4) {
+                    currentAlpha = clampUnit(v[3], 1)
                 }
             }
         }
     }
 
     createVector2dPicker(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const picker = document.createElement('vector2d-picker')
-        const val = Array.isArray(options.value) ? options.value : [0, 0]
+        const val = Array.isArray(opts.value)
+            ? [finiteOr(opts.value[0], 0), finiteOr(opts.value[1], 0)]
+            : [0, 0]
 
-        if (options.min !== undefined) picker.setAttribute('min', options.min)
-        if (options.max !== undefined) picker.setAttribute('max', options.max)
-        if (options.step !== undefined) picker.setAttribute('step', options.step)
+        if (opts.min !== undefined) picker.setAttribute('min', opts.min)
+        if (opts.max !== undefined) picker.setAttribute('max', opts.max)
+        if (opts.step !== undefined) picker.setAttribute('step', opts.step)
         picker.setAttribute('value', JSON.stringify(val))
 
         return {
             element: picker,
-            getValue: () => {
-                const v = picker.value
-                return [v.x, v.y]
-            },
+            getValue: () => readVectorValue(picker.value, 2),
             setValue: (v) => {
                 if (Array.isArray(v)) {
-                    picker.value = { x: v[0] ?? 0, y: v[1] ?? 0 }
+                    picker.value = { x: finiteOr(v[0], 0), y: finiteOr(v[1], 0) }
                 }
             }
         }
     }
 
     createVector3dPicker(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const picker = document.createElement('vector3d-picker')
-        const val = Array.isArray(options.value) ? options.value : [0, 0, 0]
+        const val = Array.isArray(opts.value)
+            ? [finiteOr(opts.value[0], 0), finiteOr(opts.value[1], 0), finiteOr(opts.value[2], 0)]
+            : [0, 0, 0]
 
-        if (options.min !== undefined) picker.setAttribute('min', options.min)
-        if (options.max !== undefined) picker.setAttribute('max', options.max)
-        if (options.step !== undefined) picker.setAttribute('step', options.step)
+        if (opts.min !== undefined) picker.setAttribute('min', opts.min)
+        if (opts.max !== undefined) picker.setAttribute('max', opts.max)
+        if (opts.step !== undefined) picker.setAttribute('step', opts.step)
         picker.setAttribute('value', JSON.stringify(val))
 
         return {
             element: picker,
-            getValue: () => {
-                const v = picker.value
-                return [v.x, v.y, v.z]
-            },
+            getValue: () => readVectorValue(picker.value, 3),
             setValue: (v) => {
                 if (Array.isArray(v)) {
-                    picker.value = { x: v[0] ?? 0, y: v[1] ?? 0, z: v[2] ?? 0 }
+                    picker.value = { x: finiteOr(v[0], 0), y: finiteOr(v[1], 0), z: finiteOr(v[2], 0) }
                 }
             }
         }
     }
 
     createButton(options) {
+        const opts = options && typeof options === 'object' ? options : {}
         const button = document.createElement('button')
-        button.textContent = options.label
+        button.textContent = opts.label ?? ''
         button.className = 'hf-action-btn'
-        if (options.tooltip) {
+        if (opts.tooltip) {
             button.classList.add('tooltip')
-            button.dataset.title = options.tooltip
+            button.dataset.title = opts.tooltip
         }
 
         return {
