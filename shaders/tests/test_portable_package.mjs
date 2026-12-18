@@ -1105,6 +1105,8 @@ test('portable includes reject empty-stem dotfiles, handle escaped quotes in str
     assert.deepEqual(stageNull.diagnostics, [])
     const pkgNull = resolvePackageIncludes(null)
     assert.deepEqual(pkgNull.diagnostics, [])
+    const pkgNonStringKey = resolvePackageIncludes({ fileMap: new Map([[null, 'x'], [Symbol('k'), 'y']]) })
+    assert.deepEqual(pkgNonStringKey.diagnostics, [])
     const digestNull = computeStageIncludeDigest(null)
     assert.match(digestNull, /^[0-9a-f]{64}$/)
 })

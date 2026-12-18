@@ -413,7 +413,7 @@ export function resolvePackageIncludes(options = {}) {
 
     // 2. Enforce `shared/` reservation: no undeclared file under shared/.
     for (const filePath of files.keys()) {
-        if (filePath.startsWith(SHARED_DIRECTORY) && !declaredSet.has(filePath)) {
+        if (typeof filePath === 'string' && filePath.startsWith(SHARED_DIRECTORY) && !declaredSet.has(filePath)) {
             diagnostics.push(diagnostic(
                 'undeclared-shared-file',
                 filePath,

@@ -46,6 +46,7 @@ const diagnostics = {
 const sourceLocations = new WeakMap()
 
 export function rememberSourceLocation(loc, position) {
+  if (!loc || typeof loc !== 'object' || !position || typeof position !== 'object') return
   sourceLocations.set(loc, {
     line: loc.line, col: loc.col,
     source: { line: position.line, col: position.column }
@@ -53,6 +54,7 @@ export function rememberSourceLocation(loc, position) {
 }
 
 export function copySourceLocation(from, to) {
+  if (!from || typeof from !== 'object' || !to || typeof to !== 'object') return
   const saved = sourceLocations.get(from)
   if (saved) sourceLocations.set(to, saved)
 }

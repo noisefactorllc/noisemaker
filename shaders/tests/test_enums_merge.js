@@ -4,8 +4,9 @@ import {
   createIsolatedEnumStore,
   mergeIntoIsolatedEnumStore,
 } from '../src/lang/enums.js'
-import { normalizeMemberPath, stripEnumPrefix } from '../src/lang/enumPaths.js'
+import { normalizeMemberPath, stripEnumPrefix, enumArguments } from '../src/lang/enumPaths.js'
 import { resolveStdEnumPath, resolveDescriptorEnum } from '../src/lang/descriptorEnums.js'
+import { rememberSourceLocation, copySourceLocation, diagnosticLocation } from '../src/lang/diagnostics.js'
 
 // Enum sources can come from parsed JSON, where "__proto__" is an own key.
 const hostile = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"safeNs":{"a":{"type":"Number","value":1}}}')
@@ -110,5 +111,36 @@ assert.deepEqual(
   ['x'],
   'stripEnumPrefix must still strip single-segment trailing suffix when longer suffixes do not match'
 )
+
+// enumArguments guards null calls, non-array searchOrder/args, Symbol namespaces, and inherited fallback entries
+assert.equal(enumArguments(null).size, 0)
+assert.equal(enumArguments({ type: 'Call', name: 'noise' }, 123).size, 0)
+assert.equal(enumArguments({ type: 'Call', name: 'noise' }, [Symbol('ns'), null, '']).size, 0)
+const inheritedFallback = Object.create({ 'ns.fx': [{ name: 'mode', enum: 'oscKind' }] })
+assert.equal(
+  enumArguments({ type: 'Call', name: 'fx', kwargs: { mode: { type: 'Ident', name: 'sine' } } }, ['ns'], inheritedFallback).size,
+  0
+)
+assert.equal(
+  enumArguments({ type: 'Call', name: 'fx', kwargs: { mode: { type: 'Random', fn: 'pick', args: 123 } } }, ['ns'], {
+    'ns.fx': [{ name: 'mode', enum: 'oscKind' }],
+  }).size,
+  1
+)
+
+// resolveDescriptorEnum falls back to resolveStdEnumPath when resolvePath is not a function
+assert.equal(resolveDescriptorEnum({ type: 'Ident', name: 'sine' }, 'oscKind', null), 0)
+assert.equal(resolveDescriptorEnum({ type: 'Member', path: ['oscKind', 'tri'] }, 'oscKind', 42), 1)
+
+// rememberSourceLocation and copySourceLocation tolerate null/non-object arguments
+assert.doesNotThrow(() => rememberSourceLocation(null, { line: 1, column: 1 }))
+assert.doesNotThrow(() => rememberSourceLocation({}, null))
+const locFrom = { line: 2, col: 3 }
+rememberSourceLocation(locFrom, { line: 2, column: 7 })
+assert.doesNotThrow(() => copySourceLocation(locFrom, null))
+assert.doesNotThrow(() => copySourceLocation(null, {}))
+const locTo = { line: 2, col: 3 }
+copySourceLocation(locFrom, locTo)
+assert.deepEqual(diagnosticLocation(locTo), { line: 2, col: 7 })
 
 console.log('PASS: enum merge ignores prototype-polluting keys, caller aliasing, and cycles')

@@ -554,3 +554,10 @@ test('SinkManager.close rethrows falsy thrown values and preserves first thrown 
         assert.equal(Object.is(caught, falsy), true, `expected first falsy throw ${String(falsy)}, got ${String(caught)}`)
     }
 })
+
+test('CanvasSink rejects null or non-presentable backends upfront with TypeError', () => {
+    assert.throws(() => new CanvasSink(null), TypeError)
+    assert.throws(() => new CanvasSink(undefined), TypeError)
+    assert.throws(() => new CanvasSink({}), TypeError)
+    assert.throws(() => new CanvasSink({ present: 'nope' }), TypeError)
+})

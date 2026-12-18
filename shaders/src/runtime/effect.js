@@ -114,17 +114,17 @@ export class Effect {
         }
 
         // Allow lifecycle hooks via config
-        if (cfg.onInit) this._configOnInit = cfg.onInit
-        if (cfg.onUpdate) this._configOnUpdate = cfg.onUpdate
-        if (cfg.onDestroy) this._configOnDestroy = cfg.onDestroy
-        if (cfg.asyncInit) this._configAsyncInit = cfg.asyncInit
+        if (typeof cfg.onInit === 'function') this._configOnInit = cfg.onInit
+        if (typeof cfg.onUpdate === 'function') this._configOnUpdate = cfg.onUpdate
+        if (typeof cfg.onDestroy === 'function') this._configOnDestroy = cfg.onDestroy
+        if (typeof cfg.asyncInit === 'function') this._configAsyncInit = cfg.asyncInit
     }
 
     /**
      * Called once when the effect is initialized.
      */
     onInit() {
-        if (this._configOnInit) this._configOnInit.call(this)
+        if (typeof this._configOnInit === 'function') this._configOnInit.call(this)
     }
 
     /**
@@ -133,7 +133,7 @@ export class Effect {
      * @returns {object} Uniforms to bind
      */
     onUpdate(context) {
-        if (this._configOnUpdate) return this._configOnUpdate.call(this, context)
+        if (typeof this._configOnUpdate === 'function') return this._configOnUpdate.call(this, context)
         return {}
     }
 
@@ -141,7 +141,7 @@ export class Effect {
      * Called when the effect is destroyed.
      */
     onDestroy() {
-        if (this._configOnDestroy) this._configOnDestroy.call(this)
+        if (typeof this._configOnDestroy === 'function') this._configOnDestroy.call(this)
     }
 
     /**
@@ -151,7 +151,7 @@ export class Effect {
      * @param {Object} context - { updateTexture, width, height, params, isCancelled }
      */
     asyncInit(context) {
-        if (this._configAsyncInit) return this._configAsyncInit.call(this, context)
+        if (typeof this._configAsyncInit === 'function') return this._configAsyncInit.call(this, context)
         return Promise.resolve()
     }
 }

@@ -199,3 +199,25 @@ test('groupGlobalsByCategory and getCategories handle Object.prototype category 
     assert.deepEqual(withBadCategories.general.map(([k]) => k), ['a', 'b', 'c', 'd'])
     assert.deepEqual(getCategories({ a: { ui: { category: Object.create(null) } } }), ['general'])
 })
+
+test('Effect ignores non-function lifecycle hooks in config and methods without throwing', async () => {
+    const effect = new Effect({
+        onInit: 123,
+        onUpdate: 'not-a-fn',
+        onDestroy: {},
+        asyncInit: true,
+    })
+    assert.doesNotThrow(() => effect.onInit())
+    assert.deepEqual(effect.onUpdate({}), {})
+    assert.doesNotThrow(() => effect.onDestroy())
+    await assert.doesNotReject(() => effect.asyncInit({}))
+
+    effect._configOnInit = 42
+    effect._configOnUpdate = 42
+    effect._configOnDestroy = 42
+    effect._configAsyncInit = 42
+    assert.doesNotThrow(() => effect.onInit())
+    assert.deepEqual(effect.onUpdate({}), {})
+    assert.doesNotThrow(() => effect.onDestroy())
+    await assert.doesNotReject(() => effect.asyncInit({}))
+})

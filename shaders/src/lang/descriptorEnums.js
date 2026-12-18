@@ -80,11 +80,12 @@ export function resolveStdEnumPath(path) {
  */
 export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEnumPath) {
     if (!node || typeof node !== 'object') return undefined
+    const resolver = typeof resolvePath === 'function' ? resolvePath : resolveStdEnumPath
     if (node.type === 'Number') {
         return typeof node.value === 'number' && Number.isFinite(node.value) ? node.value : undefined
     }
-    if (node.type === 'Member') return asEnumNumber(resolvePath(node.path))
-    if (node.type === 'Ident') return asEnumNumber(resolvePath([enumName, node.name]))
+    if (node.type === 'Member') return asEnumNumber(resolver(node.path))
+    if (node.type === 'Ident') return asEnumNumber(resolver([enumName, node.name]))
     return undefined
 }
 

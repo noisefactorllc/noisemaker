@@ -16,6 +16,9 @@ export class CanvasSink {
      * @param {function(): (string|null)} [gamutOf] - The current program's gamut directive, which present reads
      */
     constructor(backend, gamutOf = () => null) {
+        if (!backend || typeof backend.present !== 'function') {
+            throw new TypeError('CanvasSink requires a backend with present()')
+        }
         this.backend = backend
         this._gamutOf = typeof gamutOf === 'function' ? gamutOf : () => null
         this.descriptor = EMPTY_DESCRIPTOR

@@ -107,12 +107,15 @@ export function bareMemberName(node, spec) {
 // are independent expressions.
 export function enumArguments(call, searchOrder, fallback) {
     const slots = new Map()
+    if (!call || typeof call !== 'object') return slots
     function add(value, spec) {
         if (!value || !spec || !(spec.choices || spec.enumPath || spec.enum)) return
         if (value.type === 'Random' && value.fn === 'pick') {
             if (slots.has(value)) return
             slots.set(value, spec)
-            for (const arg of value.args || []) add(arg, spec)
+            if (Array.isArray(value.args)) {
+                for (const arg of value.args) add(arg, spec)
+            }
         } else if (value.type === 'Member' || value.type === 'Ident') {
             slots.set(value, spec)
         }
@@ -120,23 +123,36 @@ export function enumArguments(call, searchOrder, fallback) {
     if (typeof call.type === 'string' && Object.hasOwn(descriptorEnumFields, call.type)) {
         for (const [key, name] of Object.entries(descriptorEnumFields[call.type])) add(call[key], { enum: name })
     } else if (call.type === 'Call' && typeof call.name === 'string') {
-        const order = call.namespace?.searchOrder || searchOrder || []
+        const order = Array.isArray(call.namespace?.searchOrder)
+            ? call.namespace.searchOrder
+            : (Array.isArray(searchOrder) ? searchOrder : [])
+        const callArgs = Array.isArray(call.args) ? call.args : []
+        const callKwargs = call.kwargs && typeof call.kwargs === 'object' && !Array.isArray(call.kwargs)
+            ? call.kwargs
+            : {}
         for (const ns of order) {
+            if (typeof ns !== 'string' || !ns) continue
             const op = `${ns}.${call.name}`
-            const args = ops[op]?.args ?? fallback?.[op]
+            const fallbackArgs = fallback && typeof fallback === 'object' && Object.hasOwn(fallback, op)
+                ? fallback[op]
+                : undefined
+            const args = Array.isArray(ops[op]?.args)
+                ? ops[op].args
+                : (Array.isArray(fallbackArgs) ? fallbackArgs : null)
             if (!args) continue
             const aliases = getParamAliases(op)
             const filled = new Set()
-            for (const [key, value] of Object.entries(call.kwargs || {})) {
+            for (const [key, value] of Object.entries(callKwargs)) {
                 const name = Object.hasOwn(aliases, key) ? aliases[key] : key
                 filled.add(name)
-                add(value, args.find(arg => arg.name === name))
+                add(value, args.find(arg => arg && arg.name === name))
             }
             let index = 0
             for (const spec of args) {
-                if (index >= (call.args?.length || 0)) break
+                if (!spec || typeof spec !== 'object') continue
+                if (index >= callArgs.length) break
                 if (filled.has(spec.name) && !call.positionalsByIndex) continue
-                add(call.args[index++], spec)
+                add(callArgs[index++], spec)
             }
             break
         }
