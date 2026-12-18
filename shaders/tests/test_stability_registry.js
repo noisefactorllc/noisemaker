@@ -62,7 +62,7 @@ const STABLE_HOST_MEMBERS = new Set([
     'registerEffectWithRuntime', 'registerEffectsFromBundle', 'registerEffectsFromBundles', 'registerPortableEffect',
     'registerStarterOpForEffect', 'render', 'renderCubemap', 'renderFrozenPointConsumers', 'resetCanvas', 'resetFrameTimeStats', 'resize',
     'resolveEnumValue', 'setAudioState', 'setLocale', 'setLoopDuration', 'setMidiState', 'setSeed', 'setTileRegion', 'setUniform',
-    'softwareRendering', 'start', 'stateKeysOf', 'stepFrame', 'stop', 'switchBackend', 'syncTime', 'updateTextureFromSource',
+    'softwareRendering', 'start', 'stateKeysOf', 'stepFrame', 'stop', 'switchBackend', 'syncTime', 'toneMapping', 'updateTextureFromSource',
     'useBundles'
 ])
 
