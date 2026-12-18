@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/rotate",
-  "sourceHash": "0334fa94ec6cc4815800aa67c6e94daec174f2538505e968df712a1e1d9c0f57",
+  "sourceHash": "571fc16e5e31f0de5f945ec482773b618a671ba59ce1ff861962ceb281eb49bb",
   "caseHash": "cc3bc8a164b42eff5e8811ff03f11acddcb0902c2fd800bc801f1d1720273abb",
   "resolution": [
     64,
