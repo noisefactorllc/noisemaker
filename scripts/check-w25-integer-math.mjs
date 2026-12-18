@@ -40,8 +40,8 @@ function collectShaderEntries(shaders, prefix = '') {
 }
 
 export async function scanCatalogFloatHashes(repoRoot = REPO_ROOT) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('scanCatalogFloatHashes requires a non-empty repoRoot path')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('scanCatalogFloatHashes requires a non-empty repoRoot path without NUL bytes')
     }
     const effectsRoot = path.join(repoRoot, 'shaders/effects')
     const catalog = effectDirectories(effectsRoot)
@@ -71,8 +71,8 @@ export async function scanCatalogFloatHashes(repoRoot = REPO_ROOT) {
  * that break the discrete-int rules, as problem lines.
  */
 export async function discreteIntProblems(repoRoot = REPO_ROOT, options = {}) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('discreteIntProblems requires a non-empty repoRoot path')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('discreteIntProblems requires a non-empty repoRoot path without NUL bytes')
     }
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('discreteIntProblems options must be a plain object')
@@ -88,8 +88,17 @@ export function parseIntegerMathArgs(argv = []) {
     }
     let writeExpected = false
     for (const arg of argv) {
-        if (arg === '--write-expected') writeExpected = true
-        else throw new Error(`Unknown argument: ${arg}`)
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseIntegerMathArgs entries must be strings')
+        }
+        if (arg === '--write-expected') {
+            if (writeExpected) {
+                throw new Error('Duplicate argument: --write-expected')
+            }
+            writeExpected = true
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
     }
     return { writeExpected }
 }

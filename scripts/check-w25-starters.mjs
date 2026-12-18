@@ -92,8 +92,8 @@ function compileAndExpand(dsl) {
  * repeated stateful isolation contracts.
  */
 export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('checkCatalogStarters requires a non-empty repoRoot path')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('checkCatalogStarters requires a non-empty repoRoot path without NUL bytes')
     }
     const waves = readW25Waves(repoRoot)
     const starterIds = [...(waves.scopeSets?.starters || [])].sort(compareIds)
@@ -171,9 +171,22 @@ export function parseStarterArgs(argv = []) {
     }
     const args = { writeExpected: false, skipGitCheck: false }
     for (const arg of argv) {
-        if (arg === '--write-expected') args.writeExpected = true
-        else if (arg === '--skip-git-check') args.skipGitCheck = true
-        else throw new Error(`Unknown argument: ${arg}`)
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseStarterArgs entries must be strings')
+        }
+        if (arg === '--write-expected') {
+            if (args.writeExpected) {
+                throw new Error('Duplicate argument: --write-expected')
+            }
+            args.writeExpected = true
+        } else if (arg === '--skip-git-check') {
+            if (args.skipGitCheck) {
+                throw new Error('Duplicate argument: --skip-git-check')
+            }
+            args.skipGitCheck = true
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
     }
     return args
 }

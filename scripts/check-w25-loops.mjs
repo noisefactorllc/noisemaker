@@ -52,29 +52,46 @@ export function parseLoopCheckArgs(argv = []) {
         }
         return value
     }
+    const seen = new Set()
+    const claimFlag = (flag) => {
+        if (seen.has(flag)) {
+            throw new Error(`Duplicate argument: ${flag}`)
+        }
+        seen.add(flag)
+    }
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseLoopCheckArgs entries must be strings')
+        }
         if (arg === '--write-expected') {
+            claimFlag(arg)
             out.writeExpected = true
         } else if (arg === '--scan') {
+            claimFlag(arg)
             out.scanOnly = true
         } else if (arg === '--effect') {
+            claimFlag(arg)
             out.effectId = readValue('--effect', i++)
         } else if (arg === '--backend') {
+            claimFlag(arg)
             const value = readValue('--backend', i++)
             if (!VALID_BACKENDS.has(value)) {
                 throw new Error(`Invalid --backend '${value}' (expected webgl2, webgpu, or both)`)
             }
             out.backend = value
         } else if (arg === '--level') {
+            claimFlag(arg)
             const value = readValue('--level', i++)
             if (!VALID_LEVELS.has(value)) {
                 throw new Error(`Invalid --level '${value}' (expected noise or exact)`)
             }
             out.levelOverride = value
         } else if (arg === '--dsl') {
+            claimFlag(arg)
             out.dsl = readValue('--dsl', i++)
         } else if (arg === '--frames') {
+            claimFlag(arg)
             const raw = readValue('--frames', i++, { allowNegative: true })
             const parsed = Number(raw)
             if (!/^\d+$/.test(raw) || !Number.isSafeInteger(parsed) || parsed < 1) {
@@ -82,6 +99,7 @@ export function parseLoopCheckArgs(argv = []) {
             }
             out.frames = parsed
         } else if (arg === '--warmup-steps') {
+            claimFlag(arg)
             const raw = readValue('--warmup-steps', i++, { allowNegative: true })
             const parsed = Number(raw)
             if (!/^\d+$/.test(raw) || !Number.isSafeInteger(parsed)) {
