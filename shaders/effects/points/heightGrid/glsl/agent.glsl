@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+const bool nmExtendedColor = false;
 precision highp sampler2D;
 precision highp int;
 
@@ -40,5 +41,5 @@ void main() {
     // SwiftShader, 127 on ANGLE D3D11). Quantize to the state grid here with
     // the deterministic round-half-up idiom, so every driver stores the same
     // byte and the sampled 8-bit value round-trips exactly.
-    outRGBA = floor(texture(diffuseTex, uv) * 255.0 + 0.5) / 255.0;
+    outRGBA = nmExtendedColor ? texture(diffuseTex, uv) : floor(texture(diffuseTex, uv) * 255.0 + 0.5) / 255.0;
 }

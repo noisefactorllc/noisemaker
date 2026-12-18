@@ -1,3 +1,4 @@
+const nmExtendedColor: bool = false;
 // Blend pass - combines input with accumulated trails
 
 @group(0) @binding(0) var u_sampler: sampler;
@@ -31,8 +32,10 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         let trail = clamp(trailColor.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         let trailPresence = max(max(trail.r, trail.g), trail.b);
         outRGB = trail + scaledInput.rgb * (1.0 - trail);
+        if (nmExtendedColor) { outRGB = trailColor.rgb + scaledInput.rgb * (1.0 - trail); }
         outAlpha = trailPresence + scaledInput.a * (1.0 - trailPresence);
     }
 
+    if (nmExtendedColor) { return vec4f(outRGB, clamp(outAlpha, 0.0, 1.0)); }
     return clamp(vec4<f32>(outRGB, outAlpha), vec4<f32>(0.0), vec4<f32>(1.0));
 }

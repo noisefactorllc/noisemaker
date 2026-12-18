@@ -9,9 +9,16 @@ import { compileGraph } from '../src/runtime/compiler.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import noise from '../effects/synth/noise/definition.js'
 import bloom from '../effects/filter/bloom/definition.js'
+import blur from '../effects/filter/blur/definition.js'
+import pointsEmit from '../effects/render/pointsEmit/definition.js'
+import attractor from '../effects/points/attractor/definition.js'
+import pointsRender from '../effects/render/pointsRender/definition.js'
 
 const renderer = new CanvasRenderer()
-for (const [namespace, name, instance] of [['synth', 'Noise', noise], ['filter', 'Bloom', bloom]]) {
+for (const [namespace, name, instance] of [
+    ['synth', 'Noise', noise], ['filter', 'Bloom', bloom], ['filter', 'Blur', blur],
+    ['render', 'PointsEmit', pointsEmit], ['points', 'Attractor', attractor], ['render', 'PointsRender', pointsRender],
+]) {
     const choices = renderer.registerEffectWithRuntime({ namespace, name, instance })
     if (choices && Object.keys(choices).length > 0) await mergeIntoEnums(choices)
 }
@@ -122,6 +129,20 @@ test('the unparser writes the directive on its own line after search, before see
 test('the compiled graph carries the gamut for the present step', () => {
     assert.equal(compileGraph(EXAMPLE).gamut, 'p3')
     assert.equal(compileGraph(EXAMPLE.replace('gamut p3\n', '')).gamut, null)
+})
+
+test('wide filter and particle color buffers retain precision without changing default graphs', () => {
+    for (const wide of [false, true, false]) {
+        const graph = compileGraph(`search synth, filter, points, render
+${wide ? 'gamut p3' : ''}
+noise().blur().pointsEmit(stateSize: x64).attractor().pointsRender().write(o0)
+render(o0)`)
+        for (const [name, format] of [['_blurTemp', 'rgba16f'], ['global_rgba', 'rgba32f'], ['global_attractor_base_color', 'rgba16f']]) {
+            const found = [...graph.textures].filter(([key]) => key.includes(name))
+            assert.ok(found.length, name)
+            for (const [, spec] of found) assert.equal(spec.format, wide ? format : name === '_blurTemp' ? 'rgba8unorm' : 'rgba8', name)
+        }
+    }
 })
 
 test('wide shaders specialize per graph and leave shared SDR sources intact', () => {

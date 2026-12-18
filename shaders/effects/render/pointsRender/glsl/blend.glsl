@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+const bool nmExtendedColor = false;
 
 uniform sampler2D inputTex;
 uniform sampler2D trailTex;
@@ -27,5 +28,6 @@ void main() {
     // Cover the summed light even on a partially transparent matte.
     float alpha = max(max(rgb.r, max(rgb.g, rgb.b)), matteAlpha);
     
+    if (nmExtendedColor) { fragColor = vec4(rgb, clamp(alpha, 0.0, 1.0)); return; }
     fragColor = clamp(vec4(rgb, alpha), 0.0, 1.0);
 }

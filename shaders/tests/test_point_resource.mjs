@@ -12,6 +12,7 @@ import {
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { GaussianRenderer } from '../src/rendering/gaussian-renderer.js'
 import { createPointView } from '../src/renderer/point-view.js'
+import { buildLayoutV1RoundtripFixture } from './helpers/point-attribute-layout-fixtures.mjs'
 import {
     MAX_POINT_BIRTH_ID,
     MAX_POINT_OBJECT_ID,
@@ -282,7 +283,7 @@ function createMemoryTrackedWebGpuDouble({ withCopyTextureToTexture = true } = {
         const total = liveTextureBytes + liveBufferBytes
         if (total > peakTotalBytes) peakTotalBytes = total
     }
-    const formatBpp = (format) => (format === 'rgba32f' || format === 'rgba32float' ? 16 : 4)
+    const formatBpp = (format) => computeTextureBytes({ width: 1, height: 1, format })
     const textures = new Map()
     const device = {
         createBuffer({ size }) {
@@ -372,7 +373,7 @@ function createMemoryTrackedWebGpuDouble({ withCopyTextureToTexture = true } = {
                 width: spec.width,
                 height: spec.height,
                 format: spec.format,
-                gpuFormat: spec.format === 'rgba32f' ? 'rgba32float' : 'rgba8unorm',
+                gpuFormat: bpp === 16 ? 'rgba32float' : bpp === 8 ? 'rgba16float' : 'rgba8unorm',
             })
             if (prev) prev.handle.destroy()
             return handle
@@ -399,12 +400,12 @@ function createMemoryTrackedWebGpuDouble({ withCopyTextureToTexture = true } = {
     return backend
 }
 
-function createAttachedEmitterDouble(backend, width, height, budget) {
+function createAttachedEmitterDouble(backend, width, height, budget, colorFormat = 'rgba8') {
     const surfaces = new Map()
     const specs = [
         ['xyz', 'rgba32f'],
         ['vel', 'rgba32f'],
-        ['rgba', 'rgba8'],
+        ['rgba', colorFormat],
     ]
     for (const [name, format] of specs) {
         const readId = `global_${name}_node_1_read`
@@ -499,6 +500,73 @@ test('attachment initializes owned defaults without writing to borrowed textures
     })
     assert.deepEqual((await points.readAttribute('xyz')).data, xyz)
     assert.deepEqual((await points.readAttribute('weight')).data, new Float32Array([...value, ...value]))
+    points.dispose()
+})
+
+test('attached float emitter preserves signed and bright colors through writes, compaction and respawn', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const pipeline = createAttachedEmitterDouble(backend, 3, 1, null, 'rgba32f')
+    const points = PointResource.attachToLegacyEmitter({ pipeline })
+    const color = [-0.25, 2.5, 0.125, 0.5]
+    const bytes = new Uint8Array([127, 42, 0, 128])
+    await points.writeSlots([
+        { slot: 1, xyz: [1, 2, 3, 1], legacyRgba: color },
+        { slot: 2, xyz: [4, 5, 6, 1], legacyRgba: bytes },
+    ], { clearUnlisted: true })
+    assert.equal(points.attributes.legacyRgba.format, 'rgba32f')
+    await points.compact()
+    await points.respawnIntoSlot(2, { position: [1, 1, 1] })
+    const read = await points.readAttribute('legacyRgba')
+    assert.equal(read.format, 'rgba32f')
+    assert.deepEqual(read.data, new Float32Array([...color, 127 / 255, 42 / 255, 0, 128 / 255, 1, 1, 1, 1]))
+    await assert.rejects(points.exportToPortablePackage(buildLayoutV1RoundtripFixture().files),
+        error => error.code === 'POINT_COLOR_OUT_OF_RANGE')
+    assert.deepEqual((await points.readAttribute('legacyRgba')).data, read.data)
+    points.dispose()
+})
+
+test('attached float emitter reads and writes demoted MRT textures as float32 with padded rows', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const pipeline = createAttachedEmitterDouble(backend, 3, 2, null, 'rgba16f')
+    const velocity = pipeline.surfaces.get('vel_node_1').read
+    backend.createTexture(velocity, { width: 3, height: 2, format: 'rgba16f' })
+    const points = PointResource.attachToLegacyEmitter({ pipeline })
+    const color = [-0.25, 2.5, 2 ** -24, 0.5]
+    const vel = [65504, -3, 1.125, 0]
+    await points.writeSlots([{ slot: 4, xyz: [1, 2, 3, 1], legacyRgba: color, vel }], { clearUnlisted: true })
+    const packed = backend.textures.get(points.getAttributeTextureId('legacyRgba')).handle._raw
+    assert.deepEqual([...new Uint16Array(packed.buffer).slice(16, 20)], [0xb400, 0x4100, 1, 0x3800])
+    await points.compact()
+    for (const [name, expected] of [['legacyRgba', color], ['vel', vel]]) {
+        const read = await points.readAttribute(name)
+        assert.equal(read.format, 'rgba32f')
+        assert.deepEqual(read.data.slice(0, 4), new Float32Array(expected))
+    }
+    points.dispose()
+})
+
+test('attached float emitter loads and replaces byte packages with normalized colors and defaults', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const pipeline = createAttachedEmitterDouble(backend, 4, 4, null, 'rgba32f')
+    const { files, buffers, definition } = buildLayoutV1RoundtripFixture({ centerColor: [31, 64, 94, 127] })
+    const legacy = definition.pointAttributeLayout.attributes.find(attr => attr.name === 'legacyRgba')
+    legacy.defaultValue = [51, 102, 153, 255]
+    files.set('definition.json', new TextEncoder().encode(JSON.stringify(definition)))
+    const points = await PointResource.fromPortablePackage(files, { pipeline })
+    const checkImport = async () => {
+        assert.equal(points.attributes.legacyRgba.format, 'rgba32f')
+        assert.deepEqual(points.attributes.legacyRgba.defaultValue, [0.2, 0.4, 0.6, 1])
+        assert.deepEqual((await points.readAttribute('legacyRgba')).data,
+            Float32Array.from(buffers.legacyRgba, byte => byte / 255))
+        const exported = await points.exportToPortablePackage(files)
+        assert.deepEqual(exported.layout.attributes.find(attr => attr.name === 'legacyRgba'), legacy)
+        assert.deepEqual(exported.assets.get(legacy.asset), buffers.legacyRgba)
+    }
+    await checkImport()
+    await points.writeSlots([], { clearUnlisted: true })
+    assert.deepEqual((await points.readAttribute('legacyRgba')).data.slice(0, 4), new Float32Array([0.2, 0.4, 0.6, 1]))
+    await points.replaceFromPortablePackage(files)
+    await checkImport()
     points.dispose()
 })
 

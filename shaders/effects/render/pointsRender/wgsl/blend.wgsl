@@ -1,3 +1,4 @@
+const nmExtendedColor: bool = false;
 // Blend pass - combines input with accumulated trails
 
 @group(0) @binding(0) var u_sampler : sampler;
@@ -27,5 +28,6 @@ fn main(@builtin(position) position : vec4<f32>) -> @location(0) vec4<f32> {
     // Cover the summed light even on a partially transparent matte.
     let alpha = max(max(rgb.r, max(rgb.g, rgb.b)), matteAlpha);
     
+    if (nmExtendedColor) { return vec4f(rgb, clamp(alpha, 0.0, 1.0)); }
     return clamp(vec4<f32>(rgb, alpha), vec4<f32>(0.0), vec4<f32>(1.0));
 }

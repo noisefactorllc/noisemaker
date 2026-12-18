@@ -1193,6 +1193,16 @@ export function expand(compilationResult, options = {}) {
                     dimReferencesParam(spec.height) ||
                     (includeDepth && dimReferencesParam(spec.depth))
                 const resolvedSpec = { ...spec }
+                // Preserve signed RGB between passes. Byte masks and simulation
+                // fields (notably smooth edges and DLA reach) stay byte data.
+                if (extendedColor && (spec.format === 'rgba8' || spec.format === 'rgba8unorm')) {
+                    if (shouldScopeAsParticle && texName === 'global_rgba') {
+                        resolvedSpec.format = 'rgba32f'
+                    } else if ((effectDef.namespace === 'points' && texName.endsWith('_base_color')) ||
+                        (effectDef.namespace === 'filter' && texName !== '_smoothEdges')) {
+                        resolvedSpec.format = 'rgba16f'
+                    }
+                }
                 const shouldScopeParams = shouldScopeAsParticle || shouldScopeAsChain ||
                     (currentParticlePipelineId && hasParamRef) ||
                     hasParamRef

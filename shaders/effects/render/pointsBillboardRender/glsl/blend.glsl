@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+const bool nmExtendedColor = false;
 
 uniform sampler2D inputTex;
 uniform sampler2D trailTex;
@@ -31,8 +32,10 @@ void main() {
         vec3 trail = clamp(trailColor.rgb, 0.0, 1.0);
         float trailPresence = max(max(trail.r, trail.g), trail.b);
         outRGB = trail + scaledInput.rgb * (1.0 - trail);
+        if (nmExtendedColor) { outRGB = trailColor.rgb + scaledInput.rgb * (1.0 - trail); }
         outAlpha = trailPresence + scaledInput.a * (1.0 - trailPresence);
     }
 
+    if (nmExtendedColor) { fragColor = vec4(outRGB, clamp(outAlpha, 0.0, 1.0)); return; }
     fragColor = clamp(vec4(outRGB, outAlpha), 0.0, 1.0);
 }

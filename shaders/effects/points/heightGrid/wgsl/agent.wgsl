@@ -1,3 +1,4 @@
+const nmExtendedColor: bool = false;
 struct Uniforms {
     particleDepth: f32,
     gridScale: f32,
@@ -37,7 +38,8 @@ fn main(@builtin(position) fragCoord: vec4f) -> Outputs {
     // D3D11). Quantize to the state grid here with the deterministic
     // round-half-up idiom, so every driver stores the same byte and the
     // sampled 8-bit value round-trips exactly.
-    let diffuse = floor(textureSampleLevel(diffuseTex, diffuseSampler, imageUV, 0.0) * 255.0 + 0.5) / 255.0;
+    let color = textureSampleLevel(diffuseTex, diffuseSampler, imageUV, 0.0);
+    let diffuse = select(floor(color * 255.0 + 0.5) / 255.0, color, nmExtendedColor);
     // The image's top row lies at -Z, so a view from above along -Y with
     // screen right on +X shows the image as authored, not mirrored.
     let point = vec3f((uv.x - 0.5) * u.gridScale, elevation * u.heightScale + u.heightOffset, (0.5 - uv.y) * gridDepth);

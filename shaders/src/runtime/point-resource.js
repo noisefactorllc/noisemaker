@@ -6,7 +6,8 @@
  * velocity payloads, or premultiplied sRGB RGBA8 bytes.
  *
  * Key contracts:
- * - RGBA-only texture storage (`rgba32f` and `rgba8` only).
+ * - Owned textures use `rgba32f` and `rgba8`. Borrowed half-float MRT
+ *   attachments expose the same float32 tuples as full-float attachments.
  * - Exact unsigned RGBA32F identity limbs:
  *     R = floor(objectId / 65536), G = objectId % 65536    (uint32, [0, 2^32 - 1])
  *     B = floor(birthId / 16777216), A = birthId % 16777216 (uint48, [0, 2^48 - 1])
@@ -21,7 +22,7 @@
  *   across compaction, row boundaries, center edits, kills, and slot reuse.
  */
 
-import { decodeSrgb } from './display-p3-conversion.js'
+import { decodeSrgb, DISPLAY_P3_GLSL, DISPLAY_P3_WGSL } from './display-p3-conversion.js'
 import {
     GpuMemoryBudget,
     alignBytes,
@@ -642,8 +643,66 @@ function customSlotEntries(custom) {
 
 function normalizeRgbaTextureFormat(rawFormat) {
     if (rawFormat === 'rgba32f' || rawFormat === 'rgba32float') return 'rgba32f'
+    if (rawFormat === 'rgba16f' || rawFormat === 'rgba16float') return 'rgba16f'
     if (rawFormat === 'rgba8' || rawFormat === 'rgba8unorm') return 'rgba8'
     throw new TypeError(`Unsupported raw RGBA texture format: ${String(rawFormat)}`)
+}
+
+function pointTransferFormat(tex) {
+    const storage = normalizeRgbaTextureFormat(tex.format || tex.gpuFormat)
+    return storage === 'rgba16f' ? 'rgba32f' : storage
+}
+
+// The v1 portable layout always carries premultiplied RGBA8. Promote its
+// freshly decoded tuples and defaults only for a borrowed float surface.
+function adaptImportedEmitterColors(binding, layout, decodedBuffers) {
+    if (binding?.rgbaFormat !== 'rgba32f') return
+    const color = layout.attributes.find(attr => attr.name === 'legacyRgba')
+    color.format = binding.rgbaFormat
+    color.defaultValue = color.defaultValue.map(byte => byte / 255)
+    decodedBuffers.legacyRgba = Float32Array.from(decodedBuffers.legacyRgba, byte => byte / 255)
+}
+
+function portableColorByte(value) {
+    if (!(value >= 0 && value <= 1)) {
+        throw new PointResourceError(
+            'Portable v1 legacyRgba cannot represent extended color outside [0, 1]',
+            'POINT_COLOR_OUT_OF_RANGE'
+        )
+    }
+    return Math.round(value * 255)
+}
+
+// WebGL converts FLOAT transfers for RGBA16F. WebGPU copies the physical
+// bits, including on runtimes predating Float16Array.
+function packPointHalves(data) {
+    if (globalThis.Float16Array) return new globalThis.Float16Array(data)
+    const words = new Uint32Array(data.buffer, data.byteOffset, data.length)
+    return Uint16Array.from(words, bits => {
+        const sign = (bits >>> 16) & 0x8000
+        const exponent = (bits >>> 23) & 0xff
+        const fraction = bits & 0x7fffff
+        if (exponent > 142) return sign | (exponent === 255 && fraction ? 0x7e00 : 0x7c00)
+        if (exponent < 102) return sign
+        // Round to nearest, ties to even. Include the hidden bit when the
+        // half result is subnormal. A carry increments the exponent.
+        const shift = Math.max(13, 126 - exponent)
+        const significand = exponent < 113 ? fraction | 0x800000 : fraction
+        const rounded = (significand + (1 << (shift - 1)) - 1 + ((significand >>> shift) & 1)) >>> shift
+        return sign | ((Math.max(0, exponent - 112) << 10) + rounded)
+    })
+}
+
+function unpackPointHalves(buffer) {
+    if (globalThis.Float16Array) return new Float32Array(new globalThis.Float16Array(buffer))
+    return Float32Array.from(new Uint16Array(buffer), bits => {
+        const sign = bits & 0x8000 ? -1 : 1
+        const exponent = (bits >>> 10) & 31
+        const fraction = bits & 1023
+        if (exponent === 31) return fraction ? NaN : sign * Infinity
+        if (exponent === 0) return sign * fraction * 2 ** -24
+        return sign * (1024 + fraction) * 2 ** (exponent - 25)
+    })
 }
 
 function isWebGL2Backend(backend) {
@@ -816,7 +875,7 @@ function validateRgbaUpload(backend, textureId, data) {
     if (!tex) {
         throw new Error(`writeRawRgbaTexture: texture "${textureId}" not found`)
     }
-    const format = normalizeRgbaTextureFormat(tex.format || tex.gpuFormat)
+    const format = pointTransferFormat(tex)
     const { width, height } = tex
     const expectedLength = width * height * 4
     if (format === 'rgba32f') {
@@ -831,7 +890,7 @@ function validateRgbaUpload(backend, textureId, data) {
 
 function uploadRawRgbaTexture(backend, textureId, tex, data) {
     const { width, height } = tex
-    const format = normalizeRgbaTextureFormat(tex.format || tex.gpuFormat)
+    const format = pointTransferFormat(tex)
     if (isWebGL2Backend(backend)) {
         const gl = backend.gl
         const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D)
@@ -865,10 +924,11 @@ function uploadRawRgbaTexture(backend, textureId, tex, data) {
     }
 
     if (isWebGPUBackend(backend)) {
-        const bpp = format === 'rgba32f' ? 16 : 4
-        const srcRowBytes = width * bpp
+        const storage = normalizeRgbaTextureFormat(tex.format || tex.gpuFormat)
+        const packed = storage === 'rgba16f' ? packPointHalves(data) : data
+        const srcRowBytes = width * 4 * packed.BYTES_PER_ELEMENT
         const alignedBytesPerRow = alignBytes(srcRowBytes, 256)
-        const srcBytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        const srcBytes = new Uint8Array(packed.buffer, packed.byteOffset, packed.byteLength)
         let uploadBytes = srcBytes
         if (alignedBytesPerRow !== srcRowBytes) {
             uploadBytes = new Uint8Array(alignedBytesPerRow * height)
@@ -907,7 +967,7 @@ export async function readRawRgbaTexture(backend, textureId, options = {}) {
     if (!tex) {
         throw new Error(`readRawRgbaTexture: texture "${textureId}" not found`)
     }
-    const format = normalizeRgbaTextureFormat(tex.format || tex.gpuFormat)
+    const format = pointTransferFormat(tex)
     const { width, height } = tex
     const expectedLength = width * height * 4
 
@@ -953,8 +1013,8 @@ export async function readRawRgbaTexture(backend, textureId, options = {}) {
         if (backend._pendingFrameWork?.size > 0 && typeof backend.waitForPendingFrameWork === 'function') {
             await backend.waitForPendingFrameWork()
         }
-        const bpp = format === 'rgba32f' ? 16 : 4
-        const srcRowBytes = width * bpp
+        const storage = normalizeRgbaTextureFormat(tex.format || tex.gpuFormat)
+        const srcRowBytes = computeTextureBytes({ width, height: 1, format: storage })
         const alignedBytesPerRow = alignBytes(srcRowBytes, 256)
         const bufferSize = alignedBytesPerRow * height
         const budget = opts.budget || null
@@ -993,9 +1053,8 @@ export async function readRawRgbaTexture(backend, textureId, options = {}) {
                     row * srcRowBytes
                 )
             }
-            const out = format === 'rgba32f'
-                ? new Float32Array(rawOut.buffer, rawOut.byteOffset, expectedLength)
-                : rawOut
+            const out = storage === 'rgba16f' ? unpackPointHalves(rawOut.buffer)
+                : storage === 'rgba32f' ? new Float32Array(rawOut.buffer) : rawOut
             return { width, height, format, data: out }
         } finally {
             if (mapped && stagingBuffer) {
@@ -1222,13 +1281,17 @@ async function runWebGPUUnfilteredPass(backend, wgslSource, inputEntries, dstTex
  * source RGBA8 texture.
  */
 export async function runLegacyRgba8ToLinearGpuPass(backend, srcTextureId, dstTextureId) {
+    return runPointColorToLinearGpuPass(backend, srcTextureId, dstTextureId, 'rgba8')
+}
+
+async function runPointColorToLinearGpuPass(backend, srcTextureId, dstTextureId, format) {
     const srcTex = backend?.textures?.get?.(srcTextureId)
     const dstTex = backend?.textures?.get?.(dstTextureId)
     if (!srcTex || !dstTex) {
         throw new Error(`runLegacyRgba8ToLinearGpuPass: missing texture (src=${srcTextureId}, dst=${dstTextureId})`)
     }
-    if (normalizeRgbaTextureFormat(srcTex.format || srcTex.gpuFormat) !== 'rgba8') {
-        throw new TypeError(`runLegacyRgba8ToLinearGpuPass: source "${srcTextureId}" must be rgba8`)
+    if (pointTransferFormat(srcTex) !== format) {
+        throw new TypeError(`runLegacyRgba8ToLinearGpuPass: source "${srcTextureId}" must be ${format}`)
     }
     if (normalizeRgbaTextureFormat(dstTex.format || dstTex.gpuFormat) !== 'rgba32f') {
         throw new TypeError(`runLegacyRgba8ToLinearGpuPass: destination "${dstTextureId}" must be rgba32f`)
@@ -1237,20 +1300,23 @@ export async function runLegacyRgba8ToLinearGpuPass(backend, srcTextureId, dstTe
         throw new RangeError('runLegacyRgba8ToLinearGpuPass: source and destination dimensions must match')
     }
 
+    const extended = format === 'rgba32f'
+    const label = extended ? 'extendedRgbaToLinear' : 'legacyRgba8ToLinear'
     if (isWebGL2Backend(backend)) {
         const fs = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D uSrc;
 out vec4 fragColor;
-${GLSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR}
+${extended ? DISPLAY_P3_GLSL : GLSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR}
 void main() {
     ivec2 coord = ivec2(gl_FragCoord.xy);
     vec4 s = texelFetch(uSrc, coord, 0);
-    fragColor = nmDecodeLegacyPremulRgba8ToLinear(s);
+    ${extended ? `float a = clamp(s.a, 0.0, 1.0);
+    fragColor = a > 0.0 ? vec4(nmDecodeSrgb(s.rgb / a), a) : vec4(0.0);` : 'fragColor = nmDecodeLegacyPremulRgba8ToLinear(s);'}
 }
 `
-        runWebGL2UnfilteredPass(backend, fs, [{ uniformName: 'uSrc', tex: srcTex }], dstTextureId, 'legacyRgba8ToLinear')
+        runWebGL2UnfilteredPass(backend, fs, [{ uniformName: 'uSrc', tex: srcTex }], dstTextureId, label)
         return
     }
 
@@ -1258,15 +1324,17 @@ void main() {
         const wgsl = `
 @group(0) @binding(0) var srcTex: texture_2d<f32>;
 ${FULLSCREEN_WGSL_VERT}
-${WGSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR}
+${extended ? DISPLAY_P3_WGSL : WGSL_DECODE_LEGACY_PREMUL_RGBA8_TO_LINEAR}
 @fragment
 fn fsMain(@builtin(position) fragCoord: vec4<f32>) -> @location(0) vec4<f32> {
     let coord = vec2<i32>(fragCoord.xy);
     let s = textureLoad(srcTex, coord, 0);
-    return nmDecodeLegacyPremulRgba8ToLinear(s);
+    ${extended ? `let a = clamp(s.a, 0.0, 1.0);
+    if (a <= 0.0) { return vec4<f32>(0.0); }
+    return vec4<f32>(nmDecodeSrgb(s.rgb / a), a);` : 'return nmDecodeLegacyPremulRgba8ToLinear(s);'}
 }
 `
-        await runWebGPUUnfilteredPass(backend, wgsl, [{ tex: srcTex }], dstTextureId, 'legacyRgba8ToLinear')
+        await runWebGPUUnfilteredPass(backend, wgsl, [{ tex: srcTex }], dstTextureId, label)
         return
     }
 
@@ -1554,6 +1622,10 @@ function resolveLegacyEmitterBinding(pipeline, emitterStep) {
     if (!xyzSurface || !velSurface || !rgbaSurface) {
         throw new PointResourceError('pointsEmit surface textures are not allocated on pipeline', 'POINT_EMITTER_UNALLOCATED')
     }
+    const rgbaTexture = pipeline.backend.textures.get(rgbaSurface.read)
+    if (!rgbaTexture) {
+        throw new PointResourceError('Legacy global_rgba read texture is missing from backend', 'POINT_EMITTER_UNALLOCATED')
+    }
 
     const consumers = []
     for (const [stepKey, rec] of Object.entries(stepStateKeys)) {
@@ -1575,6 +1647,7 @@ function resolveLegacyEmitterBinding(pipeline, emitterStep) {
         xyzSurfaceName,
         velSurfaceName,
         rgbaSurfaceName,
+        rgbaFormat: pointTransferFormat(rgbaTexture),
         consumers,
     }
 }
@@ -1741,7 +1814,7 @@ export class PointResource {
         const initialAttributes = [
             { name: 'xyz', format: 'rgba32f', owned: false, role: 'position-liveness', surfaceName: binding.xyzSurfaceName, defaultValue: [0, 0, 0, 0] },
             { name: 'vel', format: 'rgba32f', owned: false, role: 'velocity', surfaceName: binding.velSurfaceName, defaultValue: [0, 0, 0, 0] },
-            { name: 'legacyRgba', format: 'rgba8', owned: false, role: 'legacy-premul-srgb', surfaceName: binding.rgbaSurfaceName, defaultValue: [0, 0, 0, 0] },
+            { name: 'legacyRgba', format: binding.rgbaFormat, owned: false, role: 'legacy-premul-srgb', surfaceName: binding.rgbaSurfaceName, defaultValue: [0, 0, 0, 0] },
             ...plannedBudgetRecords.map(item => ({
                 name: item.spec.name,
                 format: item.spec.format,
@@ -2009,6 +2082,10 @@ export class PointResource {
                     role: desc.role,
                     defaultValue: [...desc.defaultValue],
                 }
+                if (desc.name === 'legacyRgba' && desc.format === 'rgba32f') {
+                    entry.format = 'rgba8'
+                    entry.defaultValue = desc.defaultValue.map(portableColorByte)
+                }
                 if (assetPrefix !== null) {
                     entry.asset = `${assetPrefix}${desc.name}.bin`
                 } else if (includeStoredAssets) {
@@ -2133,7 +2210,9 @@ export class PointResource {
         const encodedPayloads = []
         for (const attr of layout.attributes) {
             const { data } = await this.readAttribute(attr.name, { chargeBudget: opts.chargeBudget })
-            encodedPayloads.push([attr.asset, encodePointAttributePayload(data, attr.format)])
+            const payload = attr.name === 'legacyRgba' && data instanceof Float32Array
+                ? Uint8Array.from(data, portableColorByte) : data
+            encodedPayloads.push([attr.asset, encodePointAttributePayload(payload, attr.format)])
         }
 
         for (const oldAssetPath of baseOwnedAssetPaths) {
@@ -2197,6 +2276,7 @@ export class PointResource {
 
         if (pipeline) {
             const binding = resolveLegacyEmitterBinding(pipeline, opts.emitterStep)
+            adaptImportedEmitterColors(binding, layout, decodedBuffers)
             const xyzSurface = pipeline.surfaces.get(binding.xyzSurfaceName)
             const velSurface = pipeline.surfaces.get(binding.velSurfaceName)
             const rgbaSurface = pipeline.surfaces.get(binding.rgbaSurfaceName)
@@ -2646,8 +2726,11 @@ export class PointResource {
             for (const name of ['vel', 'legacyRgba', 'linearColor', 'scale', 'rotation']) {
                 const tuple = input[name]
                 if (tuple !== undefined) {
-                    const format = name === 'legacyRgba' ? 'rgba8' : 'rgba32f'
-                    entry[name] = snapshotSlotTuple(tuple, format, `Slot ${slot} ${name}`)
+                    const format = this._attributes.get(name)?.format ?? 'rgba32f'
+                    const values = snapshotSlotTuple(tuple, format, `Slot ${slot} ${name}`)
+                    const byteColor = name === 'legacyRgba' && format === 'rgba32f' &&
+                        (tuple instanceof Uint8Array || tuple instanceof Uint8ClampedArray)
+                    entry[name] = byteColor ? values.map(byte => byte / 255) : values
                 }
             }
             if ((entry.scale !== undefined || entry.rotation !== undefined) && this._kind !== 'gaussians') {
@@ -3081,7 +3164,7 @@ export class PointResource {
 
         // Use the batch preflight and staging path for a single fresh identity.
         // A respawn resets omitted attributes instead of inheriting dead data.
-        const { position, vel = [0, 0, 0, 0], legacyRgba = [255, 255, 255, 255], custom = {} } = payload
+        const { position, vel = [0, 0, 0, 0], legacyRgba = new Uint8Array([255, 255, 255, 255]), custom = {} } = payload
         const entry = {
             slot, xyz: [position[0], position[1], position[2], 2], vel, legacyRgba,
             linearColor: payload.linearColor, scale: payload.scale, rotation: payload.rotation,
@@ -3101,7 +3184,7 @@ export class PointResource {
     /**
      * Allocate (if needed, under GpuMemoryBudget) and compute the separate
      * unfiltered RGBA32F straight-linear color texture from legacy premultiplied
-     * sRGB RGBA8 bytes on the GPU without modifying legacyRgba.
+     * sRGB bytes or extended float color on the GPU without modifying legacyRgba.
      */
     async adaptLegacyRgbaToLinear(options = {}) {
         this._assertAlive()
@@ -3169,7 +3252,8 @@ export class PointResource {
 
         const srcTexId = this.getAttributeTextureId('legacyRgba')
         try {
-            await runLegacyRgba8ToLinearGpuPass(this._backend, srcTexId, linearDesc.textureId)
+            await runPointColorToLinearGpuPass(this._backend, srcTexId, linearDesc.textureId,
+                this._attributes.get('legacyRgba').format)
         } catch (error) {
             if (createdNew) {
                 try {
@@ -3602,6 +3686,7 @@ export class PointResource {
             expectedPointLayout: currentLayout,
             requireMatchingDimensions: Boolean(this._legacyBinding),
         })
+        adaptImportedEmitterColors(this._legacyBinding, layout, decodedBuffers)
 
         const nextObjectId = layout.objectId !== undefined ? assertValidObjectId(layout.objectId) : this._objectId
         const nextTransform = layout.localTransform !== undefined

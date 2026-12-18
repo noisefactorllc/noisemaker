@@ -1,3 +1,4 @@
+const nmExtendedColor: bool = false;
 // Diffuse Pass - Decay existing trail
 
 struct Uniforms {
@@ -34,7 +35,8 @@ fn main(@builtin(position) fragCoord: vec4<f32>) -> @location(0) vec4<f32> {
     // Apply intensity decay (persistence)
     // intensity=100 means no decay, intensity=0 means instant fade
     let decay = clamp(u.intensity / 100.0, 0.0, 1.0);
-    let decayed = clamp(trailColor * decay, vec4<f32>(0.0), vec4<f32>(1.0));
+    var decayed = clamp(trailColor * decay, vec4<f32>(0.0), vec4<f32>(1.0));
+    if (nmExtendedColor) { decayed = vec4f(trailColor.rgb * decay, decayed.a); }
     if (u.blendMode != 0 || u.aperture <= 0.0 || u.viewMode == 0) { return decayed; }
     return decayed + sampleDefocus(uv);
 }

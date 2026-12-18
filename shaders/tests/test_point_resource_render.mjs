@@ -15,6 +15,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
+import { decodeSrgb } from '../src/runtime/display-p3-conversion.js'
 import {
     MAX_POINT_BIRTH_ID,
     MAX_POINT_OBJECT_ID,
@@ -94,6 +95,47 @@ function arrayEquals(a, b) {
     }
     return true
 }
+
+test('attached float emitter decodes extended premultiplied color on WebGL2 and WebGPU', async () => {
+    const dsl = EMIT_BILLBOARD_DSL.replace('search synth, render', 'search synth, render\ngamut p3')
+    const colors = [[-0.25, 1.25, 0.125, 0.5], [2, -1, 1, 0]]
+    const expected = [decodeSrgb(-0.5), decodeSrgb(2.5), decodeSrgb(0.25), 0.5, 0, 0, 0, 0]
+    for (const backend of ['webgl2', 'webgpu']) {
+        const { page, errors } = await openBackendPage(backend)
+        try {
+            const result = await page.evaluate(async ({ dsl, colors }) => {
+                const r = window.renderer
+                try {
+                    await r.compile(dsl)
+                    r.stop()
+                    await r.render(0)
+                    const points = r.attachPointResource()
+                    await points.writeSlots(colors.map((legacyRgba, slot) => ({
+                        slot, xyz: [slot, 0, 0, 1], legacyRgba,
+                    })), { clearUnlisted: true })
+                    await points.adaptLegacyRgbaToLinear()
+                    const read = async name => Array.from((await points.readAttribute(name)).data.slice(0, colors.length * 4))
+                    return {
+                        realized: r.pipeline.backend.getName().toLowerCase(),
+                        stored: await read('legacyRgba'),
+                        linear: await read('linearColor'),
+                    }
+                } finally {
+                    await r.dispose()
+                }
+            }, { dsl, colors })
+            assert.equal(result.realized, backend)
+            assert.deepEqual(result.stored, colors.flat())
+            for (const [index, value] of expected.entries()) {
+                assert.ok(Math.abs(result.linear[index] - value) < 1e-5 * Math.max(1, Math.abs(value)),
+                    `${backend} linear channel ${index} expected ${value}, got ${result.linear[index]}`)
+            }
+            assert.deepEqual(errors, [])
+        } finally {
+            await page.close()
+        }
+    }
+})
 
 test('sparse-respawn: legacy coexistence, identity-preserving compaction/move/kill/respawn, linear adapter, ID boundary round-trip, exhaustion, and bounded memory on WebGL2 and WebGPU', async () => {
     const backendResults = new Map()

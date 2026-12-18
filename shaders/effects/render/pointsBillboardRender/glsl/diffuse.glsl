@@ -1,5 +1,6 @@
 #version 300 es
 precision highp float;
+const bool nmExtendedColor = false;
 
 // Diffuse Pass - Decay existing trail
 
@@ -36,5 +37,6 @@ void main() {
     // intensity=100 means no decay, intensity=0 means instant fade
     float decay = clamp(intensity / 100.0, 0.0, 1.0);
     fragColor = clamp(trailColor * decay, 0.0, 1.0);
+    if (nmExtendedColor) fragColor.rgb = trailColor.rgb * decay;
     if (blendMode == 0 && aperture > 0.0 && viewMode != 0) fragColor += sampleDefocus(uv);
 }
