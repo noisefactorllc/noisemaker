@@ -276,6 +276,7 @@ const testEntries = [
   { file: 'shaders/tests/test_wide_gamut_pin_uniform_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_catalog_render_projection_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_w25_tiling_discrete_loops_range_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_w25_coords_p3_range_strict_guards.mjs', parity: false },
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

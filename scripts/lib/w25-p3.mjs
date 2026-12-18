@@ -33,8 +33,8 @@ export const P3_CASES_RELATIVE = 'shaders/tests/fixtures/w25/p3-cases.json'
  */
 export function injectShadersPragma(dsl, version = '1') {
     parseShadersPragma(version)
-    if (typeof dsl !== 'string' || dsl.trim().length === 0) {
-        throw new Error('injectShadersPragma requires a non-empty DSL string')
+    if (typeof dsl !== 'string' || dsl.trim().length === 0 || dsl.includes('\0')) {
+        throw new TypeError('injectShadersPragma requires a non-empty DSL string without NUL bytes')
     }
     const existing = extractShadersPragma(dsl)
     if (existing !== null) {
@@ -355,8 +355,8 @@ export async function resolveLineRelease(
         throw new TypeError('resolveLineRelease options must be a plain object')
     }
     const { origin = DEFAULT_SHADERS_CDN_ORIGIN, fetchImpl = globalThis.fetch } = options ?? {}
-    if (typeof origin !== 'string' || !origin.trim()) {
-        throw new TypeError('resolveLineRelease requires a non-empty string origin')
+    if (typeof origin !== 'string' || !origin.trim() || origin.includes('\0')) {
+        throw new TypeError('resolveLineRelease requires a non-empty string origin without NUL bytes')
     }
     if (typeof fetchImpl !== 'function') {
         throw new TypeError('resolveLineRelease requires a fetch implementation function')

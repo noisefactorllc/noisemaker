@@ -351,8 +351,8 @@ export function transformImage(image, transformName) {
 export function cropImage(image, x0, y0, x1, y1) {
     assertValidRgbaImage(image)
     if (
-        !Number.isInteger(x0) || !Number.isInteger(y0) ||
-        !Number.isInteger(x1) || !Number.isInteger(y1) ||
+        !Number.isSafeInteger(x0) || !Number.isSafeInteger(y0) ||
+        !Number.isSafeInteger(x1) || !Number.isSafeInteger(y1) ||
         x0 < 0 || y0 < 0 || x1 > image.width || y1 > image.height ||
         x1 <= x0 || y1 <= y0
     ) {
@@ -374,7 +374,7 @@ export function cropImage(image, x0, y0, x1, y1) {
  */
 export function resizeImage(image, dstWidth, dstHeight) {
     assertValidRgbaImage(image)
-    if (!Number.isInteger(dstWidth) || dstWidth < 1 || !Number.isInteger(dstHeight) || dstHeight < 1) {
+    if (!Number.isSafeInteger(dstWidth) || dstWidth < 1 || !Number.isSafeInteger(dstHeight) || dstHeight < 1) {
         throw new Error(`Invalid resize dimensions: ${dstWidth}x${dstHeight}`)
     }
     const data = new Uint8Array(dstWidth * dstHeight * 4)
@@ -545,6 +545,9 @@ export function classifyOrientation(scores, options = {}) {
     if (!scores || typeof scores !== 'object' || Array.isArray(scores)) {
         throw new TypeError('classifyOrientation requires a scores object')
     }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('classifyOrientation options must be a plain object')
+    }
     const { margin = ORIENTATION_MARGIN, floor = ORIENTATION_FLOOR } = options ?? {}
     if (!Number.isFinite(margin) || margin < 0 || !Number.isFinite(floor) || floor < 0) {
         throw new RangeError(`Invalid classifyOrientation thresholds: margin=${margin}, floor=${floor}`)
@@ -582,9 +585,14 @@ export function meanAbsDiffRgb(a, b) {
     let sum = 0
     const len = a.data.length
     for (let i = 0; i < len; i += 4) {
-        sum += Math.abs(a.data[i] - b.data[i])
-        sum += Math.abs(a.data[i + 1] - b.data[i + 1])
-        sum += Math.abs(a.data[i + 2] - b.data[i + 2])
+        for (let c = 0; c < 3; c++) {
+            const av = a.data[i + c]
+            const bv = b.data[i + c]
+            if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
+                throw new RangeError(`Non-finite RGB channel sample at index ${i + c}`)
+            }
+            sum += Math.abs(av - bv)
+        }
     }
     return sum / ((len / 4) * 3)
 }

@@ -233,7 +233,10 @@ export function evaluateNoiseRangeGrid(options = {}) {
         channels = ['r', 'g', 'b'],
     } = options ?? {}
     if (!Array.isArray(channels)) {
-        throw new TypeError('evaluateNoiseRangeGrid channels must be an array')
+        throw new TypeError('evaluateNoiseRangeGrid requires a channels array')
+    }
+    if (channels.length === 0) {
+        throw new RangeError('evaluateNoiseRangeGrid requires a non-empty channels array')
     }
     if (!reference || typeof reference !== 'object' || Array.isArray(reference)) {
         throw new TypeError('reference measurements are required')
@@ -250,6 +253,12 @@ export function evaluateNoiseRangeGrid(options = {}) {
             const obs = entry?.percentiles && Object.hasOwn(entry.percentiles, channel) ? entry.percentiles[channel] : null
             if (!ref || !tol || !obs) {
                 throw new Error(`Missing reference, tolerance, or observation for channel ${channel}`)
+            }
+            if (
+                typeof tol.p005Spread !== 'number' || !Number.isFinite(tol.p005Spread) || tol.p005Spread < 0
+                || typeof tol.p995Spread !== 'number' || !Number.isFinite(tol.p995Spread) || tol.p995Spread < 0
+            ) {
+                throw new RangeError(`evaluateNoiseRangeGrid tolerances for channel ${channel} must be non-negative finite numbers`)
             }
             const diff005 = Math.abs(obs.p005 - ref.p005)
             const diff995 = Math.abs(obs.p995 - ref.p995)
@@ -284,13 +293,18 @@ export function evaluateNoiseRangeGrid(options = {}) {
  * Render a case DSL template with concrete seed, octave, and ridge values.
  */
 export function renderNoiseCaseDsl(caseSpec, params) {
-    if (!caseSpec || typeof caseSpec !== 'object' || typeof caseSpec.dslTemplate !== 'string') {
+    if (!caseSpec || typeof caseSpec !== 'object' || Array.isArray(caseSpec) || typeof caseSpec.dslTemplate !== 'string') {
         throw new TypeError('renderNoiseCaseDsl requires a caseSpec object with a string dslTemplate')
     }
-    if (!params || typeof params !== 'object') {
-        throw new TypeError('renderNoiseCaseDsl requires a params object')
+    if (!params || typeof params !== 'object' || Array.isArray(params)) {
+        throw new TypeError('renderNoiseCaseDsl requires a plain params object')
     }
     const { seed, octaves, ridges } = params
+    for (const [name, value] of [['seed', seed], ['octaves', octaves], ['ridges', ridges]]) {
+        if (typeof value === 'number' && !Number.isFinite(value)) {
+            throw new RangeError(`renderNoiseCaseDsl ${name} must be finite (got ${value})`)
+        }
+    }
     return caseSpec.dslTemplate
         .replace(/\{seed\}/g, String(seed))
         .replace(/\{octaves\}/g, String(octaves))
@@ -310,6 +324,12 @@ export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
  * instead of silently falling back to the current run's measured spread.
  */
 export function resolveActiveTolerances(effectId, backendName, options = {}) {
+    if (typeof effectId !== 'string' || !effectId.trim()) {
+        throw new TypeError('resolveActiveTolerances requires a non-empty string effectId')
+    }
+    if (typeof backendName !== 'string' || !backendName.trim()) {
+        throw new TypeError('resolveActiveTolerances requires a non-empty string backendName')
+    }
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('resolveActiveTolerances options must be a plain object')
     }
