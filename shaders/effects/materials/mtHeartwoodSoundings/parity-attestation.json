@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/mtHeartwoodSoundings",
+  "sourceHash": "6e932cbbc6696561c6a71509993aca3d55463e6506a7d8822b381b7a8816f77a",
+  "caseHash": "597bb8ca37a6c3077895f6cb134c840c6f989c7cbe53349b7a934830060d90f1",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3146
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3146
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

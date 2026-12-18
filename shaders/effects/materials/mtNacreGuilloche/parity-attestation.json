@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/mtNacreGuilloche",
+  "sourceHash": "077f156b7897bba82305153a6f751147721f3e117d026579c4c2e1d0ffc70231",
+  "caseHash": "390807fdf0980dc5ad93cd1958556ac9c03ecb7c627201e833fc3280d2c52438",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4078
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4078
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/mtPatinaKites",
+  "sourceHash": "f9cf0d5aafb46010715ee78e00d608b7a692b6b645354189c3e8b7389c54a18f",
+  "caseHash": "018cf64799e6bd734aada1a0feb745902f1da56d8977fc3243a9f9a2eeef3a35",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3590
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3590
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/mtMoroccoLouvres",
+  "sourceHash": "d34bff17f2b39cd4c55e16d70a7547d3f98e61dabd3c9ca2623b39893a66d514",
+  "caseHash": "cb47f6be8d70ddd4741124afe01c399b86b9a4d4ac5b1b1e298f770522479d6b",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2493
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2493
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

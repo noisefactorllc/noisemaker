@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/rvTallChord",
+  "sourceHash": "bf570babccb25ac9857200160ab507f15883c9ffbf484d95c0e3506d1219626a",
+  "caseHash": "c6d09257dbbd6144b099393980fbf7f0ee01be41cfba1ab328815813632655fb",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1767
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1767
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

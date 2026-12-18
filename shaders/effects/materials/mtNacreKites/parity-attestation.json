@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/mtNacreKites",
+  "sourceHash": "334021c5e3f7f294fa89d7250b3919c04b90d04a7f1e26ccfde9cb0fefc15457",
+  "caseHash": "765e6a358c287a8cccac2b266bcafd51a441e0acd95900ecd2bdc63af8c0f05b",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4079
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4079
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/rvFactorialDawn",
+  "sourceHash": "66d64aa9c61b1110dc4f002c78baf70be3c835d8b9917d849e0d88edd687c0f8",
+  "caseHash": "c818311135e0b94dafe6405d12897546bb04a3518c57b6c8c9977078ca7d8aec",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1930
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1930
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/rvGlassIntestine",
+  "sourceHash": "9f28e5bb6c88537687886bf10b1b304b0f3929324fad868add87b513abb5b962",
+  "caseHash": "d2877d50c94f9e7cf4bbb90a231f96c3a7eeaf8c384289d3bb998ea1599c5819",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2912
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2912
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

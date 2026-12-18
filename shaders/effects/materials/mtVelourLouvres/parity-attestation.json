@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/mtVelourLouvres",
+  "sourceHash": "d9de5bb6bb4370d336c0949277b17ed6f875d4863b2cd4a46de3bb3ba75d37ab",
+  "caseHash": "9021ae120b22a80aa8f8e7507c2167462cb8b2fcee5d14184aa60b98172e4d0e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3056
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3056
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "25c39d03128a255a99cd799101e5af47e9ff64cc0e5c72ee94f37cd9ed492179",
+    "differences": [
+      {
+        "x": 38,
+        "y": 50,
+        "channel": 2,
+        "webgl2": 160,
+        "webgpu": 159,
+        "difference": 1
+      }
+    ]
+  }
+}

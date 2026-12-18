@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/abHaloInterference",
-  "sourceHash": "9f9f20e9bac2283f25ce2c92a8cab4dcfa10a3077273f8a3cf8ae5907905723f",
+  "sourceHash": "2bd88b71af24cfec81f05d162095c9b9da6736fc9f18840a0c4a1fc2f37f18fc",
   "caseHash": "722137a112c7657527b52f1e1324dc8a73cab9ff78ce31449a7a6f205040eea5",
   "resolution": [
     64,

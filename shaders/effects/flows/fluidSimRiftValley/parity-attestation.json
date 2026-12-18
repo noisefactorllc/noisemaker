@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimRiftValley",
-  "sourceHash": "8c3352de9cbeec4e8df6d258bdfb1da4a58f468985ac0d6278d4dfec63805d96",
+  "sourceHash": "dbaa13aff3e2786969e0b94cedf1a383e735a3421a9e0f15bfce1f40a10a365d",
   "caseHash": "08e4696f761fd2230cfa55bebee70712e9bcfaf73409a3ff7bf7dfc426438af4",
   "resolution": [
     64,

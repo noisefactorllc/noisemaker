@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/mtMoroccoStrata",
+  "sourceHash": "76ff602ba9fafe145b2dee608a6e14dfa8505d310273fb755abca3199ccbe2f7",
+  "caseHash": "44995aa88bcf06c92a68fdbe550ebd2bde3395f9efee337761a05c3fc7541e94",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2689
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2689
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "5ddb9af83479d9ea9d952ec76fc74923135d17956684c0f4535d94eaf711014a",
+    "differences": [
+      {
+        "x": 27,
+        "y": 50,
+        "channel": 1,
+        "webgl2": 108,
+        "webgpu": 109,
+        "difference": 1
+      }
+    ]
+  }
+}

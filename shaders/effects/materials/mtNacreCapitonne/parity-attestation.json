@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/mtNacreCapitonne",
+  "sourceHash": "74620443da2956bf064bc9fa346a242c4874f0fda3563005a2377b05823054a9",
+  "caseHash": "0407c1145e30b563d825817c98d2363a485f3e4993709a5da282e19e739a5d49",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4041
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4041
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "297ea6aae488aefbf8da6866fc6c7c208457bfa45a59f4ebebd7122359bc913f",
+    "differences": [
+      {
+        "x": 7,
+        "y": 34,
+        "channel": 2,
+        "webgl2": 116,
+        "webgpu": 115,
+        "difference": 1
+      }
+    ]
+  }
+}

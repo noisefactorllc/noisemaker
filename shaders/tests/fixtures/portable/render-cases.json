@@ -28704,6 +28704,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "materials/mohair": {
@@ -28744,6 +28753,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtCeladonCapitonne": {
@@ -28784,6 +28802,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtCeladonColumns": {
@@ -28824,6 +28851,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtCeladonConduit": {
@@ -28864,6 +28900,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtCeladonDunes": {
@@ -28904,6 +28949,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtCeladonFissures": {
@@ -28944,6 +28998,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtCeladonFluting": {
@@ -28984,6 +29047,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtCeladonGuilloche": {
@@ -29024,6 +29096,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtCeladonKites": {
@@ -29064,6 +29145,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtCeladonLouvres": {
@@ -29104,6 +29194,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.85
+        }
       }
     },
     "materials/mtCeladonMedallions": {
@@ -29144,6 +29243,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtCeladonPearling": {
@@ -29184,6 +29292,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 4.05
+        }
       }
     },
     "materials/mtCeladonScales": {
@@ -29224,6 +29341,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtCeladonSoundings": {
@@ -29264,6 +29390,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtCeladonStrata": {
@@ -29304,6 +29439,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtHeartwoodCapitonne": {
@@ -29344,6 +29488,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtHeartwoodColumns": {
@@ -29384,6 +29537,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtHeartwoodConduit": {
@@ -29424,6 +29586,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2
+        },
+        "webgpu": {
+          "budgetMs": 2.55
+        }
       }
     },
     "materials/mtHeartwoodDunes": {
@@ -29464,6 +29635,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtHeartwoodFissures": {
@@ -29504,6 +29684,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtHeartwoodFluting": {
@@ -29544,6 +29733,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtHeartwoodGuilloche": {
@@ -29584,6 +29782,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtHeartwoodKites": {
@@ -29624,6 +29831,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtHeartwoodLouvres": {
@@ -29664,6 +29880,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtHeartwoodMedallions": {
@@ -29704,6 +29929,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtHeartwoodPearling": {
@@ -29744,6 +29978,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtHeartwoodScales": {
@@ -29784,6 +30027,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtHeartwoodSoundings": {
@@ -29824,6 +30076,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtHeartwoodStrata": {
@@ -29864,6 +30125,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtMoroccoCapitonne": {
@@ -29904,6 +30174,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtMoroccoColumns": {
@@ -29944,6 +30223,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtMoroccoConduit": {
@@ -29984,6 +30272,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtMoroccoDunes": {
@@ -30024,6 +30321,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtMoroccoFissures": {
@@ -30064,6 +30370,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtMoroccoFluting": {
@@ -30104,6 +30419,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtMoroccoGuilloche": {
@@ -30144,6 +30468,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtMoroccoKites": {
@@ -30184,6 +30517,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtMoroccoLouvres": {
@@ -30224,6 +30566,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtMoroccoMedallions": {
@@ -30264,6 +30615,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtMoroccoPearling": {
@@ -30304,6 +30664,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtMoroccoScales": {
@@ -30344,6 +30713,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.75
+        },
+        "webgpu": {
+          "budgetMs": 4.35
+        }
       }
     },
     "materials/mtMoroccoSoundings": {
@@ -30384,6 +30762,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtMoroccoStrata": {
@@ -30424,6 +30811,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtNacreCapitonne": {
@@ -30464,6 +30860,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.55
+        }
       }
     },
     "materials/mtNacreColumns": {
@@ -30504,6 +30909,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtNacreConduit": {
@@ -30544,6 +30958,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtNacreDunes": {
@@ -30584,6 +31007,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtNacreFissures": {
@@ -30624,6 +31056,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.45
+        },
+        "webgpu": {
+          "budgetMs": 3.75
+        }
       }
     },
     "materials/mtNacreFluting": {
@@ -30664,6 +31105,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtNacreGuilloche": {
@@ -30704,6 +31154,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtNacreKites": {
@@ -30744,6 +31203,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtNacreLouvres": {
@@ -30784,6 +31252,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtNacreMedallions": {
@@ -30824,6 +31301,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtNacrePearling": {
@@ -30864,6 +31350,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtNacreScales": {
@@ -30904,6 +31399,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.85
+        }
       }
     },
     "materials/mtNacreSoundings": {
@@ -30944,6 +31448,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtNacreStrata": {
@@ -30984,6 +31497,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtPatinaCapitonne": {
@@ -31024,6 +31546,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtPatinaColumns": {
@@ -31064,6 +31595,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtPatinaConduit": {
@@ -31104,6 +31644,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtPatinaDunes": {
@@ -31144,6 +31693,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtPatinaFissures": {
@@ -31184,6 +31742,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "materials/mtPatinaFluting": {
@@ -31224,6 +31791,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtPatinaGuilloche": {
@@ -31264,6 +31840,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtPatinaKites": {
@@ -31304,6 +31889,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtPatinaLouvres": {
@@ -31344,6 +31938,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtPatinaMedallions": {
@@ -31384,6 +31987,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtPatinaPearling": {
@@ -31424,6 +32036,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtPatinaScales": {
@@ -31464,6 +32085,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtPatinaSoundings": {
@@ -31504,6 +32134,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtPatinaStrata": {
@@ -31544,6 +32183,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "materials/mtTravertineCapitonne": {
@@ -31584,6 +32232,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "materials/mtTravertineColumns": {
@@ -31624,6 +32281,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtTravertineConduit": {
@@ -31664,6 +32330,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtTravertineDunes": {
@@ -31704,6 +32379,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "materials/mtTravertineFissures": {
@@ -31744,6 +32428,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtTravertineFluting": {
@@ -31784,6 +32477,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "materials/mtTravertineGuilloche": {
@@ -31824,6 +32526,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtTravertineKites": {
@@ -31864,6 +32575,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.2
+        },
+        "webgpu": {
+          "budgetMs": 4.05
+        }
       }
     },
     "materials/mtTravertineLouvres": {
@@ -31904,6 +32624,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.15
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "materials/mtTravertineMedallions": {
@@ -31944,6 +32673,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.85
+        }
       }
     },
     "materials/mtTravertinePearling": {
@@ -31984,6 +32722,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.2
+        },
+        "webgpu": {
+          "budgetMs": 5.1
+        }
       }
     },
     "materials/mtTravertineScales": {
@@ -32024,6 +32771,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "materials/mtTravertineSoundings": {
@@ -32064,6 +32820,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtTravertineStrata": {
@@ -32104,6 +32869,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.45
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "materials/mtVelourCapitonne": {
@@ -32144,6 +32918,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtVelourColumns": {
@@ -32184,6 +32967,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtVelourConduit": {
@@ -32224,6 +33016,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.85
+        }
       }
     },
     "materials/mtVelourDunes": {
@@ -32264,6 +33065,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtVelourFissures": {
@@ -32304,6 +33114,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtVelourFluting": {
@@ -32344,6 +33163,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.85
+        }
       }
     },
     "materials/mtVelourGuilloche": {
@@ -32384,6 +33212,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtVelourKites": {
@@ -32424,6 +33261,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "materials/mtVelourLouvres": {
@@ -32464,6 +33310,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtVelourMedallions": {
@@ -32504,6 +33359,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtVelourPearling": {
@@ -32544,6 +33408,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.4
+        }
       }
     },
     "materials/mtVelourScales": {
@@ -32584,6 +33457,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.25
+        },
+        "webgpu": {
+          "budgetMs": 2.25
+        }
       }
     },
     "materials/mtVelourSoundings": {
@@ -32624,6 +33506,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.1
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "materials/mtVelourStrata": {
@@ -32664,6 +33555,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "mixer/alphaMask": {
@@ -40155,6 +41055,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "retro/rvAQuietQuake": {
@@ -40195,6 +41104,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "retro/rvAftertheGrid": {
@@ -40235,6 +41153,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.45
+        },
+        "webgpu": {
+          "budgetMs": 4.35
+        }
       }
     },
     "retro/rvAlloyOrgan": {
@@ -40275,6 +41202,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvAlphabetofGlass": {
@@ -40315,6 +41251,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "retro/rvAmberCitadel": {
@@ -40355,6 +41300,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvAntiqueModem": {
@@ -40395,6 +41349,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 2.85
+        }
       }
     },
     "retro/rvAphelion": {
@@ -40435,6 +41398,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.45
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "retro/rvAstralClock": {
@@ -40475,6 +41447,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 8.7
+        }
       }
     },
     "retro/rvAudiophile": {
@@ -40515,6 +41496,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvBinaryRattle": {
@@ -40555,6 +41545,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvBlocksofEden": {
@@ -40595,6 +41594,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6.3
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "retro/rvCassiniNoon": {
@@ -40635,6 +41643,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "retro/rvChromiumFan": {
@@ -40675,6 +41692,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 5.1
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvCinderbridge": {
@@ -40715,6 +41741,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 9
+        }
       }
     },
     "retro/rvClimbtoDay": {
@@ -40755,6 +41790,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "retro/rvClockworkMoon": {
@@ -40795,6 +41839,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 4.35
+        }
       }
     },
     "retro/rvConicalSong": {
@@ -40835,6 +41888,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.45
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "retro/rvCopperVertigo": {
@@ -40875,6 +41937,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvCornerPocket": {
@@ -40915,6 +41986,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvCrystalQuarry": {
@@ -40955,6 +42035,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvCurvedAscent": {
@@ -40995,6 +42084,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "retro/rvDamascusWave": {
@@ -41035,6 +42133,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.15
+        },
+        "webgpu": {
+          "budgetMs": 6
+        }
       }
     },
     "retro/rvDancingPylons": {
@@ -41075,6 +42182,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvDawnPetals": {
@@ -41115,6 +42231,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "retro/rvDiamondSutra": {
@@ -41155,6 +42280,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvDiscsatDusk": {
@@ -41195,6 +42329,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 7.05
+        }
       }
     },
     "retro/rvEclipseGarden": {
@@ -41235,6 +42378,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6.6
+        },
+        "webgpu": {
+          "budgetMs": 13.65
+        }
       }
     },
     "retro/rvElevenOverture": {
@@ -41275,6 +42427,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.45
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvEulerThread": {
@@ -41315,6 +42476,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 2.85
+        }
       }
     },
     "retro/rvFactorialDawn": {
@@ -41355,6 +42525,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvFalseMemory": {
@@ -41395,6 +42574,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 9
+        }
       }
     },
     "retro/rvFirstTransit": {
@@ -41435,6 +42623,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.45
+        },
+        "webgpu": {
+          "budgetMs": 6.9
+        }
       }
     },
     "retro/rvFlyingSaucers": {
@@ -41475,6 +42672,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvForgottenSatellite": {
@@ -41515,6 +42721,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvGateofIrises": {
@@ -41555,6 +42770,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.55
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "retro/rvGildedCoordinates": {
@@ -41595,6 +42819,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.5
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "retro/rvGlassIntestine": {
@@ -41635,6 +42868,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "retro/rvGoldenCoil": {
@@ -41675,6 +42917,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 13.65
+        },
+        "webgpu": {
+          "budgetMs": 4.65
+        }
       }
     },
     "retro/rvHaloMachine": {
@@ -41715,6 +42966,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvHelicalFrost": {
@@ -41755,6 +43015,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.35
+        },
+        "webgpu": {
+          "budgetMs": 5.85
+        }
       }
     },
     "retro/rvIntotheChoir": {
@@ -41795,6 +43064,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.45
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvJewelFern": {
@@ -41835,6 +43113,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 5.55
+        },
+        "webgpu": {
+          "budgetMs": 5.85
+        }
       }
     },
     "retro/rvLaminations": {
@@ -41875,6 +43162,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.5
+        },
+        "webgpu": {
+          "budgetMs": 10.5
+        }
       }
     },
     "retro/rvLastInterlock": {
@@ -41915,6 +43211,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.5
+        },
+        "webgpu": {
+          "budgetMs": 5.1
+        }
       }
     },
     "retro/rvLibration": {
@@ -41955,6 +43260,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "retro/rvLightTruss": {
@@ -41995,6 +43309,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvLiquidSwitch": {
@@ -42035,6 +43358,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 5.55
+        },
+        "webgpu": {
+          "budgetMs": 5.7
+        }
       }
     },
     "retro/rvLunarArcade": {
@@ -42075,6 +43407,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 4.5
+        }
       }
     },
     "retro/rvMagneticRain": {
@@ -42115,6 +43456,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "retro/rvMagnolia": {
@@ -42155,6 +43505,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.2
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "retro/rvMercuryTie": {
@@ -42195,6 +43554,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 4.5
+        }
       }
     },
     "retro/rvMiranda": {
@@ -42235,6 +43603,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 8.7
+        }
       }
     },
     "retro/rvMirrorLily": {
@@ -42275,6 +43652,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.4
+        },
+        "webgpu": {
+          "budgetMs": 11.7
+        }
       }
     },
     "retro/rvMoonlitBrass": {
@@ -42315,6 +43701,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.8
+        },
+        "webgpu": {
+          "budgetMs": 10.2
+        }
       }
     },
     "retro/rvMythofIce": {
@@ -42355,6 +43750,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.5
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "retro/rvNeptuneSpine": {
@@ -42395,6 +43799,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.2
+        },
+        "webgpu": {
+          "budgetMs": 5.25
+        }
       }
     },
     "retro/rvOnyxPagoda": {
@@ -42435,6 +43848,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 4.5
+        }
       }
     },
     "retro/rvOrbitLadder": {
@@ -42475,6 +43897,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.45
+        },
+        "webgpu": {
+          "budgetMs": 2
+        }
       }
     },
     "retro/rvOscillatingField": {
@@ -42515,6 +43946,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.2
+        },
+        "webgpu": {
+          "budgetMs": 11.7
+        }
       }
     },
     "retro/rvOverUnder": {
@@ -42555,6 +43995,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvPaintedPlanet": {
@@ -42595,6 +44044,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.15
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvPinkCollapse": {
@@ -42635,6 +44093,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 6
+        },
+        "webgpu": {
+          "budgetMs": 5.55
+        }
       }
     },
     "retro/rvPlasmaDice": {
@@ -42675,6 +44142,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvPolarPipes": {
@@ -42715,6 +44191,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.5
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "retro/rvPolesApart": {
@@ -42755,6 +44240,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.6
+        }
       }
     },
     "retro/rvPrismaticRelay": {
@@ -42795,6 +44289,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "retro/rvQuartzOrrery": {
@@ -42835,6 +44338,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.9
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "retro/rvRedHymn": {
@@ -42875,6 +44387,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 5.1
+        }
       }
     },
     "retro/rvRedouble": {
@@ -42915,6 +44436,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 7.2
+        }
       }
     },
     "retro/rvSapphireFlight": {
@@ -42955,6 +44485,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.8
+        },
+        "webgpu": {
+          "budgetMs": 13.5
+        }
       }
     },
     "retro/rvSevenFaces": {
@@ -42995,6 +44534,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 9.6
+        },
+        "webgpu": {
+          "budgetMs": 4.05
+        }
       }
     },
     "retro/rvShadowsofIo": {
@@ -43035,6 +44583,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.2
+        },
+        "webgpu": {
+          "budgetMs": 4.65
+        }
       }
     },
     "retro/rvShoreofPearls": {
@@ -43075,6 +44632,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 7.8
+        }
       }
     },
     "retro/rvSkyRisers": {
@@ -43115,6 +44681,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.75
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvSolarFoundry": {
@@ -43155,6 +44730,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.7
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvSolarKeys": {
@@ -43195,6 +44779,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "retro/rvSouthPortal": {
@@ -43235,6 +44828,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvSpinGlass": {
@@ -43275,6 +44877,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.8
+        },
+        "webgpu": {
+          "budgetMs": 3.3
+        }
       }
     },
     "retro/rvTallChord": {
@@ -43315,6 +44926,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.75
+        },
+        "webgpu": {
+          "budgetMs": 9.9
+        }
       }
     },
     "retro/rvTheGeometryofRain": {
@@ -43355,6 +44975,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 5.85
+        }
       }
     },
     "retro/rvTheGreatDivide": {
@@ -43395,6 +45024,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 9.6
+        },
+        "webgpu": {
+          "budgetMs": 9.3
+        }
       }
     },
     "retro/rvTheLastComet": {
@@ -43435,6 +45073,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.8
+        },
+        "webgpu": {
+          "budgetMs": 9.6
+        }
       }
     },
     "retro/rvTheSecretLens": {
@@ -43475,6 +45122,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 4.95
+        }
       }
     },
     "retro/rvThresholdEngine": {
@@ -43515,6 +45171,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.85
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "retro/rvTimeAcross": {
@@ -43555,6 +45220,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.6
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "retro/rvTransitLounge": {
@@ -43595,6 +45269,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 4.8
+        },
+        "webgpu": {
+          "budgetMs": 2.7
+        }
       }
     },
     "retro/rvTwiceRemoved": {
@@ -43635,6 +45318,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.85
+        },
+        "webgpu": {
+          "budgetMs": 4.8
+        }
       }
     },
     "retro/rvUndertheCauseway": {
@@ -43675,6 +45367,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "retro/rvUnfinishedLoop": {
@@ -43715,6 +45416,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 9.3
+        },
+        "webgpu": {
+          "budgetMs": 4.2
+        }
       }
     },
     "retro/rvValleyofSound": {
@@ -43755,6 +45465,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.55
+        },
+        "webgpu": {
+          "budgetMs": 10.2
+        }
       }
     },
     "retro/rvVelvetCatenary": {
@@ -43795,6 +45514,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 5.4
+        },
+        "webgpu": {
+          "budgetMs": 5.1
+        }
       }
     },
     "retro/rvVenusBroadcast": {
@@ -43835,6 +45563,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 10.8
+        },
+        "webgpu": {
+          "budgetMs": 5.1
+        }
       }
     },
     "retro/rvWaveCircuit": {
@@ -43875,6 +45612,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 5.55
+        }
       }
     },
     "retro/rvWindingStair": {
@@ -43915,6 +45661,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 11.25
+        },
+        "webgpu": {
+          "budgetMs": 10.65
+        }
       }
     },
     "retro/rvWingspan": {
@@ -43955,6 +45710,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 5.85
+        },
+        "webgpu": {
+          "budgetMs": 5.25
+        }
       }
     },
     "retro/rvWiredforLove": {
@@ -43995,6 +45759,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3
+        },
+        "webgpu": {
+          "budgetMs": 3
+        }
       }
     },
     "retro/rvWovenCubes": {
@@ -44035,6 +45808,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 3.3
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "retro/rvZenithKey": {
@@ -44075,6 +45857,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 7.8
+        },
+        "webgpu": {
+          "budgetMs": 3.9
+        }
       }
     },
     "retro/vitreousTide": {
@@ -44115,6 +45906,15 @@
           255,
           255
         ]
+      },
+      "performance": {
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "webgl2": {
+          "budgetMs": 2.4
+        },
+        "webgpu": {
+          "budgetMs": 3.15
+        }
       }
     },
     "synth/bitwise": {
