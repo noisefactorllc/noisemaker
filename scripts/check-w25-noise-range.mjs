@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
     REPO_ROOT,
@@ -21,16 +22,51 @@ import {
     validateW25Ratchet,
 } from './lib/w25-waves.mjs'
 
-function flagValue(name) {
-    const index = process.argv.indexOf(name)
-    return index >= 0 ? process.argv[index + 1] : null
+const VALID_BACKENDS = new Set(['webgl2', 'webgpu', 'both'])
+
+export function parseNoiseRangeArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseNoiseRangeArgs requires an argument array')
+    }
+    const out = {
+        backend: 'both',
+        single: null,
+        all: false,
+        recordTolerances: false,
+        skipGitCheck: false,
+    }
+    const readValue = (flag, index) => {
+        const value = argv[index + 1]
+        if (typeof value !== 'string' || value.length === 0 || value.startsWith('--')) {
+            throw new Error(`${flag} requires a value`)
+        }
+        return value
+    }
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg === '--all') {
+            out.all = true
+        } else if (arg === '--record-tolerances') {
+            out.recordTolerances = true
+        } else if (arg === '--skip-git-check') {
+            out.skipGitCheck = true
+        } else if (arg === '--effect') {
+            out.single = readValue('--effect', i++)
+        } else if (arg === '--backend') {
+            const value = readValue('--backend', i++)
+            if (!VALID_BACKENDS.has(value)) {
+                throw new Error(`Invalid --backend '${value}' (expected webgl2, webgpu, or both)`)
+            }
+            out.backend = value
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    return out
 }
 
 async function main() {
-    const backend = flagValue('--backend') ?? 'both'
-    const single = flagValue('--effect')
-    const recordTolerances = process.argv.includes('--record-tolerances')
-    const skipGitCheck = process.argv.includes('--skip-git-check')
+    const { backend, single, recordTolerances, skipGitCheck } = parseNoiseRangeArgs(process.argv.slice(2))
     const casesDoc = readNoiseRangeCases(REPO_ROOT)
     const waveFile = readW25Waves(REPO_ROOT)
 
@@ -42,11 +78,17 @@ async function main() {
     const requireRecordedTolerance = !recordTolerances && hasRecordedTable
 
     if (single) {
+        const recordedTable = waveFile?.noiseRangeTolerances && typeof waveFile.noiseRangeTolerances === 'object'
+            ? waveFile.noiseRangeTolerances
+            : null
+        const recordedForSingle = recordedTable && Object.hasOwn(recordedTable, single)
+            ? recordedTable[single]
+            : undefined
         const res = await measureEffectNoiseRange(single, {
             repoRoot: REPO_ROOT,
             backend,
             casesDoc,
-            recordedTolerances: recordTolerances ? null : waveFile.noiseRangeTolerances?.[single],
+            recordedTolerances: recordTolerances ? null : recordedForSingle,
             requireRecordedTolerance,
         })
         console.log(JSON.stringify(res, null, 2))
@@ -95,7 +137,18 @@ async function main() {
     }
 }
 
-main().catch((error) => {
-    console.error(error?.stack || error?.message || String(error))
-    process.exit(1)
-})
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
+    main().catch((error) => {
+        console.error(error?.stack || error?.message || String(error))
+        process.exit(1)
+    })
+}

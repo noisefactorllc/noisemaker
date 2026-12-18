@@ -9,6 +9,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
     REPO_ROOT,
@@ -23,18 +24,82 @@ import {
     validateW25Ratchet,
 } from './lib/w25-waves.mjs'
 
-function flagValue(name) {
-    const index = process.argv.indexOf(name)
-    return index >= 0 ? process.argv[index + 1] : null
+const VALID_BACKENDS = new Set(['webgl2', 'webgpu', 'both'])
+const VALID_LEVELS = new Set(['noise', 'exact'])
+
+export function parseLoopCheckArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseLoopCheckArgs requires an argument array')
+    }
+    const out = {
+        writeExpected: false,
+        scanOnly: false,
+        effectId: null,
+        backend: 'both',
+        frames: 600,
+        warmupSteps: 2,
+        levelOverride: null,
+        dsl: null,
+    }
+    const readValue = (flag, index) => {
+        const value = argv[index + 1]
+        if (typeof value !== 'string' || value.length === 0 || value.startsWith('--')) {
+            throw new Error(`${flag} requires a value`)
+        }
+        return value
+    }
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg === '--write-expected') {
+            out.writeExpected = true
+        } else if (arg === '--scan') {
+            out.scanOnly = true
+        } else if (arg === '--effect') {
+            out.effectId = readValue('--effect', i++)
+        } else if (arg === '--backend') {
+            const value = readValue('--backend', i++)
+            if (!VALID_BACKENDS.has(value)) {
+                throw new Error(`Invalid --backend '${value}' (expected webgl2, webgpu, or both)`)
+            }
+            out.backend = value
+        } else if (arg === '--level') {
+            const value = readValue('--level', i++)
+            if (!VALID_LEVELS.has(value)) {
+                throw new Error(`Invalid --level '${value}' (expected noise or exact)`)
+            }
+            out.levelOverride = value
+        } else if (arg === '--dsl') {
+            out.dsl = readValue('--dsl', i++)
+        } else if (arg === '--frames') {
+            const raw = readValue('--frames', i++)
+            if (!/^\d+$/.test(raw) || Number.parseInt(raw, 10) < 1) {
+                throw new Error(`Invalid --frames '${raw}' (expected positive integer)`)
+            }
+            out.frames = Number.parseInt(raw, 10)
+        } else if (arg === '--warmup-steps') {
+            const raw = readValue('--warmup-steps', i++)
+            if (!/^\d+$/.test(raw)) {
+                throw new Error(`Invalid --warmup-steps '${raw}' (expected non-negative integer)`)
+            }
+            out.warmupSteps = Number.parseInt(raw, 10)
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    return out
 }
 
 async function main() {
-    const writeExpected = process.argv.includes('--write-expected')
-    const scanOnly = process.argv.includes('--scan')
-    const effectId = flagValue('--effect')
-    const backend = flagValue('--backend') ?? 'both'
-    const frames = Number.parseInt(flagValue('--frames') ?? '600', 10)
-    const warmupSteps = Number.parseInt(flagValue('--warmup-steps') ?? '2', 10)
+    const {
+        writeExpected,
+        scanOnly,
+        effectId,
+        backend,
+        frames,
+        warmupSteps,
+        levelOverride,
+        dsl,
+    } = parseLoopCheckArgs(process.argv.slice(2))
 
     if (scanOnly) {
         const scan = await scanCatalogLoopTerms(REPO_ROOT)
@@ -47,8 +112,6 @@ async function main() {
     }
 
     if (effectId) {
-        const levelOverride = flagValue('--level')
-        const dsl = flagValue('--dsl')
         const result = await checkEffectLoop(REPO_ROOT, effectId, {
             dsl: dsl ?? undefined,
             levelOverride: levelOverride ?? null,
@@ -103,7 +166,18 @@ async function main() {
     }
 }
 
-main().catch((error) => {
-    console.error(error?.stack || error?.message || String(error))
-    process.exit(1)
-})
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
+    main().catch((error) => {
+        console.error(error?.stack || error?.message || String(error))
+        process.exit(1)
+    })
+}

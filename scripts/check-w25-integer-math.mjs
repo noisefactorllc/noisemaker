@@ -72,8 +72,20 @@ export async function discreteIntProblems(repoRoot = REPO_ROOT, { approvedParams
     return result.violations.map((v) => `discrete int ${v.effectId}.${v.param}: ${v.reason}`)
 }
 
+export function parseIntegerMathArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseIntegerMathArgs requires an argument array')
+    }
+    let writeExpected = false
+    for (const arg of argv) {
+        if (arg === '--write-expected') writeExpected = true
+        else throw new Error(`Unknown argument: ${arg}`)
+    }
+    return { writeExpected }
+}
+
 async function main() {
-    const writeExpected = process.argv.includes('--write-expected')
+    const { writeExpected } = parseIntegerMathArgs(process.argv.slice(2))
     const scan = await scanCatalogFloatHashes(REPO_ROOT)
 
     if (writeExpected) {
@@ -103,8 +115,16 @@ async function main() {
     }
 }
 
-const isEntry = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
-if (isEntry) {
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
     main().catch((error) => {
         console.error(error?.stack || error?.message || String(error))
         process.exit(1)
