@@ -59,8 +59,8 @@ function catalogIds(repoRoot) {
 }
 
 function prepareCatalog(repoRoot) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     const baselinePath = path.join(repoRoot, baselineRelative)
     const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))

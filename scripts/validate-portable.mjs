@@ -26,8 +26,8 @@ export const DEFAULT_PACKAGE = path.join(REPO_ROOT, 'shaders/portable/examples/g
 
 /** A package directory's files, by their path from its root, as bytes. */
 export function readPackageDirectory(dir) {
-    if (typeof dir !== 'string' || !dir.trim()) {
-        throw new TypeError('readPackageDirectory requires a non-empty directory path')
+    if (typeof dir !== 'string' || !dir.trim() || dir.includes('\0')) {
+        throw new TypeError('readPackageDirectory requires a non-empty directory path without NUL bytes')
     }
     const files = new Map()
     const walk = (folder, prefix) => {
@@ -124,8 +124,8 @@ export function parseValidatePortableArgs(argv = []) {
             throw new Error(`unknown option ${arg}`)
         } else if (location !== null) {
             throw new Error(`unexpected extra package argument: ${arg}`)
-        } else if (!arg.trim()) {
-            throw new Error('package path must be a non-empty string')
+        } else if (!arg.trim() || arg.includes('\0')) {
+            throw new Error('package path must be a non-empty string without NUL bytes')
         } else {
             location = path.resolve(arg)
         }

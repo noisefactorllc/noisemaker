@@ -52,11 +52,11 @@ const collections = new Map([
  * catalog as the sole source of its controls, program and shader passes.
  */
 export function collectionPackage(dir, output) {
-    if (typeof dir !== 'string' || !dir.trim()) {
-        throw new TypeError('collectionPackage requires a non-empty dir string')
+    if (typeof dir !== 'string' || !dir.trim() || dir.includes('\0')) {
+        throw new TypeError('collectionPackage requires a non-empty dir string without NUL bytes')
     }
-    if (typeof output !== 'string' || !output.trim()) {
-        throw new TypeError('collectionPackage requires a non-empty output string')
+    if (typeof output !== 'string' || !output.trim() || output.includes('\0')) {
+        throw new TypeError('collectionPackage requires a non-empty output string without NUL bytes')
     }
     const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
     const { namespace, func } = def && typeof def === 'object' ? def : {}
@@ -93,8 +93,8 @@ export function collectionPackage(dir, output) {
 
 /** The package's files under `dir`, as [archive name, absolute path], in name order. */
 export function packageEntries(dir) {
-    if (typeof dir !== 'string' || !dir.trim()) {
-        throw new TypeError('packageEntries requires a non-empty directory path')
+    if (typeof dir !== 'string' || !dir.trim() || dir.includes('\0')) {
+        throw new TypeError('packageEntries requires a non-empty directory path without NUL bytes')
     }
     const entries = []
     const walk = (folder, prefix) => {
