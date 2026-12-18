@@ -348,6 +348,9 @@
         "shaders/tests/test_definition_schema.js": {
             "role": "catalog-reader"
         },
+        "shaders/tests/test_degauss_backend_agreement_render.mjs": {
+            "role": "generated-module"
+        },
         "shaders/tests/test_demo_media_ids.mjs": {
             "role": "generated-module"
         },
