@@ -371,6 +371,8 @@ export class SceneRenderer {
     this._width = 0
     this._height = 0
     this._initialized = false
+    this._lifecycleEpoch = 0
+    this._disposedAtEpoch = -1
     this._frameIndex = 0
     // The caller owns the optional Gaussian view and its point resources.
     this.gaussianView = null
@@ -589,6 +591,7 @@ export class SceneRenderer {
   async initialize(width, height) {
     this._assertColorBudget()
     const nextConfig = new GBufferConfig(width, height)
+    const epoch = ++this._lifecycleEpoch
 
     if (!this.backend) {
       this._width = width
@@ -660,6 +663,18 @@ export class SceneRenderer {
       })
       compiledPrograms.push('scene_ssr')
 
+      if (epoch !== this._lifecycleEpoch) {
+        if (!this._initialized && this._disposedAtEpoch === this._lifecycleEpoch) {
+          for (const id of compiledPrograms) {
+            try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
+          }
+          for (const id of createdTextures) {
+            try { this.backend.destroyTexture(id) } catch { /* best-effort cleanup */ }
+          }
+        }
+        return
+      }
+
       this._width = width
       this._height = height
       this.gbufferConfig = nextConfig
@@ -684,7 +699,7 @@ export class SceneRenderer {
     this._height = height
     if (this.gbufferConfig) this.gbufferConfig.resize(width, height)
 
-    if (!this.backend) return
+    if (!this.backend || !this._initialized) return
 
     // Recreate textures at new size
     for (const tex of ALL_TEXTURES) {
@@ -748,7 +763,9 @@ export class SceneRenderer {
     // beginFrame() and endFrame(), or the pipeline's own frame (which the
     // caller starts right after us) would clobber the shared command
     // encoder mid-flight on WebGPU.
+    const epoch = this._lifecycleEpoch
     await this._ensureLightingShader(lights.length)
+    if (!this._initialized || !this.backend || epoch !== this._lifecycleEpoch) return
 
     // Rewritten in place: one frame state for the life of the renderer. See
     // the constructor.
@@ -847,8 +864,12 @@ export class SceneRenderer {
         height,
         probeActive
       )
-    } finally {
       this.backend.endFrame()
+    } catch (error) {
+      if (typeof this.backend.abortFrame === 'function') {
+        try { this.backend.abortFrame() } catch { /* preserve original render error */ }
+      }
+      throw error
     }
 
     // The image is complete. The passes that composite it take its view.
@@ -1515,8 +1536,15 @@ export class SceneRenderer {
     const id = 'scene_lighting'
     // Recompile if light count changes (rare)
     if (this._lastLightCount !== count) {
+      const epoch = this._lifecycleEpoch
       const shader = this.gbufferConfig.getDeferredLightingShader(this._shaderLang, count)
       await this.backend.compileProgram(id, { fragment: shader, perBindingUniforms: true })
+      if (epoch !== this._lifecycleEpoch) {
+        if (!this._initialized && this._disposedAtEpoch === this._lifecycleEpoch) {
+          try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
+        }
+        return
+      }
       this._lastLightCount = count
     }
   }
@@ -1546,6 +1574,8 @@ export class SceneRenderer {
   }
 
   dispose() {
+    this._lifecycleEpoch++
+    this._disposedAtEpoch = this._lifecycleEpoch
     this._initialized = false
     this._probeSize = 0
     this._probeInitialized = false
@@ -1556,21 +1586,36 @@ export class SceneRenderer {
     this._filteredEnvFormat = null
     this._filteredEnvReady = false
     if (!this.backend) return
+    const destroySafe = (id) => {
+      try {
+        this.backend.destroyTexture(id)
+      } catch {
+        // Best-effort cleanup during disposal.
+      }
+    }
     for (const tex of ALL_TEXTURES) {
-      this.backend.destroyTexture(tex.id)
+      destroySafe(tex.id)
     }
     for (const tex of PROBE_GBUF_TEXTURES) {
-      this.backend.destroyTexture(tex.id)
+      destroySafe(tex.id)
     }
-    this.backend.destroyTexture(REFLECTION_PROBE_TEXTURE)
-    this.backend.destroyTexture(REFLECTION_PROBE_FALLBACK)
-    this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
+    destroySafe(REFLECTION_PROBE_TEXTURE)
+    destroySafe(REFLECTION_PROBE_FALLBACK)
+    destroySafe(FILTERED_ENV_TEXTURE)
     for (const id of SCENE_PROGRAM_IDS) {
-      this._releaseProgram(id)
+      try {
+        this._releaseProgram(id)
+      } catch {
+        // Best-effort cleanup during disposal.
+      }
     }
     // Mesh geometry lives in textures the mesh renderer owns — including the
     // bounding box the volume renderer draws, which shares that cache.
-    if (this.volumeRenderer) this.volumeRenderer.dispose()
-    if (this.meshRenderer) this.meshRenderer.dispose()
+    if (this.volumeRenderer) {
+      try { this.volumeRenderer.dispose() } catch { /* best-effort cleanup */ }
+    }
+    if (this.meshRenderer) {
+      try { this.meshRenderer.dispose() } catch { /* best-effort cleanup */ }
+    }
   }
 }

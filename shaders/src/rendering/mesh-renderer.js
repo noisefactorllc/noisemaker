@@ -152,10 +152,17 @@ export class MeshRenderer {
    */
   dispose() {
     if (this.backend) {
+      const destroySafe = (id) => {
+        try {
+          this.backend.destroyTexture(id)
+        } catch {
+          // Best-effort cleanup during disposal.
+        }
+      }
       for (const handle of this._geometryCache.values()) {
-        this.backend.destroyTexture(`global_${handle.meshId}_positions`)
-        this.backend.destroyTexture(`global_${handle.meshId}_normals`)
-        this.backend.destroyTexture(`global_${handle.meshId}_uvs`)
+        destroySafe(`global_${handle.meshId}_positions`)
+        destroySafe(`global_${handle.meshId}_normals`)
+        destroySafe(`global_${handle.meshId}_uvs`)
       }
     }
     this._geometryCache.clear()

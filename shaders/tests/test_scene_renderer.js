@@ -3280,4 +3280,173 @@ function recordingBackend() {
   assert.strictEqual(state.pass.uniforms['u_lights[3].lightType'], 2)
 }
 
+// SceneRenderer render error abort, async lifecycle race, pre-init resize, and resilient dispose
+{
+  // 1. Mid-frame pass error calls abortFrame() instead of endFrame() and rethrows the pass error.
+  let framesBegun = 0
+  let framesEnded = 0
+  let framesAborted = 0
+  const errBackend = {
+    textures: new Map(),
+    programs: new Map(),
+    createTexture(id) { this.textures.set(id, { id }) },
+    destroyTexture(id) { this.textures.delete(id) },
+    async compileProgram(id) { this.programs.set(id, { id }) },
+    releaseProgram() {},
+    beginFrame() { framesBegun++ },
+    endFrame() { framesEnded++ },
+    abortFrame() { framesAborted++ },
+    executePass() { throw new Error('pass execution boom') },
+    clearTexture() {},
+    uploadMeshData() {},
+  }
+  const srAbort = new SceneRenderer(errBackend, null)
+  await srAbort.initialize(32, 32)
+  const simpleTree = SceneTree.fromIR({
+    camera: { fov: 60, near: 0.1, far: 1000, position: [0, 0, 5], target: [0, 0, 0] },
+    lights: [{ type: 'directional', direction: [0, -1, 0], color: [1, 1, 1], intensity: 1 }],
+    settings: {},
+    materials: {},
+    nodes: [{ id: 'b0', type: 'mesh', meshType: 'box', meshParams: {}, transform: {}, children: [], parent: null }],
+  })
+  await assert.rejects(() => srAbort.render(simpleTree, { elapsed: 0 }, 'scene_color'), /pass execution boom/)
+  assert.strictEqual(framesBegun, 1)
+  assert.strictEqual(framesEnded, 0, 'aborted frame must not call endFrame()')
+  assert.strictEqual(framesAborted, 1, 'aborted frame must call abortFrame()')
+  srAbort.dispose()
+
+  // 2. Concurrent dispose() while render() awaits _ensureLightingShader() releases the compiled program and skips beginFrame().
+  let releaseLightingCompile
+  let raceFramesBegun = 0
+  const raceReleased = []
+  const raceBackend = {
+    textures: new Map(),
+    programs: new Map(),
+    createTexture(id) { this.textures.set(id, { id }) },
+    destroyTexture(id) { this.textures.delete(id) },
+    compileProgram(id) {
+      if (id === 'scene_lighting') {
+        return new Promise((resolve) => {
+          releaseLightingCompile = () => {
+            this.programs.set(id, { id })
+            resolve()
+          }
+        })
+      }
+      this.programs.set(id, { id })
+      return Promise.resolve()
+    },
+    releaseProgram(prog) { raceReleased.push(prog.id) },
+    beginFrame() { raceFramesBegun++ },
+    endFrame() {},
+    abortFrame() {},
+    executePass() {},
+    clearTexture() {},
+    uploadMeshData() {},
+  }
+  const srRace = new SceneRenderer(raceBackend, null)
+  await srRace.initialize(32, 32)
+  const pendingRender = srRace.render(simpleTree, { elapsed: 0 }, 'scene_color')
+  srRace.dispose()
+  releaseLightingCompile()
+  await pendingRender
+  assert.strictEqual(raceFramesBegun, 0, 'render disposed during shader compile must not begin a frame')
+  assert.strictEqual(raceBackend.programs.has('scene_lighting'), false, 'late lighting shader must be released after dispose')
+  assert.ok(raceReleased.includes('scene_lighting'), 'late lighting shader must invoke releaseProgram')
+  assert.strictEqual(srRace._lastLightCount, undefined, 'disposed renderer must not cache _lastLightCount')
+
+  // 3. Concurrent dispose() during initialize() cleans up compiled programs and keeps _initialized false.
+  let releaseSsrCompile
+  const initRaceBackend = {
+    textures: new Map(),
+    programs: new Map(),
+    createTexture(id) { this.textures.set(id, { id }) },
+    destroyTexture(id) { this.textures.delete(id) },
+    compileProgram(id) {
+      if (id === 'scene_ssr') {
+        return new Promise((resolve) => {
+          releaseSsrCompile = () => {
+            this.programs.set(id, { id })
+            resolve()
+          }
+        })
+      }
+      this.programs.set(id, { id })
+      return Promise.resolve()
+    },
+    releaseProgram() {},
+  }
+  const srInitRace = new SceneRenderer(initRaceBackend, null)
+  const pendingInit = srInitRace.initialize(32, 32)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  srInitRace.dispose()
+  releaseSsrCompile()
+  await pendingInit
+  assert.strictEqual(srInitRace._initialized, false, 'disposed initialize() must not mark renderer initialized')
+  assert.strictEqual(initRaceBackend.textures.size, 0, 'disposed initialize() must not strand textures')
+  assert.strictEqual(initRaceBackend.programs.size, 0, 'disposed initialize() must not strand programs')
+
+  // 4. resize() before initialize() updates dimensions without allocating backend textures.
+  const preInitCreated = []
+  const preInitBackend = {
+    textures: new Map(),
+    createTexture(id) { preInitCreated.push(id) },
+    destroyTexture() {},
+  }
+  const srPreInit = new SceneRenderer(preInitBackend, null)
+  srPreInit.resize(64, 48)
+  assert.strictEqual(srPreInit._width, 64)
+  assert.strictEqual(srPreInit._height, 48)
+  assert.strictEqual(preInitCreated.length, 0, 'resize() before initialize() must not create backend textures')
+
+  // 5. SceneRenderer.dispose() and MeshRenderer.dispose() survive throwing destroyTexture() and still clear programs and geometry caches.
+  let throwOnce = true
+  const resilientReleased = []
+  const resilientDestroyed = []
+  const resilientBackend = {
+    textures: new Map(),
+    programs: new Map(),
+    createTexture(id) { this.textures.set(id, { id }) },
+    destroyTexture(id) {
+      resilientDestroyed.push(id)
+      if (throwOnce) {
+        throwOnce = false
+        throw new Error('destroyTexture boom')
+      }
+      this.textures.delete(id)
+    },
+    async compileProgram(id) { this.programs.set(id, { id }) },
+    releaseProgram(prog) { resilientReleased.push(prog.id) },
+    uploadMeshData(meshId) {
+      this.textures.set(`global_${meshId}_positions`, { id: `global_${meshId}_positions` })
+      this.textures.set(`global_${meshId}_normals`, { id: `global_${meshId}_normals` })
+      this.textures.set(`global_${meshId}_uvs`, { id: `global_${meshId}_uvs` })
+    },
+  }
+  const srResilient = new SceneRenderer(resilientBackend, null)
+  await srResilient.initialize(32, 32)
+  srResilient.meshRenderer.getGeometry('box', {})
+  assert.doesNotThrow(() => srResilient.dispose())
+  assert.strictEqual(resilientBackend.programs.size, 0, 'all scene programs released despite destroyTexture throw')
+  assert.ok(resilientReleased.length >= 6, 'releaseProgram invoked for all compiled scene programs')
+  assert.strictEqual(srResilient.meshRenderer._geometryCache.size, 0, 'MeshRenderer geometry cache cleared')
+
+  let meshThrowOnce = true
+  const meshDestroyed = []
+  const mrResilient = new MeshRenderer({
+    uploadMeshData() {},
+    destroyTexture(id) {
+      meshDestroyed.push(id)
+      if (meshThrowOnce) {
+        meshThrowOnce = false
+        throw new Error('mesh destroy boom')
+      }
+    },
+  })
+  mrResilient.getGeometry('box', {})
+  assert.doesNotThrow(() => mrResilient.dispose())
+  assert.strictEqual(meshDestroyed.length, 3, 'MeshRenderer.dispose attempts all three geometry textures despite first throw')
+  assert.strictEqual(mrResilient._geometryCache.size, 0, 'MeshRenderer.dispose clears geometry cache')
+}
+
 console.log('Scene renderer tests passed')
