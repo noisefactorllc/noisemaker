@@ -214,20 +214,21 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.match(prerelease, /-f line=prerelease/)
 })
 
+const gpuMatrix = block => [...block.matchAll(/^ {10}- suite: ([a-z0-9:-]+)\n {12}name: (.+)$/gm)]
+  .map(([, suite, name]) => ({ suite, name }))
+
 test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', () => {
   const main = workflow('shaders'), line = workflow('shaders-2x')
   for (const job of ['test', 'gpu']) {
-    const targets = job === 'gpu' ? ['gpu', 'gpu-linux'] : ['test', 'render']
+    const targets = job === 'gpu' ? ['gpu', 'gpu-linux', 'gpu-linux-suites'] : ['test', 'render']
     const ours = targets.flatMap(name => stepNames(jobBlock(line, name)))
+    if (job === 'gpu') ours.push(...gpuMatrix(jobBlock(line, 'gpu-linux-suites')).map(entry => entry.name))
     for (const name of stepNames(jobBlock(main, job))) assert.ok(ours.includes(name), `shaders-2x/${job} must run "${name}"`)
     for (const target of targets) {
       assert.doesNotMatch(jobBlock(line, target).replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}if:/m, `no step of shaders-2x/${target} is conditional`)
     }
   }
   assert.match(jobBlock(line, 'gpu'), /\n {6}group: noisemaker-gpu\n/)
-  const pragmaStep = jobBlock(line, 'gpu').match(/\n {4}- name: Verify 1\.x shaders pragma parity on both GPU backends\n([\s\S]*?)(?=\n {4}- name:|$)/)?.[1] ?? ''
-  assert.match(pragmaStep, /^ {6}run: npm run test:shaders:pragma:gpu:push$/m)
-  assert.doesNotMatch(pragmaStep, /^ {6}(if|continue-on-error):/m)
   const pragmaFull = jobBlock(line, 'gpu-pragma-p3')
   assert.match(pragmaFull, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease'\n/)
   assert.match(pragmaFull, /\n {6}group: noisemaker-gpu\n/)
@@ -241,23 +242,43 @@ test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', 
 
 test('Linux runs the shared GPU contracts while device-specific pins stay on the existing runner', () => {
   const line = workflow('shaders-2x'), linux = jobBlock(line, 'gpu-linux'), apple = jobBlock(line, 'gpu')
-  assert.match(linux, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/)
-  assert.match(linux, /\n {6}group: noisemaker-linux-gpu\n/)
-  assert.match(linux, /\n {6}labels: \[noisemaker-linux-gpu\]\n/)
-  assert.match(linux, /\n {6}NOISEMAKER_TEST_GPU: nvidia\n/)
-  assert.match(linux, /persist-credentials: false/)
-  assert.match(linux, /run: npm ci --ignore-scripts/)
+  const matrix = jobBlock(line, 'gpu-linux-suites')
+  assert.match(linux, /^ {4}name: Linux GPU tests$/m)
+  assert.doesNotMatch(linux, /^ {4}strategy:/m)
+  for (const job of [linux, matrix]) {
+    assert.match(job, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/)
+    assert.match(job, /\n {6}group: noisemaker-linux-gpu\n/)
+    assert.match(job, /\n {6}labels: \[noisemaker-linux-gpu\]\n/)
+    assert.match(job, /\n {6}NOISEMAKER_TEST_GPU: nvidia\n/)
+    assert.match(job, /ref: \$\{\{ inputs\.sha \}\}\n {8}persist-credentials: false/)
+    assert.match(job, /^ {6}run: npm ci --ignore-scripts --no-bin-links$/m)
+    assert.match(job, /^ {6}run: node node_modules\/playwright\/cli\.js install chromium$/m)
+  }
+  assert.match(matrix, /\n {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}include:\n/)
+  assert.doesNotMatch(matrix, /\n +(?:exclude|max-parallel):/)
+  assert.match(matrix, /^ {4}- name: \$\{\{ matrix\.name \}\}\n {6}run: npm run test:shaders:\$\{\{ matrix\.suite \}\}$/m)
+  const entries = gpuMatrix(matrix)
+  assert.deepEqual(entries.map(entry => entry.suite).sort(), ['frame-export-orientation', 'pragma:gpu:push'])
+  const main = jobBlock(workflow('shaders'), 'gpu')
+  for (const { suite, name } of entries) {
+    if (suite === 'pragma:gpu:push') {
+      assert.equal(name, 'Verify 1.x shaders pragma parity on both GPU backends')
+    } else {
+      assert.ok(main.includes(`    - name: ${name}\n      run: npm run test:shaders:${suite}\n`), `${suite} keeps its main command`)
+    }
+    assert.doesNotMatch(apple, new RegExp(`^ {6}run: npm run test:shaders:${suite}$`, 'm'), `${suite} runs once per workflow`)
+  }
   for (const suite of ['landscape', 'storage-textures']) {
     const command = new RegExp(`^ {6}run: npm run test:shaders:${suite}$`, 'm')
     assert.match(linux, command, `${suite} runs unchanged on Linux`)
     assert.doesNotMatch(apple, command, `${suite} runs once per workflow`)
   }
-  for (const suite of ['visual', 'pins', 'portable:gpu']) {
+  for (const suite of ['render:webgpu', 'visual', 'pins', 'portable:gpu', 'alpha', 'orientation', 'classic-effects', 'particles']) {
     const command = new RegExp(`^ {6}run: npm run test:shaders:${suite}$`, 'm')
     assert.match(apple, command, `${suite} keeps its current hardware`)
     assert.doesNotMatch(linux, command)
   }
-  assert.match(jobBlock(line, 'bundle'), /\n {4}needs: \[test, render, gpu, gpu-linux\]\n/)
+  assert.match(jobBlock(line, 'bundle'), /\n {4}needs: \[test, render, gpu, gpu-linux, gpu-linux-suites\]\n/)
 })
 
 // The two tiers of shaders-2x.yml. A push runs the quick tier and starts the
@@ -364,7 +385,7 @@ test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in di
   assert.match(kick, /\n {4}needs: \[test, docs\]\n/, 'the kick waits for the whole quick tier to pass')
   assert.match(kick, /\n {4}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/2\.x'\n/)
   const chain = jobBlock(line, 'chain')
-  assert.match(chain, /\n {4}needs: \[named-sha, test, render, gpu, gpu-linux, bundle, gpu-bundles, docs\]\n/, 'the chain follows every deep job')
+  assert.match(chain, /\n {4}needs: \[named-sha, test, render, gpu, gpu-linux, gpu-linux-suites, bundle, gpu-bundles, docs\]\n/, 'the chain follows every deep job')
   assert.match(chain, /\n {4}if: always\(\) && github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'deep'\n/)
   const summary = stepScript(chain, 'Record the commits this deep run covers')
   assert.match(summary, /GITHUB_STEP_SUMMARY/, 'the chain writes the range the run covers')

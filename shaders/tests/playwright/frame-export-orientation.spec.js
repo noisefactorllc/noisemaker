@@ -1,5 +1,21 @@
 import { test, expect } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
+import { launchShaderTestBrowser } from '../../../scripts/lib/shader-test-browser.mjs'
+
+// Check the same browser that presents and exports the frames.
+if (process.env.NOISEMAKER_TEST_GPU) {
+    test.use({
+        browser: async ({ browserName }, use) => {
+            expect(browserName).toBe('chromium')
+            const browser = await launchShaderTestBrowser()
+            try {
+                await use(browser)
+            } finally {
+                await browser.close()
+            }
+        }
+    })
+}
 
 test('WebGPU frame export matches canvas presentation, including padded rows and alpha', async ({ page, browser }) => {
     test.skip(!test.info().project.name.includes('webgpu'), 'Requires the WebGPU project')
