@@ -1958,6 +1958,7 @@ perlin(ridges: true)
   .pointsEmit(stateSize: x64)
   .physical()
   .pointsBillboardRender(
+    shapeMode: texture,
     spriteTex: read(o0),
     pointSize: 40,
     sizeVariation: 50,

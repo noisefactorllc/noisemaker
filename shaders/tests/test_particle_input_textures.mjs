@@ -6,6 +6,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
+import { UIController } from '../../demo/shaders/lib/demo-ui.js'
 import { compile, compileGraph, unparse, getEffect, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { analyzeLiveness } from '../src/runtime/resources.js'
@@ -35,6 +36,8 @@ async function load(namespace, name, starter = false) {
 
 await load('synth', 'solid', true)
 await load('synth', 'noise', true)
+await load('synth', 'perlin', true)
+await load('synth', 'polygon', true)
 await load('render', 'pointsEmit')
 await load('render', 'pointsRender')
 await load('render', 'pointsBillboardRender')
@@ -52,6 +55,19 @@ function agentPass(effect, params = '') {
     assert.ok(agent, `${effect}: agent pass exists`)
     return { graph, agent }
 }
+
+test('the billboard demo samples its polygon sprite on the rendered particle pass', () => {
+    const instance = getEffect('render/pointsBillboardRender')
+    const ui = Object.create(UIController.prototype)
+    const graph = compileGraph(ui.buildDslSource({ namespace: 'render', instance }))
+    assert.equal(graph.renderSurface, 'o1')
+    const deposits = graph.passes.filter(p => p.effectFunc === 'pointsBillboardRender' && p.program.includes('_deposit'))
+    assert.ok(deposits.length > 0)
+    for (const pass of deposits) {
+        assert.equal(pass.inputs.spriteTex, 'global_o0')
+        assert.equal(pass.uniforms.shapeMode, instance.globals.shapeMode.choices.texture)
+    }
+})
 
 test('heightGrid uses the chained input for both omitted surfaces', () => {
     const { agent } = agentPass('heightGrid')
