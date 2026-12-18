@@ -63,6 +63,43 @@ void main() {
 }
 `
 
+// HALF_FLOAT is not a portable readPixels type. Pack two binary16 pixels
+// into a renderable RGBA32UI texel and read the words directly into the PBO.
+// Pair across row boundaries for odd widths so all padding follows the image.
+const FLOAT_RESOLVE_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+
+uniform highp sampler2D u_texture;
+uniform int u_alphaMode;
+uniform bool u_displayP3;
+uniform bool u_clampToSrgb;
+out highp uvec4 packedPixels;
+${EXPORT_DISPLAY_P3_GLSL}
+uvec2 resolvePixel(int index, ivec2 size) {
+    if (index >= size.x * size.y) return uvec2(0u);
+    ivec2 coord = ivec2(index % size.x, size.y - 1 - index / size.x);
+    vec4 color = texelFetch(u_texture, coord, 0);
+    float a = clamp(color.a, 0.0, 1.0);
+    vec3 rgb = color.rgb;
+    if (u_displayP3) {
+        if (u_clampToSrgb) rgb = clamp(rgb, 0.0, 1.0);
+        rgb = nmExtendedP3(rgb, a, u_alphaMode == 0);
+    } else if (u_alphaMode == 0 && a > 0.0) {
+        rgb /= a;
+    }
+    rgb = clamp(rgb, -65504.0, 65504.0);
+    return uvec2(packHalf2x16(rgb.rg), packHalf2x16(vec2(rgb.b, u_alphaMode == 1 ? 1.0 : a)));
+}
+
+void main() {
+    ivec2 size = textureSize(u_texture, 0);
+    int stride = (size.x + 1) / 2;
+    int first = 2 * (int(gl_FragCoord.y) * stride + int(gl_FragCoord.x));
+    packedPixels = uvec4(resolvePixel(first, size), resolvePixel(first + 1, size));
+}
+`
+
 function validateDescriptor(descriptor) {
     if (!descriptor || typeof descriptor !== 'object') {
         throw new TypeError('Frame export descriptor must be an object')
@@ -73,8 +110,8 @@ function validateDescriptor(descriptor) {
     if (!Number.isSafeInteger(descriptor.height) || descriptor.height <= 0) {
         throw new RangeError('Frame export height must be a positive integer')
     }
-    if (descriptor.format !== 'rgba8unorm') {
-        throw new TypeError("WebGL2 frame export format must be 'rgba8unorm'")
+    if (descriptor.format !== 'rgba8unorm' && descriptor.format !== 'rgba16float') {
+        throw new TypeError("WebGL2 frame export format must be 'rgba8unorm' or 'rgba16float'")
     }
     if (descriptor.colorSpace !== 'srgb' && descriptor.colorSpace !== 'display-p3') {
         throw new TypeError("WebGL2 frame export colorSpace must be 'srgb' or 'display-p3'")
@@ -86,11 +123,13 @@ function validateDescriptor(descriptor) {
         throw new RangeError('Frame export fps must be finite and positive')
     }
 
-    const byteLength = descriptor.width * descriptor.height * 4
+    const half = descriptor.format === 'rgba16float'
+    const readWidth = half ? Math.ceil(descriptor.width / 2) : descriptor.width
+    const byteLength = readWidth * descriptor.height * (half ? 16 : 4)
     if (!Number.isSafeInteger(byteLength)) {
         throw new RangeError('Frame export dimensions are too large')
     }
-    return byteLength
+    return { half, readWidth, byteLength, rowStride: descriptor.width * (half ? 8 : 4) }
 }
 
 function deleteIfPresent(gl, method, value) {
@@ -126,17 +165,23 @@ export class WebGL2FrameExportAdapter {
         this.gl = backend.gl
         this._program = null
         this._displayP3Program = null
+        this._floatProgram = null
         this._slotCount = 0
     }
 
     createSlot(index, descriptor) {
-        const byteLength = validateDescriptor(descriptor)
+        const { half, readWidth, byteLength, rowStride } = validateDescriptor(descriptor)
+        if (Math.max(descriptor.width, descriptor.height) > this.backend.capabilities?.maxTextureSize) {
+            throw new RangeError('Frame export source exceeds maxTextureSize')
+        }
         const gl = this.gl
         const slot = {
             index,
             width: descriptor.width,
             height: descriptor.height,
             byteLength,
+            half,
+            readWidth,
             colorSpace: descriptor.colorSpace,
             alphaMode: ALPHA_MODE[descriptor.alphaMode],
             texture: null,
@@ -146,20 +191,23 @@ export class WebGL2FrameExportAdapter {
             ready: false,
             destroyed: false,
             registered: false,
-            data: new Uint8Array(byteLength),
+            data: new Uint8Array(rowStride * descriptor.height),
             frame: null
         }
         slot.frame = {
             width: descriptor.width,
             height: descriptor.height,
-            rowStride: descriptor.width * 4,
+            rowStride,
             data: slot.data,
             colorSpace: descriptor.colorSpace
         }
 
+        if (half) slot.frame.format = descriptor.format
+
         let failed = false
         try {
-            if (slot.colorSpace === 'display-p3') this._ensureDisplayP3Program()
+            if (half) this._floatProgram ??= this._linkProgram(FLOAT_RESOLVE_FRAGMENT_SHADER)
+            else if (slot.colorSpace === 'display-p3') this._ensureDisplayP3Program()
             else this._ensureProgram()
 
             slot.texture = gl.createTexture()
@@ -168,12 +216,12 @@ export class WebGL2FrameExportAdapter {
             gl.texImage2D(
                 gl.TEXTURE_2D,
                 0,
-                gl.RGBA8,
-                slot.width,
+                half ? gl.RGBA32UI : gl.RGBA8,
+                readWidth,
                 slot.height,
                 0,
-                gl.RGBA,
-                gl.UNSIGNED_BYTE,
+                half ? gl.RGBA_INTEGER : gl.RGBA,
+                half ? gl.UNSIGNED_INT : gl.UNSIGNED_BYTE,
                 null
             )
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
@@ -249,11 +297,11 @@ export class WebGL2FrameExportAdapter {
 
         const gl = this.gl
         const displayP3 = slot.colorSpace === 'display-p3'
-        const program = displayP3 ? this._displayP3Program : this._program
+        const program = slot.half ? this._floatProgram : displayP3 ? this._displayP3Program : this._program
         slot.ready = false
         try {
             gl.bindFramebuffer(gl.FRAMEBUFFER, slot.framebuffer)
-            gl.viewport(0, 0, slot.width, slot.height)
+            gl.viewport(0, 0, slot.readWidth, slot.height)
             gl.disable(gl.BLEND)
             gl.disable(gl.DEPTH_TEST)
             gl.disable(gl.SCISSOR_TEST)
@@ -263,6 +311,7 @@ export class WebGL2FrameExportAdapter {
             gl.bindTexture(gl.TEXTURE_2D, source.handle)
             gl.uniform1i(program.textureLocation, 0)
             gl.uniform1i(program.alphaModeLocation, slot.alphaMode)
+            if (slot.half) gl.uniform1i(program.displayP3Location, displayP3 ? 1 : 0)
             // The current program's gamut directive, read frame by frame.
             if (displayP3) gl.uniform1i(program.clampToSrgbLocation, this.backend.gamutOf?.() === 'p3' ? 0 : 1)
             gl.bindVertexArray(this.backend.fullscreenVAO)
@@ -272,7 +321,8 @@ export class WebGL2FrameExportAdapter {
             // Orphan the PBO before packing so Chromium resets any fenced
             // READ-usage shadow state across completed or concurrent queues.
             gl.bufferData(gl.PIXEL_PACK_BUFFER, slot.byteLength, gl.STREAM_READ)
-            gl.readPixels(0, 0, slot.width, slot.height, gl.RGBA, gl.UNSIGNED_BYTE, 0)
+            if (slot.half) gl.readPixels(0, 0, slot.readWidth, slot.height, gl.RGBA_INTEGER, gl.UNSIGNED_INT, 0)
+            else gl.readPixels(0, 0, slot.width, slot.height, gl.RGBA, gl.UNSIGNED_BYTE, 0)
             slot.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
             if (!slot.fence) throw new Error('Failed to create WebGL2 frame export fence')
             gl.flush()
@@ -408,18 +458,7 @@ export class WebGL2FrameExportAdapter {
 
     _ensureDisplayP3Program() {
         if (this._displayP3Program) return
-        const program = this._linkProgram(DISPLAY_P3_RESOLVE_FRAGMENT_SHADER)
-        try {
-            program.clampToSrgbLocation = this.gl.getUniformLocation(program.handle, 'u_clampToSrgb')
-        } catch (error) {
-            try {
-                this.gl.deleteProgram(program.handle)
-            } catch {
-                // Preserve the original uniform lookup failure.
-            }
-            throw error
-        }
-        this._displayP3Program = program
+        this._displayP3Program = this._linkProgram(DISPLAY_P3_RESOLVE_FRAGMENT_SHADER)
     }
 
     _linkProgram(fragmentSource) {
@@ -447,6 +486,12 @@ export class WebGL2FrameExportAdapter {
                 handle,
                 textureLocation: gl.getUniformLocation(handle, 'u_texture'),
                 alphaModeLocation: gl.getUniformLocation(handle, 'u_alphaMode')
+            }
+            if (fragmentSource === FLOAT_RESOLVE_FRAGMENT_SHADER) {
+                program.displayP3Location = gl.getUniformLocation(handle, 'u_displayP3')
+            }
+            if (fragmentSource !== RESOLVE_FRAGMENT_SHADER) {
+                program.clampToSrgbLocation = gl.getUniformLocation(handle, 'u_clampToSrgb')
             }
         } catch (error) {
             failed = true
@@ -541,10 +586,12 @@ export class WebGL2FrameExportAdapter {
     _destroyProgram() {
         const program = this._program
         const displayP3Program = this._displayP3Program
+        const floatProgram = this._floatProgram
         this._program = null
         this._displayP3Program = null
+        this._floatProgram = null
         let error = NO_ERROR
-        for (const entry of [program, displayP3Program]) {
+        for (const entry of [program, displayP3Program, floatProgram]) {
             if (!entry) continue
             try {
                 this.gl.deleteProgram(entry.handle)

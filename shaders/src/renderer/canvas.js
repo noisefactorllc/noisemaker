@@ -403,8 +403,9 @@ export class CanvasRenderer {
      * @param {'srgb'|'display-p3'} [options.colorOutput='srgb'] - The canvas color space. 'display-p3'
      *   presents in Display P3 where the browser, the display and the backend support it, and falls
      *   back to 'srgb' otherwise. Read the space in use from colorOutput. On a Display P3 canvas,
-     *   the present step converts each pixel from sRGB, clamped to the sRGB gamut, so a program
-     *   shows the colors it shows on an srgb canvas.
+     *   the present step preserves the sRGB appearance unless the program declares `gamut p3`.
+     * @param {'standard'|'extended'} [options.toneMapping='standard'] - Request WebGPU HDR presentation
+     *   on a Display P3 canvas for programs declaring `gamut p3`. Read the negotiated mode from toneMapping.
      * @param {string} [options.softwareRendering='off'] - Single-frame mode for a software rasterizer:
      *   'off' runs no detection; 'auto' turns the mode on when no GPU renders WebGL2; 'on' forces it.
      *   In the mode, WebGPU is unavailable, start() renders one frame without a loop, and
@@ -432,6 +433,7 @@ export class CanvasRenderer {
         this._basePath = opts.basePath || '../../shaders'
         this._preferWebGPU = opts.preferWebGPU || false
         this._requestedColorOutput = opts.colorOutput ?? 'srgb'
+        this._requestedToneMapping = opts.toneMapping === 'extended' ? 'extended' : 'standard'
 
         // Software rendering mode: single frames on a software rasterizer, WebGL2 only
         this._softwareRendering = resolveSoftwareRendering(opts.softwareRendering)
@@ -902,6 +904,11 @@ export class CanvasRenderer {
      */
     get colorOutput() {
         return this._pipeline?.colorOutput ?? 'srgb'
+    }
+
+    /** Configured canvas mode. Available physical brightness depends on the display. */
+    get toneMapping() {
+        return this._pipeline?.backend?.canvasConfiguration?.toneMapping?.mode ?? 'standard'
     }
 
     /** @returns {object|null} Current pipeline object */
@@ -2619,6 +2626,7 @@ export class CanvasRenderer {
                     height: this._height,
                     preferWebGPU: this._preferWebGPU,
                     colorOutput: this._requestedColorOutput,
+                    toneMapping: this._requestedToneMapping,
                     shaderOverrides,
                     graph,
                     viewContext: this._view
@@ -2747,6 +2755,7 @@ export class CanvasRenderer {
                             height: this._height,
                             preferWebGPU: this._preferWebGPU,
                             colorOutput: this._requestedColorOutput,
+                            toneMapping: this._requestedToneMapping,
                             shaderOverrides,
                             graph,
                             viewContext: this._view

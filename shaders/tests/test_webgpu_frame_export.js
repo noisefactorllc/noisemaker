@@ -267,7 +267,7 @@ test('descriptor validation is exact and happens before WebGPU allocation', () =
         { ...DESCRIPTOR, height: -1 },
         { ...DESCRIPTOR, height: Number.MAX_SAFE_INTEGER },
         { ...DESCRIPTOR, format: 'rgba8' },
-        { ...DESCRIPTOR, format: 'rgba16float' },
+        { ...DESCRIPTOR, format: 'rgba16f' },
         { ...DESCRIPTOR, colorSpace: 'rec2020' },
         { ...DESCRIPTOR, alphaMode: 'unpremultiplied' },
         { ...DESCRIPTOR, fps: 0 },
@@ -281,6 +281,50 @@ test('descriptor validation is exact and happens before WebGPU allocation', () =
         assert.equal(device.created.buffers.length, 0)
         assert.equal(device.created.renderPipelines.length, 0)
     }
+})
+
+test('half-float export checks device limits including row padding before allocation', () => {
+    const descriptor = { ...DESCRIPTOR, format: 'rgba16float', width: 33, height: 1 }
+    const { adapter, device } = makeHarness(descriptor)
+    device.limits = { maxBufferSize: 264, maxTextureDimension2D: 33 }
+    assert.throws(() => adapter.createSlot(0, descriptor), /maxBufferSize/)
+    device.limits = { maxBufferSize: 512, maxTextureDimension2D: 32 }
+    assert.throws(() => adapter.createSlot(0, descriptor), /maxTextureDimension2D/)
+    assert.equal(device.created.buffers.length, 0)
+})
+
+test('half-float export keeps signed and bright values, compacts odd rows, and selects the frame gamut', async () => {
+    const descriptor = { ...DESCRIPTOR, format: 'rgba16float', width: 33, height: 2 }
+    const { adapter, device, backend } = makeHarness(descriptor)
+    const slot = adapter.createSlot(0, descriptor)
+    const p3 = adapter.createSlot(1, { ...descriptor, colorSpace: 'display-p3' })
+    const bytes = adapter.createSlot(2, { ...descriptor, format: 'rgba8unorm' })
+    assert.equal(slot.resolveTexture.descriptor.format, 'rgba16float')
+    assert.equal(bytes.resolveTexture.descriptor.format, 'rgba8unorm')
+    assert.equal(slot.rowStride, 264)
+    assert.equal(slot.bytesPerRow, 512)
+    assert.equal(slot.bufferSize, 1024)
+    for (const [target, gamut, clamp] of [[slot, null, null], [p3, null, 1], [p3, 'p3', 0]]) {
+        backend.gamutOf = () => gamut
+        adapter.begin(target, 'source')
+        const { fragment } = callsNamed(device, 'setPipeline').at(-1)[2].descriptor
+        assert.equal(fragment.targets[0].format, 'rgba16float')
+        if (clamp !== null) assert.equal(fragment.constants.NM_CLAMP_TO_SRGB, clamp)
+        const halves = new Uint16Array(target.buffer.bytes.buffer)
+        halves.set([0xc000, 0x3c00, 0x4200, 0x3800], 0)
+        halves.set([0xbc00, 0x4000, 0x0000, 0x3c00], 256)
+        await fulfillLastMap(target)
+        assert.equal(adapter.poll(target), true)
+        const frame = adapter.read(target)
+        assert.equal(frame.format, 'rgba16float')
+        assert.equal(frame.data, target.data)
+        assert.equal(frame.data.byteLength, 528)
+        const packed = new Uint16Array(frame.data.buffer)
+        assert.deepEqual([...packed.slice(0, 4)], [0xc000, 0x3c00, 0x4200, 0x3800])
+        assert.deepEqual([...packed.slice(132, 136)], [0xbc00, 0x4000, 0x0000, 0x3c00])
+    }
+    for (const target of [slot, p3, bytes]) adapter.destroySlot(target)
+    assert.equal(adapter._shared, null)
 })
 
 test('three slots allocate exact fixed resolve and aligned staging resources', () => {

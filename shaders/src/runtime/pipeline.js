@@ -5523,6 +5523,7 @@ export class Pipeline {
  * @param {boolean} options.preferWebGPU - Use WebGPU if available
  * @param {'srgb'|'display-p3'} [options.colorOutput='srgb'] - The canvas color space. 'display-p3'
  *   falls back to 'srgb' when a support check fails; read the result from pipeline.colorOutput.
+ * @param {'standard'|'extended'} [options.toneMapping='standard'] - Requested tone mapping for WebGPU Display P3.
  * @param {ViewContext} [options.viewContext] - The view context effect passes take their view
  *   globals from; a default one when omitted
  */
@@ -5569,12 +5570,13 @@ export async function createPipeline(graph, options = {}) {
                             alphaMode: 'premultiplied'
                         }
                         const requested = opts.colorOutput ?? SRGB
-                        const configured = configureWebGPUCanvas(context, configuration, { requested })
+                        const toneMapping = opts.toneMapping ?? 'standard'
+                        const configured = configureWebGPUCanvas(context, configuration, { requested, toneMapping })
                         canvasConfigured = true
                         canvasOptions = {
                             canvasConfiguration: configured.configuration,
                             colorOutput: configured.colorOutput,
-                            colorRequest: { requested, configuration }
+                            colorRequest: { requested, configuration, toneMapping }
                         }
                     }
                 }

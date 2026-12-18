@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 // Display P3 frame export. A display-p3 descriptor converts surface values to
 // Display P3, and every frame names its color space; an srgb descriptor
-// delivers the surface clamped to 0 to 1. The pipeline's own sink descriptor
+// delivers bounded bytes or extended half-floats. The pipeline's own sink descriptor
 // stays srgb. Headless Chromium, on both backends: Display P3 colors written
 // by solid(), and the Display P3 photo read by media(), in programs that
 // declare `gamut p3`.
@@ -41,16 +41,16 @@ async function open(page) {
 // register a host sink that exports each submitted frame through one queue
 // per [colorSpace, alphaMode] of `exports`, render, and return each frame,
 // keyed 'colorSpace/alphaMode', with the descriptor the sink received.
-const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, exports, readCanvas = false, shaderOverrides = null }) => {
+const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, toneMapping, exports, format = 'rgba8unorm', readCanvas = false, shaderOverrides = null, effects = [] }) => {
     const { CanvasRenderer } = await import('/shaders/src/index.js')
     const webgpuAvailable = typeof navigator !== 'undefined' && Boolean(navigator.gpu) &&
         await navigator.gpu.requestAdapter().then(Boolean, () => false)
     const canvas = document.getElementById('c')
     canvas.width = width
     canvas.height = height
-    const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/shaders', preferWebGPU, colorOutput })
+    const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/shaders', preferWebGPU, colorOutput, toneMapping })
     await renderer.loadManifest()
-    await renderer.loadEffects(['synth/solid', 'synth/media'])
+    await renderer.loadEffects(['synth/solid', 'synth/media', ...effects])
     await renderer.compile(dsl, shaderOverrides ? { shaderOverrides } : {})
     renderer.stop()
     let photoP3 = null
@@ -68,18 +68,29 @@ const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, expor
     }
     const errors = []
     const queues = exports.map(() => renderer.createFrameExportQueue({ slots: 2, onError: error => errors.push(String(error?.message ?? error)) }))
+    const half = bits => {
+        const e = (bits >> 10) & 31, f = bits & 1023, s = bits >> 15 ? -1 : 1
+        if (e === 31) throw new Error('Nonfinite half-float readback')
+        return s * (e === 0 ? f * 2 ** -24 : (1 + f / 1024) * 2 ** (e - 15))
+    }
     const frames = {}
     const descriptors = []
     let capture = false
     const removeSink = renderer.addSink({
         configure(descriptor) {
             descriptors.push({ ...descriptor })
-            queues.forEach((queue, index) => queue.configure({ ...descriptor, colorSpace: exports[index][0], alphaMode: exports[index][1] }))
+            queues.forEach((queue, index) => queue.configure({ ...descriptor, format, colorSpace: exports[index][0], alphaMode: exports[index][1] }))
         },
         submit(textureId, timestamp) {
             if (!capture) return true
             queues.forEach((queue, index) => queue.enqueue(textureId, timestamp, frame => {
-                frames[exports[index].join('/')] = { colorSpace: frame.colorSpace, width: frame.width, height: frame.height, data: Array.from(frame.data) }
+                const data = frame.format === 'rgba16float'
+                    ? Array.from(new Uint16Array(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength / 2), half)
+                    : Array.from(frame.data)
+                frames[exports[index].join('/')] = {
+                    colorSpace: frame.colorSpace, width: frame.width, height: frame.height,
+                    format: frame.format, rowStride: frame.rowStride, data
+                }
             }))
             return true
         },
@@ -109,15 +120,11 @@ const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, expor
     }
     let canvasPixel = null
     if (canvasCopy) {
-        const half = bits => {
-            const e = (bits >> 10) & 31, f = bits & 1023, s = bits >> 15 ? -1 : 1
-            return s * (e === 0 ? f * 2 ** -24 : (1 + f / 1024) * 2 ** (e - 15))
-        }
         canvasPixel = canvasCopy.format === 'rgba16float'
             ? Array.from(new Uint16Array(canvasCopy.data.buffer, canvasCopy.data.byteOffset, 4), half)
             : Array.from(new Float32Array(canvasCopy.data.buffer, canvasCopy.data.byteOffset, 4))
     }
-    const result = { backend: backend.getName(), webgpuAvailable, colorOutput: renderer.colorOutput, descriptors, frames, errors, photoP3, canvasPixel }
+    const result = { backend: backend.getName(), webgpuAvailable, colorOutput: renderer.colorOutput, toneMapping: renderer.toneMapping, descriptors, frames, errors, photoP3, canvasPixel }
     removeSink()
     return result
 }
@@ -154,6 +161,93 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
         expect(result.backend, `${test.info().project.name} (${name}) backend`).toBe(expected)
         return result
     }
+
+    test(`${name}: HDR canvas preserves headroom only for an extended canvas and an opted-in program`, async ({ page }) => {
+        await open(page)
+        for (const declared of [true, false]) {
+            const result = await run(page, {
+                dsl: solidProgram(declared, [2, 2, 2]), width: 3, height: 1,
+                colorOutput: 'display-p3', toneMapping: 'extended', readCanvas: true,
+            })
+            expect(result.errors).toEqual([])
+            expect(result.colorOutput).toBe('display-p3')
+            expect(result.toneMapping).toBe(result.backend === 'WebGPU' ? 'extended' : 'standard')
+            const expected = declared && result.toneMapping === 'extended' ? 2 : 1
+            for (const c of result.canvasPixel.slice(0, 3)) expect(c).toBeCloseTo(expected, 2)
+            expect(result.canvasPixel[3]).toBe(1)
+        }
+    })
+
+    test(`${name}: blur retains signed highlights through soft light and dodge`, async ({ page }) => {
+        await open(page)
+        for (const [mode, expected] of [
+            ['softLight', [2, -0.5, 0.5, 1]],
+            ['dodge', [4, -1, 1, 1]],
+        ]) {
+            const result = await run(page, {
+                effects: ['filter/blur', 'mixer/blendMode'],
+                dsl: `search synth, filter, mixer
+gamut p3
+solid(color: [4, -0.25, 0.25]).blur().write(o1)
+solid(color: [1, 1, 1]).write(o2)
+read(o1).blendMode(blendTex: read(o2), mode: ${mode}, mix: 0).write(o0)
+render(o0)`,
+                format: 'rgba16float', width: 5, height: 3, exports: [['srgb', 'straight']],
+            })
+            expect(result.errors).toEqual([])
+            const frame = result.frames['srgb/straight']
+            expect(frame.data).toHaveLength(60)
+            frame.data.forEach((c, i) => expect(c).toBeCloseTo(expected[i % 4], 2))
+        }
+    })
+
+    test(`${name}: rgba16float preserves signed and bright RGBA in tightly packed odd rows`, async ({ page }) => {
+        await open(page)
+        const result = await run(page, {
+            dsl: solidProgram(true, [4, -0.5, 0.25], 0.5), format: 'rgba16float', width: 3, height: 3,
+            exports: [['srgb', 'straight'], ['srgb', 'premultiplied'], ['srgb', 'opaque']],
+        })
+        expect(result.errors).toEqual([])
+        for (const [mode, pixel] of [
+            ['straight', [4, -0.5, 0.25, 0.5]],
+            ['premultiplied', [2, -0.25, 0.125, 0.5]],
+            ['opaque', [2, -0.25, 0.125, 1]],
+        ]) {
+            const frame = result.frames[`srgb/${mode}`]
+            expect([frame.format, frame.rowStride, frame.colorSpace]).toEqual(['rgba16float', 24, 'srgb'])
+            expect(frame.data).toEqual(fill(pixel, 9))
+        }
+    })
+
+    test(`${name}: rgba16float preserves converted Display P3 headroom and follows the gamut directive`, async ({ page }) => {
+        await open(page)
+        const color = await page.evaluate(async () => {
+            const { displayP3ToSrgb } = await import('/shaders/src/runtime/display-p3-conversion.js')
+            return displayP3ToSrgb([-0.25, 2.5, 0.125])
+        })
+        const result = await run(page, {
+            dsl: solidProgram(true, color, 0.5), format: 'rgba16float', width: 3, height: 3,
+            exports: [['display-p3', 'straight'], ['display-p3', 'premultiplied'], ['display-p3', 'opaque']],
+        })
+        expect(result.errors).toEqual([])
+        for (const [mode, pixel] of [
+            ['straight', [-0.25, 2.5, 0.125, 0.5]],
+            ['premultiplied', [-0.125, 1.25, 0.0625, 0.5]],
+            ['opaque', [-0.125, 1.25, 0.0625, 1]],
+        ]) {
+            const frame = result.frames[`display-p3/${mode}`]
+            expect([frame.format, frame.rowStride, frame.colorSpace]).toEqual(['rgba16float', 24, 'display-p3'])
+            expect(frame.data).toHaveLength(36)
+            frame.data.forEach((c, i) => expect(Math.abs(c - pixel[i % 4])).toBeLessThan(0.01))
+        }
+        const sdr = await run(page, {
+            dsl: solidProgram(false, [2, 2, 2]), format: 'rgba16float', width: 1, height: 1,
+            exports: [['display-p3', 'straight']],
+        })
+        expect(sdr.errors).toEqual([])
+        expect(sdr.frames['display-p3/straight'].data).toHaveLength(4)
+        sdr.frames['display-p3/straight'].data.forEach(c => expect(c).toBeCloseTo(1, 2))
+    })
 
     test(`${name}: display-p3 frame export of a declared P3 red holds P3 red, and the frame names display-p3`, async ({ page }) => {
         await open(page)

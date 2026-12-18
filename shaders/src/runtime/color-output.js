@@ -94,12 +94,13 @@ const RENDER_ATTACHMENT = 0x10
  *
  * Under 'srgb', or when a check fails, the context gets `configuration`
  * exactly as given. Under 'display-p3', it gets `configuration` with the
- * Display P3 color space, standard tone mapping, P3_CANVAS_FORMAT and the
+ * Display P3 color space, negotiated tone mapping, P3_CANVAS_FORMAT and the
  * COPY_SRC usage, which the backend's canvas copy needs.
  * @param {GPUCanvasContext} context
  * @param {GPUCanvasConfiguration} configuration - The sRGB configuration: device, format, usage, alphaMode
  * @param {object} [options]
  * @param {'srgb'|'display-p3'} [options.requested='srgb']
+ * @param {'standard'|'extended'} [options.toneMapping='standard']
  * @param {object} [options.env=globalThis] - Provides matchMedia
  * @returns {{colorOutput: 'srgb'|'display-p3', configuration: GPUCanvasConfiguration}}
  */
@@ -115,6 +116,20 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
             return { colorOutput: SRGB, configuration }
         }
         const wide = { ...config, format: P3_CANVAS_FORMAT, usage: (config.usage ?? RENDER_ATTACHMENT) | COPY_SRC }
+        if (options?.toneMapping === 'extended') {
+            const hdr = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode: 'extended' } }
+            try {
+                context.configure(hdr)
+                // WebIDL silently ignores unsupported dictionary members.
+                const actual = context.getConfiguration?.()
+                if (actual?.colorSpace === DISPLAY_P3 && actual.format === P3_CANVAS_FORMAT &&
+                    actual.toneMapping?.mode === 'extended') {
+                    return { colorOutput: DISPLAY_P3, configuration: hdr }
+                }
+            } catch {
+                // Retry standard P3 before falling back to sRGB.
+            }
+        }
         if (configureWebGPUColorOutput(context, wide, config) === DISPLAY_P3) {
             return { colorOutput: DISPLAY_P3, configuration: { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode: 'standard' } } }
         }

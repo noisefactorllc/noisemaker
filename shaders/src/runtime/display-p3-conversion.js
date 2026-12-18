@@ -192,7 +192,7 @@ const wgslFloat = glslFloat
 const columns = SRGB_TO_DISPLAY_P3[0].map((_, column) => SRGB_TO_DISPLAY_P3.map(row => row[column]))
 
 // The matrix and the extended curves, in GLSL ES 3.00.
-const CURVES_GLSL = `
+export const CURVES_GLSL = `
 const mat3 NM_SRGB_TO_DISPLAY_P3 = mat3(
     ${columns.map(column => column.map(glslFloat).join(', ')).join(',\n    ')});
 vec3 nmDecodeSrgb(vec3 v) {
@@ -206,6 +206,20 @@ vec3 nmEncodeSrgb(vec3 v) {
     vec3 lo = m * ${glslFloat(LINEAR_SLOPE)};
     vec3 hi = ${glslFloat(SCALE)} * pow(m, vec3(1.0 / ${glslFloat(GAMMA)})) - ${glslFloat(OFFSET)};
     return sign(v) * mix(hi, lo, lessThanEqual(m, vec3(${glslFloat(ENCODE_EDGE)})));
+}
+// For tiny coverage factor out the peak before the transfer curve, as in
+// convertPremultipliedToDisplayP3. Zero coverage carries hidden RGB.
+vec3 nmExtendedP3(vec3 c, float a, bool straight) {
+    float scale = a > 0.0 ? a : 1.0;
+    float peak = max(max(abs(c.r), abs(c.g)), abs(c.b));
+    if (peak > 1.0e14 * scale) {
+        vec3 linear = sign(c) * pow(abs(c) / peak, vec3(${glslFloat(GAMMA)}));
+        vec3 w = NM_SRGB_TO_DISPLAY_P3 * linear;
+        vec3 p = sign(w) * pow(abs(w), vec3(1.0 / ${glslFloat(GAMMA)})) * peak;
+        return straight ? p / scale : p;
+    }
+    vec3 rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(c / scale));
+    return straight ? rgb : rgb * scale;
 }
 `
 
@@ -229,7 +243,7 @@ vec4 nmPresentDisplayP3Unclamped(vec4 c) {
 `
 
 // The matrix and the extended curves, in WGSL.
-const CURVES_WGSL = `
+export const CURVES_WGSL = `
 const NM_SRGB_TO_DISPLAY_P3 = mat3x3<f32>(
     ${columns.map(column => column.map(wgslFloat).join(', ')).join(',\n    ')});
 fn nmDecodeSrgb(v: vec3<f32>) -> vec3<f32> {
@@ -243,6 +257,19 @@ fn nmEncodeSrgb(v: vec3<f32>) -> vec3<f32> {
     let lo = m * ${wgslFloat(LINEAR_SLOPE)};
     let hi = ${wgslFloat(SCALE)} * pow(m, vec3<f32>(1.0 / ${wgslFloat(GAMMA)})) - vec3<f32>(${wgslFloat(OFFSET)});
     return sign(v) * select(hi, lo, m <= vec3<f32>(${wgslFloat(ENCODE_EDGE)}));
+}
+fn nmExtendedP3(c: vec3f, a: f32, straight: bool) -> vec3f {
+    let scale = select(1.0, a, a > 0.0);
+    let peak = max(max(abs(c.r), abs(c.g)), abs(c.b));
+    if (peak > 1.0e14 * scale) {
+        let linear = sign(c) * pow(abs(c) / peak, vec3f(${wgslFloat(GAMMA)}));
+        let w = NM_SRGB_TO_DISPLAY_P3 * linear;
+        let p = sign(w) * pow(abs(w), vec3f(1.0 / ${wgslFloat(GAMMA)})) * peak;
+        if (straight) { return p / scale; }
+        return p;
+    }
+    let rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(c / scale));
+    return select(rgb * scale, rgb, straight);
 }
 `
 
@@ -265,6 +292,11 @@ fn nmPresentDisplayP3(c: vec4<f32>) -> vec4<f32> {
 }
 fn nmPresentDisplayP3Unclamped(c: vec4<f32>) -> vec4<f32> {
     return nmConvertDisplayP3(c.rgb, c.a);
+}
+fn nmPresentDisplayP3Extended(c: vec4<f32>) -> vec4<f32> {
+    let a = clamp(c.a, 0.0, 1.0);
+    let rgb = nmExtendedP3(c.rgb, a, false);
+    return vec4f(clamp(rgb, vec3f(-65504.0), vec3f(65504.0)), a);
 }
 `
 

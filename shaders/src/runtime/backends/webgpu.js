@@ -5501,7 +5501,9 @@ export class WebGPUBackend extends Backend {
      * @param {boolean} [options.unclamped=false]
      */
     getBlitPipeline({ unclamped = false } = {}) {
-        const key = this.colorOutput === DISPLAY_P3 ? `${DISPLAY_P3}${unclamped ? ':unclamped' : ''}` : this.colorOutput
+        const extended = unclamped && this.canvasConfiguration?.toneMapping?.mode === 'extended'
+        const conversion = extended ? 'nmPresentDisplayP3Extended' : unclamped ? 'nmPresentDisplayP3Unclamped' : 'nmPresentDisplayP3'
+        const key = this.colorOutput === DISPLAY_P3 ? `${DISPLAY_P3}${extended ? ':extended' : unclamped ? ':unclamped' : ''}` : this.colorOutput
         if (this._blitPipeline && this._blitPipelineColorOutput === key) return this._blitPipeline
 
         const blitShaderSource = `
@@ -5544,7 +5546,7 @@ export class WebGPUBackend extends Backend {
             ? blitShaderSource
                 .replace('@fragment', `${DISPLAY_P3_WGSL}\n            @fragment`)
                 .replace('return textureSample(srcTex, srcSampler, input.uv);',
-                    `return ${unclamped ? 'nmPresentDisplayP3Unclamped' : 'nmPresentDisplayP3'}(textureSample(srcTex, srcSampler, input.uv));`)
+                    `return ${conversion}(textureSample(srcTex, srcSampler, input.uv));`)
             : blitShaderSource
         const module = this.device.createShaderModule({ code })
         const pipeline = this.device.createRenderPipeline({

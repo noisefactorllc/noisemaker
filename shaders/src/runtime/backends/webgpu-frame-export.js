@@ -79,6 +79,29 @@ fn premultiplied_main(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 `
 
+// The half-float target retains extended sRGB and Display P3. Keep the
+// descriptor's alpha interpretation and the program's input gamut policy.
+const FLOAT_RESOLVE_SHADER = `
+override NM_DISPLAY_P3: bool = false;
+override NM_CLAMP_TO_SRGB: bool = true;
+override NM_ALPHA_MODE: u32 = 0u;
+${EXPORT_DISPLAY_P3_WGSL}${RESOLVE_SOURCE}
+@fragment
+fn float_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    let color = loadColor(input.position);
+    let a = clamp(color.a, 0.0, 1.0);
+    var rgb = color.rgb;
+    if (NM_DISPLAY_P3) {
+        if (NM_CLAMP_TO_SRGB) { rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)); }
+        rgb = nmExtendedP3(rgb, a, NM_ALPHA_MODE == 0u);
+    } else if (NM_ALPHA_MODE == 0u && a > 0.0) {
+        rgb /= a;
+    }
+    rgb = clamp(rgb, vec3<f32>(-65504.0), vec3<f32>(65504.0));
+    return vec4<f32>(rgb, select(a, 1.0, NM_ALPHA_MODE == 1u));
+}
+`
+
 function checkedProduct(left, right, message) {
     const value = left * right
     if (!Number.isSafeInteger(value)) throw new RangeError(message)
@@ -95,8 +118,8 @@ function validateDescriptor(descriptor) {
     if (!Number.isSafeInteger(descriptor.height) || descriptor.height <= 0) {
         throw new RangeError('Frame export height must be a positive integer')
     }
-    if (descriptor.format !== 'rgba8unorm') {
-        throw new TypeError("WebGPU frame export format must be 'rgba8unorm'")
+    if (descriptor.format !== 'rgba8unorm' && descriptor.format !== 'rgba16float') {
+        throw new TypeError("WebGPU frame export format must be 'rgba8unorm' or 'rgba16float'")
     }
     if (descriptor.colorSpace !== 'srgb' && descriptor.colorSpace !== 'display-p3') {
         throw new TypeError("WebGPU frame export colorSpace must be 'srgb' or 'display-p3'")
@@ -110,7 +133,7 @@ function validateDescriptor(descriptor) {
 
     const rowStride = checkedProduct(
         descriptor.width,
-        4,
+        descriptor.format === 'rgba16float' ? 8 : 4,
         'Frame export dimensions are too large'
     )
     const alignedRows = Math.ceil(rowStride / 256)
@@ -169,6 +192,13 @@ export class WebGPUFrameExportAdapter {
 
     createSlot(index, descriptor) {
         const layout = validateDescriptor(descriptor)
+        const limits = this.device.limits
+        if (layout.bufferSize > limits?.maxBufferSize) {
+            throw new RangeError('Frame export staging buffer exceeds maxBufferSize')
+        }
+        if (Math.max(descriptor.width, descriptor.height) > limits?.maxTextureDimension2D) {
+            throw new RangeError('Frame export texture exceeds maxTextureDimension2D')
+        }
         const constants = this._getConstants()
         const data = new Uint8Array(layout.packedSize)
         const slot = {
@@ -201,14 +231,20 @@ export class WebGPUFrameExportAdapter {
 
         try {
             this._ensureShared(constants)
-            if (slot.colorSpace === 'display-p3') this._ensureDisplayP3Pipelines(slot.alphaMode)
+            if (descriptor.format === 'rgba16float') {
+                slot.frame.format = descriptor.format
+                slot.pipelines = this._floatPipelines(slot)
+            } else {
+                this._ensureBytePipelines()
+                if (slot.colorSpace === 'display-p3') this._ensureDisplayP3Pipelines(slot.alphaMode)
+            }
             slot.resolveTexture = this.device.createTexture({
                 size: {
                     width: slot.width,
                     height: slot.height,
                     depthOrArrayLayers: 1
                 },
-                format: 'rgba8unorm',
+                format: descriptor.format,
                 usage: constants.GPUTextureUsage.RENDER_ATTACHMENT |
                     constants.GPUTextureUsage.COPY_SRC
             })
@@ -279,9 +315,10 @@ export class WebGPUFrameExportAdapter {
             }]
         })
         // A display-p3 slot reads the current program's gamut directive, frame by frame.
-        const pipeline = slot.colorSpace === 'display-p3'
-            ? this._shared.displayP3[slot.alphaMode][this.backend.gamutOf?.() === 'p3' ? 'unclamped' : 'clamped']
-            : this._shared.pipelines[slot.alphaMode]
+        const displayP3 = slot.colorSpace === 'display-p3'
+        const variant = displayP3 && this.backend.gamutOf?.() === 'p3' ? 'unclamped' : 'clamped'
+        const pipeline = slot.pipelines ? slot.pipelines[variant]
+            : displayP3 ? this._shared.displayP3[slot.alphaMode][variant] : this._shared.pipelines[slot.alphaMode]
         renderPass.setPipeline(pipeline)
         renderPass.setBindGroup(0, bindGroup)
         renderPass.draw(3, 1, 0, 0)
@@ -391,6 +428,7 @@ export class WebGPUFrameExportAdapter {
         slot.generation++
         const previousState = slot.state
         slot.state = 'destroyed'
+        slot.pipelines = null
         slot.error = null
         slot.mapPromise = null
         let error = NO_ERROR
@@ -452,10 +490,46 @@ export class WebGPUFrameExportAdapter {
                 }
             }]
         })
-        const shaderModule = this.device.createShaderModule({ code: RESOLVE_SHADER })
         const pipelineLayout = this.device.createPipelineLayout({
             bindGroupLayouts: [bindGroupLayout]
         })
+        this._shared = {
+            bindGroupLayout, pipelineLayout, pipelines: null,
+            displayP3Module: null, displayP3: {}, floatModule: null, floatPipelines: {}
+        }
+    }
+
+    _floatPipelines(slot) {
+        const shared = this._shared
+        const key = `${slot.colorSpace}/${slot.alphaMode}`
+        if (shared.floatPipelines[key]) return shared.floatPipelines[key]
+        shared.floatModule ??= this.device.createShaderModule({ code: FLOAT_RESOLVE_SHADER })
+        const displayP3 = slot.colorSpace === 'display-p3'
+        const pipeline = clampToSrgb => this.device.createRenderPipeline({
+            layout: shared.pipelineLayout,
+            vertex: { module: shared.floatModule, entryPoint: 'vs_main' },
+            fragment: {
+                module: shared.floatModule,
+                entryPoint: 'float_main',
+                constants: {
+                    NM_DISPLAY_P3: displayP3 ? 1 : 0,
+                    NM_CLAMP_TO_SRGB: clampToSrgb ? 1 : 0,
+                    NM_ALPHA_MODE: ALPHA_MODES.indexOf(slot.alphaMode)
+                },
+                targets: [{ format: 'rgba16float' }]
+            },
+            primitive: { topology: 'triangle-list' }
+        })
+        const clamped = pipeline(displayP3)
+        const pair = { clamped, unclamped: displayP3 ? pipeline(false) : clamped }
+        shared.floatPipelines[key] = pair
+        return pair
+    }
+
+    _ensureBytePipelines() {
+        if (this._shared.pipelines) return
+        const { pipelineLayout } = this._shared
+        const shaderModule = this.device.createShaderModule({ code: RESOLVE_SHADER })
         const pipelines = {}
         for (const alphaMode of ALPHA_MODES) {
             pipelines[alphaMode] = this.device.createRenderPipeline({
@@ -472,7 +546,7 @@ export class WebGPUFrameExportAdapter {
                 primitive: { topology: 'triangle-list' }
             })
         }
-        this._shared = { bindGroupLayout, shaderModule, pipelineLayout, pipelines, displayP3Module: null, displayP3: {} }
+        this._shared.pipelines = pipelines
     }
 
     // The display-p3 pipelines of one alpha mode, clamped and unclamped, made

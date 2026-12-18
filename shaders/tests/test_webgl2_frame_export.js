@@ -17,6 +17,9 @@ class FakeWebGL2 {
             NEAREST: 0x2600,
             CLAMP_TO_EDGE: 0x812F,
             RGBA8: 0x8058,
+            RGBA32UI: 0x8D70,
+            RGBA_INTEGER: 0x8D99,
+            UNSIGNED_INT: 0x1405,
             RGBA: 0x1908,
             UNSIGNED_BYTE: 0x1401,
             FRAMEBUFFER: 0x8D40,
@@ -137,7 +140,7 @@ function callsNamed(gl, name) {
     return gl.calls.filter(call => call[0] === name)
 }
 
-test('the public descriptor accepts only the canonical rgba8unorm format name', () => {
+test('the public descriptor rejects legacy RGBA8 aliases', () => {
     const { gl, adapter } = makeHarness()
     const legacy = { ...DESCRIPTOR, format: 'rgba8' }
 
@@ -168,6 +171,52 @@ test('descriptor validation is exact and occurs before GL allocation', () => {
         assert.equal(gl.created.buffer.length, 0)
         assert.equal(gl.created.program.length, 0)
     }
+})
+
+test('half-float export validates the logical source width before packing pairs', () => {
+    const { gl, backend, adapter } = makeHarness()
+    backend.capabilities = { maxTextureSize: 4 }
+    assert.throws(() => adapter.createSlot(0, { ...DESCRIPTOR, width: 5, format: 'rgba16float' }), /maxTextureSize/)
+    assert.equal(gl.created.texture.length, 0)
+})
+
+test('half-float export packs pixel pairs on the GPU and delivers tightly packed odd rows', () => {
+    const { gl, backend, adapter } = makeHarness()
+    const descriptor = { ...DESCRIPTOR, width: 3, height: 3, format: 'rgba16float' }
+    backend.textures.get('source').width = 3
+    const slot = adapter.createSlot(0, descriptor)
+    const p3 = adapter.createSlot(1, { ...descriptor, colorSpace: 'display-p3' })
+    const bytes = adapter.createSlot(2, { ...descriptor, format: 'rgba8unorm' })
+    assert.equal(gl.created.program.length, 2)
+    assert.deepEqual(callsNamed(gl, 'texImage2D')[0].slice(1), [
+        gl.TEXTURE_2D, 0, gl.RGBA32UI, 2, 3, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, null
+    ])
+    assert.equal(callsNamed(gl, 'bufferData')[0][2], 2 * 3 * 16)
+    const fragment = gl.shaderSources.find(s => s.source.includes('packHalf2x16'))?.source
+    assert.match(fragment, /out highp uvec4/)
+    assert.match(fragment, /texelFetch/)
+
+    gl.waitStatus = gl.ALREADY_SIGNALED
+    for (const [target, gamut, clamp] of [[slot, null, null], [p3, null, 1], [p3, 'p3', 0]]) {
+        backend.gamutOf = () => gamut
+        gl.calls.length = 0
+        adapter.begin(target, 'source')
+        assert.deepEqual(callsNamed(gl, 'viewport')[0].slice(1), [0, 0, 2, 3])
+        assert.deepEqual(callsNamed(gl, 'readPixels')[0].slice(1),
+            [0, 0, 2, 3, gl.RGBA_INTEGER, gl.UNSIGNED_INT, 0])
+        const uniform = key => callsNamed(gl, 'uniform1i').find(call => call[1].name === key)?.[2]
+        assert.equal(uniform('u_displayP3'), Number(target === p3))
+        if (clamp !== null) assert.equal(uniform('u_clampToSrgb'), clamp)
+        assert.equal(adapter.poll(target), true)
+        const frame = adapter.read(target)
+        assert.equal(frame.rowStride, 24)
+        assert.equal(frame.format, 'rgba16float')
+        assert.equal(frame.data, target.data)
+        assert.equal(frame.data.byteLength, 72)
+        assert.equal(frame.data[71], (71 * 17) & 255)
+    }
+    for (const target of [slot, p3, bytes]) adapter.destroySlot(target)
+    assert.equal(gl.deleted.program.length, 2)
 })
 
 test('three slots own fixed resources, exact packed storage, and one bounded shared program', () => {

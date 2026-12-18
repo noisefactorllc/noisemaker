@@ -29,6 +29,28 @@ function webgpuContext({ knowsColorSpace = true, acceptsP3 = true, hasGetConfigu
     return context
 }
 
+test('extended presentation requires a float P3 canvas and verified extended tone mapping', () => {
+    const base = { format: 'bgra8unorm' }
+    const options = { requested: DISPLAY_P3, env: display(true), toneMapping: 'extended' }
+    for (const behavior of ['accept', 'ignore', 'reject', 'wrong format', 'no P3']) {
+        const context = webgpuContext({ acceptsP3: behavior !== 'no P3' })
+        const configure = context.configure
+        context.configure = config => {
+            if (config.toneMapping?.mode === 'extended') {
+                if (behavior === 'reject') throw new TypeError()
+                if (behavior === 'ignore') return configure({ ...config, toneMapping: undefined })
+                if (behavior === 'wrong format') return configure({ ...config, format: base.format })
+            }
+            configure(config)
+        }
+        const { configuration, colorOutput } = configureWebGPUCanvas(context, base, options)
+        assert.equal(colorOutput, behavior === 'no P3' ? SRGB : DISPLAY_P3)
+        assert.equal(configuration.toneMapping?.mode ?? 'standard', behavior === 'accept' ? 'extended' : 'standard')
+        assert.equal(context.getConfiguration().toneMapping?.mode, configuration.toneMapping?.mode)
+    }
+    assert.equal(configureWebGPUCanvas(webgpuContext(), base, { ...options, env: display(false) }).configuration, base)
+})
+
 // A WebGL2 context with or without drawingBufferColorSpace.
 function webgl2Context({ hasProperty = true, acceptsP3 = true } = {}) {
     if (!hasProperty) return {}
