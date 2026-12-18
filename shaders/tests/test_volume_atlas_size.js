@@ -209,7 +209,7 @@ render(o0)`
 class StubBackend {
     constructor() { this.textures = new Map() }
     createTexture(id, spec) { this.textures.set(id, { width: spec.width, height: spec.height }) }
-    createTexture3D(id, spec) { this.textures.set(id, { width: spec.width, height: spec.height, depth: spec.depth }) }
+    createTexture3D(id, spec) { this.textures.set(id, { width: spec.width, height: spec.height, depth: spec.depth, is3D: true }) }
     destroyTexture(id) { this.textures.delete(id) }
 }
 

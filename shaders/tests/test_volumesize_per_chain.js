@@ -96,7 +96,7 @@ await loadEffect(new URL('../effects/render/render3d/definition.js', import.meta
 class StubBackend {
     constructor() { this.textures = new Map() }
     createTexture(id, spec) { this.textures.set(id, { width: spec.width, height: spec.height, format: spec.format }) }
-    createTexture3D(id, spec) { this.textures.set(id, { width: spec.width, height: spec.height, depth: spec.depth, format: spec.format }) }
+    createTexture3D(id, spec) { this.textures.set(id, { width: spec.width, height: spec.height, depth: spec.depth, format: spec.format, is3D: true }) }
     destroyTexture(id) { this.textures.delete(id) }
 }
 
