@@ -807,78 +807,78 @@ test('UIController treats vec3 parameters with osc, midi, audio, or let automati
     assert.equal(cb(123), null)
     assert.deepEqual(cb('filter.grade'), { name: 'filter.grade' })
   })
+})
 
-  test('UIController guards formatCompilationError, condition/equality helpers, loading queue progress, parameter/selector helpers, and headless rAF', () => {
-    // Headless construction without requestAnimationFrame and with null options must not throw
-    const prevRaf = globalThis.requestAnimationFrame
-    const prevCancel = globalThis.cancelAnimationFrame
-    delete globalThis.requestAnimationFrame
-    delete globalThis.cancelAnimationFrame
-    try {
-      const headless = new UIController(null, null)
-      assert.doesNotThrow(() => headless._stopMediaUpdateLoop())
-    } finally {
-      if (prevRaf !== undefined) globalThis.requestAnimationFrame = prevRaf
-      if (prevCancel !== undefined) globalThis.cancelAnimationFrame = prevCancel
-    }
+test('UIController guards formatCompilationError, condition/equality helpers, loading queue progress, parameter/selector helpers, and headless rAF', () => {
+  // Headless construction without requestAnimationFrame and with null options must not throw
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCancel = globalThis.cancelAnimationFrame
+  delete globalThis.requestAnimationFrame
+  delete globalThis.cancelAnimationFrame
+  try {
+    const headless = new UIController(null, null)
+    assert.doesNotThrow(() => headless._stopMediaUpdateLoop())
+  } finally {
+    if (prevRaf !== undefined) globalThis.requestAnimationFrame = prevRaf
+    if (prevCancel !== undefined) globalThis.cancelAnimationFrame = prevCancel
+  }
 
-    const progressEl = { style: { width: '' } }
-    const ctrl = Object.create(UIController.prototype)
-    ctrl._loadingDialogProgress = progressEl
-    ctrl._loadingState = { queue: [], completed: 0, total: 0 }
-    ctrl._boundFormatValue = (v) => String(v)
-    ctrl._programState = new ProgramState()
+  const progressEl = { style: { width: '' } }
+  const ctrl = Object.create(UIController.prototype)
+  ctrl._loadingDialogProgress = progressEl
+  ctrl._loadingState = { queue: [], completed: 0, total: 0 }
+  ctrl._boundFormatValue = (v) => String(v)
+  ctrl._programState = new ProgramState()
 
-    // formatCompilationError handles null, null diagnostics, cyclic objects, BigInt, and null-prototype inputs
-    assert.equal(ctrl.formatCompilationError(null), 'Unknown compilation error')
-    assert.equal(
-      ctrl.formatCompilationError({
-        code: 'ERR_COMPILATION_FAILED',
-        diagnostics: [null, { severity: 'error', message: 'bad syntax', location: { line: 2, column: 4 } }],
-      }),
-      'bad syntax (line 2, col 4)'
-    )
-    const cyclic = {}
-    cyclic.self = cyclic
-    assert.equal(ctrl.formatCompilationError(cyclic), '[object Object]')
-    assert.equal(ctrl.formatCompilationError({ big: 1n }), '[object Object]')
-    assert.equal(ctrl.formatCompilationError(Object.create(null)), '{}')
+  // formatCompilationError handles null, null diagnostics, cyclic objects, BigInt, and null-prototype inputs
+  assert.equal(ctrl.formatCompilationError(null), 'Unknown compilation error')
+  assert.equal(
+    ctrl.formatCompilationError({
+      code: 'ERR_COMPILATION_FAILED',
+      diagnostics: [null, { severity: 'error', message: 'bad syntax', location: { line: 2, column: 4 } }],
+    }),
+    'bad syntax (line 2, col 4)'
+  )
+  const cyclic = {}
+  cyclic.self = cyclic
+  assert.equal(ctrl.formatCompilationError(cyclic), '[object Object]')
+  assert.equal(ctrl.formatCompilationError({ big: 1n }), '[object Object]')
+  assert.equal(ctrl.formatCompilationError(Object.create(null)), '{}')
 
-    // _evaluateCondition rejects non-numeric thresholds; _valuesEqual compares string arrays and guards Symbols; _isControlEnabled guards Symbols
-    assert.equal(ctrl._evaluateCondition({ param: 'a', gt: Symbol('s') }, { a: 5 }), false)
-    assert.equal(ctrl._evaluateCondition({ param: 'a', gt: null }, { a: 5 }), false)
-    assert.equal(ctrl._evaluateCondition({ param: 'a', gt: 3 }, { a: 5 }), true)
-    assert.equal(ctrl._valuesEqual(['foo', 'bar'], ['foo', 'bar']), true)
-    assert.equal(ctrl._valuesEqual(['foo'], ['bar']), false)
-    assert.equal(ctrl._valuesEqual([Symbol('a')], [1]), false)
-    assert.equal(ctrl._isControlEnabled([Symbol('a'), 0.5, 0.5]), false)
-    assert.equal(ctrl._isControlEnabled([0.9, 0.5, 0.5]), true)
+  // _evaluateCondition rejects non-numeric thresholds; _valuesEqual compares string arrays and guards Symbols; _isControlEnabled guards Symbols
+  assert.equal(ctrl._evaluateCondition({ param: 'a', gt: Symbol('s') }, { a: 5 }), false)
+  assert.equal(ctrl._evaluateCondition({ param: 'a', gt: null }, { a: 5 }), false)
+  assert.equal(ctrl._evaluateCondition({ param: 'a', gt: 3 }, { a: 5 }), true)
+  assert.equal(ctrl._valuesEqual(['foo', 'bar'], ['foo', 'bar']), true)
+  assert.equal(ctrl._valuesEqual(['foo'], ['bar']), false)
+  assert.equal(ctrl._valuesEqual([Symbol('a')], [1]), false)
+  assert.equal(ctrl._isControlEnabled([Symbol('a'), 0.5, 0.5]), false)
+  assert.equal(ctrl._isControlEnabled([0.9, 0.5, 0.5]), true)
 
-    // updateLoadingQueueItem does not overcount repeated terminal transitions
-    ctrl.addToLoadingQueue('fx1', 'Effect 1')
-    ctrl.updateLoadingQueueItem('fx1', 'done')
-    ctrl.updateLoadingQueueItem('fx1', 'done')
-    ctrl.updateLoadingQueueItem('fx1', 'error')
-    assert.equal(ctrl._loadingState.completed, 1)
-    assert.equal(progressEl.style.width, '100%')
+  // updateLoadingQueueItem does not overcount repeated terminal transitions
+  ctrl.addToLoadingQueue('fx1', 'Effect 1')
+  ctrl.updateLoadingQueueItem('fx1', 'done')
+  ctrl.updateLoadingQueueItem('fx1', 'done')
+  ctrl.updateLoadingQueueItem('fx1', 'error')
+  assert.equal(ctrl._loadingState.completed, 1)
+  assert.equal(progressEl.style.width, '100%')
 
-    // initParameterValues and _buildKwargs guard null inputs, null specs, prototype properties, and __proto__
-    assert.doesNotThrow(() => ctrl.initParameterValues(null))
-    assert.doesNotThrow(() => ctrl.initParameterValues({ instance: { globals: { a: null, __proto__: { default: { x: 1 } } } } }))
-    assert.equal(Object.getPrototypeOf(ctrl._parameterValues), Object.prototype)
-    assert.deepEqual(ctrl._buildKwargs({ a: { type: 'float' } }, null), {})
-    assert.deepEqual(ctrl._buildKwargs({ a: null, toString: { type: 'string' } }, {}), {})
+  // initParameterValues and _buildKwargs guard null inputs, null specs, prototype properties, and __proto__
+  assert.doesNotThrow(() => ctrl.initParameterValues(null))
+  assert.doesNotThrow(() => ctrl.initParameterValues({ instance: { globals: { a: null, __proto__: { default: { x: 1 } } } } }))
+  assert.equal(Object.getPrototypeOf(ctrl._parameterValues), Object.prototype)
+  assert.deepEqual(ctrl._buildKwargs({ a: { type: 'float' } }, null), {})
+  assert.deepEqual(ctrl._buildKwargs({ a: null, toString: { type: 'string' } }, {}), {})
 
-    // Native populateEffectSelector and setSelectedEffect guard null/malformed inputs and Symbol descriptions
-    const nativeSel = new Element('select')
-    ctrl._effectSelect = nativeSel
-    assert.doesNotThrow(() => ctrl.populateEffectSelector(null))
-    assert.doesNotThrow(() => ctrl.populateEffectSelector([
-      null,
-      { namespace: 'synth', name: 'noise', description: Symbol('d') },
-      { namespace: 'synth', name: 'wave', description: Object.create(null) },
-    ]))
-    assert.equal(nativeSel.children.length, 1)
-    assert.doesNotThrow(() => ctrl.setSelectedEffect('synth/noise'))
-  })
+  // Native populateEffectSelector and setSelectedEffect guard null/malformed inputs and Symbol descriptions
+  const nativeSel = new Element('select')
+  ctrl._effectSelect = nativeSel
+  assert.doesNotThrow(() => ctrl.populateEffectSelector(null))
+  assert.doesNotThrow(() => ctrl.populateEffectSelector([
+    null,
+    { namespace: 'synth', name: 'noise', description: Symbol('d') },
+    { namespace: 'synth', name: 'wave', description: Object.create(null) },
+  ]))
+  assert.equal(nativeSel.children.length, 1)
+  assert.doesNotThrow(() => ctrl.setSelectedEffect('synth/noise'))
 })
