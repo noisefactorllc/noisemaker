@@ -348,8 +348,18 @@ fn shadeParticle(in: VertexOutput) -> vec4f {
     return mix(blurSample(in.spriteUV, in.color), blurred, smoothstep(0.0, 0.5, in.blurRadius));
 }
 
+// Round to a fixed mantissa so both backends feed the blend unit identical
+// texels; the GPU's own fragment rounding differs by a few low bits.
+fn roundMantissa(color: vec4f) -> vec4f {
+    return vec4f(
+        bitcast<f32>((bitcast<u32>(color.x) + 0x400u) & 0xFFFFF800u),
+        bitcast<f32>((bitcast<u32>(color.y) + 0x400u) & 0xFFFFF800u),
+        bitcast<f32>((bitcast<u32>(color.z) + 0x400u) & 0xFFFFF800u),
+        bitcast<f32>((bitcast<u32>(color.w) + 0x400u) & 0xFFFFF800u));
+}
+
 @fragment
 fn fragmentMain(in: VertexOutput) -> @location(0) vec4f {
     let color = shadeParticle(in);
-    return color;
+    return roundMantissa(color);
 }
