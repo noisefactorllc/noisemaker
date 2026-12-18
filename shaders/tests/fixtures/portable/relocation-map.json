@@ -785,6 +785,9 @@
         "shaders/tests/test_preflight.js": {
             "role": "portable-package",
             "note": "builds an in-memory Portable v2 package fixture with definition.json to test preflightEffect"
+        },
+        "shaders/tests/test_audit_waves_camera_strict_guards.mjs": {
+            "role": "fixture"
         }
     }
 }
