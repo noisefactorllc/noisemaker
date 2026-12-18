@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const baselineRevision = '5a0a12ef1ffb7f44cff0fcfd8aba06c205d70bc5'
 const corpusHash = '957223c33dca0e4709edfa186b504640c1cb613f6524d0a613cc3b24bfed91a9'
@@ -15,7 +16,16 @@ const toolHashes = {
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-function replaceOnce(source, anchor, replacement) {
+export function replaceOnce(source, anchor, replacement) {
+    if (typeof source !== 'string') {
+        throw new TypeError('replaceOnce requires a string source')
+    }
+    if (typeof anchor !== 'string' || !anchor.length) {
+        throw new TypeError('replaceOnce requires a non-empty string anchor')
+    }
+    if (typeof replacement !== 'string') {
+        throw new TypeError('replaceOnce requires a string replacement')
+    }
     const position = source.indexOf(anchor)
     assert.ok(position !== -1 && position === source.lastIndexOf(anchor), `Expected a unique benchmark anchor: ${anchor}`)
     return source.slice(0, position) + replacement + source.slice(position + anchor.length)
@@ -50,49 +60,91 @@ function buildMatchedDriver(source) {
     return source.slice(0, soakStart) + "  if (process.exitCode !== 3) log({ kind: 'end' })" + source.slice(cleanup)
 }
 
-const [configPath, outputPath] = process.argv.slice(2)
-assert.ok(configPath && outputPath, 'Usage: node scripts/prepare-matched-particle-benchmark.mjs <d03-config> <new-run-directory>')
-const config = JSON.parse(readFileSync(configPath, 'utf8'))
-assert.equal(config.revisions?.A, baselineRevision, 'Expected the pinned particle baseline')
-const corpus = readFileSync(config.programs)
-assert.equal(sha256(corpus), corpusHash, 'Expected the pinned curated corpus')
-const originalPrograms = JSON.parse(corpus).programs
-const fixture = new URL('../shaders/tests/fixtures/w25/matched-particle-programs.json', import.meta.url)
-const { programs: fixturePrograms } = JSON.parse(readFileSync(fixture, 'utf8'))
-const copies = Object.fromEntries(Object.entries(fixturePrograms).map(([id, { dslSha256, matchedParticleStateSize }]) => {
-    const original = originalPrograms[id]
-    assert.equal(typeof original?.dsl, 'string', `Expected the original DSL for ${id}`)
-    const { title, author, license } = original
-    const dsl = original.dsl.replaceAll('\r\n', '\n')
-    assert.equal(sha256(dsl), dslSha256, `Unexpected DSL hash for ${id}`)
-    const sizes = Array.from(dsl.matchAll(/\.pointsEmit\(stateSize:\s*x(\d+)\)/g), ([, size]) => Number(size))
-    assert.deepEqual(sizes, [matchedParticleStateSize], `Unexpected authored particle size for ${id}`)
-    return [id, { title, author, license, dslSha256, matchedParticleStateSize, dsl }]
-}))
-
-const tools = Object.fromEntries(Object.entries(toolHashes).map(([file, hash]) => {
-    const source = readFileSync(join(config.tool, file), 'utf8')
-    assert.equal(sha256(source), hash, `Expected the pinned benchmark source for ${file}`)
-    return [file, source]
-}))
-tools['bench.mjs'] = buildMatchedBench(tools['bench.mjs'])
-tools['page.js'] = buildMatchedPage(tools['page.js'])
-tools['sxs.mjs'] = buildMatchedDriver(tools['sxs.mjs'])
-tools['matched-particle-workload.js'] = readFileSync(new URL('../shaders/tests/matched-particle-workload.js', import.meta.url))
-
-const dir = resolve(outputPath)
-const tool = join(dir, 'tool')
-const programs = join(dir, 'programs.json')
-mkdirSync(dir, { mode: 0o700 })
-mkdirSync(tool, { mode: 0o700 })
-for (const [file, source] of Object.entries(tools)) writeFileSync(join(tool, file), source)
-writeFileSync(programs, `${JSON.stringify({ programs: copies }, null, 2)}\n`)
-const matched = {
-    ...config,
-    tool,
-    programs,
-    out: join(dir, 'results'),
-    only: Object.keys(copies),
-    toolSha256: Object.fromEntries(Object.entries(tools).map(([file, source]) => [file, sha256(source)])),
+export function parseBenchmarkArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseBenchmarkArgs requires an argument array')
+    }
+    for (const arg of argv) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseBenchmarkArgs arguments must be strings')
+        }
+    }
+    if (argv.length < 2) {
+        throw new Error('Usage: node scripts/prepare-matched-particle-benchmark.mjs <d03-config> <new-run-directory>')
+    }
+    if (argv.length > 2) {
+        throw new Error(`Unexpected extra argument: ${argv[2]}`)
+    }
+    const [configPath, outputPath] = argv
+    if (!configPath.trim() || configPath.startsWith('-')) {
+        throw new Error('Usage: configPath must be a non-empty path')
+    }
+    if (!outputPath.trim() || outputPath.startsWith('-')) {
+        throw new Error('Usage: outputPath must be a non-empty path')
+    }
+    if (configPath.includes('\0') || outputPath.includes('\0')) {
+        throw new Error('Benchmark CLI paths must not contain NUL bytes')
+    }
+    return { configPath, outputPath }
 }
-writeFileSync(join(dir, 'config.json'), `${JSON.stringify(matched, null, 2)}\n`, { mode: 0o600 })
+
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return resolve(argv1) === resolve(fileURLToPath(import.meta.url))
+    }
+}
+
+export function runPrepareMatchedParticleBenchmark(argv = process.argv.slice(2)) {
+    const { configPath, outputPath } = parseBenchmarkArgs(argv)
+    const config = JSON.parse(readFileSync(configPath, 'utf8'))
+    assert.equal(config.revisions?.A, baselineRevision, 'Expected the pinned particle baseline')
+    const corpus = readFileSync(config.programs)
+    assert.equal(sha256(corpus), corpusHash, 'Expected the pinned curated corpus')
+    const originalPrograms = JSON.parse(corpus).programs
+    const fixture = new URL('../shaders/tests/fixtures/w25/matched-particle-programs.json', import.meta.url)
+    const { programs: fixturePrograms } = JSON.parse(readFileSync(fixture, 'utf8'))
+    const copies = Object.fromEntries(Object.entries(fixturePrograms).map(([id, { dslSha256, matchedParticleStateSize }]) => {
+        const original = originalPrograms[id]
+        assert.equal(typeof original?.dsl, 'string', `Expected the original DSL for ${id}`)
+        const { title, author, license } = original
+        const dsl = original.dsl.replaceAll('\r\n', '\n')
+        assert.equal(sha256(dsl), dslSha256, `Unexpected DSL hash for ${id}`)
+        const sizes = Array.from(dsl.matchAll(/\.pointsEmit\(stateSize:\s*x(\d+)\)/g), ([, size]) => Number(size))
+        assert.deepEqual(sizes, [matchedParticleStateSize], `Unexpected authored particle size for ${id}`)
+        return [id, { title, author, license, dslSha256, matchedParticleStateSize, dsl }]
+    }))
+
+    const tools = Object.fromEntries(Object.entries(toolHashes).map(([file, hash]) => {
+        const source = readFileSync(join(config.tool, file), 'utf8')
+        assert.equal(sha256(source), hash, `Expected the pinned benchmark source for ${file}`)
+        return [file, source]
+    }))
+    tools['bench.mjs'] = buildMatchedBench(tools['bench.mjs'])
+    tools['page.js'] = buildMatchedPage(tools['page.js'])
+    tools['sxs.mjs'] = buildMatchedDriver(tools['sxs.mjs'])
+    tools['matched-particle-workload.js'] = readFileSync(new URL('../shaders/tests/matched-particle-workload.js', import.meta.url))
+
+    const dir = resolve(outputPath)
+    const tool = join(dir, 'tool')
+    const programs = join(dir, 'programs.json')
+    mkdirSync(dir, { mode: 0o700 })
+    mkdirSync(tool, { mode: 0o700 })
+    for (const [file, source] of Object.entries(tools)) writeFileSync(join(tool, file), source)
+    writeFileSync(programs, `${JSON.stringify({ programs: copies }, null, 2)}\n`)
+    const matched = {
+        ...config,
+        tool,
+        programs,
+        out: join(dir, 'results'),
+        only: Object.keys(copies),
+        toolSha256: Object.fromEntries(Object.entries(tools).map(([file, source]) => [file, sha256(source)])),
+    }
+    writeFileSync(join(dir, 'config.json'), `${JSON.stringify(matched, null, 2)}\n`, { mode: 0o600 })
+}
+
+if (isDirectEntry()) {
+    runPrepareMatchedParticleBenchmark()
+}
