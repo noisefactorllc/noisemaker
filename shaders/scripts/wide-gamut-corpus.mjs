@@ -446,11 +446,15 @@ window.canvasResult = { ...result, backend, gpu: info ? probe.getParameter(info.
 }
 
 /** The frame record of a read-back: its size, what it holds, and its hash. */
+function isNumericPixelBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView) && !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+}
+
 export function frameRecord(method, width, height, bytes) {
-    if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
         throw new RangeError(`frameRecord requires positive integer dimensions (got ${width}x${height})`)
     }
-    if (!(Array.isArray(bytes) || (ArrayBuffer.isView(bytes) && !(bytes instanceof DataView)))) {
+    if (!isNumericPixelBuffer(bytes)) {
         throw new TypeError('frameRecord requires an array or typed-array byte buffer')
     }
     const expectedLength = width * height * 4
@@ -645,7 +649,24 @@ export function p3RoundTrip(rgb, quantize) {
  * counted apart (overAlpha).
  * @returns {{opaque: object, translucent: object, overAlpha: object, zeroAlpha: object, alphaMaxError: number}}
  */
-export function compareP3Frame({ srgb, p3, backend, width, height }) {
+export function compareP3Frame(options) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('compareP3Frame requires a plain options object')
+    }
+    const { srgb, p3, backend, width, height } = options
+    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+        throw new RangeError(`compareP3Frame requires positive safe integer dimensions (got ${width}x${height})`)
+    }
+    if (backend !== 'webgl2' && backend !== 'webgpu') {
+        throw new RangeError(`compareP3Frame backend must be webgl2 or webgpu (got ${String(backend)})`)
+    }
+    if (!isNumericPixelBuffer(srgb) || !isNumericPixelBuffer(p3)) {
+        throw new TypeError('compareP3Frame requires array or typed-array srgb and p3 buffers')
+    }
+    const expectedLength = width * height * 4
+    if (srgb.length !== expectedLength || p3.length !== expectedLength) {
+        throw new RangeError(`compareP3Frame buffer lengths (${srgb.length}, ${p3.length}) must match ${expectedLength}`)
+    }
     // maxPremultipliedError is the error times alpha: on WebGL2 it is maxError;
     // on WebGPU it shows how much of maxError comes from unpremultiplying.
     const bucket = () => ({ pixels: 0, maxError: 0, overOne: 0, maxPremultipliedError: 0 })
@@ -780,7 +801,32 @@ export const REFERENCE_BOUNDS = Object.freeze({ canvasCopy: 0.01, displaySpace: 
  * and whether the frame, converted back to sRGB, lies outside sRGB.
  * @returns {{ id: string, ok: boolean, canvasCopyMaxError: number, displaySpaceMaxError: number, outsideSrgb: boolean }}
  */
-export function checkReference(reference, { floats, displaySpace, width, height }) {
+export function checkReference(reference, capture) {
+    if (!reference || typeof reference !== 'object' || Array.isArray(reference) || !Array.isArray(reference.expected) || reference.expected.length === 0) {
+        throw new TypeError('checkReference requires a reference object with a non-empty expected array')
+    }
+    if (!capture || typeof capture !== 'object' || Array.isArray(capture)) {
+        throw new TypeError('checkReference requires a capture object')
+    }
+    const { floats, displaySpace, width, height } = capture
+    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+        throw new RangeError(`checkReference requires positive safe integer dimensions (got ${width}x${height})`)
+    }
+    if (!isNumericPixelBuffer(floats)) {
+        throw new TypeError('checkReference requires an array or typed-array floats buffer')
+    }
+    const expectedLength = width * height * 4
+    if (floats.length !== expectedLength) {
+        throw new RangeError(`checkReference floats length ${floats.length} must match ${expectedLength}`)
+    }
+    if (displaySpace !== undefined && displaySpace !== null) {
+        if (!isNumericPixelBuffer(displaySpace)) {
+            throw new TypeError('checkReference displaySpace must be an array or typed array')
+        }
+        if (displaySpace.length !== expectedLength) {
+            throw new RangeError(`checkReference displaySpace length ${displaySpace.length} must match ${expectedLength}`)
+        }
+    }
     let canvasCopyMaxError = 0
     let displaySpaceMaxError = displaySpace ? 0 : Infinity
     let outsideSrgb = false
@@ -808,6 +854,9 @@ export function checkReference(reference, { floats, displaySpace, width, height 
 
 /** One line for each reference program of a summary that failed its check, or did not render. */
 export function referenceFailures(summary) {
+    if (!summary || typeof summary !== 'object' || Array.isArray(summary)) {
+        throw new TypeError('referenceFailures requires a summary object')
+    }
     const checked = new Map((summary.references ?? []).map(result => [result.id, result]))
     return (summary.referenceIds ?? []).flatMap(id => {
         const result = checked.get(id)
@@ -886,6 +935,12 @@ export const P3_PHOTO_COLORS = Object.freeze([
 
 /** The banding of one frame's opaque pixels in each canvas format. */
 export function frameBanding(bytes) {
+    if (!isNumericPixelBuffer(bytes)) {
+        throw new TypeError('frameBanding requires an array or typed-array RGBA buffer')
+    }
+    if (bytes.length === 0 || bytes.length % 4 !== 0) {
+        throw new RangeError(`frameBanding requires a non-empty RGBA buffer divisible by 4 (got ${bytes.length})`)
+    }
     const colors = new Set()
     for (let i = 0; i < bytes.length; i += 4) if (bytes[i + 3] === 255) colors.add((bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2])
     const formats = {}

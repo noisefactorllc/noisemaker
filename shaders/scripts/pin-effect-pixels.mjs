@@ -80,7 +80,7 @@ const CONTENT_TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.j
 const BUNDLE_MOUNT = '/__bundles/'
 
 export function resolveServedPath(root, relative) {
-    if (typeof root !== 'string' || !root || typeof relative !== 'string' || relative.includes('\0')) {
+    if (typeof root !== 'string' || !root || root.includes('\0') || typeof relative !== 'string' || relative.includes('\0')) {
         return null
     }
     let rootReal
@@ -551,8 +551,8 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
                 missingValues.push(arg)
                 continue
             }
-            if (pathFlags.has(arg) && next.includes('\0')) {
-                throw new Error(`${arg} path must not contain NUL bytes\n${PIN_USAGE}`)
+            if ((pathFlags.has(arg) || arg === '--entry' || arg === '--entries') && next.includes('\0')) {
+                throw new Error(`${arg} value must be without NUL bytes\n${PIN_USAGE}`)
             }
             flags[arg] = next
             i++
@@ -567,7 +567,17 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
     const bundles = flags['--bundles'] ?? null
     const backendFlag = flags['--backend'] ?? null
     const listed = flags['--entries'] ?? null
-    const entries = listed === null ? null : [...new Set(listed.split(',').filter(Boolean))]
+    let entries = null
+    if (listed !== null) {
+        const rawEntries = listed.split(',').map(item => item.trim())
+        if (rawEntries.length === 0 || rawEntries.some(item => item.length === 0)) {
+            throw new Error(`--entries must be a non-empty comma-separated list without empty entries\n${PIN_USAGE}`)
+        }
+        if (rawEntries.some(item => item.startsWith('-'))) {
+            throw new Error(`--entries items must not start with a flag prefix\n${PIN_USAGE}`)
+        }
+        entries = [...new Set(rawEntries)]
+    }
     const pinsDir = flags['--pins'] ?? null
 
     const single = entries === null && pinsDir === null && Boolean(outPath) !== Boolean(checkPath)

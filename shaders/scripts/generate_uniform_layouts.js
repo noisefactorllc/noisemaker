@@ -220,8 +220,16 @@ export function findAllEffects(effectsRoot = EFFECTS_ROOT) {
  * Format a single layout as JavaScript object entries.
  */
 function formatLayoutEntries(layout, indent = '        ') {
+    if (!layout || typeof layout !== 'object' || Array.isArray(layout)) {
+        throw new TypeError('formatLayoutEntries requires a plain layout object')
+    }
     const entries = Object.entries(layout)
-        .sort((a, b) => {
+    for (const [name, spec] of entries) {
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec) || typeof spec.components !== 'string' || !spec.components.length) {
+            throw new TypeError(`Invalid uniform layout spec for ${name}`)
+        }
+    }
+    entries.sort((a, b) => {
             // Sort by slot, then by component
             if (a[1].slot !== b[1].slot) return a[1].slot - b[1].slot
             const compOrder = { x: 0, y: 1, z: 2, w: 3 }
@@ -302,6 +310,9 @@ export function parseGenerateUniformLayoutsArgs(args = []) {
     }
     if (!args[0].trim()) {
         throw new Error('Effect ID must be a non-empty string')
+    }
+    if (args[0].includes('\0')) {
+        throw new Error('Effect ID must be without NUL bytes')
     }
     return { all: false, effectId: args[0] }
 }
