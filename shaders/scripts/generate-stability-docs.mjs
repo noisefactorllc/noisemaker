@@ -47,8 +47,8 @@ export const SECTION_REGION = 'experimental-features'
 
 /** The files that hold regions, relative to the repository. The generated page is not one of them. */
 export function documentationFiles(root = repoRoot) {
-    if (typeof root !== 'string' || !root.trim()) {
-        throw new TypeError('documentationFiles requires a non-empty root directory path')
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
+        throw new TypeError('documentationFiles requires a non-empty root directory path without NUL bytes')
     }
     const pages = fs.readdirSync(path.join(root, 'docs', 'shaders'))
         .filter((name) => name.endsWith('.rst') && `docs/shaders/${name}` !== PAGE_FILE)
@@ -225,8 +225,8 @@ export function generateFrom(texts, prose, features = FEATURES) {
 
 /** The documentation files and the generated page, as they are on disk. */
 export function readDocumentation(root = repoRoot) {
-    if (typeof root !== 'string' || !root.trim()) {
-        throw new TypeError('readDocumentation requires a non-empty root directory path')
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
+        throw new TypeError('readDocumentation requires a non-empty root directory path without NUL bytes')
     }
     const texts = new Map(documentationFiles(root).map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]))
     const page = path.join(root, PAGE_FILE)
@@ -238,8 +238,8 @@ export function readDocumentation(root = repoRoot) {
 export const PROSE_KEYS = Object.freeze(['title', 'does', 'limits', 'guideLimits', 'page'])
 
 export function readProse(root = repoRoot) {
-    if (typeof root !== 'string' || !root.trim()) {
-        throw new TypeError('readProse requires a non-empty root directory path')
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
+        throw new TypeError('readProse requires a non-empty root directory path without NUL bytes')
     }
     const prose = JSON.parse(fs.readFileSync(path.join(root, PROSE_FILE), 'utf8'))
     if (!prose || typeof prose !== 'object' || Array.isArray(prose)) {
@@ -265,7 +265,13 @@ export function parseGenerateStabilityDocsArgs(args = []) {
     }
     let check = false
     for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseGenerateStabilityDocsArgs entries must be strings')
+        }
         if (arg === '--check') {
+            if (check) {
+                throw new Error('Duplicate argument: --check')
+            }
             check = true
         } else {
             throw new Error(`Unknown argument: ${arg}`)

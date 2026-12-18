@@ -283,7 +283,13 @@ export function parseGeneratePortableSchemaArgs(args = []) {
     }
     let check = false
     for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseGeneratePortableSchemaArgs entries must be strings')
+        }
         if (arg === '--check') {
+            if (check) {
+                throw new Error('Duplicate argument: --check')
+            }
             check = true
         } else {
             throw new Error(`Unknown argument: ${arg}`)
