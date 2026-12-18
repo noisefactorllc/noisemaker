@@ -92,12 +92,22 @@ const FEATURE_SPECS = Object.freeze({
     }
 })
 
+const SURFACE_USAGE = 'Usage: node shaders/scripts/check-scene-composition-surface.mjs --feature <fog|hierarchy2|bindings2|all> [--ports <scope>] [--kits <scope>] [--help]'
+
 export function parseSurfaceCheckArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseSurfaceCheckArgs requires an argument array')
     }
+    if (argv.includes('--help') || argv.includes('-h')) {
+        return { help: true }
+    }
     const out = { feature: null, ports: 'maintained', kits: 'universal' }
+    const seen = new Set()
     const readValue = (flag, index) => {
+        if (seen.has(flag)) {
+            throw new Error(`Duplicate flag: ${flag}`)
+        }
+        seen.add(flag)
         const value = argv[index + 1]
         if (typeof value !== 'string' || value.length === 0 || value.startsWith('--')) {
             throw new Error(`Unknown or incomplete argument: ${flag}`)
@@ -121,6 +131,9 @@ export function parseSurfaceCheckArgs(argv = []) {
 }
 
 export function runSceneCompositionSurfaceCheck(args) {
+    if (!args || typeof args !== 'object' || typeof args.feature !== 'string' || !args.feature) {
+        throw new TypeError('runSceneCompositionSurfaceCheck requires an options object with a string feature')
+    }
     const selected = args.feature === 'all' ? Object.keys(FEATURE_SPECS) : [args.feature]
 
     const errors = []
@@ -234,7 +247,18 @@ function isDirectEntry() {
 }
 
 if (isDirectEntry()) {
-    const args = parseSurfaceCheckArgs(process.argv.slice(2))
+    let args
+    try {
+        args = parseSurfaceCheckArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error.message)
+        console.error(SURFACE_USAGE)
+        process.exit(2)
+    }
+    if (args.help) {
+        console.log(SURFACE_USAGE)
+        process.exit(0)
+    }
     const { report, errors } = runSceneCompositionSurfaceCheck(args)
     console.log(JSON.stringify(report, null, 2))
     if (errors.length > 0) {

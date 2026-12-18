@@ -107,6 +107,9 @@ function readManifest(repo) {
 
 /** The per-effect bundle IDs that a release's `SHA256SUMS` lists, sorted. */
 export function referenceIdsFromSums(text) {
+    if (typeof text !== 'string') {
+        throw new TypeError('referenceIdsFromSums requires a string')
+    }
     return text.split('\n')
         .map(line => line.match(/^[0-9a-f]+ {2}effects\/([^/]+\/[^/]+)\.js$/)?.[1])
         .filter(Boolean)
@@ -278,7 +281,7 @@ function parseTarOctal(buffer, start, end) {
 }
 
 function parsePaxRecords(payload) {
-    const records = {}
+    const records = Object.create(null)
     let offset = 0
     while (offset < payload.length) {
         const space = payload.indexOf(0x20, offset)
@@ -319,9 +322,19 @@ function resolveTarEntryPath(root, entryPath) {
  * --format=tar`) into `destDir` without spawning an external `tar` binary.
  */
 export function extractTarArchive(archive, destDir) {
-    const buffer = Buffer.isBuffer(archive)
-        ? archive
-        : Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength)
+    if (typeof destDir !== 'string' || !destDir.trim()) {
+        throw new TypeError('extractTarArchive requires a non-empty destination directory path')
+    }
+    let buffer
+    if (Buffer.isBuffer(archive)) {
+        buffer = archive
+    } else if (archive instanceof ArrayBuffer) {
+        buffer = Buffer.from(archive)
+    } else if (ArrayBuffer.isView(archive)) {
+        buffer = Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength)
+    } else {
+        throw new TypeError('extractTarArchive requires a Buffer, TypedArray, DataView, or ArrayBuffer')
+    }
     const root = path.resolve(destDir)
     fs.mkdirSync(root, { recursive: true })
     let offset = 0
@@ -1752,7 +1765,23 @@ export async function perf(repo, { mode, listed, replace = false, log = () => {}
     return { measured, measurements, problems }
 }
 
-function parseArgs(argv) {
+const CLI_USAGE = [
+    'Usage: node scripts/audit-portable-migration.mjs --record --reference <1.x version> [--replace-baseline]',
+    '       node scripts/audit-portable-migration.mjs --record --effects <IDs> --commit <sha> [--reason <text>]',
+    '       node scripts/audit-portable-migration.mjs --record --consumers',
+    '       node scripts/audit-portable-migration.mjs --check',
+    '       node scripts/audit-portable-migration.mjs --realms --versions <published versions>',
+    '       node scripts/audit-portable-migration.mjs --pins (--record | --check) [--effects <IDs>] [--providers]',
+    '       node scripts/audit-portable-migration.mjs --perf (--record [--replace-budgets] | --check) [--effects <IDs>]',
+].join('\n')
+
+export function parseArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseArgs requires an argument array')
+    }
+    if (argv.includes('--help') || argv.includes('-h')) {
+        return { help: true }
+    }
     const args = { mode: null, effects: [], commit: null, reason: null, reference: null, versions: [], replace: false, consumers: false, pins: false, perf: false, replaceBudgets: false, effectsGiven: false, providers: false }
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
@@ -1772,14 +1801,18 @@ function parseArgs(argv) {
         } else if (arg === '--consumers') {
             args.consumers = true
         } else if (arg === '--versions') {
-            if (argv[i + 1] === undefined) throw new Error('--versions needs a value')
+            const next = argv[i + 1]
+            if (next === undefined || next.startsWith('--')) throw new Error('--versions needs a value')
             args.versions.push(...argv[++i].split(',').filter(Boolean))
         } else if (arg === '--effects') {
             args.effectsGiven = true
             while (argv[i + 1] && !argv[i + 1].startsWith('--')) args.effects.push(...argv[++i].split(',').filter(Boolean))
         } else if (arg === '--commit' || arg === '--reason' || arg === '--reference') {
-            if (argv[i + 1] === undefined) throw new Error(`${arg} needs a value`)
-            args[arg.slice(2)] = argv[++i]
+            const key = arg.slice(2)
+            if (args[key] !== null) throw new Error(`Duplicate flag ${arg}`)
+            const next = argv[i + 1]
+            if (next === undefined || next.startsWith('--')) throw new Error(`${arg} needs a value`)
+            args[key] = argv[++i]
         } else {
             throw new Error(`Unknown argument ${arg}`)
         }
@@ -1816,6 +1849,10 @@ async function main() {
     } catch (err) {
         console.error(err.message)
         process.exit(2)
+    }
+    if (args.help) {
+        console.log(CLI_USAGE)
+        return
     }
     try {
         if (args.perf) {
@@ -1873,6 +1910,18 @@ async function main() {
     }
 }
 
-if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    const selfPath = fileURLToPath(import.meta.url)
+    const entryPath = path.resolve(process.argv[1])
+    if (entryPath === selfPath) return true
+    try {
+        return fs.realpathSync(entryPath) === fs.realpathSync(selfPath)
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
     await main()
 }

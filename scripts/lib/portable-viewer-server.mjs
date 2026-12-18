@@ -9,11 +9,13 @@
  */
 
 import { createServer } from 'node:http'
-import { readFile, stat } from 'node:fs/promises'
+import fs from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const ROOT_REAL = fs.realpathSync(ROOT)
 
 export const VIEWER_PATH = '/demo/shaders/package.html'
 
@@ -75,16 +77,44 @@ export function fileFor(pathname) {
 }
 
 /**
+ * Resolve a request pathname to an existing regular file confined within the
+ * checkout's canonical realpath (resolving directories to index.html), or null.
+ */
+export function resolveServedFile(pathname) {
+    const candidate = fileFor(pathname)
+    if (!candidate) return null
+    let target = candidate
+    try {
+        if (fs.statSync(target).isDirectory()) {
+            target = path.join(target, 'index.html')
+        }
+        const real = fs.realpathSync(target)
+        const rel = path.relative(ROOT_REAL, real)
+        if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+            return null
+        }
+        if (!fs.statSync(real).isFile()) return null
+        return real
+    } catch {
+        return null
+    }
+}
+
+/**
  * Start the server on a free local port. A request for a directory serves
  * its index.html; HEAD answers with the headers alone.
  * @returns {Promise<{ server, port, origin }>}
  */
 export function startPortableViewerServer() {
     const server = createServer(async (req, res) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+            res.writeHead(405, { 'Content-Type': 'text/plain', Allow: 'GET, HEAD' })
+            res.end('Method not allowed')
+            return
+        }
         try {
-            let file = fileFor(new URL(req.url, 'http://localhost').pathname)
+            const file = resolveServedFile(new URL(req.url || '/', 'http://localhost').pathname)
             if (!file) throw new Error('outside the checkout')
-            if ((await stat(file)).isDirectory()) file = path.join(file, 'index.html')
             const body = await readFile(file)
             const ext = path.extname(file).toLowerCase()
             const contentType = Object.hasOwn(MIME, ext) ? MIME[ext] : 'application/octet-stream'
