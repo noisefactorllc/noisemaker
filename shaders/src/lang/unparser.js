@@ -319,7 +319,14 @@ function formatNumber(value) {
     return formatLosslessNumber(value)
 }
 
-/** Format an [r,g,b,a] colour back to a #RRGGBB / #RRGGBBAA literal. */
+// Hex cannot express negative components or highlight headroom. Keep the
+// original precision even when a sibling edit invalidates the source form.
+function extendedColorLiteral(arr) {
+    if ((arr.length !== 3 && arr.length !== 4) || !arr.every(Number.isFinite)) return null
+    if (!arr.some(v => v < 0 || v > 1)) return null
+    return `vec${arr.length}(${Array.from(arr, formatLosslessNumber).join(', ')})`
+}
+
 function formatColorLiteral(components) {
     const hex = (v) => {
         const n = typeof v === 'number' && Number.isFinite(v) ? v : 0
@@ -328,6 +335,8 @@ function formatColorLiteral(components) {
     const arr = Array.isArray(components) || (ArrayBuffer.isView(components) && !(components instanceof DataView))
         ? components
         : []
+    const extended = extendedColorLiteral(arr)
+    if (extended) return extended
     const r = arr[0] ?? 0
     const g = arr[1] ?? 0
     const b = arr[2] ?? 0
@@ -554,6 +563,11 @@ function formatValue(value, spec, options = {}, sourceForm) {
 
     if (value?._ast?.type === 'Ident') {
         return value._ast.name
+    }
+
+    if (spec?.type === 'color' && value && typeof value === 'object' && typeof value.length === 'number') {
+        const extended = extendedColorLiteral(Array.from(value))
+        if (extended) return extended
     }
 
     // Arrow-function arguments compile to {fn} objects that keep their

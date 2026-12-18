@@ -26,6 +26,18 @@ function stateFor(dsl) {
 }
 const value = (state, param, step = 'step_0') => state.getValue(step, param)
 
+test('editing opacity preserves signed and over-white color through save and reload', () => {
+    for (const color of [[1.093, -0.2267, -0.1501], [2, 2, 2]]) {
+        const { state } = stateFor(`search synth\ngamut p3\nsolid(color: [${color}]).write(o0)\nrender(o0)`)
+        state.setValue('step_0', 'alpha', 0.8)
+        const saved = state.toDsl()
+        assert.equal(compile(saved).gamut, 'p3')
+        const reloaded = stateFor(saved).state
+        assert.deepEqual(value(reloaded, 'color'), color)
+        assert.equal(value(reloaded, 'alpha'), 0.8)
+    }
+})
+
 test('getSeed reads the seed directive', () => {
     assert.equal(stateFor('search synth\nnoise().write(o0)').state.getSeed(), null)
     assert.equal(stateFor('search synth\nseed 7\nnoise().write(o0)').state.getSeed(), 7)
