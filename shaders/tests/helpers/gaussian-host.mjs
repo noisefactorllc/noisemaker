@@ -4,7 +4,26 @@ import {
     computeTextureBytes, computeStagingBufferBytes, measurePipelineBytes, safeAddBytes, safeMultiplyBytes,
 } from '../../src/index.js'
 
+function assertBackendName(backend, fnName) {
+    if (backend !== 'webgl2' && backend !== 'webgpu') {
+        throw new TypeError(`${fnName} backend must be webgl2 or webgpu (got ${String(backend)})`)
+    }
+}
+
+function assertPositiveSize(size, fnName) {
+    if (!size || typeof size !== 'object' || Array.isArray(size) ||
+        !Number.isSafeInteger(size.width) || size.width < 1 ||
+        !Number.isSafeInteger(size.height) || size.height < 1) {
+        throw new RangeError(`${fnName} size must have positive safe-integer width and height`)
+    }
+}
+
 export async function openProgram(files, backend, size, onError) {
+    if (!files || typeof files === 'string' || typeof files[Symbol.iterator] !== 'function') {
+        throw new TypeError('openProgram requires an iterable files collection')
+    }
+    assertBackendName(backend, 'openProgram')
+    assertPositiveSize(size, 'openProgram')
     const saved = loadPortablePackage(new Map(files), { backend, requirePointPayloads: true })
     if (!saved.definition || saved.diagnostics.length) throw new Error(JSON.stringify(saved.diagnostics))
     const renderer = new CanvasRenderer({
@@ -28,13 +47,26 @@ export async function openProgram(files, backend, size, onError) {
 
 // Preview cameras share the saved points. Each sink owns its order, target and
 // export queue. Reconfiguring the canvas does not resize a capture request.
-export function captureViews({ renderer, resource }, cameras, size, onFrame, onError) {
+export function captureViews(handle, cameras, size, onFrame, onError) {
+    if (!handle || typeof handle !== 'object' || Array.isArray(handle) || !handle.renderer || !handle.resource || !handle.resource.budget) {
+        throw new TypeError('captureViews requires a handle with renderer and resource.budget')
+    }
+    if (!cameras || typeof cameras !== 'object' || Array.isArray(cameras)) {
+        throw new TypeError('captureViews cameras must be a plain object')
+    }
+    assertPositiveSize(size, 'captureViews')
+    if (typeof onFrame !== 'function') {
+        throw new TypeError('captureViews requires an onFrame function')
+    }
+    const { renderer, resource } = handle
     const { budget } = resource
     const slots = 2
     const outputs = new Map()
     let submissionId = 0
 
-    function replace({ width, height }) {
+    function replace(nextSize) {
+        assertPositiveSize(nextSize, 'captureViews.replace')
+        const { width, height } = nextSize
         if (!outputs.size) return
         const descriptor = { width, height, format: 'rgba8unorm', colorSpace: 'srgb', alphaMode: 'opaque', fps: 60 }
         const backend = renderer.pipeline.backend.getName()

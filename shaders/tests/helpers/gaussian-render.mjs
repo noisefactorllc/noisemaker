@@ -8,6 +8,12 @@ import { check, trackHandles } from './gaussian-handles.mjs'
 export { check, trackHandles }
 
 export async function openBackend(name, errors) {
+    if (name !== 'webgl2' && name !== 'webgpu') {
+        throw new TypeError(`openBackend backend must be webgl2 or webgpu (got ${String(name)})`)
+    }
+    if (!Array.isArray(errors)) {
+        throw new TypeError('openBackend requires an errors array')
+    }
     if (name === 'webgl2') {
         const gl = document.createElement('canvas').getContext('webgl2')
         check(gl, 'WebGL2 unavailable')
@@ -22,7 +28,20 @@ export async function openBackend(name, errors) {
 }
 
 export async function read(backend, budget, id) {
-    const { width, height } = backend.textures.get(id)
+    if (!backend || typeof backend !== 'object' || !backend.textures || typeof backend.textures.get !== 'function') {
+        throw new TypeError('read requires a backend with a textures Map')
+    }
+    if (!budget || typeof budget !== 'object') {
+        throw new TypeError('read requires a budget object')
+    }
+    if (typeof id !== 'string' || !id) {
+        throw new TypeError('read requires a non-empty texture id string')
+    }
+    const tex = backend.textures.get(id)
+    if (!tex) {
+        throw new Error(`read: missing texture ${id}`)
+    }
+    const { width, height } = tex
     // Reserve the padded copy even when the device layout needs fewer pixels.
     const bytes = backend.device ? Math.ceil(width * 16 / 256) * 256 * height : 0
     if (bytes) budget.reserve({ id: 'readback', category: 'view', bytes })
@@ -40,6 +59,12 @@ function createResource(backend, budget, localTransform) {
 }
 
 export async function populate(backend, resource, points, slots = [2, 3, 0, 4, 1]) {
+    if (!Array.isArray(points)) {
+        throw new TypeError('populate requires a points array')
+    }
+    if (!Array.isArray(slots) || slots.length < points.length) {
+        throw new RangeError('populate slots must be an array with at least points.length entries')
+    }
     // Non-square storage with a sparse row boundary and an unused tail.
     const entries = points.map(({ center, scale, rotation, color, id }, i) => ({
         slot: slots[i], xyz: [...center, 1], scale: [...scale, 0], rotation,
@@ -259,6 +284,12 @@ async function memory(backend, budget, tracker, { view, points, size }) {
 }
 
 export async function runGaussianFixtures(name, fixtures) {
+    if (name !== 'webgl2' && name !== 'webgpu') {
+        throw new TypeError(`runGaussianFixtures backend must be webgl2 or webgpu (got ${String(name)})`)
+    }
+    if (!Array.isArray(fixtures) || fixtures.length === 0) {
+        throw new RangeError('runGaussianFixtures requires a non-empty fixtures array')
+    }
     const errors = []
     const backend = await openBackend(name, errors)
     try {

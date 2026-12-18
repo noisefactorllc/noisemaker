@@ -74,6 +74,15 @@ function simulate(births, { depth, iterations, size, steps }) {
 }
 
 export async function checkDla(page, baseUrl, backend) {
+    if (!page || typeof page !== 'object' || typeof page.evaluate !== 'function') {
+        throw new TypeError('checkDla requires a Playwright page with evaluate()')
+    }
+    if (typeof baseUrl !== 'string' || !baseUrl.trim() || baseUrl.includes('\0')) {
+        throw new TypeError('checkDla requires a non-empty baseUrl string without NUL bytes')
+    }
+    if (backend !== 'webgl2' && backend !== 'webgpu') {
+        throw new TypeError(`checkDla backend must be webgl2 or webgpu (got ${String(backend)})`)
+    }
     for (const [depth, size] of [[0, 128], [0.75, 128], [0.75, 256]]) {
         let reference
         for (const iterations of [1, 4]) {
