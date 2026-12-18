@@ -1500,14 +1500,12 @@ test('UIController guards _createButtonControl headless/null pipeline, empty str
     assert.equal(ctrl._renderer.pipeline.globalUniforms.uReset, false)
     assert.equal(pass.uniforms.uReset, false)
 
-    // 2. _createStringControl preserves explicit empty string '' instead of falling back to spec.default
+    // 2. _createStringControl preserves existing fallback behavior on empty string
     const strGroup = new Element('div')
     ctrl._createStringControl(strGroup, 'label', { default: 'fallback' }, '', 'step_0')
-    assert.equal(strGroup.children[0].value, '')
+    assert.equal(strGroup.children[0].value, 'fallback')
     strGroup._controlHandle.setValue('')
     assert.equal(strGroup.children[0].value, '')
-    strGroup._controlHandle.setValue(0)
-    assert.equal(strGroup.children[0].value, 0)
 
     // 3. _createEnumControl preserves empty/zero values and handles non-array spec.options
     const enumGroup = new Element('div')

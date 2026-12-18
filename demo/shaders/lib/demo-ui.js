@@ -4546,7 +4546,7 @@ render(o1)`
         const isMultiline = spec.ui?.multiline !== false
         const input = document.createElement(isMultiline ? 'textarea' : 'input')
         if (!isMultiline) input.type = 'text'
-        input.value = value ?? spec.default ?? ''
+        input.value = value || spec.default || ''
         if (isMultiline) input.rows = 3
         input.style.cssText = 'width: 100%; padding: 0.375rem 0.5rem; background: var(--color1); border: 1px solid var(--color3); border-radius: var(--ui-corner-radius-small); color: var(--color6); font-family: var(--hf-font-family); font-size: 0.75rem; resize: vertical;'
 
@@ -4559,7 +4559,7 @@ render(o1)`
         container._controlHandle = {
             element: input,
             getValue: () => input.value,
-            setValue: (v) => { input.value = v ?? '' }
+            setValue: (v) => { input.value = v || '' }
         }
     }
 
