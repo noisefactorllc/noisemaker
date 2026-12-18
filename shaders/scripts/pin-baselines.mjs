@@ -77,7 +77,7 @@ export function baselineForGpu(pinFile, gpu) {
 }
 
 export function withGpuBaseline(pinFile, pin) {
-    if (!pin || typeof pin !== 'object' || typeof pin.gpu !== 'string' || !pin.gpu) {
+    if (!pin || typeof pin !== 'object' || Array.isArray(pin) || typeof pin.gpu !== 'string' || !pin.gpu.trim()) {
         throw new Error('The GPU could not be identified, so no pin baseline can be recorded')
     }
     const sameCase = pinFile?.case === pin.case &&
@@ -158,8 +158,8 @@ export function rowsInOrder(data, width, height, from, to) {
     if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
         throw new Error(`Invalid frame dimensions ${width} x ${height}`)
     }
-    if (!data || typeof data.length !== 'number') {
-        throw new TypeError('rowsInOrder requires array-like RGBA8 byte data')
+    if (!(Array.isArray(data) || (ArrayBuffer.isView(data) && !(data instanceof DataView)))) {
+        throw new TypeError('rowsInOrder requires array or typed-array RGBA8 byte data')
     }
     const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data)
     const rowBytes = width * 4
@@ -186,8 +186,11 @@ const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
  *   image upside down, at the pinned size and counts. It still fails.
  */
 export function compareFrame(backend, before, capture) {
-    if (!capture || typeof capture !== 'object') {
+    if (!capture || typeof capture !== 'object' || Array.isArray(capture)) {
         throw new TypeError('compareFrame requires a capture object')
+    }
+    if (before !== undefined && before !== null && (typeof before !== 'object' || Array.isArray(before))) {
+        throw new TypeError('compareFrame before must be an object or nullish')
     }
     const pinnedOrder = readbackOrder(backend, before?.readbackOrder)
     const readOrder = readbackOrder(backend, capture.readbackOrder)

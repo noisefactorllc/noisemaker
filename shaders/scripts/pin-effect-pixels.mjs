@@ -215,7 +215,7 @@ function migrateHistoricalCase(rawCase) {
  * so they remain checked against their pixel pins.
  */
 export function classifyPinReplacement(name, rawCase, awaitingSet) {
-    if (name === null || !awaitingSet?.size) return null
+    if (name === null || !(awaitingSet instanceof Set) || awaitingSet.size === 0) return null
     if (awaitingSet.has(name)) return { kind: 'awaiting', awaitingDeps: [] }
     const migrated = rawCase ? migrateHistoricalCase(rawCase) : null
     const caseEffects = Array.isArray(migrated?.effects) ? migrated.effects : []
@@ -472,6 +472,15 @@ function pinFrame(capture) {
 
 // Use the same result lines whether the batch needs a browser or only replacements.
 export async function checkPinBatch(entries, verify, compare, log = console.log) {
+    if (!Array.isArray(entries)) {
+        throw new TypeError('checkPinBatch requires an entries array')
+    }
+    if (typeof verify !== 'function') {
+        throw new TypeError('checkPinBatch requires a verify function')
+    }
+    if (typeof log !== 'function') {
+        throw new TypeError('checkPinBatch requires a log function')
+    }
     let rendered = 0
     let awaiting = 0
     let dependent = 0
@@ -513,6 +522,11 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('argv must be an array')
     }
+    for (const arg of argv) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('parsePinCliArgs requires string arguments')
+        }
+    }
     if (argv.includes('--help') || argv.includes('-h')) {
         return { help: true }
     }
@@ -529,7 +543,7 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
                 throw new Error(`Duplicate flag: ${arg}\n${PIN_USAGE}`)
             }
             const next = argv[i + 1]
-            if (next === undefined || next.startsWith('--')) {
+            if (typeof next !== 'string' || !next.trim() || next.startsWith('-')) {
                 missingValues.push(arg)
                 continue
             }

@@ -185,6 +185,9 @@ export function programCases() {
 
 /** The surface-pin baseline of a case. */
 export function pinPath(caseFile) {
+    if (typeof caseFile !== 'string' || !caseFile.trim()) {
+        throw new TypeError('pinPath requires a non-empty caseFile string')
+    }
     const match = caseFile.match(/^shaders\/effects\/([^/]+)\/([^/]+)\/parity-case\.json$/)
     const name = match ? path.join('parity', `${match[1]}-${match[2]}`) : caseFile.replace(/^shaders\/tests\/fixtures\/wide-gamut\/cases\//, '').replace(/\.json$/, '')
     return rel(path.join(pinsDir, `${name}.pin.json`))
@@ -447,8 +450,8 @@ export function frameRecord(method, width, height, bytes) {
     if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
         throw new RangeError(`frameRecord requires positive integer dimensions (got ${width}x${height})`)
     }
-    if (!bytes || typeof bytes.length !== 'number') {
-        throw new TypeError('frameRecord requires an array-like byte buffer')
+    if (!(Array.isArray(bytes) || (ArrayBuffer.isView(bytes) && !(bytes instanceof DataView)))) {
+        throw new TypeError('frameRecord requires an array or typed-array byte buffer')
     }
     const expectedLength = width * height * 4
     if (bytes.length !== expectedLength) {
@@ -714,6 +717,12 @@ export const ROUND_TRIP_BOUNDS = Object.freeze({
  * @returns {string[]}
  */
 export function roundTripExcesses(summary) {
+    if (!summary || typeof summary !== 'object' || Array.isArray(summary)) {
+        throw new TypeError('roundTripExcesses requires a summary object')
+    }
+    if (!Object.hasOwn(ROUND_TRIP_BOUNDS, summary.backend)) {
+        throw new Error(`Unknown backend: ${summary.backend}`)
+    }
     const bounds = ROUND_TRIP_BOUNDS[summary.backend]
     const excesses = []
     const check = (name, value, bound) => { if (!(value <= bound)) excesses.push(`${summary.backend} ${name}: ${value} > ${bound}`) }
@@ -1139,6 +1148,11 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('argv must be an array')
     }
+    for (const arg of argv) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseCliArgs requires string arguments')
+        }
+    }
     if (argv.length === 0) {
         throw new Error(CLI_USAGE)
     }
@@ -1162,7 +1176,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
                 throw new Error(`Duplicate flag for ${command}: ${arg}`)
             }
             const next = rest[i + 1]
-            if (next === undefined || next.startsWith('--')) {
+            if (typeof next !== 'string' || !next.trim() || next.startsWith('-')) {
                 throw new Error(`${arg} requires a value`)
             }
             flags[arg] = next
