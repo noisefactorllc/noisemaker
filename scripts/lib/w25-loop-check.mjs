@@ -105,10 +105,7 @@ export function scanShaderLoopTerms(source, file = 'shader') {
     return findings
 }
 
-/**
- * Scan all GLSL and WGSL shader files of one effect for non-1-periodic `time` terms.
- */
-export function scanEffectLoopTerms(repoRoot, effectId) {
+function resolveSafeEffectDir(repoRoot, effectId) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
         throw new TypeError('repoRoot must be a non-empty string')
     }
@@ -124,6 +121,14 @@ export function scanEffectLoopTerms(repoRoot, effectId) {
     if (!dir.startsWith(`${effectsRoot}${path.sep}`)) {
         throw new Error(`effectId escapes shaders/effects: ${effectId}`)
     }
+    return dir
+}
+
+/**
+ * Scan all GLSL and WGSL shader files of one effect for non-1-periodic `time` terms.
+ */
+export function scanEffectLoopTerms(repoRoot, effectId) {
+    const dir = resolveSafeEffectDir(repoRoot, effectId)
     const shaders = readShaderFiles(dir)
     const findings = []
     for (const [lang, programs] of Object.entries(shaders)) {
@@ -144,6 +149,9 @@ export function scanEffectLoopTerms(repoRoot, effectId) {
  * Run the deterministic static loop-term scan across W25's `looping` scope set.
  */
 export async function scanCatalogLoopTerms(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
     const waves = readW25Waves(repoRoot)
     const ids = waves?.scopeSets?.looping
         ?? (await readPortableCatalog({ root: repoRoot })).map((entry) => entry.effectId)
@@ -162,6 +170,12 @@ export async function scanCatalogLoopTerms(repoRoot = REPO_ROOT) {
 // A periodic oscillator can be time-even. Its judgment applies only while the
 // reviewed expressions are present in executable code on both backends.
 export function validateTimeEvenReview(effectId, review, shaders) {
+    if (typeof effectId !== 'string' || !effectId.trim()) {
+        throw new TypeError('effectId must be a non-empty string')
+    }
+    if (Array.isArray(review)) {
+        throw new TypeError(`${effectId}: time-even review must be a plain object`)
+    }
     if (typeof review?.reviewer !== 'string' || !review.reviewer.trim()) {
         throw new Error(`${effectId}: missing time-even reviewer`)
     }
@@ -333,22 +347,35 @@ async function probeMotion({ evaluate, readFrame, failIfErrors, first }, { effec
  * Check a program with `loopLevel === 'exact'` on WebGL2 and/or WebGPU via
  * loop-seam harness (`scripts/lib/loop-seam.mjs`).
  */
-export async function measureExactLoopSeam(dsl, {
-    effectId = null,
-    rates = [],
-    review = null,
-    warmupSteps = 2,
-    backend = 'both',
-    width = DEFAULT_SIZE.width,
-    height = DEFAULT_SIZE.height,
-    frames = DEFAULT_FRAMES,
-    warmupLoops = 0,
-    maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
-    out,
-    effects = null,
-    meshInputs = [],
-    shared = null,
-} = {}) {
+export async function measureExactLoopSeam(dsl, options = {}) {
+    if (typeof dsl !== 'string' || !dsl.trim()) {
+        throw new TypeError('measureExactLoopSeam requires a non-empty DSL string')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('measureExactLoopSeam options must be a plain object')
+    }
+    const {
+        effectId = null,
+        rates = [],
+        review = null,
+        warmupSteps = 2,
+        backend = 'both',
+        width = DEFAULT_SIZE.width,
+        height = DEFAULT_SIZE.height,
+        frames = DEFAULT_FRAMES,
+        warmupLoops = 0,
+        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
+        out,
+        effects = null,
+        meshInputs = [],
+        shared = null,
+    } = options ?? {}
+    if (!Number.isSafeInteger(warmupSteps) || warmupSteps < 0) {
+        throw new Error(`Invalid warmupSteps: ${warmupSteps}`)
+    }
+    if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
+        throw new Error(`Invalid maxPixelsAbove2: ${maxPixelsAbove2}`)
+    }
     const result = await measureLoopSeam(dsl, {
         backend,
         width,
@@ -389,19 +416,38 @@ export async function measureExactLoopSeam(dsl, {
  *
  * For stateless effects, renders directly at `time = 0.0` (frame 0) and `time = 1.0` (frame 1).
  */
-export async function measureNoiseLoopSeam(dsl, {
-    effectId = null,
-    rates = [],
-    review = null,
-    backend = 'both',
-    width = DEFAULT_SIZE.width,
-    height = DEFAULT_SIZE.height,
-    warmupSteps = 2,
-    maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
-    effects = null,
-    meshInputs = [],
-    shared = null,
-} = {}) {
+export async function measureNoiseLoopSeam(dsl, options = {}) {
+    if (typeof dsl !== 'string' || !dsl.trim()) {
+        throw new TypeError('measureNoiseLoopSeam requires a non-empty DSL string')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('measureNoiseLoopSeam options must be a plain object')
+    }
+    const {
+        effectId = null,
+        rates = [],
+        review = null,
+        backend = 'both',
+        width = DEFAULT_SIZE.width,
+        height = DEFAULT_SIZE.height,
+        warmupSteps = 2,
+        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
+        effects = null,
+        meshInputs = [],
+        shared = null,
+    } = options ?? {}
+    if (!Number.isSafeInteger(width) || width < 1) {
+        throw new Error(`Invalid width: ${width}`)
+    }
+    if (!Number.isSafeInteger(height) || height < 1) {
+        throw new Error(`Invalid height: ${height}`)
+    }
+    if (!Number.isSafeInteger(warmupSteps) || warmupSteps < 0) {
+        throw new Error(`Invalid warmupSteps: ${warmupSteps}`)
+    }
+    if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
+        throw new Error(`Invalid maxPixelsAbove2: ${maxPixelsAbove2}`)
+    }
     const requested = backend === 'both' ? BACKENDS : [backend]
     if (!requested.every((name) => BACKENDS.includes(name))) {
         throw new Error(`backend must be webgl2, webgpu or both, not ${backend}`)
@@ -712,19 +758,30 @@ const PLAYBACK_CONTROLS = {
  * Resolve an effect's effective loop level (`noise` or `exact`) and run the
  * corresponding dual-backend check on `dsl`.
  */
-export async function checkEffectLoop(repoRoot, effectId, {
-    dsl,
-    levelOverride = null,
-    backend = 'both',
-    width = DEFAULT_SIZE.width,
-    height = DEFAULT_SIZE.height,
-    frames = DEFAULT_FRAMES,
-    warmupLoops = 0,
-    warmupSteps = 2,
-    maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
-    shared = null,
-} = {}) {
-    const defPath = path.join(repoRoot, 'shaders/effects', effectId, 'definition.json')
+export async function checkEffectLoop(repoRoot, effectId, opts = {}) {
+    const effectDir = resolveSafeEffectDir(repoRoot, effectId)
+    if (opts !== undefined && opts !== null && (typeof opts !== 'object' || Array.isArray(opts))) {
+        throw new TypeError('checkEffectLoop options must be a plain object')
+    }
+    const {
+        dsl,
+        levelOverride = null,
+        backend = 'both',
+        width = DEFAULT_SIZE.width,
+        height = DEFAULT_SIZE.height,
+        frames = DEFAULT_FRAMES,
+        warmupLoops = 0,
+        warmupSteps = 2,
+        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
+        shared = null,
+    } = opts ?? {}
+    if (levelOverride !== null && levelOverride !== undefined && levelOverride !== 'exact' && levelOverride !== 'noise') {
+        throw new Error(`Invalid levelOverride: ${String(levelOverride)}`)
+    }
+    if (dsl !== undefined && (typeof dsl !== 'string' || !dsl.trim())) {
+        throw new TypeError('checkEffectLoop dsl must be a non-empty string')
+    }
+    const defPath = path.join(effectDir, 'definition.json')
     const def = fs.existsSync(defPath) ? JSON.parse(fs.readFileSync(defPath, 'utf8')) : {}
     const level = levelOverride ?? effectiveLoopLevel(def)
     const casesPath = path.join(repoRoot, 'shaders/tests/fixtures/portable/render-cases.json')
@@ -768,17 +825,32 @@ export async function checkEffectLoop(repoRoot, effectId, {
  * catalog effect declaring `loopLevel: "exact"` (or a named subset of IDs),
  * reusing one browser and static server across both `noise` and `exact` checks.
  */
-export async function checkCatalogLoops(repoRoot = REPO_ROOT, {
-    ids = null,
-    backend = 'both',
-    width = DEFAULT_SIZE.width,
-    height = DEFAULT_SIZE.height,
-    frames = DEFAULT_FRAMES,
-    warmupLoops = 0,
-    warmupSteps = 2,
-    maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
-    log = () => {},
-} = {}) {
+export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('checkCatalogLoops options must be a plain object')
+    }
+    const {
+        ids = null,
+        backend = 'both',
+        width = DEFAULT_SIZE.width,
+        height = DEFAULT_SIZE.height,
+        frames = DEFAULT_FRAMES,
+        warmupLoops = 0,
+        warmupSteps = 2,
+        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
+        log = () => {},
+    } = options ?? {}
+    if (ids !== null && ids !== undefined) {
+        if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !id.trim())) {
+            throw new TypeError('checkCatalogLoops ids must be an array of non-empty strings')
+        }
+    }
+    if (typeof log !== 'function') {
+        throw new TypeError('checkCatalogLoops log must be a function')
+    }
     const waves = readW25Waves(repoRoot)
     let targetIds = ids
     if (!targetIds) {

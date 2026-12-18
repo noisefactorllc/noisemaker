@@ -94,7 +94,10 @@ function collectBackendSources(shaders) {
  * @returns {{ ok: boolean, problems: string[] }}
  */
 export function auditCameraRenderer(effectId, input = {}) {
-    const defaultSpec = typeof effectId === 'string' && Object.hasOwn(CAMERA_RENDERER_SPECS, effectId)
+    if (typeof effectId !== 'string' || !effectId.trim()) {
+        throw new TypeError('effectId must be a non-empty string')
+    }
+    const defaultSpec = Object.hasOwn(CAMERA_RENDERER_SPECS, effectId)
         ? CAMERA_RENDERER_SPECS[effectId]
         : undefined
     const opts = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
@@ -163,10 +166,21 @@ export function auditCameraRenderer(effectId, input = {}) {
         }
     }
 
-    if (Object.hasOwn(globals, 'rotation') && globals.rotation && Array.isArray(rules.rotationRange)) {
-        const [min, max] = rules.rotationRange
-        if (globals.rotation.min !== min || globals.rotation.max !== max) {
-            problems.push(`${effectId}: rotation range must be [${min}, ${max}] (got [${globals.rotation.min}, ${globals.rotation.max}])`)
+    if (rules.rotationRange !== undefined && rules.rotationRange !== null) {
+        const validRange = Array.isArray(rules.rotationRange) &&
+            rules.rotationRange.length === 2 &&
+            typeof rules.rotationRange[0] === 'number' &&
+            typeof rules.rotationRange[1] === 'number' &&
+            Number.isFinite(rules.rotationRange[0]) &&
+            Number.isFinite(rules.rotationRange[1]) &&
+            rules.rotationRange[0] < rules.rotationRange[1]
+        if (!validRange) {
+            problems.push(`${effectId}: spec.rotationRange must be a [min, max] pair of finite numbers with min < max`)
+        } else if (Object.hasOwn(globals, 'rotation') && globals.rotation) {
+            const [min, max] = rules.rotationRange
+            if (globals.rotation.min !== min || globals.rotation.max !== max) {
+                problems.push(`${effectId}: rotation range must be [${min}, ${max}] (got [${globals.rotation.min}, ${globals.rotation.max}])`)
+            }
         }
     }
 
@@ -221,8 +235,21 @@ export function evaluateCameraFailures(failingIds, repoRoot = REPO_ROOT, waveFil
     if (failingIds != null && (typeof failingIds === 'string' || typeof failingIds[Symbol.iterator] !== 'function')) {
         throw new TypeError('failingIds must be an iterable of effect IDs')
     }
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
+    if (waveFileOverride !== null && waveFileOverride !== undefined && (typeof waveFileOverride !== 'object' || Array.isArray(waveFileOverride))) {
+        throw new TypeError('waveFileOverride must be a plain object')
+    }
+    const collected = []
+    for (const id of failingIds ?? []) {
+        if (typeof id !== 'string' || !id.trim()) {
+            throw new TypeError('failingIds entries must be non-empty strings')
+        }
+        collected.push(id)
+    }
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, W25_WAVES_RELATIVE)
-    const sorted = [...new Set(failingIds ?? [])].sort()
+    const sorted = [...new Set(collected)].sort()
     const expectedList = Array.isArray(waveFile?.expectedFailures?.camera) ? waveFile.expectedFailures.camera : []
     const expectedSet = new Set(expectedList)
     const unexpected = sorted.filter(id => !expectedSet.has(id))
@@ -573,6 +600,9 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
  * renderLit3d camera migration on both WebGL2 and WebGPU.
  */
 export function createLegacy1xRenderLit3dEffect(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
     const dir = path.join(repoRoot, 'shaders/effects/render/renderLit3d')
     const currentDef = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
     const currentGlsl = fs.readFileSync(path.join(dir, 'glsl/renderLit3d.glsl'), 'utf8')

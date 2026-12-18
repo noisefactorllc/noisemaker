@@ -73,6 +73,12 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
     if (!node || typeof node !== 'object' || Array.isArray(node)) {
         throw new TypeError('Schema node must be a plain object')
     }
+    if (!defs || typeof defs !== 'object' || Array.isArray(defs)) {
+        throw new TypeError('Schema defs must be a plain object')
+    }
+    if (!(seen instanceof Set)) {
+        throw new TypeError('Schema seen must be a Set')
+    }
     if (node.$ref) {
         const refName = typeof node.$ref === 'string' ? node.$ref.split('/').pop() : ''
         if (!refName || !hasOwn(defs, refName)) {
@@ -104,7 +110,11 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
     if (node.type === 'string') return node.pattern === grammar.IDENTIFIER_PATTERN ? 'DSL identifier' : (node.minLength ? 'nonempty string' : 'string')
     if (node.type === 'array') {
         const bounds = node.minItems === node.maxItems ? `${node.minItems}` : `${node.minItems ?? 0} to ${node.maxItems ?? 'any number of'}`
-        return `array of ${bounds} items, each: ${describeSchemaNode(node.items ?? {}, defs, seen)}`
+        const items = hasOwn(node, 'items') && node.items !== undefined ? node.items : {}
+        if (!items || typeof items !== 'object' || Array.isArray(items)) {
+            throw new TypeError('Schema node.items must be a plain object')
+        }
+        return `array of ${bounds} items, each: ${describeSchemaNode(items, defs, seen)}`
     }
     if (node.type === 'object') {
         if (hasOwn(node, 'properties') && node.properties !== undefined) {
@@ -166,6 +176,9 @@ export function parseGeneratePortableTablesArgs(args = []) {
     }
     let check = false
     for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
         if (arg === '--check') {
             check = true
         } else {
