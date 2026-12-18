@@ -800,4 +800,23 @@ for (const badMask of ['toString', 'constructor', 999999, Object.create(null), S
 const [mvNullOpts] = maskValues(ValueMask.chess, null, null)
 assert.deepStrictEqual(mvNullOpts.shape, [2, 2, 1])
 
+// maskValues does not mutate caller glyphShape and guards non-finite uvNoise samples
+const callerShape = [4, 4, 3]
+const [chessOut] = maskValues(ValueMask.chess, callerShape)
+assert.deepStrictEqual(callerShape, [4, 4, 3])
+assert.deepStrictEqual(chessOut.shape, [4, 4, 1])
+
+const [halftoneNan] = maskValues(ValueMask.halftone, [4, 4, 1], { uvNoise: [[Number.NaN]] })
+assert.ok(Array.from(halftoneNan.read()).every((v) => Number.isFinite(v)))
+
+const syntheticAtlas = [
+  Array.from({ length: 15 }, () => Array(15).fill(0)),
+  Array.from({ length: 15 }, () => Array(15).fill(1)),
+]
+const [ttNan] = maskValues(ValueMask.truetype, [15, 15, 1], {
+  atlas: syntheticAtlas,
+  uvNoise: [[Number.NaN]],
+})
+assert.ok(Array.from(ttNan.read()).every((v) => Number.isFinite(v)))
+
 console.log('masks ok')

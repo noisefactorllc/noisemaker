@@ -273,7 +273,9 @@ function arecibo({ x, y, shape, uvNoise, uvX, uvY, glyphShape }) {
 
 function _glyphFromAtlasRange({ x, y, shape, uvX, uvY, uvNoise, atlas }) {
   if (!atlas || atlas.length === 0) return 0
-  let glyphIndex = Math.floor(uvNoise[uvY][uvX] * atlas.length)
+  const sample = uvNoise[uvY][uvX]
+  const safeSample = Number.isFinite(sample) ? sample : 0
+  let glyphIndex = Math.floor(safeSample * atlas.length)
   glyphIndex = Math.min(Math.max(glyphIndex, 0), atlas.length - 1)
   return atlas[glyphIndex][y % shape[0]][x % shape[1]]
 }
@@ -293,7 +295,8 @@ export const Masks = {
   [ValueMask.alphanum_hex]: _glyphFromAtlasRange,
   [ValueMask.truetype]: ({ x, y, shape, uvX, uvY, uvNoise, atlas }) => {
     if (!atlas || !atlas.length) return 0
-    const value = Math.max(0, Math.min(1, uvNoise[uvY][uvX]))
+    const raw = uvNoise[uvY][uvX]
+    const value = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0
     const glyph = atlas[Math.floor(value * (atlas.length - 1))]
     return glyph[y % shape[0]][x % shape[1]]
   },
@@ -484,7 +487,7 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
     uvNoise: uvNoiseOverride = null,
   } = opts && typeof opts === 'object' ? opts : {}
   const shape = maskShape(mask)
-  if (!glyphShape) glyphShape = [...shape]
+  glyphShape = glyphShape ? [...glyphShape] : [...shape]
   if (shape.length === 3) glyphShape[2] = shape[2]
 
   const atlasData = atlas ?? getAtlas(mask)

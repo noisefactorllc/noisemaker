@@ -142,3 +142,34 @@ assert.strictEqual(yc.yieldIntervalMs, 16)
 assert.strictEqual(yc.yieldEveryNOps, 100)
 assert.strictEqual(yc.enabled, true)
 
+// _applyOctaveEffectOrPreset resolves camelCase effect names and thunk parameters before scaling displacement
+const capturedCamelCalls = []
+function captureCamelDisp(tensor, shape, time, speed, displacement = 0, scale = 1) {
+  void shape; void time; void speed
+  capturedCamelCalls.push([displacement, scale])
+  return tensor
+}
+register('capture_camel_disp', captureCamelDisp, { displacement: 0, scale: 1 })
+try {
+  await multires(2, shape, {
+    octaves: 2,
+    seed: 1,
+    speed: 4,
+    hueRange: 3,
+    octaveEffects: [
+      Effect('captureCamelDisp', {
+        displacement: (s) => s.speed,
+        scale: (s) => s.hue_range,
+      }),
+    ],
+  })
+  assert.deepStrictEqual(capturedCamelCalls, [
+    [2, 3],
+    [1, 3],
+  ])
+} finally {
+  delete EFFECTS.capture_camel_disp
+  delete EFFECT_METADATA.capture_camel_disp
+}
+
+

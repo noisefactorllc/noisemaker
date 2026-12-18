@@ -27,6 +27,22 @@ function toCamelCase(prop) {
     : prop
 }
 
+function toSnakeCase(prop) {
+  return typeof prop === 'string'
+    ? prop.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+    : prop
+}
+
+function resolveEffectParam(value, settings) {
+  if (typeof value === 'function') {
+    return value(settings)
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => resolveEffectParam(item, settings))
+  }
+  return value
+}
+
 function createSettingsProxy(settings) {
   if (!settings || typeof settings !== 'object') {
     return settings
@@ -234,18 +250,28 @@ async function _applyOctaveEffectOrPreset(effect, tensor, shape, time, speed, oc
       effect.__params &&
       Object.prototype.hasOwnProperty.call(effect.__params, 'displacement')
     ) {
-      const params = {
-        ...effect.__params,
-        displacement: effect.__params.displacement / 2 ** octave,
+      const snakeName = toSnakeCase(effect.__effectName)
+      const effectEntry = Object.hasOwn(EFFECTS, effect.__effectName)
+        ? EFFECTS[effect.__effectName]
+        : Object.hasOwn(EFFECTS, snakeName)
+          ? EFFECTS[snakeName]
+          : null
+      if (effectEntry && typeof effectEntry.func === 'function') {
+        const settingsProxy = createSettingsProxy(settings)
+        const params = {}
+        for (const k of effect.__paramNames) {
+          params[k] = resolveEffectParam(effect.__params[k], settingsProxy)
+        }
+        params.displacement = params.displacement / 2 ** octave
+        const args = effect.__paramNames.map((k) => params[k])
+        return await effectEntry.func(
+          tensor,
+          shape,
+          time,
+          speed,
+          ...args,
+        )
       }
-      const args = effect.__paramNames.map((k) => params[k])
-      return await EFFECTS[effect.__effectName].func(
-        tensor,
-        shape,
-        time,
-        speed,
-        ...args,
-      )
     }
     return await effect(tensor, shape, time, speed, settings)
   } else if (effect && typeof effect === 'object' && Array.isArray(effect.octave_effects)) {
