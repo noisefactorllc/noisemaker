@@ -106,6 +106,48 @@ function safeString(value) {
     }
 }
 
+function safeErrorMessage(err) {
+    if (err && typeof err === 'object' && typeof err.message === 'string' && err.message) {
+        return err.message
+    }
+    return safeString(err) || 'unknown error'
+}
+
+function finiteChannel(raw, fallback) {
+    const n = typeof raw === 'number'
+        ? raw
+        : (typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN)
+    return Number.isFinite(n) ? n : fallback
+}
+
+function parseHexRgb(hex, requireHash = false) {
+    if (typeof hex !== 'string') return null
+    const trimmed = hex.trim()
+    const full = (requireHash
+        ? /^#([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i
+        : /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i
+    ).exec(trimmed)
+    if (full) {
+        return [
+            parseInt(full[1], 16) / 255,
+            parseInt(full[2], 16) / 255,
+            parseInt(full[3], 16) / 255
+        ]
+    }
+    const short = (requireHash
+        ? /^#([a-f\d])([a-f\d])([a-f\d])$/i
+        : /^#?([a-f\d])([a-f\d])([a-f\d])$/i
+    ).exec(trimmed)
+    if (short) {
+        return [
+            parseInt(short[1] + short[1], 16) / 255,
+            parseInt(short[2] + short[2], 16) / 255,
+            parseInt(short[3] + short[3], 16) / 255
+        ]
+    }
+    return null
+}
+
 /**
  * Format enum name for DSL output - quote if not a valid identifier
  * @param {string} name - Name to format
@@ -848,27 +890,33 @@ export class UIController {
      * @private
      */
     async _handleMeshFileChange(e, stepIndex) {
-        const file = e.target.files[0]
+        const file = e?.target?.files?.[0]
         if (!file) return
 
         const meshState = this._meshInputs.get(stepIndex)
         if (!meshState) return
 
-        meshState.statusEl.textContent = 'loading...'
+        if (meshState.statusEl) {
+            meshState.statusEl.textContent = 'loading...'
+        }
 
         try {
             const text = await file.text()
             const result = await this._renderer.loadOBJFromString(text, meshState.meshId)
 
-            if (result.success) {
+            if (result && result.success) {
                 meshState.loaded = true
                 meshState.vertexCount = result.vertexCount
-                meshState.statusEl.textContent = `${file.name}: ${result.vertexCount} vertices`
-            } else {
-                meshState.statusEl.textContent = `error: ${result.error || 'unknown'}`
+                if (meshState.statusEl) {
+                    meshState.statusEl.textContent = `${file.name}: ${result.vertexCount} vertices`
+                }
+            } else if (meshState.statusEl) {
+                meshState.statusEl.textContent = `error: ${(result && result.error) || 'unknown'}`
             }
         } catch (err) {
-            meshState.statusEl.textContent = `error: ${err.message}`
+            if (meshState.statusEl) {
+                meshState.statusEl.textContent = `error: ${safeErrorMessage(err)}`
+            }
         }
     }
 
@@ -880,23 +928,39 @@ export class UIController {
         const meshState = this._meshInputs.get(stepIndex)
         if (!meshState) return
 
-        meshState.statusEl.textContent = 'loading...'
+        if (meshState.statusEl) {
+            meshState.statusEl.textContent = 'loading...'
+        }
 
         try {
             // Resolve relative to meshBasePath, else the renderer's basePath (e.g. "../../shaders" or bundled URL)
-            const basePath = this._meshBasePath || this._renderer._basePath || '../../shaders'
+            const basePath = this._meshBasePath || this._renderer?._basePath || '../../shaders'
             const url = `${basePath}/${relativePath}`
             const result = await this._renderer.loadOBJFromURL(url, meshState.meshId)
 
-            if (result.success) {
+            if (result && result.success) {
                 meshState.loaded = true
                 meshState.vertexCount = result.vertexCount
-                meshState.statusEl.textContent = `${shapeName}: ${result.vertexCount} vertices`
-            } else {
-                meshState.statusEl.textContent = `error: ${result.error || 'unknown'}`
+                if (meshState.statusEl) {
+                    meshState.statusEl.textContent = `${shapeName}: ${result.vertexCount} vertices`
+                }
+            } else if (meshState.statusEl) {
+                meshState.statusEl.textContent = `error: ${(result && result.error) || 'unknown'}`
             }
         } catch (err) {
-            meshState.statusEl.textContent = `error: ${err.message}`
+            if (meshState.statusEl) {
+                meshState.statusEl.textContent = `error: ${safeErrorMessage(err)}`
+            }
+        }
+    }
+
+    /**
+     * Revoke a tracked blob object URL if present
+     * @private
+     */
+    _revokeMediaObjectUrl(url) {
+        if (typeof url === 'string' && url.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            URL.revokeObjectURL(url)
         }
     }
 
@@ -905,30 +969,44 @@ export class UIController {
      * @private
      */
     _handleMediaFileChange(e, stepIndex) {
-        const file = e.target.files[0]
+        const file = e?.target?.files?.[0]
         if (!file) return
 
         const media = this._mediaInputs.get(stepIndex)
         if (!media) return
 
-        const url = URL.createObjectURL(file)
+        const fileType = typeof file.type === 'string' ? file.type : ''
+        const isVideo = fileType.startsWith('video/')
+        const isImage = fileType.startsWith('image/')
+        if (!isVideo && !isImage) return
+        if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
 
-        if (file.type.startsWith('video/')) {
+        const url = URL.createObjectURL(file)
+        if (media.objectUrl && media.objectUrl !== url) {
+            this._revokeMediaObjectUrl(media.objectUrl)
+        }
+        media.objectUrl = url
+
+        if (isVideo) {
             media.videoEl.src = url
             media.videoEl.load()
 
             media.videoEl.onloadedmetadata = () => {
                 media.source = media.videoEl
-                media.statusEl.textContent = `video: ${media.videoEl.videoWidth}x${media.videoEl.videoHeight}`
+                if (media.statusEl) {
+                    media.statusEl.textContent = `video: ${media.videoEl.videoWidth}x${media.videoEl.videoHeight}`
+                }
                 media.videoEl.play()
                 this._updateMediaTexture(stepIndex)
                 this._applyStepParams()
             }
-        } else if (file.type.startsWith('image/')) {
+        } else if (isImage) {
             media.imageEl.src = url
             media.imageEl.onload = () => {
                 media.source = media.imageEl
-                media.statusEl.textContent = `image: ${media.imageEl.naturalWidth}x${media.imageEl.naturalHeight}`
+                if (media.statusEl) {
+                    media.statusEl.textContent = `image: ${media.imageEl.naturalWidth}x${media.imageEl.naturalHeight}`
+                }
                 this._updateMediaTexture(stepIndex)
                 this._applyStepParams()
             }
@@ -997,8 +1075,18 @@ export class UIController {
         const media = this._mediaInputs.get(stepIndex)
         if (!media) return
 
+        // Stop any active stream before acquiring a new one so tracks never leak
+        if (media.stream) {
+            media.stream.getTracks().forEach(track => track.stop())
+            media.stream = null
+            if (media.videoEl) {
+                media.videoEl.srcObject = null
+            }
+        }
+
+        let stream = null
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({
+            stream = await navigator.mediaDevices.getUserMedia({
                 video: { deviceId: { exact: deviceId } }
             })
 
@@ -1007,7 +1095,9 @@ export class UIController {
             await media.videoEl.play()
 
             media.source = media.videoEl
-            media.statusEl.textContent = `camera: ${media.videoEl.videoWidth}x${media.videoEl.videoHeight}`
+            if (media.statusEl) {
+                media.statusEl.textContent = `camera: ${media.videoEl.videoWidth}x${media.videoEl.videoHeight}`
+            }
 
             // Update button states
             if (media.cameraGroup) {
@@ -1019,8 +1109,19 @@ export class UIController {
             // Apply step-specific parameters to the pipeline
             this._applyStepParams()
         } catch (err) {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop())
+                if (media.stream === stream) {
+                    media.stream = null
+                }
+                if (media.videoEl && media.videoEl.srcObject === stream) {
+                    media.videoEl.srcObject = null
+                }
+            }
             console.error('Failed to start camera:', err)
-            media.statusEl.textContent = `camera error: ${err.message}`
+            if (media.statusEl) {
+                media.statusEl.textContent = `camera error: ${safeErrorMessage(err)}`
+            }
         }
     }
 
@@ -1037,9 +1138,13 @@ export class UIController {
             media.stream = null
         }
 
-        media.videoEl.srcObject = null
+        if (media.videoEl) {
+            media.videoEl.srcObject = null
+        }
         media.source = null
-        media.statusEl.textContent = 'camera stopped'
+        if (media.statusEl) {
+            media.statusEl.textContent = 'camera stopped'
+        }
 
         // Update button states
         if (media.cameraGroup) {
@@ -1051,11 +1156,17 @@ export class UIController {
     /**
      * Stop all cameras and clean up media state
      * @param {boolean} preserveState - If true, only stop streams but keep state for restoration
+     * @param {Set<string>|null} [keepObjectUrls=null] - Blob object URLs kept alive for restoration
      */
-    stopAllMedia(preserveState = false) {
+    stopAllMedia(preserveState = false, keepObjectUrls = null) {
         for (const [, media] of this._mediaInputs) {
-            if (media.stream) {
+            if (media?.stream) {
                 media.stream.getTracks().forEach(track => track.stop())
+                media.stream = null
+            }
+            if (!preserveState && media?.objectUrl && !(keepObjectUrls && keepObjectUrls.has(media.objectUrl))) {
+                this._revokeMediaObjectUrl(media.objectUrl)
+                media.objectUrl = null
             }
         }
         if (!preserveState) {
@@ -1069,12 +1180,12 @@ export class UIController {
      * @private
      */
     _preserveMediaState() {
-        const previousMediaByOccurrence = {}
+        const previousMediaByOccurrence = Object.create(null)
         if (!this._parsedDslStructure || this._mediaInputs.size === 0) {
             return previousMediaByOccurrence
         }
 
-        const occurrenceCount = {}
+        const occurrenceCount = Object.create(null)
         for (const effectInfo of this._parsedDslStructure) {
             const effectName = effectInfo.effectKey || effectInfo.name
             const occurrence = occurrenceCount[effectName] || 0
@@ -1092,14 +1203,18 @@ export class UIController {
                 sourceType = 'camera'
             }
 
+            const isVideoElement = (typeof HTMLVideoElement !== 'undefined' && media.source instanceof HTMLVideoElement) ||
+                (Boolean(media.videoEl) && media.source === media.videoEl)
+
             // Preserve the source type, source element, and URL
             previousMediaByOccurrence[occurrenceKey] = {
                 sourceType,
                 // For file sources, preserve the source element and its src
                 source: media.source,
+                objectUrl: media.objectUrl || null,
                 imageSrc: media.imageEl?.src || null,
                 videoSrc: media.videoEl?.src || null,
-                isVideo: media.source instanceof HTMLVideoElement && !media.stream,
+                isVideo: isVideoElement && !media.stream,
                 // For camera, preserve the selected device ID
                 cameraDeviceId: media.cameraGroup?._selectHandle?.getValue() || null
             }
@@ -1134,6 +1249,9 @@ export class UIController {
 
         // For file sources, restore the source element
         if (preserved.sourceType === 'file' && preserved.source) {
+            if (preserved.objectUrl) {
+                media.objectUrl = preserved.objectUrl
+            }
             if (preserved.isVideo && preserved.videoSrc) {
                 // Restore video source
                 media.videoEl.src = preserved.videoSrc
@@ -1227,7 +1345,7 @@ export class UIController {
         const params = this._programState.getStepValues(effectKey) || {}
 
         // Initialize text state for this step
-        this._textInputs.set(stepIndex, {
+        const textState = {
             canvas,
             textureId: stepTextureId,
             effectKey,
@@ -1240,11 +1358,16 @@ export class UIController {
             rotation: params.rotation,
             bgColor: params.bgColor,
             bgOpacity: params.bgOpacity,
-            justify: params.justify
-        })
+            justify: params.justify,
+            renderTimer: null
+        }
+        this._textInputs.set(stepIndex, textState)
 
         // Initial render after a short delay to ensure pipeline is ready
-        setTimeout(() => this._renderTextToCanvas(stepIndex), 50)
+        textState.renderTimer = setTimeout(() => {
+            textState.renderTimer = null
+            this._renderTextToCanvas(stepIndex)
+        }, 50)
     }
 
     /**
@@ -1252,16 +1375,15 @@ export class UIController {
      * @private
      */
     _hexToRgb(hex) {
-        // If already an array, return it directly
+        // If already an array, sanitize to 3 finite RGB channels
         if (Array.isArray(hex)) {
-            return hex.slice(0, 3)
+            return [
+                finiteChannel(hex[0], 1),
+                finiteChannel(hex[1], 1),
+                finiteChannel(hex[2], 1)
+            ]
         }
-        const result = typeof hex === 'string' && /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex)
-        return result ? [
-            parseInt(result[1], 16) / 255,
-            parseInt(result[2], 16) / 255,
-            parseInt(result[3], 16) / 255
-        ] : [1, 1, 1]
+        return parseHexRgb(hex, false) || [1, 1, 1]
     }
 
     /**
@@ -1274,17 +1396,20 @@ export class UIController {
         if (!textState || !this._renderer?._pipeline) return
 
         const canvas = textState.canvas
-        const resolution = this._renderer._width
+        if (!canvas || typeof canvas.getContext !== 'function') return
+        const rawResolution = Number(this._renderer._width)
+        const resolution = Number.isFinite(rawResolution) && rawResolution > 0 ? Math.round(rawResolution) : 512
         canvas.width = resolution
         canvas.height = resolution
 
         const ctx = canvas.getContext('2d')
+        if (!ctx) return
 
         // Clear to transparent - background blending is handled by the shader
         ctx.clearRect(0, 0, canvas.width, canvas.height)
 
         // Get text parameters
-        const text = String(textState.textContent || '')
+        const text = textState.textContent == null ? '' : safeString(textState.textContent)
         const lines = text.split('\n')
         const fontSize = Math.round(textState.size * canvas.height)
         const lineHeight = fontSize * 1.2
@@ -1328,12 +1453,12 @@ export class UIController {
      */
     _updateTextTexture(stepIndex) {
         const textState = this._textInputs.get(stepIndex)
-        if (!textState || !textState.canvas || !this._renderer._pipeline) return
+        if (!textState || !textState.canvas || !this._renderer?._pipeline) return
 
         const texId = this._boundTextureId(stepIndex, 'textTex') ?? textState.textureId
         const result = this._renderer.updateTextureFromSource(texId, textState.canvas, { flipY: true })
 
-        if (result.width > 0 && result.height > 0) {
+        if (result && result.width > 0 && result.height > 0) {
             // Update textSize uniform for this specific step
             const effectKey = `step_${stepIndex}`
             this._programState.setValue(effectKey, 'textSize', [result.width, result.height])
@@ -1344,6 +1469,19 @@ export class UIController {
      * Stop all text inputs and clean up state
      */
     stopAllText() {
+        for (const [, textState] of this._textInputs) {
+            if (textState?.renderTimer != null) {
+                clearTimeout(textState.renderTimer)
+                textState.renderTimer = null
+            }
+            if (textState?.canvas) {
+                if (typeof textState.canvas.remove === 'function') {
+                    textState.canvas.remove()
+                } else if (textState.canvas.parentNode && typeof textState.canvas.parentNode.removeChild === 'function') {
+                    textState.canvas.parentNode.removeChild(textState.canvas)
+                }
+            }
+        }
         this._textInputs.clear()
     }
 
@@ -1948,10 +2086,17 @@ render(o1)`
 
         // PRESERVE media state before stopping (keyed by occurrence)
         const previousMediaByOccurrence = this._preserveMediaState()
+        const preservedObjectUrls = new Set()
+        for (const key in previousMediaByOccurrence) {
+            const preservedUrl = previousMediaByOccurrence[key]?.objectUrl
+            if (preservedUrl) {
+                preservedObjectUrls.add(preservedUrl)
+            }
+        }
 
         // Clean up existing media and text inputs before rebuilding controls
-        // Use preserveState=false since we already captured state above
-        this.stopAllMedia()
+        // Keep preserved blob object URLs alive until restoration consumes them
+        this.stopAllMedia(false, preservedObjectUrls)
         this.stopAllText()
 
         this._controlsContainer.innerHTML = ''
@@ -1998,7 +2143,7 @@ render(o1)`
         let prevWasMidChainWrite = false
 
         // Track occurrence count for each effect name during iteration
-        const currentOccurrenceCount = {}
+        const currentOccurrenceCount = Object.create(null)
 
         for (const effectInfo of effects) {
             // Track occurrence for ALL effects (including builtins) to keep counts consistent
@@ -2422,10 +2567,14 @@ render(o1)`
 
                 // Restore previous media state if available (keyed by occurrence)
                 if (hasPreviousMediaState) {
+                    const preserved = previousMediaByOccurrence[occurrenceKey]
                     this._restoreMediaFromPreviousState(
                         effectInfo.stepIndex,
-                        previousMediaByOccurrence[occurrenceKey]
+                        preserved
                     )
+                    if (preserved?.objectUrl && this._mediaInputs.get(effectInfo.stepIndex)?.objectUrl === preserved.objectUrl) {
+                        preservedObjectUrls.delete(preserved.objectUrl)
+                    }
                 }
             }
 
@@ -2436,6 +2585,11 @@ render(o1)`
 
             effectDiv.appendChild(contentDiv)
             this._controlsContainer.appendChild(effectDiv)
+        }
+
+        // Revoke any preserved media object URLs that were not restored
+        for (const unusedUrl of preservedObjectUrls) {
+            this._revokeMediaObjectUrl(unusedUrl)
         }
 
         // Add render effect if render directive is present
@@ -3996,15 +4150,11 @@ render(o1)`
         // Convert hex string to array if needed
         let colorArray
         if (Array.isArray(value)) {
-            colorArray = value
+            colorArray = isVec4
+                ? [finiteChannel(value[0], 0), finiteChannel(value[1], 0), finiteChannel(value[2], 0), finiteChannel(value[3], 1)]
+                : [finiteChannel(value[0], 0), finiteChannel(value[1], 0), finiteChannel(value[2], 0)]
         } else if (typeof value === 'string' && value.startsWith('#')) {
-            // Parse hex color to [r, g, b] array (0-1 range)
-            const hex = value.slice(1)
-            colorArray = [
-                parseInt(hex.slice(0, 2), 16) / 255,
-                parseInt(hex.slice(2, 4), 16) / 255,
-                parseInt(hex.slice(4, 6), 16) / 255
-            ]
+            colorArray = parseHexRgb(value, true) || [0, 0, 0]
         } else {
             colorArray = [0, 0, 0]
         }

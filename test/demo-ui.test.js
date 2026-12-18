@@ -882,3 +882,180 @@ test('UIController guards formatCompilationError, condition/equality helpers, lo
   assert.equal(nativeSel.children.length, 1)
   assert.doesNotThrow(() => ctrl.setSelectedEffect('synth/noise'))
 })
+
+test('UIController guards media/camera/mesh/text lifecycle, headless _preserveMediaState, prototype occurrence counts, and hex/array colors', async () => {
+  const ctrl = Object.create(UIController.prototype)
+  ctrl._mediaInputs = new Map()
+  ctrl._meshInputs = new Map()
+  ctrl._textInputs = new Map()
+  ctrl._programState = new ProgramState()
+  ctrl._boundTextureId = () => 'textTex_0'
+  ctrl._updateMediaTexture = () => {}
+  ctrl._applyStepParams = () => {}
+  ctrl._renderer = {
+    _pipeline: {},
+    _width: NaN,
+    updateTextureFromSource: () => null,
+    loadOBJFromString: async () => null,
+    loadOBJFromURL: async () => null,
+  }
+
+  // _preserveMediaState works without global HTMLVideoElement and with prototype-named effects
+  const prevVideoCtor = globalThis.HTMLVideoElement
+  delete globalThis.HTMLVideoElement
+  try {
+    const fakeVideoEl = { src: 'blob:vid-1' }
+    ctrl._parsedDslStructure = [
+      { stepIndex: 0, effectKey: 'toString', name: 'toString' },
+      { stepIndex: 1, effectKey: 'toString', name: 'toString' },
+    ]
+    ctrl._mediaInputs.set(0, { source: fakeVideoEl, videoEl: fakeVideoEl, imageEl: {}, objectUrl: 'blob:vid-1', stream: null })
+    ctrl._mediaInputs.set(1, { source: {}, videoEl: {}, imageEl: { src: 'blob:img-1' }, objectUrl: 'blob:img-1', stream: null })
+
+    const preserved = ctrl._preserveMediaState()
+    assert.equal(Object.getPrototypeOf(preserved), null)
+    assert.equal(preserved['toString#0'].isVideo, true)
+    assert.equal(preserved['toString#0'].objectUrl, 'blob:vid-1')
+    assert.equal(preserved['toString#1'].isVideo, false)
+    assert.equal(preserved['toString#1'].objectUrl, 'blob:img-1')
+  } finally {
+    if (prevVideoCtor !== undefined) globalThis.HTMLVideoElement = prevVideoCtor
+  }
+
+  // _handleMediaFileChange ignores non-media files before createObjectURL and revokes replaced/stopped blob URLs
+  const createdUrls = []
+  const revokedUrls = []
+  const origCreate = URL.createObjectURL
+  const origRevoke = URL.revokeObjectURL
+  URL.createObjectURL = (f) => {
+    const u = `blob:mock-${createdUrls.length + 1}-${f.name || 'file'}`
+    createdUrls.push(u)
+    return u
+  }
+  URL.revokeObjectURL = (u) => { revokedUrls.push(u) }
+  try {
+    const mediaEntry = {
+      videoEl: { src: '', load() {}, play() {} },
+      imageEl: { src: '' },
+      statusEl: { textContent: '' },
+      objectUrl: null,
+      stream: null,
+    }
+    ctrl._mediaInputs.clear()
+    ctrl._mediaInputs.set(2, mediaEntry)
+
+    assert.doesNotThrow(() => ctrl._handleMediaFileChange(null, 2))
+    assert.doesNotThrow(() => ctrl._handleMediaFileChange({ target: { files: [{ type: null }] } }, 2))
+    assert.doesNotThrow(() => ctrl._handleMediaFileChange({ target: { files: [{ type: 'text/plain' }] } }, 2))
+    assert.equal(createdUrls.length, 0)
+
+    ctrl._handleMediaFileChange({ target: { files: [{ name: 'a.png', type: 'image/png' }] } }, 2)
+    assert.equal(mediaEntry.objectUrl, 'blob:mock-1-a.png')
+    ctrl._handleMediaFileChange({ target: { files: [{ name: 'b.png', type: 'image/png' }] } }, 2)
+    assert.equal(mediaEntry.objectUrl, 'blob:mock-2-b.png')
+    assert.deepEqual(revokedUrls, ['blob:mock-1-a.png'])
+
+    ctrl.stopAllMedia(false, new Set(['blob:mock-2-b.png']))
+    assert.deepEqual(revokedUrls, ['blob:mock-1-a.png'])
+
+    ctrl._mediaInputs.set(2, { ...mediaEntry, objectUrl: 'blob:mock-2-b.png' })
+    ctrl.stopAllMedia()
+    assert.deepEqual(revokedUrls, ['blob:mock-1-a.png', 'blob:mock-2-b.png'])
+  } finally {
+    URL.createObjectURL = origCreate
+    URL.revokeObjectURL = origRevoke
+  }
+
+  // _startCamera stops existing tracks before starting and cleans up newly acquired tracks when videoEl.play() rejects
+  let prevTracksStopped = 0
+  let newTracksStopped = 0
+  const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => ({ getTracks: () => [{ stop() { newTracksStopped++ } }] }),
+      },
+    },
+  })
+  try {
+    const camEntry = {
+      stream: { getTracks: () => [{ stop() { prevTracksStopped++ } }] },
+      videoEl: { srcObject: null, play: async () => { throw new Error('play blocked') } },
+      statusEl: { textContent: '' },
+    }
+    ctrl._mediaInputs.set(3, camEntry)
+    await ctrl._startCamera(3, 'cam-1')
+    assert.equal(prevTracksStopped, 1)
+    assert.equal(newTracksStopped, 1)
+    assert.equal(camEntry.stream, null)
+    assert.equal(camEntry.videoEl.srcObject, null)
+    assert.match(camEntry.statusEl.textContent, /play blocked/)
+  } finally {
+    if (origNavDesc) Object.defineProperty(globalThis, 'navigator', origNavDesc)
+    else delete globalThis.navigator
+  }
+
+  // _handleMeshFileChange and _loadBuiltinMesh guard null results, missing statusEl, and non-Error rejections
+  ctrl._meshInputs.set(0, { meshId: 'm0', statusEl: { textContent: '' } })
+  await ctrl._loadBuiltinMesh(0, 'cube', 'cube.obj')
+  assert.equal(ctrl._meshInputs.get(0).statusEl.textContent, 'error: unknown')
+  ctrl._meshInputs.set(1, { meshId: 'm1', statusEl: null })
+  ctrl._renderer.loadOBJFromString = async () => { throw Object.create(null) }
+  await assert.doesNotReject(() => ctrl._handleMeshFileChange({ target: { files: [{ name: 'a.obj', text: async () => 'v 0 0 0' }] } }, 1))
+
+  // _hexToRgb and _createColorControl expand 3-digit hex and sanitize short/non-finite/Symbol arrays
+  assert.deepEqual(ctrl._hexToRgb('#f0a'), [1, 0, 0xaa / 255])
+  assert.deepEqual(ctrl._hexToRgb([1]), [1, 1, 1])
+  assert.deepEqual(ctrl._hexToRgb([NaN, 0.5, Symbol('b')]), [1, 0.5, 1])
+
+  let picked = null
+  ctrl._controlFactory = {
+    createColorPicker: (opts) => {
+      picked = opts.value
+      return { element: new Element('input'), getValue: () => opts.value, setValue() {} }
+    },
+  }
+  ctrl._createColorControl(new Element('div'), 'tint', '#f0a', 'step_0', { type: 'vec3' })
+  assert.deepEqual(picked, [1, 0, 0xaa / 255])
+  ctrl._createColorControl(new Element('div'), 'tint', '#zzz', 'step_0', { type: 'vec3' })
+  assert.deepEqual(picked, [0, 0, 0])
+  ctrl._createColorControl(new Element('div'), 'tint', [NaN, 0.25, Symbol('x')], 'step_0', { type: 'vec4' })
+  assert.deepEqual(picked, [0, 0.25, 0, 1])
+
+  // _renderTextToCanvas, _updateTextTexture, and stopAllText guard null results, null-proto text, and canvas/timer cleanup
+  let removedCanvas = false
+  let renderedText = null
+  const timer = setTimeout(() => { throw new Error('stale text render timer fired') }, 50)
+  ctrl._textInputs.set(0, {
+    canvas: {
+      width: 0,
+      height: 0,
+      remove() { removedCanvas = true },
+      getContext: () => ({
+        clearRect() {},
+        save() {},
+        translate() {},
+        rotate() {},
+        fillText(line) { renderedText = line },
+        restore() {},
+      }),
+    },
+    textureId: 'textTex_0',
+    textContent: Object.create(null),
+    size: 0.1,
+    color: [NaN, 0.5, 1],
+    rotation: 0,
+    font: 'sans-serif',
+    justify: 'center',
+    posX: 0.5,
+    posY: 0.5,
+    renderTimer: timer,
+  })
+  assert.doesNotThrow(() => ctrl._renderTextToCanvas(0))
+  assert.equal(renderedText, '[object Object]')
+  assert.doesNotThrow(() => ctrl._updateTextTexture(0))
+  ctrl.stopAllText()
+  assert.equal(removedCanvas, true)
+  assert.equal(ctrl._textInputs.size, 0)
+})
