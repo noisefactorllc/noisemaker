@@ -1376,3 +1376,88 @@ test('UIController stops leaked camera tracks on stop/restart races, drops stale
     URL.revokeObjectURL = prevRevokeUrl
   }
 })
+
+test('EffectSelect guards fractional selectedIndex, headless CSS/window, and non-string input, and _createMeshInputSection checks own builtinMeshes keys', () => {
+  const prevDoc = globalThis.document
+  const prevWindow = globalThis.window
+  const prevCSS = globalThis.CSS
+  const docListeners = new Map()
+  const doc = {
+    head: new Element('head'),
+    createElement: (tag) => new Element(tag),
+    getElementById: () => null,
+    addEventListener: (t, fn) => docListeners.set(t, fn),
+    removeEventListener: (t) => docListeners.delete(t),
+  }
+  globalThis.document = doc
+  delete globalThis.window
+  delete globalThis.CSS
+  try {
+    const sel = new EffectSelect()
+    sel.ownerDocument = doc
+    const trigger = new Element('button')
+    trigger.className = 'es-trigger'
+    trigger.getBoundingClientRect = () => ({ top: 10, bottom: 30, height: 20 })
+    const triggerText = new Element('span')
+    triggerText.className = 'es-trigger-text'
+    trigger.appendChild(triggerText)
+    const dropdown = new Element('div')
+    dropdown.className = 'es-dropdown'
+    dropdown.scrollTop = 0
+    dropdown.getBoundingClientRect = () => ({ top: 30, bottom: 230, height: 200 })
+    sel._render = () => {
+      sel.children = [trigger, dropdown]
+    }
+    sel.connectedCallback()
+    sel.setEffects([
+      { namespace: 'synth', name: 'noise', description: 'Noise' },
+      { namespace: 'filter', name: 'bloom', description: 'Bloom' },
+    ])
+    for (const opt of dropdown.querySelectorAll('.es-option')) {
+      opt.getBoundingClientRect = () => ({ top: 40, bottom: 60, height: 20 })
+    }
+
+    // Fractional selectedIndex must not throw TypeError reading undefined.value
+    assert.doesNotThrow(() => { sel.selectedIndex = 0.5 })
+    assert.equal(sel.value, '')
+    sel.selectedIndex = 0
+    assert.equal(sel.value, 'filter/bloom')
+
+    // Headless _openDropdown and _updateFocusedOption work without global window or CSS.escape
+    assert.doesNotThrow(() => sel._openDropdown())
+    assert.equal(sel._isOpen, true)
+    assert.doesNotThrow(() => sel._updateFocusedOption())
+    assert.ok(dropdown.querySelectorAll('.es-option').some((opt) => opt.classList.contains('focused')))
+
+    // Non-string type-ahead and missing e.key / text-node click target do not throw
+    assert.doesNotThrow(() => sel._handleTypeAhead(null))
+    assert.doesNotThrow(() => sel._handleTypeAhead(''))
+    assert.doesNotThrow(() => dropdown.dispatchEvent(new Event('click')))
+    const badKeyEvent = new Event('keydown')
+    assert.doesNotThrow(() => trigger.dispatchEvent(badKeyEvent))
+    assert.doesNotThrow(() => dropdown.dispatchEvent(badKeyEvent))
+    sel.disconnectedCallback()
+
+    // UIController._createMeshInputSection must only load own builtinMeshes keys
+    const ctrl = Object.create(UIController.prototype)
+    ctrl._meshInputs = new Map()
+    const loadedMeshes = []
+    ctrl._loadBuiltinMesh = (stepIdx, name, url) => loadedMeshes.push({ stepIdx, name, url })
+    const section = ctrl._createMeshInputSection(0, 'mesh0', { cube: 'cube.obj' })
+    loadedMeshes.length = 0
+    const shapeSelect = section.querySelector('.mesh-shape-select')
+    shapeSelect.value = 'toString'
+    shapeSelect.dispatchEvent(new Event('change'))
+    assert.equal(loadedMeshes.length, 0)
+    shapeSelect.value = 'cube'
+    shapeSelect.dispatchEvent(new Event('change'))
+    assert.deepEqual(loadedMeshes, [{ stepIdx: 0, name: 'cube', url: 'cube.obj' }])
+  } finally {
+    if (prevDoc !== undefined) globalThis.document = prevDoc
+    else delete globalThis.document
+    if (prevWindow !== undefined) globalThis.window = prevWindow
+    else delete globalThis.window
+    if (prevCSS !== undefined) globalThis.CSS = prevCSS
+    else delete globalThis.CSS
+  }
+})

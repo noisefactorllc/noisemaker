@@ -305,7 +305,7 @@ class EffectSelect extends HTMLElement {
     }
 
     set selectedIndex(idx) {
-        if (idx >= 0 && idx < this._flatOptions.length) {
+        if (Number.isInteger(idx) && idx >= 0 && idx < this._flatOptions.length) {
             this.value = this._flatOptions[idx].value
         }
     }
@@ -465,7 +465,7 @@ class EffectSelect extends HTMLElement {
 
         // Handle option clicks
         dropdown.addEventListener('click', (e) => {
-            const option = e.target.closest('.es-option')
+            const option = typeof e?.target?.closest === 'function' ? e.target.closest('.es-option') : null
             if (option) {
                 this._selectOption(option.dataset.value)
             }
@@ -538,7 +538,7 @@ class EffectSelect extends HTMLElement {
                     break
                 default:
                     // Handle type-ahead for printable characters
-                    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                    if (typeof e.key === 'string' && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
                         e.preventDefault()
                         this._handleTypeAhead(e.key)
                     }
@@ -582,7 +582,7 @@ class EffectSelect extends HTMLElement {
                     break
                 default:
                     // Handle type-ahead for printable characters when dropdown is open
-                    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                    if (typeof e.key === 'string' && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
                         e.preventDefault()
                         this._handleTypeAhead(e.key)
                     }
@@ -608,7 +608,8 @@ class EffectSelect extends HTMLElement {
         // Determine if we need to flip upward
         const triggerRect = trigger.getBoundingClientRect()
         const dropdownHeight = Math.min(400, this._flatOptions.length * 28 + 100) // Estimate
-        const spaceBelow = window.innerHeight - triggerRect.bottom
+        const viewportHeight = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 0
+        const spaceBelow = viewportHeight - triggerRect.bottom
         const spaceAbove = triggerRect.top
 
         // Flip up if not enough space below but enough above
@@ -694,7 +695,9 @@ class EffectSelect extends HTMLElement {
             const value = this._flatOptions[this._focusedIndex].value
             const dropdown = this.querySelector('.es-dropdown')
             if (!dropdown) return
-            const option = dropdown.querySelector(`.es-option[data-value="${CSS.escape(value)}"]`)
+            const option = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+                ? dropdown.querySelector(`.es-option[data-value="${CSS.escape(value)}"]`)
+                : [...dropdown.querySelectorAll('.es-option')].find(opt => opt.dataset?.value === value)
             if (option) {
                 option.classList.add('focused')
                 // Scroll within dropdown only (avoid propagating to ancestor scroll containers)
@@ -728,6 +731,7 @@ class EffectSelect extends HTMLElement {
      * @param {string} char - The character typed
      */
     _handleTypeAhead(char) {
+        if (typeof char !== 'string' || char.length === 0) return
         const now = Date.now()
         const timeSinceLastKey = now - this._lastSearchTime
         this._lastSearchTime = now

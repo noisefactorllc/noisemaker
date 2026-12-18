@@ -796,7 +796,7 @@ export class UIController {
         }
 
         // Built-in shape dropdown (if available)
-        if (builtinMeshes) {
+        if (builtinMeshes && typeof builtinMeshes === 'object') {
             const shapeGroup = document.createElement('div')
             shapeGroup.className = 'control-group'
 
@@ -822,7 +822,7 @@ export class UIController {
 
             select.addEventListener('change', () => {
                 const shapeName = select.value
-                if (shapeName && builtinMeshes[shapeName]) {
+                if (shapeName && Object.hasOwn(builtinMeshes, shapeName) && builtinMeshes[shapeName]) {
                     this._loadBuiltinMesh(stepIndex, shapeName, builtinMeshes[shapeName])
                 }
             })
@@ -874,7 +874,7 @@ export class UIController {
         meshState.statusEl = statusSpan
 
         // Auto-load the first built-in shape (after statusEl is set up)
-        if (builtinMeshes) {
+        if (builtinMeshes && typeof builtinMeshes === 'object') {
             const builtinNames = Object.keys(builtinMeshes)
             if (builtinNames.length > 0) {
                 const defaultShape = builtinNames[0]
