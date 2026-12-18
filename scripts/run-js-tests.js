@@ -53,6 +53,7 @@ const testEntries = [
   { file: 'shaders/tests/test_realm_pin_near_guards.mjs', parity: false },
   { file: 'shaders/tests/test_audit_viewer_surface_guards.mjs', parity: false },
   { file: 'shaders/tests/test_w25_coords_noise_p3_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_package_serve_pin_cli_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

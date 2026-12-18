@@ -52,28 +52,38 @@ const collections = new Map([
  * catalog as the sole source of its controls, program and shader passes.
  */
 export function collectionPackage(dir, output) {
+    if (typeof dir !== 'string' || !dir.trim()) {
+        throw new TypeError('collectionPackage requires a non-empty dir string')
+    }
+    if (typeof output !== 'string' || !output.trim()) {
+        throw new TypeError('collectionPackage requires a non-empty output string')
+    }
     const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
     const { namespace, func } = def && typeof def === 'object' ? def : {}
     const collection = collections.get(namespace)
     if (!collection) throw new Error('Expected a Nano, VJ or Tiles catalog definition')
-    if (typeof func !== 'string' || !func) {
+    if (typeof func !== 'string' || !/^[A-Za-z0-9_-]+$/.test(func)) {
         throw new Error('Catalog definition is missing a valid func name')
     }
     const { prefix, pass } = collection
     const portableFunc = prefix + func[0].toUpperCase() + func.slice(1)
-    if (!def.passes || typeof def.passes !== 'object' || def.passes[pass]?.program !== portableFunc) {
+    if (!def.passes || typeof def.passes !== 'object' || !Object.hasOwn(def.passes, pass) || def.passes[pass]?.program !== portableFunc) {
         throw new Error('Unexpected ' + pass + ' program for ' + namespace + '/' + func)
     }
     if (typeof def.defaultProgram !== 'string') {
         throw new Error('Catalog definition is missing a valid defaultProgram')
     }
     const slug = func.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
-    const folder = path.join(output, slug)
+    const outputRoot = path.resolve(output)
+    const folder = path.resolve(outputRoot, slug)
+    if (!folder.startsWith(`${outputRoot}${path.sep}`)) {
+        throw new Error('Catalog definition is missing a valid func name')
+    }
     def.defaultProgram = def.defaultProgram.replace('search ' + namespace, 'search user')
         .replace(func + '(', portableFunc + '(')
     def.namespace = 'user'
     def.func = portableFunc
-    fs.mkdirSync(folder)
+    fs.mkdirSync(folder, { recursive: true })
     fs.writeFileSync(path.join(folder, 'definition.json'), JSON.stringify(def, null, 4) + '\n')
     for (const language of ['glsl', 'wgsl']) {
         fs.cpSync(path.join(dir, language), path.join(folder, language), { recursive: true })
@@ -169,7 +179,22 @@ export function zipEntries(entries) {
     const centrals = []
     let offset = 0
     if (entries.length > 0xffff) throw new Error('too many files for a ZIP archive without ZIP64')
-    for (const [name, file] of entries) {
+    const seenNames = new Set()
+    for (const entry of entries) {
+        if (!Array.isArray(entry) || entry.length < 2) {
+            throw new TypeError('zipEntries requires [name, path] entry pairs')
+        }
+        const [name, file] = entry
+        if (typeof name !== 'string' || !name || typeof file !== 'string' || !file) {
+            throw new Error('Invalid ZIP entry: name and file path must be non-empty strings')
+        }
+        if (name.includes('\0') || name.includes('\\') || name.startsWith('/') || name.split('/').some(seg => seg === '..')) {
+            throw new Error(`Unsafe ZIP entry name: ${name}`)
+        }
+        if (seenNames.has(name)) {
+            throw new Error(`Duplicate ZIP entry name: ${name}`)
+        }
+        seenNames.add(name)
         let data = fs.readFileSync(file)
         // Catalog definitions may carry catalog-only paramAliases; Portable
         // packages reject paramAliases on load, so strip it when packaging.
@@ -285,10 +310,32 @@ export function packagePortable(effectDir, outputPath) {
     return archive.length
 }
 
+export function parsePackagePortableArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parsePackagePortableArgs requires an argument array')
+    }
+    const positional = []
+    for (const arg of argv) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+        if (arg.startsWith('-')) {
+            throw new Error(`Unknown option: ${arg}`)
+        }
+        positional.push(arg)
+    }
+    if (positional.length > 2) {
+        throw new Error(`Unexpected extra argument: ${positional[2]}`)
+    }
+    const [effectArg, outputArg] = positional
+    return {
+        effectPath: path.resolve(effectArg ?? DEFAULT_EFFECT),
+        outputPath: path.resolve(outputArg ?? DEFAULT_OUTPUT),
+    }
+}
+
 function main(argv) {
-    const [effectArg, outputArg] = argv
-    const effectPath = path.resolve(effectArg ?? DEFAULT_EFFECT)
-    const outputPath = path.resolve(outputArg ?? DEFAULT_OUTPUT)
+    const { effectPath, outputPath } = parsePackagePortableArgs(argv)
     console.log('Packaging effect...')
     console.log('  → Creating ZIP archive...')
     const size = packagePortable(effectPath, outputPath)
@@ -298,7 +345,16 @@ function main(argv) {
     console.log(`To import: Open Noisedeck → file → import effect from zip → Select ${outputPath}`)
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
     try {
         main(process.argv.slice(2))
     } catch (error) {

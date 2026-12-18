@@ -9,6 +9,9 @@ const root = process.cwd()
 
 export function parseServerPort(raw, fallback = 4173) {
   if (raw === undefined || raw === null || raw === '') return fallback
+  if (typeof raw !== 'string' && typeof raw !== 'number') {
+    throw new RangeError('Invalid PORT: expected string or number')
+  }
   const text = String(raw).trim()
   if (!/^\d+$/.test(text)) {
     throw new RangeError(`Invalid PORT: ${raw}`)
@@ -40,7 +43,7 @@ export function getContentType(filePath) {
 }
 
 export function safeJoin(base, target) {
-  if (typeof base !== 'string' || typeof target !== 'string' || target.includes('\0')) {
+  if (typeof base !== 'string' || !base.trim() || typeof target !== 'string' || target.includes('\0')) {
     return null
   }
   const baseRoot = path.resolve(base)
@@ -63,8 +66,17 @@ export function isPathInsideRoot(rootReal, candidateReal) {
 }
 
 export function createStaticServer(rootDir = root) {
+  if (typeof rootDir !== 'string' || !rootDir.trim()) {
+    throw new TypeError('createStaticServer requires a non-empty root directory path')
+  }
   return http.createServer(async (req, res) => {
     try {
+      const method = req.method || 'GET'
+      if (method !== 'GET' && method !== 'HEAD') {
+        res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', 'Allow': 'GET, HEAD' })
+        res.end('Method Not Allowed')
+        return
+      }
       if (!req.url) {
         res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
         res.end('Bad Request')
@@ -157,7 +169,7 @@ export function createStaticServer(rootDir = root) {
         'Expires': '0',
         'ETag': `"${Date.now()}"`
       })
-      res.end(data)
+      res.end(method === 'HEAD' ? undefined : data)
     } catch (err) {
       console.error('[serve] error', err)
       res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })

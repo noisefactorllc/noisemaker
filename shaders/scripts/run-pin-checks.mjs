@@ -25,6 +25,9 @@ const baselineDir = path.resolve(here, '../tests/pin-baselines')
 const tool = path.resolve(here, 'pin-effect-pixels.mjs')
 
 export function parseRunPinChecksArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseRunPinChecksArgs requires an argument array')
+    }
     if (args.length > 0) {
         throw new Error(`Unknown argument: ${args[0]}`)
     }
@@ -32,8 +35,15 @@ export function parseRunPinChecksArgs(args = []) {
 }
 
 export function collectPinCases(casesRoot = caseDir, baselinesRoot = baselineDir) {
-    return readdirSync(casesRoot)
-        .filter((f) => f.endsWith('.json'))
+    if (typeof casesRoot !== 'string' || !casesRoot.trim()) {
+        throw new TypeError('casesRoot must be a non-empty string')
+    }
+    if (typeof baselinesRoot !== 'string' || !baselinesRoot.trim()) {
+        throw new TypeError('baselinesRoot must be a non-empty string')
+    }
+    return readdirSync(casesRoot, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+        .map((entry) => entry.name)
         .sort()
         .map((file) => {
             const name = file.replace(/\.json$/, '')
@@ -45,7 +55,14 @@ export function collectPinCases(casesRoot = caseDir, baselinesRoot = baselineDir
         })
 }
 
-export function runPinChecks({ casesRoot = caseDir, baselinesRoot = baselineDir, toolPath = tool } = {}) {
+export function runPinChecks(options = {}) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('runPinChecks options must be an object')
+    }
+    const { casesRoot = caseDir, baselinesRoot = baselineDir, toolPath = tool } = options
+    if (typeof toolPath !== 'string' || !toolPath.trim()) {
+        throw new TypeError('toolPath must be a non-empty string')
+    }
     const cases = collectPinCases(casesRoot, baselinesRoot)
     if (cases.length === 0) {
         throw new Error(`No pin cases found in ${casesRoot}`)
