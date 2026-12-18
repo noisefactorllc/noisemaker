@@ -3,7 +3,7 @@ precision highp float;
 
 // Deposit Vertex Shader - Scatter agents to trail texture
 
-uniform sampler2D xyzTex;
+uniform highp sampler2D xyzTex;
 uniform sampler2D rgbaTex;
 uniform float density;
 
