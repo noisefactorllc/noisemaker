@@ -1,5 +1,6 @@
 import assert from 'assert'
-import { values, valueNoise, downsample, upsample, blend, sobel, valueMap, hsvToRgb, rgbToHsv, warp, fft, ifft, refract, convolution, ridge, rotate, zoom, fxaa, gaussianBlur, freqForShape, normalize, distance, resample } from '../js/noisemaker/value.js'
+import { values, valueNoise, downsample, upsample, blend, sobel, valueMap, hsvToRgb, rgbToHsv, warp, fft, ifft, refract, convolution, ridge, rotate, zoom, fxaa, gaussianBlur, freqForShape, normalize, distance, resample, adjustHue } from '../js/noisemaker/value.js'
+import * as valueMod from '../js/noisemaker/value.js'
 import { pow32 } from '../js/noisemaker/float32.js'
 import { rgbToOklab, oklabToRgb } from '../js/noisemaker/oklab.js'
 import { ValueDistribution, ValueMask, InterpolationType, DistanceMetric } from '../js/noisemaker/constants.js'
@@ -481,5 +482,35 @@ assert.throws(() => distance(1, 0, DistanceMetric.sdf, 0), RangeError)
 assert.throws(() => distance(1, 0, DistanceMetric.sdf, -3), RangeError)
 assert.throws(() => distance(1, 0, DistanceMetric.sdf, NaN), RangeError)
 assert.ok(Number.isFinite(distance(1, 0, DistanceMetric.sdf, 5)))
+
+// offsetTensor negative wrap, mixed NaN normalize, adjustHue bounds, and valueMap/ifft/zoom/gaussianBlur guards
+const mixedNan = Tensor.fromArray(null, new Float32Array([0, Number.NaN, 1]), [1, 3, 1])
+assert.throws(() => normalize(mixedNan), /NaN/)
+const emptyTensor = { shape: [0, 0, 1], ctx: null, read: () => new Float32Array(0) }
+assert.strictEqual(normalize(emptyTensor), emptyTensor)
+
+const rgbPixel = Tensor.fromArray(null, new Float32Array([1, 0.25, 0.5]), [1, 1, 3])
+assert.throws(() => adjustHue(rgbPixel, Number.NaN), RangeError)
+assert.throws(() => adjustHue(rgbPixel, Number.POSITIVE_INFINITY), RangeError)
+const hugeHueOut = adjustHue(rgbPixel, 1e12).read()
+assert.ok(Array.from(hugeHueOut).every((v) => Number.isFinite(v)))
+
+assert.strictEqual(typeof valueMod.offsetTensor, 'function')
+const grid4 = Tensor.fromArray(null, new Float32Array(Array.from({ length: 16 }, (_, i) => i)), [4, 4, 1])
+const wrapped = valueMod.offsetTensor(grid4, [4, 4, 1], -10, -9).read()
+assert.ok(Array.from(wrapped).every((v) => Number.isFinite(v)))
+assert.strictEqual(wrapped[0], 14)
+
+const mono = Tensor.fromArray(null, new Float32Array([0.5]), [1, 1, 1])
+assert.throws(() => valueMap(mono, []), RangeError)
+assert.throws(() => valueMap(Tensor.fromArray(null, new Float32Array([Number.NaN]), [1, 1, 1]), [[0, 0, 0], [1, 1, 1]]), RangeError)
+assert.throws(() => ifft(Tensor.fromArray(null, new Float32Array([1, 2, 3]), [1, 1, 3])), RangeError)
+assert.throws(() => ifft({ shape: [1, 1, 0], ctx: null, read: () => new Float32Array(0) }), RangeError)
+assert.throws(() => zoom(mono, 0), RangeError)
+assert.throws(() => zoom(mono, -2), RangeError)
+assert.throws(() => zoom(mono, Number.NaN), RangeError)
+assert.throws(() => gaussianBlur(mono, -1), RangeError)
+assert.throws(() => gaussianBlur(mono, 1.5), RangeError)
+assert.throws(() => gaussianBlur(mono, Number.NaN), RangeError)
 
 console.log('Value tests passed')

@@ -63,15 +63,15 @@ function periodicValue(t, v, sin = sin32) {
   return Math.fround((sin(angle) + 1) * 0.5)
 }
 
-function offsetTensor(tensor, shape, x = 0, y = 0) {
+export function offsetTensor(tensor, shape, x = 0, y = 0) {
   const [h, w, c] = shape
   if (x === 0 && y === 0) return tensor
   return withTensorData(tensor, (src) => {
     const out = new Float32Array(h * w * c)
     for (let yy = 0; yy < h; yy++) {
-      const sy = (yy + y + h) % h
+      const sy = (((yy + y) % h) + h) % h
       for (let xx = 0; xx < w; xx++) {
-        const sx = (xx + x + w) % w
+        const sx = (((xx + x) % w) + w) % w
         const dst = (yy * w + xx) * c
         const sIdx = (sy * w + sx) * c
         for (let k = 0; k < c; k++) {
@@ -995,15 +995,18 @@ export function normalize(tensor) {
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const compute = (src) => {
+    if (src.length === 0) {
+      return tensor
+    }
     let min = Infinity
     let max = -Infinity
     for (let i = 0; i < src.length; i++) {
       const v = src[i]
+      if (!Number.isFinite(v)) {
+        throw new Error(`normalize input contains ${v}`)
+      }
       if (v < min) min = v
       if (v > max) max = v
-    }
-    if (!Number.isFinite(min) || !Number.isFinite(max)) {
-      throw new Error(`normalize input contains ${!Number.isFinite(min) ? min : max}`)
     }
     if (min === max) {
       return Tensor.fromArray(ctx, src.slice(), [h, w, c])
@@ -1214,6 +1217,9 @@ export function rgbToHsv(tensor) {
 // Emulates the float32 kernel behind tf.image.adjust_hue: the hue moves in
 // the range [0, 6) between the minimum and maximum channel values.
 export function adjustHue(tensor, amount) {
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+    throw new RangeError('adjustHue amount must be a finite number')
+  }
   const shape = tensor.shape || [0, 0, 0]
   const [h, w, c] = shape
   if (c < 3) {
@@ -1272,6 +1278,11 @@ export function adjustHue(tensor, amount) {
         hue = f32(category + ((category & 1) === 0 ? ratio : f32(1 - ratio)))
       }
       hue = fma32(deltaH, 6, hue)
+      if (!Number.isFinite(hue)) {
+        hue = 0
+      } else if (hue < -12 || hue > 18) {
+        hue = f32(hue % 6)
+      }
       while (hue < 0) hue = f32(hue + 6)
       while (hue >= 6) hue = f32(hue - 6)
       const outCategory = Math.trunc(hue)
@@ -1328,10 +1339,16 @@ export function randomHue(tensor, range = 0.05) {
 export function valueMap(tensor, palette) {
   const [h, w, c] = tensor.shape
   if (c !== 1) throw new Error('valueMap expects single-channel tensor')
+  if (!Array.isArray(palette) || palette.length === 0) {
+    throw new RangeError('valueMap requires a non-empty palette')
+  }
   const compute = (src) => {
     const out = new Float32Array(h * w * 3)
     const n = palette.length
     for (let i = 0; i < h * w; i++) {
+      if (!Number.isFinite(src[i])) {
+        throw new RangeError('valueMap input must be finite')
+      }
       const idx = Math.min(n - 1, Math.max(0, Math.floor(src[i] * (n - 1))))
       const [r, g, b] = palette[idx]
       out[i * 3] = r
@@ -1688,6 +1705,9 @@ export function fft(tensor) {
 
 export function ifft(tensor) {
   const [h, w, c2] = tensor.shape
+  if (!Number.isInteger(c2) || c2 <= 0 || c2 % 2 !== 0) {
+    throw new RangeError('ifft requires a positive even channel count')
+  }
   const c = c2 / 2
   return withTensorData(tensor, (src) => {
     const out = new Float32Array(h * w * c)
@@ -1740,6 +1760,9 @@ export function rotate(tensor, angle) {
 }
 
 export function zoom(tensor, factor) {
+  if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) {
+    throw new RangeError('zoom factor must be a positive finite number')
+  }
   const [h, w, c] = tensor.shape
   return withTensorData(tensor, (src) => {
     const out = new Float32Array(h * w * c)
@@ -1866,6 +1889,9 @@ export function fxaa(tensor) {
 }
 
 export function gaussianBlur(tensor, radius = 1) {
+  if (typeof radius !== 'number' || !Number.isInteger(radius) || radius < 0) {
+    throw new RangeError('gaussianBlur radius must be a non-negative integer')
+  }
   const sigma = radius / 2 || 1
   const kernel = []
   for (let y = -radius; y <= radius; y++) {
