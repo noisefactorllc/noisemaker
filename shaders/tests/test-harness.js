@@ -277,8 +277,10 @@ const PASSTHROUGH_EXEMPT_EFFECTS = new Set([
 // CLI ARGUMENT PARSING
 // =========================================================================
 
-function parseArgs() {
-    const args = process.argv.slice(2)
+export function parseArgs(args = process.argv.slice(2)) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseArgs requires an argument array')
+    }
     const parsed = {
         effects: [],
         backend: null,
@@ -301,11 +303,32 @@ function parseArgs() {
 
     for (let i = 0; i < args.length; i++) {
         const arg = args[i]
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
 
-        if (arg === '--effects' && i + 1 < args.length) {
-            parsed.effects = args[++i].split(',').map(e => e.trim()).filter(e => e)
-        } else if (arg === '--backend' && i + 1 < args.length) {
-            parsed.backend = args[++i]
+        if (arg === '--effects') {
+            const raw = args[++i]
+            if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
+                throw new Error('--effects requires a value')
+            }
+            if (raw.includes('\0')) {
+                throw new Error('--effects patterns must be without NUL bytes')
+            }
+            const items = raw.split(',').map(e => e.trim())
+            if (items.some(e => !e || e.startsWith('-'))) {
+                throw new Error('--effects contains empty or invalid pattern entry')
+            }
+            parsed.effects = items
+        } else if (arg === '--backend') {
+            const raw = args[++i]
+            if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
+                throw new Error('--backend requires a value')
+            }
+            if (raw !== 'webgl2' && raw !== 'webgpu') {
+                throw new Error(`Invalid --backend value "${raw}": expected webgl2 or webgpu`)
+            }
+            parsed.backend = raw
         } else if (arg === '--webgl2' || arg === '--glsl') {
             parsed.backend = 'webgl2'
         } else if (arg === '--webgpu' || arg === '--wgsl') {
@@ -341,7 +364,12 @@ function parseArgs() {
             parsed.useBundles = true
         } else if (arg === '--verbose') {
             parsed.verbose = true
-        } else if (!arg.startsWith('--')) {
+        } else if (arg.startsWith('-')) {
+            throw new Error(`Unknown flag: ${arg}`)
+        } else {
+            if (arg.includes('\0')) {
+                throw new Error('Effect pattern must be without NUL bytes')
+            }
             // Legacy support: positional argument is a pattern
             parsed.effects.push(arg)
         }
@@ -1238,7 +1266,18 @@ async function main() {
     }
 }
 
-main().catch((error) => {
-    console.error(error)
-    process.exit(1)
-})
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(__filename)
+    } catch {
+        return path.resolve(argv1) === __filename
+    }
+}
+
+if (isDirectEntry()) {
+    main().catch((error) => {
+        console.error(error)
+        process.exit(1)
+    })
+}

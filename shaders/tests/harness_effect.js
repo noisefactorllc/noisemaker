@@ -7,6 +7,12 @@ import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
  */
 export class EffectHarness {
     constructor(effectDef) {
+        if (
+            !effectDef ||
+            (typeof effectDef !== 'function' && (typeof effectDef !== 'object' || Array.isArray(effectDef)))
+        ) {
+            throw new TypeError('EffectHarness requires an effect class or plain object definition')
+        }
         this.def = effectDef
         this.instance = null
 
@@ -43,11 +49,16 @@ export class EffectHarness {
         if (!this.instance && typeof this.def === 'function') {
              this.instance = new this.def()
         }
+        if (!this.instance || typeof this.instance !== 'object') {
+            throw new TypeError('EffectHarness requires an effect instance before mount()')
+        }
 
         // Initialize default uniforms from globals
-        if (this.instance.globals) {
+        if (this.instance.globals && typeof this.instance.globals === 'object' && !Array.isArray(this.instance.globals)) {
             Object.entries(this.instance.globals).forEach(([key, spec]) => {
-                this.context.uniforms[key] = spec.default
+                if (spec && typeof spec === 'object') {
+                    this.context.uniforms[key] = spec.default
+                }
             })
         }
 
@@ -57,12 +68,18 @@ export class EffectHarness {
     }
 
     update(dt = 0.016) {
+        if (typeof dt !== 'number' || !Number.isFinite(dt) || dt < 0) {
+            throw new RangeError(`EffectHarness.update requires a non-negative finite dt (got ${String(dt)})`)
+        }
+        if (!this.instance || typeof this.instance !== 'object') {
+            throw new TypeError('EffectHarness requires an effect instance before update()')
+        }
         this.context.time += dt
         this.context.delta = dt
 
         let runtimeUniforms = {}
         if (typeof this.instance.onUpdate === 'function') {
-            runtimeUniforms = this.instance.onUpdate(this.context)
+            runtimeUniforms = this.instance.onUpdate(this.context) || {}
         }
 
         // Merge runtime uniforms with global uniforms
@@ -70,7 +87,7 @@ export class EffectHarness {
     }
 
     destroy() {
-        if (typeof this.instance.onDestroy === 'function') {
+        if (this.instance && typeof this.instance.onDestroy === 'function') {
             this.instance.onDestroy()
         }
     }

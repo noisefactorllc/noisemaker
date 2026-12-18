@@ -26,16 +26,27 @@ export function hostGpuInventory() {
     }))
 }
 
+function formatIdentity(identity) {
+    try {
+        return JSON.stringify(identity, (_, value) => (typeof value === 'bigint' ? `${value}n` : value))
+    } catch {
+        return Object.prototype.toString.call(identity)
+    }
+}
+
 export function correctiveBaselines(identity) {
-    const model = identity?.renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'
-        ? 'Apple M2' : identity?.renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)'
+    if (!identity || typeof identity !== 'object' || Array.isArray(identity)) {
+        throw new TypeError('correctiveBaselines requires a plain identity object')
+    }
+    const model = identity.renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'
+        ? 'Apple M2' : identity.renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)'
             ? 'Apple M4' : undefined
-    const host = identity?.hostGpus
-    if (identity?.vendor !== 'apple' || identity?.architecture !== 'metal-3' ||
-        identity?.device !== '0x0000' || identity?.description !== model || !BASELINES.has(identity?.renderer) ||
+    const host = identity.hostGpus
+    if (identity.vendor !== 'apple' || identity.architecture !== 'metal-3' ||
+        identity.device !== '0x0000' || identity.description !== model || !BASELINES.has(identity.renderer) ||
         !Array.isArray(host) || host.length !== 1 || host[0]?.model !== model ||
         host[0]?.vendor !== 'sppci_vendor_Apple') {
-        throw new Error(`Unsupported GPU for exact corrective pixel baselines: ${JSON.stringify(identity)}`)
+        throw new Error(`Unsupported GPU for exact corrective pixel baselines: ${formatIdentity(identity)}`)
     }
     return BASELINES.get(identity.renderer)
 }
