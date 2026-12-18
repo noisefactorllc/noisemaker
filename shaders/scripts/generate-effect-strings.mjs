@@ -100,8 +100,8 @@ function addParamStrings(catalog, effectId, globals) {
 }
 
 export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
-    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
-        throw new TypeError('effectsRoot must be a non-empty string')
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
+        throw new TypeError('effectsRoot must be a non-empty string without NUL bytes')
     }
     const catalog = {}
 
@@ -141,8 +141,11 @@ export function parseGenerateEffectStringsArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseGenerateEffectStringsArgs requires an argument array')
     }
-    if (args.length > 0) {
-        throw new Error(`Unknown argument: ${args[0]}`)
+    for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseGenerateEffectStringsArgs entries must be strings')
+        }
+        throw new Error(`Unknown argument: ${arg}`)
     }
     return {}
 }

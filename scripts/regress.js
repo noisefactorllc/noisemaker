@@ -79,6 +79,32 @@ export function runRegression(options = {}) {
     speed = 1.0,
     tolerance = 1e-6,
   } = options && typeof options === 'object' ? options : {}
+  if (typeof spawn !== 'function') {
+    throw new TypeError('runRegression spawn must be a function')
+  }
+  if (typeof python !== 'string' || !python.trim() || python.includes('\0')) {
+    throw new TypeError('runRegression python must be a non-empty string without NUL bytes')
+  }
+  if (!Array.isArray(shape) || shape.length !== 2) {
+    throw new TypeError('runRegression shape must be a 2-element array')
+  }
+  if (!Number.isSafeInteger(shape[0]) || shape[0] < 1 || !Number.isSafeInteger(shape[1]) || shape[1] < 1) {
+    throw new RangeError(`runRegression shape dimensions must be positive safe integers: [${shape[0]}, ${shape[1]}]`)
+  }
+  for (const [name, value] of [['time', time], ['seed', seed], ['speed', speed]]) {
+    if (typeof value !== 'number') {
+      throw new TypeError(`runRegression ${name} must be a number`)
+    }
+    if (!Number.isFinite(value)) {
+      throw new RangeError(`runRegression ${name} must be finite: ${value}`)
+    }
+  }
+  if (typeof tolerance !== 'number') {
+    throw new TypeError('runRegression tolerance must be a number')
+  }
+  if (!Number.isFinite(tolerance) || tolerance < 0) {
+    throw new RangeError(`Invalid tolerance: ${tolerance}`)
+  }
   // 16 by 16 reaches every 3D gradient, so a change to any entry of the
   // JavaScript gradient table fails the comparison.
   const js = simplex([...shape], { time, seed, speed })

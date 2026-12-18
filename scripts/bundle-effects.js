@@ -272,11 +272,11 @@ export function loadEffectShaders(
         throw new TypeError('loadEffectShaders options must be a plain object')
     }
     const { effectsRoot = effectsDir, sharedRoot = shadersDir } = (options && typeof options === 'object' ? options : {})
-    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
-        throw new TypeError('loadEffectShaders requires a non-empty effectsRoot path')
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
+        throw new TypeError('loadEffectShaders requires a non-empty effectsRoot path without NUL bytes')
     }
-    if (typeof sharedRoot !== 'string' || !sharedRoot.trim()) {
-        throw new TypeError('loadEffectShaders requires a non-empty sharedRoot path')
+    if (typeof sharedRoot !== 'string' || !sharedRoot.trim() || sharedRoot.includes('\0')) {
+        throw new TypeError('loadEffectShaders requires a non-empty sharedRoot path without NUL bytes')
     }
     const effectId = `${namespace}/${effectName}`
     if (!manifest || typeof manifest !== 'object' || !Object.hasOwn(manifest, effectId)) return {}
@@ -514,14 +514,14 @@ export async function buildEffectBundle(
         throw new TypeError('buildEffectBundle options must be a plain object')
     }
     const { effectsRoot = effectsDir, sharedRoot = shadersDir, outRoot = distDir } = (options && typeof options === 'object' ? options : {})
-    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
-        throw new TypeError('buildEffectBundle requires a non-empty effectsRoot path')
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
+        throw new TypeError('buildEffectBundle requires a non-empty effectsRoot path without NUL bytes')
     }
-    if (typeof sharedRoot !== 'string' || !sharedRoot.trim()) {
-        throw new TypeError('buildEffectBundle requires a non-empty sharedRoot path')
+    if (typeof sharedRoot !== 'string' || !sharedRoot.trim() || sharedRoot.includes('\0')) {
+        throw new TypeError('buildEffectBundle requires a non-empty sharedRoot path without NUL bytes')
     }
-    if (typeof outRoot !== 'string' || !outRoot.trim()) {
-        throw new TypeError('buildEffectBundle requires a non-empty outRoot path')
+    if (typeof outRoot !== 'string' || !outRoot.trim() || outRoot.includes('\0')) {
+        throw new TypeError('buildEffectBundle requires a non-empty outRoot path without NUL bytes')
     }
     assertNativeCatalogIfRetired(path.join(effectsRoot, namespace, effectName), {
         effectId: `${namespace}/${effectName}`,
@@ -583,7 +583,13 @@ export function parseBundleEffectsArgs(argv = []) {
     let minifyShaders = false
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseBundleEffectsArgs entries must be strings')
+        }
         if (arg === '--namespace') {
+            if (specificNamespace !== null) {
+                throw new Error('Duplicate option: --namespace')
+            }
             const value = argv[i + 1]
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--namespace requires a value')
@@ -594,6 +600,9 @@ export function parseBundleEffectsArgs(argv = []) {
             specificNamespace = value
             i++
         } else if (arg === '--effect') {
+            if (specificEffect !== null) {
+                throw new Error('Duplicate option: --effect')
+            }
             const value = argv[i + 1]
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--effect requires a value')
@@ -604,6 +613,9 @@ export function parseBundleEffectsArgs(argv = []) {
             specificEffect = value
             i++
         } else if (arg === '--minify-shaders') {
+            if (minifyShaders) {
+                throw new Error('Duplicate option: --minify-shaders')
+            }
             minifyShaders = true
         } else {
             throw new Error(`Unknown option: ${arg}`)
