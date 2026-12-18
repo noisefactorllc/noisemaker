@@ -6,7 +6,24 @@ export const byteLimit = 128 * 1024 * 1024
 // loops caused Metal command buffer failure and WebGL context loss on M4.
 export const liveLimit = 65536
 
-export function activeCount({ occupancy, count }) {
+const VALID_OCCUPANCIES = new Set(['full', 'dead17', 'live16'])
+
+function assertOccupancy(spec, fnName) {
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+        throw new TypeError(`${fnName} requires a plain spec object`)
+    }
+    if (!VALID_OCCUPANCIES.has(spec.occupancy)) {
+        throw new TypeError(`${fnName} invalid occupancy: ${String(spec.occupancy)}`)
+    }
+    return spec.occupancy
+}
+
+export function activeCount(spec) {
+    const occupancy = assertOccupancy(spec, 'activeCount')
+    const { count } = spec
+    if (!Number.isSafeInteger(count) || count < 0) {
+        throw new RangeError(`activeCount count must be a non-negative safe integer (got ${String(count)})`)
+    }
     if (occupancy === 'dead17') return count - Math.floor(count / 17)
     if (occupancy === 'live16') return Math.ceil(count / 16)
     return count
@@ -35,7 +52,11 @@ export function workloads() {
     return cases
 }
 
-export function active({ occupancy }, slot) {
+export function active(spec, slot) {
+    const occupancy = assertOccupancy(spec, 'active')
+    if (!Number.isSafeInteger(slot) || slot < 0) {
+        throw new RangeError(`active slot must be a non-negative safe integer (got ${String(slot)})`)
+    }
     if (occupancy === 'dead17') return slot % 17 !== 16
     if (occupancy === 'live16') return slot % 16 === 0
     return true
@@ -43,7 +64,17 @@ export function active({ occupancy }, slot) {
 
 // Repeat a finite set of footprints. Keep the actual GPU storage, sort and
 // source-over contributions for every slot, including ties across objects.
-export function templates({ grid, sigma }) {
+export function templates(spec) {
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+        throw new TypeError('templates requires a plain spec object')
+    }
+    const { grid, sigma } = spec
+    if (!Number.isSafeInteger(grid) || grid < 1) {
+        throw new RangeError(`templates grid must be a positive safe integer (got ${String(grid)})`)
+    }
+    if (typeof sigma !== 'number' || !Number.isFinite(sigma) || sigma <= 0) {
+        throw new RangeError(`templates sigma must be a positive finite number (got ${String(sigma)})`)
+    }
     return Array.from({ length: grid * grid * 5 }, (_, i) => {
         const coord = n => (n % grid - (grid - 1) / 2) * 0.375
         const depth = Math.floor(i / (grid * grid))
@@ -91,8 +122,30 @@ export function reference(spec, backend, view, dx, size = raster) {
     return { distance, slots, pixels, live }
 }
 
+function isNumericBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
 export function permutation(spec, expected, order, ids) {
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+        throw new TypeError('permutation requires a plain spec object')
+    }
+    if (!Number.isSafeInteger(spec.count) || spec.count < 1) {
+        throw new RangeError(`permutation count must be a positive safe integer (got ${String(spec.count)})`)
+    }
     const width = Math.sqrt(spec.count)
+    if (!Number.isSafeInteger(width) || width * width !== spec.count) {
+        throw new RangeError(`permutation count must be a perfect square (got ${spec.count})`)
+    }
+    if (!Number.isSafeInteger(spec.objects) || spec.objects < 1 || spec.count % spec.objects !== 0) {
+        throw new RangeError(`permutation objects must evenly divide count (got ${String(spec.objects)})`)
+    }
+    if (!expected || typeof expected !== 'object' || !expected.slots || !expected.distance) {
+        throw new TypeError('permutation requires expected with slots and distance')
+    }
+    if (!isNumericBuffer(order) || !isNumericBuffer(ids)) {
+        throw new TypeError('permutation order and ids must be arrays or typed arrays')
+    }
     const perObject = spec.count / spec.objects
     check(order.length === spec.count * 4 && ids.length === order.length, 'truncated order or IDs')
     for (let rank = 0; rank < spec.count; rank++) {
@@ -107,15 +160,33 @@ export function permutation(spec, expected, order, ids) {
 }
 
 export function pixelError(actual, expected) {
+    if (!isNumericBuffer(actual) || !isNumericBuffer(expected)) {
+        throw new TypeError('pixelError requires array or typed array pixel buffers')
+    }
+    if (actual.length === 0 || expected.length === 0) {
+        throw new RangeError('pixelError requires non-empty pixel buffers')
+    }
     check(actual.length === expected.length, 'truncated image')
     let worst = 0
-    for (let i = 0; i < actual.length; i++) worst = Math.max(worst, Math.abs(actual[i] - expected[i]))
+    for (let i = 0; i < actual.length; i++) {
+        if (typeof actual[i] !== 'number' || !Number.isFinite(actual[i]) ||
+            typeof expected[i] !== 'number' || !Number.isFinite(expected[i])) {
+            throw new RangeError(`pixelError requires finite pixel values at index ${i}`)
+        }
+        worst = Math.max(worst, Math.abs(actual[i] - expected[i]))
+    }
     check(worst <= 1e-5, 'pixel error ' + worst)
     return worst
 }
 
 // A later success cannot extend a range across an unverified point.
 export function lastVerified(rows, accept) {
+    if (!rows || typeof rows[Symbol.iterator] !== 'function' || typeof rows === 'string') {
+        throw new TypeError('lastVerified requires an iterable rows list')
+    }
+    if (typeof accept !== 'function') {
+        throw new TypeError('lastVerified requires an accept function')
+    }
     let end = null
     for (const row of rows) {
         if (!accept(row)) break

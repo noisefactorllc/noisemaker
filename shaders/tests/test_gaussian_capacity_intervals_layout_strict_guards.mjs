@@ -1,0 +1,50 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+    activeCount,
+    active,
+    templates,
+    permutation,
+    pixelError,
+    lastVerified,
+} from './helpers/gaussian-capacity.mjs'
+import { measureParticleFrameIntervals } from './helpers/particle-frame-intervals.mjs'
+import {
+    buildLayoutV1RoundtripFixture,
+    buildLayoutMismatchVariants,
+} from './helpers/point-attribute-layout-fixtures.mjs'
+
+test('gaussian-capacity strict guards reject empty pixel comparisons, unknown occupancy, and invalid specs', () => {
+    assert.throws(() => pixelError([], []), /empty|non-empty/i)
+    assert.throws(() => pixelError({ length: 0 }, { length: 0 }), /array|typed|buffer/i)
+    assert.throws(() => pixelError(new Float64Array([Number.NaN]), new Float64Array([0])), /finite/i)
+    assert.throws(() => activeCount({ occupancy: 'bogus', count: 16 }), /occupancy/i)
+    assert.throws(() => activeCount({ occupancy: 'full', count: -1 }), /count|safe integer/i)
+    assert.throws(() => active({ occupancy: 'bogus' }, 0), /occupancy/i)
+    assert.throws(() => active({ occupancy: 'full' }, -1), /slot|safe integer/i)
+    assert.throws(() => templates({ grid: 0, sigma: 0.1 }), /grid/i)
+    assert.throws(() => templates({ grid: 3, sigma: Number.NaN }), /sigma/i)
+    assert.throws(() => permutation({ count: 0, objects: 1 }, { slots: [], distance: [] }, [], []), /count/i)
+    assert.throws(() => lastVerified(null, () => true), /rows|iterable|array/i)
+    assert.throws(() => lastVerified([], null), /accept|function/i)
+})
+
+test('particle-frame-intervals strict guards reject invalid callbacks and non-finite timestamps', async () => {
+    await assert.rejects(() => measureParticleFrameIntervals(null, (cb) => cb(0)), /renderFrame|function/i)
+    await assert.rejects(() => measureParticleFrameIntervals(async () => {}, null), /requestFrame|function/i)
+    await assert.rejects(
+        () => measureParticleFrameIntervals(async () => {}, (cb) => cb(Number.NaN)),
+        /finite|timestamp/i
+    )
+})
+
+test('point-attribute-layout-fixtures strict guards reject malformed options and baseFiles Maps', () => {
+    assert.throws(() => buildLayoutV1RoundtripFixture(null), /options|plain object/i)
+    assert.throws(() => buildLayoutV1RoundtripFixture([]), /options|plain object/i)
+    assert.throws(() => buildLayoutV1RoundtripFixture({ width: 0 }), /width/i)
+    assert.throws(() => buildLayoutV1RoundtripFixture({ centerSlot: 2, secondarySlot: 2 }), /slot|distinct/i)
+    assert.throws(() => buildLayoutV1RoundtripFixture({ centerColor: [255, 0] }), /centerColor|4/i)
+    assert.throws(() => buildLayoutMismatchVariants(null), /Map/i)
+    assert.throws(() => buildLayoutMismatchVariants(new Map()), /missing/i)
+})
