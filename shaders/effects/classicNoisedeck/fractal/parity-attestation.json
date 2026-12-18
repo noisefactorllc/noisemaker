@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "classicNoisedeck/fractal",
-  "sourceHash": "74b31fe83877f5396f512927dec411a00dd2cc4849702e2f0e293a95616d74ee",
+  "sourceHash": "f155e1a4f87baf28b1074711cfcc312ce933e46468d68bb93b62a78c49708dd2",
   "caseHash": "2b96fe797ad83975fc3da23129858ca6655de36f17182dfc45e83869c206bdaf",
   "resolution": [
     64,
