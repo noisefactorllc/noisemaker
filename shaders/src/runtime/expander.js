@@ -664,6 +664,11 @@ export function expand(compilationResult, options = {}) {
                     if (tex.name !== 'none') {
                         const targetSurface = `global_${tex.name}`
 
+                        // Track last written surface and inline write target even when
+                        // currentInput is already targetSurface (e.g. read(o0).write(o0))
+                        lastWrittenSurface = tex.name
+                        lastInlineWriteTarget = { kind: tex.kind, name: tex.name }
+
                         // Only add blit if the current input is not already the target surface
                         if (currentInput !== targetSurface) {
                             const nodeId = `node_${step.temp}`
@@ -680,12 +685,6 @@ export function expand(compilationResult, options = {}) {
                             passes.push(blitPass)
 
                             ensureBlitProgram(programs)
-
-                            // Track last written surface for render directive
-                            lastWrittenSurface = tex.name
-
-                            // Track this inline write target so we can skip redundant final blit
-                            lastInlineWriteTarget = { kind: tex.kind, name: tex.name }
                         }
                     }
 
@@ -1153,6 +1152,80 @@ export function expand(compilationResult, options = {}) {
             // Particle textures (global_xyz, global_vel, global_rgba, global_points_trail, global_life_data,
             // and each behavior's global_<behavior>_base_color) get scoped to the current particle
             // pipeline to allow multiple pipelines to coexist, and are sized by its stateSize.
+            const dimReferencesParam = (dim) =>
+                typeof dim === 'object' && dim !== null &&
+                (dim.param !== undefined || dim.screenDivide !== undefined)
+
+            const scopeTextureDimensions = (texName, spec, { shouldScopeAsParticle, shouldScopeAsChain, includeDepth = false }) => {
+                const hasParamRef = dimReferencesParam(spec.width) ||
+                    dimReferencesParam(spec.height) ||
+                    (includeDepth && dimReferencesParam(spec.depth))
+                const resolvedSpec = { ...spec }
+                const shouldScopeParams = shouldScopeAsParticle || shouldScopeAsChain ||
+                    (currentParticlePipelineId && hasParamRef) ||
+                    hasParamRef
+                if (shouldScopeParams) {
+                    const scopeSuffix = shouldScopeAsParticle ? currentParticlePipelineId : chainScopeId
+                    const isPrivateTex = !texName.startsWith('global_') || isPrivateGlobal(texName)
+                    const chainSizeParam = (scopedParam) => shouldScopeAsParticle
+                        ? scopedParam : claimSizeParam(scopedParam, isPrivateTex)
+                    // Helper to scope a dimension spec's param reference to this pipeline/chain
+                    // and track the mapping for uniform propagation
+                    const scopeDimSpec = (dimSpec) => {
+                        if (typeof dimSpec === 'object' && dimSpec !== null && dimSpec.param !== undefined) {
+                            const originalParam = dimSpec.param
+                            // Downstream particle effects always inherit stateSize from the
+                            // upstream emitter while keeping private textures (e.g.
+                            // global_flow_base_color, global_life_data, global_zState,
+                            // depthOrderA/B) under their own texture ownership.
+                            const inheritsEmitterStateSize = Boolean(
+                                originalParam === 'stateSize' &&
+                                currentParticlePipelineId &&
+                                !createsParticleTextures
+                            )
+                            const scopedParam = originalParam === 'volumeSize' ? stepVolumeSizeParam
+                                : inheritsEmitterStateSize
+                                    ? `${originalParam}_${currentParticlePipelineId}`
+                                    : stateKey && isPrivateTex && !shouldScopeAsParticle
+                                        ? `${originalParam}_${stateKey}`
+                                        : chainSizeParam(`${originalParam}_${scopeSuffix}`)
+                            const particleScoped = shouldScopeAsParticle || inheritsEmitterStateSize
+                            const ownsThisParam = originalParam === 'volumeSize'
+                                ? ownsVolumeSize
+                                : (particleScoped ? Boolean(createsParticleTextures) : isPrivateTex)
+                            recordState(originalParam, scopedParam, ownsThisParam)
+                            // Track this mapping so we can copy uniform values later.
+                            // Downstream particle effects always inherit stateSize from the
+                            // emitter and never write their own default over it.
+                            if (!inheritsEmitterStateSize) scopedParamMap.set(originalParam, scopedParam)
+                            return {
+                                ...dimSpec,
+                                param: scopedParam
+                            }
+                        }
+                        if (typeof dimSpec === 'object' && dimSpec !== null && dimSpec.screenDivide !== undefined) {
+                            const originalParam = dimSpec.screenDivide
+                            const scopedParam = stateKey && isPrivateTex && !shouldScopeAsParticle
+                                ? `${originalParam}_${stateKey}`
+                                : chainSizeParam(`${originalParam}_${scopeSuffix}`)
+                            recordState(originalParam, scopedParam, shouldScopeAsParticle ? Boolean(createsParticleTextures) : isPrivateTex)
+                            scopedParamMap.set(originalParam, scopedParam)
+                            return {
+                                ...dimSpec,
+                                screenDivide: scopedParam
+                            }
+                        }
+                        return dimSpec
+                    }
+                    resolvedSpec.width = scopeDimSpec(spec.width)
+                    resolvedSpec.height = scopeDimSpec(spec.height)
+                    if (includeDepth && spec.depth !== undefined) {
+                        resolvedSpec.depth = scopeDimSpec(spec.depth)
+                    }
+                }
+                return resolvedSpec
+            }
+
             if (effectDef.textures) {
                 for (const [texName, spec] of Object.entries(effectDef.textures)) {
                     let virtualTexId
@@ -1177,71 +1250,10 @@ export function expand(compilationResult, options = {}) {
                         recordState(texName, virtualTexId, true)
                     }
 
-                    const dimReferencesParam = (dim) =>
-                        typeof dim === 'object' && dim !== null &&
-                        (dim.param !== undefined || dim.screenDivide !== undefined)
-                    const hasParamRef = dimReferencesParam(spec.width) || dimReferencesParam(spec.height)
-                    let resolvedSpec = { ...spec }
-                    const shouldScopeParams = shouldScopeAsParticle || shouldScopeAsChain ||
-                        (currentParticlePipelineId && hasParamRef) ||
-                        hasParamRef
-                    if (shouldScopeParams) {
-                        const scopeSuffix = shouldScopeAsParticle ? currentParticlePipelineId : chainScopeId
-                        const isPrivateTex = !texName.startsWith('global_') || isPrivateGlobal(texName)
-                        const chainSizeParam = (scopedParam) => shouldScopeAsParticle
-                            ? scopedParam : claimSizeParam(scopedParam, isPrivateTex)
-                        // Helper to scope a dimension spec's param reference to this pipeline/chain
-                        // and track the mapping for uniform propagation
-                        const scopeDimSpec = (dimSpec) => {
-                            if (typeof dimSpec === 'object' && dimSpec.param !== undefined) {
-                                const originalParam = dimSpec.param
-                                // Downstream particle effects always inherit stateSize from the
-                                // upstream emitter while keeping private textures (e.g.
-                                // global_flow_base_color, global_life_data, global_zState,
-                                // depthOrderA/B) under their own texture ownership.
-                                const inheritsEmitterStateSize = Boolean(
-                                    originalParam === 'stateSize' &&
-                                    currentParticlePipelineId &&
-                                    !createsParticleTextures
-                                )
-                                const scopedParam = originalParam === 'volumeSize' ? stepVolumeSizeParam
-                                    : inheritsEmitterStateSize
-                                        ? `${originalParam}_${currentParticlePipelineId}`
-                                        : stateKey && isPrivateTex && !shouldScopeAsParticle
-                                            ? `${originalParam}_${stateKey}`
-                                            : chainSizeParam(`${originalParam}_${scopeSuffix}`)
-                                const particleScoped = shouldScopeAsParticle || inheritsEmitterStateSize
-                                const ownsThisParam = originalParam === 'volumeSize'
-                                    ? ownsVolumeSize
-                                    : (particleScoped ? Boolean(createsParticleTextures) : isPrivateTex)
-                                recordState(originalParam, scopedParam, ownsThisParam)
-                                // Track this mapping so we can copy uniform values later.
-                                // Downstream particle effects always inherit stateSize from the
-                                // emitter and never write their own default over it.
-                                if (!inheritsEmitterStateSize) scopedParamMap.set(originalParam, scopedParam)
-                                return {
-                                    ...dimSpec,
-                                    param: scopedParam
-                                }
-                            }
-                            if (typeof dimSpec === 'object' && dimSpec.screenDivide !== undefined) {
-                                const originalParam = dimSpec.screenDivide
-                                const scopedParam = stateKey && isPrivateTex && !shouldScopeAsParticle
-                                    ? `${originalParam}_${stateKey}`
-                                    : chainSizeParam(`${originalParam}_${scopeSuffix}`)
-                                recordState(originalParam, scopedParam, shouldScopeAsParticle ? Boolean(createsParticleTextures) : isPrivateTex)
-                                scopedParamMap.set(originalParam, scopedParam)
-                                return {
-                                    ...dimSpec,
-                                    screenDivide: scopedParam
-                                }
-                            }
-                            return dimSpec
-                        }
-                        resolvedSpec.width = scopeDimSpec(spec.width)
-                        resolvedSpec.height = scopeDimSpec(spec.height)
-                    }
-                    textureSpecs[virtualTexId] = resolvedSpec
+                    textureSpecs[virtualTexId] = scopeTextureDimensions(texName, spec, {
+                        shouldScopeAsParticle,
+                        shouldScopeAsChain
+                    })
                 }
             }
 
@@ -1249,7 +1261,8 @@ export function expand(compilationResult, options = {}) {
             if (effectDef.textures3d) {
                 for (const [texName, spec] of Object.entries(effectDef.textures3d)) {
                     let virtualTexId
-                    if (texName.startsWith('global_')) {
+                    const shouldScopeAsChain = texName.startsWith('global_')
+                    if (shouldScopeAsChain) {
                         virtualTexId = scopeChainTex(texName)
                         if (legacy1x) {
                             recordState(texName, virtualTexId, isPrivateGlobal(texName))
@@ -1258,7 +1271,12 @@ export function expand(compilationResult, options = {}) {
                         virtualTexId = `${stateId}_${texName}`
                         recordState(texName, virtualTexId, true)
                     }
-                    textureSpecs[virtualTexId] = { ...spec, is3D: true }
+                    const resolvedSpec = scopeTextureDimensions(texName, spec, {
+                        shouldScopeAsParticle: false,
+                        shouldScopeAsChain,
+                        includeDepth: true
+                    })
+                    textureSpecs[virtualTexId] = { ...resolvedSpec, is3D: true }
                 }
             }
 
@@ -1945,14 +1963,14 @@ export function expand(compilationResult, options = {}) {
                             const isLastStep = step === plan.chain[plan.chain.length - 1]
                             const isLastPass = i === effectPasses.length - 1
 
-                            if (isLastStep && isLastPass && plan.write) {
-                                const outName = typeof plan.write === 'object' ? plan.write.name : plan.write
-                                const outKind = plan.write.kind || 'output'
+                            const planWriteName = plan.write ? (typeof plan.write === 'object' ? plan.write.name : plan.write) : null
+                            if (isLastStep && isLastPass && planWriteName && planWriteName !== 'none') {
+                                const outKind = (typeof plan.write === 'object' ? plan.write.kind : null) || 'output'
                                 const prefix = outKind === 'feedback' ? 'feedback' : 'global'
-                                virtualTex = `${prefix}_${outName}`
+                                virtualTex = `${prefix}_${planWriteName}`
 
                                 // Track this as the last written surface (for render surface determination)
-                                lastWrittenSurface = outName
+                                lastWrittenSurface = planWriteName
                             } else {
                                 virtualTex = `${nodeId}_out`
                             }
@@ -2129,7 +2147,9 @@ export function expand(compilationResult, options = {}) {
                         textureMap.set(`${nodeId}_outGeo`, currentInputGeo)
                     }
                 } else {
-                    const virtualGeoId = `${stateId}_${geoTexName}`
+                    const virtualGeoId = geoTexName.startsWith('global_')
+                        ? scopeChainTex(geoTexName)
+                        : `${stateId}_${geoTexName}`
                     textureMap.set(`${nodeId}_outGeo`, virtualGeoId)
                     currentInputGeo = virtualGeoId
                 }

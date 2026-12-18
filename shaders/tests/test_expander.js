@@ -843,3 +843,133 @@ await testAsync('GAP-447: inputColor binds upstream 2D texture and declared feed
         unregisterEffect('filter.portableFeedback447')
     }
 })
+
+await testAsync('expander scopes parameterized textures3d dimensions, scopes global_* outputGeo, ignores plan.write none, and tracks self-write surfaces', async () => {
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerOp('synth3d.paramVolTest', {
+        name: 'paramVolTest',
+        args: [{ name: 'volumeSize', type: 'int', default: 32 }]
+    })
+    registerStarterOps(['synth3d.paramVolTest'])
+    registerEffect('synth3d.paramVolTest', {
+        name: 'paramVolTest',
+        globals: {
+            volumeSize: { type: 'int', default: 32, uniform: 'volumeSize' }
+        },
+        textures: {
+            global_geo_custom: { width: 'screen', height: 'screen', format: 'rgba16f' }
+        },
+        textures3d: {
+            volTex: {
+                width: { param: 'volumeSize' },
+                height: { param: 'volumeSize' },
+                depth: { param: 'volumeSize' },
+                format: 'rgba16f'
+            }
+        },
+        outputTex3d: 'volTex',
+        outputGeo: 'global_geo_custom',
+        passes: [
+            {
+                program: 'gen',
+                inputs: {},
+                outputs: { color: 'global_geo_custom' }
+            }
+        ]
+    })
+    registerOp('render.consumeGeoTest', { name: 'consumeGeoTest', args: [] })
+    registerEffect('render.consumeGeoTest', {
+        name: 'consumeGeoTest',
+        passes: [
+            {
+                program: 'draw',
+                inputs: { vol: 'inputTex3d', geo: 'inputGeo' },
+                outputs: { color: 'outputTex' }
+            }
+        ]
+    })
+    registerOp('synth.directOutTest', { name: 'directOutTest', args: [] })
+    registerStarterOps(['synth.directOutTest'])
+    registerEffect('synth.directOutTest', {
+        name: 'directOutTest',
+        passes: [{ program: 'main', inputs: {}, outputs: { color: 'outputTex' } }]
+    })
+
+    try {
+        // 1. Parameterized textures3d dimensions scope width/height/depth per chain and
+        //    outputGeo: 'global_*' matches pass.outputs scope instead of node-prefixing it.
+        const g1 = expand(compile(
+            'search synth3d, render\n' +
+            'paramVolTest(volumeSize: 16).consumeGeoTest().write(o0)\n' +
+            'paramVolTest(volumeSize: 32).consumeGeoTest().write(o1)\n' +
+            'render(o0)'
+        ))
+        if (g1.errors.length !== 0) {
+            throw new Error(`Expected zero expand errors for paramVolTest, got ${JSON.stringify(g1.errors)}`)
+        }
+        const vol0 = g1.textureSpecs['node_0_volTex']
+        const vol1 = g1.textureSpecs['node_3_volTex']
+        if (!vol0 || vol0.is3D !== true ||
+            vol0.width?.param !== 'volumeSize_chain_0' ||
+            vol0.height?.param !== 'volumeSize_chain_0' ||
+            vol0.depth?.param !== 'volumeSize_chain_0') {
+            throw new Error(`Expected chain 0 textures3d width/height/depth scoped to volumeSize_chain_0, got ${JSON.stringify(vol0)}`)
+        }
+        if (!vol1 || vol1.is3D !== true ||
+            vol1.width?.param !== 'volumeSize_chain_1' ||
+            vol1.height?.param !== 'volumeSize_chain_1' ||
+            vol1.depth?.param !== 'volumeSize_chain_1') {
+            throw new Error(`Expected chain 1 textures3d width/height/depth scoped to volumeSize_chain_1, got ${JSON.stringify(vol1)}`)
+        }
+        const gen0 = g1.passes.find(p => p.nodeId === 'node_0')
+        const draw0 = g1.passes.find(p => p.nodeId === 'node_1')
+        if (gen0?.scopedParams?.volumeSize !== 'volumeSize_chain_0' || gen0?.uniforms?.volumeSize_chain_0 !== 16) {
+            throw new Error(`Expected scopedParams.volumeSize and uniform value 16 on node_0, got scoped=${JSON.stringify(gen0?.scopedParams)} uniforms=${JSON.stringify(gen0?.uniforms)}`)
+        }
+        if (gen0?.outputs?.color !== 'global_geo_custom_chain_0' || draw0?.inputs?.geo !== 'global_geo_custom_chain_0') {
+            throw new Error(`Expected outputGeo global_geo_custom to resolve to global_geo_custom_chain_0, got gen=${gen0?.outputs?.color} draw=${draw0?.inputs?.geo}`)
+        }
+
+        // 2. Direct plan with plan.write = { kind: 'output', name: 'none' } must not emit global_none
+        const gNone = expand({
+            plans: [{
+                chain: [{ op: 'synth.directOutTest', temp: 0, from: null, args: {} }],
+                write: { kind: 'output', name: 'none' }
+            }],
+            render: 'o0'
+        })
+        const nonePass = gNone.passes[0]
+        if (!nonePass || nonePass.outputs?.color !== 'node_0_out') {
+            throw new Error(`Expected plan.write none to keep node_0_out, got ${JSON.stringify(nonePass?.outputs)}`)
+        }
+        const gNoneNoRender = expand({
+            plans: [{
+                chain: [{ op: 'synth.directOutTest', temp: 0, from: null, args: {} }],
+                write: { kind: 'output', name: 'none' }
+            }],
+            render: null
+        })
+        if (gNoneNoRender.renderSurface === 'none') {
+            throw new Error('plan.write none must not set renderSurface to "none"')
+        }
+
+        // 3. Inline self-write read(o0).write(o0) still records lastWrittenSurface without adding a blit
+        const gSelf = expand({
+            plans: [{
+                chain: [
+                    { op: '_read', builtin: true, temp: 0, from: null, args: { tex: { kind: 'output', name: 'o0' } } },
+                    { op: '_write', builtin: true, temp: 1, from: 0, args: { tex: { kind: 'output', name: 'o0' } } }
+                ],
+                write: null
+            }],
+            render: null
+        })
+        if (gSelf.errors.length !== 0 || gSelf.renderSurface !== 'o0' || gSelf.passes.length !== 0) {
+            throw new Error(`Expected read(o0).write(o0) to record renderSurface='o0' with 0 blits, got errors=${JSON.stringify(gSelf.errors)} surface=${gSelf.renderSurface} passes=${gSelf.passes.length}`)
+        }
+    } finally {
+        unregisterEffect('synth3d.paramVolTest')
+        unregisterEffect('render.consumeGeoTest')
+        unregisterEffect('synth.directOutTest')
+    }
+})
