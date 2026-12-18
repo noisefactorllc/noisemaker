@@ -10,11 +10,14 @@ import { oklabToRgb, rgbToOklab } from '../../js/noisemaker/oklab.js'
 import { pointCloud } from '../../js/noisemaker/points.js'
 import { fromSRGB, shapeFromParams, toSRGB } from '../../js/noisemaker/util.js'
 
-test('dsl/evaluator.js supports element-wise array division, rejects mismatched lengths, and safely formats Symbol AST nodes', () => {
-    assert.deepEqual(evaluate(parse(tokenize('[10, 20] / [2, 4]'))), [5, 5])
+test('dsl/evaluator.js rejects array/array division with TypeError matching Python and safely formats Symbol AST nodes', () => {
+    assert.throws(
+        () => evaluate(parse(tokenize('[10, 20] / [2, 4]'))),
+        (err) => err instanceof TypeError && /array division/i.test(err.message),
+    )
     assert.throws(
         () => evaluate(parse(tokenize('[10, 20] / [2]'))),
-        (err) => err instanceof RangeError && /matching lengths/i.test(err.message),
+        (err) => err instanceof TypeError && /array division/i.test(err.message),
     )
     const thunkOp = () => [2, 4]
     thunkOp.__thunk = true
@@ -25,18 +28,13 @@ test('dsl/evaluator.js supports element-wise array division, rejects mismatched 
         enumMethods: {},
     })
     assert.equal(typeof thunk, 'function')
-    assert.deepEqual(thunk({}), [5, 5])
-
-    const thunkMismatch = evaluate(parse(tokenize('[10, 20] / fn()')), {
-        operations: { fn: Object.assign(() => [2], { __thunk: true }) },
-        surfaces: {},
-        enums: {},
-        enumMethods: {},
-    })
     assert.throws(
-        () => thunkMismatch({}),
-        (err) => err instanceof RangeError && /matching lengths/i.test(err.message),
+        () => thunk({}),
+        (err) => err instanceof TypeError && /array division/i.test(err.message),
     )
+
+    assert.deepEqual(evaluate(parse(tokenize('[10, 20] / 2'))), [5, 10])
+    assert.deepEqual(evaluate(parse(tokenize('20 / [2, 4]'))), [10, 5])
 
     assert.throws(
         () => evaluate({ body: { type: 'UnaryExpr', operator: Symbol('u'), argument: { type: 'NumberLiteral', value: 1 } } }),

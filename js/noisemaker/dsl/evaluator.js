@@ -51,13 +51,6 @@ function arrayMul(left, right) {
   return left.map((n, i) => n * right[i])
 }
 
-function arrayDiv(left, right) {
-  if (left.length !== right.length) {
-    throw new RangeError(`Array division requires matching lengths, received ${left.length} and ${right.length}`)
-  }
-  return left.map((n, i) => n / right[i])
-}
-
 function readSurfaceProperty(surface, prop) {
   if (surface == null) return undefined
   if (Object.hasOwn(surface, prop)) return surface[prop]
@@ -203,7 +196,9 @@ function evalNode(node, ctx) {
               }
               return L * R
             case '/':
-              if (Array.isArray(L) && Array.isArray(R)) return arrayDiv(L, R)
+              if (Array.isArray(L) && Array.isArray(R)) {
+                throw new TypeError('Array division is not supported')
+              }
               if (Array.isArray(L) && typeof R === 'number') return L.map((n) => n / R)
               if (typeof L === 'number' && Array.isArray(R)) return R.map((n) => L / n)
               return L / R
@@ -237,7 +232,9 @@ function evalNode(node, ctx) {
           }
           return l * r
         case '/':
-          if (Array.isArray(l) && Array.isArray(r)) return arrayDiv(l, r)
+          if (Array.isArray(l) && Array.isArray(r)) {
+            throw new TypeError('Array division is not supported')
+          }
           if (Array.isArray(l) && typeof r === 'number') return l.map((n) => n / r)
           if (typeof l === 'number' && Array.isArray(r)) return r.map((n) => l / n)
           return l / r
