@@ -11,8 +11,26 @@ import { compileScene } from '../src/rendering/scene-compiler.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
+import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { FOG_MODE_CODE, FOG_DISTANCE_CODE } from '../src/scene/fog.js'
+import { mat4 } from '../src/scene/math.js'
+
+const IDENTITY_WORLD = new Float32Array([
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1
+])
+
+function makeTranslationMatrix(x, y, z) {
+    return new Float32Array([
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        x, y, z, 1
+    ])
+}
 
 registerOp('synth3d.noise3d', { name: 'noise3d', args: [] })
 registerOp('synth.gradient', { name: 'gradient', args: [] })
@@ -60,6 +78,51 @@ function createMockBackend(lang = 'glsl') {
             })
         },
         clearTexture() {}
+    }
+}
+
+function stubInstancingBackend(type = 'webgl2') {
+    return {
+        type,
+        passes: [],
+        textures: new Map(),
+        dataUploads: [],
+        meshUploads: [],
+        destroyedTextures: [],
+        uploadMeshData(meshId, posData, normData, uvData, w, h, count) {
+            this.meshUploads.push({ meshId, w, h, count })
+            for (const suffix of ['positions', 'normals', 'uvs']) {
+                this.textures.set(`global_${meshId}_${suffix}`, {
+                    handle: `${meshId}_${suffix}`,
+                    width: w,
+                    height: h,
+                    format: suffix === 'uvs' ? 'rgba16f' : 'rgba32f'
+                })
+            }
+            return { success: true, vertexCount: count }
+        },
+        uploadDataTexture(id, data, width, height) {
+            this.dataUploads.push({ id, width, height, length: data.length, byteLength: data.byteLength })
+            this.textures.set(id, {
+                handle: id,
+                width,
+                height,
+                format: 'rgba32f',
+                byteLength: width * height * 16
+            })
+        },
+        destroyTexture(id) {
+            this.destroyedTextures.push(id)
+            this.textures.delete(id)
+        }
+    }
+}
+
+function mockCamera() {
+    return {
+        getViewMatrix: () => mat4.create(),
+        getProjectionMatrix: () => mat4.create(),
+        _position: [0, 0, 5]
     }
 }
 
@@ -229,5 +292,53 @@ render(o0)
             assert.equal(backend.textures.size, 0, `cycle ${i}: textures freed`)
             assert.equal(backend.programs.size, 0, `cycle ${i}: programs freed`)
         }
+    })
+})
+
+describe('Scene instancing substrate resource contract', () => {
+    test('MeshRenderer batches one mesh with two instance records into one instanced geometry draw', () => {
+        const backend = stubInstancingBackend('webgl2')
+        const renderer = new MeshRenderer(backend)
+
+        const node = {
+            id: 'instanced_pair',
+            meshType: 'sphere',
+            meshParams: { segments: 8 },
+            materialId: 'mat_0',
+            getWorldMatrix: () => IDENTITY_WORLD,
+            instances: [
+                {
+                    worldMatrix: makeTranslationMatrix(-1.2, 0, 0),
+                    baseColor: [0.9, 0.2, 0.2],
+                    metallic: 0.1,
+                    roughness: 0.4,
+                    indexPath: [0]
+                },
+                {
+                    worldMatrix: makeTranslationMatrix(1.2, 0, 0),
+                    baseColor: [0.2, 0.4, 0.9],
+                    metallic: 0.8,
+                    roughness: 0.2,
+                    indexPath: [1]
+                }
+            ]
+        }
+
+        const materials = {
+            mat_0: { baseColor: [1, 1, 1], pbr: { metallic: 0, roughness: 0.5 } }
+        }
+
+        const passes = renderer.buildMeshPasses([node], materials, mockCamera(), 320, 240, {
+            albedoFallbackTexture: 'scene_albedo_fallback'
+        })
+
+        assert.strictEqual(passes.length, 1, 'two compatible instances must emit one geometry draw')
+        assert.strictEqual(passes[0].drawMode, 'triangles', 'instanced pass must use triangle draw mode')
+        assert.strictEqual(passes[0].instanceCount, 2, 'geometry draw must carry instanceCount 2')
+        assert.strictEqual(passes[0].program, 'scene_mesh_instanced_gbuf', 'instanced pass must target instanced mesh program')
+        assert.strictEqual(backend.dataUploads.length, 1, 'instance stream must upload one shared instance texture')
+
+        renderer.dispose()
+        assert.strictEqual(backend.textures.size, 0, 'disposal must release geometry and instance textures')
     })
 })
