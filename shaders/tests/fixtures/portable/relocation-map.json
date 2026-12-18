@@ -556,6 +556,9 @@
         "shaders/tests/test_portable_workspace.mjs": {
             "role": "portable-package"
         },
+        "shaders/tests/test_portable_workspace_manifest_guards.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_remap_contract.js": {
             "role": "generated-module"
         },

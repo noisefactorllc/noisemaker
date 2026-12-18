@@ -139,8 +139,12 @@ export function packWorkspace(workspace) {
     const locals = [];
     const centrals = [];
     let offset = 0;
+    require(entries.length <= 0xffff, 'workspace has too many entries for a ZIP32 archive');
     for (const [entry, data] of entries) {
         const name = utf8(entry);
+        require(name.length <= 0xffff, `workspace entry name ${entry} exceeds ZIP32 limit`);
+        require(data.length <= 0xffffffff, `workspace entry ${entry} exceeds ZIP32 size limit`);
+        require(offset <= 0xffffffff, `workspace entry ${entry} exceeds ZIP32 offset limit`);
         const crc = crc32(data);
         const local = new DataView(new ArrayBuffer(30));
         local.setUint32(0, 0x04034b50, true);
@@ -167,6 +171,7 @@ export function packWorkspace(workspace) {
         offset += 30 + name.length + data.length;
     }
     const directorySize = centrals.reduce((size, part) => size + part.length, 0);
+    require(offset <= 0xffffffff && directorySize <= 0xffffffff, 'workspace archive exceeds ZIP32 size limit');
     const end = new DataView(new ArrayBuffer(22));
     end.setUint32(0, 0x06054b50, true);
     end.setUint16(8, entries.length, true);
@@ -182,31 +187,64 @@ export function packWorkspace(workspace) {
 }
 
 export function unpackWorkspace(packed) {
-    const bytes = packed instanceof Uint8Array ? packed : new Uint8Array(packed);
+    let bytes;
+    if (packed instanceof Uint8Array) {
+        bytes = packed;
+    } else if (packed instanceof ArrayBuffer) {
+        bytes = new Uint8Array(packed);
+    } else if (ArrayBuffer.isView(packed)) {
+        bytes = new Uint8Array(packed.buffer, packed.byteOffset, packed.byteLength);
+    } else {
+        throw new TypeError('packed workspace must be binary data');
+    }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const endAt = bytes.length - 22;
     require(endAt >= 0 && view.getUint32(endAt, true) === 0x06054b50, 'packed workspace must be a ZIP archive without a comment');
+    require(view.getUint16(endAt + 20, true) === 0, 'packed workspace must be a ZIP archive without a comment');
+    const diskCount = view.getUint16(endAt + 8, true);
     const count = view.getUint16(endAt + 10, true);
-    let at = view.getUint32(endAt + 16, true);
+    require(diskCount === count, 'packed workspace has mismatched directory entry counts');
+    const directorySize = view.getUint32(endAt + 12, true);
+    const directoryStart = view.getUint32(endAt + 16, true);
+    require(directoryStart + directorySize <= endAt, 'packed workspace has out-of-bounds directory');
+    let at = directoryStart;
+    const directoryEnd = directoryStart + directorySize;
     const entries = new Map();
     for (let n = 0; n < count; n++) {
+        require(at + 46 <= directoryEnd, 'packed workspace has a damaged directory');
         require(view.getUint32(at, true) === 0x02014b50, 'packed workspace has a damaged directory');
         require(view.getUint16(at + 10, true) === 0, 'packed workspace entries must be stored, not compressed');
         const crc = view.getUint32(at + 16, true);
         const size = view.getUint32(at + 20, true);
+        const uncompressedSize = view.getUint32(at + 24, true);
+        require(uncompressedSize === size, 'packed workspace entry has mismatched sizes');
         const nameLength = view.getUint16(at + 28, true);
+        const extraLength = view.getUint16(at + 30, true);
+        const commentLength = view.getUint16(at + 32, true);
         const local = view.getUint32(at + 42, true);
+        const nextAt = at + 46 + nameLength + extraLength + commentLength;
+        require(nextAt <= directoryEnd, 'packed workspace has a damaged directory');
         const entry = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(at + 46, at + 46 + nameLength));
-        at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+        at = nextAt;
+        require(local + 30 <= directoryStart, `packed workspace entry ${entry} is damaged`);
         require(view.getUint32(local, true) === 0x04034b50, `packed workspace entry ${entry} is damaged`);
-        const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+        require(view.getUint16(local + 8, true) === 0, `packed workspace entry ${entry} must be stored, not compressed`);
+        const localNameLength = view.getUint16(local + 26, true);
+        const localExtraLength = view.getUint16(local + 28, true);
+        const start = local + 30 + localNameLength + localExtraLength;
+        require(start + size <= directoryStart, `packed workspace entry ${entry} is damaged`);
         const data = bytes.slice(start, start + size);
         require(data.length === size && crc32(data) === crc, `packed workspace entry ${entry} fails its checksum`);
         require(!entries.has(entry), `packed workspace repeats ${entry}`);
         entries.set(entry, data);
     }
     require(entries.has(MANIFEST), `packed workspace has no ${MANIFEST}`);
-    const workspace = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(entries.get(MANIFEST)));
+    let workspace;
+    try {
+        workspace = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(entries.get(MANIFEST)));
+    } catch {
+        throw new TypeError(`${MANIFEST} must contain valid JSON`);
+    }
     entries.delete(MANIFEST);
     shape(workspace, ['format', 'version', 'id', 'revision', 'effects', 'assets', 'composition'], 'workspace');
     require(Array.isArray(workspace.effects), 'workspace.effects must be an array');
@@ -231,7 +269,8 @@ export function unpackWorkspace(packed) {
     return validate(workspace);
 }
 
-export function importSingleEffect(files, { workspaceId, effectId, dsl } = {}) {
+export function importSingleEffect(files, options = {}) {
+    const { workspaceId, effectId, dsl } = options && typeof options === 'object' ? options : {};
     record(files, 'legacy files');
     const encoded = Object.fromEntries(Object.entries(files).map(([path, data]) => {
         require(typeof data === 'string', 'legacy files must contain UTF-8 strings');
@@ -260,7 +299,8 @@ export function exportEffect(workspace, effectId) {
 
 // Produces a detached candidate. Consumers compile/render it before committing
 // it to history, then compare the current revision again after asynchronous work.
-export function replaceEffect(workspace, effectId, files, { expectedRevision } = {}) {
+export function replaceEffect(workspace, effectId, files, options = {}) {
+    const { expectedRevision } = options && typeof options === 'object' ? options : {};
     validate(workspace);
     require(workspace.revision === expectedRevision, 'workspace revision conflict');
     const effect = findEffect(workspace, effectId);
