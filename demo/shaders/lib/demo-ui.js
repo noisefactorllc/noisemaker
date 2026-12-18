@@ -91,13 +91,28 @@ export function camelToSpaceCase(str) {
         .toLowerCase()
 }
 
+function safeString(value) {
+    if (value == null) return ''
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable value]'
+        }
+    }
+}
+
 /**
  * Format enum name for DSL output - quote if not a valid identifier
  * @param {string} name - Name to format
  * @returns {string} Formatted name
  */
 export function formatEnumName(name) {
-    const str = typeof name === 'string' ? name : String(name ?? '')
+    const str = typeof name === 'string' ? name : safeString(name)
     const sanitized = sanitizeEnumName(str)
     if (sanitized !== null) {
         return sanitized
@@ -294,27 +309,28 @@ export class UIController {
      * @param {string} [options.meshBasePath] - Base that built-in mesh paths ("share/meshes/x.obj") resolve against; defaults to the renderer's basePath
      */
     constructor(renderer, options = {}) {
+        const opts = options && typeof options === 'object' ? options : {}
         this._renderer = renderer
-        this._meshBasePath = options.meshBasePath
+        this._meshBasePath = opts.meshBasePath
 
         // Control factory - allows downstream projects to substitute web components
-        this._controlFactory = options.controlFactory || defaultControlFactory
+        this._controlFactory = opts.controlFactory || defaultControlFactory
 
         // DOM elements
-        this._effectSelect = options.effectSelect
-        this._dslEditor = options.dslEditor
-        this._controlsContainer = options.controlsContainer
-        this._statusEl = options.statusEl
-        this._fpsCounterEl = options.fpsCounterEl
-        this._loadingDialog = options.loadingDialog
-        this._loadingDialogTitle = options.loadingDialogTitle
-        this._loadingDialogStatus = options.loadingDialogStatus
-        this._loadingDialogProgress = options.loadingDialogProgress
+        this._effectSelect = opts.effectSelect
+        this._dslEditor = opts.dslEditor
+        this._controlsContainer = opts.controlsContainer
+        this._statusEl = opts.statusEl
+        this._fpsCounterEl = opts.fpsCounterEl
+        this._loadingDialog = opts.loadingDialog
+        this._loadingDialogTitle = opts.loadingDialogTitle
+        this._loadingDialogStatus = opts.loadingDialogStatus
+        this._loadingDialogProgress = opts.loadingDialogProgress
 
         // Callbacks
-        this._onControlChangeCallback = options.onControlChange || null
-        this._onRequestRecompileCallback = options.onRequestRecompile || null
-        this._onEffectControlsResetCallback = options.onEffectControlsReset || null
+        this._onControlChangeCallback = opts.onControlChange || null
+        this._onRequestRecompileCallback = opts.onRequestRecompile || null
+        this._onEffectControlsResetCallback = opts.onEffectControlsReset || null
 
         // State
         this._parameterValues = {}
@@ -396,6 +412,7 @@ export class UIController {
      */
     _startMediaUpdateLoop() {
         if (this._mediaUpdateFrame) return
+        if (typeof requestAnimationFrame !== 'function') return
 
         const update = () => {
             this._updateAllMediaTextures()
@@ -411,7 +428,9 @@ export class UIController {
      */
     _stopMediaUpdateLoop() {
         if (this._mediaUpdateFrame) {
-            cancelAnimationFrame(this._mediaUpdateFrame)
+            if (typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(this._mediaUpdateFrame)
+            }
             this._mediaUpdateFrame = null
         }
     }
@@ -1459,8 +1478,9 @@ export class UIController {
     updateLoadingQueueItem(id, status) {
         const item = this._loadingState.queue.find(i => i.id === id)
         if (item) {
+            const wasTerminal = item.status === 'done' || item.status === 'error'
             item.status = status
-            if (status === 'done' || status === 'error') {
+            if (!wasTerminal && (status === 'done' || status === 'error')) {
                 this._loadingState.completed++
             }
             this.updateLoadingProgress()
@@ -1478,7 +1498,10 @@ export class UIController {
     populateEffectSelector(effects) {
         if (!this._effectSelect) return
 
-        this._allEffects = effects
+        const list = Array.isArray(effects)
+            ? effects.filter(effect => effect && typeof effect === 'object' && typeof effect.namespace === 'string' && typeof effect.name === 'string')
+            : []
+        this._allEffects = list
 
         // Check if this is a custom effect-select component
         if (typeof this._effectSelect.setEffects === 'function') {
@@ -1488,7 +1511,7 @@ export class UIController {
             this._effectSelect.innerHTML = ''
 
             const grouped = Object.create(null)
-            effects.forEach(effect => {
+            list.forEach(effect => {
                 if (!grouped[effect.namespace]) {
                     grouped[effect.namespace] = []
                 }
@@ -1513,8 +1536,9 @@ export class UIController {
                     option.value = `${namespace}/${effect.name}`
                     const effectName = camelToSpaceCase(effect.name)
                     // Include description if available
-                    if (effect.description) {
-                        option.textContent = `${effectName}: ${effect.description}`
+                    const description = effect.description == null ? '' : safeString(effect.description)
+                    if (description) {
+                        option.textContent = `${effectName}: ${description}`
                     } else {
                         option.textContent = effectName
                     }
@@ -1536,7 +1560,7 @@ export class UIController {
         // Check if this is a custom effect-select component
         if (typeof this._effectSelect.setEffects === 'function') {
             this._effectSelect.value = effectPath
-        } else {
+        } else if (this._effectSelect.options) {
             // Fallback to native select element
             for (let i = 0; i < this._effectSelect.options.length; i++) {
                 if (this._effectSelect.options[i].value === effectPath) {
@@ -1588,9 +1612,11 @@ export class UIController {
      */
     _buildKwargs(globals, paramValues) {
         const kwargs = {}
-        if (!globals) return kwargs
+        if (!globals || typeof globals !== 'object' || !paramValues || typeof paramValues !== 'object') return kwargs
 
         for (const [key, spec] of Object.entries(globals)) {
+            if (!spec || typeof spec !== 'object') continue
+            if (!Object.hasOwn(paramValues, key)) continue
             const value = paramValues[key]
             if (value === undefined || value === null) continue
 
@@ -1607,7 +1633,12 @@ export class UIController {
                 if (formattedValue === formattedDefault) continue
             }
 
-            kwargs[key] = value
+            Object.defineProperty(kwargs, key, {
+                value,
+                writable: true,
+                enumerable: true,
+                configurable: true
+            })
         }
         return kwargs
     }
@@ -4470,19 +4501,19 @@ render(o1)`
             }
 
             if (condition.gt !== undefined) {
-                result = result && (typeof value === 'number' && value > condition.gt)
+                result = result && (typeof value === 'number' && typeof condition.gt === 'number' && value > condition.gt)
             }
 
             if (condition.gte !== undefined) {
-                result = result && (typeof value === 'number' && value >= condition.gte)
+                result = result && (typeof value === 'number' && typeof condition.gte === 'number' && value >= condition.gte)
             }
 
             if (condition.lt !== undefined) {
-                result = result && (typeof value === 'number' && value < condition.lt)
+                result = result && (typeof value === 'number' && typeof condition.lt === 'number' && value < condition.lt)
             }
 
             if (condition.lte !== undefined) {
-                result = result && (typeof value === 'number' && value <= condition.lte)
+                result = result && (typeof value === 'number' && typeof condition.lte === 'number' && value <= condition.lte)
             }
 
             if (condition.in !== undefined && Array.isArray(condition.in)) {
@@ -4503,15 +4534,23 @@ render(o1)`
      * Compare two values for equality, handling different types
      * @private
      */
-    _valuesEqual(a, b) {
+    _valuesEqual(a, b, seen = null) {
         // Handle null/undefined
         if (a === b) return true
         if (a === null || a === undefined || b === null || b === undefined) return false
 
-        // Handle arrays (vec2/vec3/vec4)
+        // Handle arrays (vec2/vec3/vec4 or lists of strings/values)
         if (Array.isArray(a) && Array.isArray(b)) {
             if (a.length !== b.length) return false
-            return a.every((v, i) => Math.abs(v - b[i]) < 0.0001)
+            const pairs = seen || new WeakMap()
+            let matched = pairs.get(a)
+            if (matched && matched.has(b)) return true
+            if (!matched) {
+                matched = new WeakSet()
+                pairs.set(a, matched)
+            }
+            matched.add(b)
+            return a.every((v, i) => this._valuesEqual(v, b[i], pairs))
         }
 
         // Handle numbers with tolerance
@@ -4555,7 +4594,7 @@ render(o1)`
             // For color wheels, neutral is [0.5, 0.5, 0.5] or [0.5, 0.5, 0.5, 1]
             return value.some((v, i) => {
                 if (i === 3) return false // Alpha doesn't count
-                return Math.abs(v - 0.5) > 0.01
+                return typeof v === 'number' && Number.isFinite(v) && Math.abs(v - 0.5) > 0.01
             })
         }
 
@@ -4589,10 +4628,18 @@ render(o1)`
     initParameterValues(effect) {
         this._parameterValues = {}
         this._shaderOverrides = {} // Clear shader overrides when switching effects
-        if (effect.instance && effect.instance.globals) {
-            for (const [key, spec] of Object.entries(effect.instance.globals)) {
-                if (spec.default !== undefined) {
-                    this._parameterValues[key] = cloneParamValue(spec.default)
+        const globals = effect && typeof effect === 'object' && effect.instance && typeof effect.instance === 'object'
+            ? effect.instance.globals
+            : null
+        if (globals && typeof globals === 'object') {
+            for (const [key, spec] of Object.entries(globals)) {
+                if (spec && typeof spec === 'object' && spec.default !== undefined) {
+                    Object.defineProperty(this._parameterValues, key, {
+                        value: cloneParamValue(spec.default),
+                        writable: true,
+                        enumerable: true,
+                        configurable: true
+                    })
                 }
             }
         }
@@ -4613,6 +4660,10 @@ render(o1)`
      * @returns {string} Formatted error message (short for status bar)
      */
     formatCompilationError(err, dslSource) {
+        if (err == null) {
+            return 'Unknown compilation error'
+        }
+
         // For DSL syntax errors, log the nicely formatted version to console
         if (isDslSyntaxError(err)) {
             const source = dslSource || this.getDsl()
@@ -4621,19 +4672,29 @@ render(o1)`
             }
         }
 
-        if (err.code === 'ERR_COMPILATION_FAILED' && Array.isArray(err.diagnostics)) {
+        if (typeof err === 'object' && err.code === 'ERR_COMPILATION_FAILED' && Array.isArray(err.diagnostics)) {
             return err.diagnostics
-                .filter(d => d.severity === 'error')
+                .filter(d => d && typeof d === 'object' && d.severity === 'error')
                 .map(d => {
-                    let msg = d.message || 'Unknown error'
-                    if (d.location) {
+                    let msg = typeof d.message === 'string' && d.message ? d.message : 'Unknown error'
+                    if (d.location && typeof d.location === 'object') {
                         msg += ` (line ${d.location.line}, col ${d.location.column})`
                     }
                     return msg
                 })
                 .join('; ') || 'Unknown compilation error'
         }
-        return err.message || err.detail || (typeof err === 'object' ? JSON.stringify(err) : String(err))
+        if (typeof err === 'object') {
+            if (typeof err.message === 'string' && err.message) return err.message
+            if (typeof err.detail === 'string' && err.detail) return err.detail
+            try {
+                const json = JSON.stringify(err)
+                if (typeof json === 'string') return json
+            } catch {
+                // BigInt, cyclic structure, or throwing getter/toJSON.
+            }
+        }
+        return safeString(err)
     }
 }
 
