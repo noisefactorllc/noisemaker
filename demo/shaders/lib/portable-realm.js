@@ -97,7 +97,14 @@ export function errorText(error) {
  * @param {object} demo - The demo's renderer, UI controller and its compile
  *   step: { renderer, ui, compileDsl(dsl), setPaused(paused), setPausedTime(t) }
  */
-export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPausedTime }) {
+export function startPackageRealm(demo) {
+    if (!demo || typeof demo !== 'object') {
+        throw new TypeError('startPackageRealm requires a demo configuration object')
+    }
+    const { renderer, ui, compileDsl, setPaused, setPausedTime } = demo
+    if (!renderer || typeof renderer !== 'object' || !ui || typeof ui !== 'object' || typeof compileDsl !== 'function' || typeof setPaused !== 'function') {
+        throw new TypeError('startPackageRealm requires renderer, ui, compileDsl, and setPaused')
+    }
     const parent = window.parent !== window ? window.parent : null
     const post = message => parent?.postMessage({ source: SOURCE, ...message }, location.origin)
     // The demo sizes its canvas to its layout on a resize; its layout is
@@ -111,8 +118,11 @@ export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPaus
     // Apply the edits of earlier revisions on this package's steps, as a
     // control change applies them, and show them in the controls.
     function applyEdits(edits) {
-        const steps = ui.programState.getStructure().filter(entry => entry.effectKey === `user.${func}`)
-        const known = Object.entries(edits ?? {}).filter(([name]) => Object.hasOwn(globals, name))
+        if (!edits || typeof edits !== 'object' || Array.isArray(edits)) return
+        const structure = ui.programState.getStructure()
+        if (!Array.isArray(structure)) return
+        const steps = structure.filter(entry => entry?.effectKey === `user.${func}`)
+        const known = Object.entries(edits).filter(([name]) => Object.hasOwn(globals, name))
         if (!steps.length || !known.length) return
         ui.programState.batch(() => {
             for (const step of steps) {
@@ -126,7 +136,9 @@ export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPaus
     // it in the next revision's realm. Built-in effects keep their own values.
     ui.programState.on('change', change => {
         if (!func || !change?.stepKey || change.paramName === undefined) return
-        const step = ui.programState.getStructure().find(entry => `step_${entry.stepIndex}` === change.stepKey)
+        const structure = ui.programState.getStructure()
+        if (!Array.isArray(structure)) return
+        const step = structure.find(entry => `step_${entry?.stepIndex}` === change.stepKey)
         if (step?.effectKey !== `user.${func}`) return
         post({ type: 'edit', revision, name: change.paramName, value: change.value })
     })
@@ -134,8 +146,27 @@ export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPaus
     async function load({ revision: next, files, edits = {} }) {
         revision = next
         try {
-            const bytes = new Map(files.map(([path, buffer]) => [path, new Uint8Array(buffer)]))
-            const loaded = loadPortablePackage(bytes, { backend: PACKAGE_BACKEND[renderer.backend] })
+            if (!Array.isArray(files)) {
+                throw new TypeError('load message requires a files array of [path, buffer] entries')
+            }
+            const bytes = new Map()
+            for (const entry of files) {
+                if (!Array.isArray(entry) || entry.length < 2 || typeof entry[0] !== 'string') {
+                    throw new TypeError('load message files entries must be [path, buffer] tuples')
+                }
+                const [filePath, buffer] = entry
+                if (buffer instanceof ArrayBuffer) {
+                    bytes.set(filePath, new Uint8Array(buffer))
+                } else if (ArrayBuffer.isView(buffer)) {
+                    bytes.set(filePath, new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength))
+                } else {
+                    throw new TypeError(`load message file "${filePath}" requires an ArrayBuffer or view`)
+                }
+            }
+            const backend = typeof renderer.backend === 'string' && Object.hasOwn(PACKAGE_BACKEND, renderer.backend)
+                ? PACKAGE_BACKEND[renderer.backend]
+                : undefined
+            const loaded = loadPortablePackage(bytes, { backend })
             if (loaded.diagnostics.length) throw Object.assign(new Error('the package does not load'), { diagnostics: loaded.diagnostics })
             const definition = loaded.definition
             // Registration refuses a declared paramAliases in every profile;
@@ -148,7 +179,7 @@ export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPaus
             const dsl = packageProgram({ ...definition, func }, Boolean(cached.instance?.starter))
             ui.setDsl(dsl)
             await compileDsl(dsl)
-            globals = definition.globals ?? {}
+            globals = definition.globals && typeof definition.globals === 'object' ? definition.globals : {}
             applyEdits(edits)
             await renderer.render(0)
             setPaused(false)
@@ -158,7 +189,7 @@ export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPaus
         }
     }
 
-    window.addEventListener('message', event => {
+    const onMessage = event => {
         if (event.source !== parent || event.origin !== location.origin) return
         const message = event.data
         if (message?.source !== SOURCE) return
@@ -168,7 +199,8 @@ export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPaus
             // Edits made in the previous realm while this one compiled.
             loading.then(() => applyEdits(message.edits))
         }
-    })
+    }
+    window.addEventListener('message', onMessage)
 
     // The viewer reads the visible realm through this object.
     window.__portableRealm = {
@@ -177,6 +209,7 @@ export function startPackageRealm({ renderer, ui, compileDsl, setPaused, setPaus
         setPaused,
         setPausedTime,
         async dispose() {
+            window.removeEventListener('message', onMessage)
             renderer.stop()
             await renderer.dispose()
         },

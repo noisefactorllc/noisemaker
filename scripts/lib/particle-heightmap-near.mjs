@@ -120,12 +120,19 @@ export function matchesNearHost(hostSpec, hostIdentity) {
     if (!hostSpec || typeof hostSpec !== 'object') return false
     if (!hostIdentity || typeof hostIdentity !== 'object') return false
     if (hostIdentity.platform !== hostSpec.platform) return false
+    if (!Array.isArray(hostSpec.webgl2RendererPatterns) || hostSpec.webgl2RendererPatterns.length === 0) return false
+    if (typeof hostSpec.webgpuVendor !== 'string' || !hostSpec.webgpuVendor.trim()) return false
 
     const renderer = typeof hostIdentity.webgl2Renderer === 'string' ? hostIdentity.webgl2Renderer : ''
     if (!renderer) return false
     if (hostSpec.requireHardwareWebgpu && SOFTWARE_GPU_PATTERN.test(renderer)) return false
     for (const pattern of hostSpec.webgl2RendererPatterns) {
-        if (!new RegExp(pattern, 'i').test(renderer)) return false
+        if (typeof pattern !== 'string' || !pattern) return false
+        try {
+            if (!new RegExp(pattern, 'i').test(renderer)) return false
+        } catch {
+            return false
+        }
     }
 
     const gpu = hostIdentity.webgpu
@@ -142,8 +149,9 @@ export function matchesNearHost(hostSpec, hostIdentity) {
 
 export function selectParticleHeightmapNearPolicy(policyRecord, caseName, hostIdentity) {
     const policy = policyRecord?.policy || policyRecord
-    const matches = (policy?.entries || []).filter(
-        (entry) => entry.case === caseName && matchesNearHost(entry.host, hostIdentity),
+    const entries = Array.isArray(policy?.entries) ? policy.entries : []
+    const matches = entries.filter(
+        (entry) => entry && typeof entry === 'object' && entry.case === caseName && matchesNearHost(entry.host, hostIdentity),
     )
     if (matches.length > 1) {
         throw new Error(`Ambiguous near policy for ${caseName}: matched ${matches.length} entries`)
@@ -230,6 +238,9 @@ export function evaluateParticleHeightmapComparison(options = {}) {
     if (!Number.isFinite(changedChannels) || !Number.isFinite(changedPixels) || !Number.isFinite(maxChannelDelta)) {
         throw new Error('evaluateParticleHeightmapComparison requires finite diff metrics')
     }
+    if (!Number.isFinite(strictMaxChannels) || strictMaxChannels < 0 || !Number.isFinite(strictMaxDelta) || strictMaxDelta < 0) {
+        throw new RangeError('evaluateParticleHeightmapComparison requires non-negative finite strictMaxChannels and strictMaxDelta')
+    }
     if (changedChannels === 0) {
         return { ok: true, mode: 'exact', entry: null, message: null }
     }
@@ -237,7 +248,15 @@ export function evaluateParticleHeightmapComparison(options = {}) {
         return { ok: true, mode: 'strict', entry: null, message: null }
     }
     if (nearEntry) {
+        if (!nearEntry || typeof nearEntry !== 'object' || !nearEntry.bounds || typeof nearEntry.bounds !== 'object') {
+            throw new TypeError('evaluateParticleHeightmapComparison requires nearEntry.bounds object')
+        }
         const { maxChangedChannels, maxChangedPixels, maxChannelDelta: maxAllowedDelta } = nearEntry.bounds
+        if (!Number.isFinite(maxChangedChannels) || maxChangedChannels < 0 ||
+            !Number.isFinite(maxChangedPixels) || maxChangedPixels < 0 ||
+            !Number.isFinite(maxAllowedDelta) || maxAllowedDelta < 0) {
+            throw new RangeError('evaluateParticleHeightmapComparison requires non-negative finite nearEntry.bounds')
+        }
         if (changedChannels <= maxChangedChannels &&
             changedPixels <= maxChangedPixels &&
             maxChannelDelta <= maxAllowedDelta) {

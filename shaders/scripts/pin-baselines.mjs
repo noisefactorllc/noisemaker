@@ -21,14 +21,26 @@ const PARITY_FIELDS = ['effects', 'dsl', 'surface', 'resolution', 'settleMs', 't
  * @returns {string[]}
  */
 export function pinCaseErrors(pinCase, target, otherFields = null) {
-    const fields = Object.fromEntries(PARITY_FIELDS.filter((field) => pinCase?.[field] !== undefined).map((field) => [field, pinCase[field]]))
+    if (!pinCase || typeof pinCase !== 'object' || Array.isArray(pinCase)) {
+        return ['pin case must be a plain object']
+    }
+    if (otherFields !== null && !Array.isArray(otherFields)) {
+        throw new TypeError('pinCaseErrors otherFields must be an array or null')
+    }
+    const fields = Object.fromEntries(
+        PARITY_FIELDS
+            .filter((field) => Object.hasOwn(pinCase, field) && pinCase[field] !== undefined)
+            .map((field) => [field, pinCase[field]])
+    )
     const errors = validateParityCase({ schemaVersion: 1, epsilon: 0, requireColorVariation: true, ...fields }, target)
-        .filter((error) => !(pinCase?.control === undefined && error.startsWith('parity case control ')))
+        .filter((error) => !(pinCase.control === undefined && error.startsWith('parity case control ')))
     if (otherFields) {
         const known = new Set([...PARITY_FIELDS, 'schemaVersion', 'epsilon', 'requireColorVariation', 'audio', ...otherFields])
-        for (const key of Object.keys(pinCase || {})) if (!known.has(key)) errors.push(`pin case has an unknown field ${key}`)
+        for (const key of Object.keys(pinCase)) if (!known.has(key)) errors.push(`pin case has an unknown field ${key}`)
     }
-    if (pinCase?.audio !== undefined && pinCase.audio !== 'ramps') errors.push(`pin case audio must be "ramps", not ${JSON.stringify(pinCase.audio)}`)
+    if (Object.hasOwn(pinCase, 'audio') && pinCase.audio !== undefined && pinCase.audio !== 'ramps') {
+        errors.push(`pin case audio must be "ramps", not ${JSON.stringify(pinCase.audio)}`)
+    }
     return errors
 }
 
@@ -50,8 +62,11 @@ export function pinCaseErrors(pinCase, target, otherFields = null) {
  */
 export function baselineForGpu(pinFile, gpu) {
     if (typeof gpu !== 'string' || !gpu) throw new Error('The GPU could not be identified, so no pin baseline applies')
-    const baselines = pinFile?.baselines && typeof pinFile.baselines === 'object' ? pinFile.baselines : null
-    const baseline = baselines && Object.hasOwn(baselines, gpu) ? baselines[gpu] : null
+    const baselines = pinFile?.baselines && typeof pinFile.baselines === 'object' && !Array.isArray(pinFile.baselines)
+        ? pinFile.baselines
+        : null
+    const rawBaseline = baselines && Object.hasOwn(baselines, gpu) ? baselines[gpu] : null
+    const baseline = rawBaseline && typeof rawBaseline === 'object' && !Array.isArray(rawBaseline) ? rawBaseline : null
     if (!baseline) {
         const listed = Object.keys(baselines ?? {})
         throw new Error(`No pin baseline for this GPU: ${gpu}. ` +
@@ -68,7 +83,7 @@ export function withGpuBaseline(pinFile, pin) {
     const sameCase = pinFile?.case === pin.case &&
         JSON.stringify(pinFile?.resolution) === JSON.stringify(pin.resolution)
     const baselines = {}
-    if (sameCase && pinFile?.baselines && typeof pinFile.baselines === 'object') {
+    if (sameCase && pinFile?.baselines && typeof pinFile.baselines === 'object' && !Array.isArray(pinFile.baselines)) {
         for (const [key, value] of Object.entries(pinFile.baselines)) {
             if (key !== '__proto__') Object.defineProperty(baselines, key, { value, enumerable: true, writable: true, configurable: true })
         }
