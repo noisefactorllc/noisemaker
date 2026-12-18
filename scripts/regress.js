@@ -1,35 +1,127 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { simplex } from '../js/noisemaker/simplex.js'
 import { spawnSync } from 'child_process'
 
-// 16 by 16 reaches every 3D gradient, so a change to any entry of the
-// JavaScript gradient table fails the comparison.
-const shape = [16, 16]
-const time = 0.25
-const seed = 12345
-const speed = 1.0
-const js = simplex([...shape], { time, seed, speed })
-const jsVals = Array.from(js.read()).slice(0, shape[0]*shape[1])
+const USAGE = 'Usage: node scripts/regress.js [--help]'
 
-const pyCode = `
+export function parseArgs(argv = process.argv.slice(2)) {
+  if (!Array.isArray(argv)) {
+    throw new TypeError('argv must be an array')
+  }
+  let help = false
+  for (const arg of argv) {
+    if (arg === '--help' || arg === '-h') {
+      help = true
+    } else {
+      throw new Error(`Unknown argument: ${arg}`)
+    }
+  }
+  return { help }
+}
+
+export function compareSimplexValues(jsVals, pyVals, tolerance = 1e-6) {
+  if (!jsVals || typeof jsVals.length !== 'number' || jsVals.length === 0) {
+    throw new Error('jsVals must be a non-empty array-like')
+  }
+  if (!pyVals || typeof pyVals.length !== 'number' || pyVals.length === 0) {
+    throw new Error('pyVals must be a non-empty array-like')
+  }
+  if (jsVals.length !== pyVals.length) {
+    throw new Error(`Simplex output length mismatch: js=${jsVals.length} vs py=${pyVals.length}`)
+  }
+  if (typeof tolerance !== 'number' || !Number.isFinite(tolerance) || tolerance < 0) {
+    throw new Error(`Invalid tolerance: ${tolerance}`)
+  }
+  let diff = 0
+  for (let i = 0; i < jsVals.length; i++) {
+    const jsVal = jsVals[i]
+    const pyVal = pyVals[i]
+    if (typeof jsVal !== 'number' || !Number.isFinite(jsVal)) {
+      throw new Error(`Non-finite JS simplex sample at index ${i}: ${jsVal}`)
+    }
+    if (typeof pyVal !== 'number' || !Number.isFinite(pyVal)) {
+      throw new Error(`Non-finite Python simplex sample at index ${i}: ${pyVal}`)
+    }
+    diff += Math.abs(jsVal - pyVal)
+  }
+  diff /= jsVals.length
+  if (!Number.isFinite(diff) || diff > tolerance) {
+    throw new Error(`Regression mismatch: mean absolute diff ${diff} exceeds ${tolerance}`)
+  }
+  return { meanAbsDiff: diff, count: jsVals.length }
+}
+
+export function runRegression({
+  spawn = spawnSync,
+  python = 'python3',
+  shape = [16, 16],
+  time = 0.25,
+  seed = 12345,
+  speed = 1.0,
+  tolerance = 1e-6,
+} = {}) {
+  // 16 by 16 reaches every 3D gradient, so a change to any entry of the
+  // JavaScript gradient table fails the comparison.
+  const js = simplex([...shape], { time, seed, speed })
+  const jsVals = Array.from(js.read()).slice(0, shape[0] * shape[1])
+
+  const pyCode = `
 from noisemaker.simplex import simplex
 import json
 data=simplex([${shape[0]}, ${shape[1]}], time=${time}, seed=${seed}, speed=${speed}, as_np=True)
 print(json.dumps(data[:, :, 0].tolist()))
 `
-const py = spawnSync('python3', ['-'], { input: pyCode, encoding: 'utf8' })
-if (py.status !== 0) {
-  console.error(py.stderr)
-  process.exit(py.status)
+  const py = spawn(python, ['-'], { input: pyCode, encoding: 'utf8' })
+  if (py.error || py.status !== 0) {
+    const exitCode = typeof py.status === 'number' && py.status !== 0 ? py.status : 1
+    const detail = py.error
+      ? py.error.message
+      : (py.stderr || '').trim() || (py.signal ? `terminated by signal ${py.signal}` : `exited with status ${py.status}`)
+    const error = new Error(detail)
+    error.exitCode = exitCode
+    throw error
+  }
+  const parsed = JSON.parse((py.stdout || '').trim())
+  if (!Array.isArray(parsed)) {
+    throw new Error('Python simplex output must be a JSON array')
+  }
+  const pyVals = parsed.flat()
+  return compareSimplexValues(jsVals, pyVals, tolerance)
 }
-const pyVals = JSON.parse(py.stdout.trim()).flat()
 
-let diff = 0
-for (let i = 0; i < jsVals.length; i++) {
-  diff += Math.abs(jsVals[i] - pyVals[i])
+function isDirectEntry() {
+  if (!process.argv[1]) return false
+  const selfPath = fileURLToPath(import.meta.url)
+  const entryPath = path.resolve(process.argv[1])
+  if (entryPath === selfPath) return true
+  try {
+    return fs.realpathSync(entryPath) === fs.realpathSync(selfPath)
+  } catch {
+    return false
+  }
 }
-diff /= jsVals.length
-console.log('mean absolute diff', diff)
-if (diff > 1e-6) {
-  throw new Error('Regression mismatch')
+
+if (isDirectEntry()) {
+  let options
+  try {
+    options = parseArgs(process.argv.slice(2))
+  } catch (error) {
+    console.error(error.message)
+    console.error(USAGE)
+    process.exit(2)
+  }
+  if (options.help) {
+    console.log(USAGE)
+    process.exit(0)
+  }
+  try {
+    const { meanAbsDiff } = runRegression()
+    console.log('mean absolute diff', meanAbsDiff)
+    console.log('Regression tests passed')
+  } catch (error) {
+    console.error(error.message)
+    process.exit(typeof error.exitCode === 'number' && error.exitCode !== 0 ? error.exitCode : 1)
+  }
 }
-console.log('Regression tests passed')
