@@ -1,4 +1,19 @@
 const PRESET_KEYS = new Set(['layers', 'settings', 'generator', 'octaves', 'post', 'final', 'unique'])
+const MAX_PARSE_DEPTH = 256
+
+function formatTokenValue(value) {
+  if (typeof value === 'symbol') return value.toString()
+  if (typeof value === 'bigint') return `${value}n`
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
+}
 
 // Improved error reporting so that diagnostics include location information.
 // This greatly simplifies debugging of complex DSL programs like the preset
@@ -6,7 +21,9 @@ const PRESET_KEYS = new Set(['layers', 'settings', 'generator', 'octaves', 'post
 // to track down.  When a parse error occurs we now surface both the token's
 // textual value and its line/column position within the source.
 function unexpected(token) {
-  const val = token ? `${token.value} (line ${token.line}, column ${token.column})` : 'EOF'
+  const val = token
+    ? `${formatTokenValue(token.value)} (line ${formatTokenValue(token.line)}, column ${formatTokenValue(token.column)})`
+    : 'EOF'
   throw new Error(`Unexpected token: ${val}`)
 }
 
@@ -15,6 +32,19 @@ export function parse(tokens, enforcePresetKeys = true) {
     throw new TypeError('parse() expects a token array')
   }
   let i = 0
+  let depth = 0
+
+  function withDepth(fn) {
+    if (depth >= MAX_PARSE_DEPTH) {
+      throw new Error(`Maximum DSL nesting depth (${MAX_PARSE_DEPTH}) exceeded`)
+    }
+    depth++
+    try {
+      return fn()
+    } finally {
+      depth--
+    }
+  }
 
   function peek(offset = 0) {
     return tokens[i + offset]
@@ -55,44 +85,48 @@ export function parse(tokens, enforcePresetKeys = true) {
   }
 
   function parseObjectExpr(enforceKeys = false) {
-    consume('{')
-    const properties = []
-    const seen = new Set()
-    while (!peekIs('}')) {
-      const keyTok = peek()
-      if (!keyTok || (keyTok.type !== 'identifier' && keyTok.type !== 'string')) {
-        unexpected(keyTok)
+    return withDepth(() => {
+      consume('{')
+      const properties = []
+      const seen = new Set()
+      while (!peekIs('}')) {
+        const keyTok = peek()
+        if (!keyTok || (keyTok.type !== 'identifier' && keyTok.type !== 'string') || typeof keyTok.value !== 'string') {
+          unexpected(keyTok)
+        }
+        const key = consume(keyTok.type).value
+        if (seen.has(key)) {
+          throw new Error(`Duplicate key: ${key}`)
+        }
+        if (enforceKeys && !PRESET_KEYS.has(key)) {
+          throw new Error(`Unknown key: ${key}`)
+        }
+        seen.add(key)
+        consume(':')
+        const value = parseExpression()
+        properties.push({ key, value })
+        if (!match(',')) {
+          break
+        }
       }
-      const key = consume(keyTok.type).value
-      if (seen.has(key)) {
-        throw new Error(`Duplicate key: ${key}`)
-      }
-      if (enforceKeys && !PRESET_KEYS.has(key)) {
-        throw new Error(`Unknown key: ${key}`)
-      }
-      seen.add(key)
-      consume(':')
-      const value = parseExpression()
-      properties.push({ key, value })
-      if (!match(',')) {
-        break
-      }
-    }
-    consume('}')
-    return { type: 'ObjectExpr', properties }
+      consume('}')
+      return { type: 'ObjectExpr', properties }
+    })
   }
 
   function parseArrayExpr() {
-    consume('[')
-    const elements = []
-    while (!peekIs(']')) {
-      elements.push(parseExpression())
-      if (!match(',')) {
-        break
+    return withDepth(() => {
+      consume('[')
+      const elements = []
+      while (!peekIs(']')) {
+        elements.push(parseExpression())
+        if (!match(',')) {
+          break
+        }
       }
-    }
-    consume(']')
-    return { type: 'ArrayExpr', elements }
+      consume(']')
+      return { type: 'ArrayExpr', elements }
+    })
   }
 
   // Entry point for all expressions.  The grammar supports binary
@@ -100,7 +134,7 @@ export function parse(tokens, enforcePresetKeys = true) {
   // therefore parse using a precedence climbing approach starting at
   // addition/subtraction.
   function parseExpression() {
-    return parseTernary()
+    return withDepth(() => parseTernary())
   }
 
   function parseTernary() {
@@ -172,13 +206,15 @@ export function parse(tokens, enforcePresetKeys = true) {
   }
 
   function parseUnary() {
-    const t = peek()
-    if (t && (t.type === '+' || t.type === '-')) {
-      consume(t.type)
-      const argument = parseUnary()
-      return { type: 'UnaryExpr', operator: t.type, argument }
-    }
-    return parsePrimary()
+    return withDepth(() => {
+      const t = peek()
+      if (t && (t.type === '+' || t.type === '-')) {
+        consume(t.type)
+        const argument = parseUnary()
+        return { type: 'UnaryExpr', operator: t.type, argument }
+      }
+      return parsePrimary()
+    })
   }
 
   function parseCallChain() {
@@ -238,6 +274,9 @@ export function parse(tokens, enforcePresetKeys = true) {
     if (!t) unexpected(t)
     const next = peek(1)
     if (t.type === 'identifier' && (next?.type === ':' || next?.type === '=')) {
+      if (typeof t.value !== 'string') {
+        unexpected(t)
+      }
       const name = consume('identifier').value
       consume(next.type)
       const value = parseExpression()
@@ -248,6 +287,9 @@ export function parse(tokens, enforcePresetKeys = true) {
 
   function parseIdentifier() {
     const token = consume('identifier')
+    if (typeof token.value !== 'string') {
+      unexpected(token)
+    }
     return { type: 'Identifier', name: token.value }
   }
 

@@ -1,6 +1,13 @@
 let _callCount = 0
 const TAU = Math.PI * 2
 
+function assertSeedValue(seed) {
+    if (typeof seed !== 'number') {
+        throw new TypeError('Random seed must be a number')
+    }
+    return seed >>> 0
+}
+
 function normalizeCount(shape) {
     if (shape === undefined || shape === null) {
         return 1
@@ -12,6 +19,9 @@ function normalizeCount(shape) {
         }
         let total = 1
         for (const dim of shape) {
+            if (typeof dim !== 'number') {
+                throw new TypeError('RNG shape dimension must be a number')
+            }
             const value = Math.trunc(dim)
             if (!Number.isFinite(value) || value <= 0) {
                 return 0
@@ -24,6 +34,9 @@ function normalizeCount(shape) {
         return total
     }
 
+    if (typeof shape !== 'number') {
+        throw new TypeError('RNG count must be a number')
+    }
     const value = Math.trunc(shape)
     if (!Number.isFinite(value) || value <= 0) {
         return 0
@@ -108,7 +121,7 @@ export class Random {
      */
     constructor(seed) {
         if (seed === undefined || seed === null) { seed = Date.now() }
-        this.state = seed >>> 0
+        this.state = assertSeedValue(seed)
     }
 
     /**
@@ -167,7 +180,7 @@ export class Random {
      * @returns item
      */
     choice(arr) {
-        if (!arr || typeof arr.length !== 'number' || arr.length <= 0) {
+        if (!arr || typeof arr.length !== 'number' || !Number.isSafeInteger(arr.length) || arr.length <= 0) {
             return undefined
         }
         return arr[this.randomInt(0, arr.length - 1)]
@@ -260,7 +273,7 @@ let _baseSeed = 0x12345678
 let _rng = new Random(_baseSeed)
 
 export function setSeed(s) {
-    _baseSeed = s >>> 0
+    _baseSeed = (s === undefined || s === null) ? 0 : assertSeedValue(s)
     _rng = new Random(_baseSeed)
 }
 

@@ -27,7 +27,7 @@ export class SettingsDict {
   constructor(obj = {}) {
     this.__data = Object.create(null)
     this.__accessed = Object.create(null)
-    if (obj != null && typeof obj === 'object') {
+    if (obj != null && typeof obj === 'object' && !Array.isArray(obj)) {
       for (const [rawKey, value] of Object.entries(obj)) {
         this.__data[toCamel(rawKey)] = value
       }
@@ -41,7 +41,10 @@ export class SettingsDict {
         target.__accessed[key] = true
         return target.__data[key]
       },
-      set: (target, prop, value) => {
+      set: (target, prop, value, receiver) => {
+        if (typeof prop === 'symbol') {
+          return Reflect.set(target, prop, value, receiver)
+        }
         if (prop === '__data' || prop === '__accessed') {
           target[prop] = value
         } else {
@@ -51,6 +54,9 @@ export class SettingsDict {
         return true
       },
       has: (target, prop) => {
+        if (typeof prop === 'symbol') {
+          return Reflect.has(target, prop)
+        }
         if (API_KEYS.has(prop)) {
           return true
         }
@@ -58,6 +64,9 @@ export class SettingsDict {
         return Object.hasOwn(target.__data, key)
       },
       deleteProperty: (target, prop) => {
+        if (typeof prop === 'symbol') {
+          return Reflect.deleteProperty(target, prop)
+        }
         const key = normalizeKey(prop)
         delete target.__data[key]
         delete target.__accessed[key]
@@ -67,6 +76,9 @@ export class SettingsDict {
         return Reflect.ownKeys(target.__data)
       },
       getOwnPropertyDescriptor: (target, prop) => {
+        if (typeof prop === 'symbol') {
+          return Reflect.getOwnPropertyDescriptor(target, prop)
+        }
         const key = normalizeKey(prop)
         if (Object.hasOwn(target.__data, key)) {
           return Object.getOwnPropertyDescriptor(target.__data, key)
@@ -78,13 +90,18 @@ export class SettingsDict {
   }
 
   wasAccessed(key) {
+    if (typeof key !== 'string') {
+      return false
+    }
     const normalized = normalizeKey(key)
     return Object.hasOwn(this.__accessed, normalized)
   }
 
   raiseIfUnaccessed(unusedOkay = []) {
     const allowedList = Array.isArray(unusedOkay) ? unusedOkay : []
-    const allowed = new Set(allowedList.map((k) => normalizeKey(k)))
+    const allowed = new Set(
+      allowedList.filter((k) => typeof k === 'string').map((k) => normalizeKey(k))
+    )
     const keys = []
     for (const key of Object.keys(this.__data)) {
       if (!this.wasAccessed(key) && !allowed.has(key)) {
