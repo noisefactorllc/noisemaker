@@ -71,11 +71,37 @@
     }
 
     function escapeHtml(str) {
-        return str
+        return String(str ?? '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
+    }
+
+    function safeErrorText(err) {
+        if (err && typeof err === 'object') {
+            try {
+                if (typeof err.message === 'string' && err.message) return err.message;
+            } catch {
+                // Fall through on throwing message getter.
+            }
+            try {
+                const json = JSON.stringify(err);
+                if (typeof json === 'string') return json;
+            } catch {
+                // Cyclic structure, BigInt, or throwing toJSON.
+            }
+        }
+        if (typeof err === 'symbol') return err.toString();
+        try {
+            return String(err);
+        } catch {
+            try {
+                return Object.prototype.toString.call(err);
+            } catch {
+                return '[unformattable error]';
+            }
+        }
     }
 
     function camelToSpaceCase(str) {
@@ -97,16 +123,22 @@
         let input;
         const type = spec.type || 'float';
 
-        if (spec.choices) {
+        if (spec.choices && typeof spec.choices === 'object') {
+            const choiceEntries = Object.entries(spec.choices);
             input = document.createElement('select');
-            for (const [name, value] of Object.entries(spec.choices)) {
+            choiceEntries.forEach(([name, value], index) => {
                 const option = document.createElement('option');
-                option.value = value;
+                option.value = String(index);
                 option.textContent = name;
                 if (value === currentValue) option.selected = true;
                 input.appendChild(option);
-            }
-            input.addEventListener('change', () => onChange(key, parseInt(input.value)));
+            });
+            input.addEventListener('change', () => {
+                const idx = parseInt(input.value, 10);
+                if (Number.isInteger(idx) && idx >= 0 && idx < choiceEntries.length) {
+                    onChange(key, choiceEntries[idx][1]);
+                }
+            });
             wrapper.appendChild(input);
         } else if (type === 'boolean') {
             input = document.createElement('input');
@@ -166,6 +198,7 @@
         const globals = effect.globals;
 
         for (const [key, spec] of Object.entries(globals)) {
+            if (!spec || typeof spec !== 'object') continue;
             if (spec.ui && spec.ui.control === false) continue;
             if (spec.type === 'surface') continue;
 
@@ -219,7 +252,7 @@
             await ensureCoreBundleLoaded();
         } catch (e) {
             console.error('Failed to load shader core:', e);
-            paramsContainer.innerHTML = `<div class="shader-viewer-error">Failed to load shader library: ${e.message}</div>`;
+            paramsContainer.innerHTML = `<div class="shader-viewer-error">Failed to load shader library: ${escapeHtml(safeErrorText(e))}</div>`;
             if (loadingIndicator) loadingIndicator.style.display = 'none';
             return;
         }
@@ -235,6 +268,7 @@
         let renderer = null;
         let currentEffect = null;
         let currentUniforms = {};
+        let selectSequence = 0;
 
         try {
             // Matches demo: basePath for manifest, bundlePath for effect bundles
@@ -249,7 +283,7 @@
             });
         } catch (e) {
             console.error('Failed to create renderer:', e);
-            paramsContainer.innerHTML = `<div class="shader-viewer-error">Failed to create renderer: ${e.message || e}</div>`;
+            paramsContainer.innerHTML = `<div class="shader-viewer-error">Failed to create renderer: ${escapeHtml(safeErrorText(e))}</div>`;
             if (loadingIndicator) loadingIndicator.style.display = 'none';
             return;
         }
@@ -259,7 +293,7 @@
             await renderer.loadManifest();
         } catch (e) {
             console.error('Failed to load manifest:', e);
-            paramsContainer.innerHTML = `<div class="shader-viewer-error">Failed to load effects manifest: ${e.message}</div>`;
+            paramsContainer.innerHTML = `<div class="shader-viewer-error">Failed to load effects manifest: ${escapeHtml(safeErrorText(e))}</div>`;
             if (loadingIndicator) loadingIndicator.style.display = 'none';
             return;
         }
@@ -333,12 +367,13 @@
         }
 
         async function selectEffect(effectPath) {
-            const [namespace, name] = effectPath.split('/');
+            const currentSelect = ++selectSequence;
+            const [namespace, name] = String(effectPath || '').split('/');
             
             const placeholderEntry = effects.find(e => e.namespace === namespace && e.name === name);
             
             if (!placeholderEntry) {
-                paramsContainer.innerHTML = `<div class="shader-viewer-error">Effect ${escapeHtml(String(effectPath))} not found</div>`;
+                paramsContainer.innerHTML = `<div class="shader-viewer-error">Effect ${escapeHtml(safeErrorText(effectPath))} not found</div>`;
                 return;
             }
 
@@ -352,6 +387,7 @@
                 // Load the effect using CanvasRenderer
                 const effectId = `${namespace}/${name}`;
                 const loadedEffect = await renderer.loadEffect(effectId);
+                if (currentSelect !== selectSequence) return;
                 
                 placeholderEntry.instance = loadedEffect.instance;
                 placeholderEntry.loaded = true;
@@ -374,7 +410,9 @@
                         ? 'render/pointsBillboardRender'
                         : 'render/pointsRender';
                     const pointsEmitEffect = await renderer.loadEffect('render/pointsEmit');
+                    if (currentSelect !== selectSequence) return;
                     const pointsRenderEffect = await renderer.loadEffect(pointsRenderId);
+                    if (currentSelect !== selectSequence) return;
                     
                     // Build controls for pointsEmit
                     const emitSection = document.createElement('div');
@@ -472,6 +510,7 @@
 
                 // Dispose old pipeline before building new one - matches demo exactly
                 await renderer.dispose({ loseContext: false, resetCanvas: false });
+                if (currentSelect !== selectSequence) return;
 
                 // Update DSL overlay - wrap each line in a span for per-line background
                 if (dslOverlay) {
@@ -489,6 +528,7 @@
                         loadingIndicator.textContent = `Loading dependencies...`;
                     }
                     await renderer.loadEffects(effectIdsToLoad);
+                    if (currentSelect !== selectSequence) return;
                 }
 
                 if (loadingIndicator) {
@@ -496,6 +536,7 @@
                 }
                 
                 await renderer.compile(dsl);
+                if (currentSelect !== selectSequence) return;
                 renderer.start();
 
                 canvas.style.opacity = '1';
@@ -504,16 +545,9 @@
                 }
 
             } catch (e) {
+                if (currentSelect !== selectSequence) return;
                 console.error('Failed to load effect:', e);
-                let errorMsg;
-                if (e && e.message) {
-                    errorMsg = e.message;
-                } else if (typeof e === 'object') {
-                    errorMsg = JSON.stringify(e);
-                } else {
-                    errorMsg = String(e);
-                }
-                paramsContainer.innerHTML = `<div class="shader-viewer-error">Error: ${escapeHtml(String(errorMsg))}</div>`;
+                paramsContainer.innerHTML = `<div class="shader-viewer-error">Error: ${escapeHtml(safeErrorText(e))}</div>`;
                 canvas.style.opacity = '1';
                 if (loadingIndicator) {
                     loadingIndicator.style.display = 'none';

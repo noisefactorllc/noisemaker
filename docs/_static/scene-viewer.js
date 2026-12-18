@@ -240,28 +240,50 @@
         return window.NoisemakerShadersCore;
     }
 
+    function safeString(value) {
+        if (value == null) return 'Unknown error';
+        if (typeof value === 'string') return value;
+        if (typeof value === 'symbol') return value.toString();
+        try {
+            return String(value);
+        } catch {
+            try {
+                return Object.prototype.toString.call(value);
+            } catch {
+                return '[unformattable error]';
+            }
+        }
+    }
+
     function formatError(err) {
         if (!err) return 'Unknown error';
-        if (Array.isArray(err.diagnostics)) {
-            return err.diagnostics
-                .map((d) => {
-                    const where = d.location
-                        ? ` (line ${d.location.line}, col ${d.location.column})`
-                        : '';
-                    const prefix = [d.severity || 'error', d.code].filter(Boolean).join(' ');
-                    return `${prefix}: ${d.message}${where}`;
-                })
-                .join('\n');
+        if (typeof err === 'object') {
+            if (Array.isArray(err.diagnostics)) {
+                return err.diagnostics
+                    .map((d) => {
+                        if (!d || typeof d !== 'object') return safeString(d);
+                        const where = d.location && typeof d.location === 'object'
+                            ? ` (line ${d.location.line}, col ${d.location.column})`
+                            : '';
+                        const prefix = [d.severity || 'error', d.code].filter(Boolean).join(' ');
+                        return `${prefix}: ${safeString(d.message)}${where}`;
+                    })
+                    .join('\n');
+            }
+            if (Array.isArray(err.errors)) {
+                return err.errors
+                    .map((e) => (e && typeof e === 'object' && typeof e.message === 'string' && e.message) ? e.message : safeString(e))
+                    .join('\n');
+            }
+            if (typeof err.message === 'string' && err.message) return err.message;
+            if (typeof err.detail === 'string' && err.detail) return err.detail;
         }
-        if (Array.isArray(err.errors)) {
-            return err.errors.map((e) => e.message || String(e)).join('\n');
-        }
-        return err.message || err.detail || String(err);
+        return safeString(err);
     }
 
     function fallbackExtractEffectNamesFromDsl(dsl, manifest) {
         const effects = [];
-        if (!dsl || typeof dsl !== 'string') return effects;
+        if (!dsl || typeof dsl !== 'string' || !manifest || typeof manifest !== 'object') return effects;
 
         const lines = dsl.split('\n');
         let searchNamespaces = [];
@@ -281,7 +303,7 @@
                 const name = match[1];
                 for (const ns of searchNamespaces) {
                     const effectId = `${ns}/${name}`;
-                    if (manifest[effectId] && !seen.has(effectId)) {
+                    if (Object.hasOwn(manifest, effectId) && manifest[effectId] && !seen.has(effectId)) {
                         seen.add(effectId);
                         effects.push({ effectId, namespace: ns, name });
                         break;

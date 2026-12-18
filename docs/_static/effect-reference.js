@@ -45,6 +45,7 @@
     let effects = [];
     let currentEffect = null;
     let currentUniforms = {};
+    let selectSequence = 0;
 
     function delay(ms) {
         return new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,11 +67,37 @@
     }
 
     function escapeHtml(str) {
-        return str
+        return String(str ?? '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
+    }
+
+    function safeErrorText(err) {
+        if (err && typeof err === 'object') {
+            try {
+                if (typeof err.message === 'string' && err.message) return err.message;
+            } catch {
+                // Fall through on throwing message getter.
+            }
+            try {
+                const json = JSON.stringify(err);
+                if (typeof json === 'string') return json;
+            } catch {
+                // Cyclic structure, BigInt, or throwing toJSON.
+            }
+        }
+        if (typeof err === 'symbol') return err.toString();
+        try {
+            return String(err);
+        } catch {
+            try {
+                return Object.prototype.toString.call(err);
+            } catch {
+                return '[unformattable error]';
+            }
+        }
     }
 
     function camelToSpaceCase(str) {
@@ -100,16 +127,22 @@
         let input;
         const type = spec.type || 'float';
 
-        if (spec.choices) {
+        if (spec.choices && typeof spec.choices === 'object') {
+            const choiceEntries = Object.entries(spec.choices);
             input = document.createElement('select');
-            for (const [name, value] of Object.entries(spec.choices)) {
+            choiceEntries.forEach(([name, value], index) => {
                 const option = document.createElement('option');
-                option.value = value;
+                option.value = String(index);
                 option.textContent = name;
                 if (value === currentValue) option.selected = true;
                 input.appendChild(option);
-            }
-            input.addEventListener('change', () => onChange(key, parseInt(input.value)));
+            });
+            input.addEventListener('change', () => {
+                const idx = parseInt(input.value, 10);
+                if (Number.isInteger(idx) && idx >= 0 && idx < choiceEntries.length) {
+                    onChange(key, choiceEntries[idx][1]);
+                }
+            });
             wrapper.appendChild(input);
         } else if (type === 'boolean') {
             input = document.createElement('input');
@@ -172,6 +205,7 @@
         const globals = effect.globals;
 
         for (const [key, spec] of Object.entries(globals)) {
+            if (!spec || typeof spec !== 'object') continue;
             if (spec.ui && spec.ui.control === false) continue;
             if (spec.type === 'surface') continue;
 
@@ -230,6 +264,7 @@
      * Select and display an effect
      */
     async function selectEffect(effectPath) {
+        const currentSelect = ++selectSequence;
         const select = document.getElementById('effect-ref-select');
         const titleEl = document.getElementById('effect-ref-title');
         const descriptionEl = document.getElementById('effect-ref-description');
@@ -238,12 +273,12 @@
         const canvas = document.getElementById('effect-ref-canvas');
         const loadingEl = document.getElementById('effect-ref-loading');
 
-        const [namespace, name] = effectPath.split('/');
+        const [namespace, name] = String(effectPath || '').split('/');
         
         const placeholderEntry = effects.find(e => e.namespace === namespace && e.name === name);
         
         if (!placeholderEntry) {
-            helpContentEl.innerHTML = `<p class="error">Effect ${escapeHtml(String(effectPath))} not found</p>`;
+            helpContentEl.innerHTML = `<p class="error">Effect ${escapeHtml(safeErrorText(effectPath))} not found</p>`;
             return;
         }
 
@@ -256,6 +291,7 @@
             // Load the effect using CanvasRenderer
             const effectId = `${namespace}/${name}`;
             const loadedEffect = await renderer.loadEffect(effectId);
+            if (currentSelect !== selectSequence) return;
             
             placeholderEntry.instance = loadedEffect.instance;
             placeholderEntry.loaded = true;
@@ -292,6 +328,7 @@
 
             // Dispose old pipeline and build new one
             await renderer.dispose({ loseContext: false, resetCanvas: false });
+            if (currentSelect !== selectSequence) return;
 
             // Load dependencies
             const effectsInDsl = extractEffectNamesFromDsl(dsl, renderer.manifest);
@@ -302,18 +339,21 @@
             if (effectIdsToLoad.length > 0) {
                 loadingEl.textContent = 'Loading dependencies...';
                 await renderer.loadEffects(effectIdsToLoad);
+                if (currentSelect !== selectSequence) return;
             }
 
             loadingEl.textContent = 'Compiling shaders...';
             await renderer.compile(dsl);
+            if (currentSelect !== selectSequence) return;
             renderer.start();
 
             canvas.style.opacity = '1';
             loadingEl.style.display = 'none';
 
         } catch (e) {
+            if (currentSelect !== selectSequence) return;
             console.error('Failed to load effect:', e);
-            helpContentEl.innerHTML = `<p class="error">Error loading effect: ${escapeHtml(String(e.message || e))}</p>`;
+            helpContentEl.innerHTML = `<p class="error">Error loading effect: ${escapeHtml(safeErrorText(e))}</p>`;
             canvas.style.opacity = '1';
             loadingEl.style.display = 'none';
         }
@@ -341,7 +381,7 @@
         } catch (e) {
             console.error('Failed to load shader core:', e);
             document.getElementById('effect-ref-help-content').innerHTML = 
-                `<p class="error">Failed to load shader library: ${e.message}</p>`;
+                `<p class="error">Failed to load shader library: ${escapeHtml(safeErrorText(e))}</p>`;
             loadingEl.style.display = 'none';
             return;
         }
@@ -368,7 +408,7 @@
         } catch (e) {
             console.error('Failed to create renderer:', e);
             document.getElementById('effect-ref-help-content').innerHTML = 
-                `<p class="error">Failed to create renderer: ${e.message || e}</p>`;
+                `<p class="error">Failed to create renderer: ${escapeHtml(safeErrorText(e))}</p>`;
             loadingEl.style.display = 'none';
             return;
         }
@@ -379,7 +419,7 @@
         } catch (e) {
             console.error('Failed to load manifest:', e);
             document.getElementById('effect-ref-help-content').innerHTML = 
-                `<p class="error">Failed to load effects manifest: ${e.message}</p>`;
+                `<p class="error">Failed to load effects manifest: ${escapeHtml(safeErrorText(e))}</p>`;
             loadingEl.style.display = 'none';
             return;
         }

@@ -18,7 +18,7 @@
     // documentation_options.js declares DOCUMENTATION_OPTIONS with const, so it
     // is a global binding but not a property of window.
     function currentVersion() {
-        const options = typeof DOCUMENTATION_OPTIONS === 'undefined' ? {} : DOCUMENTATION_OPTIONS;
+        const options = typeof DOCUMENTATION_OPTIONS === 'object' && DOCUMENTATION_OPTIONS !== null ? DOCUMENTATION_OPTIONS : {};
         const major = String(options.VERSION || '').split('.')[0];
         return VERSIONS.find((version) => version.major === major) || VERSIONS[0];
     }
@@ -26,7 +26,7 @@
     // The page path below the root of the version that serves this page.
     // Sphinx writes that root, relative to the page, into data-content_root.
     function pagePath() {
-        const contentRoot = document.documentElement.dataset.content_root || './';
+        const contentRoot = document.documentElement?.dataset?.content_root || './';
         const root = new URL(contentRoot, window.location.href).pathname;
         const path = window.location.pathname;
         return path.startsWith(root) ? path.slice(root.length) : '';
