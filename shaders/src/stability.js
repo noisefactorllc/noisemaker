@@ -19,6 +19,7 @@ export const FEATURES = Object.freeze({
     'scene': 'experimental',
     'scene.deferred': 'experimental',
     'scene.fog': 'experimental',
+    'scene.hierarchy2': 'experimental',
     'scene.volume': 'experimental',
     'scene.inputs': 'experimental',
     'scene.cubemapExport': 'experimental',
@@ -60,6 +61,8 @@ export const SURFACE = Object.freeze({
     grammar: Object.freeze({
         SceneCall: 'scene',
         FogCall: 'scene.fog',
+        SceneProjection: 'scene.hierarchy2',
+        GroupView: 'scene.hierarchy2',
         VolumeCall: 'scene.volume',
         Object: 'lang.objectLiteral',
         MixedArgs: 'lang.mixedArguments'
@@ -112,6 +115,7 @@ export const SURFACE = Object.freeze({
         'scene/camera.js': 'scene',
         'scene/clock.js': 'scene',
         'scene/fog.js': 'scene.fog',
+        'scene/hierarchy.js': 'scene.hierarchy2',
         'scene/light.js': 'scene',
         'scene/mesh-node.js': 'scene',
         'scene/node.js': 'scene',

@@ -11,6 +11,27 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 export const REPO_ROOT = resolve(__dirname, '../..')
 
+// The two polished faces catch a directional highlight at equal angles.
+// The hidden green core and clipped blue box must stay out of both views.
+export const ORTHO_MIRROR = `search synth
+scene(
+  ambient: 0.08, ssao: 0.6, ssaoRadius: 0.25, reflections: 0.5,
+  camera(projection: "orthographic", height: 4, pos: [0, 3, 4], near: 0.5, far: 20),
+  light(type: "directional", dir: [0, 0.6, -0.8], intensity: 0.3),
+  light(type: "directional", dir: [0, -0.6, -0.8], intensity: 0.3),
+  mesh("plane", width: 12, height: 12).reflector()
+    .material(solid(color: [0.5, 0.5, 0.5]).pbr(metallic: 1, roughness: 0.05)),
+  mesh("box", size: [0.75, 0.75, 0.5], pos: [-1, 0.9, 0])
+    .material(solid(color: [1, 0, 0]).pbr(metallic: 1, roughness: 0.45)),
+  mesh("box", size: [0.75, 0.75, 0.5], pos: [1, 0.9, 0])
+    .material(solid(color: [1, 0, 0]).pbr(metallic: 1, roughness: 0.45)),
+  mesh("box", size: [0.1, 0.1, 0.1], pos: [1, 0.9, 0])
+    .material(solid(color: [0, 1, 0]).emit(strength: 1)),
+  mesh("box", size: [0.1, 0.1, 0.1], pos: [0, 2.88, 3.84])
+    .material(solid(color: [0, 0, 1]).emit(strength: 1))
+).write(o0)
+render(o0)`
+
 const MIME = {
     '.html': 'text/html',
     '.js': 'application/javascript',

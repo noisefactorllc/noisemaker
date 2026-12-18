@@ -234,6 +234,7 @@ uniform sampler2D u_envTexture;
 uniform samplerCube u_reflectionProbe;
 
 uniform vec3 u_cameraPos;
+uniform vec3 u_orthoView;
 uniform vec3 u_backgroundColor;
 uniform vec3 u_skyColor;
 uniform vec3 u_groundColor;
@@ -407,7 +408,7 @@ void main() {
   vec3 worldPos = positionEmission.rgb;
   float emission = positionEmission.a;
 
-  vec3 V = normalize(u_cameraPos - worldPos);
+  vec3 V = (dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - worldPos));
 
   // Dielectric base reflectance; blend toward albedo for metals
   vec3 F0 = mix(vec3(0.04), albedo, metallic);
@@ -532,6 +533,7 @@ uniform sampler2D u_depth;
 
 uniform mat4 u_viewProj;
 uniform vec3 u_cameraPos;
+uniform vec3 u_orthoView;
 uniform float u_radius;
 // Bottom-left pixel offset of the tile being rendered into the full image, or
 // (0, 0) when untiled. Only the kernel rotation reads it: see the seed below.
@@ -581,8 +583,8 @@ void main() {
 
     if (texture(u_depth, uv).r <= 0.0) { continue; } // sky
     vec3 gbufPos = texture(u_positionEmission, uv).rgb;
-    float gbufDist = length(gbufPos - u_cameraPos);
-    float sampleDist = length(samplePos - u_cameraPos);
+    float gbufDist = (dot(u_orthoView, u_orthoView) > 0.5 ? dot(u_cameraPos - gbufPos, u_orthoView) : length(gbufPos - u_cameraPos));
+    float sampleDist = (dot(u_orthoView, u_orthoView) > 0.5 ? dot(u_cameraPos - samplePos, u_orthoView) : length(samplePos - u_cameraPos));
 
     if (gbufDist < sampleDist - 0.02) {
       occlusion += smoothstep(0.0, 1.0, u_radius / max(abs(gbufDist - sampleDist), 0.0001));
@@ -600,6 +602,7 @@ function ssaoWGSL() {
   u_viewProj: mat4x4f,
   u_cameraPos: vec3f,
   u_radius: f32,
+  u_orthoView: vec3f,
   // Bottom-left pixel offset of the tile into the full image, or (0, 0)
   // untiled — the struct is packed into a zeroed buffer, so a pass that omits
   // it gets exactly that, and adding 0.0 is an exact no-op on the seed.
@@ -667,8 +670,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
 
     if (textureSampleLevel(u_depth, u_sampler, uv, 0.0).r <= 0.0) { continue; }
     let gbufPos = textureSampleLevel(u_positionEmission, u_sampler, uv, 0.0).rgb;
-    let gbufDist = length(gbufPos - params.u_cameraPos);
-    let sampleDist = length(samplePos - params.u_cameraPos);
+    let gbufDist = select(length(gbufPos - params.u_cameraPos), dot(params.u_cameraPos - gbufPos, params.u_orthoView), dot(params.u_orthoView, params.u_orthoView) > 0.5);
+    let sampleDist = select(length(samplePos - params.u_cameraPos), dot(params.u_cameraPos - samplePos, params.u_orthoView), dot(params.u_orthoView, params.u_orthoView) > 0.5);
 
     if (gbufDist < sampleDist - 0.02) {
       occlusion += smoothstep(0.0, 1.0, params.u_radius / max(abs(gbufDist - sampleDist), 0.0001));
@@ -695,6 +698,7 @@ uniform sampler2D u_planarReflection;
 uniform mat4 u_viewProj;
 uniform mat4 u_reflectionViewProj;
 uniform vec3 u_cameraPos;
+uniform vec3 u_orthoView;
 uniform float u_reflStrength;
 uniform vec3 u_planePoint;
 uniform vec3 u_planeNormal;
@@ -756,7 +760,7 @@ void main() {
       return;
     }
     vec4 planarAM = texture(u_albedoMetallic, v_texCoord);
-    vec3 planarV = normalize(u_cameraPos - P);
+    vec3 planarV = (dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - P));
     vec3 planarF0 = mix(vec3(0.04), planarAM.rgb, planarAM.a);
     vec3 planarF = fresnelSchlick(max(dot(N, planarV), 0.0), planarF0);
     vec2 planarEdge = min(reflectionUV, 1.0 - reflectionUV);
@@ -765,7 +769,7 @@ void main() {
     fragColor = vec4(lit.rgb + reflection * planarF * planarEdgeFade * u_reflStrength, lit.a);
     return;
   }
-  vec3 V = normalize(u_cameraPos - P);
+  vec3 V = (dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - P));
   vec3 R = reflect(-V, N);
 
   // Exponentially growing march along the reflection ray
@@ -816,7 +820,7 @@ void main() {
           float hitDepthDelta = abs(hitRayDepth - hitSceneDepth);
           vec3 hitSurfacePos = texture(u_positionEmission, hitUV).rgb;
           float hitWorldDistance = length(hitSurfacePos - hitPos);
-          float hitWorldThickness = max(0.03, length(hitSurfacePos - u_cameraPos) * 0.003);
+          float hitWorldThickness = max(0.03, (dot(u_orthoView, u_orthoView) > 0.5 ? dot(u_cameraPos - hitSurfacePos, u_orthoView) : length(hitSurfacePos - u_cameraPos)) * 0.003);
           vec3 hitNormal = normalize(texture(u_normalRoughness, hitUV).rgb * 2.0 - 1.0);
           if (bracketValid && hitSceneDepth > 0.0
               && hitDepthDelta <= HIT_THICKNESS
@@ -866,6 +870,7 @@ function ssrWGSL() {
   u_planarEnabled: i32,
   u_planeNormal: vec3f,
   _pad0: f32,
+  u_orthoView: vec3f,
 }
 
 @group(0) @binding(0) var u_litColor: texture_2d<f32>;
@@ -939,7 +944,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
       return lit;
     }
     let planarAM = textureSampleLevel(u_albedoMetallic, u_sampler, uv0, 0.0);
-    let planarV = normalize(params.u_cameraPos - P);
+    let planarV = select(normalize(params.u_cameraPos - P), params.u_orthoView, dot(params.u_orthoView, params.u_orthoView) > 0.5);
     let planarF0 = mix(vec3f(0.04), planarAM.rgb, planarAM.a);
     let planarF = fresnelSchlick(max(dot(N, planarV), 0.0), planarF0);
     let planarEdge = min(reflectionUV, 1.0 - reflectionUV);
@@ -947,7 +952,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     let reflection = samplePlanarReflection(reflectionUV, roughness);
     return vec4f(lit.rgb + reflection * planarF * planarEdgeFade * params.u_reflStrength, lit.a);
   }
-  let V = normalize(params.u_cameraPos - P);
+  let V = select(normalize(params.u_cameraPos - P), params.u_orthoView, dot(params.u_orthoView, params.u_orthoView) > 0.5);
   let R = reflect(-V, N);
 
   var rayPos = P + N * 0.03;
@@ -996,7 +1001,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
           let hitDepthDelta = abs(hitRayDepth - hitSceneDepth);
           let hitSurfacePos = textureSampleLevel(u_positionEmission, u_sampler, hitUV, 0.0).rgb;
           let hitWorldDistance = length(hitSurfacePos - hitPos);
-          let hitWorldThickness = max(0.03, length(hitSurfacePos - params.u_cameraPos) * 0.003);
+          let hitWorldThickness = max(0.03, select(length(hitSurfacePos - params.u_cameraPos), dot(params.u_cameraPos - hitSurfacePos, params.u_orthoView), dot(params.u_orthoView, params.u_orthoView) > 0.5) * 0.003);
           let hitNormal = normalize(textureSampleLevel(u_normalRoughness, u_sampler, hitUV, 0.0).rgb * 2.0 - 1.0);
           if (bracketValid && hitSceneDepth > 0.0
               && hitDepthDelta <= HIT_THICKNESS
@@ -1185,6 +1190,7 @@ struct SceneUniforms {
   u_fogFar: f32,
   u_fogDensity: f32,
   u_viewMatrix: mat4x4f,
+  u_orthoView: vec3f,
   u_lights: array<Light, ${numLights}>,
 }
 
@@ -1341,7 +1347,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
   let worldPos = positionEmission.rgb;
   let emission = positionEmission.a;
 
-  let V = normalize(scene.u_cameraPos - worldPos);
+  let V = select(normalize(scene.u_cameraPos - worldPos), scene.u_orthoView, dot(scene.u_orthoView, scene.u_orthoView) > 0.5);
   let F0 = mix(vec3f(0.04), albedo, metallic);
 
   var Lo = vec3f(0.0);

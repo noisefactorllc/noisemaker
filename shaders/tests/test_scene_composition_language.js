@@ -14,7 +14,8 @@ import { describe, test } from 'node:test'
 
 import { compile } from '../src/lang/index.js'
 import { unparse } from '../src/lang/unparser.js'
-import { compileScene, SCENE_CALL_KINDS } from '../src/rendering/scene-compiler.js'
+import { compileProgramCamera, compileProgramCameraCall, compileScene, SCENE_CALL_KINDS } from '../src/rendering/scene-compiler.js'
+import { CAMERA_FIELDS, ProgramCamera } from '../src/scene/camera-contract.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { FEATURES, SURFACE } from '../src/stability.js'
@@ -42,6 +43,84 @@ function expectSceneError(source, pattern, label) {
         `${label}: expected compileScene error matching ${pattern}`
     )
 }
+
+
+function hierarchyRoundTrip(source) {
+    const program = compile(source)
+    const scene = compileScene(program)
+    const text = unparse(program)
+    const reopened = compile(text)
+    assert.equal(unparse(reopened), text)
+    assert.deepEqual(compileScene(reopened), scene)
+    assert.deepEqual(compileProgramCamera(reopened), compileProgramCamera(program))
+    return { scene, text, camera: compileProgramCamera(program) }
+}
+
+test('scene orthographic camera retains height, explicit fov and projection', () => {
+    const { scene, camera, text } = hierarchyRoundTrip(`search synth
+scene(camera(projection: "orthographic", height: 4, fov: 60), mesh("sphere")).write(o0)`)
+    assert.equal(scene.camera.projection, 'orthographic')
+    assert.equal(camera.source, 'scene')
+    assert.equal(camera.fields.height, 4)
+    assert.ok(!('projection' in camera.fields))
+    assert.match(text, /projection: "orthographic"/)
+    assert.match(text, /fov: 60/)
+})
+
+test('a grouped camera is the one effective camera and supplies local host fields', () => {
+    const { scene, camera } = hierarchyRoundTrip(`search synth
+scene(group(pos: [2, 0, 0], camera(pos: [0, 0, 5])), mesh("sphere")).write(o0)`)
+    assert.equal(camera.source, 'scene')
+    assert.deepEqual(camera.fields.pos, [0, 0, 5])
+    assert.deepEqual(scene.camera.position, camera.fields.pos)
+})
+
+test('projection is scene-local and the host reads a single local camera', () => {
+    assert.equal(Object.hasOwn(CAMERA_FIELDS, 'projection'), false)
+    assert.throws(() => new ProgramCamera().set({ projection: 'orthographic' }), /projection/)
+    const statement = compile('search synth\ncamera(projection: "orthographic")\nnoise().write(o0)')
+    assert.throws(() => compileProgramCameraCall(statement.cameraStatement.call), /projection/)
+    const implicit = compileSceneDsl('search synth\nscene(mesh("sphere")).write(o0)')
+    assert.equal(compileProgramCamera(implicit.compiled).source, 'default')
+    assert.equal(SceneTree.fromIR(implicit.ir).projection, 'perspective')
+    for (const source of [
+        'scene(camera(), group(camera()))',
+        'scene(group(group(camera())), group(camera()))',
+        'camera()\nscene(group(camera()))'
+    ]) {
+        expectSceneError('search synth\n' + source + '.write(o0)', /second declaration|one camera/, source)
+    }
+    for (const arg of ['1', '"panoramic"', 'osc()']) {
+        expectSceneError(`search synth\nscene(camera(projection: ${arg})).write(o0)`, /projection/, arg)
+    }
+    for (const child of ['camera()', 'light()']) {
+        for (const loop of ['replicate', 'iterate']) {
+            expectSceneError(`search synth\nscene(${loop}(group(${child}))).write(o0)`, /replicate|iterate|iterator/, loop)
+        }
+        expectSceneError(`search synth\nscene(group(${child}.emit())).write(o0)`, /no links/, child)
+    }
+})
+
+test('hierarchy fixtures retain authored fields, comments and parent references', () => {
+    const fixture = name => fs.readFileSync(path.join(FIXTURES_DIR, name + '.dsl'), 'utf8')
+    assert.equal(FEATURES['scene.hierarchy2'], 'experimental')
+    assert.equal(SURFACE.grammar.SceneProjection, 'scene.hierarchy2')
+    assert.equal(SURFACE.grammar.GroupView, 'scene.hierarchy2')
+    const ortho = hierarchyRoundTrip(fixture('camera-ortho'))
+    assert.equal(ortho.scene.camera.projection, 'orthographic')
+    assert.equal(ortho.scene.fog.distance, 'plane')
+    const rig = hierarchyRoundTrip(fixture('camera-parented'))
+    assert.equal(rig.scene.camera.parent, 1)
+    assert.equal(rig.scene.nodes[0].id, 0)
+    assert.match(rig.text, /The parent moves/)
+    const lit = hierarchyRoundTrip(fixture('light-parented'))
+    assert.deepEqual(lit.scene.lights.map(light => light.parent), [0, 0])
+    expectSceneError(fixture('hierarchy-invalid'), /second declaration|one camera/, 'nested cameras')
+    for (const child of ['light()', 'camera()']) {
+        expectSceneError(`search synth\nscene(group(scale: [1, 0, 1], group(${child}))).write(o0)`,
+            /singular/i, 'singular ancestor')
+    }
+})
 
 describe('W26 P1-4 fog() language contract', () => {
     test('§1.1 probe: bare fog() inside scene() compiles with §3.4 canonical defaults', () => {

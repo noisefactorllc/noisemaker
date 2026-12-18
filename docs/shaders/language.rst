@@ -60,6 +60,10 @@ Grammar
    SceneCall      ::= 'scene' '(' SceneArg ( ',' SceneArg )* ')'  (experimental)
    SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | FogCall | NodeChain
    CameraCall     ::= 'camera' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'
+   SceneProjection ::= 'projection' ':' ( '"perspective"' | '"orthographic"' )  (experimental)
+   GroupCall      ::= 'group' '(' ( GroupArg ( ',' GroupArg )* ','? )? ')'
+   GroupArg       ::= Kwarg | NodeChain | GroupView
+   GroupView      ::= CameraCall | LightCall  (experimental)
    FogCall        ::= 'fog' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
    NodeChain      ::= ( MeshCall | VolumeCall | GroupCall ) ( '.' NodeLink )*
    VolumeCall     ::= 'volume' '(' ArgList ')'  (experimental)
@@ -663,8 +667,8 @@ The statement has no ``write()``: it declares the camera and draws nothing.
   noise().write(o0)
   render(o0)
 
-The statement and the node take the same keywords, and every keyword has a
-default. A program with no declaration has the default camera.
+``projection`` is a scene-compiler keyword only. See :ref:`shader-scene-hierarchy`.
+Every keyword has a default. A program with no declaration has the default camera.
 
 .. list-table::
    :header-rows: 1

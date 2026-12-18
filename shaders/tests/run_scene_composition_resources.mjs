@@ -27,7 +27,10 @@ await withSceneBrowser(async ({ browser, port }) => {
             await fs.readFile(path.join(FIXTURES_DIR, 'fog-linear.dsl'), 'utf8'),
             await fs.readFile(path.join(FIXTURES_DIR, 'fog-exp.dsl'), 'utf8'),
             await fs.readFile(path.join(FIXTURES_DIR, 'fog-exp2.dsl'), 'utf8'),
-            await fs.readFile(path.join(FIXTURES_DIR, 'fog-bound.dsl'), 'utf8')
+            await fs.readFile(path.join(FIXTURES_DIR, 'fog-bound.dsl'), 'utf8'),
+            await fs.readFile(path.join(FIXTURES_DIR, 'camera-ortho.dsl'), 'utf8'),
+            await fs.readFile(path.join(FIXTURES_DIR, 'camera-parented.dsl'), 'utf8'),
+            await fs.readFile(path.join(FIXTURES_DIR, 'light-parented.dsl'), 'utf8')
         ]
 
         const report = await page.evaluate(async ({ backend, cycles, dsls }) => {
@@ -113,10 +116,12 @@ await withSceneBrowser(async ({ browser, port }) => {
                 await renderer.compile(dsls[i % dsls.length])
                 renderer.stop()
                 await renderer.render((i % 10) / 10)
-                if (i + 1 === midCycle) {
-                    renderer.sceneRenderer?.dispose?.()
-                    renderer._sceneRenderer = null
-                    midpoint = countResources()
+                renderer.sceneRenderer.dispose()
+                renderer._sceneRenderer = null
+                const live = countResources()
+                if (i + 1 === midCycle) midpoint = live
+                if (JSON.stringify(live) !== JSON.stringify(baseline)) {
+                    throw new Error(`Resource drift after cycle ${i + 1}: ${JSON.stringify({ baseline, live })}`)
                 }
             }
             renderer.sceneRenderer?.dispose?.()

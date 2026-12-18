@@ -1965,6 +1965,35 @@ function projectionOf(backend, program, passId) {
     'the planar reprojection matrix is the mirrored sub-frustum view-projection')
 }
 
+// A tilted orthographic camera sees the opposite horizontal tile in the mirror.
+// The reflected eye direction reverses its vertical component.
+{
+  const backend = stubBackend()
+  const renderer = new SceneRenderer(backend, null)
+  await renderer.initialize(50, 50)
+  const tree = tileTree({ reflector: true })
+  tree.projection = 'orthographic'
+  tree.camera.set({ height: 4, pos: [0, 3, 4] })
+  await renderer.render(tree, { elapsed: 0 }, 'scene_color',
+    { offset: [50, 50], fullResolution: [100, 100] })
+
+  const expected = [
+    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -2 / 999, 0, -1, -1, -1001 / 999, 1
+  ]
+  for (const id of ['scene_gbuf_pass', 'scene_planar_gbuf_pass']) {
+    for (const program of ['scene_mesh_gbuf', 'scene_volume_gbuf']) {
+      const projected = expected.slice()
+      if (id === 'scene_planar_gbuf_pass') projected[12] = 1
+      assertMatrixClose(projectionOf(backend, program, id), projected, id + ' ' + program)
+    }
+  }
+  for (const id of ['scene_lighting', 'scene_planar_lighting', 'scene_ssao_pass', 'scene_ssr_pass']) {
+    const eye = backend.passes.find(pass => pass.id === id).uniforms.u_orthoView
+    const vertical = id === 'scene_planar_lighting' ? -0.6 : 0.6
+    assert.ok(Math.hypot(eye[0], eye[1] - vertical, eye[2] - 0.8) < 1e-6, id)
+  }
+}
+
 // The reflection probe is a world-space cubemap, not a view of the screen. Its
 // six faces are captured at probe resolution with a 90-degree square frustum
 // and are sampled by direction, so a tile must never reach them: tiling a probe

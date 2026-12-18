@@ -9,6 +9,7 @@ import { VolumeRenderer } from './volume-renderer.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
 import { presentShader, tonemapPresentShader } from './post-shaders.js'
 import { CameraNode } from '../scene/camera.js'
+import { worldDirection, worldPoint } from '../scene/hierarchy.js'
 import { FOG_DEFAULTS, FOG_MODE_CODE, FOG_DISTANCE_CODE } from '../scene/fog.js'
 import { CUBE_FACES } from '../renderer/cubeCamera.js'
 import { ViewContext, resolveTile } from '../renderer/view-context.js'
@@ -141,15 +142,26 @@ class MainView extends CameraNode {
   }
 
   /**
-   * Take the fields of a latched view context.
+   * Resolve the local program camera for the scene without changing the latched view.
    * @param {ViewContext} view
+   * @param {SceneTree} tree
    */
-  readFrom(view) {
+  readFrom(view, tree) {
     this.view = view
-    for (let i = 0; i < 3; i++) {
-      this._position[i] = view.position[i]
-      this.target[i] = view.target[i]
-      this.up[i] = view.up[i]
+    this.projection = tree.projection ?? 'perspective'
+    this.orthoHeight = view.orthoHeight
+    this.transformed = !!tree.cameraParent
+    if (this.transformed) {
+      const m = tree.cameraParent.getWorldMatrix()
+      worldPoint(this._position, m, view.position)
+      worldPoint(this.target, m, view.target)
+      worldDirection(this.up, m, view.up)
+    } else {
+      for (let i = 0; i < 3; i++) {
+        this._position[i] = view.position[i]
+        this.target[i] = view.target[i]
+        this.up[i] = view.up[i]
+      }
     }
     this.fov = view.fov
     this.near = view.near
@@ -158,16 +170,16 @@ class MainView extends CameraNode {
   }
 
   getViewMatrix() {
-    return this.view.viewMatrix
+    return this.transformed ? super.getViewMatrix() : this.view.viewMatrix
   }
 
   /**
-   * The context's GL perspective, for the tile when tiling. Its aspect is the
+   * The context's GL projection, for the tile when tiling. Its aspect is the
    * width over the height the scene renders at, the `aspect` callers pass.
    * @returns {Float32Array}
    */
   getProjectionMatrix() {
-    return this.view.matrices('webgl2', 'perspective').projection
+    return this.view.matrices('webgl2', this.projection).projection
   }
 }
 
@@ -202,6 +214,18 @@ function aimCameraAtCubeFace(camera, position, face, upSign) {
     camera.target[i] = position[i] + cubeFace.forward[i]
     camera.up[i] = upSign * cubeFace.up[i]
   }
+}
+
+// In an orthographic view all fragments face the same eye direction.
+// A zero vector selects the per-fragment perspective calculation.
+const PERSPECTIVE_VIEW = Object.freeze([0, 0, 0])
+function parallelView(camera, out) {
+  if (camera.projection !== 'orthographic') return PERSPECTIVE_VIEW
+  const view = camera.getViewMatrix()
+  out[0] = view[2]
+  out[1] = view[6]
+  out[2] = view[10]
+  return out
 }
 
 const LIGHT_TYPE_CODE = Object.freeze(Object.assign(Object.create(null), { point: 0, directional: 1, spot: 2 }))
@@ -387,6 +411,9 @@ export class SceneRenderer {
     this._probePosition = new Float32Array(3)
     // Pre-allocated per-frame view-projection (render loops must not allocate)
     this._viewProj = mat4.create()
+    this._orthoView = [0, 0, 0]
+    this._orthoMirror = [0, 0, 0]
+    this._mirrorTile = {}
     this._reflectionViewProj = mat4.create()
     this._planePoint = new Float32Array(3)
     this._planeNormal = new Float32Array(3)
@@ -758,7 +785,7 @@ export class SceneRenderer {
     if (!this.viewContext.held) this.viewContext.latch(width, height, tileRegion, sceneTree.camera)
     const view = this._frameView.copyFrom(this.viewContext)
     if (cameraOverride) cameraOverride.tile = resolveTile(tileRegion, width, height)
-    else this._mainView.readFrom(view)
+    else this._mainView.readFrom(view, sceneTree)
 
     const reflStrength = settings.reflections ?? 1
     const probeActive = reflStrength > 0 && this._prepareReflectionProbe(settings)
@@ -1023,6 +1050,7 @@ export class SceneRenderer {
     // tiling this is the TILE's: both passes project world points back into the
     // G-buffer they are reading, and that G-buffer holds only the tile.
     mat4.multiply(this._viewProj, camera.getProjectionMatrix(aspect), camera.getViewMatrix())
+    const orthoView = parallelView(camera, this._orthoView)
 
     // --- 1b. SSAO pass ---
     // u_radius is a WORLD-space radius, so tiling does not rescale it: the
@@ -1049,6 +1077,7 @@ export class SceneRenderer {
     if (ssaoStrength > 0) {
       const ssaoUniforms = this._ssaoPass.uniforms
       ssaoUniforms.u_cameraPos = cameraPosition
+      ssaoUniforms.u_orthoView = orthoView
       ssaoUniforms.u_radius = settings.ssaoRadius ?? 0.75
       this._tileOffset[0] = camera.tile ? camera.tile.x : 0
       this._tileOffset[1] = camera.tile ? camera.tile.y : 0
@@ -1079,7 +1108,8 @@ export class SceneRenderer {
         probeActive ? 1 : 0,
         0,
         fog,
-        this._planarLightingViewMatrix
+        this._planarLightingViewMatrix,
+        parallelView(this._reflectionCamera, this._orthoMirror)
       )
       this.backend.executePass(planar.pass, frameState)
     }
@@ -1107,7 +1137,8 @@ export class SceneRenderer {
       probeActive ? 1 : 0,
       0,
       fog,
-      this._lightingViewMatrix
+      this._lightingViewMatrix,
+      orthoView
     )
     this.backend.executePass(lighting.pass, frameState)
     if (this.gaussianView) {
@@ -1136,6 +1167,7 @@ export class SceneRenderer {
       const ssr = this._ssrPass
       ssr.inputs.u_planarReflection = planarActive ? 'scene_planar_lit' : 'scene_albedo_fallback'
       ssr.uniforms.u_cameraPos = cameraPosition
+      ssr.uniforms.u_orthoView = orthoView
       ssr.uniforms.u_reflStrength = reflStrength
       ssr.uniforms.u_planarEnabled = planarActive ? 1 : 0
       this.backend.executePass(ssr, frameState)
@@ -1354,7 +1386,10 @@ export class SceneRenderer {
     camera.near = view.near
     camera.far = view.far
     // -1: the face is read back as an image, not sampled as a cube texture.
-    aimCameraAtCubeFace(camera, view.position, face, -1)
+    const position = sceneTree.cameraParent
+      ? worldPoint(camera._position, sceneTree.cameraParent.getWorldMatrix(), view.position)
+      : view.position
+    aimCameraAtCubeFace(camera, position, face, -1)
 
     await this.render(sceneTree, clock, target, null, camera)
     this._probeFrozen = true
@@ -1396,13 +1431,20 @@ export class SceneRenderer {
 
     const reflectedCamera = this._reflectionCamera
     reflectedCamera.fov = camera.fov
+    reflectedCamera.projection = camera.projection
+    reflectedCamera.orthoHeight = camera.orthoHeight
     reflectedCamera.near = camera.near
     reflectedCamera.far = camera.far
-    // The mirrored view fills a G-buffer of the same size as the main one and
-    // SSR projects the receiver into it with u_reflectionViewProj, so when the
-    // main view is a tile the mirror is the same tile of the mirrored image.
-    // Any other frustum here would sample the planar target at the wrong UV.
-    reflectedCamera.tile = camera.tile
+    // Mirroring both the forward and up vectors reverses the horizontal
+    // axis of the view basis. An orthographic receiver at x therefore reads
+    // the opposite strip of the reflected image. Keep the perspective path.
+    const tile = camera.tile
+    if (tile && camera.projection === 'orthographic') {
+      reflectedCamera.tile = Object.assign(this._mirrorTile, tile)
+      reflectedCamera.tile.x = tile.fullWidth - tile.width - tile.x
+    } else {
+      reflectedCamera.tile = tile
+    }
     reflectPointAcrossPlane(
       reflectedCamera._position,
       cameraPosition,
@@ -1479,10 +1521,12 @@ export class SceneRenderer {
     probeEnabled = 0,
     probeCapture = 0,
     fog = null,
-    viewMatrix = null
+    viewMatrix = null,
+    orthoView = PERSPECTIVE_VIEW
   ) {
     const uniforms = state.pass.uniforms
     uniforms.u_cameraPos = cameraPosition
+    uniforms.u_orthoView = orthoView
     uniforms.u_backgroundColor = background
     uniforms.u_skyColor = sky
     uniforms.u_groundColor = ground
@@ -1552,13 +1596,13 @@ export class SceneRenderer {
           uniforms[keys.falloff] = 0
           continue
         }
-        uniforms[keys.position] = light.position || DEFAULT_LIGHT_POSITION
+        uniforms[keys.position] = light.worldPosition ?? light.position ?? DEFAULT_LIGHT_POSITION
         uniforms[keys.color] = light.color || DEFAULT_LIGHT_COLOR
         uniforms[keys.intensity] = Number.isFinite(light.intensity) ? light.intensity : 1
         uniforms[keys.lightType] = typeof light.lightType === 'string' && Object.hasOwn(LIGHT_TYPE_CODE, light.lightType)
           ? LIGHT_TYPE_CODE[light.lightType]
           : 0
-        uniforms[keys.direction] = safeLightDirection(light.direction)
+        uniforms[keys.direction] = safeLightDirection(light.worldDirection ?? light.direction)
         const rawAngle = Number.isFinite(light.angle) ? light.angle : 45
         const rawPenumbra = Number.isFinite(light.penumbra) ? light.penumbra : 0.1
         const angleRad = Math.min(Math.max(rawAngle, 0), 180) * Math.PI / 180

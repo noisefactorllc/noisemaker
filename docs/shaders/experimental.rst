@@ -41,6 +41,17 @@ Current limits: Zero or one ``fog()`` child directly inside ``scene()``; linear 
 
 See :ref:`Scene fog <shader-scene-fog>`.
 
+Orthographic and parented cameras and lights
+--------------------------------------------
+
+``scene.hierarchy2``
+
+``scene()`` accepts ``camera(projection: "orthographic", height: ...)`` and cameras and lights inside groups.
+
+Current limits: Accept zero or one authored declaration across the scene and its groups. Camera ``up`` and light ``dir`` use the inverse-transpose normal matrix, are renormalized, and reject singular transforms.
+
+See :ref:`Orthographic and parented cameras and lights <shader-scene-hierarchy>`.
+
 Volume nodes
 ------------
 

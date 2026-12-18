@@ -1,6 +1,6 @@
 // shaders/src/scene/camera.js
 import { SceneNode, hasId, isVectorLike } from './node.js'
-import { mat4, lookAtMatrix, perspectiveMatrix, tileFrustumMatrix } from './math.js'
+import { mat4, lookAtMatrix, perspectiveMatrix, tileFrustumMatrix, orthographicMatrix, tileOrthographicMatrix } from './math.js'
 
 function formatId(value) {
   if (typeof value === 'string') return value
@@ -21,15 +21,11 @@ function formatId(value) {
 }
 
 /**
- * A perspective camera.
+ * A render camera. Cube faces always use the default perspective projection.
  *
- * LIMITATION: the view matrix is built from this camera's own `position` and
- * `target` in world space — `getWorldMatrix()` is deliberately not consulted,
- * so scene-graph parenting does NOT move the camera. CameraNode extends
- * SceneNode (and so inherits addChild/parent) only for uniform tree handling;
- * parenting a camera under a moving group has no visual effect. The DSL never
- * parents cameras. Animate `position`/`target` instead, and see the warning
- * below for the case where a parent transform would silently have been lost.
+ * The renderer resolves a scene camera's parent into world-space position,
+ * target and up before computing the view matrix. Attaching a CameraNode to
+ * a SceneNode directly still leaves these world-space fields unchanged.
  */
 export class CameraNode extends SceneNode {
   constructor(options = {}) {
@@ -37,6 +33,8 @@ export class CameraNode extends SceneNode {
       options && typeof options === 'object' ? options : {}
     super({ id: hasId(id) ? id : 'camera', position })
     this.fov = fov
+    this.projection = 'perspective'
+    this.orthoHeight = 2
     this.near = near
     this.far = far
     this.target = isVectorLike(target) ? [...target] : [0, 0, 0]
@@ -104,6 +102,11 @@ export class CameraNode extends SceneNode {
    *   every call. See _projectionMatrix.
    */
   getProjectionMatrix(aspect) {
+    if (this.projection === 'orthographic') {
+      return this.tile
+        ? tileOrthographicMatrix(this._projectionMatrix, this.orthoHeight, this.near, this.far, this.tile)
+        : orthographicMatrix(this._projectionMatrix, this.orthoHeight, aspect, this.near, this.far)
+    }
     if (this.tile) {
       return tileFrustumMatrix(this._projectionMatrix, this.fov, this.near, this.far, this.tile)
     }

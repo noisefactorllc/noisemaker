@@ -12,6 +12,7 @@ import { describe, test } from 'node:test'
 import { compile } from '../src/lang/index.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { SceneTree } from '../src/scene/tree.js'
+import { worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import {
     FogNode,
@@ -19,6 +20,33 @@ import {
     computeFogWeight,
     applyFogLinear
 } from '../src/scene/fog.js'
+
+test('the composed group transforms points and inverse-transposes directions every frame', () => {
+    const tree = SceneTree.fromIR(compileScene(compile(`search synth
+scene(group(pos: [2, 3, 4], group(id: "rig", scale: [-2, 1, 1],
+  camera(pos: [1, 0, 5], target: [1, 0, 0], up: [1, 1, 0]),
+  light(type: "spot", pos: [1, 2, 3], dir: [1, -1, 0], intensity: 4)))).write(o0)`)))
+    tree.updateWorldMatrices()
+    const m = tree.cameraParent.getWorldMatrix()
+    assert.deepEqual(worldPoint([], m, tree.camera.pos), [0, 3, 9])
+    assert.deepEqual(worldPoint([], m, tree.camera.target), [0, 3, 4])
+    const up = worldDirection([], m, tree.camera.up)
+    approx(up[0], -1 / Math.sqrt(5))
+    approx(up[1], 2 / Math.sqrt(5))
+    const [light] = tree.lights
+    assert.deepEqual(light.worldPosition, [0, 5, 7])
+    approx(light.worldDirection[0], -1 / Math.sqrt(5))
+    approx(light.worldDirection[1], -2 / Math.sqrt(5))
+    assert.equal(light.intensity, 4)
+    assert.deepEqual(light.position, [1, 2, 3])
+    tree.camera.pos = [2, 0, 6]
+    assert.deepEqual(worldPoint([], m, tree.camera.pos), [-2, 3, 10])
+    tree.getById('rig').scale = [1, 2, 1]
+    tree.updateWorldMatrices()
+    assert.deepEqual(light.worldPosition, [3, 7, 7])
+    tree.cameraParent.scale = [1, 0, 1]
+    assert.throws(() => light.worldDirection, /singular/i)
+})
 
 function approx(actual, expected, eps = 1e-6, label = '') {
     assert.ok(

@@ -37,6 +37,21 @@ const UNIVERSAL_KITS = Object.freeze([
 ])
 
 const FEATURE_SPECS = Object.freeze({
+    hierarchy2: {
+        stabilityId: 'scene.hierarchy2',
+        sceneCalls: [],
+        grammar: ['SceneProjection', 'GroupView'],
+        nodeTypes: [],
+        modules: ['scene/hierarchy.js'],
+        fixtures: ['camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl'],
+        portAdaptations: [
+            'Keep camera fields local. Resolve one camera recursively and apply the group matrix to points and its inverse transpose to directions.',
+            'Project orthographic geometry, parallel volume rays, lighting, fog and reflections with the scene view. Retain perspective cube faces.'
+        ],
+        kitAdaptations: [
+            'Carry scene projection and camera and light parent indices through the exported scene without extending the program camera.'
+        ]
+    },
     fog: {
         stabilityId: 'scene.fog',
         sceneCalls: ['fog'],
@@ -138,6 +153,17 @@ for (const name of selected) {
             continue
         }
         const ir = compileScene(compiled)
+        if (name === 'hierarchy2') {
+            const groupedLights = ir.lights.filter(light => light.parent != null).length
+            if ((fixture === 'camera-ortho.dsl' && ir.camera.projection !== 'orthographic') ||
+                (fixture === 'camera-parented.dsl' && ir.camera.parent == null) ||
+                (fixture === 'light-parented.dsl' && !groupedLights)) {
+                errors.push(`Fixture ${fixture} lost its scene hierarchy`)
+            }
+            fixtureResults.push({ fixture, projection: ir.camera.projection ?? 'perspective',
+                cameraParent: ir.camera.parent ?? null, groupedLights })
+            continue
+        }
         fixtureResults.push({
             fixture,
             ok: true,

@@ -175,6 +175,8 @@ Structure
 
    SceneCall      ::= 'scene' '(' SceneArg ( ',' SceneArg )* ')'
    SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | NodeChain
+   GroupCall      ::= 'group' '(' ( GroupArg ( ',' GroupArg )* ','? )? ')'
+   GroupArg       ::= Kwarg | NodeChain | CameraCall | LightCall
    NodeChain      ::= ( MeshCall | VolumeCall | GroupCall ) ( '.' NodeLink )*
    VolumeCall     ::= 'volume' '(' ArgList ')'
    NodeLink       ::= MaterialCall | 'reflector' '(' ')'
@@ -277,8 +279,18 @@ triples, and none accepts an automation descriptor — a descriptor raises
      - Probe cube face resolution. Integer in ``16..512``; requires
        ``reflectionProbe``.
 
+.. _shader-scene-hierarchy:
+
 Camera
 ------
+
+.. stability:begin scene.hierarchy2
+
+.. note::
+
+   Experimental. Complete and supported in Noisemaker 1.x, outside the 1.x stability guarantee. It seeds the Noisemaker 2.x feature set. See :ref:`shader-experimental`.
+
+.. stability:end scene.hierarchy2
 
 ``camera()`` declares the program's one camera (see
 :ref:`shader-language-camera`). It is optional. Every keyword has a default, so
@@ -286,6 +298,15 @@ the node as a whole does too: a scene that declares no camera gets ``fov: 60``,
 ``near: 0.1``, ``far: 1000``, ``pos: [0, 0, 5]``, ``target: [0, 0, 0]``,
 ``up: [0, 1, 0]`` and ``height: 2``. Declaring ``camera()`` with no keywords is
 the same thing written out.
+
+Perspective remains default. ``height`` is the vertical world span for
+orthographic and retains the shared camera range. FOV is ignored only by
+the scene renderer in orthographic mode and preserved in the tree.
+
+``renderer.camera`` remains a ``ProgramCamera`` containing local authored
+fields. Host writes update those local fields and the next scene frame
+reapplies the parent transform. Mixed scene/non-scene programs observe the
+same local ``renderer.camera``. Non-scene renderers ignore scene projection.
 
 Unknown keywords are errors, and so is a positional argument: ``camera(60)``
 raises ``camera() takes keyword arguments only``. ``fov`` must lie between
@@ -298,6 +319,10 @@ as a statement beside it, is a compile error at the second one.
 
    camera(fov: 52, pos: [0, 3.2, 8.5], target: [0, 0.6, 0])
 
+.. code-block:: none
+
+   camera(projection: "orthographic", height: 4)
+
 .. list-table::
    :header-rows: 1
    :widths: 18 22 60
@@ -305,9 +330,12 @@ as a statement beside it, is a compile error at the second one.
    * - Keyword
      - Default
      - Meaning
+   * - ``projection``
+     - ``"perspective"``
+     - ``"perspective"`` | ``"orthographic"``
    * - ``fov``
      - ``60``
-     - Vertical field of view in degrees.
+     - Vertical field of view of a perspective view, in degrees.
    * - ``near``
      - ``0.1``
      - Near clip distance.
@@ -332,7 +360,7 @@ straight down or straight up cannot use ``+Y``, and takes ``-Z`` as up when it
 looks down and ``+Z`` when it looks up: the frame a viewer on the ``+Z`` side
 reaches by tilting until the view is vertical, with ``+X`` still on the right.
 
-Every camera keyword accepts ``osc()``, ``midi()`` and ``audio()``, and
+Every numeric camera field accepts ``osc()``, ``midi()`` and ``audio()``, and
 ``pos``, ``target`` and ``up`` accept them per component, so the DSL can orbit
 or dolly the camera over time. A bound field selects within its binding range,
 not within ``0..1`` (see :ref:`shader-language-camera`):
@@ -482,10 +510,15 @@ Groups and transforms
 
 ``group()`` nests nodes. Its positional arguments are child ``mesh()``,
 ``volume()`` or ``group()`` chains, and its transform applies to the whole
-subtree. Its only keywords are the four transform keywords below; anything
-else raises ``Unknown keyword '<name>' for group()``. A ``camera()``,
-``light()``, ``environment()`` or ``fog()`` inside a group is an error: those are
-scene-level only, and parenting does not move them.
+subtree. Its only keywords are the four transform keywords below. Anything
+else raises ``Unknown keyword '<name>' for group()``. An ``environment()``
+or ``fog()`` inside a group is an error.
+
+``group(...children)`` additionally accepts camera and light children.
+Parent composition treats camera ``pos``/``target`` and light ``pos`` as points
+(full affine transform). Camera ``up`` and light ``dir`` use the inverse-transpose
+normal matrix, are renormalized, and reject singular transforms.
+Light intensity and scale remain unchanged.
 
 .. code-block:: none
 

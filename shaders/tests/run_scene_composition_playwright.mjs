@@ -13,6 +13,7 @@ import { PNG } from 'pngjs'
 
 import {
     REPO_ROOT,
+    ORTHO_MIRROR,
     parseRunnerArgs,
     withSceneBrowser,
     openCleanPage
@@ -48,7 +49,8 @@ function diffRgba(a, b) {
         const d = Math.max(
             Math.abs(a[i] - b[i]),
             Math.abs(a[i + 1] - b[i + 1]),
-            Math.abs(a[i + 2] - b[i + 2])
+            Math.abs(a[i + 2] - b[i + 2]),
+            Math.abs(a[i + 3] - b[i + 3])
         )
         if (d > 0) diffPixels++
         if (d > maxDelta) maxDelta = d
@@ -65,6 +67,7 @@ await withSceneBrowser(async ({ browser, port }) => {
             .filter(name => name.startsWith('fog-') && name.endsWith('.dsl'))
             .sort()
         assert.deepEqual(fixtureNames, ['fog-bound.dsl', 'fog-exp.dsl', 'fog-exp2.dsl', 'fog-linear.dsl'])
+        fixtureNames.push('camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl')
 
         const fixtures = []
         for (const name of fixtureNames) {
@@ -74,7 +77,26 @@ await withSceneBrowser(async ({ browser, port }) => {
             })
         }
 
-        const runResult = await page.evaluate(async ({ backend, fixtures, width, height }) => {
+        fixtures.push({ name: 'orthographic-mirror', dsl: ORTHO_MIRROR })
+        // Identical volumes at different depths. A perspective ray would
+        // change both the size and the sampled cells of the farther copy.
+        for (const mode of ['smooth', 'voxel']) {
+            const volume = (x, z) => `volume(vol0, mode: "${mode}", threshold: 0.5,
+                pos: [${x}, 0, ${z}], scale: [0.75, 0.75, 0.75])
+                .material(solid(color: [1, 0, 0]).emit(strength: 1))`
+            fixtures.push({ name: 'orthographic-' + mode, volume: true, dsl: `search synth3d
+noise3d(speed: 0, seed: 4, scale: 3).write3d(vol0, geo0)
+scene(ambient: 0, ssao: 0, reflections: 0,
+  camera(projection: "orthographic", height: 4),
+  ${volume(-1, 1)}, ${volume(1, -2)}).write(o0)
+render(o0)` })
+        }
+
+        // Keep the shared-camera landscape and particle projections on the
+        // local program camera while only the scene inherits its rig.
+        const mixed = (await fs.readFile(path.join(FIXTURES_DIR, '../camera/shared-camera.dsl'), 'utf8'))
+            .replace(/camera\((pos:[^()]+)\),/, 'group(pos: [0.6, 0, 0], camera(projection: "orthographic", $1)),')
+        const runResult = await page.evaluate(async ({ backend, fixtures, width, height, mixed }) => {
             const { CanvasRenderer } = await import('/shaders/src/renderer/canvas.js')
             const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
 
@@ -129,6 +151,8 @@ await withSceneBrowser(async ({ browser, port }) => {
                     throw new Error(`Backend fallback forbidden: requested ${backend}, realized ${realizedBackend}`)
                 }
 
+                // The volume atlas used by the scene comes from the preceding frame.
+                if (fix.volume) await renderer.render(0)
                 await renderer.render(0)
                 const frame0 = await readPresented()
                 await renderer.render(0)
@@ -162,6 +186,52 @@ await withSceneBrowser(async ({ browser, port }) => {
                     farLeftPixel: sampleAt(frame0, Math.floor(width * 0.22), cy),
                     bgPixel: sampleAt(frame0, 8, 8)
                 }
+                if (fix.name === 'orthographic-mirror') {
+                    const read = target => renderer.sceneRenderer.backend.readPixels(target)
+                    const direct = await read('scene_lit_color')
+                    const mirror = await read('scene_planar_lit')
+                    const composite = await read('scene_reflect_color')
+                    const coverage = async prefix => {
+                        const { data } = await read(prefix + 'gbuf_albedo_metallic')
+                        let hits = 0
+                        for (let i = 0; i < data.length; i += 4) {
+                            if (data[i + 1] > data[i] + 10 || data[i + 2] > data[i] + 10) {
+                                throw new Error(prefix + ' failed depth or near clipping')
+                            }
+                            if (data[i] > data[i + 1] + 100) hits++
+                        }
+                        return hits
+                    }
+                    results[fix.name].mirror = {
+                        directCoverage: await coverage('scene_'),
+                        mirrorCoverage: await coverage('scene_planar_'),
+                        direct: [64, 192].map(x => sampleAt(direct, x, 91)[0]),
+                        mirrored: [64, 192].map(x => sampleAt(mirror, x, 184)[0]),
+                        added: [64, 192].map(x => sampleAt(composite, x, 184)[0] - sampleAt(direct, x, 184)[0])
+                    }
+                }
+                if (fix.name === 'camera-parented.dsl') {
+                    const rig = renderer.sceneRenderer._mainView
+                    const local = renderer.camera.pos
+                    const before = [...rig.position]
+                    const up = [...rig.up]
+                    renderer.camera.set({ pos: [2, 0, 5] })
+                    await renderer.render(0)
+                    results[fix.name].rig = {
+                        local, before, up, after: [...rig.position], target: [...rig.target],
+                        written: renderer.camera.pos
+                    }
+                }
+                if (fix.name === 'light-parented.dsl') {
+                    const lighting = renderer.sceneRenderer._lightingPassState.pass.uniforms
+                    results[fix.name].light = {
+                        position: [...lighting['u_lights[0].position']],
+                        direction: [...lighting['u_lights[1].direction']],
+                        intensity: lighting['u_lights[0].intensity'],
+                        eye: [...lighting.u_orthoView]
+                    }
+                }
+                if (renderer.pipeline.backend.gl?.getError()) throw new Error(`GL error after ${fix.name}`)
             }
 
             // Off-axis and synthetic negative-projection GPU shader test:
@@ -286,15 +356,45 @@ render(o0)
             const probeNoFogBg = sampleAt(probeNoFogImg, 8, 8)
             const probeNoFogSphere = sampleAt(probeNoFogImg, cx, cy)
 
+            const side = 1024
+            renderer.resize(side, side)
+            await compileAndPrepare(mixed)
+            if (renderer.pipeline.backend.getName().toLowerCase() !== backend) throw new Error('Mixed backend fallback')
+            const markers = []
+            for (const fov of [60, 45]) {
+                renderer.camera.set({ fov })
+                renderer.pipeline.markEdit()
+                await renderer.render(0)
+                await renderer.render(0)
+                const distance = 3.25 * Math.tan(fov * Math.PI / 360)
+                for (const id of ['o1', 'o2', 'o3']) {
+                    const output = renderer.pipeline.surfaces.get(id)
+                    const { data } = await renderer.pipeline.backend.readPixels(output.read)
+                    let count = 0, x = 0, y = 0
+                    for (let i = 0; i < data.length; i += 4) {
+                        if (!(data[i] || data[i + 1] || data[i + 2])) continue
+                        count++
+                        x += (i / 4) % side + 0.5
+                        y += Math.floor(i / 4 / side) + 0.5
+                    }
+                    const ex = side / 2 * (1 + (id === 'o1' ? -0.3 : 0.3 / distance))
+                    const ey = side / 2 * (1 - (id === 'o1' ? 0.2 : 0.2 / distance))
+                    const offset = Math.hypot(x / count - ex, y / count - ey)
+                    if (!count || offset > 1) throw new Error(`Mixed ${id} fov ${fov} offset ${offset}, hits ${count}`)
+                    markers.push({ id, fov, offset })
+                }
+            }
+            if (renderer.pipeline.backend.gl?.getError()) throw new Error('GL error after mixed program')
             await renderer.dispose()
             return {
+                markers,
                 realizedBackend,
                 gpuErrors,
                 results,
                 synthetic,
                 probe: { probeFogBg, probeNoFogBg, probeFogSphere, probeNoFogSphere }
             }
-        }, { backend: args.backend, fixtures, width: WIDTH, height: HEIGHT })
+        }, { backend: args.backend, fixtures, width: WIDTH, height: HEIGHT, mixed })
 
         assert.equal(runResult.realizedBackend, args.backend, 'realized backend must match requested backend')
         assert.deepEqual(runResult.gpuErrors, [], `GPU/renderer errors: ${JSON.stringify(runResult.gpuErrors)}`)
@@ -355,7 +455,61 @@ render(o0)
         assertRgbNear(runResult.probe.probeFogSphere, runResult.probe.probeNoFogSphere, 2, 'reflection probe capture must stay unfogged (u_probeCapture > 0.5)')
         assert.ok(runResult.probe.probeFogSphere[0] > runResult.probe.probeFogSphere[1] + 40, 'mirror sphere must reflect unfogged red wall, not green fog')
 
-        // 7. WebGL2 reference save / WebGPU cross-backend parity <= 6
+        for (const fix of fixtures.filter(fix => !fix.name.startsWith('fog-'))) {
+            const { data, width, height, repeatDiff, seekBackDiff } = runResult.results[fix.name]
+            assert.equal(repeatDiff, 0, fix.name + ' repeat')
+            assert.equal(seekBackDiff, 0, fix.name + ' return after seek')
+            assert.ok(data.some((v, i) => i % 4 === 0 && v > 30), fix.name + ' visible surface')
+            if (fix.volume) {
+                let hits = 0
+                let disagreements = 0
+                for (let y = 0; y < height; y++) {
+                    for (let x = 0; x < width / 2; x++) {
+                        const i = (y * width + x) * 4
+                        if (data[i] > 30) hits++
+                        if (data[i] !== data[i + width * 2]) disagreements++
+                    }
+                }
+                assert.ok(hits > 0 && hits <= 96 * 96, fix.name + ' off-axis volume silhouette')
+                assert.equal(disagreements, 0, fix.name + ' parallel rays sample identical volumes')
+            }
+        }
+        const ortho = runResult.results['camera-ortho.dsl']
+        const pixel = (x, y) => ortho.data.slice((y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3)
+        const near = [expectedTonemappedByte(0.85), 0, 0]
+        const far = [expectedTonemappedByte(0.55), 0, 0]
+        assertRgbNear(pixel(64, 128), near, 2, 'near box occludes green box')
+        assertRgbNear(pixel(192, 128), far, 2, 'farther box has stronger plane fog')
+        for (let y = 0; y < HEIGHT; y++) {
+            for (let x = 0; x < WIDTH; x++) {
+                const visible = y >= 96 && y < 160 && x % 128 >= 32 && x % 128 < 96
+                const i = (y * WIDTH + x) * 4
+                if ((ortho.data[i] > 30) !== visible || ortho.data[i + 1] || ortho.data[i + 2]) {
+                    assert.fail(`wrong orthographic silhouette or clipping at ${x},${y}: ${pixel(x, y)}`)
+                }
+            }
+        }
+        const { mirror } = runResult.results['orthographic-mirror']
+        assert.ok(mirror.directCoverage > 0, 'mirror fixture has visible geometry')
+        assert.equal(mirror.mirrorCoverage, mirror.directCoverage, 'mirrored orthographic silhouettes')
+        for (const pair of [mirror.direct, mirror.mirrored]) {
+            assert.ok(pair[0] > 80 && pair[0] === pair[1], 'parallel highlights ' + JSON.stringify(mirror))
+        }
+        assert.ok(mirror.added.every(d => d > 30), 'both planar highlights reach the composite ' + JSON.stringify(mirror))
+        const { rig } = runResult.results['camera-parented.dsl']
+        assert.deepEqual(rig.local, [1, 0, 5])
+        assert.deepEqual(rig.before, [0, 0, 5])
+        assert.deepEqual(rig.written, [2, 0, 5])
+        assert.deepEqual(rig.after, [-2, 0, 5])
+        assert.deepEqual(rig.target, [0, 0, 0])
+        assertRgbNear(rig.up, [-1 / Math.sqrt(5), 2 / Math.sqrt(5), 0], 1e-6, 'camera up')
+        const { light } = runResult.results['light-parented.dsl']
+        assert.deepEqual(light.position, [0, 2, 3])
+        assert.equal(light.intensity, 4)
+        assertRgbNear(light.direction, [-1 / 3, -2 / 3, -2 / 3], 1e-6, 'light direction')
+        assertRgbNear(light.eye, [0, 0, 1], 1e-6, 'parallel eye vector')
+
+        // WebGL2 reference save / WebGPU cross-backend parity <= 6
         await fs.mkdir(REF_DIR, { recursive: true })
         const paritySummary = {}
         for (const fix of fixtures) {
@@ -382,6 +536,7 @@ render(o0)
             runner: 'run_scene_composition_playwright',
             backend: runResult.realizedBackend,
             fixtures: fixtureNames,
+            mixedCameraOffsets: runResult.markers,
             syntheticPassed: true,
             probeUnfoggedPassed: true,
             probeMirrorPixel: runResult.probe.probeFogSphere,

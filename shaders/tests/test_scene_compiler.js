@@ -1256,22 +1256,25 @@ function irFor(src) {
   `), /Unknown scene child '"ambient"'.*settings as keyword arguments.*line/s,
     'string positional in scene() rejected')
 
-  // A scene child written inside a group() is not one of the three node kinds a
-  // group nests, so it named nothing and vanished: the light simply never lit.
-  assert.throws(() => irFor(`
+  const groupedLight = irFor(`
     search synth
     scene(group(light(type: "point", pos: [1, 1, 1]), mesh("box"))).write(o0)
-  `), /Unknown group\(\) child 'light\(\)'.*belongs at scene\(\) level.*line/s, 'light inside a group rejected')
+  `)
+  assert.strictEqual(groupedLight.lights[0].parent, 0)
 
-  assert.throws(() => irFor(`
+  const groupedCamera = irFor(`
     search synth
     scene(group(camera(fov: 30), mesh("box"))).write(o0)
-  `), /Unknown group\(\) child 'camera\(\)'.*belongs at scene\(\) level.*line/s, 'camera inside a group rejected')
+  `)
+  assert.strictEqual(groupedCamera.camera.parent, 0)
+  assert.strictEqual(groupedCamera.camera.fov, 30)
+  assert.throws(() => irFor('search synth\nscene(group(environment(o0))).write(o0)'),
+    /environment\(\) belongs at scene\(\) level/, 'environment still belongs at scene level')
 
   assert.throws(() => irFor(`
     search synth
     scene(group("oops", mesh("box"))).write(o0)
-  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\) children.*line/s,
+  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\), camera\(\), light\(\) children.*line/s,
     'bare positional in group() rejected')
 
   // A loc-less positional (a surface reference) anchors to the group instead

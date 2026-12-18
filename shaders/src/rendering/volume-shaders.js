@@ -14,8 +14,8 @@
  *
  * Ray construction, once, for both languages:
  *
- *   ro_world = u_cameraPos
- *   rd_world = normalize(v_worldPos - u_cameraPos)     // interpolated box surface
+ * Perspective rays leave the eye through the interpolated box surface.
+ * Orthographic rays leave the eye plane at the pixel's lateral offset.
  *   ro_local = (u_invModelMatrix * vec4(ro_world, 1)).xyz
  *   rd_local = normalize((u_invModelMatrix * vec4(rd_world, 0)).xyz)
  *
@@ -377,8 +377,15 @@ VoxelHit voxelTrace(vec3 ro, vec3 rd, vec3 invRd, vec3 tmin, float tEnter, float
 }
 
 void main() {
-  vec3 rdWorld = normalize(v_worldPos - u_cameraPos);
-  vec3 ro = (u_invModelMatrix * vec4(u_cameraPos, 1.0)).xyz;
+  vec3 origin = u_cameraPos;
+  vec3 rdWorld;
+  if (u_projectionMatrix[3][3] == 1.0) {
+    rdWorld = -vec3(u_viewMatrix[0].z, u_viewMatrix[1].z, u_viewMatrix[2].z);
+    origin = v_worldPos - rdWorld * dot(v_worldPos - u_cameraPos, rdWorld);
+  } else {
+    rdWorld = normalize(v_worldPos - u_cameraPos);
+  }
+  vec3 ro = (u_invModelMatrix * vec4(origin, 1.0)).xyz;
   vec3 rd = normalize((u_invModelMatrix * vec4(rdWorld, 0.0)).xyz);
 
   // Slab test against the local [-1,1] box.
@@ -725,8 +732,15 @@ fn fs_main(input: FragmentInput) -> GBufferOutput {
   // below still return a well-formed (and ignored) value.
   var output: GBufferOutput;
 
-  let rdWorld = normalize(input.v_worldPos - u.u_cameraPos);
-  let ro = (u.u_invModelMatrix * vec4f(u.u_cameraPos, 1.0)).xyz;
+  var origin = u.u_cameraPos;
+  var rdWorld: vec3f;
+  if (u.u_projectionMatrix[3][3] == 1.0) {
+    rdWorld = -vec3f(u.u_viewMatrix[0].z, u.u_viewMatrix[1].z, u.u_viewMatrix[2].z);
+    origin = input.v_worldPos - rdWorld * dot(input.v_worldPos - u.u_cameraPos, rdWorld);
+  } else {
+    rdWorld = normalize(input.v_worldPos - u.u_cameraPos);
+  }
+  let ro = (u.u_invModelMatrix * vec4f(origin, 1.0)).xyz;
   let rd = normalize((u.u_invModelMatrix * vec4f(rdWorld, 0.0)).xyz);
 
   // Slab test against the local [-1,1] box.

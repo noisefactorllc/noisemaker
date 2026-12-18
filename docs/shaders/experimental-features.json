@@ -17,6 +17,15 @@
       "url": "https://docs.noisemaker.graphics/shaders/deferred-rendering/"
     }
   },
+  "scene.hierarchy2": {
+    "title": "Orthographic and parented cameras and lights",
+    "does": "`scene()` accepts `camera(projection: \"orthographic\", height: ...)` and cameras and lights inside groups.",
+    "limits": "Accept zero or one authored declaration across the scene and its groups. Camera `up` and light `dir` use the inverse-transpose normal matrix, are renormalized, and reject singular transforms.",
+    "page": {
+      "label": "shader-scene-hierarchy",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-hierarchy"
+    }
+  },
   "scene.fog": {
     "title": "Scene fog",
     "does": "`fog()` blends lit scene geometry toward a linear RGB fog colour by linear, exponential (`exp`) or squared-exponential (`exp2`) weight over `radial`, `plane` or `planeAbs` view-space distance. Background pixels (`depth <= 0`) and reflection-probe captures stay unfogged.",

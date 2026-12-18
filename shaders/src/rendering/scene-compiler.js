@@ -17,6 +17,7 @@ import { resolveDescriptorEnum, enumAlternatives } from '../lang/descriptorEnums
 import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { CAMERA_FIELDS } from '../scene/camera-contract.js'
+import { sceneCameras } from '../scene/hierarchy.js'
 import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
 
 /** Texture the scene renderer presents into. */
@@ -38,8 +39,8 @@ const TRANSFORM_KEYS = new Set(['id', 'pos', 'rot', 'scale'])
  */
 export const SCENE_CALL_KINDS = Object.freeze({
     scene: 'scene',
-    camera: 'sceneLevel',
-    light: 'sceneLevel',
+    camera: 'placement',
+    light: 'placement',
     environment: 'sceneLevel',
     fog: 'sceneLevel',
     mesh: 'node',
@@ -61,10 +62,11 @@ function sceneCallsOfKind(kind) {
 const NODE_LINKS = new Set(sceneCallsOfKind('link'))
 
 /** The node kinds a group() nests, named in the diagnostic. */
-const NODE_CHILDREN = sceneCallsOfKind('node')
+const NODE_CHILDREN = [...sceneCallsOfKind('node'), ...sceneCallsOfKind('placement')]
 
 /** Scene children that are legal at scene() level but never inside a group(). */
 const SCENE_LEVEL_ONLY = new Set(sceneCallsOfKind('sceneLevel'))
+const LEAF_CALLS = new Set([...SCENE_LEVEL_ONLY, ...sceneCallsOfKind('placement')])
 
 /**
  * How a positional that is not a node chain is named back to the author.
@@ -719,15 +721,23 @@ export function compileProgramCamera(compilationResult) {
     for (const plan of compilationResult?.plans ?? []) {
         for (const step of plan.chain ?? []) {
             if (step.op !== '_scene.scene') continue
-            for (const child of step.args?._ast?.args ?? []) {
-                const resolved = asCallChain(child)
-                if (resolved?.head?.name === 'camera') {
-                    return { source: 'scene', ...compileProgramCameraCall(resolved.head) }
-                }
+            for (const call of sceneCameras(step.args?._ast)) {
+                return { source: 'scene', ...sceneCameraFields(call) }
             }
         }
     }
     return { source: 'default', ...compileProgramCameraCall({ type: 'Call', name: 'camera', args: [], kwargs: {} }) }
+}
+
+// Projection belongs to the scene alone. Keep the program camera contract
+// and its rejection of unknown statement keywords intact.
+function sceneCameraFields(call) {
+    if (call.kwargs?.projection === undefined) return compileProgramCameraCall(call)
+    const { projection, ...kwargs } = call.kwargs
+    if (projection.type !== 'String' || !['perspective', 'orthographic'].includes(projection.value)) {
+        throw sceneError('camera() projection must be "perspective" or "orthographic"', located(projection, call))
+    }
+    return compileProgramCameraCall({ ...call, kwargs })
 }
 
 /**
@@ -737,7 +747,7 @@ export function compileProgramCamera(compilationResult) {
  * writes neither is as it was.
  */
 function buildCamera(call) {
-    const { fields, bound } = compileProgramCameraCall(call)
+    const { fields, bound } = sceneCameraFields(call)
     const value = (name) => {
         if (!bound.includes(name)) return fields[name]
         const fallback = CAMERA_FIELDS[name].default
@@ -752,6 +762,7 @@ function buildCamera(call) {
     }
     if (call.kwargs?.up !== undefined) camera.up = value('up')
     if (call.kwargs?.height !== undefined) camera.height = value('height')
+    if (call.kwargs?.projection !== undefined) camera.projection = call.kwargs.projection.value
     return camera
 }
 
@@ -1087,6 +1098,22 @@ function buildTransform(call) {
     return transform
 }
 
+function addPlacement(ir, call, parent) {
+    const camera = call.name === 'camera'
+    if (camera && ir.camera) throw sceneError('Only one camera() per scene is supported', call)
+    const item = camera ? buildCamera(call) : buildLight(call)
+    if (parent !== null) {
+        for (let index = parent; index !== null; index = ir.nodes[index].parent) {
+            if (ir.nodes[index].transform.scale?.some(s => typeof s === 'number' && Math.fround(s) === 0)) {
+                throw sceneError('Singular camera or light parent transform', call)
+            }
+        }
+        item.parent = parent
+    }
+    if (camera) ir.camera = item
+    else ir.lights.push(item)
+}
+
 /**
  * Flatten a mesh/volume/group child into the node array, returning its index.
  * Nodes are pushed before recursing so parent indices stay stable.
@@ -1094,12 +1121,12 @@ function buildTransform(call) {
 function walkNode(
     child,
     parentIndex,
-    nodes,
-    materials,
+    ir,
     inheritedMaterial = undefined,
     reflectorState = { seen: false },
     parentCall = null
 ) {
+    const { nodes, materials } = ir
     const resolved = asCallChain(child)
     // A positional that is not a call chain names no node at all. Returning
     // null dropped it in silence, so `group("oops", mesh("box"))` compiled
@@ -1113,9 +1140,11 @@ function walkNode(
     }
 
     const { head, links } = resolved
-    // The three node kinds are the only things a group nests. A `light()` or a
-    // `camera()` written inside one used to vanish without a word: the light
-    // never lit, the camera fell back to the default, and nothing said why.
+    if (head.name === 'camera' || head.name === 'light') {
+        if (links.length) throw sceneError(`${head.name}() takes no links`, located(links[0], head))
+        addPlacement(ir, head, parentIndex)
+        return null
+    }
     if (head.name !== 'mesh' && head.name !== 'group' && head.name !== 'volume') {
         const placement = SCENE_LEVEL_ONLY.has(head.name)
             ? `; ${head.name}() belongs at scene() level`
@@ -1250,8 +1279,7 @@ function walkNode(
             const childIndex = walkNode(
                 grandchild,
                 index,
-                nodes,
-                materials,
+                ir,
                 material,
                 reflectorState,
                 head
@@ -1388,7 +1416,7 @@ export function compileScene(compilationResult) {
         // camera(), light() and environment() take no link. One written
         // there was dropped with its arguments, so
         // `light(type: "point").emit(strength: 5)` compiled clean.
-        if (SCENE_LEVEL_ONLY.has(resolved.head.name) && resolved.links.length > 0) {
+        if (LEAF_CALLS.has(resolved.head.name) && resolved.links.length > 0) {
             const link = resolved.links[0]
             throw sceneError(
                 `Unknown link '${link.name}()' on ${resolved.head.name}(); ` +
@@ -1399,18 +1427,8 @@ export function compileScene(compilationResult) {
 
         switch (resolved.head.name) {
             case 'camera':
-                // A scene is drawn from one camera. A second call replaced
-                // the first in silence, as a second environment() once did.
-                if (ir.camera) {
-                    throw sceneError(
-                        'Only one camera() per scene is supported',
-                        resolved.head
-                    )
-                }
-                ir.camera = buildCamera(resolved.head)
-                break
             case 'light':
-                ir.lights.push(buildLight(resolved.head))
+                addPlacement(ir, resolved.head, null)
                 break
             case 'environment':
                 // A scene lights from one environment map. A second call used
@@ -1436,7 +1454,7 @@ export function compileScene(compilationResult) {
             case 'mesh':
             case 'volume':
             case 'group':
-                walkNode(child, null, ir.nodes, ir.materials, undefined, reflectorState)
+                walkNode(child, null, ir, undefined, reflectorState)
                 break
             default:
                 throw sceneError(

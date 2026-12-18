@@ -78,6 +78,8 @@ export class SceneTree {
   constructor() {
     this.root = new SceneNode({ id: '__root__' })
     this.camera = null
+    this.projection = 'perspective'
+    this.cameraParent = null
     this.lights = []
     this.settings = {}
     this.materials = {}
@@ -95,12 +97,12 @@ export class SceneTree {
     if (ir.camera && typeof ir.camera === 'object') {
       assertNodeType('camera')
       tree.camera = programCameraFromIR(ir.camera)
+      tree.projection = ir.camera.projection ?? 'perspective'
     }
 
-    if (Array.isArray(ir.lights)) {
-      if (ir.lights.length > 0) assertNodeType('light')
-      tree.lights = ir.lights.filter(l => l && typeof l === 'object').map(l => new LightNode(l))
-    }
+    const lights = Array.isArray(ir.lights) ? ir.lights.filter(l => l && typeof l === 'object') : []
+    if (lights.length > 0) assertNodeType('light')
+    tree.lights = lights.map(l => new LightNode(l))
 
     // Settings
     tree.settings = ir.settings && typeof ir.settings === 'object' ? ir.settings : {}
@@ -164,6 +166,20 @@ export class SceneTree {
           tree.root.addChild(nodes[i])
         }
       })
+
+      // Keep local camera fields and light bindings separate from the
+      // world-space values each view draws with.
+      const parentOf = index => {
+        if (index == null) return null
+        if (!Number.isInteger(index) || ir.nodes[index]?.type !== 'group') {
+          throw new RangeError('A camera or light parent must name a group')
+        }
+        return nodes[index]
+      }
+      tree.cameraParent = parentOf(ir.camera?.parent)
+      for (let i = 0; i < tree.lights.length; i++) {
+        tree.lights[i].group = parentOf(lights[i].parent)
+      }
     }
 
     return tree

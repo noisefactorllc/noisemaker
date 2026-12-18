@@ -8,6 +8,7 @@ import { resolveParamAliases } from './paramAliases.js'
 import { checkEffectAlias } from './effectAliases.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { SURFACE } from '../stability.js'
+import { sceneCameras } from '../scene/hierarchy.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
 import { argValueKey } from './argValues.js'
@@ -2539,11 +2540,8 @@ export function validate(ast, options = {}) {
                         }
                         programHasScene = true
                         // The scene's camera() node declares the program camera.
-                        for (const child of sceneAst?.args ?? []) {
-                            const head = child?.type === 'Chain' ? child.chain?.[0] : child
-                            if (head?.type === 'Call' && head.name === 'camera') {
-                                cameraDeclarations.push({ node: head, kind: 'scene' })
-                            }
+                        for (const node of sceneCameras(sceneAst)) {
+                            cameraDeclarations.push({ node, kind: 'scene' })
                         }
                         const idx = tempIndex++
                         const step = {

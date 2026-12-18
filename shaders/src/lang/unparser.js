@@ -111,14 +111,13 @@ function formatOscillator(osc) {
 const SCENE_BLOCK_CALLS = new Set(['scene', 'group'])
 const FOG_CANONICAL_KEYS = Object.freeze(['mode', 'distance', 'color', 'near', 'far', 'density'])
 const FOG_KEY_RANK = new Map(FOG_CANONICAL_KEYS.map((k, i) => [k, i]))
+const CAMERA_KEY_RANK = new Map(['projection', 'height', 'fov', 'near', 'far', 'pos', 'target', 'up'].map((key, i) => [key, i]))
 function canonicalSceneKeywords(callName, kwargs) {
     const entries = Object.entries(kwargs ?? {})
-    if (callName !== 'fog' || entries.length <= 1) return entries
-    return entries.sort(([a], [b]) => {
-        const ra = FOG_KEY_RANK.has(a) ? FOG_KEY_RANK.get(a) : Number.MAX_SAFE_INTEGER
-        const rb = FOG_KEY_RANK.has(b) ? FOG_KEY_RANK.get(b) : Number.MAX_SAFE_INTEGER
-        return ra - rb
-    })
+    const ranks = callName === 'fog' ? FOG_KEY_RANK
+        : callName === 'camera' && kwargs?.projection ? CAMERA_KEY_RANK : null
+    if (!ranks || entries.length <= 1) return entries
+    return entries.sort(([a], [b]) => (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity))
 }
 
 // The comments the parser keeps inside a call, an array or an object

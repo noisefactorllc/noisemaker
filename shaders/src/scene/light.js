@@ -1,5 +1,6 @@
 // shaders/src/scene/light.js
 import { SceneNode, isVectorLike } from './node.js'
+import { worldDirection, worldPoint } from './hierarchy.js'
 
 function formatType(value) {
   if (typeof value === 'string') return value
@@ -28,11 +29,22 @@ export class LightNode extends SceneNode {
     this.color = isVectorLike(color) ? [...color] : [1, 1, 1]
     this.intensity = intensity
     this.direction = isVectorLike(direction) ? [...direction] : [0, -1, 0]
+    this.group = null
+    this._worldPosition = [0, 0, 0]
+    this._worldDirection = [0, -1, 0]
     this.falloff = falloff != null ? falloff : 1
     // Spot cone half-angle in DEGREES. The DSL compiler (buildLight) and the
     // renderer (_buildLightingUniforms, which converts to radians) both use
     // degrees, so this default must match buildLight's default of 45.
     this.angle = angle != null ? angle : 45
     this.penumbra = penumbra != null ? penumbra : 0.1
+  }
+
+  get worldPosition() {
+    return this.group ? worldPoint(this._worldPosition, this.group.getWorldMatrix(), this.position) : this.position
+  }
+
+  get worldDirection() {
+    return this.group ? worldDirection(this._worldDirection, this.group.getWorldMatrix(), this.direction) : this.direction
   }
 }
