@@ -31,6 +31,7 @@ const testEntries = [
   { file: 'shaders/tests/test_generate_uniform_layouts_guards.mjs', parity: false },
   { file: 'shaders/tests/test_shader_minifier_guards.mjs', parity: false },
   { file: 'shaders/tests/test_bundle_effects_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_w25_dropdowns_input_textures_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

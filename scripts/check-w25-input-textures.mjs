@@ -57,13 +57,16 @@ function compareIds(a, b) {
  * @returns {string|null} Violation description, or null if valid
  */
 export function checkInputTextureName(name, type) {
+    if (typeof name !== 'string' || name.length === 0) {
+        return `input texture parameter name must be a non-empty string`
+    }
     if (DISALLOWED_NAMES.has(name)) {
         return `disallowed role-less parameter name '${name}'`
     }
     if (/_tex$/i.test(name)) {
         return `underscored surface name '${name}' must use camelCase '<role>Tex'`
     }
-    const suffix = EXPECTED_SUFFIX[type]
+    const suffix = typeof type === 'string' && Object.hasOwn(EXPECTED_SUFFIX, type) ? EXPECTED_SUFFIX[type] : null
     if (!suffix) return null
     if (!name.endsWith(suffix) || name.length <= suffix.length) {
         return `${type} parameter '${name}' must be named '<role>${suffix}'`
@@ -126,20 +129,22 @@ export function checkDefinitionInputTextures(effectId, definition, { migrationEn
     }
 
     // Verify migration entries for this effect match catalog paramAliases and live globals.
-    const opName = effectId.replace('/', '.')
-    const aliases = definition?.paramAliases || {}
+    const opName = String(effectId ?? '').replace('/', '.')
+    const aliases = definition?.paramAliases && typeof definition.paramAliases === 'object' ? definition.paramAliases : {}
     for (const [oldName, newName] of Object.entries(aliases)) {
         if (!Object.hasOwn(globals, newName)) {
             problems.push(`${effectId}: paramAliases['${oldName}'] targets missing global '${newName}'`)
         }
     }
 
-    const opRenames = migrationEntries.filter(e => e.kind === 'renameParam' && e.op === opName)
+    const opRenames = Array.isArray(migrationEntries)
+        ? migrationEntries.filter(e => e && typeof e === 'object' && e.kind === 'renameParam' && e.op === opName)
+        : []
     for (const entry of opRenames) {
         if (!Object.hasOwn(globals, entry.to)) {
             problems.push(`${effectId}: migration renameParam '${entry.from}' -> '${entry.to}' targets missing global`)
         }
-        if (aliases[entry.from] !== entry.to) {
+        if (!Object.hasOwn(aliases, entry.from) || aliases[entry.from] !== entry.to) {
             problems.push(`${effectId}: migration renameParam '${entry.from}' -> '${entry.to}' is missing matching paramAliases entry`)
         }
     }
@@ -196,7 +201,7 @@ async function main() {
 
     if (fixtureIndex !== -1) {
         const fixturePath = args[fixtureIndex + 1]
-        if (!fixturePath) {
+        if (!fixturePath || fixturePath.startsWith('--')) {
             console.error('--fixture requires a path to a definition JSON file')
             process.exit(1)
         }
@@ -256,8 +261,16 @@ async function main() {
     console.log(`PASS: checked ${report.checkedParams} input-texture parameters across ${report.checkedEffects.length} effects (${report.failingEffects.length} in expectedFailures.inputTextures)`)
 }
 
-const isEntry = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
-if (isEntry) {
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
     main().catch((error) => {
         console.error(error?.stack || error?.message || String(error))
         process.exit(1)

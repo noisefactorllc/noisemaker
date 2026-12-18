@@ -43,11 +43,13 @@ export const APPROVED_DROPDOWN_EXCEPTIONS = Object.freeze(new Set([
 const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 
 export function compareChoiceName(a, b) {
-    const la = a.toLowerCase()
-    const lb = b.toLowerCase()
+    const sa = String(a ?? '')
+    const sb = String(b ?? '')
+    const la = sa.toLowerCase()
+    const lb = sb.toLowerCase()
     if (la < lb) return -1
     if (la > lb) return 1
-    return a < b ? -1 : a > b ? 1 : 0
+    return sa < sb ? -1 : sa > sb ? 1 : 0
 }
 
 export function sortChoiceNames(selectableKeys) {
@@ -108,7 +110,7 @@ export function resolveDropdownChoices(spec) {
                 headers.push(key)
             } else {
                 selectableKeys.push(key)
-                valueMap[key] = value
+                Object.defineProperty(valueMap, key, { value, enumerable: true, configurable: true, writable: true })
             }
         }
         return {
@@ -125,7 +127,7 @@ export function resolveDropdownChoices(spec) {
         const selectableKeys = Object.keys(table)
         const valueMap = {}
         for (const key of selectableKeys) {
-            valueMap[key] = table[key]?.value
+            Object.defineProperty(valueMap, key, { value: table[key]?.value, enumerable: true, configurable: true, writable: true })
         }
         return {
             source: 'enum',
@@ -265,7 +267,7 @@ export function checkDefinitionDropdowns(effectId, definition, { baselineDefinit
 
     for (const paramName of Object.keys(globals).sort(compareIds)) {
         const result = checkDropdownSpec(effectId, paramName, globals[paramName], {
-            baselineSpec: baselineGlobals[paramName] ?? null,
+            baselineSpec: Object.hasOwn(baselineGlobals, paramName) ? baselineGlobals[paramName] : null,
         })
         if (result.checked) checkedParams += 1
         problems.push(...result.problems)
@@ -295,7 +297,8 @@ export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, { baseline = n
 
     for (const entry of catalog) {
         const id = entry.effectId
-        const baselineDef = baselineDoc?.metadata?.[id]?.definition ?? null
+        const metadata = baselineDoc?.metadata && typeof baselineDoc.metadata === 'object' ? baselineDoc.metadata : null
+        const baselineDef = metadata && Object.hasOwn(metadata, id) ? metadata[id]?.definition ?? null : null
         const result = checkDefinitionDropdowns(id, entry.definition, { baselineDefinition: baselineDef })
         if (result.checkedParams > 0) {
             checkedParams += result.checkedParams
@@ -326,7 +329,7 @@ async function main() {
 
     if (fixtureIndex !== -1) {
         const fixturePath = args[fixtureIndex + 1]
-        if (!fixturePath) {
+        if (!fixturePath || fixturePath.startsWith('--')) {
             console.error('--fixture requires a path to a definition JSON file')
             process.exit(1)
         }
@@ -381,8 +384,16 @@ async function main() {
     console.log(`PASS: checked ${report.checkedParams} long dropdowns across ${report.checkedEffects.length} effects (${report.failingEffects.length} in expectedFailures.dropdowns)`)
 }
 
-const isEntry = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
-if (isEntry) {
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
     main().catch((error) => {
         console.error(error?.stack || error?.message || String(error))
         process.exit(1)
