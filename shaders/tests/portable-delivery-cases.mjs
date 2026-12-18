@@ -10,6 +10,15 @@ import { treeEffectIds } from '../../scripts/audit-portable-migration.mjs'
  * effect function. Every ID that only one line has must be part of a pair.
  */
 export function pairMovedIds(catalogIds, referenceIds, retiredIds = []) {
+    if (!Array.isArray(catalogIds)) {
+        throw new TypeError('pairMovedIds requires an array of catalogIds')
+    }
+    if (!Array.isArray(referenceIds)) {
+        throw new TypeError('pairMovedIds requires an array of referenceIds')
+    }
+    if (!Array.isArray(retiredIds)) {
+        throw new TypeError('pairMovedIds requires an array of retiredIds')
+    }
     const catalog = new Set(catalogIds)
     const reference = new Set(referenceIds)
     assert.equal(new Set(retiredIds).size, retiredIds.length, 'duplicate retired 1.x ID')
@@ -33,6 +42,12 @@ export function pairMovedIds(catalogIds, referenceIds, retiredIds = []) {
 
 /** Verify the exact additions independently of the selected case list. */
 export function collectionAdditions(root, commit, differences) {
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
+        throw new TypeError('collectionAdditions requires a non-empty root path without NUL bytes')
+    }
+    if (!Array.isArray(differences)) {
+        throw new TypeError('collectionAdditions requires an array of differences')
+    }
     assert.match(commit, /^[0-9a-f]{40}$/)
     execFileSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd: root, stdio: 'pipe' })
     const before = new Set(treeEffectIds(root, commit + '^'))

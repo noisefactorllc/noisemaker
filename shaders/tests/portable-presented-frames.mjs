@@ -13,6 +13,9 @@ export function hasParticleDeposits(renderCase) {
 }
 
 export function particleDepositCaseIds(cases) {
+    if (!cases || typeof cases !== 'object' || Array.isArray(cases)) {
+        throw new TypeError('particleDepositCaseIds requires a plain cases object')
+    }
     return Object.keys(cases).filter(id => hasParticleDeposits(cases[id])).sort()
 }
 
@@ -73,8 +76,14 @@ export function zeroDensityParticleDsl(dsl) {
     return out
 }
 
+function isRgbaBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView) && !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+}
+
 export function countDifferentPixels(left, right) {
-    assert.ok(left && right, 'both RGBA buffers are required for control comparison')
+    if (!isRgbaBuffer(left) || !isRgbaBuffer(right)) {
+        throw new TypeError('countDifferentPixels requires typed array or array RGBA buffers')
+    }
     assert.equal(left.length, right.length, 'control frame length differs from presented frame')
     assert.equal(left.length % 4, 0, 'RGBA buffer length must be a multiple of 4')
     let different = 0
@@ -89,7 +98,13 @@ export function countDifferentPixels(left, right) {
 
 /** Extra simulation observations are separate from the frozen first-frame pins. */
 export function presentedFramePlan(renderCase) {
+    if (!renderCase || typeof renderCase !== 'object' || Array.isArray(renderCase)) {
+        throw new TypeError('presentedFramePlan requires a plain renderCase object')
+    }
     const timeline = renderCase.timeline ?? { frames: [0, 1, 2, 12] }
+    if (!timeline || typeof timeline !== 'object' || Array.isArray(timeline) || !Array.isArray(timeline.frames)) {
+        throw new TypeError('presentedFramePlan requires timeline.frames to be an array')
+    }
     return {
         frames: [...timeline.frames],
         times: timelineTimes(timeline),
@@ -98,13 +113,16 @@ export function presentedFramePlan(renderCase) {
 }
 
 export function validatePresentedFrame(frame, resolution, options = {}) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('validatePresentedFrame requires a plain options object')
+    }
     const { allowEmpty = false, control = null } = options
     assert.equal(frame?.presented, true, 'the frame must be read from the presented canvas')
     assert.ok(Number.isInteger(frame.presentCount) && frame.presentCount > 0, 'no presentation was observed')
     assert.ok(Number.isInteger(frame.targetPassCount) && frame.targetPassCount > 0, 'the target did not execute')
     assert.deepEqual([frame.width, frame.height], resolution, 'presented dimensions differ from the case')
     const [width, height] = resolution
-    assert.ok(Number.isInteger(width) && width > 0 && Number.isInteger(height) && height > 0, 'invalid frame dimensions')
+    assert.ok(Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0, 'invalid frame dimensions')
     assert.equal(frame.data?.length, width * height * 4, 'presented readback length differs from its dimensions')
     assert.ok(frame.data.every(value => Number.isFinite(value)), 'presented pixels must be finite')
     assert.ok(frame.data.every(value => Number.isInteger(value) && value >= 0 && value <= 255), 'canvas pixels must be RGBA bytes')

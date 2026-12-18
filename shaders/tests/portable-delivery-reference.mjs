@@ -9,6 +9,18 @@ const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 
 /** Check the reference against the candidate's merged release history. */
 export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD') {
+    if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
+        throw new TypeError('verifyMergedDeliveryReference requires a non-empty repository path without NUL bytes')
+    }
+    if (!pinned || typeof pinned !== 'object' || Array.isArray(pinned)) {
+        throw new TypeError('verifyMergedDeliveryReference requires a plain pinned object')
+    }
+    if (typeof candidate !== 'string' || !candidate.trim() || candidate.includes('\0')) {
+        throw new TypeError('verifyMergedDeliveryReference requires a non-empty candidate ref without NUL bytes')
+    }
+    if (candidate.startsWith('-')) {
+        throw new RangeError('verifyMergedDeliveryReference candidate must not start with a flag prefix')
+    }
     const git = args => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
     const tags = git(['tag', '--merged', candidate, '--list', 'v1.*', '--sort=-v:refname'])
         .split('\n').filter(tag => /^v1\.\d+\.\d+$/.test(tag))
@@ -20,7 +32,14 @@ export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD') 
 }
 
 /** Verify the immutable 1.x release pinned by the last main integration. */
-export async function fetchDeliveryReference(destination, { expectedIds, version, source, fetcher = fetch }) {
+export async function fetchDeliveryReference(destination, options) {
+    if (typeof destination !== 'string' || !destination.trim() || destination.includes('\0')) {
+        throw new TypeError('fetchDeliveryReference requires a non-empty destination path without NUL bytes')
+    }
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('fetchDeliveryReference requires a plain options object')
+    }
+    const { expectedIds, version, source, fetcher = fetch } = options
     assert.match(version ?? '', /^1\.\d+\.\d+$/, 'The delivery reference must be a stable 1.x version')
     assert.match(source ?? '', /^[0-9a-f]{40}$/, 'The delivery reference has no source identity')
     const read = async url => {
