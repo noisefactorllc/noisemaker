@@ -373,15 +373,37 @@ function copyEffectBundles() {
 }
 
 /**
- * Copy shader manifest (needed by CanvasRenderer)
+ * Return a copy of a shader manifest with build-time `includes` removed,
+ * matching `scripts/bundle-shaders.js` (effect mini-bundles inline shared
+ * shaders and `dist/site/` does not ship `shaders/shared/`).
  */
-function copyShaderManifest() {
-    const manifestSrc = path.join(repoRoot, 'shaders', 'effects', 'manifest.json')
-    // The bundled site expects manifest in lib/shaders/effects/
-    const manifestDest = path.join(siteDir, 'lib', 'shaders', 'effects', 'manifest.json')
+export function stripBundledManifest(manifest) {
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return manifest
+    const stripped = {}
+    for (const [key, entry] of Object.entries(manifest)) {
+        if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+            const rest = { ...entry }
+            delete rest.includes
+            stripped[key] = rest
+        } else {
+            stripped[key] = entry
+        }
+    }
+    return stripped
+}
 
+/**
+ * Copy shader manifest (needed by CanvasRenderer), stripping build-time includes.
+ */
+export function copyShaderManifest({
+    manifestSrc = path.join(repoRoot, 'shaders', 'effects', 'manifest.json'),
+    manifestDest = path.join(siteDir, 'lib', 'shaders', 'effects', 'manifest.json')
+} = {}) {
     if (fs.existsSync(manifestSrc)) {
-        copyFile(manifestSrc, manifestDest)
+        fs.mkdirSync(path.dirname(manifestDest), { recursive: true })
+        const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
+        const stripped = stripBundledManifest(manifest)
+        fs.writeFileSync(manifestDest, `${JSON.stringify(stripped, null, 2)}\n`)
         console.log('  ✓ lib/shaders/effects/manifest.json')
     } else {
         console.warn('  ⚠ manifest.json not found - run "npm run build:shaders" first')
@@ -472,7 +494,9 @@ async function main() {
     console.log('  open http://localhost:8080/demo/shaders/')
 }
 
-main().catch((err) => {
-    console.error(err)
-    process.exit(1)
-})
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    main().catch((err) => {
+        console.error(err)
+        process.exit(1)
+    })
+}

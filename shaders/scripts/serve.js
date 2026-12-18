@@ -1,6 +1,7 @@
 import http from 'http'
 import fs from 'fs/promises'
 import path from 'path'
+import { fileURLToPath } from 'url'
 
 const host = process.env.HOST || '127.0.0.1'
 const port = process.env.PORT ? Number(process.env.PORT) : 4173
@@ -19,97 +20,115 @@ const mimeTypes = {
   '.svg': 'image/svg+xml; charset=utf-8'
 }
 
-function getContentType(filePath) {
+export function getContentType(filePath) {
+  if (typeof filePath !== 'string') return 'application/octet-stream'
   const ext = path.extname(filePath).toLowerCase()
-  return mimeTypes[ext] || 'application/octet-stream'
+  return Object.hasOwn(mimeTypes, ext) ? mimeTypes[ext] : 'application/octet-stream'
 }
 
-function safeJoin(base, target) {
-  const normalized = path.normalize(target).replace(/^\/+/, '')
-  const resolvedPath = path.resolve(base, normalized)
-  const relative = path.relative(base, resolvedPath)
-  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+export function safeJoin(base, target) {
+  if (typeof base !== 'string' || typeof target !== 'string' || target.includes('\0')) {
+    return null
+  }
+  const baseRoot = path.resolve(base)
+  const stripped = target.replace(/^\/+/, '')
+  const resolvedPath = path.resolve(baseRoot, stripped)
+  const relative = path.relative(baseRoot, resolvedPath)
+  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
     return null
   }
   return resolvedPath
 }
 
-const server = http.createServer(async (req, res) => {
-  try {
-    if (!req.url) {
-      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
-      res.end('Bad Request')
-      return
-    }
-
-    const requestUrl = new URL(req.url, `http://${req.headers.host}`)
-    let pathname = decodeURIComponent(requestUrl.pathname)
-    if (pathname.endsWith('/')) {
-      pathname += 'index.html'
-    }
-
-    const filePath = safeJoin(root, pathname)
-    if (!filePath) {
-      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
-      res.end('Forbidden')
-      return
-    }
-
-    let stat
+export function createStaticServer(rootDir = root) {
+  return http.createServer(async (req, res) => {
     try {
-      stat = await fs.stat(filePath)
-    } catch {
-      stat = null
-    }
+      if (!req.url) {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Bad Request')
+        return
+      }
 
-    if (!stat) {
-      console.warn(`[serve] 404 ${pathname}`)
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
-      res.end('Not Found')
-      return
-    }
+      let pathname
+      try {
+        const hostHeader = req.headers?.host || `${host}:${port}`
+        const requestUrl = new URL(req.url, `http://${hostHeader}`)
+        pathname = decodeURIComponent(requestUrl.pathname)
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Bad Request')
+        return
+      }
+      if (pathname.endsWith('/')) {
+        pathname += 'index.html'
+      }
 
-    let finalPath = filePath
-    if (stat.isDirectory()) {
-      finalPath = safeJoin(filePath, 'index.html')
-      if (!finalPath) {
+      const filePath = safeJoin(rootDir, pathname)
+      if (!filePath) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
         res.end('Forbidden')
         return
       }
+
+      let stat
       try {
-        await fs.access(finalPath)
+        stat = await fs.stat(filePath)
       } catch {
+        stat = null
+      }
+
+      if (!stat) {
         console.warn(`[serve] 404 ${pathname}`)
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
         res.end('Not Found')
         return
       }
+
+      let finalPath = filePath
+      if (stat.isDirectory()) {
+        finalPath = safeJoin(filePath, 'index.html')
+        if (!finalPath) {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
+          res.end('Forbidden')
+          return
+        }
+        try {
+          await fs.access(finalPath)
+        } catch {
+          console.warn(`[serve] 404 ${pathname}`)
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+          res.end('Not Found')
+          return
+        }
+      }
+
+      const data = await fs.readFile(finalPath)
+      res.writeHead(200, {
+        'Content-Type': getContentType(finalPath),
+        'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
+        'Pragma': 'no-cache',
+        'Expires': '0',
+        'ETag': `"${Date.now()}"`
+      })
+      res.end(data)
+    } catch (err) {
+      console.error('[serve] error', err)
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('Internal Server Error')
     }
-
-    const data = await fs.readFile(finalPath)
-    res.writeHead(200, {
-      'Content-Type': getContentType(finalPath),
-      'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
-      'Pragma': 'no-cache',
-      'Expires': '0',
-      'ETag': `"${Date.now()}"`
-    })
-    res.end(data)
-  } catch (err) {
-    console.error('[serve] error', err)
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
-    res.end('Internal Server Error')
-  }
-})
-
-server.listen(port, host, () => {
-  console.log(`[serve] listening on http://${host}:${port}`)
-})
-
-const shutdown = () => {
-  server.close(() => process.exit(0))
+  })
 }
 
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const server = createStaticServer(root)
+  server.listen(port, host, () => {
+    console.log(`[serve] listening on http://${host}:${port}`)
+  })
+
+  const shutdown = () => {
+    server.close(() => process.exit(0))
+  }
+
+  process.on('SIGINT', shutdown)
+  process.on('SIGTERM', shutdown)
+}

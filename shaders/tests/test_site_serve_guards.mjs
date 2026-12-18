@@ -1,0 +1,83 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { stripBundledManifest, copyShaderManifest } from '../../scripts/bundle-site.js'
+import { createStaticServer, getContentType, safeJoin } from '../scripts/serve.js'
+
+test('bundle-site strips build-time includes when copying manifest and does not execute main on import', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-site-'))
+    try {
+        const src = path.join(tmp, 'manifest-src.json')
+        const dest = path.join(tmp, 'site/lib/shaders/effects/manifest.json')
+        const raw = {
+            'synth/noise': {
+                name: 'noise',
+                namespace: 'synth',
+                includes: ['shared/hash.glsl', 'shared/hash.wgsl'],
+                programs: ['noise']
+            },
+            'filter/blur': {
+                name: 'blur',
+                namespace: 'filter'
+            }
+        }
+        fs.writeFileSync(src, JSON.stringify(raw, null, 2))
+        const stripped = stripBundledManifest(raw)
+        assert.equal('includes' in stripped['synth/noise'], false)
+        assert.deepEqual(raw['synth/noise'].includes, ['shared/hash.glsl', 'shared/hash.wgsl'])
+
+        copyShaderManifest({ manifestSrc: src, manifestDest: dest })
+        const written = JSON.parse(fs.readFileSync(dest, 'utf8'))
+        assert.equal('includes' in written['synth/noise'], false)
+        assert.deepEqual(written['synth/noise'].programs, ['noise'])
+        assert.equal(written['filter/blur'].name, 'blur')
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
+test('serve.js guards mimeTypes, null bytes, dot-dot-prefixed filenames, missing Host headers, and malformed URIs', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-serve-guard-'))
+    try {
+        fs.writeFileSync(path.join(tmp, '..notes.txt'), 'ok-dotdot')
+        assert.equal(getContentType('file.toString'), 'application/octet-stream')
+        assert.equal(getContentType('file.constructor'), 'application/octet-stream')
+        assert.equal(getContentType('file.js'), 'text/javascript; charset=utf-8')
+        assert.equal(safeJoin(tmp, '/..notes.txt'), path.join(tmp, '..notes.txt'))
+        assert.equal(safeJoin(tmp, '/../etc/passwd'), null)
+        assert.equal(safeJoin(tmp, '../etc/passwd'), null)
+        assert.equal(safeJoin(tmp, '/foo\0bar.txt'), null)
+
+        const server = createStaticServer(tmp)
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+        try {
+            const { port } = server.address()
+            const dotdotRes = await fetch(`http://127.0.0.1:${port}/..notes.txt`)
+            assert.equal(dotdotRes.status, 200)
+            assert.equal(await dotdotRes.text(), 'ok-dotdot')
+
+            const badUriRes = await fetch(`http://127.0.0.1:${port}/%E0%A4%A`)
+            assert.equal(badUriRes.status, 400)
+
+            const handler = server.listeners('request')[0]
+            let status = 0
+            let body = ''
+            await handler(
+                { url: '/..notes.txt', headers: {} },
+                {
+                    writeHead(code) { status = code },
+                    end(chunk) { body = String(chunk ?? '') }
+                }
+            )
+            assert.equal(status, 200)
+            assert.equal(body, 'ok-dotdot')
+        } finally {
+            await new Promise(resolve => server.close(resolve))
+        }
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
