@@ -12,8 +12,15 @@ import { randomInt as rngRandomInt, Random } from './rng.js'
 // value from the global RNG.
 let _seed = null
 
+function assertSimplexSeed(seed) {
+  if (typeof seed !== 'number') {
+    throw new TypeError('simplex seed must be a number')
+  }
+  return seed
+}
+
 export function setSeed(s) {
-  _seed = s >>> 0
+  _seed = (s === undefined || s === null) ? 0 : (assertSimplexSeed(s) >>> 0)
 }
 
 export function getSeed() {
@@ -51,6 +58,9 @@ const GRADIENTS_3D = [
 ]
 
 function _buildPermutations(seed) {
+  if (seed !== undefined && seed !== null) {
+    assertSimplexSeed(seed)
+  }
   const perm = new Uint8Array(256)
   const permGradIndex3D = new Uint8Array(256)
   const source = new Uint8Array(256)
@@ -591,6 +601,9 @@ export function random(time = 0, seed, speed = 1) {
   if (!Number.isFinite(time) || !Number.isFinite(speed)) {
     throw new RangeError('random requires finite time and speed')
   }
+  if (seed !== undefined && seed !== null) {
+    assertSimplexSeed(seed)
+  }
   const angle = Math.PI * 2 * time
   const z = Math.cos(angle) * speed
   const w = Math.sin(angle) * speed
@@ -619,6 +632,9 @@ export function simplex(shape, opts = {}) {
   }
   if (!Number.isFinite(time) || !Number.isFinite(speed)) {
     throw new RangeError('simplex requires finite time and speed')
+  }
+  if (seed !== undefined && seed !== null) {
+    assertSimplexSeed(seed)
   }
   const baseSeed = seed ?? getSeed() // RNG call if seed absent
   // (z, w) traces a circle of radius `speed` so the loop visits unique noise

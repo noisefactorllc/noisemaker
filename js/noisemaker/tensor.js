@@ -55,6 +55,13 @@ export class Tensor {
       if (arr.length !== count) {
         throw new Error(`Tensor data length ${arr.length} does not match shape (${count})`)
       }
+      if (!ArrayBuffer.isView(arr)) {
+        for (let i = 0; i < arr.length; i++) {
+          if (typeof arr[i] !== 'number') {
+            throw new TypeError(`Tensor data element at index ${i} must be a number`)
+          }
+        }
+      }
       this.data = new Float32Array(arr)
     } else if (data == null) {
       this.data = new Float32Array(count)

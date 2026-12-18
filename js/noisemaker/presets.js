@@ -163,6 +163,15 @@ export function stash(key, value) {
   return _STASH.get(key)
 }
 
+function defineOwnProp(obj, key, value) {
+  Object.defineProperty(obj, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  })
+}
+
 export function mapEffect(e, settings) {
   const seen = new Set()
   let depth = 0
@@ -183,7 +192,13 @@ export function mapEffect(e, settings) {
   }
   if (e && typeof e === 'object' && e.__effectName) {
     const params = {}
-    if (e.__paramNames) {
+    if (e.__paramNames !== undefined && e.__paramNames !== null) {
+      if (!Array.isArray(e.__paramNames)) {
+        throw new TypeError('mapEffect __paramNames must be an array')
+      }
+      if (!e.__params || typeof e.__params !== 'object') {
+        throw new TypeError('mapEffect __params must be an object')
+      }
       // The reference resolves an effect call's named arguments twice, once
       // through the call's "args" entry and once through its "__params" entry,
       // and keeps the second result. Resolve dynamic values twice as well, so
@@ -194,7 +209,7 @@ export function mapEffect(e, settings) {
       }
       for (const k of e.__paramNames) {
         const v = e.__params[k]
-        params[k] = typeof v === 'function' ? v(settings) : v
+        defineOwnProp(params, k, typeof v === 'function' ? v(settings) : v)
       }
     }
     return Effect(e.__effectName, params)
@@ -244,16 +259,20 @@ export function resolveSettingValue(value, settings, seen = new WeakMap(), activ
   return value
 }
 
-function hasFunction(value) {
+function hasFunction(value, seen = new Set()) {
   if (typeof value === 'function') return true
-  if (Array.isArray(value)) return value.some(hasFunction)
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return false
+    seen.add(value)
+    return value.some((item) => hasFunction(item, seen))
+  }
   return false
 }
 
 function evaluateSettings(template) {
   const resolved = {}
   for (const [key, value] of Object.entries(template)) {
-    resolved[key] = resolveSettingValue(value, resolved)
+    defineOwnProp(resolved, key, resolveSettingValue(value, resolved))
   }
   return resolved
 }
@@ -282,6 +301,9 @@ let _customPresetsPath = null
  */
 export async function setPresetsPath(path) {
   if (path !== null && path !== undefined) {
+    if (typeof path !== 'string' || path.trim().length === 0) {
+      throw new TypeError('setPresetsPath requires a non-empty file path string or null')
+    }
     // Load from the custom path
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')
@@ -413,12 +435,16 @@ function buildPresets(names) {
   try {
     setSeed(0)
     const parsed = parsePresetDSL(_SOURCE)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Presets DSL must evaluate to an object')
+    }
     const building = new Set()
     // A random layer list names its ancestors only when it is resolved, so a
     // table that contains one must hold every preset it can select.
     let buildAll = false
 
     function build(name) {
+      if (typeof name !== 'string') return
       if (Object.hasOwn(presets, name)) return presets[name]
       if (!Object.hasOwn(parsed, name)) return
       const preset = parsed[name]
@@ -463,7 +489,7 @@ function buildPresets(names) {
         p.generator = (settings) => {
           const out = {}
           for (const [k, v] of Object.entries(g)) {
-            out[k] = typeof v === 'function' ? v(settings) : v
+            defineOwnProp(out, k, typeof v === 'function' ? v(settings) : v)
           }
           return out
         }

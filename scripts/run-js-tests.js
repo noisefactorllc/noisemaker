@@ -235,7 +235,8 @@ const testEntries = [
   { file: 'shaders/tests/test_w25_camera.mjs', parity: false },
   { file: 'shaders/tests/test_w25_starters.mjs', parity: false },
   { file: 'shaders/tests/test_gaussian_ply_guards.mjs', parity: false },
-  { file: 'shaders/tests/test_parser_settings_rng_guards.mjs', parity: false }
+  { file: 'shaders/tests/test_parser_settings_rng_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_tensor_simplex_presets_guards.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')
