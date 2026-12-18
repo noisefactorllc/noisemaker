@@ -402,6 +402,55 @@ test('resolveSoftwareRendering warns and falls back to off for cyclic null-proto
     }
 })
 
+test('detectSoftwareRendering tolerates missing getContext and throwing WebGL probe calls', () => {
+    const noGetContext = detectSoftwareRendering({ createCanvas: () => ({}) })
+    assert.equal(noGetContext.webgl2, false)
+    assert.equal(noGetContext.software, false)
+
+    const throwingGetContext = detectSoftwareRendering({
+        createCanvas: () => ({
+            getContext() { throw new Error('context creation failed') }
+        })
+    })
+    assert.equal(throwingGetContext.webgl2, false)
+    assert.equal(throwingGetContext.software, false)
+
+    let lostCount = 0
+    const throwingExt = detectSoftwareRendering({
+        createCanvas: () => ({
+            getContext() {
+                return {
+                    getExtension(name) {
+                        if (name === 'WEBGL_lose_context') return { loseContext: () => { lostCount++ } }
+                        throw new Error('context lost')
+                    },
+                    getParameter() { return null }
+                }
+            }
+        })
+    })
+    assert.equal(throwingExt.webgl2, true)
+    assert.equal(throwingExt.renderer, null)
+    assert.equal(throwingExt.software, false)
+    assert.equal(lostCount, 2)
+
+    const throwingParam = detectSoftwareRendering({
+        createCanvas: () => ({
+            getContext(_type, attrs) {
+                if (attrs?.failIfMajorPerformanceCaveat) return null
+                return {
+                    RENDERER: 0x1F01,
+                    getExtension() { return null },
+                    getParameter() { throw new Error('parameter read failed') }
+                }
+            }
+        })
+    })
+    assert.equal(throwingParam.webgl2, true)
+    assert.equal(throwingParam.renderer, null)
+    assert.equal(throwingParam.software, true)
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()

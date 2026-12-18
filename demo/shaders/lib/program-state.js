@@ -59,6 +59,32 @@ function safeNumber(value) {
     }
 }
 
+function formatErrorMessage(err) {
+    if (err && typeof err === 'object') {
+        try {
+            if (typeof err.message === 'string') return err.message
+        } catch {
+            // Fall through if err.message getter throws
+        }
+    }
+    if (typeof err === 'symbol') return err.toString()
+    try {
+        return String(err)
+    } catch {
+        return 'unknown error'
+    }
+}
+
+function formatIdentifier(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unformattable]'
+    }
+}
+
 /**
  * Restore a Map whose keys are numeric plan or step indices serialized through
  * Object.fromEntries() / JSON. Preserves non-index string keys as strings.
@@ -545,7 +571,9 @@ export class ProgramState extends Emitter {
      * @returns {number} The new seed
      */
     reseed() {
-        const seed = globalThis.crypto.getRandomValues(new Uint32Array(1))[0]
+        const seed = typeof globalThis.crypto?.getRandomValues === 'function'
+            ? globalThis.crypto.getRandomValues(new Uint32Array(1))[0]
+            : Math.floor(Math.random() * 0x100000000) >>> 0
         this.setSeed(seed)
         return seed
     }
@@ -578,7 +606,7 @@ export class ProgramState extends Emitter {
         const index = this._requireStepIndex(stepKey)
         return this._applySeedEdit(compiled => {
             if (!pinParameter(compiled, index, paramName)) {
-                throw new Error(`'${paramName}' of ${stepKey} is not randomized`)
+                throw new Error(`'${formatIdentifier(paramName)}' of ${stepKey} is not randomized`)
             }
         })
     }
@@ -591,18 +619,23 @@ export class ProgramState extends Emitter {
      */
     unpin(stepKey, paramName, keep = []) {
         const index = this._requireStepIndex(stepKey)
-        const kept = keep.map(([key, name]) => [this._requireStepIndex(key), name])
+        const kept = Array.isArray(keep)
+            ? keep
+                .filter(entry => Array.isArray(entry) && entry.length >= 2)
+                .map(([key, name]) => [this._requireStepIndex(key), name])
+            : []
         return this._applySeedEdit(compiled => unpinParameter(compiled, index, paramName, kept))
     }
 
     _stepIndexOf(stepKey) {
+        if (typeof stepKey !== 'string') return null
         const match = /^step_(\d+)$/.exec(stepKey)
         return match ? Number(match[1]) : null
     }
 
     _requireStepIndex(stepKey) {
         const index = this._stepIndexOf(stepKey)
-        if (index === null) throw new Error(`Unknown step '${stepKey}'`)
+        if (index === null) throw new Error(`Unknown step '${formatIdentifier(stepKey)}'`)
         return index
     }
 
@@ -656,14 +689,14 @@ export class ProgramState extends Emitter {
     }
 
     _resolveEffectDef(effectName, namespace) {
-        if (!effectName) return null
+        if (typeof effectName !== 'string' || !effectName) return null
         let def = getEffect(effectName)
         if (def) return def
         if (effectName.includes('.')) {
             def = getEffect(effectName.replace('.', '/'))
             if (def) return def
         }
-        if (namespace) {
+        if (typeof namespace === 'string' && namespace) {
             def = getEffect(`${namespace}/${effectName}`) ||
                   getEffect(`${namespace}.${effectName}`)
             if (def) return def
@@ -828,7 +861,7 @@ export class ProgramState extends Emitter {
             try {
                 compiled = compile(currentDsl)
             } catch (err) {
-                return { success: false, error: `DSL syntax error: ${err.message}` }
+                return { success: false, error: `DSL syntax error: ${formatErrorMessage(err)}` }
             }
 
             if (!compiled?.plans) {
@@ -898,10 +931,15 @@ export class ProgramState extends Emitter {
 
             // Regenerate DSL
             const enums = legacyEdition?.enumStore?.frozen || this._renderer?.enums || null
-            const newDsl = unparse(compiled, {}, {
-                ...(enums ? { enums } : {}),
-                getEffectDef: (name, ns) => this._resolveEffectDef(name, ns)
-            })
+            let newDsl
+            try {
+                newDsl = unparse(compiled, {}, {
+                    ...(enums ? { enums } : {}),
+                    getEffectDef: (name, ns) => this._resolveEffectDef(name, ns)
+                })
+            } catch (err) {
+                return { success: false, error: `Failed to generate DSL: ${formatErrorMessage(err)}` }
+            }
 
             return { success: true, newDsl, deletedSurfaceName }
         })
@@ -926,6 +964,9 @@ export class ProgramState extends Emitter {
         if (!this._renderer?.currentDsl) {
             return { success: false, error: 'no DSL available' }
         }
+        if (typeof effectId !== 'string' || !effectId) {
+            return { success: false, error: 'invalid effect id' }
+        }
 
         const currentDsl = this._renderer.currentDsl
 
@@ -934,7 +975,7 @@ export class ProgramState extends Emitter {
             try {
                 compiled = compile(currentDsl)
             } catch (err) {
-                return { success: false, error: `DSL syntax error: ${err.message}` }
+                return { success: false, error: `DSL syntax error: ${formatErrorMessage(err)}` }
             }
 
             if (!compiled?.plans) {
@@ -1027,10 +1068,15 @@ export class ProgramState extends Emitter {
 
             // Regenerate DSL
             const enums = legacyEdition?.enumStore?.frozen || this._renderer?.enums || null
-            const newDsl = unparse(compiled, {}, {
-                ...(enums ? { enums } : {}),
-                getEffectDef: (name, ns) => this._resolveEffectDef(name, ns)
-            })
+            let newDsl
+            try {
+                newDsl = unparse(compiled, {}, {
+                    ...(enums ? { enums } : {}),
+                    getEffectDef: (name, ns) => this._resolveEffectDef(name, ns)
+                })
+            } catch (err) {
+                return { success: false, error: `Failed to generate DSL: ${formatErrorMessage(err)}` }
+            }
 
             // Calculate the new step's global index
             let newStepIndex = 0
@@ -1396,7 +1442,10 @@ export class ProgramState extends Emitter {
                         continue
                     }
 
-                    const spec = effectDef?.globals?.[paramName]
+                    const globals = effectDef?.globals
+                    const spec = globals && typeof globals === 'object' && Object.hasOwn(globals, paramName)
+                        ? globals[paramName]
+                        : undefined
                     if (isRuntimeIntegerFunction(value, spec, pipeline.graph)) continue
                     const uniformName = spec?.uniform || paramName
 
@@ -1410,7 +1459,7 @@ export class ProgramState extends Emitter {
                     // param (runtime/uniform-aliases.js).
                     writeUniformAliases(pass, paramName, uniformName, converted)
 
-                    if (uniformName in pass.uniforms) {
+                    if (Object.hasOwn(pass.uniforms, uniformName)) {
                         // Consumer passes inherit volumeSize/stateSize from the upstream
                         // source emitter — their step-state default is stale.
                         // Writing it would clobber the chain-scoped variant via
@@ -1427,7 +1476,8 @@ export class ProgramState extends Emitter {
                         // and broadcast to other chain members so atlas sizing
                         // stays consistent and consumer shaders pick up the new
                         // size (volumeSize specifically).
-                        if (pass.scopedParams && pass.scopedParams[uniformName]) {
+                        if (pass.scopedParams && typeof pass.scopedParams === 'object' &&
+                            Object.hasOwn(pass.scopedParams, uniformName) && pass.scopedParams[uniformName]) {
                             const scopedName = pass.scopedParams[uniformName]
                             pass.uniforms[scopedName] = pass.uniforms[uniformName]
                             scopedParamChanged = true
@@ -1445,7 +1495,7 @@ export class ProgramState extends Emitter {
                 // Apply palette expansion after all params are written
                 if (paletteExpansion) {
                     for (const [uName, uValue] of Object.entries(paletteExpansion)) {
-                        if (uName in pass.uniforms) {
+                        if (Object.hasOwn(pass.uniforms, uName)) {
                             pass.uniforms[uName] = Array.isArray(uValue)
                                 ? uValue.slice()
                                 : uValue
@@ -1598,9 +1648,13 @@ export class ProgramState extends Emitter {
         }
 
         // Override stepState values from serialized data
-        for (const [key, savedState] of Object.entries(data.stepStates || {})) {
+        const stepStates = data.stepStates && typeof data.stepStates === 'object' && !Array.isArray(data.stepStates)
+            ? data.stepStates
+            : {}
+        for (const [key, savedState] of Object.entries(stepStates)) {
             const stepState = this._stepStates.get(key)
-            if (stepState && savedState && typeof savedState === 'object' && savedState.values && typeof savedState.values === 'object') {
+            if (stepState && savedState && typeof savedState === 'object' &&
+                savedState.values && typeof savedState.values === 'object' && !Array.isArray(savedState.values)) {
                 stepState.values = { ...stepState.values, ...savedState.values }
             }
         }

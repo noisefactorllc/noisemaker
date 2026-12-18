@@ -26,7 +26,12 @@ export class EditHistory {
     #gesture = null
     #pending = Promise.resolve()
 
-    constructor(renderer, { maxEntries = 100, maxBytes = 8 * 1024 * 1024 } = {}) {
+    constructor(renderer, options = {}) {
+        if (!renderer || typeof renderer !== 'object') {
+            throw new TypeError('Expected a renderer with compile()')
+        }
+        const { maxEntries = 100, maxBytes = 8 * 1024 * 1024 } =
+            options && typeof options === 'object' ? options : {}
         program(renderer.currentDsl)
         if (typeof renderer.compile !== 'function') throw new TypeError('Expected a renderer with compile()')
         if (![maxEntries, maxBytes].every(n => Number.isSafeInteger(n) && n > 0)) {
@@ -135,7 +140,16 @@ export class EditHistory {
 
     /** Validate the entire chain first. A compile failure keeps the accepted prefix. */
     async replay(entries) {
-        const chain = entries.map(({ revision, route, before, after }) => ({ revision, route, before, after }))
+        if (!Array.isArray(entries)) {
+            throw new TypeError('Expected an array of edit history entries')
+        }
+        const chain = entries.map(entry => {
+            if (!entry || typeof entry !== 'object') {
+                throw new Error('Invalid edit history chain')
+            }
+            const { revision, route, before, after } = entry
+            return { revision, route, before, after }
+        })
         return this.#run(async () => {
             if (this.#revision) throw new Error('Replay requires a fresh session')
             let source = this.#renderer.currentDsl

@@ -235,3 +235,22 @@ test('a cancelled gesture update or replay stops at the last accepted text', asy
     assert.equal(replay.renderer.currentDsl, changed)
     await assert.rejects(replay.history.replay([]), /fresh/)
 })
+
+test('constructor and replay guard null/non-object renderer, options, and entries', async () => {
+    assert.throws(() => new EditHistory(null), TypeError)
+    assert.throws(() => new EditHistory('not-a-renderer'), TypeError)
+
+    const { renderer } = session()
+    const historyWithNullOpts = new EditHistory(renderer, null)
+    assert.equal(historyWithNullOpts.cursor, 0)
+    await historyWithNullOpts.commit(changed, 'dsl')
+    assert.equal(historyWithNullOpts.cursor, 1)
+
+    const fresh = session()
+    await assert.rejects(fresh.history.replay(null), TypeError)
+    await assert.rejects(fresh.history.replay('not-an-array'), TypeError)
+    await assert.rejects(fresh.history.replay([null]), /Invalid edit history chain/)
+    await assert.rejects(fresh.history.replay([42]), /Invalid edit history chain/)
+    assert.deepEqual(fresh.calls, [])
+    assert.equal(fresh.history.cursor, 0)
+})

@@ -20,9 +20,18 @@ function parseLocation(message) {
     return null
 }
 
+function readErrorMessage(error) {
+    if (!error) return null
+    try {
+        return typeof error.message === 'string' ? error.message : null
+    } catch {
+        return null
+    }
+}
+
 // Multiline tokens can put legacy message coordinates behind the source.
 // Some parser errors carry a location only on the structured diagnostic.
-function errorLocation(error, source) {
+function errorLocation(error, source, message) {
     const maxColumn = typeof source === 'string' ? source.length + 1 : Number.MAX_SAFE_INTEGER
     try {
         const loc = error.diagnostic?.location
@@ -33,7 +42,8 @@ function errorLocation(error, source) {
     } catch {
         // A caller-supplied error can have an unreadable diagnostic.
     }
-    return parseLocation(error.message)
+    const msg = message !== undefined ? message : readErrorMessage(error)
+    return typeof msg === 'string' ? parseLocation(msg) : null
 }
 
 /**
@@ -73,12 +83,13 @@ export function formatDslError(source, error, options = {}) {
         ? Math.max(0, Math.floor(rawContextLines))
         : 2
 
-    if (!error || typeof error.message !== 'string') {
+    const message = readErrorMessage(error)
+    if (!error || message === null) {
         return error ? safeErrorString(error) : 'Unknown error'
     }
 
-    const loc = errorLocation(error, source)
-    const coreMessage = extractMessage(error.message)
+    const loc = errorLocation(error, source, message)
+    const coreMessage = extractMessage(message)
 
     if (!loc || typeof source !== 'string' || !source) {
         // No location info, just return the message without stack
@@ -155,7 +166,7 @@ export function formatDslError(source, error, options = {}) {
  * @returns {boolean}
  */
 export function isDslSyntaxError(error) {
-    return error instanceof SyntaxError &&
-           typeof error.message === 'string' &&
-           errorLocation(error) !== null
+    if (!(error instanceof SyntaxError)) return false
+    const message = readErrorMessage(error)
+    return message !== null && errorLocation(error, undefined, message) !== null
 }

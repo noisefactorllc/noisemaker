@@ -1075,3 +1075,19 @@ test('formatDslError aligns the marker to the reported column, shows the program
         assert.doesNotMatch(formatDslError(source, new SyntaxError(message)), /undefined/, message)
     }
 })
+
+test('formatDslError and isDslSyntaxError handle throwing error.message getters without throwing', () => {
+    const throwingPlain = {}
+    Object.defineProperty(throwingPlain, 'message', {
+        get() { throw new Error('message getter failed') }
+    })
+    assert.equal(typeof formatDslError('a\nb', throwingPlain), 'string')
+    assert.equal(isDslSyntaxError(throwingPlain), false)
+
+    const throwingSyntax = new SyntaxError('initial')
+    Object.defineProperty(throwingSyntax, 'message', {
+        get() { throw new Error('syntax message getter failed') }
+    })
+    assert.equal(typeof formatDslError('a\nb', throwingSyntax), 'string')
+    assert.equal(isDslSyntaxError(throwingSyntax), false)
+})

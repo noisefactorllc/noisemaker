@@ -1673,3 +1673,48 @@ test('descriptor handles BigInt in sameDescriptor, null-prototype Proxy errors i
     assert.equal(ownCheck.complete, true)
     assert.deepEqual(ownCheck.diagnostics, [])
 })
+
+test('capability registry and resolver handle Symbol and null-prototype IDs/versions safely', () => {
+    const registry = createCapabilityRegistry()
+    const descriptor = { id: 'example/sym', version: 1 }
+    registry.register({ id: 'example/sym', version: 1, descriptor, create: () => ({}) })
+
+    const symId = Symbol('cap')
+    const symVer = Symbol('ver')
+    const nullProto = Object.create(null)
+
+    assert.equal(registry.get(symId, 1), null)
+    assert.equal(registry.get('example/sym', symVer), null)
+    assert.equal(registry.get(nullProto, 1), null)
+    assert.equal(registry.get('example/sym', 1.5), null)
+    assert.deepEqual(registry.versions(symId), [])
+    assert.deepEqual(registry.versions(nullProto), [])
+
+    assert.throws(
+        () => registry.register({ id: symId, version: 1, descriptor, create: () => ({}) }),
+        err => {
+            assert.equal(Array.isArray(err.diagnostics), true)
+            assert.equal(err.diagnostics[0].code, 'invalid-descriptor')
+            assert.match(err.message, /Symbol\(cap\)/)
+            return true
+        }
+    )
+    assert.throws(
+        () => registry.register({ id: 'example/sym', version: nullProto, descriptor, create: () => ({}) }),
+        err => {
+            assert.equal(Array.isArray(err.diagnostics), true)
+            assert.equal(err.diagnostics[0].code, 'invalid-descriptor')
+            return true
+        }
+    )
+
+    const missingRes = resolvePortableCapabilities({ capabilities: [{ id: symId, version: symVer }] }, registry)
+    assert.deepEqual(missingRes.resolved, [])
+    assert.equal(missingRes.diagnostics[0].code, 'missing-provider')
+    assert.match(missingRes.diagnostics[0].message, /Symbol\(cap\)/)
+
+    const mismatchRes = resolvePortableCapabilities({ capabilities: [{ id: 'example/sym', version: symVer }] }, registry)
+    assert.deepEqual(mismatchRes.resolved, [])
+    assert.equal(mismatchRes.diagnostics[0].code, 'incompatible-provider')
+    assert.match(mismatchRes.diagnostics[0].message, /Symbol\(ver\)/)
+})

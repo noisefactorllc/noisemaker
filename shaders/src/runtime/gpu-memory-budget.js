@@ -558,7 +558,15 @@ const OBJECT_TEXTURE_RE = /(?:^global_(?:xyz|vel|rgba|ids)(?:_|$)|^point_resourc
  *   rowAlignment?: number
  * }} [options]
  */
+function toIdSet(value) {
+    if (value == null || typeof value === 'string' || typeof value[Symbol.iterator] !== 'function') {
+        return new Set()
+    }
+    return new Set(value)
+}
+
 export function measurePipelineBytes(pipeline, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
     const backend = pipeline?.backend
     const texturesMap = backend?.textures
     const byCategory = { object: 0, order: 0, view: 0, target: 0 }
@@ -568,11 +576,11 @@ export function measurePipelineBytes(pipeline, options = {}) {
         return { totalBytes: 0, liveHandles: 0, byCategory, textures, handleMap }
     }
 
-    const explicitObject = new Set(options.objectTextureIds || [])
-    const explicitOrder = new Set(options.orderTextureIds || [])
-    const explicitView = new Set(options.viewTextureIds || [])
-    const explicitTarget = new Set(options.targetTextureIds || [])
-    const rowAlignment = options.rowAlignment === undefined ? 1 : options.rowAlignment
+    const explicitObject = toIdSet(opts.objectTextureIds)
+    const explicitOrder = toIdSet(opts.orderTextureIds)
+    const explicitView = toIdSet(opts.viewTextureIds)
+    const explicitTarget = toIdSet(opts.targetTextureIds)
+    const rowAlignment = opts.rowAlignment === undefined ? 1 : opts.rowAlignment
 
     const seenHandles = new Set()
     let totalBytes = 0
@@ -597,9 +605,9 @@ export function measurePipelineBytes(pipeline, options = {}) {
         else if (explicitOrder.has(id)) category = 'order'
         else if (explicitObject.has(id)) category = 'object'
         else if (explicitTarget.has(id)) category = 'target'
-        else if (VIEW_TEXTURE_RE.test(id)) category = 'view'
-        else if (ORDER_TEXTURE_RE.test(id)) category = 'order'
-        else if (OBJECT_TEXTURE_RE.test(id)) category = 'object'
+        else if (typeof id === 'string' && VIEW_TEXTURE_RE.test(id)) category = 'view'
+        else if (typeof id === 'string' && ORDER_TEXTURE_RE.test(id)) category = 'order'
+        else if (typeof id === 'string' && OBJECT_TEXTURE_RE.test(id)) category = 'object'
 
         byCategory[category] = safeAddBytes(byCategory[category], bytes, `category ${category} bytes`)
         totalBytes = safeAddBytes(totalBytes, bytes, 'total pipeline bytes')

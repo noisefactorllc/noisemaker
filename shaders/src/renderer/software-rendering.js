@@ -66,8 +66,27 @@ function defaultCreateCanvas() {
 }
 
 function rendererName(gl) {
-    const info = gl.getExtension('WEBGL_debug_renderer_info')
-    return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? null
+    if (!gl || typeof gl.getExtension !== 'function' || typeof gl.getParameter !== 'function') {
+        return null
+    }
+    try {
+        const info = gl.getExtension('WEBGL_debug_renderer_info')
+        return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? null
+    } catch {
+        return null
+    }
+}
+
+function probeContext(createCanvas, contextAttributes) {
+    const canvas = createCanvas()
+    if (!canvas || typeof canvas.getContext !== 'function') return null
+    try {
+        return contextAttributes
+            ? canvas.getContext('webgl2', contextAttributes) ?? null
+            : canvas.getContext('webgl2') ?? null
+    } catch {
+        return null
+    }
 }
 
 function release(gl) {
@@ -136,8 +155,8 @@ export function detectSoftwareRendering(options = {}) {
     let caveatContext = null
     let plainContext = null
     try {
-        caveatContext = createCanvas()?.getContext('webgl2', { failIfMajorPerformanceCaveat: true }) ?? null
-        plainContext = createCanvas()?.getContext('webgl2') ?? null
+        caveatContext = probeContext(createCanvas, { failIfMajorPerformanceCaveat: true })
+        plainContext = probeContext(createCanvas)
         const context = plainContext || caveatContext
         return classifySoftwareRendering({
             webgl2: Boolean(context),

@@ -1475,6 +1475,115 @@ withEffectsMap(new Map([
     console.log('  ✓ ProgramState.toDsl emits setValue and resetStep changes on initially automated parameters (GAP-428)')
 })
 
+// Test: ProgramState guards non-string identifiers, crypto fallback, null unpin keep, unparse/compile errors, own-property pipeline writes, and array deserialize values
+withEffectsMap(new Map([
+    ['synth/noise', { func: 'noise', namespace: 'synth', globals: { scale: { type: 'float', default: 1, min: 0, max: 100 } } }],
+    ['filter/grade', { func: 'grade', namespace: 'filter', passes: [{ inputs: { inputTex: 'inputTex' } }], globals: { brightness: { type: 'float', default: 0, min: -1, max: 1 } } }]
+]), () => {
+    const baseDsl = 'search synth, filter\nseed 1\nnoise(scale: random(1, 10)).write(o0)\nrender(o0)'
+    const host = { currentDsl: baseDsl, enums: stdEnums, pipeline: null }
+    const ps = new ProgramState({ renderer: host })
+    ps.fromDsl(baseDsl)
+
+    // Non-string step keys and effect names return null/clean errors without Symbol coercion crashes
+    assert.strictEqual(ps._stepIndexOf(Symbol('s')), null)
+    assert.strictEqual(ps._stepIndexOf(123), null)
+    assert.strictEqual(ps._stepIndexOf(null), null)
+    assert.throws(() => ps._requireStepIndex(Symbol('s')), /Unknown step 'Symbol\(s\)'/)
+    assert.strictEqual(ps._resolveEffectDef(123), null)
+    assert.strictEqual(ps._resolveEffectDef(Symbol('e')), null)
+    assert.strictEqual(ps._resolveEffectDef('noise', Symbol('ns')), null)
+
+    // unpin tolerates null/non-array keep lists and malformed entries
+    const unpinnedNull = ps.unpin('step_0', 'scale', null)
+    assert.strictEqual(typeof unpinnedNull, 'string')
+    const unpinnedMalformed = ps.unpin('step_0', 'scale', [null, ['onlyOne'], 42])
+    assert.strictEqual(typeof unpinnedMalformed, 'string')
+
+    // reseed falls back cleanly when globalThis.crypto.getRandomValues is unavailable
+    const cryptoDesc = Object.getOwnPropertyDescriptor(globalThis, 'crypto')
+    try {
+        Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true, writable: true })
+        const fallbackSeed = ps.reseed()
+        assert.ok(Number.isInteger(fallbackSeed) && fallbackSeed >= 0 && fallbackSeed <= 0xffffffff)
+    } finally {
+        if (cryptoDesc) Object.defineProperty(globalThis, 'crypto', cryptoDesc)
+    }
+
+    // insertStep rejects non-string/empty effectId and deleteStep/insertStep handle compile errors cleanly
+    assert.deepStrictEqual(ps.insertStep(0, null), { success: false, error: 'invalid effect id' })
+    assert.deepStrictEqual(ps.insertStep(0, ''), { success: false, error: 'invalid effect id' })
+    assert.deepStrictEqual(ps.insertStep(0, 123), { success: false, error: 'invalid effect id' })
+
+    const badSyntaxHost = { currentDsl: 'not valid @@@ dsl', enums: stdEnums, pipeline: null }
+    const badPs = new ProgramState({ renderer: badSyntaxHost })
+    const delBad = badPs.deleteStep(0)
+    assert.strictEqual(delBad.success, false)
+    assert.ok(delBad.error.startsWith('DSL syntax error:'))
+    const insBad = badPs.insertStep(0, 'filter/grade')
+    assert.strictEqual(insBad.success, false)
+    assert.ok(insBad.error.startsWith('DSL syntax error:'))
+
+    // deleteStep and insertStep catch unparse failures and return structured error objects
+    const unparseBoomHost = {
+        currentDsl: 'search synth, filter\nnoise(scale: 2).grade().write(o0)\nrender(o0)',
+        enums: stdEnums,
+        pipeline: null
+    }
+    const unparseBoomPs = new ProgramState({ renderer: unparseBoomHost })
+    const origResolve = unparseBoomPs._resolveEffectDef.bind(unparseBoomPs)
+    unparseBoomPs._resolveEffectDef = (name, ns) => {
+        if (name === 'noise' || name === 'synth.noise') throw new Error('unparse boom')
+        return origResolve(name, ns)
+    }
+    const delBoom = unparseBoomPs.deleteStep(1)
+    assert.strictEqual(delBoom.success, false)
+    assert.ok(delBoom.error.includes('Failed to generate DSL: unparse boom'))
+    const insBoom = unparseBoomPs.insertStep(0, 'filter/grade')
+    assert.strictEqual(insBoom.success, false)
+    assert.ok(insBoom.error.includes('Failed to generate DSL: unparse boom'))
+
+    // _applyToPipeline checks Object.hasOwn for globals, pass.uniforms, and pass.scopedParams
+    let broadcastCalls = 0
+    const pass = {
+        id: 'node_0_pass',
+        uniforms: { scale: 1 },
+        scopedParams: {}
+    }
+    const pipeHost = {
+        currentDsl: 'search synth\nnoise().write(o0)\nrender(o0)',
+        enums: stdEnums,
+        pipeline: {
+            graph: { passes: [pass] },
+            broadcastChainScopedParam() { broadcastCalls++ }
+        }
+    }
+    const pipePs = new ProgramState({ renderer: pipeHost })
+    pipePs.fromDsl(pipeHost.currentDsl)
+    pipePs.setValue('step_0', 'toString', 42)
+    pipePs.setValue('step_0', 'scale', 7)
+    assert.strictEqual(Object.hasOwn(pass.uniforms, 'toString'), false)
+    assert.strictEqual(pass.uniforms.scale, 7)
+    assert.strictEqual(broadcastCalls, 0)
+
+    // deserialize ignores array savedState.values and array stepStates instead of spreading indices
+    pipePs.deserialize({
+        version: 1,
+        stepStates: {
+            step_0: { effectKey: 'synth/noise', values: ['polluted', 'array'] }
+        }
+    })
+    assert.strictEqual(Object.hasOwn(pipePs.getStepValues('step_0'), '0'), false)
+    assert.strictEqual(pipePs.getValue('step_0', 'scale'), 7)
+    pipePs.deserialize({
+        version: 1,
+        stepStates: [{ values: { scale: 99 } }]
+    })
+    assert.strictEqual(pipePs.getValue('step_0', 'scale'), 7)
+
+    console.log('  ✓ ProgramState guards non-string identifiers, crypto fallback, unpin keep, pipeline own-keys, and deserialize arrays')
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

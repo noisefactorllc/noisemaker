@@ -8,6 +8,7 @@ import {
     computeBufferBytes,
     computeStagingBufferBytes,
     computeTextureBytes,
+    measurePipelineBytes,
 } from '../src/runtime/gpu-memory-budget.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { GaussianRenderer } from '../src/rendering/gaussian-renderer.js'
@@ -1747,4 +1748,39 @@ test('applyOperator rollback, PointResource.dispose, GaussianRenderer.dispose, a
     pvBackend.destroyTexture = origPvDestroy
     pvPoints.dispose()
     assert.equal(pvBudget.liveBytes, 0)
+})
+
+test('measurePipelineBytes tolerates null options, non-iterable ID lists, and Symbol texture keys', () => {
+    const symKey = Symbol('customTex')
+    const pipeline = {
+        backend: {
+            textures: new Map([
+                [symKey, { width: 4, height: 4, format: 'rgba8', handle: { id: 1 } }],
+                ['view_main', { width: 2, height: 2, format: 'rgba8', handle: { id: 2 } }],
+                ['global_xyz_node_0', { width: 2, height: 2, format: 'rgba8', handle: { id: 3 } }],
+            ]),
+        },
+    }
+
+    const withNullOpts = measurePipelineBytes(pipeline, null)
+    assert.equal(withNullOpts.liveHandles, 3)
+    assert.equal(withNullOpts.byCategory.target, 64)
+    assert.equal(withNullOpts.byCategory.view, 16)
+    assert.equal(withNullOpts.byCategory.object, 16)
+    assert.equal(withNullOpts.totalBytes, 96)
+
+    const withBadIterables = measurePipelineBytes(pipeline, {
+        objectTextureIds: 123,
+        orderTextureIds: {},
+        viewTextureIds: 'view_main',
+        targetTextureIds: null,
+    })
+    assert.equal(withBadIterables.liveHandles, 3)
+    assert.equal(withBadIterables.totalBytes, 96)
+
+    const withExplicitSym = measurePipelineBytes(pipeline, {
+        orderTextureIds: [symKey],
+    })
+    assert.equal(withExplicitSym.byCategory.order, 64)
+    assert.equal(withExplicitSym.byCategory.target, 0)
 })

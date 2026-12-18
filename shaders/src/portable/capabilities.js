@@ -45,7 +45,25 @@ function refuse(diagnostics) {
     return error
 }
 
-const keyOf = (id, version) => `${id}@${version}`
+function formatCapabilityValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+const keyOf = (id, version) => (
+    typeof id === 'string' && typeof version === 'number' && Number.isInteger(version)
+        ? `${id}@${version}`
+        : null
+)
 
 /**
  * A registry of providers. The engine has one, which the registration
@@ -62,21 +80,24 @@ export function createCapabilityRegistry() {
             const diagnostics = []
             if (read.descriptor.id !== id || read.descriptor.version !== version) {
                 diagnostics.push(diagnostic('invalid-descriptor', 'descriptor',
-                    `the descriptor describes ${read.descriptor.id} version ${read.descriptor.version}, not ${id} version ${version}`))
+                    `the descriptor describes ${read.descriptor.id} version ${read.descriptor.version}, not ${formatCapabilityValue(id)} version ${formatCapabilityValue(version)}`))
             }
             if (typeof create !== 'function') diagnostics.push(diagnostic('invalid-provider', 'create', 'create must be a function'))
-            if (providers.has(keyOf(id, version))) {
+            const key = keyOf(id, version)
+            if (key !== null && providers.has(key)) {
                 diagnostics.push(diagnostic('duplicate-provider', 'id', `a provider of ${id} version ${version} is already registered`))
             }
             if (diagnostics.length > 0) throw refuse(diagnostics)
             const provider = Object.freeze({ id, version, descriptor: Object.freeze(read.descriptor), create })
-            providers.set(keyOf(id, version), provider)
+            providers.set(key, provider)
             return provider
         },
         get(id, version) {
-            return providers.get(keyOf(id, version)) ?? null
+            const key = keyOf(id, version)
+            return key !== null ? (providers.get(key) ?? null) : null
         },
         versions(id) {
+            if (typeof id !== 'string') return []
             return [...providers.values()].filter(provider => provider.id === id).map(provider => provider.version)
         },
         list() {
@@ -130,9 +151,9 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
         const versions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declaration.id) : []
         diagnostics.push(versions.length > 0
             ? diagnostic('incompatible-provider', `capabilities.${index}.version`,
-                `${declaration.id} is provided for version ${versions.join(', ')}, not ${declaration.version}`)
+                `${formatCapabilityValue(declaration.id)} is provided for version ${versions.join(', ')}, not ${formatCapabilityValue(declaration.version)}`)
             : diagnostic('missing-provider', `capabilities.${index}`,
-                `no provider is registered for capability ${declaration.id} version ${declaration.version}`))
+                `no provider is registered for capability ${formatCapabilityValue(declaration.id)} version ${formatCapabilityValue(declaration.version)}`))
     })
     if (diagnostics.length === 0) {
         diagnostics.push(...checkCapabilityDeclarations(definition, resolved.map(entry => entry.provider.descriptor)).diagnostics)
