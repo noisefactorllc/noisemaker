@@ -149,7 +149,14 @@ export function wrapOverrideForDefinition(definition) {
  * @param {number} [height=width]
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
+function assertPositiveIntDimensions(width, height, fnName) {
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+        throw new RangeError(`${fnName} requires positive integer dimensions, got ${width}x${height}`)
+    }
+}
+
 export function generateAsymmetricReference(width, height = width) {
+    assertPositiveIntDimensions(width, height, 'generateAsymmetricReference')
     let seed = 0x2280f15
     const rand = () => {
         seed |= 0
@@ -204,6 +211,7 @@ export function generateAsymmetricReference(width, height = width) {
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
 export function generateAsymmetricCubeReference(width, height = width) {
+    assertPositiveIntDimensions(width, height, 'generateAsymmetricCubeReference')
     const data = new Uint8Array(width * height * 4)
     const halfX = width / 2
     const halfY = height / 2
@@ -227,6 +235,7 @@ export function generateAsymmetricCubeReference(width, height = width) {
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
 export function generateUvReference(width, height = width) {
+    assertPositiveIntDimensions(width, height, 'generateUvReference')
     const data = new Uint8Array(width * height * 4)
     for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
@@ -247,6 +256,7 @@ export function generateUvReference(width, height = width) {
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
 export function generateQuadrantReference(width, height = width) {
+    assertPositiveIntDimensions(width, height, 'generateQuadrantReference')
     const data = new Uint8Array(width * height * 4)
     const halfX = width / 2
     const halfY = height / 2
@@ -270,6 +280,7 @@ export function generateQuadrantReference(width, height = width) {
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
 export function generateBlackReference(width, height = width) {
+    assertPositiveIntDimensions(width, height, 'generateBlackReference')
     const data = new Uint8Array(width * height * 4)
     for (let i = 3; i < data.length; i += 4) data[i] = 255
     return { width, height, data }
@@ -463,6 +474,7 @@ function transformPlane(plane, width, height, transformName) {
  * Precompute RGB, luma and Sobel edge features for an RGBA image.
  */
 export function imageFeatures(image) {
+    assertValidRgbaImage(image)
     const channels = extractChannels(image)
     const edge = sobelMagnitude(channels[3], image.width, image.height)
     return { width: image.width, height: image.height, channels, edge }
@@ -516,10 +528,28 @@ export function orientationScores(observed, reference) {
 /**
  * Classify orientation scores into 'upright', 'FLIPPED:<transform>', 'no-image', or 'inconclusive'.
  */
-export function classifyOrientation(scores, { margin = ORIENTATION_MARGIN, floor = ORIENTATION_FLOOR } = {}) {
+export function classifyOrientation(scores, options = {}) {
+    if (!scores || typeof scores !== 'object' || Array.isArray(scores)) {
+        throw new TypeError('classifyOrientation requires a scores object')
+    }
+    const { margin = ORIENTATION_MARGIN, floor = ORIENTATION_FLOOR } = options ?? {}
+    if (!Number.isFinite(margin) || margin < 0 || !Number.isFinite(floor) || floor < 0) {
+        throw new RangeError(`Invalid classifyOrientation thresholds: margin=${margin}, floor=${floor}`)
+    }
+    if (!Object.hasOwn(scores, 'authored') || !Number.isFinite(scores.authored)) {
+        throw new Error('classifyOrientation requires a finite authored score')
+    }
     const others = Object.entries(scores)
         .filter(([name]) => name !== 'authored')
-        .sort((a, b) => b[1] - a[1])
+    if (others.length === 0) {
+        throw new Error('classifyOrientation requires at least one non-authored orientation score')
+    }
+    for (const [name, value] of others) {
+        if (!Number.isFinite(value)) {
+            throw new Error(`classifyOrientation score for ${name} must be finite, got ${value}`)
+        }
+    }
+    others.sort((a, b) => b[1] - a[1])
     const [bestName, bestScore] = others[0]
     if (Math.max(scores.authored, bestScore) === 0) return 'no-image'
     if (scores.authored >= floor && scores.authored - bestScore >= margin) return 'upright'
@@ -531,6 +561,11 @@ export function classifyOrientation(scores, { margin = ORIENTATION_MARGIN, floor
  * Mean absolute RGB channel difference between two same-sized RGBA images.
  */
 export function meanAbsDiffRgb(a, b) {
+    assertValidRgbaImage(a, 'a')
+    assertValidRgbaImage(b, 'b')
+    if (a.width !== b.width || a.height !== b.height) {
+        throw new Error(`Image dimension mismatch: ${a.width}x${a.height} vs ${b.width}x${b.height}`)
+    }
     let sum = 0
     const len = a.data.length
     for (let i = 0; i < len; i += 4) {

@@ -101,9 +101,17 @@ export function decodeRawTextureValues(bytes, format) {
  * Compute linear-interpolated percentile `p` (0 <= p <= 1) over an unsorted or sorted numeric array.
  */
 export function percentile(values, p) {
-    if (!values || values.length === 0) throw new Error('Cannot compute percentile of empty array')
+    if (!values || typeof values.length !== 'number' || values.length === 0) throw new Error('Cannot compute percentile of empty array')
     if (!(p >= 0 && p <= 1)) throw new Error(`Percentile must be in [0, 1], got ${p}`)
-    const sorted = Float64Array.from(values).sort()
+    const copy = new Float64Array(values.length)
+    for (let i = 0; i < values.length; i++) {
+        const v = values[i]
+        if (typeof v !== 'number' || !Number.isFinite(v)) {
+            throw new Error(`Non-finite value (${v}) at index ${i} in percentile`)
+        }
+        copy[i] = v
+    }
+    const sorted = copy.sort()
     const index = p * (sorted.length - 1)
     const lo = Math.floor(index)
     const hi = Math.ceil(index)
@@ -246,7 +254,14 @@ export function evaluateNoiseRangeGrid(options = {}) {
 /**
  * Render a case DSL template with concrete seed, octave, and ridge values.
  */
-export function renderNoiseCaseDsl(caseSpec, { seed, octaves, ridges }) {
+export function renderNoiseCaseDsl(caseSpec, params) {
+    if (!caseSpec || typeof caseSpec !== 'object' || typeof caseSpec.dslTemplate !== 'string') {
+        throw new TypeError('renderNoiseCaseDsl requires a caseSpec object with a string dslTemplate')
+    }
+    if (!params || typeof params !== 'object') {
+        throw new TypeError('renderNoiseCaseDsl requires a params object')
+    }
+    const { seed, octaves, ridges } = params
     return caseSpec.dslTemplate
         .replace(/\{seed\}/g, String(seed))
         .replace(/\{octaves\}/g, String(octaves))
@@ -340,11 +355,16 @@ export function parseStepPlaceholderBindings(dslTemplate) {
  * so a backend page loads only those effects rather than the entire catalog.
  */
 export function collectRequiredCatalogEffects(effectIds, doc) {
+    if (!effectIds || typeof effectIds[Symbol.iterator] !== 'function' || typeof effectIds === 'string') {
+        throw new TypeError('collectRequiredCatalogEffects requires an iterable list of effect IDs')
+    }
+    const cases = doc?.cases && typeof doc.cases === 'object' ? doc.cases : null
     const needed = new Set()
     for (const id of effectIds) {
+        if (typeof id !== 'string' || !id) continue
         if (!id.startsWith('user/')) needed.add(id)
-        const spec = doc?.cases?.[id]
-        if (!spec?.dslTemplate) continue
+        const spec = cases && Object.hasOwn(cases, id) ? cases[id] : null
+        if (!spec || typeof spec !== 'object' || typeof spec.dslTemplate !== 'string') continue
         const searchMatch = /^search\s+([^\n]+)/m.exec(spec.dslTemplate)
         const namespaces = searchMatch
             ? searchMatch[1].split(',').map((s) => s.trim()).filter(Boolean)

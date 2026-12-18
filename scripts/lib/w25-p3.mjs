@@ -161,10 +161,11 @@ export function parseUniformAllowedEntries(rawEntries = []) {
  * declared backend.
  */
 export function isUniformAllowed(p3, caseId, backend = null) {
+    if (typeof caseId !== 'string' || !caseId) return false
     const lookup = p3?.uniformAllowedLookup
     if (!(lookup instanceof Map)) return false
     if (lookup.has(`${caseId}::*`)) return true
-    if (backend && lookup.has(`${caseId}::${backend}`)) return true
+    if (typeof backend === 'string' && backend && lookup.has(`${caseId}::${backend}`)) return true
     return false
 }
 
@@ -175,8 +176,23 @@ export function isUniformAllowed(p3, caseId, backend = null) {
  */
 export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIVE) {
     const config = JSON.parse(fs.readFileSync(path.join(repoRoot, manifestRel), 'utf8'))
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+        throw new Error(`${manifestRel} must be a JSON object`)
+    }
+    if (typeof config.corpusPath !== 'string' || !config.corpusPath) {
+        throw new Error(`${manifestRel} must declare a string corpusPath`)
+    }
+    if (typeof config.migratedOriginalsPath !== 'string' || !config.migratedOriginalsPath) {
+        throw new Error(`${manifestRel} must declare a string migratedOriginalsPath`)
+    }
     const corpus = JSON.parse(fs.readFileSync(path.join(repoRoot, config.corpusPath), 'utf8'))
+    if (!corpus || typeof corpus !== 'object' || Array.isArray(corpus)) {
+        throw new Error(`${config.corpusPath} must be a JSON object`)
+    }
     const migratedDoc = JSON.parse(fs.readFileSync(path.join(repoRoot, config.migratedOriginalsPath), 'utf8'))
+    if (!migratedDoc || typeof migratedDoc !== 'object' || Array.isArray(migratedDoc)) {
+        throw new Error(`${config.migratedOriginalsPath} must be a JSON object`)
+    }
 
     const originalDslByFile = new Map()
     for (const entry of migratedDoc.programs || []) {
@@ -330,18 +346,25 @@ export async function resolveLineRelease(
     options = {},
 ) {
     const { origin = DEFAULT_SHADERS_CDN_ORIGIN, fetchImpl = globalThis.fetch } = options ?? {}
+    if (typeof origin !== 'string' || !origin.trim()) {
+        throw new TypeError('resolveLineRelease requires a non-empty string origin')
+    }
+    if (typeof fetchImpl !== 'function') {
+        throw new TypeError('resolveLineRelease requires a fetch implementation function')
+    }
     parseShadersPragma(version)
     const cleanOrigin = origin.replace(/\/+$/, '')
     const metaUrl = `${cleanOrigin}/${version}/deployment-meta.json`
     const res = await fetchImpl(metaUrl)
-    if (!res.ok) {
-        throw new Error(`Failed to resolve 1.x release metadata from ${metaUrl}: HTTP ${res.status}`)
+    if (!res?.ok) {
+        throw new Error(`Failed to resolve 1.x release metadata from ${metaUrl}: HTTP ${res?.status}`)
     }
     const meta = await res.json()
     if (!meta || typeof meta.version !== 'string' || !meta.version) {
         throw new Error(`Invalid deployment-meta.json at ${metaUrl}: missing version`)
     }
     const resolvedVersion = meta.version
+    parseShadersPragma(resolvedVersion)
     const gitHash = typeof meta.git_hash === 'string' ? meta.git_hash : null
     return {
         pragmaVersion: version,
