@@ -312,6 +312,11 @@ vec3 convolve(vec2 uv, float kernel[9], bool divide) {
 
     // normalize the convolution by dividing by the kernel weight
     if (divide) {
+        // Edge and derivative kernels encode a positive-response mask.
+        // Produce it directly in wide mode, where no final clamp follows.
+        if (nmExtendedColor && kernelWeight == 0.0) {
+            return mix(vec3(0.0), vec3(1.0), greaterThan(conv, vec3(0.0)));
+        }
         conv.rgb /= kernelWeight;
     }
 

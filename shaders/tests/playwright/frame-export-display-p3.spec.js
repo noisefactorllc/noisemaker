@@ -178,6 +178,24 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
         }
     })
 
+    test(`${name}: classic zero-sum kernels produce finite masks on a constant HDR field`, async ({ page }) => {
+        await open(page)
+        for (const effect of ['derivDivide', 'edge']) {
+            const result = await run(page, {
+                effects: ['classicNoisedeck/effects'],
+                dsl: `search synth, classicNoisedeck
+gamut p3
+solid(color: [2, -0.5, 0.25]).effects(effect: ${effect}, effectAmt: 1).write(o0)
+render(o0)`,
+                format: 'rgba16float', width: 5, height: 3, exports: [['srgb', 'straight']],
+            })
+            expect(result.errors).toEqual([])
+            const data = result.frames['srgb/straight'].data
+            expect(data).toHaveLength(60)
+            data.forEach((v, i) => expect(Math.abs(v)).toBe(i % 4 === 3 ? 1 : 0))
+        }
+    })
+
     test(`${name}: blur retains signed highlights through soft light and dodge`, async ({ page }) => {
         await open(page)
         for (const [mode, expected] of [
