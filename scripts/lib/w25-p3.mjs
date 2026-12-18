@@ -46,13 +46,17 @@ export function injectShadersPragma(dsl, version = '1') {
     if (searchIdx < 0) {
         throw new Error('Cannot inject shaders pragma: DSL has no search directive')
     }
+    let insertAfter = searchIdx
+    while (insertAfter + 1 < lines.length && /,\s*$/.test(lines[insertAfter].replace(/\/\/.*$/, '').trimEnd())) {
+        insertAfter++
+    }
     const out = []
     for (let i = 0; i < lines.length; i++) {
-        if (i > searchIdx && /^\s*migration\s+\d+\s*;?\s*$/.test(lines[i])) {
+        if (i > insertAfter && /^\s*migration\s+\d+\s*;?\s*$/.test(lines[i])) {
             continue
         }
         out.push(lines[i])
-        if (i === searchIdx) {
+        if (i === insertAfter) {
             out.push(`shaders ${version}`)
         }
     }
@@ -323,8 +327,9 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
  */
 export async function resolveLineRelease(
     version,
-    { origin = DEFAULT_SHADERS_CDN_ORIGIN, fetchImpl = globalThis.fetch } = {},
+    options = {},
 ) {
+    const { origin = DEFAULT_SHADERS_CDN_ORIGIN, fetchImpl = globalThis.fetch } = options ?? {}
     parseShadersPragma(version)
     const cleanOrigin = origin.replace(/\/+$/, '')
     const metaUrl = `${cleanOrigin}/${version}/deployment-meta.json`
@@ -355,8 +360,15 @@ export async function resolveLineRelease(
 export function compareExactRgbaFrames(
     refBytes,
     candBytes,
-    { width, height, caseId = null, acceptedDifferences = null, allowUniform = false } = {},
+    options = {},
 ) {
+    const { width, height, caseId = null, acceptedDifferences = null, allowUniform = false } = options ?? {}
+    if (!refBytes || !candBytes || typeof refBytes.length !== 'number' || typeof candBytes.length !== 'number') {
+        throw new TypeError('compareExactRgbaFrames requires array-like refBytes and candBytes')
+    }
+    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+        throw new Error(`Invalid frame dimensions: ${width}x${height}`)
+    }
     if (refBytes.length !== candBytes.length) {
         throw new Error(`Frame byte length mismatch: ref=${refBytes.length} cand=${candBytes.length}`)
     }
@@ -388,7 +400,12 @@ export function compareExactRgbaFrames(
             }
             let pixelMax = 0
             for (let c = 0; c < 4; c++) {
-                const delta = Math.abs(refBytes[off + c] - candBytes[off + c])
+                const rv = refBytes[off + c]
+                const cv = candBytes[off + c]
+                if (!Number.isFinite(rv) || !Number.isFinite(cv)) {
+                    throw new Error(`Non-finite RGBA sample at offset ${off + c}`)
+                }
+                const delta = Math.abs(rv - cv)
                 if (delta > pixelMax) pixelMax = delta
             }
             if (pixelMax > 0) {
