@@ -32,9 +32,14 @@ export function coin_flip() {
   return randomInt(0, 1) === 1
 }
 
+const MAX_ENUM_RANGE_SPAN = 100000
+
 export function enum_range(a, b) {
-  if (!Number.isFinite(a) || !Number.isFinite(b)) {
-    throw new RangeError('enum_range bounds must be finite numbers')
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) {
+    throw new RangeError('enum_range bounds must be safe integers')
+  }
+  if (b - a > MAX_ENUM_RANGE_SPAN) {
+    throw new RangeError(`enum_range span exceeds limit (${MAX_ENUM_RANGE_SPAN})`)
   }
   const out = []
   for (let i = a; i <= b; i++) {
@@ -197,22 +202,42 @@ export function mapEffect(e, settings) {
   return e
 }
 
-function resolveSettingValue(value, settings) {
+export function resolveSettingValue(value, settings, seen = new WeakMap(), activeFns = new Set()) {
   if (typeof value === 'function') {
+    if (activeFns.has(value)) return value
+    activeFns.add(value)
     try {
       const arity = value.length
-      if (arity === 0) return resolveSettingValue(value(), settings)
-      if (arity === 1) return resolveSettingValue(value(settings), settings)
+      if (arity === 0) return resolveSettingValue(value(), settings, seen, activeFns)
+      if (arity === 1) return resolveSettingValue(value(settings), settings, seen, activeFns)
       return value
     } catch {
       return value
+    } finally {
+      activeFns.delete(value)
     }
   }
-  if (Array.isArray(value)) return value.map((v) => resolveSettingValue(v, settings))
+  if (ArrayBuffer.isView(value)) return value
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return seen.get(value)
+    const out = []
+    seen.set(value, out)
+    for (const v of value) {
+      out.push(resolveSettingValue(v, settings, seen, activeFns))
+    }
+    return out
+  }
   if (value && typeof value === 'object') {
+    if (seen.has(value)) return seen.get(value)
     const out = {}
+    seen.set(value, out)
     for (const [k, v] of Object.entries(value)) {
-      out[k] = resolveSettingValue(v, settings)
+      Object.defineProperty(out, k, {
+        value: resolveSettingValue(v, settings, seen, activeFns),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
     }
     return out
   }
@@ -234,6 +259,7 @@ function evaluateSettings(template) {
 }
 
 let _SOURCE
+let _DEFAULT_SOURCE
 
 /**
  * Get the raw presets DSL source string.
@@ -255,7 +281,7 @@ let _customPresetsPath = null
  * @param {string|null} path - Path to a .dsl file containing preset definitions, or null to use default.
  */
 export async function setPresetsPath(path) {
-  if (path !== null) {
+  if (path !== null && path !== undefined) {
     // Load from the custom path
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')
@@ -263,8 +289,8 @@ export async function setPresetsPath(path) {
     _SOURCE = readFileSync(resolvedPath, 'utf8')
     _customPresetsPath = resolvedPath
   } else {
-    // Reset to default - the module will need to be reloaded for default behavior
     _customPresetsPath = null
+    _SOURCE = _DEFAULT_SOURCE
   }
 }
 
@@ -376,6 +402,7 @@ if (typeof process !== 'undefined' && process.env?.NOISEMAKER_EMBEDDED_DSL) {
     throw lastError ?? new Error('Failed to read presets DSL from known locations')
   }
 }
+_DEFAULT_SOURCE = _SOURCE
 
 function buildPresets(names) {
   // The reference Python implementation builds the preset table without
