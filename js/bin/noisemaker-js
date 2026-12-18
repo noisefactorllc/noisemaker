@@ -85,6 +85,40 @@ function printGenerateHelp() {
   console.log(GENERATE_HELP);
 }
 
+const GENERATE_FLAG_OPTIONS = new Set(['with-alpha', 'with-supersample', 'with-fxaa', 'debug-print', 'help-presets']);
+const GENERATE_VALUE_OPTIONS = new Set(['presets', 'filename', 'width', 'height', 'seed', 'time', 'speed', 'debug-out']);
+const APPLY_FLAG_OPTIONS = new Set(['no-resize', 'with-fxaa', 'help-presets']);
+const APPLY_VALUE_OPTIONS = new Set(['presets', 'filename', 'seed', 'time', 'speed']);
+
+function parseStrictInteger(raw, label, { positive = false } = {}) {
+  if (typeof raw !== 'string' || !/^[+-]?\d+$/.test(raw.trim())) {
+    throw new Error(positive ? `${label} must be a positive integer` : `${label} must be an integer`);
+  }
+  const parsed = Number(raw.trim());
+  if (!Number.isSafeInteger(parsed) || (positive && parsed <= 0)) {
+    throw new Error(positive ? `${label} must be a positive integer` : `${label} must be an integer`);
+  }
+  return parsed;
+}
+
+function parseStrictFiniteFloat(raw, label) {
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    throw new Error(`${label} must be a finite number`);
+  }
+  const parsed = Number(raw.trim());
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`${label} must be a finite number`);
+  }
+  return parsed;
+}
+
+function parseNonEmptyOptionPath(raw, key) {
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    throw new Error(`Option "--${key}" requires a non-empty value`);
+  }
+  return raw;
+}
+
 function parseGenerateOptions(tokens) {
   const options = {
     filename: 'art.png',
@@ -102,8 +136,6 @@ function parseGenerateOptions(tokens) {
     presets: null,
   };
 
-  const flagOptions = new Set(['with-alpha', 'with-supersample', 'with-fxaa', 'debug-print', 'help-presets']);
-
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
     if (token === '-h' || token === '--help') {
@@ -129,7 +161,7 @@ function parseGenerateOptions(tokens) {
       key = token.slice(2);
     }
 
-    if (flagOptions.has(key)) {
+    if (GENERATE_FLAG_OPTIONS.has(key)) {
       if (value !== null) {
         throw new Error(`Option "--${key}" does not accept a value`);
       }
@@ -147,9 +179,13 @@ function parseGenerateOptions(tokens) {
       continue;
     }
 
+    if (!GENERATE_VALUE_OPTIONS.has(key)) {
+      throw new Error(`Unknown option "--${key}"`);
+    }
+
     if (value === null) {
       const next = tokens[++i];
-      if (next === undefined) {
+      if (next === undefined || (next.startsWith('--') && next.length > 2)) {
         throw new Error(`Option "--${key}" requires a value`);
       }
       value = next;
@@ -157,48 +193,32 @@ function parseGenerateOptions(tokens) {
 
     switch (key) {
       case 'presets':
-        options.presets = value;
+        options.presets = parseNonEmptyOptionPath(value, key);
         break;
       case 'filename':
-        options.filename = value;
+        options.filename = parseNonEmptyOptionPath(value, key);
         break;
       case 'width':
-        options.width = Number.parseInt(value, 10);
+        options.width = parseStrictInteger(value, 'Width', { positive: true });
         break;
       case 'height':
-        options.height = Number.parseInt(value, 10);
+        options.height = parseStrictInteger(value, 'Height', { positive: true });
         break;
       case 'seed':
-        options.seed = Number.parseInt(value, 10);
+        options.seed = parseStrictInteger(value, 'Seed');
         break;
       case 'time':
-        options.time = Number.parseFloat(value);
+        options.time = parseStrictFiniteFloat(value, 'Time');
         break;
       case 'speed':
-        options.speed = Number.parseFloat(value);
+        options.speed = parseStrictFiniteFloat(value, 'Speed');
         break;
       case 'debug-out':
-        options.debugOut = value;
+        options.debugOut = parseNonEmptyOptionPath(value, key);
         break;
       default:
         throw new Error(`Unknown option "--${key}"`);
     }
-  }
-
-  if (Number.isNaN(options.width) || options.width <= 0) {
-    throw new Error('Width must be a positive integer');
-  }
-  if (Number.isNaN(options.height) || options.height <= 0) {
-    throw new Error('Height must be a positive integer');
-  }
-  if (options.seed !== null && Number.isNaN(options.seed)) {
-    throw new Error('Seed must be a number');
-  }
-  if (Number.isNaN(options.time)) {
-    throw new Error('Time must be a number');
-  }
-  if (!Number.isFinite(options.speed) || Number.isNaN(options.speed)) {
-    throw new Error('Speed must be a finite number');
   }
 
   return options;
@@ -215,8 +235,6 @@ function parseApplyOptions(tokens) {
     helpPresets: false,
     presets: null,
   };
-
-  const flagOptions = new Set(['no-resize', 'with-fxaa', 'help-presets']);
 
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
@@ -243,7 +261,7 @@ function parseApplyOptions(tokens) {
       key = token.slice(2);
     }
 
-    if (flagOptions.has(key)) {
+    if (APPLY_FLAG_OPTIONS.has(key)) {
       if (value !== null) {
         throw new Error(`Option "--${key}" does not accept a value`);
       }
@@ -257,9 +275,13 @@ function parseApplyOptions(tokens) {
       continue;
     }
 
+    if (!APPLY_VALUE_OPTIONS.has(key)) {
+      throw new Error(`Unknown option "--${key}"`);
+    }
+
     if (value === null) {
       const next = tokens[++i];
-      if (next === undefined) {
+      if (next === undefined || (next.startsWith('--') && next.length > 2)) {
         throw new Error(`Option "--${key}" requires a value`);
       }
       value = next;
@@ -267,33 +289,23 @@ function parseApplyOptions(tokens) {
 
     switch (key) {
       case 'presets':
-        options.presets = value;
+        options.presets = parseNonEmptyOptionPath(value, key);
         break;
       case 'filename':
-        options.filename = value;
+        options.filename = parseNonEmptyOptionPath(value, key);
         break;
       case 'seed':
-        options.seed = Number.parseInt(value, 10);
+        options.seed = parseStrictInteger(value, 'Seed');
         break;
       case 'time':
-        options.time = Number.parseFloat(value);
+        options.time = parseStrictFiniteFloat(value, 'Time');
         break;
       case 'speed':
-        options.speed = Number.parseFloat(value);
+        options.speed = parseStrictFiniteFloat(value, 'Speed');
         break;
       default:
         throw new Error(`Unknown option "--${key}"`);
     }
-  }
-
-  if (options.seed !== null && Number.isNaN(options.seed)) {
-    throw new Error('Seed must be a number');
-  }
-  if (Number.isNaN(options.time)) {
-    throw new Error('Time must be a number');
-  }
-  if (!Number.isFinite(options.speed) || Number.isNaN(options.speed)) {
-    throw new Error('Speed must be a finite number');
   }
 
   return options;
@@ -488,14 +500,19 @@ function splitGenerateArgs(args) {
     }
 
     if (parsingOptions && arg.startsWith('-') && arg !== '-') {
+      if (!arg.startsWith('--')) {
+        throw new Error(`Unknown option "${arg}"`);
+      }
+      const eqIdx = arg.indexOf('=');
+      const optName = eqIdx === -1 ? arg.slice(2) : arg.slice(2, eqIdx);
+      if (!GENERATE_FLAG_OPTIONS.has(optName) && !GENERATE_VALUE_OPTIONS.has(optName)) {
+        throw new Error(`Unknown option "--${optName}"`);
+      }
       optionTokens.push(arg);
-      const needsValue =
-        arg.startsWith('--') &&
-        !arg.includes('=') &&
-        !['--with-alpha', '--with-supersample', '--with-fxaa', '--debug-print', '--help-presets', '--help', '-h'].includes(arg);
+      const needsValue = eqIdx === -1 && GENERATE_VALUE_OPTIONS.has(optName);
       if (needsValue) {
         const value = args[i + 1];
-        if (value === undefined) {
+        if (value === undefined || (value.startsWith('--') && value.length > 2)) {
           throw new Error(`Option "${arg}" requires a value`);
         }
         optionTokens.push(value);
@@ -540,14 +557,19 @@ function splitApplyArgs(args) {
     }
 
     if (parsingOptions && arg.startsWith('-') && arg !== '-') {
+      if (!arg.startsWith('--')) {
+        throw new Error(`Unknown option "${arg}"`);
+      }
+      const eqIdx = arg.indexOf('=');
+      const optName = eqIdx === -1 ? arg.slice(2) : arg.slice(2, eqIdx);
+      if (!APPLY_FLAG_OPTIONS.has(optName) && !APPLY_VALUE_OPTIONS.has(optName)) {
+        throw new Error(`Unknown option "--${optName}"`);
+      }
       optionTokens.push(arg);
-      const needsValue =
-        arg.startsWith('--') &&
-        !arg.includes('=') &&
-        !['--no-resize', '--with-fxaa', '--help-presets', '--help', '-h'].includes(arg);
+      const needsValue = eqIdx === -1 && APPLY_VALUE_OPTIONS.has(optName);
       if (needsValue) {
         const value = args[i + 1];
-        if (value === undefined) {
+        if (value === undefined || (value.startsWith('--') && value.length > 2)) {
           throw new Error(`Option "${arg}" requires a value`);
         }
         optionTokens.push(value);
@@ -704,7 +726,9 @@ async function maybeWriteDebug(options, preset, seed) {
     }
   }
   if (options.debugOut) {
-    await writeFile(options.debugOut, `${lines.join('\n')}\n`);
+    const debugOutPath = path.resolve(process.cwd(), options.debugOut);
+    await mkdir(path.dirname(debugOutPath), { recursive: true });
+    await writeFile(debugOutPath, `${lines.join('\n')}\n`);
   }
 }
 
