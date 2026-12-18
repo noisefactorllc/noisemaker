@@ -1059,3 +1059,126 @@ test('UIController guards media/camera/mesh/text lifecycle, headless _preserveMe
   assert.equal(removedCanvas, true)
   assert.equal(ctrl._textInputs.size, 0)
 })
+
+test('UIController guards volume/geometry null setValue, hex color arrays, BigInt choices, slider/enum-int NaN/Symbol, vectors, and shader override races', async () => {
+  const ctrl = Object.create(UIController.prototype)
+  ctrl._shaderOverrides = {}
+  ctrl._programState = new ProgramState()
+  ctrl._onControlChange = () => {}
+  ctrl._updateDslFromEffectParams = () => {}
+  ctrl._recompilePipeline = async () => {}
+  ctrl._syncTextInputsFromParams = () => {}
+  ctrl._resolveActiveEnums = () => ({})
+  ctrl.getDsl = () => 'noise().write(o0)\nrender(o0)'
+  const statuses = []
+  ctrl.showStatus = (msg, kind) => statuses.push({ msg, kind })
+
+  const pendingCompiles = []
+  ctrl._renderer = {
+    backend: 'glsl',
+    compile: () => new Promise((resolve, reject) => pendingCompiles.push({ resolve, reject })),
+  }
+
+  let lastSelectVal = null
+  let lastSliderOpts = null
+  let lastDisplayVal = null
+  let lastVec2 = null
+  let lastVec3 = null
+  const sliderListeners = new Map()
+  const setCalls = []
+  ctrl._programState.setValue = (ek, k, v) => setCalls.push({ ek, k, v })
+  ctrl._controlFactory = {
+    createSelect: (opts) => ({
+      element: new Element('select'),
+      getValue: () => opts.value,
+      setValue: (v) => { lastSelectVal = v },
+    }),
+    createSlider: (opts) => {
+      lastSliderOpts = opts
+      const el = new Element('input')
+      el.addEventListener = (type, fn) => sliderListeners.set(type, fn)
+      return {
+        element: el,
+        getValue: () => opts.value,
+        setValue: () => {},
+      }
+    },
+    createValueDisplay: (opts) => {
+      lastDisplayVal = opts.value
+      return { element: new Element('span'), setValue: (v) => { lastDisplayVal = v } }
+    },
+    createVector2dPicker: (opts) => {
+      lastVec2 = opts.value
+      return { element: new Element('div'), getValue: () => opts.value, setValue() {} }
+    },
+    createVector3dPicker: (opts) => {
+      lastVec3 = opts.value
+      return { element: new Element('div'), getValue: () => opts.value, setValue() {} }
+    },
+  }
+
+  // _createVolumeControl & _createGeometryControl handle setValue(null)
+  const volC = new Element('div')
+  ctrl._createVolumeControl(volC, 'vol', { default: 'vol0' }, 'vol0', 'step_0')
+  assert.doesNotThrow(() => volC._controlHandle.setValue(null))
+  assert.equal(lastSelectVal, 'none')
+
+  const geoC = new Element('div')
+  ctrl._createGeometryControl(geoC, 'geo', { default: 'geo0' }, 'geo0', 'step_0')
+  assert.doesNotThrow(() => geoC._controlHandle.setValue(null))
+  assert.equal(lastSelectVal, 'none')
+
+  // _createHexColorControl sanitizes NaN arrays and converts RGB arrays in setValue
+  const prevDoc = globalThis.document
+  globalThis.document = { createElement: () => new Element('input') }
+  try {
+    const hexC = new Element('div')
+    ctrl._createHexColorControl(hexC, 'col', { default: '#ffffff' }, [NaN, 0.5, 1], 'step_0')
+    assert.equal(hexC._controlHandle.getValue(), '#0080ff')
+    hexC._controlHandle.setValue([0.5, 0.25, 1])
+    assert.equal(hexC._controlHandle.getValue(), '#8040ff')
+    hexC._controlHandle.setValue('#f0a')
+    assert.equal(hexC._controlHandle.getValue(), '#ff00aa')
+  } finally {
+    if (prevDoc !== undefined) globalThis.document = prevDoc
+    else delete globalThis.document
+  }
+
+  // _createChoicesControl handles BigInt choice values
+  const chC = new Element('div')
+  assert.doesNotThrow(() => ctrl._createChoicesControl(chC, 'mode', { choices: { big: 1n } }, 1n, 'step_0'))
+
+  // _createSliderControl handles Symbol setValue and preserves non-NaN state; _createEnumIntControl preserves max: 0
+  const slC = new Element('div')
+  ctrl._createSliderControl(slC, 'amt', { type: 'float', min: 0, max: 1 }, 0.5, 'step_0')
+  assert.doesNotThrow(() => slC._controlHandle.setValue(Symbol('s')))
+  assert.equal(lastDisplayVal, '')
+
+  const enumC = new Element('div')
+  ctrl._createEnumIntControl(enumC, 'idx', { enum: 'missing.path', min: -5, max: 0 }, -1, 'step_0')
+  assert.equal(lastSliderOpts.min, -5)
+  assert.equal(lastSliderOpts.max, 0)
+
+  // _createVector2dControl & _createVector3dControl sanitize short/non-finite arrays
+  ctrl._createVector2dControl(new Element('div'), 'pos', [NaN], 'step_0', {})
+  assert.deepEqual(lastVec2, [0, 0])
+  ctrl._createVector3dControl(new Element('div'), 'dir', [1, Symbol('y')], 'step_0', {})
+  assert.deepEqual(lastVec3, [1, 0, 0])
+
+  // _applyShaderOverride guards missing effectDef.shaders & overlapping _recompileWithShaderOverrides ignores stale failure
+  assert.doesNotThrow(() => ctrl._applyShaderOverride(0, 'main', 'glsl', 'void main(){}', {}))
+  assert.equal(Object.getPrototypeOf(ctrl._shaderOverrides[0]), null)
+  const firstRecompile = ctrl._recompileWithShaderOverrides()
+  const secondRecompile = ctrl._recompileWithShaderOverrides()
+  assert.equal(pendingCompiles.length, 3)
+
+  pendingCompiles[2].resolve()
+  await secondRecompile
+  assert.equal(statuses.at(-1).kind, 'success')
+
+  // Rejecting the older compile must not overwrite the newer success status
+  pendingCompiles[1].reject(new Error('stale compile error'))
+  await firstRecompile
+  assert.equal(statuses.at(-1).kind, 'success')
+  assert.equal(setCalls.length, 0)
+})

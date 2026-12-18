@@ -3578,11 +3578,17 @@ render(o1)`
      * @private
      */
     _updateShaderEditorContent(effectInfo, effectDef, programName, container) {
-        const textarea = container.querySelector('textarea')
-        const backend = this._renderer.backend
+        const textarea = container?.querySelector?.('textarea')
+        if (!textarea) return
+        const backend = this._renderer?.backend
 
         // Check if we have an override first
-        const override = this._shaderOverrides[effectInfo.stepIndex]?.[programName]
+        const stepOverrides = effectInfo && Object.hasOwn(this._shaderOverrides, effectInfo.stepIndex)
+            ? this._shaderOverrides[effectInfo.stepIndex]
+            : null
+        const override = stepOverrides && Object.hasOwn(stepOverrides, programName)
+            ? stepOverrides[programName]
+            : null
         let source = ''
 
         if (override) {
@@ -3598,7 +3604,10 @@ render(o1)`
 
         if (!source) {
             // Use original source from effect definition
-            const shaders = effectDef.shaders[programName]
+            const defShaders = effectDef?.shaders
+            const shaders = defShaders && typeof defShaders === 'object' && Object.hasOwn(defShaders, programName)
+                ? defShaders[programName]
+                : null
             if (shaders) {
                 if (backend === 'wgsl' && shaders.wgsl) {
                     source = shaders.wgsl
@@ -3618,12 +3627,14 @@ render(o1)`
      * @private
      */
     _applyShaderOverride(stepIndex, programName, backend, source, effectDef) {
-        if (!this._shaderOverrides[stepIndex]) {
-            this._shaderOverrides[stepIndex] = {}
+        if (typeof programName !== 'string' || !programName) return
+        if (!Object.hasOwn(this._shaderOverrides, stepIndex) || !this._shaderOverrides[stepIndex]) {
+            this._shaderOverrides[stepIndex] = Object.create(null)
         }
 
         // Copy original shader structure and apply override
-        const originalShaders = effectDef.shaders[programName] || {}
+        const defShaders = effectDef?.shaders
+        const originalShaders = (defShaders && typeof defShaders === 'object' && Object.hasOwn(defShaders, programName) && defShaders[programName]) || {}
         const override = { ...originalShaders }
 
         if (backend === 'wgsl') {
@@ -3651,7 +3662,7 @@ render(o1)`
      * @private
      */
     _resetShaderOverride(stepIndex, programName) {
-        if (this._shaderOverrides[stepIndex]) {
+        if (Object.hasOwn(this._shaderOverrides, stepIndex) && this._shaderOverrides[stepIndex]) {
             delete this._shaderOverrides[stepIndex][programName]
             if (Object.keys(this._shaderOverrides[stepIndex]).length === 0) {
                 delete this._shaderOverrides[stepIndex]
@@ -3670,12 +3681,15 @@ render(o1)`
         const dsl = this.getDsl()
         if (!dsl) return
 
+        const request = this._shaderOverrideCompileRequest = Symbol()
         try {
             await this._renderer.compile(dsl, {
                 shaderOverrides: this._shaderOverrides
             })
+            if (this._shaderOverrideCompileRequest !== request) return
             this.showStatus('shader applied', 'success')
         } catch (err) {
+            if (this._shaderOverrideCompileRequest !== request) return
             console.error('Shader compilation failed:', this.formatCompilationError(err))
             this.showStatus('shader error: ' + this.formatCompilationError(err), 'error')
         }
@@ -3919,10 +3933,16 @@ render(o1)`
         const choices = []
         Object.entries(spec.choices).forEach(([name, val]) => {
             if (name.endsWith(':')) return
+            let serialized
+            try {
+                serialized = JSON.stringify(val)
+            } catch {
+                serialized = safeString(val)
+            }
             choices.push({
                 value: val,
                 label: name,
-                data: { paramValue: JSON.stringify(val) }
+                data: { paramValue: serialized }
             })
         })
 
@@ -3980,7 +4000,9 @@ render(o1)`
             const select = handle.element
 
             select.addEventListener('change', () => {
-                this._programState.setValue(effectKey, key, parseInt(handle.getValue(), 10))
+                const parsed = parseInt(handle.getValue(), 10)
+                if (!Number.isFinite(parsed)) return
+                this._programState.setValue(effectKey, key, parsed)
                 this._onControlChange()
             })
 
@@ -3990,15 +4012,17 @@ render(o1)`
             // Fallback to slider
             const handle = this._controlFactory.createSlider({
                 value: value,
-                min: spec.min || 0,
-                max: spec.max || 10,
+                min: spec.min ?? 0,
+                max: spec.max ?? 10,
                 step: 1
             })
 
             const slider = handle.element
 
             slider.addEventListener('change', () => {
-                this._programState.setValue(effectKey, key, parseInt(handle.getValue(), 10))
+                const parsed = parseInt(handle.getValue(), 10)
+                if (!Number.isFinite(parsed)) return
+                this._programState.setValue(effectKey, key, parsed)
                 this._onControlChange()
             })
 
@@ -4097,7 +4121,21 @@ render(o1)`
     /** @private */
     _createSliderControl(container, key, spec, value, effectKey) {
         const isInt = spec.type === 'int'
-        const formatVal = (v) => isInt ? v : Number(v).toFixed(2)
+        const parseSliderVal = (raw) => {
+            if (typeof raw === 'number') {
+                return Number.isFinite(raw) ? (isInt ? Math.trunc(raw) : raw) : NaN
+            }
+            if (typeof raw === 'string') {
+                const parsed = isInt ? parseInt(raw, 10) : parseFloat(raw)
+                return Number.isFinite(parsed) ? parsed : NaN
+            }
+            return NaN
+        }
+        const formatVal = (v) => {
+            const num = parseSliderVal(v)
+            if (!Number.isFinite(num)) return ''
+            return isInt ? num : num.toFixed(2)
+        }
 
         const handle = this._controlFactory.createSlider({
             value: value !== null ? value : (spec.min !== undefined ? spec.min : 0),
@@ -4122,7 +4160,8 @@ render(o1)`
         }
 
         slider.addEventListener('input', () => {
-            const numVal = isInt ? parseInt(handle.getValue()) : parseFloat(handle.getValue())
+            const numVal = parseSliderVal(handle.getValue())
+            if (!Number.isFinite(numVal)) return
             if (valueDisplayHandle) valueDisplayHandle.setValue(formatVal(numVal))
             this._programState.setValue(effectKey, key, numVal)
             this._syncTextInputsFromParams()
@@ -4134,7 +4173,7 @@ render(o1)`
 
         container._controlHandle = {
             element: slider,
-            getValue: () => isInt ? parseInt(handle.getValue()) : parseFloat(handle.getValue()),
+            getValue: () => parseSliderVal(handle.getValue()),
             setValue: (v) => {
                 handle.setValue(v)
                 if (valueDisplayHandle) valueDisplayHandle.setValue(formatVal(v))
@@ -4191,7 +4230,9 @@ render(o1)`
      * @private
      */
     _createVector2dControl(container, key, value, effectKey, spec) {
-        const val = Array.isArray(value) ? value : [0, 0]
+        const val = Array.isArray(value)
+            ? [finiteChannel(value[0], 0), finiteChannel(value[1], 0)]
+            : [0, 0]
 
         const handle = this._controlFactory.createVector2dPicker({
             value: val,
@@ -4214,7 +4255,9 @@ render(o1)`
      * @private
      */
     _createVector3dControl(container, key, value, effectKey, spec) {
-        const val = Array.isArray(value) ? value : [0, 0, 0]
+        const val = Array.isArray(value)
+            ? [finiteChannel(value[0], 0), finiteChannel(value[1], 0), finiteChannel(value[2], 0)]
+            : [0, 0, 0]
 
         const handle = this._controlFactory.createVector3dPicker({
             value: val,
@@ -4354,7 +4397,7 @@ render(o1)`
             getValue: handle.getValue,
             setValue: (v) => {
                 let volId = v
-                if (typeof v === 'object' && v.name) volId = v.name
+                if (v && typeof v === 'object' && v.name) volId = v.name
                 handle.setValue(volId || 'none')
             }
         }
@@ -4407,7 +4450,7 @@ render(o1)`
             getValue: handle.getValue,
             setValue: (v) => {
                 let geoId = v
-                if (typeof v === 'object' && v.name) geoId = v.name
+                if (v && typeof v === 'object' && v.name) geoId = v.name
                 handle.setValue(geoId || 'none')
             }
         }
@@ -4462,13 +4505,23 @@ render(o1)`
         const colorInput = document.createElement('input')
         colorInput.type = 'color'
 
-        // Convert array [r,g,b] (0-1 range) to hex if needed
-        let hexValue = value
-        if (Array.isArray(value)) {
-            const toHex = (n) => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
-            hexValue = `#${toHex(value[0])}${toHex(value[1])}${toHex(value[2])}`
+        const toHexColor = (val, fallback = '#ffffff') => {
+            if (Array.isArray(val)) {
+                const toHex = (n) => Math.max(0, Math.min(255, Math.round(finiteChannel(n, 0) * 255))).toString(16).padStart(2, '0')
+                return `#${toHex(val[0])}${toHex(val[1])}${toHex(val[2])}`
+            }
+            if (typeof val === 'string') {
+                const rgb = parseHexRgb(val, true)
+                if (rgb) {
+                    const toHex = (n) => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
+                    return `#${toHex(rgb[0])}${toHex(rgb[1])}${toHex(rgb[2])}`
+                }
+            }
+            return fallback
         }
-        colorInput.value = hexValue || spec.default || '#ffffff'
+
+        const defaultHex = toHexColor(spec?.default, '#ffffff')
+        colorInput.value = toHexColor(value, defaultHex)
         colorInput.style.cssText = 'width: 100%; height: 2rem; padding: 0; border: 1px solid var(--color3); border-radius: var(--ui-corner-radius-small); cursor: pointer;'
 
         colorInput.addEventListener('input', () => {
@@ -4480,7 +4533,7 @@ render(o1)`
         container._controlHandle = {
             element: colorInput,
             getValue: () => colorInput.value,
-            setValue: (v) => { colorInput.value = v || '#ffffff' }
+            setValue: (v) => { colorInput.value = toHexColor(v, '#ffffff') }
         }
     }
 
