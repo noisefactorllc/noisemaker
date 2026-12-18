@@ -90,7 +90,11 @@ function collectBackendSources(shaders) {
  * @param {{ definition: object, shaders: object, spec?: object }} input
  * @returns {{ ok: boolean, problems: string[] }}
  */
-export function auditCameraRenderer(effectId, { definition, shaders, spec = CAMERA_RENDERER_SPECS[effectId] } = {}) {
+export function auditCameraRenderer(effectId, input = {}) {
+    const defaultSpec = typeof effectId === 'string' && Object.hasOwn(CAMERA_RENDERER_SPECS, effectId)
+        ? CAMERA_RENDERER_SPECS[effectId]
+        : undefined
+    const { definition, shaders, spec = defaultSpec } = input ?? {}
     const problems = []
     if (!definition || typeof definition !== 'object') {
         return { ok: false, problems: [`${effectId}: missing definition`] }
@@ -109,7 +113,7 @@ export function auditCameraRenderer(effectId, { definition, shaders, spec = CAME
         problems.push(`${effectId}: missing capability ${PROGRAM_CAMERA_CAPABILITY.id}@${PROGRAM_CAMERA_CAPABILITY.version}`)
     }
 
-    const globals = definition.globals || {}
+    const globals = definition.globals && typeof definition.globals === 'object' ? definition.globals : {}
     for (const key of rules.forbiddenLegacy || []) {
         if (Object.hasOwn(globals, key)) {
             problems.push(`${effectId}: legacy camera control '${key}' must be removed`)
@@ -117,7 +121,7 @@ export function auditCameraRenderer(effectId, { definition, shaders, spec = CAME
     }
 
     for (const key of rules.requiredVec3 || []) {
-        const g = globals[key]
+        const g = Object.hasOwn(globals, key) ? globals[key] : null
         if (!g || g.type !== 'vec3') {
             problems.push(`${effectId}: missing vec3 parameter '${key}'`)
             continue
@@ -128,20 +132,20 @@ export function auditCameraRenderer(effectId, { definition, shaders, spec = CAME
     }
 
     for (const key of rules.requiredFloats || []) {
-        const g = globals[key]
+        const g = Object.hasOwn(globals, key) ? globals[key] : null
         if (!g || g.type !== 'float') {
             problems.push(`${effectId}: missing float parameter '${key}'`)
         }
     }
 
     for (const key of rules.requiredInts || []) {
-        const g = globals[key]
+        const g = Object.hasOwn(globals, key) ? globals[key] : null
         if (!g || g.type !== 'int') {
             problems.push(`${effectId}: missing int parameter '${key}'`)
         }
     }
 
-    if (globals.rotation && Array.isArray(rules.rotationRange)) {
+    if (Object.hasOwn(globals, 'rotation') && globals.rotation && Array.isArray(rules.rotationRange)) {
         const [min, max] = rules.rotationRange
         if (globals.rotation.min !== min || globals.rotation.max !== max) {
             problems.push(`${effectId}: rotation range must be [${min}, ${max}] (got [${globals.rotation.min}, ${globals.rotation.max}])`)
@@ -153,7 +157,8 @@ export function auditCameraRenderer(effectId, { definition, shaders, spec = CAME
     if (!wgsl) problems.push(`${effectId}: missing WGSL shader sources`)
 
     for (const uniform of rules.requiredViewGlobals || []) {
-        const re = new RegExp(`\\b${uniform}\\b`)
+        const escaped = String(uniform).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const re = new RegExp(`\\b${escaped}\\b`)
         if (glsl && !re.test(glsl)) problems.push(`${effectId}: GLSL shader does not reference VIEW_GLOBALS uniform '${uniform}'`)
         if (wgsl && !re.test(wgsl)) problems.push(`${effectId}: WGSL shader does not reference VIEW_GLOBALS uniform '${uniform}'`)
     }

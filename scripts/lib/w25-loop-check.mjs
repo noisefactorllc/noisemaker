@@ -150,19 +150,25 @@ export function validateTimeEvenReview(effectId, review, shaders) {
     if (typeof review?.reviewer !== 'string' || !review.reviewer.trim()) {
         throw new Error(`${effectId}: missing time-even reviewer`)
     }
+    const shaderValues = shaders && typeof shaders === 'object' ? Object.values(shaders) : []
     for (const language of ['glsl', 'wgsl']) {
         const expression = review[language]
         const stages = language === 'glsl' ? ['glsl', 'vertex', 'fragment'] : ['wgsl']
-        if (typeof expression !== 'string' || !expression.trim() || !Object.values(shaders).some(program =>
-            stages.some(stage => stripShaderComments(program[stage] ?? '').includes(expression)))) {
+        if (typeof expression !== 'string' || !expression.trim() || !shaderValues.some(program =>
+            program && typeof program === 'object' && stages.some(stage =>
+                typeof program[stage] === 'string' && stripShaderComments(program[stage]).includes(expression)))) {
             throw new Error(`${effectId}: missing or stale time-even ${language} expression`)
         }
     }
 }
 
-export async function measureLoopMotion(first, sample, {
-    maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2, zeroSpeed = false, review = null,
-} = {}) {
+export async function measureLoopMotion(first, sample, options = {}) {
+    const {
+        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2, zeroSpeed = false, review = null,
+    } = options ?? {}
+    if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
+        throw new Error(`Invalid maxPixelsAbove2: ${maxPixelsAbove2}`)
+    }
     const pairs = []
     // Dyadic phases keep both timestamps exact in the shader. Avoid the
     // quarter turns where faster periodic motions can revisit the same point.
@@ -219,8 +225,10 @@ export function scanPlaybackTerms(source) {
 export function quantizedLoopRates(shaders) {
     const rates = new Set()
     const bucket = /\b(?:uint|u32|int|i32|floor)\s*\(\s*fract\s*\(\s*(?:\w+\.)?time\s*\)\s*\*\s*(\d+)(?:\.0+)?\s*\)/g
-    for (const stages of Object.values(shaders)) {
+    for (const stages of Object.values(shaders || {})) {
+        if (!stages || typeof stages !== 'object') continue
         for (const source of Object.values(stages)) {
+            if (typeof source !== 'string') continue
             for (const [, rate] of stripShaderComments(source).matchAll(bucket)) rates.add(Number(rate))
         }
     }
@@ -231,9 +239,15 @@ export function quantizedLoopRates(shaders) {
 // from it and one immediately before it. A single large jump can be isolated
 // to the incoming step (wrapped ramp) or affect both steps (frame-zero cut).
 export async function measurePlaybackWrap(frames, sample, maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2, rates = []) {
+    if (!Number.isInteger(frames) || frames < 3) {
+        throw new Error(`Invalid playback wrap frame count: ${frames}`)
+    }
+    if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
+        throw new Error(`Invalid maxPixelsAbove2: ${maxPixelsAbove2}`)
+    }
     const boundaries = new Set()
-    for (const rate of rates) {
-        if (rate >= frames) continue
+    for (const rate of Array.isArray(rates) ? rates : []) {
+        if (!Number.isInteger(rate) || rate < 2 || rate >= frames) continue
         for (let k = 1; k < rate; k++) boundaries.add(Math.ceil(k * frames / rate) - 1)
     }
     const interiorSteps = []
