@@ -5,7 +5,7 @@
  * definition.json as from its legacy definition.js.
  */
 
-import { readdirSync, readFileSync, existsSync, writeFileSync, statSync } from 'fs';
+import { readdirSync, readFileSync, realpathSync, existsSync, writeFileSync, statSync } from 'fs';
 import { resolve, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { assertNativeCatalogIfRetired, baselineExportShapes, readCatalogMetadata } from '../../scripts/lib/portable-catalog.mjs';
@@ -27,15 +27,33 @@ const AGENT_STATE_SURFACES = new Set([
     'global_xyz0', 'global_vel0', 'global_rgba0',
 ]);
 
+const isPlainObject = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
+
+function defineOwn(target, key, value) {
+    Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    });
+}
+
 // Whether an effect starts a chain: explicitly, or because no pass reads a
 // pipeline input or an agent state surface that it does not define.
-function isStarterEffect(definition) {
+export function isStarterEffect(definition) {
+    if (!definition || typeof definition !== 'object') return true;
     if (typeof definition.starter === 'boolean') return definition.starter;
-    if (!Array.isArray(definition.passes)) return true;
-    const textures = Object.keys(definition.textures ?? {});
+    const passes = Array.isArray(definition.passes)
+        ? definition.passes
+        : isPlainObject(definition.passes)
+            ? Object.values(definition.passes)
+            : null;
+    if (!passes) return true;
+    const textures = isPlainObject(definition.textures) ? Object.keys(definition.textures) : [];
     const definesAgentSurfaces = textures.some(name => AGENT_STATE_SURFACES.has(name));
-    for (const pass of definition.passes) {
-        for (const input of Object.values(pass?.inputs ?? {})) {
+    for (const pass of passes) {
+        if (!pass || typeof pass !== 'object' || !isPlainObject(pass.inputs)) continue;
+        for (const input of Object.values(pass.inputs)) {
             if (PIPELINE_INPUTS.has(input)) return false;
             if (!definesAgentSurfaces && AGENT_STATE_SURFACES.has(input)) return false;
         }
@@ -55,14 +73,14 @@ function scanEffect(effectDir) {
             if (!statSync(fullPath).isFile()) continue;
             if (name.endsWith('.glsl')) {
                 const stem = name.slice(0, -5);
-                result.glsl[stem] = 'combined';
+                defineOwn(result.glsl, stem, 'combined');
             } else if (name.endsWith('.vert')) {
                 const stem = name.slice(0, -5);
-                if (!Object.hasOwn(result.glsl, stem)) result.glsl[stem] = {};
+                if (!Object.hasOwn(result.glsl, stem)) defineOwn(result.glsl, stem, {});
                 if (result.glsl[stem] && typeof result.glsl[stem] === 'object') result.glsl[stem].v = 1;
             } else if (name.endsWith('.frag')) {
                 const stem = name.slice(0, -5);
-                if (!Object.hasOwn(result.glsl, stem)) result.glsl[stem] = {};
+                if (!Object.hasOwn(result.glsl, stem)) defineOwn(result.glsl, stem, {});
                 if (result.glsl[stem] && typeof result.glsl[stem] === 'object') result.glsl[stem].f = 1;
             }
         }
@@ -75,7 +93,7 @@ function scanEffect(effectDir) {
             if (!statSync(fullPath).isFile()) continue;
             if (name.endsWith('.wgsl')) {
                 const stem = name.slice(0, -5);
-                result.wgsl[stem] = 1;
+                defineOwn(result.wgsl, stem, 1);
             }
         }
     }
@@ -91,7 +109,7 @@ function sortKeys(obj) {
     if (obj && typeof obj === 'object') {
         const sorted = {};
         for (const key of Object.keys(obj).sort()) {
-            sorted[key] = sortKeys(obj[key]);
+            defineOwn(sorted, key, sortKeys(obj[key]));
         }
         return sorted;
     }
@@ -181,10 +199,37 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
     return sortKeys(manifest);
 }
 
+export function parseGenerateShaderManifestArgs(args = []) {
+    if (args.length > 0) {
+        throw new Error(`Unknown argument: ${args[0]}`);
+    }
+    return {};
+}
+
 async function main() {
+    try {
+        parseGenerateShaderManifestArgs(process.argv.slice(2));
+    } catch (error) {
+        console.error(error?.message || String(error));
+        process.exit(2);
+    }
     const manifest = await buildManifest();
     writeFileSync(OUTPUT_FILE, JSON.stringify(manifest));
     console.log(`Generated ${OUTPUT_FILE} (${Object.keys(manifest).length} effects)`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false;
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url));
+    } catch {
+        return false;
+    }
+}
+
+if (isDirectEntry()) {
+    main().catch((error) => {
+        console.error(error?.stack || error?.message || String(error));
+        process.exit(1);
+    });
+}

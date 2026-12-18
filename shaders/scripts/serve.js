@@ -1,11 +1,24 @@
 import http from 'http'
+import { realpathSync } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
 const host = process.env.HOST || '127.0.0.1'
-const port = process.env.PORT ? Number(process.env.PORT) : 4173
 const root = process.cwd()
+
+export function parseServerPort(raw, fallback = 4173) {
+  if (raw === undefined || raw === null || raw === '') return fallback
+  const text = String(raw).trim()
+  if (!/^\d+$/.test(text)) {
+    throw new RangeError(`Invalid PORT: ${raw}`)
+  }
+  const parsed = Number(text)
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+    throw new RangeError(`PORT out of range (0-65535): ${raw}`)
+  }
+  return parsed
+}
 
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -40,6 +53,15 @@ export function safeJoin(base, target) {
   return resolvedPath
 }
 
+export function isPathInsideRoot(rootReal, candidateReal) {
+  if (typeof rootReal !== 'string' || typeof candidateReal !== 'string' || !rootReal || !candidateReal) {
+    return false
+  }
+  const normalizedRoot = path.resolve(rootReal)
+  const normalizedCandidate = path.resolve(candidateReal)
+  return normalizedCandidate === normalizedRoot || normalizedCandidate.startsWith(`${normalizedRoot}${path.sep}`)
+}
+
 export function createStaticServer(rootDir = root) {
   return http.createServer(async (req, res) => {
     try {
@@ -51,8 +73,7 @@ export function createStaticServer(rootDir = root) {
 
       let pathname
       try {
-        const hostHeader = req.headers?.host || `${host}:${port}`
-        const requestUrl = new URL(req.url, `http://${hostHeader}`)
+        const requestUrl = new URL(req.url, 'http://127.0.0.1')
         pathname = decodeURIComponent(requestUrl.pathname)
       } catch {
         res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
@@ -85,6 +106,7 @@ export function createStaticServer(rootDir = root) {
       }
 
       let finalPath = filePath
+      let finalStat = stat
       if (stat.isDirectory()) {
         finalPath = safeJoin(filePath, 'index.html')
         if (!finalPath) {
@@ -93,18 +115,43 @@ export function createStaticServer(rootDir = root) {
           return
         }
         try {
-          await fs.access(finalPath)
+          finalStat = await fs.stat(finalPath)
         } catch {
+          finalStat = null
+        }
+        if (!finalStat || !finalStat.isFile()) {
           console.warn(`[serve] 404 ${pathname}`)
           res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
           res.end('Not Found')
           return
         }
+      } else if (!finalStat.isFile()) {
+        console.warn(`[serve] 404 ${pathname}`)
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Not Found')
+        return
       }
 
-      const data = await fs.readFile(finalPath)
+      let rootReal
+      let finalReal
+      try {
+        rootReal = await fs.realpath(rootDir)
+        finalReal = await fs.realpath(finalPath)
+      } catch {
+        console.warn(`[serve] 404 ${pathname}`)
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Not Found')
+        return
+      }
+      if (!isPathInsideRoot(rootReal, finalReal)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Forbidden')
+        return
+      }
+
+      const data = await fs.readFile(finalReal)
       res.writeHead(200, {
-        'Content-Type': getContentType(finalPath),
+        'Content-Type': getContentType(finalReal),
         'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
         'Pragma': 'no-cache',
         'Expires': '0',
@@ -119,7 +166,23 @@ export function createStaticServer(rootDir = root) {
   })
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectEntry(argv1 = process.argv[1]) {
+  if (!argv1) return false
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (isDirectEntry()) {
+  let port
+  try {
+    port = parseServerPort(process.env.PORT, 4173)
+  } catch (err) {
+    console.error(err?.message || String(err))
+    process.exit(2)
+  }
   const server = createStaticServer(root)
   server.listen(port, host, () => {
     console.log(`[serve] listening on http://${host}:${port}`)
