@@ -40,6 +40,9 @@ function collectShaderEntries(shaders, prefix = '') {
 }
 
 export async function scanCatalogFloatHashes(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('scanCatalogFloatHashes requires a non-empty repoRoot path')
+    }
     const effectsRoot = path.join(repoRoot, 'shaders/effects')
     const catalog = effectDirectories(effectsRoot)
     const failingIds = []
@@ -67,7 +70,14 @@ export async function scanCatalogFloatHashes(repoRoot = REPO_ROOT) {
  * The approved discrete parameters that are not `int` in the catalog, or
  * that break the discrete-int rules, as problem lines.
  */
-export async function discreteIntProblems(repoRoot = REPO_ROOT, { approvedParams = APPROVED_DISCRETE_INT_PARAMS } = {}) {
+export async function discreteIntProblems(repoRoot = REPO_ROOT, options = {}) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('discreteIntProblems requires a non-empty repoRoot path')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('discreteIntProblems options must be a plain object')
+    }
+    const { approvedParams = APPROVED_DISCRETE_INT_PARAMS } = options && typeof options === 'object' ? options : {}
     const result = await checkW25DiscreteInts(repoRoot, { approvedParams })
     return result.violations.map((v) => `discrete int ${v.effectId}.${v.param}: ${v.reason}`)
 }

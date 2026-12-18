@@ -37,6 +37,15 @@ function stripWgslComments(source) {
 /**
  * Parse a WGSL shader and extract uniform layout from uniforms.data[N] patterns.
  */
+function defineOwn(target, key, value) {
+    Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+}
+
 export function parseUniformLayout(source) {
     if (typeof source !== 'string' || !source) return {}
     const cleaned = stripWgslComments(source)
@@ -61,7 +70,7 @@ export function parseUniformLayout(source) {
             continue
         }
 
-        layout[name] = { slot, components }
+        defineOwn(layout, name, { slot, components })
     }
 
     // Match full vec4 access (no swizzle):
@@ -72,7 +81,7 @@ export function parseUniformLayout(source) {
         const name = match[1]
         const slot = parseInt(match[2], 10)
 
-        layout[name] = { slot, components: 'xyzw' }
+        defineOwn(layout, name, { slot, components: 'xyzw' })
     }
 
     return layout
@@ -115,6 +124,9 @@ function resolveEffectDir(effectId, effectsRoot) {
 }
 
 export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
+        throw new TypeError('processEffect requires a non-empty effectsRoot path')
+    }
     const effectDir = resolveEffectDir(effectId, effectsRoot)
     if (!effectDir || !fs.existsSync(effectDir)) {
         console.error(`Effect not found: ${effectId}`)
@@ -180,6 +192,9 @@ export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
  * Find all effects in the effects directory.
  */
 export function findAllEffects(effectsRoot = EFFECTS_ROOT) {
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
+        throw new TypeError('findAllEffects requires a non-empty effectsRoot path')
+    }
     const effects = []
     if (!fs.existsSync(effectsRoot)) return effects
 
@@ -222,8 +237,17 @@ function formatLayoutEntries(layout, indent = '        ') {
  * Format layouts for output - chooses between single layout and per-program layouts.
  */
 export function formatLayouts(result) {
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+        throw new TypeError('formatLayouts requires a layout result object')
+    }
     const { programs, isSingleProgram, areLayoutsIdentical } = result
+    if (!programs || typeof programs !== 'object' || Array.isArray(programs)) {
+        throw new TypeError('formatLayouts requires a programs object')
+    }
     const programNames = Object.keys(programs)
+    if (programNames.length === 0) {
+        throw new Error('formatLayouts requires at least one program layout')
+    }
 
     // Single program or identical layouts: use simple uniformLayout
     if (isSingleProgram || areLayoutsIdentical) {
@@ -250,19 +274,46 @@ function isDirectEntry() {
     }
 }
 
+const USAGE = 'Usage: node shaders/scripts/generate_uniform_layouts.js <effect-id|--all>'
+
+export function parseGenerateUniformLayoutsArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseGenerateUniformLayoutsArgs requires an argument array')
+    }
+    if (args.length === 0) {
+        throw new Error(USAGE)
+    }
+    for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
+    if (args[0] === '--all') {
+        if (args.length > 1) {
+            throw new Error(`Unexpected extra argument: ${args[1]}`)
+        }
+        return { all: true, effectId: null }
+    }
+    if (args[0].startsWith('-')) {
+        throw new Error(`Unknown argument: ${args[0]}`)
+    }
+    if (args.length > 1) {
+        throw new Error(`Unexpected extra argument: ${args[1]}`)
+    }
+    return { all: false, effectId: args[0] }
+}
+
 // Main
 if (isDirectEntry()) {
-    const args = process.argv.slice(2)
-
-    if (args.length === 0) {
-        console.log('Usage:')
-        console.log('  node shaders/scripts/generate_uniform_layouts.js <effect-id>')
-        console.log('  node shaders/scripts/generate_uniform_layouts.js synth/noise')
-        console.log('  node shaders/scripts/generate_uniform_layouts.js --all')
+    let parsed
+    try {
+        parsed = parseGenerateUniformLayoutsArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error?.message || String(error))
         process.exit(1)
     }
 
-    if (args[0] === '--all') {
+    if (parsed.all) {
         const effects = findAllEffects()
         let singleCount = 0
         let multiCount = 0
@@ -285,7 +336,7 @@ if (isDirectEntry()) {
         console.log(`  ${singleCount} single-layout effects`)
         console.log(`  ${multiCount} multi-layout effects`)
     } else {
-        const effectId = args[0]
+        const effectId = parsed.effectId
         const result = processEffect(effectId)
 
         if (result && Object.keys(result.programs).length > 0) {

@@ -67,6 +67,7 @@ const testEntries = [
   { file: 'shaders/tests/test_w25_particles_tiling_loops_guards.mjs', parity: false },
   { file: 'shaders/tests/test_pin_corpus_guards.mjs', parity: false },
   { file: 'shaders/tests/test_regress_coords_p3_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_stability_uniform_intmath_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

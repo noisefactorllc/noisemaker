@@ -47,6 +47,9 @@ export const SECTION_REGION = 'experimental-features'
 
 /** The files that hold regions, relative to the repository. The generated page is not one of them. */
 export function documentationFiles(root = repoRoot) {
+    if (typeof root !== 'string' || !root.trim()) {
+        throw new TypeError('documentationFiles requires a non-empty root directory path')
+    }
     const pages = fs.readdirSync(path.join(root, 'docs', 'shaders'))
         .filter((name) => name.endsWith('.rst') && `docs/shaders/${name}` !== PAGE_FILE)
         .sort()
@@ -180,6 +183,9 @@ export function markGrammar(text, features = FEATURES) {
 
 /** docs/shaders/experimental.rst, whole. */
 export function experimentalPage(prose, features = FEATURES) {
+    if (!features || typeof features !== 'object' || Array.isArray(features)) {
+        throw new TypeError('experimentalPage requires a stability features object')
+    }
     const ids = experimentalIds(features)
     const title = 'Experimental Features'
     const lines = [
@@ -204,6 +210,9 @@ export function experimentalPage(prose, features = FEATURES) {
  * @returns {Map<string, string>}
  */
 export function generateFrom(texts, prose, features = FEATURES) {
+    if (!texts || typeof texts === 'string' || typeof texts[Symbol.iterator] !== 'function') {
+        throw new TypeError('generateFrom requires an iterable of [file, text] entries')
+    }
     const files = new Map()
     for (const [file, text] of texts) {
         if (file === PAGE_FILE) continue
@@ -216,6 +225,9 @@ export function generateFrom(texts, prose, features = FEATURES) {
 
 /** The documentation files and the generated page, as they are on disk. */
 export function readDocumentation(root = repoRoot) {
+    if (typeof root !== 'string' || !root.trim()) {
+        throw new TypeError('readDocumentation requires a non-empty root directory path')
+    }
     const texts = new Map(documentationFiles(root).map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]))
     const page = path.join(root, PAGE_FILE)
     texts.set(PAGE_FILE, fs.existsSync(page) ? fs.readFileSync(page, 'utf8') : '')
@@ -226,8 +238,17 @@ export function readDocumentation(root = repoRoot) {
 export const PROSE_KEYS = Object.freeze(['title', 'does', 'limits', 'guideLimits', 'page'])
 
 export function readProse(root = repoRoot) {
+    if (typeof root !== 'string' || !root.trim()) {
+        throw new TypeError('readProse requires a non-empty root directory path')
+    }
     const prose = JSON.parse(fs.readFileSync(path.join(root, PROSE_FILE), 'utf8'))
+    if (!prose || typeof prose !== 'object' || Array.isArray(prose)) {
+        throw new Error(`${PROSE_FILE}: root must be a JSON object`)
+    }
     for (const [id, entry] of Object.entries(prose)) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            throw new Error(`${PROSE_FILE}: '${id}' must be a JSON object`)
+        }
         for (const key of Object.keys(entry)) {
             if (!PROSE_KEYS.includes(key)) throw new Error(`${PROSE_FILE}: '${id}' holds '${key}', which is not one of ${PROSE_KEYS.join(', ')}`)
         }
@@ -238,8 +259,39 @@ export function readProse(root = repoRoot) {
     return prose
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    const check = process.argv.includes('--check')
+export function parseGenerateStabilityDocsArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseGenerateStabilityDocsArgs requires an argument array')
+    }
+    let check = false
+    for (const arg of args) {
+        if (arg === '--check') {
+            check = true
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    return { check }
+}
+
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
+    let parsed
+    try {
+        parsed = parseGenerateStabilityDocsArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error?.message || String(error))
+        process.exit(2)
+    }
+    const { check } = parsed
     const current = readDocumentation()
     const stale = []
     for (const [file, text] of generateFrom(current, readProse())) {

@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+import {
+    documentationFiles,
+    experimentalPage,
+    generateFrom,
+    parseGenerateStabilityDocsArgs,
+    readDocumentation,
+    readProse,
+} from '../scripts/generate-stability-docs.mjs'
+import {
+    findAllEffects,
+    formatLayouts,
+    parseGenerateUniformLayoutsArgs,
+    parseUniformLayout,
+    processEffect,
+} from '../scripts/generate_uniform_layouts.js'
+import {
+    discreteIntProblems,
+    scanCatalogFloatHashes,
+} from '../../scripts/check-w25-integer-math.mjs'
+
+test('generate-stability-docs validates CLI flags, root paths, prose JSON shape, and map/features inputs', () => {
+    assert.deepEqual(parseGenerateStabilityDocsArgs([]), { check: false })
+    assert.deepEqual(parseGenerateStabilityDocsArgs(['--check']), { check: true })
+    assert.throws(() => parseGenerateStabilityDocsArgs('--check'), TypeError)
+    assert.throws(() => parseGenerateStabilityDocsArgs(null), TypeError)
+    assert.throws(() => parseGenerateStabilityDocsArgs(['--chek']), /Unknown argument/)
+
+    assert.throws(() => documentationFiles(''), TypeError)
+    assert.throws(() => documentationFiles(null), TypeError)
+    assert.throws(() => readDocumentation(''), TypeError)
+    assert.throws(() => readDocumentation(null), TypeError)
+    assert.throws(() => readProse(''), TypeError)
+    assert.throws(() => readProse(null), TypeError)
+    assert.throws(() => experimentalPage({}, null), TypeError)
+    assert.throws(() => experimentalPage({}, []), TypeError)
+    assert.throws(() => generateFrom(null, {}), TypeError)
+    assert.throws(() => generateFrom('bad', {}), TypeError)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-stability-prose-'))
+    try {
+        const docsDir = path.join(tmp, 'docs', 'shaders')
+        fs.mkdirSync(docsDir, { recursive: true })
+        fs.writeFileSync(path.join(docsDir, 'experimental-features.json'), '[]\n')
+        assert.throws(() => readProse(tmp), /object/i)
+
+        fs.writeFileSync(path.join(docsDir, 'experimental-features.json'), '{"feat": null}\n')
+        assert.throws(() => readProse(tmp), /object/i)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
+test('generate_uniform_layouts validates CLI args, roots, formatLayouts inputs, and own __proto__ properties', () => {
+    assert.deepEqual(parseGenerateUniformLayoutsArgs(['--all']), { all: true, effectId: null })
+    assert.deepEqual(parseGenerateUniformLayoutsArgs(['synth/noise']), { all: false, effectId: 'synth/noise' })
+    assert.throws(() => parseGenerateUniformLayoutsArgs('--all'), TypeError)
+    assert.throws(() => parseGenerateUniformLayoutsArgs(null), TypeError)
+    assert.throws(() => parseGenerateUniformLayoutsArgs([]), /Usage:/)
+    assert.throws(() => parseGenerateUniformLayoutsArgs(['--bogus']), /Unknown argument/)
+    assert.throws(() => parseGenerateUniformLayoutsArgs(['--all', 'extra']), /Unexpected extra argument/)
+    assert.throws(() => parseGenerateUniformLayoutsArgs(['synth/noise', 'extra']), /Unexpected extra argument/)
+
+    const layout = parseUniformLayout('let __proto__ = uniforms.data[0].x;\nlet gain = uniforms.data[0].y;\n')
+    assert.equal(Object.getPrototypeOf(layout), Object.prototype)
+    assert.equal(Object.hasOwn(layout, '__proto__'), true)
+    assert.deepEqual(layout['__proto__'], { slot: 0, components: 'x' })
+    assert.deepEqual(layout.gain, { slot: 0, components: 'y' })
+
+    assert.throws(() => processEffect('synth/noise', ''), TypeError)
+    assert.throws(() => processEffect('synth/noise', null), TypeError)
+    assert.throws(() => findAllEffects(''), TypeError)
+    assert.throws(() => findAllEffects(null), TypeError)
+    assert.throws(() => formatLayouts(null), TypeError)
+    assert.throws(() => formatLayouts([]), TypeError)
+    assert.throws(() => formatLayouts({}), TypeError)
+    assert.throws(() => formatLayouts({ programs: {} }), /at least one program/i)
+})
+
+test('check-w25-integer-math validates repoRoot and discreteIntProblems options', async () => {
+    await assert.rejects(() => scanCatalogFloatHashes(''), TypeError)
+    await assert.rejects(() => scanCatalogFloatHashes(null), TypeError)
+    await assert.rejects(() => discreteIntProblems(''), TypeError)
+    await assert.rejects(() => discreteIntProblems('/example/repo', []), TypeError)
+})
