@@ -19,7 +19,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { build } from 'esbuild'
-import { execFileSync, execSync } from 'child_process'
+import { execFileSync } from 'child_process'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
@@ -33,8 +33,8 @@ const distDir = path.join(repoRoot, 'dist', 'shaders')
  */
 function getGitBuildInfo() {
     try {
-        const hash = execSync('git rev-parse HEAD', { cwd: repoRoot, encoding: 'utf8' }).trim().slice(0, 8)
-        const dirty = execSync('git status --porcelain', { cwd: repoRoot, encoding: 'utf8' }).trim() !== ''
+        const hash = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim().slice(0, 8)
+        const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: repoRoot, encoding: 'utf8' }).trim() !== ''
         return hash + (dirty ? ' (dirty)' : '')
     } catch {
         return 'unknown'
@@ -55,13 +55,23 @@ function relPath(target) {
  *   module is written; relative to the build's temp directory by default
  */
 export function generateCoreModule(pathOf = relPath) {
-    const srcPath = JSON.stringify(pathOf(path.join(srcDir, 'index.js')))
-    const demoUiPath = JSON.stringify(pathOf(path.join(demoDir, 'demo-ui.js')))
-    const programStatePath = JSON.stringify(pathOf(path.join(demoDir, 'program-state.js')))
-    const emitterPath = JSON.stringify(pathOf(path.join(demoDir, 'emitter.js')))
-    const dslUtilsPath = JSON.stringify(pathOf(path.join(demoDir, 'dsl-utils.js')))
-    const effectSelectPath = JSON.stringify(pathOf(path.join(demoDir, 'effect-select.js')))
-    const toggleSwitchPath = JSON.stringify(pathOf(path.join(demoDir, 'toggle-switch.js')))
+    if (typeof pathOf !== 'function') {
+        throw new TypeError('generateCoreModule requires a pathOf function')
+    }
+    const resolveImport = (target) => {
+        const resolved = pathOf(target)
+        if (typeof resolved !== 'string' || !resolved.trim()) {
+            throw new TypeError('pathOf must return a non-empty import path string')
+        }
+        return JSON.stringify(resolved)
+    }
+    const srcPath = resolveImport(path.join(srcDir, 'index.js'))
+    const demoUiPath = resolveImport(path.join(demoDir, 'demo-ui.js'))
+    const programStatePath = resolveImport(path.join(demoDir, 'program-state.js'))
+    const emitterPath = resolveImport(path.join(demoDir, 'emitter.js'))
+    const dslUtilsPath = resolveImport(path.join(demoDir, 'dsl-utils.js'))
+    const effectSelectPath = resolveImport(path.join(demoDir, 'effect-select.js'))
+    const toggleSwitchPath = resolveImport(path.join(demoDir, 'toggle-switch.js'))
     return `
 // Noisemaker Shader Runtime - Core Module
 // Includes: Core runtime + CanvasRenderer + UIController + ProgramState + EffectSelect + ToggleSwitch
@@ -153,6 +163,9 @@ function cleanup() {
 }
 
 export function parseBundleShadersArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseBundleShadersArgs requires an argument array')
+    }
     let minifyShaders = false
     for (const arg of args) {
         if (arg === '--minify-shaders') {

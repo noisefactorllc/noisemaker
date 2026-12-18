@@ -41,7 +41,26 @@ export function stripShebang(code) {
   return firstNewline === -1 ? '' : code.substring(firstNewline + 1)
 }
 
+export function parseBuildStandaloneCliArgs(args = []) {
+  if (!Array.isArray(args)) {
+    throw new TypeError('parseBuildStandaloneCliArgs requires an argument array')
+  }
+  if (args.length > 0) {
+    throw new Error(`Unknown argument: ${args[0]}`)
+  }
+  return {}
+}
+
 export async function createSEAConfig(entryPath, blobPath, configPath = join(repoRoot, 'dist', 'cli', 'sea-config.json')) {
+  if (typeof entryPath !== 'string' || !entryPath.trim()) {
+    throw new TypeError('createSEAConfig requires a non-empty entryPath string')
+  }
+  if (typeof blobPath !== 'string' || !blobPath.trim()) {
+    throw new TypeError('createSEAConfig requires a non-empty blobPath string')
+  }
+  if (typeof configPath !== 'string' || !configPath.trim()) {
+    throw new TypeError('createSEAConfig requires a non-empty configPath string')
+  }
   // Strip shebang from bundle - it's invalid in SEA context
   const originalCode = await readFile(entryPath, 'utf-8')
   const bundleCode = stripShebang(originalCode)
@@ -56,6 +75,7 @@ export async function createSEAConfig(entryPath, blobPath, configPath = join(rep
     disableExperimentalSEAWarning: true,
   }
 
+  await mkdir(dirname(configPath), { recursive: true })
   await writeFile(configPath, JSON.stringify(config, null, 2))
   return configPath
 }
@@ -181,6 +201,12 @@ function isDirectEntry() {
 }
 
 if (isDirectEntry()) {
+  try {
+    parseBuildStandaloneCliArgs(process.argv.slice(2))
+  } catch (err) {
+    console.error(err?.message || String(err))
+    process.exit(2)
+  }
   buildStandalone().catch(err => {
     console.error('Build failed:', err)
     process.exit(1)

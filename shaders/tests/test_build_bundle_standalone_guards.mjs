@@ -1,0 +1,56 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import * as standaloneMod from '../../scripts/build-standalone-cli.js'
+import { generateCoreModule, parseBundleShadersArgs } from '../../scripts/bundle-shaders.js'
+import { buildModuleBundles, parseBuildArgs } from '../../scripts/build.js'
+
+test('build-standalone-cli validates CLI flags and createSEAConfig string paths', async () => {
+    assert.equal(typeof standaloneMod.parseBuildStandaloneCliArgs, 'function')
+    assert.throws(() => standaloneMod.parseBuildStandaloneCliArgs('bad'), TypeError)
+    assert.throws(() => standaloneMod.parseBuildStandaloneCliArgs(['--unknown']), /Unknown argument/)
+    assert.deepEqual(standaloneMod.parseBuildStandaloneCliArgs([]), {})
+
+    await assert.rejects(() => standaloneMod.createSEAConfig('', '/example/a.blob', '/example/c.json'), TypeError)
+    await assert.rejects(() => standaloneMod.createSEAConfig('/example/e.cjs', '', '/example/c.json'), TypeError)
+    await assert.rejects(() => standaloneMod.createSEAConfig('/example/e.cjs', '/example/a.blob', ''), TypeError)
+
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-cfg-guard-'))
+    try {
+        const entry = path.join(tmp, 'bundle.cjs')
+        const nestedCfg = path.join(tmp, 'nested', 'dir', 'sea-config.json')
+        await fs.writeFile(entry, '#!/usr/bin/env node\nconsole.log(1)\n')
+        const written = await standaloneMod.createSEAConfig(entry, path.join(tmp, 'sea.blob'), nestedCfg)
+        assert.equal(written, nestedCfg)
+        const cfg = JSON.parse(await fs.readFile(nestedCfg, 'utf8'))
+        assert.equal(cfg.main, entry)
+        assert.equal(await fs.readFile(entry, 'utf8'), 'console.log(1)\n')
+    } finally {
+        await fs.rm(tmp, { recursive: true, force: true })
+    }
+})
+
+test('bundle-shaders validates array CLI args and pathOf callback in generateCoreModule', () => {
+    assert.throws(() => parseBundleShadersArgs('--minify-shaders'), TypeError)
+    assert.throws(() => parseBundleShadersArgs(null), TypeError)
+    assert.deepEqual(parseBundleShadersArgs(['--minify-shaders']), { minifyShaders: true })
+
+    assert.throws(() => generateCoreModule('not-a-fn'), TypeError)
+    assert.throws(() => generateCoreModule(() => ''), TypeError)
+    assert.throws(() => generateCoreModule(() => 123), TypeError)
+    const modSrc = generateCoreModule((p) => `./${path.basename(p)}`)
+    assert.match(modSrc, /export \* from "\.\/index\.js"/)
+})
+
+test('build.js validates array CLI args and non-empty string distDir in buildModuleBundles', () => {
+    assert.throws(() => parseBuildArgs('bad'), TypeError)
+    assert.throws(() => parseBuildArgs(null), TypeError)
+    assert.deepEqual(parseBuildArgs([]), {})
+
+    assert.throws(() => buildModuleBundles(''), TypeError)
+    assert.throws(() => buildModuleBundles('   '), TypeError)
+    assert.throws(() => buildModuleBundles(null), TypeError)
+})

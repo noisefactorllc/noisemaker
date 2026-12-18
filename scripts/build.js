@@ -24,6 +24,9 @@ const modules = [
 ]
 
 export function parseBuildArgs(args = []) {
+  if (!Array.isArray(args)) {
+    throw new TypeError('parseBuildArgs requires an argument array')
+  }
   if (args.length > 0) {
     throw new Error(`Unknown argument: ${args[0]}`)
   }
@@ -31,6 +34,9 @@ export function parseBuildArgs(args = []) {
 }
 
 export function buildModuleBundles(distDir = path.join(repoRoot, 'dist')) {
+  if (typeof distDir !== 'string' || !distDir.trim()) {
+    throw new TypeError('buildModuleBundles requires a non-empty distDir string')
+  }
   fs.mkdirSync(distDir, { recursive: true })
 
   // ES module bundle that re-exports individual modules
