@@ -42,6 +42,12 @@ function crc32(bytes) {
 }
 
 const collections = new Map([
+    ['abstract', { pass: 'scene' }],
+    ['clouds', { pass: 'scene' }],
+    ['flows', { pass: 'advect' }],
+    ['fractals', { pass: 'scene' }],
+    ['materials', { pass: 'scene' }],
+    ['retro', { pass: 'scene' }],
     ['nano', { prefix: 'nano', pass: 'specimen' }],
     ['tiles', { prefix: 'tile', pass: 'render' }],
     ['vj', { prefix: 'vj', pass: 'render' }],
@@ -61,13 +67,14 @@ export function collectionPackage(dir, output) {
     const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
     const { namespace, func } = def && typeof def === 'object' ? def : {}
     const collection = collections.get(namespace)
-    if (!collection) throw new Error('Expected a Nano, VJ or Tiles catalog definition')
+    if (!collection) throw new Error('Expected a collection catalog definition')
     if (typeof func !== 'string' || !/^[A-Za-z0-9_-]+$/.test(func)) {
         throw new Error('Catalog definition is missing a valid func name')
     }
     const { prefix, pass } = collection
-    const portableFunc = prefix + func[0].toUpperCase() + func.slice(1)
-    if (!def.passes || typeof def.passes !== 'object' || !Object.hasOwn(def.passes, pass) || def.passes[pass]?.program !== portableFunc) {
+    const portableFunc = prefix ? prefix + func[0].toUpperCase() + func.slice(1) : func
+    const program = prefix ? portableFunc : namespace === 'flows' ? 'advect' : 'synth' + func[0].toUpperCase() + func.slice(1)
+    if (!def.passes || typeof def.passes !== 'object' || !Object.hasOwn(def.passes, pass) || def.passes[pass]?.program !== program) {
         throw new Error('Unexpected ' + pass + ' program for ' + namespace + '/' + func)
     }
     if (typeof def.defaultProgram !== 'string') {
@@ -79,8 +86,10 @@ export function collectionPackage(dir, output) {
     if (!folder.startsWith(`${outputRoot}${path.sep}`)) {
         throw new Error('Catalog definition is missing a valid func name')
     }
-    def.defaultProgram = def.defaultProgram.replace('search ' + namespace, 'search user')
+    def.defaultProgram = def.defaultProgram
+        .replace(/^search [^\n]+/, line => line.replace(new RegExp('\\b' + namespace + '\\b'), 'user'))
         .replace(func + '(', portableFunc + '(')
+    if (def.feature === 'effects.spatialCamera') delete def.feature
     def.namespace = 'user'
     def.func = portableFunc
     fs.mkdirSync(folder, { recursive: true })

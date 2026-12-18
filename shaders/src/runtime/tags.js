@@ -153,6 +153,12 @@ const _builtinDescriptors = [
     { id: 'vj',               description: 'Audio-reactive generators and filters' },
     { id: 'tiles',            description: 'Tiling patterns and repeating forms' },
     { id: 'nano',             description: 'Microscopic surfaces, structures and materials' },
+    { id: 'materials',        description: 'Textures, materials and surfaces' },
+    { id: 'flows',            description: 'Particle flows and fluid simulations' },
+    { id: 'clouds',           description: 'Clouds and atmospheres' },
+    { id: 'fractals',         description: 'Fractal places' },
+    { id: 'abstract',         description: 'Abstract backgrounds' },
+    { id: 'retro',            description: 'Retro CGI vistas' },
     { id: 'user',             description: 'User-defined effects' }
 ]
 

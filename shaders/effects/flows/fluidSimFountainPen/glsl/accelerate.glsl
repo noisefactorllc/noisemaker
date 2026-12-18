@@ -1,0 +1,128 @@
+#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
+uniform float time;
+uniform float phase;
+uniform float motion;
+uniform float angle;
+uniform float width;
+uniform float swirl;
+uniform float velocityDecay;
+uniform float inputForce;
+uniform bool resetState;
+uniform int seed;
+uniform sampler2D velocityTex;
+uniform sampler2D forceTex;
+out vec4 fragColor;
+
+const float TAU = 6.28318530718;
+
+float cycle() {
+    float a = phase + 0.137 * float(seed - 1);
+    if (motion > 0.0) { a += time; }
+    return TAU * fract(a);
+}
+
+vec2 rotateFrame(vec2 p, float a) {
+    return p * cos(a) + vec2(-p.y, p.x) * sin(a);
+}
+
+vec3 feed(vec2 p, float s, float t, float breadth) {
+    float x = p.x;
+    float y = p.y;
+    float a = atan(y,x + 0.000001);
+    float r = length(p);
+    float d = y+0.236-3.54*x*x-0.076*s+0.04*sin(t+23.0*x);
+    float h = d / (breadth * (0.0065 + 0.045 * width));
+    float gate = 1.0 - smoothstep(0.36,0.476,r);
+    float pulse = 0.62 + 0.38 * sin(6.0000 * t + 17.0000 * x + 16.0 * y + s);
+    float intensity = gate * exp(-h*h) * pulse;
+    vec2 direction = vec2(2.7*x+s*0.23,0.794);
+    return vec3(direction * intensity, intensity);
+}
+
+vec2 eddy(vec2 d, float radius, float spin) {
+    vec2 arm = d / radius;
+    float falloff = 1.0 / (1.0 + dot(arm, arm));
+    return vec2(-arm.y, arm.x) * (spin * falloff * falloff);
+}
+
+vec2 current(vec2 q, float t) {
+    vec2 left = vec2(-0.154, 0.074 + 0.062 * cos(t));
+    vec2 right = vec2(0.157, -0.062 - 0.077 * sin(t));
+    vec2 drift = eddy(q - left, 0.247, 1.3) + eddy(q - right, 0.227, 1.45);
+    drift += eddy(q + vec2(0.31 + 0.12 * sin(t), 0.19), 0.137, -0.87);
+    drift += eddy(q - vec2(0.27 + 0.09 * cos(2.0 * t), 0.22), 0.127, -1.07);
+    vec2 slip = q + vec2(0.17 * cos(t), 0.12 * sin(t));
+    drift += 0.074 * vec2(sin(27.0 * slip.y + 2.0 * t), cos(22.0 * slip.x - t));
+    // Paired vortices shepherd each new ribbon into the older wake.
+    drift += eddy(q - vec2(0.103 * sin(2.0 * t), 0.256 * cos(t)), 0.066, -1.07);
+    drift += eddy(q + vec2(0.159 * cos(3.0 * t), 0.167 * sin(t)), 0.078, 0.897);
+    drift += 0.106 * vec2(sin(51.0 * slip.y + 3.0 * t), cos(61.0 * slip.x - 5.0 * t));
+    return drift * swirl;
+}
+
+float luminance(vec2 uv) {
+    return dot(textureLod(forceTex, clamp(uv, vec2(0.0), vec2(1.0)), 0.0).rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Surface textures use nearest sampling. Interpolate explicitly so even
+// a displacement smaller than half a cell transports the fluid.
+vec2 flowAt(vec2 p, vec2 size) {
+    vec2 q = clamp(p - vec2(0.5), vec2(0.0), size - vec2(1.0));
+    ivec2 a = ivec2(floor(q));
+    ivec2 b = min(a + ivec2(1), ivec2(size) - ivec2(1));
+    vec2 f = fract(q);
+    vec2 first = mix(texelFetch(velocityTex, a, 0).xy, texelFetch(velocityTex, ivec2(b.x, a.y), 0).xy, f.x);
+    vec2 last = mix(texelFetch(velocityTex, ivec2(a.x, b.y), 0).xy, texelFetch(velocityTex, b, 0).xy, f.x);
+    return mix(first, last, f.y);
+}
+
+vec4 renderAt(vec2 coord) {
+    vec2 size = vec2(textureSize(velocityTex, 0));
+    vec2 pixel = 1.0 / size;
+    vec2 uv = coord * pixel;
+    float scale = min(size.x, size.y);
+    vec4 here = texelFetch(velocityTex, ivec2(coord), 0);
+    bool start = resetState || here.w < 0.5;
+    float t = cycle();
+    float theta = TAU * angle;
+    vec2 q = rotateFrame((coord - 0.5 * size) / scale, -theta);
+    vec2 drift = current(q, t);
+    vec2 forcing = feed(q,-1.0,t,1.63).xy + feed(q,1.0,t,1.63).xy;
+
+    // Store east and north face speeds in texels per fixed tick. Interpolate
+    // the transverse component at each face before backtracing it.
+    vec2 v = vec2(0.0);
+    float pressure = 0.0;
+    if (!start) {
+        vec2 crossOffset = vec2(0.5, -0.5);
+        vec2 east = vec2(here.x, flowAt(coord + crossOffset, size).y);
+        vec2 north = vec2(flowAt(coord - crossOffset, size).x, here.y);
+        v = vec2(flowAt(coord - east * motion, size).x,
+                 flowAt(coord - north * motion, size).y);
+        v *= mix(1.0, velocityDecay * 0.01, motion);
+        pressure = here.z * 0.72;
+    }
+
+    vec2 impulse = 0.0004 * drift + 0.0021 * forcing;
+    if (start) { impulse = 0.012 * drift + 0.006 * forcing; }
+    v += scale * rotateFrame(impulse, theta) * motion;
+    if (inputForce > 0.0) {
+        vec2 dx = vec2(pixel.x, 0.0);
+        vec2 dy = vec2(0.0, pixel.y);
+        vec2 slope = vec2(luminance(uv + dx) - luminance(uv - dx), luminance(uv + dy) - luminance(uv - dy));
+        v += vec2(-slope.y, slope.x) * (0.008 * scale * motion * inputForce);
+    }
+    float speedLimit = 0.023 * scale;
+    v *= speedLimit / max(speedLimit, length(v));
+    if (coord.x + 0.5 >= size.x) { v.x = 0.0; }
+    if (coord.y + 0.5 >= size.y) { v.y = 0.0; }
+    return vec4(v, pressure, 1.0);
+}
+
+void main() {
+    fragColor = renderAt(gl_FragCoord.xy);
+}

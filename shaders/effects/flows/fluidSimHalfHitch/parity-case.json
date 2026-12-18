@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "surface": "o0",
+  "resolution": [
+    64,
+    64
+  ],
+  "epsilon": 0,
+  "requireColorVariation": true,
+  "effects": [
+    "synth/gradient",
+    "render/pointsEmit",
+    "flows/fluidSimHalfHitch",
+    "render/pointsBillboardRender"
+  ],
+  "dsl": "search synth, render, points, flows\ncamera(pos: [0,0,1.98], target: [0,0,0], up: [0,1,0], fov: 46, height: 1.68)\ngradient(type: linear, rotation: 66, colorCount: 4, color1: #010207, color2: #060D18, color3: #100B19, color4: #02050B)\n  .pointsEmit(stateSize: x256, layout: random, seed: 79, depth: 1, attrition: 0)\n  .fluidSimHalfHitch()\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(-35,4,-21), zoom: 1.34, density: 100, sizeVariation: 96, shapeMode: circle, pointSize: 2.35, aperture: 10, focalDistance: 1.98, blendMode: alpha, depositOpacity: 88, intensity: 0, inputIntensity: 100).write(o0)\nrender(o0)"
+}

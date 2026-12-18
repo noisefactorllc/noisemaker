@@ -128,6 +128,7 @@ test('zeroDensityParticleDsl derives zero-density controls including nested vec3
     const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8')).cases
     const depositIds = particleDepositCaseIds(cases)
     assert.deepEqual(depositIds, [
+        ...Object.keys(cases).filter(id => id.startsWith('flows/')).sort(),
         'points/attractor', 'points/buddhabrot', 'points/dla', 'points/flock',
         'points/flow', 'points/heightGrid', 'points/hydraulic', 'points/lenia',
         'points/life', 'points/physarum', 'points/physical',

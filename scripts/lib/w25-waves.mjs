@@ -83,8 +83,8 @@ export const CLASSIC_NOISEDECK_COURSES = Object.freeze({
     ],
 })
 
-const WAVE_B_NAMESPACES = new Set(['filter', 'mixer', 'nano', 'synth', 'tiles', 'vj'])
-const WAVE_C_NAMESPACES = new Set(['filter3d', 'points', 'render', 'synth3d'])
+const WAVE_B_NAMESPACES = new Set(['abstract', 'clouds', 'filter', 'fractals', 'materials', 'mixer', 'nano', 'retro', 'synth', 'tiles', 'vj'])
+const WAVE_C_NAMESPACES = new Set(['filter3d', 'flows', 'points', 'render', 'synth3d'])
 // filter/pondRipples.ridges counts concentric rings, not ridged noise.
 const NON_NOISE_RIDGE_EFFECTS = new Set(['filter/pondRipples'])
 const INPUT_TEXTURE_TYPES = new Set(['surface', 'volume', 'geometry'])
@@ -262,6 +262,7 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
         if (
             id === 'render/pointsEmit' ||
             id.startsWith('points/') ||
+            id.startsWith('flows/') ||
             id === 'render/pointsRender' ||
             id === 'render/pointsBillboardRender'
         ) {

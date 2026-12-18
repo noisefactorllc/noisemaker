@@ -1,0 +1,139 @@
+const nmExtendedColor: bool = false;
+
+// Extend the highlight shoulder smoothly above diffuse white.
+fn nmHighlight(light: vec3f) -> vec3f {
+    var excess: vec3f = max(light - vec3f(1.0), vec3f(0.0));
+    return sqrt(vec3f(1.0) + excess * (excess / (vec3f(1.0) + excess))) - vec3f(1.0);
+}
+
+@group(0) @binding(0) var<uniform> fullResolution: vec2f;
+@group(0) @binding(1) var<uniform> time: f32;
+@group(0) @binding(2) var<uniform> zoom: f32;
+@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(4) var<uniform> phase: f32;
+@group(0) @binding(5) var<uniform> motion: f32;
+@group(0) @binding(6) var<uniform> form: f32;
+@group(0) @binding(7) var<uniform> spread: f32;
+@group(0) @binding(8) var<uniform> detail: f32;
+@group(0) @binding(9) var<uniform> lighting: f32;
+
+const TAU: f32 = 6.28318530718;
+
+fn abRotate(u: vec2f, a: f32) -> vec2f {
+    return cos(a)*u+sin(a)*vec2f(-u.y,u.x);
+}
+fn abHash(p: vec2f) -> f32 {
+    var u: vec3f = fract(p.xyx*vec3f(0.1031,0.1030,0.0973));
+    u += vec3f(dot(u,u.yzx+vec3f(39.17)));
+    return fract((u.x+u.y)*u.z);
+}
+fn abNoise(p: vec2f) -> f32 {
+    var i: vec2f = floor(p);
+    var f: vec2f = fract(p);
+    var u: vec2f = f*f*f*(f*(f*6.0-vec2f(15.0))+vec2f(10.0));
+    var a: f32 = mix(abHash(i),abHash(i+vec2f(1.0,0.0)),u.x);
+    var b: f32 = mix(abHash(i+vec2f(0.0,1.0)),abHash(i+vec2f(1.0)),u.x);
+    return mix(a,b,u.y);
+}
+fn abCloud(p: vec2f) -> f32 {
+    var u: vec2f = abRotate(p*2.12,0.72)+vec2f(3.7,8.1);
+    var v: vec2f = abRotate(u*2.07,-0.43)+vec2f(8.6,4.3);
+    return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
+}
+fn abCurl(p: vec2f, a: f32) -> vec2f {
+    var flow: vec2f = vec2f(cos(a),sin(a));
+    var x: f32 = abCloud(p+flow*0.54+vec2f(11.4,3.7));
+    var y: f32 = abCloud(abRotate(p,1.81)-flow*0.46);
+    return vec2f(y-0.5,0.5-x);
+}
+fn abFog(p: vec2f, a: f32) -> f32 {
+    var f: vec2f = p;
+    var strength: f32 = 0.5;
+    var total: f32 = 0.0;
+    for(var j: i32 =0;j<5;j++){
+        var k: f32 = f32(j);
+        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-a+k));
+        total += strength*abNoise(f+vec2f(4.51,1.59));
+        strength *= 0.51;
+        f = abRotate(f*2.07,0.82);
+    }
+    return total;
+}
+fn abVelvet(h: f32, widthV: f32) -> f32 {
+    var v: f32 = h/max(0.00001,widthV);
+    return exp(-v*v);
+}
+fn abPulse(p: vec2f) -> f32 {
+    return exp(-dot(p,p));
+}
+fn abOver(under: vec4f, tint: vec3f, alpha: f32, z: f32) -> vec4f {
+    var w: f32 = clamp(alpha,0.0,1.0);
+    return mix(under,vec4f(tint,z),w);
+}
+fn abGlow(under: vec4f, tint: vec3f, amount: f32, z: f32) -> vec4f {
+    var intensity: f32 = max(0.0,amount);
+    return vec4f(under.rgb+tint*intensity,mix(under.w,z,1.0-exp(-intensity)));
+}
+fn abSwirl(p: vec2f, a: f32, power: f32) -> vec2f {
+    var m: f32 = dot(p,p);
+    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+}
+fn scene(p: vec2f, t: f32) -> vec4f {
+    var A: vec3f = vec3f(0.00383,0.00564,0.05113);
+    var B: vec3f = vec3f(0.09397,0.02439,0.38472);
+    var C: vec3f = vec3f(0.41341,0.22191,0.87207);
+    var D: vec3f = vec3f(0.07539,0.85835,0.65884);
+    var E: vec3f = vec3f(1.00000,1.00000,0.72682);
+    var l: vec2f = vec2f(cos(t),sin(t));
+    var gain: f32 = 0.54+0.92*form;
+    var soft: f32 = 0.58+0.84*spread;
+    var q: vec2f = p*(0.82+0.36*form);
+    var ink: vec4f = vec4f(A,0.8);
+    q = abRotate(p-vec2f(0.51000,-0.33000),0.00000)*1.00000*((0.89+0.11*gain)/(0.77+0.23*soft));
+    q += abCurl(q*2.04000,t)*(0.22000*gain);
+    {
+        var delayV: f32 = 21.0*length(q)+1.37*sin(t);
+        var fringe: vec3f = 0.5*vec3f(1.0)+0.5*cos(vec3f(1.12,1.61,2.13)*delayV+vec3f(0.0,1.96,4.12));
+        var film: vec3f = mix(B,C,fringe.x)*0.49+D*fringe.y*0.37+fringe*fringe*0.39;
+        ink = abOver(ink,film*0.84000,(abVelvet(length(q)-0.61,0.27)),0.47);
+    }
+    {
+        var rel: vec2f = abRotate(q-vec2f(-0.40000,0.49000),0.44000)/(vec2f(0.56000,0.24000)*soft);
+        var energy: f32 = 0.47000*abPulse(rel);
+        ink = abGlow(ink,D,energy,0.38000);
+    }
+    q = abRotate(p-vec2f(-0.09000,0.16000),0.00000)*1.00000*((0.89+0.11*gain)/(0.77+0.23*soft));
+    q = abSwirl(q,t,-2.74000*gain);
+    {
+        var smoke: f32 = abFog(q*2.58000+0.63000*vec2f(sin(t),cos(t)),t);
+        var amountV: f32 = smoothstep(0.22,0.82,smoke)*0.84000*(abPulse(q*1.55));
+        ink = abOver(ink,A,amountV,0.55000);
+    }
+    q = abRotate(p-vec2f(0.43000,-0.21000),0.00000)*1.00000*((0.89+0.11*gain)/(0.77+0.23*soft));
+    q += abCurl(q*2.36000,t)*(0.16000*gain);
+    {
+        var angleV: f32 = (length(q)+0.027*sin(9.7*q.x-t))*128.00000;
+        var strand: f32 = 0.5+0.5*sin(angleV+0.61*cos(0.39*angleV+q.x*13.61));
+        var hot: f32 = pow(strand,5.0+14.0*detail)*(abVelvet(length(q)-0.63,0.08));
+        ink = abGlow(ink,E,hot*0.76000*detail,0.39000);
+    }
+    var luminanceV: f32 = 0.56+0.77*lighting;
+    var grain: f32 = (abHash(floor(p*fullResolution.y))-0.5)*0.006*detail;
+    var col: vec3f = max(ink.rgb*luminanceV,vec3f(0.0));
+    if (nmExtendedColor) { return vec4f(max(vec3f(0.0), pow(vec3f(1.0)-exp(-1.57*col),vec3f(0.53)) + nmHighlight(1.57 * col) + vec3f(grain)), clamp(ink.w,0.06,0.98)); }
+    col = pow(vec3f(1.0)-exp(-1.57*col),vec3f(0.53));
+    return vec4f(clamp(col+vec3f(grain),vec3f(0.0),vec3f(1.0)),clamp(ink.w,0.06,0.98));
+}
+
+fn renderAt(coord: vec2f) -> vec4f {
+    let uv = (coord - 0.5 * fullResolution) / (fullResolution.y * zoom);
+    let theta = TAU * angle;
+    let p = cos(theta) * uv + sin(theta) * vec2f(-uv.y, uv.x);
+    let t = TAU * fract(select(time + phase, phase, motion == 0.0));
+    return scene(p, t);
+}
+
+@fragment
+fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    return renderAt(position.xy);
+}

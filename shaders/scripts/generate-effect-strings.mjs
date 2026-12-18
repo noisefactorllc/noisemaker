@@ -30,10 +30,18 @@ const PROJECT_ROOT = resolve(SCRIPT_DIR, '..', '..')
 const EFFECTS_ROOT = join(PROJECT_ROOT, 'shaders', 'effects')
 const OUTPUT_FILE = join(EFFECTS_ROOT, 'strings.en.json')
 
-const COLLECTION_LABELS = { nano: 'Nano', tiles: 'Tiles', vj: 'VJ' }
+const COLLECTION_LABELS = {
+    nano: 'Nano', tiles: 'Tiles', vj: 'VJ',
+    materials: 'Materials',
+    flows: 'Flows',
+    clouds: 'Clouds',
+    fractals: 'Fractal Places',
+    abstract: 'Abstract Backgrounds',
+    retro: 'Retro CGI',
+}
 const NAMESPACES = [
-    'classicNoisedeck', 'filter', 'filter3d',
-    'mixer', 'nano', 'points', 'render', 'synth', 'synth3d', 'tiles', 'vj',
+    'abstract', 'classicNoisedeck', 'clouds', 'filter', 'filter3d', 'flows', 'fractals', 'materials',
+    'mixer', 'nano', 'points', 'render', 'retro', 'synth', 'synth3d', 'tiles', 'vj',
 ]
 
 // Derive a readable English default from an identifier when an effect provides

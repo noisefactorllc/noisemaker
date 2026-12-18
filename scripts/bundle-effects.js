@@ -120,6 +120,7 @@ function getVolGeoParams(effectDef) {
 function buildDslSource(effectDef) {
     if (!effectDef) return ''
 
+    if (effectDef.namespace === 'flows' && effectDef.defaultProgram) return effectDef.defaultProgram
     const namespace = effectDef.namespace
     const funcName = effectDef.func
 

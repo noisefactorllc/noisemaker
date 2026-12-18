@@ -1116,16 +1116,16 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = 
             continue
         }
 
-        // 4. Stateful effects (28 total)
+        // 4. Stateful effects
         if (statefulSet.has(id)) {
-            if (id.startsWith('points/') && id !== 'points/heightGrid') {
+            if ((ns === 'points' || ns === 'flows') && id !== 'points/heightGrid') {
                 const sim = func
                 addCase({
                     id,
                     name: 'passthrough preserves asymmetric input upright',
                     kind: 'image',
                     image: 'shapes',
-                    dsl: `search points, render, synth\n${SRC}.pointsEmit(stateSize: x64).${sim}().pointsRender(density: 0, inputIntensity: 100, intensity: 0).write(o0)\nrender(o0)`,
+                    dsl: `search ${ns}, render, synth\n${SRC}.pointsEmit(stateSize: x64).${sim}().pointsRender(density: 0, inputIntensity: 100, intensity: 0).write(o0)\nrender(o0)`,
                     effects: [id, 'render/pointsEmit', 'render/pointsRender', 'synth/media'],
                 })
                 continue

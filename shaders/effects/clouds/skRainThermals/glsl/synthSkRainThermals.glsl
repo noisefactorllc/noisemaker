@@ -1,0 +1,255 @@
+#version 300 es
+precision highp float;
+precision highp int;
+const bool nmExtendedColor = false;
+
+// Extend the highlight shoulder smoothly above diffuse white.
+vec3 nmHighlight(vec3 light) {
+    vec3 excess = max(light - vec3(1.0), vec3(0.0));
+    return sqrt(vec3(1.0) + excess * (excess / (vec3(1.0) + excess))) - vec3(1.0);
+}
+
+
+uniform vec2 fullResolution;
+uniform float time;
+uniform float zoom;
+uniform float angle;
+uniform float phase;
+uniform float motion;
+uniform float form;
+uniform float spread;
+uniform float detail;
+uniform float lighting;
+out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+
+const float TAU = 6.28318530718;
+
+vec4 cloudHash(uvec4 key) {
+    uvec4 x = (key ^ (key >> uvec4(16u))) * 2246822519u;
+    x = (x ^ (x >> uvec4(13u))) * 3266489917u;
+    return vec4((x ^ (x >> uvec4(16u))) & uvec4(65535u)) * (1.0 / 65535.0);
+}
+
+float cloudNoise(vec3 q) {
+    uvec3 id = uvec3(ivec3(floor(q)));
+    uint base = id.x * 1597334677u + id.y * 3812015801u + id.z * 2798796415u;
+    uvec4 plane = uvec4(base, base + 1597334677u, base + 3812015801u, base + 1114383182u);
+    vec3 w = fract(q);
+    w = w * w * (vec3(3.0) - 2.0 * w);
+    vec4 z = mix(cloudHash(plane), cloudHash(plane + uvec4(2798796415u)), w.z);
+    vec2 y = mix(z.xy, z.zw, w.y);
+    return mix(y.x, y.y, w.x);
+}
+
+// Orthonormal rotation between octaves breaks up the lattice axes.
+vec3 cloudTurn(vec3 q) {
+    return vec3(0.8 * q.y + 0.6 * q.z,
+            -0.8 * q.x + 0.36 * q.y - 0.48 * q.z,
+            -0.6 * q.x - 0.48 * q.y + 0.64 * q.z);
+}
+
+float cloudRandom(vec2 p) {
+    uvec2 tile = uvec2(ivec2(floor(p * fullResolution.y)));
+    uint x = tile.x * 1597334677u + tile.y * 3812015801u;
+    x = (x ^ (x >> 16u)) * 2246822519u;
+    return float((x ^ (x >> 13u)) & 65535u) * (1.0 / 65535.0);
+}
+
+
+// The local coordinates below are in the same frame as the sun,
+// wind, optical length, and both shadow rays and primary rays.
+float bank(vec3 q,float h,float bend) {
+    return h-q.y+bend*sin(1.6*q.x+1.38*q.z)+0.074*cos(q.z*2.8-0.7*q.x);
+}
+float plume(vec3 p,float x,float z,float level,float reach,float width,float shear) {
+    float y=(p.y-level)/reach;
+    vec2 axis=vec2(p.x-x-shear*y+0.09*sin(5.0*y),p.z-z);
+    return min(min(reach*(1.0-y),y*reach),width*(0.68+0.44*y)-length(axis));
+}
+float lens(vec3 p,float x,float y,float z,float w,float h,float d) {
+    vec3 a=(p-vec3(x,y,z))/vec3(w,h,d);
+    return (1.0-length(a))*min(0.74,0.109+h);
+}
+float wall(vec3 p,float angle,float front,float h,float depth) {
+    float incline=p.z-front-angle*p.x;
+    return min(h-p.y,depth-abs(incline+0.28*sin(2.8*p.x+p.y)));
+}
+float vault(vec3 p,float w,float y,float z,float spreadY,float width) {
+    float rad=length(vec2(p.x/w,(p.y-y)/spreadY));
+    return min(width-abs(rad-1.0),0.93-abs(p.z-z));
+}
+float rolls(vec3 p,float gap,float y,float slope,float tiltX) {
+    vec2 a=vec2((p.z+tiltX*p.x)/gap,p.y-y+slope*p.x);
+    float r=(fract(a.x)-0.5)*gap;
+    return gap*0.294-length(vec2(r,1.34*a.y));
+}
+float skirt(vec3 p,float y,float radius,float x,float z,float slope) {
+    float r=length(vec2(p.x-x,(p.z-z)*1.17));
+    return min(radius-r,0.126-abs(y-p.y-r*r*slope));
+}
+float funnel(vec3 p,float x,float z,float low,float slope) {
+    float h=clamp(p.y-low,0.0,1.58);
+    float r=length(vec2(p.x-x+0.163*sin(h*4.19),p.z-z));
+    return min(0.093+h*h*slope-r,p.y-low);
+}
+float vents(vec3 p,float stepX,float stepZ,float base,float phaseX) {
+    vec2 v=vec2(p.x/stepX,p.z/stepZ)+vec2(phaseX,0.7);
+    vec2 id=floor(v);
+    vec2 xy=fract(v)-vec2(0.5);
+    float cap=base+0.304*cos(21.1*id.x+41.53*id.y);
+    return 0.328-length(vec3(xy,(p.y-cap)*0.75));
+}
+float filament(vec3 p,float y,float slope,float period,float depth) {
+    float a=p.y-y-slope*p.x;
+    float curve=0.172*sin(p.z*period+p.x*1.37)+0.049*sin(5.0*p.x-3.11*p.z);
+    return depth-abs(a-curve);
+}
+float torusCloud(vec3 p,float x,float z,float y,float d,float w) {
+    float r=length(vec2(p.x-x,p.z-z));
+    return w-length(vec2(r-d,(p.y-y)*0.85));
+}
+float tooth(vec3 q,float speed,float y) {
+    float ridge=cos(2.3*q.x+q.z*1.42+speed)+0.48*sin(5.3*q.x-1.94*q.z);
+    return min(y-q.y+0.352*ridge,q.y-y+0.484);
+}
+float spiralCloud(vec3 p,float x,float z,float base,float w,float spin) {
+    vec2 v=vec2(p.x-x,p.z-z);
+    float r=length(v);
+    float turn=sin(atan(v.y,v.x+0.00001)*2.0+spin*r);
+    return min(w+0.212*turn-abs(p.y-base),min(r-0.318,2.45-r));
+}
+float climate(vec3 p,vec3 wind) {
+    float x=p.x;
+    float y=p.y;
+    float z=p.z;
+    float a=wind.x;
+    float b=wind.z;
+    return max(max(plume(p,0.2,3.18,-0.69,1.53,0.59,0.37),vents(p,1.21,1.64,-0.62,0.14)),skirt(p,0.66,1.33,0.62,3.26,-0.052));
+}
+float vapor(vec3 p,vec3 wind,bool coarse) {
+    vec3 q=p+vec3(0.122*wind.x+0.033*wind.z,0.046*wind.z,0.031*wind.y);
+    float d=climate(q,wind)+0.585*(form-0.5);
+    if (d < -0.57) {return 0.0;}
+
+    vec3 coarsePos=cloudTurn(q*vec3(1.52275,1.74469,3.18521)+wind)+vec3(11.00000,5.00000,1.30000);
+    vec3 mid=cloudTurn(coarsePos*2.23+wind*1.76);
+    float b=d+1.00000*(0.764*cloudNoise(coarsePos)+0.372*cloudNoise(mid)-0.590);
+    if (coarse) {return smoothstep(-0.15,0.36,b);}
+    if (b<-0.21) {return 0.0;}
+    vec3 small=cloudTurn(2.21*mid-wind*2.3);
+    b+=1.00000*(0.18*(cloudNoise(small)-0.46)+(0.04+detail*0.073)*(cloudNoise(2.13*cloudTurn(small)+wind*6.12)-0.53));
+    if(detail>0.43){b+=0.058*(cloudNoise(4.37*small-wind*3.3)-0.5);}
+    return smoothstep(-0.074,0.271,b);
+}
+vec4 scene(vec2 p,float t) {
+    vec3 wind=motion*vec3(0.66*cos(t+4.92300),0.177*sin(t*2.0+4.92300),0.46*sin(t+4.92300));
+    vec3 sun=normalize(vec3(-0.37000+0.936*(spread-0.5)+0.16*wind.z,0.15222+0.12*wind.y,1.0));
+    vec3 eye=vec3(0.11000,-0.19000,0.0)-wind*0.42;
+    float rollAngle=0.05900+0.044*wind.x;
+    vec2 viewP=cos(rollAngle)*p+sin(rollAngle)*vec2(-p.y,p.x);
+    if (rigChanged()) {
+        viewP *= rigFov();
+    }
+    vec3 ray=normalize(vec3(viewP.x+0.058*wind.z,viewP.y+0.11700+0.041*wind.x,1.11000));
+    if (rigChanged()) {
+        vec3 rigRight = vec3(cos(rollAngle), sin(rollAngle), 0.0);
+        vec3 rigUp = vec3(-sin(rollAngle), cos(rollAngle), 0.0);
+        vec3 rigAhead = vec3(0.0, 0.0, 1.0);
+        eye = rigOrigin(eye, rigRight, rigUp, rigAhead, 2.89);
+        ray = rigDirection(ray, rigRight, rigUp, rigAhead);
+    }
+        vec3 sunColor=vec3(0.36308,0.69257,1.12000);
+    float mu=clamp(dot(ray,sun),0.0,1.0);
+    vec3 sky=mix(vec3(0.07773,0.11659,0.25642),vec3(0.00284,0.00144,0.02371),smoothstep(-0.174,0.436,ray.y));
+    float halo=0.31*exp(12.0*(mu-1.0))+1.48*exp(113.0*(mu-1.0));
+    sky+=sunColor*(0.50000*halo+5.4*smoothstep(0.99958,0.99975,mu))*(0.28+lighting);
+    float highLayer=cloudNoise(vec3(ray.x*3.7+wind.x*0.23,ray.y*13.17+1.73*ray.x,2.03+wind.y));
+    float highRipple=cloudNoise(vec3(ray.x*16.0,ray.y*49.11+4.62*ray.x,4.2+wind.y));
+    float stream=smoothstep(0.51,0.921,0.76*highLayer+0.24*highRipple);
+    sky=mix(sky,sunColor*0.62+0.61*sky,0.49*stream);
+
+    float rain=cloudNoise(vec3(ray.x*112.0+ray.y*8.4,ray.y*2.0+5.7*wind.x,2.57+wind.y));
+float shaft=cloudNoise(vec3(ray.x*12.0+ray.y*1.43,0.194*ray.y+wind.x,wind.z*0.52));
+sky*=0.58+0.16*rain+0.35*shaft;
+sky+=sunColor*(0.14*rain*shaft);
+    float trans=1.0;
+    float depth=0.0;
+    vec3 scatter=vec3(0.0);
+    float stepLen=4.64/(46.0+floor(36.0*detail));
+    float travel=0.57+stepLen*(0.4+0.2*cloudRandom(p));
+    float lobe=0.34+0.167/pow(max(0.115,1.493-1.369*mu),1.5);
+    for(int j=0;j<82;j++){
+        if (travel>=5.21||trans<0.007){break;}
+        vec3 q=eye+travel*ray;
+        float rho=vapor(q,wind,false)*smoothstep(0.59,1.16,travel)*(1.0-smoothstep(4.62,5.21,travel));
+        if(rho>0.002){
+            float nearD=vapor(q+sun*0.101,wind,true);
+            float midD=vapor(q+sun*0.298,wind,true);
+            float farD=vapor(q+sun*0.725,wind,true);
+            float highD=vapor(q+vec3(0.0,0.28,0.0),wind,true);
+            float thick=7.57*(0.033*rho+0.127*nearD+0.30*midD+0.472*farD);
+            float horizonLight=1.0-0.56*smoothstep(0.13,0.87,highD);
+            float direct=exp(-thick);
+            float bounce=exp(-0.331*thick);
+            vec3 light=vec3(0.01511,0.02744,0.10109)*(0.44+0.84*smoothstep(-0.64,0.81,q.y));
+            light*=horizonLight;
+            light+=sunColor*((0.54+1.48*lighting)*lobe*direct+0.21700*bounce+0.063*pow(max(0.0,1.0-rho),2.0));
+            vec3 delta=q-vec3(-0.65490,0.124,2.43); float flash=pow(0.5+0.5*cos(2.0*t+4.92300),28.0)*(0.72+0.28*cos(17.0*t)); light+=vec3(0.64,0.74,1.0)*flash*motion*exp(-1.32*dot(delta,delta))*(0.56+0.82*bounce);
+            float loss=1.0-exp(-12.40000*rho*stepLen);
+            scatter+=mix(light,sky*0.66,0.143*smoothstep(1.49,4.8,travel))*(loss*trans);
+            depth+=loss*trans*(0.208+0.126*travel);
+            trans*=1.0-loss;
+        }
+        if(j%5==1 && rho<0.04){
+            float shade=vapor(q+sun*0.764,wind,true);
+            float beam=exp(-3.59*shade)*pow(mu,8.0);
+            scatter+=sunColor*(0.067*stepLen*beam*trans*lighting);
+        }
+        travel+=stepLen;
+    }
+    vec3 color=scatter+sky*trans;
+    if (nmExtendedColor) { return vec4(sqrt(vec3(1.0)-exp(-max(color,vec3(0.0))*(1.06+lighting*0.51))) + nmHighlight(color * (1.06 + lighting * 0.51)), clamp(depth+trans*0.942,0.0,1.0)); }
+    return vec4(sqrt(vec3(1.0)-exp(-max(color,vec3(0.0))*(1.06+lighting*0.51))),clamp(depth+trans*0.942,0.0,1.0));
+}
+
+vec4 renderAt(vec2 coord) {
+    vec2 uv = (coord - 0.5 * fullResolution) / (fullResolution.y * zoom);
+    float theta = TAU * angle;
+    vec2 p = cos(theta) * uv + sin(theta) * vec2(-uv.y, uv.x);
+    float t = TAU * fract(motion == 0.0 ? phase : time + phase);
+    return scene(p, t);
+}
+
+void main() {
+    fragColor = renderAt(gl_FragCoord.xy);
+}

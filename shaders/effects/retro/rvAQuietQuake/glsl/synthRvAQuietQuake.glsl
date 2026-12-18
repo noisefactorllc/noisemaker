@@ -1,0 +1,309 @@
+#version 300 es
+precision highp float;
+precision highp int;
+const bool nmExtendedColor = false;
+
+// Extend the highlight shoulder smoothly above diffuse white.
+vec3 nmHighlight(vec3 light) {
+    vec3 excess = max(light - vec3(1.0), vec3(0.0));
+    return sqrt(vec3(1.0) + excess * (excess / (vec3(1.0) + excess))) - vec3(1.0);
+}
+
+
+uniform vec2 fullResolution;
+uniform float time;
+uniform float zoom;
+uniform float angle;
+uniform float phase;
+uniform float motion;
+uniform float form;
+uniform float spread;
+uniform float detail;
+uniform float lighting;
+out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+
+const float TAU = 6.28318530718;
+
+vec2 rvRot(vec2 a,float b){
+    return vec2(a.x*cos(b)-a.y*sin(b),a.x*sin(b)+a.y*cos(b));
+}
+vec3 rvYaw(vec3 a,float b){
+    vec2 d = rvRot(a.xz,b);
+    return vec3(d.x,a.y,d.y);
+}
+vec3 rvRoll(vec3 a,float b){
+    return vec3(rvRot(a.xy,b),a.z);
+}
+vec3 rvTip(vec3 a,float b){
+    return vec3(a.x,rvRot(a.yz,b));
+}
+float rvRand(vec2 a){
+    vec3 p = fract(a.xyx*vec3(0.11369,0.12347,0.11703));
+    p += vec3(dot(p,p.yzx+vec3(19.19)));
+    return fract((p.x+p.y)*p.z);
+}
+float rvNoise(vec2 a){
+    vec2 u = floor(a);
+    vec2 v = fract(a);
+    vec2 w = v*v*(vec2(3.0)-v*2.0);
+    float l = mix(rvRand(u),rvRand(u+vec2(1.0,0.0)),w.x);
+    float h = mix(rvRand(u+vec2(0.0,1.0)),rvRand(u+vec2(1.0)),w.x);
+    return mix(l,h,w.y);
+}
+float rvFbm(vec2 a){
+    return 0.54*rvNoise(a)+0.26*rvNoise(a*2.11)+0.13*rvNoise(a*4.27)+0.07*rvNoise(a*8.27);
+}
+vec2 rvJoin(vec2 a,vec2 b){
+    if(a.x<b.x){return a;}
+    return b;
+}
+float rvBox(vec3 a,vec3 e){
+    vec3 d = abs(a)-e;
+    return length(max(d,vec3(0.0)))+min(max(d.x,max(d.y,d.z)),0.0)-0.002;
+}
+float rvDrum(vec3 a,float r,float h){
+    return max(length(a.xz)-r,abs(a.y)-h);
+}
+float rvArch(vec3 a,float r,float w,float d){
+    float h = length(vec2(a.x,max(0.0,a.y)));
+    return max(abs(h-r)-w,abs(a.z)-d)-0.025;
+}
+
+vec3 rvLight(float t){
+    return normalize(vec3(0.5700+0.088*sin(t),0.4300+0.052*cos(t),-0.82));
+}
+vec3 rvSky(vec3 d,float t){
+    vec3 upper = vec3(0.0026,0.0050,0.0824);
+    vec3 rim = vec3(0.3204,0.4936,0.6592);
+    vec3 key = vec3(1.0000,0.9490,0.7299);
+    vec3 accent = vec3(0.8122,0.0528,0.0127);
+    float side = 1.0000;
+    float h = max(0.0,d.y);
+    vec3 sky = mix(rim,upper,smoothstep(0.0,0.58,h));
+    vec2 u = d.xz*3.12/(h+0.39)+vec2(sin(t),cos(t))*0.47;
+    float cloud = rvFbm(u*vec2(0.56,1.57));
+    sky += key*smoothstep(0.54,0.72,cloud)*(detail*0.223+0.057);
+    vec2 stars = vec2(d.x+0.17*d.z,d.y)*122.0;
+    float speck = max(0.0,1.0-length(fract(stars)-vec2(0.5))*4.0);
+    sky += vec3(speck*step(0.979,rvRand(floor(stars)))*smoothstep(0.06,0.61,h)*detail);
+    float beam = max(0.0,dot(d,rvLight(t)));
+    sky += key*(0.32*pow(beam,19.0)+0.27*pow(beam,203.0)+3.64*smoothstep(0.9972,0.9978,beam));
+
+
+    float azimuth = atan(d.x,-d.z+0.00001);
+    float peak = 0.1700*(0.31+1.15*rvFbm(vec2(azimuth*7.82+8.37,4.54)));
+    float crag = rvNoise(vec2(d.x*93.1+21.1*h,d.z*23.6));
+    vec3 mountains = upper*0.55+rim*(0.12+0.14*crag);
+    mountains += 0.19*key*smoothstep(peak-0.029,peak+0.014,h+crag*0.014);
+    sky = mix(mountains,sky,smoothstep(peak-0.0031,peak+0.0031,h));
+    float nearHill = 0.1071*rvFbm(d.xz*9.47);
+    sky = mix(upper*0.24+rim*0.085,sky,smoothstep(nearHill-0.005,nearHill+0.005,h));
+    return mix(rim*0.35,sky,smoothstep(-0.045,0.015,d.y));
+}
+vec2 rvSet(vec3 world,float t){
+    float lift = 0.75+0.5*form;
+    vec3 q = vec3(world.x,world.y/lift,world.z);
+    vec2 best = vec2(65.0,0.0);
+    vec2 u = q.xz;
+    float contour = -0.05;
+    best = vec2((q.y-contour)*1.0000,12.0000);
+    vec3 w1 = rvYaw(q-vec3(0.0000,0.1600,0.0000),0.4900);
+    float home2 = clamp(floor(w1.x/1.0400+7.0000+0.5)-7.0000,-7.0000,7.0000);
+    for(int probe2=0;probe2<3;probe2++){
+        float section2 = clamp(home2+float(probe2)-1.0,-7.0000,7.0000);
+        vec3 w2 = w1;
+        w2.x -= section2*1.0400;
+        vec3 w3 = w2-vec3(0.0000,(.62*sin(t+section2*.68)),0.0000);
+        best = rvJoin(best,vec2(rvBox(w3,vec3(0.4600,0.3100,9.0000))-0.0280,14.0000));
+    }
+    vec3 w4 = rvYaw(q-vec3(-1.7000,1.0000,-5.0000),0.3100);
+    best = rvJoin(best,vec2(rvBox(w4,vec3(2.9600,1.8700,0.3600))-0.0280,7.0000));
+    vec3 w5 = q-vec3(0.0000,0.0000,-11.0000);
+    float section6 = clamp(floor(w5.x/2.7000+5.5000+0.5)-5.5000,-5.5000,5.5000);
+    vec3 w6 = w5;
+    w6.x -= section6*2.7000;
+    best = rvJoin(best,vec2(rvArch(w6,1.1000,0.2700,0.4700),3.0000));
+    return vec2(best.x*min(1.0,lift),best.y);
+}
+vec2 rvTrace(vec3 eye,vec3 ray,float t,float limitD,int budget){
+    float dist = 0.022;
+    for(int stepN=0;stepN<92;stepN++){
+        if(stepN>=budget || dist>limitD){break;}
+        vec2 cell = rvSet(eye+ray*dist,t);
+        if(cell.x<0.0016+dist*0.00049){return vec2(dist,cell.y);}
+        dist += cell.x*0.92;
+    }
+    return vec2(80.0,0.0);
+}
+vec3 rvNormal(vec3 q,float t,float dist){
+    vec3 a = vec3(1.0,-1.0,-1.0);
+    vec3 b = vec3(-1.0,-1.0,1.0);
+    vec3 c = vec3(-1.0,1.0,-1.0);
+    vec3 d = vec3(1.0);
+    float h = 0.0026+0.00038*dist;
+    vec3 v = a*rvSet(q+a*h,t).x+b*rvSet(q+b*h,t).x;
+    v += c*rvSet(q+c*h,t).x+d*rvSet(q+d*h,t).x;
+    return normalize(v+vec3(0.00001,0.0,0.0));
+}
+
+vec3 rvSurface(vec3 q,vec3 d,vec3 normV,float code,float t,float dist,float quality){
+    vec3 rock = vec3(0.2845,0.2932,0.5114);
+    vec3 key = vec3(1.0000,0.9490,0.7299);
+    vec3 glow = vec3(0.8122,0.0528,0.0127);
+    vec3 ivory = vec3(0.92,0.81,0.67);
+    vec3 albedo = rock;
+    vec3 emission = vec3(0.0);
+    float gloss = 0.06;
+    float fall = 1.0-smoothstep(10.0,38.0,dist);
+    vec2 coord = vec2(q.x+0.57*q.z,q.y+q.z*0.36);
+    float grain = rvNoise(coord*62.7)-0.5;
+    float marble = rvFbm(coord*1.5);
+    float vein = 0.5+0.5*sin(15.0*coord.y+12.0*marble);
+    float fresnel = pow(1.0-abs(clamp(dot(d,normV),-1.0,1.0)),3.0);
+    if(code==1.0){albedo = vec3(0.91,0.45,0.107);gloss=0.54;}
+    if(code==2.0){albedo = ivory*(0.72+0.26*marble);gloss=0.12;}
+    if(code==3.0){albedo = 0.22*rock+vec3(0.027);gloss=0.057;}
+    if(code==4.0){albedo = vec3(0.64,0.71,0.89);gloss=0.87;}
+    if(code==5.0){albedo = vec3(0.019,0.01,0.038);gloss=0.35;}
+    if(code==6.0){albedo = glow;emission = glow*(2.17+0.62*cos(t+q.y*2.3));}
+    if(code==7.0){albedo = vec3(0.81,0.042,0.012);gloss=0.28;}
+    if(code==8.0){albedo = vec3(0.025,0.115,0.47);gloss=0.58;}
+    if(code==9.0){
+        vec2 facade = vec2(q.x+q.z,q.y)*vec2(5.6,4.53);
+        vec2 grid = abs(fract(facade)-vec2(0.5));
+        float pane = 1.0-smoothstep(0.25,0.37,max(grid.x,grid.y));
+        float occupied = step(0.49,rvRand(floor(facade)));
+        albedo = vec3(0.029,0.05,0.082);
+        gloss = 0.16+0.18*pane;
+        emission = mix(key,glow,0.38)*occupied*pane*fall;
+    }
+    if(code==10.0){albedo=vec3(0.02,0.44,0.28);gloss=0.43;}
+    if(code==11.0){
+        vec2 tiling = abs(fract(q.xz*0.77)-vec2(0.5));
+        float seam = smoothstep(0.464,0.5,max(tiling.x,tiling.y))*fall;
+        albedo = mix(rock,ivory,0.17*marble)*(1.0-seam*0.77);
+        gloss = 0.17*(1.0-seam);
+    }
+    if(code==12.0){
+        float frost = smoothstep(0.48,0.88,normV.y+0.27*marble-0.19);
+        albedo = rock*(0.41+0.52*marble+0.35*frost);
+        albedo *= 0.66+0.59*rvNoise(vec2(0.18*q.x,5.72*q.y+0.48*q.z));
+        albedo += ivory*frost*0.053*vein*detail;
+        gloss = 0.001;
+    }
+    if(code==13.0){
+        float gap = smoothstep(0.23,0.67,abs(cos(27.0*q.y+0.28*coord.x)));
+        albedo = mix(rock,ivory,0.42)*(0.42+0.58*gap);
+        gloss = 0.22+0.25*gap;
+    }
+    if(code==14.0){albedo=mix(rock,ivory,0.25+0.39*vein);gloss=0.11;}
+    if(code==15.0){albedo=mix(vec3(0.025,0.12,0.4),glow,step(0.82,cos(9.1*q.y)));gloss=0.28;}
+    albedo *= 1.0+detail*fall*grain*0.22;
+    vec3 sun = rvLight(t);
+    vec3 fillV = normalize(vec3(-0.6500,0.68,0.41));
+    vec3 reflected = reflect(d,normV);
+    float contact = clamp(0.39+2.26*rvSet(q+normV*0.31,t).x,0.27,1.0);
+    float shadow = 1.0;
+    if(quality>0.5 && dot(normV,sun)>0.01){
+        float marchD = 0.044;
+        for(int s=0;s<11;s++){
+            float sdf = rvSet(q+normV*0.027+sun*marchD,t).x;
+            shadow = min(shadow,7.8*sdf/marchD);
+            marchD += clamp(sdf,0.029,1.54);
+            if(shadow<0.036 || marchD>7.0){break;}
+        }
+    }
+    shadow = clamp(shadow,0.0,1.0);
+    vec3 skylight = mix(vec3(0.3204,0.4936,0.6592),vec3(0.97,0.92,1.0),0.41);
+    vec3 diffuse = skylight*(0.186+0.119*normV.y+0.59*max(0.0,dot(normV,fillV)));
+    diffuse += key*(1.7*max(0.0,dot(sun,normV))*shadow);
+    vec3 env = rvSky(reflected,t);
+    env = mix(rock*(0.15+0.58*marble),env,smoothstep(-0.3,0.0,reflected.y));
+    float strip = exp(-37.0*abs(dot(reflected,vec3(0.22,1.0,0.18))-0.44));
+    float spec = pow(max(0.0,dot(reflected,sun)),96.0)*shadow*3.4;
+    vec3 paint = mix(albedo*diffuse,env*(albedo*0.81+vec3(0.33)),gloss);
+    paint += gloss*(0.72*strip*ivory+spec*key);
+    paint += fresnel*gloss*key*0.26;
+    return paint*contact*(0.52+lighting*0.87)+emission;
+}
+vec3 rvFog(vec3 rgb,float dist,float h){
+    float haze = 1.0-exp(-max(0.0,dist-2.6)*0.0300*clamp(1.0-h*0.09,0.33,1.51));
+    return mix(rgb,vec3(0.3204,0.4936,0.6592)*0.36,max(haze,smoothstep(26.0,49.0,dist)));
+}
+
+vec4 scene(vec2 p,float t){
+    vec3 eye = vec3(1.8700,2.1100,4.2000)+vec3(0.39*sin(t),0.18*sin(2.0*t),0.66*cos(t));
+    vec3 focusV = vec3(-0.5000,0.8600,-2.0000)+vec3(0.14*sin(t),0.14*sin(t+0.84),0.0);
+    vec3 forwardV = normalize(focusV-eye);
+    vec3 rightV = normalize(cross(forwardV,vec3(0.0,1.0,0.0)));
+    vec3 upV = cross(rightV,forwardV);
+    vec2 uv = rvRot(p,0.0000+0.0120*sin(t));
+    vec3 ray = normalize(forwardV*(0.7600*(0.78+0.44*spread))+uv.x*rightV+uv.y*upV);
+    if (rigChanged()) {
+        float rigRoll = 0.0000+0.0120*sin(t);
+        vec3 rigRight = cos(rigRoll) * rightV + sin(rigRoll) * upV;
+        vec3 rigUp = cos(rigRoll) * upV - sin(rigRoll) * rightV;
+        eye = rigOrigin(eye, rigRight, rigUp, forwardV, length(focusV - eye));
+        vec3 rigAxial = forwardV * dot(ray, forwardV);
+        ray = rigDirection(normalize(rigAxial + (ray - rigAxial) * rigFov()), rigRight, rigUp, forwardV);
+    }
+    float limitD = 52.0;
+
+    vec2 hit = rvTrace(eye,ray,t,limitD,92);
+    vec3 rgb = vec3(0.0);
+    float depthV = 0.98;
+    if(hit.y>0.0){
+        vec3 pos = eye+hit.x*ray;
+        vec3 n = rvNormal(pos,t,hit.x);
+        rgb = rvFog(rvSurface(pos,ray,n,hit.y,t,hit.x,1.0),hit.x,pos.y);
+        depthV = 0.074+0.74*hit.x/(hit.x+length(eye-focusV));
+    }else{
+        rgb = rvSky(ray,t);
+    }
+    float vignette = max(0.64,1.0-0.23*dot(p,p));
+    vec3 col = max(vec3(0.0),rgb)*vignette;
+    if (nmExtendedColor) { return vec4(pow(vec3(1.0)-exp(-1.33*col),vec3(0.56)) + nmHighlight(1.33 * col), depthV); }
+    return vec4(pow(vec3(1.0)-exp(-1.33*col),vec3(0.56)),depthV);
+}
+
+vec4 renderAt(vec2 coord) {
+    vec2 uv = (coord - 0.5 * fullResolution) / (fullResolution.y * zoom);
+    float theta = TAU * angle;
+    vec2 p = cos(theta) * uv + sin(theta) * vec2(-uv.y, uv.x);
+    float t = TAU * fract(motion == 0.0 ? phase : time + phase);
+    return scene(p, t);
+}
+
+void main() {
+    fragColor = renderAt(gl_FragCoord.xy);
+}

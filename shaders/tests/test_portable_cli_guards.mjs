@@ -30,7 +30,7 @@ test('collectionPackage rejects null definition and missing func, passes, or def
 
         assert.throws(
             () => collectionPackage(writeDef('null-def', null), tmp),
-            /Expected a Nano, VJ or Tiles catalog definition/
+            /Expected a collection catalog definition/
         )
         assert.throws(
             () => collectionPackage(writeDef('missing-func', { namespace: 'nano', passes: {}, defaultProgram: 'search nano' }), tmp),

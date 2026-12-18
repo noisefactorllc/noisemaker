@@ -7,7 +7,7 @@
  *      diffuseTex) under the input-texture surface scheme with unset: "chain" and
  *      wires diffuseTex into its init pass.
  *   2. Surfaces set on render/pointsEmit alone reach every downstream particle
- *      behavior (heightTex -> 5 height behaviors, diffuseTex -> all 11
+ *      behavior (heightTex to height-aware behaviors, diffuseTex to all
  *      behaviors) and both particle renderers (pointsRender and
  *      pointsBillboardRender via pointsEmit's outRGBA).
  *   3. Inline surface subchains on render/pointsEmit stay live in downstream
@@ -46,6 +46,8 @@ export const PARTICLE_HEIGHT_BEHAVIORS = Object.freeze([
 ])
 
 export const PARTICLE_ALL_BEHAVIORS = Object.freeze([
+    ...Object.keys(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/manifest.json'), 'utf8')))
+        .filter(id => id.startsWith('flows/')),
     'points/attractor',
     'points/buddhabrot',
     'points/dla',
@@ -258,13 +260,13 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
 
     // 2. Emitter-only surfaces reaching every behavior downstream (both read(oN) and inline subchains)
     for (const id of PARTICLE_ALL_BEHAVIORS) {
-        const func = id.split('/')[1]
-        const agentSuffix = func === 'lenia' ? '_agentField' : '_agent'
+        const [namespace, func] = id.split('/')
+        const agentSuffix = namespace === 'flows' ? '_advect' : func === 'lenia' ? '_agentField' : '_agent'
         const expectsHeight = PARTICLE_HEIGHT_BEHAVIORS.includes(id)
         const usesActiveFlags = func !== 'heightGrid'
 
         const dslSet = [
-            'search synth, render, points',
+            `search synth, render, ${namespace}`,
             'noise(seed: 1).write(o1)',
             'solid(color: #0000ff).write(o2)',
             `noise(seed: 2).pointsEmit(heightTex: read(o1), diffuseTex: read(o2)).${func}().pointsRender().write(o0)`,
@@ -293,7 +295,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
 
         // Unset on pointsEmit -> chained input fallback
         const gUnset = compileGraph(
-            `search synth, render, points\nnoise(seed: 2).pointsEmit().${func}().pointsRender().write(o0)\nrender(o0)`
+            `search synth, render, ${namespace}\nnoise(seed: 2).pointsEmit().${func}().pointsRender().write(o0)\nrender(o0)`
         )
         const agentUnset = gUnset.passes.find((p) => p.effectFunc === func && p.program.endsWith(agentSuffix))
         if (!agentUnset) {
@@ -355,7 +357,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
             const tail = PARTICLE_RENDERERS.includes(id)
                 ? `.${func}()`
                 : `.${func}().pointsRender()`
-            const g = compileGraph(`search synth, render, points\n${pragmaLine}solid().pointsEmit(stateSize: x64)${tail}.write(o0)\nrender(o0)`)
+            const g = compileGraph(`search synth, render, points, flows\n${pragmaLine}noise(seed: 2).pointsEmit(stateSize: x64)${tail}.write(o0)\nrender(o0)`)
             const emitPass = g.passes.find((p) => p.effectFunc === 'pointsEmit')
             const scoped = `stateSize_${emitPass.nodeId}`
             const targetPasses = g.passes.filter((p) => p.effectFunc === func)

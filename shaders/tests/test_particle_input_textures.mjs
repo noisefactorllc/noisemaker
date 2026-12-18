@@ -610,10 +610,46 @@ test('shaders 1 also always inherits pointsEmit stateSize across downstream part
     assert.ok(checkDownstreamParticleStateSize('points/life', missingGlobal).some((p) => p.includes("missing hidden global 'stateSize'")))
 })
 
+test('flows share particle attributes with both renderers and keep local surfaces private', async () => {
+    await load('flows', 'flFilamentBreaker')
+    await load('flows', 'fluidSimApertureInk')
+    for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
+        const graph = compileGraph([
+            'search synth, render, flows',
+            'noise(seed: 1).write(o1)',
+            'noise(seed: 2).write(o2)',
+            'noise(seed: 3).pointsEmit(stateSize: x64, diffuseTex: read(o1))',
+            '  .flFilamentBreaker(diffuseTex: read(o2)).fluidSimApertureInk(forceTex: read(o2))',
+            `  .${renderer}().write(o0)`,
+            'render(o0)',
+        ].join('\n'))
+        const emit = graph.passes.find(p => p.effectFunc === 'pointsEmit' && p.outputs.outXYZ)
+        const advect = graph.passes.filter(p => p.program.endsWith('_advect'))
+        assert.deepEqual(advect.map(p => p.effectFunc), ['flFilamentBreaker', 'fluidSimApertureInk'])
+        const [first, second] = advect
+        assert.equal(first.inputs.diffuseTex, 'global_o2')
+        assert.equal(second.inputs.diffuseTex, 'global_o1')
+        assert.equal(graph.passes.find(p => p.program.endsWith('_accelerate')).inputs.forceTex, 'global_o2')
+        assert.notEqual(first.outputs.outMemory, second.outputs.outMemory)
+        for (const pass of advect) {
+            assert.ok(pass.inputs.memoryTex)
+            assert.equal(pass.inputs.memoryTex, pass.outputs.outMemory)
+            for (const [key, out] of [['xyzTex', 'outXYZ'], ['velTex', 'outVel'], ['rgbaTex', 'outRGBA']]) {
+                assert.ok(emit.outputs[out])
+                assert.equal(pass.inputs[key], emit.outputs[out])
+                assert.equal(pass.outputs[out], emit.outputs[out])
+            }
+        }
+        const draw = graph.passes.find(p => p.effectFunc === renderer && p.program.includes('_deposit'))
+        assert.equal(draw.inputs.xyzTex, second.outputs.outXYZ)
+        assert.equal(draw.inputs.rgbaTex, second.outputs.outRGBA)
+    }
+})
+
 test('catalog particles check passes live and rejects a mutated pointsEmit without surface inputs', async () => {
     const report = await checkCatalogParticles(REPO_ROOT)
     assert.deepEqual(report.failingEffects, [])
-    assert.equal(report.checkedEffects, 14)
+    assert.equal(report.checkedEffects, 114)
 
     // Mutation control: pointsEmit without heightTex/diffuseTex must fail both API and CLI
     const emitDef = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/render/pointsEmit/definition.json'), 'utf8'))

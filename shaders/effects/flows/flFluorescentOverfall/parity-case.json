@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "surface": "o0",
+  "resolution": [
+    64,
+    64
+  ],
+  "epsilon": 0,
+  "requireColorVariation": true,
+  "effects": [
+    "synth/gradient",
+    "render/pointsEmit",
+    "flows/flFluorescentOverfall",
+    "render/pointsBillboardRender"
+  ],
+  "dsl": "search synth, render, points, flows\ncamera(pos: [0,0,1.98], target: [0,0,0], up: [0,1,0], fov: 46, height: 1.68)\ngradient(type: linear, rotation: 86, colorCount: 4, color1: #010207, color2: #060D18, color3: #100B19, color4: #02050B)\n  .pointsEmit(stateSize: x256, layout: random, seed: 22, depth: 1, attrition: 0)\n  .flFluorescentOverfall()\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(10,28,-9), zoom: 1.01, density: 100, sizeVariation: 96, shapeMode: circle, pointSize: 2.09, aperture: 9, focalDistance: 2.07, blendMode: alpha, depositOpacity: 78, intensity: 19, inputIntensity: 100).write(o0)\nrender(o0)"
+}
