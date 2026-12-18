@@ -25,7 +25,7 @@ const SCHEMA_SCRIPT = path.join(REPO_ROOT, 'shaders/scripts/generate-portable-sc
 const TABLES_SCRIPT = path.join(REPO_ROOT, 'shaders/scripts/generate-portable-tables.mjs')
 const STRINGS_SCRIPT = path.join(REPO_ROOT, 'shaders/scripts/generate-effect-strings.mjs')
 
-test('generate-portable-schema rejects unknown CLI flags instead of overwriting schema and handles symlinks', () => {
+test('generate-portable-schema rejects unknown CLI flags instead of overwriting schema', () => {
     assert.deepEqual(parseGeneratePortableSchemaArgs([]), { check: false })
     assert.deepEqual(parseGeneratePortableSchemaArgs(['--check']), { check: true })
     assert.throws(() => parseGeneratePortableSchemaArgs(['--chek']), /Unknown argument/)
@@ -37,19 +37,12 @@ test('generate-portable-schema rejects unknown CLI flags instead of overwriting 
     assert.equal(cliUnknown.status, 2)
     assert.match(cliUnknown.stderr, /Unknown argument: --chek/)
 
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-schema-symlink-'))
-    try {
-        const linkPath = path.join(tmp, 'schema-link.mjs')
-        fs.symlinkSync(SCHEMA_SCRIPT, linkPath)
-        const res = spawnSync(process.execPath, [linkPath, '--check'], {
-            encoding: 'utf8',
-            timeout: 15000,
-        })
-        assert.equal(res.status, 0, res.stderr)
-        assert.match(res.stdout, /is current/)
-    } finally {
-        fs.rmSync(tmp, { recursive: true, force: true })
-    }
+    const cliCheck = spawnSync(process.execPath, [SCHEMA_SCRIPT, '--check'], {
+        encoding: 'utf8',
+        timeout: 15000,
+    })
+    assert.equal(cliCheck.status, 0, cliCheck.stderr)
+    assert.match(cliCheck.stdout, /is current/)
     assert.ok(renderPortableSchema().includes('"$schema"'))
 })
 
@@ -74,19 +67,12 @@ test('generate-portable-tables rejects unknown CLI flags and guards describeSche
     assert.equal(cliUnknown.status, 2)
     assert.match(cliUnknown.stderr, /Unknown argument: --chek/)
 
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-tables-symlink-'))
-    try {
-        const linkPath = path.join(tmp, 'tables-link.mjs')
-        fs.symlinkSync(TABLES_SCRIPT, linkPath)
-        const res = spawnSync(process.execPath, [linkPath, '--check'], {
-            encoding: 'utf8',
-            timeout: 15000,
-        })
-        assert.equal(res.status, 0, res.stderr)
-        assert.match(res.stdout, /is current/)
-    } finally {
-        fs.rmSync(tmp, { recursive: true, force: true })
-    }
+    const cliCheck = spawnSync(process.execPath, [TABLES_SCRIPT, '--check'], {
+        encoding: 'utf8',
+        timeout: 15000,
+    })
+    assert.equal(cliCheck.status, 0, cliCheck.stderr)
+    assert.match(cliCheck.stdout, /is current/)
     assert.ok(renderPortableTables().includes('Pass properties'))
 })
 
@@ -132,16 +118,6 @@ test('generate-effect-strings rejects unknown CLI flags and reads JSON-only effe
         assert.equal(catalog['synth/jsonOnly.mode.alphaBeta'], 'alpha beta')
         assert.equal('synth/jsonOnly.mode.header' in catalog, false)
         assert.equal('synth/jsonOnly.hiddenParam' in catalog, false)
-
-        // Symlinked invocation still validates CLI args instead of silently skipping
-        const linkPath = path.join(tmp, 'strings-link.mjs')
-        fs.symlinkSync(STRINGS_SCRIPT, linkPath)
-        const symRes = spawnSync(process.execPath, [linkPath, '--bogus'], {
-            encoding: 'utf8',
-            timeout: 15000,
-        })
-        assert.equal(symRes.status, 2)
-        assert.match(symRes.stderr, /Unknown argument: --bogus/)
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }

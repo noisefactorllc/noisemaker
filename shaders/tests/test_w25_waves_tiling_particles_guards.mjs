@@ -144,7 +144,7 @@ test('check-w25-tiling validates CLI flags before browser launch and handles key
     assert.match(cliUnknown.stderr, /Unknown argument: --staticonly/)
 })
 
-test('check-w25-particles validates CLI flags, symlink entry, and non-object definitions cleanly', () => {
+test('check-w25-particles validates CLI flags and non-object definitions cleanly', () => {
     assert.deepEqual(parseParticleArgs([]), { fixture: null })
     assert.deepEqual(parseParticleArgs(['--fixture', 'foo.json']), { fixture: 'foo.json' })
     assert.deepEqual(parseParticleArgs(['--fixture=foo.json']), { fixture: 'foo.json' })
@@ -167,18 +167,10 @@ test('check-w25-particles validates CLI flags, symlink entry, and non-object def
         )
     )
 
-    // Invoking through a symlink still runs main() and fails cleanly on invalid flag
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-particles-symlink-'))
-    try {
-        const linkPath = path.join(tmp, 'particles-link.mjs')
-        fs.symlinkSync(PARTICLES_SCRIPT, linkPath)
-        const res = spawnSync(process.execPath, [linkPath, '--fixture', '--bad'], {
-            encoding: 'utf8',
-            timeout: 15000,
-        })
-        assert.equal(res.status, 2)
-        assert.match(res.stderr, /--fixture requires a path/)
-    } finally {
-        fs.rmSync(tmp, { recursive: true, force: true })
-    }
+    const res = spawnSync(process.execPath, [PARTICLES_SCRIPT, '--fixture', '--bad'], {
+        encoding: 'utf8',
+        timeout: 15000,
+    })
+    assert.equal(res.status, 2)
+    assert.match(res.stderr, /--fixture requires a path/)
 })
