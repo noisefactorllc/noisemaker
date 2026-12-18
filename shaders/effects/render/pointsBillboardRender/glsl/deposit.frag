@@ -113,7 +113,17 @@ vec4 shadeParticle() {
 #endif
 }
 
+// Round to a fixed mantissa so both backends feed the blend unit identical
+// texels; the GPU's own fragment rounding differs by a few low bits.
+vec4 roundMantissa(vec4 color) {
+    return vec4(
+        uintBitsToFloat((floatBitsToUint(color.x) + 0x400u) & 0xFFFFF800u),
+        uintBitsToFloat((floatBitsToUint(color.y) + 0x400u) & 0xFFFFF800u),
+        uintBitsToFloat((floatBitsToUint(color.z) + 0x400u) & 0xFFFFF800u),
+        uintBitsToFloat((floatBitsToUint(color.w) + 0x400u) & 0xFFFFF800u));
+}
+
 void main() {
     vec4 color = shadeParticle();
-    fragColor = color;
+    fragColor = roundMantissa(color);
 }
