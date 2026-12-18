@@ -393,6 +393,9 @@
         "shaders/tests/test_gamut_directive.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_gaussian_host_export.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_gaussian_ply_import.mjs": {
             "role": "portable-package"
         },
