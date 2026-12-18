@@ -21,7 +21,7 @@
  *   @ns/<namespace>                     -> namespace label
  */
 
-import { readdirSync, existsSync, writeFileSync, statSync } from 'fs'
+import { readdirSync, existsSync, readFileSync, realpathSync, writeFileSync, statSync } from 'fs'
 import { resolve, dirname, join } from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 
@@ -48,31 +48,48 @@ function camelToSpaceCase(str) {
         .toLowerCase()
 }
 
+const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
+
 function sortKeys(obj) {
     const sorted = {}
-    for (const key of Object.keys(obj).sort()) sorted[key] = obj[key]
+    for (const key of Object.keys(obj).sort()) {
+        Object.defineProperty(sorted, key, {
+            value: obj[key],
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        })
+    }
     return sorted
 }
 
 async function loadEffect(effectDir) {
     const defFile = join(effectDir, 'definition.js')
-    const mod = await import(pathToFileURL(defFile).href)
-    const exported = mod.default
-    if (!exported) return null
-    return (typeof exported === 'function') ? new exported() : exported
+    if (existsSync(defFile)) {
+        const mod = await import(pathToFileURL(defFile).href)
+        const exported = mod.default
+        if (!exported) return null
+        return (typeof exported === 'function') ? new exported() : exported
+    }
+    const jsonFile = join(effectDir, 'definition.json')
+    if (existsSync(jsonFile)) {
+        const parsed = JSON.parse(readFileSync(jsonFile, 'utf8'))
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+    }
+    return null
 }
 
 function addParamStrings(catalog, effectId, globals) {
-    if (!globals || typeof globals !== 'object') return
+    if (!globals || typeof globals !== 'object' || Array.isArray(globals)) return
     for (const [paramId, spec] of Object.entries(globals)) {
-        if (!spec || typeof spec !== 'object') continue
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) continue
         const ui = spec.ui
         // Only params with a visible control carry a user-facing label.
-        if (!ui || ui.control === false || ui.hidden) continue
+        if (!ui || typeof ui !== 'object' || ui.control === false || ui.hidden) continue
         catalog[`${effectId}.${paramId}`] = ui.label || camelToSpaceCase(paramId)
 
         // Enum options (skip null-valued section headers — cosmetic grouping).
-        if (spec.choices && typeof spec.choices === 'object') {
+        if (spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)) {
             for (const [choiceKey, value] of Object.entries(spec.choices)) {
                 if (value === null) continue
                 catalog[`${effectId}.${paramId}.${choiceKey}`] = camelToSpaceCase(choiceKey)
@@ -81,28 +98,31 @@ function addParamStrings(catalog, effectId, globals) {
     }
 }
 
-export async function buildCatalog() {
+export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
     const catalog = {}
 
     for (const namespace of NAMESPACES) {
-        const nsDir = join(EFFECTS_ROOT, namespace)
+        const nsDir = join(effectsRoot, namespace)
         if (!existsSync(nsDir)) continue
-        catalog[`@ns/${namespace}`] = COLLECTION_LABELS[namespace] ?? camelToSpaceCase(namespace)
+        catalog[`@ns/${namespace}`] = hasOwn(COLLECTION_LABELS, namespace)
+            ? COLLECTION_LABELS[namespace]
+            : camelToSpaceCase(namespace)
 
         for (const entry of readdirSync(nsDir).sort()) {
             const effectDir = join(nsDir, entry)
             if (!statSync(effectDir).isDirectory()) continue
-            if (!existsSync(join(effectDir, 'definition.js'))) continue
+            if (!existsSync(join(effectDir, 'definition.js')) && !existsSync(join(effectDir, 'definition.json'))) continue
 
             const effectId = `${namespace}/${entry}`
             let eff
             try {
                 eff = await loadEffect(effectDir)
             } catch (err) {
-                console.error(`[strings] skipped ${effectId}: ${err.message.split('\n')[0]}`)
+                const msg = String(err?.message ?? err).split('\n')[0]
+                console.error(`[strings] skipped ${effectId}: ${msg}`)
                 continue
             }
-            if (!eff) continue
+            if (!eff || typeof eff !== 'object') continue
 
             catalog[effectId] = eff.name || camelToSpaceCase(entry)
             if (eff.description) catalog[`${effectId}#desc`] = eff.description
@@ -113,13 +133,38 @@ export async function buildCatalog() {
     return sortKeys(catalog)
 }
 
+export function parseGenerateEffectStringsArgs(args = []) {
+    if (args.length > 0) {
+        throw new Error(`Unknown argument: ${args[0]}`)
+    }
+    return {}
+}
+
 async function main() {
+    try {
+        parseGenerateEffectStringsArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error?.message || String(error))
+        process.exit(2)
+    }
     const catalog = await buildCatalog()
     writeFileSync(OUTPUT_FILE, JSON.stringify(catalog, null, 2) + '\n')
     console.log(`Generated ${OUTPUT_FILE} (${Object.keys(catalog).length} strings)`)
 }
 
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
 // Run only when invoked directly (so tests can import buildCatalog without writing).
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    main()
+if (isDirectEntry()) {
+    main().catch((error) => {
+        console.error(error?.stack || error?.message || String(error))
+        process.exit(1)
+    })
 }

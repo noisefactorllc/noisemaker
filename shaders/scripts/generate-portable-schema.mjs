@@ -34,10 +34,12 @@ const NAME_MAP = (values) => ({ type: 'object', additionalProperties: values })
 // A texture an effect hands on: a name with at least one non-space character.
 const TEXTURE_NAME = { type: 'string', pattern: '\\S' }
 
+const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
+
 function closedObject(keys, overrides = {}) {
     return {
         type: 'object',
-        properties: Object.fromEntries(keys.map((key) => [key, overrides[key] ?? ANY])),
+        properties: Object.fromEntries(keys.map((key) => [key, hasOwn(overrides, key) ? overrides[key] : ANY])),
         additionalProperties: false,
     }
 }
@@ -275,11 +277,38 @@ export function renderPortableSchema() {
     return `${JSON.stringify(buildPortableSchema(), null, 2)}\n`
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
+export function parseGeneratePortableSchemaArgs(args = []) {
+    let check = false
+    for (const arg of args) {
+        if (arg === '--check') {
+            check = true
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    return { check }
+}
+
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
+    let parsed
+    try {
+        parsed = parseGeneratePortableSchemaArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error?.message || String(error))
+        process.exit(2)
+    }
     const text = renderPortableSchema()
     const current = fs.existsSync(SCHEMA_PATH) ? fs.readFileSync(SCHEMA_PATH, 'utf8').replace(/\r\n/g, '\n') : null
-    if (process.argv.includes('--check')) {
+    if (parsed.check) {
         if (current !== text) {
             console.error(`${path.relative(repoRoot, SCHEMA_PATH)} is out of date: run node shaders/scripts/generate-portable-schema.mjs`)
             process.exit(1)

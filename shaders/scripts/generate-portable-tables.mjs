@@ -66,26 +66,42 @@ const RESOURCE = {
     sampler: ['``samplerTypes``', 'WebGPU', 'The sampler of a sampled WGSL input (see ``samplerTypes``).'],
 }
 
+const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
+
 // The accepted values of a schema node, as reStructuredText.
-function describe(node, defs) {
-    if (node.$ref) return describe(defs[node.$ref.split('/').pop()], defs)
+export function describeSchemaNode(node, defs = {}, seen = new Set()) {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) {
+        throw new TypeError('Schema node must be a plain object')
+    }
+    if (node.$ref) {
+        const refName = typeof node.$ref === 'string' ? node.$ref.split('/').pop() : ''
+        if (!refName || !hasOwn(defs, refName)) {
+            throw new Error(`Unknown schema $ref: ${String(node.$ref)}`)
+        }
+        if (seen.has(refName)) {
+            throw new Error(`Cyclic schema $ref: ${String(node.$ref)}`)
+        }
+        const nextSeen = new Set(seen)
+        nextSeen.add(refName)
+        return describeSchemaNode(defs[refName], defs, nextSeen)
+    }
     if (node.enum) return node.enum.map(value => `\`\`${JSON.stringify(value)}\`\``).join(', ')
-    if ('const' in node) return `\`\`${JSON.stringify(node.const)}\`\``
-    if (node.anyOf) return node.anyOf.map(option => describe(option, defs)).join('; or ')
+    if (hasOwn(node, 'const')) return `\`\`${JSON.stringify(node.const)}\`\``
+    if (node.anyOf) return node.anyOf.map(option => describeSchemaNode(option, defs, seen)).join('; or ')
     if (node.type === 'integer') return node.minimum === 1 ? 'positive integer' : 'integer'
     if (node.type === 'number') return node.exclusiveMinimum === 0 ? 'number above 0' : 'number'
     if (node.type === 'boolean') return 'boolean'
     if (node.type === 'string') return node.pattern === grammar.IDENTIFIER_PATTERN ? 'DSL identifier' : (node.minLength ? 'nonempty string' : 'string')
     if (node.type === 'array') {
         const bounds = node.minItems === node.maxItems ? `${node.minItems}` : `${node.minItems ?? 0} to ${node.maxItems ?? 'any number of'}`
-        return `array of ${bounds} items, each: ${describe(node.items ?? {}, defs)}`
+        return `array of ${bounds} items, each: ${describeSchemaNode(node.items ?? {}, defs, seen)}`
     }
     if (node.type === 'object') {
         if (node.properties && node.additionalProperties === false) {
             return `object with ${Object.keys(node.properties).map(key => `\`\`${key}\`\``).join(', ')}`
         }
         if (node.additionalProperties && typeof node.additionalProperties === 'object') {
-            return `object of names to: ${describe(node.additionalProperties, defs)}`
+            return `object of names to: ${describeSchemaNode(node.additionalProperties, defs, seen)}`
         }
         return 'object'
     }
@@ -99,8 +115,8 @@ function row(cells) {
 export function renderPortableTables() {
     const schema = buildPortableSchema()
     const missing = [
-        ...grammar.PASS_KEYS.filter(key => !PASS[key]).map(key => `pass property ${key}`),
-        ...grammar.RESOURCE_FORMS.filter(form => !RESOURCE[form]).map(form => `resource form ${form}`),
+        ...grammar.PASS_KEYS.filter(key => !hasOwn(PASS, key)).map(key => `pass property ${key}`),
+        ...grammar.RESOURCE_FORMS.filter(form => !hasOwn(RESOURCE, form)).map(form => `resource form ${form}`),
         ...Object.keys(PASS).filter(key => !grammar.PASS_KEYS.includes(key)).map(key => `stale pass property ${key}`),
         ...Object.keys(RESOURCE).filter(form => !grammar.RESOURCE_FORMS.includes(form)).map(form => `stale resource form ${form}`),
     ]
@@ -116,7 +132,7 @@ export function renderPortableTables() {
         '',
         row(['Property', 'Accepted values', 'Backends', 'Meaning']),
         ...grammar.PASS_KEYS.map(key => row([`\`\`${key}\`\``,
-            passNode[key] ? describe(passNode[key], schema.$defs) : 'refused in version 2', PASS[key][0], PASS[key][1]])),
+            hasOwn(passNode, key) ? describeSchemaNode(passNode[key], schema.$defs) : 'refused in version 2', PASS[key][0], PASS[key][1]])),
         '',
         '.. list-table:: Resource forms',
         '   :header-rows: 1',
@@ -129,9 +145,37 @@ export function renderPortableTables() {
     return lines.join('\n')
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+export function parseGeneratePortableTablesArgs(args = []) {
+    let check = false
+    for (const arg of args) {
+        if (arg === '--check') {
+            check = true
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    return { check }
+}
+
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
+    let parsed
+    try {
+        parsed = parseGeneratePortableTablesArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error?.message || String(error))
+        process.exit(2)
+    }
     const text = renderPortableTables()
-    if (process.argv.includes('--check')) {
+    if (parsed.check) {
         const current = fs.existsSync(TABLES_PATH) ? fs.readFileSync(TABLES_PATH, 'utf8').replace(/\r\n/g, '\n') : null
         if (current !== text) {
             console.error(`${path.relative(repoRoot, TABLES_PATH)} is stale: run node shaders/scripts/generate-portable-tables.mjs`)
@@ -139,6 +183,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         }
         console.log(`${path.relative(repoRoot, TABLES_PATH)} is current`)
     } else {
+        fs.mkdirSync(path.dirname(TABLES_PATH), { recursive: true })
         fs.writeFileSync(TABLES_PATH, text)
         console.log(`Wrote ${path.relative(repoRoot, TABLES_PATH)}`)
     }
