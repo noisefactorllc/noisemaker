@@ -92,8 +92,14 @@ export function validateCoordinateExemptions(
     exemptions = COORDINATE_EXEMPTIONS,
     paramExemptions = COORDINATE_PARAM_EXEMPTIONS,
 ) {
-    if (!manifest || typeof manifest !== 'object') {
-        throw new Error('manifest must be an object')
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+        throw new Error('manifest must be a plain object')
+    }
+    if (!exemptions || typeof exemptions !== 'object' || Array.isArray(exemptions)) {
+        throw new Error('exemptions must be a plain object')
+    }
+    if (!paramExemptions || typeof paramExemptions !== 'object' || Array.isArray(paramExemptions)) {
+        throw new Error('paramExemptions must be a plain object')
     }
     const missing = []
     for (const id of Object.keys(exemptions)) {
@@ -290,7 +296,21 @@ function dihedralSourceCoords(name, x, y, width, height) {
  * @param {string} transformName
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
+function assertValidRgbaImage(image, label = 'image') {
+    if (!image || typeof image !== 'object' || !image.data || typeof image.data.length !== 'number') {
+        throw new TypeError(`${label} must provide width, height, and RGBA data`)
+    }
+    const { width, height, data } = image
+    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+        throw new Error(`${label} has invalid dimensions: ${width}x${height}`)
+    }
+    if (data.length !== width * height * 4) {
+        throw new Error(`${label} data length ${data.length} does not match ${width}x${height}x4`)
+    }
+}
+
 export function transformImage(image, transformName) {
+    assertValidRgbaImage(image)
     const { width, height, data } = image
     if (width !== height && !DIHEDRAL_RECT.includes(transformName)) {
         throw new Error(`Transform ${transformName} requires a square image (got ${width}x${height})`)
@@ -314,6 +334,15 @@ export function transformImage(image, transformName) {
  * Crop a sub-rectangle [x0, y0, x1, y1) from an RGBA image (top row first).
  */
 export function cropImage(image, x0, y0, x1, y1) {
+    assertValidRgbaImage(image)
+    if (
+        !Number.isInteger(x0) || !Number.isInteger(y0) ||
+        !Number.isInteger(x1) || !Number.isInteger(y1) ||
+        x0 < 0 || y0 < 0 || x1 > image.width || y1 > image.height ||
+        x1 <= x0 || y1 <= y0
+    ) {
+        throw new Error(`Invalid crop bounds [${x0}, ${y0}, ${x1}, ${y1}) for ${image.width}x${image.height} image`)
+    }
     const width = x1 - x0
     const height = y1 - y0
     const data = new Uint8Array(width * height * 4)
@@ -329,6 +358,10 @@ export function cropImage(image, x0, y0, x1, y1) {
  * Resize an RGBA image with bilinear sampling (top row first).
  */
 export function resizeImage(image, dstWidth, dstHeight) {
+    assertValidRgbaImage(image)
+    if (!Number.isInteger(dstWidth) || dstWidth < 1 || !Number.isInteger(dstHeight) || dstHeight < 1) {
+        throw new Error(`Invalid resize dimensions: ${dstWidth}x${dstHeight}`)
+    }
     const data = new Uint8Array(dstWidth * dstHeight * 4)
     for (let y = 0; y < dstHeight; y++) {
         const fy = (y + 0.5) / dstHeight * image.height - 0.5
@@ -386,11 +419,19 @@ function sobelMagnitude(luma, width, height) {
 
 function normalizedCrossCorrelation(a, b) {
     const n = a.length
+    if (n === 0 || b.length !== n) {
+        throw new Error(`Channel length mismatch: ${a.length} vs ${b.length}`)
+    }
     let ma = 0
     let mb = 0
     for (let i = 0; i < n; i++) {
-        ma += a[i]
-        mb += b[i]
+        const av = a[i]
+        const bv = b[i]
+        if (!Number.isFinite(av) || !Number.isFinite(bv)) {
+            throw new Error(`Non-finite feature sample at index ${i}`)
+        }
+        ma += av
+        mb += bv
     }
     ma /= n
     mb /= n
