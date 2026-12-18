@@ -1566,14 +1566,16 @@ export class UIController {
         }
 
         this._loadingState = { queue: [], completed: 0, total: 0 }
-        this._loadingDialog.showModal()
+        if (!this._loadingDialog.open && typeof this._loadingDialog.showModal === 'function') {
+            this._loadingDialog.showModal()
+        }
     }
 
     /**
      * Hide the loading dialog
      */
     hideLoadingDialog() {
-        if (this._loadingDialog) {
+        if (this._loadingDialog && this._loadingDialog.open !== false && typeof this._loadingDialog.close === 'function') {
             this._loadingDialog.close()
         }
     }
@@ -2911,7 +2913,7 @@ render(o1)`
             { value: 'o6', label: 'o6' },
             { value: 'o7', label: 'o7' }
         ]
-        const currentTarget = typeof writeTarget === 'string' ? writeTarget : writeTarget.name
+        const currentTarget = typeof writeTarget === 'string' ? writeTarget : (writeTarget?.name || 'none')
         const handle = this._controlFactory.createSelect({
             choices: surfaces,
             value: currentTarget,
@@ -2987,7 +2989,7 @@ render(o1)`
             { value: 'o6', label: 'o6' },
             { value: 'o7', label: 'o7' }
         ]
-        const currentTarget = typeof renderTarget === 'string' ? renderTarget : renderTarget.name
+        const currentTarget = typeof renderTarget === 'string' ? renderTarget : (renderTarget?.name || 'o0')
         const handle = this._controlFactory.createSelect({
             choices: surfaces,
             value: currentTarget,
@@ -3113,7 +3115,7 @@ render(o1)`
             { value: 'o6', label: 'o6' },
             { value: 'o7', label: 'o7' }
         ]
-        const currentSource = typeof readSource === 'string' ? readSource : readSource.name
+        const currentSource = typeof readSource === 'string' ? readSource : (readSource?.name || 'none')
         const handle = this._controlFactory.createSelect({
             choices: surfaces,
             value: currentSource,
@@ -3237,7 +3239,9 @@ render(o1)`
             { value: 'vol6', label: 'vol6' },
             { value: 'vol7', label: 'vol7' }
         ]
-        const currentVol = read3dSource.tex3d?.name || 'vol0'
+        const currentVol = typeof read3dSource?.tex3d === 'string'
+            ? read3dSource.tex3d
+            : (read3dSource?.tex3d?.name || 'vol0')
         const volHandle = this._controlFactory.createSelect({
             choices: volumes,
             value: currentVol,
@@ -3280,7 +3284,9 @@ render(o1)`
             { value: 'geo6', label: 'geo6' },
             { value: 'geo7', label: 'geo7' }
         ]
-        const currentGeo = read3dSource.geo?.name || 'geo0'
+        const currentGeo = typeof read3dSource?.geo === 'string'
+            ? read3dSource.geo
+            : (read3dSource?.geo?.name || 'geo0')
         const geoHandle = this._controlFactory.createSelect({
             choices: geometries,
             value: currentGeo,
@@ -3363,7 +3369,9 @@ render(o1)`
             { value: 'vol6', label: 'vol6' },
             { value: 'vol7', label: 'vol7' }
         ]
-        const currentVol = write3dArgs.tex3d?.name || 'vol0'
+        const currentVol = typeof write3dArgs?.tex3d === 'string'
+            ? write3dArgs.tex3d
+            : (write3dArgs?.tex3d?.name || 'vol0')
         const volHandle = this._controlFactory.createSelect({
             choices: volumes,
             value: currentVol,
@@ -3406,7 +3414,9 @@ render(o1)`
             { value: 'geo6', label: 'geo6' },
             { value: 'geo7', label: 'geo7' }
         ]
-        const currentGeo = write3dArgs.geo?.name || 'geo0'
+        const currentGeo = typeof write3dArgs?.geo === 'string'
+            ? write3dArgs.geo
+            : (write3dArgs?.geo?.name || 'geo0')
         const geoHandle = this._controlFactory.createSelect({
             choices: geometries,
             value: currentGeo,
@@ -3440,19 +3450,21 @@ render(o1)`
     async _deleteStepAtIndex(targetStepIndex) {
         const result = this._programState.deleteStep(targetStepIndex)
 
-        if (!result.success) {
-            this.showStatus(`cannot delete: ${result.error}`, 'error')
+        if (!result || !result.success) {
+            this.showStatus(`cannot delete: ${(result && result.error) || 'unknown error'}`, 'error')
             return
         }
 
         // Clear the surface that the deleted chain was writing to
-        if (result.deletedSurfaceName && this._renderer.pipeline) {
+        if (result.deletedSurfaceName && this._renderer?.pipeline && typeof this._renderer.pipeline.clearSurface === 'function') {
             this._renderer.pipeline.clearSurface(result.deletedSurfaceName)
         }
 
         // Update DSL in renderer and editor
         this.setDsl(result.newDsl)
-        this._renderer.currentDsl = result.newDsl
+        if (this._renderer) {
+            this._renderer.currentDsl = result.newDsl
+        }
 
         // Rebuild controls from state (structurechange already emitted by deleteStep)
         this.createEffectControlsFromState()
@@ -3489,7 +3501,8 @@ render(o1)`
         section.style.cssText = 'display: none; margin-top: 0.75rem; padding-top: 0.75rem;'
 
         // Program selector
-        const programNames = Object.keys(effectDef.shaders)
+        const shadersMap = effectDef?.shaders && typeof effectDef.shaders === 'object' ? effectDef.shaders : {}
+        const programNames = Object.keys(shadersMap)
         let programHandle = null
         if (programNames.length > 1) {
             const choices = programNames.map(name => ({ value: name, label: name }))

@@ -1212,3 +1212,60 @@ test('UIController _updateAllMediaTextures and _updateMediaTexture work without 
     if (prevVideoCtor !== undefined) globalThis.HTMLVideoElement = prevVideoCtor
   }
 })
+
+test('UIController guards loading dialog open state and null targets/args/shaders/deleteStep results in step effect builders', async () => {
+  const prevDoc = globalThis.document
+  globalThis.document = { createElement: (tag) => new Element(tag) }
+  try {
+    const ctrl = Object.create(UIController.prototype)
+    const selectValues = []
+    ctrl._controlFactory = {
+      createSelect: (opts) => {
+        selectValues.push(opts.value)
+        return { element: new Element('select'), getValue: () => opts.value }
+      },
+    }
+    const statuses = []
+    ctrl.showStatus = (msg, kind) => statuses.push({ msg, kind })
+    ctrl._programState = { deleteStep: () => null }
+    ctrl._renderer = null
+
+    // showLoadingDialog / hideLoadingDialog must not throw when dialog is already open or closed
+    let showModalCalls = 0
+    let closeCalls = 0
+    ctrl._loadingDialog = {
+      open: true,
+      showModal() {
+        showModalCalls++
+        if (this.open) throw new Error('InvalidStateError: already open')
+        this.open = true
+      },
+      close() {
+        closeCalls++
+        this.open = false
+      },
+    }
+    assert.doesNotThrow(() => ctrl.showLoadingDialog('loading'))
+    assert.equal(showModalCalls, 0)
+    assert.doesNotThrow(() => ctrl.hideLoadingDialog())
+    assert.equal(closeCalls, 1)
+    assert.doesNotThrow(() => ctrl.hideLoadingDialog())
+    assert.equal(closeCalls, 1)
+
+    // Write/render/read/read3d/write3d/shader-editor handle null/missing inputs without throwing
+    assert.doesNotThrow(() => ctrl._createWriteEffect(0, 0, null))
+    assert.doesNotThrow(() => ctrl._createRenderEffect(null))
+    assert.doesNotThrow(() => ctrl._createReadEffect(0, null))
+    assert.doesNotThrow(() => ctrl._createRead3dEffect(0, null))
+    assert.doesNotThrow(() => ctrl._createWrite3dEffect(0, 0, null))
+    assert.doesNotThrow(() => ctrl._createShaderEditorSection({ stepIndex: 0 }, {}, new Element('button')))
+    assert.deepEqual(selectValues, ['none', 'o0', 'none', 'vol0', 'geo0', 'vol0', 'geo0'])
+
+    // _deleteStepAtIndex handles null deleteStep result cleanly
+    await assert.doesNotReject(() => ctrl._deleteStepAtIndex(0))
+    assert.equal(statuses.at(-1).kind, 'error')
+  } finally {
+    if (prevDoc !== undefined) globalThis.document = prevDoc
+    else delete globalThis.document
+  }
+})
