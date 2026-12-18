@@ -18,9 +18,41 @@ import { readNearParityPolicy, validateRecordedParityAttestation } from './lib/s
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
 
-function argumentValue(name) {
-    const index = process.argv.indexOf(name)
-    return index >= 0 ? process.argv[index + 1] : null
+const USAGE = 'Usage: node scripts/verify-shader-parity-attestations.mjs [--files <comma-separated-paths>] [--help]'
+
+export function parseVerifierArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseVerifierArgs requires an argument array')
+    }
+    for (const item of argv) {
+        if (typeof item !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
+    if (argv.includes('--help') || argv.includes('-h')) {
+        return { help: true, files: null }
+    }
+    let files = null
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg === '--files' || arg.startsWith('--files=')) {
+            if (files !== null) {
+                throw new Error('Duplicate flag: --files')
+            }
+            const raw = arg === '--files' ? argv[++i] : arg.slice('--files='.length)
+            if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
+                throw new Error('--files requires a comma-separated list of file paths')
+            }
+            const parts = raw.split(',').map((file) => file.trim())
+            if (parts.length === 0 || parts.some((file) => file.length === 0)) {
+                throw new Error('--files must be a non-empty comma-separated list without empty entries')
+            }
+            files = parts
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    return { help: false, files }
 }
 
 function git(args, required = true) {
@@ -42,9 +74,8 @@ function resolveBase() {
     return process.env.CI ? git(['rev-parse', 'HEAD^'], false) : null
 }
 
-function changedFiles() {
-    const explicit = argumentValue('--files')
-    if (explicit) return explicit.split(',').map((file) => file.trim()).filter(Boolean)
+function changedFiles(explicitFiles = null) {
+    if (explicitFiles) return explicitFiles
 
     const base = resolveBase()
     const tracked = base
@@ -57,64 +88,97 @@ function changedFiles() {
     return [...new Set([...tracked, ...untracked])]
 }
 
-const verifyAll = /^(1|true)$/i.test(process.env.SHADER_PARITY_ALL || '')
-const effectIds = verifyAll
-    ? registeredParityEffectIds(repoRoot)
-    : affectedParityEffectIds(repoRoot, changedFiles())
-if (effectIds.length === 0) {
-    console.log('No changed dual-language shader sources require parity evidence')
-    process.exit(0)
-}
-
-let failed = false
-for (const effectId of effectIds) {
-    const dir = effectDirectory(repoRoot, effectId)
-    if (!fs.existsSync(dir)) {
-        console.log(`${effectId}: effect deleted; no parity evidence required`)
-        continue
-    }
-
-    const casePath = path.join(dir, 'parity-case.json')
-    const attestationPath = path.join(dir, 'parity-attestation.json')
-    const missing = [casePath, attestationPath].filter((file) => !fs.existsSync(file))
-    if (missing.length > 0) {
-        failed = true
-        console.error(`${effectId}: missing ${missing.map((file) => path.basename(file)).join(' and ')}`)
-        continue
-    }
-
+export async function main(argv = process.argv.slice(2)) {
+    let parsed
     try {
-        const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
-        const attestation = JSON.parse(fs.readFileSync(attestationPath, 'utf8'))
-        const caseErrors = validateParityCase(parityCase, effectId)
-        if (caseErrors.length > 0) throw new Error(caseErrors.join('; '))
-        const sourceHash = computeParitySourceHash(repoRoot, parityCase)
-        const nearPolicy = readNearParityPolicy(repoRoot, effectId, parityCase)
-        const errors = validateRecordedParityAttestation(attestation, {
-            effectId,
-            sourceHash,
-            caseHash: computeFileHash(casePath),
-            resolution: parityCase.resolution,
-            epsilon: parityCase.epsilon,
-            requireColorVariation: parityCase.requireColorVariation === true,
-            timeline: parityCase.timeline,
-            control: parityCase.control,
-            parityCase,
-        }, nearPolicy)
-        const definitionUrl = pathToFileURL(path.join(dir, 'definition.js'))
-        definitionUrl.searchParams.set('paritySource', sourceHash)
-        const definition = (await import(definitionUrl.href)).default
-        errors.push(...validateWgslTextureBindings(repoRoot, effectId, definition))
-        if (errors.length > 0) {
-            failed = true
-            console.error(`${effectId}: ${errors.join('; ')}`)
-        } else {
-            console.log(`${effectId}: ${attestation.near ? 'NEAR evidence is current (reviewed channel exception, not exact parity)' : 'parity evidence is current'}`)
-        }
+        parsed = parseVerifierArgs(argv)
     } catch (error) {
-        failed = true
-        console.error(`${effectId}: ${error.message}`)
+        console.error(error?.message || String(error))
+        console.error(USAGE)
+        process.exitCode = 2
+        return 2
+    }
+    if (parsed.help) {
+        console.log(USAGE)
+        return 0
+    }
+
+    const verifyAll = /^(1|true)$/i.test(process.env.SHADER_PARITY_ALL || '')
+    const effectIds = verifyAll
+        ? registeredParityEffectIds(repoRoot)
+        : affectedParityEffectIds(repoRoot, changedFiles(parsed.files))
+    if (effectIds.length === 0) {
+        console.log('No changed dual-language shader sources require parity evidence')
+        return 0
+    }
+
+    let failed = false
+    for (const effectId of effectIds) {
+        const dir = effectDirectory(repoRoot, effectId)
+        if (!fs.existsSync(dir)) {
+            console.log(`${effectId}: effect deleted; no parity evidence required`)
+            continue
+        }
+
+        const casePath = path.join(dir, 'parity-case.json')
+        const attestationPath = path.join(dir, 'parity-attestation.json')
+        const missing = [casePath, attestationPath].filter((file) => !fs.existsSync(file))
+        if (missing.length > 0) {
+            failed = true
+            console.error(`${effectId}: missing ${missing.map((file) => path.basename(file)).join(' and ')}`)
+            continue
+        }
+
+        try {
+            const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
+            const attestation = JSON.parse(fs.readFileSync(attestationPath, 'utf8'))
+            const caseErrors = validateParityCase(parityCase, effectId)
+            if (caseErrors.length > 0) throw new Error(caseErrors.join('; '))
+            const sourceHash = computeParitySourceHash(repoRoot, parityCase)
+            const nearPolicy = readNearParityPolicy(repoRoot, effectId, parityCase)
+            const errors = validateRecordedParityAttestation(attestation, {
+                effectId,
+                sourceHash,
+                caseHash: computeFileHash(casePath),
+                resolution: parityCase.resolution,
+                epsilon: parityCase.epsilon,
+                requireColorVariation: parityCase.requireColorVariation === true,
+                timeline: parityCase.timeline,
+                control: parityCase.control,
+                parityCase,
+            }, nearPolicy)
+            const definitionUrl = pathToFileURL(path.join(dir, 'definition.js'))
+            definitionUrl.searchParams.set('paritySource', sourceHash)
+            const definition = (await import(definitionUrl.href)).default
+            errors.push(...validateWgslTextureBindings(repoRoot, effectId, definition))
+            if (errors.length > 0) {
+                failed = true
+                console.error(`${effectId}: ${errors.join('; ')}`)
+            } else {
+                console.log(`${effectId}: ${attestation.near ? 'NEAR evidence is current (reviewed channel exception, not exact parity)' : 'parity evidence is current'}`)
+            }
+        } catch (error) {
+            failed = true
+            console.error(`${effectId}: ${error.message}`)
+        }
+    }
+
+    if (failed) {
+        process.exitCode = 1
+        return 1
+    }
+    return 0
+}
+
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 
-if (failed) process.exit(1)
+if (isDirectEntry()) {
+    await main(process.argv.slice(2))
+}

@@ -1928,20 +1928,34 @@ export function checkFixture(fixture, readCase, listCaseDir) {
         throw new TypeError('checkFixture requires readCase and listCaseDir functions')
     }
     const problems = []
-    const inventory = fixture.inventory?.ids && typeof fixture.inventory.ids === 'object' ? fixture.inventory.ids : {}
+    const inventory = fixture.inventory?.ids && typeof fixture.inventory.ids === 'object' && !Array.isArray(fixture.inventory.ids)
+        ? fixture.inventory.ids
+        : {}
     const placed = new Map()
     const cases = Array.isArray(fixture.cases) ? fixture.cases : []
     for (const entry of cases) {
-        if (!entry || typeof entry !== 'object' || typeof entry.file !== 'string' || !entry.file) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry) || typeof entry.file !== 'string' || !entry.file.trim()) {
             problems.push(`${String(entry?.file)} is missing`)
             continue
         }
         const text = readCase(entry.file)
         if (text === null) { problems.push(`${entry.file} is missing`); continue }
         if (sha256(text) !== entry.sha256) problems.push(`${entry.file} does not hash to ${entry.sha256}`)
-        if (JSON.stringify(renderersOf(text)) !== JSON.stringify(entry.renderers)) problems.push(`${entry.file} calls ${renderersOf(text).join(', ')}, not ${entry.renderers.join(', ')}`)
-        if (!entry.ids?.length) problems.push(`${entry.file} has no ID`)
-        for (const { id } of entry.ids ?? []) {
+        if (!Array.isArray(entry.renderers)) {
+            problems.push(`${entry.file} has invalid renderers list`)
+        } else if (JSON.stringify(renderersOf(text)) !== JSON.stringify(entry.renderers)) {
+            problems.push(`${entry.file} calls ${renderersOf(text).join(', ')}, not ${entry.renderers.join(', ')}`)
+        }
+        if (!Array.isArray(entry.ids) || !entry.ids.length) {
+            problems.push(`${entry.file} has no ID`)
+            continue
+        }
+        for (const item of entry.ids) {
+            if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id.trim()) {
+                problems.push(`${entry.file} has an invalid ID entry`)
+                continue
+            }
+            const { id } = item
             if (placed.has(id)) problems.push(`${id} is listed twice`)
             placed.set(id, entry.sha256)
             if (!Object.hasOwn(inventory, id)) problems.push(`${id} is not in the inventory`)
@@ -1950,7 +1964,11 @@ export function checkFixture(fixture, readCase, listCaseDir) {
     }
     for (const id of Object.keys(inventory)) if (!placed.has(id)) problems.push(`${id} is in the inventory but no case lists it`)
     const listed = new Set(cases.filter(entry => typeof entry?.file === 'string').map(entry => path.basename(entry.file)))
-    for (const name of listCaseDir()) if (!listed.has(name)) problems.push(`${CASE_DIR}/${name} is not listed`)
+    const dirEntries = listCaseDir()
+    if (!dirEntries || typeof dirEntries === 'string' || typeof dirEntries[Symbol.iterator] !== 'function') {
+        throw new TypeError('listCaseDir must return an iterable of filenames')
+    }
+    for (const name of dirEntries) if (!listed.has(name)) problems.push(`${CASE_DIR}/${name} is not listed`)
     return problems
 }
 
@@ -1968,6 +1986,11 @@ const CLI_USAGE = 'Usage: framing-corpus.mjs cases|verify --ports <dir> --noised
 export function parseCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('argv must be an array')
+    }
+    for (const item of argv) {
+        if (typeof item !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
     }
     if (argv.length === 0) {
         throw new Error(CLI_USAGE)
@@ -1996,7 +2019,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
             throw new Error(`Duplicate flag for ${command}: ${arg}`)
         }
         const next = rest[i + 1]
-        if (next === undefined || next.startsWith('--')) {
+        if (next === undefined || !next.trim() || next.startsWith('-')) {
             throw new Error(`${arg} requires a value`)
         }
         flags[arg] = next

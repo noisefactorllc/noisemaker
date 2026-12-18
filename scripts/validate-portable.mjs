@@ -47,8 +47,14 @@ export function readPackageDirectory(dir) {
  * An empty list means that the engine loads and registers it.
  */
 export async function validatePortable(location, options = {}) {
-    const { backend } = options && typeof options === 'object' ? options : {}
-    if (typeof location !== 'string' || !location) {
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('validatePortable options must be a plain object')
+    }
+    const { backend } = options ?? {}
+    if (backend !== undefined && !VALID_BACKENDS.has(backend)) {
+        throw new Error(`--backend must be webgl2 or webgpu, not ${String(backend)}`)
+    }
+    if (typeof location !== 'string' || !location.trim()) {
         return [{ code: 'missing-package', path: '', message: 'invalid package location' }]
     }
     let stat
@@ -118,6 +124,8 @@ export function parseValidatePortableArgs(argv = []) {
             throw new Error(`unknown option ${arg}`)
         } else if (location !== null) {
             throw new Error(`unexpected extra package argument: ${arg}`)
+        } else if (!arg.trim()) {
+            throw new Error('package path must be a non-empty string')
         } else {
             location = path.resolve(arg)
         }
