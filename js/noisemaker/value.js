@@ -36,6 +36,16 @@ function assertTensorWithShape(tensor, fnName) {
   }
 }
 
+function assertTensorDataLength(data, shape, fnName) {
+  const [h, w, c] = shape
+  const expected = h * w * c
+  if (!data || typeof data.length !== 'number' || data.length < expected) {
+    throw new RangeError(
+      `${fnName} tensor data length ${data?.length} is smaller than required ${expected}`,
+    )
+  }
+}
+
 export function setSeed(s) {
   if (s !== undefined && s !== null && typeof s !== 'number') {
     throw new TypeError('value seed must be a number')
@@ -83,6 +93,7 @@ export function offsetTensor(tensor, shape, x = 0, y = 0) {
   const [h, w, c] = shape
   if (x === 0 && y === 0) return tensor
   return withTensorData(tensor, (src) => {
+    assertTensorDataLength(src, [h, w, c], 'offsetTensor')
     const out = new Float32Array(h * w * c)
     for (let yy = 0; yy < h; yy++) {
       const sy = (((yy + y) % h) + h) % h
@@ -615,6 +626,7 @@ export function resample(tensor, shape, splineOrder = InterpolationType.bicubic)
   const [nh, nw, nc = c] = shape
 
   const cpuResample = (src) => {
+    assertTensorDataLength(src, tensor.shape, 'resample')
     const out = new Float32Array(nh * nw * nc)
     const f32 = Math.fround
 
@@ -737,6 +749,7 @@ export function downsample(tensor, factor) {
   const nh = Math.floor(h / factor)
   const nw = Math.floor(w / factor)
   const cpuDownsample = (src) => {
+    assertTensorDataLength(src, tensor.shape, 'downsample')
     const out = new Float32Array(nh * nw * c)
     for (let y = 0; y < nh; y++) {
       for (let x = 0; x < nw; x++) {
@@ -779,6 +792,7 @@ export function proportionalDownsample(tensor, shape, newShape) {
   const outW = Math.floor((w - kW) / kW + 1)
   const ctx = tensor.ctx
   return withTensorData(tensor, (src) => {
+    assertTensorDataLength(src, [h, w, c], 'proportionalDownsample')
     const out = new Float32Array(outH * outW * c)
     for (let y = 0; y < outH; y++) {
       for (let x = 0; x < outW; x++) {
@@ -828,6 +842,9 @@ export function warp(tensor, flow, amount = 1, splineOrder = InterpolationType.b
   }
   const [h, w, c] = tensor.shape
   return withTensorDatas([tensor, flow], (src, flowData) => {
+    assertTensorDataLength(src, tensor.shape, 'warp')
+    assertTensorDataLength(flowData, flow.shape, 'warp flow')
+    assertTensorDataLength(flowData, [h, w, 2], 'warp flow')
     const out = new Float32Array(h * w * c)
 
     const wrap = (v, max) => {
@@ -924,6 +941,9 @@ export function combineOctaves(base, layer, mode = OctaveCombineMode.falloff, we
   const ctx = base.ctx || layer.ctx || null
 
   const cpuCombine = (dataA, dataB) => {
+    assertTensorDataLength(dataA, base.shape, 'combineOctaves base')
+    assertTensorDataLength(dataB, layer.shape, 'combineOctaves layer')
+    assertTensorDataLength(dataB, [h, w, c], 'combineOctaves layer')
     const out = new Float32Array(dataA.length)
     if (mode === OctaveCombineMode.falloff) {
       for (let i = 0; i < out.length; i++) {
@@ -991,6 +1011,11 @@ export function blend(a, b, t) {
   }
 
   const cpuBlend = (da, db, dt) => {
+    assertTensorDataLength(da, a.shape, 'blend a')
+    assertTensorDataLength(db, b.shape, 'blend b')
+    if (typeof t !== 'number') {
+      assertTensorDataLength(dt, t.shape, 'blend mask')
+    }
     const [bh, bw, bc] = b.shape
     const [th, tw, tc] = dt ? t.shape : [0, 0, 0]
     const out = new Float32Array(h * w * c)
@@ -1084,6 +1109,7 @@ export function normalize(tensor) {
 export function clamp01(tensor) {
   assertTensorWithShape(tensor, 'clamp01')
   const compute = (src) => {
+    assertTensorDataLength(src, tensor.shape, 'clamp01')
     const out = new Float32Array(src.length)
     for (let i = 0; i < src.length; i++) {
       out[i] = Math.min(1, Math.max(0, src[i]))
@@ -1147,6 +1173,7 @@ export function sobel(tensor) {
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const cpuSobel = (src) => {
+    assertTensorDataLength(src, tensor.shape, 'sobel')
     const out = new Float32Array(src.length)
     const gxKernel = [-1, 0, 1, -2, 0, 2, -1, 0, 1]
     const gyKernel = [-1, -2, -1, 0, 0, 0, 1, 2, 1]
@@ -1183,6 +1210,7 @@ export function hsvToRgb(tensor) {
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const cpuHsvToRgb = (src) => {
+    assertTensorDataLength(src, tensor.shape, 'hsvToRgb')
     const out = new Float32Array(h * w * 3)
     const f32buf = new Float32Array(1)
     const f32 = (x) => {
@@ -1231,6 +1259,7 @@ export function rgbToHsv(tensor) {
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const cpuRgbToHsv = (src) => {
+    assertTensorDataLength(src, tensor.shape, 'rgbToHsv')
     const out = new Float32Array(h * w * 3)
     const f32buf = new Float32Array(1)
     const f32 = (x) => {
@@ -1287,6 +1316,7 @@ export function adjustHue(tensor, amount) {
   const f32 = Math.fround
   const deltaH = f32(amount)
   return withTensorData(tensor, (src) => {
+    assertTensorDataLength(src, shape, 'adjustHue')
     const out = new Float32Array(h * w * 3)
     for (let i = 0; i < h * w; i++) {
       const r = src[i * c]
@@ -1417,6 +1447,7 @@ export function valueMap(tensor, palette) {
     }
   }
   const compute = (src) => {
+    assertTensorDataLength(src, tensor.shape, 'valueMap')
     const out = new Float32Array(h * w * 3)
     const n = palette.length
     for (let i = 0; i < h * w; i++) {
@@ -1448,6 +1479,7 @@ export function toValueMap(tensor) {
     }
     if (c === 2) {
       return withTensorData(t, (src) => {
+        assertTensorDataLength(src, t.shape, 'toValueMap')
         const out = new Float32Array(h * w)
         for (let i = 0; i < h * w; i++) {
           out[i] = src[i * 2]
@@ -1477,6 +1509,7 @@ export function toValueMap(tensor) {
         return buildLuminance(clamped)
       }
       return withTensorData(clamped, (src) => {
+        assertTensorDataLength(src, clamped.shape, 'toValueMap')
         const rgbData = new Float32Array(h * w * 3)
         for (let i = 0; i < h * w; i++) {
           const base = i * channels
@@ -1558,6 +1591,7 @@ export function convolution(tensor, kernel, opts = {}) {
     const kw = kernel[0].length
 
     const cpuCompute = (src) => {
+      assertTensorDataLength(src, t.shape, 'convolution')
       const tileH = h * 2
       const tileW = w * 2
       const kernel32 = kernel.map((row) => row.map((v) => Math.fround(v)))
@@ -1687,6 +1721,11 @@ export function refract(
     }
 
     const cpuRefract = (src, refx, refy) => {
+      assertTensorDataLength(src, t.shape, 'refract')
+      assertTensorDataLength(refx, rx.shape, 'refract referenceX')
+      assertTensorDataLength(refx, [h, w, rxChannels], 'refract referenceX')
+      assertTensorDataLength(refy, ry.shape, 'refract referenceY')
+      assertTensorDataLength(refy, [h, w, ryChannels], 'refract referenceY')
       const out = new Float32Array(h * w * c)
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
@@ -1778,6 +1817,7 @@ export function fft(tensor) {
   assertTensorWithShape(tensor, 'fft')
   const [h, w, c] = tensor.shape
   return withTensorData(tensor, (src) => {
+    assertTensorDataLength(src, tensor.shape, 'fft')
     const out = new Float32Array(h * w * c * 2)
     for (let k = 0; k < c; k++) {
       for (let u = 0; u < h; u++) {
@@ -1809,6 +1849,7 @@ export function ifft(tensor) {
   }
   const c = c2 / 2
   return withTensorData(tensor, (src) => {
+    assertTensorDataLength(src, tensor.shape, 'ifft')
     const out = new Float32Array(h * w * c)
     for (let k = 0; k < c; k++) {
       for (let y = 0; y < h; y++) {
@@ -1838,6 +1879,7 @@ export function rotate(tensor, angle) {
   }
   const [h, w, c] = tensor.shape
   return withTensorData(tensor, (src) => {
+    assertTensorDataLength(src, tensor.shape, 'rotate')
     const out = new Float32Array(h * w * c)
     const cx = (w - 1) / 2
     const cy = (h - 1) / 2
@@ -1869,6 +1911,7 @@ export function zoom(tensor, factor) {
   }
   const [h, w, c] = tensor.shape
   return withTensorData(tensor, (src) => {
+    assertTensorDataLength(src, tensor.shape, 'zoom')
     const out = new Float32Array(h * w * c)
     const cx = (w - 1) / 2
     const cy = (h - 1) / 2
@@ -1896,6 +1939,7 @@ export function fxaa(tensor) {
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const cpuFxaa = (src) => {
+    assertTensorDataLength(src, tensor.shape, 'fxaa')
     const out = new Float32Array(h * w * c)
     const lumWeights = [0.299, 0.587, 0.114]
     function reflect(i, n) {
