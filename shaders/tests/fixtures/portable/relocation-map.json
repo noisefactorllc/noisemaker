@@ -499,6 +499,9 @@
             "role": "discovery",
             "note": "checks converted definitions and the tracked files each conversion changed"
         },
+        "shaders/tests/test_portable_cli_guards.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_portable_consumer_contracts.mjs": {
             "role": "generated-module"
         },
