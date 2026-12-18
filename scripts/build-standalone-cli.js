@@ -5,9 +5,9 @@
  */
 
 import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises'
-import { join } from 'node:path'
-import { execSync, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
@@ -21,12 +21,18 @@ const PLATFORMS = [
   { os: 'win32', arch: 'x64', ext: '.exe' },
 ]
 
-async function createSEAConfig(entryPath, blobPath) {
+export function stripShebang(code) {
+  if (typeof code !== 'string') return ''
+  if (!code.startsWith('#!')) return code
+  const firstNewline = code.indexOf('\n')
+  return firstNewline === -1 ? '' : code.substring(firstNewline + 1)
+}
+
+export async function createSEAConfig(entryPath, blobPath, configPath = join(repoRoot, 'dist', 'cli', 'sea-config.json')) {
   // Strip shebang from bundle - it's invalid in SEA context
-  let bundleCode = await readFile(entryPath, 'utf-8')
-  if (bundleCode.startsWith('#!')) {
-    const firstNewline = bundleCode.indexOf('\n')
-    bundleCode = bundleCode.substring(firstNewline + 1)
+  const originalCode = await readFile(entryPath, 'utf-8')
+  const bundleCode = stripShebang(originalCode)
+  if (bundleCode !== originalCode) {
     await writeFile(entryPath, bundleCode, 'utf-8')
     console.log('  Stripped shebang from bundle for SEA compatibility')
   }
@@ -37,7 +43,6 @@ async function createSEAConfig(entryPath, blobPath) {
     disableExperimentalSEAWarning: true,
   }
 
-  const configPath = join(repoRoot, 'dist', 'cli', 'sea-config.json')
   await writeFile(configPath, JSON.stringify(config, null, 2))
   return configPath
 }
@@ -57,7 +62,7 @@ async function buildPlatform(platform) {
   const configPath = await createSEAConfig(bundlePath, blobPath)
 
   // Generate SEA blob
-  execSync(`node --experimental-sea-config "${configPath}"`, {
+  execFileSync(process.execPath, ['--experimental-sea-config', configPath], {
     cwd: repoRoot,
     stdio: 'inherit',
   })
@@ -87,7 +92,7 @@ async function buildPlatform(platform) {
   // On macOS, remove signature before injection
   if (platform.os === 'darwin') {
     try {
-      execSync(`codesign --remove-signature "${outputPath}"`, { cwd: repoRoot, stdio: 'pipe' })
+      execFileSync('codesign', ['--remove-signature', outputPath], { cwd: repoRoot, stdio: 'pipe' })
     } catch {
       // Signature removal may fail if binary is unsigned; that's fine
     }
@@ -95,16 +100,22 @@ async function buildPlatform(platform) {
 
   // Inject SEA blob using postject
   const sentinelFuse = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2'
-  const postjectCmd = platform.os === 'darwin'
-    ? `npx postject "${outputPath}" NODE_SEA_BLOB "${blobPath}" --sentinel-fuse ${sentinelFuse} --macho-segment-name NODE_SEA`
-    : `npx postject "${outputPath}" NODE_SEA_BLOB "${blobPath}" --sentinel-fuse ${sentinelFuse}`
+  const postjectArgs = [
+    'postject',
+    outputPath,
+    'NODE_SEA_BLOB',
+    blobPath,
+    '--sentinel-fuse',
+    sentinelFuse,
+    ...(platform.os === 'darwin' ? ['--macho-segment-name', 'NODE_SEA'] : []),
+  ]
 
-  execSync(postjectCmd, { cwd: repoRoot, stdio: 'inherit' })
+  execFileSync('npx', postjectArgs, { cwd: repoRoot, stdio: 'inherit' })
 
   // Sign binary on macOS
   if (platform.os === 'darwin') {
     try {
-      execSync(`codesign --sign - "${outputPath}"`, { cwd: repoRoot, stdio: 'inherit' })
+      execFileSync('codesign', ['--sign', '-', outputPath], { cwd: repoRoot, stdio: 'inherit' })
     } catch {
       console.warn('Warning: codesign failed (this is expected in CI)')
     }
@@ -146,7 +157,18 @@ async function buildStandalone() {
   console.log('Run this build on each target platform to create all binaries.')
 }
 
-buildStandalone().catch(err => {
-  console.error('Build failed:', err)
-  process.exit(1)
-})
+function isDirectEntry() {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  }
+}
+
+if (isDirectEntry()) {
+  buildStandalone().catch(err => {
+    console.error('Build failed:', err)
+    process.exit(1)
+  })
+}

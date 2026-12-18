@@ -75,39 +75,45 @@ async function getJsMasks() {
   return masks
 }
 
-function compare(pyEnums, jsEnums) {
+export function compare(pyEnums, jsEnums) {
+  const py = pyEnums && typeof pyEnums === 'object' ? pyEnums : {}
+  const js = jsEnums && typeof jsEnums === 'object' ? jsEnums : {}
   const mismatches = []
-  for (const [name, pyEnum] of Object.entries(pyEnums)) {
-    const jsEnum = jsEnums[name]
-    if (!jsEnum) {
+  for (const [name, pyEnum] of Object.entries(py)) {
+    const jsEnum = Object.hasOwn(js, name) ? js[name] : null
+    if (!jsEnum || typeof jsEnum !== 'object') {
       mismatches.push(`Missing enum ${name} in JS`)
       continue
     }
-    for (const [member, value] of Object.entries(pyEnum)) {
-      if (jsEnum[member] !== value) {
+    const pyEntries = pyEnum && typeof pyEnum === 'object' ? pyEnum : {}
+    for (const [member, value] of Object.entries(pyEntries)) {
+      if (!Object.hasOwn(jsEnum, member) || jsEnum[member] !== value) {
+        const jsVal = Object.hasOwn(jsEnum, member) ? jsEnum[member] : undefined
         mismatches.push(
-          `Enum ${name} differs for ${member}: python=${value} js=${jsEnum[member]}`
+          `Enum ${name} differs for ${member}: python=${value} js=${jsVal}`
         )
       }
     }
     for (const member of Object.keys(jsEnum)) {
-      if (!(member in pyEnum)) {
+      if (!Object.hasOwn(pyEntries, member)) {
         mismatches.push(`Extra member ${name}.${member} in JS`)
       }
     }
   }
-  for (const name of Object.keys(jsEnums)) {
-    if (!(name in pyEnums)) {
+  for (const name of Object.keys(js)) {
+    if (!Object.hasOwn(py, name)) {
       mismatches.push(`Extra enum ${name} in JS`)
     }
   }
   return mismatches
 }
 
-function compareMasks(pyMasks, jsMasks) {
+export function compareMasks(pyMasks, jsMasks) {
+  const py = pyMasks && typeof pyMasks === 'object' ? pyMasks : {}
+  const js = jsMasks && typeof jsMasks === 'object' ? jsMasks : {}
   const mismatches = []
-  for (const [name, jsShape] of Object.entries(jsMasks)) {
-    const pyShape = pyMasks[name]
+  for (const [name, jsShape] of Object.entries(js)) {
+    const pyShape = Object.hasOwn(py, name) ? py[name] : null
     if (!pyShape) {
       mismatches.push(`Missing mask ${name} in Python`)
       continue
@@ -116,10 +122,15 @@ function compareMasks(pyMasks, jsMasks) {
       mismatches.push(`Mask ${name} shape differs: python=${pyShape} js=${jsShape}`)
     }
   }
+  for (const name of Object.keys(py)) {
+    if (!Object.hasOwn(js, name)) {
+      mismatches.push(`Missing mask ${name} in JS`)
+    }
+  }
   return mismatches
 }
 
-function generateEnums(pyEnums) {
+export function generateEnums(pyEnums) {
   const lines = ['// Auto-generated enumeration maps']
   for (const name of Object.keys(pyEnums)) {
     const members = pyEnums[name]
@@ -167,4 +178,15 @@ async function main() {
   }
 }
 
-await main()
+function isDirectEntry() {
+  if (!process.argv[1]) return false
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  }
+}
+
+if (isDirectEntry()) {
+  await main()
+}
