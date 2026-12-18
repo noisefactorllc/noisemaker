@@ -32,10 +32,16 @@ function is3dStarter(def) {
     return Boolean(def?.outputTex3d || def?.outputGeo || def?.textures3d)
 }
 
-function isStatefulStarter(def) {
-    if (def?.textures && Object.keys(def.textures).length > 0) return true
-    if (def?.textures3d && Object.keys(def.textures3d).length > 0) return true
-    for (const pass of def?.passes || []) {
+export function isStatefulStarter(def) {
+    if (!def || typeof def !== 'object') return false
+    if (def.textures && typeof def.textures === 'object' && Object.keys(def.textures).length > 0) return true
+    if (def.textures3d && typeof def.textures3d === 'object' && Object.keys(def.textures3d).length > 0) return true
+    const rawPasses = def.passes
+    const passes = Array.isArray(rawPasses)
+        ? rawPasses
+        : (rawPasses && typeof rawPasses === 'object' ? Object.values(rawPasses) : [])
+    for (const pass of passes) {
+        if (!pass || typeof pass !== 'object') continue
         for (const v of Object.values(pass.outputs || {})) {
             if (typeof v === 'string' && v.startsWith('global_')) return true
         }
@@ -155,7 +161,10 @@ export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
     }
 }
 
-function parseArgs(argv) {
+export function parseStarterArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseStarterArgs requires an argument array')
+    }
     const args = { writeExpected: false, skipGitCheck: false }
     for (const arg of argv) {
         if (arg === '--write-expected') args.writeExpected = true
@@ -166,7 +175,7 @@ function parseArgs(argv) {
 }
 
 async function main() {
-    const args = parseArgs(process.argv.slice(2))
+    const args = parseStarterArgs(process.argv.slice(2))
     const report = await checkCatalogStarters(REPO_ROOT)
 
     if (args.writeExpected) {
@@ -194,7 +203,16 @@ async function main() {
     )
 }
 
-if (fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(process.argv[1]))) {
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(process.argv[1]))
+    } catch {
+        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
     main().catch(err => {
         console.error(err?.stack || err)
         process.exit(1)

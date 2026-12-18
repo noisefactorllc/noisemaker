@@ -68,12 +68,13 @@ export const APPROVED_DISCRETE_INT_PARAMS = Object.freeze([
  * @returns {{ effectId: string, intParams: string[], violations: Array<{ effectId: string, param: string, reason: string }> }}
  */
 export function auditEffectDiscreteInts(effectId, definition, { requiredIntParams = [] } = {}) {
-    const globals = definition?.globals || {}
+    const globals = definition?.globals && typeof definition.globals === 'object' ? definition.globals : {}
+    const required = Array.isArray(requiredIntParams) ? requiredIntParams : []
     const intParams = []
     const violations = []
 
-    for (const requiredParam of requiredIntParams) {
-        const spec = globals[requiredParam]
+    for (const requiredParam of required) {
+        const spec = Object.hasOwn(globals, requiredParam) ? globals[requiredParam] : undefined
         if (!spec || typeof spec !== 'object') {
             violations.push({
                 effectId,
@@ -166,11 +167,19 @@ export async function checkW25DiscreteInts(repoRoot = REPO_ROOT, { approvedParam
     }
 }
 
-function parseArgs(argv) {
+export function parseDiscreteIntArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseDiscreteIntArgs requires an argument array')
+    }
     const args = { fixture: null }
     for (let i = 0; i < argv.length; i++) {
         if (argv[i] === '--fixture') {
-            args.fixture = argv[++i] || null
+            const value = argv[i + 1]
+            if (!value || value.startsWith('--')) {
+                throw new Error('--fixture requires a path')
+            }
+            args.fixture = value
+            i++
         } else {
             throw new Error(`Unknown argument: ${argv[i]}`)
         }
@@ -179,7 +188,7 @@ function parseArgs(argv) {
 }
 
 async function main() {
-    const args = parseArgs(process.argv.slice(2))
+    const args = parseDiscreteIntArgs(process.argv.slice(2))
     if (args.fixture) {
         const fixturePath = path.resolve(args.fixture)
         const def = JSON.parse(fs.readFileSync(fixturePath, 'utf8'))
@@ -210,7 +219,16 @@ async function main() {
     )
 }
 
-if (fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(process.argv[1]))) {
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(process.argv[1]))
+    } catch {
+        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
     main().catch((err) => {
         console.error(err?.stack || err)
         process.exit(1)
