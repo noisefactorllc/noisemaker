@@ -423,6 +423,14 @@ export class Preset {
   }
 
   async render(seed = 0, opts = {}) {
+    if (seed !== undefined && seed !== null) {
+      if (typeof seed !== 'number') {
+        throw new TypeError('Preset.render seed must be a number')
+      }
+      if (!Number.isFinite(seed)) {
+        throw new RangeError(`Preset.render seed must be a finite number, received ${formatComposerValue(seed)}`)
+      }
+    }
     opts = toCamelKeys(opts)
     const {
       ctx: ctxOpt,
@@ -445,6 +453,12 @@ export class Preset {
       frame: frameOpt,
       progressCallback = null,
     } = opts
+    if (typeof time !== 'number' || !Number.isFinite(time)) {
+      throw new RangeError(`Preset.render time must be a finite number, received ${formatComposerValue(time)}`)
+    }
+    if (typeof speed !== 'number' || !Number.isFinite(speed)) {
+      throw new RangeError(`Preset.render speed must be a finite number, received ${formatComposerValue(speed)}`)
+    }
     const debug = Boolean(debugOpt)
     const collectDebug = Boolean(collectDebugOpt)
     const gatherDebug = debug || collectDebug
@@ -601,7 +615,10 @@ export function Effect(effectName, params = {}) {
     smoothstep: { low: 'a', high: 'b' },
   }
 
-  const safeParams = params && typeof params === 'object' ? params : {}
+  if (params !== null && params !== undefined && (typeof params !== 'object' || Array.isArray(params))) {
+    throw new TypeError(`Effect "${effectName}" params must be a plain object`)
+  }
+  const safeParams = params || {}
   const effectAliases = Object.hasOwn(aliasMap, effectName) ? aliasMap[effectName] : null
   const mapped = {}
   for (const [k, v] of Object.entries(safeParams)) {
@@ -642,6 +659,14 @@ export function Effect(effectName, params = {}) {
 }
 
 export async function render(presetOrName, seed = 0, opts = {}) {
+  if (seed !== undefined && seed !== null) {
+    if (typeof seed !== 'number') {
+      throw new TypeError('render seed must be a number')
+    }
+    if (!Number.isFinite(seed)) {
+      throw new RangeError(`render seed must be a finite number, received ${formatComposerValue(seed)}`)
+    }
+  }
   if (Number.isFinite(seed) && seed !== 0) {
     setValueSeed(seed)
   }

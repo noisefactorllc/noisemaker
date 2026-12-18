@@ -16,6 +16,9 @@ function assertSimplexSeed(seed) {
   if (typeof seed !== 'number') {
     throw new TypeError('simplex seed must be a number')
   }
+  if (!Number.isFinite(seed)) {
+    throw new RangeError('simplex seed must be a finite number')
+  }
   return seed
 }
 

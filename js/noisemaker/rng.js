@@ -5,7 +5,16 @@ function assertSeedValue(seed) {
     if (typeof seed !== 'number') {
         throw new TypeError('Random seed must be a number')
     }
+    if (!Number.isFinite(seed)) {
+        throw new RangeError('Random seed must be a finite number')
+    }
     return seed >>> 0
+}
+
+function assertFiniteRange(fnName, min, max) {
+    if (typeof min !== 'number' || !Number.isFinite(min) || typeof max !== 'number' || !Number.isFinite(max)) {
+        throw new RangeError(`${fnName} bounds must be finite numbers`)
+    }
 }
 
 function normalizeCount(shape) {
@@ -52,6 +61,7 @@ function buildArray(count) {
 }
 
 export function uniform(count, min = 0, max = 1) {
+    assertFiniteRange('uniform', min, max)
     if (count === undefined || count === null) {
         const t = random()
         const span = max - min
@@ -80,6 +90,12 @@ export function uniform(count, min = 0, max = 1) {
 }
 
 export function normal(count, mean = 0, stddev = 1) {
+    if (typeof mean !== 'number' || !Number.isFinite(mean)) {
+        throw new RangeError('normal mean must be a finite number')
+    }
+    if (typeof stddev !== 'number' || !Number.isFinite(stddev) || stddev < 0) {
+        throw new RangeError('normal stddev must be a non-negative finite number')
+    }
     if (count === undefined || count === null) {
         let u1 = 0
         do {
@@ -145,6 +161,7 @@ export class Random {
      * @returns {number}
      */
     float(min = 0, max = 1) {
+        assertFiniteRange('Random.float', min, max)
         const t = this.random()
         const span = max - min
         if (Number.isFinite(span) || !Number.isFinite(min) || !Number.isFinite(max)) {
@@ -161,6 +178,7 @@ export class Random {
      * @returns {number}
      */
     randomInt(min, max) {
+        assertFiniteRange('Random.randomInt', min, max)
         if (max < min) {
             [min, max] = [max, min]
         }

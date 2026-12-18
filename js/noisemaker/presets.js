@@ -157,6 +157,9 @@ function sortArray(arr) {
 
 const _STASH = new Map()
 export function stash(key, value) {
+  if (typeof key !== 'string' || key.length === 0) {
+    throw new TypeError('stash key must be a non-empty string')
+  }
   if (value !== undefined) {
     _STASH.set(key, value)
   }
