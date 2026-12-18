@@ -76,15 +76,38 @@ export function effectCases(effect) {
     return cases
 }
 
+function isFrameDataBuffer(data) {
+    return Array.isArray(data) || (ArrayBuffer.isView(data) && !(data instanceof DataView) && !(data instanceof BigInt64Array) && !(data instanceof BigUint64Array))
+}
+
 export function compareFrames(a, b) {
-    if (a.width !== b.width || a.height !== b.height || !(a.width > 0 && a.height > 0)) throw new Error('Frame dimensions differ or are empty')
+    if (!a || typeof a !== 'object' || Array.isArray(a) || !b || typeof b !== 'object' || Array.isArray(b)) {
+        throw new TypeError('compareFrames requires two frame objects with width, height, and data')
+    }
+    if (!isFrameDataBuffer(a.data) || !isFrameDataBuffer(b.data)) {
+        throw new TypeError('Frame data must be a typed array or array')
+    }
+    if (
+        !Number.isSafeInteger(a.width) || !Number.isSafeInteger(a.height)
+        || !Number.isSafeInteger(b.width) || !Number.isSafeInteger(b.height)
+        || a.width !== b.width || a.height !== b.height || !(a.width > 0 && a.height > 0)
+    ) {
+        throw new Error('Frame dimensions differ or are empty')
+    }
     const pixelCount = a.width * a.height
     if (a.data.length !== pixelCount * 4 || b.data.length !== pixelCount * 4) throw new Error('Invalid frame data length')
     let differingPixels = 0
     let maxDifference = 0
     for (let i = 0; i < a.data.length; i += 4) {
         let difference = 0
-        for (let c = 0; c < 4; c++) difference = Math.max(difference, Math.abs(a.data[i + c] - b.data[i + c]))
+        for (let c = 0; c < 4; c++) {
+            const av = a.data[i + c]
+            const bv = b.data[i + c]
+            if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
+                throw new RangeError(`Non-finite frame channel value at index ${i + c}`)
+            }
+            difference = Math.max(difference, Math.abs(av - bv))
+        }
         if (difference > 2) differingPixels++
         maxDifference = Math.max(maxDifference, difference)
     }

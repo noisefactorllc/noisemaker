@@ -45,9 +45,17 @@ export function computeTemporalDiff(samplesA, samplesB) {
     if (samplesA.length !== samplesB.length) {
         throw new Error(`computeTemporalDiff: sample list length mismatch (${samplesA.length} vs ${samplesB.length})`)
     }
+    if (samplesA.length % 3 !== 0) {
+        throw new Error(`computeTemporalDiff: sample list length must be a multiple of 3 (got ${samplesA.length})`)
+    }
     let diffSum = 0
     for (let i = 0; i < samplesA.length; i++) {
-        diffSum += Math.abs(samplesA[i] - samplesB[i])
+        const a = samplesA[i]
+        const b = samplesB[i]
+        if (typeof a !== 'number' || !Number.isFinite(a) || typeof b !== 'number' || !Number.isFinite(b)) {
+            throw new Error(`computeTemporalDiff: sample values must be finite numbers (index ${i})`)
+        }
+        diffSum += Math.abs(a - b)
     }
     const samples = samplesA.length / 3
     return diffSum / (samples * 3 * 255)
@@ -61,8 +69,8 @@ export function computeTemporalDiff(samplesA, samplesB) {
  *   within the threshold (the effect does not animate).
  */
 export function isNoAnimation(temporalDiff) {
-    if (typeof temporalDiff !== 'number' || !Number.isFinite(temporalDiff)) {
-        throw new Error('isNoAnimation: temporalDiff must be a finite number')
+    if (typeof temporalDiff !== 'number' || !Number.isFinite(temporalDiff) || temporalDiff < 0) {
+        throw new Error('isNoAnimation: temporalDiff must be a non-negative finite number')
     }
     return temporalDiff <= NO_ANIMATION_TEMPORAL_DIFF_MAX
 }
@@ -75,8 +83,8 @@ export function isNoAnimation(temporalDiff) {
  * @returns {boolean} True when the frame is low variety.
  */
 export function isLowVariety(uniqueColors) {
-    if (!Number.isInteger(uniqueColors) || uniqueColors < 0) {
-        throw new Error('isLowVariety: uniqueColors must be a non-negative integer')
+    if (!Number.isSafeInteger(uniqueColors) || uniqueColors < 0) {
+        throw new Error('isLowVariety: uniqueColors must be a non-negative safe integer')
     }
     return uniqueColors <= LOW_VARIETY_MAX_UNIQUE_COLORS
 }

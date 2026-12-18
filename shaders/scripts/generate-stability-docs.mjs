@@ -95,15 +95,33 @@ export function findRegions(text) {
 
 /** One feature's entry on the Experimental features page, or in a guide's section. */
 export function featureEntry(file, id, prose) {
-    if (!prose || typeof prose !== 'object' || !Object.hasOwn(prose, id) || !prose[id]) {
+    if (!prose || typeof prose !== 'object' || Array.isArray(prose)) {
+        throw new TypeError(`${file}: experimental prose must be a plain object`)
+    }
+    if (!Object.hasOwn(prose, id)) {
         throw new Error(`${file}: missing experimental prose entry for '${id}'`)
     }
     const entry = prose[id]
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new TypeError(`${file}: experimental prose entry for '${id}' must be a plain object`)
+    }
+    if (typeof entry.title !== 'string' || !entry.title.trim() || typeof entry.does !== 'string' || !entry.does.trim()) {
+        throw new TypeError(`${file}: experimental prose entry for '${id}' requires non-empty string title and does`)
+    }
+    if (!entry.page || typeof entry.page !== 'object' || Array.isArray(entry.page)) {
+        throw new TypeError(`${file}: experimental prose entry for '${id}' requires a page object`)
+    }
     if (isRst(file)) {
+        if (typeof entry.page.label !== 'string' || !entry.page.label.trim()) {
+            throw new TypeError(`${file}: experimental prose entry for '${id}' requires a non-empty string page.label`)
+        }
         const lines = [entry.title, '-'.repeat(entry.title.length), '', `\`\`${id}\`\``, '', rstInline(entry.does)]
         if (entry.limits) lines.push('', `Current limits: ${rstInline(entry.limits)}`)
         lines.push('', `See :ref:\`${entry.title} <${entry.page.label}>\`.`)
         return lines
+    }
+    if (typeof entry.page.url !== 'string' || !entry.page.url.trim()) {
+        throw new TypeError(`${file}: experimental prose entry for '${id}' requires a non-empty string page.url`)
     }
     const parts = [`- **${entry.title}** (\`${id}\`): ${entry.does}`]
     // The agent guides summarize the limits an agent must plan around, so a
@@ -117,8 +135,8 @@ export function featureEntry(file, id, prose) {
 
 /** The text between the markers of one region. */
 export function regionBody(file, key, prose, features = FEATURES) {
-    if (!features || typeof features !== 'object') {
-        throw new TypeError(`${file}: stability features map must be an object`)
+    if (!features || typeof features !== 'object' || Array.isArray(features)) {
+        throw new TypeError(`${file}: stability features map must be a plain object`)
     }
     if (key === SECTION_REGION) {
         const ids = experimentalIds(features)
@@ -168,7 +186,7 @@ export function unmarked(line) {
 /** The grammar with each registered production marked, or not, by its feature's stability. */
 export function markGrammar(text, features = FEATURES) {
     if (typeof text !== 'string') throw new TypeError(`${GRAMMAR_FILE}: markGrammar requires string text`)
-    if (!features || typeof features !== 'object') throw new TypeError(`${GRAMMAR_FILE}: stability features map must be an object`)
+    if (!features || typeof features !== 'object' || Array.isArray(features)) throw new TypeError(`${GRAMMAR_FILE}: stability features map must be a plain object`)
     const seen = new Set()
     const lines = text.split(/\r?\n/).map((line) => {
         const production = grammarProduction(line)
@@ -214,7 +232,11 @@ export function generateFrom(texts, prose, features = FEATURES) {
         throw new TypeError('generateFrom requires an iterable of [file, text] entries')
     }
     const files = new Map()
-    for (const [file, text] of texts) {
+    for (const item of texts) {
+        if (!Array.isArray(item) || item.length < 2 || typeof item[0] !== 'string' || typeof item[1] !== 'string') {
+            throw new TypeError('generateFrom requires [file, text] string tuples')
+        }
+        const [file, text] = item
         if (file === PAGE_FILE) continue
         const filled = fillRegions(file, text, prose, features)
         files.set(file, file === GRAMMAR_FILE ? markGrammar(filled, features) : filled)
