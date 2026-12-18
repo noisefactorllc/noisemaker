@@ -56,6 +56,8 @@ import {
 import { readW25AwaitingSet, verifyAwaitingReplacement } from '../../scripts/lib/w25-waves.mjs'
 
 const baseline = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, BASELINE_RELATIVE), 'utf8'))
+// Removal and modification fixtures need an ID that the reference release also shipped.
+const sharedEffectId = baseline.effectIds.find(id => baseline.referenceEffectIds.includes(id))
 const MAIN_COMMIT = 'a'.repeat(40)
 const LINE_COMMIT = 'b'.repeat(40)
 const UNKNOWN_COMMIT = 'c'.repeat(40)
@@ -357,7 +359,8 @@ test('the restored catalog passes again', () => {
 })
 
 test('a difference from the published list passes only when explainedDifferences names it with a main commit', () => {
-    const removed = baseline.effectIds[1]
+    const removed = sharedEffectId
+    assert.ok(removed)
     const mutated = copy()
     mutated.treeIds = mutated.treeIds.filter(id => id !== removed)
     mutated.manifestIds = mutated.manifestIds.filter(id => id !== removed)
@@ -458,7 +461,8 @@ test('the record refuses a runtime commit that leaves the effect alone, and one 
 })
 
 test('until the migration is closed, the IDs must equal the merge base\'s; once closed, a 2.x commit needs a reason', () => {
-    const changed = baseline.effectIds[2]
+    const changed = sharedEffectId
+    assert.ok(changed)
     assert.ok(compareCatalog(baseline, copy(), context({ mergeBaseIds: baseline.effectIds.slice(1), closed: false }))
         .some(problem => problem.includes('merge base')))
     assert.deepEqual(compareCatalog(baseline, copy(), context({ mergeBaseIds: baseline.effectIds.slice(1), closed: true })), [])

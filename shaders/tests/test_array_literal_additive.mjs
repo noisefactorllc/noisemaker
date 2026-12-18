@@ -22,6 +22,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { lex } from '../src/lang/lexer.js'
+import { parse } from '../src/lang/parser.js'
 import { readCatalogMetadata } from '../../scripts/lib/portable-catalog.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -84,8 +85,27 @@ const ARRAY_LITERAL_PROGRAMS = new Set([
 ])
 
 const allPrograms = await collectDefaultPrograms()
+const flowPrograms = allPrograms.filter(p => p.label.startsWith('flows/'))
+for (const program of flowPrograms) ARRAY_LITERAL_PROGRAMS.add(program.label)
 const plainPrograms = allPrograms.filter(p => !ARRAY_LITERAL_PROGRAMS.has(p.label))
 console.log(`Scanning ${allPrograms.length} existing shader DSL programs (${ARRAY_LITERAL_PROGRAMS.size} use array literals on purpose)…`)
+
+test('Flow defaults use array literals only for their program camera vectors', () => {
+    const vectors = ['pos', 'target', 'up']
+    for (const { label, source } of flowPrograms) {
+        const tokens = lex(source)
+        const camera = parse(tokens).cameraStatements?.[0]?.chain[0]
+        for (const key of vectors) {
+            const value = camera?.kwargs[key]
+            if (value?.type !== 'ArrayLiteral' || value.elements.length !== 3) {
+                throw new Error(`${label} requires a three-component camera ${key}`)
+            }
+        }
+        if (tokens.filter(t => t.type === 'LBRACKET').length !== vectors.length) {
+            throw new Error(`${label} has array literals outside its camera vectors`)
+        }
+    }
+})
 
 test('Each program listed as using array literals exists and lexes to LBRACKET / RBRACKET tokens', () => {
     for (const label of ARRAY_LITERAL_PROGRAMS) {
