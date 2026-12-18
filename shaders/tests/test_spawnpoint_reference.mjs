@@ -77,6 +77,17 @@ function runCli(args) {
     })
 }
 
+test('spawnpoint uses installed headless Chrome with D3D11 only on Windows', async () => {
+    const { spawnpointBrowserOptions } = await import('./test_spawnpoint_wgsl_vertical_mirror.mjs')
+    const args = ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features']
+    assert.deepEqual(spawnpointBrowserOptions('win32'), {
+        headless: true, channel: 'chrome', args: [...args, '--use-angle=d3d11']
+    })
+    for (const platform of ['darwin', 'linux']) {
+        assert.deepEqual(spawnpointBrowserOptions(platform), { headless: false, args })
+    }
+})
+
 test('committed spawnpoint reference captures exist, match exact digests, and pass baseline checks', async () => {
     const mod = await import('./test_spawnpoint_wgsl_vertical_mirror.mjs')
     assert.equal(typeof mod.defaultReferencePath, 'function')

@@ -671,6 +671,17 @@ function runCompareReferenceMode(file) {
     console.log(`reference=${referencePath}`)
 }
 
+export function spawnpointBrowserOptions(platform = process.platform) {
+    const args = ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features']
+    if (platform === 'win32') {
+        // Bundled headless Chromium can expose only a software adapter on Windows.
+        // Installed Chrome supports hardware WebGPU and ANGLE D3D11 for WebGL2.
+        return { headless: true, channel: 'chrome', args: [...args, '--use-angle=d3d11'] }
+    }
+    // Keep the headed adapter where headless attachment limits can be too low.
+    return { headless: false, args }
+}
+
 async function main() {
     const { chromium } = await import('playwright')
     const useAccumulation = hasArg('--accumulate')
@@ -684,14 +695,7 @@ async function main() {
     const server = await startServer()
     activeServer = server
     const port = server.address().port
-    // Headed: the headless adapter exposes the default
-    // maxColorAttachmentBytesPerSample of 32, and this pipeline's G-buffer
-    // needs 40 (RGBA32F + RGBA32F + RGBA8). Running headless fails validation
-    // rather than exercising the mirror behaviour under test.
-    const browser = await chromium.launch({
-        headless: false,
-        args: ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features']
-    })
+    const browser = await chromium.launch(spawnpointBrowserOptions())
     activeBrowser = browser
 
     try {
