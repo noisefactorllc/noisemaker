@@ -136,6 +136,7 @@ export class WebGL2FrameExportAdapter {
             index,
             width: descriptor.width,
             height: descriptor.height,
+            byteLength,
             colorSpace: descriptor.colorSpace,
             alphaMode: ALPHA_MODE[descriptor.alphaMode],
             texture: null,
@@ -268,6 +269,9 @@ export class WebGL2FrameExportAdapter {
             gl.drawArrays(gl.TRIANGLES, 0, FULLSCREEN_TRIANGLE_VERTEX_COUNT)
 
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.pbo)
+            // Orphan the PBO before packing so Chromium resets any fenced
+            // READ-usage shadow state across completed or concurrent queues.
+            gl.bufferData(gl.PIXEL_PACK_BUFFER, slot.byteLength, gl.STREAM_READ)
             gl.readPixels(0, 0, slot.width, slot.height, gl.RGBA, gl.UNSIGNED_BYTE, 0)
             slot.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
             if (!slot.fence) throw new Error('Failed to create WebGL2 frame export fence')

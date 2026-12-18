@@ -255,11 +255,15 @@ test('begin resolves, reads into the PBO, fences, and flushes in order without s
 
     const names = gl.calls.map(call => call[0])
     const drawIndex = names.indexOf('drawArrays')
+    const orphanIndex = names.indexOf('bufferData')
     const readIndex = names.indexOf('readPixels')
     const fenceIndex = names.indexOf('fenceSync')
     const flushIndex = names.indexOf('flush')
-    assert.ok(drawIndex >= 0 && drawIndex < readIndex)
+    assert.ok(drawIndex >= 0 && drawIndex < orphanIndex && orphanIndex < readIndex)
     assert.ok(readIndex < fenceIndex && fenceIndex < flushIndex)
+    assert.deepEqual(callsNamed(gl, 'bufferData')[0].slice(1), [
+        gl.PIXEL_PACK_BUFFER, DESCRIPTOR.width * DESCRIPTOR.height * 4, gl.STREAM_READ
+    ])
     assert.deepEqual(callsNamed(gl, 'readPixels')[0].slice(1), [
         0, 0, DESCRIPTOR.width, DESCRIPTOR.height, gl.RGBA, gl.UNSIGNED_BYTE, 0
     ])
@@ -333,6 +337,14 @@ test('missing textures and injected begin failures leave a slot reusable without
     assert.throws(() => adapter.begin(slot, 'missing', 1), /texture.*not found/i)
     assert.equal(slot.fence, null)
 
+    gl.failMethod = 'bufferData'
+    assert.throws(() => adapter.begin(slot, 'source', 2), /bufferData failed/)
+    assert.equal(slot.fence, null)
+    assert.equal(gl.created.fence.length, 0)
+    assert.deepEqual(gl.calls.filter(c => c[0] === 'bindBuffer' && c[1] === gl.PIXEL_PACK_BUFFER).at(-1), [
+        'bindBuffer', gl.PIXEL_PACK_BUFFER, null
+    ])
+
     gl.failMethod = 'flush'
     assert.throws(() => adapter.begin(slot, 'source', 2), /flush failed/)
     assert.equal(slot.fence, null)
@@ -340,6 +352,19 @@ test('missing textures and injected begin failures leave a slot reusable without
     assert.equal(gl.deleted.fence.length, 1)
 
     assert.doesNotThrow(() => adapter.begin(slot, 'source', 3))
+    gl.waitStatus = gl.ALREADY_SIGNALED
+    assert.equal(adapter.poll(slot), true)
+    assert.doesNotThrow(() => adapter.read(slot))
+
+    // Reusing a completed slot orphans the existing PBO without allocating new GL objects.
+    gl.calls.length = 0
+    assert.doesNotThrow(() => adapter.begin(slot, 'source', 4))
+    assert.deepEqual(callsNamed(gl, 'bufferData'), [[
+        'bufferData', gl.PIXEL_PACK_BUFFER, DESCRIPTOR.width * DESCRIPTOR.height * 4, gl.STREAM_READ
+    ]])
+    assert.equal(gl.created.buffer.length, 1)
+    assert.equal(gl.created.texture.length, 1)
+    assert.equal(gl.created.framebuffer.length, 1)
     gl.waitStatus = gl.ALREADY_SIGNALED
     assert.equal(adapter.poll(slot), true)
     assert.doesNotThrow(() => adapter.read(slot))
