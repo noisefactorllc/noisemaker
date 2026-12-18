@@ -289,29 +289,53 @@ export function loadEffectShaders(
     const stageEntries = []
     const maybeMinify = (src) => (minifyShaders ? minifyShader(src) : src)
 
+    const isSafeProgramName = (prog) => (
+        isSafeEffectSegment(prog)
+        && prog !== '__proto__'
+        && prog !== 'prototype'
+        && prog !== 'constructor'
+    )
+    const ensureShaderSlot = (prog) => {
+        if (!isSafeProgramName(prog)) {
+            throw new Error(`${effectId}: invalid shader program name: ${prog}`)
+        }
+        if (!Object.hasOwn(shaders, prog)) {
+            Object.defineProperty(shaders, prog, {
+                value: {},
+                enumerable: true,
+                writable: true,
+                configurable: true,
+            })
+        }
+        return shaders[prog]
+    }
+
     // Load GLSL shaders
-    if (effectManifest.glsl) {
+    if (effectManifest.glsl !== undefined && effectManifest.glsl !== null) {
+        if (typeof effectManifest.glsl !== 'object' || Array.isArray(effectManifest.glsl)) {
+            throw new TypeError(`${effectId}: manifest glsl map must be a plain object`)
+        }
         for (const [prog, info] of Object.entries(effectManifest.glsl)) {
-            if (!shaders[prog]) shaders[prog] = {}
+            const slot = ensureShaderSlot(prog)
 
             if (info === 'combined') {
                 const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.glsl`))
                 if (src) {
-                    shaders[prog].glsl = src
+                    slot.glsl = src
                     stageEntries.push({ stagePath: `glsl/${prog}.glsl`, language: 'glsl', program: prog, key: 'glsl', source: src })
                 }
             } else if (info && typeof info === 'object') {
                 if (info.v) {
                     const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.vert`))
                     if (src) {
-                        shaders[prog].vertex = src
+                        slot.vertex = src
                         stageEntries.push({ stagePath: `glsl/${prog}.vert`, language: 'glsl', program: prog, key: 'vertex', source: src })
                     }
                 }
                 if (info.f) {
                     const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.frag`))
                     if (src) {
-                        shaders[prog].fragment = src
+                        slot.fragment = src
                         stageEntries.push({ stagePath: `glsl/${prog}.frag`, language: 'glsl', program: prog, key: 'fragment', source: src })
                     }
                 }
@@ -320,14 +344,17 @@ export function loadEffectShaders(
     }
 
     // Load WGSL shaders
-    if (effectManifest.wgsl) {
+    if (effectManifest.wgsl !== undefined && effectManifest.wgsl !== null) {
+        if (typeof effectManifest.wgsl !== 'object' || Array.isArray(effectManifest.wgsl)) {
+            throw new TypeError(`${effectId}: manifest wgsl map must be a plain object`)
+        }
         for (const [prog, info] of Object.entries(effectManifest.wgsl)) {
-            if (!shaders[prog]) shaders[prog] = {}
+            const slot = ensureShaderSlot(prog)
 
             if (info === 1 || info === 'combined') {
                 const src = readShaderSource(path.join(effectDir, 'wgsl', `${prog}.wgsl`))
                 if (src) {
-                    shaders[prog].wgsl = src
+                    slot.wgsl = src
                     stageEntries.push({ stagePath: `wgsl/${prog}.wgsl`, language: 'wgsl', program: prog, key: 'wgsl', source: src })
                 }
             }
