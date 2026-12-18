@@ -61,11 +61,11 @@ function resolveEffectDirectory(effectsRoot, effectId) {
 
 /** The generated module of the effect at `directory`. */
 export function wrapperFor(effectId, directory, shapes) {
-    if (typeof effectId !== 'string' || !effectId.trim()) {
-        throw new TypeError('wrapperFor requires a non-empty effectId string')
+    if (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0')) {
+        throw new TypeError('wrapperFor requires a non-empty effectId string without NUL bytes')
     }
-    if (typeof directory !== 'string' || !directory.trim()) {
-        throw new TypeError('wrapperFor requires a non-empty directory string')
+    if (typeof directory !== 'string' || !directory.trim() || directory.includes('\0')) {
+        throw new TypeError('wrapperFor requires a non-empty directory string without NUL bytes')
     }
     if (!shapes || typeof shapes.get !== 'function') {
         throw new Error(`${effectId}: shapes map is required`)
@@ -86,8 +86,8 @@ export function wrapperDrift(options = {}) {
         throw new TypeError('wrapperDrift options must be an object')
     }
     const { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = options ?? {}
-    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
-        throw new TypeError('effectsRoot must be a non-empty string')
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
+        throw new TypeError('effectsRoot must be a non-empty string without NUL bytes')
     }
     const drift = []
     for (const { effectId, directory } of jsonEffects(effectsRoot)) {
@@ -208,8 +208,8 @@ export async function convertEffects(ids, options = {}) {
         throw new TypeError('convertEffects options must be a plain object')
     }
     const { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = options ?? {}
-    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
-        throw new TypeError('effectsRoot must be a non-empty string')
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
+        throw new TypeError('effectsRoot must be a non-empty string without NUL bytes')
     }
     if (!shapes || typeof shapes.get !== 'function') throw new Error('shapes map is required')
     const resolvedDirs = new Map()
@@ -281,12 +281,17 @@ export function parseMigratePortableArgs(argv = []) {
     let converting = false
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index]
-        if (arg === '--check') check = true
-        else if (arg === '--effects-root' || arg.startsWith('--effects-root=')) {
+        if (arg === '--check') {
+            if (check) throw new Error('--check may only be passed once')
+            check = true
+        } else if (arg === '--effects-root' || arg.startsWith('--effects-root=')) {
             if (seenEffectsRoot) throw new Error('--effects-root may only be passed once')
             const value = arg === '--effects-root' ? argv[++index] : arg.slice('--effects-root='.length)
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--effects-root needs a directory')
+            }
+            if (value.includes('\0')) {
+                throw new Error('--effects-root path must not contain NUL bytes')
             }
             seenEffectsRoot = true
             effectsRoot = path.resolve(value)

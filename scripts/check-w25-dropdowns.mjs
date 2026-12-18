@@ -356,8 +356,14 @@ export function parseDropdownArgs(argv = []) {
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         if (arg === '--write-expected') {
+            if (out.writeExpected) {
+                throw new Error('--write-expected may only be passed once')
+            }
             out.writeExpected = true
         } else if (arg === '--skip-git-check') {
+            if (out.skipGitCheck) {
+                throw new Error('--skip-git-check may only be passed once')
+            }
             out.skipGitCheck = true
         } else if (arg === '--fixture' || (typeof arg === 'string' && arg.startsWith('--fixture='))) {
             if (out.fixture !== null) {
@@ -366,6 +372,9 @@ export function parseDropdownArgs(argv = []) {
             const value = arg === '--fixture' ? argv[++i] : arg.slice('--fixture='.length)
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path to a definition JSON file')
+            }
+            if (value.includes('\0')) {
+                throw new Error('--fixture path must not contain NUL bytes')
             }
             out.fixture = value
         } else {
