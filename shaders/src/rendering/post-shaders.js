@@ -1,7 +1,49 @@
 // Post-processing and utility shader generators for the scene renderer.
 // All shaders use the default fullscreen vertex shader (receives v_texCoord).
 
-export function presentShader(backend) {
+import { CURVES_GLSL, CURVES_WGSL } from '../runtime/display-p3-conversion.js'
+
+// Surface RGB is premultiplied extended sRGB. Lighting needs the linear
+// contribution, with the transfer curve applied to straight color only.
+export const SCENE_SURFACE_GLSL = `${CURVES_GLSL}
+vec3 nmSceneLinear(vec4 pixel) {
+  float coverage = pixel.a > 0.0 ? pixel.a : 1.0;
+  return nmDecodeSrgb(pixel.rgb / coverage) * coverage;
+}
+`
+
+export const SCENE_SURFACE_WGSL = `${CURVES_WGSL}
+fn nmSceneLinear(pixel: vec4f) -> vec3f {
+  let coverage = select(1.0, pixel.a, pixel.a > 0.0);
+  return nmDecodeSrgb(pixel.rgb / coverage) * coverage;
+}
+`
+
+// The environment copy preserves physical rows on both backends. Decode
+// once here so every mip and every diffuse/specular tap uses linear light.
+function environmentShader(backend) {
+  if (backend === 'wgsl') return `@group(0) @binding(0) var u_texture: texture_2d<f32>;
+${SCENE_SURFACE_WGSL}
+@fragment
+fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let pixel = textureLoad(u_texture, vec2i(position.xy), 0);
+  return vec4f(nmSceneLinear(pixel), pixel.a);
+}
+`
+  return `#version 300 es
+precision highp float;
+uniform highp sampler2D u_texture;
+out vec4 fragColor;
+${SCENE_SURFACE_GLSL}
+void main() {
+  vec4 pixel = texelFetch(u_texture, ivec2(gl_FragCoord.xy), 0);
+  fragColor = vec4(nmSceneLinear(pixel), pixel.a);
+}
+`
+}
+
+export function presentShader(backend, { linearize = false } = {}) {
+  if (linearize) return environmentShader(backend)
   if (backend === 'wgsl') return presentShaderWGSL()
   return `#version 300 es
 precision highp float;
@@ -35,11 +77,17 @@ export function tonemapPresentShader(backend) {
   return `#version 300 es
 precision highp float;
 in vec2 v_texCoord;
-uniform sampler2D u_texture;
+uniform highp sampler2D u_texture;
 uniform float u_exposure;
+uniform float u_extendedColor;
+${CURVES_GLSL}
 out vec4 fragColor;
 void main() {
   vec3 hdr = texture(u_texture, v_texCoord).rgb * u_exposure;
+  if (u_extendedColor > 0.5) {
+    fragColor = vec4(nmEncodeSrgb(hdr), 1.0);
+    return;
+  }
   // Reinhard tone mapping
   vec3 mapped = hdr / (hdr + 1.0);
   // Gamma correction (linear -> sRGB)
@@ -52,7 +100,9 @@ void main() {
 function tonemapPresentShaderWGSL() {
   return `struct TonemapUniforms {
   u_exposure: f32,
+  u_extendedColor: f32,
 }
+${CURVES_WGSL}
 
 @group(0) @binding(0) var u_texture: texture_2d<f32>;
 @group(0) @binding(1) var u_sampler: sampler;
@@ -66,6 +116,9 @@ struct VertexOutput {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4f {
   let hdr = textureSample(u_texture, u_sampler, input.v_texCoord).rgb * params.u_exposure;
+  if (params.u_extendedColor > 0.5) {
+    return vec4f(nmEncodeSrgb(hdr), 1.0);
+  }
   // Reinhard tone mapping
   let mapped = hdr / (hdr + 1.0);
   // Gamma correction (linear -> sRGB)

@@ -495,7 +495,7 @@ export class SceneRenderer {
       scenePasses: true,
       frameIndex: 0,
       time: 0,
-      globalUniforms: { u_time: 0, u_resolution: [0, 0] },
+      globalUniforms: { u_time: 0, u_resolution: [0, 0], u_extendedColor: 0 },
       surfaces: {},
       writeSurfaces: {},
       screenWidth: 0,
@@ -578,6 +578,15 @@ export class SceneRenderer {
         u_planePoint: this._planePoint,
         u_planeNormal: this._planeNormal
       }
+    }
+
+    this._environmentPass = {
+      id: 'scene_environment_linear',
+      program: 'scene_present',
+      inputs: { u_texture: null },
+      outputs: { color: FILTERED_ENV_TEXTURE },
+      clear: true,
+      uniforms: {}
     }
 
     this._presentPass = {
@@ -672,7 +681,7 @@ export class SceneRenderer {
       compiledPrograms.push('scene_volume_gbuf')
 
       await this.backend.compileProgram('scene_present', {
-        fragment: presentShader(lang),
+        fragment: presentShader(lang, { linearize: true }),
         perBindingUniforms: true
       })
       compiledPrograms.push('scene_present')
@@ -804,6 +813,14 @@ export class SceneRenderer {
     const frameState = this._frameState
     frameState.frameIndex = this._frameIndex++
     frameState.time = time
+    // Scene programs outlive graph recompiles. Keep the texture handoff
+    // in the current graph's working space, including all faces of a probe.
+    const extended = target !== 'screen' && this.pipeline?.graph?.gamut === 'p3'
+    if (frameState.globalUniforms.u_extendedColor !== Number(extended)) {
+      this._probeInitialized = false
+      this._probeNextFace = 0
+      frameState.globalUniforms.u_extendedColor = Number(extended)
+    }
     frameState.globalUniforms.u_time = time
     frameState.globalUniforms.u_resolution[0] = width
     frameState.globalUniforms.u_resolution[1] = height
@@ -851,23 +868,28 @@ export class SceneRenderer {
     const source = surface && this.backend.textures?.get?.(surface.read)
     this._filteredEnvReady = false
     if (source) {
+      const format = extended ? 'rgba16f' : source.format
       if (source.width !== this._filteredEnvWidth ||
           source.height !== this._filteredEnvHeight ||
-          source.format !== this._filteredEnvFormat) {
+          format !== this._filteredEnvFormat) {
         this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
         this.backend.createTexture(FILTERED_ENV_TEXTURE, {
           width: source.width,
           height: source.height,
-          format: source.format,
+          format,
           mipmaps: true,
           usage: ['render', 'sample', 'copyDst']
         })
         this._filteredEnvWidth = source.width
         this._filteredEnvHeight = source.height
-        this._filteredEnvFormat = source.format
+        this._filteredEnvFormat = format
       }
-      this.backend.copyTexture(surface.read, FILTERED_ENV_TEXTURE)
-      this.backend.generateSceneSpecularMipmaps(FILTERED_ENV_TEXTURE)
+      if (extended) {
+        this._environmentPass.inputs.u_texture = `global_${environment.surface}`
+      } else {
+        this.backend.copyTexture(surface.read, FILTERED_ENV_TEXTURE)
+        this.backend.generateSceneSpecularMipmaps(FILTERED_ENV_TEXTURE)
+      }
       this._filteredEnvReady = true
     } else if (this._filteredEnvWidth > 0) {
       this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
@@ -882,6 +904,12 @@ export class SceneRenderer {
     // null encoder.
     this.backend.beginFrame(frameState)
     try {
+      // Decode before building roughness mips so the box filter integrates
+      // radiance. The source is still the 2D chain's encoded read surface.
+      if (extended && this._filteredEnvReady) {
+        this.backend.executePass(this._environmentPass, frameState)
+        this.backend.generateSceneSpecularMipmaps(FILTERED_ENV_TEXTURE)
+      }
       this._renderPasses(
         frameState,
         meshNodes,
@@ -1173,7 +1201,7 @@ export class SceneRenderer {
       this.backend.executePass(ssr, frameState)
     }
 
-    // --- 3. Present (with tone mapping + gamma) ---
+    // --- 3. Present (extended sRGB for P3 chains, tone mapped for SDR) ---
     // Tile-exact by construction: a fullscreen pass over the tile, mapping each
     // of the tile's texels through a per-pixel tone curve. Nothing here reads a
     // neighbour or a screen position, so the tile's output is byte-identical to

@@ -13,6 +13,8 @@
  *   RT3  R32F     depth
  */
 
+import { SCENE_SURFACE_GLSL, SCENE_SURFACE_WGSL } from './post-shaders.js'
+
 function formatDiagnosticArg(value) {
   try {
     return String(value)
@@ -182,7 +184,9 @@ uniform float u_roughness;
 uniform float u_emissionStrength;
 uniform vec2 u_uvScale;
 uniform vec2 u_uvOffset;
-uniform sampler2D u_albedoTexture;
+uniform highp sampler2D u_albedoTexture;
+uniform float u_extendedColor;
+${SCENE_SURFACE_GLSL}
 uniform int u_hasAlbedoTexture;
 uniform vec4 u_clipPlane;
 uniform int u_clipEnabled;
@@ -204,7 +208,8 @@ void main() {
   vec3 albedo = u_baseColor.rgb;
   if (u_hasAlbedoTexture == 1) {
     vec2 sampleUV = fract(v_texCoord * u_uvScale + u_uvOffset);
-    albedo *= texture(u_albedoTexture, sampleUV).rgb;
+    vec4 pixel = texture(u_albedoTexture, sampleUV);
+    albedo *= u_extendedColor > 0.5 ? nmSceneLinear(pixel) : pixel.rgb;
   }
 
   vec3 normal = normalize(v_worldNormal);
@@ -1107,7 +1112,9 @@ function meshFragmentWGSL() {
   u_uvOffset: vec2f,
   u_clipPlane: vec4f,
   u_clipEnabled: i32,
+  u_extendedColor: f32,
 }
+${SCENE_SURFACE_WGSL}
 
 // Bindings 0-3 belong to the vertex stage (transform uniforms + geometry
 // textures). WebGPU merges both stages' bindings into one @group(0) layout,
@@ -1140,7 +1147,12 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBuffer
   var albedo = material.u_baseColor.rgb;
   if (material.u_hasAlbedoTexture == 1) {
     let sampleUV = fract(input.v_texCoord * material.u_uvScale + material.u_uvOffset);
-    albedo *= textureSample(u_albedoTexture, u_sampler, sampleUV).rgb;
+    let pixel = textureSample(u_albedoTexture, u_sampler, sampleUV);
+    if (material.u_extendedColor > 0.5) {
+      albedo *= nmSceneLinear(pixel);
+    } else {
+      albedo *= pixel.rgb;
+    }
   }
 
   let normal = normalize(input.v_worldNormal);

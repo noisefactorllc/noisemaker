@@ -13,11 +13,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { decodeSrgb, encodeSrgb } from '../src/runtime/display-p3-conversion.js'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const SIZE = 128
-const EFFECTS = ['synth/solid', 'synth/noise', 'synth/gradient', 'filter/bloom', 'filter/vignette']
+const EFFECTS = ['synth/solid', 'synth/noise', 'synth/gradient', 'filter/bloom', 'filter/vignette', 'filter/tint']
 
 const materialsLab = fs.readFileSync(path.join(root, 'demo/shaders/scenes/materials-lab.dsl'), 'utf8')
 // A box that fills the view, coloured by a surface. Its ambient light is the
@@ -28,6 +29,21 @@ const boxScene = surface => `scene(
   camera(pos: [0, 0, 3], target: [0, 0, 0], fov: 60),
   mesh("box", size: [2, 2, 2]).material(surface(${surface}))
 ).write(o0)`
+// Both an emissive material and a white dielectric under uniform light
+// reproduce the input radiance. Apply coverage and exposure in linear light.
+// Tint brings the result into readPixels' byte range only after the scene.
+const extendedRgb = [2.5, -0.5, 0.5]
+const extendedScene = environment => `search synth, filter
+gamut p3
+solid(color: vec3(${extendedRgb.join(', ')}), alpha: 0.5).write(o2)
+scene(
+  ambient: 0, ssao: 0, reflections: 0, exposure: 0.5,
+  camera(pos: [0, 0, 3], target: [0, 0, 0], fov: 60),
+  ${environment ? 'environment(o2, intensity: 1),' : ''}
+  mesh("box", size: [2, 2, 2]).material(${environment ? 'solid(color: [1, 1, 1])' : 'surface(o2).emit(strength: 1)'})
+).write(o1)
+read(o1).tint(color: vec3(0.5, 0.5, 0.5), alpha: 0.5).write(o0)
+render(o0)`
 const animated = `search synth
 noise(scaleX: 4, scaleY: 4, speed: 1, colorMode: 1).write(o2)
 ${boxScene('o2')}
@@ -127,6 +143,17 @@ try {
             const [r, g, b] = centre((await frames(earlierWriter, [0])).data)
             assert.ok(r > 128 && g > 32 && b < 32, `the box shows the earlier chain's orange: ${[r, g, b]}`)
         })
+
+        for (const environment of [false, true]) {
+            await check(`${backend}: gamut p3 preserves signed and bright ${environment ? 'environment' : 'material'} RGB`, async () => {
+                const frame = await frames(extendedScene(environment), [0])
+                assert.equal(frame.backend, backend)
+                const actual = centre(frame.data)
+                const expected = extendedRgb.map(v => Math.round(255 * (0.25 + 0.5 * encodeSrgb(0.25 * decodeSrgb(v)))))
+                assert.ok(expected.every((v, i) => Math.abs(actual[i] - v) <= 2), `expected ${expected}, got ${actual}`)
+                assert.equal(actual[3], 255)
+            })
+        }
 
         await check(`${backend}: a scene reads the previous frame of a surface that only a later chain writes`, async () => {
             const [r1, g1, b1] = centre((await frames(laterWriter, [0])).data)
