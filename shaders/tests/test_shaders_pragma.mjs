@@ -952,5 +952,55 @@ test('shaders-pragma skips null choice headers, validates effect names, ignores 
     assert.doesNotThrow(() => registerLegacyManifestStarterOps({ manifest: { 'a/b': { starter: true } }, manifestStartersRegistered: false, starterOps: null }))
 })
 
+test('withLegacyEdition classifies Portable v2 pipeline inputs as non-starters, guards missing effect.name, and scopes user starters to user.*', async () => {
+    const { createLegacyEdition, withLegacyEdition } = await import('../src/runtime/shaders-pragma.js')
+    const ed = createLegacyEdition('1', 'cdn')
+
+    const userEffects = new Map()
+    const nonStarterBindings = ['inputColor', 'inputGeo', 'inputXyz', 'inputVel', 'inputRgba', 'src']
+    for (const [index, binding] of nonStarterBindings.entries()) {
+        const func = `portableFilter${index}`
+        userEffects.set(`user/${func}`, {
+            namespace: 'user',
+            name: func,
+            instance: {
+                func,
+                passes: [{ name: 'main', program: func, inputs: { source: binding }, outputs: { fragColor: 'outputColor' } }],
+            },
+        })
+    }
+    userEffects.set('user/nameless', {
+        namespace: 'user',
+        instance: {
+            func: 'nameless',
+            passes: [{ name: 'main', program: 'nameless', inputs: {}, outputs: { fragColor: 'outputColor' } }],
+        },
+    })
+    userEffects.set('user/blur', {
+        namespace: 'user',
+        name: 'blur',
+        instance: {
+            func: 'blur',
+            passes: [{ name: 'main', program: 'blur', inputs: {}, outputs: { fragColor: 'outputColor' } }],
+        },
+    })
+
+    withLegacyEdition(ed, () => {
+        for (const [index, binding] of nonStarterBindings.entries()) {
+            const func = `portableFilter${index}`
+            assert.equal(isStarterOp(`user.${func}`), false, `user.${func} (${binding}) must not be a starter`)
+            assert.equal(isStarterOp(func), false, `${func} (${binding}) must not be a starter`)
+        }
+        assert.equal(ed.effects.has('user.undefined'), false, 'missing effect.name must not register user.undefined')
+        assert.equal(ed.effects.has('user/undefined'), false, 'missing effect.name must not register user/undefined')
+        assert.equal(ed.effects.has('user.nameless'), true)
+        assert.equal(isStarterOp('user.blur'), true, 'user starter registers user.blur')
+        assert.equal(isStarterOp('blur'), false, 'user starter must not pollute bare starter name')
+    }, { userEffects })
+
+    assert.equal(ed.effects.has('user.nameless'), false)
+    assert.equal(ed.starterOps.has('user.blur'), false)
+})
+
 // Keep import referenced even if no test adds a global effect directly.
 assert.equal(typeof registerEffect, 'function')

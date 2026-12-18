@@ -226,7 +226,8 @@ function normalizeBundledBaseHooks(instance) {
 }
 
 const USER_PIPELINE_INPUTS = new Set([
-    'inputTex', 'inputTex3d',
+    'inputTex', 'inputColor', 'inputTex3d', 'inputGeo',
+    'inputXyz', 'inputVel', 'inputRgba', 'src',
     'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
 ])
 
@@ -272,7 +273,13 @@ export function withLegacyEdition(edition, fn, options = {}) {
                 const inst = effect?.instance
                 if (!inst || typeof inst !== 'object') continue
                 const func = inst.func || effect.name
-                for (const key of [`user.${func}`, `user/${func}`, `user.${effect.name}`, `user/${effect.name}`]) {
+                if (typeof func !== 'string' || !func) continue
+                const userEffectKeys = new Set([`user.${func}`, `user/${func}`])
+                if (typeof effect.name === 'string' && effect.name) {
+                    userEffectKeys.add(`user.${effect.name}`)
+                    userEffectKeys.add(`user/${effect.name}`)
+                }
+                for (const key of userEffectKeys) {
                     if (!edition.effects.has(key)) {
                         edition.effects.set(key, inst)
                         addedUserKeys.push(key)
@@ -317,11 +324,9 @@ export function withLegacyEdition(edition, fn, options = {}) {
                         || inst.passes.length === 0
                         || !inst.passes.some((p) => p?.inputs && Object.values(p.inputs).some((v) => USER_PIPELINE_INPUTS.has(v))))
                 if (isUserStarter) {
-                    for (const sKey of [opKey, func]) {
-                        if (!edition.starterOps.has(sKey)) {
-                            edition.starterOps.add(sKey)
-                            addedUserStarters.push(sKey)
-                        }
+                    if (!edition.starterOps.has(opKey)) {
+                        edition.starterOps.add(opKey)
+                        addedUserStarters.push(opKey)
                     }
                 }
             }

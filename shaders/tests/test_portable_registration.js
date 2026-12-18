@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CanvasRenderer, Effect, compile, unparse, getEffect, registerEffect, mergeIntoEnums } from '../src/index.js'
+import { CanvasRenderer, Effect, compile, unparse, getEffect, registerEffect, mergeIntoEnums, isStarterEffect } from '../src/index.js'
 import { expand } from '../src/runtime/expander.js'
 import { isStarterOp } from '../src/lang/validator.js'
 import { lex, RESERVED_KEYWORDS } from '../src/lang/lexer.js'
@@ -71,23 +71,27 @@ test('Portable choice names and explicit enum paths compile to shader uniforms',
 
 test('Portable starter inference covers every pipeline input and honors explicit overrides', async () => {
     const renderer = new CanvasRenderer()
-    const bindings = ['inputTex', 'inputTex3d', 'inputGeo', 'inputXyz', 'inputVel', 'inputRgba', 'src', 'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7']
+    const bindings = ['inputTex', 'inputColor', 'inputTex3d', 'inputGeo', 'inputXyz', 'inputVel', 'inputRgba', 'src', 'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7']
     for (const [index, binding] of bindings.entries()) {
         const func = `portableInput${index}`
-        await renderer.registerPortableEffect(definition(func, {
+        const registered = await renderer.registerPortableEffect(definition(func, {
             passes: [{ program: 'main', inputs: { source: binding }, outputs: { fragColor: 'outputTex' } }]
         }))
         assert.equal(isStarterOp(`user.${func}`), false, binding)
+        assert.equal(isStarterEffect(registered), false, `isStarterEffect(${binding})`)
     }
-    await renderer.registerPortableEffect(definition('portableExplicitFilter', { starter: false }))
+    const explicitFilter = await renderer.registerPortableEffect(definition('portableExplicitFilter', { starter: false }))
     assert.equal(isStarterOp('user.portableExplicitFilter'), false)
-    await renderer.registerPortableEffect(definition('portableExplicitStarter', {
+    assert.equal(isStarterEffect(explicitFilter), false)
+    const explicitStarter = await renderer.registerPortableEffect(definition('portableExplicitStarter', {
         starter: true, passes: [{ program: 'main', inputs: { source: 'inputTex' } }]
     }))
     assert.equal(isStarterOp('user.portableExplicitStarter'), true)
-    await renderer.registerPortableEffect(definition('portableInferredStarter'))
+    assert.equal(isStarterEffect(explicitStarter), true)
+    const inferredStarter = await renderer.registerPortableEffect(definition('portableInferredStarter'))
     assert.equal(isStarterOp('user.portableInferredStarter'), true)
     assert.equal(isStarterOp('portableInferredStarter'), false)
+    assert.equal(isStarterEffect(inferredStarter), true)
 })
 
 test('Invalid Portable packages fail before registration and leave a valid name available', async () => {

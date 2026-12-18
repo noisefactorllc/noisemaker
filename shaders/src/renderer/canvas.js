@@ -314,12 +314,14 @@ export function getVolGeoParams(effect) {
  */
 export function isStarterEffect(effect) {
     if (!effect?.instance) return false
+    if (typeof effect.instance.starter === 'boolean') return effect.instance.starter
 
     const passes = Array.isArray(effect.instance.passes) ? effect.instance.passes : []
     if (passes.length === 0) return true
 
     const pipelineInputs = new Set([
-        'inputTex', 'inputTex3d',
+        'inputTex', 'inputColor', 'inputTex3d', 'inputGeo',
+        'inputXyz', 'inputVel', 'inputRgba', 'src',
         'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7'
     ])
 
@@ -3582,7 +3584,7 @@ export class CanvasRenderer {
                 { capabilities: capabilities ?? defaultCapabilityRegistry, host })
             : new Effect({ ...runtimeDefinition, func, namespace: 'user' })
         instance.shaders = shaders
-        const pipelineInputs = ['inputTex', 'inputTex3d', 'inputGeo', 'inputXyz', 'inputVel', 'inputRgba', 'src', 'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7']
+        const pipelineInputs = ['inputTex', 'inputColor', 'inputTex3d', 'inputGeo', 'inputXyz', 'inputVel', 'inputRgba', 'src', 'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7']
         instance.starter = starter ?? !passes.some(pass =>
             Object.values(pass.inputs || {}).some(input => pipelineInputs.includes(input)))
         const effect = { namespace: 'user', name: func, instance }

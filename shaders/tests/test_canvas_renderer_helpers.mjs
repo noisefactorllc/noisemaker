@@ -70,6 +70,15 @@ test('isStarterEffect guards null effects, malformed passes, and null pass entri
     assert.equal(isStarterEffect({ instance: null }), false)
     assert.equal(isStarterEffect({ instance: { passes: [null, { inputs: null }] } }), true)
     assert.equal(isStarterEffect({ instance: { passes: [null, { inputs: { inputTex: 'inputTex' } }] } }), false)
+    for (const binding of ['inputColor', 'inputGeo', 'inputXyz', 'inputVel', 'inputRgba', 'src']) {
+        assert.equal(
+            isStarterEffect({ instance: { passes: [{ inputs: { source: binding } }] } }),
+            false,
+            `expected ${binding} input to classify effect as non-starter`
+        )
+    }
+    assert.equal(isStarterEffect({ instance: { starter: false, passes: [{ inputs: {} }] } }), false)
+    assert.equal(isStarterEffect({ instance: { starter: true, passes: [{ inputs: { source: 'inputTex' } }] } }), true)
     assert.equal(isStarterEffect({ instance: { passes: [{ inputs: { tex: 'noiseTex' } }] } }), true)
 })
 

@@ -50,8 +50,8 @@ STARTER_FALSE_RE = re.compile(r'\bstarter\s*[:=]\s*false\b')
 
 # Known pipeline inputs that indicate a non-starter effect
 PIPELINE_INPUTS = {
-    'inputTex', 'inputTex3d',
-    'inputXyz', 'inputVel', 'inputRgba',  # Agent state pipeline inputs
+    'inputTex', 'inputColor', 'inputTex3d', 'inputGeo',
+    'inputXyz', 'inputVel', 'inputRgba', 'src',  # Pipeline & agent state inputs
     'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
 }
 

@@ -17,8 +17,8 @@ const OUTPUT_FILE = join(EFFECTS_ROOT, 'manifest.json');
 
 // Known pipeline inputs that indicate a non-starter effect
 const PIPELINE_INPUTS = new Set([
-    'inputTex', 'inputTex3d',
-    'inputXyz', 'inputVel', 'inputRgba',
+    'inputTex', 'inputColor', 'inputTex3d', 'inputGeo',
+    'inputXyz', 'inputVel', 'inputRgba', 'src',
     'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
 ]);
 
