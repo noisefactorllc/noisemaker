@@ -178,3 +178,92 @@ test('startPackageRealm unsubscribes programState listener and suppresses post-d
         else delete globalThis.location
     }
 })
+
+test('startPortableHost guards missing #status, null __portableSelectEffect options, prototype edit keys, and overlapping checkForChanges polls', async () => {
+    const { startPortableHost } = await import('../../demo/shaders/lib/portable-host.js')
+    const prevWindow = globalThis.window
+    const prevDocument = globalThis.document
+    const prevLocation = globalThis.location
+    const prevFetch = globalThis.fetch
+    const prevSetInterval = globalThis.setInterval
+
+    const messageListeners = []
+    const postedToFrame = []
+    let intervalCb = null
+    let headCalls = 0
+    let resolveHead = null
+
+    const fakeFrame = {
+        classList: { add() {} },
+        contentWindow: {
+            postMessage(msg) { postedToFrame.push(msg) },
+        },
+        remove() {},
+    }
+    const fakeWindow = {
+        addEventListener(type, fn) { if (type === 'message') messageListeners.push(fn) },
+        removeEventListener(type, fn) {
+            if (type === 'message') {
+                const idx = messageListeners.indexOf(fn)
+                if (idx >= 0) messageListeners.splice(idx, 1)
+            }
+        },
+    }
+    const fakeDocument = {
+        getElementById(id) {
+            if (id === 'status') return null
+            if (id === 'realms') return { appendChild() {} }
+            return null
+        },
+        createElement() { return fakeFrame },
+    }
+
+    globalThis.window = fakeWindow
+    globalThis.document = fakeDocument
+    globalThis.location = { href: 'http://localhost/demo/shaders/package.html?package=/pkg/', origin: 'http://localhost', search: '?package=/pkg/' }
+    globalThis.setInterval = (cb) => { intervalCb = cb; return 1 }
+    globalThis.fetch = async (url, init) => {
+        if (init?.method === 'HEAD') {
+            headCalls++
+            return new Promise(resolve => {
+                resolveHead = () => resolve({ ok: true, headers: new Headers({ ETag: '"v1"' }) })
+            })
+        }
+        return {
+            ok: false,
+            status: 404,
+            headers: new Headers(),
+            arrayBuffer: async () => new ArrayBuffer(0),
+        }
+    }
+
+    try {
+        // Missing #status must not throw on startup
+        assert.doesNotThrow(() => startPortableHost())
+        assert.equal(typeof intervalCb, 'function')
+
+        // Wait for initial loadLatest to record failed definition.json stamp and release reloading flag
+        await new Promise(r => setTimeout(r, 20))
+
+        // Overlapping checkForChanges ticks while a HEAD request is still pending must not start a second poll
+        const firstPoll = intervalCb()
+        const secondPoll = intervalCb()
+        await new Promise(r => setTimeout(r, 5))
+        assert.equal(headCalls, 1)
+        resolveHead()
+        await Promise.all([firstPoll, secondPoll])
+
+        // __portableSelectEffect(id, null) must not throw TypeError reading options.url
+        await assert.doesNotReject(() => fakeWindow.__portableSelectEffect('fx1', null))
+    } finally {
+        if (prevWindow !== undefined) globalThis.window = prevWindow
+        else delete globalThis.window
+        if (prevDocument !== undefined) globalThis.document = prevDocument
+        else delete globalThis.document
+        if (prevLocation !== undefined) globalThis.location = prevLocation
+        else delete globalThis.location
+        if (prevFetch !== undefined) globalThis.fetch = prevFetch
+        else delete globalThis.fetch
+        globalThis.setInterval = prevSetInterval
+    }
+})

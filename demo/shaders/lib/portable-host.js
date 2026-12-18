@@ -219,7 +219,7 @@ export function errorText(error) {
     return safeString(error)
 }
 
-function startPortableHost() {
+export function startPortableHost() {
     const statusEl = document.getElementById('status')
     const frames = document.getElementById('realms')
 
@@ -232,7 +232,7 @@ function startPortableHost() {
     // The definition of the latest revision read, whether or not it was accepted.
     let definition = null
     // The parameters the user changed, replayed in every later realm.
-    let edits = {}
+    let edits = Object.create(null)
     let pipelineGeneration = 0
     let revisionCounter = 0
     let latestRevision = 0
@@ -245,6 +245,7 @@ function startPortableHost() {
     let stamps = new Map()
     let headSeen = new Set()
     let reloading = false
+    let polling = false
 
     function resolvePackageUrl(value) {
         const url = value ? new URL(value, location.href) : new URL(STARTER_URL)
@@ -260,6 +261,7 @@ function startPortableHost() {
     }
 
     function setStatus(message, type = '') {
+        if (!statusEl) return
         statusEl.textContent = message
         statusEl.className = type
     }
@@ -353,7 +355,7 @@ async function loadRevision(revision) {
             if (message.type === 'ready') {
                 const entries = [...files].map(([path, buffer]) => [path, buffer.slice(0)])
                 sentEdits = edits
-                frame.contentWindow.postMessage({ source: SOURCE, type: 'load', revision, files: entries, edits },
+                frame.contentWindow?.postMessage({ source: SOURCE, type: 'load', revision, files: entries, edits: { ...edits } },
                     location.origin, entries.map(([, buffer]) => buffer))
             } else if (message.type === 'accepted' && message.revision === revision) {
                 finish({ ok: true, func: message.func, backend: message.backend })
@@ -382,7 +384,7 @@ async function loadRevision(revision) {
     frame.classList.add('active')
     currentBackend = outcome.backend
     // Edits made in the previous realm while this one compiled.
-    if (edits !== sentEdits) frame.contentWindow.postMessage({ source: SOURCE, type: 'edits', edits }, location.origin)
+    if (edits !== sentEdits) frame.contentWindow?.postMessage({ source: SOURCE, type: 'edits', edits: { ...edits } }, location.origin)
     await disposeRealm(previous?.frame)
     pipelineGeneration++
     setStatus(`Loaded: user.${outcome.func} (${outcome.backend === 'wgsl' ? 'WebGPU' : 'WebGL'})`, 'success')
@@ -393,8 +395,15 @@ async function loadRevision(revision) {
 window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== visible?.frame?.contentWindow) return
     const message = event.data
-    if (message?.source === SOURCE && message.type === 'edit' && typeof message.name === 'string') {
-        edits = { ...edits, [message.name]: message.value }
+    if (
+        message?.source === SOURCE &&
+        message.type === 'edit' &&
+        typeof message.name === 'string' &&
+        message.name !== '__proto__' &&
+        message.name !== 'constructor' &&
+        message.name !== 'prototype'
+    ) {
+        edits = Object.assign(Object.create(null), edits, { [message.name]: message.value })
     }
 })
 
@@ -428,7 +437,8 @@ async function stampDiffers(url, stored) {
 }
 
 async function checkForChanges() {
-    if (reloading) return
+    if (reloading || polling) return
+    polling = true
     // The stamps of the revision read last. A newer read replaces the map;
     // this tick then writes only into the one it is reading.
     const watched = stamps
@@ -459,6 +469,8 @@ async function checkForChanges() {
         }
     } catch {
         // A failed poll is retried on the next tick.
+    } finally {
+        polling = false
     }
 }
 
@@ -477,10 +489,11 @@ window.__portableSetPaused = paused => realm()?.setPaused(paused)
 window.__portableSetPausedTime = time => realm()?.setPausedTime(time)
 // Select an effect by its id and the URL its directory is served at.
 window.__portableSelectEffect = (id, options = {}) => runLoad(() => {
-    const url = resolvePackageUrl(options.url || `../${id}/`)
+    const opts = options && typeof options === 'object' ? options : {}
+    const url = resolvePackageUrl(opts.url || `../${id}/`)
     if (url.href !== packageUrl.href) {
         packageUrl = url
-        edits = {}
+        edits = Object.create(null)
     }
     currentEffectId = id
 })
