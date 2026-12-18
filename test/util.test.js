@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { savePNG } from '../js/noisemaker/util.js'
+import { savePNG, shuffle } from '../js/noisemaker/util.js'
+import { yieldToMain, YieldController } from '../js/noisemaker/asyncHelpers.js'
 
 const cases = [
   ['grayscale', 1, [0.25, 0.75], [64, 64, 64, 255, 191, 191, 191, 255]],
@@ -32,3 +33,52 @@ for (const [label, channels, source, expected] of cases) {
     assert.deepEqual(pixels, expected)
   })
 }
+
+test('yieldToMain falls back to setTimeout when scheduler.yield rejects', async (t) => {
+  const prevScheduler = Object.getOwnPropertyDescriptor(globalThis, 'scheduler')
+  let unhandled = null
+  const onUnhandled = (reason) => { unhandled = reason }
+  process.on('unhandledRejection', onUnhandled)
+  Object.defineProperty(globalThis, 'scheduler', {
+    value: { yield: () => Promise.reject(new Error('yield failed')) },
+    configurable: true,
+    writable: true,
+  })
+  t.after(() => {
+    process.off('unhandledRejection', onUnhandled)
+    if (prevScheduler) Object.defineProperty(globalThis, 'scheduler', prevScheduler)
+    else delete globalThis.scheduler
+  })
+
+  const settled = await Promise.race([
+    yieldToMain().then(() => 'yielded'),
+    new Promise((resolve) => setTimeout(() => resolve('timeout'), 150)),
+  ])
+  assert.equal(settled, 'yielded')
+  assert.equal(unhandled, null)
+})
+
+test('YieldController ignores non-function progressCallback and non-positive/non-finite thresholds', async () => {
+  const ctrl = new YieldController({
+    yieldIntervalMs: Number.NaN,
+    yieldEveryNOps: -5,
+    totalSteps: Number.NaN,
+    progressCallback: 'not-a-function',
+  })
+  assert.equal(ctrl.yieldIntervalMs, 16)
+  assert.equal(ctrl.yieldEveryNOps, 100)
+  assert.equal(ctrl.totalSteps, 100)
+  assert.equal(ctrl.progressCallback, null)
+  ctrl.opCount = 99
+  await assert.doesNotReject(() => ctrl.checkYield())
+  ctrl.setTotalSteps(-10)
+  assert.equal(ctrl.totalSteps, 0)
+})
+
+test('shuffle returns string inputs unchanged without throwing', () => {
+  assert.equal(shuffle('abc'), 'abc')
+  const arr = [1, 2, 3, 4]
+  const out = shuffle(arr)
+  assert.equal(out, arr)
+  assert.deepEqual([...out].sort((a, b) => a - b), [1, 2, 3, 4])
+})

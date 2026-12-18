@@ -81,7 +81,7 @@ export const logger = {
 
 // --------------------- Seeded random utilities ---------------------
 export function shuffle(arr) {
-  if (!arr || typeof arr.length !== 'number') {
+  if (!arr || typeof arr !== 'object' || typeof arr.length !== 'number') {
     return arr
   }
   for (let i = arr.length - 1; i > 0; --i) {

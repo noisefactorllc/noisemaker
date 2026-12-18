@@ -12,8 +12,12 @@
  */
 export async function yieldToMain() {
   return new Promise(resolve => {
-    if (typeof scheduler !== 'undefined' && scheduler.yield) {
-      scheduler.yield().then(resolve)
+    if (typeof scheduler !== 'undefined' && typeof scheduler.yield === 'function') {
+      try {
+        Promise.resolve(scheduler.yield()).then(resolve, () => setTimeout(resolve, 0))
+      } catch {
+        setTimeout(resolve, 0)
+      }
     } else if (typeof requestIdleCallback !== 'undefined') {
       requestIdleCallback(() => resolve(), { timeout: 16 })
     } else {
@@ -28,13 +32,13 @@ export async function yieldToMain() {
 export class YieldController {
   constructor(options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
-    this.yieldIntervalMs = opts.yieldIntervalMs ?? 16 // ~60fps
-    this.yieldEveryNOps = opts.yieldEveryNOps ?? 100
+    this.yieldIntervalMs = Number.isFinite(opts.yieldIntervalMs) && opts.yieldIntervalMs > 0 ? opts.yieldIntervalMs : 16 // ~60fps
+    this.yieldEveryNOps = Number.isFinite(opts.yieldEveryNOps) && opts.yieldEveryNOps > 0 ? opts.yieldEveryNOps : 100
     this.lastYieldTime = performance.now()
     this.opCount = 0
     this.enabled = opts.enabled ?? true
-    this.progressCallback = opts.progressCallback ?? null
-    this.totalSteps = opts.totalSteps ?? 100
+    this.progressCallback = typeof opts.progressCallback === 'function' ? opts.progressCallback : null
+    this.totalSteps = Number.isFinite(opts.totalSteps) && opts.totalSteps > 0 ? opts.totalSteps : 100
     this.currentStep = 0
   }
 
@@ -54,7 +58,7 @@ export class YieldController {
 
     if (this.opCount >= this.yieldEveryNOps || timeElapsed >= this.yieldIntervalMs) {
       // Call progress callback if available
-      if (this.progressCallback && this.totalSteps > 0) {
+      if (typeof this.progressCallback === 'function' && Number.isFinite(this.totalSteps) && this.totalSteps > 0) {
         const progress = Math.min(100, (this.currentStep / this.totalSteps) * 100)
         this.progressCallback(progress)
       }
@@ -78,7 +82,7 @@ export class YieldController {
    * Set total steps for progress calculation
    */
   setTotalSteps(steps) {
-    this.totalSteps = steps
+    this.totalSteps = Number.isFinite(steps) && steps > 0 ? steps : 0
     this.currentStep = 0
   }
 }
