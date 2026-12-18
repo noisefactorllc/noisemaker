@@ -210,8 +210,8 @@ export function auditCameraRenderer(effectId, input = {}) {
  * Audit all five camera renderers in the catalog.
  */
 export function auditCameraCatalog(repoRoot = REPO_ROOT) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     const results = new Map()
     const failingIds = []
@@ -235,8 +235,8 @@ export function evaluateCameraFailures(failingIds, repoRoot = REPO_ROOT, waveFil
     if (failingIds != null && (typeof failingIds === 'string' || typeof failingIds[Symbol.iterator] !== 'function')) {
         throw new TypeError('failingIds must be an iterable of effect IDs')
     }
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     if (waveFileOverride !== null && waveFileOverride !== undefined && (typeof waveFileOverride !== 'object' || Array.isArray(waveFileOverride))) {
         throw new TypeError('waveFileOverride must be a plain object')
@@ -600,8 +600,8 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
  * renderLit3d camera migration on both WebGL2 and WebGPU.
  */
 export function createLegacy1xRenderLit3dEffect(repoRoot = REPO_ROOT) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     const dir = path.join(repoRoot, 'shaders/effects/render/renderLit3d')
     const currentDef = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))

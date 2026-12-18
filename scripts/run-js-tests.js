@@ -262,6 +262,7 @@ const testEntries = [
   { file: 'shaders/tests/test_shaders_no_js_dependency.mjs', parity: false },
   { file: 'shaders/tests/test_gradient_provider_guards.mjs', parity: false },
   { file: 'shaders/tests/test_heightmap_pin_w25waves_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_audit_waves_camera_strict_guards.mjs', parity: false },
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

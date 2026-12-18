@@ -193,8 +193,8 @@ function resolveStdEnumKeys(enumPath) {
  * the 2.x JSON-sourced catalog and manifest.json.
  */
 export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, MANIFEST_RELATIVE), 'utf8'))
     const catalog = await readPortableCatalog({ root: repoRoot })
@@ -365,11 +365,11 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
 }
 
 export function readW25Waves(repoRoot = REPO_ROOT, relativePath = W25_WAVES_RELATIVE) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
-    if (typeof relativePath !== 'string' || !relativePath.trim()) {
-        throw new TypeError('relativePath must be a non-empty string')
+    if (typeof relativePath !== 'string' || !relativePath.trim() || relativePath.includes('\0')) {
+        throw new TypeError('relativePath must be a non-empty string without NUL bytes')
     }
     const full = path.join(repoRoot, relativePath)
     if (!fs.existsSync(full)) return null
@@ -488,14 +488,14 @@ function runGit(repoRoot, args, { allowFailure = false } = {}) {
  * passed as `'HEAD^'` to inspect the previous boundary commit.
  */
 export function findLastBoundaryCommit(repoRoot, waveRelativePath = W25_WAVES_RELATIVE, ref = 'HEAD') {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
-    if (typeof waveRelativePath !== 'string' || !waveRelativePath.trim()) {
-        throw new TypeError('waveRelativePath must be a non-empty string')
+    if (typeof waveRelativePath !== 'string' || !waveRelativePath.trim() || waveRelativePath.includes('\0')) {
+        throw new TypeError('waveRelativePath must be a non-empty string without NUL bytes')
     }
-    if (typeof ref !== 'string' || !ref.trim()) {
-        throw new TypeError('ref must be a non-empty string')
+    if (typeof ref !== 'string' || !ref.trim() || ref.includes('\0')) {
+        throw new TypeError('ref must be a non-empty string without NUL bytes')
     }
     if (ref.startsWith('-')) {
         throw new Error(`Invalid git ref: ${ref} (must not start with flag prefix)`)

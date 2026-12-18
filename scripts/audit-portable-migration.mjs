@@ -70,14 +70,20 @@ function git(repo, args, env = process.env) {
 
 /** True when `ancestor` is an ancestor of (or equal to) `descendant`. */
 export function isAncestor(repo, ancestor, descendant) {
-    if (typeof repo !== 'string' || !repo.trim()) {
-        throw new TypeError('isAncestor requires a non-empty repository path')
+    if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
+        throw new TypeError('isAncestor requires a non-empty repository path without NUL bytes')
     }
-    if (typeof ancestor !== 'string' || !ancestor.trim()) {
-        throw new TypeError('isAncestor requires a non-empty ancestor ref')
+    if (typeof ancestor !== 'string' || !ancestor.trim() || ancestor.includes('\0')) {
+        throw new TypeError('isAncestor requires a non-empty ancestor ref without NUL bytes')
     }
-    if (typeof descendant !== 'string' || !descendant.trim()) {
-        throw new TypeError('isAncestor requires a non-empty descendant ref')
+    if (typeof descendant !== 'string' || !descendant.trim() || descendant.includes('\0')) {
+        throw new TypeError('isAncestor requires a non-empty descendant ref without NUL bytes')
+    }
+    if (ancestor.startsWith('-')) {
+        throw new Error(`Invalid git ref: ${ancestor} (must not start with flag prefix)`)
+    }
+    if (descendant.startsWith('-')) {
+        throw new Error(`Invalid git ref: ${descendant} (must not start with flag prefix)`)
     }
     const result = spawnSync('git', ['-C', repo, 'merge-base', '--is-ancestor', ancestor, descendant])
     if (result.status === 0) return true
@@ -96,6 +102,18 @@ export function treeEffectIds(repo, rev = 'HEAD') {
 
 /** The IDs of the effects whose directory holds `file` in a commit's tree, sorted as treeEffectIds sorts. */
 export function treeEffectFileIds(repo, file, rev = 'HEAD') {
+    if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
+        throw new TypeError('treeEffectFileIds requires a non-empty repository path without NUL bytes')
+    }
+    if (typeof file !== 'string' || !file.trim() || file.includes('\0')) {
+        throw new TypeError('treeEffectFileIds requires a non-empty file name without NUL bytes')
+    }
+    if (typeof rev !== 'string' || !rev.trim() || rev.includes('\0')) {
+        throw new TypeError('treeEffectFileIds requires a non-empty git ref without NUL bytes')
+    }
+    if (rev.startsWith('-')) {
+        throw new Error(`Invalid git ref: ${rev} (must not start with flag prefix)`)
+    }
     const suffix = `/${file}`
     return git(repo, ['ls-tree', '-r', '--name-only', rev, '--', 'shaders/effects'])
         .split('\n')
@@ -107,6 +125,9 @@ export function treeEffectFileIds(repo, file, rev = 'HEAD') {
 
 /** The keys of the tracked manifest, sorted. */
 export function manifestEffectIds(repo) {
+    if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
+        throw new TypeError('manifestEffectIds requires a non-empty repository path without NUL bytes')
+    }
     return Object.keys(readManifest(repo)).sort(compareIds)
 }
 
@@ -154,7 +175,20 @@ function customMethods(instance, EffectClass) {
  * the loader derives from it, its manifest entry and where its shaders and
  * help are attached.
  */
-export function metadataSnapshot({ id, effect, manifestEntry, files, engine }) {
+export function metadataSnapshot(options) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('metadataSnapshot requires an options object')
+    }
+    const { id, effect, manifestEntry, files, engine } = options
+    if (typeof id !== 'string' || !id.trim()) {
+        throw new TypeError('metadataSnapshot requires a non-empty effect id string')
+    }
+    if (!effect || typeof effect !== 'object' || Array.isArray(effect) || !effect.instance || typeof effect.instance !== 'object') {
+        throw new TypeError('metadataSnapshot requires an effect object with an instance')
+    }
+    if (!engine || typeof engine !== 'object' || Array.isArray(engine)) {
+        throw new TypeError('metadataSnapshot requires an engine object')
+    }
     const { instance } = effect
     const [directoryNamespace] = id.split('/')
     const passes = Array.isArray(instance.passes) ? instance.passes : []
