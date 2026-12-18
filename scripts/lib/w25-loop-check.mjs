@@ -149,8 +149,8 @@ export function scanEffectLoopTerms(repoRoot, effectId) {
  * Run the deterministic static loop-term scan across W25's `looping` scope set.
  */
 export async function scanCatalogLoopTerms(repoRoot = REPO_ROOT) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     const waves = readW25Waves(repoRoot)
     const ids = waves?.scopeSets?.looping
@@ -197,7 +197,10 @@ export async function measureLoopMotion(first, sample, options = {}) {
     if (typeof sample !== 'function') {
         throw new TypeError('measureLoopMotion sample must be a function')
     }
-    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('measureLoopMotion options must be a plain object')
+    }
+    const opts = options ?? {}
     const {
         maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2, zeroSpeed = false, review = null,
     } = opts

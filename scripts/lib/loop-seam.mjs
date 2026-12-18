@@ -69,10 +69,10 @@ export async function renderSeamFrames(options) {
     if (typeof render !== 'function') {
         throw new TypeError('renderSeamFrames requires a render function')
     }
-    if (!Number.isInteger(from) || from < 0) {
+    if (!Number.isSafeInteger(from) || from < 0) {
         throw new Error(`Invalid start frame index: ${from}`)
     }
-    if (!Number.isInteger(to) || to < from) {
+    if (!Number.isSafeInteger(to) || to < from) {
         throw new Error(`Invalid end frame index: ${to} (from ${from})`)
     }
     if (typeof settle !== 'function') {
@@ -131,7 +131,7 @@ export function compareSeamFrames(a, b) {
         throw new Error('Frame data must be a typed array or array')
     }
     if (
-        !Number.isInteger(a.width) || !Number.isInteger(a.height) ||
+        !Number.isSafeInteger(a.width) || !Number.isSafeInteger(a.height) ||
         a.width !== b.width || a.height !== b.height ||
         !(a.width > 0 && a.height > 0)
     ) {
@@ -213,8 +213,8 @@ export async function measureLoopSeam(dsl, options = {}) {
     if (inspectMotion !== null && inspectMotion !== undefined && typeof inspectMotion !== 'function') {
         throw new TypeError('measureLoopSeam inspectMotion must be a function')
     }
-    if (out !== undefined && out !== null && (typeof out !== 'string' || !out.trim())) {
-        throw new TypeError('measureLoopSeam out must be a non-empty directory path string')
+    if (out !== undefined && out !== null && (typeof out !== 'string' || !out.trim() || out.includes('\0'))) {
+        throw new TypeError('measureLoopSeam out must be a non-empty directory path string without NUL bytes')
     }
     if (effects !== null && effects !== undefined) {
         if (!Array.isArray(effects) || effects.some(id => typeof id !== 'string' || !id.trim())) {

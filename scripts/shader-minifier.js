@@ -369,6 +369,9 @@ export function minifyShader(src) {
     if (typeof src !== 'string') {
         throw new TypeError('minifyShader requires a string input')
     }
+    if (src.includes('\0')) {
+        throw new TypeError('minifyShader input must not contain NUL bytes')
+    }
     const withoutComments = stripComments(src)
     const tokens = tokenize(withoutComments)
     return minifyTokens(tokens)
