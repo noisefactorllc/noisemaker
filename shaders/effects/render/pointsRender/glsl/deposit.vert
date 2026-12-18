@@ -3,8 +3,10 @@ precision highp float;
 
 // Deposit Vertex Shader - Scatter agents to trail texture
 
-uniform highp sampler2D xyzTex;
 uniform sampler2D rgbaTex;
+// Keep the color sampler at its default precision. Positions use RGBA32F.
+precision highp sampler2D;
+uniform sampler2D xyzTex;
 uniform float density;
 
 // 3D view: the content's own transform, read through the program camera
