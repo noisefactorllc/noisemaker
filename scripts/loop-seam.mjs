@@ -21,6 +21,7 @@ const USAGE = 'Usage: node scripts/loop-seam.mjs <program.dsl> [--backend webgl2
 const VALID_BACKENDS = new Set(['webgl2', 'webgpu', 'both'])
 
 export function parseSize(text) {
+    if (typeof text !== 'string') throw new TypeError('--size must be a string')
     const match = /^(\d+)x(\d+)$/.exec(text)
     if (!match) throw new Error(`--size must be <width>x<height>, not ${text}`)
     const width = Number(match[1])
@@ -32,6 +33,7 @@ export function parseSize(text) {
 }
 
 export function parseInteger(name, text, min = 0) {
+    if (typeof text !== 'string') throw new TypeError(`--${name} must be a string`)
     if (!/^\d+$/.test(text)) throw new Error(`--${name} must be a whole number, not ${text}`)
     const value = Number(text)
     if (!Number.isSafeInteger(value) || value < min) {
@@ -41,6 +43,9 @@ export function parseInteger(name, text, min = 0) {
 }
 
 export function parseLoopSeamArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseLoopSeamArgs requires an argument array')
+    }
     const { values, positionals } = parseArgs({
         args,
         allowPositionals: true,
@@ -55,6 +60,9 @@ export function parseLoopSeamArgs(args = []) {
     if (positionals.length !== 1) throw new Error(USAGE)
     if (!VALID_BACKENDS.has(values.backend)) {
         throw new Error(`--backend must be webgl2, webgpu or both, not ${values.backend}`)
+    }
+    if (values.out !== undefined && (!values.out.trim() || values.out.startsWith('-'))) {
+        throw new Error('--out requires a directory path')
     }
     return {
         programPath: positionals[0],

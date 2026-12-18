@@ -53,11 +53,11 @@ export function seamFrames(frames, warmupLoops) {
  * @returns {Promise<number[]>}
  */
 export async function renderSeamFrames(options) {
-    if (!options || typeof options !== 'object') {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
         throw new TypeError('renderSeamFrames requires an options object')
     }
     const { pipeline, render, frames, warmupLoops, from, to, settle = async () => {} } = options
-    if (!pipeline || typeof pipeline !== 'object') {
+    if (!pipeline || typeof pipeline !== 'object' || Array.isArray(pipeline)) {
         throw new TypeError('renderSeamFrames requires a pipeline object')
     }
     if (typeof render !== 'function') {
@@ -68,6 +68,12 @@ export async function renderSeamFrames(options) {
     }
     if (!Number.isInteger(to) || to < from) {
         throw new Error(`Invalid end frame index: ${to} (from ${from})`)
+    }
+    if (typeof settle !== 'function') {
+        throw new TypeError('renderSeamFrames settle must be a function')
+    }
+    if (!pipeline.globalUniforms || typeof pipeline.globalUniforms !== 'object' || Array.isArray(pipeline.globalUniforms)) {
+        throw new TypeError('renderSeamFrames requires pipeline.globalUniforms')
     }
     const steps = []
     for (let k = from; k <= to; k++) {
@@ -83,6 +89,9 @@ export async function renderSeamFrames(options) {
         steps.push(pipeline.globalUniforms.deltaTime)
     }
     // Finish the phase on the GPU before the canvas capture starts its own deadline.
+    if (!pipeline.backend || typeof pipeline.backend !== 'object' || typeof pipeline.backend.waitForIdle !== 'function') {
+        throw new TypeError('renderSeamFrames requires pipeline.backend.waitForIdle')
+    }
     await pipeline.backend.waitForIdle()
     return steps
 }
@@ -100,8 +109,21 @@ export function irregularSteps(steps, frames) {
  * @param {{width: number, height: number, data: ArrayLike<number>}} b
  * @returns {{maxDifference: number, pixelsAbove2: number, fractionAbove2: number, meanAbsoluteDifference: number, pixelCount: number}}
  */
+function isPixelBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
 export function compareSeamFrames(a, b) {
-    if (!a || !b || !a.data || !b.data) throw new Error('Both frames must provide width, height, and data')
+    if (
+        !a || typeof a !== 'object' || Array.isArray(a) ||
+        !b || typeof b !== 'object' || Array.isArray(b) ||
+        !a.data || !b.data
+    ) {
+        throw new Error('Both frames must provide width, height, and data')
+    }
+    if (!isPixelBuffer(a.data) || !isPixelBuffer(b.data)) {
+        throw new Error('Frame data must be a typed array or array')
+    }
     if (
         !Number.isInteger(a.width) || !Number.isInteger(a.height) ||
         a.width !== b.width || a.height !== b.height ||
@@ -173,12 +195,21 @@ export async function measureLoopSeam(dsl, options = {}) {
     if (typeof dsl !== 'string' || !dsl.trim()) {
         throw new TypeError('measureLoopSeam requires a non-empty DSL string')
     }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('measureLoopSeam options must be a plain object')
+    }
     const {
         backend = 'both', width = DEFAULT_SIZE.width, height = DEFAULT_SIZE.height,
         frames = DEFAULT_FRAMES, warmupLoops = 0, out,
         effects = null, meshInputs = [], shared = null, seekFrames = [],
         inspectMotion = null,
     } = (options && typeof options === 'object' ? options : {})
+    if (inspectMotion !== null && inspectMotion !== undefined && typeof inspectMotion !== 'function') {
+        throw new TypeError('measureLoopSeam inspectMotion must be a function')
+    }
+    if (out !== undefined && out !== null && (typeof out !== 'string' || !out.trim())) {
+        throw new TypeError('measureLoopSeam out must be a non-empty directory path string')
+    }
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
     if (!Array.isArray(seekFrames)) {
         throw new TypeError('seekFrames must be an array of frame indices')

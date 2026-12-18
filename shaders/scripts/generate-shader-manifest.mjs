@@ -41,7 +41,7 @@ function defineOwn(target, key, value) {
 // Whether an effect starts a chain: explicitly, or because no pass reads a
 // pipeline input or an agent state surface that it does not define.
 export function isStarterEffect(definition) {
-    if (!definition || typeof definition !== 'object') return true;
+    if (!definition || typeof definition !== 'object' || Array.isArray(definition)) return true;
     if (typeof definition.starter === 'boolean') return definition.starter;
     const passes = Array.isArray(definition.passes)
         ? definition.passes
@@ -121,6 +121,12 @@ function sortKeys(obj) {
  * main() writes it.
  */
 export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
+        throw new TypeError('buildManifest requires a non-empty effectsRoot path string');
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('buildManifest options must be a plain object');
+    }
     const opts = options && typeof options === 'object' ? options : {};
     const exportShapes = opts.exportShapes ?? baselineExportShapes().shapes;
     const allowLegacyCatalog = opts.allowLegacyCatalog ?? false;
@@ -200,6 +206,9 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
 }
 
 export function parseGenerateShaderManifestArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseGenerateShaderManifestArgs requires an argument array');
+    }
     if (args.length > 0) {
         throw new Error(`Unknown argument: ${args[0]}`);
     }
