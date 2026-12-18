@@ -17,6 +17,15 @@
       "url": "https://docs.noisemaker.graphics/shaders/deferred-rendering/"
     }
   },
+  "scene.fog": {
+    "title": "Scene fog",
+    "does": "`fog()` blends lit scene geometry toward a linear RGB fog colour by linear, exponential (`exp`) or squared-exponential (`exp2`) weight over `radial`, `plane` or `planeAbs` view-space distance. Background pixels (`depth <= 0`) and reflection-probe captures stay unfogged.",
+    "limits": "Zero or one `fog()` child directly inside `scene()`; linear mode requires `far > near` and exponential modes require non-negative `density`.",
+    "page": {
+      "label": "shader-scene-fog",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-fog"
+    }
+  },
   "scene.volume": {
     "title": "Volume nodes",
     "does": "`volume()` places a density volume in the scene graph. Its positional argument is one of the pipeline's eight volume surfaces, so a 3D program that fills an atlas with `write3d()` becomes a node beside the meshes rather than a separate fullscreen marcher with its own camera and lights.",

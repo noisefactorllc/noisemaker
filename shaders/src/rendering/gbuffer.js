@@ -241,6 +241,13 @@ uniform float u_ssaoStrength;
 uniform float u_envIntensity;
 uniform float u_probeEnabled;
 uniform float u_probeCapture;
+uniform float u_fogMode;
+uniform float u_fogDistanceMode;
+uniform vec3 u_fogColor;
+uniform float u_fogNear;
+uniform float u_fogFar;
+uniform float u_fogDensity;
+uniform mat4 u_viewMatrix;
 
 // lightType: 0 = point, 1 = directional, 2 = spot
 struct Light {
@@ -486,6 +493,29 @@ void main() {
       * u_envIntensity * ambientF * ao;
   }
   vec3 color = ambient + ambientSpecular + Lo + albedo * emission;
+
+  if (u_fogMode > 0.5 && u_probeCapture <= 0.5) {
+    vec3 viewPos = (u_viewMatrix * vec4(worldPos, 1.0)).xyz;
+    float fogDist;
+    if (u_fogDistanceMode < 0.5) {
+      fogDist = length(viewPos);
+    } else if (u_fogDistanceMode < 1.5) {
+      fogDist = max(-viewPos.z, 0.0);
+    } else {
+      fogDist = abs(viewPos.z);
+    }
+    float fogWeight = 0.0;
+    if (u_fogMode < 1.5) {
+      float fogSpan = u_fogFar - u_fogNear;
+      fogWeight = fogSpan > 0.0 ? clamp((fogDist - u_fogNear) / fogSpan, 0.0, 1.0) : 0.0;
+    } else if (u_fogMode < 2.5) {
+      fogWeight = clamp(1.0 - exp(-max(u_fogDensity, 0.0) * fogDist), 0.0, 1.0);
+    } else {
+      float f = max(u_fogDensity, 0.0) * fogDist;
+      fogWeight = clamp(1.0 - exp(-(f * f)), 0.0, 1.0);
+    }
+    color = mix(color, u_fogColor, fogWeight);
+  }
 
   fragColor = vec4(color, 1.0);
 }
@@ -1145,11 +1175,16 @@ struct SceneUniforms {
   u_skyColor: vec3f,
   u_envIntensity: f32,
   u_groundColor: vec3f,
-  _pad2: f32,
+  u_fogMode: f32,
   u_backgroundColor: vec3f,
   u_probeEnabled: f32,
+  u_fogColor: vec3f,
   u_probeCapture: f32,
-  _pad3: vec3f,
+  u_fogDistanceMode: f32,
+  u_fogNear: f32,
+  u_fogFar: f32,
+  u_fogDensity: f32,
+  u_viewMatrix: mat4x4f,
   u_lights: array<Light, ${numLights}>,
 }
 
@@ -1396,7 +1431,32 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     ambientSpecular = sampleEnvironmentSpecular(R, roughness)
       * scene.u_envIntensity * ambientF * ao;
   }
-  let color = ambient + ambientSpecular + Lo + albedo * emission;
+  var color = ambient + ambientSpecular + Lo + albedo * emission;
+
+  if (scene.u_fogMode > 0.5 && scene.u_probeCapture <= 0.5) {
+    let viewPos = (scene.u_viewMatrix * vec4f(worldPos, 1.0)).xyz;
+    var fogDist: f32;
+    if (scene.u_fogDistanceMode < 0.5) {
+      fogDist = length(viewPos);
+    } else if (scene.u_fogDistanceMode < 1.5) {
+      fogDist = max(-viewPos.z, 0.0);
+    } else {
+      fogDist = abs(viewPos.z);
+    }
+    var fogWeight: f32 = 0.0;
+    if (scene.u_fogMode < 1.5) {
+      let fogSpan = scene.u_fogFar - scene.u_fogNear;
+      if (fogSpan > 0.0) {
+        fogWeight = clamp((fogDist - scene.u_fogNear) / fogSpan, 0.0, 1.0);
+      }
+    } else if (scene.u_fogMode < 2.5) {
+      fogWeight = clamp(1.0 - exp(-max(scene.u_fogDensity, 0.0) * fogDist), 0.0, 1.0);
+    } else {
+      let f = max(scene.u_fogDensity, 0.0) * fogDist;
+      fogWeight = clamp(1.0 - exp(-(f * f)), 0.0, 1.0);
+    }
+    color = mix(color, scene.u_fogColor, fogWeight);
+  }
 
   return vec4f(color, 1.0);
 }

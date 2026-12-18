@@ -109,6 +109,17 @@ function formatOscillator(osc) {
  * back from the demo's parameter round-trip as a single unreadable line.
  */
 const SCENE_BLOCK_CALLS = new Set(['scene', 'group'])
+const FOG_CANONICAL_KEYS = Object.freeze(['mode', 'distance', 'color', 'near', 'far', 'density'])
+const FOG_KEY_RANK = new Map(FOG_CANONICAL_KEYS.map((k, i) => [k, i]))
+function canonicalSceneKeywords(callName, kwargs) {
+    const entries = Object.entries(kwargs ?? {})
+    if (callName !== 'fog' || entries.length <= 1) return entries
+    return entries.sort(([a], [b]) => {
+        const ra = FOG_KEY_RANK.has(a) ? FOG_KEY_RANK.get(a) : Number.MAX_SAFE_INTEGER
+        const rb = FOG_KEY_RANK.has(b) ? FOG_KEY_RANK.get(b) : Number.MAX_SAFE_INTEGER
+        return ra - rb
+    })
+}
 
 // The comments the parser keeps inside a call, an array or an object
 // (keepComments in parser.js): before an entry, and after the last one.
@@ -204,7 +215,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                 const argText = (value, depth) => bareMemberName(value, slots.get(value)) ??
                     formatSceneAst(value, depth, searchOrder, active)
                 const positionals = node.args ?? []
-                const keywords = Object.entries(node.kwargs ?? {})
+                const keywords = canonicalSceneKeywords(node.name, node.kwargs)
                 if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
                     (SCENE_BLOCK_CALLS.has(node.name) || hasSceneComments(node))) {
                     // Settings first, then children, one per line. Positional and

@@ -1,0 +1,167 @@
+// shaders/src/scene/fog.js
+/**
+ * Scene fog configuration, node representation, and analytic CPU reference
+ * math matching the deferred lighting GLSL and WGSL implementations (§3.4).
+ *
+ * Canonical grammar:
+ *   fog(mode: "linear", distance: "radial", color: [0, 0, 0],
+ *       near: 0, far: 100, density: 0.01)
+ */
+
+export const FOG_MODES = Object.freeze(['linear', 'exp', 'exp2'])
+export const FOG_DISTANCE_MODES = Object.freeze(['radial', 'plane', 'planeAbs'])
+
+export const FOG_MODE_CODE = Object.freeze({
+    none: 0,
+    linear: 1,
+    exp: 2,
+    exp2: 3
+})
+
+export const FOG_DISTANCE_CODE = Object.freeze({
+    radial: 0,
+    plane: 1,
+    planeAbs: 2
+})
+
+export const FOG_DEFAULTS = Object.freeze({
+    mode: 'linear',
+    distance: 'radial',
+    color: Object.freeze([0, 0, 0]),
+    near: 0,
+    far: 100,
+    density: 0.01
+})
+
+export const FOG_KEYWORD_ORDER = Object.freeze([
+    'mode',
+    'distance',
+    'color',
+    'near',
+    'far',
+    'density'
+])
+
+function isAnimationDescriptor(value) {
+    return Boolean(
+        value &&
+        typeof value === 'object' &&
+        (value.type === 'Oscillator' || value.type === 'Midi' || value.type === 'Audio')
+    )
+}
+
+function cloneColorComponent(value, fallback) {
+    if (isAnimationDescriptor(value)) return value
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function cloneScalarOrDescriptor(value, fallback) {
+    if (isAnimationDescriptor(value)) return value
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+/**
+ * Scene fog node constructed from compiled scene IR.
+ * Supports static numeric values as well as live animation descriptors that
+ * `scene/bindings.js` hoists and updates in place each frame.
+ */
+export class FogNode {
+    constructor(options = {}) {
+        const opts = options && typeof options === 'object' ? options : {}
+        this.mode = typeof opts.mode === 'string' && FOG_MODES.includes(opts.mode)
+            ? opts.mode
+            : FOG_DEFAULTS.mode
+        this.distance = typeof opts.distance === 'string' && FOG_DISTANCE_MODES.includes(opts.distance)
+            ? opts.distance
+            : FOG_DEFAULTS.distance
+        const rawColor = Array.isArray(opts.color) && opts.color.length >= 3
+            ? opts.color
+            : FOG_DEFAULTS.color
+        this.color = [
+            cloneColorComponent(rawColor[0], FOG_DEFAULTS.color[0]),
+            cloneColorComponent(rawColor[1], FOG_DEFAULTS.color[1]),
+            cloneColorComponent(rawColor[2], FOG_DEFAULTS.color[2])
+        ]
+        this.near = cloneScalarOrDescriptor(opts.near, FOG_DEFAULTS.near)
+        this.far = cloneScalarOrDescriptor(opts.far, FOG_DEFAULTS.far)
+        this.density = cloneScalarOrDescriptor(opts.density, FOG_DEFAULTS.density)
+    }
+}
+
+/**
+ * Compute view-space fog distance from a camera-space position `[vx, vy, vz]`.
+ * In right-handed view space the camera looks down `-Z`, so forward distance is `-vz`.
+ *
+ * @param {number[]} viewPos - View-space position `[vx, vy, vz]`
+ * @param {'radial'|'plane'|'planeAbs'} [distanceMode='radial']
+ * @returns {number}
+ */
+export function computeFogDistance(viewPos, distanceMode = 'radial') {
+    if (!viewPos || typeof viewPos.length !== 'number' || viewPos.length < 3) return 0
+    const vx = Number(viewPos[0])
+    const vy = Number(viewPos[1])
+    const vz = Number(viewPos[2])
+    if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) return 0
+    if (distanceMode === 'plane') return Math.max(-vz, 0)
+    if (distanceMode === 'planeAbs') return Math.abs(vz)
+    return Math.hypot(vx, vy, vz)
+}
+
+/**
+ * Compute §3.4 fog blend weight in `[0, 1]` for a view-space distance `d`.
+ *
+ * @param {number} d - Non-negative view-space distance
+ * @param {object} [params]
+ * @param {'linear'|'exp'|'exp2'} [params.mode='linear']
+ * @param {number} [params.near=0]
+ * @param {number} [params.far=100]
+ * @param {number} [params.density=0.01]
+ * @returns {number}
+ */
+export function computeFogWeight(d, params = {}) {
+    if (!Number.isFinite(d) || d <= 0) {
+        if (params?.mode === 'linear') {
+            const near = Number.isFinite(params.near) ? params.near : FOG_DEFAULTS.near
+            const far = Number.isFinite(params.far) ? params.far : FOG_DEFAULTS.far
+            const denom = far - near
+            if (!(denom > 0) || !Number.isFinite(d)) return 0
+            return Math.max(0, Math.min(1, (d - near) / denom))
+        }
+        return 0
+    }
+    const mode = params?.mode ?? FOG_DEFAULTS.mode
+    if (mode === 'linear') {
+        const near = Number.isFinite(params.near) ? params.near : FOG_DEFAULTS.near
+        const far = Number.isFinite(params.far) ? params.far : FOG_DEFAULTS.far
+        const denom = far - near
+        if (!(denom > 0)) return 0
+        return Math.max(0, Math.min(1, (d - near) / denom))
+    }
+    const density = Number.isFinite(params?.density) && params.density > 0 ? params.density : 0
+    if (mode === 'exp') {
+        return Math.max(0, Math.min(1, 1 - Math.exp(-density * d)))
+    }
+    if (mode === 'exp2') {
+        const f = density * d
+        return Math.max(0, Math.min(1, 1 - Math.exp(-(f * f))))
+    }
+    return 0
+}
+
+/**
+ * Mix linear lit RGB toward linear fog color by fog weight `w` in `[0, 1]`.
+ *
+ * @param {number[]} litColor
+ * @param {number[]} fogColor
+ * @param {number} weight
+ * @returns {number[]}
+ */
+export function applyFogLinear(litColor, fogColor, weight) {
+    const w = Number.isFinite(weight) ? Math.max(0, Math.min(1, weight)) : 0
+    const inv = 1 - w
+    return [
+        litColor[0] * inv + fogColor[0] * w,
+        litColor[1] * inv + fogColor[1] * w,
+        litColor[2] * inv + fogColor[2] * w
+    ]
+}

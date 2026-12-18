@@ -439,6 +439,44 @@ The environment is **never drawn**: pixels with no geometry still take the flat
 after the scene — for example by mixing the scene surface over the same
 gradient.
 
+.. _shader-scene-fog:
+
+Fog
+---
+
+.. stability:begin scene.fog
+
+.. note::
+
+   Experimental. Complete and supported in Noisemaker 1.x, outside the 1.x stability guarantee. It seeds the Noisemaker 2.x feature set. See :ref:`shader-experimental`.
+
+.. stability:end scene.fog
+
+``fog()`` blends lit scene geometry toward a linear RGB fog colour before tone
+mapping and gamma output. Background pixels (``depth <= 0``) and reflection
+probe captures stay unfogged.
+
+.. code-block:: none
+
+   scene(
+     fog(mode: "linear", distance: "radial", color: [0.2, 0.4, 0.7], near: 2, far: 12),
+     ...
+   ).write(o0)
+
+Declare at most one ``fog()`` directly inside ``scene()``; a second raises
+``Only one fog() per scene is supported``, and placing ``fog()`` inside
+``group()`` is an error. ``fog()`` takes keyword arguments only:
+
+- ``mode``: ``"linear"`` (default), ``"exp"`` or ``"exp2"``.
+- ``distance``: ``"radial"`` (default, ``length(viewPos)``), ``"plane"``
+  (``max(-viewPos.z, 0)``) or ``"planeAbs"`` (``abs(viewPos.z)``).
+- ``color``: linear RGB 3-vector (default ``[0, 0, 0]``); components must be
+  non-negative finite numbers or animation descriptors.
+- ``near``, ``far``: linear fog bounds (defaults ``0`` and ``100``); linear
+  mode requires ``far > near``.
+- ``density``: non-negative falloff factor for ``"exp"`` and ``"exp2"``
+  (default ``0.01``).
+
 Groups and transforms
 ---------------------
 
@@ -446,7 +484,7 @@ Groups and transforms
 ``volume()`` or ``group()`` chains, and its transform applies to the whole
 subtree. Its only keywords are the four transform keywords below; anything
 else raises ``Unknown keyword '<name>' for group()``. A ``camera()``,
-``light()`` or ``environment()`` inside a group is an error: those are
+``light()``, ``environment()`` or ``fog()`` inside a group is an error: those are
 scene-level only, and parenting does not move them.
 
 .. code-block:: none

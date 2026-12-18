@@ -58,8 +58,9 @@ Grammar
    Array          ::= '[' ( Expr ( ',' Expr )* )? ']'
    Member         ::= Ident ( '.' Segment )+
    SceneCall      ::= 'scene' '(' SceneArg ( ',' SceneArg )* ')'  (experimental)
-   SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | NodeChain
+   SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | FogCall | NodeChain
    CameraCall     ::= 'camera' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'
+   FogCall        ::= 'fog' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
    NodeChain      ::= ( MeshCall | VolumeCall | GroupCall ) ( '.' NodeLink )*
    VolumeCall     ::= 'volume' '(' ArgList ')'  (experimental)
    NodeLink       ::= MaterialCall | 'reflector' '(' ')'
@@ -113,7 +114,7 @@ Productions marked ``(experimental)`` are experimental. See :ref:`shader-experim
 
 .. stability:end grammar
 
-``SceneCall`` and everything reachable from it (``SceneArg``, ``NodeChain``,
+``SceneCall`` and everything reachable from it (``SceneArg``, ``FogCall``, ``NodeChain``,
 ``VolumeCall``, ``NodeLink``, ``MaterialCall``, ``MaterialSpec`` and
 ``MaterialTerm``) form the scene vocabulary: see :ref:`shader-scene`.
 ``CameraCall`` is both a ``SceneArg`` and, as ``CameraStmt``, a statement of a

@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+/**
+ * W26 Section 4 surface and maintained-port / universal-kit compatibility check.
+ *
+ * Usage:
+ *   node shaders/scripts/check-scene-composition-surface.mjs --feature fog --ports maintained --kits universal
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { FEATURES, SURFACE } from '../src/stability.js'
+import { SCENE_CALL_KINDS } from '../src/rendering/scene-compiler.js'
+import { compile } from '../src/lang/index.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(__dirname, '../..')
+const FIXTURES_DIR = path.join(ROOT, 'shaders/tests/fixtures/scene-composition')
+
+const MAINTAINED_PORTS = Object.freeze([
+    'noisemaker-for-cpp',
+    'noisemaker-for-csharp',
+    'noisemaker-for-godot',
+    'noisemaker-for-unity',
+    'noisemaker-for-blender',
+    'noisemaker-for-touchdesigner'
+])
+
+const UNIVERSAL_KITS = Object.freeze([
+    'web-esm',
+    'web-iife',
+    'babylon',
+    'three',
+    'unity-graph',
+    'godot-shader'
+])
+
+const FEATURE_SPECS = Object.freeze({
+    fog: {
+        stabilityId: 'scene.fog',
+        sceneCalls: ['fog'],
+        grammar: ['FogCall'],
+        nodeTypes: ['fog'],
+        modules: ['scene/fog.js'],
+        fixtures: ['fog-linear.dsl', 'fog-exp.dsl', 'fog-exp2.dsl', 'fog-bound.dsl'],
+        portAdaptations: [
+            'Scene compiler / IR: add optional scene-level `fog` object ({ mode, distance, color, near, far, density }) and `SCENE_CALL_KINDS.fog = sceneLevel`.',
+            'Deferred lighting shader (GLSL/WGSL/HLSL/MSL): add u_fogMode, u_fogDistanceMode, u_fogColor, u_fogNear, u_fogFar, u_fogDensity, u_viewMatrix; reconstruct viewPos = (u_viewMatrix * vec4(worldPos, 1)).xyz; blend in linear light before output transform; skip when depth <= 0 or u_probeCapture > 0.5.',
+            'Scene bindings: hoist and evaluate osc/midi/audio descriptors on fog near, far, density, and color[0..2].'
+        ],
+        kitAdaptations: [
+            'Universal kits consuming scene DSL / deferred renderer: forward `fog` IR and fog uniforms to lighting pass; no Portable v2 schema expansion (scene-only experimental feature under `scene.fog`).'
+        ]
+    }
+})
+
+function parseArgs(argv) {
+    const out = { feature: null, ports: 'maintained', kits: 'universal' }
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg === '--feature' && argv[i + 1]) {
+            out.feature = argv[++i]
+        } else if (arg === '--ports' && argv[i + 1]) {
+            out.ports = argv[++i]
+        } else if (arg === '--kits' && argv[i + 1]) {
+            out.kits = argv[++i]
+        } else {
+            throw new Error(`Unknown or incomplete argument: ${arg}`)
+        }
+    }
+    if (!out.feature) throw new Error('--feature is required (e.g. --feature fog or --feature all)')
+    return out
+}
+
+const args = parseArgs(process.argv.slice(2))
+const selected = args.feature === 'all' ? Object.keys(FEATURE_SPECS) : [args.feature]
+
+const errors = []
+const report = {
+    feature: args.feature,
+    portsScope: args.ports,
+    kitsScope: args.kits,
+    maintainedPorts: args.ports === 'maintained' ? MAINTAINED_PORTS : [args.ports],
+    universalKits: args.kits === 'universal' ? UNIVERSAL_KITS : [args.kits],
+    features: {}
+}
+
+for (const name of selected) {
+    const spec = FEATURE_SPECS[name]
+    if (!spec) {
+        errors.push(`Unknown feature selector '${name}' (known: ${Object.keys(FEATURE_SPECS).join(', ')}, all)`)
+        continue
+    }
+
+    if (FEATURES[spec.stabilityId] !== 'experimental' && FEATURES[spec.stabilityId] !== 'stable') {
+        errors.push(`FEATURES['${spec.stabilityId}'] is missing in shaders/src/stability.js`)
+    }
+    for (const call of spec.sceneCalls) {
+        if (SURFACE.sceneCalls[call] !== spec.stabilityId) {
+            errors.push(`SURFACE.sceneCalls.${call} must map to '${spec.stabilityId}'`)
+        }
+        if (!Object.hasOwn(SCENE_CALL_KINDS, call)) {
+            errors.push(`SCENE_CALL_KINDS.${call} is missing in scene-compiler.js`)
+        }
+    }
+    for (const prod of spec.grammar ?? []) {
+        if (SURFACE.grammar[prod] !== spec.stabilityId) {
+            errors.push(`SURFACE.grammar.${prod} must map to '${spec.stabilityId}'`)
+        }
+    }
+    for (const nodeType of spec.nodeTypes) {
+        if (SURFACE.nodeTypes[nodeType] !== spec.stabilityId) {
+            errors.push(`SURFACE.nodeTypes.${nodeType} must map to '${spec.stabilityId}'`)
+        }
+    }
+    for (const mod of spec.modules) {
+        if (SURFACE.modules[mod] !== spec.stabilityId) {
+            errors.push(`SURFACE.modules['${mod}'] must map to '${spec.stabilityId}'`)
+        }
+        const full = path.join(ROOT, 'shaders/src', mod)
+        if (!fs.existsSync(full)) {
+            errors.push(`Declared module missing on disk: shaders/src/${mod}`)
+        }
+    }
+
+    const fixtureResults = []
+    for (const fixture of spec.fixtures) {
+        const fixturePath = path.join(FIXTURES_DIR, fixture)
+        if (!fs.existsSync(fixturePath)) {
+            errors.push(`Missing required fixture: shaders/tests/fixtures/scene-composition/${fixture}`)
+            continue
+        }
+        const src = fs.readFileSync(fixturePath, 'utf8')
+        const compiled = compile(src)
+        if (compiled.diagnostics.length > 0) {
+            errors.push(`Fixture ${fixture} failed validation: ${JSON.stringify(compiled.diagnostics)}`)
+            continue
+        }
+        const ir = compileScene(compiled)
+        fixtureResults.push({
+            fixture,
+            ok: true,
+            fogMode: ir.fog?.mode ?? null,
+            fogDistance: ir.fog?.distance ?? null
+        })
+    }
+
+    report.features[name] = {
+        stabilityId: spec.stabilityId,
+        stability: FEATURES[spec.stabilityId],
+        sceneCalls: spec.sceneCalls,
+        nodeTypes: spec.nodeTypes,
+        modules: spec.modules.map(m => `shaders/src/${m}`),
+        fixtures: fixtureResults,
+        requiredPortAdaptations: spec.portAdaptations,
+        requiredKitAdaptations: spec.kitAdaptations
+    }
+}
+
+console.log(JSON.stringify(report, null, 2))
+if (errors.length > 0) {
+    console.error('SURFACE CHECK FAILED:\n' + errors.map(e => `  - ${e}`).join('\n'))
+    process.exit(1)
+}

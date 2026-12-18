@@ -1,0 +1,152 @@
+#!/usr/bin/env node
+/**
+ * W26 Section 4 GPU resource lifecycle gate (100 compile/render/dispose cycles).
+ *
+ * Usage:
+ *   node shaders/tests/run_scene_composition_resources.mjs --backend webgl2 --cycles=100
+ *   node shaders/tests/run_scene_composition_resources.mjs --backend webgpu --cycles=100
+ */
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
+import {
+    REPO_ROOT,
+    parseRunnerArgs,
+    withSceneBrowser,
+    openCleanPage
+} from './scene-composition-harness.mjs'
+
+const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
+const args = parseRunnerArgs(process.argv.slice(2))
+
+await withSceneBrowser(async ({ browser, port }) => {
+    const { context, page, errors } = await openCleanPage(browser, port)
+    try {
+        const dsls = [
+            await fs.readFile(path.join(FIXTURES_DIR, 'fog-linear.dsl'), 'utf8'),
+            await fs.readFile(path.join(FIXTURES_DIR, 'fog-exp.dsl'), 'utf8'),
+            await fs.readFile(path.join(FIXTURES_DIR, 'fog-exp2.dsl'), 'utf8'),
+            await fs.readFile(path.join(FIXTURES_DIR, 'fog-bound.dsl'), 'utf8')
+        ]
+
+        const report = await page.evaluate(async ({ backend, cycles, dsls }) => {
+            const { CanvasRenderer } = await import('/shaders/src/renderer/canvas.js')
+            const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
+
+            const canvas = document.createElement('canvas')
+            canvas.width = 96
+            canvas.height = 96
+            document.body.appendChild(canvas)
+
+            const gpuErrors = []
+            const renderer = new CanvasRenderer({
+                canvas,
+                width: 96,
+                height: 96,
+                basePath: '/shaders',
+                preferWebGPU: backend === 'webgpu',
+                onError: (err) => gpuErrors.push(err?.message || String(err))
+            })
+            await renderer.loadManifest()
+            for (const dsl of dsls) {
+                const needed = extractEffectNamesFromDsl(dsl, renderer.manifest)
+                    .map(e => e.effectId)
+                    .filter(id => !renderer.loadedEffects.has(id))
+                if (needed.length > 0) await renderer.loadEffects(needed)
+            }
+
+            const formatBytesPerPixel = (fmt) => {
+                if (fmt === 'rgba32f' || fmt === 'rgba32float') return 16
+                if (fmt === 'rgba16f' || fmt === 'rgba16float') return 8
+                if (fmt === 'rg16f' || fmt === 'r32f' || fmt === 'r32float') return 4
+                return 4
+            }
+
+            let backendRef = null
+            const countResources = () => {
+                const b = backendRef || renderer.pipeline?.backend
+                let textureBytes = 0
+                if (b?.textures) {
+                    for (const tex of b.textures.values()) {
+                        const w = Number(tex?.width ?? tex?.size ?? 0)
+                        const h = Number(tex?.height ?? tex?.size ?? 0)
+                        const faces = tex?.cube || tex?.isCube ? 6 : 1
+                        textureBytes += w * h * faces * formatBytesPerPixel(tex?.format)
+                    }
+                }
+                return {
+                    textures: b?.textures?.size ?? 0,
+                    textureBytes,
+                    programs: b?.programs?.size ?? 0,
+                    uniformBuffers: b?.uniformBuffers?.size ?? 0,
+                    fbos: b?.fbos?.size ?? 0,
+                    mrtAttachments: b?.mrtAttachments?.size ?? 0,
+                    depthBuffers: b?.depthBuffers?.size ?? 0,
+                    pipelines: b?.pipelines?.size ?? 0,
+                    bindGroups: b?.bindGroups?.size ?? 0,
+                    storageBuffers: b?.storageBuffers?.size ?? 0
+                }
+            }
+
+            // Warm one cycle to establish baseline after renderer boot
+            await renderer.compile(dsls[0])
+            renderer.stop()
+            backendRef = renderer.pipeline.backend
+            const realizedBackend = backendRef.getName().toLowerCase()
+            if (realizedBackend !== backend) {
+                throw new Error(`Backend fallback forbidden: requested ${backend}, realized ${realizedBackend}`)
+            }
+            if (backendRef?.device) {
+                backendRef.device.addEventListener('uncapturederror', (ev) => {
+                    gpuErrors.push(`webgpu uncapturederror: ${ev.error?.message || String(ev.error)}`)
+                })
+            }
+            await renderer.render(0)
+            renderer.sceneRenderer?.dispose?.()
+            renderer._sceneRenderer = null
+            const baseline = countResources()
+
+            let midpoint = null
+            const midCycle = Math.floor(cycles / 2)
+            for (let i = 0; i < cycles; i++) {
+                await renderer.compile(dsls[i % dsls.length])
+                renderer.stop()
+                await renderer.render((i % 10) / 10)
+                if (i + 1 === midCycle) {
+                    renderer.sceneRenderer?.dispose?.()
+                    renderer._sceneRenderer = null
+                    midpoint = countResources()
+                }
+            }
+            renderer.sceneRenderer?.dispose?.()
+            renderer._sceneRenderer = null
+            const afterCycles = countResources()
+
+            await renderer.dispose()
+            const afterDispose = countResources()
+            return { realizedBackend, cycles, gpuErrors, baseline, midpoint, afterCycles, afterDispose }
+        }, { backend: args.backend, cycles: args.cycles, dsls })
+
+        assert.equal(report.realizedBackend, args.backend)
+        assert.deepEqual(report.gpuErrors, [], `GPU errors: ${JSON.stringify(report.gpuErrors)}`)
+        assert.deepEqual(errors, [], `Page/console errors: ${JSON.stringify(errors)}`)
+        assert.deepEqual(report.midpoint, report.baseline, 'midpoint resource counts and bytes must match baseline')
+        assert.deepEqual(report.afterCycles, report.baseline, 'resource counts and bytes after cycles must match baseline')
+        assert.equal(report.afterDispose.textures, 0, 'all textures freed on dispose')
+        assert.equal(report.afterDispose.textureBytes, 0, 'all texture bytes freed on dispose')
+        assert.equal(report.afterDispose.programs, 0, 'all programs freed on dispose')
+
+        console.log(JSON.stringify({
+            runner: 'run_scene_composition_resources',
+            backend: report.realizedBackend,
+            cycles: report.cycles,
+            baseline: report.baseline,
+            midpoint: report.midpoint,
+            afterCycles: report.afterCycles,
+            afterDispose: report.afterDispose
+        }, null, 2))
+    } finally {
+        await context.close()
+    }
+})

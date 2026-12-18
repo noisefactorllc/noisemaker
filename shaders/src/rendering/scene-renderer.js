@@ -9,6 +9,7 @@ import { VolumeRenderer } from './volume-renderer.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
 import { presentShader, tonemapPresentShader } from './post-shaders.js'
 import { CameraNode } from '../scene/camera.js'
+import { FOG_DEFAULTS, FOG_MODE_CODE, FOG_DISTANCE_CODE } from '../scene/fog.js'
 import { CUBE_FACES } from '../renderer/cubeCamera.js'
 import { ViewContext, resolveTile } from '../renderer/view-context.js'
 import {
@@ -488,6 +489,10 @@ export class SceneRenderer {
      * and a pass only ever reads them.
      */
     this._ambientColor = [0, 0, 0]
+    this._fogColor = [0, 0, 0]
+    this._identityMatrix = mat4.create()
+    this._lightingViewMatrix = mat4.create()
+    this._planarLightingViewMatrix = mat4.create()
     // SSAO's tile-local dither offset, (0,0) on every untiled frame.
     this._tileOffset = [0, 0]
 
@@ -859,6 +864,7 @@ export class SceneRenderer {
         lights,
         settings,
         sceneTree.environment ?? null,
+        sceneTree.fog ?? null,
         target,
         width,
         height,
@@ -885,7 +891,7 @@ export class SceneRenderer {
    * is built once (in the constructor, or by the mesh and volume renderers)
    * and rewritten in place here.
    */
-  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, target, width, height, probeActive) {
+  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, fog, target, width, height, probeActive) {
     const reflStrength = settings.reflections ?? 1
     const aspect = width / height
     const reflector = reflStrength > 0
@@ -1057,6 +1063,10 @@ export class SceneRenderer {
       const planar = this._planarLightingPassState
       planar.pass.inputs.u_envTexture = envTexture
       planar.pass.inputs.u_reflectionProbe = probeTexture
+      const planarView = typeof this._reflectionCamera?.getViewMatrix === 'function'
+        ? this._reflectionCamera.getViewMatrix()
+        : this._identityMatrix
+      this._planarLightingViewMatrix.set(planarView)
       this._buildLightingUniforms(
         planar,
         this._reflectionCamera._position,
@@ -1067,7 +1077,9 @@ export class SceneRenderer {
         0,
         envIntensity,
         probeActive ? 1 : 0,
-        0
+        0,
+        fog,
+        this._planarLightingViewMatrix
       )
       this.backend.executePass(planar.pass, frameState)
     }
@@ -1079,6 +1091,10 @@ export class SceneRenderer {
     lighting.pass.inputs.u_ssao = ssaoStrength > 0 ? 'scene_ssao' : 'scene_albedo_fallback'
     lighting.pass.inputs.u_envTexture = envTexture
     lighting.pass.inputs.u_reflectionProbe = probeTexture
+    const mainView = typeof camera?.getViewMatrix === 'function'
+      ? camera.getViewMatrix()
+      : this._identityMatrix
+    this._lightingViewMatrix.set(mainView)
     this._buildLightingUniforms(
       lighting,
       cameraPosition,
@@ -1089,7 +1105,9 @@ export class SceneRenderer {
       ssaoStrength,
       envIntensity,
       probeActive ? 1 : 0,
-      0
+      0,
+      fog,
+      this._lightingViewMatrix
     )
     this.backend.executePass(lighting.pass, frameState)
     if (this.gaussianView) {
@@ -1261,7 +1279,9 @@ export class SceneRenderer {
         0,
         envIntensity,
         0,
-        1
+        1,
+        null,
+        this._identityMatrix
       )
       this.backend.executePass(probeLighting.pass, frameState)
     }
@@ -1457,7 +1477,9 @@ export class SceneRenderer {
     ssaoStrength,
     envIntensity,
     probeEnabled = 0,
-    probeCapture = 0
+    probeCapture = 0,
+    fog = null,
+    viewMatrix = null
   ) {
     const uniforms = state.pass.uniforms
     uniforms.u_cameraPos = cameraPosition
@@ -1468,6 +1490,36 @@ export class SceneRenderer {
     uniforms.u_envIntensity = envIntensity
     uniforms.u_probeEnabled = probeEnabled
     uniforms.u_probeCapture = probeCapture
+    if (fog && typeof fog === 'object' && probeCapture <= 0.5) {
+      const modeCode = typeof fog.mode === 'string' && Object.hasOwn(FOG_MODE_CODE, fog.mode)
+        ? FOG_MODE_CODE[fog.mode]
+        : FOG_MODE_CODE.linear
+      const distCode = typeof fog.distance === 'string' && Object.hasOwn(FOG_DISTANCE_CODE, fog.distance)
+        ? FOG_DISTANCE_CODE[fog.distance]
+        : FOG_DISTANCE_CODE.radial
+      const fogColor = this._fogColor
+      const srcColor = Array.isArray(fog.color) ? fog.color : FOG_DEFAULTS.color
+      fogColor[0] = Number.isFinite(srcColor[0]) ? Math.max(0, srcColor[0]) : 0
+      fogColor[1] = Number.isFinite(srcColor[1]) ? Math.max(0, srcColor[1]) : 0
+      fogColor[2] = Number.isFinite(srcColor[2]) ? Math.max(0, srcColor[2]) : 0
+      uniforms.u_fogMode = modeCode
+      uniforms.u_fogDistanceMode = distCode
+      uniforms.u_fogColor = fogColor
+      uniforms.u_fogNear = Number.isFinite(fog.near) ? fog.near : FOG_DEFAULTS.near
+      uniforms.u_fogFar = Number.isFinite(fog.far) ? fog.far : FOG_DEFAULTS.far
+      uniforms.u_fogDensity = Number.isFinite(fog.density) && fog.density >= 0 ? fog.density : 0
+    } else {
+      uniforms.u_fogMode = FOG_MODE_CODE.none
+      uniforms.u_fogDistanceMode = FOG_DISTANCE_CODE.radial
+      this._fogColor[0] = 0
+      this._fogColor[1] = 0
+      this._fogColor[2] = 0
+      uniforms.u_fogColor = this._fogColor
+      uniforms.u_fogNear = FOG_DEFAULTS.near
+      uniforms.u_fogFar = FOG_DEFAULTS.far
+      uniforms.u_fogDensity = 0
+    }
+    uniforms.u_viewMatrix = viewMatrix || this._identityMatrix
     // Per-light uniforms. lightType: 0 = point, 1 = directional, 2 = spot.
     // _ensureLightingShader clamps NUM_LIGHTS to at least 1 because neither
     // GLSL nor WGSL allows zero-length uniform arrays. When a scene has no

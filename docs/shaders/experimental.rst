@@ -30,6 +30,17 @@ Current limits: One ``reflector()`` per scene. No cast shadows.
 
 See :ref:`The deferred renderer <shader-deferred-rendering>`.
 
+Scene fog
+---------
+
+``scene.fog``
+
+``fog()`` blends lit scene geometry toward a linear RGB fog colour by linear, exponential (``exp``) or squared-exponential (``exp2``) weight over ``radial``, ``plane`` or ``planeAbs`` view-space distance. Background pixels (``depth <= 0``) and reflection-probe captures stay unfogged.
+
+Current limits: Zero or one ``fog()`` child directly inside ``scene()``; linear mode requires ``far > near`` and exponential modes require non-negative ``density``.
+
+See :ref:`Scene fog <shader-scene-fog>`.
+
 Volume nodes
 ------------
 

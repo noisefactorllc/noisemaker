@@ -2,6 +2,7 @@
 import { SceneNode } from './node.js'
 import { ProgramCamera, defaultProgramCamera } from './camera-contract.js'
 import { LightNode } from './light.js'
+import { FogNode } from './fog.js'
 import { MeshNode } from './mesh-node.js'
 import { VolumeNode } from './volume-node.js'
 import { SURFACE } from '../stability.js'
@@ -80,6 +81,8 @@ export class SceneTree {
     this.lights = []
     this.settings = {}
     this.materials = {}
+    this.environment = null
+    this.fog = null
   }
 
   static fromIR(ir) {
@@ -104,6 +107,10 @@ export class SceneTree {
     tree.materials = ir.materials && typeof ir.materials === 'object' ? ir.materials : {}
     if (ir.environment) assertNodeType('environment')
     tree.environment = ir.environment || null
+    if (ir.fog) {
+      assertNodeType('fog')
+      tree.fog = new FogNode(ir.fog)
+    }
 
     // Build scene nodes from flat IR node array
     if (Array.isArray(ir.nodes) && ir.nodes.length > 0) {

@@ -221,6 +221,7 @@ function builds(type) {
         camera: type === 'camera' ? { fov: 60 } : null,
         lights: type === 'light' ? [{ type: 'directional' }] : [],
         environment: type === 'environment' ? { surface: 'o1' } : null,
+        fog: type === 'fog' ? { mode: 'linear' } : null,
         nodes: ['group', 'mesh', 'volume'].includes(type)
             ? [{ id: 'node', type, meshType: 'sphere', surface: 'vol0' }]
             : []
@@ -228,6 +229,7 @@ function builds(type) {
     if (type === 'camera') return tree.camera instanceof ProgramCamera
     if (type === 'light') return tree.lights.length === 1
     if (type === 'environment') return tree.environment !== null
+    if (type === 'fog') return tree.fog !== null
     return tree.getById('node') !== null
 }
 

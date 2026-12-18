@@ -118,6 +118,44 @@ export function collectBindings(tree) {
         }
     }
 
+    const fogRanges = {
+        near: { min: 0, max: 10000 },
+        far: { min: 0.001, max: 10000 },
+        density: { min: 0, max: 10 },
+        color: { min: 0, max: 1 }
+    }
+    const fog = tree.fog
+    if (fog && typeof fog === 'object') {
+        for (const field of ['near', 'far', 'density']) {
+            if (isAnimationDescriptor(fog[field])) {
+                const binding = {
+                    target: fog,
+                    channel: field,
+                    index: null,
+                    descriptor: fog[field],
+                    range: fogRanges[field]
+                }
+                bindings.push(binding)
+                fog[field] = bindingValue(binding, 0, null, now)
+            }
+        }
+        if (Array.isArray(fog.color)) {
+            for (let i = 0; i < fog.color.length; i++) {
+                if (isAnimationDescriptor(fog.color[i])) {
+                    const binding = {
+                        target: fog,
+                        channel: 'color',
+                        index: i,
+                        descriptor: fog.color[i],
+                        range: fogRanges.color
+                    }
+                    bindings.push(binding)
+                    fog.color[i] = bindingValue(binding, 0, null, now)
+                }
+            }
+        }
+    }
+
     return bindings
 }
 
@@ -125,8 +163,12 @@ function applyBinding(b, normalizedTime, externalState, now) {
     if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object' || !b.descriptor || typeof b.descriptor !== 'object') {
         return
     }
-    if (b.channel === 'intensity') {
-        b.target.intensity = bindingValue(b, normalizedTime, externalState, now)
+    if (b.channel === 'intensity' || b.channel === 'near' || b.channel === 'far' || b.channel === 'density') {
+        b.target[b.channel] = bindingValue(b, normalizedTime, externalState, now)
+    } else if (b.channel === 'color') {
+        const arr = b.target.color
+        if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
+        arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
     } else if (typeof b.channel === 'string' && TRANSFORM_CHANNELS.includes(b.channel)) {
         const arr = b.target[`_${b.channel}`]
         if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return

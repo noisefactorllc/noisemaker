@@ -17,6 +17,7 @@ import { resolveDescriptorEnum, enumAlternatives } from '../lang/descriptorEnums
 import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { CAMERA_FIELDS } from '../scene/camera-contract.js'
+import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
 
 /** Texture the scene renderer presents into. */
 export const SCENE_COLOR_TEXTURE = 'scene_color'
@@ -40,6 +41,7 @@ export const SCENE_CALL_KINDS = Object.freeze({
     camera: 'sceneLevel',
     light: 'sceneLevel',
     environment: 'sceneLevel',
+    fog: 'sceneLevel',
     mesh: 'node',
     volume: 'node',
     group: 'node',
@@ -102,6 +104,9 @@ const VOLUME_REF = /^vol[0-7]$/
  */
 const CAMERA_KEYS = new Set(Object.keys(CAMERA_FIELDS))
 const ENVIRONMENT_KEYS = new Set(['intensity'])
+const FOG_KEYS = new Set(FOG_KEYWORD_ORDER)
+const FOG_MODE_SET = new Set(FOG_MODES)
+const FOG_DISTANCE_SET = new Set(FOG_DISTANCE_MODES)
 const SOLID_KEYS = new Set(['color'])
 const PBR_KEYS = new Set(['metallic', 'roughness'])
 const EMIT_KEYS = new Set(['strength'])
@@ -820,6 +825,79 @@ function buildLight(call) {
     return light
 }
 
+function fogScalarOrDescriptorKw(call, name, fallback, { min = -Infinity, rangeLabel = null } = {}) {
+    const value = kw(call, name)
+    if (value === undefined) return fallback
+    if (isAnimationDescriptor(value)) return value
+    const anchor = located(call.kwargs?.[name], call)
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw sceneError(`${name} must be a finite number or osc(), midi() or audio()`, anchor)
+    }
+    if (value < min) {
+        const requirement = rangeLabel ?? `at least ${min}`
+        throw sceneError(`${name} must be ${requirement}`, anchor)
+    }
+    return value
+}
+
+function fogColorKw(call) {
+    const value = kw(call, 'color')
+    if (value === undefined) return [...FOG_DEFAULTS.color]
+    const anchor = located(call.kwargs?.color, call)
+    if (!Array.isArray(value) || value.length !== 3) {
+        throw sceneError('color must contain exactly 3 values', anchor)
+    }
+    const out = []
+    for (let i = 0; i < 3; i++) {
+        const component = value[i]
+        if (isAnimationDescriptor(component)) {
+            out.push(component)
+        } else if (typeof component !== 'number' || !Number.isFinite(component)) {
+            throw sceneError('color must contain finite numbers or osc(), midi() or audio()', anchor)
+        } else if (component < 0) {
+            throw sceneError('color values must be non-negative', anchor)
+        } else {
+            out.push(component)
+        }
+    }
+    return out
+}
+
+function buildFog(call) {
+    assertKeywordsOnly(call, FOG_KEYS)
+    assertKnownKeywords(call, FOG_KEYS)
+    const rawMode = kw(call, 'mode')
+    const mode = rawMode === undefined ? FOG_DEFAULTS.mode : rawMode
+    if (typeof mode !== 'string' || !FOG_MODE_SET.has(mode)) {
+        throw sceneError(
+            `Unknown fog mode '${formatValueSafely(mode)}'${expected(FOG_MODE_SET)}`,
+            located(call.kwargs?.mode, call)
+        )
+    }
+    const rawDistance = kw(call, 'distance')
+    const distance = rawDistance === undefined ? FOG_DEFAULTS.distance : rawDistance
+    if (typeof distance !== 'string' || !FOG_DISTANCE_SET.has(distance)) {
+        throw sceneError(
+            `Unknown fog distance '${formatValueSafely(distance)}'${expected(FOG_DISTANCE_SET)}`,
+            located(call.kwargs?.distance, call)
+        )
+    }
+    const color = fogColorKw(call)
+    const near = fogScalarOrDescriptorKw(call, 'near', FOG_DEFAULTS.near)
+    const far = fogScalarOrDescriptorKw(call, 'far', FOG_DEFAULTS.far)
+    const density = fogScalarOrDescriptorKw(call, 'density', FOG_DEFAULTS.density, {
+        min: 0,
+        rangeLabel: 'non-negative'
+    })
+    if (mode === 'linear' && typeof near === 'number' && typeof far === 'number' && !(far > near)) {
+        throw sceneError(
+            `fog() far must be greater than near (got near=${near}, far=${far})`,
+            located(call.kwargs?.far ?? call.kwargs?.near, call)
+        )
+    }
+    return { mode, distance, color, near, far, density }
+}
+
 function buildEnvironment(call) {
     const arg = call.args?.[0]
     if (!arg || arg.type !== 'OutputRef') {
@@ -1190,7 +1268,7 @@ function walkNode(
  * @param {object} compilationResult - Output of compile() from lang/index.js
  * @returns {object|null} Scene IR, or null when the program has no scene()
  */
-const SCENE_CHILDREN = ['camera', 'light', 'environment', 'mesh', 'volume', 'group']
+const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'mesh', 'volume', 'group']
 
 export function compileScene(compilationResult) {
     const sceneSteps = []
@@ -1288,7 +1366,8 @@ export function compileScene(compilationResult) {
         settings,
         materials: {},
         nodes: [],
-        environment: null
+        environment: null,
+        fog: null
     }
     const reflectorState = { seen: false }
 
@@ -1344,6 +1423,15 @@ export function compileScene(compilationResult) {
                     )
                 }
                 ir.environment = buildEnvironment(resolved.head)
+                break
+            case 'fog':
+                if (ir.fog) {
+                    throw sceneError(
+                        'Only one fog() per scene is supported',
+                        resolved.head
+                    )
+                }
+                ir.fog = buildFog(resolved.head)
                 break
             case 'mesh':
             case 'volume':
