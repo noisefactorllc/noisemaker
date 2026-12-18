@@ -417,11 +417,11 @@ export function copyShaderManifest(options) {
         manifestSrc = path.join(repoRoot, 'shaders', 'effects', 'manifest.json'),
         manifestDest = path.join(siteDir, 'lib', 'shaders', 'effects', 'manifest.json')
     } = safeOptions
-    if (typeof manifestSrc !== 'string' || !manifestSrc.trim()) {
-        throw new TypeError('copyShaderManifest requires a non-empty manifestSrc path')
+    if (typeof manifestSrc !== 'string' || !manifestSrc.trim() || manifestSrc.includes('\0')) {
+        throw new TypeError('copyShaderManifest requires a non-empty manifestSrc path without NUL bytes')
     }
-    if (typeof manifestDest !== 'string' || !manifestDest.trim()) {
-        throw new TypeError('copyShaderManifest requires a non-empty manifestDest path')
+    if (typeof manifestDest !== 'string' || !manifestDest.trim() || manifestDest.includes('\0')) {
+        throw new TypeError('copyShaderManifest requires a non-empty manifestDest path without NUL bytes')
     }
     if (fs.existsSync(manifestSrc)) {
         const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
@@ -458,8 +458,11 @@ export function parseBundleSiteArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseBundleSiteArgs requires an argument array')
     }
-    if (args.length > 0) {
-        throw new Error(`Unknown argument: ${args[0]}`)
+    for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseBundleSiteArgs entries must be strings')
+        }
+        throw new Error(`Unknown argument: ${arg}`)
     }
     return {}
 }

@@ -54,14 +54,22 @@ function relPath(target) {
  * @param {Function} [pathOf] - The import path of a source file, from where the
  *   module is written; relative to the build's temp directory by default
  */
+function hasControlChars(value) {
+    for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i)
+        if (code <= 0x1f || code === 0x7f) return true
+    }
+    return false
+}
+
 export function generateCoreModule(pathOf = relPath) {
     if (typeof pathOf !== 'function') {
         throw new TypeError('generateCoreModule requires a pathOf function')
     }
     const resolveImport = (target) => {
         const resolved = pathOf(target)
-        if (typeof resolved !== 'string' || !resolved.trim()) {
-            throw new TypeError('pathOf must return a non-empty import path string')
+        if (typeof resolved !== 'string' || !resolved.trim() || hasControlChars(resolved)) {
+            throw new TypeError('pathOf must return a non-empty import path string without control characters')
         }
         return JSON.stringify(resolved)
     }
@@ -168,7 +176,13 @@ export function parseBundleShadersArgs(args = []) {
     }
     let minifyShaders = false
     for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseBundleShadersArgs entries must be strings')
+        }
         if (arg === '--minify-shaders') {
+            if (minifyShaders) {
+                throw new Error('Duplicate argument: --minify-shaders')
+            }
             minifyShaders = true
         } else {
             throw new Error(`Unknown argument: ${arg}`)
