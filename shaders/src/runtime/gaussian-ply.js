@@ -72,6 +72,72 @@ function describeValue(value) {
     }
 }
 
+function formatDiagnosticsSafe(diagnostics) {
+    try {
+        return JSON.stringify(diagnostics)
+    } catch {
+        return describeValue(diagnostics)
+    }
+}
+
+function clonePlainJsonObject(value, label) {
+    let serialized
+    try {
+        serialized = JSON.stringify(value)
+    } catch (error) {
+        throw new GaussianPlyError('invalid-source-spec', `${label} must be JSON-serializable: ${error.message}`)
+    }
+    if (typeof serialized !== 'string') {
+        throw new GaussianPlyError('invalid-source-spec', `${label} must serialize to a JSON object`)
+    }
+    const parsed = JSON.parse(serialized)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new GaussianPlyError('invalid-source-spec', `${label} must be a plain JSON object`)
+    }
+    return parsed
+}
+
+function readFiniteVectorOption(opts, label, defaults) {
+    const value = opts[label]
+    if (value === undefined) return [...defaults]
+    if (typeof value === 'string' || !value || typeof value[Symbol.iterator] !== 'function') {
+        throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
+    }
+    const arr = []
+    for (const item of value) {
+        if (arr.length >= defaults.length) {
+            throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
+        }
+        if (typeof item !== 'number' || !Number.isFinite(item)) {
+            throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
+        }
+        arr.push(item)
+    }
+    if (arr.length !== defaults.length) {
+        throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
+    }
+    return arr
+}
+
+function readPointTuple(pt, field, length, slot) {
+    const tuple = pt[field]
+    if (
+        (!Array.isArray(tuple) && !(ArrayBuffer.isView(tuple) && !(tuple instanceof DataView))) ||
+        tuple.length !== length
+    ) {
+        throw new GaussianPlyError('invalid-input', `point ${slot} field '${field}' must be ${length} finite numbers`)
+    }
+    const out = new Array(length)
+    for (let c = 0; c < length; c++) {
+        const v = tuple[c]
+        if (typeof v !== 'number' || !Number.isFinite(v)) {
+            throw new GaussianPlyError('invalid-input', `point ${slot} field '${field}[${c}]' must be a finite number`)
+        }
+        out[c] = v
+    }
+    return out
+}
+
 function toUint8Array(input) {
     if (input instanceof Uint8Array) return input
     if (input instanceof ArrayBuffer) return new Uint8Array(input)
@@ -116,8 +182,8 @@ function assertValidProfile(profile) {
  * @returns {{ center: number[], scale: number[], rotation: number[], color: number[], id: number[], objectId: number, birthId: number }}
  */
 export function normalizeGaussianRawVertex(raw, objectId = 0, birthId = 0) {
-    if (!raw || typeof raw !== 'object') {
-        throw new GaussianPlyError('invalid-input', `vertex ${birthId} record must be an object`)
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new GaussianPlyError('invalid-input', `vertex ${describeValue(birthId)} record must be an object`)
     }
     if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
         throw new GaussianPlyError('invalid-object-id', `objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
@@ -383,7 +449,25 @@ export function encodeGaussianPly(rawVertices, options = {}) {
         throw new GaussianPlyError('invalid-vertex-count', 'encodeGaussianPly requires a non-empty array of vertices')
     }
     const opts = options && typeof options === 'object' ? options : {}
-    const order = opts.propertyOrder ? [...opts.propertyOrder] : [...GAUSSIAN_PLY_PROPERTIES]
+    let order
+    if (opts.propertyOrder !== undefined) {
+        if (
+            typeof opts.propertyOrder === 'string' ||
+            !opts.propertyOrder ||
+            typeof opts.propertyOrder[Symbol.iterator] !== 'function'
+        ) {
+            throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
+        }
+        order = []
+        for (const name of opts.propertyOrder) {
+            if (order.length >= GAUSSIAN_PLY_PROPERTIES.length) {
+                throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
+            }
+            order.push(name)
+        }
+    } else {
+        order = [...GAUSSIAN_PLY_PROPERTIES]
+    }
     if (order.length !== GAUSSIAN_PLY_PROPERTIES.length || new Set(order).size !== GAUSSIAN_PLY_PROPERTIES.length) {
         throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
     }
@@ -407,12 +491,20 @@ export function encodeGaussianPly(rawVertices, options = {}) {
     const view = new DataView(out.buffer, headerBytes.byteLength, payloadBytes)
     for (let i = 0; i < rawVertices.length; i++) {
         const v = rawVertices[i]
-        if (!v || typeof v !== 'object') {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) {
             throw new GaussianPlyError('invalid-input', `raw vertex ${i} must be an object`)
         }
         const base = i * GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX
         for (let j = 0; j < order.length; j++) {
-            view.setFloat32(base + j * 4, v[order[j]], true)
+            const prop = order[j]
+            if (!Object.hasOwn(v, prop)) {
+                throw new GaussianPlyError('missing-property', `raw vertex ${i} is missing own property '${prop}'`)
+            }
+            const value = v[prop]
+            if (typeof value !== 'number') {
+                throw new GaussianPlyError('invalid-input', `raw vertex ${i} property '${prop}' must be a number, got ${describeValue(value)}`)
+            }
+            view.setFloat32(base + j * 4, value, true)
         }
     }
     return out
@@ -458,20 +550,10 @@ export function generateProceduralGaussians(options = {}) {
     if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
         throw new RangeError(`generateProceduralGaussians objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
     }
-    const center = opts.center ? [...opts.center] : [0, 0, -2.5]
-    const spread = opts.spread ? [...opts.spread] : [0.9, 0.7, 0.8]
-    const logScaleRange = opts.logScaleRange ? [...opts.logScaleRange] : [-2.4, -1.6]
-    const opacityLogitRange = opts.opacityLogitRange ? [...opts.opacityLogitRange] : [-0.3, 1.4]
-    for (const [label, arr, len] of [
-        ['center', center, 3],
-        ['spread', spread, 3],
-        ['logScaleRange', logScaleRange, 2],
-        ['opacityLogitRange', opacityLogitRange, 2],
-    ]) {
-        if (!Array.isArray(arr) || arr.length !== len || !arr.every(v => typeof v === 'number' && Number.isFinite(v))) {
-            throw new RangeError(`generateProceduralGaussians ${label} must be ${len} finite numbers`)
-        }
-    }
+    const center = readFiniteVectorOption(opts, 'center', [0, 0, -2.5])
+    const spread = readFiniteVectorOption(opts, 'spread', [0.9, 0.7, 0.8])
+    const logScaleRange = readFiniteVectorOption(opts, 'logScaleRange', [-2.4, -1.6])
+    const opacityLogitRange = readFiniteVectorOption(opts, 'opacityLogitRange', [-0.3, 1.4])
 
     const rand = createMulberry32(seed)
     const lerp = (lo, hi, t) => lo + (hi - lo) * t
@@ -523,33 +605,51 @@ export function generateProceduralGaussians(options = {}) {
 }
 
 export function computeGaussianStorageDimensions(count, options = {}) {
-    if (!Number.isInteger(count) || count < 1) {
-        throw new RangeError(`computeGaussianStorageDimensions requires a positive integer count, got ${describeValue(count)}`)
+    if (!Number.isSafeInteger(count) || count < 1) {
+        throw new RangeError(`computeGaussianStorageDimensions requires a positive safe integer count, got ${describeValue(count)}`)
     }
     const opts = options && typeof options === 'object' ? options : {}
     if (opts.width !== undefined || opts.height !== undefined) {
         const width = opts.width
         const height = opts.height
-        if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1 || width * height < count) {
+        if (
+            !Number.isSafeInteger(width) || width < 1 ||
+            !Number.isSafeInteger(height) || height < 1 ||
+            !Number.isSafeInteger(width * height) ||
+            width * height < count
+        ) {
             throw new RangeError(`storage dimensions ${describeValue(width)}x${describeValue(height)} cannot hold ${count} points`)
         }
         return { width, height }
     }
     const width = Math.ceil(Math.sqrt(count))
     const height = Math.ceil(count / width)
+    if (!Number.isSafeInteger(width * height)) {
+        throw new RangeError(`storage dimensions ${width}x${height} exceed safe integer capacity`)
+    }
     return { width, height }
 }
 
 function pointsToSlotEntries(points, customSlotValues = null) {
+    if (customSlotValues !== undefined && customSlotValues !== null && typeof customSlotValues !== 'function') {
+        throw new GaussianPlyError('invalid-slot-value', 'customSlotValues must be a function')
+    }
     return points.map((pt, slot) => {
+        if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
+            throw new GaussianPlyError('invalid-input', `point ${slot} must be an object`)
+        }
+        const center = readPointTuple(pt, 'center', 3, slot)
+        const linearColor = readPointTuple(pt, 'color', 4, slot)
+        const scale = readPointTuple(pt, 'scale', 3, slot)
+        const rotation = readPointTuple(pt, 'rotation', 4, slot)
         const entry = {
             slot,
-            xyz: [...pt.center, 1],
+            xyz: [...center, 1],
             vel: [0, 0, 0, 0],
             legacyRgba: [0, 0, 0, 0],
-            linearColor: [...pt.color],
-            scale: [...pt.scale, 0],
-            rotation: [...pt.rotation],
+            linearColor,
+            scale: [...scale, 0],
+            rotation,
             objectId: pt.objectId,
             birthId: pt.birthId,
         }
@@ -605,15 +705,18 @@ export async function createGaussianPointResource(backend, points, options = {})
         throw new GaussianPlyError('invalid-vertex-count', 'createGaussianPointResource requires at least one point')
     }
     const opts = options && typeof options === 'object' ? options : {}
+    const entries = pointsToSlotEntries(points, opts.customSlotValues)
     const budget = opts.budget || new GpuMemoryBudget()
     const { width, height } = computeGaussianStorageDimensions(points.length, opts)
     const objectId = opts.objectId ?? points[0].objectId ?? 0
+    if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
+        throw new GaussianPlyError('invalid-object-id', `objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
+    }
     const idAllocator = opts.idAllocator || new PointIdAllocator({
         initialObjectId: objectId,
         initialBirthId: 0,
     })
 
-    const entries = pointsToSlotEntries(points, opts.customSlotValues)
     const resource = PointResource.createStandalone({
         id: opts.id,
         backend,
@@ -641,11 +744,12 @@ export async function createGaussianPointResource(backend, points, options = {})
 }
 
 function computeRemainingBudget(budget, explicitLimit) {
-    const budgetRemaining = budget && Number.isFinite(budget.limitBytes)
+    const budgetRemaining = budget && typeof budget === 'object' &&
+        Number.isFinite(budget.limitBytes) && Number.isFinite(budget.liveBytes)
         ? Math.max(0, budget.limitBytes - budget.liveBytes)
         : Infinity
-    if (explicitLimit === undefined || explicitLimit === null) return budgetRemaining
-    return Math.min(budgetRemaining, explicitLimit)
+    const validatedLimit = validateBudgetLimit(explicitLimit, 'remainingGpuBudgetBytes')
+    return Math.min(budgetRemaining, validatedLimit)
 }
 
 /**
@@ -681,7 +785,7 @@ export async function replacePointResourceFromGaussianPly(resource, bytes, optio
         throw new GaussianPlyError('disposed-resource', 'cannot replace a disposed PointResource')
     }
     if (resource.kind !== 'gaussians') {
-        throw new GaussianPlyError('invalid-resource-kind', `cannot replace '${resource.kind}' PointResource with Gaussian PLY data`)
+        throw new GaussianPlyError('invalid-resource-kind', `cannot replace '${describeValue(resource.kind)}' PointResource with Gaussian PLY data`)
     }
     const opts = options && typeof options === 'object' ? options : {}
     const budget = resource.budget
@@ -796,7 +900,7 @@ export async function exportGaussianSourcePackage(resource, basePackageFiles, so
         throw new GaussianPlyError('disposed-resource', 'cannot export a disposed PointResource')
     }
     if (resource.kind !== 'gaussians') {
-        throw new GaussianPlyError('invalid-resource-kind', `exportGaussianSourcePackage requires a 'gaussians' PointResource, got '${resource.kind}'`)
+        throw new GaussianPlyError('invalid-resource-kind', `exportGaussianSourcePackage requires a 'gaussians' PointResource, got '${describeValue(resource.kind)}'`)
     }
     if (!sourceSpec || typeof sourceSpec !== 'object') {
         throw new GaussianPlyError('invalid-source-spec', 'sourceSpec must be an object describing ply or procedural source')
@@ -812,8 +916,8 @@ export async function exportGaussianSourcePackage(resource, basePackageFiles, so
     const baseLoaded = basePackageFiles && typeof basePackageFiles === 'object' && Object.hasOwn(basePackageFiles, 'files')
         ? basePackageFiles
         : loadPortablePackage(basePackageFiles, { backend: opts.backendProfile ?? opts.backend })
-    if (!baseLoaded.definition || baseLoaded.diagnostics.length > 0) {
-        throw new GaussianPlyError('invalid-base-package', `base package failed to load: ${JSON.stringify(baseLoaded.diagnostics)}`)
+    if (!baseLoaded.definition || !Array.isArray(baseLoaded.diagnostics) || baseLoaded.diagnostics.length > 0) {
+        throw new GaussianPlyError('invalid-base-package', `base package failed to load: ${formatDiagnosticsSafe(baseLoaded.diagnostics)}`)
     }
 
     const enrichedFiles = packageFiles(baseLoaded)
@@ -838,7 +942,7 @@ export async function exportGaussianSourcePackage(resource, basePackageFiles, so
             if (sourceSpec.operatorParams === null || typeof sourceSpec.operatorParams !== 'object' || Array.isArray(sourceSpec.operatorParams)) {
                 throw new GaussianPlyError('invalid-source-spec', 'sourceSpec.operatorParams must be a plain object')
             }
-            metadata.operatorParams = JSON.parse(JSON.stringify(sourceSpec.operatorParams))
+            metadata.operatorParams = clonePlainJsonObject(sourceSpec.operatorParams, 'sourceSpec.operatorParams')
         }
         enrichedFiles.set(plyAssetPath, new Uint8Array(plyBytes))
     } else {
@@ -852,7 +956,7 @@ export async function exportGaussianSourcePackage(resource, basePackageFiles, so
             throw new GaussianPlyError('invalid-source-spec', 'sourceSpec.operatorParams must be a plain object')
         }
         metadata.seed = sourceSpec.seed
-        metadata.operatorParams = JSON.parse(JSON.stringify(sourceSpec.operatorParams ?? {}))
+        metadata.operatorParams = clonePlainJsonObject(sourceSpec.operatorParams ?? {}, 'sourceSpec.operatorParams')
     }
 
     enrichedFiles.set(GAUSSIAN_SOURCE_METADATA_ASSET, new TextEncoder().encode(`${JSON.stringify(metadata, null, 2)}\n`))
@@ -873,8 +977,8 @@ export async function importGaussianSourcePackage(backend, packageInput, options
     const loaded = packageInput && typeof packageInput === 'object' && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
         ? packageInput
         : loadPortablePackage(packageInput, { backend: opts.backendProfile, requirePointPayloads: true })
-    if (!loaded.definition || loaded.diagnostics.length > 0) {
-        throw new GaussianPlyError('invalid-package', `package failed to load: ${JSON.stringify(loaded.diagnostics)}`)
+    if (!loaded.definition || !Array.isArray(loaded.diagnostics) || loaded.diagnostics.length > 0) {
+        throw new GaussianPlyError('invalid-package', `package failed to load: ${formatDiagnosticsSafe(loaded.diagnostics)}`)
     }
 
     const { metadata, plyBytes } = validateGaussianSourceMetadata(loaded, opts)
@@ -902,14 +1006,14 @@ export async function replacePointResourceFromGaussianSourcePackage(resource, pa
         throw new GaussianPlyError('disposed-resource', 'cannot replace a disposed PointResource')
     }
     if (resource.kind !== 'gaussians') {
-        throw new GaussianPlyError('invalid-resource-kind', `cannot replace '${resource.kind}' PointResource with Gaussian source package`)
+        throw new GaussianPlyError('invalid-resource-kind', `cannot replace '${describeValue(resource.kind)}' PointResource with Gaussian source package`)
     }
     const opts = options && typeof options === 'object' ? options : {}
     const loaded = packageInput && typeof packageInput === 'object' && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
         ? packageInput
         : loadPortablePackage(packageInput, { backend: opts.backendProfile ?? opts.backend, requirePointPayloads: true })
-    if (!loaded.definition || loaded.diagnostics.length > 0) {
-        throw new GaussianPlyError('invalid-package', `package failed to load: ${JSON.stringify(loaded.diagnostics)}`)
+    if (!loaded.definition || !Array.isArray(loaded.diagnostics) || loaded.diagnostics.length > 0) {
+        throw new GaussianPlyError('invalid-package', `package failed to load: ${formatDiagnosticsSafe(loaded.diagnostics)}`)
     }
 
     const { metadata, plyBytes } = validateGaussianSourceMetadata(loaded, {
