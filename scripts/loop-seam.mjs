@@ -11,23 +11,38 @@
  * its own bound. It exits 1 when the program fails to compile or to render, or
  * when a requested backend is not available, and it names the cause.
  */
+import { realpathSync } from 'node:fs'
 import fs from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { DEFAULT_FRAMES, DEFAULT_SIZE, measureLoopSeam } from './lib/loop-seam.mjs'
 
-function parseSize(text) {
+const USAGE = 'Usage: node scripts/loop-seam.mjs <program.dsl> [--backend webgl2|webgpu|both] [--size <width>x<height>] [--frames <N>] [--warmup-loops <n>] [--out <directory>]'
+const VALID_BACKENDS = new Set(['webgl2', 'webgpu', 'both'])
+
+export function parseSize(text) {
     const match = /^(\d+)x(\d+)$/.exec(text)
     if (!match) throw new Error(`--size must be <width>x<height>, not ${text}`)
-    return { width: Number(match[1]), height: Number(match[2]) }
+    const width = Number(match[1])
+    const height = Number(match[2])
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+        throw new Error(`--size dimensions must be positive integers, not ${text}`)
+    }
+    return { width, height }
 }
 
-function parseInteger(name, text) {
+export function parseInteger(name, text, min = 0) {
     if (!/^\d+$/.test(text)) throw new Error(`--${name} must be a whole number, not ${text}`)
-    return Number(text)
+    const value = Number(text)
+    if (!Number.isSafeInteger(value) || value < min) {
+        throw new Error(`--${name} must be an integer >= ${min}, not ${text}`)
+    }
+    return value
 }
 
-try {
+export function parseLoopSeamArgs(args = []) {
     const { values, positionals } = parseArgs({
+        args,
         allowPositionals: true,
         options: {
             backend: { type: 'string', default: 'both' },
@@ -37,17 +52,48 @@ try {
             out: { type: 'string' },
         },
     })
-    if (positionals.length !== 1) throw new Error('Usage: node scripts/loop-seam.mjs <program.dsl> [--backend webgl2|webgpu|both] [--size <width>x<height>] [--frames <N>] [--warmup-loops <n>] [--out <directory>]')
-    const dsl = await fs.readFile(positionals[0], 'utf8')
-    const { run, backends } = await measureLoopSeam(dsl, {
+    if (positionals.length !== 1) throw new Error(USAGE)
+    if (!VALID_BACKENDS.has(values.backend)) {
+        throw new Error(`--backend must be webgl2, webgpu or both, not ${values.backend}`)
+    }
+    return {
+        programPath: positionals[0],
         backend: values.backend,
         ...parseSize(values.size),
-        frames: parseInteger('frames', values.frames),
-        warmupLoops: parseInteger('warmup-loops', values['warmup-loops']),
+        frames: parseInteger('frames', values.frames, 1),
+        warmupLoops: parseInteger('warmup-loops', values['warmup-loops'], 0),
         out: values.out,
-    })
-    for (const line of [run, ...backends]) process.stdout.write(`${JSON.stringify(line)}\n`)
-} catch (error) {
-    process.stderr.write(`loop-seam: ${error.message}\n`)
-    process.exitCode = 1
+    }
+}
+
+async function main() {
+    try {
+        const parsed = parseLoopSeamArgs(process.argv.slice(2))
+        const dsl = await fs.readFile(parsed.programPath, 'utf8')
+        const { run, backends } = await measureLoopSeam(dsl, {
+            backend: parsed.backend,
+            width: parsed.width,
+            height: parsed.height,
+            frames: parsed.frames,
+            warmupLoops: parsed.warmupLoops,
+            out: parsed.out,
+        })
+        for (const line of [run, ...backends]) process.stdout.write(`${JSON.stringify(line)}\n`)
+    } catch (error) {
+        process.stderr.write(`loop-seam: ${error?.message || String(error)}\n`)
+        process.exitCode = 1
+    }
+}
+
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
+    await main()
 }

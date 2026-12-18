@@ -86,19 +86,38 @@ function readDeclared(files) {
     }
 }
 
-async function main(argv) {
-    let location = DEFAULT_PACKAGE
+const VALID_BACKENDS = new Set(['webgl2', 'webgpu'])
+
+export function parseValidatePortableArgs(argv = []) {
+    let location = null
     let backend
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index]
-        if (arg === '--backend') {
-            if (index + 1 >= argv.length || argv[index + 1].startsWith('--')) {
+        if (arg === '--backend' || arg.startsWith('--backend=')) {
+            if (backend !== undefined) {
+                throw new Error('--backend may only be passed once')
+            }
+            const value = arg === '--backend' ? argv[++index] : arg.slice('--backend='.length)
+            if (typeof value !== 'string' || !value || value.startsWith('-')) {
                 throw new Error('--backend requires a value')
             }
-            backend = argv[++index]
-        } else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`)
-        else location = path.resolve(arg)
+            if (!VALID_BACKENDS.has(value)) {
+                throw new Error(`--backend must be webgl2 or webgpu, not ${value}`)
+            }
+            backend = value
+        } else if (arg.startsWith('-')) {
+            throw new Error(`unknown option ${arg}`)
+        } else if (location !== null) {
+            throw new Error(`unexpected extra package argument: ${arg}`)
+        } else {
+            location = path.resolve(arg)
+        }
     }
+    return { location: location ?? DEFAULT_PACKAGE, backend }
+}
+
+async function main(argv) {
+    const { location, backend } = parseValidatePortableArgs(argv)
     console.log(`Checking ${location}...`)
     const problems = await validatePortable(location, { backend })
     for (const problem of problems) {
@@ -113,7 +132,16 @@ async function main(argv) {
     return 0
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
     main(process.argv.slice(2)).then(code => process.exit(code), error => {
         console.error('Error:', error.message)
         process.exit(1)

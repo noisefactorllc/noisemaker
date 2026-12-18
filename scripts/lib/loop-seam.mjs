@@ -52,7 +52,23 @@ export function seamFrames(frames, warmupLoops) {
  * @param {() => Promise<unknown>} [options.settle]
  * @returns {Promise<number[]>}
  */
-export async function renderSeamFrames({ pipeline, render, frames, warmupLoops, from, to, settle = async () => {} }) {
+export async function renderSeamFrames(options) {
+    if (!options || typeof options !== 'object') {
+        throw new TypeError('renderSeamFrames requires an options object')
+    }
+    const { pipeline, render, frames, warmupLoops, from, to, settle = async () => {} } = options
+    if (!pipeline || typeof pipeline !== 'object') {
+        throw new TypeError('renderSeamFrames requires a pipeline object')
+    }
+    if (typeof render !== 'function') {
+        throw new TypeError('renderSeamFrames requires a render function')
+    }
+    if (!Number.isInteger(from) || from < 0) {
+        throw new Error(`Invalid start frame index: ${from}`)
+    }
+    if (!Number.isInteger(to) || to < from) {
+        throw new Error(`Invalid end frame index: ${to} (from ${from})`)
+    }
     const steps = []
     for (let k = from; k <= to; k++) {
         const time = seamFrameTime(k, frames, warmupLoops)
@@ -86,7 +102,13 @@ export function irregularSteps(steps, frames) {
  */
 export function compareSeamFrames(a, b) {
     if (!a || !b || !a.data || !b.data) throw new Error('Both frames must provide width, height, and data')
-    if (a.width !== b.width || a.height !== b.height || !(a.width > 0 && a.height > 0)) throw new Error('Frame dimensions differ or are empty')
+    if (
+        !Number.isInteger(a.width) || !Number.isInteger(a.height) ||
+        a.width !== b.width || a.height !== b.height ||
+        !(a.width > 0 && a.height > 0)
+    ) {
+        throw new Error('Frame dimensions differ or are empty')
+    }
     const pixelCount = a.width * a.height
     if (a.data.length !== pixelCount * 4 || b.data.length !== pixelCount * 4) throw new Error('Invalid frame data length')
     let pixelsAbove2 = 0
@@ -115,11 +137,20 @@ const BACKENDS = ['webgl2', 'webgpu']
 /** The longest that one step in the page may take: the setup, or the frames of one phase. */
 const EVALUATE_DEADLINE_MS = 10 * 60_000
 
+function formatOptionValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    return String(value)
+}
+
 function checkOptions({ backend, width, height, frames, warmupLoops }) {
     const requested = backend === 'both' ? BACKENDS : [backend]
-    if (!requested.every(name => BACKENDS.includes(name))) throw new Error(`--backend must be webgl2, webgpu or both, not ${backend}`)
+    if (!requested.every(name => BACKENDS.includes(name))) {
+        throw new Error(`--backend must be webgl2, webgpu or both, not ${formatOptionValue(backend)}`)
+    }
     for (const [name, value, least] of [['width', width, 1], ['height', height, 1], ['frames', frames, 1], ['warmup loops', warmupLoops, 0]]) {
-        if (!Number.isInteger(value) || value < least) throw new Error(`The ${name} must be an integer of at least ${least}, not ${value}`)
+        if (!Number.isInteger(value) || value < least) {
+            throw new Error(`The ${name} must be an integer of at least ${least}, not ${formatOptionValue(value)}`)
+        }
     }
     return requested
 }
@@ -139,13 +170,19 @@ function checkOptions({ backend, width, height, frames, warmupLoops }) {
  * @returns {Promise<{run: object, backends: object[]}>}
  */
 export async function measureLoopSeam(dsl, options = {}) {
+    if (typeof dsl !== 'string' || !dsl.trim()) {
+        throw new TypeError('measureLoopSeam requires a non-empty DSL string')
+    }
     const {
         backend = 'both', width = DEFAULT_SIZE.width, height = DEFAULT_SIZE.height,
         frames = DEFAULT_FRAMES, warmupLoops = 0, out,
         effects = null, meshInputs = [], shared = null, seekFrames = [],
         inspectMotion = null,
-    } = options ?? {}
+    } = (options && typeof options === 'object' ? options : {})
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
+    if (!Array.isArray(seekFrames)) {
+        throw new TypeError('seekFrames must be an array of frame indices')
+    }
     for (const frame of seekFrames) {
         if (!Number.isInteger(frame) || frame < 0 || frame > frames) throw new Error(`Invalid seek frame: ${frame}`)
     }
