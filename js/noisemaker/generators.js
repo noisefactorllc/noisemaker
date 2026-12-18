@@ -33,12 +33,28 @@ function toSnakeCase(prop) {
     : prop
 }
 
-function resolveEffectParam(value, settings) {
+const MAX_RESOLVE_DEPTH = 64
+const MAX_CONTAINER_DEPTH = 512
+
+function resolveEffectParam(value, settings, seen = new WeakSet(), depth = 0) {
+  if (depth > MAX_CONTAINER_DEPTH) {
+    throw new RangeError(
+      `Octave effect parameter nesting exceeded maximum depth (${MAX_CONTAINER_DEPTH})`,
+    )
+  }
   if (typeof value === 'function') {
     return value(settings)
   }
   if (Array.isArray(value)) {
-    return value.map((item) => resolveEffectParam(item, settings))
+    if (seen.has(value)) {
+      throw new Error('Cycle detected in octave effect parameter array')
+    }
+    seen.add(value)
+    try {
+      return value.map((item) => resolveEffectParam(item, settings, seen, depth + 1))
+    } finally {
+      seen.delete(value)
+    }
   }
   return value
 }
@@ -136,11 +152,24 @@ function assertValidSeedOption(seed, fnName) {
   return seed
 }
 
-function resolveParam(value, settings, proxy = null, seen = new Set(), resolved = new WeakMap()) {
+function resolveParam(
+  value,
+  settings,
+  proxy = null,
+  seen = new Set(),
+  resolved = new WeakMap(),
+  fnDepth = 0,
+  containerDepth = 0,
+) {
   const context = proxy ?? createSettingsProxy(settings)
   if (typeof value === 'function') {
     if (seen.has(value)) {
       return value
+    }
+    if (fnDepth >= MAX_RESOLVE_DEPTH) {
+      throw new Error(
+        `Dynamic parameter function exceeded maximum resolution depth (${MAX_RESOLVE_DEPTH})`,
+      )
     }
     seen.add(value)
     const attempts = []
@@ -148,28 +177,41 @@ function resolveParam(value, settings, proxy = null, seen = new Set(), resolved 
       attempts.push(() => value())
     }
     attempts.push(() => value(context))
+    let result
+    let succeeded = false
     for (const attempt of attempts) {
       try {
-        const result = attempt()
-        if (result === value) {
-          return value
-        }
-        return resolveParam(result, settings, context, seen, resolved)
+        result = attempt()
+        succeeded = true
+        break
       } catch {
         // Try the next invocation strategy; if all fail we'll return the
         // original callable so the caller can decide how to handle it.
       }
     }
-    return value
+    if (!succeeded) {
+      return value
+    }
+    if (result === value) {
+      return value
+    }
+    return resolveParam(result, settings, context, seen, resolved, fnDepth + 1, containerDepth)
   }
   if (Array.isArray(value)) {
     if (resolved.has(value)) {
       return resolved.get(value)
     }
+    if (containerDepth >= MAX_CONTAINER_DEPTH) {
+      throw new RangeError(
+        `Parameter container nesting exceeded maximum depth (${MAX_CONTAINER_DEPTH})`,
+      )
+    }
     const out = []
     resolved.set(value, out)
     for (let i = 0; i < value.length; i++) {
-      out.push(resolveParam(value[i], settings, context, new Set(seen), resolved))
+      out.push(
+        resolveParam(value[i], settings, context, new Set(seen), resolved, 0, containerDepth + 1),
+      )
     }
     return out
   }
@@ -177,10 +219,19 @@ function resolveParam(value, settings, proxy = null, seen = new Set(), resolved 
     if (resolved.has(value)) {
       return resolved.get(value)
     }
+    if (containerDepth >= MAX_CONTAINER_DEPTH) {
+      throw new RangeError(
+        `Parameter container nesting exceeded maximum depth (${MAX_CONTAINER_DEPTH})`,
+      )
+    }
     const out = {}
     resolved.set(value, out)
     for (const [k, v] of Object.entries(value)) {
-      defineOwnProp(out, k, resolveParam(v, settings, context, new Set(seen), resolved))
+      defineOwnProp(
+        out,
+        k,
+        resolveParam(v, settings, context, new Set(seen), resolved, 0, containerDepth + 1),
+      )
     }
     return out
   }
@@ -225,12 +276,19 @@ function resolveFrequencyComponents(freqValue, settings) {
     const axis = index === 0 ? 'Y' : 'X'
     let current = component
     const seen = new Set()
+    let iterations = 0
     while (typeof current === 'function') {
       if (seen.has(current)) {
         throw new Error(
           `Dynamic frequency for axis ${axis} resolved recursively; expected a numeric value.`,
         )
       }
+      if (iterations >= MAX_RESOLVE_DEPTH) {
+        throw new Error(
+          `Dynamic frequency for axis ${axis} exceeded maximum resolution depth (${MAX_RESOLVE_DEPTH}).`,
+        )
+      }
+      iterations += 1
       seen.add(current)
       const attempts = []
       if (current.length === 0) {
@@ -310,12 +368,31 @@ async function _applyOctaveEffectOrPreset(effect, tensor, shape, time, speed, oc
           ? EFFECTS[snakeName]
           : null
       if (effectEntry && typeof effectEntry.func === 'function') {
-        const settingsProxy = createSettingsProxy(settings)
-        const params = {}
-        for (const k of effect.__paramNames) {
-          params[k] = resolveEffectParam(effect.__params[k], settingsProxy)
+        if (!Array.isArray(effect.__paramNames)) {
+          throw new TypeError(
+            `Octave effect ${formatInvalidValue(effect.__effectName)} has invalid __paramNames metadata; expected an array`,
+          )
         }
-        params.displacement = params.displacement / 2 ** octave
+        const settingsProxy = createSettingsProxy(settings)
+        const params = Object.create(null)
+        for (const k of effect.__paramNames) {
+          defineOwnProp(params, k, resolveEffectParam(effect.__params[k], settingsProxy))
+        }
+        if (
+          typeof params.displacement !== 'number' ||
+          !Number.isFinite(params.displacement)
+        ) {
+          throw new RangeError(
+            `Octave effect ${formatInvalidValue(effect.__effectName)} displacement must be a finite number, got ${formatInvalidValue(params.displacement)}`,
+          )
+        }
+        const scaledDisplacement = params.displacement / 2 ** octave
+        if (!Number.isFinite(scaledDisplacement)) {
+          throw new RangeError(
+            `Octave effect ${formatInvalidValue(effect.__effectName)} scaled displacement is not finite`,
+          )
+        }
+        defineOwnProp(params, 'displacement', scaledDisplacement)
         const args = effect.__paramNames.map((k) => params[k])
         return await effectEntry.func(
           tensor,
