@@ -193,6 +193,9 @@ function resolveStdEnumKeys(enumPath) {
  * the 2.x JSON-sourced catalog and manifest.json.
  */
 export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
     const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, MANIFEST_RELATIVE), 'utf8'))
     const catalog = await readPortableCatalog({ root: repoRoot })
     const allIds = catalog.map((entry) => entry.effectId).sort(compareNames)
@@ -362,6 +365,12 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
 }
 
 export function readW25Waves(repoRoot = REPO_ROOT, relativePath = W25_WAVES_RELATIVE) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
+    if (typeof relativePath !== 'string' || !relativePath.trim()) {
+        throw new TypeError('relativePath must be a non-empty string')
+    }
     const full = path.join(repoRoot, relativePath)
     if (!fs.existsSync(full)) return null
     return JSON.parse(fs.readFileSync(full, 'utf8'))
@@ -479,6 +488,18 @@ function runGit(repoRoot, args, { allowFailure = false } = {}) {
  * passed as `'HEAD^'` to inspect the previous boundary commit.
  */
 export function findLastBoundaryCommit(repoRoot, waveRelativePath = W25_WAVES_RELATIVE, ref = 'HEAD') {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
+    if (typeof waveRelativePath !== 'string' || !waveRelativePath.trim()) {
+        throw new TypeError('waveRelativePath must be a non-empty string')
+    }
+    if (typeof ref !== 'string' || !ref.trim()) {
+        throw new TypeError('ref must be a non-empty string')
+    }
+    if (ref.startsWith('-')) {
+        throw new Error(`Invalid git ref: ${ref} (must not start with flag prefix)`)
+    }
     const result = runGit(
         repoRoot,
         ['log', '-1', '--first-parent', '-m', '--format=%H', '-G"through"', ref, '--', waveRelativePath],
@@ -510,8 +531,12 @@ export function validateNoiseRangeTolerances(
     currentTolerances,
     previousTolerances,
     boundaryLabel = 'boundary',
-    { activeScopeIds = null, refByKey = null } = {},
+    options = {},
 ) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('validateNoiseRangeTolerances options must be a plain object')
+    }
+    const { activeScopeIds = null, refByKey = null } = options
     const problems = []
     const EPS = 1e-12
     const hasCurrent = Boolean(currentTolerances && typeof currentTolerances === 'object' && !Array.isArray(currentTolerances))
@@ -619,15 +644,22 @@ export function evaluateCheckResults(waveFile, checkFailures = {}) {
  *
  * Returns a list of problem strings (empty when valid).
  */
-export async function validateW25Ratchet(repoRoot = REPO_ROOT, {
-    waveRelativePath = W25_WAVES_RELATIVE,
-    baselineRelativePath = BASELINE_RELATIVE,
-    waveFile: waveFileOverride = null,
-    checkFailures = {},
-    skipScopeCheck = false,
-    skipGitCheck = false,
-    mainRef = 'origin/main',
-} = {}) {
+export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('validateW25Ratchet options must be a plain object')
+    }
+    const {
+        waveRelativePath = W25_WAVES_RELATIVE,
+        baselineRelativePath = BASELINE_RELATIVE,
+        waveFile: waveFileOverride = null,
+        checkFailures = {},
+        skipScopeCheck = false,
+        skipGitCheck = false,
+        mainRef = 'origin/main',
+    } = options
     const problems = []
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, waveRelativePath)
     if (!waveFile || typeof waveFile !== 'object') {

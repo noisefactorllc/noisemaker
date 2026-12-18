@@ -24,6 +24,9 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     let help = false
     let write = false
     for (const arg of argv) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
         if (arg === '--help' || arg === '-h') {
             help = true
         } else if (arg === '--write') {

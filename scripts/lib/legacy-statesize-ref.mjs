@@ -158,9 +158,16 @@ export function findParticleEmitterSegments(ast) {
  * specifies `stateSize` untouched. Validates the rewritten DSL fail-closed
  * before returning.
  */
-export function applyLegacy1xReferenceStateSize(dsl, { emitterLines = null } = {}) {
+export function applyLegacy1xReferenceStateSize(dsl, options = {}) {
     if (typeof dsl !== 'string' || !dsl.trim()) {
         throw new Error('applyLegacy1xReferenceStateSize requires a non-empty DSL string')
+    }
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('applyLegacy1xReferenceStateSize options must be a plain object')
+    }
+    const { emitterLines = null } = options
+    if (emitterLines !== null && emitterLines !== undefined && (typeof emitterLines === 'string' || typeof emitterLines[Symbol.iterator] !== 'function')) {
+        throw new TypeError('applyLegacy1xReferenceStateSize emitterLines must be an iterable')
     }
     const tokens = lex(dsl)
     const ast = parse(tokens)
@@ -286,7 +293,11 @@ function stripLocs(node) {
  * on legacy 1.x clobbering behaviors. Rejects any edit to `pointsEmit` (e.g.
  * x256 normalization), any mismatched `stateSize` value, or any other change.
  */
-export function validateLegacy1xReferenceStateSize(originalDsl, candidateRefDsl, { requireChange = true } = {}) {
+export function validateLegacy1xReferenceStateSize(originalDsl, candidateRefDsl, options = {}) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('validateLegacy1xReferenceStateSize options must be a plain object')
+    }
+    const { requireChange = true } = options
     const problems = []
     let origAst
     let candAst
@@ -470,6 +481,9 @@ function resolveGpuTexture(texId, backendTextures, surfaces, frameReadTextures) 
  *     exact scoped param binding and actual GPU dimensions `expectedSize x expectedSize`.
  */
 export function auditInheritedParticleStateSize(options = {}) {
+    if (Array.isArray(options)) {
+        return { ok: false, problems: ['options must be a plain object'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
+    }
     const {
         passes,
         textures,
