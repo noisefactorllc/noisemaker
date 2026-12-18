@@ -106,9 +106,20 @@ function safeString(value) {
     }
 }
 
+function safeProp(obj, key) {
+    try {
+        return obj[key]
+    } catch {
+        return undefined
+    }
+}
+
 function safeErrorMessage(err) {
-    if (err && typeof err === 'object' && typeof err.message === 'string' && err.message) {
-        return err.message
+    if (err && typeof err === 'object') {
+        const message = safeProp(err, 'message')
+        if (typeof message === 'string' && message) {
+            return message
+        }
     }
     return safeString(err) || 'unknown error'
 }
@@ -1778,7 +1789,7 @@ export class UIController {
      * @returns {string} DSL content
      */
     getDsl() {
-        return this._dslEditor ? this._dslEditor.value.trim() : ''
+        return typeof this._dslEditor?.value === 'string' ? this._dslEditor.value.trim() : ''
     }
 
     /**
@@ -1943,11 +1954,14 @@ render(o1)`
         if (is3dGenerator(effect)) {
             let consumerVolumeSize = 32
             const kwargs = {}
-            if (effect.instance.globals) {
+            if (effect.instance.globals && typeof effect.instance.globals === 'object') {
+                const paramValues = this._parameterValues && typeof this._parameterValues === 'object' ? this._parameterValues : null
                 for (const [key, spec] of Object.entries(effect.instance.globals)) {
+                    if (!spec || typeof spec !== 'object') continue
                     // Skip vol/geo params - we'll set them explicitly if present
                     if (key === volParam || key === geoParam) continue
-                    const value = this._parameterValues[key]
+                    if (!paramValues || !Object.hasOwn(paramValues, key)) continue
+                    const value = paramValues[key]
                     if (value === undefined || value === null) continue
                     if (key === 'volumeSize') consumerVolumeSize = value
 
@@ -1961,7 +1975,12 @@ render(o1)`
                         if (formattedValue === formattedDefault) continue
                     }
 
-                    kwargs[key] = value
+                    Object.defineProperty(kwargs, key, {
+                        value,
+                        writable: true,
+                        enumerable: true,
+                        configurable: true
+                    })
                 }
             }
 
@@ -1983,11 +2002,14 @@ render(o1)`
         if (hasVolGeo) {
             let consumerVolumeSize = 32
             const kwargs = {}
-            if (effect.instance.globals) {
+            if (effect.instance.globals && typeof effect.instance.globals === 'object') {
+                const paramValues = this._parameterValues && typeof this._parameterValues === 'object' ? this._parameterValues : null
                 for (const [key, spec] of Object.entries(effect.instance.globals)) {
+                    if (!spec || typeof spec !== 'object') continue
                     // Skip vol/geo params - we'll set them explicitly
                     if (key === volParam || key === geoParam) continue
-                    const value = this._parameterValues[key]
+                    if (!paramValues || !Object.hasOwn(paramValues, key)) continue
+                    const value = paramValues[key]
                     if (value === undefined || value === null) continue
                     if (key === 'volumeSize') consumerVolumeSize = value
 
@@ -2001,7 +2023,12 @@ render(o1)`
                         if (formattedValue === formattedDefault) continue
                     }
 
-                    kwargs[key] = value
+                    Object.defineProperty(kwargs, key, {
+                        value,
+                        writable: true,
+                        enumerable: true,
+                        configurable: true
+                    })
                 }
             }
             // Add vol/geo params with read3d() references
@@ -2046,10 +2073,13 @@ render(o1)`
         } else if (hasTex) {
             // First chain writes to o0, second chain writes through effect to o1
             const kwargs = { [primarySurface]: { type: 'Read', surface: 'o0' } }
-            if (effect.instance.globals) {
+            if (effect.instance.globals && typeof effect.instance.globals === 'object') {
+                const paramValues = this._parameterValues && typeof this._parameterValues === 'object' ? this._parameterValues : null
                 for (const [key, spec] of Object.entries(effect.instance.globals)) {
+                    if (!spec || typeof spec !== 'object') continue
                     if (key === primarySurface && spec.type === 'surface') continue
-                    const value = this._parameterValues[key]
+                    if (!paramValues || !Object.hasOwn(paramValues, key)) continue
+                    const value = paramValues[key]
                     if (value === undefined || value === null) continue
 
                     // Skip _skip: false
@@ -2062,7 +2092,12 @@ render(o1)`
                         if (formattedValue === formattedDefault) continue
                     }
 
-                    kwargs[key] = value
+                    Object.defineProperty(kwargs, key, {
+                        value,
+                        writable: true,
+                        enumerable: true,
+                        configurable: true
+                    })
                 }
             }
             const effectCall = fmtCall(funcName, kwargs)
@@ -2071,9 +2106,12 @@ render(o1)`
         } else if (is3dProcessor(effect)) {
             let consumerVolumeSize = 32
             const kwargs = {}
-            if (effect.instance.globals) {
+            if (effect.instance.globals && typeof effect.instance.globals === 'object') {
+                const paramValues = this._parameterValues && typeof this._parameterValues === 'object' ? this._parameterValues : null
                 for (const [key, spec] of Object.entries(effect.instance.globals)) {
-                    const value = this._parameterValues[key]
+                    if (!spec || typeof spec !== 'object') continue
+                    if (!paramValues || !Object.hasOwn(paramValues, key)) continue
+                    const value = paramValues[key]
                     if (value === undefined || value === null) continue
                     if (key === 'volumeSize') consumerVolumeSize = value
 
@@ -2087,7 +2125,12 @@ render(o1)`
                         if (formattedValue === formattedDefault) continue
                     }
 
-                    kwargs[key] = value
+                    Object.defineProperty(kwargs, key, {
+                        value,
+                        writable: true,
+                        enumerable: true,
+                        configurable: true
+                    })
                 }
             }
             const generatorCall = fmtCall('noise3d', { volumeSize: `x${consumerVolumeSize}` })
@@ -2344,7 +2387,7 @@ render(o1)`
                 this._programState.batch(() => {
                     // Clear all values by setting to defaults
                     for (const [key, spec] of Object.entries(effectDef.globals)) {
-                        if (spec.default !== undefined) {
+                        if (spec && typeof spec === 'object' && spec.default !== undefined) {
                             this._programState.setValue(effectKey, key, cloneParamValue(spec.default))
                         }
                     }
@@ -2357,6 +2400,7 @@ render(o1)`
                 // Update UI controls
                 const controlsContainer = effectDiv.querySelector(`#controls-${effectInfo.stepIndex}`)
                 if (controlsContainer) {
+                    this._dependentControls = this._dependentControls.filter(dep => dep.effectKey !== effectKey)
                     controlsContainer.innerHTML = ''
 
                     // Render controls grouped by category
@@ -2400,6 +2444,7 @@ render(o1)`
                     }
                 }
 
+                this._updateDependentControls()
                 this._updateDslFromEffectParams()
                 this.showStatus(`reset ${effectInfo.name} to defaults`, 'success')
 
@@ -2896,8 +2941,8 @@ render(o1)`
             ])
 
             for (const param of allParams) {
-                const newVal = newEffect.args?.[param]
-                const oldVal = oldEffect.args?.[param]
+                const newVal = newEffect.args && Object.hasOwn(newEffect.args, param) ? newEffect.args[param] : undefined
+                const oldVal = oldEffect.args && Object.hasOwn(oldEffect.args, param) ? oldEffect.args[param] : undefined
 
                 const newIsAuto = isAutomationBound(newVal)
                 const oldIsAuto = isAutomationBound(oldVal)
@@ -3634,8 +3679,8 @@ render(o1)`
 
         // Reset button handler
         resetBtn.addEventListener('click', () => {
-            const programName = programNames.length > 1
-                ? section.querySelector('select')?.value
+            const programName = programHandle
+                ? programHandle.getValue()
                 : programNames[0]
 
             this._resetShaderOverride(effectInfo.stepIndex, programName)
@@ -3800,8 +3845,8 @@ render(o1)`
      * @private
      */
     _createControlGroup(key, spec, effectInfo, effectKey) {
-        // Skip hidden controls (control: false or hidden: true)
-        if (spec.ui?.control === false || spec.ui?.hidden === true) {
+        // Skip null/non-object or hidden controls (control: false or hidden: true)
+        if (!spec || typeof spec !== 'object' || spec.ui?.control === false || spec.ui?.hidden === true) {
             return null
         }
 
@@ -4056,15 +4101,17 @@ render(o1)`
 
     /** @private */
     _createEnumIntControl(container, key, spec, value, effectKey) {
-        const enumPath = spec.enum
-        const parts = enumPath.split('.')
-        let node = this._resolveActiveEnums()
-        for (const part of parts) {
-            if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
-                node = node[part]
-            } else {
-                node = null
-                break
+        const enumPath = typeof spec.enum === 'string' ? spec.enum : ''
+        let node = enumPath ? this._resolveActiveEnums() : null
+        if (node) {
+            const parts = enumPath.split('.')
+            for (const part of parts) {
+                if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
+                    node = node[part]
+                } else {
+                    node = null
+                    break
+                }
             }
         }
 
@@ -4118,7 +4165,9 @@ render(o1)`
 
     /** @private */
     _createMemberControl(container, key, spec, value, effectKey) {
-        let enumPath = spec.enum || spec.enumPath
+        let enumPath = typeof spec.enum === 'string'
+            ? spec.enum
+            : (typeof spec.enumPath === 'string' ? spec.enumPath : '')
         if (!enumPath && typeof spec.default === 'string') {
             const parts = spec.default.split('.')
             if (parts.length > 1) {
@@ -4953,28 +5002,47 @@ render(o1)`
         }
 
         // For DSL syntax errors, log the nicely formatted version to console
-        if (isDslSyntaxError(err)) {
+        let isSyntaxErr = false
+        try {
+            isSyntaxErr = isDslSyntaxError(err)
+        } catch {
+            isSyntaxErr = false
+        }
+        if (isSyntaxErr) {
             const source = dslSource || this.getDsl()
             if (source) {
-                console.warn('DSL Syntax Error:\n' + formatDslError(source, err))
+                try {
+                    console.warn('DSL Syntax Error:\n' + formatDslError(source, err))
+                } catch {
+                    // Ignore formatter failures on malformed error objects.
+                }
             }
         }
 
-        if (typeof err === 'object' && err.code === 'ERR_COMPILATION_FAILED' && Array.isArray(err.diagnostics)) {
-            return err.diagnostics
-                .filter(d => d && typeof d === 'object' && d.severity === 'error')
-                .map(d => {
-                    let msg = typeof d.message === 'string' && d.message ? d.message : 'Unknown error'
-                    if (d.location && typeof d.location === 'object') {
-                        msg += ` (line ${d.location.line}, col ${d.location.column})`
-                    }
-                    return msg
-                })
-                .join('; ') || 'Unknown compilation error'
-        }
         if (typeof err === 'object') {
-            if (typeof err.message === 'string' && err.message) return err.message
-            if (typeof err.detail === 'string' && err.detail) return err.detail
+            const code = safeProp(err, 'code')
+            const diagnostics = safeProp(err, 'diagnostics')
+            if (code === 'ERR_COMPILATION_FAILED' && Array.isArray(diagnostics)) {
+                return diagnostics
+                    .filter(d => d && typeof d === 'object' && safeProp(d, 'severity') === 'error')
+                    .map(d => {
+                        const rawMsg = safeProp(d, 'message')
+                        let msg = typeof rawMsg === 'string' && rawMsg ? rawMsg : 'Unknown error'
+                        const location = safeProp(d, 'location')
+                        if (location && typeof location === 'object') {
+                            const line = safeProp(location, 'line')
+                            const col = safeProp(location, 'column')
+                            const fmt = (v) => v == null ? String(v) : safeString(v)
+                            msg += ` (line ${fmt(line)}, col ${fmt(col)})`
+                        }
+                        return msg
+                    })
+                    .join('; ') || 'Unknown compilation error'
+            }
+            const message = safeProp(err, 'message')
+            if (typeof message === 'string' && message) return message
+            const detail = safeProp(err, 'detail')
+            if (typeof detail === 'string' && detail) return detail
             try {
                 const json = JSON.stringify(err)
                 if (typeof json === 'string') return json

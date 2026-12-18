@@ -1550,3 +1550,159 @@ test('UIController guards _createButtonControl headless/null pipeline, empty str
     else delete globalThis.requestAnimationFrame
   }
 })
+
+test('UIController resets multi-program shader overrides via programHandle, prunes dependent controls on reset, and guards starter DSL, error getters, getDsl, and enum controls', async () => {
+  const prevDoc = globalThis.document
+  const doc = new EventTarget()
+  doc.head = new Element('head')
+  doc.createElement = (tag) => {
+    const el = new Element(tag)
+    if (tag === 'select') el.options = []
+    if (tag === 'select') {
+      const origAppend = el.appendChild.bind(el)
+      el.appendChild = (child) => {
+        el.options.push(child)
+        return origAppend(child)
+      }
+    }
+    return el
+  }
+  globalThis.document = doc
+  try {
+    // 1. Multi-program shader editor reset resolves active program via programHandle (both default ControlFactory and custom factory)
+    for (const customFactory of [false, true]) {
+      const compiledCalls = []
+      const factory = customFactory
+        ? {
+            createSelect: (opts) => {
+              let current = opts.value
+              const el = new Element('select-dropdown')
+              return {
+                element: el,
+                getValue: () => current,
+                setValue: (v) => { current = v },
+              }
+            },
+          }
+        : defaultControlFactory
+      const ctrl = new UIController(
+        { backend: 'glsl', enums: {}, compile: async (dsl, opts) => compiledCalls.push({ dsl, opts }) },
+        { dslEditor: { value: 'noise().write(o0)\nrender(o0)' }, controlFactory: factory }
+      )
+      const effectDef = {
+        shaders: {
+          passA: { glsl: '// passA orig' },
+          passB: { glsl: '// passB orig' },
+        },
+      }
+      const section = ctrl._createShaderEditorSection({ stepIndex: 0 }, effectDef, null)
+      const textarea = section.querySelector('textarea')
+      const buttons = section.querySelectorAll('button')
+      const [applyBtn, resetBtn] = buttons
+
+      textarea.value = '// edited passA'
+      applyBtn.dispatchEvent(new Event('click'))
+      assert.equal(ctrl.shaderOverrides[0]?.passA?.glsl, '// edited passA')
+
+      resetBtn.dispatchEvent(new Event('click'))
+      assert.equal(ctrl.shaderOverrides[0], undefined)
+      assert.equal(textarea.value, '// passA orig')
+      assert.equal(compiledCalls.length, 2)
+    }
+
+    // 2. Effect parameter reset prunes stale _dependentControls, syncs rebuilt dependent controls, and skips null global specs
+    const origSpec = {
+      globals: {
+        mode: { type: 'int', default: 0, min: 0, max: 2 },
+        detail: { type: 'float', default: 0.5, min: 0, max: 1, ui: { enabledBy: { param: 'mode', eq: 1 } } },
+        badNull: null,
+      },
+    }
+    const container = new Element('div')
+    const ctrl2 = new UIController({ enums: {} }, { controlsContainer: container })
+    ctrl2._programState = {
+      getStructure: () => [{ stepIndex: 0, effectKey: 'filter.demo', name: 'demo', namespace: 'filter', args: { mode: 1, detail: 0.8 }, rawKwargs: {} }],
+      getCompiled: () => ({ plans: [{ chain: [{ op: 'filter.demo' }] }] }),
+      clearRoutingOverrides: () => {},
+      getEffectDef: () => origSpec,
+      _state: { mode: 1, detail: 0.8 },
+      getValue(_k, p) { return this._state[p] },
+      setValue(_k, p, v) { this._state[p] = v },
+      getAllStepValues() { return { step_0: { ...this._state } } },
+      batch(fn) { fn() },
+      toDsl: () => '',
+    }
+    ctrl2.createEffectControlsFromState()
+    assert.equal(ctrl2._dependentControls.length, 1)
+    assert.equal(ctrl2._dependentControls[0].element.inert, false)
+
+    const effectResetBtn = container.querySelectorAll('button').find(b => b.textContent === 'reset')
+    assert.ok(effectResetBtn)
+    effectResetBtn.dispatchEvent(new Event('click'))
+    assert.equal(ctrl2._dependentControls.length, 1)
+    assert.equal(ctrl2._dependentControls[0].element.inert, true)
+    assert.equal(ctrl2._dependentControls[0].element.getAttribute('aria-disabled'), 'true')
+
+    effectResetBtn.dispatchEvent(new Event('click'))
+    assert.equal(ctrl2._dependentControls.length, 1)
+
+    // 3. _buildStarterSource inline globals loops guard Object.prototype leaks, null specs, and __proto__ keys
+    const ctrl3 = new UIController({ enums: {} }, {})
+    const fxHasTex = {
+      namespace: 'filter',
+      name: 'blend',
+      instance: {
+        func: 'blend',
+        passes: [{ inputs: { inputTex: 'inputTex' } }],
+        globals: {
+          tex: { type: 'surface', default: 'inputTex' },
+          toString: { type: 'float', default: 1 },
+          badNull: null,
+        },
+      },
+    }
+    const starterDsl = ctrl3._buildStarterSource(fxHasTex)
+    assert.ok(!starterDsl.includes('function toString'), `unexpected prototype leak in DSL:\n${starterDsl}`)
+    assert.ok(starterDsl.includes('.blend(tex: read(o0))'))
+
+    // 4. getDsl handles non-string editor values
+    const ctrl4 = new UIController({ enums: {} }, { dslEditor: { value: undefined } })
+    assert.equal(ctrl4.getDsl(), '')
+    ctrl4._dslEditor.value = null
+    assert.equal(ctrl4.getDsl(), '')
+    ctrl4._dslEditor.value = '  noise().write(o0)  '
+    assert.equal(ctrl4.getDsl(), 'noise().write(o0)')
+
+    // 5. formatCompilationError handles throwing getters on error, code, diagnostics, and location
+    const throwingMsgErr = {}
+    Object.defineProperty(throwingMsgErr, 'message', { get() { throw new Error('boom-msg') } })
+    Object.defineProperty(throwingMsgErr, 'detail', { get() { throw new Error('boom-detail') } })
+    Object.defineProperty(throwingMsgErr, 'code', { get() { throw new Error('boom-code') } })
+    assert.equal(typeof ctrl4.formatCompilationError(throwingMsgErr), 'string')
+
+    const throwingDiag = {
+      severity: 'error',
+      get message() { throw new Error('boom-dmsg') },
+      get location() { return { get line() { throw new Error('boom-line') }, column: Symbol('c') } },
+    }
+    const diagErr = { code: 'ERR_COMPILATION_FAILED', diagnostics: [throwingDiag] }
+    assert.equal(ctrl4.formatCompilationError(diagErr), 'Unknown error (line undefined, col Symbol(c))')
+
+    // 6. _createEnumIntControl and _createMemberControl guard non-string spec.enum / spec.enumPath
+    const enumIntContainer = new Element('div')
+    assert.doesNotThrow(() => ctrl4._createEnumIntControl(enumIntContainer, 'k', { enum: 123, type: 'int', min: 0, max: 5 }, 2, 'step_0'))
+    assert.ok(enumIntContainer._controlHandle)
+
+    const memberContainer = new Element('div')
+    assert.doesNotThrow(() => ctrl4._createMemberControl(memberContainer, 'k', { enum: 123, enumPath: 456, type: 'member' }, 0, 'step_0'))
+
+    // 7. _automationBindingsChanged uses own properties on args (ignores inherited Object.prototype keys)
+    const ctrl7 = new UIController({ enums: {} }, {})
+    ctrl7._parsedDslStructure = [{ name: 'noise', args: {} }]
+    ctrl7._withLegacyEditionForDsl = () => [{ name: 'noise', args: { toString: 1 } }]
+    assert.equal(ctrl7._automationBindingsChanged('noise()'), false)
+  } finally {
+    if (prevDoc !== undefined) globalThis.document = prevDoc
+    else delete globalThis.document
+  }
+})
