@@ -151,6 +151,7 @@ test('particle FPS gate restores checked NVIDIA launcher on Linux', async t => {
     assert.equal(options.headless, true)
     assert.ok(options.args.includes('--disable-vulkan-surface'))
     assert.ok(options.args.includes('--use-angle=vulkan'))
+    assert.ok(!options.args.includes('--disable-direct-composition'))
     return browser
   })
   assert.equal(await launchParticleFpsBrowser(), browser)
@@ -169,6 +170,8 @@ test('particle FPS gate preserves Windows ANGLE D3D11 launch when NOISEMAKER_TES
     assert.equal(options.channel, 'chrome')
     assert.ok(options.args.includes('--enable-unsafe-webgpu'))
     assert.ok(options.args.includes('--use-angle=d3d11'))
+    assert.ok(options.args.includes('--disable-direct-composition'))
+    assert.ok(!options.args.includes('--disable-frame-rate-limit'))
     assert.ok(!options.args.includes('--enable-features=Vulkan'))
     assert.ok(!options.args.includes('--use-angle=vulkan'))
     return browser
@@ -195,6 +198,7 @@ test('particle FPS gate uses launchShaderTestBrowser on macOS', async t => {
     assert.equal(options.headless, true)
     assert.ok(options.args.includes('--use-angle=metal'))
     assert.ok(!options.args.includes('--use-angle=d3d11'))
+    assert.ok(!options.args.includes('--disable-direct-composition'))
     return browser
   })
   assert.equal(await launchParticleFpsBrowser(), browser)

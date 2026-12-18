@@ -17,7 +17,9 @@ export async function launchParticleFpsBrowser() {
         // error 87), so the gate runs in the installed Chrome, which ships it.
         const options = shaderTestBrowserOptions()
         options.args = options.args.filter(arg => arg !== '--enable-features=Vulkan' && arg !== '--use-angle=vulkan')
-        options.args.push('--use-angle=d3d11')
+        // DirectComposition can pace even an empty headless page below the FPS
+        // floor. Use Chrome's timer-paced compositor with frame limiting intact.
+        options.args.push('--use-angle=d3d11', '--disable-direct-composition')
         return chromium.launch({ ...options, channel: 'chrome' })
     }
     return launchShaderTestBrowser()
@@ -59,6 +61,10 @@ async function run() {
                     canvas: document.querySelector('canvas'), width: 1280, height: 720,
                     basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu'
                 })
+                // Keep the original loop positions and advance one fixed step per
+                // displayed frame. A longer loop would benchmark catch-up work.
+                const framesPerLoop = 100
+                renderer.setLoopDuration(framesPerLoop / 60)
                 await renderer.loadManifest()
                 await renderer.loadEffects(['synth/solid', 'synth/perlin', 'render/pointsEmit', 'points/heightGrid', 'render/pointsBillboardRender'])
                 await renderer.compile(dsl)
@@ -116,16 +122,21 @@ async function run() {
                         if (parameters.animatedCamera) apply({
                             rotation: [degrees(0.55 + 0.2 * Math.sin(frame * 0.06)), degrees(0.5 * Math.sin(frame * 0.08)), 0]
                         })
-                        return renderer.render((frame % 100) / 100)
+                        return renderer.render((frame % framesPerLoop) / framesPerLoop)
                     }
                     if (!parameters.animated) apply(parameters)
                     for (let frame = 0; frame < 8; frame++) await renderFrame(frame)
                     await idle()
+                    const renderSample = async frame => {
+                        await renderFrame(frame)
+                        const steps = pipeline.lastClockResult?.steps.length
+                        if (steps !== 1) throw new Error(`Expected one simulation step at frame ${frame}, got ${steps}`)
+                    }
                     const start = performance.now()
-                    for (let frame = 0; frame < 60; frame++) await renderFrame(frame)
+                    for (let frame = 0; frame < 60; frame++) await renderSample(frame)
                     await idle()
                     const throughputMs = (performance.now() - start) / 60
-                    const intervals = await measureParticleFrameIntervals(renderFrame)
+                    const intervals = await measureParticleFrameIntervals(renderSample)
                     const pixels = await gpu.readPixels(pipeline.surfaces.get('o0').read)
                     if (!pixels.data.some((value, index) => index % 4 < 3 && value > 0)) {
                         throw new Error('FPS acceptance rendered an empty landscape')
