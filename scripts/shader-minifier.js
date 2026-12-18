@@ -81,6 +81,7 @@ function stripComments(src) {
             i++
         } else if (state === 'SLASH_BLOCK') {
             if (ch === '*' && i + 1 < n && src[i + 1] === '/') {
+                out.push(' ')
                 i += 2
                 state = 'NORMAL'
                 continue
@@ -122,14 +123,21 @@ function tokenize(src) {
             continue
         }
 
-        // Preprocessor directive
+        // Preprocessor directive (keeping backslash line continuations intact)
         if (startOfLine && ch === '#') {
             let j = i + 1
-            while (j < n && src[j] !== '\n') {
-                j++
-            }
-            if (j < n && src[j] === '\n') {
-                j++
+            while (j < n) {
+                while (j < n && src[j] !== '\n') {
+                    j++
+                }
+                const lineEnd = j > i && src[j - 1] === '\r' ? j - 1 : j
+                const continued = lineEnd > i && src[lineEnd - 1] === '\\'
+                if (j < n && src[j] === '\n') {
+                    j++
+                }
+                if (!continued) {
+                    break
+                }
             }
             let text = src.slice(i, j)
             if (!text.endsWith('\n')) {
@@ -246,6 +254,25 @@ function tokenize(src) {
     return tokens
 }
 
+function opsWouldFuse(prevVal, nextVal) {
+    if (!prevVal || !nextVal) return false
+    const pair = prevVal[prevVal.length - 1] + nextVal[0]
+    if (pair === '/*' || pair === '//' || OPS2.has(pair)) {
+        return true
+    }
+    const combined = prevVal + nextVal
+    if (OPS3.has(combined)) {
+        return true
+    }
+    if (prevVal.length >= 2 && OPS3.has(prevVal.slice(-2) + nextVal[0])) {
+        return true
+    }
+    if (nextVal.length >= 2 && OPS3.has(prevVal[prevVal.length - 1] + nextVal.slice(0, 2))) {
+        return true
+    }
+    return false
+}
+
 /**
  * Reconstruct source from tokens with minimal safe whitespace.
  * @param {Array<[string, string]>} tokens - Token array
@@ -278,6 +305,10 @@ function minifyTokens(tokens) {
         else if (prevType === 'OP' && prevVal === '>' && ttype === 'IDENT') {
             outParts.push(' ')
         }
+        // Prevent adjacent operators from fusing into multi-char operators or comments
+        else if (prevType === 'OP' && ttype === 'OP' && opsWouldFuse(prevVal, val)) {
+            outParts.push(' ')
+        }
 
         outParts.push(val)
 
@@ -304,6 +335,9 @@ function minifyTokens(tokens) {
  * @returns {string} Minified shader source
  */
 export function minifyShader(src) {
+    if (typeof src !== 'string') {
+        throw new TypeError('minifyShader requires a string input')
+    }
     const withoutComments = stripComments(src)
     const tokens = tokenize(withoutComments)
     return minifyTokens(tokens)
