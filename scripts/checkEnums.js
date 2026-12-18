@@ -131,6 +131,14 @@ export function compareMasks(pyMasks, jsMasks) {
 }
 
 const SAFE_JS_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/
+const RESERVED_JS_IDENTS = new Set([
+  'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger',
+  'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'false',
+  'finally', 'for', 'function', 'if', 'implements', 'import', 'in', 'instanceof',
+  'interface', 'let', 'new', 'null', 'package', 'private', 'protected', 'public',
+  'return', 'static', 'super', 'switch', 'this', 'throw', 'true', 'try',
+  'typeof', 'var', 'void', 'while', 'with', 'yield', '__proto__',
+])
 
 export function generateEnums(pyEnums) {
   if (!pyEnums || typeof pyEnums !== 'object' || Array.isArray(pyEnums)) {
@@ -138,7 +146,7 @@ export function generateEnums(pyEnums) {
   }
   const lines = ['// Auto-generated enumeration maps']
   for (const name of Object.keys(pyEnums)) {
-    if (!SAFE_JS_IDENT.test(name)) {
+    if (!SAFE_JS_IDENT.test(name) || RESERVED_JS_IDENTS.has(name)) {
       throw new Error(`Invalid enum name: ${name}`)
     }
     const members = pyEnums[name]
@@ -147,7 +155,7 @@ export function generateEnums(pyEnums) {
     }
     lines.push(`export const ${name} = Object.freeze({`)
     for (const [k, v] of Object.entries(members)) {
-      if (!SAFE_JS_IDENT.test(k)) {
+      if (!SAFE_JS_IDENT.test(k) || k === '__proto__') {
         throw new Error(`Invalid enum member ${name}.${k}`)
       }
       if (typeof v !== 'number' || !Number.isFinite(v)) {
@@ -166,7 +174,13 @@ export function parseCheckEnumsArgs(argv = []) {
   }
   let update = false
   for (const arg of argv) {
+    if (typeof arg !== 'string') {
+      throw new TypeError('CLI arguments must be strings')
+    }
     if (arg === '--update') {
+      if (update) {
+        throw new Error('Duplicate flag: --update')
+      }
       update = true
     } else {
       throw new Error(`Unknown argument: ${arg}`)

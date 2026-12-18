@@ -83,8 +83,14 @@ export function checkInputTextureName(name, type) {
  * @returns {{ checkedParams: number, problems: string[] }}
  */
 export function checkDefinitionInputTextures(effectId, definition, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('checkDefinitionInputTextures options must be a plain object')
+    }
+    const opts = options ?? {}
     const { migrationEntries = MIGRATION_ENTRIES } = opts
+    if (!Array.isArray(migrationEntries)) {
+        throw new TypeError('checkDefinitionInputTextures migrationEntries must be an array')
+    }
     const rawGlobals = definition?.globals
     const globals = rawGlobals && typeof rawGlobals === 'object' && !Array.isArray(rawGlobals) ? rawGlobals : {}
     const problems = []
@@ -162,6 +168,9 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
  * @param {string} [repoRoot]
  */
 export async function checkCatalogInputTextures(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
     const effectsRoot = path.join(repoRoot, 'shaders/effects')
     const catalog = await readPortableCatalog({ effectsRoot })
     let checkedParams = 0
@@ -200,6 +209,11 @@ export async function checkCatalogInputTextures(repoRoot = REPO_ROOT) {
 export function parseInputTextureArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseInputTextureArgs requires an argument array')
+    }
+    for (const item of argv) {
+        if (typeof item !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
     }
     const out = { writeExpected: false, skipGitCheck: false, fixture: null }
     for (let i = 0; i < argv.length; i++) {

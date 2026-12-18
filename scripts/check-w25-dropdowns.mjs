@@ -146,7 +146,10 @@ export function resolveDropdownChoices(spec) {
  * display-order contract.
  */
 export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
-    const { baselineSpec = null } = options && typeof options === 'object' ? options : {}
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('checkDropdownSpec options must be a plain object')
+    }
+    const { baselineSpec = null } = options ?? {}
     const resolved = resolveDropdownChoices(spec)
     if (!resolved || resolved.selectableKeys.length <= LONG_DROPDOWN_THRESHOLD) {
         return { checked: false, problems: [] }
@@ -261,7 +264,10 @@ export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
  * Evaluate a single definition object (e.g. a mutation fixture).
  */
 export function checkDefinitionDropdowns(effectId, definition, options = {}) {
-    const { baselineDefinition = null } = options && typeof options === 'object' ? options : {}
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('checkDefinitionDropdowns options must be a plain object')
+    }
+    const { baselineDefinition = null } = options ?? {}
     const rawGlobals = definition?.globals
     const globals = rawGlobals && typeof rawGlobals === 'object' && !Array.isArray(rawGlobals) ? rawGlobals : {}
     const rawBaselineGlobals = baselineDefinition?.globals
@@ -287,7 +293,16 @@ export function checkDefinitionDropdowns(effectId, definition, options = {}) {
  * policy and the recorded baseline's choice-value maps and key order.
  */
 export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, options = {}) {
-    const { baseline = null } = options && typeof options === 'object' ? options : {}
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('checkCatalogDropdowns options must be a plain object')
+    }
+    const { baseline = null } = options ?? {}
+    if (baseline !== null && baseline !== undefined && (typeof baseline !== 'object' || Array.isArray(baseline))) {
+        throw new TypeError('checkCatalogDropdowns baseline must be a plain object')
+    }
     const catalog = await readPortableCatalog({ root: repoRoot })
     let baselineDoc = baseline
     if (baselineDoc === null) {
@@ -331,6 +346,11 @@ export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, options = {}) 
 export function parseDropdownArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseDropdownArgs requires an argument array')
+    }
+    for (const item of argv) {
+        if (typeof item !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
     }
     const out = { writeExpected: false, skipGitCheck: false, fixture: null }
     for (let i = 0; i < argv.length; i++) {
