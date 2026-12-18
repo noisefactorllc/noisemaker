@@ -123,12 +123,25 @@ export function percentile(values, p) {
 /**
  * Compute 0.5th and 99.5th percentiles independently for each requested RGBA channel.
  */
+function isNumericBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
 export function measureChannelPercentiles(rgbaValues, options = {}) {
+    if (!isNumericBuffer(rgbaValues)) {
+        throw new TypeError('measureChannelPercentiles requires an array or typed array of RGBA values')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('measureChannelPercentiles options must be a plain object')
+    }
     const {
         channels = ['r', 'g', 'b'],
         low = 0.005,
         high = 0.995,
     } = options ?? {}
+    if (!Array.isArray(channels)) {
+        throw new TypeError('measureChannelPercentiles channels must be an array')
+    }
     if (!rgbaValues || rgbaValues.length === 0 || rgbaValues.length % 4 !== 0) {
         throw new Error('rgbaValues must be a non-empty array whose length is a multiple of 4')
     }
@@ -204,12 +217,18 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
  * and recorded seed-spread tolerances.
  */
 export function evaluateNoiseRangeGrid(options = {}) {
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('evaluateNoiseRangeGrid options must be a plain object')
+    }
     const {
         reference,
         tolerances,
         gridMeasurements,
         channels = ['r', 'g', 'b'],
     } = options ?? {}
+    if (!Array.isArray(channels)) {
+        throw new TypeError('evaluateNoiseRangeGrid channels must be an array')
+    }
     if (!reference || typeof reference !== 'object') throw new Error('reference measurements are required')
     if (!tolerances || typeof tolerances !== 'object') throw new Error('tolerances are required')
     if (!Array.isArray(gridMeasurements)) throw new Error('gridMeasurements must be an array')
@@ -269,6 +288,9 @@ export function renderNoiseCaseDsl(caseSpec, params) {
 }
 
 export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('readNoiseRangeCases requires a non-empty repoRoot path')
+    }
     return JSON.parse(fs.readFileSync(path.join(repoRoot, NOISE_RANGE_CASES_RELATIVE), 'utf8'))
 }
 
@@ -278,6 +300,9 @@ export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
  * instead of silently falling back to the current run's measured spread.
  */
 export function resolveActiveTolerances(effectId, backendName, options = {}) {
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('resolveActiveTolerances options must be a plain object')
+    }
     const {
         recordedTolerances = null,
         measuredTolerances = null,

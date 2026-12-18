@@ -37,13 +37,16 @@ export function parseNoiseRangeArgs(argv = []) {
     }
     const readValue = (flag, index) => {
         const value = argv[index + 1]
-        if (typeof value !== 'string' || value.length === 0 || value.startsWith('--')) {
+        if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
             throw new Error(`${flag} requires a value`)
         }
         return value
     }
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseNoiseRangeArgs requires string arguments')
+        }
         if (arg === '--all') {
             out.all = true
         } else if (arg === '--record-tolerances') {

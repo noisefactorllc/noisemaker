@@ -108,6 +108,9 @@ export function validateParticleHeightmapNearPolicy(policy) {
 }
 
 export function readParticleHeightmapNearPolicy(filePath = DEFAULT_PARTICLE_HEIGHTMAP_NEAR_PATH) {
+    if (typeof filePath !== 'string' || !filePath.trim()) {
+        throw new TypeError('readParticleHeightmapNearPolicy requires a non-empty filePath string')
+    }
     const bytes = fs.readFileSync(filePath)
     const policy = validateParticleHeightmapNearPolicy(JSON.parse(bytes.toString('utf8')))
     return {
@@ -159,14 +162,21 @@ export function selectParticleHeightmapNearPolicy(policyRecord, caseName, hostId
     return matches[0] || null
 }
 
+function isPixelBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
 export function measureParticleHeightmapFrameDiff(
     webgpuData,
     webgl2Data,
     options = {},
 ) {
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('measureParticleHeightmapFrameDiff options must be a plain object')
+    }
     const { rotatedSprite = false, faintDefocus = false } = options ?? {}
-    if (!webgpuData || !webgl2Data || typeof webgpuData.length !== 'number' || typeof webgl2Data.length !== 'number') {
-        throw new TypeError('measureParticleHeightmapFrameDiff requires array-like RGBA buffers')
+    if (!isPixelBuffer(webgpuData) || !isPixelBuffer(webgl2Data)) {
+        throw new TypeError('measureParticleHeightmapFrameDiff requires array or typed-array RGBA buffers')
     }
     if (webgpuData.length === 0 || webgpuData.length !== webgl2Data.length || webgpuData.length % 4 !== 0) {
         throw new Error(`Invalid RGBA frame lengths: ${webgpuData.length} vs ${webgl2Data.length}`)
@@ -224,6 +234,9 @@ export function measureParticleHeightmapFrameDiff(
 }
 
 export function evaluateParticleHeightmapComparison(options = {}) {
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('evaluateParticleHeightmapComparison options must be a plain object')
+    }
     const {
         name,
         metrics,
@@ -231,7 +244,7 @@ export function evaluateParticleHeightmapComparison(options = {}) {
         strictMaxDelta,
         nearEntry = null,
     } = options ?? {}
-    if (!metrics || typeof metrics !== 'object') {
+    if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics)) {
         throw new TypeError('evaluateParticleHeightmapComparison requires a metrics object')
     }
     const { changedChannels, changedPixels, maxChannelDelta } = metrics
