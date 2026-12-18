@@ -16,7 +16,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 import { build } from 'esbuild'
 import { minifyShader } from './shader-minifier.js'
 import { assertNativeCatalogIfRetired } from './lib/portable-catalog.mjs'
@@ -256,10 +256,11 @@ export function loadEffectShaders(
     { effectsRoot = effectsDir, sharedRoot = shadersDir } = {}
 ) {
     const effectId = `${namespace}/${effectName}`
+    if (!manifest || typeof manifest !== 'object' || !Object.hasOwn(manifest, effectId)) return {}
     const effectManifest = manifest[effectId]
     const effectDir = path.join(effectsRoot, namespace, effectName)
 
-    if (!effectManifest) return {}
+    if (!effectManifest || typeof effectManifest !== 'object') return {}
 
     const shaders = {}
     const stageEntries = []
@@ -276,7 +277,7 @@ export function loadEffectShaders(
                     shaders[prog].glsl = src
                     stageEntries.push({ stagePath: `glsl/${prog}.glsl`, language: 'glsl', program: prog, key: 'glsl', source: src })
                 }
-            } else if (typeof info === 'object') {
+            } else if (info && typeof info === 'object') {
                 if (info.v) {
                     const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.vert`))
                     if (src) {
@@ -315,12 +316,26 @@ export function loadEffectShaders(
     const declaredIncludes = Array.isArray(effectManifest.includes) ? effectManifest.includes : []
     if (declaredIncludes.length > 0) {
         const sharedFileMap = new Map()
+        const sharedBase = path.join(sharedRoot, 'shared')
+        const resolvedSharedRoot = fs.existsSync(sharedBase)
+            ? fs.realpathSync(sharedBase)
+            : path.resolve(sharedBase)
         for (const inc of declaredIncludes) {
-            const fullPath = path.join(sharedRoot, inc)
+            if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) {
+                throw new Error(`${effectId}: invalid shared shader include path: ${inc}`)
+            }
+            const fullPath = path.resolve(resolvedSharedRoot, inc.slice('shared/'.length))
+            if (!fullPath.startsWith(`${resolvedSharedRoot}${path.sep}`)) {
+                throw new Error(`${effectId}: invalid shared shader include path: ${inc}`)
+            }
             if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
                 throw new Error(`${effectId}: missing shared shader shaders/${inc}`)
             }
-            sharedFileMap.set(inc, new Uint8Array(fs.readFileSync(fullPath)))
+            const realFullPath = fs.realpathSync(fullPath)
+            if (!realFullPath.startsWith(`${resolvedSharedRoot}${path.sep}`)) {
+                throw new Error(`${effectId}: invalid shared shader include path: ${inc}`)
+            }
+            sharedFileMap.set(inc, new Uint8Array(fs.readFileSync(realFullPath)))
         }
         const resolved = resolvePackageIncludes({
             stageEntries,
@@ -364,7 +379,7 @@ async function loadEffectDefinition(namespace, effectName, effectsRoot = effects
     if (!fs.existsSync(definitionPath)) return null
 
     try {
-        const module = await import(`file://${definitionPath}`)
+        const module = await import(pathToFileURL(definitionPath).href)
         let effectDef = module.default
 
         // Handle class-based effects (like Text which extends Effect)
@@ -426,7 +441,7 @@ async function generateEffectModule(
 // Mini-bundle for effect: ${namespace}/${effectName}
 // Contains definition + inlined shader sources + help
 
-import effectDef from '${definitionPath}';
+import effectDef from ${JSON.stringify(definitionPath)};
 
 // Shader sources - inlined at build time
 const SHADER_SOURCES = ${JSON.stringify(shaders, null, 2)};
@@ -448,9 +463,9 @@ if (effectDef && help) {
 }
 
 // Export effect ID for registration
-export const effectId = "${namespace}/${effectName}";
-export const namespace = "${namespace}";
-export const effectName = "${effectName}";
+export const effectId = ${JSON.stringify(`${namespace}/${effectName}`)};
+export const namespace = ${JSON.stringify(namespace)};
+export const effectName = ${JSON.stringify(effectName)};
 
 // Export the effect definition
 export default effectDef;
@@ -520,19 +535,43 @@ function cleanup(outRoot = distDir) {
     }
 }
 
+export function parseBundleEffectsArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseBundleEffectsArgs requires an argument array')
+    }
+    let specificNamespace = null
+    let specificEffect = null
+    let minifyShaders = false
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg === '--namespace') {
+            const value = argv[i + 1]
+            if (!value || value.startsWith('--')) {
+                throw new Error('--namespace requires a value')
+            }
+            specificNamespace = value
+            i++
+        } else if (arg === '--effect') {
+            const value = argv[i + 1]
+            if (!value || value.startsWith('--')) {
+                throw new Error('--effect requires a value')
+            }
+            specificEffect = value
+            i++
+        } else if (arg === '--minify-shaders') {
+            minifyShaders = true
+        } else {
+            throw new Error(`Unknown option: ${arg}`)
+        }
+    }
+    return { specificNamespace, specificEffect, minifyShaders }
+}
+
 /**
  * Main entry point
  */
 async function main() {
-    const args = process.argv.slice(2)
-    const specificNamespace = args.includes('--namespace')
-        ? args[args.indexOf('--namespace') + 1]
-        : null
-    const specificEffect = args.includes('--effect')
-        ? args[args.indexOf('--effect') + 1]
-        : null
-
-    const minifyShaders = args.includes('--minify-shaders')
+    const { specificNamespace, specificEffect, minifyShaders } = parseBundleEffectsArgs(process.argv.slice(2))
 
     console.log('Building effect mini-bundles with esbuild...')
     console.log(`  - inlined shader minification: ${minifyShaders ? 'on' : 'off'}`)
@@ -590,8 +629,16 @@ async function main() {
     }
 }
 
-const isEntry = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
-if (isEntry) {
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
     main().catch((err) => {
         console.error(err)
         cleanup()
