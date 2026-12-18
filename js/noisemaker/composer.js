@@ -92,7 +92,12 @@ function toCamelKeys(obj = {}) {
     return out
   }
   for (const [k, v] of Object.entries(obj)) {
-    out[toCamel(k)] = v
+    Object.defineProperty(out, toCamel(k), {
+      value: v,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
   }
   return out
 }
@@ -203,9 +208,15 @@ function writeUniformLayout(view, layout, params, defaults) {
     return
   }
   for (const field of layout.fields) {
+    const paramVal = params && typeof params === 'object' && Object.hasOwn(params, field.name)
+      ? params[field.name]
+      : undefined
+    const defaultVal = defaults && typeof defaults === 'object' && Object.hasOwn(defaults, field.name)
+      ? defaults[field.name]
+      : undefined
     const values = normalizeUniformComponents(
-      params ? params[field.name] : undefined,
-      defaults ? defaults[field.name] : undefined,
+      paramVal,
+      defaultVal,
       field.defaultValue,
       field.components,
       Boolean(field.bool),
@@ -213,6 +224,9 @@ function writeUniformLayout(view, layout, params, defaults) {
     const slots = Math.max(1, Math.floor(field.size / 4))
     for (let i = 0; i < slots; i += 1) {
       const offset = field.offset + i * 4
+      if (!Number.isInteger(offset) || offset < 0 || offset + 4 > view.byteLength) {
+        continue
+      }
       let value = values[i] !== undefined ? values[i] : 0
       if (field.bool) {
         value = value ? 1 : 0
@@ -313,8 +327,8 @@ export class Preset {
     if (!prototype) {
       throw new Error(`Preset "${formatComposerValue(presetName)}" was not found among the available presets.`)
     }
-    if (typeof prototype !== 'object') {
-      throw new Error(`Preset "${presetName}" should be an object, not "${typeof prototype}"`)
+    if (typeof prototype !== 'object' || Array.isArray(prototype)) {
+      throw new Error(`Preset "${presetName}" should be an object, not "${Array.isArray(prototype) ? 'array' : typeof prototype}"`)
     }
     for (const key of Object.keys(prototype)) {
       if (!ALLOWED_KEYS.includes(key)) {
@@ -560,7 +574,12 @@ export function Effect(effectName, params = {}) {
   for (const [k, v] of Object.entries(safeParams)) {
     const camel = toCamel(k)
     const finalKey = (effectAliases && Object.hasOwn(effectAliases, camel) ? effectAliases[camel] : null) || camel
-    mapped[finalKey] = v
+    Object.defineProperty(mapped, finalKey, {
+      value: v,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
   }
 
   for (const k of Object.keys(mapped)) {
@@ -571,7 +590,7 @@ export function Effect(effectName, params = {}) {
 
   const applied = {}
   for (const k of keys) {
-    applied[k] = mapped[k] !== undefined ? mapped[k] : effect[k]
+    applied[k] = Object.hasOwn(mapped, k) && mapped[k] !== undefined ? mapped[k] : effect[k]
   }
 
   const fn = function (tensor, shape, time, speed, settings = {}) {
@@ -604,8 +623,17 @@ export async function render(presetOrName, seed = 0, opts = {}) {
 
 export { gatherStageSnapshots, writeProgramUniforms }
 
-function _flattenLayerEntries(value) {
-  if (Array.isArray(value)) return value.flatMap(_flattenLayerEntries)
+function _flattenLayerEntries(value, seen = new Set()) {
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return []
+    seen.add(value)
+    const out = []
+    for (const item of value) {
+      out.push(..._flattenLayerEntries(item, seen))
+    }
+    seen.delete(value)
+    return out
+  }
   if (value === null || value === undefined) return []
   return [value]
 }

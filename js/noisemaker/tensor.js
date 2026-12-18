@@ -37,8 +37,15 @@ export class Tensor {
     const count = height * width * channels
 
     // Additional validation for count
-    if (!Number.isFinite(count) || count <= 0) {
-      throw new Error(`Invalid tensor size: ${count} (height=${height}, width=${width}, channels=${channels}). Total size must be a positive finite number.`)
+    if (!Number.isSafeInteger(count) || count <= 0) {
+      throw new Error(`Invalid tensor size: ${count} (height=${height}, width=${width}, channels=${channels}). Total size must be a positive safe integer.`)
+    }
+
+    if (
+      (typeof BigInt64Array !== 'undefined' && data instanceof BigInt64Array) ||
+      (typeof BigUint64Array !== 'undefined' && data instanceof BigUint64Array)
+    ) {
+      throw new TypeError('Tensor data cannot be a BigInt typed array')
     }
 
     if (data instanceof Float32Array && data.length === count) {
@@ -58,6 +65,9 @@ export class Tensor {
   }
 
   static storageChannels(channels) {
+    if (!Number.isFinite(channels)) {
+      return 1
+    }
     return Math.max(1, Math.floor(channels))
   }
 
