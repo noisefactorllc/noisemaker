@@ -41,7 +41,8 @@ const NAMESPACES = [
 // nicer than any single consumer's ad-hoc rendering (e.g. it spaces "3d"), so
 // the base is the source of truth rather than a mirror of one consumer.
 function camelToSpaceCase(str) {
-    return String(str)
+    const text = typeof str === 'string' ? str : (typeof str === 'symbol' ? str.toString() : String(str ?? ''))
+    return text
         .replace(/([a-z])([A-Z])/g, '$1 $2')
         .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
         .replace(/3d/g, ' 3d')
@@ -86,7 +87,7 @@ function addParamStrings(catalog, effectId, globals) {
         const ui = spec.ui
         // Only params with a visible control carry a user-facing label.
         if (!ui || typeof ui !== 'object' || ui.control === false || ui.hidden) continue
-        catalog[`${effectId}.${paramId}`] = ui.label || camelToSpaceCase(paramId)
+        catalog[`${effectId}.${paramId}`] = (typeof ui.label === 'string' && ui.label) ? ui.label : camelToSpaceCase(paramId)
 
         // Enum options (skip null-valued section headers — cosmetic grouping).
         if (spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)) {
@@ -99,6 +100,9 @@ function addParamStrings(catalog, effectId, globals) {
 }
 
 export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
+        throw new TypeError('effectsRoot must be a non-empty string')
+    }
     const catalog = {}
 
     for (const namespace of NAMESPACES) {
@@ -124,8 +128,8 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
             }
             if (!eff || typeof eff !== 'object') continue
 
-            catalog[effectId] = eff.name || camelToSpaceCase(entry)
-            if (eff.description) catalog[`${effectId}#desc`] = eff.description
+            catalog[effectId] = (typeof eff.name === 'string' && eff.name) ? eff.name : camelToSpaceCase(entry)
+            if (typeof eff.description === 'string' && eff.description) catalog[`${effectId}#desc`] = eff.description
             addParamStrings(catalog, effectId, eff.globals)
         }
     }
@@ -134,6 +138,9 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
 }
 
 export function parseGenerateEffectStringsArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseGenerateEffectStringsArgs requires an argument array')
+    }
     if (args.length > 0) {
         throw new Error(`Unknown argument: ${args[0]}`)
     }

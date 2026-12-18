@@ -18,26 +18,33 @@ import {
 } from '../../scripts/lib/w25-waves.mjs'
 
 export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
+    const existingObj = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : null
     const { scopeSets, classicNoisedeckCourses, waves } = await computeW25ScopeAndWaves(repoRoot)
     const doc = {
         schemaVersion: 1,
-        through: existing && Object.prototype.hasOwnProperty.call(existing, 'through') ? existing.through : null,
+        through: existingObj && Object.prototype.hasOwnProperty.call(existingObj, 'through') ? existingObj.through : null,
         scopeSets,
         classicNoisedeckCourses,
         waves,
-        awaiting: Array.isArray(existing?.awaiting) ? existing.awaiting : [],
+        awaiting: Array.isArray(existingObj?.awaiting) ? existingObj.awaiting : [],
         expectedFailures:
-            existing?.expectedFailures && typeof existing.expectedFailures === 'object' && !Array.isArray(existing.expectedFailures)
-                ? existing.expectedFailures
+            existingObj?.expectedFailures && typeof existingObj.expectedFailures === 'object' && !Array.isArray(existingObj.expectedFailures)
+                ? existingObj.expectedFailures
                 : {},
     }
-    if (existing?.noiseRangeTolerances && typeof existing.noiseRangeTolerances === 'object' && !Array.isArray(existing.noiseRangeTolerances)) {
-        doc.noiseRangeTolerances = existing.noiseRangeTolerances
+    if (existingObj?.noiseRangeTolerances && typeof existingObj.noiseRangeTolerances === 'object' && !Array.isArray(existingObj.noiseRangeTolerances)) {
+        doc.noiseRangeTolerances = existingObj.noiseRangeTolerances
     }
     return doc
 }
 
 export function parseGenerateW25WavesArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseGenerateW25WavesArgs requires an argument array')
+    }
     let write = false
     let check = false
     for (const arg of args) {
@@ -56,6 +63,12 @@ export function parseGenerateW25WavesArgs(args = []) {
 }
 
 export async function checkW25WavesFile(repoRoot = REPO_ROOT, relativePath = W25_WAVES_RELATIVE) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
+    if (typeof relativePath !== 'string' || !relativePath.trim()) {
+        throw new TypeError('relativePath must be a non-empty string')
+    }
     const full = path.join(repoRoot, relativePath)
     if (!fs.existsSync(full)) {
         return { ok: false, reason: `missing ${relativePath}` }

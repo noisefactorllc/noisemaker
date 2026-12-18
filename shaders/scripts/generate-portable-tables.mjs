@@ -85,9 +85,19 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
         nextSeen.add(refName)
         return describeSchemaNode(defs[refName], defs, nextSeen)
     }
-    if (node.enum) return node.enum.map(value => `\`\`${JSON.stringify(value)}\`\``).join(', ')
+    if (hasOwn(node, 'enum')) {
+        if (!Array.isArray(node.enum)) {
+            throw new TypeError('Schema node.enum must be an array')
+        }
+        return node.enum.map(value => `\`\`${JSON.stringify(value)}\`\``).join(', ')
+    }
     if (hasOwn(node, 'const')) return `\`\`${JSON.stringify(node.const)}\`\``
-    if (node.anyOf) return node.anyOf.map(option => describeSchemaNode(option, defs, seen)).join('; or ')
+    if (hasOwn(node, 'anyOf')) {
+        if (!Array.isArray(node.anyOf)) {
+            throw new TypeError('Schema node.anyOf must be an array')
+        }
+        return node.anyOf.map(option => describeSchemaNode(option, defs, seen)).join('; or ')
+    }
     if (node.type === 'integer') return node.minimum === 1 ? 'positive integer' : 'integer'
     if (node.type === 'number') return node.exclusiveMinimum === 0 ? 'number above 0' : 'number'
     if (node.type === 'boolean') return 'boolean'
@@ -97,8 +107,13 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
         return `array of ${bounds} items, each: ${describeSchemaNode(node.items ?? {}, defs, seen)}`
     }
     if (node.type === 'object') {
-        if (node.properties && node.additionalProperties === false) {
-            return `object with ${Object.keys(node.properties).map(key => `\`\`${key}\`\``).join(', ')}`
+        if (hasOwn(node, 'properties') && node.properties !== undefined) {
+            if (!node.properties || typeof node.properties !== 'object' || Array.isArray(node.properties)) {
+                throw new TypeError('Schema node.properties must be a plain object')
+            }
+            if (node.additionalProperties === false) {
+                return `object with ${Object.keys(node.properties).map(key => `\`\`${key}\`\``).join(', ')}`
+            }
         }
         if (node.additionalProperties && typeof node.additionalProperties === 'object') {
             return `object of names to: ${describeSchemaNode(node.additionalProperties, defs, seen)}`
@@ -146,6 +161,9 @@ export function renderPortableTables() {
 }
 
 export function parseGeneratePortableTablesArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseGeneratePortableTablesArgs requires an argument array')
+    }
     let check = false
     for (const arg of args) {
         if (arg === '--check') {
