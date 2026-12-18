@@ -8,6 +8,9 @@ const host = process.env.HOST || '127.0.0.1'
 const root = process.cwd()
 
 export function parseServerPort(raw, fallback = 4173) {
+  if (typeof fallback !== 'number' || !Number.isInteger(fallback) || fallback < 0 || fallback > 65535) {
+    throw new RangeError(`Invalid fallback PORT (0-65535): ${fallback}`)
+  }
   if (raw === undefined || raw === null || raw === '') return fallback
   if (typeof raw !== 'string' && typeof raw !== 'number') {
     throw new RangeError('Invalid PORT: expected string or number')
@@ -57,7 +60,14 @@ export function safeJoin(base, target) {
 }
 
 export function isPathInsideRoot(rootReal, candidateReal) {
-  if (typeof rootReal !== 'string' || typeof candidateReal !== 'string' || !rootReal || !candidateReal) {
+  if (
+    typeof rootReal !== 'string' ||
+    typeof candidateReal !== 'string' ||
+    !rootReal.trim() ||
+    !candidateReal.trim() ||
+    rootReal.includes('\0') ||
+    candidateReal.includes('\0')
+  ) {
     return false
   }
   const normalizedRoot = path.resolve(rootReal)

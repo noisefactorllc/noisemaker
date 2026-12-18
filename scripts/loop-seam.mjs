@@ -33,6 +33,8 @@ export function parseSize(text) {
 }
 
 export function parseInteger(name, text, min = 0) {
+    if (typeof name !== 'string' || !name.trim()) throw new TypeError('option name must be a non-empty string')
+    if (!Number.isSafeInteger(min)) throw new TypeError(`--${name} minimum must be a safe integer`)
     if (typeof text !== 'string') throw new TypeError(`--${name} must be a string`)
     if (!/^\d+$/.test(text)) throw new Error(`--${name} must be a whole number, not ${text}`)
     const value = Number(text)
@@ -57,7 +59,7 @@ export function parseLoopSeamArgs(args = []) {
             out: { type: 'string' },
         },
     })
-    if (positionals.length !== 1) throw new Error(USAGE)
+    if (positionals.length !== 1 || !positionals[0].trim()) throw new Error(USAGE)
     if (!VALID_BACKENDS.has(values.backend)) {
         throw new Error(`--backend must be webgl2, webgpu or both, not ${values.backend}`)
     }

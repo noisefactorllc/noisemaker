@@ -24,16 +24,22 @@ export const SETTLE_RENDERS = 1
 
 /** The time of frame `k`: (k mod frames) / frames, and 1 for the frame at phase 1. */
 export function seamFrameTime(k, frames, warmupLoops) {
-    if (!Number.isInteger(k) || k < 0) throw new Error(`Invalid frame index: ${k}`)
-    if (!Number.isInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
-    if (!Number.isInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${warmupLoops}`)
+    if (!Number.isSafeInteger(k) || k < 0) throw new Error(`Invalid frame index: ${k}`)
+    if (!Number.isSafeInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
+    if (!Number.isSafeInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${warmupLoops}`)
+    if (warmupLoops + 1 > Math.floor(Number.MAX_SAFE_INTEGER / frames)) {
+        throw new Error(`Frame count overflows safe integer range: (${warmupLoops} + 1) * ${frames}`)
+    }
     return k === (warmupLoops + 1) * frames ? 1 : (k % frames) / frames
 }
 
 /** The frame indexes at phase 0 and at phase 1. */
 export function seamFrames(frames, warmupLoops) {
-    if (!Number.isInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
-    if (!Number.isInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${warmupLoops}`)
+    if (!Number.isSafeInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
+    if (!Number.isSafeInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${warmupLoops}`)
+    if (warmupLoops + 1 > Math.floor(Number.MAX_SAFE_INTEGER / frames)) {
+        throw new Error(`Frame count exceeds safe integer range: (${warmupLoops} + 1) * ${frames}`)
+    }
     return { phase0: warmupLoops * frames, phase1: (warmupLoops + 1) * frames }
 }
 
@@ -99,7 +105,7 @@ export async function renderSeamFrames(options) {
 /** The frames whose step differs from one frame of the loop, 1 / frames, by more than STEP_TOLERANCE. */
 export function irregularSteps(steps, frames) {
     if (!Array.isArray(steps)) throw new Error('steps must be an array')
-    if (!Number.isInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
+    if (!Number.isSafeInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
     return steps.map((step, frame) => ({ frame, step })).filter(({ step }) => !(Math.abs(step - 1 / frames) <= STEP_TOLERANCE))
 }
 
@@ -209,6 +215,26 @@ export async function measureLoopSeam(dsl, options = {}) {
     }
     if (out !== undefined && out !== null && (typeof out !== 'string' || !out.trim())) {
         throw new TypeError('measureLoopSeam out must be a non-empty directory path string')
+    }
+    if (effects !== null && effects !== undefined) {
+        if (!Array.isArray(effects) || effects.some(id => typeof id !== 'string' || !id.trim())) {
+            throw new TypeError('measureLoopSeam effects must be an array of non-empty strings')
+        }
+    }
+    if (meshInputs !== null && meshInputs !== undefined) {
+        if (!Array.isArray(meshInputs)) {
+            throw new TypeError('measureLoopSeam meshInputs must be an array')
+        }
+        for (const item of meshInputs) {
+            if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.path !== 'string' || !item.path.trim() || typeof item.mesh !== 'string' || !item.mesh.trim()) {
+                throw new TypeError('measureLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings')
+            }
+        }
+    }
+    if (shared !== null && shared !== undefined) {
+        if (typeof shared !== 'object' || Array.isArray(shared) || typeof shared.baseUrl !== 'string' || !shared.baseUrl.trim() || !shared.browser || typeof shared.browser !== 'object') {
+            throw new TypeError('measureLoopSeam shared must be a plain object with baseUrl and browser')
+        }
     }
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
     if (!Array.isArray(seekFrames)) {
