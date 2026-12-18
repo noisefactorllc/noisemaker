@@ -25,6 +25,7 @@ export const FEATURE_DETAILS = Object.freeze({
     'scene.hierarchy2': feature('experimental', false),
     'scene.bindings2': feature('experimental', false),
     'scene.instancing': feature('experimental', false),
+    'scene.geometry2': feature('experimental', false),
     'scene.volume': feature('experimental', true),
     'scene.inputs': feature('experimental', true),
     'scene.cubemapExport': feature('experimental', true),
@@ -73,6 +74,8 @@ export const SURFACE = Object.freeze({
         FogCall: 'scene.fog',
         SceneProjection: 'scene.hierarchy2',
         GroupView: 'scene.hierarchy2',
+        ExtendedMeshPrimitive: 'scene.geometry2',
+        LoadedMeshRef: 'scene.geometry2',
         VolumeCall: 'scene.volume',
         Object: 'lang.objectLiteral',
         MixedArgs: 'lang.mixedArguments'

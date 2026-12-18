@@ -66,6 +66,10 @@ Grammar
    GroupView      ::= CameraCall | LightCall  (experimental)
    FogCall        ::= 'fog' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
    NodeChain      ::= ( MeshCall | VolumeCall | GroupCall ) ( '.' NodeLink )*
+   MeshCall       ::= 'mesh' '(' ( MeshPrimitive | ExtendedMeshPrimitive | LoadedMeshRef ) ( ',' Kwarg )* ','? ')'
+   MeshPrimitive  ::= '"sphere"' | '"box"' | '"plane"' | '"cylinder"' | '"torus"'
+   ExtendedMeshPrimitive ::= '"cone"' | '"capsule"' | '"icosphere"' | '"grid"'  (experimental)
+   LoadedMeshRef  ::= 'mesh' ( '0'…'7' )  (experimental)
    VolumeCall     ::= 'volume' '(' ArgList ')'  (experimental)
    NodeLink       ::= MaterialCall | 'reflector' '(' ')'
    MaterialCall   ::= 'material' '(' MaterialSpec ')'
@@ -803,6 +807,10 @@ same three automation descriptors as effect uniforms in place of numbers:
 same live MIDI and audio state, so a scene and the effects around it respond to
 one performance.
 
+In ``mesh("grid", segX: 4)``, the quoted name selects a primitive. In
+``mesh(mesh0)``, the bare reference selects the slot's loaded geometry at
+compile time. See :ref:`shader-scene-geometry` for parameters and loading.
+
 See :ref:`shader-scene` for the full node, material and settings reference,
 :ref:`shader-scene-instancing` for the scene instancing substrate registered
 under ``scene.instancing``, and :ref:`shader-deferred-rendering` for how the
@@ -1314,8 +1322,7 @@ The ``pointsEmit`` and ``pointsRender`` wrappers manage these surfaces. Behavior
 
 **Mesh Surfaces:**
 
-* **Mesh Geometry Textures:** ``mesh0``-``mesh7`` are texture pairs storing mesh geometry data from loaded OBJ files.
-* Each mesh surface consists of a positions texture (vertex XYZ + W) and a normals texture (normal XYZ + UV).
+* Each slot from ``mesh0`` through ``mesh7`` stores position, normal and UV textures for a loaded OBJ, glTF or GLB mesh.
 * **Loading:** Use ``meshLoader()`` in the pipeline and load mesh files via the API — ``canvas.loadOBJFromURL()`` / ``canvas.loadOBJFromString()`` for OBJ, ``canvas.loadGLTFFromURL()`` / ``canvas.loadGLTFFromString()`` for glTF and GLB. Each takes the target surface as its second argument, defaulting to ``mesh0``.
 * **Rendering:** Use ``meshRender()`` to render mesh geometry with lighting and transforms. It takes no surface argument: the effect is bound to ``mesh0``, so load into that surface to render it.
 

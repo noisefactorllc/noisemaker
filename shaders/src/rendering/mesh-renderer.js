@@ -1,5 +1,8 @@
 // shaders/src/rendering/mesh-renderer.js
-import { createSphere, createBox, createPlane, createCylinder, createTorus } from '../geometry/primitives.js'
+import {
+  createSphere, createBox, createPlane, createCylinder, createTorus,
+  createCone, createCapsule, createIcosphere, createGrid
+} from '../geometry/primitives.js'
 import { meshTextureSize } from '../geometry/geometry.js'
 import { mat4 } from '../scene/math.js'
 import {
@@ -333,6 +336,10 @@ export class MeshRenderer {
   _geometryKey(meshType, meshParams) {
     if (typeof meshType !== 'string') return null
     const params = meshParams && typeof meshParams === 'object' ? meshParams : EMPTY_MESH_PARAMS
+    if (meshType === 'loaded') {
+      if (typeof params.toPackedTextures !== 'function') throw new Error('Loaded mesh requires a resolved generation')
+      return { key: `loaded\0${params.meshId}\0${params.generation}`, params }
+    }
     let paramsKey = this._geometryKeys.get(params)
     if (paramsKey === undefined) {
       try {
@@ -354,10 +361,11 @@ export class MeshRenderer {
     }
     const geo = this._createPrimitive(meshType, resolved.params)
     if (!geo) return null
-    const { texWidth, texHeight } = meshTextureSize(geo.indices.length)
+    const vertexCount = meshType === 'loaded' ? geo.vertexCount : geo.indices.length
+    const { texWidth, texHeight } = meshTextureSize(vertexCount)
     return {
       key: resolved.key,
-      handle: { meshId: resolved.key, texWidth, texHeight, vertexCount: geo.indices.length },
+      handle: { meshId: resolved.key, texWidth, texHeight, vertexCount },
       cached: false,
       meshType,
       params: resolved.params,
@@ -369,12 +377,15 @@ export class MeshRenderer {
     if (prepared.cached) return prepared.handle
     const existing = this._geometryCache.get(prepared.key)
     if (existing) return existing
-    const { texWidth, texHeight } = meshTextureSize(prepared.geo.indices.length)
+    const { texWidth, texHeight } = prepared.handle
     const packed = prepared.geo.toPackedTextures(texWidth, texHeight)
     const vertexCount = packed.vertexCount
     const meshId = `scene_mesh_${this._meshIdCounter++}`
     if (this.backend) {
-      this.backend.uploadMeshData(meshId, packed.positionData, packed.normalData, packed.uvData, texWidth, texHeight, vertexCount)
+      // Half precision loses different amounts of longitude on opposite
+      // sides of the icosphere seam when a wrapped U crosses 1.
+      this.backend.uploadMeshData(meshId, packed.positionData, packed.normalData, packed.uvData,
+        texWidth, texHeight, vertexCount, prepared.meshType === 'icosphere')
     }
     const handle = { meshId, texWidth, texHeight, vertexCount }
     this._geometryCache.set(prepared.key, handle)
@@ -711,6 +722,11 @@ export class MeshRenderer {
       case 'plane': return createPlane(meshParams)
       case 'cylinder': return createCylinder(meshParams)
       case 'torus': return createTorus(meshParams)
+      case 'cone': return createCone(meshParams)
+      case 'capsule': return createCapsule(meshParams)
+      case 'icosphere': return createIcosphere(meshParams, true)
+      case 'grid': return createGrid(meshParams)
+      case 'loaded': return meshParams
       default: return null
     }
   }

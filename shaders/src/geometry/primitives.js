@@ -1,7 +1,7 @@
 import { Geometry } from './geometry.js'
 
 // Texture coordinates of the mesh primitives (sphere, box, plane, cylinder,
-// torus, cone, capsule, icosphere). A material samples a 2D program at uv with u to the right
+// torus, cone, capsule, icosphere, grid). A material samples a 2D program at uv with u to the right
 // of the program and v to its top. Seen from outside, each face shows the
 // program upright and unmirrored: u runs to the viewer's right, and v runs up
 // on a face that stands. On a face that lies flat, v runs the way a viewer on
@@ -375,6 +375,34 @@ export function createTorus(options = {}) {
   return new Geometry({ positions, normals, uvs, indices })
 }
 
+/** XY grid with the winding and UVs of a plane rotated +90 degrees about X. */
+export function createGrid(options = {}) {
+  const { width = 1, height = 1, segX = 1, segY = 1 } = normalizeOptions(options)
+  const cols = clampedCount(segX, 1, 1)
+  const rows = clampedCount(segY, 1, 1)
+  const w = finiteDimension(width, 1)
+  const h = finiteDimension(height, 1)
+  const positions = []
+  const normals = []
+  const uvs = []
+  const indices = []
+  for (let y = 0; y <= rows; y++) {
+    const v = 1 - y / rows
+    for (let x = 0; x <= cols; x++) {
+      const u = x / cols
+      positions.push((u - 0.5) * w, (v - 0.5) * h, 0)
+      normals.push(0, 0, 1)
+      uvs.push(u, v)
+      if (x < cols && y < rows) {
+        const top = y * (cols + 1) + x
+        const bottom = top + cols + 1
+        indices.push(top, bottom + 1, top + 1, top, bottom, bottom + 1)
+      }
+    }
+  }
+  return new Geometry({ positions, normals, uvs, indices })
+}
+
 /**
  * Create a cone with a base cap. Apex at +height/2, base at -height/2.
  * @param {object} opts
@@ -490,16 +518,15 @@ export function createCapsule(options = {}) {
 
   const halfCyl = Math.max(0, height / 2 - radius)
 
-  // Rows 0..rings are the top hemisphere (pole to equator, offset +halfCyl);
-  // rows rings+1..2*rings+1 are the bottom hemisphere (equator to pole,
-  // offset -halfCyl). The equator is present in both, and the quad band
-  // between the two equator rows forms the cylindrical mid-section.
-  const rowCount = 2 * (rings + 1)
+  // At the minimum height the hemispheres share the equator. A second
+  // equator would leave a zero-area band between coincident vertices.
+  const lowerEquator = halfCyl === 0 ? rings : rings + 1
+  const rowCount = lowerEquator + rings + 1
   const stride = segments + 1
 
   for (let row = 0; row < rowCount; row++) {
     const topHalf = row <= rings
-    const t = topHalf ? row / rings : (row - rings - 1) / rings
+    const t = topHalf ? row / rings : (row - lowerEquator) / rings
     const phi = topHalf
       ? t * Math.PI * 0.5
       : Math.PI * 0.5 + t * Math.PI * 0.5
@@ -548,9 +575,10 @@ export function createCapsule(options = {}) {
  * @param {number} [opts.radius=1]
  * @param {number} [opts.subdivisions=2] - Vertex count is 10 * 4^n + 2; clamped to a
  *   whole number of at least 0
+ * @param {boolean} [splitSeam=false] - Duplicate vertices where a face needs a local longitude
  * @returns {Geometry}
  */
-export function createIcosphere(options = {}) {
+export function createIcosphere(options = {}, splitSeam = false) {
   const { radius: radiusIn = 1, subdivisions: subdivisionsIn = 2 } = normalizeOptions(options)
   const radius = finiteDimension(radiusIn, 1)
   // Zero is the bare icosahedron; fractional levels do not exist.
@@ -613,8 +641,7 @@ export function createIcosphere(options = {}) {
   for (const v of verts) {
     positions.push(v[0] * radius, v[1] * radius, v[2] * radius)
     normals.push(v[0], v[1], v[2])
-    // Spherical mapping. Vertices are shared across the seam, so the u wrap
-    // is discontinuous there — fine for lighting, approximate for texturing.
+    // Start with the shared spherical mapping before assigning face-local UVs.
     uvs.push(
       0.5 - Math.atan2(v[2], v[0]) / (Math.PI * 2),
       0.5 + Math.asin(Math.max(-1, Math.min(1, v[1]))) / Math.PI
@@ -622,7 +649,32 @@ export function createIcosphere(options = {}) {
   }
 
   const indices = []
-  for (const [a, b, c] of tris) indices.push(a, b, c)
+  for (const tri of tris) {
+    if (!splitSeam) {
+      indices.push(...tri)
+      continue
+    }
+    // Interpolate across the short arc, letting the material wrap after
+    // interpolation. Longitude at a pole belongs to the face's own wedge.
+    const pole = tri.findIndex(i => Math.abs(verts[i][1]) === 1)
+    const u = tri.map(i => uvs[2 * i])
+    const edge = pole < 0 ? u : u.filter((_, k) => k !== pole)
+    if (Math.max(...edge) - Math.min(...edge) > 0.5) {
+      for (let k = 0; k < 3; k++) if (u[k] < 0.5) u[k] += 1
+    }
+    if (pole >= 0) u[pole] = (u[(pole + 1) % 3] + u[(pole + 2) % 3]) / 2
+    for (let k = 0; k < 3; k++) {
+      const i = tri[k]
+      if (u[k] === uvs[2 * i]) {
+        indices.push(i)
+      } else {
+        indices.push(positions.length / 3)
+        positions.push(positions[3 * i], positions[3 * i + 1], positions[3 * i + 2])
+        normals.push(...verts[i])
+        uvs.push(u[k], uvs[2 * i + 1])
+      }
+    }
+  }
 
   return new Geometry({ positions, normals, uvs, indices })
 }

@@ -15,6 +15,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { PNG } from 'pngjs'
+import { geometryViews } from './helpers/scene-geometry.mjs'
 
 import {
     REPO_ROOT,
@@ -74,6 +75,8 @@ await withSceneBrowser(async ({ browser, port }) => {
         for (const req of [
             'fog-bound.dsl', 'fog-exp.dsl', 'fog-exp2.dsl', 'fog-linear.dsl',
             'camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl',
+            'geometry-grid.dsl', 'geometry-primitives2.dsl', 'geometry-loaded-gltf.dsl',
+            'geometry-loaded-obj.dsl', 'geometry-instanced-loaded.dsl',
             'bindings-fog.dsl', 'bindings-light.dsl', 'bindings-material.dsl', 'bindings-volume-scene.dsl',
             'instancing-basic.dsl'
         ]) {
@@ -89,6 +92,7 @@ await withSceneBrowser(async ({ browser, port }) => {
         }
 
         fixtures.push({ name: 'orthographic-mirror', dsl: ORTHO_MIRROR })
+        fixtures.push(...geometryViews())
         // Identical volumes at different depths. A perspective ray would
         // change both the size and the sampled cells of the farther copy.
         for (const mode of ['smooth', 'voxel']) {
@@ -153,7 +157,8 @@ render(o0)` })
 
             const readPresented = async () => {
                 const img = await renderer.sceneRenderer.backend.readPixels('scene_color')
-                return { width: img.width, height: img.height, data: Array.from(img.data) }
+                // Keep the expanded fixture set in typed buffers across the browser boundary.
+                return { width: img.width, height: img.height, data: new Uint8Array(img.data) }
             }
 
             const sampleAt = (img, x, y) => {
@@ -172,6 +177,7 @@ render(o0)` })
             const results = {}
             let realizedBackend = null
 
+            const { loadSceneTriangles, instanceGeometry } = await import('/shaders/tests/helpers/scene-geometry.mjs')
             for (const fix of fixtures) {
                 await compileAndPrepare(fix.dsl)
                 realizedBackend = renderer.pipeline.backend.getName().toLowerCase()
@@ -179,10 +185,30 @@ render(o0)` })
                     throw new Error(`Backend fallback forbidden: requested ${backend}, realized ${realizedBackend}`)
                 }
 
+                if (fix === fixtures[0]) await loadSceneTriangles(renderer)
                 // The volume atlas used by the scene comes from the preceding frame.
-                if (fix.volume) await renderer.render(0)
+                if (fix.volume || fix.geometryProbe) await renderer.render(0)
+                let ordinary
+                let instances = 0
+                if (fix.name.startsWith('geometry-')) {
+                    await renderer.render(0)
+                    ordinary = await readPresented()
+                    instances = instanceGeometry(renderer)
+                } else if (/^(grid|plane)-uv-/.test(fix.name)) {
+                    instances = instanceGeometry(renderer, true)
+                }
                 await renderer.render(0)
                 const frame0 = await readPresented()
+                if (ordinary && maxDiffArrays(ordinary.data, frame0.data)) {
+                    throw new Error(fix.name + ' instanced pixels differ from separate meshes')
+                }
+                if (ordinary || instances) {
+                    const stats = renderer.sceneRenderer.meshRenderer.lastInstancingStats
+                    const draws = fix.name === 'geometry-instanced-loaded.dsl' ? 1 : instances
+                    if (!instances || stats?.instanceCount !== instances || stats.drawCount !== draws) {
+                        throw new Error(fix.name + ' wrong instance batches ' + JSON.stringify(stats))
+                    }
+                }
                 await renderer.render(0)
                 const repeat0 = await readPresented()
 
@@ -191,12 +217,30 @@ render(o0)` })
                 await renderer.render(0)
                 const seekBack0 = await readPresented()
 
+                if (fix.name === 'geometry-loaded-obj.dsl') {
+                    const tree = renderer.sceneTree
+                    let message = ''
+                    try {
+                        await renderer.compile(fix.dsl.replace('mesh(mesh0,', 'mesh(mesh6,'))
+                    } catch (err) {
+                        message = err.message
+                    }
+                    if (!/mesh6/.test(message) || !/unloaded|not loaded|empty/i.test(message)) {
+                        throw new Error('missing unloaded mesh diagnostic: ' + message)
+                    }
+                    if (renderer.sceneTree !== tree) throw new Error('unloaded mesh replaced the active scene')
+                    await renderer.render(0)
+                    const prior = await readPresented()
+                    if (maxDiffArrays(frame0.data, prior.data)) throw new Error('unloaded mesh changed the visible surface')
+                }
+
                 const cx = Math.floor(width / 2)
                 const cy = Math.floor(height / 2)
                 results[fix.name] = {
                     width: frame0.width,
                     height: frame0.height,
                     data: frame0.data,
+                    ...(fix.geometryProbe && { mid: frameMid.data }),
                     repeatDiff: maxDiffArrays(frame0.data, repeat0.data),
                     seekBackDiff: maxDiffArrays(frame0.data, seekBack0.data),
                     midDiff: maxDiffArrays(frame0.data, frameMid.data),
@@ -745,6 +789,57 @@ render(o0)`
                 assert.equal(disagreements, 0, fix.name + ' parallel rays sample identical volumes')
             }
         }
+        const geometry = runResult.results
+        const rgb = (name, x, y) => {
+            const { data, width } = geometry[name]
+            const i = 4 * (y * width + x)
+            return data.slice(i, i + 3)
+        }
+        for (const sign of [1, -1]) {
+            const grid = geometry['grid-uv-' + sign]
+            const plane = geometry['plane-uv-' + sign]
+            assert.ok(diffRgba(grid.data, plane.data).maxDelta <= 1, 'grid vs rotated plane ' + sign)
+        }
+        const corners = new Set()
+        for (const x of [75, 180]) {
+            for (const y of [75, 180]) {
+                const original = rgb('grid-uv-1', x, y)
+                corners.add(original.join('/'))
+                assertRgbNear(rgb('grid-uv--1', 255 - x, y), original, 1, 'mirrored UV corner')
+            }
+        }
+        assert.equal(corners.size, 4, 'asymmetric texture corners')
+        for (const name of ['wrap', 'highlight']) {
+            const seam = geometry[name + '-1']
+            const opposite = geometry[name + '--1']
+            assert.ok(seam.midDiff > 10 && opposite.midDiff > 10, name + ' must move')
+            for (const key of ['data', 'mid']) {
+                const { maxDelta } = diffRgba(seam[key], opposite[key])
+                assert.ok(maxDelta <= 2, name + ' across seam and poles, ' + key + ' delta ' + maxDelta)
+            }
+        }
+        const meshes = 'geometry-primitives2.dsl'
+        for (const [x, channel] of [[48, 0], [128, 1], [208, 2]]) {
+            const color = rgb(meshes, x, 128)
+            assert.ok(color[channel] > 120 && color[channel] === Math.max(...color), 'primitive at ' + x)
+        }
+        const loaded = 'geometry-instanced-loaded.dsl'
+        for (const x of [72, 184]) assert.ok(rgb(loaded, x, 128)[0] > 120, 'loaded instance at ' + x)
+        assert.ok(rgb(loaded, 128, 128)[0] < 30, 'separate loaded silhouettes')
+        const obj = geometry['geometry-loaded-obj.dsl']
+        const gltf = geometry['geometry-loaded-gltf.dsl']
+        // The two file formats describe the same triangle, half a world unit apart.
+        const shift = WIDTH / 8
+        let area = 0
+        for (let y = 0; y < HEIGHT; y++) {
+            for (let x = 0; x < WIDTH; x++) {
+                const i = (y * WIDTH + x) * 4
+                const here = obj.data[i] > 120
+                if (here) area++
+                assert.equal(here, x + shift < WIDTH && gltf.data[i + shift * 4] > 120, 'OBJ vs glTF coverage')
+            }
+        }
+        assert.equal(area, WIDTH * HEIGHT * 1.75 / 16, 'projected triangle area')
         const ortho = runResult.results['camera-ortho.dsl']
         const pixel = (x, y) => ortho.data.slice((y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3)
         const near = [expectedTonemappedByte(0.85), 0, 0]
@@ -845,6 +940,10 @@ render(o0)`
         const paritySummary = {}
         const allRefImages = [
             ...fixtures.map(fix => [fix.name, runResult.results[fix.name], fix.dsl]),
+            ...fixtures.filter(fix => fix.geometryProbe).map(fix => {
+                const { width, height, mid } = runResult.results[fix.name]
+                return [fix.name + '-mid', { width, height, data: mid }, fix.dsl]
+            }),
             ...Object.entries(inst).map(([id, entry]) => [id, entry.image, ''])
         ]
         for (const [name, cur, dsl] of allRefImages) {

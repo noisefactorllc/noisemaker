@@ -2612,7 +2612,7 @@ export class CanvasRenderer {
         let nextClock = null
         if (graph._isScene) {
             const { SceneTree, Clock, collectBindings } = await loadSceneModules()
-            nextSceneTree = SceneTree.fromIR(graph.sceneIR)
+            nextSceneTree = SceneTree.fromIR(graph.sceneIR, this._meshCache)
             nextSceneBindings = collectBindings(nextSceneTree)
             nextClock = new Clock()
         }
@@ -4288,19 +4288,27 @@ export class CanvasRenderer {
     _packCacheAndUploadMesh(meshId, geometry) {
         const texWidth = 256
         const texHeight = 256
+        const count = geometry.indices.length
+        if (!/^mesh[0-7]$/.test(meshId)) throw new RangeError('Expected a mesh slot (mesh0..mesh7)')
+        if (!count || count % 3) throw new RangeError('Mesh must contain complete triangles')
+        if (count > texWidth * texHeight) throw new RangeError('Mesh exceeds the loaded mesh slot capacity')
         const packed = geometry.toPackedTextures(texWidth, texHeight)
-        this._meshCache.set(meshId, {
-            positionData: packed.positionData,
-            normalData: packed.normalData,
-            uvData: packed.uvData,
-            width: texWidth,
-            height: texHeight,
-            vertexCount: packed.vertexCount
-        })
-        return this._pipeline.backend.uploadMeshData(
+        const result = this._pipeline.backend.uploadMeshData(
             meshId, packed.positionData, packed.normalData, packed.uvData,
             texWidth, texHeight, packed.vertexCount
         )
+        if (!result?.success || result.vertexCount !== count) {
+            throw new Error(result?.error || 'Incomplete mesh upload')
+        }
+        // Only publish a complete generation. Existing scenes keep their own
+        // reference, including between faces or tiles of an in-flight export.
+        const generation = (this._meshCache.get(meshId)?.snapshot?.generation ?? 0) + 1
+        const snapshot = Object.freeze({
+            meshId, generation, vertexCount: count,
+            toPackedTextures: geometry.toPackedTextures.bind(geometry)
+        })
+        this._meshCache.set(meshId, { ...packed, width: texWidth, height: texHeight, snapshot })
+        return result
     }
 
     /**

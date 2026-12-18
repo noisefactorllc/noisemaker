@@ -23,8 +23,13 @@ import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '
 /** Texture the scene renderer presents into. */
 export const SCENE_COLOR_TEXTURE = 'scene_color'
 
-/** Primitives MeshRenderer._createPrimitive can build. */
-const MESH_TYPES = new Set(['sphere', 'box', 'plane', 'cylinder', 'torus'])
+/** Resolve the experimental primitives' defaults before validating coupled dimensions. */
+const GEOMETRY_DEFAULTS = {
+    cone: { radius: 1, height: 2, segments: 32 },
+    capsule: { radius: 0.5, height: 2, segments: 32, rings: 8 },
+    icosphere: { radius: 1, subdivisions: 2 },
+    grid: { width: 1, height: 1, segX: 1, segY: 1 }
+}
 
 /** Light types the deferred lighting pass understands. */
 const LIGHT_TYPES = new Set(['directional', 'point', 'spot'])
@@ -185,6 +190,10 @@ const MESH_PARAM_SPEC = {
     width: { kind: 'number', min: 1e-6, label: 'greater than zero' },
     height: { kind: 'number', min: 1e-6, label: 'greater than zero' },
     segments: { kind: 'int', min: 3, max: 512, label: 'an integer between 3 and 512' },
+    rings: { kind: 'int', min: 2, max: 256, label: 'an integer between 2 and 256' },
+    subdivisions: { kind: 'int', min: 0, max: 6, label: 'an integer between 0 and 6' },
+    segX: { kind: 'int', min: 1, max: 512, label: 'an integer between 1 and 512' },
+    segY: { kind: 'int', min: 1, max: 512, label: 'an integer between 1 and 512' },
     tubeSegments: { kind: 'int', min: 3, max: 512, label: 'an integer between 3 and 512' },
     size: { kind: 'vec3', label: 'a vec3 of finite numbers' }
 }
@@ -195,8 +204,11 @@ const MESH_PARAM_KEYS = {
     box: new Set(['size']),
     plane: new Set(['width', 'height']),
     cylinder: new Set(['radius', 'height', 'segments']),
-    torus: new Set(['radius', 'tube', 'segments', 'tubeSegments'])
+    torus: new Set(['radius', 'tube', 'segments', 'tubeSegments']),
+    ...Object.fromEntries(Object.entries(GEOMETRY_DEFAULTS).map(([shape, params]) =>
+        [shape, new Set(Object.keys(params))]))
 }
+const MESH_TYPES = new Set(Object.keys(MESH_PARAM_KEYS))
 
 /**
  * The "(expected: ...)" tail every closed-set diagnostic carries.
@@ -606,7 +618,7 @@ function numberKw(call, name, fallback, { min = -Infinity, max = Infinity, range
     return value
 }
 
-function validateMeshParam(name, value, node) {
+function validateMeshParam(name, value, node, meshType) {
     const spec = MESH_PARAM_SPEC[name]
     if (!spec) return value
     if (spec.kind === 'vec3') {
@@ -622,7 +634,8 @@ function validateMeshParam(name, value, node) {
     if (spec.kind === 'int' && !Number.isInteger(value)) {
         throw sceneError(`${name} must be ${spec.label}`, node)
     }
-    if (value < (spec.min ?? -Infinity) || value > (spec.max ?? Infinity)) {
+    const min = GEOMETRY_DEFAULTS[meshType] && spec.kind === 'number' ? Number.MIN_VALUE : spec.min
+    if (value < (min ?? -Infinity) || value > (spec.max ?? Infinity)) {
         throw sceneError(`${name} must be ${spec.label}`, node)
     }
     return value
@@ -1199,27 +1212,36 @@ function walkNode(
                 located(meshArgs[1], head)
             )
         }
-        const meshType = litValue(meshArgs[0], head)
-        if (!MESH_TYPES.has(meshType)) {
+        const loaded = meshArgs[0]?.type === 'MeshRef'
+        const meshType = loaded ? 'loaded' : litValue(meshArgs[0], head)
+        if (loaded) {
+            node.meshRef = meshArgs[0].name
+            if (!/^mesh[0-7]$/.test(node.meshRef)) {
+                throw sceneError('Expected a mesh reference (mesh0..mesh7)', located(meshArgs[0], head))
+            }
+        } else if (!MESH_TYPES.has(meshType)) {
             throw sceneError(
                 `Unknown mesh type '${formatValueSafely(meshType)}'${expected(MESH_TYPES)}`,
                 located(meshArgs[0], head)
             )
         }
         node.meshType = meshType
-        node.meshParams = {}
-        const shapeKeys = MESH_PARAM_KEYS[meshType]
+        node.meshParams = { ...GEOMETRY_DEFAULTS[meshType] }
+        const shapeKeys = loaded ? new Set() : MESH_PARAM_KEYS[meshType]
         for (const [key, val] of Object.entries(head.kwargs ?? {})) {
             if (TRANSFORM_KEYS.has(key)) continue
             const anchor = located(val, head)
             if (!shapeKeys.has(key)) {
                 throw sceneError(
-                    `Unknown keyword '${key}' for mesh("${meshType}")` +
+                    `Unknown keyword '${key}' for mesh(${loaded ? node.meshRef : JSON.stringify(meshType)})` +
                     expected([...TRANSFORM_KEYS, ...shapeKeys]),
                     anchor
                 )
             }
-            node.meshParams[key] = validateMeshParam(key, litValue(val, head), anchor)
+            node.meshParams[key] = validateMeshParam(key, litValue(val, head), anchor, meshType)
+        }
+        if (meshType === 'capsule' && node.meshParams.height < 2 * node.meshParams.radius) {
+            throw sceneError('capsule height must be at least twice its radius', located(head.kwargs?.height, head))
         }
     }
     if (head.name === 'volume') {

@@ -90,6 +90,24 @@ const FEATURE_SPECS = Object.freeze({
             'Universal kits consuming scene DSL / runtime bindings: evaluate expanded §3.7 scene bindings with identical normalized [0,1] -> real-unit mapping and host-input offline fallback; no Portable v2 schema expansion (scene-only experimental feature under `scene.bindings2`).'
         ]
     },
+    geometry2: {
+        stabilityId: 'scene.geometry2',
+        sceneCalls: [],
+        grammar: ['ExtendedMeshPrimitive', 'LoadedMeshRef'],
+        nodeTypes: [],
+        modules: [],
+        fixtures: [
+            'geometry-primitives2.dsl', 'geometry-grid.dsl', 'geometry-loaded-obj.dsl',
+            'geometry-loaded-gltf.dsl', 'geometry-instanced-loaded.dsl'
+        ],
+        portAdaptations: [
+            'Validate the four primitive parameter sets, preserve bare mesh references and support instanced geometry with matching winding, normals and UVs, including the +Z grid and icosphere seam.',
+            'Resolve complete OBJ and glTF generations before drawing. Reject empty or overflowing slots and retain the compiled generation through all views, exports and failed reloads.'
+        ],
+        kitAdaptations: [
+            'Web kits use the bundled scene runtime. Load mesh assets before compiling references. Native kits need matching geometry builders, immutable slot resolution and instanced draws in their ports.'
+        ]
+    },
     instancing: {
         stabilityId: 'scene.instancing',
         sceneCalls: [],
@@ -232,6 +250,12 @@ export function runSceneCompositionSurfaceCheck(args) {
                 continue
             }
             const ir = compileScene(compiled)
+            if (name === 'geometry2') {
+                const meshes = ir.nodes.filter(n => n.type === 'mesh').map(n => n.meshRef ?? n.meshType)
+                if (!meshes.length) errors.push(`Fixture ${fixture} lost its meshes`)
+                fixtureResults.push({ fixture, meshes })
+                continue
+            }
             if (name === 'hierarchy2') {
                 const groupedLights = ir.lights.filter(light => light.parent != null).length
                 if ((fixture === 'camera-ortho.dsl' && ir.camera.projection !== 'orthographic') ||

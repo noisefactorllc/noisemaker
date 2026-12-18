@@ -148,6 +148,7 @@ await withSceneBrowser(async ({ browser, port }) => {
                 renderer.stop()
                 const tmpl = renderer.sceneTree?.getById?.('instanced_template')
                 if (tmpl) tmpl.instances = buildExportInstances()
+                instanceGeometry(renderer)
                 if (renderer.pipeline?.backend?.device && !renderer.pipeline.backend._exportErrHooked) {
                     renderer.pipeline.backend._exportErrHooked = true
                     renderer.pipeline.backend.device.addEventListener('uncapturederror', (ev) => {
@@ -261,6 +262,7 @@ await withSceneBrowser(async ({ browser, port }) => {
             let realizedBackend = null
             const summary = {}
 
+            const { loadSceneTriangles, instanceGeometry, replaceDuringExport } = await import('/shaders/tests/helpers/scene-geometry.mjs')
             for (const fix of fixtures) {
                 await prepare(fix.dsl)
                 realizedBackend = renderer.pipeline.backend.getName().toLowerCase()
@@ -268,6 +270,7 @@ await withSceneBrowser(async ({ browser, port }) => {
                     throw new Error(`Backend fallback forbidden: requested ${backend}, realized ${realizedBackend}`)
                 }
 
+                if (fix === fixtures[0]) await loadSceneTriangles(renderer)
                 // 1. Direct, seek determinism, and 2x2 tiled export at t=0.25
                 //    Only tile programs that computeProgramOverlap() classifies
                 //    as tileable (scenes reading 2D surface(oN) or environment(oN)
@@ -308,6 +311,9 @@ await withSceneBrowser(async ({ browser, port }) => {
                 if (tiled.direct.length !== restored.data.length || tiled.direct.some((v, i) => v !== restored.data[i])) {
                     throw new Error(fix.name + ' main view changed across export')
                 }
+                if (fix.name === 'geometry-loaded-obj.dsl') {
+                    await replaceDuringExport(renderer, fix.dsl, prepare, faces1)
+                }
                 const isHierarchyFixture = !fix.name.startsWith('fog-') && !fix.name.startsWith('bindings-') && !fix.name.startsWith('instancing-')
                 const refs = isHierarchyFixture ? await checkHierarchyCubemapRefs(fix, 0.25, faces1) : {}
                 if (renderer.pipeline.backend.gl?.getError()) throw new Error('GL error after ' + fix.name)
@@ -342,6 +348,13 @@ await withSceneBrowser(async ({ browser, port }) => {
                 .replace('reflections: 0,', 'reflections: 0.5,')
             await prepare(instancingEffectsActiveDsl)
             const instancingActiveTiled = await runTiledComparison(0.25)
+
+            const geometryActive = {}
+            for (const fix of fixtures.filter(f => f.name.startsWith('geometry-'))) {
+                await prepare(fix.dsl.replace('ssao: 0,', 'ssao: 0.6,').replace('reflections: 0,', 'reflections: 0.5,'))
+                const { fullMaxDelta, seamMaxDelta, interiorMaxDelta } = await runTiledComparison(0.25)
+                geometryActive[fix.name] = { fullMaxDelta, seamMaxDelta, interiorMaxDelta }
+            }
 
             const volEffectsOffDsl = fixtures
                 .find(f => f.name === 'bindings-volume-scene.dsl').dsl
@@ -419,6 +432,7 @@ await withSceneBrowser(async ({ browser, port }) => {
                 realizedBackend,
                 gpuErrors,
                 summary,
+                geometryActive,
                 effectsActiveTileChecks: {
                     'fog-linear.dsl (ssao: 0.6, reflections: 0.5)': {
                         tileFullMaxDelta: fogActiveTiled.fullMaxDelta,
@@ -445,6 +459,9 @@ await withSceneBrowser(async ({ browser, port }) => {
         assert.deepEqual(report.gpuErrors, [], `GPU errors: ${JSON.stringify(report.gpuErrors)}`)
         assert.deepEqual(errors, [], `Page/console errors: ${JSON.stringify(errors)}`)
 
+        for (const [name, deltas] of Object.entries(report.geometryActive)) {
+            assert.deepEqual(deltas, { fullMaxDelta: 0, seamMaxDelta: 0, interiorMaxDelta: 0 }, name + ' with SSAO and reflections')
+        }
         for (const [name, s] of Object.entries(report.summary)) {
             if (s.faceDeltas !== undefined) {
                 assert.equal(s.tileFullMaxDelta, 0, name + ' full frame')
@@ -478,6 +495,7 @@ await withSceneBrowser(async ({ browser, port }) => {
             runner: 'run_scene_composition_exports',
             backend: report.realizedBackend,
             summary: report.summary,
+            geometryActive: report.geometryActive,
             effectsActiveTileChecks: report.effectsActiveTileChecks,
             cubemapPerspectiveRefs: report.cubemapPerspectiveRefs
         }, null, 2))

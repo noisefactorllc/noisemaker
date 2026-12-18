@@ -65,6 +65,98 @@ function hierarchyRoundTrip(source) {
     return { scene, text, camera: compileProgramCamera(program) }
 }
 
+describe('scene.geometry2 syntax and canonical defaults', () => {
+    for (const [child, type, params] of [
+        ['group(mesh("cone"))', 'cone', { radius: 1, height: 2, segments: 32 }],
+        ['mesh("capsule")', 'capsule', { radius: 0.5, height: 2, segments: 32, rings: 8 }],
+        ['mesh("icosphere")', 'icosphere', { radius: 1, subdivisions: 2 }],
+        ['mesh("grid")', 'grid', { width: 1, height: 1, segX: 1, segY: 1 }],
+        ['mesh(mesh0)', 'loaded', {}],
+    ]) {
+        test(child, () => {
+            const { scene, text } = hierarchyRoundTrip(`search synth
+scene(${child}).write(o0)`)
+            const meshes = scene.nodes.filter(n => n.type === 'mesh')
+            assert.equal(meshes.length, 1)
+            assert.equal(meshes[0].meshType, type)
+            assert.deepEqual(meshes[0].meshParams, params)
+            if (type === 'loaded') assert.equal(meshes[0].meshRef, 'mesh0')
+            if (type === 'cone') assert.equal(meshes[0].parent, 0)
+            assert.ok(text.includes(type === 'loaded' ? 'mesh(mesh0)' : `mesh("${type}")`), text)
+        })
+    }
+})
+
+test('geometry parameters admit their endpoints, preserve authored fields and stay closed by shape', () => {
+    const source = args => `search synth
+scene(mesh(${args})).write(o0)`
+    for (const [args, params] of [
+        ['"cone", segments: 3, height: 0.01, radius: 0.25', { radius: 0.25, height: 0.01, segments: 3 }],
+        ['"cone", segments: 512', { radius: 1, height: 2, segments: 512 }],
+        ['"capsule", radius: 1, height: 2, segments: 3, rings: 2', { radius: 1, height: 2, segments: 3, rings: 2 }],
+        ['"capsule", rings: 256, segments: 512', { radius: 0.5, height: 2, segments: 512, rings: 256 }],
+        ['"icosphere", subdivisions: 0', { radius: 1, subdivisions: 0 }],
+        ['"icosphere", subdivisions: 6', { radius: 1, subdivisions: 6 }],
+        ['"grid", segX: 512, segY: 1', { width: 1, height: 1, segX: 512, segY: 1 }],
+        ['"grid", segX: 1, segY: 512', { width: 1, height: 1, segX: 1, segY: 512 }],
+    ]) {
+        const { scene, text } = hierarchyRoundTrip(source(args))
+        assert.deepEqual(scene.nodes[0].meshParams, params, args)
+        for (const field of args.split(', ').slice(1)) assert.ok(text.includes(field), text)
+    }
+    for (const [shapes, key, invalid] of [
+        [['cone', 'capsule', 'icosphere'], 'radius', [0, -1]],
+        [['grid', 'cone'], 'height', [0, -1]],
+        [['grid'], 'width', [0, -1]],
+        [['cone', 'capsule'], 'segments', [2, 513, 3.5]],
+        [['capsule'], 'rings', [1, 257, 2.5]],
+        [['icosphere'], 'subdivisions', [-1, 7, 1.5]],
+        [['grid'], 'segX', [0, 513, 1.5]],
+        [['grid'], 'segY', [0, 513, 1.5]],
+    ]) {
+        for (const shape of shapes) {
+            for (const value of [...invalid, '"1"', 'osc()']) {
+                const args = `"${shape}", ${key}: ${value}`
+                expectSceneError(source(args), new RegExp(key), args)
+            }
+        }
+    }
+    for (const fields of ['radius: 1.01', 'height: 0.99', 'height: 2, radius: 2']) {
+        expectSceneError(source('"capsule", ' + fields), /height.*radius/, fields)
+    }
+    for (const args of ['"cone", rings: 3', '"capsule", tube: 2', '"icosphere", segments: 4',
+        '"grid", radius: 1', '"plane", segX: 2', 'mesh0, height: 2', 'mesh7, segments: 32']) {
+        expectSceneError(source(args), /Unknown keyword/, args)
+    }
+    for (const bad of ['mesh8', 'mesh00', '"mesh0"']) expectSceneError(source(bad), /mesh/i, bad)
+})
+
+test('scene geometry fixtures round-trip primitive and loaded identities, transforms and materials', () => {
+    const expected = {
+        'geometry-primitives2.dsl': ['cone', 'capsule', 'icosphere'],
+        'geometry-grid.dsl': ['grid'],
+        'geometry-loaded-obj.dsl': ['mesh0'],
+        'geometry-loaded-gltf.dsl': ['mesh7'],
+        'geometry-instanced-loaded.dsl': ['mesh0', 'mesh0'],
+    }
+    const names = fs.readdirSync(FIXTURES_DIR).filter(name => name.startsWith('geometry-') && name.endsWith('.dsl'))
+    assert.deepEqual(names.sort(), Object.keys(expected).sort())
+    for (const name of names) {
+        const source = fs.readFileSync(path.join(FIXTURES_DIR, name), 'utf8')
+        const { scene, text } = hierarchyRoundTrip(source)
+        const meshes = scene.nodes.filter(n => n.type === 'mesh')
+        assert.deepEqual(meshes.map(m => m.meshRef ?? m.meshType), expected[name], name)
+        for (const m of meshes) {
+            assert.ok(scene.materials[m.material], name)
+            assert.ok(text.includes(`id: "${m.id}"`), name)
+            if (m.meshRef) assert.ok(text.includes(`mesh(${m.meshRef},`), text)
+        }
+    }
+    assert.equal(FEATURES['scene.geometry2'], 'experimental')
+    assert.equal(SURFACE.grammar.ExtendedMeshPrimitive, 'scene.geometry2')
+    assert.equal(SURFACE.grammar.LoadedMeshRef, 'scene.geometry2')
+})
+
 test('scene orthographic camera retains height, explicit fov and projection', () => {
     const { scene, camera, text } = hierarchyRoundTrip(`search synth
 scene(camera(projection: "orthographic", height: 4, fov: 60), mesh("sphere")).write(o0)`)

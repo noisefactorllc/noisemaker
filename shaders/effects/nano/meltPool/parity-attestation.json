@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/meltPool",
-  "sourceHash": "3706d7ed9b65dfc0ad33ae04b5b3fa74a5f9f8c0707a9fc828a6418fd232f037",
+  "sourceHash": "60263de75d3e73423fe1495929c17bdabd7b675710034ec4a1d2a8afe3f2ebe0",
   "caseHash": "1affeeb4a768e03f5ceb117d955448e847d8d97460b35a81f3b134b4e661d0c8",
   "resolution": [
     64,

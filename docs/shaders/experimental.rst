@@ -85,6 +85,17 @@ Current limits: Capped at 65,535 instances per scene, 4 nested instancing scopes
 
 See :ref:`Scene instancing <shader-scene-instancing>`.
 
+Scene primitives and loaded meshes
+----------------------------------
+
+``scene.geometry2``
+
+``mesh()`` accepts cone, capsule, icosphere and grid primitives or a loaded OBJ or glTF slot such as ``mesh(mesh0)``. Each supports materials, transforms and instancing.
+
+Current limits: Load a complete mesh into ``mesh0`` through ``mesh7`` before compiling the scene. Recompile to use a replacement.
+
+See :ref:`Scene primitives and loaded meshes <shader-scene-geometry>`.
+
 Volume nodes
 ------------
 
@@ -136,7 +147,7 @@ glTF loading
 
 ``loadGLTFFromURL()`` and ``loadGLTFFromString()`` load glTF and GLB mesh files. Each takes the target surface as its second argument, defaulting to ``mesh0``.
 
-Current limits: Loaded models cannot be placed in a ``scene()``.
+Current limits: Scene placement through ``mesh(mesh0)`` requires the experimental ``scene.geometry2`` feature.
 
 See :ref:`glTF loading <shader-language-gltf>`.
 

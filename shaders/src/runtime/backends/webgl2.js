@@ -1649,14 +1649,14 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
     }
 
-    uploadMeshData(meshId, positionData, normalData, uvData, width, height, vertexCount) {
+    uploadMeshData(meshId, positionData, normalData, uvData, width, height, vertexCount, fullPrecisionUV = false) {
         const gl = this.gl
 
         // Get or create the mesh textures
         const specs = [
             [`global_${meshId}_positions`, positionData, gl.RGBA32F, 'rgba32f'],
             [`global_${meshId}_normals`, normalData, gl.RGBA32F, 'rgba32f'],
-            [`global_${meshId}_uvs`, uvData, gl.RGBA16F, 'rgba16f']
+            [`global_${meshId}_uvs`, uvData, fullPrecisionUV ? gl.RGBA32F : gl.RGBA16F, fullPrecisionUV ? 'rgba32f' : 'rgba16f']
         ]
 
         const staged = []
@@ -1664,7 +1664,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         try {
             for (const [texId, data, internalFormat, formatName] of specs) {
                 const existing = this.textures.get(texId)
-                if (!existing || existing.width !== width || existing.height !== height) {
+                if (!existing || existing.width !== width || existing.height !== height || existing.format !== formatName) {
                     const entry = this._createFloatTexture(data, width, height, internalFormat, formatName)
                     staged.push({ texId, existing, entry })
                 } else {

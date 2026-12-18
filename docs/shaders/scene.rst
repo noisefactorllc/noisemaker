@@ -154,6 +154,14 @@ this is how big each one is at ``scale: [1, 1, 1]``:
      - Ring lies flat in the XZ plane, tube axis Y. ``radius`` is the ring
        radius and ``tube`` the tube radius, so the outer edge is at
        ``radius + tube``.
+   * - ``cone``
+     - Points along +Y with a closed base at the bottom.
+   * - ``capsule``
+     - Extends along Y. The height includes both hemispheres.
+   * - ``icosphere``
+     - The vertices lie on a sphere of the given radius.
+   * - ``grid``
+     - Lies in XY facing +Z, with width along X and height along Y.
    * - ``volume()``
      - The local ``[-1, 1]`` cube: **two** units per axis, twice a unit box.
        See `Volumes`_.
@@ -200,8 +208,8 @@ one written there is the same error.
 
 Every scene error names the line and column of the offending argument, in the
 form ``<message> at line N col M``, and an "unknown" error lists what would
-have been accepted — ``Unknown mesh type 'cone' (expected: sphere, box, plane,
-cylinder, torus)``. In the demo it appears in the status line
+have been accepted — ``Unknown mesh type 'pyramid' (expected: sphere, box, plane,
+cylinder, torus, cone, capsule, icosphere, grid)``. In the demo it appears in the status line
 as ``compilation failed: <message>``; in host code it is the rejection of
 ``renderer.compile()``.
 
@@ -547,9 +555,7 @@ parent's space, so a group offsets and orients everything inside it.
 Meshes
 ------
 
-``mesh()`` takes a primitive name as its first positional argument. Recognised
-types are ``sphere``, ``box``, ``plane``, ``cylinder`` and ``torus``; anything
-else raises ``Unknown mesh type``.
+``mesh()`` takes a quoted primitive name or a bare reference to a loaded mesh.
 
 Keywords split into two groups. ``id``, ``pos``, ``rot`` and ``scale`` describe
 placement; the rest are shape parameters, and each primitive accepts only the
@@ -579,16 +585,51 @@ must be a vec3 of finite numbers.
      - ``radius: 1``, ``height: 2``, ``segments: 32``
    * - ``torus``
      - ``radius: 1``, ``tube: 0.4``, ``segments: 32``, ``tubeSegments: 16``
+   * - ``cone``
+     - ``radius: 1``, ``height: 2``, ``segments: 32``
+   * - ``capsule``
+     - ``radius: 0.5``, ``height: 2``, ``segments: 32``, ``rings: 8``
+   * - ``icosphere``
+     - ``radius: 1``, ``subdivisions: 2``
+   * - ``grid``
+     - ``width: 1``, ``height: 1``, ``segX: 1``, ``segY: 1``
 
 .. code-block:: none
 
    mesh("torus", radius: 1, tube: 0.32, pos: [3, -0.28, 0])
 
-``mesh()`` builds primitives only. Loaded models — OBJ, glTF and GLB — belong
-to the separate ``mesh0``–``mesh7`` surface system, loaded with
-``loadOBJFromURL()`` / ``loadGLTFFromURL()`` and drawn by ``meshRender()`` (see
-:ref:`shader-language`); they cannot be placed in a ``scene()``. The ``mesh0``
-reference is not a scene value: ``mesh(mesh0)`` is an error.
+.. _shader-scene-geometry:
+
+Additional primitives and loaded meshes
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. stability:begin scene.geometry2
+
+.. stability:end scene.geometry2
+
+The experimental ``scene.geometry2`` feature adds the cone, capsule, icosphere,
+grid and loaded meshes. Each accepts the usual transforms, materials and
+:ref:`instancing <shader-scene-instancing>`.
+
+Capsule height must be at least twice the radius. Each hemisphere has
+``2..256`` rings. An icosphere accepts ``0..6`` subdivisions and wraps its
+texture across the longitude seam. Grid segment counts range from ``1..512``
+per axis. Its UVs match a plane rotated +90 degrees about X. All counts
+are integers.
+
+To use an OBJ, glTF or GLB file, first compile a program to initialize the
+renderer. Load the asset into ``mesh0`` through ``mesh7`` with the
+:ref:`mesh loading API <shader-language-gltf>`, wait for a successful result,
+then compile the scene. Use the slot without quotes or shape parameters.
+
+.. code-block:: none
+
+   scene(mesh(mesh0, pos: [0, 1, 0]).material(solid(color: [1, 0.5, 0]))).write(o0)
+
+An empty slot fails compilation. A slot holds up to 65,535 de-indexed vertices
+in complete triangles. A failed load preserves the last successful mesh.
+Every view of a compiled scene, including tiled and cubemap exports, keeps
+the same geometry. Recompile to pick up a replacement.
 
 .. _shader-scene-volumes:
 
@@ -1244,7 +1285,7 @@ Limits
   a ``scene()`` that consumes it raises ``SyntaxError`` at the consuming
   argument: ``Array too large for scene(): the lets it names hold more than
   4096 nodes at line N col M``.
-- Primitives only; no loaded models inside ``scene()``.
+- Loaded models must fit in a mesh slot and be available at scene compilation.
 - No cast shadows.
 - A light's position and direction cannot be animated from the DSL.
 - Descriptors on a node's ``pos`` and ``scale`` and a light's ``intensity``

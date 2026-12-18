@@ -87,7 +87,7 @@ export class SceneTree {
     this.fog = null
   }
 
-  static fromIR(ir) {
+  static fromIR(ir, loadedMeshes) {
     const tree = new SceneTree()
     if (!ir || typeof ir !== 'object') {
       tree.environment = null
@@ -159,10 +159,13 @@ export class SceneTree {
 
         assertNodeType(desc.type)
         if (desc.type === 'mesh') {
+          const loaded = desc.meshType === 'loaded'
+          const snapshot = loaded ? loadedMeshes?.get(desc.meshRef)?.snapshot : null
+          if (loaded && !snapshot) throw new Error(`Mesh ${desc.meshRef} is not loaded`)
           return new MeshNode({
             ...opts,
             meshType: desc.meshType,
-            meshParams: desc.meshParams,
+            meshParams: snapshot ?? desc.meshParams,
             material: desc.material,
             planarReflection: desc.planarReflection
           })

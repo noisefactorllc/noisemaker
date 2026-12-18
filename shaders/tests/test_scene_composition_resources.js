@@ -16,6 +16,9 @@ import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { FOG_MODE_CODE, FOG_DISTANCE_CODE } from '../src/scene/fog.js'
+import { CanvasRenderer } from '../src/renderer/canvas.js'
+import { Geometry } from '../src/geometry/geometry.js'
+import { loadSceneTriangles } from './helpers/scene-geometry.mjs'
 import { mat4, quat } from '../src/scene/math.js'
 import {
     DEFAULT_INSTANCE_TEXTURE_ID,
@@ -64,6 +67,133 @@ function readPackedRecord(data, width, instancesPerRow, index) {
 registerOp('synth3d.noise3d', { name: 'noise3d', args: [] })
 registerOp('synth.gradient', { name: 'gradient', args: [] })
 registerStarterOps(['noise3d', 'synth3d.noise3d', 'gradient', 'synth.gradient'])
+
+function meshLoader() {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    renderer._meshCache = new Map()
+    const uploads = []
+    renderer._pipeline = { backend: {
+        uploadMeshData(id, positions, normals, uvs, width, height, vertexCount) {
+            uploads.push({ id, positions, normals, uvs, width, height, vertexCount })
+            return { success: true, vertexCount }
+        },
+    } }
+    return { renderer, uploads }
+}
+
+test('OBJ and glTF load the same complete triangle at the first and last mesh slots', async () => {
+    const { renderer, uploads } = meshLoader()
+    await loadSceneTriangles(renderer)
+    assert.deepEqual(uploads.map(u => [u.id, u.vertexCount]), [['mesh0', 3], ['mesh7', 3]])
+    assert.deepEqual(uploads[0].positions.slice(0, 12), uploads[1].positions.slice(0, 12))
+    assert.deepEqual(Array.from(uploads[0].positions.slice(0, 12)),
+        [-1, -0.75, 0, 1, 1, -0.75, 0, 1, -0.25, 1, 0, 1])
+    for (const u of uploads) assert.equal(renderer._meshCache.get(u.id).vertexCount, 3)
+})
+
+test('loaded geometry rejects overflow and incomplete triangles before packing or replacing a generation', () => {
+    const { renderer, uploads } = meshLoader()
+    const triangle = count => new Geometry({
+        positions: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+        indices: Uint32Array.from({ length: count }, (_, i) => i % 3),
+    })
+    const last = Math.floor(256 * 256 / 3) * 3
+    renderer._packCacheAndUploadMesh('mesh0', triangle(last))
+    const current = renderer._meshCache.get('mesh0')
+    assert.equal(current.vertexCount, last)
+    assert.equal(uploads[0].positions[4 * (last - 1) + 1], 1)
+    for (const count of [last + 3, last + 1, 0]) {
+        const geometry = triangle(count)
+        geometry.toPackedTextures = () => assert.fail('invalid mesh reached packing')
+        assert.throws(() => renderer._packCacheAndUploadMesh('mesh0', geometry), /triangle|capacity|empty/i)
+        assert.equal(uploads.length, 1)
+        assert.equal(renderer._meshCache.get('mesh0'), current)
+    }
+    renderer._pipeline.backend.uploadMeshData = () => { throw new Error('failed reload') }
+    assert.throws(() => renderer._packCacheAndUploadMesh('mesh0', triangle(3)), /failed reload/)
+    assert.equal(renderer._meshCache.get('mesh0'), current)
+    renderer._pipeline.backend.uploadMeshData = () => ({ success: false, error: 'upload refused' })
+    assert.throws(() => renderer._packCacheAndUploadMesh('mesh0', triangle(3)), /upload refused/)
+    assert.equal(renderer._meshCache.get('mesh0'), current)
+})
+
+test('loaded geometry resolves a complete generation before drawing and reuses only that generation', async () => {
+    const { renderer, uploads } = meshLoader()
+    const ir = compileScene(compile('search synth\nscene(mesh(mesh0), mesh(mesh7)).write(o0)'))
+    const resolve = () => SceneTree.fromIR(ir, renderer._meshCache).getMeshNodes()
+    assert.throws(resolve, /mesh0.*not loaded/)
+    await loadSceneTriangles(renderer)
+    const [first, last] = resolve()
+    const meshes = new MeshRenderer(renderer._pipeline.backend)
+    const handle = node => meshes.getGeometry(node.meshType, node.meshParams)
+    const before = handle(first)
+    assert.deepEqual([before.vertexCount, before.texWidth, before.texHeight], [3, 2, 2])
+    assert.notEqual(handle(last), before)
+    assert.equal(handle(resolve()[0]), before)
+    assert.ok(Object.isFrozen(first.meshParams))
+    assert.equal(first.meshParams.geometry, undefined, 'the scene must not expose mutable source buffers')
+    assert.equal(uploads.length, 4)
+    await loadSceneTriangles(renderer)
+    assert.equal(handle(first), before)
+    assert.notEqual(handle(resolve()[0]), before)
+    assert.equal(uploads.length, 7)
+    meshes.dispose()
+})
+
+test('geometry2 uploads complete outward triangles with matching normals, bounds and UVs', () => {
+    const { renderer, uploads } = meshLoader()
+    const meshes = new MeshRenderer(renderer._pipeline.backend)
+    const cases = [
+        ['cone', { radius: 1, height: 2, segments: 8 }, 16, [1, 1, 1]],
+        ['capsule', { radius: 0.5, height: 2, segments: 8, rings: 4 }, 128, [0.5, 1, 0.5]],
+        ['capsule', { radius: 1, height: 2, segments: 8, rings: 2 }, 48, [1, 1, 1]],
+        ['grid', { width: 4, height: 2, segX: 3, segY: 2 }, 12, [2, 1, 0]],
+        ['icosphere', { radius: 1, subdivisions: 2 }, 320, [1, 1, 1]],
+    ]
+    const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`)
+    for (const [type, params, triangles, bounds] of cases) {
+        const handle = meshes.getGeometry(type, params)
+        assert.ok(handle, type)
+        assert.equal(handle.vertexCount, triangles * 3, type)
+        assert.equal(meshes.getGeometry(type, { ...params }), handle, type)
+        const { positions: p, normals: n, uvs: uv } = uploads.at(-1)
+        const limits = [0, 0, 0]
+        let caps = 0
+        for (let i = 0; i < triangles * 12; i += 12) {
+            const ax = p[i + 4] - p[i], ay = p[i + 5] - p[i + 1], az = p[i + 6] - p[i + 2]
+            const bx = p[i + 8] - p[i], by = p[i + 9] - p[i + 1], bz = p[i + 10] - p[i + 2]
+            const face = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]
+            if (type === 'cone' && n[i + 1] === -1) caps++
+            if (type === 'icosphere') {
+                const u = [uv[i], uv[i + 4], uv[i + 8]]
+                assert.ok(Math.max(...u) - Math.min(...u) <= 0.500001, 'seam crosses the atlas')
+            }
+            for (let j = i; j < i + 12; j += 4) {
+                assert.equal(p[j + 3], 1)
+                near(Math.hypot(n[j], n[j + 1], n[j + 2]), 1)
+                assert.ok(face.reduce((s, x, k) => s + x * n[j + k], 0) > 0, type + ' winding')
+                for (let k = 0; k < 3; k++) limits[k] = Math.max(limits[k], Math.abs(p[j + k]))
+                assert.ok(Number.isFinite(uv[j]) && uv[j + 1] >= 0 && uv[j + 1] <= 1)
+                if (type === 'grid') {
+                    near(n[j + 2], 1)
+                    near(uv[j], p[j] / 4 + 0.5)
+                    near(uv[j + 1], p[j + 1] / 2 + 0.5)
+                }
+                if (type === 'icosphere') {
+                    for (let k = 0; k < 3; k++) near(n[j + k], p[j + k])
+                    if (Math.abs(p[j + 1]) < 1) {
+                        const s = 0.5 - Math.atan2(p[j + 2], p[j]) / (2 * Math.PI)
+                        near(uv[j] - s, Math.round(uv[j] - s))
+                    }
+                }
+            }
+        }
+        if (type === 'cone') assert.equal(caps, params.segments)
+        limits.forEach((value, k) => near(value, bounds[k]))
+    }
+    assert.equal(uploads.length, cases.length)
+    meshes.dispose()
+})
 
 function createMockBackend(lang = 'glsl') {
     const textures = new Map()

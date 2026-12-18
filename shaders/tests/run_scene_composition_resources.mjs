@@ -115,6 +115,7 @@ await withSceneBrowser(async ({ browser, port }) => {
             // and frees on switch).
             let realizedBackend = null
             const baselineByFixture = []
+            const { loadSceneTriangles, instanceGeometry } = await import('/shaders/tests/helpers/scene-geometry.mjs')
             for (const dsl of dsls) {
                 await renderer.compile(dsl)
                 renderer.stop()
@@ -130,8 +131,10 @@ await withSceneBrowser(async ({ browser, port }) => {
                         })
                     }
                 }
+                if (!baselineByFixture.length) await loadSceneTriangles(renderer)
                 const warmTemplate = renderer.sceneTree?.getById?.('instanced_template')
                 if (warmTemplate) warmTemplate.instances = makeInstances(2)
+                instanceGeometry(renderer)
                 await renderer.render(0)
                 renderer.sceneRenderer?.dispose?.()
                 renderer._sceneRenderer = null
@@ -148,6 +151,7 @@ await withSceneBrowser(async ({ browser, port }) => {
                 await renderer.compile(dsls[idx])
                 renderer.stop()
                 const tmpl = renderer.sceneTree?.getById?.('instanced_template')
+                instanceGeometry(renderer)
                 if (tmpl) {
                     tmpl.instances = makeInstances(instanceCounts[i % instanceCounts.length])
                 }

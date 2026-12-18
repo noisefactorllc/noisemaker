@@ -98,10 +98,19 @@
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-instancing"
     }
   },
+  "scene.geometry2": {
+    "title": "Scene primitives and loaded meshes",
+    "does": "`mesh()` accepts cone, capsule, icosphere and grid primitives or a loaded OBJ or glTF slot such as `mesh(mesh0)`. Each supports materials, transforms and instancing.",
+    "limits": "Load a complete mesh into `mesh0` through `mesh7` before compiling the scene. Recompile to use a replacement.",
+    "page": {
+      "label": "shader-scene-geometry",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-geometry"
+    }
+  },
   "gltf": {
     "title": "glTF loading",
     "does": "`loadGLTFFromURL()` and `loadGLTFFromString()` load glTF and GLB mesh files. Each takes the target surface as its second argument, defaulting to `mesh0`.",
-    "limits": "Loaded models cannot be placed in a `scene()`.",
+    "limits": "Scene placement through `mesh(mesh0)` requires the experimental `scene.geometry2` feature.",
     "page": {
       "label": "shader-language-gltf",
       "url": "https://docs.noisemaker.graphics/shaders/language/#shader-language-gltf"

@@ -1410,8 +1410,8 @@ function irFor(src) {
   const cases = [
     ['light type', 'scene(light(type: "sun")).write(o0)',
       /Unknown light type 'sun' \(expected: directional, point, spot\).*line/s],
-    ['mesh type', 'scene(mesh("cone")).write(o0)',
-      /Unknown mesh type 'cone' \(expected: sphere, box, plane, cylinder, torus\).*line/s],
+    ['mesh type', 'scene(mesh("pyramid")).write(o0)',
+      /Unknown mesh type 'pyramid' \(expected: sphere, box, plane, cylinder, torus, cone, capsule, icosphere, grid\).*line/s],
     ['camera keyword', 'scene(camera(fow: 60)).write(o0)',
       /Unknown keyword 'fow' for camera\(\) \(expected: pos, target, up, fov, height, near, far\).*line/s],
     ['scene setting', 'scene(ambiant: 0.2, mesh("box")).write(o0)',
