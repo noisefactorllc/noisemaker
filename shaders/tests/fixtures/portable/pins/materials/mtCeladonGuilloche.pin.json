@@ -1,0 +1,37 @@
+{
+  "case": "shaders/tests/fixtures/portable/render-cases.json#materials/mtCeladonGuilloche",
+  "resolution": [
+    64,
+    64
+  ],
+  "baselines": {
+    "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)": {
+      "webgl2": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 3614,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "8af76637ff2a05d64827744a58fb01990715bf6bd6867c1093fdc8d9361bb8c7"
+      },
+      "webgpu": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 3614,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "8af76637ff2a05d64827744a58fb01990715bf6bd6867c1093fdc8d9361bb8c7"
+      }
+    }
+  }
+}

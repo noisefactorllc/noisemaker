@@ -1,0 +1,37 @@
+{
+  "case": "shaders/tests/fixtures/portable/render-cases.json#materials/mtNacreMedallions",
+  "resolution": [
+    64,
+    64
+  ],
+  "baselines": {
+    "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)": {
+      "webgl2": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 4060,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "2b034023d4f880709cbdad0fdb67eb78cd5ae1b28eb602c7cc8454936a9d5f05"
+      },
+      "webgpu": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 4060,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "2b034023d4f880709cbdad0fdb67eb78cd5ae1b28eb602c7cc8454936a9d5f05"
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "case": "shaders/tests/fixtures/portable/render-cases.json#fractals/fpCoralHorizon",
+  "resolution": [
+    64,
+    64
+  ],
+  "baselines": {
+    "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)": {
+      "webgl2": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 3429,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "f97632e70a0b2198e5830a18b3231c93210f58e4b07b7e72c2f539333f00e8da"
+      },
+      "webgpu": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 3429,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "f97632e70a0b2198e5830a18b3231c93210f58e4b07b7e72c2f539333f00e8da"
+      }
+    }
+  }
+}

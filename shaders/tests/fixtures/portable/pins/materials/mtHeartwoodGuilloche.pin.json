@@ -1,0 +1,37 @@
+{
+  "case": "shaders/tests/fixtures/portable/render-cases.json#materials/mtHeartwoodGuilloche",
+  "resolution": [
+    64,
+    64
+  ],
+  "baselines": {
+    "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)": {
+      "webgl2": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 3487,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "f70a0e7950fec27ba828c1ed8c2179b92f4f5935e28dd87e711280dc40492e9d"
+      },
+      "webgpu": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 3487,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "f70a0e7950fec27ba828c1ed8c2179b92f4f5935e28dd87e711280dc40492e9d"
+      }
+    }
+  }
+}

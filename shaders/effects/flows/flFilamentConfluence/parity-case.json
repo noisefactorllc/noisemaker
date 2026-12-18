@@ -8,10 +8,11 @@
   "epsilon": 0,
   "requireColorVariation": true,
   "effects": [
-    "synth/gradient",
+    "synth/noise",
     "render/pointsEmit",
     "flows/flFilamentConfluence",
-    "render/pointsBillboardRender"
+    "render/pointsRender"
   ],
-  "dsl": "search synth, render, points, flows\ncamera(pos: [0,0,1.98], target: [0,0,0], up: [0,1,0], fov: 46, height: 1.68)\ngradient(type: linear, rotation: 106, colorCount: 4, color1: #010207, color2: #060D18, color3: #100B19, color4: #02050B)\n  .pointsEmit(stateSize: x256, layout: random, seed: 60, depth: 1, attrition: 0)\n  .flFilamentConfluence()\n  .pointsBillboardRender(viewMode: perspective, rotation: vec3(38,-16,-8), zoom: 1.09, density: 100, sizeVariation: 96, shapeMode: circle, pointSize: 2.01, aperture: 13, focalDistance: 1.92, blendMode: alpha, depositOpacity: 77, intensity: 11, inputIntensity: 100).write(o0)\nrender(o0)"
+  "dsl": "search synth, points, render, flows\n\nnoise(seed: 1).pointsEmit(stateSize: x64).flFilamentConfluence().pointsRender().write(o0)\nrender(o0)",
+  "control": "search synth, points, render, flows\n\nnoise(seed: 1).pointsEmit(stateSize: x64).pointsRender().write(o0)\nrender(o0)"
 }
