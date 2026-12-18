@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 
 export async function agreementFingerprint(root) {
-    if (typeof root !== 'string' || !root.trim()) {
-        throw new TypeError('agreementFingerprint root must be a non-empty directory path')
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
+        throw new TypeError('agreementFingerprint root must be a non-empty directory path without NUL bytes')
     }
     const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
     const hash = createHash('sha256').update(git(['rev-parse', 'HEAD']))

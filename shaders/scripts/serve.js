@@ -46,7 +46,7 @@ export function getContentType(filePath) {
 }
 
 export function safeJoin(base, target) {
-  if (typeof base !== 'string' || !base.trim() || typeof target !== 'string' || target.includes('\0')) {
+  if (typeof base !== 'string' || !base.trim() || base.includes('\0') || typeof target !== 'string' || target.includes('\0')) {
     return null
   }
   const baseRoot = path.resolve(base)
@@ -76,8 +76,8 @@ export function isPathInsideRoot(rootReal, candidateReal) {
 }
 
 export function createStaticServer(rootDir = root) {
-  if (typeof rootDir !== 'string' || !rootDir.trim()) {
-    throw new TypeError('createStaticServer requires a non-empty root directory path')
+  if (typeof rootDir !== 'string' || !rootDir.trim() || rootDir.includes('\0')) {
+    throw new TypeError('createStaticServer requires a non-empty root directory path without NUL bytes')
   }
   return http.createServer(async (req, res) => {
     try {

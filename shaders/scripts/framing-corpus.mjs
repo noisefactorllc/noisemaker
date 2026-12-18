@@ -478,14 +478,18 @@ export function w25SubstitutionCandidates(waveFile) {
  * `waves.json`'s `awaiting` or `waves` lists whose interface matches 1.5.0's
  * are eligible.
  */
-export function resolveAwaitingSubstitutions({
-    caseEffects,
-    awaiting = null,
-    waves = null,
-    waveFile = null,
-    cameraEffects = null,
-    interfacesMatch,
-}) {
+export function resolveAwaitingSubstitutions(options) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('resolveAwaitingSubstitutions requires a plain options object')
+    }
+    const {
+        caseEffects,
+        awaiting = null,
+        waves = null,
+        waveFile = null,
+        cameraEffects = null,
+        interfacesMatch,
+    } = options
     const eligible = new Set()
     if (waveFile) {
         for (const id of w25SubstitutionCandidates(waveFile)) eligible.add(id)
@@ -1880,6 +1884,9 @@ export function writeCases({ ports, noisedeck }) {
 
 /** Strip derived/declared fields not produced directly by corpus source scanning. */
 export function stripDerivedCaseFields(entry) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new TypeError('stripDerivedCaseFields requires a plain entry object')
+    }
     const { exempt, proof, coverage, referenceInputs, stateSizeInputs, surfaceInputs, ...base } = entry
     void exempt
     void proof
@@ -2021,6 +2028,9 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
         const next = rest[i + 1]
         if (next === undefined || !next.trim() || next.startsWith('-')) {
             throw new Error(`${arg} requires a value`)
+        }
+        if (next.includes('\0')) {
+            throw new Error(`${arg} must be a path without NUL bytes`)
         }
         flags[arg] = next
         i++
