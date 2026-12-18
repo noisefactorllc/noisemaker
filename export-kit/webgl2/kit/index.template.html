@@ -147,13 +147,27 @@
     if (text !== null) statusEl.textContent = text;
   }
 
+  function safeString(v) {
+    if (typeof v === 'string') return v;
+    if (typeof v === 'symbol') return v.toString();
+    try {
+      return String(v);
+    } catch {
+      try {
+        return Object.prototype.toString.call(v);
+      } catch {
+        return '[unformattable error]';
+      }
+    }
+  }
+
   // compile() rejects with a plain object, such as { code, diagnostics }, not
   // an Error. Its own messages name the failure.
   function errorText(e) {
-    if (!e || typeof e !== 'object' || e instanceof Error) return String((e && e.stack) || e);
+    if (!e || typeof e !== 'object' || e instanceof Error) return safeString((e && e.stack) || e);
     const items = Array.isArray(e.diagnostics) ? e.diagnostics : (Array.isArray(e.errors) ? e.errors : []);
-    const messages = items.map((item) => (item && item.message) || String(item));
-    return messages.length > 0 ? messages.join('; ') : String(e.detail || e.message || e.code || e);
+    const messages = items.map((item) => (item && typeof item === 'object' && typeof item.message === 'string' && item.message) ? item.message : safeString(item));
+    return messages.length > 0 ? messages.join('; ') : safeString(e.detail || e.message || e.code || e);
   }
 
   function showError(e) {
@@ -169,10 +183,13 @@
 
   function measure() {
     const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rawDpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    const dpr = Math.min(rawDpr, 2);
+    const w = Number.isFinite(rect?.width) && rect.width > 0 ? rect.width * dpr : 64;
+    const h = Number.isFinite(rect?.height) && rect.height > 0 ? rect.height * dpr : 64;
     return {
-      width: Math.max(64, Math.round(rect.width * dpr)),
-      height: Math.max(64, Math.round(rect.height * dpr)),
+      width: Math.max(64, Math.round(w)),
+      height: Math.max(64, Math.round(h)),
     };
   }
 

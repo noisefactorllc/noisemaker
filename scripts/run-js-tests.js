@@ -239,6 +239,7 @@ const testEntries = [
   { file: 'shaders/tests/test_midi.js', parity: false },
   { file: 'shaders/tests/test_midi_audio_integration.js', parity: false },
   { file: 'test/mcp-config.test.js', parity: false },
+  { file: 'test/export-kit-and-demo-html.test.js', parity: false },
   { file: 'test/docs-static-paths.test.js', parity: false, docs: true },
   { file: 'test/docs-static-viewers.test.js', parity: false },
   { file: 'shaders/tests/test_migration_docs.mjs', parity: false, docs: true },

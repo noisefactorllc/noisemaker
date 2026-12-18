@@ -259,27 +259,35 @@
         const midiManager = new MidiInputManager(renderer);
         const audioManager = new AudioInputManager(renderer);
 
+        function escapeRegExp(str) {
+            return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
         // Check if DSL needs MIDI or audio (by function call or effect tag)
         function needsMidi(dsl) {
-            if (/\bmidi\s*\(/.test(dsl)) return true
+            if (typeof dsl !== 'string') return false;
+            if (/\bmidi\s*\(/.test(dsl)) return true;
             // Check for effects tagged "midi" (e.g. roll)
-            if (renderer.manifest) {
+            if (renderer.manifest && typeof renderer.manifest === 'object') {
                 for (const [id, info] of Object.entries(renderer.manifest)) {
-                    const func = id.split('/').pop()
-                    if (new RegExp('\\b' + func + '\\s*\\(').test(dsl) && info.tags?.includes('midi')) return true
+                    if (!info || !Array.isArray(info.tags) || !info.tags.includes('midi')) continue;
+                    const func = id.split('/').pop();
+                    if (func && new RegExp('\\b' + escapeRegExp(func) + '\\s*\\(').test(dsl)) return true;
                 }
             }
-            return false
+            return false;
         }
         function needsAudio(dsl) {
-            if (/\baudio\s*\(/.test(dsl)) return true
-            if (renderer.manifest) {
+            if (typeof dsl !== 'string') return false;
+            if (/\baudio\s*\(/.test(dsl)) return true;
+            if (renderer.manifest && typeof renderer.manifest === 'object') {
                 for (const [id, info] of Object.entries(renderer.manifest)) {
-                    const func = id.split('/').pop()
-                    if (new RegExp('\\b' + func + '\\s*\\(').test(dsl) && info.tags?.includes('audio')) return true
+                    if (!info || !Array.isArray(info.tags) || !info.tags.includes('audio')) continue;
+                    const func = id.split('/').pop();
+                    if (func && new RegExp('\\b' + escapeRegExp(func) + '\\s*\\(').test(dsl)) return true;
                 }
             }
-            return false
+            return false;
         }
 
         // Status notifications
@@ -377,16 +385,22 @@
         const pausePlayBtn = document.getElementById('pause-play-btn');
         
         function setPaused(paused) {
+            const duration = Number.isFinite(renderer._loopDuration) && renderer._loopDuration > 0 ? renderer._loopDuration : 0;
             if (paused && !isPaused) {
                 // Capture the current normalized time when pausing
-                const elapsedSeconds = (performance.now() - renderer._loopStartTime) / 1000;
-                pausedNormalizedTime = (elapsedSeconds % renderer._loopDuration) / renderer._loopDuration;
+                if (duration > 0 && Number.isFinite(renderer._loopStartTime)) {
+                    const elapsedSeconds = (performance.now() - renderer._loopStartTime) / 1000;
+                    const wrapped = ((elapsedSeconds % duration) + duration) % duration;
+                    pausedNormalizedTime = wrapped / duration;
+                } else {
+                    pausedNormalizedTime = 0;
+                }
                 // Sync pipeline time so subsequent renders have deltaTime = 0
                 renderer.syncTime(pausedNormalizedTime);
             } else if (!paused && isPaused) {
                 // When resuming, adjust loopStartTime so time continues from where we paused
                 const now = performance.now();
-                const pausedElapsedSeconds = pausedNormalizedTime * renderer._loopDuration;
+                const pausedElapsedSeconds = pausedNormalizedTime * duration;
                 renderer._loopStartTime = now - (pausedElapsedSeconds * 1000);
             }
             isPaused = paused;
@@ -626,7 +640,7 @@
             const effectsInDsl = extractEffectNamesFromDsl(dsl, renderer.manifest);
             const effectIdsToLoad = effectsInDsl
                 .map(e => e.effectId)
-                .filter(id => !renderer.loadedEffects.has(id) && renderer.manifest[id]);
+                .filter(id => !renderer.loadedEffects.has(id) && renderer.manifest && Object.hasOwn(renderer.manifest, id) && renderer.manifest[id]);
             
             if (effectIdsToLoad.length > 0) {
                 try {
@@ -684,7 +698,7 @@
             const effectsInDsl = extractEffectNamesFromDsl(dsl, renderer.manifest);
             const effectIdsToLoad = effectsInDsl
                 .map(e => e.effectId)
-                .filter(id => !renderer.loadedEffects.has(id) && renderer.manifest[id]);
+                .filter(id => !renderer.loadedEffects.has(id) && renderer.manifest && Object.hasOwn(renderer.manifest, id) && renderer.manifest[id]);
             
             if (effectIdsToLoad.length > 0) {
                 try {
@@ -839,9 +853,7 @@
                         canvas = document.getElementById('canvas');
                         renderer._canvas = canvas;
                     }
-                    document.querySelectorAll('#backend-tabs .hf-tab').forEach(t => {
-                        t.classList.toggle('active', t.dataset.backend === urlBackend);
-                    });
+                    syncBackendTabs();
                 }
 
                 // Package mode: this page is one realm of the Portable package
