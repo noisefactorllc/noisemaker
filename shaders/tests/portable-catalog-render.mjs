@@ -194,7 +194,7 @@ export async function renderCatalogCase(options) {
                         refusal = { code: error.code, capability: error.capability,
                             version: error.version, uniform: error.uniform, message: error.message }
                     }
-                    return { captures: [], gpu, targetPasses, executedPasses, presentations, renderAttempts: 1, refusal }
+                    return { captures: [], gpu, targetPasses, executedPasses, presentations, renderAttempts: 1, refusal, registeredNamespace: registration?.id }
                 }
                 function uploadInput(texture, source) {
                     const passes = renderer.pipeline.graph.passes.filter(pass => window.matchesCatalogTarget(pass, texture.effect) && typeof pass.inputs?.[texture.uniform] === 'string')

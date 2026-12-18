@@ -54,7 +54,7 @@ export function collectionAdditions(root, commit, differences) {
     const after = treeEffectIds(root, commit)
     const added = after.filter(id => !before.has(id))
     assert.deepEqual(after.filter(id => before.has(id)), [...before], 'the collection commit removed effects')
-    assert.ok(added.length && added.every(id => /^(nano|tiles|vj)\//.test(id)), 'expected only collection additions')
+    assert.ok(added.length && added.every(id => /^(abstract|clouds|flows|fractals|materials|nano|retro|tiles|vj)\//.test(id)), 'expected only collection additions')
     const recorded = differences.filter(item => item.commit === commit && item.change === 'added').map(item => item.effectId)
     assert.deepEqual(recorded.sort(), added, 'recorded additions differ from the introducing commit')
     return added

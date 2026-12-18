@@ -30,11 +30,14 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
         'filter/refract': 'classicNoisedeck/refract', 'mixer/coalesce': 'classicNoisedeck/coalesce',
         'mixer/composite': 'classicNoisedeck/composite',
     })
-    assert.deepEqual(introducedIds, Object.keys(cases).filter(id => /^(nano|tiles|vj)\//.test(id)).sort())
-    assert.equal(introducedIds.length, 300)
+    assert.deepEqual(introducedIds, Object.keys(cases).filter(id => /^(abstract|clouds|flows|fractals|materials|nano|retro|tiles|vj)\//.test(id)).sort())
+    for (const ns of ['abstract', 'clouds', 'flows', 'fractals', 'materials', 'nano', 'retro', 'tiles', 'vj']) {
+        assert.equal(introducedIds.filter(id => id.startsWith(ns + '/')).length, 100, ns)
+    }
     assert.deepEqual(caseIds['2.x'].sort(), Object.keys(cases).sort())
     assert.deepEqual([...caseIds['1.x'].map(id => targetFor('1.x', id)), ...retiredIds].sort(), [...referenceIds].sort())
-    assert.deepEqual(Object.keys(requiredRefusals), ['points/attractor', 'points/buddhabrot', 'points/dla',
+    assert.deepEqual(Object.keys(requiredRefusals), [...introducedIds.filter(id => id.startsWith('flows/')),
+        'points/attractor', 'points/buddhabrot', 'points/dla',
         'points/flock', 'points/flow', 'points/heightGrid', 'points/hydraulic', 'points/lenia', 'points/life',
         'points/physarum', 'points/physical', 'render/meshRender', 'render/pointsBillboardRender', 'render/pointsEmit',
         'render/pointsRender', 'render/renderLandscape3d', 'render/renderLit3d', 'synth3d/flythrough3d',
@@ -48,8 +51,13 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
             for (const core of ['1.x', '2.x']) {
                 assert.throws(() => optionsFor(core, '1.x', id), /unknown/)
                 const selected = optionsFor(core, '2.x', id)
-                assert.equal(selected.renderCase, cases[id])
-                assert.equal(selected.expectedRefusal, undefined)
+                if (core === '1.x' && id.startsWith('flows/')) {
+                    assert.deepEqual(selected.expectedRefusal, policy.requiredCapability)
+                    assert.doesNotMatch(selected.renderCase.dsl, /^camera\(/m)
+                } else {
+                    assert.equal(selected.renderCase, cases[id])
+                    assert.equal(selected.expectedRefusal, undefined)
+                }
                 assert.equal(selected.extensionNamespace, core === '1.x' ? id.split('/')[0] : undefined)
             }
         } else if (Object.hasOwn(movedIds, id)) {
