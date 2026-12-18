@@ -1,0 +1,927 @@
+/**
+ * Narrow DC-only Gaussian Splatting PLY (`binary_little_endian 1.0`) decoder,
+ * encoder, seeded procedural Gaussian generator, and Portable v2 package
+ * source round-trip helpers.
+ *
+ * Enforces the narrow DC-only profile:
+ *   - Explicit profile selection (never inferred from a filename).
+ *   - Strict raw-byte ASCII/LF header validation (<= 4096 bytes including
+ *     `end_header\n`; printable ASCII 0x20..0x7E and LF 0x0A only; no CR,
+ *     comments, blank lines, or extensions).
+ *   - Exact 14 `property float <name>` fields in any order (`x, y, z,
+ *     f_dc_0..2, opacity, scale_0..2, rot_0..3`), rejecting `float32`, lists,
+ *     duplicates, extra elements, and unknown or missing properties.
+ *   - Pre-multiplication input (56 B/vertex) and decoded GPU (80 B/vertex)
+ *     budget checks and exact payload length verification.
+ *   - Right-handed local axes (1 file unit = 1 world unit), finite float32
+ *     validation, sRGB DC decode, stable sigmoid opacity, float32 normal scale
+ *     floor (>= 2^-126), WXYZ-to-XYZW normalized quaternion conversion, and
+ *     vertex-order initial point IDs (`0 .. count - 1`).
+ */
+
+import { decodeSrgb } from './display-p3-conversion.js'
+import { GpuMemoryBudget } from './gpu-memory-budget.js'
+import {
+    MAX_POINT_BIRTH_ID,
+    PointIdAllocator,
+    PointResource,
+    encodePointIdLimbs,
+} from './point-resource.js'
+import { loadPortablePackage, packageFiles } from '../portable/package.js'
+
+export const GAUSSIAN_PLY_PROFILE = 'binary_little_endian-1.0-dc-only'
+export const GAUSSIAN_PLY_MAX_HEADER_BYTES = 4096
+export const GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX = 56
+export const GAUSSIAN_PLY_DECODED_BYTES_PER_VERTEX = 80
+export const GAUSSIAN_PLY_MIN_SIGMA = 2 ** -126
+export const GAUSSIAN_SOURCE_METADATA_VERSION = 1
+export const GAUSSIAN_SOURCE_METADATA_ASSET = 'assets/gaussian-source.json'
+export const GAUSSIAN_SOURCE_PLY_ASSET = 'assets/gaussian-source.ply'
+
+export const GAUSSIAN_PLY_PROPERTIES = Object.freeze([
+    'x', 'y', 'z',
+    'f_dc_0', 'f_dc_1', 'f_dc_2',
+    'opacity',
+    'scale_0', 'scale_1', 'scale_2',
+    'rot_0', 'rot_1', 'rot_2', 'rot_3',
+])
+
+const PROPERTY_SET = new Set(GAUSSIAN_PLY_PROPERTIES)
+const SH_C0 = 1 / Math.sqrt(4 * Math.PI)
+const END_HEADER_BYTES = new TextEncoder().encode('end_header\n')
+const ELEMENT_VERTEX_RE = /^element vertex ([1-9][0-9]*)$/
+const PROPERTY_FLOAT_RE = /^property float ([^ ]+)$/
+const MAX_SAFE_VERTEX_COUNT = Math.floor(Number.MAX_SAFE_INTEGER / GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX)
+const MAX_OBJECT_ID = 0xFFFFFFFF
+
+export class GaussianPlyError extends Error {
+    constructor(code, message) {
+        super(message)
+        this.name = 'GaussianPlyError'
+        this.code = code
+    }
+}
+
+function describeValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        return typeof value
+    }
+}
+
+function toUint8Array(input) {
+    if (input instanceof Uint8Array) return input
+    if (input instanceof ArrayBuffer) return new Uint8Array(input)
+    if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+    throw new GaussianPlyError('invalid-input', 'PLY input must be a Uint8Array, ArrayBuffer, or ArrayBufferView')
+}
+
+function isSafePlyAssetPath(value) {
+    if (typeof value !== 'string' || !value.startsWith('assets/') || !value.endsWith('.ply')) return false
+    if (value.includes('\\') || value.startsWith('/')) return false
+    const segments = value.split('/')
+    if (segments.length < 2 || segments[0] !== 'assets') return false
+    for (const seg of segments) {
+        if (!seg || seg === '.' || seg === '..') return false
+    }
+    return segments[segments.length - 1].length > '.ply'.length
+}
+
+function stableSigmoid(a) {
+    const p = Math.exp(-Math.abs(a))
+    return a >= 0 ? 1 / (1 + p) : p / (1 + p)
+}
+
+function clamp01(value) {
+    return value < 0 ? 0 : value > 1 ? 1 : value
+}
+
+function assertValidProfile(profile) {
+    if (typeof profile !== 'string' || profile !== GAUSSIAN_PLY_PROFILE) {
+        throw new GaussianPlyError('unsupported-profile', `unsupported PLY profile '${describeValue(profile)}'`)
+    }
+}
+
+/**
+ * Normalize one validated raw 14-float DC-only Gaussian record into local-axis
+ * storage fields (`center`, `scale`, `rotation` XYZW, straight linear `color`
+ * + `opacity`, and RGBA32F `id` limbs).
+ *
+ * @param {object} raw
+ * @param {number} [objectId=0]
+ * @param {number} [birthId=0]
+ * @returns {{ center: number[], scale: number[], rotation: number[], color: number[], id: number[], objectId: number, birthId: number }}
+ */
+export function normalizeGaussianRawVertex(raw, objectId = 0, birthId = 0) {
+    if (!raw || typeof raw !== 'object') {
+        throw new GaussianPlyError('invalid-input', `vertex ${birthId} record must be an object`)
+    }
+    if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
+        throw new GaussianPlyError('invalid-object-id', `objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
+    }
+    if (!Number.isSafeInteger(birthId) || birthId < 0 || birthId > MAX_POINT_BIRTH_ID) {
+        throw new GaussianPlyError('invalid-birth-id', `birthId must be an unsigned 48-bit integer, got ${describeValue(birthId)}`)
+    }
+
+    const f32 = new Array(GAUSSIAN_PLY_PROPERTIES.length)
+    for (let i = 0; i < GAUSSIAN_PLY_PROPERTIES.length; i++) {
+        const prop = GAUSSIAN_PLY_PROPERTIES[i]
+        if (!Object.hasOwn(raw, prop)) {
+            throw new GaussianPlyError('missing-property', `vertex ${birthId} is missing own property '${prop}'`)
+        }
+        const value = raw[prop]
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+            throw new GaussianPlyError('non-finite-value', `vertex ${birthId} property '${prop}' is non-finite`)
+        }
+        const narrowed = Math.fround(value)
+        if (!Number.isFinite(narrowed)) {
+            throw new GaussianPlyError('non-finite-value', `vertex ${birthId} property '${prop}' overflows float32`)
+        }
+        f32[i] = narrowed
+    }
+
+    const [x, y, z, fdc0, fdc1, fdc2, opacityLogit, s0, s1, s2, r0, r1, r2, r3] = f32
+
+    const sigma0 = Math.fround(Math.exp(s0))
+    const sigma1 = Math.fround(Math.exp(s1))
+    const sigma2 = Math.fround(Math.exp(s2))
+    for (const [idx, sigma] of [[0, sigma0], [1, sigma1], [2, sigma2]]) {
+        if (!Number.isFinite(sigma) || sigma < GAUSSIAN_PLY_MIN_SIGMA) {
+            throw new GaussianPlyError(
+                'invalid-scale',
+                `vertex ${birthId} scale_${idx} decodes to ${sigma}, outside finite normal float32 >= 2^-126`
+            )
+        }
+    }
+
+    const norm = Math.hypot(r0, r1, r2, r3)
+    if (!Number.isFinite(norm) || norm === 0) {
+        throw new GaussianPlyError('zero-quaternion', `vertex ${birthId} has zero or non-finite quaternion norm`)
+    }
+
+    const color = [
+        decodeSrgb(clamp01(0.5 + fdc0 * SH_C0)),
+        decodeSrgb(clamp01(0.5 + fdc1 * SH_C0)),
+        decodeSrgb(clamp01(0.5 + fdc2 * SH_C0)),
+        stableSigmoid(opacityLogit),
+    ]
+    const idLimbs = Array.from(encodePointIdLimbs(objectId, birthId))
+
+    return {
+        center: [x, y, z],
+        scale: [sigma0, sigma1, sigma2],
+        rotation: [r1 / norm, r2 / norm, r3 / norm, r0 / norm],
+        color,
+        id: idLimbs,
+        objectId,
+        birthId,
+    }
+}
+
+function findHeaderEndAndValidateBytes(bytes) {
+    const scanLimit = Math.min(bytes.byteLength, GAUSSIAN_PLY_MAX_HEADER_BYTES)
+    const markerLen = END_HEADER_BYTES.byteLength
+    let lineStart = 0
+    for (let i = 0; i < scanLimit; i++) {
+        const b = bytes[i]
+        if (b !== 0x0A && (b < 0x20 || b > 0x7E)) {
+            throw new GaussianPlyError(
+                'invalid-header-byte',
+                `disallowed header byte 0x${b.toString(16).padStart(2, '0')} at offset ${i}`
+            )
+        }
+        if (b === 0x0A) {
+            const lineLen = i - lineStart + 1
+            if (lineLen === markerLen) {
+                let match = true
+                for (let j = 0; j < markerLen; j++) {
+                    if (bytes[lineStart + j] !== END_HEADER_BYTES[j]) {
+                        match = false
+                        break
+                    }
+                }
+                if (match) return i + 1
+            }
+            lineStart = i + 1
+        }
+    }
+    throw new GaussianPlyError(
+        'header-too-large-or-unterminated',
+        `PLY header did not terminate with end_header\\n within ${GAUSSIAN_PLY_MAX_HEADER_BYTES} bytes`
+    )
+}
+
+function validateBudgetLimit(value, name) {
+    if (value === undefined || value === null || value === Infinity) return Infinity
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+        throw new GaussianPlyError('invalid-budget', `${name} must be a non-negative finite number or Infinity`)
+    }
+    return value
+}
+
+/**
+ * Parse and validate a `binary_little_endian 1.0` DC-only Gaussian PLY buffer.
+ *
+ * @param {Uint8Array|ArrayBuffer|ArrayBufferView} input
+ * @param {object} [options]
+ * @param {string} [options.profile=GAUSSIAN_PLY_PROFILE]
+ * @param {number} [options.inputBudgetBytes=Infinity]
+ * @param {number} [options.remainingGpuBudgetBytes=Infinity]
+ * @param {number} [options.objectId=0]
+ * @returns {{ profile: string, count: number, headerBytes: number, payloadBytes: number, propertyOrder: string[], points: Array<object> }}
+ */
+export function decodeGaussianPly(input, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
+    const profile = opts.profile === undefined ? GAUSSIAN_PLY_PROFILE : opts.profile
+    assertValidProfile(profile)
+
+    const objectId = opts.objectId ?? 0
+    if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
+        throw new GaussianPlyError('invalid-object-id', `objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
+    }
+    const inputBudgetBytes = validateBudgetLimit(opts.inputBudgetBytes, 'inputBudgetBytes')
+    const remainingGpuBudgetBytes = validateBudgetLimit(opts.remainingGpuBudgetBytes, 'remainingGpuBudgetBytes')
+
+    const bytes = toUint8Array(input)
+    const headerEnd = findHeaderEndAndValidateBytes(bytes)
+    const headerText = new TextDecoder('ascii', { fatal: true }).decode(bytes.subarray(0, headerEnd - 1))
+    const lines = headerText.split('\n')
+
+    if (lines.length < 4 || lines[0] !== 'ply') {
+        throw new GaussianPlyError('invalid-header-magic', 'PLY header must start with exact line "ply"')
+    }
+    if (lines[1] !== 'format binary_little_endian 1.0') {
+        throw new GaussianPlyError('unsupported-format', `expected "format binary_little_endian 1.0", got "${lines[1]}"`)
+    }
+    const elemMatch = ELEMENT_VERTEX_RE.exec(lines[2])
+    if (!elemMatch) {
+        throw new GaussianPlyError('invalid-element', `expected "element vertex <positive-int>", got "${lines[2]}"`)
+    }
+    const count = Number(elemMatch[1])
+    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_SAFE_VERTEX_COUNT) {
+        throw new GaussianPlyError('invalid-vertex-count', `vertex count ${elemMatch[1]} exceeds safe integer bounds`)
+    }
+    if (lines[lines.length - 1] !== 'end_header') {
+        throw new GaussianPlyError('missing-end-header', 'PLY header must end with exact line "end_header"')
+    }
+
+    const propLines = lines.slice(3, lines.length - 1)
+    const propertyOrder = []
+    const propIndex = Object.create(null)
+    for (let i = 0; i < propLines.length; i++) {
+        const line = propLines[i]
+        const match = PROPERTY_FLOAT_RE.exec(line)
+        if (!match) {
+            throw new GaussianPlyError('invalid-property-line', `disallowed header line "${line}"`)
+        }
+        const name = match[1]
+        if (!PROPERTY_SET.has(name)) {
+            throw new GaussianPlyError('unknown-property', `unknown PLY property "${name}" in narrow DC-only profile`)
+        }
+        if (Object.hasOwn(propIndex, name)) {
+            throw new GaussianPlyError('duplicate-property', `duplicate PLY property "${name}"`)
+        }
+        propIndex[name] = i
+        propertyOrder.push(name)
+    }
+
+    if (propertyOrder.length !== GAUSSIAN_PLY_PROPERTIES.length) {
+        const missing = GAUSSIAN_PLY_PROPERTIES.filter(name => !Object.hasOwn(propIndex, name))
+        throw new GaussianPlyError('missing-property', `missing required PLY properties: ${missing.join(', ')}`)
+    }
+
+    // Pre-multiplication budget checks.
+    if (count > Math.floor(inputBudgetBytes / GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX)) {
+        throw new GaussianPlyError(
+            'input-budget-exceeded',
+            `vertex count ${count} exceeds input budget limit ${Math.floor(inputBudgetBytes / GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX)} (${inputBudgetBytes} B)`
+        )
+    }
+    if (count > Math.floor(remainingGpuBudgetBytes / GAUSSIAN_PLY_DECODED_BYTES_PER_VERTEX)) {
+        throw new GaussianPlyError(
+            'gpu-budget-exceeded',
+            `vertex count ${count} exceeds remaining decoded GPU budget limit ${Math.floor(remainingGpuBudgetBytes / GAUSSIAN_PLY_DECODED_BYTES_PER_VERTEX)} (${remainingGpuBudgetBytes} B)`
+        )
+    }
+
+    const expectedPayloadBytes = count * GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX
+    const actualPayloadBytes = bytes.byteLength - headerEnd
+    if (actualPayloadBytes < expectedPayloadBytes) {
+        throw new GaussianPlyError(
+            'payload-truncated',
+            `PLY payload truncated: got ${actualPayloadBytes} bytes, expected ${expectedPayloadBytes}`
+        )
+    }
+    if (actualPayloadBytes > expectedPayloadBytes) {
+        throw new GaussianPlyError(
+            'payload-surplus',
+            `PLY payload has ${actualPayloadBytes - expectedPayloadBytes} surplus trailing bytes`
+        )
+    }
+
+    const view = new DataView(bytes.buffer, bytes.byteOffset + headerEnd, expectedPayloadBytes)
+    const ix = propIndex.x * 4
+    const iy = propIndex.y * 4
+    const iz = propIndex.z * 4
+    const if0 = propIndex.f_dc_0 * 4
+    const if1 = propIndex.f_dc_1 * 4
+    const if2 = propIndex.f_dc_2 * 4
+    const iop = propIndex.opacity * 4
+    const is0 = propIndex.scale_0 * 4
+    const is1 = propIndex.scale_1 * 4
+    const is2 = propIndex.scale_2 * 4
+    const ir0 = propIndex.rot_0 * 4
+    const ir1 = propIndex.rot_1 * 4
+    const ir2 = propIndex.rot_2 * 4
+    const ir3 = propIndex.rot_3 * 4
+
+    const points = new Array(count)
+    for (let i = 0; i < count; i++) {
+        const base = i * GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX
+        points[i] = normalizeGaussianRawVertex({
+            x: view.getFloat32(base + ix, true),
+            y: view.getFloat32(base + iy, true),
+            z: view.getFloat32(base + iz, true),
+            f_dc_0: view.getFloat32(base + if0, true),
+            f_dc_1: view.getFloat32(base + if1, true),
+            f_dc_2: view.getFloat32(base + if2, true),
+            opacity: view.getFloat32(base + iop, true),
+            scale_0: view.getFloat32(base + is0, true),
+            scale_1: view.getFloat32(base + is1, true),
+            scale_2: view.getFloat32(base + is2, true),
+            rot_0: view.getFloat32(base + ir0, true),
+            rot_1: view.getFloat32(base + ir1, true),
+            rot_2: view.getFloat32(base + ir2, true),
+            rot_3: view.getFloat32(base + ir3, true),
+        }, objectId, i)
+    }
+
+    return {
+        profile: GAUSSIAN_PLY_PROFILE,
+        count,
+        headerBytes: headerEnd,
+        payloadBytes: expectedPayloadBytes,
+        propertyOrder,
+        points,
+    }
+}
+
+/**
+ * Serialize raw DC-only Gaussian vertex records into a
+ * `binary_little_endian 1.0` PLY byte array.
+ *
+ * @param {Array<object>} rawVertices
+ * @param {object} [options]
+ * @param {string[]} [options.propertyOrder=GAUSSIAN_PLY_PROPERTIES]
+ * @returns {Uint8Array}
+ */
+export function encodeGaussianPly(rawVertices, options = {}) {
+    if (!Array.isArray(rawVertices) || rawVertices.length === 0) {
+        throw new GaussianPlyError('invalid-vertex-count', 'encodeGaussianPly requires a non-empty array of vertices')
+    }
+    const opts = options && typeof options === 'object' ? options : {}
+    const order = opts.propertyOrder ? [...opts.propertyOrder] : [...GAUSSIAN_PLY_PROPERTIES]
+    if (order.length !== GAUSSIAN_PLY_PROPERTIES.length || new Set(order).size !== GAUSSIAN_PLY_PROPERTIES.length) {
+        throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
+    }
+    for (const name of order) {
+        if (!PROPERTY_SET.has(name)) {
+            throw new GaussianPlyError('unknown-property', `unknown PLY property "${describeValue(name)}"`)
+        }
+    }
+
+    const headerLines = [
+        'ply',
+        'format binary_little_endian 1.0',
+        `element vertex ${rawVertices.length}`,
+        ...order.map(name => `property float ${name}`),
+        'end_header',
+    ]
+    const headerBytes = new TextEncoder().encode(`${headerLines.join('\n')}\n`)
+    const payloadBytes = rawVertices.length * GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX
+    const out = new Uint8Array(headerBytes.byteLength + payloadBytes)
+    out.set(headerBytes, 0)
+    const view = new DataView(out.buffer, headerBytes.byteLength, payloadBytes)
+    for (let i = 0; i < rawVertices.length; i++) {
+        const v = rawVertices[i]
+        if (!v || typeof v !== 'object') {
+            throw new GaussianPlyError('invalid-input', `raw vertex ${i} must be an object`)
+        }
+        const base = i * GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX
+        for (let j = 0; j < order.length; j++) {
+            view.setFloat32(base + j * 4, v[order[j]], true)
+        }
+    }
+    return out
+}
+
+function createMulberry32(seed) {
+    let state = (seed >>> 0)
+    return function next() {
+        state = (state + 0x6D2B79F5) >>> 0
+        let t = Math.imul(state ^ (state >>> 15), 1 | state)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+}
+
+/**
+ * Deterministic seeded procedural Gaussian generator. Emits normalized
+ * Gaussian points and matching float32 raw PLY vertices so that encoding the
+ * raw vertices as a DC-only PLY and decoding them yields identical normalized
+ * fields, local IDs, tie order, and rendered pixels.
+ *
+ * @param {object} [options]
+ * @param {number} [options.seed=1]
+ * @param {number} [options.count=8]
+ * @param {number} [options.objectId=0]
+ * @param {number[]} [options.center=[0, 0, -2.5]]
+ * @param {number[]} [options.spread=[0.9, 0.7, 0.8]]
+ * @param {number[]} [options.logScaleRange=[-2.4, -1.6]]
+ * @param {number[]} [options.opacityLogitRange=[-0.3, 1.4]]
+ * @returns {{ seed: number, profile: string, operatorParams: object, count: number, rawVertices: Array<object>, points: Array<object> }}
+ */
+export function generateProceduralGaussians(options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
+    const seed = opts.seed ?? 1
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) {
+        throw new RangeError(`generateProceduralGaussians seed must be an unsigned 32-bit integer, got ${describeValue(seed)}`)
+    }
+    const count = opts.count ?? 8
+    if (!Number.isInteger(count) || count < 1 || count > MAX_SAFE_VERTEX_COUNT) {
+        throw new RangeError(`generateProceduralGaussians count must be a positive safe integer, got ${describeValue(count)}`)
+    }
+    const objectId = opts.objectId ?? 0
+    if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
+        throw new RangeError(`generateProceduralGaussians objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
+    }
+    const center = opts.center ? [...opts.center] : [0, 0, -2.5]
+    const spread = opts.spread ? [...opts.spread] : [0.9, 0.7, 0.8]
+    const logScaleRange = opts.logScaleRange ? [...opts.logScaleRange] : [-2.4, -1.6]
+    const opacityLogitRange = opts.opacityLogitRange ? [...opts.opacityLogitRange] : [-0.3, 1.4]
+    for (const [label, arr, len] of [
+        ['center', center, 3],
+        ['spread', spread, 3],
+        ['logScaleRange', logScaleRange, 2],
+        ['opacityLogitRange', opacityLogitRange, 2],
+    ]) {
+        if (!Array.isArray(arr) || arr.length !== len || !arr.every(v => typeof v === 'number' && Number.isFinite(v))) {
+            throw new RangeError(`generateProceduralGaussians ${label} must be ${len} finite numbers`)
+        }
+    }
+
+    const rand = createMulberry32(seed)
+    const lerp = (lo, hi, t) => lo + (hi - lo) * t
+    const rawVertices = new Array(count)
+    const points = new Array(count)
+
+    for (let i = 0; i < count; i++) {
+        // Guarantee non-zero WXYZ quaternion with varied axis and angle.
+        const rw = Math.fround(lerp(0.35, 1.5, rand()) * (rand() < 0.5 ? -1 : 1))
+        const rx = Math.fround(lerp(-1.0, 1.0, rand()))
+        const ry = Math.fround(lerp(-1.0, 1.0, rand()))
+        const rz = Math.fround(lerp(-1.0, 1.0, rand()))
+
+        const raw = {
+            x: Math.fround(center[0] + lerp(-spread[0], spread[0], rand())),
+            y: Math.fround(center[1] + lerp(-spread[1], spread[1], rand())),
+            z: Math.fround(center[2] + lerp(-spread[2], spread[2], rand())),
+            f_dc_0: Math.fround(lerp(-1.2, 1.4, rand())),
+            f_dc_1: Math.fround(lerp(-1.2, 1.4, rand())),
+            f_dc_2: Math.fround(lerp(-1.2, 1.4, rand())),
+            opacity: Math.fround(lerp(opacityLogitRange[0], opacityLogitRange[1], rand())),
+            scale_0: Math.fround(lerp(logScaleRange[0], logScaleRange[1], rand())),
+            scale_1: Math.fround(lerp(logScaleRange[0], logScaleRange[1], rand())),
+            scale_2: Math.fround(lerp(logScaleRange[0], logScaleRange[1], rand())),
+            rot_0: rw,
+            rot_1: rx,
+            rot_2: ry,
+            rot_3: rz,
+        }
+        rawVertices[i] = raw
+        points[i] = normalizeGaussianRawVertex(raw, objectId, i)
+    }
+
+    return {
+        seed,
+        profile: GAUSSIAN_PLY_PROFILE,
+        operatorParams: {
+            count,
+            objectId,
+            center,
+            spread,
+            logScaleRange,
+            opacityLogitRange,
+        },
+        count,
+        rawVertices,
+        points,
+    }
+}
+
+export function computeGaussianStorageDimensions(count, options = {}) {
+    if (!Number.isInteger(count) || count < 1) {
+        throw new RangeError(`computeGaussianStorageDimensions requires a positive integer count, got ${describeValue(count)}`)
+    }
+    const opts = options && typeof options === 'object' ? options : {}
+    if (opts.width !== undefined || opts.height !== undefined) {
+        const width = opts.width
+        const height = opts.height
+        if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1 || width * height < count) {
+            throw new RangeError(`storage dimensions ${describeValue(width)}x${describeValue(height)} cannot hold ${count} points`)
+        }
+        return { width, height }
+    }
+    const width = Math.ceil(Math.sqrt(count))
+    const height = Math.ceil(count / width)
+    return { width, height }
+}
+
+function pointsToSlotEntries(points, customSlotValues = null) {
+    return points.map((pt, slot) => {
+        const entry = {
+            slot,
+            xyz: [...pt.center, 1],
+            vel: [0, 0, 0, 0],
+            legacyRgba: [0, 0, 0, 0],
+            linearColor: [...pt.color],
+            scale: [...pt.scale, 0],
+            rotation: [...pt.rotation],
+            objectId: pt.objectId,
+            birthId: pt.birthId,
+        }
+        if (customSlotValues) {
+            const extra = customSlotValues(slot, pt)
+            if (extra !== undefined && extra !== null) {
+                if (typeof extra !== 'object' || Array.isArray(extra)) {
+                    throw new GaussianPlyError('invalid-slot-value', `slot ${slot} customSlotValues must return an object`)
+                }
+                const custom = Object.create(null)
+                for (const key of Object.keys(extra)) {
+                    custom[key] = extra[key]
+                }
+                entry.custom = custom
+            }
+        }
+        return entry
+    })
+}
+
+function validateCustomSlotEntries(entries, attributes) {
+    for (let i = 0; i < entries.length; i++) {
+        const custom = entries[i].custom
+        if (!custom) continue
+        for (const attrName of Object.keys(custom)) {
+            const desc = Object.hasOwn(attributes, attrName) ? attributes[attrName] : null
+            if (!desc || desc.role !== 'custom') {
+                throw new GaussianPlyError('invalid-slot-value', `slot ${i} references undeclared custom attribute '${attrName}'`)
+            }
+            const tuple = custom[attrName]
+            if ((!Array.isArray(tuple) && !ArrayBuffer.isView(tuple)) || tuple.length !== 4) {
+                throw new GaussianPlyError('invalid-slot-value', `slot ${i} attribute '${attrName}' must be a 4-element tuple`)
+            }
+            for (let c = 0; c < 4; c++) {
+                const v = tuple[c]
+                if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
+                    throw new GaussianPlyError('invalid-slot-value', `slot ${i} attribute '${attrName}[${c}]' must be finite float32`)
+                }
+                if (desc.format === 'rgba8' && (!Number.isInteger(v) || v < 0 || v > 255)) {
+                    throw new GaussianPlyError('invalid-slot-value', `slot ${i} rgba8 attribute '${attrName}[${c}]' must be an integer 0..255`)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Create a fresh standalone Gaussian `PointResource` populated with decoded
+ * points (from `generateProceduralGaussians` or `decodeGaussianPly`).
+ */
+export async function createGaussianPointResource(backend, points, options = {}) {
+    if (!Array.isArray(points) || points.length === 0) {
+        throw new GaussianPlyError('invalid-vertex-count', 'createGaussianPointResource requires at least one point')
+    }
+    const opts = options && typeof options === 'object' ? options : {}
+    const budget = opts.budget || new GpuMemoryBudget()
+    const { width, height } = computeGaussianStorageDimensions(points.length, opts)
+    const objectId = opts.objectId ?? points[0].objectId ?? 0
+    const idAllocator = opts.idAllocator || new PointIdAllocator({
+        initialObjectId: objectId,
+        initialBirthId: 0,
+    })
+
+    const entries = pointsToSlotEntries(points, opts.customSlotValues)
+    const resource = PointResource.createStandalone({
+        id: opts.id,
+        backend,
+        budget,
+        idAllocator,
+        objectId,
+        width,
+        height,
+        capacity: opts.capacity ?? points.length,
+        kind: 'gaussians',
+        space: opts.space ?? 'world',
+        localTransform: opts.localTransform,
+        customAttributes: opts.customAttributes,
+    })
+    try {
+        validateCustomSlotEntries(entries, resource.attributes)
+        await resource.writeSlots(entries, {
+            clearUnlisted: true,
+        })
+        return resource
+    } catch (error) {
+        resource.dispose()
+        throw error
+    }
+}
+
+function computeRemainingBudget(budget, explicitLimit) {
+    const budgetRemaining = budget && Number.isFinite(budget.limitBytes)
+        ? Math.max(0, budget.limitBytes - budget.liveBytes)
+        : Infinity
+    if (explicitLimit === undefined || explicitLimit === null) return budgetRemaining
+    return Math.min(budgetRemaining, explicitLimit)
+}
+
+/**
+ * Decode a narrow DC-only PLY byte buffer and allocate a fresh Gaussian
+ * `PointResource` under the supplied `GpuMemoryBudget`.
+ */
+export async function loadGaussianPlyIntoPointResource(backend, bytes, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
+    const budget = opts.budget || new GpuMemoryBudget()
+    const decoded = decodeGaussianPly(bytes, {
+        profile: opts.profile,
+        inputBudgetBytes: opts.inputBudgetBytes,
+        remainingGpuBudgetBytes: computeRemainingBudget(budget, opts.remainingGpuBudgetBytes),
+        objectId: opts.objectId ?? 0,
+    })
+    const resource = await createGaussianPointResource(backend, decoded.points, {
+        ...opts,
+        budget,
+        objectId: opts.objectId ?? 0,
+    })
+    return { resource, decoded }
+}
+
+/**
+ * Atomically replace a live Gaussian `PointResource` with a decoded DC-only
+ * PLY buffer. Validates the target resource, PLY bytes, custom slot payloads,
+ * dimensions, and simultaneous old+new GPU budgets before staging; on any
+ * malformed input or budget refusal, the prior resource remains intact and
+ * drawable at its prior revision and live handle set.
+ */
+export async function replacePointResourceFromGaussianPly(resource, bytes, options = {}) {
+    if (!resource || resource.disposed) {
+        throw new GaussianPlyError('disposed-resource', 'cannot replace a disposed PointResource')
+    }
+    if (resource.kind !== 'gaussians') {
+        throw new GaussianPlyError('invalid-resource-kind', `cannot replace '${resource.kind}' PointResource with Gaussian PLY data`)
+    }
+    const opts = options && typeof options === 'object' ? options : {}
+    const budget = resource.budget
+    const objectId = opts.objectId ?? resource.objectId
+    const decoded = decodeGaussianPly(bytes, {
+        profile: opts.profile,
+        inputBudgetBytes: opts.inputBudgetBytes,
+        remainingGpuBudgetBytes: computeRemainingBudget(budget, opts.remainingGpuBudgetBytes),
+        objectId,
+    })
+    const { width, height } = computeGaussianStorageDimensions(decoded.count, opts)
+    const capacity = opts.capacity ?? decoded.count
+    if (!Number.isSafeInteger(capacity) || capacity < decoded.count || capacity > width * height) {
+        throw new GaussianPlyError('invalid-capacity', `replacement capacity ${describeValue(capacity)} must be in [${decoded.count}, ${width * height}]`)
+    }
+    if (resource.isLegacyAttached && (width !== resource.width || height !== resource.height)) {
+        throw new GaussianPlyError(
+            'layout-dimensions-mismatch',
+            `legacy-attached PointResource replacement dimensions ${width}x${height} must match ${resource.width}x${resource.height}`
+        )
+    }
+
+    // Pre-build and pre-validate all slot entries before staging replacement
+    // storage so caller errors never leave a resized empty resource.
+    const entries = pointsToSlotEntries(decoded.points, opts.customSlotValues)
+    validateCustomSlotEntries(entries, resource.attributes)
+
+    const needsResize = width !== resource.width || height !== resource.height || capacity !== resource.capacity
+    if (needsResize || opts.forceRestage !== false) {
+        await resource.stageReplaceOwnedAttributes({
+            width,
+            height,
+            capacity,
+            preserveContents: false,
+        })
+    }
+    await resource.writeSlots(entries, {
+        clearUnlisted: true,
+    })
+    return { resource, decoded }
+}
+
+function validateGaussianSourceMetadata(loaded, options = {}) {
+    if (!loaded.pointAttributeLayout || loaded.pointAttributeLayout.kind !== 'gaussians') {
+        throw new GaussianPlyError('invalid-layout-kind', 'package pointAttributeLayout must declare kind "gaussians"')
+    }
+    const metaBytes = loaded.assets?.get(GAUSSIAN_SOURCE_METADATA_ASSET)
+    if (!(metaBytes instanceof Uint8Array)) {
+        throw new GaussianPlyError('missing-source-metadata', `package is missing '${GAUSSIAN_SOURCE_METADATA_ASSET}'`)
+    }
+    let metadata
+    try {
+        metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(metaBytes))
+    } catch (error) {
+        throw new GaussianPlyError('invalid-source-metadata', `failed to parse '${GAUSSIAN_SOURCE_METADATA_ASSET}': ${error.message}`)
+    }
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || metadata.version !== GAUSSIAN_SOURCE_METADATA_VERSION) {
+        throw new GaussianPlyError('invalid-source-metadata', 'unsupported gaussian-source metadata version')
+    }
+    assertValidProfile(metadata.profile)
+    if (
+        metadata.objectId !== undefined &&
+        (!Number.isInteger(metadata.objectId) || metadata.objectId < 0 || metadata.objectId > MAX_OBJECT_ID)
+    ) {
+        throw new GaussianPlyError('invalid-source-metadata', 'gaussian-source metadata objectId must be a uint32 integer')
+    }
+    if (
+        metadata.localTransform !== undefined &&
+        (!Array.isArray(metadata.localTransform) || metadata.localTransform.length !== 16 || !metadata.localTransform.every(v => typeof v === 'number' && Number.isFinite(v)))
+    ) {
+        throw new GaussianPlyError('invalid-source-metadata', 'gaussian-source metadata localTransform must be 16 finite numbers')
+    }
+    if (
+        metadata.operatorParams !== undefined &&
+        (metadata.operatorParams === null || typeof metadata.operatorParams !== 'object' || Array.isArray(metadata.operatorParams))
+    ) {
+        throw new GaussianPlyError('invalid-source-metadata', 'gaussian-source metadata operatorParams must be a plain object')
+    }
+
+    let plyBytes = null
+    if (metadata.kind === 'ply') {
+        const assetPath = metadata.sourceAsset
+        if (!isSafePlyAssetPath(assetPath)) {
+            throw new GaussianPlyError('invalid-source-asset', `PLY sourceAsset must be a normalized assets/*.ply path, got '${describeValue(assetPath)}'`)
+        }
+        const raw = loaded.assets.get(assetPath)
+        if (!(raw instanceof Uint8Array)) {
+            throw new GaussianPlyError('missing-source-ply', `package is missing PLY source asset '${assetPath}'`)
+        }
+        decodeGaussianPly(raw, {
+            profile: metadata.profile,
+            inputBudgetBytes: options.inputBudgetBytes,
+            remainingGpuBudgetBytes: computeRemainingBudget(options.budget, options.remainingGpuBudgetBytes),
+            objectId: metadata.objectId ?? 0,
+        })
+        plyBytes = new Uint8Array(raw)
+    } else if (metadata.kind !== 'procedural' || !Number.isInteger(metadata.seed) || metadata.seed < 0 || metadata.seed > 0xFFFFFFFF) {
+        throw new GaussianPlyError('invalid-source-metadata', 'gaussian-source metadata must be kind "ply" or "procedural" with uint32 seed')
+    }
+
+    return { metadata, plyBytes }
+}
+
+/**
+ * Export a Gaussian `PointResource` alongside its source provenance (either raw
+ * DC-only PLY bytes or procedural seed, profile, and operator parameters) and
+ * all declared built-in + unknown custom attributes into a Portable v2 package
+ * file map.
+ */
+export async function exportGaussianSourcePackage(resource, basePackageFiles, sourceSpec, options = {}) {
+    if (!resource || resource.disposed) {
+        throw new GaussianPlyError('disposed-resource', 'cannot export a disposed PointResource')
+    }
+    if (resource.kind !== 'gaussians') {
+        throw new GaussianPlyError('invalid-resource-kind', `exportGaussianSourcePackage requires a 'gaussians' PointResource, got '${resource.kind}'`)
+    }
+    if (!sourceSpec || typeof sourceSpec !== 'object') {
+        throw new GaussianPlyError('invalid-source-spec', 'sourceSpec must be an object describing ply or procedural source')
+    }
+    const kind = sourceSpec.kind
+    if (kind !== 'ply' && kind !== 'procedural') {
+        throw new GaussianPlyError('invalid-source-spec', `sourceSpec.kind must be 'ply' or 'procedural', got '${describeValue(kind)}'`)
+    }
+    const profile = sourceSpec.profile === undefined ? GAUSSIAN_PLY_PROFILE : sourceSpec.profile
+    assertValidProfile(profile)
+
+    const opts = options && typeof options === 'object' ? options : {}
+    const baseLoaded = basePackageFiles && typeof basePackageFiles === 'object' && Object.hasOwn(basePackageFiles, 'files')
+        ? basePackageFiles
+        : loadPortablePackage(basePackageFiles, { backend: opts.backendProfile ?? opts.backend })
+    if (!baseLoaded.definition || baseLoaded.diagnostics.length > 0) {
+        throw new GaussianPlyError('invalid-base-package', `base package failed to load: ${JSON.stringify(baseLoaded.diagnostics)}`)
+    }
+
+    const enrichedFiles = packageFiles(baseLoaded)
+    const metadata = {
+        version: GAUSSIAN_SOURCE_METADATA_VERSION,
+        kind,
+        profile,
+        objectId: resource.objectId,
+        localTransform: Array.from(resource.localTransform),
+    }
+
+    if (kind === 'ply') {
+        const plyBytes = toUint8Array(sourceSpec.plyBytes)
+        // Verify source bytes conform to the narrow DC-only profile before saving.
+        decodeGaussianPly(plyBytes, { profile, objectId: resource.objectId })
+        const plyAssetPath = sourceSpec.sourceAsset ?? GAUSSIAN_SOURCE_PLY_ASSET
+        if (!isSafePlyAssetPath(plyAssetPath)) {
+            throw new GaussianPlyError('invalid-source-asset', `PLY sourceAsset must be a normalized assets/*.ply path, got '${describeValue(plyAssetPath)}'`)
+        }
+        metadata.sourceAsset = plyAssetPath
+        if (sourceSpec.operatorParams !== undefined) {
+            if (sourceSpec.operatorParams === null || typeof sourceSpec.operatorParams !== 'object' || Array.isArray(sourceSpec.operatorParams)) {
+                throw new GaussianPlyError('invalid-source-spec', 'sourceSpec.operatorParams must be a plain object')
+            }
+            metadata.operatorParams = JSON.parse(JSON.stringify(sourceSpec.operatorParams))
+        }
+        enrichedFiles.set(plyAssetPath, new Uint8Array(plyBytes))
+    } else {
+        if (!Number.isInteger(sourceSpec.seed) || sourceSpec.seed < 0 || sourceSpec.seed > 0xFFFFFFFF) {
+            throw new GaussianPlyError('invalid-source-spec', 'procedural sourceSpec requires an unsigned 32-bit integer seed')
+        }
+        if (
+            sourceSpec.operatorParams !== undefined &&
+            (sourceSpec.operatorParams === null || typeof sourceSpec.operatorParams !== 'object' || Array.isArray(sourceSpec.operatorParams))
+        ) {
+            throw new GaussianPlyError('invalid-source-spec', 'sourceSpec.operatorParams must be a plain object')
+        }
+        metadata.seed = sourceSpec.seed
+        metadata.operatorParams = JSON.parse(JSON.stringify(sourceSpec.operatorParams ?? {}))
+    }
+
+    enrichedFiles.set(GAUSSIAN_SOURCE_METADATA_ASSET, new TextEncoder().encode(`${JSON.stringify(metadata, null, 2)}\n`))
+    const exported = await resource.exportToPortablePackage(enrichedFiles, opts)
+    return {
+        ...exported,
+        sourceMetadata: metadata,
+    }
+}
+
+/**
+ * Reopen a saved Portable v2 Gaussian package, restoring both the typed
+ * `PointResource` (including unknown declared custom attributes) and its
+ * validated source metadata / PLY bytes.
+ */
+export async function importGaussianSourcePackage(backend, packageInput, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {}
+    const loaded = packageInput && typeof packageInput === 'object' && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
+        ? packageInput
+        : loadPortablePackage(packageInput, { backend: opts.backendProfile, requirePointPayloads: true })
+    if (!loaded.definition || loaded.diagnostics.length > 0) {
+        throw new GaussianPlyError('invalid-package', `package failed to load: ${JSON.stringify(loaded.diagnostics)}`)
+    }
+
+    const { metadata, plyBytes } = validateGaussianSourceMetadata(loaded, opts)
+    const resource = await PointResource.fromPortablePackage(loaded, {
+        ...opts,
+        backend,
+        localTransform: opts.localTransform ?? metadata.localTransform,
+        objectId: opts.objectId ?? metadata.objectId,
+    })
+    return {
+        resource,
+        sourceMetadata: metadata,
+        plyBytes,
+        loaded,
+    }
+}
+
+/**
+ * Atomically replace a live Gaussian `PointResource` from a saved Portable v2
+ * Gaussian package. Validates both source metadata/PLY bytes and typed-point
+ * attribute layout compatibility before allocating or mutating live state.
+ */
+export async function replacePointResourceFromGaussianSourcePackage(resource, packageInput, options = {}) {
+    if (!resource || resource.disposed) {
+        throw new GaussianPlyError('disposed-resource', 'cannot replace a disposed PointResource')
+    }
+    if (resource.kind !== 'gaussians') {
+        throw new GaussianPlyError('invalid-resource-kind', `cannot replace '${resource.kind}' PointResource with Gaussian source package`)
+    }
+    const opts = options && typeof options === 'object' ? options : {}
+    const loaded = packageInput && typeof packageInput === 'object' && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
+        ? packageInput
+        : loadPortablePackage(packageInput, { backend: opts.backendProfile ?? opts.backend, requirePointPayloads: true })
+    if (!loaded.definition || loaded.diagnostics.length > 0) {
+        throw new GaussianPlyError('invalid-package', `package failed to load: ${JSON.stringify(loaded.diagnostics)}`)
+    }
+
+    const { metadata, plyBytes } = validateGaussianSourceMetadata(loaded, {
+        ...opts,
+        budget: resource.budget,
+    })
+    const replaced = await resource.replaceFromPortablePackage(loaded, opts)
+    return {
+        resource,
+        replaced,
+        sourceMetadata: metadata,
+        plyBytes,
+        loaded,
+    }
+}
