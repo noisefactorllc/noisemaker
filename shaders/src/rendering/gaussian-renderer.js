@@ -105,16 +105,30 @@ export class GaussianRenderer {
             },
             rollback: () => {
                 for (const item of created) {
-                    if (item.spec) backend.destroyTexture(item.id)
-                    else next.uniform.destroy()
+                    try {
+                        if (item.spec) backend.destroyTexture(item.id)
+                        else next.uniform?.destroy()
+                    } catch {
+                        // Best-effort rollback; preserve original allocation error.
+                    }
                 }
                 if (!old) {
-                    this.passes?.dispose()
+                    try {
+                        this.passes?.dispose()
+                    } catch {
+                        // Best-effort rollback; preserve original allocation error.
+                    }
                     this.passes = null
                 }
             },
             commit: result => {
-                for (const id of retired) backend.destroyTexture(id)
+                for (const id of retired) {
+                    try {
+                        backend.destroyTexture(id)
+                    } catch {
+                        // Best-effort cleanup of retired textures.
+                    }
+                }
                 return result
             },
         })
@@ -223,16 +237,31 @@ export class GaussianRenderer {
     dispose() {
         if (this.disposed) return
         this.disposed = true
-        this.passes?.dispose()
+        const passes = this.passes
         this.passes = null
+        try {
+            passes?.dispose()
+        } catch {
+            // Best-effort cleanup during disposal.
+        }
         const view = this.storage
+        this.storage = null
         if (view) {
             for (const id of [view.centers, view.conics, view.mergedOrderIds, view.colors, view.mergedOrderA, view.mergedOrderB, view.color]) {
-                if (id) this.backend.destroyTexture(id)
+                if (id) {
+                    try {
+                        this.backend.destroyTexture(id)
+                    } catch {
+                        // Best-effort cleanup during disposal.
+                    }
+                }
             }
-            view.uniform?.destroy()
-            this.budget.releaseOwner(this.owner)
-            this.storage = null
+            try {
+                view.uniform?.destroy()
+            } catch {
+                // Best-effort cleanup during disposal.
+            }
         }
+        this.budget.releaseOwner(this.owner)
     }
 }

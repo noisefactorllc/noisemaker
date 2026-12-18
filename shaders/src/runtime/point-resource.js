@@ -455,7 +455,17 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     const existingNames = new Set(Object.keys(resourceAttributes || {}))
     const dropSet = new Set(drops)
     const writeSet = new Set(writes)
-    const createNames = new Set(creates.map(item => item.name))
+    const createNames = new Set()
+    for (const item of creates) {
+        if (createNames.has(item.name)) {
+            throw new PointOperatorContractError(
+                `Operator "${operator.name}" declares duplicate create attribute "${item.name}"`,
+                'POINT_OPERATOR_CONFLICT',
+                { operator: operator.name, attribute: item.name }
+            )
+        }
+        createNames.add(item.name)
+    }
 
     if (operator.requiresGaussian === true) {
         if (options.kind !== 'gaussians' || !existingNames.has('scale') || !existingNames.has('rotation')) {
@@ -463,6 +473,26 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
                 `Operator "${operator.name}" requires a Gaussian point resource with scale and rotation`,
                 'POINT_RESOURCE_NOT_GAUSSIAN',
                 { operator: operator.name, kind: options.kind }
+            )
+        }
+    }
+
+    for (const item of creates) {
+        if (dropSet.has(item.name)) {
+            throw new PointOperatorContractError(
+                `Operator "${operator.name}" cannot both create and drop attribute "${item.name}"`,
+                'POINT_OPERATOR_CONFLICT',
+                { operator: operator.name, attribute: item.name }
+            )
+        }
+        const existingDesc = resourceAttributes && Object.hasOwn(resourceAttributes, item.name)
+            ? resourceAttributes[item.name]
+            : null
+        if (existingDesc?.format && existingDesc.format !== item.format) {
+            throw new PointOperatorContractError(
+                `Operator "${operator.name}" creates attribute "${item.name}" as "${item.format}" but existing attribute is "${existingDesc.format}"`,
+                'POINT_OPERATOR_FORMAT_MISMATCH',
+                { operator: operator.name, attribute: item.name, expectedFormat: item.format, existingFormat: existingDesc.format }
             )
         }
     }
@@ -3322,7 +3352,7 @@ export class PointResource {
             } catch (error) {
                 // Only retire allocations owned by this invocation. Requested
                 // drops still belong to the last successful revision.
-                this._dropAttributes(planned.map(({ item }) => item.name))
+                this._dropAttributes(planned.map(({ item }) => item.name), { swallowDestroyErrors: true })
                 throw error
             }
         }
@@ -3331,13 +3361,18 @@ export class PointResource {
         return { revision: this._revision, validated, result }
     }
 
-    _dropAttributes(dropNames) {
+    _dropAttributes(dropNames, { swallowDestroyErrors = false } = {}) {
         if (!Array.isArray(dropNames) || dropNames.length === 0) return
+        let firstError = null
         for (const name of dropNames) {
             const desc = this._attributes.get(name)
             if (!desc) continue
             if (desc.owned && desc.textureId) {
-                this._backend.destroyTexture(desc.textureId)
+                try {
+                    this._backend.destroyTexture(desc.textureId)
+                } catch (err) {
+                    if (!swallowDestroyErrors && !firstError) firstError = err
+                }
                 if (desc.budgetId) {
                     this._budget.release(desc.budgetId)
                     this._ownedAllocationIds.delete(desc.budgetId)
@@ -3345,6 +3380,7 @@ export class PointResource {
             }
             this._attributes.delete(name)
         }
+        if (firstError) throw firstError
     }
 
     /**
@@ -3742,16 +3778,39 @@ export class PointResource {
             return this.getHeader()
         }
         const opts = options && typeof options === 'object' ? options : {}
-        const toAdd = [
+        const requiredSpecs = [
             { name: 'scale', format: 'rgba32f', role: 'gaussian-scale', defaultValue: [1, 1, 1, 0], data: opts.scaleData },
             { name: 'rotation', format: 'rgba32f', role: 'gaussian-rotation', defaultValue: [0, 0, 0, 1], data: opts.rotationData },
+            { name: 'linearColor', format: 'rgba32f', role: 'straight-linear-color', defaultValue: [0, 0, 0, 0], data: opts.linearColorData },
         ]
-        if (!this._attributes.has('linearColor')) {
-            toAdd.push({ name: 'linearColor', format: 'rgba32f', role: 'straight-linear-color', defaultValue: [0, 0, 0, 0], data: opts.linearColorData })
+        const toAllocate = []
+        const reused = []
+        const replaced = []
+        for (const spec of requiredSpecs) {
+            const existing = this._attributes.get(spec.name)
+            if (existing && existing.format === spec.format && spec.data === undefined) {
+                reused.push({ spec, existing })
+            } else {
+                toAllocate.push(spec)
+                if (existing) replaced.push(existing)
+            }
         }
 
-        const planned = toAdd.map((spec) => {
-            const texId = `point_resource_${this._id}_${spec.name}_g${this._generation}`
+        if (toAllocate.length === 0) {
+            for (const { spec, existing } of reused) {
+                this._attributes.set(spec.name, { ...existing, role: spec.role })
+            }
+            this._kind = 'gaussians'
+            this._revision += 1
+            return this.getHeader()
+        }
+
+        const allocGen = replaced.length > 0 ? this._generation + 1 : this._generation
+        const oldReleaseIds = replaced.filter(desc => desc.owned && desc.budgetId).map(desc => desc.budgetId)
+        const oldTexIds = replaced.filter(desc => desc.owned && desc.textureId).map(desc => desc.textureId)
+
+        const planned = toAllocate.map((spec) => {
+            const texId = `point_resource_${this._id}_${spec.name}_g${allocGen}`
             const bytes = computeTextureBytes({ width: this._width, height: this._height, format: spec.format })
             return {
                 spec,
@@ -3770,6 +3829,7 @@ export class PointResource {
         await this._budget.transactionAsync(
             planned.map(item => item.record),
             {
+                releaseIds: oldReleaseIds,
                 context: `convert-to-gaussians:${this._id}`,
                 allocate: async () => {
                     for (const item of planned) {
@@ -3788,6 +3848,19 @@ export class PointResource {
                     }
                 },
                 commit: () => {
+                    for (const oldTexId of oldTexIds) {
+                        try {
+                            this._backend.destroyTexture(oldTexId)
+                        } catch {
+                            // Best-effort cleanup of retired textures.
+                        }
+                    }
+                    for (const oldBudgetId of oldReleaseIds) {
+                        this._ownedAllocationIds.delete(oldBudgetId)
+                    }
+                    for (const { spec, existing } of reused) {
+                        this._attributes.set(spec.name, { ...existing, role: spec.role })
+                    }
                     for (const item of planned) {
                         this._attributes.set(item.spec.name, {
                             name: item.spec.name,
@@ -3800,6 +3873,7 @@ export class PointResource {
                         })
                         this._ownedAllocationIds.add(item.texId)
                     }
+                    this._generation = allocGen
                     this._kind = 'gaussians'
                     this._revision += 1
                 },
@@ -3832,7 +3906,14 @@ export class PointResource {
         if (this._disposed) return
         this._disposed = true
         const backendLost = Boolean(options && typeof options === 'object' && options.backendLost)
-        for (const view of this._views) view.dispose({ backendLost })
+        for (const view of Array.from(this._views)) {
+            try {
+                view.dispose({ backendLost })
+            } catch {
+                // Best-effort cleanup during disposal.
+            }
+        }
+        this._views.clear()
 
         if (!backendLost) {
             for (const desc of this._attributes.values()) {

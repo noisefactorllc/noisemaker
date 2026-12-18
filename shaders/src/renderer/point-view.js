@@ -114,7 +114,13 @@ export function createPointView(pipeline, resource, { step } = {}) {
     }
 
     function destroy(targets) {
-        for (const { id } of targets?.records ?? []) backend.destroyTexture(id)
+        for (const { id } of targets?.records ?? []) {
+            try {
+                backend.destroyTexture(id)
+            } catch {
+                // Best-effort cleanup during rollback or disposal.
+            }
+        }
     }
 
     function render(camera, { width = pipeline.width, height = pipeline.height } = {}) {
@@ -132,20 +138,24 @@ export function createPointView(pipeline, resource, { step } = {}) {
         const next = planTargets(frame, resource, index, width, height, owner)
         const bytes = next.records.reduce((sum, entry) => sum + entry.bytes, 0)
         budget.assertCanAdmit(unchargedBytes(pipeline, budget) + bytes, 'point view')
+        const created = []
         const result = budget.transaction(next.records, {
             releaseIds: current?.records.map(entry => entry.id),
             allocate() {
-                for (const { id, spec } of next.records) backend.createTexture(id, spec)
+                for (const { id, spec } of next.records) {
+                    backend.createTexture(id, spec)
+                    created.push({ id })
+                }
                 return draw(next, camera)
             },
-            rollback() { destroy(next) },
+            rollback() { destroy({ records: created }) },
             commit(rendered) {
                 destroy(current)
                 current = next
                 return rendered
             },
         })
-        for (const { id } of next.records) budget.updateHandle(id, backend.textures.get(id).handle)
+        for (const { id } of next.records) budget.updateHandle(id, backend.textures.get(id)?.handle ?? null)
         return result
     }
 

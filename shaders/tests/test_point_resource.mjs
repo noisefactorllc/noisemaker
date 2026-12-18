@@ -10,6 +10,8 @@ import {
     computeTextureBytes,
 } from '../src/runtime/gpu-memory-budget.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
+import { GaussianRenderer } from '../src/rendering/gaussian-renderer.js'
+import { createPointView } from '../src/renderer/point-view.js'
 import {
     MAX_POINT_BIRTH_ID,
     MAX_POINT_OBJECT_ID,
@@ -1361,4 +1363,320 @@ test('computeTextureBytes computes exact mipmap chains for dimensions at or abov
     assert.equal(computeTextureBytes({ width: dim, height: 1, format: 'r8', mipmaps: true }), expected)
     assert.equal(computeTextureBytes({ width: 1, height: dim, format: 'r8', mipmaps: true }), expected)
     assert.equal(computeTextureBytes({ width: 1, height: 1, depth: dim, format: 'r8', mipmaps: true }), expected)
+})
+
+test('validatePointOperator rejects duplicate creates, create/drop conflicts, and existing attribute format mismatches', () => {
+    const attrs = {
+        xyz: { format: 'rgba32f' },
+        vel: { format: 'rgba32f' },
+        legacyRgba: { format: 'rgba8' },
+        ids: { format: 'rgba32f' },
+        tag: { format: 'rgba8' },
+    }
+    assert.throws(
+        () => validatePointOperator({
+            name: 'dupCreates',
+            reads: [],
+            writes: [],
+            creates: [{ name: 'extra', format: 'rgba32f' }, { name: 'extra', format: 'rgba8' }],
+            topologyChange: 'none',
+        }, attrs, { kind: 'points' }),
+        err => err instanceof PointOperatorContractError && err.code === 'POINT_OPERATOR_CONFLICT'
+    )
+    assert.throws(
+        () => validatePointOperator({
+            name: 'createAndDrop',
+            reads: [],
+            writes: [],
+            creates: [{ name: 'extra', format: 'rgba32f' }],
+            drops: ['extra'],
+            topologyChange: 'none',
+        }, attrs, { kind: 'points' }),
+        err => err instanceof PointOperatorContractError && err.code === 'POINT_OPERATOR_CONFLICT'
+    )
+    assert.throws(
+        () => validatePointOperator({
+            name: 'formatMismatch',
+            reads: [],
+            writes: [],
+            creates: [{ name: 'tag', format: 'rgba32f' }],
+            topologyChange: 'none',
+        }, attrs, { kind: 'points' }),
+        err => err instanceof PointOperatorContractError && err.code === 'POINT_OPERATOR_FORMAT_MISMATCH'
+    )
+    // Matching existing format remains idempotent and valid.
+    assert.ok(validatePointOperator({
+        name: 'sameFormat',
+        reads: [],
+        writes: [],
+        creates: [{ name: 'tag', format: 'rgba8' }],
+        topologyChange: 'none',
+    }, attrs, { kind: 'points' }))
+})
+
+test('convertToGaussians handles pre-existing linearColor via reuse or staged replacement', async () => {
+    // 1. Pre-existing rgba32f linearColor without override data reuses texture without duplicate budget IDs.
+    const backend = createMemoryTrackedWebGpuDouble()
+    const budget = new GpuMemoryBudget()
+    const reused = PointResource.createStandalone({
+        backend,
+        budget,
+        width: 2,
+        height: 1,
+    })
+    const initialColor = new Float32Array([0.2, 0.4, 0.6, 1, 0.1, 0.3, 0.5, 1])
+    await reused.writeLinearColor(initialColor)
+    const colorTexBefore = reused.getAttributeTextureId('linearColor')
+    const bytesBefore = budget.liveBytes
+    const oneRgba32fBytes = computeTextureBytes({ width: 2, height: 1, format: 'rgba32f' })
+
+    await reused.convertToGaussians()
+    assert.equal(reused.kind, 'gaussians')
+    assert.equal(reused.getAttributeTextureId('linearColor'), colorTexBefore)
+    assert.equal(reused.attributes.scale.role, 'gaussian-scale')
+    assert.equal(reused.attributes.rotation.role, 'gaussian-rotation')
+    assert.equal(reused.attributes.linearColor.role, 'straight-linear-color')
+    assert.equal(budget.liveBytes, bytesBefore + oneRgba32fBytes * 2)
+    assert.deepEqual((await reused.readAttribute('linearColor')).data, initialColor)
+    reused.dispose()
+    assert.equal(budget.liveBytes, 0)
+    assert.equal(backend.textures.size, 0)
+
+    // 2. Pre-existing linearColor with explicit linearColorData override stages replacement at g+1
+    //    and preserves the prior texture on budget refusal before retiring it on commit.
+    const backend2 = createMemoryTrackedWebGpuDouble()
+    const budget2 = new GpuMemoryBudget()
+    const replaced = PointResource.createStandalone({
+        backend: backend2,
+        budget: budget2,
+        width: 1,
+        height: 1,
+    })
+    const oldColor = new Float32Array([0.1, 0.2, 0.3, 1])
+    await replaced.writeLinearColor(oldColor)
+    const oldColorId = replaced.getAttributeTextureId('linearColor')
+    const onePxRgba32fBytes = computeTextureBytes({ width: 1, height: 1, format: 'rgba32f' })
+
+    // Allow only scale + rotation, not simultaneous old + new linearColor -> refuses cleanly without mutating resource.
+    const nextColor = new Float32Array([0.9, 0.8, 0.7, 1])
+    budget2.setLimitBytes(budget2.liveBytes + onePxRgba32fBytes * 2)
+    await assert.rejects(
+        () => replaced.convertToGaussians({ linearColorData: nextColor }),
+        GpuMemoryBudgetError
+    )
+    assert.equal(replaced.kind, 'points')
+    assert.equal(replaced.getAttributeTextureId('linearColor'), oldColorId)
+    assert.equal(backend2.textures.has(oldColorId), true)
+
+    // With sufficient budget, old linearColor is intact before conversion, then replaced atomically at g+1.
+    budget2.setLimitBytes(Infinity)
+    assert.deepEqual((await replaced.readAttribute('linearColor')).data, oldColor)
+    await replaced.convertToGaussians({ linearColorData: nextColor })
+    assert.equal(replaced.kind, 'gaussians')
+    assert.equal(replaced.attributes.scale.format, 'rgba32f')
+    assert.equal(replaced.attributes.rotation.format, 'rgba32f')
+    assert.equal(replaced.attributes.linearColor.format, 'rgba32f')
+    assert.notEqual(replaced.getAttributeTextureId('linearColor'), oldColorId)
+    assert.equal(backend2.textures.has(oldColorId), false)
+    assert.deepEqual((await replaced.readAttribute('linearColor')).data, nextColor)
+    replaced.dispose()
+    assert.equal(budget2.liveBytes, 0)
+    assert.equal(backend2.textures.size, 0)
+})
+
+test('applyOperator rollback, PointResource.dispose, GaussianRenderer.dispose, and PointView survive teardown errors without leaking budget', async () => {
+    // 1. applyOperator rollback releases every created attribute and preserves the original callback error even if destroyTexture throws.
+    const backend = createMemoryTrackedWebGpuDouble()
+    const budget = new GpuMemoryBudget()
+    const points = PointResource.createStandalone({ backend, budget, width: 1, height: 1 })
+    const baseBytes = budget.liveBytes
+    const origDestroy = backend.destroyTexture.bind(backend)
+    const destroyedInRollback = []
+    backend.destroyTexture = (id) => {
+        destroyedInRollback.push(id)
+        if (destroyedInRollback.length === 1) throw new Error('destroy failed during rollback')
+        origDestroy(id)
+    }
+    const callbackError = new Error('operator execute boom')
+    await assert.rejects(
+        () => points.applyOperator(
+            {
+                name: 'twoCreates',
+                topologyChange: 'none',
+                creates: [{ name: 'a', format: 'rgba32f' }, { name: 'b', format: 'rgba32f' }],
+            },
+            () => { throw callbackError }
+        ),
+        err => err === callbackError
+    )
+    assert.equal(destroyedInRollback.length, 2)
+    assert.equal(points.attributes.a, undefined)
+    assert.equal(points.attributes.b, undefined)
+    assert.equal(budget.liveBytes, baseBytes)
+
+    // 2. PointResource.dispose survives a throwing view.dispose(), destroys owned textures, releases budget, clears views, and unregisters.
+    backend.destroyTexture = origDestroy
+    points.dispose()
+    assert.equal(budget.liveBytes, 0)
+
+    const disposeBackend = createMemoryTrackedWebGpuDouble()
+    const disposeBudget = new GpuMemoryBudget()
+    const disposePoints = PointResource.createStandalone({ backend: disposeBackend, budget: disposeBudget, width: 1, height: 1 })
+    let secondViewDisposed = false
+    let unregisteredId = null
+    disposePoints._pipeline = { _unregisterPointResource(id) { unregisteredId = id } }
+    disposePoints._views.add({ dispose() { throw new Error('view dispose boom') } })
+    disposePoints._views.add({ dispose() { secondViewDisposed = true } })
+    disposePoints.dispose()
+    assert.equal(secondViewDisposed, true)
+    assert.equal(disposePoints._views.size, 0)
+    assert.equal(disposeBudget.liveBytes, 0)
+    assert.equal(disposeBackend.textures.size, 0)
+    assert.equal(unregisteredId, disposePoints.id)
+
+    // 3. GaussianRenderer.dispose releases budget and remaining resources even when passes.dispose() and destroyTexture() throw.
+    const gBudget = new GpuMemoryBudget()
+    const gBackend = createMemoryTrackedWebGpuDouble()
+    const gPoints = PointResource.createStandalone({ backend: gBackend, budget: gBudget, width: 1, height: 1, kind: 'gaussians' })
+    const destroyedGaussianIds = []
+    let uniformDestroyed = false
+    const gRenderer = new GaussianRenderer({
+        device: null,
+        gl: null,
+        capabilities: { maxTextureSize: 4096 },
+        textures: gBackend.textures,
+        getName: () => 'webgl2',
+        destroyTexture(id) {
+            destroyedGaussianIds.push(id)
+            if (destroyedGaussianIds.length === 1) throw new Error('gaussian destroy boom')
+        },
+    }, gPoints)
+    gBudget.reserve([
+        { id: `${gRenderer.owner}_view_centers_1`, category: 'view', bytes: 64, owner: gRenderer.owner },
+        { id: `${gRenderer.owner}_target_color_1`, category: 'target', bytes: 64, owner: gRenderer.owner },
+    ])
+    gRenderer.passes = { dispose() { throw new Error('passes dispose boom') } }
+    gRenderer.storage = {
+        centers: `${gRenderer.owner}_view_centers_1`,
+        conics: `${gRenderer.owner}_view_conics_1`,
+        color: `${gRenderer.owner}_target_color_1`,
+        uniform: { destroy() { uniformDestroyed = true } },
+    }
+    assert.doesNotThrow(() => gRenderer.dispose())
+    assert.deepEqual(destroyedGaussianIds, [
+        `${gRenderer.owner}_view_centers_1`,
+        `${gRenderer.owner}_view_conics_1`,
+        `${gRenderer.owner}_target_color_1`,
+    ])
+    assert.equal(uniformDestroyed, true)
+    assert.equal(gRenderer.storage, null)
+    assert.equal(gBudget.entries().filter(e => e.owner === gRenderer.owner).length, 0)
+    gPoints.dispose()
+    assert.equal(gBudget.liveBytes, 0)
+
+    // 4. createPointView rolls back only actually created textures on mid-allocation failure and survives throwing destroyTexture on dispose.
+    const pvBackend = createMemoryTrackedWebGpuDouble()
+    const pvBudget = new GpuMemoryBudget()
+    const pvGraph = {
+        textures: new Map([
+            ['depthOrderA', { width: 1, height: 1, format: 'rgba32f' }],
+            ['depthOrderB', { width: 1, height: 1, format: 'rgba32f' }],
+            ['billboardOut', { width: 1, height: 1, format: 'rgba16f' }],
+            ['global_billboard_trail', { width: 1, height: 1, format: 'rgba16f' }],
+        ]),
+        passes: [
+            {
+                id: 'billboard_order',
+                program: 'billboard_order',
+                stepIndex: 0,
+                effectFunc: 'pointsBillboardRender',
+                inputs: {},
+                outputs: { fragColor: 'depthOrderA', alt: 'depthOrderB' },
+                uniforms: {},
+            },
+            {
+                id: 'billboard_color',
+                program: 'billboard_color',
+                stepIndex: 0,
+                effectFunc: 'pointsBillboardRender',
+                inputs: {},
+                outputs: { fragColor: 'billboardOut' },
+                uniforms: {},
+            },
+        ],
+        programs: {
+            billboard_order: { fragment: 'void main() {}' },
+            billboard_color: { fragment: 'void main() {}' },
+        },
+        stepStateKeys: [{
+            state: { depthOrderA: 'depthOrderA', depthOrderB: 'depthOrderB', global_billboard_trail: 'global_billboard_trail' },
+            shared: {
+                xyz: { group: 'particles', ownerStep: 0, role: 'reader', resourceRole: 'read' },
+            },
+        }],
+    }
+    const pvPoints = PointResource.createStandalone({ backend: pvBackend, budget: pvBudget, width: 1, height: 1 })
+    pvPoints._legacyBinding = {
+        ownerStep: 0,
+        consumers: [{ op: 'render.pointsBillboardRender', step: 0 }],
+    }
+    const fakePipeline = {
+        graph: pvGraph,
+        backend: pvBackend,
+        width: 4,
+        height: 4,
+        frameIndex: 0,
+        lastTime: 0,
+        externalState: {},
+        surfaces: new Map(),
+        _frameOpen: false,
+        isCompiling: false,
+        getPointResource(id) { return id === pvPoints.id ? pvPoints : null },
+    }
+    const view = createPointView(fakePipeline, pvPoints, { step: 0 })
+    pvBackend.clearTexture = () => {}
+    pvBackend.beginFrame = () => {}
+    pvBackend.endFrame = () => {}
+    pvBackend.abortFrame = () => {}
+    pvBackend.executePass = () => {}
+    const validCam = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
+    const origPvCreate = pvBackend.createTexture.bind(pvBackend)
+    const origPvDestroy = pvBackend.destroyTexture.bind(pvBackend)
+    let createCalls = 0
+    const createdIds = []
+    const rollbackDestroyedIds = []
+    pvBackend.createTexture = (id, spec) => {
+        createCalls++
+        if (createCalls === 2) throw new Error('second texture alloc failed')
+        createdIds.push(id)
+        return origPvCreate(id, spec)
+    }
+    pvBackend.destroyTexture = (id) => {
+        rollbackDestroyedIds.push(id)
+        return origPvDestroy(id)
+    }
+    assert.throws(() => view.render(validCam), /second texture alloc failed/)
+    assert.deepEqual(rollbackDestroyedIds, createdIds)
+    assert.equal(rollbackDestroyedIds.length, 1)
+
+    // Successful render allocates view targets; throwing destroyTexture during dispose must still destroy remaining targets, release budget, and detach view.
+    pvBackend.createTexture = origPvCreate
+    pvBackend.destroyTexture = origPvDestroy
+    const bytesBeforeView = pvBudget.liveBytes
+    view.render(validCam)
+    assert.ok(pvBudget.liveBytes > bytesBeforeView)
+
+    const disposeAttempts = []
+    pvBackend.destroyTexture = (id) => {
+        disposeAttempts.push(id)
+        if (disposeAttempts.length === 1) throw new Error('point view destroy boom')
+        return origPvDestroy(id)
+    }
+    assert.doesNotThrow(() => view.dispose())
+    assert.equal(disposeAttempts.length, 5)
+    assert.equal(pvPoints._views.size, 0)
+    assert.equal(pvBudget.liveBytes, bytesBeforeView)
+    pvBackend.destroyTexture = origPvDestroy
+    pvPoints.dispose()
+    assert.equal(pvBudget.liveBytes, 0)
 })
