@@ -71,8 +71,11 @@ function stripComments(source) {
 function collectBackendSources(shaders) {
     const glsl = []
     const wgsl = []
-    for (const entry of Object.values(shaders || {})) {
-        if (!entry || typeof entry !== 'object') continue
+    if (!shaders || typeof shaders !== 'object' || Array.isArray(shaders)) {
+        return { glsl: '', wgsl: '' }
+    }
+    for (const entry of Object.values(shaders)) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
         for (const [k, v] of Object.entries(entry)) {
             if (typeof v !== 'string') continue
             if (k === 'wgsl' || k.endsWith('Wgsl') || k.endsWith('WGSL')) wgsl.push(stripComments(v))
@@ -94,10 +97,14 @@ export function auditCameraRenderer(effectId, input = {}) {
     const defaultSpec = typeof effectId === 'string' && Object.hasOwn(CAMERA_RENDERER_SPECS, effectId)
         ? CAMERA_RENDERER_SPECS[effectId]
         : undefined
-    const { definition, shaders, spec = defaultSpec } = input ?? {}
+    const opts = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+    const { definition, shaders, spec = defaultSpec } = opts
     const problems = []
-    if (!definition || typeof definition !== 'object') {
+    if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
         return { ok: false, problems: [`${effectId}: missing definition`] }
+    }
+    if (spec !== undefined && spec !== null && (typeof spec !== 'object' || Array.isArray(spec))) {
+        return { ok: false, problems: [`${effectId}: invalid camera spec`] }
     }
     const rules = spec ?? {
         requiredVec3: ['rotation', 'translation'],
@@ -106,6 +113,15 @@ export function auditCameraRenderer(effectId, input = {}) {
         rotationRange: [0, 360],
         requiredViewGlobals: ['viewMatrix'],
     }
+    const listRule = (name) => {
+        const value = rules[name]
+        if (value === undefined || value === null) return []
+        if (!Array.isArray(value)) {
+            problems.push(`${effectId}: spec.${name} must be an array`)
+            return []
+        }
+        return value
+    }
 
     const caps = Array.isArray(definition.capabilities) ? definition.capabilities : []
     const hasCameraCap = caps.some(c => c?.id === PROGRAM_CAMERA_CAPABILITY.id && c?.version === PROGRAM_CAMERA_CAPABILITY.version)
@@ -113,14 +129,16 @@ export function auditCameraRenderer(effectId, input = {}) {
         problems.push(`${effectId}: missing capability ${PROGRAM_CAMERA_CAPABILITY.id}@${PROGRAM_CAMERA_CAPABILITY.version}`)
     }
 
-    const globals = definition.globals && typeof definition.globals === 'object' ? definition.globals : {}
-    for (const key of rules.forbiddenLegacy || []) {
+    const globals = definition.globals && typeof definition.globals === 'object' && !Array.isArray(definition.globals)
+        ? definition.globals
+        : {}
+    for (const key of listRule('forbiddenLegacy')) {
         if (Object.hasOwn(globals, key)) {
             problems.push(`${effectId}: legacy camera control '${key}' must be removed`)
         }
     }
 
-    for (const key of rules.requiredVec3 || []) {
+    for (const key of listRule('requiredVec3')) {
         const g = Object.hasOwn(globals, key) ? globals[key] : null
         if (!g || g.type !== 'vec3') {
             problems.push(`${effectId}: missing vec3 parameter '${key}'`)
@@ -131,14 +149,14 @@ export function auditCameraRenderer(effectId, input = {}) {
         }
     }
 
-    for (const key of rules.requiredFloats || []) {
+    for (const key of listRule('requiredFloats')) {
         const g = Object.hasOwn(globals, key) ? globals[key] : null
         if (!g || g.type !== 'float') {
             problems.push(`${effectId}: missing float parameter '${key}'`)
         }
     }
 
-    for (const key of rules.requiredInts || []) {
+    for (const key of listRule('requiredInts')) {
         const g = Object.hasOwn(globals, key) ? globals[key] : null
         if (!g || g.type !== 'int') {
             problems.push(`${effectId}: missing int parameter '${key}'`)
@@ -156,8 +174,12 @@ export function auditCameraRenderer(effectId, input = {}) {
     if (!glsl) problems.push(`${effectId}: missing GLSL shader sources`)
     if (!wgsl) problems.push(`${effectId}: missing WGSL shader sources`)
 
-    for (const uniform of rules.requiredViewGlobals || []) {
-        const escaped = String(uniform).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    for (const uniform of listRule('requiredViewGlobals')) {
+        if (typeof uniform !== 'string' || !uniform) {
+            problems.push(`${effectId}: spec.requiredViewGlobals entries must be non-empty strings`)
+            continue
+        }
+        const escaped = uniform.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         const re = new RegExp(`\\b${escaped}\\b`)
         if (glsl && !re.test(glsl)) problems.push(`${effectId}: GLSL shader does not reference VIEW_GLOBALS uniform '${uniform}'`)
         if (wgsl && !re.test(wgsl)) problems.push(`${effectId}: WGSL shader does not reference VIEW_GLOBALS uniform '${uniform}'`)
@@ -174,6 +196,9 @@ export function auditCameraRenderer(effectId, input = {}) {
  * Audit all five camera renderers in the catalog.
  */
 export function auditCameraCatalog(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
     const results = new Map()
     const failingIds = []
     for (const id of CAMERA_RENDERER_IDS) {
@@ -193,8 +218,11 @@ export function auditCameraCatalog(repoRoot = REPO_ROOT) {
  * Evaluate observed camera check failures against waves.json expectedFailures.camera.
  */
 export function evaluateCameraFailures(failingIds, repoRoot = REPO_ROOT, waveFileOverride = null) {
+    if (failingIds != null && (typeof failingIds === 'string' || typeof failingIds[Symbol.iterator] !== 'function')) {
+        throw new TypeError('failingIds must be an iterable of effect IDs')
+    }
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, W25_WAVES_RELATIVE)
-    const sorted = [...new Set(failingIds || [])].sort()
+    const sorted = [...new Set(failingIds ?? [])].sort()
     const expectedList = Array.isArray(waveFile?.expectedFailures?.camera) ? waveFile.expectedFailures.camera : []
     const expectedSet = new Set(expectedList)
     const unexpected = sorted.filter(id => !expectedSet.has(id))

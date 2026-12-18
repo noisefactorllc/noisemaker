@@ -45,6 +45,7 @@ function extractBalancedArgs(line, openParenIndex) {
  * Returns an array of `{ file, line, rule, snippet }` findings.
  */
 export function scanShaderLoopTerms(source, file = 'shader') {
+    if (typeof source !== 'string') return []
     const findings = []
     const lines = stripShaderComments(source).split('\n')
 
@@ -108,7 +109,21 @@ export function scanShaderLoopTerms(source, file = 'shader') {
  * Scan all GLSL and WGSL shader files of one effect for non-1-periodic `time` terms.
  */
 export function scanEffectLoopTerms(repoRoot, effectId) {
-    const dir = path.join(repoRoot, 'shaders/effects', effectId)
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('repoRoot must be a non-empty string')
+    }
+    if (typeof effectId !== 'string' || effectId.includes('\\') || effectId.includes('\0')) {
+        throw new Error(`Invalid effectId: ${String(effectId)}`)
+    }
+    const parts = effectId.split('/')
+    if (parts.length !== 2 || parts.some(part => !part || part === '.' || part === '..')) {
+        throw new Error(`Invalid effectId: ${effectId}`)
+    }
+    const effectsRoot = path.resolve(repoRoot, 'shaders/effects')
+    const dir = path.resolve(effectsRoot, effectId)
+    if (!dir.startsWith(`${effectsRoot}${path.sep}`)) {
+        throw new Error(`effectId escapes shaders/effects: ${effectId}`)
+    }
     const shaders = readShaderFiles(dir)
     const findings = []
     for (const [lang, programs] of Object.entries(shaders)) {
@@ -150,7 +165,9 @@ export function validateTimeEvenReview(effectId, review, shaders) {
     if (typeof review?.reviewer !== 'string' || !review.reviewer.trim()) {
         throw new Error(`${effectId}: missing time-even reviewer`)
     }
-    const shaderValues = shaders && typeof shaders === 'object' ? Object.values(shaders) : []
+    const shaderValues = shaders && typeof shaders === 'object' && !Array.isArray(shaders)
+        ? Object.values(shaders)
+        : []
     for (const language of ['glsl', 'wgsl']) {
         const expression = review[language]
         const stages = language === 'glsl' ? ['glsl', 'vertex', 'fragment'] : ['wgsl']
@@ -163,9 +180,13 @@ export function validateTimeEvenReview(effectId, review, shaders) {
 }
 
 export async function measureLoopMotion(first, sample, options = {}) {
+    if (typeof sample !== 'function') {
+        throw new TypeError('measureLoopMotion sample must be a function')
+    }
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const {
         maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2, zeroSpeed = false, review = null,
-    } = options ?? {}
+    } = opts
     if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
         throw new Error(`Invalid maxPixelsAbove2: ${maxPixelsAbove2}`)
     }
@@ -191,6 +212,7 @@ export async function measureLoopMotion(first, sample, options = {}) {
 // paused input can obscure a special case in the rendered image. Check these
 // constructions in the shader as well as comparing the actual playback steps.
 export function scanPlaybackTerms(source) {
+    if (typeof source !== 'string') return []
     const code = stripShaderComments(source)
     const rules = new Set()
     const aliases = new Set(['time'])
@@ -223,10 +245,11 @@ export function scanPlaybackTerms(source) {
 
 // Match the wrap of a stepped time input with its interior bucket changes.
 export function quantizedLoopRates(shaders) {
+    if (!shaders || typeof shaders !== 'object' || Array.isArray(shaders)) return []
     const rates = new Set()
     const bucket = /\b(?:uint|u32|int|i32|floor)\s*\(\s*fract\s*\(\s*(?:\w+\.)?time\s*\)\s*\*\s*(\d+)(?:\.0+)?\s*\)/g
-    for (const stages of Object.values(shaders || {})) {
-        if (!stages || typeof stages !== 'object') continue
+    for (const stages of Object.values(shaders)) {
+        if (!stages || typeof stages !== 'object' || Array.isArray(stages)) continue
         for (const source of Object.values(stages)) {
             if (typeof source !== 'string') continue
             for (const [, rate] of stripShaderComments(source).matchAll(bucket)) rates.add(Number(rate))
@@ -239,6 +262,9 @@ export function quantizedLoopRates(shaders) {
 // from it and one immediately before it. A single large jump can be isolated
 // to the incoming step (wrapped ramp) or affect both steps (frame-zero cut).
 export async function measurePlaybackWrap(frames, sample, maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2, rates = []) {
+    if (typeof sample !== 'function') {
+        throw new TypeError('measurePlaybackWrap sample must be a function')
+    }
     if (!Number.isInteger(frames) || frames < 3) {
         throw new Error(`Invalid playback wrap frame count: ${frames}`)
     }

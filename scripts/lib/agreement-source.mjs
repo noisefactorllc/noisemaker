@@ -4,6 +4,9 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 
 export async function agreementFingerprint(root) {
+    if (typeof root !== 'string' || !root.trim()) {
+        throw new TypeError('agreementFingerprint root must be a non-empty directory path')
+    }
     const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
     const hash = createHash('sha256').update(git(['rev-parse', 'HEAD']))
     const inputs = ['shaders/src', 'shaders/effects', 'demo/shaders/lib', 'demo/shaders/img', 'share/meshes', 'share/palettes.json',
