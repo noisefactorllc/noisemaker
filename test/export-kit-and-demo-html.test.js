@@ -168,3 +168,43 @@ test('demo/shaders/index.html guards computeCanvasSize unset padding, selectEffe
   assert.match(tabSection, /finally\s*\{\s*syncBackendTabs\(\);\s*\}/)
   assert.ok(!tabSection.includes('backend switch failed:'), tabSection)
 })
+
+test('export-kit webgl2 and webgpu templates guard throwing error getters and non-array extractEffectNamesFromDsl results', () => {
+  for (const backend of ['webgl2', 'webgpu']) {
+    const html = fs.readFileSync(
+      path.join(repoRoot, `export-kit/${backend}/kit/index.template.html`),
+      'utf8'
+    )
+    const safeStrMatch = html.match(/function safeString\(v\) \{[\s\S]*?\n {2}\}/)
+    const errTextMatch = html.match(/function errorText\(e\) \{[\s\S]*?\n {2}\}/)
+    assert.ok(safeStrMatch && errTextMatch, `missing helpers in ${backend} template`)
+
+    const errorText = vm.runInNewContext(`${safeStrMatch[0]}\n${errTextMatch[0]}\nerrorText`)
+    const throwingObj = {
+      get diagnostics() { throw new Error('diag boom') },
+      get errors() { throw new Error('err boom') },
+      get detail() { throw new Error('detail boom') },
+      get message() { throw new Error('msg boom') },
+      get code() { throw new Error('code boom') },
+      toString() { return 'safe fallback' },
+    }
+    assert.equal(errorText(throwingObj), 'safe fallback')
+
+    const throwingDiag = {
+      diagnostics: [{
+        get message() { throw new Error('item msg boom') },
+        toString() { return 'diag item fallback' },
+      }],
+    }
+    assert.equal(errorText(throwingDiag), 'diag item fallback')
+
+    const throwingErrorResult = vm.runInNewContext(`${safeStrMatch[0]}\n${errTextMatch[0]}\n(() => {
+      const e = new Error('real err');
+      Object.defineProperty(e, 'stack', { get() { throw new Error('stack boom'); } });
+      return errorText(e);
+    })()`)
+    assert.equal(throwingErrorResult, 'Error: real err')
+
+    assert.match(html, /Array\.isArray\(extracted\)/)
+  }
+})

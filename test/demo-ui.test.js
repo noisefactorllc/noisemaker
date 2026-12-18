@@ -1461,3 +1461,94 @@ test('EffectSelect guards fractional selectedIndex, headless CSS/window, and non
     else delete globalThis.CSS
   }
 })
+
+test('UIController guards _createButtonControl headless/null pipeline, empty string/enum defaults, and own args/values lookups', async () => {
+  const prevDoc = globalThis.document
+  const prevRaf = globalThis.requestAnimationFrame
+  globalThis.document = { createElement: (tag) => new Element(tag) }
+  delete globalThis.requestAnimationFrame
+  try {
+    const ctrl = Object.create(UIController.prototype)
+    ctrl._dependentControls = []
+    const setValueCalls = []
+    ctrl._programState = {
+      getValue: () => undefined,
+      setValue: (k, p, v) => setValueCalls.push({ k, p, v }),
+      getStepValues: () => ({ scale: 2 }),
+    }
+    const selectInitValues = []
+    ctrl._controlFactory = {
+      createButton: () => ({ element: new Element('button'), getValue: () => false, setValue() {} }),
+      createSelect: (opts) => {
+        selectInitValues.push(opts.value)
+        return { element: new Element('select'), getValue: () => opts.value, setValue() {} }
+      },
+    }
+
+    // 1. _createButtonControl handles null _renderer and missing requestAnimationFrame cleanly
+    const btnGroup = new Element('div')
+    ctrl._renderer = null
+    ctrl._createButtonControl(btnGroup, 'reset', { uniform: 'uReset' })
+    assert.doesNotThrow(() => btnGroup.children[0].dispatchEvent(new Event('click')))
+
+    const pass = { uniforms: {} }
+    ctrl._renderer = { pipeline: { globalUniforms: {}, graph: { passes: [pass] } } }
+    assert.doesNotThrow(() => btnGroup.children[0].dispatchEvent(new Event('click')))
+    assert.equal(ctrl._renderer.pipeline.globalUniforms.uReset, true)
+    assert.equal(pass.uniforms.uReset, true)
+    await new Promise((r) => setTimeout(r, 10))
+    assert.equal(ctrl._renderer.pipeline.globalUniforms.uReset, false)
+    assert.equal(pass.uniforms.uReset, false)
+
+    // 2. _createStringControl preserves explicit empty string '' instead of falling back to spec.default
+    const strGroup = new Element('div')
+    ctrl._createStringControl(strGroup, 'label', { default: 'fallback' }, '', 'step_0')
+    assert.equal(strGroup.children[0].value, '')
+    strGroup._controlHandle.setValue('')
+    assert.equal(strGroup.children[0].value, '')
+    strGroup._controlHandle.setValue(0)
+    assert.equal(strGroup.children[0].value, 0)
+
+    // 3. _createEnumControl preserves empty/zero values and handles non-array spec.options
+    const enumGroup = new Element('div')
+    ctrl._createEnumControl(enumGroup, 'mode', { options: ['', 'a'], default: 'a' }, '', 'step_0')
+    assert.equal(selectInitValues.at(-1), '')
+    assert.doesNotThrow(() => ctrl._createEnumControl(new Element('div'), 'mode', { options: 'not-an-array' }, undefined, 'step_0'))
+
+    // 4. _createControlGroup guards null effectInfo.args and checks own properties (no Object.prototype.toString leak)
+    setValueCalls.length = 0
+    assert.doesNotThrow(() => ctrl._createControlGroup('x', { type: 'string', default: 'hi' }, { args: null }, 'step_0'))
+    assert.equal(setValueCalls.at(-1).v, 'hi')
+    ctrl._createControlGroup('toString', { type: 'string', default: 'ok' }, { args: {} }, 'step_0')
+    assert.equal(setValueCalls.at(-1).v, 'ok')
+
+    // 5. _syncControlValuesFromState ignores prototype keys when syncing handles
+    const protoSynced = []
+    const scaleSynced = []
+    const effectDiv = new Element('div')
+    effectDiv.className = 'shader-effect'
+    effectDiv.dataset.stepIndex = '0'
+    const protoCg = new Element('div')
+    protoCg.className = 'control-group'
+    protoCg.dataset.paramKey = 'toString'
+    protoCg._controlHandle = { setValue: (v) => protoSynced.push(v) }
+    const scaleCg = new Element('div')
+    scaleCg.className = 'control-group'
+    scaleCg.dataset.paramKey = 'scale'
+    scaleCg._controlHandle = { setValue: (v) => scaleSynced.push(v) }
+    effectDiv.appendChild(protoCg)
+    effectDiv.appendChild(scaleCg)
+    ctrl._controlsContainer = new Element('div')
+    ctrl._controlsContainer.appendChild(effectDiv)
+    ctrl._parsedDslStructure = [{ stepIndex: 0 }]
+    ctrl._updateDependentControls = () => {}
+    ctrl._syncControlValuesFromState()
+    assert.deepEqual(protoSynced, [])
+    assert.deepEqual(scaleSynced, [2])
+  } finally {
+    if (prevDoc !== undefined) globalThis.document = prevDoc
+    else delete globalThis.document
+    if (prevRaf !== undefined) globalThis.requestAnimationFrame = prevRaf
+    else delete globalThis.requestAnimationFrame
+  }
+})

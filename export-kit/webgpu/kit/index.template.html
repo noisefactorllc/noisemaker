@@ -172,10 +172,45 @@
   // compile() rejects with a plain object, such as { code, diagnostics }, not
   // an Error. Its own messages name the failure.
   function errorText(e) {
-    if (!e || typeof e !== 'object' || e instanceof Error) return safeString((e && e.stack) || e);
-    const items = Array.isArray(e.diagnostics) ? e.diagnostics : (Array.isArray(e.errors) ? e.errors : []);
-    const messages = items.map((item) => (item && typeof item === 'object' && typeof item.message === 'string' && item.message) ? item.message : safeString(item));
-    return messages.length > 0 ? messages.join('; ') : safeString(e.detail || e.message || e.code || e);
+    if (!e || typeof e !== 'object' || e instanceof Error) {
+      let stack = null;
+      if (e && typeof e === 'object') {
+        try { stack = e.stack; } catch { stack = null; }
+      }
+      return safeString(stack || e);
+    }
+    let items = [];
+    try {
+      if (Array.isArray(e.diagnostics)) items = e.diagnostics;
+    } catch {
+      // Fall through on throwing diagnostics getter.
+    }
+    if (items.length === 0) {
+      try {
+        if (Array.isArray(e.errors)) items = e.errors;
+      } catch {
+        // Fall through on throwing errors getter.
+      }
+    }
+    const messages = items.map((item) => {
+      if (item && typeof item === 'object') {
+        try {
+          if (typeof item.message === 'string' && item.message) return item.message;
+        } catch {
+          // Fall through on throwing item.message getter.
+        }
+      }
+      return safeString(item);
+    });
+    if (messages.length > 0) return messages.join('; ');
+    for (const key of ['detail', 'message', 'code']) {
+      try {
+        if (e[key]) return safeString(e[key]);
+      } catch {
+        // Ignore throwing getter and try next field.
+      }
+    }
+    return safeString(e);
   }
 
   function showError(e) {
@@ -222,7 +257,10 @@
     const usesLegacyShaders = Boolean(extractShadersPragma(DSL));
     if (!usesLegacyShaders) {
       await renderer.loadManifest();
-      const effectIds = extractEffectNamesFromDsl(DSL, renderer.manifest || {}).map((e) => e.effectId);
+      const extracted = extractEffectNamesFromDsl(DSL, renderer.manifest || {});
+      const effectIds = Array.isArray(extracted)
+        ? extracted.map((e) => e && e.effectId).filter((id) => typeof id === 'string' && id)
+        : [];
       if (effectIds.length > 0) await renderer.loadEffects(effectIds);
     }
 

@@ -2742,6 +2742,7 @@ render(o1)`
             const controlGroups = effectDiv.querySelectorAll('.control-group[data-param-key]')
             for (const controlGroup of controlGroups) {
                 const paramKey = controlGroup.dataset.paramKey
+                if (!Object.hasOwn(values, paramKey)) continue
                 const value = values[paramKey]
 
                 if (value === undefined) continue
@@ -3831,22 +3832,25 @@ render(o1)`
         // Get value: prefer already-preserved value in state, then DSL args, then default
         let value
         const preservedValue = this._programState.getValue(effectKey, key)
+        const stepArgs = effectInfo?.args && typeof effectInfo.args === 'object' ? effectInfo.args : null
+        const hasStepArg = Boolean(stepArgs && Object.hasOwn(stepArgs, key) && stepArgs[key] !== undefined)
         if (preservedValue !== undefined) {
             // Use preserved value from previous session (e.g., when adding another effect)
             value = preservedValue
-        } else if (effectInfo.args[key] !== undefined) {
-            value = effectInfo.args[key]
+        } else if (hasStepArg) {
+            value = stepArgs[key]
         } else {
             value = cloneParamValue(spec.default)
         }
 
         // Check original raw kwargs for variable reference
-        const rawKwarg = effectInfo.rawKwargs?.[key]
+        const rawKwargsObj = effectInfo?.rawKwargs && typeof effectInfo.rawKwargs === 'object' ? effectInfo.rawKwargs : null
+        const rawKwarg = rawKwargsObj && Object.hasOwn(rawKwargsObj, key) ? rawKwargsObj[key] : undefined
 
         // If this param is controlled by an automation source (oscillator, midi, or audio),
         // show "automatic" and store the ORIGINAL variable reference if applicable.
         const isAutomated = isAutomationBound(value) ||
-            isAutomationBound(effectInfo.args?.[key]) ||
+            isAutomationBound(hasStepArg ? stepArgs[key] : undefined) ||
             isAutomationBound(rawKwarg)
         if (isAutomated) {
             // If the original was a variable reference (Ident), store that so we can
@@ -3946,7 +3950,7 @@ render(o1)`
         button.addEventListener('click', (e) => {
             e.stopPropagation()
 
-            const pipeline = this._renderer.pipeline
+            const pipeline = this._renderer?.pipeline
             if (!pipeline) {
                 return
             }
@@ -3954,7 +3958,9 @@ render(o1)`
             const uniformName = spec.uniform || key
 
             // Set directly on globalUniforms (source of truth for runtime overrides)
-            pipeline.globalUniforms[uniformName] = true
+            if (pipeline.globalUniforms && typeof pipeline.globalUniforms === 'object') {
+                pipeline.globalUniforms[uniformName] = true
+            }
 
             // Also set on pass.uniforms for passes that have the uniform
             if (pipeline.graph && pipeline.graph.passes) {
@@ -3965,22 +3971,30 @@ render(o1)`
                 }
             }
 
+            const resetMomentary = () => {
+                if (pipeline.globalUniforms && typeof pipeline.globalUniforms === 'object') {
+                    pipeline.globalUniforms[uniformName] = false
+                }
+                if (pipeline.graph && pipeline.graph.passes) {
+                    for (const pass of pipeline.graph.passes) {
+                        if (pass.uniforms) {
+                            pass.uniforms[uniformName] = false
+                        }
+                    }
+                }
+            }
+
             // Reset to false after render completes
             // Use 3 nested rAF to ensure: 1) sync to frame, 2) render happens, 3) reset after
-            requestAnimationFrame(() => {
+            if (typeof requestAnimationFrame === 'function') {
                 requestAnimationFrame(() => {
                     requestAnimationFrame(() => {
-                        pipeline.globalUniforms[uniformName] = false
-                        if (pipeline.graph && pipeline.graph.passes) {
-                            for (const pass of pipeline.graph.passes) {
-                                if (pass.uniforms) {
-                                    pass.uniforms[uniformName] = false
-                                }
-                            }
-                        }
+                        requestAnimationFrame(resetMomentary)
                     })
                 })
-            })
+            } else {
+                setTimeout(resetMomentary, 0)
+            }
         })
 
         container.appendChild(button)
@@ -4532,7 +4546,7 @@ render(o1)`
         const isMultiline = spec.ui?.multiline !== false
         const input = document.createElement(isMultiline ? 'textarea' : 'input')
         if (!isMultiline) input.type = 'text'
-        input.value = value || spec.default || ''
+        input.value = value ?? spec.default ?? ''
         if (isMultiline) input.rows = 3
         input.style.cssText = 'width: 100%; padding: 0.375rem 0.5rem; background: var(--color1); border: 1px solid var(--color3); border-radius: var(--ui-corner-radius-small); color: var(--color6); font-family: var(--hf-font-family); font-size: 0.75rem; resize: vertical;'
 
@@ -4545,18 +4559,18 @@ render(o1)`
         container._controlHandle = {
             element: input,
             getValue: () => input.value,
-            setValue: (v) => { input.value = v || '' }
+            setValue: (v) => { input.value = v ?? '' }
         }
     }
 
     /** @private Create a select control for enum type */
     _createEnumControl(container, key, spec, value, effectKey) {
-        const options = spec.options || []
+        const options = Array.isArray(spec.options) ? spec.options : []
         const choices = options.map(opt => ({ value: opt, label: opt }))
 
         const handle = this._controlFactory.createSelect({
             choices,
-            value: value || spec.default || options[0],
+            value: value ?? spec.default ?? options[0],
             className: 'hf-input'
         })
 
