@@ -126,15 +126,19 @@ function evalNode(node, ctx) {
     }
     case 'UnaryExpr': {
       const v = evalNode(node.argument, ctx)
-      switch (node.operator) {
-        case '+':
-          return Array.isArray(v) ? v : +v
-        case '-':
-          if (Array.isArray(v)) return v.map((n) => -n)
-          return -v
-        default:
-          throw new Error(`Unknown operator ${node.operator}`)
+      if (node.operator !== '+' && node.operator !== '-') {
+        throw new Error(`Unknown operator ${node.operator}`)
       }
+      const applyUnary = (val) => {
+        if (node.operator === '+') {
+          return Array.isArray(val) ? val : +val
+        }
+        return Array.isArray(val) ? val.map((n) => -n) : -val
+      }
+      if (hasFunction(v)) {
+        return (settings) => applyUnary(resolveValue(v, settings))
+      }
+      return applyUnary(v)
     }
     case 'BinaryExpr': {
       const l = evalNode(node.left, ctx)

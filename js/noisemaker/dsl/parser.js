@@ -11,6 +11,9 @@ function unexpected(token) {
 }
 
 export function parse(tokens, enforcePresetKeys = true) {
+  if (!Array.isArray(tokens)) {
+    throw new TypeError('parse() expects a token array')
+  }
   let i = 0
 
   function peek(offset = 0) {

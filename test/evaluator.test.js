@@ -352,4 +352,26 @@ assert.throws(() => preset('acid', null), (err) => err instanceof TypeError && /
 assert.throws(() => preset('acid', 123), (err) => err instanceof TypeError && /settings/i.test(err.message))
 assert.throws(() => preset('acid', []), (err) => err instanceof TypeError && /settings/i.test(err.message))
 
+// UnaryExpr defers thunk operands and arrays containing thunks
+const negSetting = evaluate(parse(tokenize('-settings.x'), false))
+assert.strictEqual(typeof negSetting, 'function')
+assert.strictEqual(negSetting({ x: 3.5 }), -3.5)
+
+const posSetting = evaluate(parse(tokenize('+settings.x'), false))
+assert.strictEqual(typeof posSetting, 'function')
+assert.strictEqual(posSetting({ x: '4.25' }), 4.25)
+
+const negArray = evaluate(parse(tokenize('-[settings.a, 2, -settings.b]'), false))
+assert.strictEqual(typeof negArray, 'function')
+assert.deepStrictEqual(negArray({ a: 5, b: 7 }), [-5, -2, 7])
+
+const negRandom = evaluate(parse(tokenize('-random()'), false), {
+  operations: { random: () => () => 0.25 },
+  surfaces: {},
+  enums: {},
+  enumMethods: {},
+})
+assert.strictEqual(typeof negRandom, 'function')
+assert.strictEqual(negRandom({}), -0.25)
+
 console.log('evaluator tests passed')

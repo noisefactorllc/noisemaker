@@ -134,4 +134,12 @@ for (const invalid of [null, undefined, 123, {}, [], Symbol('src')]) {
   )
 }
 
+// parse rejects non-array token inputs with an explicit TypeError
+for (const invalid of [null, undefined, 123, 'foo', {}, Symbol('toks')]) {
+  assert.throws(
+    () => parse(invalid, false),
+    (err) => err instanceof TypeError && /token array/i.test(err.message) && !err.message.includes('Cannot read properties'),
+  )
+}
+
 console.log('parser tests passed')
