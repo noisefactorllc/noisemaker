@@ -199,19 +199,20 @@ fn desaturate(color: vec3f) -> vec3f {
 }
 
 fn convolve(uv: vec2f, kernel: array<f32, 9>, divide: bool) -> vec3f {
-    // One kernel step is one full-image pixel. Untiled the full resolution
-    // equals the canvas resolution; under tiling the canvas is the tile, so
-    // the tile resolution would double every kernel step.
-    let steps = 1.0 / u.fullResolution;
+    // Apply offsets in full-image pixels and sample each nearest texel at
+    // its center. Normalizing earlier can round a tap across a pixel edge.
+    let pixel = uv * u.fullResolution;
+    let size = vec2f(textureDimensions(inputTex, 0));
     let offsets = array<vec2f, 9>(
-        vec2f(-steps.x, -steps.y), vec2f(0.0, -steps.y), vec2f(steps.x, -steps.y),
-        vec2f(-steps.x, 0.0), vec2f(0.0, 0.0), vec2f(steps.x, 0.0),
-        vec2f(-steps.x, steps.y), vec2f(0.0, steps.y), vec2f(steps.x, steps.y)
+        vec2f(-1.0, -1.0), vec2f(0.0, -1.0), vec2f(1.0, -1.0),
+        vec2f(-1.0,  0.0), vec2f(0.0,  0.0), vec2f(1.0,  0.0),
+        vec2f(-1.0,  1.0), vec2f(0.0,  1.0), vec2f(1.0,  1.0)
     );
     var kernelWeight = 0.0;
     var conv = vec3f(0.0);
     for (var i = 0; i < 9; i++) {
-        let color = textureSample(inputTex, samp, inputCoord(uv + offsets[i] * u.effectAmt)).rgb;
+        let tap = floor(pixel + offsets[i] * u.effectAmt - u.tileOffset) + 0.5;
+        let color = textureSample(inputTex, samp, tap / size).rgb;
         conv += color * kernel[i];
         kernelWeight += kernel[i];
     }

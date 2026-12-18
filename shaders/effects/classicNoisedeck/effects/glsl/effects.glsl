@@ -33,6 +33,7 @@ uniform vec2 fullResolution;
 // 1-2 ulp uv difference flips sampler taps. A multiply of identical values
 // is bit-deterministic.
 uniform vec2 invFullResolution;
+uniform float aspect;
 uniform float aspectInv;
 uniform float renderScale;
 uniform float time;
@@ -56,7 +57,6 @@ float sharpenBlur[9];
 
 #define PI 3.14159265359
 #define TAU 6.28318530718
-#define aspectRatio fullResolution.x / fullResolution.y
 
 
 void loadKernels() {
@@ -147,11 +147,11 @@ vec2 rotate2D(vec2 st, float rot) {
     // rescale multiplies by the CPU-computed reciprocal (aspectInv) instead
     // of dividing, so both backends evaluate the same correctly-rounded
     // multiply.
-    st.x *= aspectRatio;
+    st.x *= aspect;
     st.x = min(max(st.x, -1e38), 1e38);
     rot = map(rot, 0.0, 360.0, 0.0, 2.0);
     float angle = rot * PI;
-    float ox = min(max(0.5 * aspectRatio, -1e38), 1e38);
+    float ox = min(max(0.5 * aspect, -1e38), 1e38);
     st -= vec2(ox, 0.5);
     float ca = cos(angle);
     float sa = sin(angle);
@@ -280,27 +280,22 @@ vec3 desaturate(vec3 color) {
 }
 
 vec3 convolve(vec2 uv, float kernel[9], bool divide) {
-    // One kernel step is one full-image pixel. Untiled the full resolution
-    // equals the canvas resolution; under tiling the canvas is the tile, so
-    // the tile resolution would double every kernel step.
-    vec2 steps = 1.0 / fullResolution;
-    vec2 offset[9];
-    offset[0] = vec2(-steps.x, -steps.y);     // top left
-    offset[1] = vec2(0.0, -steps.y);         // top middle
-    offset[2] = vec2(steps.x, -steps.y);     // top right
-    offset[3] = vec2(-steps.x, 0.0);         // middle left
-    offset[4] = vec2(0.0, 0.0);             //middle
-    offset[5] = vec2(steps.x, 0.0);            //middle right
-    offset[6] = vec2(-steps.x, steps.y);     //bottom left
-    offset[7] = vec2(0.0, steps.y);         //bottom middle
-    offset[8] = vec2(steps.x, steps.y);     //bottom right
+    // Apply offsets in full-image pixels and sample each nearest texel at
+    // its center. Normalizing earlier can round a tap across a pixel edge.
+    vec2 pixel = uv * fullResolution;
+    vec2 size = vec2(textureSize(inputTex, 0));
+    const vec2 offsets[9] = vec2[9](
+        vec2(-1.0, -1.0), vec2(0.0, -1.0), vec2(1.0, -1.0),
+        vec2(-1.0,  0.0), vec2(0.0,  0.0), vec2(1.0,  0.0),
+        vec2(-1.0,  1.0), vec2(0.0,  1.0), vec2(1.0,  1.0)
+    );
 
     float kernelWeight = 0.0;
     vec3 conv = vec3(0.0);
 
     for(int i = 0; i < 9; i++){
-        //sample a 3x3 grid of pixels
-        vec3 color = texture(inputTex, ((uv + offset[i] * effectAmt) * fullResolution - tileOffset) / vec2(textureSize(inputTex, 0))).rgb;
+        vec2 tap = floor(pixel + offsets[i] * effectAmt - tileOffset) + 0.5;
+        vec3 color = texture(inputTex, tap / size).rgb;
 
         // multiply the color by the kernel value and add it to our conv total
         conv += color * kernel[i];
