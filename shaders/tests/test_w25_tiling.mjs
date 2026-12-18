@@ -1433,3 +1433,21 @@ test('tiling-spec defaults omitted 2D texture dims to screen, keeps 2D persisten
         JSON.stringify(meshUnread.blockers)
     )
 })
+
+test('inferEffectTilingRestrictions detects feedback_* inputs even when no pass writes them', () => {
+    const def = {
+        name: 'FeedbackReader',
+        tiling: 'exact',
+        passes: [{
+            name: 'main',
+            program: 'main',
+            inputs: { inputTex: 'inputTex', prev: 'feedback_history' },
+            outputs: { fragColor: 'outputTex' },
+        }],
+    }
+    const inferred = inferEffectTilingRestrictions(def)
+    assert.equal(inferred.requiresNone, true)
+    assert.ok(inferred.reasons.some(r => /feedback_history/.test(r)), inferred.reasons.join(' | '))
+    const diags = validateTilingDeclaration(def)
+    assert.ok(diags.some(d => d.path === 'tiling' && /feedback_history/.test(d.message)), JSON.stringify(diags))
+})

@@ -417,7 +417,7 @@ export function inferEffectTilingRestrictions(effectDef) {
         }
         if (isRecord(pass.inputs)) {
             for (const ref of Object.values(pass.inputs)) {
-                if (ref === 'feedback' || ref === 'selfTex') {
+                if (ref === 'feedback' || ref === 'selfTex' || (typeof ref === 'string' && ref.startsWith('feedback_') && ref.length > 'feedback_'.length)) {
                     feedbackInputs.add(ref)
                 }
             }

@@ -350,6 +350,10 @@ function checkLayoutConflicts(entries, errors, label) {
         for (let j = i + 1; j < entries.length; j++) {
             const b = entries[j]
             if (!isObj(b) || !Number.isInteger(b.slot) || typeof b.components !== 'string') continue
+            if (typeof a.name === 'string' && a.name && a.name === b.name) {
+                errors.push(`${label}: duplicate layout entries '${formatDiagnosticValue(a.name)}' (slot ${a.slot} '${a.components}' and slot ${b.slot} '${b.components}')`)
+                continue
+            }
             if (a.slot !== b.slot) continue
             const overlap = [...a.components].some(c => b.components.includes(c))
             if (a.components === b.components) {
@@ -595,22 +599,33 @@ function validateRangeBounds(spec, errors, label) {
     }
 
     // Default containment: broadcast scalar bounds, compare componentwise.
+    // Enforce one-sided bounds as well as closed [min, max] ranges.
     const dflt = spec.default
-    if (Array.isArray(dflt) && dflt.every(isFiniteNumber) &&
-        boundValues.min !== undefined && boundValues.max !== undefined) {
+    const hasMin = boundValues.min !== undefined
+    const hasMax = boundValues.max !== undefined
+    if (Array.isArray(dflt) && dflt.every(isFiniteNumber) && (hasMin || hasMax)) {
         for (let i = 0; i < dflt.length; i++) {
-            const min = boundValues.min.length === 1 ? boundValues.min[0] : boundValues.min[i]
-            const max = boundValues.max.length === 1 ? boundValues.max[0] : boundValues.max[i]
-            if (dflt[i] < min || dflt[i] > max) {
+            const min = hasMin ? (boundValues.min.length === 1 ? boundValues.min[0] : boundValues.min[i]) : undefined
+            const max = hasMax ? (boundValues.max.length === 1 ? boundValues.max[0] : boundValues.max[i]) : undefined
+            if ((min !== undefined && dflt[i] < min) || (max !== undefined && dflt[i] > max)) {
                 errors.push(`${label}: default [${dflt.join(', ')}] is outside the declared range`)
                 break
             }
         }
     } else if (isFiniteNumber(dflt) &&
-        boundValues.min !== undefined && boundValues.max !== undefined &&
-        boundValues.min.length === 1 && boundValues.max.length === 1) {
-        if (dflt < boundValues.min[0] || dflt > boundValues.max[0]) {
-            errors.push(`${label}: default ${dflt} is outside the declared range [${boundValues.min[0]}, ${boundValues.max[0]}]`)
+        (!hasMin || boundValues.min.length === 1) &&
+        (!hasMax || boundValues.max.length === 1) &&
+        (hasMin || hasMax)) {
+        const min = hasMin ? boundValues.min[0] : undefined
+        const max = hasMax ? boundValues.max[0] : undefined
+        if (min !== undefined && max !== undefined) {
+            if (dflt < min || dflt > max) {
+                errors.push(`${label}: default ${dflt} is outside the declared range [${min}, ${max}]`)
+            }
+        } else if (min !== undefined && dflt < min) {
+            errors.push(`${label}: default ${dflt} is below the declared min ${min}`)
+        } else if (max !== undefined && dflt > max) {
+            errors.push(`${label}: default ${dflt} is above the declared max ${max}`)
         }
     }
 }
@@ -1107,7 +1122,8 @@ function validatePass(source, pass, index, errors, context) {
                 }
                 if (PIPELINE_INPUTS.has(texRef)) continue
                 if (/^o[0-7]$/.test(texRef)) continue
-                if (texRef.startsWith('global_')) continue
+                if (texRef.startsWith(FEEDBACK_PREFIX) && texRef.length > FEEDBACK_PREFIX.length) continue
+                if (texRef.startsWith('global_') && texRef.length > 'global_'.length) continue
                 if (declaredTextures.has(texRef)) continue
                 if (context.globalKeys.has(texRef)) continue
                 if (typeof source.externalTexture === 'string' && texRef === source.externalTexture) continue
@@ -1127,7 +1143,7 @@ function validatePass(source, pass, index, errors, context) {
                 }
                 if (PIPELINE_OUTPUTS.has(texRef)) continue
                 if (texRef.startsWith(FEEDBACK_PREFIX) && texRef.length > FEEDBACK_PREFIX.length) continue
-                if (texRef.startsWith('global_')) continue
+                if (texRef.startsWith('global_') && texRef.length > 'global_'.length) continue
                 if (declaredTextures.has(texRef)) continue
                 errors.push(`${label}: outputs['${attachment}'] references unsupported output '${texRef}'`)
             }
@@ -1163,10 +1179,13 @@ export function validateEffectDefinition(def) {
         diagnoseTopLevelUnknowns = false
         const merged = Object.create(null)
         for (const key of Object.getOwnPropertyNames(def.prototype)) {
-            if (key !== 'constructor') merged[key] = def.prototype[key]
+            if (key === 'constructor') continue
+            const desc = Object.getOwnPropertyDescriptor(def.prototype, key)
+            if (desc && 'value' in desc) merged[key] = desc.value
         }
         for (const key of Object.getOwnPropertyNames(def)) {
-            merged[key] = def[key]
+            const desc = Object.getOwnPropertyDescriptor(def, key)
+            if (desc && 'value' in desc) merged[key] = desc.value
         }
         source = merged
     } else if (def instanceof Effect) {

@@ -744,3 +744,64 @@ test('GAP-285: validator never throws on cyclic enabledBy, cyclic/BigInt feature
     const toxicFeatureErrs = validate(dToxicFeature)
     assert.ok(toxicFeatureErrs.some(e => /"feature"/.test(e)), toxicFeatureErrs.join(' | '))
 })
+
+test('validateEffectDefinition accepts implicit feedback_* inputs, rejects bare global_ and duplicate uniform names, enforces one-sided bounds, and skips subclass getters', () => {
+    // 1. Implicit feedback_* textures are valid in pass.inputs (matching pass.outputs and expander)
+    const dFeedback = validDefinition()
+    dFeedback.tiling = 'none'
+    dFeedback.tilingReason = 'reads previous-frame feedback'
+    dFeedback.passes[0].inputs = { inputTex: 'inputTex', prev: 'feedback_trail' }
+    dFeedback.passes[0].outputs = { fragColor: 'feedback_trail' }
+    assert.deepEqual(validate(dFeedback), [])
+
+    // Bare feedback_ and bare global_ must be rejected in both inputs and outputs
+    const dBare = validDefinition()
+    dBare.passes[0].inputs = { a: 'feedback_', b: 'global_' }
+    dBare.passes[0].outputs = { c: 'global_' }
+    const bareErrs = validate(dBare)
+    assert.ok(bareErrs.some(e => /inputs\['a'\]/.test(e)), bareErrs.join(' | '))
+    assert.ok(bareErrs.some(e => /inputs\['b'\]/.test(e)), bareErrs.join(' | '))
+    assert.ok(bareErrs.some(e => /outputs\['c'\]/.test(e)), bareErrs.join(' | '))
+
+    // 2. Duplicate uniform name across non-overlapping slots/components in array uniformLayout
+    const dDupLayout = validDefinition()
+    dDupLayout.uniformLayout = [
+        { name: 'amount', slot: 0, components: 'x' },
+        { name: 'amount', slot: 1, components: 'x' },
+    ]
+    const dupErrs = validate(dDupLayout)
+    assert.ok(dupErrs.some(e => /duplicate layout entries 'amount'/.test(e)), dupErrs.join(' | '))
+
+    // 3. One-sided min or max bounds enforce default containment (scalar and vector)
+    const dMinOnly = validDefinition()
+    delete dMinOnly.globals.amount.max
+    dMinOnly.globals.amount.min = 0
+    dMinOnly.globals.amount.default = -1
+    assert.ok(validate(dMinOnly).some(e => /below the declared min/.test(e)))
+
+    const dMaxOnly = validDefinition()
+    delete dMaxOnly.globals.amount.min
+    dMaxOnly.globals.amount.max = 1
+    dMaxOnly.globals.amount.default = 2
+    assert.ok(validate(dMaxOnly).some(e => /above the declared max/.test(e)))
+
+    const dVecMinOnly = validDefinition()
+    delete dVecMinOnly.globals.point.max
+    dVecMinOnly.globals.point.min = [0, 0, 0]
+    dVecMinOnly.globals.point.default = [0, -0.5, 0]
+    assert.ok(validate(dVecMinOnly).some(e => /outside the declared range/.test(e)))
+
+    // 4. Effect subclass constructor with throwing prototype getter must not throw or invoke it
+    let getterCalls = 0
+    class GetterSubclass extends Effect {
+        get computed() {
+            getterCalls++
+            throw new Error('prototype getter should not be invoked')
+        }
+    }
+    GetterSubclass.prototype.name = 'GetterSub'
+    GetterSubclass.prototype.passes = [{ program: 'main', inputs: { inputTex: 'inputTex' }, outputs: { fragColor: 'outputTex' } }]
+    const subErrs = validate(GetterSubclass)
+    assert.deepEqual(subErrs, [])
+    assert.equal(getterCalls, 0)
+})
