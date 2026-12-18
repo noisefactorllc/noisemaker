@@ -85,7 +85,17 @@ jobs:
             return None if files is None or len(files) >= 300 else filenames(files)
 
 
-        def commit_files(repo, sha, api):
+        def docs_entry(repo, sha, api):
+            root = api(f'repos/{repo}/git/trees/{sha}')
+            if root.get('truncated') is not False or not isinstance(root.get('tree'), list):
+                raise ValueError('Missing or truncated root tree')
+            for entry in root['tree']:
+                if entry['path'] == 'docs':
+                    return entry['mode'], entry['type'], entry['sha']
+            return None
+
+
+        def commit_files(repo, sha, api, *, push=False):
             files = []
             for page in range(1, 31):
                 data = api(f'repos/{repo}/commits/{sha}?per_page=100&page={page}')
@@ -93,7 +103,14 @@ jobs:
                 files.extend(batch)
                 if len(batch) < 100:
                     return filenames(files)
-            raise ValueError('Commit file list reached the 3000-file API limit')
+            if not push:
+                raise ValueError('Commit file list reached the 3000-file API limit')
+            # The files API can omit part of a large catalog import. The root
+            # tree covers every change inside docs, including moves and deletes.
+            parents = data['parents']
+            before = docs_entry(repo, parents[0]['sha'], api) if parents else None
+            after = docs_entry(repo, sha, api)
+            return ['docs/'] if before != after else []
 
 
         def comparison_files(repo, before, after, api):
@@ -115,7 +132,7 @@ jobs:
                 page += 1
             if not commits:
                 raise ValueError('Comparison has no complete file or commit list')
-            return [path for commit in commits for path in commit_files(repo, commit['sha'], api)]
+            return [path for commit in commits for path in commit_files(repo, commit['sha'], api, push=True)]
 
 
         def changed_files(event, event_name, repo, api, head_sha=None):
