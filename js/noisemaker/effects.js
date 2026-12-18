@@ -1256,13 +1256,13 @@ export async function voronoi(
     xPts = blendedX
     yPts = blendedY
   } else {
-    let rawX
-    let rawY
-    let rawCount;
-    [rawX, rawY, rawCount] = xy
-    xPts = Float32Array.from(rawX ?? [])
-    yPts = Float32Array.from(rawY ?? [])
-    count = rawCount ?? xPts.length
+    const { rawX, rawY, count: xyCount } = parseEffectPointCloudXY(xy, "voronoi")
+    xPts = Float32Array.from(rawX)
+    yPts = Float32Array.from(rawY)
+    count = xyCount
+    if (!count) {
+      return tensor
+    }
     if (downsample) {
       for (let i = 0; i < xPts.length; i++) {
         xPts[i] = f32(xPts[i] / 2)
@@ -1798,6 +1798,33 @@ function assertEffectDataLength(data, shape, fnName) {
       `${fnName} tensor data length ${data?.length} is smaller than required ${expected}`,
     )
   }
+}
+
+function parseEffectPointCloudXY(xy, fnName) {
+  if (!Array.isArray(xy) || xy.length < 2) {
+    throw new TypeError(`${fnName} xy must be a [x, y, count?] array`)
+  }
+  const [rawX, rawY, rawCount] = xy
+  const isCoordArray = (value) => Array.isArray(value) || isNumericTypedArray(value)
+  if (!isCoordArray(rawX) || !isCoordArray(rawY)) {
+    throw new TypeError(`${fnName} xy coordinates must be arrays or typed arrays`)
+  }
+  const maxLen = Math.min(rawX.length, rawY.length)
+  let count = maxLen
+  if (rawCount !== undefined && rawCount !== null) {
+    if (
+      typeof rawCount !== "number" ||
+      !Number.isSafeInteger(rawCount) ||
+      rawCount < 0 ||
+      rawCount > maxLen
+    ) {
+      throw new RangeError(
+        `${fnName} xy count must be an integer between 0 and ${maxLen}, received ${formatEffectValue(rawCount)}`,
+      )
+    }
+    count = rawCount
+  }
+  return { rawX, rawY, count }
 }
 
 export async function kaleido(
@@ -3961,7 +3988,18 @@ export async function refractEffect(
       splineOrder,
     })
   } else {
-      if (!rx) rx = tensor
+    if (!rx) {
+      rx = tensor
+    } else {
+      rx = await rx
+      assertEffectTensor(rx, "refractEffect referenceX")
+      assertEffectShape(rx.shape, "refractEffect referenceX")
+    }
+    if (ry) {
+      ry = await ry
+      assertEffectTensor(ry, "refractEffect referenceY")
+      assertEffectShape(ry.shape, "refractEffect referenceY")
+    }
     if (!ry) {
       if (yFromOffset) {
         // As in the reference, the Y reference is the X reference offset by
@@ -3972,8 +4010,8 @@ export async function refractEffect(
         ry = await offsetTensor(rx, xHalf, yHalf)
         source = await offsetTensor(tensor, xHalf, yHalf)
       } else {
-        rx = await rx
         const rData = await rx.read()
+        assertEffectDataLength(rData, rx.shape, "refractEffect referenceX")
         const cx = new Float32Array(rData.length)
         const cy = new Float32Array(rData.length)
         const tau32 = Math.fround(TAU)
@@ -4445,6 +4483,19 @@ export async function worms(
   assertFiniteEffectParam(kink, "worms", "kink")
   assertFiniteEffectParam(drunkenness, "worms", "drunkenness")
   const [h, w, c] = shape
+  let src
+  if (colors !== null && colors !== undefined) {
+    if (typeof colors === "object" && typeof colors.read === "function") {
+      assertEffectTensor(colors, "worms colors")
+      assertEffectShape(colors.shape, "worms colors")
+      src = await colors.read()
+    } else if (Array.isArray(colors) || isNumericTypedArray(colors)) {
+      src = colors
+    } else {
+      throw new TypeError("worms colors must be a Tensor or numeric array")
+    }
+    assertEffectDataLength(src, shape, "worms colors")
+  }
   const count = Math.floor(Math.max(w, h) * density)
   const wormsY = randomUniform(count, 0, 1)
   const wormsX = randomUniform(count, 0, 1)
@@ -4455,11 +4506,9 @@ export async function worms(
     wormsX[i] = Math.fround(wormsX[i] * (w - 1))
     wormsStride[i] = Math.fround(wormsStride[i] * strideScale)
   }
-  const src = colors
-    ? colors.read
-      ? await colors.read()
-      : colors
-    : await tensor.read()
+  if (src === undefined) {
+    src = await tensor.read()
+  }
   const wormColors = new Float32Array(count * c)
   for (let i = 0; i < count; i++) {
     const xi = Math.floor(wormsX[i])
@@ -5777,7 +5826,13 @@ export async function dla(
       speed,
     })
   } else {
-    [x, y, seedCount] = xy
+    const { rawX, rawY, count: xyCount } = parseEffectPointCloudXY(xy, "dla")
+    x = rawX
+    y = rawY
+    seedCount = xyCount
+  }
+  if (!seedCount) {
+    return tensor
   }
   const walkersCount = halfHeight * halfWidth * density
   const walkersPerSeed = Math.floor(walkersCount / seedCount)

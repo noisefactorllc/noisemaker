@@ -1461,6 +1461,9 @@ export function adjustHue(tensor, amount) {
 }
 
 export function randomHue(tensor, range = 0.05) {
+  if (typeof range !== 'number' || !Number.isFinite(range)) {
+    throw new RangeError(`randomHue range must be a finite number, received ${formatValueArg(range)}`)
+  }
   const shift = random() * range * 2 - range
   return adjustHue(tensor, shift)
 }
