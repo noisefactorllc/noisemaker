@@ -36,14 +36,22 @@ import { mergeIntoEnums } from '../shaders/src/lang/enums.js'
 import { resolvePackageIncludes } from '../shaders/src/portable/includes.js'
 
 const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
+const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 
 function is3dGeneratorDef(def) {
     return Boolean(def?.outputTex3d || def?.outputGeo || def?.textures3d)
 }
 
 function is3dConsumerDef(def) {
-    for (const pass of def?.passes || []) {
-        for (const v of Object.values(pass.inputs || {})) {
+    const passes = Array.isArray(def?.passes)
+        ? def.passes
+        : isPlainObject(def?.passes)
+            ? Object.values(def.passes)
+            : []
+    for (const pass of passes) {
+        if (!isPlainObject(pass) || !isPlainObject(pass.inputs)) continue
+        for (const v of Object.values(pass.inputs)) {
             if (v === 'inputTex3d' || v === 'inputGeo') return true
         }
     }
@@ -54,6 +62,15 @@ function is3dConsumerDef(def) {
  * Build a deterministic test DSL for checking an `exact` or `overlap` effect.
  */
 export function buildTilingCheckDsl(effectId, instance) {
+    if (typeof effectId !== 'string' || !effectId.trim()) {
+        throw new TypeError('effectId must be a non-empty string')
+    }
+    if (!instance || typeof instance !== 'object' || Array.isArray(instance)) {
+        throw new TypeError(`effect definition for '${effectId}' must be an object`)
+    }
+    if (typeof instance.func !== 'string' || !instance.func.trim()) {
+        throw new TypeError(`effect definition for '${effectId}' must declare a non-empty func`)
+    }
     const [ns] = effectId.split('/')
     const func = instance.func
 
@@ -375,11 +392,11 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                         }
                         const diff = comparePixels(res.stitched, res.reference.data)
                         if (diff.count > 0) {
-                            if (!failuresByEffect[id]) failuresByEffect[id] = []
+                            if (!hasOwn(failuresByEffect, id)) failuresByEffect[id] = []
                             failuresByEffect[id].push(`${backend}: ${diff.count} channel values differ (max ${diff.max}, overlap=${overlap})`)
                         }
                     } catch (err) {
-                        if (!failuresByEffect[id]) failuresByEffect[id] = []
+                        if (!hasOwn(failuresByEffect, id)) failuresByEffect[id] = []
                         failuresByEffect[id].push(`${backend}: ${err?.message ?? JSON.stringify(err)}`)
                     }
                 }
@@ -445,16 +462,63 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
     }
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
-    const args = process.argv.slice(2)
-    const staticOnly = args.includes('--static-only')
-    const writeExpected = args.includes('--write-expected')
-    const skipGitCheck = args.includes('--skip-git-check')
-    const effectsFlagIdx = args.indexOf('--effects')
-    const effects = effectsFlagIdx >= 0 && args[effectsFlagIdx + 1]
-        ? args[effectsFlagIdx + 1].split(',').map(s => s.trim()).filter(Boolean)
-        : null
+export function parseTilingArgs(args = []) {
+    let staticOnly = false
+    let writeExpected = false
+    let skipGitCheck = false
+    let effects = null
+
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i]
+        if (arg === '--static-only') {
+            staticOnly = true
+        } else if (arg === '--write-expected') {
+            writeExpected = true
+        } else if (arg === '--skip-git-check') {
+            skipGitCheck = true
+        } else if (arg === '--effects' || arg.startsWith('--effects=')) {
+            const raw = arg === '--effects' ? args[++i] : arg.slice('--effects='.length)
+            if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
+                throw new Error('--effects requires a comma-separated list of effect IDs')
+            }
+            const parsed = raw.split(',').map(s => s.trim()).filter(Boolean)
+            if (parsed.length === 0) {
+                throw new Error('--effects requires at least one effect ID')
+            }
+            effects = effects ? [...effects, ...parsed] : parsed
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+
+    if (writeExpected && effects) {
+        throw new Error('--write-expected cannot be combined with --effects')
+    }
+    if (staticOnly && (writeExpected || effects)) {
+        throw new Error('--static-only cannot be combined with --write-expected or --effects')
+    }
+
+    return { staticOnly, writeExpected, skipGitCheck, effects }
+}
+
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
+    let parsed
+    try {
+        parsed = parseTilingArgs(process.argv.slice(2))
+    } catch (err) {
+        console.error(`ERROR: ${err?.message || String(err)}`)
+        process.exit(2)
+    }
+    const { staticOnly, writeExpected, skipGitCheck, effects } = parsed
 
     if (staticOnly) {
         const report = await checkCatalogTilingDeclarations(REPO_ROOT)
@@ -475,10 +539,6 @@ if (isMain) {
     const report = await checkCatalogTilingRender(REPO_ROOT, { effects })
 
     if (writeExpected) {
-        if (effects) {
-            console.error('ERROR: --write-expected cannot be combined with --effects')
-            process.exit(1)
-        }
         const wavesPath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
         const waves = readW25Waves(REPO_ROOT)
         waves.expectedFailures = { ...(waves.expectedFailures || {}), tiling: report.failingEffects }
@@ -524,7 +584,7 @@ if (isMain) {
         for (const err of ratchetProblems) {
             console.error(`  - ${err}`)
             const idMatch = /^tiling: (\S+) failed/.exec(err)
-            if (idMatch && report.failuresByEffect[idMatch[1]]) {
+            if (idMatch && hasOwn(report.failuresByEffect, idMatch[1])) {
                 for (const detail of report.failuresByEffect[idMatch[1]]) {
                     console.error(`      ${detail}`)
                 }

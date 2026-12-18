@@ -37,27 +37,59 @@ export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null
     return doc
 }
 
+export function parseGenerateW25WavesArgs(args = []) {
+    let write = false
+    let check = false
+    for (const arg of args) {
+        if (arg === '--write') {
+            write = true
+        } else if (arg === '--check') {
+            check = true
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    if (write && check) {
+        throw new Error('--write and --check cannot be combined')
+    }
+    return { write, check: check || !write }
+}
+
 export async function checkW25WavesFile(repoRoot = REPO_ROOT, relativePath = W25_WAVES_RELATIVE) {
     const full = path.join(repoRoot, relativePath)
     if (!fs.existsSync(full)) {
         return { ok: false, reason: `missing ${relativePath}` }
     }
-    const current = JSON.parse(fs.readFileSync(full, 'utf8'))
+    const raw = fs.readFileSync(full, 'utf8')
+    let current
+    try {
+        current = JSON.parse(raw)
+    } catch (error) {
+        return { ok: false, reason: `${relativePath} contains invalid JSON: ${error?.message || String(error)}` }
+    }
+    if (!current || typeof current !== 'object' || Array.isArray(current)) {
+        return { ok: false, reason: `${relativePath} root must be a JSON object` }
+    }
     const expected = await buildW25WaveDocument(repoRoot, current)
     if (!isDeepStrictEqual(current, expected)) {
         return { ok: false, reason: `${relativePath} differs from regenerated 2.x scope sets and waves` }
     }
     const serialized = `${JSON.stringify(expected, null, 2)}\n`
-    if (fs.readFileSync(full, 'utf8') !== serialized) {
+    if (raw.replace(/\r\n/g, '\n') !== serialized) {
         return { ok: false, reason: `${relativePath} formatting differs from canonical output` }
     }
     return { ok: true, document: current }
 }
 
 async function main() {
-    const args = process.argv.slice(2)
-    const write = args.includes('--write')
-    const check = args.includes('--check') || !write
+    let parsed
+    try {
+        parsed = parseGenerateW25WavesArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error?.message || String(error))
+        process.exit(2)
+    }
+    const { write, check } = parsed
     const full = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
 
     if (write) {
@@ -79,8 +111,16 @@ async function main() {
     }
 }
 
-const isEntry = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
-if (isEntry) {
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
     main().catch((error) => {
         console.error(error?.stack || error?.message || String(error))
         process.exit(1)

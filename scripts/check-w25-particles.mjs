@@ -64,14 +64,20 @@ export const PARTICLE_RENDERERS = Object.freeze([
     'render/pointsBillboardRender',
 ])
 
+const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
+
 export function checkPointsEmitDefinition(def) {
+    if (!isPlainObject(def)) {
+        return ['render/pointsEmit: definition must be a plain object']
+    }
     const problems = []
-    const globals = def?.globals || {}
+    const globals = isPlainObject(def.globals) ? def.globals : {}
     const keys = Object.keys(globals)
 
     for (const [param, activeUniform] of [['heightTex', 'fieldActive'], ['diffuseTex', 'diffuseActive']]) {
-        const spec = globals[param]
-        if (!spec || spec.type !== 'surface') {
+        const spec = hasOwn(globals, param) ? globals[param] : null
+        if (!isPlainObject(spec) || spec.type !== 'surface') {
             problems.push(`render/pointsEmit: missing surface global '${param}'`)
             continue
         }
@@ -93,21 +99,34 @@ export function checkPointsEmitDefinition(def) {
         problems.push('render/pointsEmit: heightTex must be declared before diffuseTex')
     }
 
-    const passes = Array.isArray(def?.passes) ? def.passes : Object.values(def?.passes || {})
-    const initPass = passes.find((p) => p?.program === 'init')
+    const passes = Array.isArray(def.passes)
+        ? def.passes
+        : isPlainObject(def.passes)
+            ? Object.values(def.passes)
+            : []
+    const initPass = passes.find((p) => isPlainObject(p) && p.program === 'init')
     if (!initPass) {
         problems.push('render/pointsEmit: missing init pass')
-    } else if (initPass.inputs?.diffuseTex !== 'diffuseTex') {
-        problems.push(`render/pointsEmit: init pass must bind diffuseTex (got ${JSON.stringify(initPass.inputs?.diffuseTex)})`)
+    } else {
+        const boundDiffuse = isPlainObject(initPass.inputs) && hasOwn(initPass.inputs, 'diffuseTex')
+            ? initPass.inputs.diffuseTex
+            : undefined
+        if (boundDiffuse !== 'diffuseTex') {
+            problems.push(`render/pointsEmit: init pass must bind diffuseTex (got ${JSON.stringify(boundDiffuse)})`)
+        }
     }
 
     return problems
 }
 
 export function checkDownstreamParticleStateSize(id, def) {
+    if (!isPlainObject(def)) {
+        return [`${id}: definition must be a plain object`]
+    }
     const problems = []
-    const spec = def?.globals?.stateSize
-    if (!spec) {
+    const globals = isPlainObject(def.globals) ? def.globals : {}
+    const spec = hasOwn(globals, 'stateSize') ? globals.stateSize : null
+    if (!isPlainObject(spec)) {
         problems.push(`${id}: missing hidden global 'stateSize'`)
     } else {
         if (spec.type !== 'int') {
@@ -124,11 +143,12 @@ export function checkDownstreamParticleStateSize(id, def) {
         }
     }
 
-    for (const [texName, texSpec] of Object.entries(def?.textures || {})) {
-        if (!texSpec || typeof texSpec !== 'object') continue
+    const textures = isPlainObject(def.textures) ? def.textures : {}
+    for (const [texName, texSpec] of Object.entries(textures)) {
+        if (!isPlainObject(texSpec)) continue
         for (const axis of ['width', 'height']) {
             const dim = texSpec[axis]
-            if (dim && typeof dim === 'object' && dim.param === 'stateSize') {
+            if (isPlainObject(dim) && dim.param === 'stateSize') {
                 if (dim.inherit !== undefined) {
                     problems.push(`${id}.textures.${texName}.${axis}: stateSize dimension must not set inherit (always inherited)`)
                 }
@@ -273,6 +293,10 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
             `search synth, render, points\nnoise(seed: 2).pointsEmit().${func}().pointsRender().write(o0)\nrender(o0)`
         )
         const agentUnset = gUnset.passes.find((p) => p.effectFunc === func && p.program.endsWith(agentSuffix))
+        if (!agentUnset) {
+            addFailure(id, 'missing agent pass when unset on pointsEmit')
+            continue
+        }
         if (usesActiveFlags) {
             if (agentUnset.uniforms?.diffuseActive !== 0) {
                 addFailure(id, `expected diffuseActive 0 when unset on pointsEmit, got ${agentUnset.uniforms?.diffuseActive}`)
@@ -359,20 +383,33 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     }
 }
 
-async function main() {
-    const args = process.argv.slice(2)
+export function parseParticleArgs(args = []) {
     let fixture = null
     for (let i = 0; i < args.length; i++) {
-        if (args[i] === '--fixture') {
-            fixture = args[++i]
-            if (!fixture) {
-                console.error('--fixture requires a path')
-                process.exit(2)
+        const arg = args[i]
+        if (arg === '--fixture' || arg.startsWith('--fixture=')) {
+            if (fixture !== null) {
+                throw new Error('--fixture may only be passed once')
             }
+            const value = arg === '--fixture' ? args[++i] : arg.slice('--fixture='.length)
+            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
+                throw new Error('--fixture requires a path')
+            }
+            fixture = value
         } else {
-            console.error(`Unknown argument: ${args[i]}`)
-            process.exit(2)
+            throw new Error(`Unknown argument: ${arg}`)
         }
+    }
+    return { fixture }
+}
+
+async function main() {
+    let fixture
+    try {
+        ;({ fixture } = parseParticleArgs(process.argv.slice(2)))
+    } catch (err) {
+        console.error(err?.message || String(err))
+        process.exit(2)
     }
 
     if (fixture) {
@@ -404,6 +441,15 @@ async function main() {
     )
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
     await main()
 }
