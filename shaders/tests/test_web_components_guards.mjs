@@ -128,6 +128,18 @@ test('EffectSelect guards null values, malformed effects, out-of-range focusedIn
     const env = installComponentEnv()
     try {
         const { EffectSelect } = await import('../../demo/shaders/lib/effect-select.js')
+        // Missing document.head and null ownerDocument on first connect must not throw or poison style injection
+        const detached = new EffectSelect()
+        detached.ownerDocument = null
+        const prevHead = globalThis.document.head
+        globalThis.document.head = null
+        try {
+            assert.doesNotThrow(() => detached.connectedCallback())
+        } finally {
+            globalThis.document.head = prevHead
+        }
+        assert.equal(globalThis.document.getElementById('effect-select-styles'), null)
+
         const sel = new EffectSelect()
         sel.ownerDocument = globalThis.document
 
@@ -135,6 +147,7 @@ test('EffectSelect guards null values, malformed effects, out-of-range focusedIn
         assert.doesNotThrow(() => sel._openDropdown())
 
         sel.connectedCallback()
+        assert.ok(globalThis.document.getElementById('effect-select-styles') !== null)
 
         // Malformed or null setEffects inputs must not crash
         assert.doesNotThrow(() => sel.setEffects(null))
@@ -166,6 +179,19 @@ test('EffectSelect guards null values, malformed effects, out-of-range focusedIn
         assert.ok(sel._searchTimeout !== null)
         sel.disconnectedCallback()
         assert.equal(sel._searchTimeout, null)
+
+        // Symbol and null-prototype values and descriptions format safely without coercion TypeError
+        assert.doesNotThrow(() => sel.setEffects([
+            { namespace: 'synth', name: 'noise', description: Symbol('desc') },
+            { namespace: 'synth', name: 'wave', description: Object.create(null) },
+        ]))
+        assert.equal(sel.options.length, 2)
+        assert.equal(sel.options[0].text, 'noise: Symbol(desc)')
+        assert.equal(sel.options[1].text, 'wave: [object Object]')
+        assert.doesNotThrow(() => { sel.value = Object.create(null) })
+        assert.equal(sel.value, '[object Object]')
+        assert.doesNotThrow(() => { sel.value = Symbol('val') })
+        assert.equal(sel.value, 'Symbol(val)')
     } finally {
         env.restore()
     }

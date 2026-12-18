@@ -88,12 +88,19 @@ test('ControlFactory guards malformed color hex, non-finite vectors/alpha, null 
         const v3 = cf.createVector3dPicker(null)
         assert.deepEqual(v3.getValue(), [0, 0, 0])
 
-        // Select handles null options, cyclic choice.data, and null setChoices
+        // Select handles null options, cyclic choice.data (including null-prototype and Symbol), and null setChoices
         const cyclic = {}
         cyclic.self = cyclic
-        const sel = cf.createSelect({ choices: [{ label: 'A', value: 1, data: { cyc: cyclic, nil: null } }], value: 1 })
+        const cyclicNullProto = Object.create(null)
+        cyclicNullProto.self = cyclicNullProto
+        const sel = cf.createSelect({
+            choices: [{ label: 'A', value: 1, data: { cyc: cyclic, nullProto: cyclicNullProto, sym: Symbol('tag'), nil: null } }],
+            value: 1,
+        })
         assert.equal(sel.getValue(), 1)
         assert.equal(sel.getSelectedData().nil, '')
+        assert.equal(sel.getSelectedData().nullProto, '[object Object]')
+        assert.equal(sel.getSelectedData().sym, 'Symbol(tag)')
         sel.setChoices(null)
         assert.equal(sel.getValue(), undefined)
         assert.doesNotThrow(() => cf.createSelect(null))
@@ -138,6 +145,22 @@ test('HandfishControlFactory prevents stale rAF choice overwrite and guards vect
         assert.deepEqual(v3.getValue(), [0, 0, 0])
         v3.setValue([1, 2, 3])
         assert.deepEqual(v3.getValue(), [1, 2, 3])
+
+        // Calling setValue before initial requestAnimationFrame fires must not be clobbered
+        const selVal = hcf.createSelect({
+            choices: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }],
+            value: 'a',
+        })
+        selVal.element.setOptions = () => { selVal.element.value = '0' }
+        selVal.setValue('b')
+        assert.equal(selVal.getValue(), 'b')
+        flushRaf()
+        assert.equal(selVal.getValue(), 'b')
+
+        // createSlider omits undefined attributes instead of writing literal undefined
+        const emptySlider = hcf.createSlider({})
+        assert.equal(Object.hasOwn(emptySlider.element, 'min'), false)
+        assert.equal(Object.hasOwn(emptySlider.element, 'max'), false)
 
         assert.doesNotThrow(() => hcf.createSelect(null))
         assert.doesNotThrow(() => hcf.createSlider(null))

@@ -68,6 +68,9 @@ export async function readPackage(url, fetchImpl = fetch) {
 }
 
 export function resolvePackageChildUrl(packageUrl, relativePath) {
+    if (!packageUrl || typeof packageUrl !== 'object' || typeof packageUrl.href !== 'string') {
+        return null
+    }
     if (typeof relativePath !== 'string' || !relativePath || relativePath.includes('\0') || relativePath.includes('\\')) {
         return null
     }
@@ -75,7 +78,12 @@ export function resolvePackageChildUrl(packageUrl, relativePath) {
     if (segments.some(seg => seg === '' || seg === '.' || seg === '..')) {
         return null
     }
-    const baseUrl = new URL(packageUrl.href)
+    let baseUrl
+    try {
+        baseUrl = new URL(packageUrl.href)
+    } catch {
+        return null
+    }
     if (!baseUrl.pathname.endsWith('/')) {
         baseUrl.pathname += '/'
     }
@@ -89,6 +97,7 @@ export function resolvePackageChildUrl(packageUrl, relativePath) {
 
 async function readFiles(url, files, read, fetchImpl = fetch) {
     if (isZip(url)) {
+        read.set(url.href, null)
         const response = await fetchImpl(url, { cache: 'no-store' })
         read.set(url.href, validator(response))
         if (!response.ok) throw new Error(`Failed to load ${url.pathname} (${response.status})`)

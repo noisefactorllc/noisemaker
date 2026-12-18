@@ -18,6 +18,29 @@ test('resolvePackageChildUrl rejects dot segments, traversal, null bytes, and pr
 
     const noSlash = new URL('http://localhost/pkg')
     assert.equal(resolvePackageChildUrl(noSlash, 'glsl/main.glsl')?.href, 'http://localhost/pkg/glsl/main.glsl')
+
+    // Missing or malformed packageUrl returns null instead of throwing TypeError
+    assert.equal(resolvePackageChildUrl(null, 'glsl/main.glsl'), null)
+    assert.equal(resolvePackageChildUrl(undefined, 'glsl/main.glsl'), null)
+    assert.equal(resolvePackageChildUrl({ href: 'not a valid url' }, 'glsl/main.glsl'), null)
+})
+
+test('readPackage records zip URL in error.stamps before awaiting fetchImpl so network errors remain watched', async () => {
+    const zipUrl = new URL('http://localhost/pkg/effect.zip')
+    await assert.rejects(
+        async () => {
+            await readPackage(zipUrl, async () => {
+                throw new Error('network offline')
+            })
+        },
+        (error) => {
+            assert.match(error.message, /network offline/)
+            assert.ok(error.stamps instanceof Map)
+            assert.equal(error.stamps.has(zipUrl.href), true)
+            assert.equal(error.stamps.get(zipUrl.href), null)
+            return true
+        }
+    )
 })
 
 test('readPackage normalizes non-slash directory URLs and ignores traversal program/capability names', async () => {

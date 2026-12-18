@@ -113,11 +113,20 @@ function parseHexColorRgb(hex) {
 
 function serializeDatasetValue(val) {
     if (val === null || val === undefined) return ''
+    if (typeof val === 'symbol') return val.toString()
     if (typeof val === 'object') {
         try {
             return JSON.stringify(val)
         } catch {
-            return String(val)
+            try {
+                return String(val)
+            } catch {
+                try {
+                    return Object.prototype.toString.call(val)
+                } catch {
+                    return '[unformattable value]'
+                }
+            }
         }
     }
     return String(val)

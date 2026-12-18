@@ -62,10 +62,10 @@ export class HandfishControlFactory extends ControlFactory {
     createSlider(options) {
         const opts = options && typeof options === 'object' ? options : {}
         const slider = document.createElement('slider-value')
-        slider.setAttribute('min', opts.min)
-        slider.setAttribute('max', opts.max)
+        if (opts.min !== undefined) slider.setAttribute('min', opts.min)
+        if (opts.max !== undefined) slider.setAttribute('max', opts.max)
         if (opts.step !== undefined) slider.setAttribute('step', opts.step)
-        slider.setAttribute('value', opts.value)
+        if (opts.value !== undefined) slider.setAttribute('value', opts.value)
         // Detect int type from step value
         if (opts.step !== undefined && Number.isInteger(opts.step) && opts.step >= 1) {
             slider.setAttribute('type', 'int')
@@ -119,6 +119,7 @@ export class HandfishControlFactory extends ControlFactory {
             setValue: (v) => {
                 for (let i = 0; i < currentChoices.length; i++) {
                     if (this._valuesEqual(currentChoices[i]?.value, v)) {
+                        selectedIndex = i
                         dropdown.value = String(i)
                         return
                     }

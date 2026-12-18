@@ -8,13 +8,28 @@
  * document head once, using the 'es-' prefix for scoping.
  */
 
+function safeString(value) {
+    if (value == null) return ''
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable value]'
+        }
+    }
+}
+
 /**
  * Convert camelCase to space-separated words
  * @param {string} str - camelCase string
  * @returns {string} Space-separated string
  */
 function camelToSpaceCase(str) {
-    return String(str ?? '')
+    return safeString(str)
         .replace(/([a-z])([A-Z])/g, '$1 $2')
         .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
         .toLowerCase()
@@ -28,6 +43,11 @@ let stylesInjected = false
  */
 function injectStyles() {
     if (stylesInjected) return
+    if (typeof document === 'undefined' || !document.head) return
+    if (typeof document.getElementById === 'function' && document.getElementById('effect-select-styles')) {
+        stylesInjected = true
+        return
+    }
     stylesInjected = true
 
     const style = document.createElement('style')
@@ -228,8 +248,10 @@ class EffectSelect extends HTMLElement {
         this._setupEventListeners()
         this._renderDropdown()
         this._updateDisplay()
-        this._outsideClickDocument = this.ownerDocument
-        this._outsideClickDocument.addEventListener('click', this._handleOutsideClick)
+        this._outsideClickDocument = this.ownerDocument && typeof this.ownerDocument.addEventListener === 'function'
+            ? this.ownerDocument
+            : null
+        this._outsideClickDocument?.addEventListener('click', this._handleOutsideClick)
     }
 
     disconnectedCallback() {
@@ -248,7 +270,7 @@ class EffectSelect extends HTMLElement {
 
     attributeChangedCallback(name, oldValue, newValue) {
         if (name === 'value' && oldValue !== newValue) {
-            this._value = newValue == null ? '' : String(newValue)
+            this._value = newValue == null ? '' : safeString(newValue)
             this._updateDisplay()
         }
     }
@@ -259,7 +281,7 @@ class EffectSelect extends HTMLElement {
 
     set value(val) {
         const oldValue = this._value
-        const nextValue = val == null ? '' : String(val)
+        const nextValue = val == null ? '' : safeString(val)
         this._value = nextValue
         if (nextValue === '') {
             this.removeAttribute?.('value')
@@ -343,7 +365,7 @@ class EffectSelect extends HTMLElement {
                     value: `${namespace}/${effect.name}`,
                     namespace,
                     name: effect.name,
-                    description: effect.description || ''
+                    description: effect.description == null ? '' : safeString(effect.description)
                 })
             })
         }
@@ -383,10 +405,11 @@ class EffectSelect extends HTMLElement {
                 nameSpan.textContent = camelToSpaceCase(effect.name)
                 option.appendChild(nameSpan)
 
-                if (effect.description) {
+                const descriptionText = effect.description == null ? '' : safeString(effect.description)
+                if (descriptionText) {
                     const descSpan = document.createElement('span')
                     descSpan.className = 'es-option-description'
-                    descSpan.textContent = `: ${effect.description}`
+                    descSpan.textContent = `: ${descriptionText}`
                     option.appendChild(descSpan)
                 }
 
@@ -432,6 +455,7 @@ class EffectSelect extends HTMLElement {
     _setupEventListeners() {
         const trigger = this.querySelector('.es-trigger')
         const dropdown = this.querySelector('.es-dropdown')
+        if (!trigger || !dropdown) return
 
         // Toggle dropdown on trigger click
         trigger.addEventListener('click', (e) => {
