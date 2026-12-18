@@ -42,6 +42,12 @@ export async function disposeCaseRenderer(renderer, backend) {
  * @returns {Promise<{ frameIndexBefore: number, frameIndexAfter: number, beginFrames: number[], passFrames: number[] }>}
  */
 export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0) {
+    if (typeof renderTime !== 'number' || !Number.isFinite(renderTime)) {
+        throw new RangeError(`renderCaseAtFrame requires a finite renderTime (got ${renderTime})`)
+    }
+    if (typeof expectedFrame !== 'number' || !Number.isSafeInteger(expectedFrame) || expectedFrame < 0) {
+        throw new RangeError(`renderCaseAtFrame requires a non-negative safe integer expectedFrame (got ${expectedFrame})`)
+    }
     const pipeline = renderer?.pipeline
     const backend = pipeline?.backend
     if (!pipeline || !backend) {
@@ -132,14 +138,33 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
  * @param {() => Promise<object>|object} createRenderer
  * @param {{ dsl: string, backend: 'webgl2'|'webgpu', renderTime?: number, expectedFrame?: number, prepare?: (renderer: object) => Promise<void>|void, afterRender?: (renderer: object, frameTrace: object) => Promise<any>|any }} options
  */
-export async function runIsolatedCase(createRenderer, {
-    dsl,
-    backend,
-    renderTime = 0,
-    expectedFrame = 0,
-    prepare = null,
-    afterRender = null,
-}) {
+export async function runIsolatedCase(createRenderer, options) {
+    if (typeof createRenderer !== 'function') {
+        throw new TypeError('runIsolatedCase requires a createRenderer function')
+    }
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('runIsolatedCase requires a plain options object')
+    }
+    const {
+        dsl,
+        backend,
+        renderTime = 0,
+        expectedFrame = 0,
+        prepare = null,
+        afterRender = null,
+    } = options
+    if (typeof dsl !== 'string' || !dsl.trim()) {
+        throw new TypeError('runIsolatedCase requires a non-empty string dsl')
+    }
+    if (backend !== 'webgl2' && backend !== 'webgpu') {
+        throw new RangeError(`runIsolatedCase backend must be webgl2 or webgpu (got ${String(backend)})`)
+    }
+    if (typeof renderTime !== 'number' || !Number.isFinite(renderTime)) {
+        throw new RangeError(`runIsolatedCase requires a finite renderTime (got ${renderTime})`)
+    }
+    if (typeof expectedFrame !== 'number' || !Number.isSafeInteger(expectedFrame) || expectedFrame < 0) {
+        throw new RangeError(`runIsolatedCase requires a non-negative safe integer expectedFrame (got ${expectedFrame})`)
+    }
     const renderer = await createRenderer()
     try {
         if (renderer.pipeline != null) {

@@ -1,9 +1,15 @@
 /** Inspect the exact texture submitted for presentation before conversion to bytes. */
 export async function checkPresentedTextureFinite(backend, textureId) {
+    if (!backend || typeof backend !== 'object' || typeof backend.textures?.get !== 'function') {
+        throw new TypeError('checkPresentedTextureFinite requires a backend with a textures map')
+    }
+    if (typeof textureId !== 'string' || !textureId.trim()) {
+        throw new TypeError('checkPresentedTextureFinite requires a non-empty string textureId')
+    }
     const texture = backend.textures.get(textureId)
     if (!texture?.handle) throw new Error(`Missing presented texture: ${textureId}`)
     const { width, height } = texture
-    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
         throw new Error(`Invalid presented texture dimensions: ${textureId}`)
     }
     const fail = () => { throw new Error(`Non-finite sample in presented texture: ${textureId}`) }

@@ -272,6 +272,7 @@ const testEntries = [
   { file: 'shaders/tests/test_agreement_serve_framing_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_verifier_surface_statesize_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_portable_delivery_presented_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_scene_finite_lifecycle_strict_guards.mjs', parity: false },
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

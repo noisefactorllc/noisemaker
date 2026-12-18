@@ -4,7 +4,7 @@
  */
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { resolve, extname } from 'node:path'
+import { resolve, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
@@ -44,26 +44,60 @@ const MIME = {
     '.wgsl': 'text/plain',
 }
 
+function parseIntOption(raw, flag, minValue) {
+    if (typeof raw !== 'string' || !/^\d+$/.test(raw.trim())) {
+        throw new RangeError(`${flag} must be a ${minValue > 0 ? 'positive' : 'non-negative'} integer (got ${String(raw)})`)
+    }
+    const parsed = Number(raw.trim())
+    if (!Number.isSafeInteger(parsed) || parsed < minValue) {
+        throw new RangeError(`${flag} must be a ${minValue > 0 ? 'positive' : 'non-negative'} integer (got ${String(raw)})`)
+    }
+    return parsed
+}
+
 export function parseRunnerArgs(argv) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseRunnerArgs requires an argument array')
+    }
+    for (const arg of argv) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('parseRunnerArgs entries must be strings')
+        }
+    }
     const out = { backend: null, workers: 1, retries: 0, cycles: 100 }
+    const seen = new Set()
+    const claim = (flag) => {
+        if (seen.has(flag)) {
+            throw new Error(`${flag} may only be specified once`)
+        }
+        seen.add(flag)
+    }
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         if (arg === '--backend' && argv[i + 1]) {
+            claim('--backend')
             out.backend = argv[++i]
         } else if (arg.startsWith('--backend=')) {
+            claim('--backend')
             out.backend = arg.slice('--backend='.length)
         } else if (arg === '--workers' && argv[i + 1]) {
-            out.workers = Number(argv[++i])
+            claim('--workers')
+            out.workers = parseIntOption(argv[++i], '--workers', 1)
         } else if (arg.startsWith('--workers=')) {
-            out.workers = Number(arg.slice('--workers='.length))
+            claim('--workers')
+            out.workers = parseIntOption(arg.slice('--workers='.length), '--workers', 1)
         } else if (arg === '--retries' && argv[i + 1]) {
-            out.retries = Number(argv[++i])
+            claim('--retries')
+            out.retries = parseIntOption(argv[++i], '--retries', 0)
         } else if (arg.startsWith('--retries=')) {
-            out.retries = Number(arg.slice('--retries='.length))
+            claim('--retries')
+            out.retries = parseIntOption(arg.slice('--retries='.length), '--retries', 0)
         } else if (arg === '--cycles' && argv[i + 1]) {
-            out.cycles = Number(argv[++i])
+            claim('--cycles')
+            out.cycles = parseIntOption(argv[++i], '--cycles', 1)
         } else if (arg.startsWith('--cycles=')) {
-            out.cycles = Number(arg.slice('--cycles='.length))
+            claim('--cycles')
+            out.cycles = parseIntOption(arg.slice('--cycles='.length), '--cycles', 1)
         } else {
             throw new Error(`Unknown argument: ${arg}`)
         }
@@ -74,12 +108,31 @@ export function parseRunnerArgs(argv) {
     return out
 }
 
+export function resolveStaticFilePath(rawUrl, root = REPO_ROOT) {
+    if (typeof rawUrl !== 'string' || rawUrl.includes('\0')) return null
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) return null
+    const pathname = rawUrl.split('?')[0]
+    let decoded
+    try {
+        decoded = decodeURIComponent(pathname)
+    } catch {
+        return null
+    }
+    if (decoded.includes('\0') || decoded.includes('\\')) return null
+    const rel = decoded.startsWith('/') ? decoded : `/${decoded}`
+    const rootResolved = resolve(root)
+    const filePath = resolve(rootResolved, `.${rel}`)
+    if (filePath !== rootResolved && !filePath.startsWith(`${rootResolved}${sep}`)) {
+        return null
+    }
+    return filePath
+}
+
 export function startStaticServer() {
     return new Promise((resolvePromise) => {
         const server = createServer(async (req, res) => {
-            const rel = (req.url || '/').split('?')[0]
-            const filePath = resolve(REPO_ROOT, `.${rel}`)
-            if (!filePath.startsWith(REPO_ROOT)) {
+            const filePath = resolveStaticFilePath(req.url || '/', REPO_ROOT)
+            if (!filePath) {
                 res.writeHead(403)
                 res.end('Forbidden')
                 return
