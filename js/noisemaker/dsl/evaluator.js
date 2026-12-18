@@ -38,18 +38,93 @@ function repeatArray(arr, count) {
   return out
 }
 
+function assertNumericOperand(value, context) {
+  if (typeof value === 'number') return value
+  if (typeof value === 'boolean') return Number(value)
+  throw new TypeError(`${context} requires numeric operands, received ${formatEvalArg(value)}`)
+}
+
+function assertUnaryPlusOperand(value) {
+  if (typeof value === 'number') return value
+  if (typeof value === 'boolean') return Number(value)
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number(value)
+    if (!Number.isNaN(parsed)) return parsed
+  }
+  throw new TypeError(`Unary + requires numeric operands, received ${formatEvalArg(value)}`)
+}
+
 function arraySub(left, right) {
   if (left.length !== right.length) {
     throw new RangeError(`Array subtraction requires matching lengths, received ${left.length} and ${right.length}`)
   }
-  return left.map((n, i) => n - right[i])
+  return left.map(
+    (n, i) => assertNumericOperand(n, 'Array subtraction') - assertNumericOperand(right[i], 'Array subtraction'),
+  )
 }
 
 function arrayMul(left, right) {
   if (left.length !== right.length) {
     throw new RangeError(`Array multiplication requires matching lengths, received ${left.length} and ${right.length}`)
   }
-  return left.map((n, i) => n * right[i])
+  return left.map(
+    (n, i) => assertNumericOperand(n, 'Array multiplication') * assertNumericOperand(right[i], 'Array multiplication'),
+  )
+}
+
+function applyBinary(L, R, op) {
+  switch (op) {
+    case '+':
+      if (Array.isArray(L) && Array.isArray(R)) return L.concat(R)
+      if (Array.isArray(L) && (typeof R === 'number' || typeof R === 'boolean')) {
+        const rNum = assertNumericOperand(R, 'Array addition')
+        return L.map((n) => assertNumericOperand(n, 'Array addition') + rNum)
+      }
+      if ((typeof L === 'number' || typeof L === 'boolean') && Array.isArray(R)) {
+        const lNum = assertNumericOperand(L, 'Array addition')
+        return R.map((n) => lNum + assertNumericOperand(n, 'Array addition'))
+      }
+      return L + R
+    case '-':
+      if (Array.isArray(L) && Array.isArray(R)) return arraySub(L, R)
+      if (Array.isArray(L) && (typeof R === 'number' || typeof R === 'boolean')) {
+        const rNum = assertNumericOperand(R, 'Array subtraction')
+        return L.map((n) => assertNumericOperand(n, 'Array subtraction') - rNum)
+      }
+      if ((typeof L === 'number' || typeof L === 'boolean') && Array.isArray(R)) {
+        const lNum = assertNumericOperand(L, 'Array subtraction')
+        return R.map((n) => lNum - assertNumericOperand(n, 'Array subtraction'))
+      }
+      return assertNumericOperand(L, 'Subtraction') - assertNumericOperand(R, 'Subtraction')
+    case '*':
+      if (Array.isArray(L) && Array.isArray(R)) return arrayMul(L, R)
+      if (Array.isArray(L)) {
+        return repeatArray(L, R)
+      }
+      if (Array.isArray(R)) {
+        return repeatArray(R, L)
+      }
+      return assertNumericOperand(L, 'Multiplication') * assertNumericOperand(R, 'Multiplication')
+    case '/':
+      if (Array.isArray(L) && Array.isArray(R)) {
+        throw new TypeError('Array division is not supported')
+      }
+      if (Array.isArray(L) && (typeof R === 'number' || typeof R === 'boolean')) {
+        const rNum = assertNumericOperand(R, 'Array division')
+        return L.map((n) => assertNumericOperand(n, 'Array division') / rNum)
+      }
+      if ((typeof L === 'number' || typeof L === 'boolean') && Array.isArray(R)) {
+        const lNum = assertNumericOperand(L, 'Array division')
+        return R.map((n) => lNum / assertNumericOperand(n, 'Array division'))
+      }
+      return assertNumericOperand(L, 'Division') / assertNumericOperand(R, 'Division')
+    case '<':
+      return L < R
+    case '>':
+      return L > R
+    default:
+      throw new Error(`Unknown operator ${formatEvalArg(op)}`)
+  }
 }
 
 function readSurfaceProperty(surface, prop) {
@@ -162,9 +237,11 @@ function evalNode(node, ctx, depth = 0) {
       }
       const applyUnary = (val) => {
         if (node.operator === '+') {
-          return Array.isArray(val) ? val : +val
+          return Array.isArray(val) ? val : +assertUnaryPlusOperand(val)
         }
-        return Array.isArray(val) ? val.map((n) => -n) : -val
+        return Array.isArray(val)
+          ? val.map((n) => -assertNumericOperand(n, 'Unary -'))
+          : -assertNumericOperand(val, 'Unary -')
       }
       if (hasFunction(v)) {
         return (settings) => applyUnary(resolveValue(v, settings))
@@ -176,79 +253,9 @@ function evalNode(node, ctx, depth = 0) {
       const r = evalNode(node.right, ctx, depth + 1)
       const op = node.operator
       if (hasFunction(l) || hasFunction(r)) {
-        return (settings) => {
-          const L = resolveValue(l, settings)
-          const R = resolveValue(r, settings)
-          switch (op) {
-            case '+':
-              if (Array.isArray(L) && Array.isArray(R)) return L.concat(R)
-              if (Array.isArray(L) && typeof R === 'number') return L.map((n) => n + R)
-              if (typeof L === 'number' && Array.isArray(R)) return R.map((n) => L + n)
-              return L + R
-            case '-':
-              if (Array.isArray(L) && Array.isArray(R)) return arraySub(L, R)
-              if (Array.isArray(L) && typeof R === 'number') return L.map((n) => n - R)
-              if (typeof L === 'number' && Array.isArray(R)) return R.map((n) => L - n)
-              return L - R
-            case '*':
-              if (Array.isArray(L) && Array.isArray(R)) return arrayMul(L, R)
-              if (Array.isArray(L)) {
-                return repeatArray(L, R)
-              }
-              if (Array.isArray(R)) {
-                return repeatArray(R, L)
-              }
-              return L * R
-            case '/':
-              if (Array.isArray(L) && Array.isArray(R)) {
-                throw new TypeError('Array division is not supported')
-              }
-              if (Array.isArray(L) && typeof R === 'number') return L.map((n) => n / R)
-              if (typeof L === 'number' && Array.isArray(R)) return R.map((n) => L / n)
-              return L / R
-            case '<':
-              return L < R
-            case '>':
-              return L > R
-            default:
-              throw new Error(`Unknown operator ${formatEvalArg(op)}`)
-          }
-        }
+        return (settings) => applyBinary(resolveValue(l, settings), resolveValue(r, settings), op)
       }
-      switch (op) {
-        case '+':
-          if (Array.isArray(l) && Array.isArray(r)) return l.concat(r)
-          if (Array.isArray(l) && typeof r === 'number') return l.map((n) => n + r)
-          if (typeof l === 'number' && Array.isArray(r)) return r.map((n) => l + n)
-          return l + r
-        case '-':
-          if (Array.isArray(l) && Array.isArray(r)) return arraySub(l, r)
-          if (Array.isArray(l) && typeof r === 'number') return l.map((n) => n - r)
-          if (typeof l === 'number' && Array.isArray(r)) return r.map((n) => l - n)
-          return l - r
-        case '*':
-          if (Array.isArray(l) && Array.isArray(r)) return arrayMul(l, r)
-          if (Array.isArray(l)) {
-            return repeatArray(l, r)
-          }
-          if (Array.isArray(r)) {
-            return repeatArray(r, l)
-          }
-          return l * r
-        case '/':
-          if (Array.isArray(l) && Array.isArray(r)) {
-            throw new TypeError('Array division is not supported')
-          }
-          if (Array.isArray(l) && typeof r === 'number') return l.map((n) => n / r)
-          if (typeof l === 'number' && Array.isArray(r)) return r.map((n) => l / n)
-          return l / r
-        case '<':
-          return l < r
-        case '>':
-          return l > r
-        default:
-          throw new Error(`Unknown operator ${formatEvalArg(op)}`)
-      }
+      return applyBinary(l, r, op)
     }
     case 'TernaryExpr': {
       const test = evalNode(node.test, ctx, depth + 1)
