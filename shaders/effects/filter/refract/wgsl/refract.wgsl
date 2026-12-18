@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Refract shader (WGSL fragment version).
  * Applies noise-based UV perturbations to refract the input feed.
@@ -84,7 +86,21 @@ fn blendOverlay(a : f32, b : f32) -> f32 {
     return 1.0 - 2.0 * (1.0 - a) * (1.0 - b);
 }
 
+// Guard singular channels independently in burn, dodge, glow and reflect.
+fn blendDivisor(d: vec4<f32>) -> vec4<f32> {
+    if (!nmExtendedColor) { return d; }
+    let magnitude = max(abs(d), vec4<f32>(0.001));
+    return select(magnitude, -magnitude, d < vec4<f32>(0.0));
+}
+
 fn blendSoftLight(base : f32, blend : f32) -> f32 {
+    // A wide-gamut primary may have negative components in working RGB.
+    if (nmExtendedColor && base < 0.0) {
+        if (blend < 0.5) {
+            return 2.0 * base * blend - base * base * (1.0 - 2.0 * blend);
+        }
+        return -sqrt(-base) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend);
+    }
     if (blend < 0.5) {
         return 2.0 * base * blend + base * base * (1.0 - 2.0 * blend);
     }
@@ -102,7 +118,7 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
 
     if (blendMode == 0) {
         // add
-        middle = min(color1 + color2, vec4<f32>(1.0));
+        middle = select(min(color1 + color2, vec4<f32>(1.0)), vec4<f32>(color1.rgb + color2.rgb, min(color1.a + color2.a, 1.0)), nmExtendedColor);
     } else if (blendMode == 2) {
         // color burn
         let zeroMask = (color2 == vec4<f32>(0.0));
@@ -113,7 +129,7 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
         if (vec4_eq(color2, vec4<f32>(1.0))) {
             middle = color2;
         } else {
-            middle = min(color1 / (1.0 - color2), vec4<f32>(1.0));
+            middle = min(color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
         }
     } else if (blendMode == 4) {
         // darken
@@ -129,7 +145,7 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
         if (vec4_eq(color2, vec4<f32>(1.0))) {
             middle = color2;
         } else {
-            middle = min(color1 * color1 / (1.0 - color2), vec4<f32>(1.0));
+            middle = min(color1 * color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
         }
     } else if (blendMode == 8) {
         // hard light
@@ -167,7 +183,7 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
         if (vec4_eq(color1, vec4<f32>(1.0))) {
             middle = color1;
         } else {
-            middle = min(color2 * color2 / (1.0 - color1), vec4<f32>(1.0));
+            middle = min(color2 * color2 / blendDivisor(1.0 - color1), vec4<f32>(1.0));
         }
     } else if (blendMode == 16) {
         // screen
@@ -182,7 +198,7 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
         );
     } else if (blendMode == 18) {
         // subtract
-        middle = max(color1 + color2 - 1.0, vec4<f32>(0.0));
+        middle = select(max(color1 + color2 - 1.0, vec4<f32>(0.0)), vec4<f32>(color1.rgb + color2.rgb - 1.0, max(color1.a + color2.a - 1.0, 0.0)), nmExtendedColor);
     }
 
     if (amt == 0.5) {

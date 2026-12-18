@@ -12,6 +12,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform sampler2D inputTex;
@@ -100,6 +102,11 @@ vec3 oklab2linear(vec3 lab) {
 
 // Linear to sRGB gamma
 vec3 linear2srgb(vec3 linear) {
+    if (nmExtendedColor) {
+        vec3 magnitude = abs(linear);
+        vec3 encoded = 1.055 * pow(magnitude, vec3(1.0 / 2.4)) - 0.055;
+        return sign(linear) * mix(encoded, magnitude * 12.92, lessThanEqual(magnitude, vec3(0.0031308)));
+    }
     vec3 low = linear * 12.92;
     vec3 high = 1.055 * pow(max(linear, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
     return mix(high, low, step(linear, vec3(0.0031308)));
@@ -113,6 +120,7 @@ vec3 oklab2rgb(vec3 lab) {
     float b = (lab.z - 0.5) * 0.8;  // 0-1 → -0.4 to 0.4
 
     vec3 linear_rgb = oklab2linear(vec3(L, a, b));
+    if (nmExtendedColor) { return linear2srgb(linear_rgb); }
     return clamp(linear2srgb(linear_rgb), 0.0, 1.0);
 }
 
@@ -127,6 +135,7 @@ vec3 oklch2rgb(vec3 lch) {
     float b = C * sin(H);
 
     vec3 linear_rgb = oklab2linear(vec3(L, a, b));
+    if (nmExtendedColor) { return linear2srgb(linear_rgb); }
     return clamp(linear2srgb(linear_rgb), 0.0, 1.0);
 }
 
@@ -135,6 +144,7 @@ vec3 oklch2rgb(vec3 lch) {
 // ============================================================================
 
 vec3 cosinePalette(float t, vec3 offset, vec3 amp, vec3 freq, vec3 phase) {
+    if (nmExtendedColor) { return offset + amp * cos(TAU * (freq * t + phase)); }
     return clamp(offset + amp * cos(TAU * (freq * t + phase)), 0.0, 1.0);
 }
 
@@ -169,6 +179,7 @@ void main() {
 
     // Evaluate cosine palette
     vec3 paletteColor = cosinePalette(t, offset, amp, freq, phase);
+    if (nmExtendedColor && colorMode != 0) { paletteColor = clamp(paletteColor, vec3(0.0), vec3(1.0)); }
 
     // Convert from color mode to RGB
     vec3 finalColor;
@@ -187,7 +198,7 @@ void main() {
     }
 
     // Blend with original based on alpha
-    vec3 blendedColor = mix(inputColor.rgb, finalColor, alpha);
+    vec3 blendedColor = mix(inputColor.rgb, (nmExtendedColor ? finalColor * inputColor.a : finalColor), alpha);
 
     fragColor = vec4(blendedColor, inputColor.a);
 }

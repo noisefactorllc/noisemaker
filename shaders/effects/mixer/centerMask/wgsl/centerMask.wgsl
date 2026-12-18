@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 @group(0) @binding(0) var samp : sampler;
 @group(0) @binding(1) var inputTex : texture_2d<f32>;
 @group(0) @binding(2) var tex : texture_2d<f32>;
@@ -21,6 +23,13 @@ fn blendOverlay(a: f32, b: f32) -> f32 {
 }
 
 fn blendSoftLight(base: f32, blend: f32) -> f32 {
+    // A wide-gamut primary may have negative components in working RGB.
+    if (nmExtendedColor && base < 0.0) {
+        if (blend < 0.5) {
+            return 2.0 * base * blend - base * base * (1.0 - 2.0 * blend);
+        }
+        return -sqrt(-base) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend);
+    }
     if (blend < 0.5) {
         return 2.0 * base * blend + base * base * (1.0 - 2.0 * blend);
     } else {
@@ -35,6 +44,7 @@ fn applyBlendMode(color1: vec4<f32>, color2: vec4<f32>, m: i32) -> vec4<f32> {
 
     if (m == 0) {
         // add
+        if (nmExtendedColor) { return vec4<f32>(color1.rgb + color2.rgb, min(color1.a + color2.a, 1.0)); }
         return min(color1 + color2, vec4<f32>(1.0));
     }
     if (m == 1) {
@@ -109,6 +119,7 @@ fn applyBlendMode(color1: vec4<f32>, color2: vec4<f32>, m: i32) -> vec4<f32> {
         );
     }
     // 15: subtract
+    if (nmExtendedColor) { return vec4<f32>(color1.rgb - color2.rgb, max(color1.a - color2.a, 0.0)); }
     return max(color1 - color2, vec4<f32>(0.0));
 }
 

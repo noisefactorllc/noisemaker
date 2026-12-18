@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Feedback post-processing shader (WGSL).
  * Offers blend modes alongside hue, distortion, and brightness controls for the accumulated feedback buffer.
@@ -78,7 +80,21 @@ fn blendOverlay(a: f32, b: f32) -> f32 {
     }
 }
 
+// Guard singular channels independently in burn, dodge, glow and reflect.
+fn blendDivisor(d: vec4<f32>) -> vec4<f32> {
+    if (!nmExtendedColor) { return d; }
+    let magnitude = max(abs(d), vec4<f32>(0.001));
+    return select(magnitude, -magnitude, d < vec4<f32>(0.0));
+}
+
 fn blendSoftLight(base: f32, blend: f32) -> f32 {
+    // A wide-gamut primary may have negative components in working RGB.
+    if (nmExtendedColor && base < 0.0) {
+        if (blend < 0.5) {
+            return 2.0 * base * blend - base * base * (1.0 - 2.0 * blend);
+        }
+        return -sqrt(-base) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend);
+    }
     if (blend < 0.5) {
         return 2.0 * base * blend + base * base * (1.0 - 2.0 * blend);
     } else {
@@ -92,20 +108,20 @@ fn blend(color1: vec4<f32>, color2: vec4<f32>, mode: i32, factor: f32) -> vec4<f
 
     switch (mode) {
         case 0: { // add
-            middle = min(color1 + color2, vec4<f32>(1.0));
+            middle = select(min(color1 + color2, vec4<f32>(1.0)), vec4<f32>(color1.rgb + color2.rgb, min(color1.a + color2.a, 1.0)), nmExtendedColor);
         }
         case 2: { // color burn
             if (all(color2 == vec4<f32>(0.0))) {
                 middle = color2;
             } else {
-                middle = max(1.0 - ((1.0 - color1) / color2), vec4<f32>(0.0));
+                middle = max(1.0 - ((1.0 - color1) / blendDivisor(color2)), vec4<f32>(0.0));
             }
         }
         case 3: { // color dodge
             if (all(color2 == vec4<f32>(1.0))) {
                 middle = color2;
             } else {
-                middle = min(color1 / (1.0 - color2), vec4<f32>(1.0));
+                middle = min(color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
             }
         }
         case 4: { // darken
@@ -123,7 +139,7 @@ fn blend(color1: vec4<f32>, color2: vec4<f32>, mode: i32, factor: f32) -> vec4<f
             if (all(color2 == vec4<f32>(1.0))) {
                 middle = color2;
             } else {
-                middle = min(color1 * color1 / (1.0 - color2), vec4<f32>(1.0));
+                middle = min(color1 * color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
             }
         }
         case 8: { // hard light
@@ -162,7 +178,7 @@ fn blend(color1: vec4<f32>, color2: vec4<f32>, mode: i32, factor: f32) -> vec4<f
             if (all(color1 == vec4<f32>(1.0))) {
                 middle = color1;
             } else {
-                middle = min(color2 * color2 / (1.0 - color1), vec4<f32>(1.0));
+                middle = min(color2 * color2 / blendDivisor(1.0 - color1), vec4<f32>(1.0));
             }
         }
         case 16: { // screen
@@ -177,7 +193,7 @@ fn blend(color1: vec4<f32>, color2: vec4<f32>, mode: i32, factor: f32) -> vec4<f
             );
         }
         case 18: { // subtract
-            middle = max(color1 + color2 - 1.0, vec4<f32>(0.0));
+            middle = select(max(color1 + color2 - 1.0, vec4<f32>(0.0)), vec4<f32>(color1.rgb + color2.rgb - 1.0, max(color1.a + color2.a - 1.0, 0.0)), nmExtendedColor);
         }
         default: {
             middle = mix(color1, color2, 0.5);

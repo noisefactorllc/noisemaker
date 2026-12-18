@@ -123,3 +123,19 @@ test('the compiled graph carries the gamut for the present step', () => {
     assert.equal(compileGraph(EXAMPLE).gamut, 'p3')
     assert.equal(compileGraph(EXAMPLE.replace('gamut p3\n', '')).gamut, null)
 })
+
+test('wide shaders specialize per graph and leave shared SDR sources intact', () => {
+    const shaders = Object.freeze({
+        glsl: 'const bool nmExtendedColor=false;',
+        wgsl: 'const nmExtendedColor: bool = false;',
+    })
+    const options = { shaderOverrides: { 0: { main: shaders } } }
+    for (const wide of [false, true, false]) {
+        const graph = compileGraph(wide ? EXAMPLE : EXAMPLE.replace('gamut p3\n', ''), options)
+        const stage = Object.values(graph.programs).find(p => p.glsl?.includes('nmExtendedColor'))
+        assert.ok(stage)
+        for (const key of ['glsl', 'wgsl']) {
+            assert.equal(stage[key], shaders[key].replace('false', String(wide)))
+        }
+    }
+})

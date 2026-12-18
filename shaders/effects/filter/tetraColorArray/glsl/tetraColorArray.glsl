@@ -11,6 +11,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform sampler2D inputTex;
@@ -108,12 +110,22 @@ vec3 rgb2hsv(vec3 c) {
 // --- Gamma transfer ---
 
 vec3 linear2srgb(vec3 lin) {
+    if (nmExtendedColor) {
+        vec3 magnitude = abs(lin);
+        vec3 encoded = 1.055 * pow(magnitude, vec3(1.0 / 2.4)) - 0.055;
+        return sign(lin) * mix(encoded, magnitude * 12.92, lessThanEqual(magnitude, vec3(0.0031308)));
+    }
     vec3 low = lin * 12.92;
     vec3 high = 1.055 * pow(max(lin, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
     return mix(high, low, step(lin, vec3(0.0031308)));
 }
 
 vec3 srgb2linear(vec3 c) {
+    if (nmExtendedColor) {
+        vec3 magnitude = abs(c);
+        vec3 decoded = pow((magnitude + 0.055) / 1.055, vec3(2.4));
+        return sign(c) * mix(decoded, magnitude / 12.92, lessThanEqual(magnitude, vec3(0.04045)));
+    }
     vec3 low = c / 12.92;
     vec3 high = pow((c + 0.055) / 1.055, vec3(2.4));
     return mix(high, low, step(c, vec3(0.04045)));
@@ -142,9 +154,9 @@ vec3 linear2oklab(vec3 lin) {
     float m = 0.2119034982 * lin.r + 0.6806995451 * lin.g + 0.1073969566 * lin.b;
     float s = 0.0883024619 * lin.r + 0.2817188376 * lin.g + 0.6299787005 * lin.b;
 
-    float l_ = pow(max(l, 0.0), 1.0 / 3.0);
-    float m_ = pow(max(m, 0.0), 1.0 / 3.0);
-    float s_ = pow(max(s, 0.0), 1.0 / 3.0);
+    float l_ = (nmExtendedColor ? sign(l) * pow(abs(l), 1.0 / 3.0) : pow(max(l, 0.0), 1.0 / 3.0));
+    float m_ = (nmExtendedColor ? sign(m) * pow(abs(m), 1.0 / 3.0) : pow(max(m, 0.0), 1.0 / 3.0));
+    float s_ = (nmExtendedColor ? sign(s) * pow(abs(s), 1.0 / 3.0) : pow(max(s, 0.0), 1.0 / 3.0));
 
     return vec3(
         0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
@@ -156,6 +168,7 @@ vec3 linear2oklab(vec3 lin) {
 // --- RGB <-> OkLab ---
 
 vec3 oklab2rgb(vec3 lab) {
+    if (nmExtendedColor) { return linear2srgb(oklab2linear(lab)); }
     return clamp(linear2srgb(oklab2linear(lab)), 0.0, 1.0);
 }
 
@@ -168,6 +181,7 @@ vec3 rgb2oklab(vec3 rgb) {
 vec3 oklch2rgb(vec3 lch) {
     float a = lch.y * cos(lch.z * TAU);
     float b = lch.y * sin(lch.z * TAU);
+    if (nmExtendedColor) { return linear2srgb(oklab2linear(vec3(lch.x, a, b))); }
     return clamp(linear2srgb(oklab2linear(vec3(lch.x, a, b))), 0.0, 1.0);
 }
 
@@ -328,7 +342,7 @@ void main() {
     vec3 gradientColor = sampleColorArray(t, colorCount, smoothness);
 
     // Blend with original based on alpha
-    vec3 blendedColor = mix(inputColor.rgb, gradientColor, alpha);
+    vec3 blendedColor = mix(inputColor.rgb, (nmExtendedColor ? gradientColor * inputColor.a : gradientColor), alpha);
 
     fragColor = vec4(blendedColor, inputColor.a);
 }

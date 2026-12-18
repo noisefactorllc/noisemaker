@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /**
  * Tetra Cosine Gradient - WGSL Fragment Shader
  *
@@ -79,6 +81,11 @@ fn oklab2linear(lab: vec3<f32>) -> vec3<f32> {
 
 // Linear to sRGB gamma
 fn linear2srgb(linear: vec3<f32>) -> vec3<f32> {
+    if (nmExtendedColor) {
+        let magnitude = abs(linear);
+        let encoded = 1.055 * pow(magnitude, vec3<f32>(1.0 / 2.4)) - 0.055;
+        return sign(linear) * select(encoded, magnitude * 12.92, magnitude <= vec3<f32>(0.0031308));
+    }
     let low = linear * 12.92;
     let high = 1.055 * pow(max(linear, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
     return select(high, low, linear < vec3<f32>(0.0031308));
@@ -92,6 +99,7 @@ fn oklab2rgb(lab: vec3<f32>) -> vec3<f32> {
     let b = (lab.z - 0.5) * 0.8;  // 0-1 → -0.4 to 0.4
 
     let linear_rgb = oklab2linear(vec3<f32>(L, a, b));
+    if (nmExtendedColor) { return linear2srgb(linear_rgb); }
     return clamp(linear2srgb(linear_rgb), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
@@ -106,6 +114,7 @@ fn oklch2rgb(lch: vec3<f32>) -> vec3<f32> {
     let b = C * sin(H);
 
     let linear_rgb = oklab2linear(vec3<f32>(L, a, b));
+    if (nmExtendedColor) { return linear2srgb(linear_rgb); }
     return clamp(linear2srgb(linear_rgb), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
@@ -114,6 +123,7 @@ fn oklch2rgb(lch: vec3<f32>) -> vec3<f32> {
 // ============================================================================
 
 fn cosinePalette(t: f32, offset: vec3<f32>, amp: vec3<f32>, freq: vec3<f32>, phase: vec3<f32>) -> vec3<f32> {
+    if (nmExtendedColor) { return offset + amp * cos(TAU * (freq * t + phase)); }
     return clamp(offset + amp * cos(TAU * (freq * t + phase)), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
@@ -153,7 +163,8 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     t = fract(t);
 
     // Evaluate cosine palette
-    let paletteColor = cosinePalette(t, offset, amp, freq, phase);
+    var paletteColor = cosinePalette(t, offset, amp, freq, phase);
+    if (nmExtendedColor && colorMode != 0) { paletteColor = clamp(paletteColor, vec3<f32>(0.0), vec3<f32>(1.0)); }
 
     // Convert from color mode to RGB
     var finalColor: vec3<f32>;
@@ -172,7 +183,7 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
 
     // Blend with original based on alpha
-    let blendedColor = mix(inputColor.rgb, finalColor, alpha);
+    let blendedColor = mix(inputColor.rgb, select(finalColor, finalColor * inputColor.a, nmExtendedColor), alpha);
 
     return vec4<f32>(blendedColor, inputColor.a);
 }

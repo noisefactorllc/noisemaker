@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /**
  * Tetra Color Array Gradient - WGSL Fragment Shader
  *
@@ -92,12 +94,22 @@ fn rgb2hsv(c: vec3<f32>) -> vec3<f32> {
 // --- Gamma transfer ---
 
 fn linear2srgb(lin: vec3<f32>) -> vec3<f32> {
+    if (nmExtendedColor) {
+        let magnitude = abs(lin);
+        let encoded = 1.055 * pow(magnitude, vec3<f32>(1.0 / 2.4)) - 0.055;
+        return sign(lin) * select(encoded, magnitude * 12.92, magnitude <= vec3<f32>(0.0031308));
+    }
     let low = lin * 12.92;
     let high = 1.055 * pow(max(lin, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
     return select(high, low, lin < vec3<f32>(0.0031308));
 }
 
 fn srgb2linear(c: vec3<f32>) -> vec3<f32> {
+    if (nmExtendedColor) {
+        let magnitude = abs(c);
+        let decoded = pow((magnitude + 0.055) / 1.055, vec3<f32>(2.4));
+        return sign(c) * select(decoded, magnitude / 12.92, magnitude <= vec3<f32>(0.04045));
+    }
     let low = c / 12.92;
     let high = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
     return select(high, low, c < vec3<f32>(0.04045));
@@ -126,9 +138,9 @@ fn linear2oklab(lin: vec3<f32>) -> vec3<f32> {
     let m = 0.2119034982 * lin.r + 0.6806995451 * lin.g + 0.1073969566 * lin.b;
     let s = 0.0883024619 * lin.r + 0.2817188376 * lin.g + 0.6299787005 * lin.b;
 
-    let l_ = pow(max(l, 0.0), 1.0 / 3.0);
-    let m_ = pow(max(m, 0.0), 1.0 / 3.0);
-    let s_ = pow(max(s, 0.0), 1.0 / 3.0);
+    let l_ = select(pow(max(l, 0.0), 1.0 / 3.0), sign(l) * pow(abs(l), 1.0 / 3.0), nmExtendedColor);
+    let m_ = select(pow(max(m, 0.0), 1.0 / 3.0), sign(m) * pow(abs(m), 1.0 / 3.0), nmExtendedColor);
+    let s_ = select(pow(max(s, 0.0), 1.0 / 3.0), sign(s) * pow(abs(s), 1.0 / 3.0), nmExtendedColor);
 
     return vec3<f32>(
         0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
@@ -140,6 +152,7 @@ fn linear2oklab(lin: vec3<f32>) -> vec3<f32> {
 // --- RGB <-> OkLab ---
 
 fn oklab2rgb(lab: vec3<f32>) -> vec3<f32> {
+    if (nmExtendedColor) { return linear2srgb(oklab2linear(lab)); }
     return clamp(linear2srgb(oklab2linear(lab)), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
@@ -152,6 +165,7 @@ fn rgb2oklab(rgb: vec3<f32>) -> vec3<f32> {
 fn oklch2rgb(lch: vec3<f32>) -> vec3<f32> {
     let a = lch.y * cos(lch.z * TAU);
     let b = lch.y * sin(lch.z * TAU);
+    if (nmExtendedColor) { return linear2srgb(oklab2linear(vec3<f32>(lch.x, a, b))); }
     return clamp(linear2srgb(oklab2linear(vec3<f32>(lch.x, a, b))), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
@@ -341,7 +355,7 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let gradientColor = sampleColorArray(t, colorCount, positionMode, colorMode, smoothness);
 
     // Blend with original based on alpha
-    let blendedColor = mix(inputColor.rgb, gradientColor, alpha);
+    let blendedColor = mix(inputColor.rgb, select(gradientColor, gradientColor * inputColor.a, nmExtendedColor), alpha);
 
     return vec4<f32>(blendedColor, inputColor.a);
 }

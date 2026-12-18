@@ -9,6 +9,8 @@ precision highp float;
 precision highp int;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;   // Live input from previous effect
 uniform sampler2D selfTex;    // Feedback buffer (previous frame output)
 uniform vec2 resolution;
@@ -81,7 +83,21 @@ float blendOverlay(float a, float b) {
     return a < 0.5 ? (2.0 * a * b) : (1.0 - 2.0 * (1.0 - a) * (1.0 - b));
 }
 
+// Guard singular channels independently in burn, dodge, glow and reflect.
+vec4 blendDivisor(vec4 d) {
+    if (!nmExtendedColor) { return d; }
+    vec4 magnitude = max(abs(d), vec4(0.001));
+    return mix(magnitude, -magnitude, lessThan(d, vec4(0.0)));
+}
+
 float blendSoftLight(float base, float blend) {
+    // A wide-gamut primary may have negative components in working RGB.
+    if (nmExtendedColor && base < 0.0) {
+        if (blend < 0.5) {
+            return 2.0 * base * blend - base * base * (1.0 - 2.0 * blend);
+        }
+        return -sqrt(-base) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend);
+    }
     return (blend < 0.5) 
         ? (2.0 * base * blend + base * base * (1.0 - 2.0 * blend)) 
         : (sqrt(base) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend));
@@ -137,13 +153,13 @@ vec4 blend(vec4 color1, vec4 color2, int mode, float factor) {
 
     if (mode == 0) {
         // add
-        middle = min(color1 + color2, 1.0);
+        middle = (nmExtendedColor ? vec4(color1.rgb + color2.rgb, min(color1.a + color2.a, 1.0)) : min(color1 + color2, 1.0));
     } else if (mode == 2) {
         // color burn
-        middle = (color2 == vec4(0.0)) ? color2 : max((1.0 - ((1.0 - color1) / color2)), vec4(0.0));
+        middle = (color2 == vec4(0.0)) ? color2 : max((1.0 - ((1.0 - color1) / blendDivisor(color2))), vec4(0.0));
     } else if (mode == 3) {
         // color dodge
-        middle = (color2 == vec4(1.0)) ? color2 : min(color1 / (1.0 - color2), vec4(1.0));
+        middle = (color2 == vec4(1.0)) ? color2 : min(color1 / blendDivisor(1.0 - color2), vec4(1.0));
     } else if (mode == 4) {
         // darken
         middle = min(color1, color2);
@@ -157,7 +173,7 @@ vec4 blend(vec4 color1, vec4 color2, int mode, float factor) {
         middle.a = max(color1.a, color2.a);
     } else if (mode == 7) {
         // glow
-        middle = (color2 == vec4(1.0)) ? color2 : min(color1 * color1 / (1.0 - color2), vec4(1.0));
+        middle = (color2 == vec4(1.0)) ? color2 : min(color1 * color1 / blendDivisor(1.0 - color2), vec4(1.0));
     } else if (mode == 8) {
         // hard light
         middle = vec4(blendOverlay(color2.r, color1.r), blendOverlay(color2.g, color1.g), blendOverlay(color2.b, color1.b), mix(color1.a, color2.a, 0.5));
@@ -182,7 +198,7 @@ vec4 blend(vec4 color1, vec4 color2, int mode, float factor) {
         middle = min(color1, color2) - max(color1, color2) + vec4(1.0);
     } else if (mode == 15) {
         // reflect
-        middle = (color1 == vec4(1.0)) ? color1 : min(color2 * color2 / (1.0 - color1), vec4(1.0));
+        middle = (color1 == vec4(1.0)) ? color1 : min(color2 * color2 / blendDivisor(1.0 - color1), vec4(1.0));
     } else if (mode == 16) {
         // screen
         middle = 1.0 - ((1.0 - color1) * (1.0 - color2));
@@ -191,7 +207,7 @@ vec4 blend(vec4 color1, vec4 color2, int mode, float factor) {
         middle = vec4(blendSoftLight(color1.r, color2.r), blendSoftLight(color1.g, color2.g), blendSoftLight(color1.b, color2.b), mix(color1.a, color2.a, 0.5));
     } else if (mode == 18) {
         // subtract
-        middle = max(color1 + color2 - 1.0, 0.0);
+        middle = (nmExtendedColor ? vec4(color1.rgb + color2.rgb - 1.0, max(color1.a + color2.a - 1.0, 0.0)) : max(color1 + color2 - 1.0, 0.0));
     } else {
         // fallback to mix
         middle = mix(color1, color2, 0.5);

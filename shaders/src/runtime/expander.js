@@ -356,6 +356,19 @@ export function elementStateKey(id, op) {
     return `id_${id}@${op}`
 }
 
+// A standalone shader defaults to the authored SDR path. Specialize only
+// the program's copy, before the backend builds its source-based cache key.
+// Both declarations survive whitespace removal in the bundled shaders.
+function specializeColor(stages) {
+    const result = { ...stages }
+    for (const stage of ['glsl', 'vertex', 'fragment', 'wgsl', 'source']) {
+        const text = result[stage]
+        if (typeof text !== 'string' || !text.includes('nmExtendedColor')) continue
+        result[stage] = text.replace(/\b(const\s+(?:bool\s+nmExtendedColor|nmExtendedColor\s*:\s*bool)\s*=\s*)false(?=\s*;)/g, '$1true')
+    }
+    return result
+}
+
 /**
  * The pattern of an element's instance identity, the `id` of elementStateKey():
  * its `_id:`, or, inside a part, the `/`-joined key names of its enclosing
@@ -415,6 +428,7 @@ export function expand(compilationResult, options = {}) {
     }
 
     const legacy1x = isLegacy1xEdition(compilationResult)
+    const extendedColor = !legacy1x && compilationResult.gamut === 'p3'
 
     // Helper to resolve enum paths
     const resolveEnum = (path) => {
@@ -1155,7 +1169,7 @@ export function expand(compilationResult, options = {}) {
                         // Per-program layouts take precedence
                         const programLayout = ownProp(effectDef.uniformLayouts, progName) || effectDef.uniformLayout
                         programs[uniqueProgName] = {
-                            ...shaders,
+                            ...(extendedColor ? specializeColor(shaders) : shaders),
                             uniformLayout: programLayout,
                             // Pass defines to the backend's compileProgram, which forwards them
                             // to injectDefines() to bake them into the shader source.

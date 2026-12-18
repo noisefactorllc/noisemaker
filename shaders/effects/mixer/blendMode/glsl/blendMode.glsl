@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform sampler2D tex;
 uniform vec2 resolution;
@@ -19,6 +21,13 @@ float blendOverlay(float a, float b) {
 }
 
 float blendSoftLight(float base, float blend) {
+    // A wide-gamut primary may have negative components in working RGB.
+    if (nmExtendedColor && base < 0.0) {
+        if (blend < 0.5) {
+            return 2.0 * base * blend - base * base * (1.0 - 2.0 * blend);
+        }
+        return -sqrt(-base) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend);
+    }
     return (blend < 0.5)
         ? (2.0 * base * blend + base * base * (1.0 - 2.0 * blend))
         : (sqrt(base) * (2.0 * blend - 1.0) + 2.0 * base * (1.0 - blend));
@@ -31,6 +40,7 @@ vec4 applyBlendMode(vec4 color1, vec4 color2, int m) {
 
     if (m == 0) {
         // add
+        if (nmExtendedColor) { return vec4(color1.rgb + color2.rgb, min(color1.a + color2.a, 1.0)); }
         return min(color1 + color2, vec4(1.0));
     }
     if (m == 1) {
@@ -105,6 +115,7 @@ vec4 applyBlendMode(vec4 color1, vec4 color2, int m) {
         );
     }
     // 15: subtract
+    if (nmExtendedColor) { return vec4(color1.rgb - color2.rgb, max(color1.a - color2.a, 0.0)); }
     return max(color1 - color2, vec4(0.0));
 }
 
