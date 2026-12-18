@@ -533,7 +533,7 @@ export function parseTilingArgs(args = []) {
             }
             const parsed = raw.split(',').map(s => s.trim())
             if (parsed.length === 0 || parsed.some(s => s.length === 0)) {
-                throw new Error('--effects must be a non-empty comma-separated list without empty entries')
+                throw new Error('--effects requires a non-empty comma-separated list without empty entries')
             }
             if (parsed.some(s => s.startsWith('-'))) {
                 throw new Error('--effects entries must not start with a flag prefix')
