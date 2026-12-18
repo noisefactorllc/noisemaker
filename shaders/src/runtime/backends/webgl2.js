@@ -2860,6 +2860,17 @@ ${MEDIA_DISPLAY_P3_GLSL}
             gl.drawArrays(gl.TRIANGLES, 0, count * 6)
             gl.bindVertexArray(null)
         } else if (effectivePass.drawMode === 'triangles') {
+            // Validate instanced draw count before mutating GL state.
+            let instanceCount = null
+            if (effectivePass.instanceCount !== undefined) {
+                if (!Number.isInteger(effectivePass.instanceCount) || effectivePass.instanceCount < 1) {
+                    throw new RangeError(
+                        `WebGL2Backend: pass '${effectivePass.id}' instanceCount must be a positive integer, got ${effectivePass.instanceCount}`
+                    )
+                }
+                instanceCount = effectivePass.instanceCount
+            }
+
             // Triangle mesh mode: vertices read from mesh textures
             // Enable proper 3D rendering state: depth test + back-face culling
 
@@ -2946,7 +2957,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 }
             }
             gl.bindVertexArray(this.emptyVAO)
-            gl.drawArrays(gl.TRIANGLES, 0, count)
+            if (instanceCount !== null) {
+                gl.drawArraysInstanced(gl.TRIANGLES, 0, count, instanceCount)
+            } else {
+                gl.drawArrays(gl.TRIANGLES, 0, count)
+            }
             gl.bindVertexArray(null)
 
             // Restore GL state for subsequent 2D passes

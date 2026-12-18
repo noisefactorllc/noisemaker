@@ -1,0 +1,845 @@
+// shaders/src/rendering/mesh-instancing.js
+//
+// Instanced mesh batching, transform/budget validation, negative-determinant
+// cull flipping, and RGBA32F instance-stream packing shared across backends.
+
+import { mat4, quat } from '../scene/linalg.js'
+
+export const MAX_INSTANCES_PER_SCENE = 65535
+export const MAX_INSTANCE_NESTING_DEPTH = 4
+export const MAX_INSTANCED_BATCH_KEYS = 256
+export const MAX_INSTANCES_PER_DRAW = 16384
+
+// Twelve RGBA32F texels (48 floats, 192 bytes) per instance:
+//   0..3  worldMatrix columns 0..3
+//   4..7  normalMatrix (inverse-transpose of worldMatrix) columns 0..3
+//   8     baseColor.rgb, emission
+//   9     metallic, roughness, 0, 0
+//   10    uvScale.xy, uvOffset.xy
+//   11    custom scalar slots s0..s3
+export const INSTANCE_TEXELS_PER_RECORD = 12
+export const INSTANCE_FLOATS_PER_RECORD = INSTANCE_TEXELS_PER_RECORD * 4
+export const INSTANCE_BYTES_PER_RECORD = INSTANCE_FLOATS_PER_RECORD * 4
+export const INSTANCE_ROW_GRANULARITY = 16
+export const MAX_INSTANCES_PER_ROW = 128
+
+// Default per-frame submitted vertex ceiling across active views before
+// expansion/upload refuses unsafe workloads. Callers may supply a tighter cap.
+export const DEFAULT_MAX_SUBMITTED_VERTICES = 268435456
+
+export const INSTANCED_MESH_PROGRAM = 'scene_mesh_instanced_gbuf'
+export const DEFAULT_INSTANCE_TEXTURE_ID = 'scene_mesh_instances'
+
+const VALID_CULL_MODES = new Set(['back', 'front', 'none'])
+const DEFAULT_POSITION = Object.freeze([0, 0, 0])
+const DEFAULT_ROTATION = Object.freeze([0, 0, 0])
+const DEFAULT_SCALE = Object.freeze([1, 1, 1])
+
+const _trsQuat = quat.create()
+const _trsLocal = mat4.create()
+const _scratchWorld = mat4.create()
+const _scratchNormal = mat4.create()
+
+function formatIndexPath(indexPath) {
+  if (!Array.isArray(indexPath) || indexPath.length === 0) return ''
+  return `[${indexPath.join(',')}]`
+}
+
+function formatNodeId(nodeId) {
+  if (nodeId === undefined || nodeId === null) return 'unnamed'
+  if (typeof nodeId === 'string') return nodeId
+  return String(nodeId)
+}
+
+export class SceneInstancingError extends Error {
+  constructor(code, message, details = {}) {
+    super(message)
+    this.name = 'SceneInstancingError'
+    this.code = code
+    if (details.field !== undefined) this.field = details.field
+    if (details.nodeId !== undefined) this.nodeId = details.nodeId
+    if (details.indexPath !== undefined) this.indexPath = details.indexPath
+    if (details.limit !== undefined) this.limit = details.limit
+    if (details.actual !== undefined) this.actual = details.actual
+    if (details.location !== undefined) this.location = details.location
+  }
+}
+
+export function checkedAdd(a, b, label = 'count') {
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 0 || b < 0) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `Invalid non-negative integer operand for ${label}: ${a} + ${b}`,
+      { field: label }
+    )
+  }
+  if (a > Number.MAX_SAFE_INTEGER - b) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `Integer overflow while summing ${label}`,
+      { field: label }
+    )
+  }
+  return a + b
+}
+
+export function checkedMultiply(a, b, label = 'count') {
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 0 || b < 0) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `Invalid non-negative integer operand for ${label}: ${a} * ${b}`,
+      { field: label }
+    )
+  }
+  if (a === 0 || b === 0) return 0
+  if (a > Math.floor(Number.MAX_SAFE_INTEGER / b)) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `Integer overflow while multiplying ${label}`,
+      { field: label }
+    )
+  }
+  return a * b
+}
+
+export function normalizeCullMode(cullMode, fallback = 'back') {
+  const value = cullMode === undefined || cullMode === null ? fallback : cullMode
+  if (!VALID_CULL_MODES.has(value)) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      `Invalid cullMode '${String(value)}'; expected 'back', 'front', or 'none'`,
+      { field: 'cullMode' }
+    )
+  }
+  return value
+}
+
+/**
+ * Swap front and back face culling for a mirrored (negative-determinant)
+ * transform while keeping two-sided ('none') unchanged.
+ * @param {'back'|'front'|'none'} cullMode
+ * @returns {'back'|'front'|'none'}
+ */
+export function flipCullMode(cullMode) {
+  const mode = normalizeCullMode(cullMode)
+  if (mode === 'back') return 'front'
+  if (mode === 'front') return 'back'
+  return 'none'
+}
+
+/**
+ * Determinant of the upper-left 3x3 linear submatrix of a column-major mat4.
+ * @param {ArrayLike<number>} m
+ * @returns {number}
+ */
+export function determinant3x3(m) {
+  if (!m || m.length < 16) return Number.NaN
+  return (
+    m[0] * (m[5] * m[10] - m[6] * m[9]) -
+    m[4] * (m[1] * m[10] - m[2] * m[9]) +
+    m[8] * (m[1] * m[6] - m[2] * m[5])
+  )
+}
+
+/**
+ * Effective cull mode after checking the sign of the full composed linear
+ * transform's determinant.
+ * @param {'back'|'front'|'none'} baseCullMode
+ * @param {ArrayLike<number>} worldMatrix
+ * @returns {'back'|'front'|'none'}
+ */
+export function effectiveCullMode(baseCullMode, worldMatrix) {
+  const mode = normalizeCullMode(baseCullMode)
+  const det = determinant3x3(worldMatrix)
+  if (!Number.isFinite(det) || det === 0) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_TRANSFORM',
+      'Instance transform has a singular or non-finite linear part',
+      { field: 'worldMatrix' }
+    )
+  }
+  return det < 0 ? flipCullMode(mode) : mode
+}
+
+/**
+ * Compute texture dimensions for the single growable RGBA32F instance texture.
+ * Width is always a multiple of 16 * 12 = 192 texels (3072 bytes = 12 * 256),
+ * so every row satisfies WebGPU's 256-byte alignment without padding copies.
+ * @param {number} requiredInstances
+ * @param {number} [currentCapacity=0]
+ * @returns {{ capacity: number, instancesPerRow: number, width: number, height: number, byteLength: number, floatCount: number }}
+ */
+export function computeInstanceTextureLayout(requiredInstances, currentCapacity = 0) {
+  if (!Number.isInteger(requiredInstances) || requiredInstances < 1) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `Instance texture requires a positive integer instance count, got ${requiredInstances}`,
+      { field: 'instanceCount', actual: requiredInstances }
+    )
+  }
+  if (requiredInstances > MAX_INSTANCES_PER_SCENE) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_LIMIT',
+      `Scene instance count ${requiredInstances} exceeds the maximum of ${MAX_INSTANCES_PER_SCENE}`,
+      { field: 'instanceCount', limit: MAX_INSTANCES_PER_SCENE, actual: requiredInstances }
+    )
+  }
+
+  let capacity = Number.isInteger(currentCapacity) && currentCapacity >= requiredInstances
+    ? currentCapacity
+    : INSTANCE_ROW_GRANULARITY
+
+  while (capacity < requiredInstances) {
+    capacity *= 2
+  }
+  // 512 rows * 128 instances/row = 65536 slots, covering MAX_INSTANCES_PER_SCENE (65535).
+  const maxAllocatedSlots = MAX_INSTANCES_PER_ROW * 512
+  if (capacity > maxAllocatedSlots) capacity = maxAllocatedSlots
+
+  const instancesPerRow = Math.min(MAX_INSTANCES_PER_ROW, Math.max(INSTANCE_ROW_GRANULARITY, capacity))
+  const height = Math.ceil(capacity / instancesPerRow)
+  const width = instancesPerRow * INSTANCE_TEXELS_PER_RECORD
+  const floatCount = width * height * 4
+  const byteLength = floatCount * 4
+
+  return {
+    capacity: instancesPerRow * height,
+    instancesPerRow,
+    width,
+    height,
+    floatCount,
+    byteLength
+  }
+}
+
+/**
+ * Pre-allocation scene instancing budget check with checked arithmetic across
+ * sibling leaves, nested scope products, de-indexed vertices, and view count.
+ *
+ * @param {object} spec
+ * @param {Array<{ copies?: number, multipliers?: number[], nestingDepth?: number, vertexCount?: number, batchKey?: string, nodeId?: unknown }>} spec.leaves
+ * @param {number} [spec.viewCount=1]
+ * @param {number} [spec.maxInstances=MAX_INSTANCES_PER_SCENE]
+ * @param {number} [spec.maxNestingDepth=MAX_INSTANCE_NESTING_DEPTH]
+ * @param {number} [spec.maxBatchKeys=MAX_INSTANCED_BATCH_KEYS]
+ * @param {number} [spec.maxSubmittedVertices=DEFAULT_MAX_SUBMITTED_VERTICES]
+ * @param {number} [spec.maxInstanceBytes]
+ */
+export function validateSceneInstancingBudget(spec) {
+  if (!spec || typeof spec !== 'object' || !Array.isArray(spec.leaves)) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      'validateSceneInstancingBudget requires a { leaves } array',
+      { field: 'leaves' }
+    )
+  }
+
+  const maxInstances = spec.maxInstances ?? MAX_INSTANCES_PER_SCENE
+  const maxNestingDepth = spec.maxNestingDepth ?? MAX_INSTANCE_NESTING_DEPTH
+  const maxBatchKeys = spec.maxBatchKeys ?? MAX_INSTANCED_BATCH_KEYS
+  const maxSubmittedVertices = spec.maxSubmittedVertices ?? DEFAULT_MAX_SUBMITTED_VERTICES
+  const viewCount = spec.viewCount ?? 1
+
+  if (!Number.isInteger(viewCount) || viewCount < 1) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `viewCount must be a positive integer, got ${viewCount}`,
+      { field: 'viewCount', actual: viewCount }
+    )
+  }
+
+  let totalInstances = 0
+  let totalVerticesPerView = 0
+  const batchKeys = new Set()
+
+  for (let i = 0; i < spec.leaves.length; i++) {
+    const leaf = spec.leaves[i]
+    if (!leaf || typeof leaf !== 'object') {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_BUDGET',
+        `Instancing budget leaf at index ${i} must be an object`,
+        { field: 'leaves', indexPath: [i] }
+      )
+    }
+
+    const multipliers = Array.isArray(leaf.multipliers) ? leaf.multipliers : null
+    const nestingDepth = leaf.nestingDepth ?? (multipliers ? multipliers.length : 1)
+    if (!Number.isInteger(nestingDepth) || nestingDepth < 0) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_DEPTH',
+        `Invalid instance nesting depth ${nestingDepth} on node '${formatNodeId(leaf.nodeId)}'`,
+        { field: 'nestingDepth', nodeId: leaf.nodeId, actual: nestingDepth, limit: maxNestingDepth }
+      )
+    }
+    if (nestingDepth > maxNestingDepth) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_DEPTH',
+        `Instancing nesting depth ${nestingDepth} on node '${formatNodeId(leaf.nodeId)}' exceeds the maximum of ${maxNestingDepth}`,
+        { field: 'nestingDepth', nodeId: leaf.nodeId, actual: nestingDepth, limit: maxNestingDepth }
+      )
+    }
+
+    let leafCopies = 1
+    if (multipliers) {
+      for (let d = 0; d < multipliers.length; d++) {
+        const count = multipliers[d]
+        if (!Number.isInteger(count) || count < 0) {
+          throw new SceneInstancingError(
+            'ERR_SCENE_INSTANCE_BUDGET',
+            `Invalid copy count ${count} at nesting depth ${d + 1} on node '${formatNodeId(leaf.nodeId)}'`,
+            { field: 'copies', nodeId: leaf.nodeId, actual: count }
+          )
+        }
+        leafCopies = checkedMultiply(leafCopies, count, 'nested instance count')
+        if (leafCopies > maxInstances) {
+          throw new SceneInstancingError(
+            'ERR_SCENE_INSTANCE_LIMIT',
+            `Expanded instance count ${leafCopies} on node '${formatNodeId(leaf.nodeId)}' exceeds the scene limit of ${maxInstances}`,
+            { field: 'instanceCount', nodeId: leaf.nodeId, limit: maxInstances, actual: leafCopies }
+          )
+        }
+      }
+    } else {
+      const copies = leaf.copies ?? 0
+      if (!Number.isInteger(copies) || copies < 0) {
+        throw new SceneInstancingError(
+          'ERR_SCENE_INSTANCE_BUDGET',
+          `Invalid copy count ${copies} on node '${formatNodeId(leaf.nodeId)}'`,
+          { field: 'copies', nodeId: leaf.nodeId, actual: copies }
+        )
+      }
+      leafCopies = copies
+    }
+
+    totalInstances = checkedAdd(totalInstances, leafCopies, 'scene instance count')
+    if (totalInstances > maxInstances) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_LIMIT',
+        `Scene instance count ${totalInstances} exceeds the maximum of ${maxInstances}`,
+        { field: 'instanceCount', nodeId: leaf.nodeId, limit: maxInstances, actual: totalInstances }
+      )
+    }
+
+    if (leafCopies > 0 && leaf.batchKey !== undefined) {
+      batchKeys.add(String(leaf.batchKey))
+      if (batchKeys.size > maxBatchKeys) {
+        throw new SceneInstancingError(
+          'ERR_SCENE_INSTANCE_BATCH_KEYS',
+          `Scene instanced batch key count ${batchKeys.size} exceeds the maximum of ${maxBatchKeys}`,
+          { field: 'batchKeys', nodeId: leaf.nodeId, limit: maxBatchKeys, actual: batchKeys.size }
+        )
+      }
+    }
+
+    const vertexCount = leaf.vertexCount ?? 0
+    if (!Number.isInteger(vertexCount) || vertexCount < 0) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_BUDGET',
+        `Invalid de-indexed vertex count ${vertexCount} on node '${formatNodeId(leaf.nodeId)}'`,
+        { field: 'vertexCount', nodeId: leaf.nodeId, actual: vertexCount }
+      )
+    }
+    const leafVertices = checkedMultiply(leafCopies, vertexCount, 'submitted vertex count')
+    totalVerticesPerView = checkedAdd(totalVerticesPerView, leafVertices, 'submitted vertex count')
+  }
+
+  const totalSubmittedVertices = checkedMultiply(totalVerticesPerView, viewCount, 'multi-view submitted vertex count')
+  if (totalSubmittedVertices > maxSubmittedVertices) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `Submitted instanced vertex workload ${totalSubmittedVertices} (${totalVerticesPerView} vertices/view x ${viewCount} views) exceeds budget ${maxSubmittedVertices}`,
+      { field: 'submittedVertices', limit: maxSubmittedVertices, actual: totalSubmittedVertices }
+    )
+  }
+
+  const requiredBytes = totalInstances > 0
+    ? computeInstanceTextureLayout(totalInstances).byteLength
+    : 0
+
+  if (spec.maxInstanceBytes !== undefined && requiredBytes > spec.maxInstanceBytes) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `Instance texture size ${requiredBytes} bytes exceeds budget ${spec.maxInstanceBytes} bytes`,
+      { field: 'instanceBytes', limit: spec.maxInstanceBytes, actual: requiredBytes }
+    )
+  }
+
+  return {
+    totalInstances,
+    batchKeyCount: batchKeys.size,
+    totalVerticesPerView,
+    totalSubmittedVertices,
+    requiredBytes
+  }
+}
+
+function readFiniteVec(value, length, fallback, field, nodeId, indexPath) {
+  if (value === undefined || value === null) return fallback
+  if (!Array.isArray(value) && !(value instanceof Float32Array) && !(value instanceof Float64Array)) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}' must be a length-${length} numeric vector`,
+      { field, nodeId, indexPath }
+    )
+  }
+  if (value.length !== length) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}' expects ${length} components, got ${value.length}`,
+      { field, nodeId, indexPath }
+    )
+  }
+  for (let i = 0; i < length; i++) {
+    const n = value[i]
+    if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_RECORD',
+        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}[${i}]' must be a finite float32 number`,
+        { field: `${field}[${i}]`, nodeId, indexPath }
+      )
+    }
+  }
+  return value
+}
+
+function readBoundedScalar(value, fallback, min, max, field, nodeId, indexPath) {
+  if (value === undefined || value === null) return fallback
+  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}' must be a finite float32 number`,
+      { field, nodeId, indexPath }
+    )
+  }
+  return Math.min(max, Math.max(min, value))
+}
+
+function readScalars(value, nodeId, indexPath) {
+  if (value === undefined || value === null) return [0, 0, 0, 0]
+  if (!Array.isArray(value) && !(value instanceof Float32Array) && !(value instanceof Float64Array)) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars' must be a numeric array of length 0..4`,
+      { field: 'scalars', nodeId, indexPath }
+    )
+  }
+  if (value.length > 4) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars' accepts at most 4 values, got ${value.length}`,
+      { field: 'scalars', nodeId, indexPath, limit: 4, actual: value.length }
+    )
+  }
+  const out = [0, 0, 0, 0]
+  for (let i = 0; i < value.length; i++) {
+    const n = value[i]
+    if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_RECORD',
+        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars[${i}]' must be finite`,
+        { field: `scalars[${i}]`, nodeId, indexPath }
+      )
+    }
+    out[i] = n
+  }
+  return out
+}
+
+function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
+  if (record.worldMatrix !== undefined && record.worldMatrix !== null) {
+    const wm = record.worldMatrix
+    if ((!Array.isArray(wm) && !ArrayBuffer.isView(wm)) || wm.length !== 16) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_TRANSFORM',
+        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix must have 16 elements`,
+        { field: 'worldMatrix', nodeId, indexPath }
+      )
+    }
+    for (let i = 0; i < 16; i++) {
+      const v = wm[i]
+      if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
+        throw new SceneInstancingError(
+          'ERR_SCENE_INSTANCE_TRANSFORM',
+          `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix[${i}] is non-finite`,
+          { field: 'worldMatrix', nodeId, indexPath }
+        )
+      }
+      out[i] = v
+    }
+    return out
+  }
+
+  // Validate parent node world matrix first.
+  if (!nodeWorldMatrix || nodeWorldMatrix.length !== 16) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_TRANSFORM',
+      `Node '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} returned an invalid world matrix`,
+      { field: 'worldMatrix', nodeId, indexPath }
+    )
+  }
+  for (let i = 0; i < 16; i++) {
+    const v = nodeWorldMatrix[i]
+    if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_TRANSFORM',
+        `Node '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix[${i}] is non-finite`,
+        { field: 'worldMatrix', nodeId, indexPath }
+      )
+    }
+  }
+
+  const hasLocal = record.position !== undefined || record.rotation !== undefined || record.scale !== undefined
+  if (!hasLocal) {
+    return mat4.copy(out, nodeWorldMatrix)
+  }
+
+  const pos = readFiniteVec(record.position, 3, DEFAULT_POSITION, 'position', nodeId, indexPath)
+  const rot = readFiniteVec(record.rotation, 3, DEFAULT_ROTATION, 'rotation', nodeId, indexPath)
+  const scaleRaw = typeof record.scale === 'number' ? [record.scale, record.scale, record.scale] : record.scale
+  const scale = readFiniteVec(scaleRaw, 3, DEFAULT_SCALE, 'scale', nodeId, indexPath)
+
+  quat.fromEuler(_trsQuat, rot[0], rot[1], rot[2])
+  mat4.fromRotationTranslationScale(_trsLocal, _trsQuat, pos, scale)
+  mat4.multiply(out, nodeWorldMatrix, _trsLocal)
+  return out
+}
+
+/**
+ * Validate a composed world matrix and write its float32 inverse-transpose
+ * normal matrix into `normalMatrixOut`.
+ * @param {Float32Array} worldMatrix
+ * @param {Float32Array} normalMatrixOut
+ * @param {{ nodeId?: unknown, indexPath?: number[] }} [context]
+ * @returns {{ det3: number, negativeDeterminant: boolean }}
+ */
+export function validateInstanceTransform(worldMatrix, normalMatrixOut, context = {}) {
+  const { nodeId, indexPath } = context
+  if (!worldMatrix || worldMatrix.length !== 16) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_TRANSFORM',
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix must have 16 elements`,
+      { field: 'worldMatrix', nodeId, indexPath }
+    )
+  }
+  for (let i = 0; i < 16; i++) {
+    const v = worldMatrix[i]
+    if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_TRANSFORM',
+        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix[${i}] is non-finite`,
+        { field: 'worldMatrix', nodeId, indexPath }
+      )
+    }
+  }
+
+  const det3 = determinant3x3(worldMatrix)
+  if (!Number.isFinite(det3) || det3 === 0) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_TRANSFORM',
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} has a singular world transform (det3=${det3}); zero scale or degenerate axes are refused`,
+      { field: 'worldMatrix', nodeId, indexPath }
+    )
+  }
+
+  if (!mat4.invert(normalMatrixOut, worldMatrix)) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_TRANSFORM',
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} world transform is not invertible in float32`,
+      { field: 'worldMatrix', nodeId, indexPath }
+    )
+  }
+  mat4.transpose(normalMatrixOut, normalMatrixOut)
+  for (let i = 0; i < 16; i++) {
+    if (!Number.isFinite(normalMatrixOut[i])) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_TRANSFORM',
+        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} inverse-transpose normal matrix overflowed float32`,
+        { field: 'normalMatrix', nodeId, indexPath }
+      )
+    }
+  }
+
+  return { det3, negativeDeterminant: det3 < 0 }
+}
+
+/**
+ * Validate, group, and pack instanced mesh entries into one flat RGBA32F
+ * texture buffer and a list of draw slices split at MAX_INSTANCES_PER_DRAW.
+ *
+ * Validation completes before any destination buffer mutation or GPU upload.
+ * Within each base batch group (geometry + shader + albedo texture + reflector
+ * mode + optional per-instance cull override), positive-determinant records
+ * are packed contiguously ahead of negative-determinant records. That allows a
+ * two-sided ('none') secondary view (such as planar reflection) to draw the
+ * entire group from the exact same uploaded texture without re-packing.
+ *
+ * @param {Array<{ node: object, handle: object, material: object, instances: object[] }>} entries
+ * @param {object} [options]
+ */
+export function planInstancedBatches(entries, options = {}) {
+  const baseCullMode = normalizeCullMode(options.cullMode, 'back')
+  const clipEnabled = options.clipEnabled ? 1 : 0
+  const viewCount = options.viewCount ?? 1
+  const maxSubmittedVertices = options.maxSubmittedVertices ?? DEFAULT_MAX_SUBMITTED_VERTICES
+  const currentCapacity = options.currentCapacity ?? 0
+  const reusableBuffer = options.reusableBuffer ?? null
+
+  const groups = new Map()
+  const activeBatchKeys = new Set()
+  const strictCullBatchKeys = new Set()
+
+  let totalInstances = 0
+  let totalVerticesPerView = 0
+
+  for (let e = 0; e < entries.length; e++) {
+    const entry = entries[e]
+    const { node, handle, material, instances } = entry
+    if (!Array.isArray(instances) || instances.length === 0) continue
+
+    const nodeWorldMatrix = node.getWorldMatrix()
+    const nodeBaseColor = material.baseColor
+    const nodeUvScale = material.uvScale
+    const nodeUvOffset = material.uvOffset
+    const nodeMetallic = material.metallic
+    const nodeRoughness = material.roughness
+    const nodeEmission = material.emission
+    const nodeAlbedoSurface = material.albedoSurface
+    const nodeNestingDepth = node.instanceNestingDepth
+    const reflectorMode = node.planarReflection ? 'reflector' : 'mesh'
+    const reflectorClipMode = `${reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
+
+    if (nodeNestingDepth !== undefined) {
+      if (!Number.isInteger(nodeNestingDepth) || nodeNestingDepth < 0 || nodeNestingDepth > MAX_INSTANCE_NESTING_DEPTH) {
+        throw new SceneInstancingError(
+          'ERR_SCENE_INSTANCE_DEPTH',
+          `Instancing nesting depth ${nodeNestingDepth} on node '${formatNodeId(node.id)}' exceeds the maximum of ${MAX_INSTANCE_NESTING_DEPTH}`,
+          { field: 'nestingDepth', nodeId: node.id, limit: MAX_INSTANCE_NESTING_DEPTH, actual: nodeNestingDepth }
+        )
+      }
+    }
+
+    const nextTotal = checkedAdd(totalInstances, instances.length, 'scene instance count')
+    if (nextTotal > MAX_INSTANCES_PER_SCENE) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_LIMIT',
+        `Scene instance count ${nextTotal} exceeds the maximum of ${MAX_INSTANCES_PER_SCENE}`,
+        { field: 'instanceCount', nodeId: node.id, limit: MAX_INSTANCES_PER_SCENE, actual: nextTotal }
+      )
+    }
+
+    const entryVertices = checkedMultiply(instances.length, handle.vertexCount, 'submitted vertex count')
+    totalVerticesPerView = checkedAdd(totalVerticesPerView, entryVertices, 'submitted vertex count')
+    const submittedCheck = checkedMultiply(totalVerticesPerView, viewCount, 'multi-view submitted vertex count')
+    if (submittedCheck > maxSubmittedVertices) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_BUDGET',
+        `Submitted instanced vertex workload ${submittedCheck} exceeds budget ${maxSubmittedVertices}`,
+        { field: 'submittedVertices', nodeId: node.id, limit: maxSubmittedVertices, actual: submittedCheck }
+      )
+    }
+
+    for (let k = 0; k < instances.length; k++) {
+      const record = instances[k]
+      const indexPath = Array.isArray(record?.indexPath) ? record.indexPath : [k]
+      if (!record || typeof record !== 'object') {
+        throw new SceneInstancingError(
+          'ERR_SCENE_INSTANCE_RECORD',
+          `Instance record '${formatNodeId(node.id)}'${formatIndexPath(indexPath)} must be an object`,
+          { field: 'instances', nodeId: node.id, indexPath }
+        )
+      }
+
+      const depth = record.nestingDepth ?? (Array.isArray(record.indexPath) ? record.indexPath.length : (nodeNestingDepth ?? 1))
+      if (!Number.isInteger(depth) || depth < 0 || depth > MAX_INSTANCE_NESTING_DEPTH) {
+        throw new SceneInstancingError(
+          'ERR_SCENE_INSTANCE_DEPTH',
+          `Instance '${formatNodeId(node.id)}'${formatIndexPath(indexPath)} nesting depth ${depth} exceeds the maximum of ${MAX_INSTANCE_NESTING_DEPTH}`,
+          { field: 'nestingDepth', nodeId: node.id, indexPath, limit: MAX_INSTANCE_NESTING_DEPTH, actual: depth }
+        )
+      }
+
+      composeWorldMatrix(_scratchWorld, nodeWorldMatrix, record, node.id, indexPath)
+      const { negativeDeterminant } = validateInstanceTransform(_scratchWorld, _scratchNormal, {
+        nodeId: node.id,
+        indexPath
+      })
+
+      const baseColor = readFiniteVec(record.baseColor, 3, nodeBaseColor, 'baseColor', node.id, indexPath)
+      const uvScale = readFiniteVec(record.uvScale, 2, nodeUvScale, 'uvScale', node.id, indexPath)
+      const uvOffset = readFiniteVec(record.uvOffset, 2, nodeUvOffset, 'uvOffset', node.id, indexPath)
+      const metallic = readBoundedScalar(record.metallic, nodeMetallic, 0, 1, 'metallic', node.id, indexPath)
+      const roughness = readBoundedScalar(record.roughness, nodeRoughness, 0.045, 1, 'roughness', node.id, indexPath)
+      const emission = readBoundedScalar(record.emission, nodeEmission, 0, Number.POSITIVE_INFINITY, 'emission', node.id, indexPath)
+      const scalars = readScalars(record.scalars, node.id, indexPath)
+
+      const materialShader = typeof record.materialShader === 'string' && record.materialShader.length > 0
+        ? record.materialShader
+        : INSTANCED_MESH_PROGRAM
+      const albedoSurface = record.albedoSurface !== undefined
+        ? (typeof record.albedoSurface === 'string' && record.albedoSurface.length > 0 ? record.albedoSurface : null)
+        : nodeAlbedoSurface
+      const recordCullOverride = record.cullMode !== undefined && record.cullMode !== null
+        ? normalizeCullMode(record.cullMode)
+        : null
+      const effectiveBaseCull = baseCullMode === 'none'
+        ? 'none'
+        : (recordCullOverride ?? baseCullMode)
+      const cullForDraw = negativeDeterminant ? flipCullMode(effectiveBaseCull) : effectiveBaseCull
+
+      const strictBaseCull = recordCullOverride ?? 'back'
+      const strictEffectiveCull = negativeDeterminant ? flipCullMode(strictBaseCull) : strictBaseCull
+
+      const groupKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${reflectorMode}\0${recordCullOverride ?? ''}`
+      const activeBatchKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${cullForDraw}\0${reflectorClipMode}`
+      const strictBatchKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${strictEffectiveCull}\0${reflectorClipMode}`
+
+      activeBatchKeys.add(activeBatchKey)
+      strictCullBatchKeys.add(strictBatchKey)
+      const effectiveKeyCount = Math.max(activeBatchKeys.size, strictCullBatchKeys.size)
+      if (effectiveKeyCount > MAX_INSTANCED_BATCH_KEYS) {
+        throw new SceneInstancingError(
+          'ERR_SCENE_INSTANCE_BATCH_KEYS',
+          `Scene instanced batch key count ${effectiveKeyCount} exceeds the maximum of ${MAX_INSTANCED_BATCH_KEYS}`,
+          { field: 'batchKeys', nodeId: node.id, indexPath, limit: MAX_INSTANCED_BATCH_KEYS, actual: effectiveKeyCount }
+        )
+      }
+
+      let group = groups.get(groupKey)
+      if (!group) {
+        group = {
+          groupKey,
+          handle,
+          materialShader,
+          albedoSurface,
+          reflectorMode,
+          reflectorClipMode,
+          recordCullOverride,
+          positive: [],
+          negative: []
+        }
+        groups.set(groupKey, group)
+      }
+
+      // Copy validated 48-float record payload so packing needs no second matrix invert.
+      const packedRecord = new Float32Array(INSTANCE_FLOATS_PER_RECORD)
+      packedRecord.set(_scratchWorld, 0)
+      packedRecord.set(_scratchNormal, 16)
+      packedRecord[32] = baseColor[0]
+      packedRecord[33] = baseColor[1]
+      packedRecord[34] = baseColor[2]
+      packedRecord[35] = emission
+      packedRecord[36] = metallic
+      packedRecord[37] = roughness
+      packedRecord[38] = 0
+      packedRecord[39] = 0
+      packedRecord[40] = uvScale[0]
+      packedRecord[41] = uvScale[1]
+      packedRecord[42] = uvOffset[0]
+      packedRecord[43] = uvOffset[1]
+      packedRecord[44] = scalars[0]
+      packedRecord[45] = scalars[1]
+      packedRecord[46] = scalars[2]
+      packedRecord[47] = scalars[3]
+
+      if (negativeDeterminant) group.negative.push(packedRecord)
+      else group.positive.push(packedRecord)
+    }
+
+    totalInstances = nextTotal
+  }
+
+  if (totalInstances === 0) {
+    return {
+      draws: [],
+      totalInstances: 0,
+      batchKeyCount: 0,
+      layout: null,
+      packedData: null,
+      submittedVertices: 0
+    }
+  }
+
+  // All validation succeeded. Allocate or reuse destination buffer and pack.
+  const layout = computeInstanceTextureLayout(totalInstances, currentCapacity)
+  const reused = reusableBuffer instanceof Float32Array && reusableBuffer.length === layout.floatCount
+  const packedData = reused ? reusableBuffer : new Float32Array(layout.floatCount)
+  let dirty = !reused || options.forceUpload === true || options.previousCount !== totalInstances
+
+  const draws = []
+  let slotCursor = 0
+  const { instancesPerRow, width } = layout
+
+  const writeRecordAtSlot = (slot, recordFloats) => {
+    const row = Math.floor(slot / instancesPerRow)
+    const colBase = (slot % instancesPerRow) * INSTANCE_TEXELS_PER_RECORD
+    const offset = (row * width + colBase) * 4
+    if (!dirty) {
+      for (let j = 0; j < INSTANCE_FLOATS_PER_RECORD; j++) {
+        if (packedData[offset + j] !== recordFloats[j]) {
+          dirty = true
+          break
+        }
+      }
+    }
+    packedData.set(recordFloats, offset)
+  }
+
+  const pushSplitDraws = (group, startOffset, count, cullMode) => {
+    let remaining = count
+    let offset = startOffset
+    const batchKey = `${group.handle.meshId}\0${group.materialShader}\0${group.albedoSurface ?? ''}\0${cullMode}\0${group.reflectorClipMode}`
+    while (remaining > 0) {
+      const chunk = Math.min(remaining, MAX_INSTANCES_PER_DRAW)
+      draws.push({
+        batchKey,
+        handle: group.handle,
+        program: group.materialShader,
+        albedoSurface: group.albedoSurface,
+        cullMode,
+        instanceOffset: offset,
+        instanceCount: chunk
+      })
+      offset += chunk
+      remaining -= chunk
+    }
+  }
+
+  for (const group of groups.values()) {
+    const groupStart = slotCursor
+    for (let i = 0; i < group.positive.length; i++) {
+      writeRecordAtSlot(slotCursor++, group.positive[i])
+    }
+    const negStart = slotCursor
+    for (let i = 0; i < group.negative.length; i++) {
+      writeRecordAtSlot(slotCursor++, group.negative[i])
+    }
+
+    const effectiveBaseCull = baseCullMode === 'none'
+      ? 'none'
+      : (group.recordCullOverride ?? baseCullMode)
+
+    if (effectiveBaseCull === 'none') {
+      const combinedCount = group.positive.length + group.negative.length
+      if (combinedCount > 0) {
+        pushSplitDraws(group, groupStart, combinedCount, 'none')
+      }
+    } else {
+      if (group.positive.length > 0) {
+        pushSplitDraws(group, groupStart, group.positive.length, effectiveBaseCull)
+      }
+      if (group.negative.length > 0) {
+        pushSplitDraws(group, negStart, group.negative.length, flipCullMode(effectiveBaseCull))
+      }
+    }
+  }
+
+  return {
+    draws,
+    totalInstances,
+    batchKeyCount: activeBatchKeys.size,
+    layout,
+    packedData,
+    dirty,
+    submittedVertices: checkedMultiply(totalVerticesPerView, viewCount, 'multi-view submitted vertex count')
+  }
+}

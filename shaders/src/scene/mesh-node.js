@@ -18,6 +18,7 @@ export class MeshNode extends SceneNode {
       meshParams = {},
       material = null,
       planarReflection = false,
+      instances = null,
       position,
       rotation,
       scale,
@@ -28,5 +29,8 @@ export class MeshNode extends SceneNode {
     this.meshParams = meshParams
     this.materialId = material
     this.planarReflection = planarReflection === true
+    if (instances !== null && instances !== undefined) {
+      this.instances = instances
+    }
   }
 }

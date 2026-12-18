@@ -90,6 +90,27 @@ export class GBufferConfig {
   }
 
   /**
+   * Return the instanced mesh vertex shader source for the geometry pass.
+   * Reads per-instance transforms and material slots from u_instanceData.
+   * @param {'glsl'|'wgsl'} backend
+   * @returns {string}
+   */
+  getInstancedMeshVertexShader(backend) {
+    if (backend === 'wgsl') return instancedMeshVertexWGSL()
+    return instancedMeshVertexGLSL()
+  }
+
+  /**
+   * Return the instanced mesh fragment shader source that writes to G-buffer MRT.
+   * @param {'glsl'|'wgsl'} backend
+   * @returns {string}
+   */
+  getInstancedMeshFragmentShader(backend) {
+    if (backend === 'wgsl') return instancedMeshFragmentWGSL()
+    return instancedMeshFragmentGLSL()
+  }
+
+  /**
    * Return the deferred lighting fullscreen-quad fragment shader.
    * @param {'glsl'|'wgsl'} backend
    * @param {number} numLights - number of point lights to unroll
@@ -217,6 +238,113 @@ void main() {
   gAlbedoMetallic = vec4(albedo, u_metallic);
   gNormalRoughness = vec4(normal * 0.5 + 0.5, u_roughness);
   gPositionEmission = vec4(v_worldPos, u_emissionStrength);
+  // Reserve zero for sky, matching volume hits without changing hardware depth.
+  gDepth = max(gl_FragCoord.z, 1e-6);
+}
+`
+}
+
+function instancedMeshVertexGLSL() {
+  return `#version 300 es
+precision highp float;
+
+uniform mat4 u_viewMatrix;
+uniform mat4 u_projectionMatrix;
+
+uniform sampler2D u_positions;
+uniform sampler2D u_normals;
+uniform sampler2D u_uvs;
+uniform sampler2D u_instanceData;
+uniform int u_meshTexWidth;
+uniform int u_instanceOffset;
+uniform int u_instancesPerRow;
+
+out vec3 v_worldPos;
+out vec3 v_worldNormal;
+out vec2 v_texCoord;
+flat out vec4 v_colorEmission;
+flat out vec4 v_metallicRoughness;
+flat out vec4 v_uvTransform;
+
+void main() {
+  int x = gl_VertexID % u_meshTexWidth;
+  int y = gl_VertexID / u_meshTexWidth;
+  ivec2 texCoord = ivec2(x, y);
+
+  vec3 position = texelFetch(u_positions, texCoord, 0).xyz;
+  vec3 normal = texelFetch(u_normals, texCoord, 0).xyz;
+  vec2 uv = texelFetch(u_uvs, texCoord, 0).xy;
+
+  int instIdx = u_instanceOffset + gl_InstanceID;
+  int instRow = instIdx / u_instancesPerRow;
+  int instCol = (instIdx % u_instancesPerRow) * 12;
+
+  mat4 modelMatrix = mat4(
+    texelFetch(u_instanceData, ivec2(instCol + 0, instRow), 0),
+    texelFetch(u_instanceData, ivec2(instCol + 1, instRow), 0),
+    texelFetch(u_instanceData, ivec2(instCol + 2, instRow), 0),
+    texelFetch(u_instanceData, ivec2(instCol + 3, instRow), 0)
+  );
+  mat4 normalMatrix = mat4(
+    texelFetch(u_instanceData, ivec2(instCol + 4, instRow), 0),
+    texelFetch(u_instanceData, ivec2(instCol + 5, instRow), 0),
+    texelFetch(u_instanceData, ivec2(instCol + 6, instRow), 0),
+    texelFetch(u_instanceData, ivec2(instCol + 7, instRow), 0)
+  );
+
+  v_colorEmission = texelFetch(u_instanceData, ivec2(instCol + 8, instRow), 0);
+  v_metallicRoughness = texelFetch(u_instanceData, ivec2(instCol + 9, instRow), 0);
+  v_uvTransform = texelFetch(u_instanceData, ivec2(instCol + 10, instRow), 0);
+
+  vec4 worldPos = modelMatrix * vec4(position, 1.0);
+  v_worldPos = worldPos.xyz;
+  v_worldNormal = normalize((normalMatrix * vec4(normal, 0.0)).xyz);
+  v_texCoord = uv;
+  gl_Position = u_projectionMatrix * u_viewMatrix * worldPos;
+}
+`
+}
+
+function instancedMeshFragmentGLSL() {
+  return `#version 300 es
+precision highp float;
+
+uniform highp sampler2D u_albedoTexture;
+uniform float u_extendedColor;
+${SCENE_SURFACE_GLSL}
+uniform int u_hasAlbedoTexture;
+uniform vec4 u_clipPlane;
+uniform int u_clipEnabled;
+
+in vec3 v_worldPos;
+in vec3 v_worldNormal;
+in vec2 v_texCoord;
+flat in vec4 v_colorEmission;
+flat in vec4 v_metallicRoughness;
+flat in vec4 v_uvTransform;
+
+layout(location = 0) out vec4 gAlbedoMetallic;
+layout(location = 1) out vec4 gNormalRoughness;
+layout(location = 2) out vec4 gPositionEmission;
+layout(location = 3) out float gDepth;
+
+void main() {
+  if (u_clipEnabled == 1 && dot(vec4(v_worldPos, 1.0), u_clipPlane) < 0.0001) {
+    discard;
+  }
+
+  vec3 albedo = v_colorEmission.rgb;
+  if (u_hasAlbedoTexture == 1) {
+    vec2 sampleUV = fract(v_texCoord * v_uvTransform.xy + v_uvTransform.zw);
+    vec4 pixel = texture(u_albedoTexture, sampleUV);
+    albedo *= u_extendedColor > 0.5 ? nmSceneLinear(pixel) : pixel.rgb;
+  }
+
+  vec3 normal = normalize(v_worldNormal);
+
+  gAlbedoMetallic = vec4(albedo, v_metallicRoughness.x);
+  gNormalRoughness = vec4(normal * 0.5 + 0.5, v_metallicRoughness.y);
+  gPositionEmission = vec4(v_worldPos, v_colorEmission.a);
   // Reserve zero for sky, matching volume hits without changing hardware depth.
   gDepth = max(gl_FragCoord.z, 1e-6);
 }
@@ -1161,6 +1289,142 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBuffer
   output.albedoMetallic = vec4f(albedo, material.u_metallic);
   output.normalRoughness = vec4f(normal * 0.5 + 0.5, material.u_roughness);
   output.positionEmission = vec4f(input.v_worldPos, material.u_emissionStrength);
+  // Reserve zero for sky, matching volume hits without changing hardware depth.
+  output.depth = max(fragCoord.z, 1e-6);
+  return output;
+}
+`
+}
+
+function instancedMeshVertexWGSL() {
+  return `struct InstancedUniforms {
+  u_viewMatrix: mat4x4f,
+  u_projectionMatrix: mat4x4f,
+  u_meshTexWidth: i32,
+  u_instanceOffset: i32,
+  u_instancesPerRow: i32,
+  _pad0: i32,
+}
+
+@group(0) @binding(0) var<uniform> uniforms: InstancedUniforms;
+@group(0) @binding(1) var u_positions: texture_2d<f32>;
+@group(0) @binding(2) var u_normals: texture_2d<f32>;
+@group(0) @binding(3) var u_uvs: texture_2d<f32>;
+@group(0) @binding(4) var u_instanceData: texture_2d<f32>;
+
+struct VertexOutput {
+  @builtin(position) position: vec4f,
+  @location(0) v_worldPos: vec3f,
+  @location(1) v_worldNormal: vec3f,
+  @location(2) v_texCoord: vec2f,
+  @location(3) @interpolate(flat) v_colorEmission: vec4f,
+  @location(4) @interpolate(flat) v_metallicRoughness: vec4f,
+  @location(5) @interpolate(flat) v_uvTransform: vec4f,
+}
+
+@vertex
+fn vs_main(
+  @builtin(vertex_index) vertexIndex: u32,
+  @builtin(instance_index) instanceIndex: u32
+) -> VertexOutput {
+  let idx = i32(vertexIndex);
+  let x = idx % uniforms.u_meshTexWidth;
+  let y = idx / uniforms.u_meshTexWidth;
+  let texCoord = vec2i(x, y);
+
+  let pos = textureLoad(u_positions, texCoord, 0).xyz;
+  let norm = textureLoad(u_normals, texCoord, 0).xyz;
+  let uv = textureLoad(u_uvs, texCoord, 0).xy;
+
+  let instIdx = uniforms.u_instanceOffset + i32(instanceIndex);
+  let instRow = instIdx / uniforms.u_instancesPerRow;
+  let instCol = (instIdx % uniforms.u_instancesPerRow) * 12;
+
+  let modelMatrix = mat4x4f(
+    textureLoad(u_instanceData, vec2i(instCol + 0, instRow), 0),
+    textureLoad(u_instanceData, vec2i(instCol + 1, instRow), 0),
+    textureLoad(u_instanceData, vec2i(instCol + 2, instRow), 0),
+    textureLoad(u_instanceData, vec2i(instCol + 3, instRow), 0)
+  );
+  let normalMatrix = mat4x4f(
+    textureLoad(u_instanceData, vec2i(instCol + 4, instRow), 0),
+    textureLoad(u_instanceData, vec2i(instCol + 5, instRow), 0),
+    textureLoad(u_instanceData, vec2i(instCol + 6, instRow), 0),
+    textureLoad(u_instanceData, vec2i(instCol + 7, instRow), 0)
+  );
+
+  let worldPos = modelMatrix * vec4f(pos, 1.0);
+
+  var output: VertexOutput;
+  output.v_worldPos = worldPos.xyz;
+  output.v_worldNormal = normalize((normalMatrix * vec4f(norm, 0.0)).xyz);
+  output.v_texCoord = uv;
+  output.v_colorEmission = textureLoad(u_instanceData, vec2i(instCol + 8, instRow), 0);
+  output.v_metallicRoughness = textureLoad(u_instanceData, vec2i(instCol + 9, instRow), 0);
+  output.v_uvTransform = textureLoad(u_instanceData, vec2i(instCol + 10, instRow), 0);
+  output.position = uniforms.u_projectionMatrix * uniforms.u_viewMatrix * worldPos;
+  output.position.y = -output.position.y;
+  output.position.z = (output.position.z + output.position.w) * 0.5;
+  return output;
+}
+`
+}
+
+function instancedMeshFragmentWGSL() {
+  return `struct InstancedMaterialUniforms {
+  u_clipPlane: vec4f,
+  u_hasAlbedoTexture: i32,
+  u_clipEnabled: i32,
+  u_extendedColor: f32,
+  _pad1: i32,
+}
+${SCENE_SURFACE_WGSL}
+
+// Bindings 0-4 belong to the vertex stage (view/projection uniforms, geometry
+// textures, and the per-scene instance data texture).
+@group(0) @binding(5) var<uniform> material: InstancedMaterialUniforms;
+@group(0) @binding(6) var u_albedoTexture: texture_2d<f32>;
+@group(0) @binding(7) var u_sampler: sampler;
+
+struct FragmentInput {
+  @location(0) v_worldPos: vec3f,
+  @location(1) v_worldNormal: vec3f,
+  @location(2) v_texCoord: vec2f,
+  @location(3) @interpolate(flat) v_colorEmission: vec4f,
+  @location(4) @interpolate(flat) v_metallicRoughness: vec4f,
+  @location(5) @interpolate(flat) v_uvTransform: vec4f,
+}
+
+struct GBufferOutput {
+  @location(0) albedoMetallic: vec4f,
+  @location(1) normalRoughness: vec4f,
+  @location(2) positionEmission: vec4f,
+  @location(3) depth: f32,
+}
+
+@fragment
+fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBufferOutput {
+  if (material.u_clipEnabled == 1 && dot(vec4f(input.v_worldPos, 1.0), material.u_clipPlane) < 0.0001) {
+    discard;
+  }
+
+  var albedo = input.v_colorEmission.rgb;
+  if (material.u_hasAlbedoTexture == 1) {
+    let sampleUV = fract(input.v_texCoord * input.v_uvTransform.xy + input.v_uvTransform.zw);
+    let pixel = textureSample(u_albedoTexture, u_sampler, sampleUV);
+    if (material.u_extendedColor > 0.5) {
+      albedo *= nmSceneLinear(pixel);
+    } else {
+      albedo *= pixel.rgb;
+    }
+  }
+
+  let normal = normalize(input.v_worldNormal);
+
+  var output: GBufferOutput;
+  output.albedoMetallic = vec4f(albedo, input.v_metallicRoughness.x);
+  output.normalRoughness = vec4f(normal * 0.5 + 0.5, input.v_metallicRoughness.y);
+  output.positionEmission = vec4f(input.v_worldPos, input.v_colorEmission.a);
   // Reserve zero for sky, matching volume hits without changing hardware depth.
   output.depth = max(fragCoord.z, 1e-6);
   return output;

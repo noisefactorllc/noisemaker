@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/polymerGyroid",
-  "sourceHash": "9eda7ddec772640195515096f5333dfd2c120fc2485ab281d9b9cbbe044c7aea",
+  "sourceHash": "cc2ad062bc0c02103be10fd52427bdf7703838b639587d5589939853da28c46c",
   "caseHash": "c5516a55ef4ba2935b17e53bf2ac7c99943d48e3fada7e04c414e8d237f135ae",
   "resolution": [
     64,

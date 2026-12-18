@@ -13,8 +13,25 @@ import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
+import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { FOG_MODE_CODE, FOG_DISTANCE_CODE } from '../src/scene/fog.js'
-import { mat4 } from '../src/scene/math.js'
+import { mat4, quat } from '../src/scene/math.js'
+import {
+    DEFAULT_INSTANCE_TEXTURE_ID,
+    INSTANCE_FLOATS_PER_RECORD,
+    INSTANCE_TEXELS_PER_RECORD,
+    INSTANCED_MESH_PROGRAM,
+    MAX_INSTANCE_NESTING_DEPTH,
+    MAX_INSTANCED_BATCH_KEYS,
+    MAX_INSTANCES_PER_DRAW,
+    MAX_INSTANCES_PER_SCENE,
+    SceneInstancingError,
+    effectiveCullMode,
+    flipCullMode,
+    planInstancedBatches,
+    validateSceneInstancingBudget
+} from '../src/rendering/mesh-instancing.js'
 
 const IDENTITY_WORLD = new Float32Array([
     1, 0, 0, 0,
@@ -30,6 +47,18 @@ function makeTranslationMatrix(x, y, z) {
         0, 0, 1, 0,
         x, y, z, 1
     ])
+}
+
+function makeTrsMatrix(pos, rotDeg, scale) {
+    const q = quat.fromEuler(quat.create(), rotDeg[0], rotDeg[1], rotDeg[2])
+    return mat4.fromRotationTranslationScale(mat4.create(), q, pos, scale)
+}
+
+function readPackedRecord(data, width, instancesPerRow, index) {
+    const row = Math.floor(index / instancesPerRow)
+    const colBase = (index % instancesPerRow) * INSTANCE_TEXELS_PER_RECORD
+    const offset = (row * width + colBase) * 4
+    return data.subarray(offset, offset + INSTANCE_FLOATS_PER_RECORD)
 }
 
 registerOp('synth3d.noise3d', { name: 'noise3d', args: [] })
@@ -84,11 +113,27 @@ function createMockBackend(lang = 'glsl') {
 function stubInstancingBackend(type = 'webgl2') {
     return {
         type,
+        device: type === 'webgpu' ? {} : null,
         passes: [],
         textures: new Map(),
+        programs: new Map(),
+        releasedPrograms: [],
         dataUploads: [],
         meshUploads: [],
         destroyedTextures: [],
+        clearedTextures: [],
+        frames: 0,
+        framesEnded: 0,
+        createTexture(id, spec) { this.textures.set(id, { handle: id, ...spec }) },
+        createCubeTexture(id, spec) { this.textures.set(id, { handle: id, cube: true, ...spec }) },
+        destroyCubeTexture(id) { this.textures.delete(id) },
+        clearTexture(id) { this.clearedTextures.push(id) },
+        generateSceneSpecularMipmaps() {},
+        async compileProgram(id, spec) { this.programs.set(id, { id, spec }) },
+        releaseProgram(program) { this.releasedPrograms.push(program.id) },
+        executePass(pass) { this.passes.push(pass) },
+        beginFrame() { this.frames++ },
+        endFrame() { this.framesEnded++ },
         uploadMeshData(meshId, posData, normData, uvData, w, h, count) {
             this.meshUploads.push({ meshId, w, h, count })
             for (const suffix of ['positions', 'normals', 'uvs']) {
@@ -340,5 +385,464 @@ describe('Scene instancing substrate resource contract', () => {
 
         renderer.dispose()
         assert.strictEqual(backend.textures.size, 0, 'disposal must release geometry and instance textures')
+    })
+
+    test('instance counts 1, 2, 257 and 16384 emit one geometry draw and split cleanly past 16384', () => {
+        const materials = { mat_0: { baseColor: [0.7, 0.5, 0.3], pbr: { metallic: 0.2, roughness: 0.4 } } }
+
+        for (const count of [1, 2, 257, MAX_INSTANCES_PER_DRAW]) {
+            const backend = stubInstancingBackend('webgl2')
+            const renderer = new MeshRenderer(backend)
+            const instances = new Array(count)
+            for (let i = 0; i < count; i++) {
+                instances[i] = {
+                    worldMatrix: makeTranslationMatrix((i % 64) * 0.2, Math.floor(i / 64) * 0.2, 0),
+                    baseColor: [0.8, 0.4, 0.2],
+                    indexPath: [i]
+                }
+            }
+            const node = {
+                id: `batch_${count}`,
+                meshType: 'box',
+                meshParams: { size: [0.5, 0.5, 0.5] },
+                materialId: 'mat_0',
+                getWorldMatrix: () => IDENTITY_WORLD,
+                instances
+            }
+            const passes = renderer.buildMeshPasses([node], materials, mockCamera(), 320, 240, {
+                albedoFallbackTexture: 'scene_albedo_fallback'
+            })
+            assert.strictEqual(passes.length, 1, `count ${count} must emit 1 geometry draw`)
+            assert.strictEqual(passes[0].instanceCount, count)
+            assert.strictEqual(passes[0].uniforms.u_instanceOffset, 0)
+            assert.strictEqual(renderer.lastInstancingStats.drawCount, 1)
+            assert.strictEqual(renderer.lastInstancingStats.instanceCount, count)
+            assert.strictEqual(renderer.lastInstancingStats.textureId, DEFAULT_INSTANCE_TEXTURE_ID)
+            assert.ok(renderer.lastInstancingStats.textureBytes > 0)
+            assert.strictEqual(backend.dataUploads.length, 1)
+            assert.strictEqual((backend.dataUploads[0].width * 16) % 256, 0)
+            renderer.dispose()
+            assert.strictEqual(backend.textures.size, 0)
+        }
+
+        // Split at 16,385 (16,384 + 1) sharing one growable texture.
+        {
+            const backend = stubInstancingBackend('webgpu')
+            const renderer = new MeshRenderer(backend)
+            const count = MAX_INSTANCES_PER_DRAW + 1
+            const instances = Array.from({ length: count }, (_, i) => ({
+                worldMatrix: makeTranslationMatrix(i * 0.01, 0, 0),
+                indexPath: [i]
+            }))
+            const node = {
+                id: 'split_16385',
+                meshType: 'box',
+                meshParams: { size: [0.2, 0.2, 0.2] },
+                materialId: 'mat_0',
+                getWorldMatrix: () => IDENTITY_WORLD,
+                instances
+            }
+            const passes = renderer.buildMeshPasses([node], materials, mockCamera(), 320, 240, {
+                albedoFallbackTexture: 'scene_albedo_fallback'
+            })
+            assert.strictEqual(passes.length, 2)
+            assert.strictEqual(passes[0].instanceCount, MAX_INSTANCES_PER_DRAW)
+            assert.strictEqual(passes[0].uniforms.u_instanceOffset, 0)
+            assert.strictEqual(passes[0].clear, true)
+            assert.strictEqual(passes[1].instanceCount, 1)
+            assert.strictEqual(passes[1].uniforms.u_instanceOffset, MAX_INSTANCES_PER_DRAW)
+            assert.strictEqual(passes[1].clear, false)
+            assert.strictEqual(backend.dataUploads.length, 1)
+            assert.strictEqual(renderer.lastInstancingStats.batchKeyCount, 1)
+            renderer.dispose()
+            assert.strictEqual(backend.textures.size, 0)
+        }
+
+        // Exact scene cap 65,535 splits into 4 draws on one texture.
+        {
+            const backend = stubInstancingBackend('webgl2')
+            const renderer = new MeshRenderer(backend)
+            const sharedWorld = makeTranslationMatrix(0, 0, 0)
+            const instances = Array.from({ length: MAX_INSTANCES_PER_SCENE }, (_, i) => ({
+                worldMatrix: sharedWorld,
+                indexPath: [i]
+            }))
+            const node = {
+                id: 'max_scene_instances',
+                meshType: 'box',
+                meshParams: { size: [0.1, 0.1, 0.1] },
+                materialId: 'mat_0',
+                getWorldMatrix: () => IDENTITY_WORLD,
+                instances
+            }
+            const passes = renderer.buildMeshPasses([node], materials, mockCamera(), 320, 240)
+            assert.deepStrictEqual(passes.map((p) => p.instanceCount), [16384, 16384, 16384, 16383])
+            assert.deepStrictEqual(passes.map((p) => p.uniforms.u_instanceOffset), [0, 16384, 32768, 49152])
+            assert.strictEqual(backend.dataUploads.length, 1)
+            renderer.dispose()
+            assert.strictEqual(backend.textures.size, 0)
+        }
+    })
+
+    test('scene instance, nesting depth, batch-key, and vertex budget caps diagnose before upload and leave prior state intact', () => {
+        const backend = stubInstancingBackend('webgl2')
+        const renderer = new MeshRenderer(backend)
+        const materials = { mat_0: { baseColor: [1, 1, 1], pbr: { metallic: 0, roughness: 0.5 } } }
+
+        const validNode = {
+            id: 'prior_valid',
+            meshType: 'box',
+            meshParams: { size: [0.5, 0.5, 0.5] },
+            materialId: 'mat_0',
+            getWorldMatrix: () => IDENTITY_WORLD,
+            instances: [
+                { worldMatrix: makeTranslationMatrix(-1, 0, 0), indexPath: [0] },
+                { worldMatrix: makeTranslationMatrix(1, 0, 0), indexPath: [1] }
+            ]
+        }
+        assert.strictEqual(renderer.buildMeshPasses([validNode], materials, mockCamera(), 320, 240).length, 1)
+        const baselineTextureCount = backend.textures.size
+        const baselineUploads = backend.dataUploads.length
+        const baselineStats = { ...renderer.lastInstancingStats }
+
+        // 65,536 across many small sibling groups fails before upload.
+        const sharedWorld = makeTranslationMatrix(0, 0, 0)
+        const siblingNodes = []
+        for (let g = 0; g < 64; g++) {
+            const count = g === 63 ? 1025 : 1024
+            const list = Array.from({ length: count }, (_, k) => ({ worldMatrix: sharedWorld, indexPath: [k] }))
+            siblingNodes.push({
+                id: `sib_${g}`,
+                meshType: 'sphere',
+                meshParams: { segments: 10 },
+                materialId: 'mat_0',
+                getWorldMatrix: () => IDENTITY_WORLD,
+                instances: list
+            })
+        }
+        assert.throws(
+            () => renderer.buildMeshPasses(siblingNodes, materials, mockCamera(), 320, 240),
+            (err) => err instanceof SceneInstancingError && err.code === 'ERR_SCENE_INSTANCE_LIMIT'
+        )
+        assert.strictEqual(backend.textures.size, baselineTextureCount)
+        assert.strictEqual(backend.dataUploads.length, baselineUploads)
+        assert.deepStrictEqual(renderer.lastInstancingStats, baselineStats)
+
+        // Nesting depth 4 passes; depth 5 refuses before upload.
+        const depth4Node = {
+            id: 'depth_4',
+            meshType: 'box',
+            meshParams: { size: [0.5, 0.5, 0.5] },
+            materialId: 'mat_0',
+            getWorldMatrix: () => IDENTITY_WORLD,
+            instances: [{ worldMatrix: sharedWorld, indexPath: [0, 1, 2, 3], nestingDepth: MAX_INSTANCE_NESTING_DEPTH }]
+        }
+        assert.strictEqual(renderer.buildMeshPasses([depth4Node], materials, mockCamera(), 320, 240).length, 1)
+
+        const uploadsAfterDepth4 = backend.dataUploads.length
+        const texturesAfterDepth4 = backend.textures.size
+        const depth5Node = {
+            id: 'depth_5',
+            meshType: 'cylinder',
+            meshParams: { segments: 12 },
+            materialId: 'mat_0',
+            getWorldMatrix: () => IDENTITY_WORLD,
+            instances: [{ worldMatrix: sharedWorld, indexPath: [0, 1, 2, 3, 4] }]
+        }
+        assert.throws(
+            () => renderer.buildMeshPasses([depth5Node], materials, mockCamera(), 320, 240),
+            (err) => err instanceof SceneInstancingError && err.code === 'ERR_SCENE_INSTANCE_DEPTH'
+        )
+        assert.strictEqual(backend.textures.size, texturesAfterDepth4)
+        assert.strictEqual(backend.dataUploads.length, uploadsAfterDepth4)
+
+        // Batch keys: 256 passes; 257 refuses before upload.
+        const distinct256 = Array.from({ length: MAX_INSTANCED_BATCH_KEYS }, (_, i) => ({
+            worldMatrix: sharedWorld,
+            albedoSurface: `o${i}`,
+            indexPath: [i]
+        }))
+        const node256 = {
+            id: 'keys_256',
+            meshType: 'box',
+            meshParams: { size: [0.5, 0.5, 0.5] },
+            materialId: 'mat_0',
+            getWorldMatrix: () => IDENTITY_WORLD,
+            instances: distinct256
+        }
+        assert.strictEqual(renderer.buildMeshPasses([node256], materials, mockCamera(), 320, 240).length, MAX_INSTANCED_BATCH_KEYS)
+
+        const uploadsAfter256 = backend.dataUploads.length
+        const texturesAfter256 = backend.textures.size
+        const node257 = {
+            id: 'keys_257',
+            meshType: 'torus',
+            meshParams: { segments: 12, tubeSegments: 8 },
+            materialId: 'mat_0',
+            getWorldMatrix: () => IDENTITY_WORLD,
+            instances: [...distinct256, { worldMatrix: sharedWorld, albedoSurface: 'o256', indexPath: [256] }]
+        }
+        assert.throws(
+            () => renderer.buildMeshPasses([node257], materials, mockCamera(), 320, 240),
+            (err) => err instanceof SceneInstancingError && err.code === 'ERR_SCENE_INSTANCE_BATCH_KEYS'
+        )
+        assert.strictEqual(backend.textures.size, texturesAfter256)
+        assert.strictEqual(backend.dataUploads.length, uploadsAfter256)
+
+        // Deep nested product, safe-integer overflow, and high-detail multi-view budget checks.
+        assert.throws(
+            () => validateSceneInstancingBudget({ leaves: [{ nodeId: 'deep', multipliers: [30, 30, 30, 30], vertexCount: 36 }] }),
+            (err) => err instanceof SceneInstancingError && err.code === 'ERR_SCENE_INSTANCE_LIMIT'
+        )
+        assert.throws(
+            () => validateSceneInstancingBudget({ leaves: [{ nodeId: 'overflow', multipliers: [65535, Number.MAX_SAFE_INTEGER], vertexCount: 36 }] }),
+            (err) => err instanceof SceneInstancingError && err.code === 'ERR_SCENE_INSTANCE_BUDGET'
+        )
+        assert.throws(
+            () => validateSceneInstancingBudget({ leaves: [{ nodeId: 'dense', copies: 60000, vertexCount: 49152 }], viewCount: 7 }),
+            (err) => err instanceof SceneInstancingError && err.code === 'ERR_SCENE_INSTANCE_BUDGET'
+        )
+
+        renderer.dispose()
+        assert.strictEqual(backend.textures.size, 0)
+    })
+
+    test('negative-determinant transforms flip front/back culling, keep none, and join batch key', () => {
+        assert.strictEqual(flipCullMode('back'), 'front')
+        assert.strictEqual(flipCullMode('front'), 'back')
+        assert.strictEqual(flipCullMode('none'), 'none')
+
+        const posScale = makeTrsMatrix([0, 0, 0], [0, 0, 0], [1, 1, 1])
+        const negOneAxis = makeTrsMatrix([0, 0, 0], [0, 0, 0], [-1, 1, 1])
+        const negTwoAxes = makeTrsMatrix([0, 0, 0], [0, 0, 0], [-1, -1, 1])
+        const negThreeAxes = makeTrsMatrix([0, 0, 0], [0, 0, 0], [-1, -1, -1])
+
+        assert.strictEqual(effectiveCullMode('back', posScale), 'back')
+        assert.strictEqual(effectiveCullMode('back', negOneAxis), 'front')
+        assert.strictEqual(effectiveCullMode('front', negOneAxis), 'back')
+        assert.strictEqual(effectiveCullMode('none', negOneAxis), 'none')
+        assert.strictEqual(effectiveCullMode('back', negTwoAxes), 'back')
+        assert.strictEqual(effectiveCullMode('back', negThreeAxes), 'front')
+
+        const backend = stubInstancingBackend('webgl2')
+        const renderer = new MeshRenderer(backend)
+        const materials = { mat_0: { baseColor: [0.8, 0.6, 0.4], pbr: { metallic: 0.1, roughness: 0.5 } } }
+        const node = {
+            id: 'mixed_det',
+            meshType: 'box',
+            meshParams: { size: [0.5, 0.5, 0.5] },
+            materialId: 'mat_0',
+            getWorldMatrix: () => IDENTITY_WORLD,
+            instances: [
+                { worldMatrix: makeTrsMatrix([-1.5, 0, 0], [0, 20, 0], [1, 1, 1]), indexPath: [0] },
+                { worldMatrix: makeTrsMatrix([0, 0, 0], [0, 20, 0], [-1, 1, 1]), indexPath: [1] },
+                { worldMatrix: makeTrsMatrix([1.5, 0, 0], [0, 20, 0], [-1, -1, 1]), indexPath: [2] }
+            ]
+        }
+
+        const mainPasses = renderer.buildMeshPasses([node], materials, mockCamera(), 320, 240, { cullMode: 'back' })
+        assert.strictEqual(mainPasses.length, 2)
+        assert.strictEqual(mainPasses[0].cullMode, 'back')
+        assert.strictEqual(mainPasses[0].instanceCount, 2)
+        assert.strictEqual(mainPasses[1].cullMode, 'front')
+        assert.strictEqual(mainPasses[1].instanceCount, 1)
+        assert.strictEqual(backend.dataUploads.length, 1)
+
+        // Two-sided secondary view coalesces into one 'none' draw without re-uploading.
+        const planarPasses = renderer.buildMeshPasses([node], materials, mockCamera(), 320, 240, {
+            passId: 'scene_planar_gbuf_pass',
+            cullMode: 'none'
+        })
+        assert.strictEqual(planarPasses.length, 1)
+        assert.strictEqual(planarPasses[0].cullMode, 'none')
+        assert.strictEqual(planarPasses[0].instanceCount, 3)
+        assert.strictEqual(backend.dataUploads.length, 1)
+
+        renderer.dispose()
+        assert.strictEqual(backend.textures.size, 0)
+    })
+
+    test('packed normal matrix matches inverse transpose and singular/non-finite transforms fail before upload', () => {
+        const world = makeTrsMatrix([1.5, -0.5, 2.0], [25, -40, 15], [2.0, 0.5, 4.0])
+        const expectedNormal = mat4.transpose(mat4.create(), mat4.invert(mat4.create(), world))
+        const handle = { meshId: 'scene_mesh_0', texWidth: 6, texHeight: 6, vertexCount: 36 }
+        const material = {
+            baseColor: [0.3, 0.6, 0.9],
+            uvScale: [2, 3],
+            uvOffset: [0.25, 0.5],
+            metallic: 0.4,
+            roughness: 0.25,
+            emission: 1.5,
+            albedoSurface: null
+        }
+        const plan = planInstancedBatches([{
+            node: { id: 'nonuniform', getWorldMatrix: () => IDENTITY_WORLD },
+            handle,
+            material,
+            instances: [{ worldMatrix: world, scalars: [11, 22, 33, 44], indexPath: [0] }]
+        }])
+        const rec = readPackedRecord(plan.packedData, plan.layout.width, plan.layout.instancesPerRow, 0)
+        for (let i = 0; i < 16; i++) {
+            assert.ok(Math.abs(rec[i] - world[i]) < 1e-6)
+            assert.ok(Math.abs(rec[16 + i] - expectedNormal[i]) < 1e-6)
+        }
+        assert.deepStrictEqual(Array.from(rec.subarray(44, 48)), [11, 22, 33, 44])
+
+        const backend = stubInstancingBackend('webgl2')
+        const renderer = new MeshRenderer(backend)
+        assert.throws(
+            () => renderer.buildMeshPasses([{
+                id: 'bad_singular',
+                meshType: 'box',
+                meshParams: {},
+                getWorldMatrix: () => IDENTITY_WORLD,
+                instances: [{ worldMatrix: makeTrsMatrix([0, 0, 0], [0, 0, 0], [0, 1, 1]), indexPath: [0] }]
+            }], {}, mockCamera(), 320, 240),
+            (err) => err instanceof SceneInstancingError && err.code === 'ERR_SCENE_INSTANCE_TRANSFORM'
+        )
+        assert.strictEqual(backend.textures.size, 0)
+
+        const nanMatrix = new Float32Array(IDENTITY_WORLD)
+        nanMatrix[12] = Number.NaN
+        assert.throws(
+            () => renderer.buildMeshPasses([{
+                id: 'bad_nan',
+                meshType: 'box',
+                meshParams: {},
+                getWorldMatrix: () => IDENTITY_WORLD,
+                instances: [{ worldMatrix: nanMatrix, indexPath: [0] }]
+            }], {}, mockCamera(), 320, 240),
+            (err) => err instanceof SceneInstancingError && err.code === 'ERR_SCENE_INSTANCE_TRANSFORM'
+        )
+        assert.strictEqual(backend.textures.size, 0)
+    })
+
+    test('compatible sibling nodes coalesce into one batch, reuse one growable texture, and SceneRenderer disposes cleanly', async () => {
+        for (const type of ['webgl2', 'webgpu']) {
+            const backend = stubInstancingBackend(type)
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(128, 128)
+            assert.strictEqual(backend.programs.has(INSTANCED_MESH_PROGRAM), false)
+
+            const tree = SceneTree.fromIR({
+                camera: { fov: 60, near: 0.1, far: 100, position: [0, 0, 5], target: [0, 0, 0] },
+                lights: [{ type: 'directional', direction: [0, -1, 0], color: [1, 1, 1], intensity: 1 }],
+                settings: { ambient: 0.2, ssao: 0, reflections: 0 },
+                materials: {
+                    red: { baseColor: [0.9, 0.2, 0.2], pbr: { metallic: 0.1, roughness: 0.7 } },
+                    blue: { baseColor: [0.2, 0.4, 0.9], pbr: { metallic: 0.8, roughness: 0.2 } }
+                },
+                nodes: [
+                    { id: 'box_a', type: 'mesh', meshType: 'box', material: 'red' },
+                    { id: 'box_b', type: 'mesh', meshType: 'box', material: 'blue' }
+                ]
+            })
+            tree.getById('box_a').instances = [{ worldMatrix: makeTranslationMatrix(-1, 0, 0), indexPath: [0] }]
+            tree.getById('box_b').instances = [{ worldMatrix: makeTranslationMatrix(1, 0, 0), indexPath: [0] }]
+
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+            assert.strictEqual(backend.programs.has(INSTANCED_MESH_PROGRAM), true)
+            const instPasses = backend.passes.filter((p) => p.program === INSTANCED_MESH_PROGRAM)
+            assert.strictEqual(instPasses.length, 1, 'compatible sibling meshes coalesce into one draw')
+            assert.strictEqual(instPasses[0].instanceCount, 2)
+            assert.ok(backend.textures.has(DEFAULT_INSTANCE_TEXTURE_ID))
+
+            // Second render with identical instances skips redundant upload.
+            await renderer.render(tree, { elapsed: 0.016 }, 'scene_color')
+            assert.strictEqual(backend.dataUploads.length, 1)
+
+            // Growing instance count reuses the same single texture id.
+            tree.getById('box_a').instances = Array.from({ length: 40 }, (_, i) => ({
+                worldMatrix: makeTranslationMatrix(i * 0.1, 0, 0),
+                indexPath: [i]
+            }))
+            await renderer.render(tree, { elapsed: 0.032 }, 'scene_color')
+            assert.strictEqual(backend.dataUploads.length, 2)
+            assert.strictEqual([...backend.textures.keys()].filter((k) => k === DEFAULT_INSTANCE_TEXTURE_ID).length, 1)
+
+            renderer.dispose()
+            assert.strictEqual(backend.textures.size, 0)
+            assert.strictEqual(backend.programs.size, 0)
+            assert.ok(backend.releasedPrograms.includes(INSTANCED_MESH_PROGRAM))
+        }
+    })
+
+    test('WebGL2Backend and WebGPUBackend dispatch instanced triangle draws and reject invalid instanceCount', () => {
+        {
+            const drawCalls = []
+            const gl = {
+                NO_ERROR: 0, FRAMEBUFFER: 1, DEPTH_TEST: 2, LESS: 3, CULL_FACE: 4,
+                CCW: 5, FRONT: 6, BACK: 7, DEPTH_BUFFER_BIT: 8, COLOR_BUFFER_BIT: 16,
+                TRIANGLES: 4, BLEND: 9, drawingBufferWidth: 64, drawingBufferHeight: 64,
+                getError: () => 0, useProgram() {}, bindFramebuffer() {}, viewport() {},
+                clearColor() {}, clear() {}, enable() {}, disable() {}, depthFunc() {},
+                depthMask() {}, frontFace() {}, cullFace() {}, bindVertexArray() {},
+                drawArrays(mode, first, count) { drawCalls.push({ fn: 'drawArrays', mode, first, count }) },
+                drawArraysInstanced(mode, first, count, instanceCount) {
+                    drawCalls.push({ fn: 'drawArraysInstanced', mode, first, count, instanceCount })
+                }
+            }
+            const backend = Object.create(WebGL2Backend.prototype)
+            backend.gl = gl
+            backend.programs = new Map([[INSTANCED_MESH_PROGRAM, { handle: 'prog' }]])
+            backend.textures = new Map()
+            backend.fbos = new Map()
+            backend.colorOutput = 'srgb'
+            backend.emptyVAO = {}
+            backend._glCheckThisFrame = false
+            backend.parseGlobalName = () => null
+            backend.bindTextures = () => {}
+            backend.bindUniforms = () => {}
+            backend.bindUniformBlocks = () => {}
+
+            backend.executePass(
+                { id: 'inst_draw', program: INSTANCED_MESH_PROGRAM, drawMode: 'triangles', count: 36, instanceCount: 7, cullMode: 'front', outputs: { color: 'screen' } },
+                { scenePasses: true }
+            )
+            assert.deepStrictEqual(drawCalls, [{ fn: 'drawArraysInstanced', mode: gl.TRIANGLES, first: 0, count: 36, instanceCount: 7 }])
+            assert.throws(
+                () => backend.executePass(
+                    { id: 'bad_inst', program: INSTANCED_MESH_PROGRAM, drawMode: 'triangles', count: 36, instanceCount: 0, outputs: { color: 'screen' } },
+                    { scenePasses: true }
+                ),
+                RangeError
+            )
+        }
+
+        {
+            const drawCalls = []
+            const passEncoder = {
+                setPipeline() {}, setBindGroup() {}, setViewport() {},
+                draw(vertexCount, instanceCount, firstVertex, firstInstance) {
+                    drawCalls.push({ vertexCount, instanceCount, firstVertex, firstInstance })
+                },
+                end() {}
+            }
+            const backend = Object.create(WebGPUBackend.prototype)
+            backend.commandEncoder = { beginRenderPass: () => passEncoder }
+            backend.textures = new Map([
+                ['c0', { view: 'v0', width: 64, height: 64, gpuFormat: 'rgba16float' }],
+                ['c1', { view: 'v1', width: 64, height: 64, gpuFormat: 'rgba16float' }]
+            ])
+            backend.parseGlobalName = () => null
+            backend.resolveMRTRenderPipeline = () => 'mrt_pipeline'
+            backend.getDepthTexture = () => ({ createView: () => 'depth_view' })
+            backend.resolveViewport = () => ({ x: 0, y: 0, w: 64, h: 64 })
+            backend.createBindGroup = () => 'bg'
+            backend.resolveMeshVertexCount = (pass) => pass.count
+
+            backend.executeMRTRenderPass(
+                { id: 'mrt_inst', drawMode: 'triangles', count: 36, instanceCount: 11, cullMode: 'back', outputs: { color0: 'c0', color1: 'c1' }, clear: true },
+                {}, {}, ['color0', 'color1']
+            )
+            assert.deepStrictEqual(drawCalls, [{ vertexCount: 36, instanceCount: 11, firstVertex: 0, firstInstance: 0 }])
+            assert.throws(
+                () => backend.executeMRTRenderPass(
+                    { id: 'mrt_bad', drawMode: 'triangles', count: 36, instanceCount: -1, outputs: { color0: 'c0', color1: 'c1' } },
+                    {}, {}, ['color0', 'color1']
+                ),
+                RangeError
+            )
+        }
     })
 })

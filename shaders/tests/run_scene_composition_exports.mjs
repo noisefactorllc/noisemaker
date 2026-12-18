@@ -72,6 +72,27 @@ await withSceneBrowser(async ({ browser, port }) => {
             const { CanvasRenderer, computeProgramOverlap } = await import('/shaders/src/index.js')
             const { CUBE_FACES, faceRight } = await import('/shaders/src/renderer/cubeCamera.js')
             const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
+            const { mat4, quat } = await import('/shaders/src/scene/math.js')
+
+            const trs = (pos, rotDeg, scale) => {
+                const q = quat.fromEuler(quat.create(), rotDeg[0], rotDeg[1], rotDeg[2])
+                return mat4.fromRotationTranslationScale(mat4.create(), q, pos, scale)
+            }
+            const buildExportInstances = () => {
+                const list = []
+                for (let i = 0; i < 36; i++) {
+                    const col = i % 6
+                    const row = Math.floor(i / 6)
+                    list.push({
+                        worldMatrix: trs([(col - 2.5) * 0.72, (row - 2.5) * 0.58, ((i % 3) - 1) * 0.6], [10 + i * 3, 20 + i * 7, 0], [0.55, 0.55, 0.55]),
+                        baseColor: [0.18 + (col / 5) * 0.75, 0.2 + (row / 5) * 0.72, 0.85 - ((col + row) / 10) * 0.6],
+                        metallic: 0.1 + (col / 5) * 0.6,
+                        roughness: 0.2 + (row / 5) * 0.65,
+                        indexPath: [i]
+                    })
+                }
+                return list
+            }
             const checkEdges = (markers, faces) => {
                 const dot = (v, w) => v.reduce((s, x, i) => s + x * w[i], 0)
                 const pixel = c => Math.max(0, Math.min(63, Math.floor((1 + c / 2) * 32)))
@@ -125,6 +146,8 @@ await withSceneBrowser(async ({ browser, port }) => {
                 if (needed.length > 0) await renderer.loadEffects(needed)
                 await renderer.compile(dsl)
                 renderer.stop()
+                const tmpl = renderer.sceneTree?.getById?.('instanced_template')
+                if (tmpl) tmpl.instances = buildExportInstances()
                 if (renderer.pipeline?.backend?.device && !renderer.pipeline.backend._exportErrHooked) {
                     renderer.pipeline.backend._exportErrHooked = true
                     renderer.pipeline.backend.device.addEventListener('uncapturederror', (ev) => {
@@ -231,7 +254,8 @@ await withSceneBrowser(async ({ browser, port }) => {
             ])
             const CUBEMAP_REF_CASES = [
                 { fixture: 'fog-linear.dsl', time: 0 },
-                { fixture: 'bindings-light.dsl', time: 0.25 }
+                { fixture: 'bindings-light.dsl', time: 0.25 },
+                { fixture: 'instancing-basic.dsl', time: 0.25 }
             ]
 
             let realizedBackend = null
@@ -284,7 +308,7 @@ await withSceneBrowser(async ({ browser, port }) => {
                 if (tiled.direct.length !== restored.data.length || tiled.direct.some((v, i) => v !== restored.data[i])) {
                     throw new Error(fix.name + ' main view changed across export')
                 }
-                const isHierarchyFixture = !fix.name.startsWith('fog-') && !fix.name.startsWith('bindings-')
+                const isHierarchyFixture = !fix.name.startsWith('fog-') && !fix.name.startsWith('bindings-') && !fix.name.startsWith('instancing-')
                 const refs = isHierarchyFixture ? await checkHierarchyCubemapRefs(fix, 0.25, faces1) : {}
                 if (renderer.pipeline.backend.gl?.getError()) throw new Error('GL error after ' + fix.name)
                 const hasActiveScreenSpace = SCREEN_SPACE_ACTIVE_FIXTURES.has(fix.name)
@@ -311,6 +335,13 @@ await withSceneBrowser(async ({ browser, port }) => {
                 .replace('reflections: 0,', 'reflections: 0.5,')
             await prepare(fogEffectsActiveDsl)
             const fogActiveTiled = await runTiledComparison(0.25)
+
+            const instancingEffectsActiveDsl = fixtures
+                .find(f => f.name === 'instancing-basic.dsl').dsl
+                .replace('ssao: 0,', 'ssao: 0.6,')
+                .replace('reflections: 0,', 'reflections: 0.5,')
+            await prepare(instancingEffectsActiveDsl)
+            const instancingActiveTiled = await runTiledComparison(0.25)
 
             const volEffectsOffDsl = fixtures
                 .find(f => f.name === 'bindings-volume-scene.dsl').dsl
@@ -393,6 +424,11 @@ await withSceneBrowser(async ({ browser, port }) => {
                         tileFullMaxDelta: fogActiveTiled.fullMaxDelta,
                         tileSeamMaxDelta: fogActiveTiled.seamMaxDelta,
                         tileInteriorMaxDelta: fogActiveTiled.interiorMaxDelta
+                    },
+                    'instancing-basic.dsl (ssao: 0.6, reflections: 0.5)': {
+                        tileFullMaxDelta: instancingActiveTiled.fullMaxDelta,
+                        tileSeamMaxDelta: instancingActiveTiled.seamMaxDelta,
+                        tileInteriorMaxDelta: instancingActiveTiled.interiorMaxDelta
                     },
                     'bindings-volume-scene.dsl (ssao: 0, reflections: 0, tileable)': {
                         canTile: volOffCanTile,

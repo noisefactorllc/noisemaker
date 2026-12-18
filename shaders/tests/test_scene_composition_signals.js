@@ -19,6 +19,12 @@ import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { MidiState, AudioState } from '../src/runtime/external-input.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
+import { MeshNode } from '../src/scene/mesh-node.js'
+import { mat4, quat } from '../src/scene/linalg.js'
+import {
+    INSTANCE_FLOATS_PER_RECORD,
+    planInstancedBatches
+} from '../src/rendering/mesh-instancing.js'
 import {
     FogNode,
     computeFogDistance,
@@ -372,5 +378,94 @@ render(o0)
             /mat_0\.emit\.strength.*non-finite/i,
             'non-finite value must report scope and field'
         )
+    })
+})
+
+describe('Scene instancing stateless determinism and template identity', () => {
+    function makeInstanceTransform(position, rotation, scale) {
+        const q = quat.fromEuler(quat.create(), rotation[0], rotation[1], rotation[2])
+        return mat4.fromRotationTranslationScale(mat4.create(), q, position, scale)
+    }
+
+    function buildDeterministicInstances(count) {
+        const out = []
+        for (let i = 0; i < count; i++) {
+            const t = count > 1 ? i / (count - 1) : 0
+            const angle = (i * 37) % 360
+            out.push({
+                worldMatrix: makeInstanceTransform(
+                    [(i % 8) - 3.5, Math.floor(i / 8) * 0.6, -0.25 * (i % 3)],
+                    [angle * 0.25, angle, 0],
+                    [0.6 + 0.3 * t, 0.8, 0.7 + 0.2 * ((i % 5) / 4)]
+                ),
+                baseColor: [0.2 + 0.7 * t, 0.35 + 0.4 * ((i % 4) / 3), 0.85 - 0.5 * t],
+                metallic: 0.1 + 0.6 * t,
+                roughness: 0.2 + 0.6 * (1 - t),
+                emission: i % 4 === 0 ? 0.25 : 0,
+                uvScale: [1 + (i % 3), 1],
+                uvOffset: [0.1 * (i % 4), 0.05 * (i % 2)],
+                scalars: [i, t, count, 1],
+                indexPath: [i]
+            })
+        }
+        return out
+    }
+
+    test('stateless instance stream evaluation is bit-identical and invariant to appended siblings', () => {
+        const handle = { meshId: 'scene_mesh_0', texWidth: 6, texHeight: 6, vertexCount: 36 }
+        const material = {
+            baseColor: [1, 1, 1],
+            uvScale: [1, 1],
+            uvOffset: [0, 0],
+            metallic: 0,
+            roughness: 0.5,
+            emission: 0,
+            albedoSurface: null
+        }
+        const node = new MeshNode({ id: 'signal_instances', meshType: 'box' })
+
+        const streamA = buildDeterministicInstances(12)
+        const streamB = buildDeterministicInstances(12)
+        const planA = planInstancedBatches([{ node, handle, material, instances: streamA }])
+        const planB = planInstancedBatches([{ node, handle, material, instances: streamB }])
+
+        assert.equal(planA.totalInstances, 12)
+        assert.deepEqual(Array.from(planA.packedData), Array.from(planB.packedData))
+
+        const siblingHandle = { meshId: 'scene_mesh_1', texWidth: 8, texHeight: 8, vertexCount: 64 }
+        const siblingNode = new MeshNode({ id: 'sibling_mesh', meshType: 'sphere' })
+        const planWithSibling = planInstancedBatches([
+            { node, handle, material, instances: streamA },
+            { node: siblingNode, handle: siblingHandle, material, instances: buildDeterministicInstances(2) }
+        ])
+
+        const sliceLen = 12 * INSTANCE_FLOATS_PER_RECORD
+        assert.deepEqual(
+            Array.from(planWithSibling.packedData.subarray(0, sliceLen)),
+            Array.from(planA.packedData.subarray(0, sliceLen))
+        )
+    })
+
+    test('template node lookup preserves zero and false ids alongside instanced streams', () => {
+        const tree = SceneTree.fromIR({
+            camera: { fov: 60, near: 0.1, far: 100, position: [0, 0, 5], target: [0, 0, 0] },
+            lights: [{ type: 'directional', direction: [0, -1, 0], color: [1, 1, 1], intensity: 1 }],
+            settings: { ambient: 0.2 },
+            materials: { mat_0: { baseColor: [0.8, 0.5, 0.3], pbr: { metallic: 0.1, roughness: 0.5 } } },
+            nodes: [
+                { id: 0, type: 'mesh', meshType: 'box', material: 'mat_0' },
+                { id: false, type: 'mesh', meshType: 'sphere', material: 'mat_0' }
+            ]
+        })
+
+        const zeroNode = tree.getById(0)
+        const falseNode = tree.getById(false)
+        assert.ok(zeroNode, 'numeric zero id must resolve')
+        assert.ok(falseNode, 'boolean false id must resolve')
+
+        zeroNode.instances = buildDeterministicInstances(3)
+        falseNode.instances = buildDeterministicInstances(2)
+        assert.equal(tree.getById(0).instances.length, 3)
+        assert.equal(tree.getById(false).instances.length, 2)
     })
 })

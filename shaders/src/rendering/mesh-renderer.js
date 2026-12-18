@@ -2,6 +2,11 @@
 import { createSphere, createBox, createPlane, createCylinder, createTorus } from '../geometry/primitives.js'
 import { meshTextureSize } from '../geometry/geometry.js'
 import { mat4 } from '../scene/math.js'
+import {
+  DEFAULT_INSTANCE_TEXTURE_ID,
+  INSTANCED_MESH_PROGRAM,
+  planInstancedBatches
+} from './mesh-instancing.js'
 
 /**
  * Shared stand-ins for "this node has no material" / "no pbr block".
@@ -138,12 +143,20 @@ export class MeshRenderer {
     this._geometryCache = new Map()   // meshType + serialized params -> { texWidth, texHeight, vertexCount, meshId }
     this._geometryKeys = new WeakMap() // meshParams object -> serialized params string
     this._passStates = new Map()      // passId -> WeakMap<node, reusable pass state>
+    this._instancedPassStates = new Map() // passId -> Array<reusable instanced pass state>
     this._variantStates = new Map()   // passId -> reusable { passes, viewMatrix, projMatrix }
     this._meshIdCounter = 0
+    this._instanceTextureId = DEFAULT_INSTANCE_TEXTURE_ID
+    this._instanceCapacity = 0
+    this._instanceBuffer = null
+    this._instanceTextureUploaded = false
+    this._lastInstanceCount = 0
+    this.lastInstancingStats = null
   }
 
   /**
-   * Release every geometry texture this renderer uploaded.
+   * Release every geometry texture and any growable instance texture this
+   * renderer uploaded.
    *
    * Three textures are uploaded per distinct geometry and the cache is never
    * evicted, so without this each recompile with different mesh params — say
@@ -164,10 +177,19 @@ export class MeshRenderer {
         destroySafe(`global_${handle.meshId}_normals`)
         destroySafe(`global_${handle.meshId}_uvs`)
       }
+      if (this._instanceTextureUploaded) {
+        destroySafe(this._instanceTextureId)
+      }
     }
     this._geometryCache.clear()
     this._passStates.clear()
+    this._instancedPassStates.clear()
     this._variantStates.clear()
+    this._instanceCapacity = 0
+    this._instanceBuffer = null
+    this._instanceTextureUploaded = false
+    this._lastInstanceCount = 0
+    this.lastInstancingStats = null
   }
 
   /**
@@ -265,17 +287,51 @@ export class MeshRenderer {
     return state
   }
 
-  /**
-   * Get or create the packed mesh textures for a mesh type,
-   * upload them to the GPU, return handle with metadata.
-   */
-  getGeometry(meshType, meshParams) {
+  _instancedPassState(passId, drawIndex) {
+    let list = this._instancedPassStates.get(passId)
+    if (!list) {
+      list = []
+      this._instancedPassStates.set(passId, list)
+    }
+    let state = list[drawIndex]
+    if (state) return state
+
+    const inputs = {
+      u_positions: null,
+      u_normals: null,
+      u_uvs: null,
+      u_instanceData: this._instanceTextureId
+    }
+    const uniforms = {
+      u_viewMatrix: null,
+      u_projectionMatrix: null,
+      u_meshTexWidth: 1,
+      u_instanceOffset: 0,
+      u_instancesPerRow: 16,
+      u_hasAlbedoTexture: 0,
+      u_clipPlane: DEFAULT_CLIP_PLANE,
+      u_clipEnabled: 0
+    }
+    const pass = {
+      id: passId,
+      program: INSTANCED_MESH_PROGRAM,
+      drawMode: 'triangles',
+      cullMode: 'back',
+      count: 0,
+      instanceCount: 1,
+      inputs,
+      outputs: null,
+      drawBuffers: 4,
+      clear: false,
+      uniforms
+    }
+    state = { pass, uniforms, inputs }
+    list[drawIndex] = state
+    return state
+  }
+
+  _geometryKey(meshType, meshParams) {
     if (typeof meshType !== 'string') return null
-    // meshParams is fixed at compile time, so its serialized form is derived
-    // once per params object rather than re-serialized on every cache hit —
-    // which meant a full JSON.stringify per mesh per frame. Always combine
-    // with meshType so distinct primitive types sharing a params object never
-    // collide in the cache.
     const params = meshParams && typeof meshParams === 'object' ? meshParams : EMPTY_MESH_PARAMS
     let paramsKey = this._geometryKeys.get(params)
     if (paramsKey === undefined) {
@@ -286,27 +342,72 @@ export class MeshRenderer {
       }
       this._geometryKeys.set(params, paramsKey)
     }
-    const key = `${meshType}\0${paramsKey}`
-    if (this._geometryCache.has(key)) return this._geometryCache.get(key)
+    return { key: `${meshType}\0${paramsKey}`, params }
+  }
 
-    const geo = this._createPrimitive(meshType, params)
+  _prepareGeometry(meshType, meshParams) {
+    const resolved = this._geometryKey(meshType, meshParams)
+    if (!resolved) return null
+    const cached = this._geometryCache.get(resolved.key)
+    if (cached) {
+      return { key: resolved.key, handle: cached, cached: true, meshType, params: resolved.params, geo: null }
+    }
+    const geo = this._createPrimitive(meshType, resolved.params)
     if (!geo) return null
-
-    // The backends draw with drawArrays and read vertices from a texel grid, so
-    // the geometry is de-indexed and packed by the shared Geometry path.
     const { texWidth, texHeight } = meshTextureSize(geo.indices.length)
-    const packed = geo.toPackedTextures(texWidth, texHeight)
+    return {
+      key: resolved.key,
+      handle: { meshId: resolved.key, texWidth, texHeight, vertexCount: geo.indices.length },
+      cached: false,
+      meshType,
+      params: resolved.params,
+      geo
+    }
+  }
+
+  _materializeGeometry(prepared) {
+    if (prepared.cached) return prepared.handle
+    const existing = this._geometryCache.get(prepared.key)
+    if (existing) return existing
+    const { texWidth, texHeight } = meshTextureSize(prepared.geo.indices.length)
+    const packed = prepared.geo.toPackedTextures(texWidth, texHeight)
     const vertexCount = packed.vertexCount
-
     const meshId = `scene_mesh_${this._meshIdCounter++}`
-
     if (this.backend) {
       this.backend.uploadMeshData(meshId, packed.positionData, packed.normalData, packed.uvData, texWidth, texHeight, vertexCount)
     }
-
     const handle = { meshId, texWidth, texHeight, vertexCount }
-    this._geometryCache.set(key, handle)
+    this._geometryCache.set(prepared.key, handle)
     return handle
+  }
+
+  /**
+   * Get or create the packed mesh textures for a mesh type,
+   * upload them to the GPU, return handle with metadata.
+   */
+  getGeometry(meshType, meshParams) {
+    const prepared = this._prepareGeometry(meshType, meshParams)
+    if (!prepared) return null
+    return this._materializeGeometry(prepared)
+  }
+
+  _resolveMaterial(node, materials) {
+    const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
+      typeof node.materialId === 'number'
+    const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
+      ? materials[node.materialId]
+      : undefined
+    const mat = (rawMaterial && typeof rawMaterial === 'object') ? rawMaterial : EMPTY_MATERIAL
+    const pbr = mat.pbr || EMPTY_PBR
+    return {
+      baseColor: finiteVector(mat.baseColor, 3, DEFAULT_COLOR),
+      uvScale: finiteVector(mat.uvScale, 2, DEFAULT_UV_SCALE),
+      uvOffset: finiteVector(mat.uvOffset, 2, DEFAULT_UV_OFFSET),
+      metallic: boundedNumber(pbr.metallic, 0, 0, 1),
+      roughness: boundedNumber(pbr.roughness, 1, 0.045, 1),
+      emission: boundedNumber(mat.emission, 0, 0, Number.POSITIVE_INFINITY),
+      albedoSurface: typeof mat.albedoSurface === 'string' && mat.albedoSurface.length > 0 ? mat.albedoSurface : null
+    }
   }
 
   /**
@@ -325,8 +426,11 @@ export class MeshRenderer {
     // frame's own loop — so refilling it in place is safe.
     const variant = this._variantState(passId)
     const passes = variant.passes
-    passes.length = 0
-    if (!Array.isArray(meshNodes) || meshNodes.length === 0) return passes
+    if (!Array.isArray(meshNodes) || meshNodes.length === 0) {
+      passes.length = 0
+      this.lastInstancingStats = null
+      return passes
+    }
     if (!camera || typeof camera.getViewMatrix !== 'function' || typeof camera.getProjectionMatrix !== 'function') {
       throw new TypeError('MeshRenderer.buildMeshPasses requires a camera with getViewMatrix() and getProjectionMatrix()')
     }
@@ -339,28 +443,136 @@ export class MeshRenderer {
     const clipPlane = safeOpts.clipPlane ?? DEFAULT_CLIP_PLANE
     const clipEnabled = safeOpts.clipPlane ? 1 : 0
 
+    // Fast path for non-instanced scenes: zero per-frame scratch allocations.
+    let hasInstanced = false
+    for (let i = 0; i < meshNodes.length; i++) {
+      const node = meshNodes[i]
+      if (node && node !== safeOpts.excludeNode && Array.isArray(node.instances)) {
+        hasInstanced = true
+        break
+      }
+    }
+
+    if (!hasInstanced) {
+      passes.length = 0
+      this.lastInstancingStats = null
+      for (let i = 0; i < meshNodes.length; i++) {
+        const node = meshNodes[i]
+        if (!node || node === safeOpts.excludeNode) continue
+        const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
+        if (!handle) continue
+
+        const modelMatrix = node.getWorldMatrix()
+        const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
+          typeof node.materialId === 'number'
+        const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
+          ? materials[node.materialId]
+          : undefined
+        const mat = (rawMaterial && typeof rawMaterial === 'object') ? rawMaterial : EMPTY_MATERIAL
+        const pbr = mat.pbr || EMPTY_PBR
+        const baseColor = finiteVector(mat.baseColor, 3, DEFAULT_COLOR)
+        const uvScale = finiteVector(mat.uvScale, 2, DEFAULT_UV_SCALE)
+        const uvOffset = finiteVector(mat.uvOffset, 2, DEFAULT_UV_OFFSET)
+        const metallic = boundedNumber(pbr.metallic, 0, 0, 1)
+        const roughness = boundedNumber(pbr.roughness, 1, 0.045, 1)
+        const emission = boundedNumber(mat.emission, 0, 0, Number.POSITIVE_INFINITY)
+
+        const state = this._passState(passId, node, handle)
+        const { pass, uniforms, inputs, normalMatrix, baseColorRgba } = state
+
+        invertOrIdentity(normalMatrix, modelMatrix, node, 'mesh')
+        mat4.transpose(normalMatrix, normalMatrix)
+
+        let hasAlbedoTexture = 0
+        if (typeof mat.albedoSurface === 'string' && mat.albedoSurface.length > 0) {
+          inputs.u_albedoTexture = `global_${mat.albedoSurface}`
+          hasAlbedoTexture = 1
+        } else if (albedoFallback) {
+          inputs.u_albedoTexture = albedoFallback
+        } else {
+          delete inputs.u_albedoTexture
+        }
+
+        baseColorRgba[0] = baseColor[0]
+        baseColorRgba[1] = baseColor[1]
+        baseColorRgba[2] = baseColor[2]
+        baseColorRgba[3] = 1.0
+
+        pass.cullMode = safeOpts.cullMode ?? 'back'
+        pass.count = handle.vertexCount
+        pass.outputs = outputs
+        pass.clear = passes.length === 0
+
+        uniforms.u_modelMatrix = modelMatrix
+        uniforms.u_viewMatrix = viewMatrix
+        uniforms.u_projectionMatrix = projMatrix
+        uniforms.u_uvScale = uvScale
+        uniforms.u_uvOffset = uvOffset
+        uniforms.u_metallic = metallic
+        uniforms.u_roughness = roughness
+        uniforms.u_emissionStrength = emission
+        uniforms.u_hasAlbedoTexture = hasAlbedoTexture
+        uniforms.u_clipPlane = clipPlane
+        uniforms.u_clipEnabled = clipEnabled
+        uniforms.u_meshTexWidth = handle.texWidth
+
+        passes.push(pass)
+      }
+      return passes
+    }
+
+    // Separate ordinary single-mesh nodes from instanced mesh nodes.
+    // Validate and plan all instanced entries BEFORE uploading any new geometry
+    // or mutating GPU instance storage so an invalid batch leaves prior GPU
+    // resources and scene state untouched.
+    const ordinaryNodes = []
+    const instancedEntries = []
+    const preparedByKey = new Map()
+
     for (let i = 0; i < meshNodes.length; i++) {
       const node = meshNodes[i]
       if (!node || node === safeOpts.excludeNode) continue
+      if (Array.isArray(node.instances)) {
+        if (node.instances.length === 0) continue
+        const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
+        if (!prepared) continue
+        if (!preparedByKey.has(prepared.key)) preparedByKey.set(prepared.key, prepared)
+        const canonicalPrepared = preparedByKey.get(prepared.key)
+        instancedEntries.push({
+          node,
+          handle: canonicalPrepared.handle,
+          prepared: canonicalPrepared,
+          material: this._resolveMaterial(node, materials),
+          instances: node.instances
+        })
+      } else {
+        ordinaryNodes.push(node)
+      }
+    }
+
+    let instancedPlan = null
+    if (instancedEntries.length > 0) {
+      instancedPlan = planInstancedBatches(instancedEntries, {
+        cullMode: safeOpts.cullMode ?? 'back',
+        clipEnabled,
+        viewCount: safeOpts.viewCount ?? 1,
+        maxSubmittedVertices: safeOpts.maxSubmittedVertices,
+        currentCapacity: this._instanceCapacity,
+        reusableBuffer: this._instanceBuffer,
+        previousCount: this._lastInstanceCount,
+        forceUpload: !this._instanceTextureUploaded
+      })
+    }
+
+    passes.length = 0
+
+    for (let i = 0; i < ordinaryNodes.length; i++) {
+      const node = ordinaryNodes[i]
       const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
       if (!handle) continue
 
       const modelMatrix = node.getWorldMatrix()
-
-      // Resolve material
-      const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
-        typeof node.materialId === 'number'
-      const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
-        ? materials[node.materialId]
-        : undefined
-      const mat = (rawMaterial && typeof rawMaterial === 'object') ? rawMaterial : EMPTY_MATERIAL
-      const pbr = mat.pbr || EMPTY_PBR
-      const baseColor = finiteVector(mat.baseColor, 3, DEFAULT_COLOR)
-      const uvScale = finiteVector(mat.uvScale, 2, DEFAULT_UV_SCALE)
-      const uvOffset = finiteVector(mat.uvOffset, 2, DEFAULT_UV_OFFSET)
-      const metallic = boundedNumber(pbr.metallic, 0, 0, 1)
-      const roughness = boundedNumber(pbr.roughness, 1, 0.045, 1)
-      const emission = boundedNumber(mat.emission, 0, 0, Number.POSITIVE_INFINITY)
+      const resolvedMat = this._resolveMaterial(node, materials)
 
       // The pass, its inputs and its uniform block are built once per node and
       // rewritten in place on later frames. Rebuilding them allocated a normal
@@ -373,11 +585,11 @@ export class MeshRenderer {
       mat4.transpose(normalMatrix, normalMatrix)
 
       let hasAlbedoTexture = 0
-      if (typeof mat.albedoSurface === 'string' && mat.albedoSurface.length > 0) {
+      if (resolvedMat.albedoSurface) {
         // A DSL surface as albedo: sampled by mesh UV, from the surface's
         // read side: this frame's write when a chain before the scene wrote
         // it, the previous frame's otherwise.
-        inputs.u_albedoTexture = `global_${mat.albedoSurface}`
+        inputs.u_albedoTexture = `global_${resolvedMat.albedoSurface}`
         hasAlbedoTexture = 1
       } else if (albedoFallback) {
         inputs.u_albedoTexture = albedoFallback
@@ -385,9 +597,9 @@ export class MeshRenderer {
         delete inputs.u_albedoTexture
       }
 
-      baseColorRgba[0] = baseColor[0]
-      baseColorRgba[1] = baseColor[1]
-      baseColorRgba[2] = baseColor[2]
+      baseColorRgba[0] = resolvedMat.baseColor[0]
+      baseColorRgba[1] = resolvedMat.baseColor[1]
+      baseColorRgba[2] = resolvedMat.baseColor[2]
       baseColorRgba[3] = 1.0
 
       pass.cullMode = safeOpts.cullMode ?? 'back'
@@ -398,11 +610,11 @@ export class MeshRenderer {
       uniforms.u_modelMatrix = modelMatrix
       uniforms.u_viewMatrix = viewMatrix
       uniforms.u_projectionMatrix = projMatrix
-      uniforms.u_uvScale = uvScale
-      uniforms.u_uvOffset = uvOffset
-      uniforms.u_metallic = metallic
-      uniforms.u_roughness = roughness
-      uniforms.u_emissionStrength = emission
+      uniforms.u_uvScale = resolvedMat.uvScale
+      uniforms.u_uvOffset = resolvedMat.uvOffset
+      uniforms.u_metallic = resolvedMat.metallic
+      uniforms.u_roughness = resolvedMat.roughness
+      uniforms.u_emissionStrength = resolvedMat.emission
       uniforms.u_hasAlbedoTexture = hasAlbedoTexture
       uniforms.u_clipPlane = clipPlane
       uniforms.u_clipEnabled = clipEnabled
@@ -410,6 +622,85 @@ export class MeshRenderer {
 
       passes.push(pass)
     }
+
+    if (instancedPlan && instancedPlan.draws.length > 0) {
+      // Materialize validated geometries now that validation succeeded.
+      const realHandleByKey = new Map()
+      for (const [key, prepared] of preparedByKey) {
+        realHandleByKey.set(key, this._materializeGeometry(prepared))
+      }
+
+      this._instanceBuffer = instancedPlan.packedData
+      this._instanceCapacity = instancedPlan.layout.capacity
+      this._lastInstanceCount = instancedPlan.totalInstances
+
+      if (instancedPlan.dirty || !this._instanceTextureUploaded) {
+        if (this.backend && typeof this.backend.uploadDataTexture === 'function') {
+          this.backend.uploadDataTexture(
+            this._instanceTextureId,
+            instancedPlan.packedData,
+            instancedPlan.layout.width,
+            instancedPlan.layout.height
+          )
+          this._instanceTextureUploaded = true
+        }
+      }
+
+      for (let d = 0; d < instancedPlan.draws.length; d++) {
+        const draw = instancedPlan.draws[d]
+        const handle = realHandleByKey.get(draw.handle.meshId) || draw.handle
+        const state = this._instancedPassState(passId, d)
+        const { pass, uniforms, inputs } = state
+
+        inputs.u_positions = `global_${handle.meshId}_positions`
+        inputs.u_normals = `global_${handle.meshId}_normals`
+        inputs.u_uvs = `global_${handle.meshId}_uvs`
+        inputs.u_instanceData = this._instanceTextureId
+
+        let hasAlbedoTexture = 0
+        if (draw.albedoSurface) {
+          inputs.u_albedoTexture = `global_${draw.albedoSurface}`
+          hasAlbedoTexture = 1
+        } else if (albedoFallback) {
+          inputs.u_albedoTexture = albedoFallback
+        } else {
+          delete inputs.u_albedoTexture
+        }
+
+        pass.program = draw.program
+        pass.cullMode = draw.cullMode
+        pass.count = handle.vertexCount
+        pass.instanceCount = draw.instanceCount
+        pass.outputs = outputs
+        pass.clear = passes.length === 0
+
+        uniforms.u_viewMatrix = viewMatrix
+        uniforms.u_projectionMatrix = projMatrix
+        uniforms.u_meshTexWidth = handle.texWidth
+        uniforms.u_instanceOffset = draw.instanceOffset
+        uniforms.u_instancesPerRow = instancedPlan.layout.instancesPerRow
+        uniforms.u_hasAlbedoTexture = hasAlbedoTexture
+        uniforms.u_clipPlane = clipPlane
+        uniforms.u_clipEnabled = clipEnabled
+
+        passes.push(pass)
+      }
+
+      this.lastInstancingStats = {
+        drawCount: instancedPlan.draws.length,
+        instanceCount: instancedPlan.totalInstances,
+        batchKeyCount: instancedPlan.batchKeyCount,
+        textureId: this._instanceTextureId,
+        textureWidth: instancedPlan.layout.width,
+        textureHeight: instancedPlan.layout.height,
+        textureBytes: instancedPlan.layout.byteLength,
+        capacity: instancedPlan.layout.capacity,
+        submittedVertices: instancedPlan.submittedVertices
+      }
+    } else {
+      this.lastInstancingStats = null
+    }
+
     return passes
   }
 

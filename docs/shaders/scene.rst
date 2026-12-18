@@ -1076,6 +1076,46 @@ be awaited before readback for a scene program and for paced WebGPU simulations
 (other 2D renders submit before returning). Errors thrown while drawing a scene
 reach the ``onError`` callback, not the returned promise.
 
+.. _shader-scene-instancing:
+
+Instancing
+----------
+
+.. stability:begin scene.instancing
+
+.. stability:end scene.instancing
+
+``MeshRenderer`` supports an explicit per-scene instance stream so repeated
+copies of a mesh geometry render in one instanced geometry draw call per batch
+key on both WebGL2 (``drawArraysInstanced``) and WebGPU (``draw`` with
+``instanceCount``). An instance count of one matches the non-instanced mesh
+path pixel-for-pixel.
+
+Each instance record carries a composed world matrix, an inverse-transpose
+normal matrix, base colour, emission, PBR metallic and roughness values, UV
+scale and offset, and four scalar slots. Instance data lives in one
+backend-owned growable ``rgba32f`` texture per compiled scene, reused across
+frames and released by scene disposal.
+
+Batches key on geometry, material shader, albedo texture, effective face cull
+mode, and reflector or clip mode; instance-varying transforms, colours, and
+material scalars live in the instance stream and do not split a batch. When an
+instance's composed linear transform has a negative determinant, front and back
+culling swap for that instance while ``none`` stays unchanged, and the
+effective cull mode joins the batch key without changing either backend's
+winding convention.
+
+Limits:
+
+- Maximum instances per scene: ``65535``.
+- Maximum nested instancing scopes: ``4``.
+- Maximum distinct instanced batch keys per scene: ``256``.
+- Maximum instances per draw call: ``16384`` (larger valid batches split into
+  consecutive draws over the shared instance texture).
+- Exceeding a scene, nesting, or batch-key limit, or supplying a singular or
+  non-finite transform, raises a ``SceneInstancingError`` before GPU allocation
+  or upload, leaving prior scene resources intact.
+
 .. _shader-scene-tiled-export:
 
 Tiled export
@@ -1229,6 +1269,8 @@ Sources
 -------
 
 ``shaders/src/rendering/scene-compiler.js`` — DSL to scene IR;
+``shaders/src/rendering/mesh-instancing.js`` — instanced batch validation,
+negative-determinant cull resolution, and RGBA32F stream packing;
 ``shaders/src/scene/`` — tree, nodes (including ``volume-node.js``), camera,
 lights, transform math, clock and animation bindings;
 ``shaders/src/geometry/primitives.js`` — primitive builders;

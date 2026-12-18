@@ -34,6 +34,25 @@ await withSceneBrowser(async ({ browser, port }) => {
         const report = await page.evaluate(async ({ backend, cycles, dsls }) => {
             const { CanvasRenderer } = await import('/shaders/src/renderer/canvas.js')
             const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
+            const { mat4 } = await import('/shaders/src/scene/math.js')
+
+            const makeInstances = (count) => {
+                const out = new Array(count)
+                for (let k = 0; k < count; k++) {
+                    const m = mat4.create()
+                    m[12] = ((k % 32) - 16) * 0.25
+                    m[13] = (Math.floor(k / 32) - 4) * 0.25
+                    m[14] = -2.0
+                    out[k] = {
+                        worldMatrix: m,
+                        baseColor: [0.3 + (k % 7) * 0.1, 0.5, 0.8],
+                        metallic: 0.2,
+                        roughness: 0.4,
+                        indexPath: [k]
+                    }
+                }
+                return out
+            }
 
             const canvas = document.createElement('canvas')
             canvas.width = 96
@@ -111,6 +130,8 @@ await withSceneBrowser(async ({ browser, port }) => {
                         })
                     }
                 }
+                const warmTemplate = renderer.sceneTree?.getById?.('instanced_template')
+                if (warmTemplate) warmTemplate.instances = makeInstances(2)
                 await renderer.render(0)
                 renderer.sceneRenderer?.dispose?.()
                 renderer._sceneRenderer = null
@@ -121,10 +142,15 @@ await withSceneBrowser(async ({ browser, port }) => {
 
             let midpoint = null
             const midCycle = Math.floor(cycles / 2)
+            const instanceCounts = [2, 257, 2048]
             for (let i = 0; i < cycles; i++) {
                 const idx = i % dsls.length
                 await renderer.compile(dsls[idx])
                 renderer.stop()
+                const tmpl = renderer.sceneTree?.getById?.('instanced_template')
+                if (tmpl) {
+                    tmpl.instances = makeInstances(instanceCounts[i % instanceCounts.length])
+                }
                 await renderer.render((i % 10) / 10)
                 renderer.sceneRenderer.dispose()
                 renderer._sceneRenderer = null

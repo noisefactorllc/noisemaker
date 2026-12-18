@@ -74,7 +74,8 @@ await withSceneBrowser(async ({ browser, port }) => {
         for (const req of [
             'fog-bound.dsl', 'fog-exp.dsl', 'fog-exp2.dsl', 'fog-linear.dsl',
             'camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl',
-            'bindings-fog.dsl', 'bindings-light.dsl', 'bindings-material.dsl', 'bindings-volume-scene.dsl'
+            'bindings-fog.dsl', 'bindings-light.dsl', 'bindings-material.dsl', 'bindings-volume-scene.dsl',
+            'instancing-basic.dsl'
         ]) {
             assert.ok(fixtureNames.includes(req), `missing required fixture ${req}`)
         }
@@ -109,6 +110,7 @@ render(o0)` })
         const runResult = await page.evaluate(async ({ backend, fixtures, width, height, mixed }) => {
             const { CanvasRenderer, MidiState, AudioState } = await import('/shaders/src/renderer/canvas.js')
             const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
+            const { mat4, quat } = await import('/shaders/src/scene/math.js')
 
             const canvas = document.createElement('canvas')
             canvas.width = width
@@ -466,6 +468,141 @@ render(o0)
             const invalidDirErrors = [...captureExpectedErrors]
             captureExpectedErrors = null
 
+            // Scene instancing substrate checks (1 vs non-instanced exact, 2 vs separate meshes,
+            // 257, 16384 single draw, 16385 split draw, negative-determinant cull flip).
+            const trs = (pos, rotDeg, scale) => {
+                const q = quat.fromEuler(quat.create(), rotDeg[0], rotDeg[1], rotDeg[2])
+                return mat4.fromRotationTranslationScale(mat4.create(), q, pos, scale)
+            }
+            const buildGridInstances = (count) => {
+                const cols = Math.ceil(Math.sqrt(count))
+                const rows = Math.ceil(count / cols)
+                const spanX = 4.6
+                const spanY = 3.6
+                const cellSize = Math.min(spanX / Math.max(cols, 1), spanY / Math.max(rows, 1))
+                const boxScale = Math.max(0.035, Math.min(0.95, cellSize * 1.15))
+                const out = new Array(count)
+                for (let i = 0; i < count; i++) {
+                    const c = i % cols
+                    const r = Math.floor(i / cols)
+                    const u = cols > 1 ? (c / (cols - 1)) * 2 - 1 : 0
+                    const v = rows > 1 ? (r / (rows - 1)) * 2 - 1 : 0
+                    const z = -0.35 * ((i % 5) - 2) * 0.25
+                    out[i] = {
+                        worldMatrix: trs(
+                            [u * (spanX * 0.5), v * (spanY * 0.5), z],
+                            [(i * 11) % 45, (i * 19) % 60, 0],
+                            [boxScale, boxScale, boxScale]
+                        ),
+                        baseColor: [
+                            0.2 + 0.75 * ((u + 1) * 0.5),
+                            0.2 + 0.75 * ((v + 1) * 0.5),
+                            0.85 - 0.5 * ((u + v + 2) * 0.25)
+                        ],
+                        metallic: 0.15 + 0.5 * ((i % 4) / 3),
+                        roughness: 0.25 + 0.55 * (((i + 1) % 5) / 4),
+                        indexPath: [i]
+                    }
+                }
+                return out
+            }
+
+            const instancingDsl = fixtures.find(f => f.name === 'instancing-basic.dsl').dsl
+            const instancing = {}
+            await compileAndPrepare(instancingDsl)
+            await renderer.render(0)
+            const singleBaseline = await readPresented()
+
+            const tmpl = renderer.sceneTree.getById('instanced_template')
+            tmpl.instances = [{ worldMatrix: new Float32Array(tmpl.getWorldMatrix()), indexPath: [0] }]
+            await renderer.render(0)
+            instancing['instancing-count-1'] = {
+                image: await readPresented(),
+                baseline: singleBaseline,
+                stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
+            }
+
+            const twoSeparateDsl = `search synth
+migration 10
+scene(
+  ambient: 0.25,
+  background: [0.06, 0.08, 0.14],
+  ssao: 0,
+  reflections: 0,
+  camera(fov: 50, pos: [0, 2.2, 6.5], target: [0, 0, 0]),
+  light(type: "directional", dir: [-0.45, -0.85, -0.5], color: [1, 0.98, 0.94], intensity: 2),
+  light(type: "point", pos: [3.5, 3, 4], color: [0.75, 0.85, 1], intensity: 18, falloff: 1),
+  mesh("box", size: [0.75, 0.75, 0.75], pos: [-1.35, 0.15, 0.2], rot: [15, 30, 0], scale: [1.1, 0.9, 1.0])
+    .material(solid(color: [0.9, 0.25, 0.2]).pbr(metallic: 0.15, roughness: 0.35)),
+  mesh("box", size: [0.75, 0.75, 0.75], pos: [1.35, -0.2, -0.3], rot: [-10, -35, 12], scale: [0.85, 1.25, 0.95])
+    .material(solid(color: [0.2, 0.55, 0.92]).pbr(metallic: 0.75, roughness: 0.25))
+).write(o0)
+render(o0)`
+            await compileAndPrepare(twoSeparateDsl)
+            await renderer.render(0)
+            const twoSeparate = await readPresented()
+
+            await compileAndPrepare(instancingDsl)
+            const tmpl2 = renderer.sceneTree.getById('instanced_template')
+            tmpl2.instances = [
+                {
+                    worldMatrix: trs([-1.35, 0.15, 0.2], [15, 30, 0], [1.1, 0.9, 1.0]),
+                    baseColor: [0.9, 0.25, 0.2], metallic: 0.15, roughness: 0.35, indexPath: [0]
+                },
+                {
+                    worldMatrix: trs([1.35, -0.2, -0.3], [-10, -35, 12], [0.85, 1.25, 0.95]),
+                    baseColor: [0.2, 0.55, 0.92], metallic: 0.75, roughness: 0.25, indexPath: [1]
+                }
+            ]
+            await renderer.render(0)
+            instancing['instancing-count-2'] = {
+                image: await readPresented(),
+                separate: twoSeparate,
+                stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
+            }
+
+            tmpl2.instances = buildGridInstances(257)
+            await renderer.render(0)
+            instancing['instancing-count-257'] = {
+                image: await readPresented(),
+                stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
+            }
+
+            tmpl2.instances = buildGridInstances(16384)
+            await renderer.render(0)
+            instancing['instancing-count-16384'] = {
+                image: await readPresented(),
+                stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
+            }
+
+            const splitInstances = buildGridInstances(16384)
+            splitInstances.push({
+                worldMatrix: trs([0, 0.75, 2.2], [0, 20, 0], [1.4, 1.4, 1.4]),
+                baseColor: [0.1, 0.98, 0.2], metallic: 0, roughness: 0.3, emission: 0.6, indexPath: [16384]
+            })
+            tmpl2.instances = splitInstances
+            await renderer.render(0)
+            instancing['instancing-split-16385'] = {
+                image: await readPresented(),
+                stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
+            }
+
+            tmpl2.instances = [
+                {
+                    worldMatrix: trs([-1.3, 0, 0], [12, 28, 0], [1.2, 1.2, 1.2]),
+                    baseColor: [0.92, 0.35, 0.2], metallic: 0.1, roughness: 0.4, indexPath: [0]
+                },
+                {
+                    worldMatrix: trs([1.3, 0, 0], [12, -28, 0], [-1.2, 1.2, 1.2]),
+                    baseColor: [0.2, 0.85, 0.45], metallic: 0.1, roughness: 0.4, indexPath: [1]
+                }
+            ]
+            await renderer.render(0)
+            instancing['instancing-negative-det'] = {
+                image: await readPresented(),
+                stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
+            }
+
             // P1-6 mixed camera/scene markers at 1024x1024
             const side = 1024
             renderer.resize(side, side)
@@ -512,7 +649,8 @@ render(o0)
                     explicitLowPx,
                     explicitHighPx,
                     invalidDirErrors
-                }
+                },
+                instancing
             }
         }, { backend: args.backend, fixtures, width: WIDTH, height: HEIGHT, mixed })
 
@@ -642,34 +780,94 @@ render(o0)
         assertRgbNear(light.direction, [-1 / 3, -2 / 3, -2 / 3], 1e-6, 'light direction')
         assertRgbNear(light.eye, [0, 0, 1], 1e-6, 'parallel eye vector')
 
+        // Instancing substrate assertions (1 vs non-instanced exact, 2 vs separate exact, 257, 16384, 16385 split, neg-det)
+        const inst = runResult.instancing
+        const instSummary = {}
+        {
+            const c1 = inst['instancing-count-1']
+            assert.equal(c1.stats.drawCount, 1)
+            assert.equal(c1.stats.instanceCount, 1)
+            const d1 = diffRgba(c1.image.data, c1.baseline.data)
+            assert.equal(d1.maxDelta, 0, `instancing count 1 must match non-instanced path pixel-identically (got ${d1.maxDelta})`)
+            instSummary['instancing-count-1'] = { draws: c1.stats.drawCount, instances: c1.stats.instanceCount, bytes: c1.stats.textureBytes, vsNonInstancedMaxDelta: d1.maxDelta }
+
+            const c2 = inst['instancing-count-2']
+            assert.equal(c2.stats.drawCount, 1)
+            assert.equal(c2.stats.instanceCount, 2)
+            const d2 = diffRgba(c2.image.data, c2.separate.data)
+            assert.equal(d2.maxDelta, 0, `instancing count 2 must match separately drawn meshes (got ${d2.maxDelta})`)
+            instSummary['instancing-count-2'] = { draws: c2.stats.drawCount, instances: c2.stats.instanceCount, bytes: c2.stats.textureBytes, vsSeparateMaxDelta: d2.maxDelta }
+
+            for (const [id, expectedCount] of [['instancing-count-257', 257], ['instancing-count-16384', 16384]]) {
+                const c = inst[id]
+                assert.equal(c.stats.drawCount, 1, `${id}: expected 1 draw`)
+                assert.equal(c.stats.instanceCount, expectedCount)
+                let nonBg = 0
+                for (let i = 0; i < c.image.data.length; i += 4) {
+                    if (c.image.data[i] > 30 || c.image.data[i + 1] > 30 || c.image.data[i + 2] > 45) nonBg++
+                }
+                assert.ok(nonBg > 1000, `${id}: expected visible instanced coverage (nonBg=${nonBg})`)
+                instSummary[id] = { draws: c.stats.drawCount, instances: c.stats.instanceCount, bytes: c.stats.textureBytes, nonBg }
+            }
+
+            const cSplit = inst['instancing-split-16385']
+            assert.equal(cSplit.stats.drawCount, 2, '16385 must split into 2 geometry draws')
+            assert.equal(cSplit.stats.instanceCount, 16385)
+            const centerIdx = (Math.floor(HEIGHT / 2) * WIDTH + Math.floor(WIDTH / 2)) * 4
+            const centerG = cSplit.image.data[centerIdx + 1]
+            const baseG = inst['instancing-count-16384'].image.data[centerIdx + 1]
+            assert.ok(centerG > 140 && centerG > baseG + 20, `split draw hero instance must be visible at center (G=${centerG}, baseG=${baseG})`)
+            instSummary['instancing-split-16385'] = { draws: cSplit.stats.drawCount, instances: cSplit.stats.instanceCount, bytes: cSplit.stats.textureBytes, centerG }
+
+            const cNeg = inst['instancing-negative-det']
+            assert.equal(cNeg.stats.drawCount, 2, 'mixed pos/neg det must split into back and front draws')
+            assert.equal(cNeg.stats.instanceCount, 2)
+            let leftHits = 0
+            let rightHits = 0
+            for (let y = 0; y < HEIGHT; y++) {
+                for (let x = 0; x < WIDTH; x++) {
+                    const at = (y * WIDTH + x) * 4
+                    const r = cNeg.image.data[at]
+                    const g = cNeg.image.data[at + 1]
+                    if (x < WIDTH / 2 && r > 60 && r > g + 20) leftHits++
+                    if (x >= WIDTH / 2 && g > 60 && g > r + 20) rightHits++
+                }
+            }
+            assert.ok(leftHits > 200 && rightHits > 200, `negative-det mirrored instance must render (leftHits=${leftHits}, rightHits=${rightHits})`)
+            instSummary['instancing-negative-det'] = { draws: cNeg.stats.drawCount, instances: cNeg.stats.instanceCount, leftHits, rightHits }
+        }
+
         // 3. WebGL2 reference save / WebGPU cross-backend parity per §2.3
         //    (6 for mesh and background; 8 for smooth volume, 7 for voxel volume)
         const SMOOTH_VOLUME_PARITY_CEILING = 8
         const VOXEL_VOLUME_PARITY_CEILING = 7
         await fs.mkdir(REF_DIR, { recursive: true })
         const paritySummary = {}
-        for (const fix of fixtures) {
-            const refPath = path.join(REF_DIR, `${fix.name}.png`)
-            const cur = runResult.results[fix.name]
+        const allRefImages = [
+            ...fixtures.map(fix => [fix.name, runResult.results[fix.name], fix.dsl]),
+            ...Object.entries(inst).map(([id, entry]) => [id, entry.image, ''])
+        ]
+        for (const [name, cur, dsl] of allRefImages) {
+            const refPath = path.join(REF_DIR, `${name}.png`)
             if (args.backend === 'webgl2') {
                 await writePng(refPath, cur.width, cur.height, cur.data)
-                paritySummary[fix.name] = { role: 'webgl2-reference', saved: true }
+                paritySummary[name] = { role: 'webgl2-reference', saved: true }
             } else {
                 const refBuf = await fs.readFile(refPath)
                 const refPng = PNG.sync.read(refBuf)
                 assert.equal(refPng.width, cur.width)
                 assert.equal(refPng.height, cur.height)
                 const { maxDelta, diffPixels } = diffRgba(refPng.data, cur.data)
-                const hasVolume = /\bvolume\s*\(/.test(fix.dsl)
-                const isVoxel = hasVolume && /mode\s*:\s*"voxel"/.test(fix.dsl)
+                const hasVolume = /\bvolume\s*\(/.test(dsl)
+                const isVoxel = hasVolume && /mode\s*:\s*"voxel"/.test(dsl)
                 const ceiling = !hasVolume
                     ? RGBA8_PARITY_CEILING
                     : (isVoxel ? VOXEL_VOLUME_PARITY_CEILING : SMOOTH_VOLUME_PARITY_CEILING)
                 assert.ok(
                     maxDelta <= ceiling,
-                    `${fix.name}: WebGPU vs WebGL2 maxDelta=${maxDelta} exceeds §2.3 ceiling ${ceiling}`
+                    `${name}: WebGPU vs WebGL2 maxDelta=${maxDelta} exceeds ceiling ${ceiling}`
                 )
-                paritySummary[fix.name] = { maxDelta, diffPixels, ceiling }
+                paritySummary[name] = { maxDelta, diffPixels, ceiling }
             }
         }
 
@@ -690,6 +888,7 @@ render(o0)
                 explicitHighPx: bg.explicitHighPx,
                 invalidDirErrorCount: bg.invalidDirErrors.length
             },
+            instancingSummary: instSummary,
             paritySummary
         }, null, 2))
     } finally {

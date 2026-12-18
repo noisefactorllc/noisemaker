@@ -5,6 +5,7 @@
 
 import { GBufferConfig } from './gbuffer.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
+import { INSTANCED_MESH_PROGRAM } from './mesh-instancing.js'
 import { VolumeRenderer } from './volume-renderer.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
 import { presentShader, tonemapPresentShader } from './post-shaders.js'
@@ -82,6 +83,7 @@ const PROBE_GBUF_TEXTURES = [
 
 const SCENE_PROGRAM_IDS = [
   'scene_mesh_gbuf',
+  INSTANCED_MESH_PROGRAM,
   'scene_volume_gbuf',
   'scene_present',
   'scene_tonemap_present',
@@ -307,6 +309,7 @@ const GBUF_OUTPUTS = Object.freeze({
 
 /** Hoisted out of `meshNodes.find(...)`, which built a closure every frame. */
 const IS_PLANAR_REFLECTOR = node => node.planarReflection
+const HAS_INSTANCES = node => Boolean(node && Array.isArray(node.instances) && node.instances.length > 0)
 
 /**
  * Colour-attachment bytes per sample, by texture format.
@@ -396,6 +399,7 @@ export class SceneRenderer {
     this._width = 0
     this._height = 0
     this._initialized = false
+    this._instancedMeshProgramCompiled = false
     this._lifecycleEpoch = 0
     this._disposedAtEpoch = -1
     this._frameIndex = 0
@@ -806,6 +810,9 @@ export class SceneRenderer {
     // encoder mid-flight on WebGPU.
     const epoch = this._lifecycleEpoch
     await this._ensureLightingShader(lights.length)
+    if (meshNodes.some(HAS_INSTANCES)) {
+      await this._ensureInstancedMeshShader()
+    }
     if (!this._initialized || !this.backend || epoch !== this._lifecycleEpoch) return
 
     // Rewritten in place: one frame state for the life of the renderer. See
@@ -970,6 +977,10 @@ export class SceneRenderer {
     const background = settings.background ?? DEFAULT_BACKGROUND
     const cameraPosition = camera._position || DEFAULT_CAMERA_POSITION
 
+    const activeViewCount = 1 +
+      (planarActive ? 1 : 0) +
+      (probeActive && !this._probeFrozen ? (this._probeInitialized ? 1 : CUBE_FACES.length) : 0)
+
     // A frozen probe is still sampled by lighting below; it is only the
     // capture that is skipped. See beginCubemapExport().
     if (probeActive && !this._probeFrozen) {
@@ -983,7 +994,8 @@ export class SceneRenderer {
         envIntensity,
         background,
         sky,
-        ground
+        ground,
+        activeViewCount
       )
     }
 
@@ -996,7 +1008,8 @@ export class SceneRenderer {
     // GL error 1282). Binding a texture every pass keeps the sampler unit
     // deterministic.
     const meshPasses = this.meshRenderer.buildMeshPasses(meshNodes, materials, camera, width, height, {
-      albedoFallbackTexture: 'scene_albedo_fallback'
+      albedoFallbackTexture: 'scene_albedo_fallback',
+      viewCount: activeViewCount
     })
     for (const pass of meshPasses) {
       this.backend.executePass(pass, frameState)
@@ -1041,7 +1054,8 @@ export class SceneRenderer {
           passId: PLANAR_GBUFFER_PASS_ID,
           excludeNode: reflector,
           clipPlane: this._clipPlane,
-          cullMode: 'none'
+          cullMode: 'none',
+          viewCount: activeViewCount
         }
       )
       for (const pass of planarMeshPasses) {
@@ -1280,7 +1294,7 @@ export class SceneRenderer {
    * six full faces per tile is both correct and the same cost it always was.
    * @private
    */
-  _renderReflectionProbe(frameState, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground) {
+  _renderReflectionProbe(frameState, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, viewCount = 1) {
     const camera = this._probeCamera
     const position = this._probePosition
 
@@ -1301,7 +1315,8 @@ export class SceneRenderer {
         {
           albedoFallbackTexture: 'scene_albedo_fallback',
           outputs: PROBE_GBUF_OUTPUTS,
-          passId
+          passId,
+          viewCount
         }
       )
       for (const pass of meshPasses) this.backend.executePass(pass, frameState)
@@ -1673,6 +1688,31 @@ export class SceneRenderer {
     }
   }
 
+  async _ensureInstancedMeshShader() {
+    if (this._instancedMeshProgramCompiled) return
+    const id = INSTANCED_MESH_PROGRAM
+    const epoch = this._lifecycleEpoch
+    const lang = this._shaderLang
+    const spec = lang === 'wgsl'
+      ? {
+          vertexWGSL: this.gbufferConfig.getInstancedMeshVertexShader(lang),
+          fragment: this.gbufferConfig.getInstancedMeshFragmentShader(lang),
+          perBindingUniforms: true
+        }
+      : {
+          vertex: this.gbufferConfig.getInstancedMeshVertexShader(lang),
+          fragment: this.gbufferConfig.getInstancedMeshFragmentShader(lang)
+        }
+    await this.backend.compileProgram(id, spec)
+    if (epoch !== this._lifecycleEpoch) {
+      if (!this._initialized && this._disposedAtEpoch === this._lifecycleEpoch) {
+        try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
+      }
+      return
+    }
+    this._instancedMeshProgramCompiled = true
+  }
+
   /**
    * Release the geometry cache and per-node pass state without touching the
    * render targets. For a renderer that outlives the tree it drew — a
@@ -1701,6 +1741,7 @@ export class SceneRenderer {
     this._lifecycleEpoch++
     this._disposedAtEpoch = this._lifecycleEpoch
     this._initialized = false
+    this._instancedMeshProgramCompiled = false
     this._probeSize = 0
     this._probeInitialized = false
     this._probeNextFace = 0

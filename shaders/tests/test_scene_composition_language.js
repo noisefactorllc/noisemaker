@@ -580,3 +580,37 @@ describe('scene renderer property and control-order contract', () => {
         )
     })
 })
+
+describe('Scene instancing language, fixture, and surface contract', () => {
+    test('instancing-basic.dsl compiles, exposes instanced_template, and unparses idempotently', () => {
+        const fixturePath = path.join(FIXTURES_DIR, 'instancing-basic.dsl')
+        assert.ok(fs.existsSync(fixturePath), 'instancing-basic.dsl must exist')
+        const source = fs.readFileSync(fixturePath, 'utf8')
+        const { compiled, ir } = compileSceneDsl(source)
+
+        const templateNode = ir.nodes.find((node) => node.id === 'instanced_template')
+        assert.ok(templateNode, 'instanced_template mesh node must be present')
+        assert.equal(templateNode.meshType, 'box')
+        assert.deepEqual(templateNode.meshParams.size, [0.75, 0.75, 0.75])
+        assert.equal(ir.settings.ssao, 0)
+        assert.equal(ir.settings.reflections, 0)
+
+        const once = unparse(compiled)
+        const recompiled = compile(once)
+        assert.deepEqual(recompiled.diagnostics, [])
+        const twice = unparse(recompiled)
+        assert.equal(twice, once, 'instancing-basic.dsl unparse must be byte-for-byte idempotent')
+    })
+
+    test('scene.instancing stability registration and documentation anchors are consistent', () => {
+        assert.equal(FEATURES['scene.instancing'], 'experimental')
+        assert.equal(SURFACE.modules['rendering/mesh-instancing.js'], 'scene.instancing')
+
+        const repoRoot = path.resolve(__dirname, '../..')
+        const sceneDoc = fs.readFileSync(path.join(repoRoot, 'docs/shaders/scene.rst'), 'utf8')
+        const langDoc = fs.readFileSync(path.join(repoRoot, 'docs/shaders/language.rst'), 'utf8')
+        assert.ok(sceneDoc.includes('.. _shader-scene-instancing:'), 'scene.rst must document shader-scene-instancing')
+        assert.ok(sceneDoc.includes('.. stability:begin scene.instancing'), 'scene.rst must include scene.instancing stability region')
+        assert.ok(langDoc.includes('scene.instancing'), 'language.rst must reference scene.instancing')
+    })
+})

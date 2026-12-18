@@ -3260,6 +3260,16 @@ export class WebGPUBackend extends Backend {
             })
         }
 
+        let triangleInstanceCount = 1
+        if (pass.drawMode === 'triangles' && pass.instanceCount !== undefined) {
+            if (!Number.isInteger(pass.instanceCount) || pass.instanceCount < 1) {
+                throw new RangeError(
+                    `WebGPUBackend: pass '${pass.id}' instanceCount must be a positive integer, got ${pass.instanceCount}`
+                )
+            }
+            triangleInstanceCount = pass.instanceCount
+        }
+
         // Begin render pass
         const passEncoder = this.commandEncoder.beginRenderPass(renderPassDescriptor)
 
@@ -3284,7 +3294,7 @@ export class WebGPUBackend extends Backend {
         } else if (pass.drawMode === 'triangles') {
             // Triangle mesh mode: vertices read from mesh textures
             const count = this.resolveMeshVertexCount(pass, state, outputTex)
-            passEncoder.draw(count, 1, 0, 0)
+            passEncoder.draw(count, triangleInstanceCount, 0, 0)
         } else {
             passEncoder.draw(3, 1, 0, 0) // Full-screen triangle
         }
@@ -3379,6 +3389,15 @@ export class WebGPUBackend extends Backend {
                 depthStoreOp: 'store'
             }
         }
+        let mrtTriangleInstanceCount = 1
+        if (isMRT3D && pass.instanceCount !== undefined) {
+            if (!Number.isInteger(pass.instanceCount) || pass.instanceCount < 1) {
+                throw new RangeError(
+                    `WebGPUBackend: pass '${pass.id}' instanceCount must be a positive integer, got ${pass.instanceCount}`
+                )
+            }
+            mrtTriangleInstanceCount = pass.instanceCount
+        }
         const passEncoder = this.commandEncoder.beginRenderPass(mrtDescriptor)
 
         // Set viewport (honoring authored pass viewport when declared, else first output texture)
@@ -3404,7 +3423,7 @@ export class WebGPUBackend extends Backend {
         } else if (pass.drawMode === 'triangles') {
             // Triangle mesh mode: vertices read from mesh textures
             const count = this.resolveMeshVertexCount(pass, state, viewportTex)
-            passEncoder.draw(count, 1, 0, 0)
+            passEncoder.draw(count, mrtTriangleInstanceCount, 0, 0)
         } else {
             passEncoder.draw(3, 1, 0, 0) // Full-screen triangle
         }

@@ -803,8 +803,10 @@ same three automation descriptors as effect uniforms in place of numbers:
 same live MIDI and audio state, so a scene and the effects around it respond to
 one performance.
 
-See :ref:`shader-scene` for the full node, material and settings reference, and
-:ref:`shader-deferred-rendering` for how the scene is drawn.
+See :ref:`shader-scene` for the full node, material and settings reference,
+:ref:`shader-scene-instancing` for the scene instancing substrate registered
+under ``scene.instancing``, and :ref:`shader-deferred-rendering` for how the
+scene is drawn.
 
 Namespaces
 ----------

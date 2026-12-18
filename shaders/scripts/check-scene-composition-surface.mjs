@@ -89,10 +89,28 @@ const FEATURE_SPECS = Object.freeze({
         kitAdaptations: [
             'Universal kits consuming scene DSL / runtime bindings: evaluate expanded §3.7 scene bindings with identical normalized [0,1] -> real-unit mapping and host-input offline fallback; no Portable v2 schema expansion (scene-only experimental feature under `scene.bindings2`).'
         ]
+    },
+    instancing: {
+        stabilityId: 'scene.instancing',
+        sceneCalls: [],
+        grammar: [],
+        nodeTypes: [],
+        modules: ['rendering/mesh-instancing.js'],
+        fixtures: ['instancing-basic.dsl'],
+        portAdaptations: [
+            'Backend triangle draw dispatch: support explicit positive integer `instanceCount` via drawArraysInstanced (WebGL2/GL) or draw(vertexCount, instanceCount) (WebGPU/Metal/Vulkan/D3D), splitting valid batches at 16,384 instances per draw.',
+            'Scene instance storage: allocate one backend-owned growable RGBA32F texture or structured buffer per compiled scene (12 RGBA32F texels per record: world mat4, inverse-transpose normal mat4, color/emission, metallic/roughness, UV scale/offset, 4 custom scalar slots), reused across frames and released on scene disposal.',
+            'Batching and limits: key instanced batches on geometry, material shader, albedo texture, effective cull mode, and reflector/clip mode; diagnose >65,535 instances/scene, >4 nested scopes, >256 batch keys, and singular/non-finite transforms before GPU allocation or upload.',
+            'Negative-determinant culling: swap front/back face culling when the composed linear transform determinant is negative while keeping `none` unchanged; include effective cull mode in the batch key without altering backend winding conventions.'
+        ],
+        kitAdaptations: [
+            'Web universal kits (web-esm, web-iife, babylon, three): inherit instanced mesh rendering directly from the bundled browser runtime with no Portable v2 schema expansion.',
+            'Native universal kits (unity-graph, godot-shader): require matching port instancing runtime support (shared instance buffer/texture layout, 16,384-per-draw batch split, negative-determinant cull flip) before exporting instanced scenes natively.'
+        ]
     }
 })
 
-const SURFACE_USAGE = 'Usage: node shaders/scripts/check-scene-composition-surface.mjs --feature <fog|hierarchy2|bindings2|all> [--ports <scope>] [--kits <scope>] [--help]'
+const SURFACE_USAGE = `Usage: node shaders/scripts/check-scene-composition-surface.mjs --feature <${Object.keys(FEATURE_SPECS).join('|')}|all> [--ports <scope>] [--kits <scope>] [--help]`
 
 export function parseSurfaceCheckArgs(argv = []) {
     if (!Array.isArray(argv)) {
