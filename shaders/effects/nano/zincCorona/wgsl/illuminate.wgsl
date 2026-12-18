@@ -1,3 +1,11 @@
+const nmExtendedColor: bool = false;
+
+// Extend the highlight shoulder smoothly above diffuse white.
+fn nmHighlight(light: vec3f) -> vec3f {
+    var excess: vec3f = max(light - vec3f(1.0), vec3f(0.0));
+    return sqrt(vec3f(1.0) + excess * (excess / (vec3f(1.0) + excess))) - vec3f(1.0);
+}
+
 @group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
@@ -79,6 +87,7 @@ fn renderAt(coord: vec2f) -> vec4f {
     var white: f32 = smoothstep(0.71, 1.35, y);
     var c: vec3f = vec3f(1.0) - exp(-y * 1.78 * mix(tint, vec3f(1.1), 0.48 * white));
     c += vec3f(0.11 * detector * edge * dark);
+    if (nmExtendedColor) { return vec4f(c + nmHighlight(y * 1.78 * mix(tint, vec3f(1.1), 0.48 * white)), h); }
     return vec4f(clamp(c, vec3f(0.0), vec3f(1.6)), h);
 }
 

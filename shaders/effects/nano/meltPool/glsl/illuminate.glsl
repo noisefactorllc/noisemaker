@@ -2,6 +2,14 @@
 precision highp float;
 precision highp int;
 precision highp sampler2D;
+const bool nmExtendedColor = false;
+
+// Extend the highlight shoulder smoothly above diffuse white.
+vec3 nmHighlight(vec3 light) {
+    vec3 excess = max(light - vec3(1.0), vec3(0.0));
+    return sqrt(vec3(1.0) + excess * (excess / (vec3(1.0) + excess))) - vec3(1.0);
+}
+
 
 uniform vec2 fullResolution;
 uniform float time;
@@ -85,6 +93,7 @@ vec4 renderAt(vec2 coord) {
     float white = smoothstep(0.71, 1.35, y);
     vec3 c = vec3(1.0) - exp(-y * 1.78 * mix(tint, vec3(1.1), 0.48 * white));
     c += vec3(0.11 * detector * edge * dark);
+    if (nmExtendedColor) { return vec4(c + nmHighlight(y * 1.78 * mix(tint, vec3(1.1), 0.48 * white)), h); }
     return vec4(clamp(c, vec3(0.0), vec3(1.6)), h);
 }
 
