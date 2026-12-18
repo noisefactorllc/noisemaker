@@ -13,6 +13,48 @@ uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -108,6 +150,11 @@ vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
 vec3 colonnade(vec3 sky, vec2 uv, float t, float tint) {
     vec3 eye = vec3(0.73 * sin(t), 0.113 * cos(2.0 * t), 0.39 * sin(2.0 * t));
     vec3 rd = vec3(uv, 1.62);
+    if (rigChanged()) {
+        eye = rigOrigin(eye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
+        rd = rigDirection(vec3(rd.xy * rigFov(), rd.z), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+        if (rd.z < 0.001) { return sky; }
+    }
     vec2 dir = normalize(rd.xz);
     float pitch = 1.53;
     float nearest = 128.0;
@@ -115,6 +162,7 @@ vec3 colonnade(vec3 sky, vec2 uv, float t, float tint) {
     for (int row = 0; row < 4; row++) {
         float layer = float(row);
         float z = 2.51 + 1.39 * layer;
+        if (rigChanged() && z <= eye.z) { continue; }
         float x = eye.x + (z - eye.z) * rd.x / rd.z;
         float id = floor(x / pitch + 0.39 * layer);
         for (int j = 0; j < 2; j++) {
@@ -172,12 +220,14 @@ void main() {
         col += neon(length(p - pearl), 0.019 + 0.016 * spark, -0.13) * (0.79 + 0.84 * spark);
     }
     vec3 hall = pigment(0.119) * (0.18 + 0.66 * bell(1.8 * vista.x));
-    hall += gallery(rot(windowUV, 0.0), t, -0.021, 4.0) * 0.31;
+    vec2 hallWindow = windowUV;
+    if (rigChanged()) { hallWindow = rigLayerUV(windowUV, 3.3, 10.0); }
+    hall += gallery(rot(hallWindow, 0.0), t, -0.021, 4.0) * 0.31;
     hall = colonnade(hall, rot(vista, 0.137 * sin(t)), t, -0.122);
     hall = tessellate(hall, vista + vec2(0.0, 0.51), t, -0.048, drift.x);
     col = 0.64 * col + hall;
 
-    if (length(p) < 1.59) {
+    if (rigChanged() || length(p) < 1.59) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
         float aura = 0.0;
         float nearest = 1000.0;
@@ -203,6 +253,7 @@ void main() {
                     float d = length(offset);
                     float f = (float(i - 1) + along) / 47.0;
                     float width = 1.33 * (0.044 + 0.014 * bass) * (1.0 + 0.393 * samplePos.z);
+                    if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                     float gap = d - width;
                     float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                     aura += max(0.0, falloff * falloff - 0.0144) * length(axis);

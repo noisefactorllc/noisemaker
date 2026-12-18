@@ -11,6 +11,36 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -133,9 +163,14 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 ray = normalize(vec3(p, 2.08));
+    vec3 rayEye = vec3(0.0, 0.79, -3.27);
+    if (rigChanged()) {
+        rayEye = rigOrigin(rayEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.27);
+        ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+    }
     float yaw = 0.538 * sin(t);
     float tilt = 0.28 + 0.18 * cos(t);
-    vec3 o = turn(vec3(0.0, 0.79, -3.27), yaw, tilt);
+    vec3 o = turn(rayEye, yaw, tilt);
     vec3 d = turn(ray, yaw, tilt);
     vec4 hit = vec4(drift(ray, t, 0.342) * 0.62, 100.0);
     // Nested, independently opening rows sit on a curved crown.

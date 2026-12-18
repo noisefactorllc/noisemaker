@@ -7,6 +7,48 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+fn rigLayerUV(film: vec2f, lens: f32, depth: f32) -> vec2f {
+    var right: vec3f = vec3f(1.0, 0.0, 0.0);
+    var up: vec3f = vec3f(0.0, 1.0, 0.0);
+    var ahead: vec3f = vec3f(0.0, 0.0, -1.0);
+    var eye: vec3f = rigOrigin(vec3f(0.0), right, up, ahead, 5.0);
+    var ray: vec3f = rigDirection(vec3f(film * rigFov(), -lens), right, up, ahead);
+    var slope: f32 = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -90,11 +132,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var sky: vec2f = eye-sunCenter;
     var gold: vec3f = pigment(0.047)+vec3f(0.36,0.208,0.056);
     var rd: vec3f = normalize(vec3f(eye,3.0));
+    var rayEye: vec3f = vec3f(0.0);
+    if (rigChanged()) {
+        rayEye = rigOrigin(rayEye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.0);
+        rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+    }
     var key: vec3f = normalize(vec3f(-0.61,0.61,-0.36+0.27*cos(t)));
     var axis: vec3f = vec3f(cos(t),0.0,sin(t));
     var flank: vec3f = vec3f(-sin(t)*sin(2.0*t),cos(2.0*t),cos(t)*sin(2.0*t));
     var extent: vec3f = vec3f(0.396,0.32+0.046*bass,0.36);
-    var gem: vec4f = ovalHit(rd,vec3f(sunCenter,3.0),axis,flank,extent);
+    var sunPos: vec3f = vec3f(sunCenter, 3.0);
+    if (rigChanged()) { sunPos -= rayEye; }
+    var gem: vec4f = ovalHit(rd,sunPos,axis,flank,extent);
     col += gold*(0.092+0.42*bell(2.1*sky.y)+1.1*bell(9.1*(length(sky)-0.34)));
     if (gem.w<90.0) {
         var normal: vec3f = ovalNormal(gem.xyz,axis,flank,extent);
@@ -146,7 +195,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Flecks in the foreground drift at a different speed from the surface.
     for (var j: i32 = 0; j < 3; j++) {
         var depth: f32 = 1.0 + f32(j);
-        var stream: vec2f = eye + vec2f(0.39 * sin(t + depth), 0.16 * cos(2.0 * t + depth));
+        var fleckWindow: vec2f = eye;
+        if (rigChanged()) { fleckWindow = rigLayerUV(eye, 3.0, 1.85 + depth); }
+        var stream: vec2f = fleckWindow + vec2f(0.39 * sin(t + depth), 0.16 * cos(2.0 * t + depth));
         var grid: vec2f = stream * (3.17 * depth);
         var tile: vec3f = vec3f(floor(grid), depth);
         var seed: vec3f = fract(tile * vec3f(0.28, 0.51, 0.63) + vec3f(0.28, 0.59, 0.13));

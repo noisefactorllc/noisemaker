@@ -13,6 +13,32 @@ uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 eye = (transpose(viewMatrix) * vec4(-viewMatrix[3].xyz, 0.0)).xyz - vec3(0.0, 0.0, 5.0);
+    vec3 ray = (transpose(viewMatrix) * vec4(film * rigFov(), -lens, 0.0)).xyz;
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -121,6 +147,7 @@ void main() {
             float d = length(q - spot.xy);
             float arc = TAU * (float(i) - 1.0 + f) / 80.0;
             float pressure = 0.014 + 0.046 * pulse(4.0 * arc - 3.0 * t) + 0.013 * bass;
+            if (rigChanged()) { pressure /= rigFov(); }
             float score = d - pressure - 0.027 * spot.z;
             float closer = 1.0 - step(best, score);
             along = mix(along, arc, closer);
@@ -170,7 +197,9 @@ void main() {
     // Flecks in the foreground drift at a different speed from the surface.
     for (int j = 0; j < 3; j++) {
         float depth = 1.0 + float(j);
-        vec2 stream = eye + vec2(0.18 * sin(t + depth), 0.17 * cos(2.0 * t + depth));
+        vec2 fleckWindow = eye;
+        if (rigChanged()) { fleckWindow = rigLayerUV(eye, 1.0 / 0.114, 1.85 + depth); }
+        vec2 stream = fleckWindow + vec2(0.18 * sin(t + depth), 0.17 * cos(2.0 * t + depth));
         vec2 grid = stream * (3.17 * depth);
         vec3 tile = vec3(floor(grid), depth);
         vec3 seed = fract(tile * vec3(0.28, 0.51, 0.63) + vec3(0.28, 0.59, 0.13));

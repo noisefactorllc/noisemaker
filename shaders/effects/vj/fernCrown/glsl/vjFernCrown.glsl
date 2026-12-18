@@ -11,6 +11,48 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -134,12 +176,14 @@ void main() {
     vec3 col = vec3(0.0);
     vec2 windowUV = p;
     windowUV.x = windowUV.x * 1.41;
+    vec2 weatherUV = windowUV;
+    if (rigChanged()) { weatherUV = rigLayerUV(p, 2.81, 9.0) * vec2(1.41, 1.0); }
 
     p *= 0.82 + 0.19 * cos(2.0 * t);
     p -= vec2(0.21 * sin(t), 0.13 * cos(t));
 
-    float mist = vaporAt(windowUV * vec2(3.31, 1.41) + vec2(sin(t), 0.57 * cos(t)));
-    vec2 zoomUV = rot(windowUV, 0.51 * cos(t)) * (1.14 + 0.24 * cos(2.0 * t));
+    float mist = vaporAt(weatherUV * vec2(3.31, 1.41) + vec2(sin(t), 0.57 * cos(t)));
+    vec2 zoomUV = rot(weatherUV, 0.51 * cos(t)) * (1.14 + 0.24 * cos(2.0 * t));
     float ripple = sin(8.1 * length(zoomUV) + 1.21 * mist - 3.0 * t);
     col = pigment(0.12 + 0.28 * mist) * (0.071 + 0.24 * ripple * ripple) * mist;
     col += pigment(0.318) * (0.24 + glow) * bell(2.36 * length(p));
@@ -148,23 +192,34 @@ void main() {
     float pitch = 0.482 * cos(2.0 * t);
     vec3 eye = vec3(0.0, 0.0, 3.27);
     vec3 ray = normalize(vec3(p, -2.81));
+    if (rigChanged()) {
+        eye = rigOrigin(eye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0), 3.27);
+        ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0));
+    }
     eye = vec3(rot(eye.xz, yaw).x, eye.y, rot(eye.xz, yaw).y);
     ray = vec3(rot(ray.xz, yaw).x, ray.y, rot(ray.xz, yaw).y);
     eye = vec3(eye.x, rot(eye.yz, pitch));
     ray = vec3(ray.x, rot(ray.yz, pitch));
     float depth = 1.73;
+    float farDepth = 4.83;
+    if (rigChanged()) {
+        float eyeShift = length(eye) - 3.27;
+        depth = max(0.001, depth + eyeShift);
+        farDepth += eyeShift;
+    }
     float w = max(0.00073, 1.58 / (resolution.y * zoom));
+    if (rigChanged()) { w *= rigFov(); }
     float aura = 0.0;
     vec2 result = vec2(1.0);
     for (int i = 0; i < 58; i++) {
         result = sculpture(eye + ray * depth, t);
-        if (depth > 4.83 || result.x < 0.59 * w) { break; }
+        if (depth > farDepth || result.x < 0.59 * w) { break; }
         float stride = 0.871 * result.x;
         aura += bell(21.1 * result.x) * stride;
         depth += stride;
     }
     col += pigment(0.139) * (0.48 + glow) * aura;
-    if (depth < 4.83 && result.x < 1.43 * w) {
+    if (depth < farDepth && result.x < 1.43 * w) {
         vec3 hit = eye + ray * depth;
         vec2 e = vec2(1.0, -1.0) * max(0.0018, w);
         vec3 grad = e.xyy * sculpture(hit + e.xyy, t).x + e.yyx * sculpture(hit + e.yyx, t).x
@@ -199,10 +254,14 @@ void main() {
     }
 
     // Defocus increases as the nearest motes sweep across the focal plane.
-    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    vec2 nearWindow = windowUV;
+    if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / 1.41, windowUV.y), 2.81, 2.9) * vec2(1.41, 1.0); }
+    vec2 farWindow = windowUV;
+    if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.41, windowUV.y), 2.81, 4.35) * vec2(1.41, 1.0); }
+    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

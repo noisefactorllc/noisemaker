@@ -7,6 +7,36 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -65,22 +95,36 @@ fn seedAt(id: vec2f) -> f32 {
 fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32) -> vec3f {
     var scene: vec3f = sky;
     var truck: f32 = 0.187 * sin(t) + 0.041 * cos(2.0 * t);
+    var cityOrigin: vec3f = vec3f(truck, 0.0, 0.0);
+    var cityRay: vec3f = vec3f(view.x, view.y + 0.481, 1.0);
+    if (rigChanged()) {
+        cityOrigin = rigOrigin(cityOrigin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 0.75);
+        cityRay = rigDirection(normalize(vec3f(cityRay.xy * rigFov(), cityRay.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+        if (cityRay.z < 0.001) { return sky; }
+        cityRay /= cityRay.z;
+    }
     for (var k: i32 = 0; k < 3; k++) {
         var row: f32 = f32(k);
         var depth: f32 = 1.0 - 0.269 * row;
         var scale: f32 = columns * depth / (1.0 + row * 0.37);
         var longitude: f32 = (view.x * depth + truck) * scale + 17.2 * row;
+        if (rigChanged()) {
+            if (depth <= cityOrigin.z) { continue; }
+            longitude = (cityOrigin.x + cityRay.x * (depth - cityOrigin.z)) * scale + 17.2 * row;
+        }
         var id: f32 = floor(longitude);
         var u: f32 = longitude - id - 0.5;
         var r: f32 = seedAt(vec2f(id, row + 37.0));
         var q: f32 = seedAt(vec2f(id, row + 65.0));
         var h: f32 = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs((id + 0.5 - 17.2 * row) / scale)));
         var slope: f32 = view.x * 0.76;
+        if (rigChanged()) { slope = cityRay.x * 0.76; }
         var side: f32 = 0.254 + 0.076 * q;
         var reach: f32 = (0.088 + 0.051 * q) / (1.0 + abs(slope));
         var depthIn: f32 = clamp((abs(u) - side) / max(0.003, -slope * sign(u)), 0.0, reach);
         var hitX: f32 = u + slope * depthIn;
         var hitY: f32 = (view.y + 0.481) * (depth + 0.76 * depthIn / scale) - 0.481 + 0.04 * q;
+        if (rigChanged()) { hitY = cityOrigin.y + cityRay.y * (depth - cityOrigin.z + 0.76 * depthIn / scale) - 0.481 + 0.04 * q; }
         var edge: f32 = max(hitY - h, (abs(hitX) - side) / scale);
         var roof: f32 = max(hitY - h - 0.046 - 0.034 * q, (abs(hitX) - side * 0.61) / scale);
         var mast: f32 = max(hitY - h - 0.131 * r, (abs(hitX + 0.047) - 0.039) / scale);
@@ -136,11 +180,21 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var lens: f32 = 2.42 + 0.25 * sin(4.0 * t);
     var ray: vec3f = normalize(vec3f(p, -lens));
     var origin: vec3f = vec3f(0.0, 0.0, 3.55);
+    if (rigChanged()) {
+        origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, -1.0), 3.55);
+        ray = rigDirection(normalize(vec3f(ray.xy * rigFov(), ray.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, -1.0));
+    }
     var reach: f32 = 1.47;
     var aim: f32 = -dot(origin, ray);
     var entry: f32 = reach * reach - dot(origin, origin) + aim * aim;
     var travel: f32 = aim - sqrt(max(0.0, entry));
+    if (rigChanged()) { travel = max(0.001, travel); }
     var cone: f32 = 1.0 / (lens * zoom * resolution.y);
+    var farDepth: f32 = 5.5;
+    if (rigChanged()) {
+        cone *= rigFov();
+        farDepth = length(origin) + 1.95;
+    }
     var closest: f32 = 1.0;
     var gapPixels: f32 = 1.55;
     var surfaceTravel: f32 = travel;
@@ -160,7 +214,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             surfaceTravel = travel;
             surfaceHit = hit;
         }
-        if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
+        if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > farDepth) { break; }
         travel += hit.x * 0.74;
     }
     travel = surfaceTravel;

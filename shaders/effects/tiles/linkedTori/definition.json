@@ -114,5 +114,12 @@
     },
     "defaultProgram": "search tiles\n\nlinkedTori().write(o0)\nrender(o0)",
     "loopLevel": "exact",
-    "tiling": "exact"
+    "tiling": "exact",
+    "capabilities": [
+        {
+            "id": "noisemaker/program-camera",
+            "version": 1
+        }
+    ],
+    "feature": "effects.spatialCamera"
 }

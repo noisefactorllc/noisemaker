@@ -655,6 +655,15 @@ You can omit both arguments or pass ``name`` as a positional argument. Keyword a
 Camera
 ^^^^^^
 
+.. stability:begin effects.spatialCamera
+
+.. stability:end effects.spatialCamera
+
+Spatial VJ and Tiles effects marked ``effects.spatialCamera`` use the program
+camera as an offset from their animated shot. The default view preserves
+the original framing. Moving the eye changes parallax, and changing the
+field of view scales the lens relative to the authored framing.
+
 A program has one camera. A program with a scene declares it with the scene's
 ``camera()`` node (see :ref:`shader-scene`). A program with no scene declares
 it with a ``camera(…)`` statement in the program body, after the directives.

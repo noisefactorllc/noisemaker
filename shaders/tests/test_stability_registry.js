@@ -203,7 +203,14 @@ function definitionFeatures() {
     const effects = path.join(repoRoot, 'shaders', 'effects')
     const found = {}
     for (const entry of fs.readdirSync(effects, { recursive: true, withFileTypes: true })) {
-        if (!entry.isFile() || entry.name !== 'definition.js') continue
+        if (!entry.isFile()) continue
+        if (entry.name === 'definition.json') {
+            const file = path.join(entry.parentPath, entry.name)
+            const { feature } = JSON.parse(fs.readFileSync(file, 'utf8'))
+            if (feature) found[path.relative(repoRoot, file).split(path.sep).join('/')] = feature
+            continue
+        }
+        if (entry.name !== 'definition.js') continue
         const file = path.join(entry.parentPath, entry.name)
         const feature = fs.readFileSync(file, 'utf8').match(/^\s{2,4}feature:\s*['"]([^'"]+)['"]/m)?.[1]
         if (feature) found[path.relative(repoRoot, file).split(path.sep).join('/')] = feature

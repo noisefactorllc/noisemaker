@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/elongatedCells",
-  "sourceHash": "b84fc4ee168000dc9102acba05d17645ee1c24bed7c244b92aa1745d54dca438",
+  "sourceHash": "109dcdaf5a12d959fdf3058d13322bd14d525519dfb62ad165f7b10b214b40d4",
   "caseHash": "4ea1035e2c0183f18c838c2207cec8e4f969c4899c4d0305ab32757d5bc41a1a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3165
+      "uniqueColors": 3166
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3165
+      "uniqueColors": 3166
     }
   },
   "execution": {

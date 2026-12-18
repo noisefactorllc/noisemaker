@@ -7,6 +7,48 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+fn rigLayerUV(film: vec2f, lens: f32, depth: f32) -> vec2f {
+    var right: vec3f = vec3f(1.0, 0.0, 0.0);
+    var up: vec3f = vec3f(0.0, 1.0, 0.0);
+    var ahead: vec3f = vec3f(0.0, 0.0, -1.0);
+    var eye: vec3f = rigOrigin(vec3f(0.0), right, up, ahead, 5.0);
+    var ray: vec3f = rigDirection(vec3f(film * rigFov(), -lens), right, up, ahead);
+    var slope: f32 = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -85,6 +127,13 @@ fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, coun
     var roll: vec2f = rot(p, 0.41 * sin(t) + 0.15);
     var o: vec3f = vec3f(0.0,rot(vec2f(0.0,3.8),tilt));
     var r: vec3f = normalize(vec3f(roll.x,rot(vec2f(roll.y,-3.8),tilt)));
+    if (rigChanged()) {
+        var ringRight: vec3f = vec3f(1.0, 0.0, 0.0);
+        var ringUp: vec3f = vec3f(0.0, cos(tilt), sin(tilt));
+        var ringForward: vec3f = -normalize(o);
+        o = rigOrigin(o, ringRight, ringUp, ringForward, 3.8);
+        r = rigDirection(normalize(r * rigFov() + ringForward * dot(r, ringForward) * (1.0 - rigFov())), ringRight, ringUp, ringForward);
+    }
     var depth: f32 = -o.z/min(-0.16,r.z);
     var hit: vec3f = o+r*depth;
     var width: f32 = 0.082+0.021*bass;
@@ -156,11 +205,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     col += pigment(0.091) * ridge(cos(wave)) * bell(2.3 * distanceToBob) * 0.69;
     var rd: vec3f = normalize(vec3f(eye,3.0));
+    var rayEye: vec3f = vec3f(0.0);
+    if (rigChanged()) {
+        rayEye = rigOrigin(rayEye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.0);
+        rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+    }
     var key: vec3f = normalize(vec3f(-0.43,0.51,-0.49));
     var axis: vec3f = vec3f(cos(3.0*t),0.0,sin(3.0*t));
     var flank: vec3f = vec3f(0.0,1.0,0.0);
     var extent: vec3f = vec3f(0.157,0.149+0.026*bass,0.165);
-    var bead: vec4f = ovalHit(rd,vec3f(bob,3.0)*(0.94+0.16*sin(3.0*t)),axis,flank,extent);
+    var beadPos: vec3f = vec3f(bob,3.0)*(0.94+0.16*sin(3.0*t));
+    if (rigChanged()) { beadPos -= rayEye; }
+    var bead: vec4f = ovalHit(rd,beadPos,axis,flank,extent);
     col += brass*0.54*bell(15.0*(distanceToBob-0.142));
     if (bead.w<90.0) {
         var n: vec3f = ovalNormal(bead.xyz,axis,flank,extent);
@@ -170,7 +226,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Flecks in the foreground drift at a different speed from the surface.
     for (var j: i32 = 0; j < 3; j++) {
         var depth: f32 = 1.0 + f32(j);
-        var stream: vec2f = eye + 0.17 * vec2f(cos(t + depth), sin(2.0 * t + depth));
+        var fleckWindow: vec2f = eye;
+        if (rigChanged()) { fleckWindow = rigLayerUV(eye, 3.0, 1.85 + depth); }
+        var stream: vec2f = fleckWindow + 0.17 * vec2f(cos(t + depth), sin(2.0 * t + depth));
         var grid: vec2f = stream * (3.17 * depth);
         var tile: vec3f = vec3f(floor(grid), depth);
         var seed: vec3f = fract(tile * vec3f(0.28, 0.51, 0.63) + vec3f(0.28, 0.59, 0.13));

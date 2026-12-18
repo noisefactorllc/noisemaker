@@ -11,6 +11,48 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -83,6 +125,10 @@ float bedAt(vec2 q) {
 vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
     vec3 ro = vec3(1.06 * sin(t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * bass, 1.39 * cos(t));
     vec3 ray = normalize(vec3(p.x, p.y - 0.138, 1.38));
+    if (rigChanged()) {
+        ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
+        ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+    }
     if (ray.y > 0.154) { return sky; }
     float d = 0.16;
     float prev = 0.0;
@@ -134,7 +180,9 @@ void main() {
     float radius = 0.36 + 0.317 * bass;
     float a = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    vec2 stars = rot(p, 0.12 * sin(t)) * 13.0;
+    vec2 skyWindow = p;
+    if (rigChanged()) { skyWindow = rigLayerUV(p, 1.38, 52.0); }
+    vec2 stars = rot(skyWindow, 0.12 * sin(t)) * 13.0;
     vec2 center = floor(stars);
     vec2 seed = fract(center * vec2(0.1317, 0.0931));
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));

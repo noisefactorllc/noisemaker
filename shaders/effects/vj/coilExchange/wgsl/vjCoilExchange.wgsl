@@ -7,6 +7,48 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+fn rigLayerUV(film: vec2f, lens: f32, depth: f32) -> vec2f {
+    var right: vec3f = vec3f(1.0, 0.0, 0.0);
+    var up: vec3f = vec3f(0.0, 1.0, 0.0);
+    var ahead: vec3f = vec3f(0.0, 0.0, -1.0);
+    var eye: vec3f = rigOrigin(vec3f(0.0), right, up, ahead, 5.0);
+    var ray: vec3f = rigDirection(vec3f(film * rigFov(), -lens), right, up, ahead);
+    var slope: f32 = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -106,14 +148,16 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
     var path: f32 = 0.67 * sin(t + 7.02) + 0.14 * cos(2.0 * t);
     var sky: vec2f = vec2f(uv.x + 0.14 * path, uv.y - horizon);
-    var lamp: vec2f = sky - vec2f(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
+    var airUV: vec2f = sky;
+    if (rigChanged()) { airUV = rigLayerUV(uv, 1.0, 24.0) + vec2f(0.14 * path, -horizon); }
+    var lamp: vec2f = airUV - vec2f(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
     var ray: f32 = length(lamp);
-    var wisps: f32 = vaporAt(sky * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t), 0.24 * sin(t)));
+    var wisps: f32 = vaporAt(airUV * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t), 0.24 * sin(t)));
     var sun: f32 = 1.0 - smoothstep(0.146, 0.155, ray);
     var glowColor: vec3f = pigment(tint + 0.33) + vec3f(0.23, 0.12, 0.09);
-    var air: vec3f = pigment(tint) * (0.028 + 0.52 * bell(2.76 * sky.y) * (0.38 + wisps));
+    var air: vec3f = pigment(tint) * (0.028 + 0.52 * bell(2.76 * airUV.y) * (0.38 + wisps));
     air += glowColor * (2.77 * sun + 1.4 * bell(3.3 * ray) + 0.31 * bell(24.0 * lamp.y)) * (0.15 + 1.19 * wisps);
-    air += pinlights(sky, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, sky.y);
+    air += pinlights(airUV, 13.0, t, tint, 0.0) * smoothstep(0.13, 0.92, airUV.y);
     if (sky.y > 0.84) { return air; }
     // Follow a viewing ray over the basalt bed, retaining the closest grazing hit.
     var best: f32 = 1.0;
@@ -121,13 +165,23 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
     var prev: f32 = 0.24;
     var lastZ: f32 = 0.29;
     var offset: vec2f = vec2f(0.69 * path, 0.17 * sin(t));
+    var terrainHeight: f32 = 0.0;
+    var slopeRay: vec3f = vec3f(uv.x, sky.y + 0.24, 1.0);
+    if (rigChanged()) {
+        var groundEye: vec3f = rigOrigin(vec3f(offset.x, 0.0, offset.y), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.0);
+        slopeRay = rigDirection(vec3f(slopeRay.xy * rigFov(), slopeRay.z), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+        offset = groundEye.xz;
+        terrainHeight = groundEye.y;
+    }
     for (var k: i32 = 0; k < 14; k++) {
         var depth: f32 = 0.41 + 0.083 * f32(k) + 0.0151 * f32(k * k);
         var footprint: vec2f = vec2f(uv.x * depth, depth) + offset;
+        if (rigChanged()) { footprint = offset + slopeRay.xz * depth; }
         var baseRock: f32 = densityAt(footprint * vec2f(2.21, 1.44));
         var rough: f32 = abs(sin(12.0 * footprint.x + 9.4 * footprint.y + 6.0 * baseRock));
         var reliefY: f32 = (0.69 + spires * 0.36) * baseRock + 0.129 * rough - 0.531;
         var gap: f32 = (sky.y + 0.24) * depth - reliefY - 0.36 * smoothstep(0.5, 1.51, depth) + 0.21;
+        if (rigChanged()) { gap = terrainHeight + slopeRay.y * depth - reliefY - 0.36 * smoothstep(0.5, 1.51, depth) + 0.21; }
         if (gap < best) {
             best = gap;
             travel = mix(lastZ, depth, clamp(prev / max(0.0001,prev - gap), 0.0, 1.0));
@@ -138,6 +192,7 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
     }
     if (best < 0.03) {
         var hit: vec2f = vec2f(uv.x * travel,travel) + offset;
+        if (rigChanged()) { hit = offset + slopeRay.xz * travel; }
         var mapUV: vec2f = hit * vec2f(2.21, 1.44);
         var base: f32 = densityAt(mapUV);
         var slopeX: f32 = densityAt(mapUV + vec2f(0.047,0.0)) - base;
@@ -259,12 +314,20 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var lens: f32 = 3.11 + 0.144 * sin(4.0 * t);
     var ray: vec3f = normalize(vec3f(p, -lens));
     var origin: vec3f = vec3f(0.0, 0.0, 3.55);
+    if (rigChanged()) {
+        origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, -1.0), 3.55);
+        ray = rigDirection(normalize(vec3f(ray.xy * rigFov(), ray.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, -1.0));
+    }
     // Clip against the coil envelope in its rotated cross-section.
     var tilt: f32 = 0.227 * sin(3.0 * t) + 0.11 * cos(2.0 * t);
     var swivel: f32 = 0.41 * sin(2.0 * t);
     var slope: vec2f = rot(ray.xy, tilt);
     var axisRay: vec2f = vec2f(rot(vec2f(slope.x, ray.z), swivel).y, slope.y);
     var axisStart: vec2f = vec2f(origin.z * cos(swivel), 0.0);
+    if (rigChanged()) {
+        var axisOffset: vec2f = rot(origin.xy, tilt);
+        axisStart = vec2f(rot(vec2f(axisOffset.x, origin.z), swivel).y, axisOffset.y);
+    }
     var projected: f32 = -dot(axisStart, axisRay);
     var raySquare: f32 = max(0.000001, dot(axisRay, axisRay));
     var cylinder: f32 = projected * projected - raySquare * (dot(axisStart, axisStart) - 0.81 * 0.81);
@@ -274,9 +337,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var entry: f32 = reach * reach - dot(origin, origin) + aim * aim;
     var globe: f32 = sqrt(max(0.0, entry));
     var travel: f32 = max(aim - globe, (projected - halfSpan) / raySquare);
+    if (rigChanged()) { travel = max(0.001, travel); }
     var farSide: f32 = min(aim + globe, (projected + halfSpan) / raySquare);
     var envelope: f32 = smoothstep(0.0, 0.094, cylinder) * smoothstep(0.0, 0.17, farSide - travel);
     var cone: f32 = 1.0 / (lens * zoom * resolution.y);
+    if (rigChanged()) {
+        cone *= rigFov();
+    }
     var closest: f32 = 1.0;
     var gapPixels: f32 = 1.55;
     var surfaceTravel: f32 = travel;
@@ -388,10 +455,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Defocus increases as the nearest motes sweep across the focal plane.
-    var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    var nearWindow: vec2f = windowUV;
+    if (rigChanged()) { nearWindow = rigLayerUV(vec2f(windowUV.x / 1.07, windowUV.y), 3.11 + 0.144 * sin(4.0 * t), 2.9) * vec2f(1.07, 1.0); }
+    var farWindow: vec2f = windowUV;
+    if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / 1.07, windowUV.y), 3.11 + 0.144 * sin(4.0 * t), 4.35) * vec2f(1.07, 1.0); }
+    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

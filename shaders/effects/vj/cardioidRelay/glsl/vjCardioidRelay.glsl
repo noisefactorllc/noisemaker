@@ -13,6 +13,48 @@ uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -69,22 +111,36 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float size) {
     vec3 scene = sky;
     float truck = 0.187 * sin(t) + 0.041 * cos(2.0 * t);
+    vec3 cityOrigin = vec3(truck, 0.0, 0.0);
+    vec3 cityRay = vec3(view.x, view.y + 0.481, 1.0);
+    if (rigChanged()) {
+        cityOrigin = rigOrigin(cityOrigin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 0.75);
+        cityRay = rigDirection(normalize(vec3(cityRay.xy * rigFov(), cityRay.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+        if (cityRay.z < 0.001) { return sky; }
+        cityRay /= cityRay.z;
+    }
     for (int k = 0; k < 3; k++) {
         float row = float(k);
         float depth = 1.0 - 0.269 * row;
         float scale = columns * depth / (1.0 + row * 0.37);
         float longitude = (view.x * depth + truck) * scale + 17.2 * row;
+        if (rigChanged()) {
+            if (depth <= cityOrigin.z) { continue; }
+            longitude = (cityOrigin.x + cityRay.x * (depth - cityOrigin.z)) * scale + 17.2 * row;
+        }
         float id = floor(longitude);
         float u = longitude - id - 0.5;
         float r = seedAt(vec2(id, row + 37.0));
         float q = seedAt(vec2(id, row + 65.0));
         float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs((id + 0.5 - 17.2 * row) / scale)));
         float slope = view.x * 0.76;
+        if (rigChanged()) { slope = cityRay.x * 0.76; }
         float side = 0.254 + 0.076 * q;
         float reach = (0.088 + 0.051 * q) / (1.0 + abs(slope));
         float depthIn = clamp((abs(u) - side) / max(0.003, -slope * sign(u)), 0.0, reach);
         float hitX = u + slope * depthIn;
         float hitY = (view.y + 0.481) * (depth + 0.76 * depthIn / scale) - 0.481 + 0.04 * q;
+        if (rigChanged()) { hitY = cityOrigin.y + cityRay.y * (depth - cityOrigin.z + 0.76 * depthIn / scale) - 0.481 + 0.04 * q; }
         float edge = max(hitY - h, (abs(hitX) - side) / scale);
         float roof = max(hitY - h - 0.046 - 0.034 * q, (abs(hitX) - side * 0.61) / scale);
         float mast = max(hitY - h - 0.131 * r, (abs(hitX + 0.047) - 0.039) / scale);
@@ -186,6 +242,7 @@ void main() {
                 float d = length(offset);
                 float f = (float(i - 1) + along) / 48.0;
                 float width = 1.26 * (0.056 + 0.015 * bass) * (1.0 + 0.31 * samplePos.z);
+                if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                 float gap = d - width;
                 float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                 aura += max(0.0, falloff * falloff - 0.0144) * length(axis);
@@ -241,10 +298,14 @@ void main() {
     col += pigment(tint) * (0.12 + 0.29 * glow) * (0.17 + 0.89 * pulseLight) * (1.0 - smoothstep(0.93, 1.84, radial));
 
     // Defocus increases as the nearest motes sweep across the focal plane.
-    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    vec2 nearWindow = windowUV;
+    if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / 1.07, windowUV.y), 3.3, 2.9) * vec2(1.07, 1.0); }
+    vec2 farWindow = windowUV;
+    if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.07, windowUV.y), 3.3, 4.35) * vec2(1.07, 1.0); }
+    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

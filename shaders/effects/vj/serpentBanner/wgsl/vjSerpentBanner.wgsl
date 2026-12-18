@@ -7,6 +7,36 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -142,12 +172,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = (0.74 + 0.61 * patina) * col + vault * descent;
     // Opposite phases turn the two spines through the same opening.
     var rd: vec3f = normalize(vec3f(p,3.12));
+    var rayEye: vec3f = vec3f(0.0);
+    if (rigChanged()) {
+        rayEye = rigOrigin(rayEye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.12);
+        rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+    }
     var key: vec3f = normalize(vec3f(-0.48+0.44*cos(2.0*t),0.75,-0.42));
     var nearT: f32 = 90.0;
     for (var j: i32 = 0; j < 2; j++) {
         var side: f32 = 1.0-2.0*f32(j);
         var cycle: f32 = 3.0*t+side*0.73;
         var neck: vec3f = vec3f(0.0,-1.42,3.27);
+        if (rigChanged()) { neck -= rayEye; }
         var last: vec3f = neck;
         var tint: f32 = 0.053*side;
         for (var k: i32 = 0; k < 16; k++) {
@@ -158,6 +194,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var deep: f32 = mix(0.46*cos(a),0.59*cos(2.0*t+0.91*f),spread);
             last = neck;
             neck = vec3f(side*lateral+0.16*sin(6.0*f+t),-1.42+1.86*f+0.097*f*sin(cycle),3.23+side*deep);
+            if (rigChanged()) { neck -= rayEye; }
             var girth: f32 = 0.059+f*0.068+0.024*bass;
             var h: vec4f = spineHit(rd,last,neck,girth);
             if (h.w<nearT) {

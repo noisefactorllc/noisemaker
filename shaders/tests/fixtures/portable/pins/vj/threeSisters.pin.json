@@ -17,7 +17,7 @@
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "da6e24c5d70056aee83f9d00b6814ae11db92f1a55e5af179a042aac054482a7"
+        "sha256": "4311e62aa13411db6b6089ddd7e8b9b012e1357635a9bc8bbd99d31ec12dde6a"
       },
       "webgpu": {
         "surface": "global_o0_write",
@@ -30,7 +30,7 @@
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "da6e24c5d70056aee83f9d00b6814ae11db92f1a55e5af179a042aac054482a7"
+        "sha256": "4311e62aa13411db6b6089ddd7e8b9b012e1357635a9bc8bbd99d31ec12dde6a"
       }
     },
     "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)": {

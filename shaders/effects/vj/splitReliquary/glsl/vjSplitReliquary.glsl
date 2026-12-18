@@ -11,6 +11,48 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -110,7 +152,9 @@ vec3 glassMotes(vec2 view, float t, float tint) {
         float layer = float(j);
         float count = 3.0+2.0*layer;
         float density = 4.91-2.83*layer;
-        vec2 v = view*density+vec2(0.47*sin(t+layer),count*t/TAU);
+        vec2 glassWindow = view;
+        if (rigChanged()) { glassWindow = rigLayerUV(view, 2.65 - 0.26 * sin(4.0 * t), 6.3 - 3.0 * layer); }
+        vec2 v = rot(glassWindow, 3.34)*density+vec2(0.47*sin(t+layer),count*t/TAU);
         vec2 id = vec2(floor(v.x),floor(0.01+fract(floor(v.y)/count)*count));
         float r = seedAt(id);
         float q = seedAt(id-vec2(3.0,23.0));
@@ -151,11 +195,21 @@ void main() {
     float lens = 2.65 - 0.26 * sin(4.0 * t);
     vec3 ray = normalize(vec3(p, -lens));
     vec3 origin = vec3(0.0, 0.0, 3.55);
+    if (rigChanged()) {
+        origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0), 3.55);
+        ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0));
+    }
     float reach = 1.62;
     float aim = -dot(origin, ray);
     float entry = reach * reach - dot(origin, origin) + aim * aim;
     float travel = aim - sqrt(max(0.0, entry));
+    if (rigChanged()) { travel = max(0.001, travel); }
     float cone = 1.0 / (lens * zoom * resolution.y);
+    float farDepth = 5.5;
+    if (rigChanged()) {
+        cone *= rigFov();
+        farDepth = length(origin) + 1.95;
+    }
     float closest = 1.0;
     float gapPixels = 1.55;
     float surfaceTravel = travel;
@@ -175,7 +229,7 @@ void main() {
             surfaceTravel = travel;
             surfaceHit = hit;
         }
-        if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
+        if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > farDepth) { break; }
         travel += hit.x * 0.74;
     }
     travel = surfaceTravel;
@@ -187,19 +241,33 @@ void main() {
     // The ray enters an octagonal chamber through rows of solid ribs.
     vec2 shaft = rot(vista-0.33*drift,0.18*sin(2.0*t));
     vec3 sight = normalize(vec3(shaft,-1.07));
+    vec3 chamberEye = vec3(0.0);
+    if (rigChanged()) {
+        chamberEye = rigOrigin(chamberEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0), 3.3);
+        sight = rigDirection(normalize(vec3(sight.xy * rigFov(), sight.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0));
+    }
     float wallAngle = atan(sight.y,sight.x+0.000001);
     float wallIndex = floor(wallAngle*8.0/TAU+0.5);
     vec2 onward = rot(sight.xy,-wallIndex*TAU/8.0);
     float rangeWall = 1.81/max(0.03,onward.x);
     float rangeRib = 1.54/max(0.03,onward.x);
+    vec2 startWall = vec2(0.0);
+    if (rigChanged()) {
+        startWall = rot(chamberEye.xy, -wallIndex * TAU / 8.0);
+        rangeWall = (1.81 - startWall.x) / max(0.03, onward.x);
+        rangeRib = (1.54 - startWall.x) / max(0.03, onward.x);
+    }
     float advance = 4.0*t/TAU;
+    if (rigChanged()) { advance -= chamberEye.z; }
     float offset = fract(-rangeRib*sight.z+advance);
     float frontDepth = rangeRib+(1.0-offset)/max(0.001,-sight.z);
     float innerDepth = mix(rangeRib,frontDepth,step(0.19,offset));
     float distanceHit = min(rangeWall,innerDepth);
     float arch = abs(distanceHit*onward.y);
+    if (rigChanged()) { arch = abs(startWall.y + distanceHit * onward.y); }
     float track = -distanceHit*sight.z+advance;
     float recess = 1.81-distanceHit*onward.x;
+    if (rigChanged()) { recess -= startWall.x; }
     float face = 1.0-smoothstep(0.0,0.019,min(recess,0.27-recess));
     float trim = bell(78.0*(recess-0.135));
     float sill = bell(51.0*cell(track-0.098));
@@ -278,13 +346,17 @@ void main() {
         col = mix(haze, col * 0.72, coverage);
     }
 
-    col += glassMotes(rot(vista,3.34),t,0.233)*(0.17+0.56*abs(vista.y));
+    col += glassMotes(vista,t,0.233)*(0.17+0.56*abs(vista.y));
 
     // Defocus increases as the nearest motes sweep across the focal plane.
-    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    vec2 nearWindow = windowUV;
+    if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / -0.81, windowUV.y), 2.65 - 0.26 * sin(4.0 * t), 2.9) * vec2(-0.81, 1.0); }
+    vec2 farWindow = windowUV;
+    if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -0.81, windowUV.y), 2.65 - 0.26 * sin(4.0 * t), 4.35) * vec2(-0.81, 1.0); }
+    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

@@ -7,6 +7,36 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -74,6 +104,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var origin: vec3f = vec3f(track, run);
     var view: vec2f = rot(p, -0.31 * sin(yaw)) + vec2f(0.25 * cos(yaw), 0.092 * cos(2.0 * yaw));
     var rd: vec3f = normalize(vec3f(view, 1.1));
+    if (rigChanged()) {
+        origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.0);
+        rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+    }
     var travel: f32 = 0.055;
     var haze: f32 = 0.0;
     var pixel: f32 = 0.0;
@@ -152,6 +186,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var dustTint: vec3f = (pigment(-0.044) + vec3f(0.42)) * (0.68 + 1.46 * treble);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
+        if (rigChanged() && rd.z < 0.001) { break; }
         var depth: f32 = planeZ - origin.z;
         var layerIndex: f32 = floor(fract((planeZ + 0.25) / 16.0) * 16.0);
         var depthGate: f32 = smoothstep(0.17, 0.49, depth) * (1.0 - smoothstep(3.65, 5.0, depth));

@@ -11,6 +11,48 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -124,7 +166,9 @@ void main() {
     float r = length(moon);
     float radius = 0.41 + 0.066 * bass;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    vec2 stars = rot(p, 0.12 * sin(t)) * 13.0;
+    vec2 skyWindow = p;
+    if (rigChanged()) { skyWindow = rigLayerUV(p, 3.0, 52.0); }
+    vec2 stars = rot(skyWindow, 0.12 * sin(t)) * 13.0;
     vec2 center = floor(stars);
     vec2 seed = fract(center * vec2(0.1317, 0.0931));
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
@@ -136,10 +180,15 @@ void main() {
     float cirrus = sin(9.0 * tide + 2.0 * p.x + t) + 0.47 * sin(13.0 * p.x + 8.0 * tide - 3.0 * t);
     col += pigment(0.129) * (0.64 + 0.28 * cirrus) * bell(4.1 * (r - radius));
     vec3 sight = normalize(vec3(moon,3.0));
+    vec3 skyEye = vec3(0.0);
+    if (rigChanged()) {
+        skyEye = rigOrigin(skyEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.0);
+        sight = rigDirection(normalize(vec3(sight.xy * rigFov(), sight.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+    }
     float pitch = 0.31*sin(2.0*t)+0.19*mid;
     vec3 axis = vec3(cos(t),0.0,sin(t));
     vec3 flank = vec3(-sin(t)*sin(pitch),cos(pitch),cos(t)*sin(pitch));
-    vec4 starHit = ovalHit(sight,vec3(0.0,0.0,3.0),axis,flank,vec3(radius));
+    vec4 starHit = ovalHit(sight,vec3(0.0,0.0,3.0) - skyEye,axis,flank,vec3(radius));
     if (starHit.w<90.0) {
         vec3 n = ovalNormal(starHit.xyz,axis,flank,vec3(radius));
         float layer = abs(cell(3.44*starHit.y-4.0*t/TAU+0.092*starHit.z));
@@ -185,13 +234,24 @@ void main() {
 
     vec3 bankRay = normalize(vec3(abs(p.x),tide,1.41));
     vec3 bankOrigin = vec3(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    float bankSide = sign(p.x);
+    if (rigChanged()) {
+        bankSide = 2.0 * step(0.0, p.x) - 1.0;
+        bankRay.x *= bankSide;
+        bankOrigin.x *= bankSide;
+        bankOrigin = rigOrigin(bankOrigin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.0);
+        bankRay = rigDirection(normalize(vec3(bankRay.xy * rigFov(), bankRay.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+        bankSide = 2.0 * step(0.0, bankRay.x) - 1.0;
+        bankRay.x *= bankSide;
+        bankOrigin.x *= bankSide;
+    }
     float nearest = 90.0;
     vec3 localHit = vec3(0.0);
     vec3 normalHit = vec3(0.0);
     float tintHit = 0.0;
     for (int i = 0; i < 19; i++) {
         float j = float(i);
-        float u = 0.5+0.5*sin(4.31*j+2.4*sign(p.x));
+        float u = 0.5+0.5*sin(4.31*j+2.4*bankSide);
         float v = 0.5+0.5*cos(j*1.86+u*1.98);
         float az = j*0.71+0.21*cos(t);
         float lean = -0.32+0.69*v+0.15*sin(2.0*t+j);

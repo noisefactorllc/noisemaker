@@ -13,6 +13,48 @@ uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -83,11 +125,24 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 vec3 arcade(vec3 sky, vec2 uv, float t, float tint, float density) {
     vec2 ray = vec2(uv.x * density,uv.y * 0.584);
     vec2 eye = vec2(0.093 * cos(t),0.037 * sin(t * 2.0));
+    float eyeZ = 0.0;
+    if (rigChanged()) {
+        vec3 arcadeEye = rigOrigin(vec3(eye, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 1.0);
+        vec3 arcadeRay = rigDirection(vec3(ray * rigFov(), 1.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+        if (arcadeRay.z < 0.001) { return sky; }
+        eyeZ = arcadeEye.z;
+        eye = arcadeEye.xy;
+        ray = arcadeRay.xy / arcadeRay.z;
+    }
     vec3 color = sky;
     float optical = 1.0 + 0.126 * cos(2.0 * t);
     for (int bay = 0; bay < 4; bay++) {
         float layer = 3.0 - float(bay);
         float z = optical * (0.57 + 0.411 * layer + 0.112 * layer * layer);
+        if (rigChanged()) {
+            z -= eyeZ;
+            if (z <= 0.0) { continue; }
+        }
         float skew = 0.17 * sin(t + 0.34);
         float scale = 1.0 / max(0.41,1.0 + skew * ray.x);
         vec2 hit = eye + ray * z * scale;
@@ -191,7 +246,7 @@ void main() {
     throne = inlet(throne, vista + vec2(0.0, 0.37), t, -0.042, 0.28 * sin(3.0 * t));
     col = 0.94 * col + throne;
 
-    if (abs(p.x) < 1.67) {
+    if (rigChanged() || abs(p.x) < 1.67) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
         float aura = 0.0;
         float nearest = 1000.0;
@@ -219,6 +274,7 @@ void main() {
                     float d = length(offset);
                     float f = (float(i - 1) + along) / float(steps);
                     float width = 1.67 * (0.038 + 0.011 * bass) * (1.0 + 0.38 * samplePos.z) * (1.27 - side * 0.44);
+                    if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                     float gap = d - width;
                     float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                     aura += max(0.0, falloff * falloff - 0.0144) * length(axis);
@@ -279,10 +335,14 @@ void main() {
     col += pigment(0.023) * 0.67 * bell(112.0 * rail) * smoothstep(0.82, 1.43, abs(vista.x));
 
     // Defocus increases as the nearest motes sweep across the focal plane.
-    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    vec2 nearWindow = windowUV;
+    if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / 1.41, windowUV.y), 3.3, 2.9) * vec2(1.41, 1.0); }
+    vec2 farWindow = windowUV;
+    if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.41, windowUV.y), 3.3, 4.35) * vec2(1.41, 1.0); }
+    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

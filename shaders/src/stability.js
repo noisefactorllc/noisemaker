@@ -18,6 +18,7 @@
 const feature = (stability, onMain) => Object.freeze({ stability, onMain })
 
 export const FEATURE_DETAILS = Object.freeze({
+    'effects.spatialCamera': feature('experimental', false),
     'scene': feature('experimental', true),
     'scene.deferred': feature('experimental', true),
     'scene.fog': feature('experimental', false),

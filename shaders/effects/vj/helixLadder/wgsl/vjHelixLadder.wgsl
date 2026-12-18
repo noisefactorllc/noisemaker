@@ -9,6 +9,48 @@
 @group(0) @binding(8) var<uniform> glow: f32;
 
 @group(0) @binding(10) var pathTex: texture_2d<f32>;
+@group(0) @binding(11) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(12) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+fn rigLayerUV(film: vec2f, lens: f32, depth: f32) -> vec2f {
+    var right: vec3f = vec3f(1.0, 0.0, 0.0);
+    var up: vec3f = vec3f(0.0, 1.0, 0.0);
+    var ahead: vec3f = vec3f(0.0, 0.0, -1.0);
+    var eye: vec3f = rigOrigin(vec3f(0.0), right, up, ahead, 5.0);
+    var ray: vec3f = rigDirection(vec3f(film * rigFov(), -lens), right, up, ahead);
+    var slope: f32 = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -104,6 +146,11 @@ fn tessellate(sky: vec3f, uv: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
 fn colonnade(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
     var eye: vec3f = vec3f(0.73 * sin(t), 0.113 * cos(2.0 * t), 0.39 * sin(2.0 * t));
     var rd: vec3f = vec3f(uv, 1.62);
+    if (rigChanged()) {
+        eye = rigOrigin(eye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
+        rd = rigDirection(vec3f(rd.xy * rigFov(), rd.z), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+        if (rd.z < 0.001) { return sky; }
+    }
     var dir: vec2f = normalize(rd.xz);
     var pitch: f32 = 1.53;
     var nearest: f32 = 128.0;
@@ -111,6 +158,7 @@ fn colonnade(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
     for (var row: i32 = 0; row < 4; row++) {
         var layer: f32 = f32(row);
         var z: f32 = 2.51 + 1.39 * layer;
+        if (rigChanged() && z <= eye.z) { continue; }
         var x: f32 = eye.x + (z - eye.z) * rd.x / rd.z;
         var id: f32 = floor(x / pitch + 0.39 * layer);
         for (var j: i32 = 0; j < 2; j++) {
@@ -169,12 +217,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += neon(length(p - pearl), 0.019 + 0.016 * spark, -0.13) * (0.79 + 0.84 * spark);
     }
     var hall: vec3f = pigment(0.119) * (0.18 + 0.66 * bell(1.8 * vista.x));
-    hall += gallery(rot(windowUV, 0.0), t, -0.021, 4.0) * 0.31;
+    var hallWindow: vec2f = windowUV;
+    if (rigChanged()) { hallWindow = rigLayerUV(windowUV, 3.3, 10.0); }
+    hall += gallery(rot(hallWindow, 0.0), t, -0.021, 4.0) * 0.31;
     hall = colonnade(hall, rot(vista, 0.137 * sin(t)), t, -0.122);
     hall = tessellate(hall, vista + vec2f(0.0, 0.51), t, -0.048, drift.x);
     col = 0.64 * col + hall;
 
-    if (length(p) < 1.59) {
+    if (rigChanged() || length(p) < 1.59) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
         var aura: f32 = 0.0;
         var nearest: f32 = 1000.0;
@@ -200,6 +250,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                     var d: f32 = length(offset);
                     var f: f32 = (f32(i - 1) + along) / 47.0;
                     var width: f32 = 1.33 * (0.044 + 0.014 * bass) * (1.0 + 0.393 * samplePos.z);
+                    if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                     var gap: f32 = d - width;
                     var falloff: f32 = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                     aura += max(0.0, falloff * falloff - 0.0144) * length(axis);

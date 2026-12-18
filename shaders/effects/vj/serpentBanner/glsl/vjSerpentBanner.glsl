@@ -11,6 +11,36 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -145,12 +175,18 @@ void main() {
     col = (0.74 + 0.61 * patina) * col + vault * descent;
     // Opposite phases turn the two spines through the same opening.
     vec3 rd = normalize(vec3(p,3.12));
+    vec3 rayEye = vec3(0.0);
+    if (rigChanged()) {
+        rayEye = rigOrigin(rayEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.12);
+        rd = rigDirection(normalize(vec3(rd.xy * rigFov(), rd.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+    }
     vec3 key = normalize(vec3(-0.48+0.44*cos(2.0*t),0.75,-0.42));
     float nearT = 90.0;
     for (int j = 0; j < 2; j++) {
         float side = 1.0-2.0*float(j);
         float cycle = 3.0*t+side*0.73;
         vec3 neck = vec3(0.0,-1.42,3.27);
+        if (rigChanged()) { neck -= rayEye; }
         vec3 last = neck;
         float tint = 0.053*side;
         for (int k = 0; k < 16; k++) {
@@ -161,6 +197,7 @@ void main() {
             float deep = mix(0.46*cos(a),0.59*cos(2.0*t+0.91*f),spread);
             last = neck;
             neck = vec3(side*lateral+0.16*sin(6.0*f+t),-1.42+1.86*f+0.097*f*sin(cycle),3.23+side*deep);
+            if (rigChanged()) { neck -= rayEye; }
             float girth = 0.059+f*0.068+0.024*bass;
             vec4 h = spineHit(rd,last,neck,girth);
             if (h.w<nearT) {

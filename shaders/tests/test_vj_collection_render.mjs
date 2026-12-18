@@ -114,6 +114,8 @@ async function render(page, backend, job) {
             const restoreBuiltin = await captureProgram(builtin.program)
             audio.setBands(0.64, 0.46, 0.72)
             const builtInFrame = await draw(0.31)
+            const { checkCollectionCamera } = await import('/shaders/tests/helpers/collection-camera.js')
+            await checkCollectionCamera(renderer, data, builtInFrame, draw)
             restoreBuiltin()
             const restore = await captureProgram(data.definition.defaultProgram)
             const frames = []

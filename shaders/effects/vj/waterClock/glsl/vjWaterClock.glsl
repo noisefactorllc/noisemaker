@@ -11,6 +11,48 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -89,6 +131,13 @@ vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, fl
     vec2 roll = rot(p, 0.41 * sin(t) + 0.15);
     vec3 o = vec3(0.0,rot(vec2(0.0,3.8),tilt));
     vec3 r = normalize(vec3(roll.x,rot(vec2(roll.y,-3.8),tilt)));
+    if (rigChanged()) {
+        vec3 ringRight = vec3(1.0, 0.0, 0.0);
+        vec3 ringUp = vec3(0.0, cos(tilt), sin(tilt));
+        vec3 ringForward = -normalize(o);
+        o = rigOrigin(o, ringRight, ringUp, ringForward, 3.8);
+        r = rigDirection(normalize(r * rigFov() + ringForward * dot(r, ringForward) * (1.0 - rigFov())), ringRight, ringUp, ringForward);
+    }
     float depth = -o.z/min(-0.16,r.z);
     vec3 hit = o+r*depth;
     float width = 0.082+0.021*bass;
@@ -159,11 +208,18 @@ void main() {
     }
     col += pigment(0.091) * ridge(cos(wave)) * bell(2.3 * distanceToBob) * 0.69;
     vec3 rd = normalize(vec3(eye,3.0));
+    vec3 rayEye = vec3(0.0);
+    if (rigChanged()) {
+        rayEye = rigOrigin(rayEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.0);
+        rd = rigDirection(normalize(vec3(rd.xy * rigFov(), rd.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+    }
     vec3 key = normalize(vec3(-0.43,0.51,-0.49));
     vec3 axis = vec3(cos(3.0*t),0.0,sin(3.0*t));
     vec3 flank = vec3(0.0,1.0,0.0);
     vec3 extent = vec3(0.157,0.149+0.026*bass,0.165);
-    vec4 bead = ovalHit(rd,vec3(bob,3.0)*(0.94+0.16*sin(3.0*t)),axis,flank,extent);
+    vec3 beadPos = vec3(bob,3.0)*(0.94+0.16*sin(3.0*t));
+    if (rigChanged()) { beadPos -= rayEye; }
+    vec4 bead = ovalHit(rd,beadPos,axis,flank,extent);
     col += brass*0.54*bell(15.0*(distanceToBob-0.142));
     if (bead.w<90.0) {
         vec3 n = ovalNormal(bead.xyz,axis,flank,extent);
@@ -173,7 +229,9 @@ void main() {
     // Flecks in the foreground drift at a different speed from the surface.
     for (int j = 0; j < 3; j++) {
         float depth = 1.0 + float(j);
-        vec2 stream = eye + 0.17 * vec2(cos(t + depth), sin(2.0 * t + depth));
+        vec2 fleckWindow = eye;
+        if (rigChanged()) { fleckWindow = rigLayerUV(eye, 3.0, 1.85 + depth); }
+        vec2 stream = fleckWindow + 0.17 * vec2(cos(t + depth), sin(2.0 * t + depth));
         vec2 grid = stream * (3.17 * depth);
         vec3 tile = vec3(floor(grid), depth);
         vec3 seed = fract(tile * vec3(0.28, 0.51, 0.63) + vec3(0.28, 0.59, 0.13));

@@ -11,6 +11,48 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -70,6 +112,10 @@ float bedAt(vec2 q) {
 vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
     vec3 ro = vec3(0.48 * sin(t), 1.48 + 0.12 * cos(t), 0.673 * cos(t));
     vec3 ray = normalize(vec3(p.x, p.y - 0.138, 1.38));
+    if (rigChanged()) {
+        ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
+        ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+    }
     if (ray.y > 0.154) { return sky; }
     float d = 0.16;
     float prev = 0.0;
@@ -115,23 +161,27 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Refracted light and suspended motes pass behind the silhouette.
-    float veil = p.x + 0.26 * p.y + 0.21 * sin(3.7 * p.y + 2.0 * t);
+    vec2 waterUV = p;
+    if (rigChanged()) { waterUV = rigLayerUV(p, 1.38, 13.0); }
+    vec2 siltUV = p;
+    if (rigChanged()) { siltUV = rigLayerUV(p, 1.38, 6.7); }
+    float veil = waterUV.x + 0.26 * waterUV.y + 0.21 * sin(3.7 * waterUV.y + 2.0 * t);
     float ray = 8.0 * veil + 1.1 * sin(4.5 * veil - t) - 2.0 * t;
     float shaft = ridge(cos(ray)) + 0.49 * ridge(cos(13.0 * veil + 1.76 * sin(4.5 * veil - t) - 3.0 * t + 0.6 * sin(17.0 * veil + t)));
-    vec2 dust = p * 5.0 + vec2(0.34 * sin(2.0 * t + p.y), -8.0 * t / TAU);
+    vec2 dust = siltUV * 5.0 + vec2(0.34 * sin(2.0 * t + siltUV.y), -8.0 * t / TAU);
     vec2 tile = floor(dust);
     vec2 grain = fract(vec2(tile.x, fract(tile.y * 0.125) * 8.0) * vec2(0.1977, 0.1643));
     grain += vec2(dot(grain, grain.yx + vec2(15.19)));
     float scatter = 18.0 * fract((grain.x + grain.y) * grain.y);
     vec2 mote = fract(dust) - vec2(0.5) - 0.26 * sin(vec2(scatter, 2.3 * scatter));
     float sparks = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
-    col = pigment(0.847) * (0.125 + 0.14 * shaft) * bell(1.6 * (p.y - 0.76));
-    col += pigment(0.054) * (0.16 * bell(1.57 * length(p)) + (0.34 + 0.37 * treble) * sparks);
+    col = pigment(0.847) * (0.125 + 0.14 * shaft) * bell(1.6 * (waterUV.y - 0.76));
+    col += pigment(0.054) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * treble) * sparks);
 
     // Sun shafts spread from a moving lens on the surface of the water.
-    vec2 driftUV = p + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
-    float depthUV = max(0.15, 1.47 - p.y);
-    float beamUV = (p.x - 0.79 + 0.28 * cos(t)) / depthUV;
+    vec2 driftUV = waterUV + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
+    float depthUV = max(0.15, 1.47 - waterUV.y);
+    float beamUV = (waterUV.x - 0.79 + 0.28 * cos(t)) / depthUV;
     float mist = relief(3.7 * driftUV + 0.47 * vec2(cos(t), sin(t)));
     float shaftField = relief(vec2(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
     float lensLight = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
@@ -140,8 +190,8 @@ void main() {
     float laceLight = bell(16.4 * (caustics - 0.528));
     vec3 sunlight = mix(pigment(0.771), vec3(0.89, 0.95, 1.0), 0.233);
     col += sunlight * (0.09 + 1.07 * lensLight + 0.4 * mist) * bell(1.23 * depthUV);
-    col += sunlight * (0.26 + 1.42 * lensLight) * laceLight * smoothstep(0.31, 1.16, p.y);
-    col += pigment(0.847) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * p.y);
+    col += sunlight * (0.26 + 1.42 * lensLight) * laceLight * smoothstep(0.31, 1.16, waterUV.y);
+    col += pigment(0.847) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * waterUV.y);
 
     col = terrain(col, p, t, vec3(0.871 * sin(t), 1.0, 0.47), lensLight);
     float stroke = 3.0 * t + 0.66 * sin(3.0 * t);

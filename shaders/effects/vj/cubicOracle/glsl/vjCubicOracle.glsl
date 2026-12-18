@@ -11,6 +11,36 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -69,22 +99,36 @@ float seedAt(vec2 id) {
 vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float size) {
     vec3 scene = sky;
     float truck = 0.187 * sin(t) + 0.041 * cos(2.0 * t);
+    vec3 cityOrigin = vec3(truck, 0.0, 0.0);
+    vec3 cityRay = vec3(view.x, view.y + 0.481, 1.0);
+    if (rigChanged()) {
+        cityOrigin = rigOrigin(cityOrigin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 0.75);
+        cityRay = rigDirection(normalize(vec3(cityRay.xy * rigFov(), cityRay.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+        if (cityRay.z < 0.001) { return sky; }
+        cityRay /= cityRay.z;
+    }
     for (int k = 0; k < 3; k++) {
         float row = float(k);
         float depth = 1.0 - 0.269 * row;
         float scale = columns * depth / (1.0 + row * 0.37);
         float longitude = (view.x * depth + truck) * scale + 17.2 * row;
+        if (rigChanged()) {
+            if (depth <= cityOrigin.z) { continue; }
+            longitude = (cityOrigin.x + cityRay.x * (depth - cityOrigin.z)) * scale + 17.2 * row;
+        }
         float id = floor(longitude);
         float u = longitude - id - 0.5;
         float r = seedAt(vec2(id, row + 37.0));
         float q = seedAt(vec2(id, row + 65.0));
         float h = size * (0.13 + r * r) * (0.45 + 0.77 * smoothstep(0.55, 1.5, abs((id + 0.5 - 17.2 * row) / scale)));
         float slope = view.x * 0.76;
+        if (rigChanged()) { slope = cityRay.x * 0.76; }
         float side = 0.254 + 0.076 * q;
         float reach = (0.088 + 0.051 * q) / (1.0 + abs(slope));
         float depthIn = clamp((abs(u) - side) / max(0.003, -slope * sign(u)), 0.0, reach);
         float hitX = u + slope * depthIn;
         float hitY = (view.y + 0.481) * (depth + 0.76 * depthIn / scale) - 0.481 + 0.04 * q;
+        if (rigChanged()) { hitY = cityOrigin.y + cityRay.y * (depth - cityOrigin.z + 0.76 * depthIn / scale) - 0.481 + 0.04 * q; }
         float edge = max(hitY - h, (abs(hitX) - side) / scale);
         float roof = max(hitY - h - 0.046 - 0.034 * q, (abs(hitX) - side * 0.61) / scale);
         float mast = max(hitY - h - 0.131 * r, (abs(hitX + 0.047) - 0.039) / scale);
@@ -139,11 +183,21 @@ void main() {
     float lens = 2.42 + 0.25 * sin(4.0 * t);
     vec3 ray = normalize(vec3(p, -lens));
     vec3 origin = vec3(0.0, 0.0, 3.55);
+    if (rigChanged()) {
+        origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0), 3.55);
+        ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0));
+    }
     float reach = 1.47;
     float aim = -dot(origin, ray);
     float entry = reach * reach - dot(origin, origin) + aim * aim;
     float travel = aim - sqrt(max(0.0, entry));
+    if (rigChanged()) { travel = max(0.001, travel); }
     float cone = 1.0 / (lens * zoom * resolution.y);
+    float farDepth = 5.5;
+    if (rigChanged()) {
+        cone *= rigFov();
+        farDepth = length(origin) + 1.95;
+    }
     float closest = 1.0;
     float gapPixels = 1.55;
     float surfaceTravel = travel;
@@ -163,7 +217,7 @@ void main() {
             surfaceTravel = travel;
             surfaceHit = hit;
         }
-        if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > 5.5) { break; }
+        if (hit.x < max(0.00045, 0.56 * cone * travel) || travel > farDepth) { break; }
         travel += hit.x * 0.74;
     }
     travel = surfaceTravel;

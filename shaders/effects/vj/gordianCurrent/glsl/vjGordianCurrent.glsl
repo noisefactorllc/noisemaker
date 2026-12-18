@@ -13,6 +13,36 @@ uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -64,6 +94,11 @@ vec3 inlet(vec3 sky, vec2 view, float t, float tint, float lamp) {
 vec3 colonnade(vec3 sky, vec2 uv, float t, float tint) {
     vec3 eye = vec3(0.513 * sin(t), 0.113 * cos(2.0 * t), 0.39 * sin(2.0 * t));
     vec3 rd = vec3(uv, 1.62);
+    if (rigChanged()) {
+        eye = rigOrigin(eye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
+        rd = rigDirection(vec3(rd.xy * rigFov(), rd.z), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+        if (rd.z < 0.001) { return sky; }
+    }
     vec2 dir = normalize(rd.xz);
     float pitch = 0.51;
     float nearest = 128.0;
@@ -71,6 +106,7 @@ vec3 colonnade(vec3 sky, vec2 uv, float t, float tint) {
     for (int row = 0; row < 4; row++) {
         float layer = float(row);
         float z = 2.51 + 1.39 * layer;
+        if (rigChanged() && z <= eye.z) { continue; }
         float x = eye.x + (z - eye.z) * rd.x / rd.z;
         float id = floor(x / pitch + 0.39 * layer);
         for (int j = 0; j < 2; j++) {
@@ -147,7 +183,7 @@ void main() {
     col = mix(col, metal, smoothstep(0.02, 0.39, face));
     col = inlet(col, vista + vec2(0.0, 0.61), t, 0.047, 0.71);
 
-    if (length(p) < 1.52) {
+    if (rigChanged() || length(p) < 1.52) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
         float aura = 0.0;
         float nearest = 1000.0;
@@ -170,6 +206,7 @@ void main() {
                 float d = length(offset);
                 float f = (float(i - 1) + along) / 84.0;
                 float width = 1.55 * (0.06 + 0.018 * bass) * (1.0 + 0.42 * samplePos.z);
+                if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                 float gap = d - width;
                 float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                 aura += max(0.0, falloff * falloff - 0.0144) * length(axis);

@@ -7,6 +7,36 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -138,6 +168,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var eclipse: f32 = 0.117 + 0.025 * cos(3.0 * t) + 0.022 * bass;
     var corona: f32 = 0.58 + 0.42 * cos(17.0 * a + 2.0 * t + 1.2 * sin(7.0 * a - t));
     col = pigment(-0.094) * (0.092 + (0.84 + corona) * bell(4.7 * r));
+    var gearEye: vec3f = vec3f(0.0);
+    var gearRay: vec3f = normalize(vec3f(eye, 2.61));
+    if (rigChanged()) {
+        gearEye = rigOrigin(gearEye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.61);
+        gearRay = rigDirection(normalize(vec3f(gearRay.xy * rigFov(), gearRay.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+    }
     for (var i: i32 = 0; i < 7; i++) {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.126, z) * (1.0 - smoothstep(0.78, 1.0, z));
@@ -147,10 +183,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var roll: vec2f = rot(eye,turn);
         var distanceZ: f32 = 2.61*exp(3.62*z-1.41);
         var rd: vec3f = normalize(vec3f(roll,2.61));
+        if (rigChanged()) { rd = vec3f(rot(gearRay.xy, turn), gearRay.z); }
         var rq: vec2f = rot(rd.yz,swing);
         var sight: vec3f = vec3f(rd.x,rq);
         var shift: vec2f = rot(vec2f(0.0,distanceZ),swing);
         var center: vec3f = vec3f(0.0,shift);
+        if (rigChanged()) {
+            var offsetXY: vec2f = rot(gearEye.xy, turn);
+            center -= vec3f(offsetXY.x, rot(vec2f(offsetXY.y, gearEye.z), swing));
+        }
         var q: vec2f = sight.xy*(center.z/max(0.063,sight.z))-center.xy;
         var ray: f32 = angleOf(q);
         var az: f32 = floor(12.0*ray/TAU+0.5)*TAU/12.0;

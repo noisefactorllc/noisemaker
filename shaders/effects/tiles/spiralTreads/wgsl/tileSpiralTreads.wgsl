@@ -8,6 +8,36 @@
 @group(0) @binding(7) var<uniform> motion: f32;
 @group(0) @binding(8) var<uniform> hue: f32;
 @group(0) @binding(9) var<uniform> tileOffset: vec2f;
+@group(0) @binding(10) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(11) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -133,6 +163,15 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var ro: vec3f = vec3f(0.18 * sway, -3.0 * t / TAU, 0.22 * swing);
     var forward: vec3f = vec3f(0.13 + 0.091 * swing, -1.0, -0.13);
     var rd: vec3f = lensRay(film, 1.18, forward);
+    var focalLength: f32 = 1.18;
+    if (rigChanged()) {
+        var ahead: vec3f = normalize(forward);
+        var right: vec3f = normalize(cross(ahead, vec3f(0.0, 1.0, 0.0)));
+        var up: vec3f = cross(right, ahead);
+        ro = rigOrigin(ro, right, up, ahead, 1.0);
+        rd = rigDirection(normalize(rd * rigFov() + ahead * dot(rd, ahead) * (1.0 - rigFov())), right, up, ahead);
+        focalLength /= rigFov();
+    }
     var sun: vec3f = normalize(vec3f(0.37, 0.74, 0.32));
     var tone: f32 = 0.092;
     var sky: vec3f = 0.64 * (glassSky(rd, t, 0.463) + vec3f(0.73, 0.46, 0.19) * bell(5.3 * length(rd.xz)));
@@ -144,7 +183,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     for (var i: i32 = 0; i < 72; i++) {
         var samplePair: vec2f = tileSample(ro + rd * travel, t);
         distanceToTile = samplePair.x;
-        epsilon = max(0.00074, 0.467 * px() * travel / 1.18);
+        epsilon = max(0.00074, 0.467 * px() * travel / focalLength);
         closest = min(closest, distanceToTile / epsilon);
         if (i == 71 || distanceToTile <= epsilon || travel > 8.0) { break; }
         var d: f32 = distanceToTile * 11.0;
@@ -161,7 +200,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var mirror: vec3f = reflect(rd, n);
         var facing: f32 = max(0.0, dot(-rd, n));
         var rim: f32 = 1.0 - min(facing, 1.0);
-        var footprint: f32 = travel * px() / 1.18;
+        var footprint: f32 = travel * px() / focalLength;
         var detail: f32 = 1.0 - smoothstep(0.012, 0.051, footprint);
         // Compensate for conservative field scaling on unobstructed faces.
         var slope: f32 = clamp(length(g) / (4.0 * e.x), 0.46, 1.0);

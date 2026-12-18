@@ -7,6 +7,48 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+fn rigLayerUV(film: vec2f, lens: f32, depth: f32) -> vec2f {
+    var right: vec3f = vec3f(1.0, 0.0, 0.0);
+    var up: vec3f = vec3f(0.0, 1.0, 0.0);
+    var ahead: vec3f = vec3f(0.0, 0.0, -1.0);
+    var eye: vec3f = rigOrigin(vec3f(0.0), right, up, ahead, 5.0);
+    var ray: vec3f = rigDirection(vec3f(film * rigFov(), -lens), right, up, ahead);
+    var slope: f32 = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -131,7 +173,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var r: f32 = length(moon);
     var radius: f32 = 0.31 + 0.066 * bass;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    var stars: vec2f = rot(p, 0.12 * sin(t)) * 13.0;
+    var skyWindow: vec2f = p;
+    if (rigChanged()) { skyWindow = rigLayerUV(p, 3.0, 52.0); }
+    var stars: vec2f = rot(skyWindow, 0.12 * sin(t)) * 13.0;
     var center: vec2f = floor(stars);
     var seed: vec2f = fract(center * vec2f(0.1317, 0.0931));
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
@@ -213,6 +257,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.23) * 0.38 * bell(h * 14.0);
 
     var sight: vec3f = normalize(vec3f(moon,3.0));
+    var skyEye: vec3f = vec3f(0.0);
+    if (rigChanged()) {
+        skyEye = rigOrigin(skyEye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.0);
+        sight = rigDirection(normalize(vec3f(sight.xy * rigFov(), sight.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+    }
     var nearestStone: f32 = 90.0;
     for (var i: i32 = 0; i < 14; i++) {
         var j: f32 = f32(i);
@@ -223,7 +272,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var flank: vec3f = vec3f(-sin(spin)*sin(arc),cos(arc),cos(spin)*sin(arc));
         var extent: vec3f = vec3f(0.046,0.096+0.031*wobble,0.053);
         var place: vec3f = vec3f(1.163*cos(arc),0.39*sin(arc)+0.127*wobble,3.0+0.61*sin(arc));
-        var rock: vec4f = ovalHit(sight,place,axis,flank,extent);
+        var rock: vec4f = ovalHit(sight,place - skyEye,axis,flank,extent);
         if (rock.w<nearestStone && (place.z<3.0 || r>radius*1.19)) {
             nearestStone = rock.w;
             var sn: vec3f = ovalNormal(rock.xyz,axis,flank,extent);
@@ -233,13 +282,24 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     var bankRay: vec3f = normalize(vec3f(abs(p.x),-h,1.41));
     var bankOrigin: vec3f = vec3f(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    var bankSide: f32 = sign(p.x);
+    if (rigChanged()) {
+        bankSide = 2.0 * step(0.0, p.x) - 1.0;
+        bankRay.x *= bankSide;
+        bankOrigin.x *= bankSide;
+        bankOrigin = rigOrigin(bankOrigin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.0);
+        bankRay = rigDirection(normalize(vec3f(bankRay.xy * rigFov(), bankRay.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+        bankSide = 2.0 * step(0.0, bankRay.x) - 1.0;
+        bankRay.x *= bankSide;
+        bankOrigin.x *= bankSide;
+    }
     var nearest: f32 = 90.0;
     var localHit: vec3f = vec3f(0.0);
     var normalHit: vec3f = vec3f(0.0);
     var tintHit: f32 = 0.0;
     for (var i: i32 = 0; i < 19; i++) {
         var j: f32 = f32(i);
-        var u: f32 = 0.5+0.5*sin(4.31*j+2.4*sign(p.x));
+        var u: f32 = 0.5+0.5*sin(4.31*j+2.4*bankSide);
         var v: f32 = 0.5+0.5*cos(j*1.86+u*1.98);
         var az: f32 = j*0.71+0.21*cos(t);
         var lean: f32 = 0.15+0.13*cos(4.0*t+j)+0.13*mid;

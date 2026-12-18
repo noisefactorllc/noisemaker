@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/highPass",
-  "sourceHash": "1467f79d0bd6826318ee71bc3356f3c1bad08b079e2cc245407d9e293e55f06d",
+  "sourceHash": "34daa0c693fa3845d6146b6bbc32ae237fd1d8551f4cfb394687dadebf542d0b",
   "caseHash": "edef5aca00a2e115bc29487307a584ad8155b408e734303bf01b84bc420c1a53",
   "resolution": [
     64,

@@ -9,6 +9,36 @@
 @group(0) @binding(8) var<uniform> glow: f32;
 
 @group(0) @binding(10) var pathTex: texture_2d<f32>;
+@group(0) @binding(11) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(12) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -60,6 +90,11 @@ fn inlet(sky: vec3f, view: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
 fn colonnade(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
     var eye: vec3f = vec3f(0.513 * sin(t), 0.113 * cos(2.0 * t), 0.39 * sin(2.0 * t));
     var rd: vec3f = vec3f(uv, 1.62);
+    if (rigChanged()) {
+        eye = rigOrigin(eye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
+        rd = rigDirection(vec3f(rd.xy * rigFov(), rd.z), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+        if (rd.z < 0.001) { return sky; }
+    }
     var dir: vec2f = normalize(rd.xz);
     var pitch: f32 = 0.51;
     var nearest: f32 = 128.0;
@@ -67,6 +102,7 @@ fn colonnade(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
     for (var row: i32 = 0; row < 4; row++) {
         var layer: f32 = f32(row);
         var z: f32 = 2.51 + 1.39 * layer;
+        if (rigChanged() && z <= eye.z) { continue; }
         var x: f32 = eye.x + (z - eye.z) * rd.x / rd.z;
         var id: f32 = floor(x / pitch + 0.39 * layer);
         for (var j: i32 = 0; j < 2; j++) {
@@ -144,7 +180,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = mix(col, metal, smoothstep(0.02, 0.39, face));
     col = inlet(col, vista + vec2f(0.0, 0.61), t, 0.047, 0.71);
 
-    if (length(p) < 1.52) {
+    if (rigChanged() || length(p) < 1.52) {
         // Resolve the projected tube once per pixel. Depth breaks ties at crossings.
         var aura: f32 = 0.0;
         var nearest: f32 = 1000.0;
@@ -167,6 +203,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 var d: f32 = length(offset);
                 var f: f32 = (f32(i - 1) + along) / 84.0;
                 var width: f32 = 1.55 * (0.06 + 0.018 * bass) * (1.0 + 0.42 * samplePos.z);
+                if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                 var gap: f32 = d - width;
                 var falloff: f32 = 1.0 / (1.0 + 75.0 * dot(offset, offset));
                 aura += max(0.0, falloff * falloff - 0.0144) * length(axis);

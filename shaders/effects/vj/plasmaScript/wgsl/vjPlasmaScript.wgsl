@@ -9,6 +9,32 @@
 @group(0) @binding(8) var<uniform> glow: f32;
 
 @group(0) @binding(10) var pathTex: texture_2d<f32>;
+@group(0) @binding(11) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(12) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+fn rigLayerUV(film: vec2f, lens: f32, depth: f32) -> vec2f {
+    var eye: vec3f = (transpose(viewMatrix) * vec4f(-viewMatrix[3].xyz, 0.0)).xyz - vec3f(0.0, 0.0, 5.0);
+    var ray: vec3f = (transpose(viewMatrix) * vec4f(film * rigFov(), -lens, 0.0)).xyz;
+    var slope: f32 = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -118,6 +144,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var d: f32 = length(q - spot.xy);
             var arc: f32 = TAU * (f32(i) - 1.0 + f) / 80.0;
             var pressure: f32 = 0.014 + 0.046 * pulse(4.0 * arc - 3.0 * t) + 0.013 * bass;
+            if (rigChanged()) { pressure /= rigFov(); }
             var score: f32 = d - pressure - 0.027 * spot.z;
             var closer: f32 = 1.0 - step(best, score);
             along = mix(along, arc, closer);
@@ -167,7 +194,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Flecks in the foreground drift at a different speed from the surface.
     for (var j: i32 = 0; j < 3; j++) {
         var depth: f32 = 1.0 + f32(j);
-        var stream: vec2f = eye + vec2f(0.18 * sin(t + depth), 0.17 * cos(2.0 * t + depth));
+        var fleckWindow: vec2f = eye;
+        if (rigChanged()) { fleckWindow = rigLayerUV(eye, 1.0 / 0.114, 1.85 + depth); }
+        var stream: vec2f = fleckWindow + vec2f(0.18 * sin(t + depth), 0.17 * cos(2.0 * t + depth));
         var grid: vec2f = stream * (3.17 * depth);
         var tile: vec3f = vec3f(floor(grid), depth);
         var seed: vec3f = fract(tile * vec3f(0.28, 0.51, 0.63) + vec3f(0.28, 0.59, 0.13));

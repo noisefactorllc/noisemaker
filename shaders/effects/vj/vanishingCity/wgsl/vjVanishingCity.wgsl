@@ -7,6 +7,48 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+fn rigLayerUV(film: vec2f, lens: f32, depth: f32) -> vec2f {
+    var right: vec3f = vec3f(1.0, 0.0, 0.0);
+    var up: vec3f = vec3f(0.0, 1.0, 0.0);
+    var ahead: vec3f = vec3f(0.0, 0.0, -1.0);
+    var eye: vec3f = rigOrigin(vec3f(0.0), right, up, ahead, 5.0);
+    var ray: vec3f = rigDirection(vec3f(film * rigFov(), -lens), right, up, ahead);
+    var slope: f32 = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -94,7 +136,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var r: f32 = length(moon);
     var a: f32 = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
-    var stars: vec2f = rot(p, 0.12 * sin(t)) * 13.0;
+    var skyWindow: vec2f = p;
+    if (rigChanged()) { skyWindow = rigLayerUV(p, 1.4, 52.0); }
+    var stars: vec2f = rot(skyWindow, 0.12 * sin(t)) * 13.0;
     var center: vec2f = floor(stars);
     var seed: vec2f = fract(center * vec2f(0.1317, 0.0931));
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
@@ -154,11 +198,22 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var extent: vec3f = vec3f(0.0);
     var seedHit: f32 = 0.0;
     var origin: vec3f = vec3f(0.32*sin(t)*sign(side),0.08*sin(3.0*t),fract(traverse));
+    var bankSide: f32 = sign(side);
+    if (rigChanged()) {
+        bankSide = 2.0 * step(0.0, side) - 1.0;
+        rd.x *= bankSide;
+        origin.x *= bankSide;
+        origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.0);
+        rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
+        bankSide = 2.0 * step(0.0, rd.x) - 1.0;
+        rd.x *= bankSide;
+        origin.x *= bankSide;
+    }
     for (var i: i32 = 0; i < 22; i++) {
         var j: f32 = f32(i);
         var id: f32 = 16.0*fract((j+floor(traverse))/16.0);
-        var u: f32 = 0.5+0.5*sin(2.13*id+0.94*sign(side));
-        var v: f32 = 0.5+0.5*cos(5.71*id+0.42*sign(side));
+        var u: f32 = 0.5+0.5*sin(2.13*id+0.94*bankSide);
+        var v: f32 = 0.5+0.5*cos(5.71*id+0.42*bankSide);
         var height: f32 = (1.81+3.66*u+0.61*mid);
         var dims: vec3f = vec3f(0.53+0.72*v,height*0.5,0.41+0.07*u);
         var block: vec3f = vec3f(1.62+0.63*v+dims.x,height*0.5-0.97,j+0.51);

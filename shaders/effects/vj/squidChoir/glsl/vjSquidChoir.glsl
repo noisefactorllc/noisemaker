@@ -11,6 +11,48 @@ uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+vec2 rigLayerUV(vec2 film, float lens, float depth) {
+    vec3 right = vec3(1.0, 0.0, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 ahead = vec3(0.0, 0.0, -1.0);
+    vec3 eye = rigOrigin(vec3(0.0), right, up, ahead, 5.0);
+    vec3 ray = rigDirection(vec3(film * rigFov(), -lens), right, up, ahead);
+    float slope = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -126,23 +168,27 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Refracted light and suspended motes pass behind the silhouette.
-    float veil = p.x - 0.26 * p.y + 0.21 * sin(3.7 * p.y + 2.0 * t);
+    vec2 waterUV = p;
+    if (rigChanged()) { waterUV = rigLayerUV(p, 2.83, 13.0); }
+    vec2 siltUV = p;
+    if (rigChanged()) { siltUV = rigLayerUV(p, 2.83, 6.7); }
+    float veil = waterUV.x - 0.26 * waterUV.y + 0.21 * sin(3.7 * waterUV.y + 2.0 * t);
     float ray = 8.0 * veil + 1.1 * sin(4.5 * veil - t) - 2.0 * t;
     float shaft = ridge(cos(ray)) + 0.49 * ridge(cos(13.0 * veil + 1.76 * sin(4.5 * veil - t) - 3.0 * t + 0.6 * sin(17.0 * veil + t)));
-    vec2 dust = p * 5.0 + vec2(0.34 * sin(2.0 * t + p.y), 8.0 * t / TAU);
+    vec2 dust = siltUV * 5.0 + vec2(0.34 * sin(2.0 * t + siltUV.y), 8.0 * t / TAU);
     vec2 tile = floor(dust);
     vec2 grain = fract(vec2(tile.x, fract(tile.y * 0.125) * 8.0) * vec2(0.1977, 0.1643));
     grain += vec2(dot(grain, grain.yx + vec2(15.19)));
     float scatter = 18.0 * fract((grain.x + grain.y) * grain.y);
     vec2 mote = fract(dust) - vec2(0.5) - 0.26 * sin(vec2(scatter, 2.3 * scatter));
     float sparks = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
-    col = pigment(0.935) * (0.14 + 0.14 * shaft) * bell(1.6 * (p.y - 0.76));
-    col += pigment(0.138) * (0.16 * bell(1.57 * length(p)) + (0.34 + 0.37 * treble) * sparks);
+    col = pigment(0.935) * (0.14 + 0.14 * shaft) * bell(1.6 * (waterUV.y - 0.76));
+    col += pigment(0.138) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * treble) * sparks);
 
     // Sun shafts spread from a moving lens on the surface of the water.
-    vec2 driftUV = p + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
-    float depthUV = max(0.15, 1.47 - p.y);
-    float beamUV = (p.x + 1.13 + 0.28 * cos(t)) / depthUV;
+    vec2 driftUV = waterUV + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
+    float depthUV = max(0.15, 1.47 - waterUV.y);
+    float beamUV = (waterUV.x + 1.13 + 0.28 * cos(t)) / depthUV;
     float mist = relief(3.7 * driftUV + 0.47 * vec2(cos(t), sin(t)));
     float shaftField = relief(vec2(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
     float lensLight = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
@@ -151,11 +197,16 @@ void main() {
     float laceLight = bell(16.4 * (caustics - 0.528));
     vec3 sunlight = mix(pigment(0.867), vec3(0.89, 0.95, 1.0), 0.233);
     col += sunlight * (0.09 + 1.07 * lensLight + 0.4 * mist) * bell(1.23 * depthUV);
-    col += sunlight * (0.26 + 1.42 * lensLight) * laceLight * smoothstep(0.31, 1.16, p.y);
-    col += pigment(0.935) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * p.y);
+    col += sunlight * (0.26 + 1.42 * lensLight) * laceLight * smoothstep(0.31, 1.16, waterUV.y);
+    col += pigment(0.935) * (0.26 + lensLight) * bell((mist - 0.58) * 9.2) * bell(1.8 * waterUV.y);
 
     // Build a reef of standing corals with a staggered shoal moving between them.
     vec3 rd = normalize(vec3(p,2.83));
+    vec3 rayEye = vec3(0.0);
+    if (rigChanged()) {
+        rayEye = rigOrigin(rayEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 2.83);
+        rd = rigDirection(normalize(vec3(rd.xy * rigFov(), rd.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+    }
     vec3 key = normalize(vec3(-0.48+0.31*sin(t),0.89,-0.38));
     float nearest = 90.0;
     for (int j = 0; j < 3; j++) {
@@ -164,7 +215,9 @@ void main() {
         float offset = 0.19*sin(t)+0.16*layer;
         // Leaning tips can cross a cell edge. Compare depths even where
         // adjacent stems overlap, including the oblique rays near the edges.
+        if (rigChanged() && (abs(rd.z) < 0.08 || (z - rayEye.z) * rd.z <= 0.0)) { continue; }
         float nearestId = floor((p.x*z/2.83-offset)*5.13+0.5);
+        if (rigChanged()) { nearestId = floor((rayEye.x + rd.x * (z - rayEye.z) / rd.z - offset) * 5.13 + 0.5); }
         float reach = 0.247 + 0.145 * abs(rd.x / rd.z);
         int count = int(floor(reach * 5.13 + 0.5));
         for (int k = -count; k <= count; k++) {
@@ -172,6 +225,7 @@ void main() {
             float seed = grit(vec2(id,7.3*layer));
             vec3 axis = normalize(vec3(0.09*sin(t*2.0+id),1.0,0.038));
             vec3 foot = vec3(id/5.13+offset+0.072*(seed-0.5),-1.11*z/2.83,z);
+            if (rigChanged()) { foot -= rayEye; }
             vec3 tip = foot+axis*(0.085+0.51*seed*seed+0.28*layer);
             vec4 coral = spineHit(rd,foot,tip,0.058+seed*0.033);
             if (coral.w<nearest) {
@@ -191,6 +245,10 @@ void main() {
         float drift = 0.43*sin(t+layer);
         float stepX = 1.06-0.27*layer;
         float across = p.x * z / 2.83 - drift;
+        if (rigChanged()) {
+            if (abs(rd.z) < 0.08 || (z - rayEye.z) * rd.z <= 0.0) { continue; }
+            across = rayEye.x + rd.x * (z - rayEye.z) / rd.z - drift;
+        }
         float nearestId = floor(across / stepX + 0.5);
         float span = 0.65 + 0.81 * abs(rd.x / rd.z);
         int neighbours = int(floor(span / stepX + 0.5));
@@ -201,6 +259,7 @@ void main() {
             float kick = pulse(beat);
             float spin = t+0.65*id;
             vec3 pos = vec3(id*stepX+drift,0.16+0.39*sin(2.0*t+id)+0.118*kick,z+0.137*cos(spin));
+            if (rigChanged()) { pos -= rayEye; }
             vec3 rayGap = cross(pos, rd);
             if (dot(rayGap, rayGap) > 0.95) { continue; }
             vec3 axis = normalize(vec3(0.29*cos(spin),1.0,0.423*sin(spin*2.0)));

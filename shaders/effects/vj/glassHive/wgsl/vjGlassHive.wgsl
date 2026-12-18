@@ -7,6 +7,48 @@
 @group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
+@group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(10) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
+// Cast the program view into a layer at its authored distance from the rest eye.
+// Bound the slope at grazing angles and keep the image upright through a dolly.
+fn rigLayerUV(film: vec2f, lens: f32, depth: f32) -> vec2f {
+    var right: vec3f = vec3f(1.0, 0.0, 0.0);
+    var up: vec3f = vec3f(0.0, 1.0, 0.0);
+    var ahead: vec3f = vec3f(0.0, 0.0, -1.0);
+    var eye: vec3f = rigOrigin(vec3f(0.0), right, up, ahead, 5.0);
+    var ray: vec3f = rigDirection(vec3f(film * rigFov(), -lens), right, up, ahead);
+    var slope: f32 = lens / max(-ray.z, 0.12 * length(ray));
+    return eye.xy * (lens / depth) + ray.xy * slope * max(0.12, 1.0 + eye.z / depth);
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -147,30 +189,43 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     col *= 0.76;
     var transmission: f32 = bell(4.5 * dot(col, vec3f(0.28, 0.55, 0.17)));
-    col += gallery(rot(windowUV, 0.35), t, 0.052, 6.0) * transmission;
+    var hallWindow: vec2f = windowUV;
+    if (rigChanged()) { hallWindow = rigLayerUV(windowUV, 2.83, 10.0); }
+    col += gallery(rot(hallWindow, 0.35), t, 0.052, 6.0) * transmission;
     col *= 0.66;
 
     var yaw: f32 = 0.78 * cos(t);
     var pitch: f32 = 0.49 * sin(2.0 * t);
     var eye: vec3f = vec3f(0.0, 0.0, 3.27);
     var ray: vec3f = normalize(vec3f(p, -2.83));
+    if (rigChanged()) {
+        eye = rigOrigin(eye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, -1.0), 3.27);
+        ray = rigDirection(normalize(vec3f(ray.xy * rigFov(), ray.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, -1.0));
+    }
     eye = vec3f(rot(eye.xz, yaw).x, eye.y, rot(eye.xz, yaw).y);
     ray = vec3f(rot(ray.xz, yaw).x, ray.y, rot(ray.xz, yaw).y);
     eye = vec3f(eye.x, rot(eye.yz, pitch));
     ray = vec3f(ray.x, rot(ray.yz, pitch));
     var depth: f32 = 1.69;
+    var farDepth: f32 = 4.71;
+    if (rigChanged()) {
+        var eyeShift: f32 = length(eye) - 3.27;
+        depth = max(0.001, depth + eyeShift);
+        farDepth += eyeShift;
+    }
     var w: f32 = max(0.00073, 1.58 / (resolution.y * zoom));
+    if (rigChanged()) { w *= rigFov(); }
     var aura: f32 = 0.0;
     var result: vec2f = vec2f(1.0);
     for (var i: i32 = 0; i < 50; i++) {
         result = sculpture(eye + ray * depth, t);
-        if (depth > 4.71 || result.x < 0.59 * w) { break; }
+        if (depth > farDepth || result.x < 0.59 * w) { break; }
         var stride: f32 = 0.793 * result.x;
         aura += bell(21.1 * result.x) * stride;
         depth += stride;
     }
     col += pigment(0.139) * (0.48 + glow) * aura;
-    if (depth < 4.71 && result.x < 1.43 * w) {
+    if (depth < farDepth && result.x < 1.43 * w) {
         var hit: vec3f = eye + ray * depth;
         var e: vec2f = vec2f(1.0, -1.0) * max(0.0018, w);
         var grad: vec3f = e.xyy * sculpture(hit + e.xyy, t).x + e.yyx * sculpture(hit + e.yyx, t).x

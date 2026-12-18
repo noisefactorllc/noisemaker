@@ -6,6 +6,28 @@ uniform float phase;
 uniform float bass;
 uniform float mid;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigProject(vec3 point, float focusDistance) {
+    vec3 projected = (viewMatrix * vec4(point * (5.0 / focusDistance), 1.0)).xyz;
+    return projected * (focusDistance / 5.0) + vec3(0.0, 0.0, focusDistance);
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -14,6 +36,10 @@ vec3 pathPoint(float a, float t) {
     float x = 1.19 * cos(a) + (0.28 + 0.114 * mid) * cos(bow);
     float y = 0.34 * sin(a + 0.51 * sin(2.0 * t)) + (0.29 + 0.114 * bass) * sin(bow);
     float z = 0.58 * cos(3.0 * a - 2.0 * t) + 0.26 * sin(bow);
+    if (rigChanged()) {
+        vec3 projected = rigProject(vec3(x, y, z), 1.0 / 0.114);
+        return vec3(projected.xy * (1.0 + 0.114 * projected.z) / rigFov(), projected.z);
+    }
     return vec3(vec2(x, y) * (1.0 + 0.114 * z), z);
 }
 

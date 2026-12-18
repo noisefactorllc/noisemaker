@@ -8,6 +8,36 @@
 @group(0) @binding(7) var<uniform> motion: f32;
 @group(0) @binding(8) var<uniform> hue: f32;
 @group(0) @binding(9) var<uniform> tileOffset: vec2f;
+@group(0) @binding(10) var<uniform> viewMatrix: mat4x4f;
+@group(0) @binding(11) var<uniform> viewTanHalfFov: f32;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+fn rigChanged() -> bool {
+    return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
+        any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
+        any(viewMatrix[1].xyz != vec3f(0.0, 1.0, 0.0)) ||
+        any(viewMatrix[2].xyz != vec3f(0.0, 0.0, 1.0)) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+fn rigFov() -> f32 {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+fn rigOrigin(eye: vec3f, right: vec3f, up: vec3f, ahead: vec3f, focusDistance: f32) -> vec3f {
+    let offset = -viewMatrix[3].xyz;
+    let position = vec3f(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    let shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
+    let localRay = vec3f(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    let worldRay = vec3f(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const TAU: f32 = 6.28318530718;
 
@@ -96,6 +126,18 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var up: vec3f = cross(view, right);
     var imageUV: vec2f = rot(p, -0.289 + 0.196 * sway);
     var origin: vec3f = 2.117 * (imageUV.x * right + imageUV.y * up);
+    if (rigChanged()) {
+        var filmRight: vec3f = normalize(rigDirection(right, right, up, -view));
+        var normalView: vec3f = -rigDirection(-view, right, up, -view);
+        // Keep the projected footprint within the cells tested by the analytic solver.
+        tilt = normalView.xy / max(max(0.0001, normalView.z), length(normalView.xy) / 0.50);
+        var rigView: vec3f = normalize(vec3f(tilt, 1.0));
+        var filmX: vec3f = normalize(filmRight - rigView * dot(filmRight, rigView) + 0.000001 * right);
+        var filmY: vec3f = cross(rigView, filmX);
+        var centerEye: vec3f = rigOrigin(view * 2.0, right, up, -view, 2.0);
+        origin = centerEye + rigFov() * (filmX * dot(origin, right) + filmY * dot(origin, up));
+        view = rigView;
+    }
     var baseXY: vec2f = origin.xy - origin.z * tilt + vec2f(0.841 * swing, 0.697 * sway);
     var rayFoot: vec2f = honey(baseXY);
     var id: vec2f = baseXY - rayFoot;

@@ -13,6 +13,36 @@ uniform float relief;
 uniform float motion;
 uniform float hue;
 out vec4 fragColor;
+uniform mat4 viewMatrix;
+uniform float viewTanHalfFov;
+
+// Apply the program view relative to the animated shot. Leave its original
+// camera and lens arithmetic intact when the program view is at rest.
+bool rigChanged() {
+    return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
+        any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
+        any(notEqual(viewMatrix[1].xyz, vec3(0.0, 1.0, 0.0))) ||
+        any(notEqual(viewMatrix[2].xyz, vec3(0.0, 0.0, 1.0))) ||
+        viewTanHalfFov != 0.5773502691896258;
+}
+
+float rigFov() {
+    return viewTanHalfFov / 0.5773502691896258;
+}
+
+vec3 rigOrigin(vec3 eye, vec3 right, vec3 up, vec3 ahead, float focusDistance) {
+    vec3 offset = -viewMatrix[3].xyz;
+    vec3 position = vec3(dot(viewMatrix[0].xyz, offset), dot(viewMatrix[1].xyz, offset), dot(viewMatrix[2].xyz, offset));
+    vec3 shift = right * position.x + up * position.y - ahead * (position.z - 5.0);
+    return eye + shift * (focusDistance / 5.0);
+}
+
+vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
+    vec3 localRay = vec3(dot(ray, right), dot(ray, up), -dot(ray, ahead));
+    vec3 worldRay = vec3(dot(viewMatrix[0].xyz, localRay), dot(viewMatrix[1].xyz, localRay), dot(viewMatrix[2].xyz, localRay));
+    return right * worldRay.x + up * worldRay.y - ahead * worldRay.z;
+}
+
 
 const float TAU = 6.28318530718;
 
@@ -151,6 +181,15 @@ vec3 pattern(vec2 p, float t) {
     vec3 ro = vec3(1.53 * swing, 1.11 * sway, 2.21 + 0.59 * sway);
     vec3 forward = vec3(0.13 - 0.29 * swing, -0.23 * sway, -1.0);
     vec3 rd = lensRay(film, 1.69, forward);
+    float focalLength = 1.69;
+    if (rigChanged()) {
+        vec3 ahead = normalize(forward);
+        vec3 right = normalize(cross(ahead, vec3(0.0, 1.0, 0.0)));
+        vec3 up = cross(right, ahead);
+        ro = rigOrigin(ro, right, up, ahead, 1.0);
+        rd = rigDirection(normalize(rd * rigFov() + ahead * dot(rd, ahead) * (1.0 - rigFov())), right, up, ahead);
+        focalLength /= rigFov();
+    }
     vec3 sun = normalize(vec3(-0.81, 0.67, 0.48));
     float tone = 0.973;
     vec3 sky = 0.64 * (glassSky(rd, t, 0.654) * 0.31);
@@ -162,7 +201,7 @@ vec3 pattern(vec2 p, float t) {
     for (int i = 0; i < 64; i++) {
         vec2 samplePair = tileSample(ro + rd * travel, t);
         distanceToTile = samplePair.x;
-        epsilon = max(0.00074, 0.467 * px() * travel / 1.69);
+        epsilon = max(0.00074, 0.467 * px() * travel / focalLength);
         closest = min(closest, distanceToTile / epsilon);
         if (i == 63 || distanceToTile <= epsilon || travel > 7.0) { break; }
         float d = distanceToTile * 11.0;
@@ -179,7 +218,7 @@ vec3 pattern(vec2 p, float t) {
         vec3 mirror = reflect(rd, n);
         float facing = max(0.0, dot(-rd, n));
         float rim = 1.0 - min(facing, 1.0);
-        float footprint = travel * px() / 1.69;
+        float footprint = travel * px() / focalLength;
         float detail = 1.0 - smoothstep(0.012, 0.051, footprint);
         // Compensate for conservative field scaling on unobstructed faces.
         float slope = clamp(length(g) / (4.0 * e.x), 0.46, 1.0);

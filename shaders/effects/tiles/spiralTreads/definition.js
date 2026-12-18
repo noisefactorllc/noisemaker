@@ -1,7 +1,12 @@
 // Generated from definition.json by scripts/migrate-portable-effects.mjs. Do not edit.
 import { Effect } from '../../../src/runtime/effect.js'
+import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'
+import { defaultCapabilityRegistry } from '../../../src/portable/capabilities.js'
+import { programCameraProvider } from '../../../src/portable/providers/program-camera.js'
 
-export default new Effect({
+if (!defaultCapabilityRegistry.get(programCameraProvider.id, programCameraProvider.version)) defaultCapabilityRegistry.register(programCameraProvider)
+
+const capabilities = composeCatalogCapabilities({
     "name": "Spiral Treads",
     "func": "spiralTreads",
     "namespace": "tiles",
@@ -116,5 +121,26 @@ export default new Effect({
     ],
     "defaultProgram": "search tiles\n\nspiralTreads().write(o0)\nrender(o0)",
     "loopLevel": "exact",
-    "tiling": "exact"
+    "tiling": "exact",
+    "capabilities": [
+        {
+            "id": "noisemaker/program-camera",
+            "version": 1
+        }
+    ],
+    "feature": "effects.spatialCamera"
 })
+
+const effect = new class extends Effect {
+    constructor() {
+        super({"starter":true})
+        Object.assign(this, structuredClone(capabilities.fields))
+        capabilities.attach(this)
+    }
+
+    onUpdate(...args) {
+        return capabilities.hooks.onUpdate.apply(this, args)
+    }
+}()
+
+export default effect
