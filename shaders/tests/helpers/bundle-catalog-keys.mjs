@@ -1,18 +1,42 @@
 import assert from 'node:assert/strict'
 
+function assertPlainObject(value, name) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        throw new TypeError(`${name} must be a plain object`)
+    }
+}
+
 /** The keys of a string catalog, for the compared effects. */
 export function catalogKeys(catalog, compared) {
+    assertPlainObject(catalog, 'catalog')
+    if (!(compared instanceof Set)) {
+        throw new TypeError('compared must be a Set')
+    }
     return Object.keys(catalog).filter(key => compared.has(key.split('.')[0])).sort()
 }
 
 /** Compare delivered keys after the explicitly recorded key migrations. */
-export function assertCatalogKeys(candidate, reference, { compared, migrations, explainedDifferences, label }) {
+export function assertCatalogKeys(candidate, reference, options) {
+    assertPlainObject(candidate, 'candidate')
+    assertPlainObject(reference, 'reference')
+    assertPlainObject(options, 'options')
+    const { compared, migrations, explainedDifferences, label } = options
+    if (!(compared instanceof Set)) {
+        throw new TypeError('compared must be a Set')
+    }
+    if (!Array.isArray(explainedDifferences)) {
+        throw new TypeError('explainedDifferences must be an array')
+    }
+    if (typeof label !== 'string' || !label.trim()) {
+        throw new TypeError('label must be a non-empty string')
+    }
     const expected = new Set(catalogKeys(reference, compared))
     const actual = catalogKeys(candidate, compared)
     const actualSet = new Set(actual)
     const effects = new Set()
     assert.ok(Array.isArray(migrations), 'key migrations must be an explicit list')
     for (const migration of migrations) {
+        assertPlainObject(migration, 'migration')
         const { effectId, commit, reason, removed, added } = migration
         const context = `${label}: ${effectId}`
         assert.ok(compared.has(effectId), `${context}: migration must name a compared effect`)
@@ -80,13 +104,27 @@ function validateFieldsMap(fields, context) {
  * shader-pass and field manifest migrations. Any unrecorded difference in any
  * field or effect fails the check.
  */
-export function assertManifestCompatibility(candidate, reference, { compared, migrations, explainedDifferences, label = 'effects/manifest.json' }) {
+export function assertManifestCompatibility(candidate, reference, options) {
+    assertPlainObject(candidate, 'candidate')
+    assertPlainObject(reference, 'reference')
+    assertPlainObject(options, 'options')
+    const { compared, migrations, explainedDifferences, label = 'effects/manifest.json' } = options
+    if (!(compared instanceof Set)) {
+        throw new TypeError('compared must be a Set')
+    }
+    if (!Array.isArray(explainedDifferences)) {
+        throw new TypeError('explainedDifferences must be an array')
+    }
+    if (typeof label !== 'string' || !label.trim()) {
+        throw new TypeError('label must be a non-empty string')
+    }
     const pickCompared = manifest => Object.fromEntries(Object.entries(manifest).filter(([id]) => compared.has(id)))
     const expected = structuredClone(pickCompared(reference))
     const actual = pickCompared(candidate)
     const effects = new Set()
     assert.ok(Array.isArray(migrations), 'manifest migrations must be an explicit list')
     for (const migration of migrations) {
+        assertPlainObject(migration, 'migration')
         const { effectId, commit, reason, removed, added, fields = {} } = migration
         const context = `${label}: ${effectId}`
         assert.ok(compared.has(effectId), `${context}: migration must name a compared effect`)

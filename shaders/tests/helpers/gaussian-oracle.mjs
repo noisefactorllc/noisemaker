@@ -12,9 +12,31 @@ const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0)
 const transform = (m, v) => [0, 1, 2, 3].map(i =>
     m[i] * v[0] + m[i + 4] * v[1] + m[i + 8] * v[2] + m[i + 12] * v[3])
 
+function isNumericList(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
+function assertSize(size) {
+    if (!size || typeof size !== 'object' || Array.isArray(size) ||
+        typeof size.width !== 'number' || !Number.isFinite(size.width) || size.width <= 0 ||
+        typeof size.height !== 'number' || !Number.isFinite(size.height) || size.height <= 0) {
+        throw new TypeError('size must be a plain object with positive finite width and height')
+    }
+}
+
 export function rotationRows(rotation) {
-    const length = Math.hypot(...rotation)
-    const [x, y, z, w] = rotation.map(v => v / length)
+    if (!isNumericList(rotation) || rotation.length !== 4) {
+        throw new TypeError('rotation must be a 4-element quaternion')
+    }
+    const q = Array.from(rotation)
+    if (!q.every(v => typeof v === 'number' && Number.isFinite(v))) {
+        throw new RangeError('rotation components must be finite numbers')
+    }
+    const length = Math.hypot(...q)
+    if (!Number.isFinite(length) || length === 0) {
+        throw new RangeError('rotation quaternion must have non-zero norm')
+    }
+    const [x, y, z, w] = q.map(v => v / length)
     return [
         [1 - 2 * (y*y + z*z), 2 * (x*y - z*w), 2 * (x*z + y*w)],
         [2 * (x*y + z*w), 1 - 2 * (x*x + z*z), 2 * (y*z - x*w)],
@@ -22,10 +44,41 @@ export function rotationRows(rotation) {
     ]
 }
 
-export function project(point, {
-    projection, backend, size = raster, view = camera, localTransform,
-}) {
+export function project(point, options) {
+    if (!point || typeof point !== 'object' || Array.isArray(point)) {
+        throw new TypeError('point must be a plain object')
+    }
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('options must be a plain object')
+    }
+    const {
+        projection, backend, size = raster, view = camera, localTransform,
+    } = options
+    if (backend !== 'webgl2' && backend !== 'webgpu') {
+        throw new TypeError(`backend must be webgl2 or webgpu (got ${String(backend)})`)
+    }
+    assertSize(size)
+    if (!view || typeof view !== 'object' || Array.isArray(view)) {
+        throw new TypeError('view must be a plain object')
+    }
+    if (localTransform !== undefined && localTransform !== null) {
+        if (!isNumericList(localTransform) || localTransform.length !== 16 || !Array.from(localTransform).every(Number.isFinite)) {
+            throw new TypeError('localTransform must be a 16-element finite numeric array')
+        }
+    }
     const { center, scale, rotation, color, id } = point
+    if (!isNumericList(center) || center.length !== 3) {
+        throw new TypeError('point.center must be a 3-element numeric list')
+    }
+    if (!isNumericList(scale) || scale.length !== 3) {
+        throw new TypeError('point.scale must be a 3-element numeric list')
+    }
+    if (!isNumericList(rotation) || rotation.length !== 4) {
+        throw new TypeError('point.rotation must be a 4-element numeric list')
+    }
+    if (!isNumericList(color) || color.length !== 4) {
+        throw new TypeError('point.color must be a 4-element numeric list')
+    }
     if (![...center, ...rotation, ...scale, ...color].every(Number.isFinite) ||
         scale.some(s => s <= 0) || !Math.hypot(...rotation)) return null
 
@@ -74,6 +127,9 @@ export function project(point, {
 }
 
 export function drawOrder(points, options) {
+    if (!Array.isArray(points)) {
+        throw new TypeError('drawOrder requires a points array')
+    }
     return points.map(point => project(point, options)).filter(Boolean).sort((a, b) =>
         b.distance - a.distance || a.id[0] - b.id[0] || a.id[1] - b.id[1] ||
         a.id[2] - b.id[2] || a.id[3] - b.id[3])
@@ -81,6 +137,16 @@ export function drawOrder(points, options) {
 
 // Top-row-first readback of a linear, transparent target.
 export function sample(order, column, row, size = raster) {
+    if (!Array.isArray(order)) {
+        throw new TypeError('sample requires an order array')
+    }
+    if (typeof column !== 'number' || !Number.isFinite(column)) {
+        throw new RangeError('sample column must be finite')
+    }
+    if (typeof row !== 'number' || !Number.isFinite(row)) {
+        throw new RangeError('sample row must be finite')
+    }
+    assertSize(size)
     const result = [0, 0, 0, 0]
     for (const point of order) {
         const r2 = point.radiusSquared(column + 0.5 - point.x, size.height - 0.5 - row - point.y)

@@ -281,6 +281,7 @@ const testEntries = [
   { file: 'shaders/tests/test_bundle_effects_program_guards.mjs', parity: false },
   { file: 'shaders/tests/test_handles_geometry_drawlog_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_perf_comparison_viewer_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_catalog_oracle_camera_helpers_strict_guards.mjs', parity: false },
 ]
 
 const skipParity = process.argv.includes('--skip-parity')
