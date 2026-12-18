@@ -1,3 +1,27 @@
+const nmExtendedColor: bool = false;
+
+// Linear Display P3 to linear sRGB (D65).
+fn nmP3Linear(c: vec3f) -> vec3f {
+    return vec3f(dot(c.rg, vec2f(1.22493995, -0.224940095)),
+                dot(c.rg, vec2f(-0.042056822, 1.04205693)),
+                dot(c, vec3f(-0.019637657, -0.078635984, 1.09827363)));
+}
+
+// Keep the authored primaries through the optics, then return signed, encoded sRGB.
+fn nmP3ToWorking(c: vec3f) -> vec3f {
+    var m: vec3f = abs(c);
+    var decoded: vec3f = sign(c) * select(pow((m + vec3f(0.055)) / 1.055, vec3f(2.4)), m / 12.92, m <= vec3f(0.04045));
+    var rgb: vec3f = nmP3Linear(decoded);
+    m = abs(rgb);
+    return sign(rgb) * select(1.055 * pow(m, vec3f(1.0 / 2.4)) - vec3f(0.055), m * 12.92, m <= vec3f(0.0031308));
+}
+
+// Extend the highlight shoulder smoothly above diffuse white.
+fn nmHighlight(light: vec3f) -> vec3f {
+    var excess: vec3f = max(light - vec3f(1.0), vec3f(0.0));
+    return sqrt(vec3f(1.0) + excess * (excess / (vec3f(1.0) + excess))) - vec3f(1.0);
+}
+
 @group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
@@ -277,6 +301,9 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     col += lacquer(tone + 0.09) * 0.088 * (0.041 * volume + 0.11 * bell(closest));
 
     var mapped: vec3f = clamp(vec3f(1.0) - exp(-1.18 * max(col, vec3f(0.0))), vec3f(0.0), vec3f(1.0));
+    if (nmExtendedColor) {
+        return sqrt(mapped) * (vec3f(0.67) + 0.4 * smoothstep(vec3f(0.014), vec3f(0.63), mapped)) + nmHighlight(1.18 * col);
+    }
     return sqrt(mapped) * (vec3f(0.67) + 0.4 * smoothstep(vec3f(0.014), vec3f(0.63), mapped));
 }
 
@@ -290,5 +317,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var axis: vec3f = vec3f(0.57735026919);
     var a: f32 = TAU * hue;
     var shifted: vec3f = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    if (nmExtendedColor) { return vec4f(nmP3ToWorking(shifted), 1.0); }
     return vec4f(clamp(shifted, vec3f(0.0), vec3f(1.0)), 1.0);
 }

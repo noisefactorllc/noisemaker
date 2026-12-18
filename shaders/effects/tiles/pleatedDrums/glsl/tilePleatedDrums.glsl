@@ -1,6 +1,30 @@
 #version 300 es
 precision highp float;
 precision highp int;
+const bool nmExtendedColor = false;
+
+// Linear Display P3 to linear sRGB (D65).
+vec3 nmP3Linear(vec3 c) {
+    return vec3(dot(c.rg, vec2(1.22493995, -0.224940095)),
+                dot(c.rg, vec2(-0.042056822, 1.04205693)),
+                dot(c, vec3(-0.019637657, -0.078635984, 1.09827363)));
+}
+
+// Keep the authored primaries through the optics, then return signed, encoded sRGB.
+vec3 nmP3ToWorking(vec3 c) {
+    vec3 m = abs(c);
+    vec3 decoded = sign(c) * mix(pow((m + vec3(0.055)) / 1.055, vec3(2.4)), m / 12.92, lessThanEqual(m, vec3(0.04045)));
+    vec3 rgb = nmP3Linear(decoded);
+    m = abs(rgb);
+    return sign(rgb) * mix(1.055 * pow(m, vec3(1.0 / 2.4)) - vec3(0.055), m * 12.92, lessThanEqual(m, vec3(0.0031308)));
+}
+
+// Extend the highlight shoulder smoothly above diffuse white.
+vec3 nmHighlight(vec3 light) {
+    vec3 excess = max(light - vec3(1.0), vec3(0.0));
+    return sqrt(vec3(1.0) + excess * (excess / (vec3(1.0) + excess))) - vec3(1.0);
+}
+
 
 uniform vec2 fullResolution;
 uniform vec2 tileOffset;
@@ -290,6 +314,9 @@ vec3 pattern(vec2 p, float t) {
     col += lacquer(tone + 0.09) * 0.047 * (0.041 * volume + 0.11 * bell(closest));
 
     vec3 mapped = clamp(vec3(1.0) - exp(-1.18 * max(col, vec3(0.0))), vec3(0.0), vec3(1.0));
+    if (nmExtendedColor) {
+        return sqrt(mapped) * (vec3(0.67) + 0.4 * smoothstep(vec3(0.014), vec3(0.63), mapped)) + nmHighlight(1.18 * col);
+    }
     return sqrt(mapped) * (vec3(0.67) + 0.4 * smoothstep(vec3(0.014), vec3(0.63), mapped));
 }
 
@@ -302,5 +329,6 @@ void main() {
     vec3 axis = vec3(0.57735026919);
     float a = TAU * hue;
     vec3 shifted = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    if (nmExtendedColor) { fragColor = vec4(nmP3ToWorking(shifted), 1.0); return; }
     fragColor = vec4(clamp(shifted, vec3(0.0), vec3(1.0)), 1.0);
 }

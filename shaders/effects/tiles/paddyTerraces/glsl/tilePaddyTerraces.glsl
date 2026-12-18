@@ -1,6 +1,24 @@
 #version 300 es
 precision highp float;
 precision highp int;
+const bool nmExtendedColor = false;
+
+// Linear Display P3 to linear sRGB (D65).
+vec3 nmP3Linear(vec3 c) {
+    return vec3(dot(c.rg, vec2(1.22493995, -0.224940095)),
+                dot(c.rg, vec2(-0.042056822, 1.04205693)),
+                dot(c, vec3(-0.019637657, -0.078635984, 1.09827363)));
+}
+
+// Keep the authored primaries through the optics, then return signed, encoded sRGB.
+vec3 nmP3ToWorking(vec3 c) {
+    vec3 m = abs(c);
+    vec3 decoded = sign(c) * mix(pow((m + vec3(0.055)) / 1.055, vec3(2.4)), m / 12.92, lessThanEqual(m, vec3(0.04045)));
+    vec3 rgb = nmP3Linear(decoded);
+    m = abs(rgb);
+    return sign(rgb) * mix(1.055 * pow(m, vec3(1.0 / 2.4)) - vec3(0.055), m * 12.92, lessThanEqual(m, vec3(0.0031308)));
+}
+
 
 uniform vec2 fullResolution;
 uniform vec2 tileOffset;
@@ -103,5 +121,6 @@ void main() {
     vec3 axis = vec3(0.57735026919);
     float a = TAU * hue;
     vec3 shifted = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    if (nmExtendedColor) { fragColor = vec4(nmP3ToWorking(shifted), 1.0); return; }
     fragColor = vec4(clamp(shifted, vec3(0.0), vec3(1.0)), 1.0);
 }
