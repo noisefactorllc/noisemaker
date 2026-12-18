@@ -11,9 +11,10 @@
 //       aligning `pointsEmit(stateSize: ...)` to `x256` on both 1.x and 2.x
 //       where 1.5.0 otherwise runs split-brain (256x256 textures with uniform
 //       `stateSize = N`) so check (b) measures camera framing on identical
-//       scenes — and the migrated 2.x program on the current tree covers the
-//       same 3D pixels per renderer call with IoU >= 0.98, requiring non-empty
-//       coverage on every non-empty-planned renderer call;
+//       scenes — and rendering the migrated 2.x program must cover the same
+//       3D pixels per renderer call with IoU >= 0.98. For particles, check
+//       native coverage and zero density separately, then project the same
+//       captured positions with neutral markers on both renderers;
 //   (c) for every case carrying `stateSizeInputs`, also rendering the original
 //       written `stateSize` program on pinned 1.5.0 (with matching explicit
 //       downstream `stateSize` supplied ONLY on the isolated 1.5.0 reference
@@ -77,7 +78,7 @@ import {
     validateSurfaceCaptureAndBinding,
     w25SubstitutionCandidates,
 } from '../scripts/framing-corpus.mjs'
-import { OUTPUTS, TOLERANCE_PX, proveProgram } from './camera-migration-projection.mjs'
+import { OUTPUTS, TOLERANCE_PX, proveProgram, readProgram } from './camera-migration-projection.mjs'
 import { CASES_PER_PAGE } from './framing-corpus-lifecycle.mjs'
 import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
 
@@ -260,6 +261,8 @@ try {
             id: entry.ids[0].id,
             exempt: entry.exempt,
             coverage: entry.coverage,
+            zeroDensity: readProgram(dsl1xRaw).renderers.map(call =>
+                call.kwargs?.density?.type === 'Number' && call.kwargs.density.value === 0),
             surfaceInputs: entry.surfaceInputs || [],
             effects1x: effectsFor(byFunc1x),
             effects2x,
@@ -290,6 +293,7 @@ try {
     const alignedSurfaceBlobs = new Map()
     const surfaceAlignmentReceipts = []
     const surfaceMutationReceipts = []
+    const particleMutations = []
 
     async function openLinePage(line, backend, width, height) {
         const page = await browser.newPage({ viewport: { width, height } })
@@ -458,6 +462,32 @@ try {
                 const digest = await crypto.subtle.digest('SHA-256', bytes)
                 return Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('')
             }
+            async function putCapture(token, bytes) {
+                const digest = await sha256Hex(bytes)
+                const CHUNK_BYTES = 2 * 1024 * 1024
+                const totalChunks = Math.ceil(bytes.byteLength / CHUNK_BYTES)
+                let putAck = null
+                for (let chunk = 0; chunk < totalChunks; chunk++) {
+                    const start = chunk * CHUNK_BYTES
+                    const slice = bytes.subarray(start, Math.min(start + CHUNK_BYTES, bytes.byteLength))
+                    const putResp = await fetch(
+                        `${baseUrl}${surfacePrefix}${encodeURIComponent(token)}?chunk=${chunk}&total=${totalChunks}`,
+                        {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/octet-stream' },
+                            body: slice,
+                        },
+                    )
+                    if (!putResp.ok) {
+                        throw new Error(`1.x ${backend}: aligned surface PUT chunk ${chunk}/${totalChunks} failed (${putResp.status})`)
+                    }
+                    putAck = await putResp.json()
+                }
+                if (!putAck || putAck.sha256 !== digest || putAck.byteLength !== bytes.byteLength) {
+                    throw new Error(`1.x ${backend}: aligned surface transfer digest mismatch (${putAck?.sha256} vs ${digest})`)
+                }
+                return digest
+            }
             function inspectRgba16fRange(bytes) {
                 const u16 = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)
                 let minValue = Infinity
@@ -592,6 +622,7 @@ try {
                 lifecycle,
                 getEffect,
                 sha256Hex,
+                putCapture,
                 inspectRgba16fRange,
                 readRawRgba16f,
                 uploadRawRgba16f,
@@ -667,7 +698,7 @@ try {
 
     async function captureReferenceSurfaces(page, dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta) {
         return page.evaluate(async ({ dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta }) => {
-            const { line, backend, width, height, baseUrl, surfacePrefix, lifecycle, createCaseRenderer, readRawRgba16f, inspectRgba16fRange, sha256Hex } = window.__framingHost
+            const { line, backend, width, height, lifecycle, createCaseRenderer, readRawRgba16f, inspectRgba16fRange, putCapture } = window.__framingHost
             if (line !== '1.x') throw new Error(`captureReferenceSurfaces requires 1.x line, got ${line}`)
             return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects, {}), {
                 dsl,
@@ -703,30 +734,8 @@ try {
                             throw new Error(`1.x ${backend}: captured ${spec.surface} dimensions ${raw.width}x${raw.height} != ${width}x${height}`)
                         }
                         const stats = inspectRgba16fRange(raw.bytes)
-                        const digest = await sha256Hex(raw.bytes)
                         const token = `${tokenPrefix}_${i}`
-                        const CHUNK_BYTES = 2 * 1024 * 1024
-                        const totalChunks = Math.ceil(raw.bytes.byteLength / CHUNK_BYTES)
-                        let putAck = null
-                        for (let chunk = 0; chunk < totalChunks; chunk++) {
-                            const start = chunk * CHUNK_BYTES
-                            const slice = raw.bytes.subarray(start, Math.min(start + CHUNK_BYTES, raw.bytes.byteLength))
-                            const putResp = await fetch(
-                                `${baseUrl}${surfacePrefix}${encodeURIComponent(token)}?chunk=${chunk}&total=${totalChunks}`,
-                                {
-                                    method: 'PUT',
-                                    headers: { 'Content-Type': 'application/octet-stream' },
-                                    body: slice,
-                                },
-                            )
-                            if (!putResp.ok) {
-                                throw new Error(`1.x ${backend}: aligned surface PUT chunk ${chunk}/${totalChunks} failed (${putResp.status})`)
-                            }
-                            putAck = await putResp.json()
-                        }
-                        if (!putAck || putAck.sha256 !== digest || putAck.byteLength !== raw.bytes.byteLength) {
-                            throw new Error(`1.x ${backend}: aligned surface transfer digest mismatch (${putAck?.sha256} vs ${digest})`)
-                        }
+                        const digest = await putCapture(token, raw.bytes)
                         captured.push({
                             token,
                             version: refMeta.version,
@@ -750,8 +759,8 @@ try {
         }, { dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta })
     }
 
-    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, { useLegacyShaders = false, alignedSurfaces = [], captureParticleAudit = false } = {}) {
-        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces, captureParticleAudit }) => {
+    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, { useLegacyShaders = false, alignedSurfaces = [], captureParticleAudit = false, captureParticles = false, particleInputs = null } = {}) {
+        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces, captureParticleAudit, captureParticles, particleInputs }) => {
             const { line, backend, baseUrl, surfacePrefix, lifecycle, getEffect, createCaseRenderer, sha256Hex, uploadRawRgba16f } = window.__framingHost
             let targetSteps = null
             const surfaceBindings = []
@@ -812,6 +821,47 @@ try {
                     const overrides = {}
                     for (const [stepIndex, info] of targetSteps) {
                         if (info.func === 'renderLandscape3d') overrides[`step_${stepIndex}`] = { bgAlpha: 0 }
+                    }
+                    if (particleInputs) {
+                        const { readRawRgbaTexture, writeRawRgbaTexture } = await import('/shaders/src/runtime/point-resource.js')
+                        const targets = [...targetSteps]
+                        if (targets.length !== particleInputs.length) throw new Error('Particle input count mismatch')
+                        for (const [index, [step, info]] of targets.entries()) {
+                            const input = particleInputs[index]
+                            if (info.func === 'renderLandscape3d' && input === null) continue
+                            if (input?.renderer !== info.func) throw new Error('Particle input renderer mismatch')
+                            const { token, width, height, sha256 } = input
+                            const response = await fetch(baseUrl + surfacePrefix + encodeURIComponent(token))
+                            if (!response.ok) throw new Error('Particle input GET failed for ' + token)
+                            const xyz = new Float32Array(await response.arrayBuffer())
+                            if (xyz.length !== width * height * 4 || await sha256Hex(xyz) !== sha256) {
+                                throw new Error('Particle input digest mismatch for ' + token)
+                            }
+                            // Keep the captured positions and live flags. An opaque white
+                            // marker makes the mask independent of the particle palette.
+                            const textures = { xyzTex: xyz, rgbaTex: new Float32Array(xyz.length).fill(1) }
+                            for (const [param, data] of Object.entries(textures)) {
+                                const readers = info.passes.filter(pass => pass.inputs?.[param])
+                                if (!readers.length) throw new Error(info.func + ' has no reader for ' + param)
+                                const texId = '__framing_' + param + '_' + step
+                                b.createTexture(texId, { width, height, format: 'rgba32f', filter: 'nearest' })
+                                await writeRawRgbaTexture(b, texId, data)
+                                const readback = await readRawRgbaTexture(b, texId)
+                                if (readback.width !== width || readback.height !== height ||
+                                    await sha256Hex(readback.data) !== (param === 'xyzTex' ? sha256 : await sha256Hex(data))) {
+                                    throw new Error('Particle readback mismatch for ' + texId)
+                                }
+                                for (const pass of readers) {
+                                    pass.inputs[param] = texId
+                                    boundPasses.push({ pass, param, texId })
+                                }
+                            }
+                            // Preserve view mode, camera, rotation, translation and zoom.
+                            overrides[`step_${step}`] = info.func === 'pointsRender' ? { density: 100 } : {
+                                density: 100, shapeMode: 3, pointSize: 2, rotationVar: 0, sizeVariation: 0,
+                                aperture: 0, sizeDistance: 0, brightnessDistance: 0, depositOpacity: 100,
+                            }
+                        }
                     }
                     if (Object.keys(overrides).length) renderer.applyStepParameterValues(overrides)
                 },
@@ -972,10 +1022,32 @@ try {
                             activeDefs,
                         }
                     }
-                    return { steps, surfaceBindings, particleSnapshot }
+                    const captures = []
+                    if (captureParticles) {
+                        const { readRawRgbaTexture } = await import('/shaders/src/runtime/point-resource.js')
+                        for (const info of targetSteps.values()) {
+                            if (info.func === 'renderLandscape3d') {
+                                captures.push(null)
+                                continue
+                            }
+                            const source = info.passes.find(pass => pass.inputs?.xyzTex)?.inputs.xyzTex
+                            if (!source) throw new Error(info.func + ' has no particle positions')
+                            const name = source.replace(/^global_/, '')
+                            const id = b.textures.has(source) ? source :
+                                renderer.pipeline.frameReadTextures?.get(name) ?? renderer.pipeline.surfaces.get(name)?.read
+                            const { data, width, height } = await readRawRgbaTexture(b, id)
+                            if (!(data instanceof Float32Array) || !data.every(Number.isFinite)) {
+                                throw new Error('Invalid captured particle positions for ' + source)
+                            }
+                            const token = 'particles_' + captures.length
+                            const sha256 = await window.__framingHost.putCapture(token, new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+                            captures.push({ renderer: info.func, token, width, height, sha256 })
+                        }
+                    }
+                    return { steps, surfaceBindings, particleSnapshot, captures }
                 },
             })
-        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces, captureParticleAudit })
+        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces, captureParticleAudit, captureParticles, particleInputs })
     }
 
     async function verifySurfaceAlignmentMutations(p2Page, entry, s1Steps, alignedSurfaces, key) {
@@ -1013,6 +1085,39 @@ try {
         }
         surfaceMutationReceipts.push(receipt)
         console.log(`MUTATION-CHECK ${entry.id} (${key}): inputMismatchRejected=true, cameraMutationIoU=${receipt.cameraMutationIou}, heightMutationIoU=${receipt.heightMutationIou}`)
+    }
+
+    function checkParticleCoverage(entry, reference, current, key) {
+        for (const [i, plan] of entry.coverage.entries()) {
+            if (plan.renderer === 'renderLandscape3d') continue
+            const label = `${entry.id} (${key}) ${plan.renderer} step ${i}`
+            assert.equal(reference[i]?.renderer, plan.renderer, label)
+            assert.equal(current[i]?.renderer, plan.renderer, label)
+            if (entry.zeroDensity[i]) {
+                // The pinned shader admitted slot zero at density zero.
+                assert.equal(current[i].lit, 0, label + ' drew at zero density')
+            } else {
+                assert.ok(reference[i].lit > 0 && current[i].lit > 0, label + ' has empty native coverage')
+            }
+        }
+    }
+
+    async function verifyParticleMutations(page, entry, reference, particleInputs, key) {
+        const draw = (dsl, inputs) => renderCaseMasks(page, dsl, entry.effects2x, entry.substituted2x,
+            fixture.check.time, fixture.check.frame, { particleInputs: inputs })
+        const corrupted = particleInputs.map(input => ({ ...input, sha256: '0'.repeat(64) }))
+        await assert.rejects(() => draw(entry.dsl2x, corrupted), /Particle input digest mismatch/)
+        const mutations = {
+            camera: entry.dsl2x.replace(/\bfov:\s*\d+/, 'fov: 42'),
+            translation: entry.dsl2x.replace('translation: vec3(0,', 'translation: vec3(0.5,'),
+        }
+        for (const [field, dsl] of Object.entries(mutations)) {
+            assert.notEqual(dsl, entry.dsl2x, field + ' mutation must change the migrated program')
+            const changed = await draw(dsl, particleInputs)
+            const { iou } = maskIoU(reference[0].b64, changed.steps[0].b64)
+            assert.ok(iou < fixture.check.coverageIntersectionOverUnion, field + ' mutation passed for ' + entry.id)
+            particleMutations.push({ id: entry.id, key, renderer: reference[0].renderer, field, iou })
+        }
     }
 
     const renderResults = new Map(cases.map(entry => [entry.id, {}]))
@@ -1066,8 +1171,26 @@ try {
                                     { version: ref.version, source: ref.source },
                                 )
                             }
-                            const r1 = await renderCaseMasks(p1.page, entry.dsl1xFraming, entry.effects1x, [], fixture.check.time, fixture.check.frame, { alignedSurfaces })
-                            const r2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces })
+                            // Native passes exercise the authored density and optics before
+                            // the projection comparison isolates each renderer from motion.
+                            const hasParticles = entry.coverage.some(plan => plan.renderer !== 'renderLandscape3d')
+                            const native1 = await renderCaseMasks(p1.page, entry.dsl1xFraming, entry.effects1x, [], fixture.check.time, fixture.check.frame, { alignedSurfaces, captureParticles: hasParticles })
+                            const native2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces })
+                            let r1 = native1
+                            let r2 = native2
+                            if (hasParticles) {
+                                checkParticleCoverage(entry, native1.steps, native2.steps, key)
+                                const particleInputs = native1.captures
+                                const options = { alignedSurfaces, particleInputs }
+                                r1 = await renderCaseMasks(p1.page, entry.dsl1xFraming, entry.effects1x, [], fixture.check.time, fixture.check.frame, options)
+                                r2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, options)
+                                const plan = entry.coverage[0]
+                                if (width === height && entry.coverage.length === 1 && plan.mode === 'perspective' &&
+                                    entry.dsl2x.includes('.heightGrid(') && !alignedSurfaces.length &&
+                                    !particleMutations.some(m => m.key === key && m.renderer === plan.renderer)) {
+                                    await verifyParticleMutations(p2.page, entry, r1.steps, particleInputs, key)
+                                }
+                            }
                             const s1 = r1.steps
                             const s2 = r2.steps
                             if (alignedSurfaces.length > 0) {
@@ -1125,8 +1248,14 @@ try {
                             for (let i = 0; i < s1.length; i++) {
                                 assert.equal(s1[i].renderer, s2[i].renderer, `${entry.id} (${key}) step ${i}: renderer mismatch`)
                                 const { inter, uni, iou } = maskIoU(s1[i].b64, s2[i].b64)
-                                stepRows.push({ renderer: s1[i].renderer, lit1: s1[i].lit, lit2: s2[i].lit, inter, uni, iou })
                                 const plan = entry.coverage[i]
+                                const row = { renderer: s1[i].renderer, lit1: s1[i].lit, lit2: s2[i].lit, inter, uni, iou }
+                                if (plan.renderer !== 'renderLandscape3d') {
+                                    assert.ok(row.lit1 && row.lit2, entry.id + ' has empty marker coverage')
+                                    row.input = native1.captures[i]
+                                    row.native = { lit1: native1.steps[i].lit, lit2: native2.steps[i].lit, zeroDensity: entry.zeroDensity[i] }
+                                }
+                                stepRows.push(row)
                                 const isExempt = width !== height && plan?.mode === 'ortho' &&
                                     plan.renderer !== 'renderLandscape3d' && entry.exempt.includes(1)
                                 if (s1[i].lit === 0 && s2[i].lit === 0) emptyExpected++
@@ -1202,7 +1331,7 @@ try {
                                 legacyCasesCompared++
                             }
                         } finally {
-                            for (const cap of alignedSurfaces) alignedSurfaceBlobs.delete(cap.token)
+                            alignedSurfaceBlobs.clear()
                         }
                     }
                     assert.deepEqual(p1.errors, [], `${key} 1.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
@@ -1232,6 +1361,12 @@ try {
         }
     }
 
+    for (const backend of fixture.check.backends) {
+        for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
+            const controls = particleMutations.filter(m => m.key.startsWith(backend + ':') && m.renderer === renderer)
+            assert.deepEqual(controls.map(m => m.field), ['camera', 'translation'], backend + ' missing controls for ' + renderer)
+        }
+    }
     const expectedFramingFailures = Array.isArray(waves.expectedFailures?.framing) ? waves.expectedFailures.framing : []
     const problems = renderProblems(fixture.cases, renderResults, fixture.check, expectedFramingFailures)
     const legacyProblems = renderProblems(
@@ -1253,6 +1388,7 @@ try {
             substitutions: Object.fromEntries(cases.map(entry => [entry.id, entry.substituted2x])),
             surfaceAlignments: surfaceAlignmentReceipts,
             surfaceMutations: surfaceMutationReceipts,
+            particleMutations,
             summaries,
             problems,
             legacyProblems,
