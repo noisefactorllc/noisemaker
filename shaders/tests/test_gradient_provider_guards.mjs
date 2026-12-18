@@ -54,3 +54,61 @@ test('gradientProvider clamps non-finite/short colors and guards dimensions and 
         RangeError
     )
 })
+
+test('gradientProvider validates bindings, canvas/2D context, updateTexture, own params, and post-loop cancellation', async () => {
+    // Missing or malformed bindings throw clear TypeError
+    assert.throws(() => gradientProvider.create(), TypeError)
+    assert.throws(() => gradientProvider.create(null), TypeError)
+    assert.throws(() => gradientProvider.create({ bindings: {} }), TypeError)
+    assert.throws(
+        () => gradientProvider.create({ bindings: { parameters: { top: 'a', bottom: '' }, textures: { target: 't' } } }),
+        TypeError
+    )
+
+    // Missing updateTexture throws TypeError before drawing
+    let canvasCalls = 0
+    const noCtxProvider = gradientProvider.create({
+        bindings: { parameters: { top: 'toString', bottom: 'bottomColor' }, textures: { target: 'gradTex' } },
+        host: {
+            createCanvas: () => {
+                canvasCalls++
+                return { getContext: () => null }
+            },
+        },
+    })
+    await assert.rejects(() => noCtxProvider.asyncInit({ width: 2, height: 2, params: {} }), TypeError)
+    assert.equal(canvasCalls, 0)
+
+    // Null 2D context throws descriptive Error instead of null fillStyle TypeError
+    await assert.rejects(
+        () => noCtxProvider.asyncInit({ width: 2, height: 2, params: {}, updateTexture: () => {} }),
+        /2D canvas context/
+    )
+
+    // Own-property param check ignores prototype keys and post-loop cancellation skips updateTexture
+    const fills = []
+    let uploadCalls = 0
+    let cancelChecks = 0
+    const protoProvider = gradientProvider.create({
+        bindings: { parameters: { top: 'toString', bottom: 'constructor' }, textures: { target: 'gradTex' } },
+        host: {
+            createCanvas: (w, h) => ({
+                width: w,
+                height: h,
+                getContext: () => ({
+                    set fillStyle(v) { fills.push(v) },
+                    fillRect() {},
+                }),
+            }),
+        },
+    })
+    await protoProvider.asyncInit({
+        width: 2,
+        height: 2,
+        params: {},
+        isCancelled: () => ++cancelChecks > 2,
+        updateTexture: () => { uploadCalls++ },
+    })
+    assert.deepEqual(fills, ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'])
+    assert.equal(uploadCalls, 0)
+})

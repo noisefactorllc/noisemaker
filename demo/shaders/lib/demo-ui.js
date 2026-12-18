@@ -898,13 +898,21 @@ export class UIController {
         const meshState = this._meshInputs.get(stepIndex)
         if (!meshState) return
 
+        const loadSeq = (meshState._loadSeq || 0) + 1
+        meshState._loadSeq = loadSeq
+
         if (meshState.statusEl) {
             meshState.statusEl.textContent = 'loading...'
         }
 
         try {
             const text = await file.text()
+            if (this._meshInputs.get(stepIndex) !== meshState || meshState._loadSeq !== loadSeq) return
+            if (typeof this._renderer?.loadOBJFromString !== 'function') {
+                throw new Error('mesh loader unavailable')
+            }
             const result = await this._renderer.loadOBJFromString(text, meshState.meshId)
+            if (this._meshInputs.get(stepIndex) !== meshState || meshState._loadSeq !== loadSeq) return
 
             if (result && result.success) {
                 meshState.loaded = true
@@ -916,6 +924,7 @@ export class UIController {
                 meshState.statusEl.textContent = `error: ${(result && result.error) || 'unknown'}`
             }
         } catch (err) {
+            if (this._meshInputs.get(stepIndex) !== meshState || meshState._loadSeq !== loadSeq) return
             if (meshState.statusEl) {
                 meshState.statusEl.textContent = `error: ${safeErrorMessage(err)}`
             }
@@ -930,6 +939,9 @@ export class UIController {
         const meshState = this._meshInputs.get(stepIndex)
         if (!meshState) return
 
+        const loadSeq = (meshState._loadSeq || 0) + 1
+        meshState._loadSeq = loadSeq
+
         if (meshState.statusEl) {
             meshState.statusEl.textContent = 'loading...'
         }
@@ -938,7 +950,11 @@ export class UIController {
             // Resolve relative to meshBasePath, else the renderer's basePath (e.g. "../../shaders" or bundled URL)
             const basePath = this._meshBasePath || this._renderer?._basePath || '../../shaders'
             const url = `${basePath}/${relativePath}`
+            if (typeof this._renderer?.loadOBJFromURL !== 'function') {
+                throw new Error('mesh loader unavailable')
+            }
             const result = await this._renderer.loadOBJFromURL(url, meshState.meshId)
+            if (this._meshInputs.get(stepIndex) !== meshState || meshState._loadSeq !== loadSeq) return
 
             if (result && result.success) {
                 meshState.loaded = true
@@ -950,6 +966,7 @@ export class UIController {
                 meshState.statusEl.textContent = `error: ${(result && result.error) || 'unknown'}`
             }
         } catch (err) {
+            if (this._meshInputs.get(stepIndex) !== meshState || meshState._loadSeq !== loadSeq) return
             if (meshState.statusEl) {
                 meshState.statusEl.textContent = `error: ${safeErrorMessage(err)}`
             }
@@ -990,21 +1007,27 @@ export class UIController {
         media.objectUrl = url
 
         if (isVideo) {
+            if (!media.videoEl) return
             media.videoEl.src = url
-            media.videoEl.load()
+            if (typeof media.videoEl.load === 'function') media.videoEl.load()
 
             media.videoEl.onloadedmetadata = () => {
+                if (this._mediaInputs.get(stepIndex) !== media || media.objectUrl !== url) return
                 media.source = media.videoEl
                 if (media.statusEl) {
                     media.statusEl.textContent = `video: ${media.videoEl.videoWidth}x${media.videoEl.videoHeight}`
                 }
-                media.videoEl.play()
+                if (typeof media.videoEl.play === 'function') {
+                    Promise.resolve(media.videoEl.play()).catch(() => {})
+                }
                 this._updateMediaTexture(stepIndex)
                 this._applyStepParams()
             }
         } else if (isImage) {
+            if (!media.imageEl) return
             media.imageEl.src = url
             media.imageEl.onload = () => {
+                if (this._mediaInputs.get(stepIndex) !== media || media.objectUrl !== url) return
                 media.source = media.imageEl
                 if (media.statusEl) {
                     media.statusEl.textContent = `image: ${media.imageEl.naturalWidth}x${media.imageEl.naturalHeight}`
@@ -1025,15 +1048,20 @@ export class UIController {
         const media = this._mediaInputs.get(stepIndex)
 
         try {
+            if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+                throw new Error('camera API unavailable')
+            }
             // First, request camera permission to get proper device labels
             // This triggers the browser's permission prompt if not already granted
             const tempStream = await navigator.mediaDevices.getUserMedia({ video: true })
             // Stop the temp stream immediately - we just needed permission
-            tempStream.getTracks().forEach(track => track.stop())
+            tempStream?.getTracks?.().forEach(track => track.stop())
 
             // Now enumerate devices - labels will be available after permission granted
-            const devices = await navigator.mediaDevices.enumerateDevices()
-            const videoDevices = devices.filter(d => d.kind === 'videoinput')
+            const devices = typeof navigator.mediaDevices.enumerateDevices === 'function'
+                ? await navigator.mediaDevices.enumerateDevices()
+                : []
+            const videoDevices = Array.isArray(devices) ? devices.filter(d => d && d.kind === 'videoinput') : []
 
             // Build choices array for the control factory
             const choices = [{ value: '', label: 'select camera...' }]
@@ -1045,7 +1073,7 @@ export class UIController {
             })
 
             // Update the select control via handle
-            selectHandle.setChoices(choices)
+            selectHandle?.setChoices?.(choices)
 
             if (media?.statusEl) {
                 media.statusEl.textContent = videoDevices.length > 0
@@ -1055,9 +1083,9 @@ export class UIController {
         } catch (err) {
             console.error('Failed to access camera:', err)
             if (media?.statusEl) {
-                media.statusEl.textContent = `camera error: ${err.message}`
+                media.statusEl.textContent = `camera error: ${safeErrorMessage(err)}`
             }
-            selectHandle.setChoices([{ value: '', label: 'camera access denied' }])
+            selectHandle?.setChoices?.([{ value: '', label: 'camera access denied' }])
         }
     }
 
@@ -1077,6 +1105,9 @@ export class UIController {
         const media = this._mediaInputs.get(stepIndex)
         if (!media) return
 
+        const requestSeq = (media._cameraRequestSeq || 0) + 1
+        media._cameraRequestSeq = requestSeq
+
         // Stop any active stream before acquiring a new one so tracks never leak
         if (media.stream) {
             media.stream.getTracks().forEach(track => track.stop())
@@ -1088,13 +1119,32 @@ export class UIController {
 
         let stream = null
         try {
+            if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+                throw new Error('camera API unavailable')
+            }
             stream = await navigator.mediaDevices.getUserMedia({
                 video: { deviceId: { exact: deviceId } }
             })
 
+            if (this._mediaInputs.get(stepIndex) !== media || media._cameraRequestSeq !== requestSeq) {
+                stream?.getTracks?.().forEach(track => track.stop())
+                return
+            }
+
+            if (!media.videoEl) {
+                throw new Error('camera video element unavailable')
+            }
+
             media.stream = stream
             media.videoEl.srcObject = stream
             await media.videoEl.play()
+
+            if (this._mediaInputs.get(stepIndex) !== media || media._cameraRequestSeq !== requestSeq) {
+                stream?.getTracks?.().forEach(track => track.stop())
+                if (media.stream === stream) media.stream = null
+                if (media.videoEl.srcObject === stream) media.videoEl.srcObject = null
+                return
+            }
 
             media.source = media.videoEl
             if (media.statusEl) {
@@ -1103,8 +1153,8 @@ export class UIController {
 
             // Update button states
             if (media.cameraGroup) {
-                media.cameraGroup._startBtn.disabled = true
-                media.cameraGroup._stopBtn.disabled = false
+                if (media.cameraGroup._startBtn) media.cameraGroup._startBtn.disabled = true
+                if (media.cameraGroup._stopBtn) media.cameraGroup._stopBtn.disabled = false
             }
 
             this._updateMediaTexture(stepIndex)
@@ -1120,6 +1170,7 @@ export class UIController {
                     media.videoEl.srcObject = null
                 }
             }
+            if (this._mediaInputs.get(stepIndex) !== media || media._cameraRequestSeq !== requestSeq) return
             console.error('Failed to start camera:', err)
             if (media.statusEl) {
                 media.statusEl.textContent = `camera error: ${safeErrorMessage(err)}`
@@ -1134,6 +1185,8 @@ export class UIController {
     _stopCamera(stepIndex) {
         const media = this._mediaInputs.get(stepIndex)
         if (!media) return
+
+        media._cameraRequestSeq = (media._cameraRequestSeq || 0) + 1
 
         if (media.stream) {
             media.stream.getTracks().forEach(track => track.stop())
@@ -1150,8 +1203,8 @@ export class UIController {
 
         // Update button states
         if (media.cameraGroup) {
-            media.cameraGroup._startBtn.disabled = false
-            media.cameraGroup._stopBtn.disabled = true
+            if (media.cameraGroup._startBtn) media.cameraGroup._startBtn.disabled = false
+            if (media.cameraGroup._stopBtn) media.cameraGroup._stopBtn.disabled = true
         }
     }
 
@@ -1162,6 +1215,9 @@ export class UIController {
      */
     stopAllMedia(preserveState = false, keepObjectUrls = null) {
         for (const [, media] of this._mediaInputs) {
+            if (media) {
+                media._cameraRequestSeq = (media._cameraRequestSeq || 0) + 1
+            }
             if (media?.stream) {
                 media.stream.getTracks().forEach(track => track.stop())
                 media.stream = null

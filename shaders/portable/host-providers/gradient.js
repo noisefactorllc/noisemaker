@@ -48,25 +48,48 @@ export const gradientProvider = Object.freeze({
     descriptor: GRADIENT_DESCRIPTOR,
     // create() runs once for each effect that declares the capability. The
     // host's createCanvas service, when it gives one, makes the canvas.
-    create({ bindings, host } = {}) {
-        const { top, bottom } = bindings.parameters
-        const { target } = bindings.textures
-        const createCanvas = host?.createCanvas ?? ((width, height) => {
-            const canvas = document.createElement('canvas')
-            canvas.width = width
-            canvas.height = height
-            return canvas
-        })
+    create(options) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const bindings = opts.bindings && typeof opts.bindings === 'object' ? opts.bindings : null
+        const paramBindings = bindings?.parameters && typeof bindings.parameters === 'object' ? bindings.parameters : null
+        const textureBindings = bindings?.textures && typeof bindings.textures === 'object' ? bindings.textures : null
+        const top = paramBindings?.top
+        const bottom = paramBindings?.bottom
+        const target = textureBindings?.target
+        if (typeof top !== 'string' || !top || typeof bottom !== 'string' || !bottom || typeof target !== 'string' || !target) {
+            throw new TypeError('gradientProvider requires bindings.parameters.{top,bottom} and bindings.textures.target')
+        }
+        const host = opts.host && typeof opts.host === 'object' ? opts.host : null
+        const createCanvas = typeof host?.createCanvas === 'function'
+            ? host.createCanvas
+            : ((width, height) => {
+                if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+                    throw new Error('gradientProvider requires host.createCanvas when document is unavailable')
+                }
+                const canvas = document.createElement('canvas')
+                canvas.width = width
+                canvas.height = height
+                return canvas
+            })
         return {
             async asyncInit(context) {
                 const { width, height, params } = context || {}
                 if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
                     throw new RangeError('gradientProvider requires positive integer width and height')
                 }
+                if (typeof context?.updateTexture !== 'function') {
+                    throw new TypeError('gradientProvider requires context.updateTexture')
+                }
                 const canvas = createCanvas(width, height)
-                const ctx = canvas.getContext('2d')
-                const from = normalizeColor(params?.[top], [0, 0, 0])
-                const to = normalizeColor(params?.[bottom], [1, 1, 1])
+                const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null
+                if (!ctx) {
+                    throw new Error('gradientProvider could not acquire a 2D canvas context')
+                }
+                const paramMap = params && typeof params === 'object' ? params : null
+                const rawTop = paramMap && Object.hasOwn(paramMap, top) ? paramMap[top] : undefined
+                const rawBottom = paramMap && Object.hasOwn(paramMap, bottom) ? paramMap[bottom] : undefined
+                const from = normalizeColor(rawTop, [0, 0, 0])
+                const to = normalizeColor(rawBottom, [1, 1, 1])
                 for (let row = 0; row < height; row++) {
                     if (context.isCancelled?.()) return
                     const t = height > 1 ? row / (height - 1) : 0
@@ -74,6 +97,7 @@ export const gradientProvider = Object.freeze({
                     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`
                     ctx.fillRect(0, row, width, 1)
                 }
+                if (context.isCancelled?.()) return
                 context.updateTexture(target, canvas)
             },
         }

@@ -1269,3 +1269,110 @@ test('UIController guards loading dialog open state and null targets/args/shader
     else delete globalThis.document
   }
 })
+
+test('UIController stops leaked camera tracks on stop/restart races, drops stale mesh/media callbacks, and guards _populateCameraList null errors', async () => {
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevCreateUrl = URL.createObjectURL
+  const prevRevokeUrl = URL.revokeObjectURL
+  try {
+    const ctrl = Object.create(UIController.prototype)
+    ctrl._mediaInputs = new Map()
+    ctrl._meshInputs = new Map()
+    ctrl._renderer = {
+      applyStepParameterValues() {},
+      updateTextureFromSource() { return null },
+    }
+    ctrl._programState = { getAllStepValues() { return {} } }
+
+    // 1. _startCamera race with stopAllMedia stops newly acquired stream tracks instead of leaking
+    const media = {
+      videoEl: { srcObject: null, play: async () => {}, videoWidth: 640, videoHeight: 480 },
+      statusEl: { textContent: '' },
+      stream: null,
+      cameraGroup: {},
+    }
+    ctrl._mediaInputs.set(0, media)
+    let tracksStopped = 0
+    let resolveGum
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { mediaDevices: { getUserMedia: () => new Promise((r) => { resolveGum = r }) } },
+    })
+    const startPromise = ctrl._startCamera(0, 'cam1')
+    ctrl.stopAllMedia()
+    resolveGum({ getTracks: () => [{ stop() { tracksStopped++ } }] })
+    await startPromise
+    assert.equal(tracksStopped, 1)
+    assert.equal(media.stream, null)
+
+    // 2. _startCamera race with _stopCamera during videoEl.play() also stops tracks cleanly
+    let resolvePlay
+    const media2 = {
+      videoEl: { srcObject: null, play: () => new Promise((r) => { resolvePlay = r }), videoWidth: 320, videoHeight: 240 },
+      statusEl: { textContent: '' },
+      stream: null,
+      cameraGroup: {},
+    }
+    ctrl._mediaInputs.set(1, media2)
+    let tracksStopped2 = 0
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() { tracksStopped2++ } }] }) } },
+    })
+    const startPromise2 = ctrl._startCamera(1, 'cam2')
+    await Promise.resolve()
+    ctrl._stopCamera(1)
+    resolvePlay()
+    await startPromise2
+    assert.equal(tracksStopped2 >= 1, true)
+    assert.equal(media2.stream, null)
+    assert.equal(media2.videoEl.srcObject, null)
+
+    // 3. _populateCameraList handles null rejection and null selectHandle cleanly
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { mediaDevices: { getUserMedia: () => Promise.reject(null) } },
+    })
+    await assert.doesNotReject(() => ctrl._populateCameraList(1, null))
+    assert.ok(media2.statusEl.textContent.startsWith('camera error:'))
+
+    // 4. Stale _loadBuiltinMesh resolution does not overwrite newer selection
+    const meshState = { meshId: 'mesh0', loaded: false, vertexCount: 0, statusEl: { textContent: '' } }
+    ctrl._meshInputs.set(0, meshState)
+    const meshResolvers = []
+    ctrl._renderer.loadOBJFromURL = () => new Promise((r) => meshResolvers.push(r))
+    const loadOld = ctrl._loadBuiltinMesh(0, 'cube', 'cube.obj')
+    const loadNew = ctrl._loadBuiltinMesh(0, 'sphere', 'sphere.obj')
+    meshResolvers[1]({ success: true, vertexCount: 200 })
+    await loadNew
+    meshResolvers[0]({ success: true, vertexCount: 24 })
+    await loadOld
+    assert.equal(meshState.vertexCount, 200)
+    assert.equal(meshState.statusEl.textContent, 'sphere: 200 vertices')
+
+    // 5. _handleMediaFileChange ignores stale image onload and catches rejected video.play()
+    let urlIdx = 0
+    URL.createObjectURL = () => `blob:test-${++urlIdx}`
+    URL.revokeObjectURL = () => {}
+    const fileMedia = {
+      imageEl: { src: '', naturalWidth: 100, naturalHeight: 100, onload: null },
+      videoEl: { src: '', load() {}, play: () => Promise.reject(new Error('autoplay blocked')), videoWidth: 160, videoHeight: 90, onloadedmetadata: null },
+      statusEl: { textContent: '' },
+      objectUrl: null,
+      source: null,
+    }
+    ctrl._mediaInputs.set(2, fileMedia)
+    ctrl._handleMediaFileChange({ target: { files: [{ type: 'image/png' }] } }, 2)
+    const staleOnload = fileMedia.imageEl.onload
+    ctrl._handleMediaFileChange({ target: { files: [{ type: 'video/mp4' }] } }, 2)
+    staleOnload()
+    assert.notEqual(fileMedia.source, fileMedia.imageEl)
+    assert.doesNotThrow(() => fileMedia.videoEl.onloadedmetadata())
+    await Promise.resolve()
+    assert.equal(fileMedia.statusEl.textContent, 'video: 160x90')
+  } finally {
+    if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav)
+    URL.createObjectURL = prevCreateUrl
+    URL.revokeObjectURL = prevRevokeUrl
+  }
+})
