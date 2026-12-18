@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { PNG } from 'pngjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const cliPath = path.resolve(__dirname, '../../js/bin/noisemaker-js')
@@ -68,6 +69,96 @@ test('noisemaker-js --debug-out creates missing parent directories cleanly', () 
         assert.equal(fs.existsSync(outPng), true)
         assert.equal(fs.existsSync(nestedDebug), true)
         assert.match(fs.readFileSync(nestedDebug, 'utf8'), /Lineage \(by newest\):/)
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+})
+
+test('noisemaker-js renders 2-channel grayscale+alpha PNGs with equal RGB luminance and preserved alpha', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-cli-gray-alpha-'))
+    try {
+        const dslPath = path.join(tmpDir, 'gray.dsl')
+        const outPng = path.join(tmpDir, 'gray-alpha.png')
+        fs.writeFileSync(
+            dslPath,
+            `{
+  "graytest": {
+    "generator": {
+      "color_space": ColorSpace.grayscale,
+      "freq": 2
+    }
+  }
+}
+`,
+            'utf8',
+        )
+        const res = runCli([
+            'generate', 'graytest',
+            '--presets', dslPath,
+            '--width', '8',
+            '--height', '8',
+            '--with-alpha',
+            '--seed', '1',
+            '--filename', outPng,
+        ])
+        assert.equal(res.status, 0, `expected exit 0, got ${res.status}: ${res.stderr}`)
+        const png = PNG.sync.read(fs.readFileSync(outPng))
+        assert.equal(png.width, 8)
+        assert.equal(png.height, 8)
+        let alphaDiffersFromGray = false
+        for (let i = 0; i < png.width * png.height; i += 1) {
+            const base = i * 4
+            const r = png.data[base]
+            const g = png.data[base + 1]
+            const b = png.data[base + 2]
+            const a = png.data[base + 3]
+            assert.equal(g, r, `pixel ${i} green ${g} should match luminance ${r} (alpha=${a})`)
+            assert.equal(b, r, `pixel ${i} blue ${b} should match luminance ${r} (alpha=${a})`)
+            if (a !== r) {
+                alphaDiffersFromGray = true
+            }
+        }
+        assert.equal(alphaDiffersFromGray, true, 'expected independent alpha channel values in grayscale+alpha render')
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+})
+
+test('noisemaker-js --help succeeds before loading --presets or validating option values while --help-presets loads --presets', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-cli-help-'))
+    try {
+        const missingPresets = path.join(tmpDir, 'missing.dsl')
+        const helpCases = [
+            [['generate', '--help', '--presets', missingPresets], /Usage: noisemaker-js generate/],
+            [['apply', '--help', '--presets', missingPresets], /Usage: noisemaker-js apply/],
+            [['generate', '--help', '--width', 'bad'], /Usage: noisemaker-js generate/],
+            [['apply', '--help', '--seed', 'bad'], /Usage: noisemaker-js apply/],
+            [['generate', '--width', 'bad', '-h'], /Usage: noisemaker-js generate/],
+            [['apply', '--seed', 'bad', '-h'], /Usage: noisemaker-js apply/],
+        ]
+        for (const [args, pattern] of helpCases) {
+            const res = runCli(args)
+            assert.equal(res.status, 0, `expected exit 0 for ${JSON.stringify(args)}, got ${res.status}: ${res.stderr}`)
+            assert.match(res.stdout, pattern)
+        }
+
+        const customPresets = path.join(tmpDir, 'custom.dsl')
+        fs.writeFileSync(
+            customPresets,
+            `{
+  "custom-gen": {
+    "generator": {
+      "color_space": ColorSpace.grayscale,
+      "freq": 2
+    }
+  }
+}
+`,
+            'utf8',
+        )
+        const listRes = runCli(['generate', '--presets', customPresets, '--help-presets'])
+        assert.equal(listRes.status, 0, `expected exit 0 for --help-presets, got ${listRes.status}: ${listRes.stderr}`)
+        assert.match(listRes.stdout, /custom-gen/)
     } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true })
     }

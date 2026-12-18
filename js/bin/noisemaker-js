@@ -325,12 +325,18 @@ async function tensorToImageData(tensor) {
   const raw = dataMaybe && typeof dataMaybe.then === 'function' ? await dataMaybe : dataMaybe;
   const data = raw instanceof Float32Array ? raw : Float32Array.from(raw ?? []);
   const totalPixels = width * height;
+  const expectedLength = totalPixels * channels;
+  if (data.length < expectedLength) {
+    throw new RangeError(
+      `tensorToImageData tensor data length ${data.length} is smaller than required ${expectedLength}`,
+    );
+  }
   const out = new Uint8ClampedArray(totalPixels * 4);
   for (let i = 0; i < totalPixels; i += 1) {
     const src = i * channels;
     const dst = i * 4;
-    const r = data[src] ?? 0;
-    const g = channels > 1 ? data[src + 1] : r;
+    const r = data[src];
+    const g = channels > 2 ? data[src + 1] : r;
     const b = channels > 2 ? data[src + 2] : r;
     const a = channels > 3 ? data[src + 3] : channels === 2 ? data[src + 1] : 1;
     out[dst] = clampToByte(r);
@@ -734,17 +740,23 @@ async function maybeWriteDebug(options, preset, seed) {
 
 async function handleGenerate(args) {
   const { helpRequested, presetName, optionTokens } = splitGenerateArgs(args);
+
+  if (helpRequested) {
+    printGenerateHelp();
+    return 0;
+  }
+
   const options = parseGenerateOptions(optionTokens);
+
+  if (options.help) {
+    printGenerateHelp();
+    return 0;
+  }
 
   // Load custom presets file if specified
   if (options.presets) {
     await setPresetsPath(options.presets);
     clearPresetCaches();
-  }
-
-  if (helpRequested || options.help) {
-    printGenerateHelp();
-    return 0;
   }
 
   if (options.helpPresets) {
@@ -806,18 +818,25 @@ async function handleGenerate(args) {
 
 async function handleApply(args) {
   const { helpRequested, presetName, inputFilename, optionTokens } = splitApplyArgs(args);
+
+  if (helpRequested) {
+    const helpMessage = formatApplyHelp();
+    console.log(helpMessage);
+    return 0;
+  }
+
   const options = parseApplyOptions(optionTokens);
+
+  if (options.help) {
+    const helpMessage = formatApplyHelp();
+    console.log(helpMessage);
+    return 0;
+  }
 
   // Load custom presets file if specified
   if (options.presets) {
     await setPresetsPath(options.presets);
     clearPresetCaches();
-  }
-
-  if (helpRequested || options.help) {
-    const helpMessage = formatApplyHelp();
-    console.log(helpMessage);
-    return 0;
   }
 
   if (options.helpPresets) {
