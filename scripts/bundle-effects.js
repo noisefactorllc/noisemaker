@@ -248,13 +248,36 @@ function readHelpFile(namespace, effectName, effectsRoot = effectsDir) {
 /**
  * Load all shader sources for an effect based on manifest.
  */
+function isSafeEffectSegment(value) {
+    return typeof value === 'string'
+        && value.trim().length > 0
+        && !value.includes('\0')
+        && !value.includes('/')
+        && !value.includes('\\')
+        && value !== '.'
+        && value !== '..'
+}
+
 export function loadEffectShaders(
     namespace,
     effectName,
     manifest,
     minifyShaders,
-    { effectsRoot = effectsDir, sharedRoot = shadersDir } = {}
+    options = {}
 ) {
+    if (!isSafeEffectSegment(namespace) || !isSafeEffectSegment(effectName)) {
+        throw new TypeError('loadEffectShaders requires valid namespace and effectName identifiers')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('loadEffectShaders options must be a plain object')
+    }
+    const { effectsRoot = effectsDir, sharedRoot = shadersDir } = (options && typeof options === 'object' ? options : {})
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
+        throw new TypeError('loadEffectShaders requires a non-empty effectsRoot path')
+    }
+    if (typeof sharedRoot !== 'string' || !sharedRoot.trim()) {
+        throw new TypeError('loadEffectShaders requires a non-empty sharedRoot path')
+    }
     const effectId = `${namespace}/${effectName}`
     if (!manifest || typeof manifest !== 'object' || !Object.hasOwn(manifest, effectId)) return {}
     const effectManifest = manifest[effectId]
@@ -482,8 +505,24 @@ export async function buildEffectBundle(
     effectName,
     manifest,
     minifyShaders,
-    { effectsRoot = effectsDir, sharedRoot = shadersDir, outRoot = distDir } = {}
+    options = {}
 ) {
+    if (!isSafeEffectSegment(namespace) || !isSafeEffectSegment(effectName)) {
+        throw new TypeError('buildEffectBundle requires valid namespace and effectName identifiers')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('buildEffectBundle options must be a plain object')
+    }
+    const { effectsRoot = effectsDir, sharedRoot = shadersDir, outRoot = distDir } = (options && typeof options === 'object' ? options : {})
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
+        throw new TypeError('buildEffectBundle requires a non-empty effectsRoot path')
+    }
+    if (typeof sharedRoot !== 'string' || !sharedRoot.trim()) {
+        throw new TypeError('buildEffectBundle requires a non-empty sharedRoot path')
+    }
+    if (typeof outRoot !== 'string' || !outRoot.trim()) {
+        throw new TypeError('buildEffectBundle requires a non-empty outRoot path')
+    }
     assertNativeCatalogIfRetired(path.join(effectsRoot, namespace, effectName), {
         effectId: `${namespace}/${effectName}`,
     })
@@ -546,15 +585,21 @@ export function parseBundleEffectsArgs(argv = []) {
         const arg = argv[i]
         if (arg === '--namespace') {
             const value = argv[i + 1]
-            if (!value || value.startsWith('--')) {
+            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--namespace requires a value')
+            }
+            if (!isSafeEffectSegment(value)) {
+                throw new Error(`Invalid --namespace value: ${value}`)
             }
             specificNamespace = value
             i++
         } else if (arg === '--effect') {
             const value = argv[i + 1]
-            if (!value || value.startsWith('--')) {
+            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--effect requires a value')
+            }
+            if (!isSafeEffectSegment(value)) {
+                throw new Error(`Invalid --effect value: ${value}`)
             }
             specificEffect = value
             i++

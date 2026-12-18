@@ -67,8 +67,17 @@ export const APPROVED_DISCRETE_INT_PARAMS = Object.freeze([
  * @param {{ requiredIntParams?: string[] }} [options]
  * @returns {{ effectId: string, intParams: string[], violations: Array<{ effectId: string, param: string, reason: string }> }}
  */
-export function auditEffectDiscreteInts(effectId, definition, { requiredIntParams = [] } = {}) {
-    const globals = definition?.globals && typeof definition.globals === 'object' ? definition.globals : {}
+export function auditEffectDiscreteInts(effectId, definition, options = {}) {
+    if (typeof effectId !== 'string' || !effectId.trim()) {
+        throw new TypeError('auditEffectDiscreteInts requires a non-empty effectId string')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('auditEffectDiscreteInts options must be a plain object')
+    }
+    const { requiredIntParams = [] } = options && typeof options === 'object' ? options : {}
+    const globals = definition?.globals && typeof definition.globals === 'object' && !Array.isArray(definition.globals)
+        ? definition.globals
+        : {}
     const required = Array.isArray(requiredIntParams) ? requiredIntParams : []
     const intParams = []
     const violations = []
@@ -127,7 +136,17 @@ export function auditEffectDiscreteInts(effectId, definition, { requiredIntParam
  * @param {string} [repoRoot]
  * @param {{ approvedParams?: ReadonlyArray<{ effectId: string, param: string }> }} [options]
  */
-export async function checkW25DiscreteInts(repoRoot = REPO_ROOT, { approvedParams = APPROVED_DISCRETE_INT_PARAMS } = {}) {
+export async function checkW25DiscreteInts(repoRoot = REPO_ROOT, options = {}) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('checkW25DiscreteInts requires a non-empty repoRoot path')
+    }
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('checkW25DiscreteInts options must be a plain object')
+    }
+    const { approvedParams = APPROVED_DISCRETE_INT_PARAMS } = options && typeof options === 'object' ? options : {}
+    if (!Array.isArray(approvedParams)) {
+        throw new TypeError('checkW25DiscreteInts approvedParams must be an array')
+    }
     const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
     const requiredByEffect = new Map()
     for (const entry of approvedParams) {
@@ -174,8 +193,11 @@ export function parseDiscreteIntArgs(argv = []) {
     const args = { fixture: null }
     for (let i = 0; i < argv.length; i++) {
         if (argv[i] === '--fixture') {
+            if (args.fixture !== null) {
+                throw new Error('--fixture may only be passed once')
+            }
             const value = argv[i + 1]
-            if (!value || value.startsWith('--')) {
+            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path')
             }
             args.fixture = value

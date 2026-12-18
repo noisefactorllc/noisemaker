@@ -33,16 +33,17 @@ function is3dStarter(def) {
 }
 
 export function isStatefulStarter(def) {
-    if (!def || typeof def !== 'object') return false
-    if (def.textures && typeof def.textures === 'object' && Object.keys(def.textures).length > 0) return true
-    if (def.textures3d && typeof def.textures3d === 'object' && Object.keys(def.textures3d).length > 0) return true
+    if (!def || typeof def !== 'object' || Array.isArray(def)) return false
+    if (def.textures && typeof def.textures === 'object' && !Array.isArray(def.textures) && Object.keys(def.textures).length > 0) return true
+    if (def.textures3d && typeof def.textures3d === 'object' && !Array.isArray(def.textures3d) && Object.keys(def.textures3d).length > 0) return true
     const rawPasses = def.passes
     const passes = Array.isArray(rawPasses)
         ? rawPasses
         : (rawPasses && typeof rawPasses === 'object' ? Object.values(rawPasses) : [])
     for (const pass of passes) {
-        if (!pass || typeof pass !== 'object') continue
-        for (const v of Object.values(pass.outputs || {})) {
+        if (!pass || typeof pass !== 'object' || Array.isArray(pass)) continue
+        if (!pass.outputs || typeof pass.outputs !== 'object' || Array.isArray(pass.outputs)) continue
+        for (const v of Object.values(pass.outputs)) {
             if (typeof v === 'string' && v.startsWith('global_')) return true
         }
     }
@@ -91,6 +92,9 @@ function compileAndExpand(dsl) {
  * repeated stateful isolation contracts.
  */
 export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('checkCatalogStarters requires a non-empty repoRoot path')
+    }
     const waves = readW25Waves(repoRoot)
     const starterIds = [...(waves.scopeSets?.starters || [])].sort(compareIds)
     const { byId } = await registerCatalogForCheck(repoRoot)
