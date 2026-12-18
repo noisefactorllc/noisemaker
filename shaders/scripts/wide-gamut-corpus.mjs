@@ -95,7 +95,16 @@ export function renderSurface(dsl) {
 
 /** The programs of one noisedeck list, in a stable order, each with its key. */
 export function listPrograms(source, json) {
+    if (typeof source !== 'string' || !source) {
+        throw new TypeError('listPrograms requires a non-empty source name')
+    }
+    if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        throw new TypeError(`listPrograms requires an object for ${source}`)
+    }
     const programs = source === 'curated' ? json.programs : json
+    if (!programs || typeof programs !== 'object' || Array.isArray(programs)) {
+        throw new TypeError(`listPrograms requires a programs object for ${source}`)
+    }
     return Object.entries(programs)
         .filter(([, program]) => program && typeof program === 'object' && typeof program.dsl === 'string')
         .map(([key, program]) => ({ key, program }))
@@ -104,6 +113,9 @@ export function listPrograms(source, json) {
 
 /** The case file for one program, in the parity-case.json shape. */
 export function programCase(source, key, program, manifest) {
+    if (!program || typeof program !== 'object' || typeof program.dsl !== 'string') {
+        throw new TypeError(`programCase requires a program object with a string dsl for ${source}/${key}`)
+    }
     const pinCase = {
         schemaVersion: 1,
         source: { list: source, key, ...(source === 'curated' && typeof program.dslFile === 'string' ? { dslFile: program.dslFile } : {}) },
@@ -432,6 +444,16 @@ window.canvasResult = { ...result, backend, gpu: info ? probe.getParameter(info.
 
 /** The frame record of a read-back: its size, what it holds, and its hash. */
 export function frameRecord(method, width, height, bytes) {
+    if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+        throw new RangeError(`frameRecord requires positive integer dimensions (got ${width}x${height})`)
+    }
+    if (!bytes || typeof bytes.length !== 'number') {
+        throw new TypeError('frameRecord requires an array-like byte buffer')
+    }
+    const expectedLength = width * height * 4
+    if (bytes.length !== expectedLength) {
+        throw new RangeError(`frameRecord byte length ${bytes.length} does not match ${width}x${height}x4 (${expectedLength})`)
+    }
     let nonzeroRgbPixels = 0
     const colors = new Set()
     for (let i = 0; i < bytes.length; i += 4) {
@@ -1099,17 +1121,97 @@ export function buildList({ W, gpu, lists, excluded = {}, scenePins = {}, curate
     }
 }
 
-function flag(name) {
-    const index = process.argv.indexOf(name)
-    return index === -1 ? null : process.argv[index + 1]
+const CLI_USAGE = 'Usage: wide-gamut-corpus.mjs cases|pins|canvas|frames|banding|p3check|p3photo|matrix|list [--help]'
+
+const COMMAND_SPECS = Object.freeze({
+    cases: { valueFlags: ['--programs'], boolFlags: [], required: ['--programs'] },
+    pins: { valueFlags: ['--only'], boolFlags: [], required: [] },
+    canvas: { valueFlags: ['--only'], boolFlags: [], required: [] },
+    frames: { valueFlags: ['--only', '--root'], boolFlags: [], required: [] },
+    banding: { valueFlags: ['--backend', '--only', '--frames'], boolFlags: [], required: [] },
+    p3check: { valueFlags: ['--backend', '--only', '--frames'], boolFlags: ['--headed', '--check'], required: [] },
+    p3photo: { valueFlags: [], boolFlags: [], required: [] },
+    matrix: { valueFlags: [], boolFlags: [], required: [] },
+    list: { valueFlags: ['--programs', '--w', '--gpu', '--excluded', '--scene-pins'], boolFlags: [], required: ['--programs', '--w', '--gpu'] },
+})
+
+export function parseCliArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('argv must be an array')
+    }
+    if (argv.length === 0) {
+        throw new Error(CLI_USAGE)
+    }
+    if (argv.includes('--help') || argv.includes('-h')) {
+        return { help: true }
+    }
+    const [command, ...rest] = argv
+    if (!Object.hasOwn(COMMAND_SPECS, command)) {
+        throw new Error(`Unknown command: ${command}`)
+    }
+    const spec = COMMAND_SPECS[command]
+    const valueFlags = new Set(spec.valueFlags)
+    const boolFlags = new Set(spec.boolFlags)
+    const flags = {}
+    for (let i = 0; i < rest.length; i++) {
+        const arg = rest[i]
+        if (boolFlags.has(arg)) {
+            flags[arg] = true
+        } else if (valueFlags.has(arg)) {
+            if (Object.hasOwn(flags, arg)) {
+                throw new Error(`Duplicate flag for ${command}: ${arg}`)
+            }
+            const next = rest[i + 1]
+            if (next === undefined || next.startsWith('--')) {
+                throw new Error(`${arg} requires a value`)
+            }
+            flags[arg] = next
+            i++
+        } else {
+            throw new Error(`Unknown argument for ${command}: ${arg}`)
+        }
+    }
+    for (const req of spec.required) {
+        if (!Object.hasOwn(flags, req) || !flags[req]) {
+            throw new Error(`${command} requires ${req}`)
+        }
+    }
+    const backend = flags['--backend'] ?? (command === 'banding' || command === 'p3check' ? 'webgpu' : null)
+    if (backend !== null && backend !== 'webgpu' && backend !== 'webgl2') {
+        throw new Error(`${command} takes --backend webgpu or webgl2`)
+    }
+    return { help: false, command, flags, backend }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    const command = process.argv[2]
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    const selfPath = fileURLToPath(import.meta.url)
+    const entryPath = path.resolve(process.argv[1])
+    if (entryPath === selfPath) return true
+    try {
+        return fs.realpathSync(entryPath) === fs.realpathSync(selfPath)
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
+    let parsed
+    try {
+        parsed = parseCliArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error.message)
+        if (!error.message.includes('Usage:')) console.error(CLI_USAGE)
+        process.exit(2)
+    }
+    if (parsed.help) {
+        console.log(CLI_USAGE)
+        process.exit(0)
+    }
+    const { command, flags, backend } = parsed
+    const flag = name => (Object.hasOwn(flags, name) ? flags[name] : null)
     if (command === 'cases') {
-        const programsDir = flag('--programs')
-        if (!programsDir) throw new Error('cases needs --programs <dir>')
-        const written = writeCases(path.resolve(programsDir))
+        const written = writeCases(path.resolve(flag('--programs')))
         console.log(`wrote ${written.length} program cases`)
     } else if (command === 'pins') {
         const only = flag('--only')
@@ -1124,9 +1226,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         console.log(`pins: ${todo.length - failed} recorded, ${failed} failed`)
         process.exitCode = failed ? 1 : 0
     } else if (command === 'list') {
-        const programsDir = path.resolve(flag('--programs') ?? '')
+        const programsDir = path.resolve(flag('--programs'))
         const W = flag('--w'), gpu = flag('--gpu')
-        if (!W || !gpu) throw new Error('list needs --programs, --w and --gpu')
         const lists = Object.fromEntries(['curated', 'classic', 'basics'].map(name => [name, sha256(fs.readFileSync(path.join(programsDir, `${name}.json`)))]))
         const excluded = flag('--excluded') ? readJson(path.resolve(flag('--excluded'))) : {}
         const scenePins = flag('--scene-pins') ? readJson(path.resolve(flag('--scene-pins'))) : {}
@@ -1141,8 +1242,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         // of the canvas-bytes cases on one backend. Prints the summary, and
         // writes only the --frames file when it is given.
         const only = flag('--only')
-        const backend = flag('--backend') ?? 'webgpu'
-        if (backend !== 'webgpu' && backend !== 'webgl2') throw new Error('banding takes --backend webgpu or webgl2')
         const todo = only ? canvasCases().filter(file => file.includes(only)) : canvasCases()
         const { summary, frames } = await measureBanding(todo, backend)
         if (flag('--frames')) writeJson(path.resolve(flag('--frames')), frames)
@@ -1150,16 +1249,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         process.exitCode = summary.failed ? 1 : 0
     } else if (command === 'p3check') {
         const only = flag('--only')
-        const backend = flag('--backend') ?? 'webgpu'
-        if (backend !== 'webgpu' && backend !== 'webgl2') throw new Error('p3check takes --backend webgpu or webgl2')
         const todo = only ? canvasCases().filter(file => file.includes(only)) : canvasCases()
         const references = P3_REFERENCE_CASES.filter(reference => !only || reference.id.includes(only))
-        const { summary, frames } = await measureP3(todo, backend, { headed: process.argv.includes('--headed'), references })
+        const { summary, frames } = await measureP3(todo, backend, { headed: Boolean(flags['--headed']), references })
         if (flag('--frames')) writeJson(path.resolve(flag('--frames')), frames)
         console.log(JSON.stringify(summary, null, 2))
         // A run of the reference programs alone has no canvas case to bound; a
         // run that selects nothing fails on its empty summary.
-        const check = process.argv.includes('--check')
+        const check = Boolean(flags['--check'])
         const excesses = check && (todo.length || !references.length) ? roundTripExcesses(summary) : []
         for (const excess of excesses) console.log(`Round-trip bound exceeded: ${excess}`)
         const failures = check ? referenceFailures(summary) : []
@@ -1195,8 +1292,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         const failed = await recordFrames(todo, { root })
         console.log(`frames: ${todo.length - failed} recorded, ${failed} failed${root === repoRoot ? '' : `, served from ${root}`}`)
         process.exitCode = failed ? 1 : 0
-    } else {
-        console.error('Usage: wide-gamut-corpus.mjs cases|pins|canvas|frames|banding|p3check|p3photo|matrix|list')
-        process.exit(2)
     }
 }

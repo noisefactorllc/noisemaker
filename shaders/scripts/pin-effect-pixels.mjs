@@ -79,24 +79,80 @@ const CONTENT_TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.j
 
 const BUNDLE_MOUNT = '/__bundles/'
 
+export function resolveServedPath(root, relative) {
+    if (typeof root !== 'string' || !root || typeof relative !== 'string' || relative.includes('\0')) {
+        return null
+    }
+    let rootReal
+    try {
+        rootReal = fs.realpathSync(path.resolve(root))
+    } catch {
+        return null
+    }
+    const candidate = path.resolve(rootReal, relative)
+    const rel = path.relative(rootReal, candidate)
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+        return null
+    }
+    let real
+    try {
+        real = fs.realpathSync(candidate)
+    } catch {
+        return null
+    }
+    const realRel = path.relative(rootReal, real)
+    if (!realRel || realRel === '..' || realRel.startsWith(`..${path.sep}`) || path.isAbsolute(realRel)) {
+        return null
+    }
+    try {
+        if (!fs.statSync(real).isFile()) return null
+    } catch {
+        return null
+    }
+    return real
+}
+
 // Serve the checkout, and a bundle directory under /__bundles/, from one
 // origin: the page imports the bundles from the origin it renders on, as a
 // browser refuses an import from another loopback port.
-function serveCheckoutAndBundles(checkout, bundleRoot) {
+export function serveCheckoutAndBundles(checkout, bundleRoot) {
     const server = http.createServer((request, response) => {
-        const pathname = decodeURIComponent(new URL(request.url, 'http://local').pathname)
-        const [root, relative] = pathname.startsWith(BUNDLE_MOUNT) ? [bundleRoot, pathname.slice(BUNDLE_MOUNT.length)] : [checkout, pathname.slice(1)]
-        const file = path.resolve(root, relative)
         // A page set with setContent() has no origin of its own, so its
         // imports are cross-origin.
         const cors = { 'Access-Control-Allow-Origin': '*' }
-        if (!file.startsWith(path.resolve(root) + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+            response.writeHead(405, { ...cors, 'Content-Type': 'text/plain', Allow: 'GET, HEAD' })
+            response.end('method not allowed')
+            return
+        }
+        let pathname
+        try {
+            pathname = decodeURIComponent(new URL(request.url || '/', 'http://local').pathname)
+        } catch {
+            response.writeHead(400, { ...cors, 'Content-Type': 'text/plain' })
+            response.end('bad request')
+            return
+        }
+        const [root, relative] = pathname.startsWith(BUNDLE_MOUNT) ? [bundleRoot, pathname.slice(BUNDLE_MOUNT.length)] : [checkout, pathname.slice(1)]
+        const file = resolveServedPath(root, relative)
+        if (!file) {
             response.writeHead(404, { ...cors, 'Content-Type': 'text/plain' })
             response.end('not found')
             return
         }
         response.writeHead(200, { ...cors, 'Content-Type': CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream' })
-        fs.createReadStream(file).pipe(response)
+        if (request.method === 'HEAD') {
+            response.end()
+            return
+        }
+        const stream = fs.createReadStream(file)
+        stream.on('error', () => {
+            if (!response.headersSent) {
+                response.writeHead(500, { ...cors, 'Content-Type': 'text/plain' })
+            }
+            response.end()
+        })
+        stream.pipe(response)
     })
     return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${server.address().port}` })))
 }
@@ -446,44 +502,107 @@ export async function checkPinBatch(entries, verify, compare, log = console.log)
     return passed === entries.length
 }
 
-async function main() {
-    // A flag's value, null when the flag is absent. A flag given with no value is
-    // a usage error, not an absent flag.
-    const missingValues = []
-    function flagValue(name) {
-        const index = process.argv.indexOf(name)
-        if (index === -1) return null
-        const value = process.argv[index + 1]
-        if (value === undefined || value.startsWith('--')) {
-            missingValues.push(name)
-            return null
-        }
-        return value
+const PIN_USAGE = [
+    'Usage: node shaders/scripts/pin-effect-pixels.mjs --case <case.json> [--entry <id>] (--out <pin.json> | --check <pin.json> [--bundles <dir|url>] [--backend webgl2|webgpu])',
+    '       node shaders/scripts/pin-effect-pixels.mjs --case <cases.json> --entries <id,...> --pins <dir> [--bundles <dir|url>] [--backend webgl2|webgpu]',
+].join('\n')
+
+const PIN_VALUE_FLAGS = new Set(['--case', '--entry', '--out', '--check', '--bundles', '--backend', '--entries', '--pins'])
+
+export function parsePinCliArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('argv must be an array')
     }
-
-    const casePath = flagValue('--case')
-    const entry = flagValue('--entry')
-    const outPath = flagValue('--out')
-    const checkPath = flagValue('--check')
-    const allowBlank = process.argv.includes('--allow-blank')
-    const bundles = flagValue('--bundles')
-    const backendFlag = flagValue('--backend')
-    const listed = flagValue('--entries')
+    if (argv.includes('--help') || argv.includes('-h')) {
+        return { help: true }
+    }
+    const missingValues = []
+    const unknownArgs = []
+    const flags = {}
+    let allowBlank = false
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg === '--allow-blank') {
+            allowBlank = true
+        } else if (PIN_VALUE_FLAGS.has(arg)) {
+            if (Object.hasOwn(flags, arg)) {
+                throw new Error(`Duplicate flag: ${arg}\n${PIN_USAGE}`)
+            }
+            const next = argv[i + 1]
+            if (next === undefined || next.startsWith('--')) {
+                missingValues.push(arg)
+                continue
+            }
+            flags[arg] = next
+            i++
+        } else {
+            unknownArgs.push(arg)
+        }
+    }
+    const casePath = flags['--case'] ?? null
+    const entry = flags['--entry'] ?? null
+    const outPath = flags['--out'] ?? null
+    const checkPath = flags['--check'] ?? null
+    const bundles = flags['--bundles'] ?? null
+    const backendFlag = flags['--backend'] ?? null
+    const listed = flags['--entries'] ?? null
     const entries = listed === null ? null : [...new Set(listed.split(',').filter(Boolean))]
-    const pinsDir = flagValue('--pins')
+    const pinsDir = flags['--pins'] ?? null
 
-    const single = entries === null && pinsDir === null && Boolean(outPath || checkPath)
+    const single = entries === null && pinsDir === null && Boolean(outPath) !== Boolean(checkPath)
     const batch = entries !== null && pinsDir !== null && !outPath && !checkPath && entry === null
-    if (missingValues.length) console.error(`${missingValues.join(', ')}: no value given`)
-    if (missingValues.length || (entries !== null && !entries.length) ||
+
+    const errorLines = []
+    if (missingValues.length) errorLines.push(`${missingValues.join(', ')}: no value given`)
+    if (unknownArgs.length) errorLines.push(`Unknown argument(s): ${unknownArgs.join(', ')}`)
+    if (outPath && checkPath) errorLines.push('--out and --check cannot be used together')
+
+    if (errorLines.length || (entries !== null && !entries.length) ||
         !casePath || !(single || batch) || (backendFlag !== null && !['webgl2', 'webgpu'].includes(backendFlag)) ||
         (outPath && (bundles !== null || backendFlag !== null))) {
-        console.error([
-            'Usage: node shaders/scripts/pin-effect-pixels.mjs --case <case.json> [--entry <id>] (--out <pin.json> | --check <pin.json> [--bundles <dir|url>] [--backend webgl2|webgpu])',
-            '       node shaders/scripts/pin-effect-pixels.mjs --case <cases.json> --entries <id,...> --pins <dir> [--bundles <dir|url>] [--backend webgl2|webgpu]',
-        ].join('\n'))
+        errorLines.push(PIN_USAGE)
+        throw new Error(errorLines.join('\n'))
+    }
+    return {
+        help: false,
+        casePath,
+        entry,
+        outPath,
+        checkPath,
+        allowBlank,
+        bundles,
+        backendFlag,
+        entries,
+        pinsDir,
+        single,
+        batch,
+    }
+}
+
+async function main() {
+    let parsed
+    try {
+        parsed = parsePinCliArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error.message)
         process.exit(2)
     }
+    if (parsed.help) {
+        console.log(PIN_USAGE)
+        process.exit(0)
+    }
+    const {
+        casePath,
+        entry,
+        outPath,
+        checkPath,
+        allowBlank,
+        bundles,
+        backendFlag,
+        entries,
+        pinsDir,
+        batch,
+    } = parsed
     const BACKENDS = backendFlag ? [backendFlag] : ['webgl2', 'webgpu']
     const caseFile = JSON.parse(fs.readFileSync(casePath, 'utf8'))
 
@@ -605,6 +724,18 @@ async function main() {
     }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    const selfPath = fileURLToPath(import.meta.url)
+    const entryPath = path.resolve(process.argv[1])
+    if (entryPath === selfPath) return true
+    try {
+        return fs.realpathSync(entryPath) === fs.realpathSync(selfPath)
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
     await main()
 }

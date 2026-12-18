@@ -1921,10 +1921,21 @@ export function verifySources({ ports, noisedeck }) {
  * directory. `readCase(file)` returns a case file's text, or null when it is missing.
  */
 export function checkFixture(fixture, readCase, listCaseDir) {
+    if (!fixture || typeof fixture !== 'object' || Array.isArray(fixture)) {
+        throw new TypeError('checkFixture requires a fixture object')
+    }
+    if (typeof readCase !== 'function' || typeof listCaseDir !== 'function') {
+        throw new TypeError('checkFixture requires readCase and listCaseDir functions')
+    }
     const problems = []
-    const inventory = fixture.inventory?.ids ?? {}
+    const inventory = fixture.inventory?.ids && typeof fixture.inventory.ids === 'object' ? fixture.inventory.ids : {}
     const placed = new Map()
-    for (const entry of fixture.cases ?? []) {
+    const cases = Array.isArray(fixture.cases) ? fixture.cases : []
+    for (const entry of cases) {
+        if (!entry || typeof entry !== 'object' || typeof entry.file !== 'string' || !entry.file) {
+            problems.push(`${String(entry?.file)} is missing`)
+            continue
+        }
         const text = readCase(entry.file)
         if (text === null) { problems.push(`${entry.file} is missing`); continue }
         if (sha256(text) !== entry.sha256) problems.push(`${entry.file} does not hash to ${entry.sha256}`)
@@ -1933,12 +1944,12 @@ export function checkFixture(fixture, readCase, listCaseDir) {
         for (const { id } of entry.ids ?? []) {
             if (placed.has(id)) problems.push(`${id} is listed twice`)
             placed.set(id, entry.sha256)
-            if (!(id in inventory)) problems.push(`${id} is not in the inventory`)
+            if (!Object.hasOwn(inventory, id)) problems.push(`${id} is not in the inventory`)
             else if (inventory[id] !== entry.sha256) problems.push(`${id} is listed under ${entry.file}, but its source holds the program ${inventory[id]}`)
         }
     }
     for (const id of Object.keys(inventory)) if (!placed.has(id)) problems.push(`${id} is in the inventory but no case lists it`)
-    const listed = new Set((fixture.cases ?? []).map(entry => path.basename(entry.file)))
+    const listed = new Set(cases.filter(entry => typeof entry?.file === 'string').map(entry => path.basename(entry.file)))
     for (const name of listCaseDir()) if (!listed.has(name)) problems.push(`${CASE_DIR}/${name} is not listed`)
     return problems
 }
@@ -1952,12 +1963,79 @@ export function checkCases() {
     }, () => fs.readdirSync(path.join(repoRoot, CASE_DIR)))
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    const [command, ...rest] = process.argv.slice(2)
-    const flag = name => { const i = rest.indexOf(name); return i === -1 ? null : rest[i + 1] }
+const CLI_USAGE = 'Usage: framing-corpus.mjs cases|verify --ports <dir> --noisedeck <repository> | check [--help]'
+
+export function parseCliArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('argv must be an array')
+    }
+    if (argv.length === 0) {
+        throw new Error(CLI_USAGE)
+    }
+    if (argv.includes('--help') || argv.includes('-h')) {
+        return { help: true }
+    }
+    const [command, ...rest] = argv
+    if (command === 'check') {
+        if (rest.length > 0) {
+            throw new Error(`Unknown argument for check: ${rest[0]}`)
+        }
+        return { help: false, command, flags: {} }
+    }
+    if (command !== 'cases' && command !== 'verify') {
+        throw new Error(`Unknown command: ${command}`)
+    }
+    const allowed = new Set(['--ports', '--noisedeck'])
+    const flags = {}
+    for (let i = 0; i < rest.length; i++) {
+        const arg = rest[i]
+        if (!allowed.has(arg)) {
+            throw new Error(`Unknown argument for ${command}: ${arg}`)
+        }
+        if (Object.hasOwn(flags, arg)) {
+            throw new Error(`Duplicate flag for ${command}: ${arg}`)
+        }
+        const next = rest[i + 1]
+        if (next === undefined || next.startsWith('--')) {
+            throw new Error(`${arg} requires a value`)
+        }
+        flags[arg] = next
+        i++
+    }
+    if (!flags['--ports'] || !flags['--noisedeck']) {
+        throw new Error(`${command} needs --ports <dir> and --noisedeck <repository>`)
+    }
+    return { help: false, command, flags }
+}
+
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    const selfPath = fileURLToPath(import.meta.url)
+    const entryPath = path.resolve(process.argv[1])
+    if (entryPath === selfPath) return true
+    try {
+        return fs.realpathSync(entryPath) === fs.realpathSync(selfPath)
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
+    let parsed
+    try {
+        parsed = parseCliArgs(process.argv.slice(2))
+    } catch (error) {
+        console.error(error.message)
+        if (!error.message.includes('Usage:')) console.error(CLI_USAGE)
+        process.exit(2)
+    }
+    if (parsed.help) {
+        console.log(CLI_USAGE)
+        process.exit(0)
+    }
+    const { command, flags } = parsed
     if (command === 'cases' || command === 'verify') {
-        const ports = flag('--ports'), noisedeck = flag('--noisedeck')
-        if (!ports || !noisedeck) throw new Error(`${command} needs --ports <dir> and --noisedeck <repository>`)
+        const ports = flags['--ports'], noisedeck = flags['--noisedeck']
         if (command === 'cases') console.log(JSON.stringify(writeCases({ ports: path.resolve(ports), noisedeck: path.resolve(noisedeck) })))
         else {
             const problems = verifySources({ ports: path.resolve(ports), noisedeck: path.resolve(noisedeck) })
@@ -1970,8 +2048,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         for (const problem of problems) console.error(problem)
         if (problems.length) process.exit(1)
         console.log(`${readJson(FIXTURE).cases.length} cases hold the inventory's ${Object.keys(readJson(FIXTURE).inventory.ids).length} IDs`)
-    } else {
-        console.error('Usage: framing-corpus.mjs cases|verify --ports <dir> --noisedeck <repository> | check')
-        process.exit(2)
     }
 }
