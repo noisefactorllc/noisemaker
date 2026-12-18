@@ -4,6 +4,9 @@ import path from 'node:path'
 
 /** Fail before starting a browser if any loading mode would omit an identity. */
 export function preparePresentedCatalog(root) {
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
+        throw new TypeError('preparePresentedCatalog requires a non-empty root directory path without NUL bytes')
+    }
     const read = name => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'))
     const fixture = 'shaders/tests/fixtures/portable'
     assert.equal(read(`${fixture}/waves.json`).through, 'E', 'Full-catalog qualification requires the Wave E boundary')

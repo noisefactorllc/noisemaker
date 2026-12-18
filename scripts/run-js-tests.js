@@ -274,6 +274,7 @@ const testEntries = [
   { file: 'shaders/tests/test_portable_delivery_presented_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_scene_finite_lifecycle_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_wide_gamut_pin_uniform_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_catalog_render_projection_strict_guards.mjs', parity: false },
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

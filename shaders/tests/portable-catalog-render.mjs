@@ -8,10 +8,26 @@ import { isReadbackPerformanceWarning, matchesTargetEffectPass, midiNoteOnMessag
 import { presentedFramePlan, validatePresentedFrame, validateExecutionRefusal } from './portable-presented-frames.mjs'
 
 /** Render one frozen catalog case, observing the actual presentation calls. */
-export async function renderCatalogCase({ browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000, expectedRefusal, extensionNamespace, allowEmpty = false, returnPixels = false }) {
+export async function renderCatalogCase(options) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('renderCatalogCase requires a plain options object')
+    }
+    const { browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000, expectedRefusal, extensionNamespace, allowEmpty = false, returnPixels = false } = options
     assert.ok(['native', 'modules', 'bundles'].includes(mode), `unsupported loading mode ${mode}`)
     assert.ok(['webgl2', 'webgpu'].includes(backend), `unsupported backend ${backend}`)
+    if (repoRoot !== undefined && (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0'))) {
+        throw new TypeError('renderCatalogCase repoRoot must be a non-empty path without NUL bytes')
+    }
+    if (mode === 'native' && !repoRoot) {
+        throw new TypeError('renderCatalogCase native mode requires repoRoot')
+    }
+    if (!renderCase || typeof renderCase !== 'object' || Array.isArray(renderCase) || !Array.isArray(renderCase.effects)) {
+        throw new TypeError('renderCatalogCase requires a renderCase object with an effects array')
+    }
     assert.ok(renderCase.effects.includes(effectId), `${effectId}: absent from the case`)
+    if (!Array.isArray(renderCase.resolution) || renderCase.resolution.length !== 2 || !renderCase.resolution.every(n => Number.isSafeInteger(n) && n > 0)) {
+        throw new RangeError('renderCatalogCase requires a positive safe integer [width, height] resolution')
+    }
     const plan = presentedFramePlan(renderCase)
     const packages = mode === 'native' ? renderCase.effects.map(id => {
         const loaded = readDefinitionJson(path.join(repoRoot, 'shaders/effects', id), { catalog: true })

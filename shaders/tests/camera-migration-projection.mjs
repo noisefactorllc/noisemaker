@@ -91,6 +91,9 @@ function walk(node, visit) {
 
 // A program's renderers in text order, its lets, and its camera.
 export function readProgram(src) {
+    if (typeof src !== 'string') {
+        throw new TypeError('readProgram requires a string source')
+    }
     const ast = parse(lex(src))
     const lets = new Map()
     const renderers = []
@@ -450,11 +453,28 @@ export const VOLUME = ATTRACTOR
 
 // ------------------------------------------------------------- the proof
 
-export const nearOutput = (px, out) => px[0] >= -out.width / 2 && px[0] <= out.width * 1.5 &&
-    px[1] >= -out.height / 2 && px[1] <= out.height * 1.5
+export const nearOutput = (px, out) => {
+    if (!Array.isArray(px) || px.length < 2 || typeof px[0] !== 'number' || typeof px[1] !== 'number') {
+        throw new TypeError('nearOutput requires a numeric [x, y] point array')
+    }
+    if (!out || typeof out !== 'object' || Array.isArray(out)) {
+        throw new TypeError('nearOutput requires an output dimensions object')
+    }
+    if (typeof out.width !== 'number' || !Number.isFinite(out.width) || out.width <= 0 || typeof out.height !== 'number' || !Number.isFinite(out.height) || out.height <= 0) {
+        throw new RangeError('nearOutput requires positive finite output width and height')
+    }
+    return px[0] >= -out.width / 2 && px[0] <= out.width * 1.5 &&
+        px[1] >= -out.height / 2 && px[1] <= out.height * 1.5
+}
 
 // Which renderers a report allows the proof to check, and on which outputs.
 export function provable(report, line) {
+    if (!Array.isArray(report)) {
+        throw new TypeError('provable requires a migration report array')
+    }
+    if (typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1) {
+        throw new RangeError('provable requires a positive safe integer line number')
+    }
     const own = report.filter(e => e.line === line)
     if (own.some(e => e.kind === 'unsupported' || e.kind === 'skipped')) return []
     const cases = new Set(own.filter(e => e.kind === 'case').map(e => e.case))
@@ -463,6 +483,12 @@ export function provable(report, line) {
 }
 
 export function proveProgram(name, src) {
+    if (typeof name !== 'string' || !name.trim()) {
+        throw new TypeError('proveProgram requires a non-empty string name')
+    }
+    if (typeof src !== 'string') {
+        throw new TypeError('proveProgram requires a string source')
+    }
     const result = migrate(src)
     const before = readProgram(src)
     const after = readProgram(result.source)
