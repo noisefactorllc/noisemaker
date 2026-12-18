@@ -49,8 +49,7 @@ fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
 
 const TAU: f32 = 6.28318530718;
 
-fn grainHash(q: vec2f) -> f32 {
-    var tile: vec2i = vec2i(q);
+fn grainHash(tile: vec2i) -> f32 {
     var bits: u32 = u32(tile.x)*1597334677u + u32(tile.y)*3812015801u;
     bits = (bits ^ (bits >> 16u))*2246822519u;
     bits = (bits ^ (bits >> 13u))*3266489917u;
@@ -60,8 +59,8 @@ fn gNoise(q: vec2f) -> f32 {
     var i: vec2f = floor(q);
     var u: vec2f = fract(q);
     var w: vec2f = u*u*(vec2f(3.0)-2.0*u);
-    var a: f32 = mix(grainHash(i),grainHash(i+vec2f(1.0,0.0)),w.x);
-    var b: f32 = mix(grainHash(i+vec2f(0.0,1.0)),grainHash(i+vec2f(1.0)),w.x);
+    var a: f32 = mix(grainHash(vec2i(i)),grainHash(vec2i(i+vec2f(1.0,0.0))),w.x);
+    var b: f32 = mix(grainHash(vec2i(i+vec2f(0.0,1.0))),grainHash(vec2i(i+vec2f(1.0))),w.x);
     return mix(a,b,w.y);
 }
 fn twistXY(q: vec2f, a: f32) -> vec2f {
@@ -99,8 +98,8 @@ fn mCell(q: vec2f) -> vec3f {
     for(var j: i32 =0;j<9;j++){
         var offset: vec2f = vec2f(f32(j%3),f32(j/3))-vec2f(1.0);
         var addr: vec2f = floor(q)+offset;
-        var ra: f32 = grainHash(addr);
-        var d: vec2f = offset+vec2f(0.106)+0.788*vec2f(ra,grainHash(addr+vec2f(11.0,8.0)))-p;
+        var ra: f32 = grainHash(vec2i(addr));
+        var d: vec2f = offset+vec2f(0.106)+0.788*vec2f(ra,grainHash(vec2i(addr+vec2f(11.0,8.0))))-p;
         var dd: f32 = dot(d,d);
         if(dd<nearest) {
             nextD=nearest;
@@ -132,8 +131,8 @@ fn profile(q: vec2f, t: f32) -> vec3f {
     var r: f32 = 0.078+0.31*c.z+0.026*u;
     var ball: f32 = bead(c.x,r);
     var tile: vec2f = floor(q*12.0);
-    var smallR: f32 = grainHash(tile+vec2f(4.0));
-    var pos: vec2f = vec2f(grainHash(tile),grainHash(tile+vec2f(14.0)));
+    var smallR: f32 = grainHash(vec2i(tile+vec2f(4.0)));
+    var pos: vec2f = vec2f(grainHash(vec2i(tile)),grainHash(vec2i(tile+vec2f(14.0))));
     var satellite: f32 = capCenter(fract(q*12.0)-vec2f(0.219)-0.562*pos,0.047+0.148*smallR);
     return skin(0.218+0.548*ball+0.113*satellite*(1.0-ball),0.35+c.z*0.54,0.52*ball+satellite);
 }

@@ -27,17 +27,48 @@ const float TAU = 6.28318530718;
 vec2 abRotate(vec2 u,float a){
     return cos(a)*u+sin(a)*vec2(-u.y,u.x);
 }
-float abHash(vec2 p){
-    vec3 u = fract(p.xyx*vec3(0.1031,0.1030,0.0973));
-    u += vec3(dot(u,u.yzx+vec3(39.17)));
-    return fract((u.x+u.y)*u.z);
+// Preserve the original lattice phases with Q24 fixed-point products.
+// Split the operands so both backends need only unsigned 32-bit arithmetic.
+uint phaseProduct(uint a, uint b) {
+    uint ah = a >> 16u;
+    uint bh = b >> 16u;
+    uint al = a & 65535u;
+    uint bl = b & 65535u;
+    // Overflow in the final mix discards only whole cycles.
+    return ((ah * bh) << 8u) + ((ah * bl + al * bh + ((al * bl) >> 16u) + 128u) >> 8u);
+}
+
+float phaseMix(uvec3 p) {
+    uvec3 q = p.yzx + uvec3(657163520u);
+    uint d = phaseProduct(p.x, q.x) + phaseProduct(p.y, q.y) + phaseProduct(p.z, q.z);
+    return float(phaseProduct(p.x + p.y + d + d, p.z + d) & 16777215u) / 16777216.0;
+}
+
+uvec3 latticePhase(ivec2 cell) {
+    uvec3 key = uvec3(13837848u, 13824426u, 13059385u);
+    uvec3 r = uvec3(cell.xyx) * key;
+    // Retain the original phase spacing farther from the image center.
+    uvec3 mask = (uvec3(abs(cell.xyx)) * (key >> uvec3(8u))) >> uvec3(16u);
+    mask |= mask >> uvec3(1u);
+    mask |= mask >> uvec3(2u);
+    mask |= mask >> uvec3(4u);
+    mask |= mask >> uvec3(8u);
+    uvec3 odd = min(min(mask, r & (mask + uvec3(1u))), uvec3(1u));
+    r = (r + (mask >> uvec3(1u)) + odd) & ~mask;
+    return ((r + uvec3(3u) + ((r >> uvec3(3u)) & uvec3(1u))) >> uvec3(3u)) & uvec3(16777215u);
+}
+
+float abHash(ivec2 cell) {
+    return phaseMix(latticePhase(cell));
 }
 float abNoise(vec2 p){
     vec2 i = floor(p);
     vec2 f = fract(p);
     vec2 u = f*f*f*(f*(f*6.0-vec2(15.0))+vec2(10.0));
-    float a = mix(abHash(i),abHash(i+vec2(1.0,0.0)),u.x);
-    float b = mix(abHash(i+vec2(0.0,1.0)),abHash(i+vec2(1.0)),u.x);
+    uvec3 loPhase = latticePhase(ivec2(i));
+    uvec3 hiPhase = latticePhase(ivec2(i) + ivec2(1));
+    float a = mix(phaseMix(loPhase),phaseMix(uvec3(hiPhase.x, loPhase.y, hiPhase.z)),u.x);
+    float b = mix(phaseMix(uvec3(loPhase.x, hiPhase.y, loPhase.z)),phaseMix(hiPhase),u.x);
     return mix(a,b,u.y);
 }
 float abCloud(vec2 p){
@@ -140,7 +171,7 @@ vec4 scene(vec2 p,float t){
         ink = abOver(ink,spreadCol,0.84000*smoothstep(.71,.94,.87+drag.x),.47);
     }
     float luminanceV = 0.56+0.77*lighting;
-    float grain = (abHash(floor(p*fullResolution.y))-0.5)*0.006*detail;
+    float grain = (abHash(ivec2(floor(p*fullResolution.y)))-0.5)*0.006*detail;
     vec3 col = max(ink.rgb*luminanceV,vec3(0.0));
     if (nmExtendedColor) { return vec4(max(vec3(0.0), pow(vec3(1.0)-exp(-1.57*col),vec3(0.53)) + nmHighlight(1.57 * col) + vec3(grain)), clamp(ink.w,0.06,0.98)); }
     col = pow(vec3(1.0)-exp(-1.57*col),vec3(0.53));

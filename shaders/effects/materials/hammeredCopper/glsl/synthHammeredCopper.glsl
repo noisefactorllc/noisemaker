@@ -54,8 +54,7 @@ vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
 
 const float TAU = 6.28318530718;
 
-vec4 peenHash(vec2 id) {
-    ivec2 ij = ivec2(id);
+vec4 peenHash(ivec2 ij) {
     uint bits = uint(ij.x) * 1597334677u + uint(ij.y) * 3812015801u + 374761393u;
     bits = (bits ^ (bits >> 16u)) * 2246822519u;
     bits = (bits ^ (bits >> 13u)) * 3266489917u;
@@ -69,10 +68,10 @@ vec3 peenGrain(vec2 q) {
     vec2 f = fract(q);
     vec2 u = f * f * (vec2(3.0) - 2.0 * f);
     vec2 du = 6.0 * f * (vec2(1.0) - f);
-    float a = peenHash(id).x;
-    float b = peenHash(id + vec2(1.0, 0.0)).x;
-    float c = peenHash(id + vec2(0.0, 1.0)).x;
-    float d = peenHash(id + vec2(1.0)).x;
+    float a = peenHash(ivec2(id)).x;
+    float b = peenHash(ivec2(id + vec2(1.0, 0.0))).x;
+    float c = peenHash(ivec2(id + vec2(0.0, 1.0))).x;
+    float d = peenHash(ivec2(id + vec2(1.0))).x;
     float lo = mix(a, b, u.x);
     float hi = mix(c, d, u.x);
     return vec3(mix(lo, hi, u.y), du.x * mix(b - a, d - c, u.y), du.y * (hi - lo));
@@ -89,7 +88,7 @@ vec4 peenedSheet(vec2 q, vec2 wind) {
     vec3 impression = vec3(0.0);
     for (int i = 0; i < 9; i++) {
         vec2 id = origin + vec2(float(i % 3), float(i / 3)) - vec2(1.0);
-        vec4 seed = peenHash(id) - vec4(0.5);
+        vec4 seed = peenHash(ivec2(id)) - vec4(0.5);
         vec2 r = u - id - 0.71 * seed.xy;
         vec2 axes = vec2(0.424) + 0.093 * vec2(seed.w, -seed.w);
         vec2 curve = axes * r + 0.093 * seed.z * r.yx;
@@ -128,7 +127,7 @@ float peenShadow(vec3 hit, vec3 light, vec2 wind) {
 vec2 peenCut(vec2 q, float pixel) {
     vec2 id = floor(q);
     vec2 f = fract(q) - vec2(0.5);
-    vec4 mark = peenHash(id);
+    vec4 mark = peenHash(ivec2(id));
     float x = f.x;
     float y = f.y - (mark.y - 0.5) * 0.46 - x * (0.48 * (mark.x - 0.5) + (mark.w - 0.5) * x);
     float fade = 1.0 - smoothstep(0.09 + 0.23 * mark.z, 0.497, abs(x));

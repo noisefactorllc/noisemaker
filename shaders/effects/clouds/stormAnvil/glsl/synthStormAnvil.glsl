@@ -75,8 +75,7 @@ float stormNoise(vec3 q, uint maskZ) {
     return mix(b.x, b.y, w.x);
 }
 
-float stormJitter(vec2 p) {
-    uvec2 id = uvec2(ivec2(floor(p * fullResolution.y)));
+float stormJitter(uvec2 id) {
     uint key = id.x * 1597334677u + id.y * 3812015801u;
     key = (key ^ (key >> 16u)) * 2246822519u;
     return float((key ^ (key >> 13u)) & 65535u) / 65535.0;
@@ -217,7 +216,7 @@ vec4 scene(vec2 p, float t) {
     if (rigChanged()) {
         stepLength = sliceWidth * rigScale;
     }
-    float z = -0.514 + (0.18 + 0.64 * stormJitter(p)) * sliceWidth;
+    float z = -0.514 + (0.18 + 0.64 * stormJitter(uvec2(ivec2(floor(p * fullResolution.y))))) * sliceWidth;
     float trans = 1.0;
     vec3 radiance = vec3(0.0);
     float depth = 0.0;

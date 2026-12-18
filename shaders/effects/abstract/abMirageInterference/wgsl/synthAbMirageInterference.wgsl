@@ -22,10 +22,39 @@ const TAU: f32 = 6.28318530718;
 fn abRotate(u: vec2f, a: f32) -> vec2f {
     return cos(a)*u+sin(a)*vec2f(-u.y,u.x);
 }
-fn abHash(p: vec2f) -> f32 {
-    var u: vec3f = fract(p.xyx*vec3f(0.1031,0.1030,0.0973));
-    u += vec3f(dot(u,u.yzx+vec3f(39.17)));
-    return fract((u.x+u.y)*u.z);
+// Preserve the original lattice phases with Q24 fixed-point products.
+// Split the operands so both backends need only unsigned 32-bit arithmetic.
+fn phaseProduct(a: u32, b: u32) -> u32 {
+    let ah: u32 = a >> 16u;
+    let bh: u32 = b >> 16u;
+    let al: u32 = a & 65535u;
+    let bl: u32 = b & 65535u;
+    // Overflow in the final mix discards only whole cycles.
+    return ((ah * bh) << 8u) + ((ah * bl + al * bh + ((al * bl) >> 16u) + 128u) >> 8u);
+}
+
+fn phaseMix(p: vec3u) -> f32 {
+    let q: vec3u = p.yzx + vec3u(657163520u);
+    let d: u32 = phaseProduct(p.x, q.x) + phaseProduct(p.y, q.y) + phaseProduct(p.z, q.z);
+    return f32(phaseProduct(p.x + p.y + d + d, p.z + d) & 16777215u) / 16777216.0;
+}
+
+fn latticePhase(cell: vec2i) -> vec3u {
+    let key: vec3u = vec3u(13837848u, 13824426u, 13059385u);
+    var r: vec3u = bitcast<vec3u>(cell.xyx) * key;
+    // Retain the original phase spacing farther from the image center.
+    var mask: vec3u = (vec3u(abs(cell.xyx)) * (key >> vec3u(8u))) >> vec3u(16u);
+    mask |= mask >> vec3u(1u);
+    mask |= mask >> vec3u(2u);
+    mask |= mask >> vec3u(4u);
+    mask |= mask >> vec3u(8u);
+    let odd: vec3u = min(min(mask, r & (mask + vec3u(1u))), vec3u(1u));
+    r = (r + (mask >> vec3u(1u)) + odd) & ~mask;
+    return ((r + vec3u(3u) + ((r >> vec3u(3u)) & vec3u(1u))) >> vec3u(3u)) & vec3u(16777215u);
+}
+
+fn abHash(cell: vec2i) -> f32 {
+    return phaseMix(latticePhase(cell));
 }
 fn abVelvet(h: f32, widthV: f32) -> f32 {
     var v: f32 = h/max(0.00001,widthV);
@@ -81,7 +110,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         ink = abOver(ink,dye,abVelvet(q.y,0.29),0.47+0.14*sin(signal));
     }
     var luminanceV: f32 = 0.56+0.77*lighting;
-    var grain: f32 = (abHash(floor(p*fullResolution.y))-0.5)*0.006*detail;
+    var grain: f32 = (abHash(vec2i(floor(p*fullResolution.y)))-0.5)*0.006*detail;
     var col: vec3f = max(ink.rgb*luminanceV,vec3f(0.0));
     if (nmExtendedColor) { return vec4f(max(vec3f(0.0), pow(vec3f(1.0)-exp(-1.57*col),vec3f(0.53)) + nmHighlight(1.57 * col) + vec3f(grain)), clamp(ink.w,0.06,0.98)); }
     col = pow(vec3f(1.0)-exp(-1.57*col),vec3f(0.53));

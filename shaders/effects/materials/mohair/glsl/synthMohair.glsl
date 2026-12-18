@@ -18,8 +18,7 @@ out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
-float spindleHash(vec2 id) {
-    ivec2 ij = ivec2(id);
+float spindleHash(ivec2 ij) {
     uint bits = uint(ij.x) * 1597334677u + uint(ij.y) * 3812015801u;
     bits = (bits ^ (bits >> 16u)) * 2246822519u;
     bits = (bits ^ (bits >> 13u)) * 3266489917u;
@@ -30,8 +29,8 @@ float spindleNoise(vec2 p) {
     vec2 id = floor(p);
     vec2 f = fract(p);
     vec2 u = f * f * (vec2(3.0) - 2.0 * f);
-    float a = mix(spindleHash(id), spindleHash(id + vec2(1.0, 0.0)), u.x);
-    float b = mix(spindleHash(id + vec2(0.0, 1.0)), spindleHash(id + vec2(1.0)), u.x);
+    float a = mix(spindleHash(ivec2(id)), spindleHash(ivec2(id + vec2(1.0, 0.0))), u.x);
+    float b = mix(spindleHash(ivec2(id + vec2(0.0, 1.0))), spindleHash(ivec2(id + vec2(1.0))), u.x);
     return mix(a, b, u.y);
 }
 
@@ -112,8 +111,8 @@ vec4 scene(vec2 p, float t) {
         vec2 lattice = vec2(along, across);
         vec2 id = floor(lattice);
         vec2 cell = fract(lattice) - vec2(0.5);
-        float h0 = spindleHash(id + vec2(3.0, 67.0));
-        float h1 = spindleHash(id + vec2(53.0, 12.0));
+        float h0 = spindleHash(ivec2(id + vec2(3.0, 67.0)));
+        float h1 = spindleHash(ivec2(id + vec2(53.0, 12.0)));
         float phaseF = TAU * h1 + wind.x * (0.23 + loose) + 6.72 * cell.x;
         float hook = (0.15 + 0.272 * (fiberCurl - 0.5)) * sin(phaseF) + (h0 - 0.5) * (0.24 + 0.36 * cell.x);
         float distanceF = (cell.y - hook) / spacing;

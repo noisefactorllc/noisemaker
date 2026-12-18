@@ -13,8 +13,7 @@ const nmExtendedColor: bool = false;
 
 const TAU: f32 = 6.28318530718;
 
-fn spindleHash(id: vec2f) -> f32 {
-    var ij: vec2i = vec2i(id);
+fn spindleHash(ij: vec2i) -> f32 {
     var bits: u32 = u32(ij.x) * 1597334677u + u32(ij.y) * 3812015801u;
     bits = (bits ^ (bits >> 16u)) * 2246822519u;
     bits = (bits ^ (bits >> 13u)) * 3266489917u;
@@ -25,8 +24,8 @@ fn spindleNoise(p: vec2f) -> f32 {
     var id: vec2f = floor(p);
     var f: vec2f = fract(p);
     var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
-    var a: f32 = mix(spindleHash(id), spindleHash(id + vec2f(1.0, 0.0)), u.x);
-    var b: f32 = mix(spindleHash(id + vec2f(0.0, 1.0)), spindleHash(id + vec2f(1.0)), u.x);
+    var a: f32 = mix(spindleHash(vec2i(id)), spindleHash(vec2i(id + vec2f(1.0, 0.0))), u.x);
+    var b: f32 = mix(spindleHash(vec2i(id + vec2f(0.0, 1.0))), spindleHash(vec2i(id + vec2f(1.0))), u.x);
     return mix(a, b, u.y);
 }
 
@@ -107,8 +106,8 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var lattice: vec2f = vec2f(along, across);
         var id: vec2f = floor(lattice);
         var cell: vec2f = fract(lattice) - vec2f(0.5);
-        var h0: f32 = spindleHash(id + vec2f(3.0, 67.0));
-        var h1: f32 = spindleHash(id + vec2f(53.0, 12.0));
+        var h0: f32 = spindleHash(vec2i(id + vec2f(3.0, 67.0)));
+        var h1: f32 = spindleHash(vec2i(id + vec2f(53.0, 12.0)));
         var phaseF: f32 = TAU * h1 + wind.x * (0.23 + loose) + 6.72 * cell.x;
         var hook: f32 = (0.15 + 0.272 * (fiberCurl - 0.5)) * sin(phaseF) + (h0 - 0.5) * (0.24 + 0.36 * cell.x);
         var distanceF: f32 = (cell.y - hook) / spacing;

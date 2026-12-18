@@ -62,17 +62,55 @@ fn rvRoll(a: vec3f, b: f32) -> vec3f {
 fn rvTip(a: vec3f, b: f32) -> vec3f {
     return vec3f(a.x,rvRot(a.yz,b));
 }
-fn rvRand(a: vec2f) -> f32 {
-    var p: vec3f = fract(a.xyx*vec3f(0.11369,0.12347,0.11703));
-    p += vec3f(dot(p,p.yzx+vec3f(19.19)));
-    return fract((p.x+p.y)*p.z);
+// Preserve the original lattice phases with Q24 fixed-point products.
+// Split the operands so both backends need only unsigned 32-bit arithmetic.
+fn phaseProduct(a: u32, b: u32) -> u32 {
+    let ah: u32 = a >> 16u;
+    let bh: u32 = b >> 16u;
+    let al: u32 = a & 65535u;
+    let bl: u32 = b & 65535u;
+    // Overflow in the final mix discards only whole cycles.
+    return ((ah * bh) << 8u) + ((ah * bl + al * bh + ((al * bl) >> 16u) + 128u) >> 8u);
+}
+
+fn phaseMix(p: vec3u) -> f32 {
+    let q: vec3u = p.yzx + vec3u(321954784u);
+    let d: u32 = phaseProduct(p.x, q.x) + phaseProduct(p.y, q.y) + phaseProduct(p.z, q.z);
+    return f32(phaseProduct(p.x + p.y + d + d, p.z + d) & 16777215u) / 16777216.0;
+}
+
+fn latticePhase(cell: vec2i) -> vec3u {
+    let key: vec3u = vec3u(15259213u, 16571863u, 15707501u);
+    var r: vec3u = bitcast<vec3u>(cell.xyx) * key;
+    // Retain the original phase spacing farther from the image center.
+    var mask: vec3u = (vec3u(abs(cell.xyx)) * (key >> vec3u(8u))) >> vec3u(16u);
+    mask |= mask >> vec3u(1u);
+    mask |= mask >> vec3u(2u);
+    mask |= mask >> vec3u(4u);
+    mask |= mask >> vec3u(8u);
+    let odd: vec3u = min(min(mask, r & (mask + vec3u(1u))), vec3u(1u));
+    r = (r + (mask >> vec3u(1u)) + odd) & ~mask;
+    return ((r + vec3u(3u) + ((r >> vec3u(3u)) & vec3u(1u))) >> vec3u(3u)) & vec3u(16777215u);
+}
+
+fn rvRand(cell: vec2i) -> f32 {
+    return phaseMix(latticePhase(cell));
+}
+
+// Keep the skyline on its own fractional row, distinct from window lights.
+fn cityHeightSample(block: i32) -> f32 {
+    var p: vec3u = latticePhase(vec2i(block, 0));
+    p.y = 9130688u;
+    return phaseMix(p);
 }
 fn rvNoise(a: vec2f) -> f32 {
     var u: vec2f = floor(a);
     var v: vec2f = fract(a);
     var w: vec2f = v*v*(vec2f(3.0)-v*2.0);
-    var l: f32 = mix(rvRand(u),rvRand(u+vec2f(1.0,0.0)),w.x);
-    var h: f32 = mix(rvRand(u+vec2f(0.0,1.0)),rvRand(u+vec2f(1.0)),w.x);
+    let loPhase = latticePhase(vec2i(u));
+    let hiPhase = latticePhase(vec2i(u) + vec2i(1));
+    var l: f32 = mix(phaseMix(loPhase),phaseMix(vec3u(hiPhase.x, loPhase.y, hiPhase.z)),w.x);
+    var h: f32 = mix(phaseMix(vec3u(loPhase.x, hiPhase.y, loPhase.z)),phaseMix(hiPhase),w.x);
     return mix(l,h,w.y);
 }
 fn rvFbm(a: vec2f) -> f32 {
@@ -110,14 +148,14 @@ fn rvSky(d: vec3f, t: f32) -> vec3f {
     sky += key*smoothstep(0.54,0.72,cloud)*(detail*0.223+0.057);
     var stars: vec2f = vec2f(d.x+0.17*d.z,d.y)*122.0;
     var speck: f32 = max(0.0,1.0-length(fract(stars)-vec2f(0.5))*4.0);
-    sky += vec3f(speck*step(0.979,rvRand(floor(stars)))*smoothstep(0.06,0.61,h)*detail);
+    sky += vec3f(speck*step(0.979,rvRand(vec2i(floor(stars))))*smoothstep(0.06,0.61,h)*detail);
     var beam: f32 = max(0.0,dot(d,rvLight(t)));
     sky += key*(0.32*pow(beam,19.0)+0.27*pow(beam,203.0)+3.64*smoothstep(0.9972,0.9978,beam));
 
     var district: f32 = 36.0*atan2(d.x,-d.z+0.00001);
     var block: f32 = floor(district);
-    var hCity: f32 = 0.033+0.20*pow(rvRand(vec2f(block,77.3)),2.8);
-    var bright: f32 = step(0.68,rvRand(vec2f(block,floor(105.0*h))));
+    var hCity: f32 = 0.033+0.20*pow(cityHeightSample(i32(block)),2.8);
+    var bright: f32 = step(0.68,rvRand(vec2i(vec2f(block,floor(105.0*h)))));
     var towerCol: vec3f = 0.52*upper+rim*0.09+accent*bright*0.29*step(0.5,fract(district*3.0))*step(0.49,fract(h*105.0));
     sky = mix(towerCol,sky,smoothstep(hCity-0.003,hCity+0.004,h));
 
@@ -211,7 +249,7 @@ fn rvSurface(q: vec3f, d: vec3f, normV: vec3f, code: f32, t: f32, dist: f32, qua
         var facade: vec2f = vec2f(q.x+q.z,q.y)*vec2f(5.6,4.53);
         var grid: vec2f = abs(fract(facade)-vec2f(0.5));
         var pane: f32 = 1.0-smoothstep(0.25,0.37,max(grid.x,grid.y));
-        var occupied: f32 = step(0.49,rvRand(floor(facade)));
+        var occupied: f32 = step(0.49,rvRand(vec2i(floor(facade))));
         albedo = vec3f(0.029,0.05,0.082);
         gloss = 0.16+0.18*pane;
         emission = mix(key,glow,0.38)*occupied*pane*fall;

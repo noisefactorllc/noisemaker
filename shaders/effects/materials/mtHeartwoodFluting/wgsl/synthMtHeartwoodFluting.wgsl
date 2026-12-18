@@ -49,8 +49,7 @@ fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
 
 const TAU: f32 = 6.28318530718;
 
-fn grainHash(q: vec2f) -> f32 {
-    var tile: vec2i = vec2i(q);
+fn grainHash(tile: vec2i) -> f32 {
     var bits: u32 = u32(tile.x)*1597334677u + u32(tile.y)*3812015801u;
     bits = (bits ^ (bits >> 16u))*2246822519u;
     bits = (bits ^ (bits >> 13u))*3266489917u;
@@ -60,8 +59,8 @@ fn gNoise(q: vec2f) -> f32 {
     var i: vec2f = floor(q);
     var u: vec2f = fract(q);
     var w: vec2f = u*u*(vec2f(3.0)-2.0*u);
-    var a: f32 = mix(grainHash(i),grainHash(i+vec2f(1.0,0.0)),w.x);
-    var b: f32 = mix(grainHash(i+vec2f(0.0,1.0)),grainHash(i+vec2f(1.0)),w.x);
+    var a: f32 = mix(grainHash(vec2i(i)),grainHash(vec2i(i+vec2f(1.0,0.0))),w.x);
+    var b: f32 = mix(grainHash(vec2i(i+vec2f(0.0,1.0))),grainHash(vec2i(i+vec2f(1.0))),w.x);
     return mix(a,b,w.y);
 }
 fn twistXY(q: vec2f, a: f32) -> vec2f {
@@ -99,8 +98,8 @@ fn mCell(q: vec2f) -> vec3f {
     for(var j: i32 =0;j<9;j++){
         var offset: vec2f = vec2f(f32(j%3),f32(j/3))-vec2f(1.0);
         var addr: vec2f = floor(q)+offset;
-        var ra: f32 = grainHash(addr);
-        var d: vec2f = offset+vec2f(0.106)+0.788*vec2f(ra,grainHash(addr+vec2f(11.0,8.0)))-p;
+        var ra: f32 = grainHash(vec2i(addr));
+        var d: vec2f = offset+vec2f(0.106)+0.788*vec2f(ra,grainHash(vec2i(addr+vec2f(11.0,8.0))))-p;
         var dd: f32 = dot(d,d);
         if(dd<nearest) {
             nextD=nearest;
@@ -131,9 +130,9 @@ fn profile(q: vec2f, t: f32) -> vec3f {
     var u: f32 = motion*sin(t);
     var v: f32 = motion*cos(t);
     var lane: f32 = floor(6.0*y);
-    var s: f32 = 1.43*x+0.438*lane+0.319*grainHash(vec2f(lane,5.0));
+    var s: f32 = 1.43*x+0.438*lane+0.319*grainHash(vec2i(vec2f(lane,5.0)));
     var d: vec2f = vec2f(2.14*groove(s),2.01*groove(6.0*y-0.5+0.047*sin(5.0*x+t)));
-    var cut: f32 = capCenter(d,1.0)*(0.65+0.57*grainHash(vec2f(floor(s+0.5),lane)));
+    var cut: f32 = capCenter(d,1.0)*(0.65+0.57*grainHash(vec2i(vec2f(floor(s+0.5),lane))));
     var lip: f32 = crest(length(d)-1.0,0.067);
     return skin(0.649-0.349*cut+0.037*lip,0.41+0.45*cut,0.425*lip);
 }

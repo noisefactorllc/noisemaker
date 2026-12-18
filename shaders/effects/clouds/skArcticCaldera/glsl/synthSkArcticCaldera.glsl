@@ -78,8 +78,7 @@ vec3 cloudTurn(vec3 q) {
             -0.6 * q.x - 0.48 * q.y + 0.64 * q.z);
 }
 
-float cloudRandom(vec2 p) {
-    uvec2 tile = uvec2(ivec2(floor(p * fullResolution.y)));
+float cloudRandom(uvec2 tile) {
     uint x = tile.x * 1597334677u + tile.y * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     return float((x ^ (x >> 13u)) & 65535u) * (1.0 / 65535.0);
@@ -206,7 +205,7 @@ sky+=vec3(0.24,0.023,0.32)*exp(-11.2*abs(ray.y-tail-0.112));
     float depth=0.0;
     vec3 scatter=vec3(0.0);
     float stepLen=4.64/(58.0+floor(24.0*detail));
-    float travel=0.57+stepLen*(0.4+0.2*cloudRandom(p));
+    float travel=0.57+stepLen*(0.4+0.2*cloudRandom(uvec2(ivec2(floor(p * fullResolution.y)))));
     float lobe=0.34+0.167/pow(max(0.115,1.493-1.369*mu),1.5);
     for(int j=0;j<82;j++){
         if (travel>=5.21||trans<0.007){break;}

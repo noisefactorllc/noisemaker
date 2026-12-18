@@ -49,8 +49,7 @@ fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
 
 const TAU: f32 = 6.28318530718;
 
-fn grainHash(q: vec2f) -> f32 {
-    var tile: vec2i = vec2i(q);
+fn grainHash(tile: vec2i) -> f32 {
     var bits: u32 = u32(tile.x)*1597334677u + u32(tile.y)*3812015801u;
     bits = (bits ^ (bits >> 16u))*2246822519u;
     bits = (bits ^ (bits >> 13u))*3266489917u;
@@ -60,8 +59,8 @@ fn gNoise(q: vec2f) -> f32 {
     var i: vec2f = floor(q);
     var u: vec2f = fract(q);
     var w: vec2f = u*u*(vec2f(3.0)-2.0*u);
-    var a: f32 = mix(grainHash(i),grainHash(i+vec2f(1.0,0.0)),w.x);
-    var b: f32 = mix(grainHash(i+vec2f(0.0,1.0)),grainHash(i+vec2f(1.0)),w.x);
+    var a: f32 = mix(grainHash(vec2i(i)),grainHash(vec2i(i+vec2f(1.0,0.0))),w.x);
+    var b: f32 = mix(grainHash(vec2i(i+vec2f(0.0,1.0))),grainHash(vec2i(i+vec2f(1.0))),w.x);
     return mix(a,b,w.y);
 }
 fn twistXY(q: vec2f, a: f32) -> vec2f {
@@ -99,8 +98,8 @@ fn mCell(q: vec2f) -> vec3f {
     for(var j: i32 =0;j<9;j++){
         var offset: vec2f = vec2f(f32(j%3),f32(j/3))-vec2f(1.0);
         var addr: vec2f = floor(q)+offset;
-        var ra: f32 = grainHash(addr);
-        var d: vec2f = offset+vec2f(0.106)+0.788*vec2f(ra,grainHash(addr+vec2f(11.0,8.0)))-p;
+        var ra: f32 = grainHash(vec2i(addr));
+        var d: vec2f = offset+vec2f(0.106)+0.788*vec2f(ra,grainHash(vec2i(addr+vec2f(11.0,8.0))))-p;
         var dd: f32 = dot(d,d);
         if(dd<nearest) {
             nextD=nearest;
@@ -135,13 +134,13 @@ fn profile(q: vec2f, t: f32) -> vec3f {
         var row: f32 = floor(p.y)+f32(j)-1.0;
         var sx: f32 = p.x+0.535*row;
         var addr: vec2f = vec2f(floor(sx),row);
-        var seed: f32 = grainHash(addr);
+        var seed: f32 = grainHash(vec2i(addr));
         var d: vec2f = vec2f(fract(sx)-0.5,p.y-row-0.5);
         var tip: vec2f = twistXY(d,0.826*(seed-0.5));
         var radius: f32 = 0.379+0.106*seed;
         var cap: f32 = capCenter(tip*vec2f(1.0,0.867+0.089*seed),radius);
         var h: f32 = (0.347+0.267*seed)*cap;
-        if(h>topH) { topH=h; pebbleDye=grainHash(addr+vec2f(2.0)); }
+        if(h>topH) { topH=h; pebbleDye=grainHash(vec2i(addr+vec2f(2.0))); }
     }
     var grit: f32 = 0.052*gNoise(q*49.0)*(1.0-smoothstep(0.0,0.124,topH));
     return skin(0.128+topH+grit,0.09+0.78*pebbleDye,0.151*crest(topH-0.137,0.051));
@@ -151,8 +150,8 @@ fn probe(q: vec2f, t: f32) -> vec3f {
 
     var coord: vec2f = q*vec2f(6.8,6.95)+vec2f(0.07*sin(5.0*q.y),0.16*motion*cos(t+3.1*q.x));
     var cell: vec2f = floor(coord);
-    var ra: f32 = grainHash(cell);
-    var local: vec2f = fract(coord)-vec2f(0.5)-0.29*(vec2f(ra,grainHash(cell+vec2f(1.0)))-vec2f(0.5));
+    var ra: f32 = grainHash(vec2i(cell));
+    var local: vec2f = fract(coord)-vec2f(0.5)-0.29*(vec2f(ra,grainHash(vec2i(cell+vec2f(1.0))))-vec2f(0.5));
     var radius: f32 = (0.042+0.226*ra*ra)*0.83000;
     var rain: f32 = bead(length(local),radius)*smoothstep(0.29,0.54,ra);
     return vec3f(baseLayer.x+0.53*radius*rain,baseLayer.y,baseLayer.z+1.75*rain);

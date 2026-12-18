@@ -49,8 +49,7 @@ fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
 
 const TAU: f32 = 6.28318530718;
 
-fn grainHash(q: vec2f) -> f32 {
-    var tile: vec2i = vec2i(q);
+fn grainHash(tile: vec2i) -> f32 {
     var bits: u32 = u32(tile.x)*1597334677u + u32(tile.y)*3812015801u;
     bits = (bits ^ (bits >> 16u))*2246822519u;
     bits = (bits ^ (bits >> 13u))*3266489917u;
@@ -60,8 +59,8 @@ fn gNoise(q: vec2f) -> f32 {
     var i: vec2f = floor(q);
     var u: vec2f = fract(q);
     var w: vec2f = u*u*(vec2f(3.0)-2.0*u);
-    var a: f32 = mix(grainHash(i),grainHash(i+vec2f(1.0,0.0)),w.x);
-    var b: f32 = mix(grainHash(i+vec2f(0.0,1.0)),grainHash(i+vec2f(1.0)),w.x);
+    var a: f32 = mix(grainHash(vec2i(i)),grainHash(vec2i(i+vec2f(1.0,0.0))),w.x);
+    var b: f32 = mix(grainHash(vec2i(i+vec2f(0.0,1.0))),grainHash(vec2i(i+vec2f(1.0))),w.x);
     return mix(a,b,w.y);
 }
 fn twistXY(q: vec2f, a: f32) -> vec2f {
@@ -99,8 +98,8 @@ fn mCell(q: vec2f) -> vec3f {
     for(var j: i32 =0;j<9;j++){
         var offset: vec2f = vec2f(f32(j%3),f32(j/3))-vec2f(1.0);
         var addr: vec2f = floor(q)+offset;
-        var ra: f32 = grainHash(addr);
-        var d: vec2f = offset+vec2f(0.106)+0.788*vec2f(ra,grainHash(addr+vec2f(11.0,8.0)))-p;
+        var ra: f32 = grainHash(vec2i(addr));
+        var d: vec2f = offset+vec2f(0.106)+0.788*vec2f(ra,grainHash(vec2i(addr+vec2f(11.0,8.0))))-p;
         var dd: f32 = dot(d,d);
         if(dd<nearest) {
             nextD=nearest;
@@ -129,7 +128,7 @@ fn profile(q: vec2f, t: f32) -> vec3f {
     var u: f32 = motion*sin(t);
     var v: f32 = motion*cos(t);
     var lane: f32 = floor(4.06*x);
-    var phaseD: f32 = grainHash(vec2f(lane,17.0));
+    var phaseD: f32 = grainHash(vec2i(vec2f(lane,17.0)));
     var drop: f32 = 0.047+0.417*phaseD+0.031*u;
     var dx: f32 = groove(4.06*x-0.5)/4.06;
     var h: f32 = y-0.126+0.052*cos(7.0*x+0.39*v);

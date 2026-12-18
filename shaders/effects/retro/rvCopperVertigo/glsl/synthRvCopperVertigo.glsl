@@ -67,17 +67,55 @@ vec3 rvRoll(vec3 a,float b){
 vec3 rvTip(vec3 a,float b){
     return vec3(a.x,rvRot(a.yz,b));
 }
-float rvRand(vec2 a){
-    vec3 p = fract(a.xyx*vec3(0.11369,0.12347,0.11703));
-    p += vec3(dot(p,p.yzx+vec3(19.19)));
-    return fract((p.x+p.y)*p.z);
+// Preserve the original lattice phases with Q24 fixed-point products.
+// Split the operands so both backends need only unsigned 32-bit arithmetic.
+uint phaseProduct(uint a, uint b) {
+    uint ah = a >> 16u;
+    uint bh = b >> 16u;
+    uint al = a & 65535u;
+    uint bl = b & 65535u;
+    // Overflow in the final mix discards only whole cycles.
+    return ((ah * bh) << 8u) + ((ah * bl + al * bh + ((al * bl) >> 16u) + 128u) >> 8u);
+}
+
+float phaseMix(uvec3 p) {
+    uvec3 q = p.yzx + uvec3(321954784u);
+    uint d = phaseProduct(p.x, q.x) + phaseProduct(p.y, q.y) + phaseProduct(p.z, q.z);
+    return float(phaseProduct(p.x + p.y + d + d, p.z + d) & 16777215u) / 16777216.0;
+}
+
+uvec3 latticePhase(ivec2 cell) {
+    uvec3 key = uvec3(15259213u, 16571863u, 15707501u);
+    uvec3 r = uvec3(cell.xyx) * key;
+    // Retain the original phase spacing farther from the image center.
+    uvec3 mask = (uvec3(abs(cell.xyx)) * (key >> uvec3(8u))) >> uvec3(16u);
+    mask |= mask >> uvec3(1u);
+    mask |= mask >> uvec3(2u);
+    mask |= mask >> uvec3(4u);
+    mask |= mask >> uvec3(8u);
+    uvec3 odd = min(min(mask, r & (mask + uvec3(1u))), uvec3(1u));
+    r = (r + (mask >> uvec3(1u)) + odd) & ~mask;
+    return ((r + uvec3(3u) + ((r >> uvec3(3u)) & uvec3(1u))) >> uvec3(3u)) & uvec3(16777215u);
+}
+
+float rvRand(ivec2 cell) {
+    return phaseMix(latticePhase(cell));
+}
+
+// Keep the skyline on its own fractional row, distinct from window lights.
+float cityHeightSample(int block) {
+    uvec3 p = latticePhase(ivec2(block, 0));
+    p.y = 9130688u;
+    return phaseMix(p);
 }
 float rvNoise(vec2 a){
     vec2 u = floor(a);
     vec2 v = fract(a);
     vec2 w = v*v*(vec2(3.0)-v*2.0);
-    float l = mix(rvRand(u),rvRand(u+vec2(1.0,0.0)),w.x);
-    float h = mix(rvRand(u+vec2(0.0,1.0)),rvRand(u+vec2(1.0)),w.x);
+    uvec3 loPhase = latticePhase(ivec2(u));
+    uvec3 hiPhase = latticePhase(ivec2(u) + ivec2(1));
+    float l = mix(phaseMix(loPhase),phaseMix(uvec3(hiPhase.x, loPhase.y, hiPhase.z)),w.x);
+    float h = mix(phaseMix(uvec3(loPhase.x, hiPhase.y, loPhase.z)),phaseMix(hiPhase),w.x);
     return mix(l,h,w.y);
 }
 float rvFbm(vec2 a){
@@ -115,14 +153,14 @@ vec3 rvSky(vec3 d,float t){
     sky += key*smoothstep(0.54,0.72,cloud)*(detail*0.223+0.057);
     vec2 stars = vec2(d.x+0.17*d.z,d.y)*122.0;
     float speck = max(0.0,1.0-length(fract(stars)-vec2(0.5))*4.0);
-    sky += vec3(speck*step(0.979,rvRand(floor(stars)))*smoothstep(0.06,0.61,h)*detail);
+    sky += vec3(speck*step(0.979,rvRand(ivec2(floor(stars))))*smoothstep(0.06,0.61,h)*detail);
     float beam = max(0.0,dot(d,rvLight(t)));
     sky += key*(0.32*pow(beam,19.0)+0.27*pow(beam,203.0)+3.64*smoothstep(0.9972,0.9978,beam));
 
     float district = 36.0*atan(d.x,-d.z+0.00001);
     float block = floor(district);
-    float hCity = 0.033+0.20*pow(rvRand(vec2(block,77.3)),2.8);
-    float bright = step(0.68,rvRand(vec2(block,floor(105.0*h))));
+    float hCity = 0.033+0.20*pow(cityHeightSample(int(block)),2.8);
+    float bright = step(0.68,rvRand(ivec2(vec2(block,floor(105.0*h)))));
     vec3 towerCol = 0.52*upper+rim*0.09+accent*bright*0.29*step(0.5,fract(district*3.0))*step(0.49,fract(h*105.0));
     sky = mix(towerCol,sky,smoothstep(hCity-0.003,hCity+0.004,h));
 
@@ -210,7 +248,7 @@ vec3 rvSurface(vec3 q,vec3 d,vec3 normV,float code,float t,float dist,float qual
         vec2 facade = vec2(q.x+q.z,q.y)*vec2(5.6,4.53);
         vec2 grid = abs(fract(facade)-vec2(0.5));
         float pane = 1.0-smoothstep(0.25,0.37,max(grid.x,grid.y));
-        float occupied = step(0.49,rvRand(floor(facade)));
+        float occupied = step(0.49,rvRand(ivec2(floor(facade))));
         albedo = vec3(0.029,0.05,0.082);
         gloss = 0.16+0.18*pane;
         emission = mix(key,glow,0.38)*occupied*pane*fall;

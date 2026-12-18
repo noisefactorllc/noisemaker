@@ -79,8 +79,7 @@ vec3 cloudTurn(vec3 q) {
             -0.6 * q.x - 0.48 * q.y + 0.64 * q.z);
 }
 
-float cloudRandom(vec2 p) {
-    uvec2 tile = uvec2(ivec2(floor(p * fullResolution.y)));
+float cloudRandom(uvec2 tile) {
     uint x = tile.x * 1597334677u + tile.y * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     return float((x ^ (x >> 13u)) & 65535u) * (1.0 / 65535.0);
@@ -158,7 +157,7 @@ vec4 scene(vec2 p, float t) {
     // Forward scattering toward the sun, with a broad secondary lobe.
     float phase = 0.396 + 0.173 / pow(max(0.107, 1.509 - 1.383 * mu), 1.5);
     float rayStep = 4.05 / (41.0 + floor(30.0 * detail));
-    float jitter = 0.26 + 0.48 * cloudRandom(p);
+    float jitter = 0.26 + 0.48 * cloudRandom(uvec2(ivec2(floor(p * fullResolution.y))));
     float travel = 0.721 + rayStep * jitter;
     float trans = 1.0;
     vec3 radiance = vec3(0.0);

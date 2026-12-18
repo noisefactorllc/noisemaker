@@ -73,8 +73,7 @@ fn cloudTurn(q: vec3f) -> vec3f {
             -0.6 * q.x - 0.48 * q.y + 0.64 * q.z);
 }
 
-fn cloudRandom(p: vec2f) -> f32 {
-    var tile: vec2u = vec2u(vec2i(floor(p * fullResolution.y)));
+fn cloudRandom(tile: vec2u) -> f32 {
     var x: u32 = tile.x * 1597334677u + tile.y * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     return f32((x ^ (x >> 13u)) & 65535u) * (1.0 / 65535.0);
@@ -207,7 +206,7 @@ sky=mix(baseColor,sky,smoothstep(-0.003,0.003,ray.y-slope));
     var depth: f32 =0.0;
     var scatter: vec3f =vec3f(0.0);
     var stepLen: f32 =4.64/(58.0+floor(24.0*detail));
-    var travel: f32 =0.57+stepLen*(0.4+0.2*cloudRandom(p));
+    var travel: f32 =0.57+stepLen*(0.4+0.2*cloudRandom(vec2u(vec2i(floor(p * fullResolution.y)))));
     var lobe: f32 =0.34+0.167/pow(max(0.115,1.493-1.369*mu),1.5);
     for(var j: i32 =0;j<82;j++){
         if (travel>=5.21||trans<0.007){break;}

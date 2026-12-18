@@ -18,8 +18,7 @@ out vec4 fragColor;
 
 const float TAU = 6.28318530718;
 
-float mistHash(vec2 id) {
-    ivec2 ij = ivec2(id);
+float mistHash(ivec2 ij) {
     uint bits = uint(ij.x) * 1597334677u + uint(ij.y) * 3812015801u;
     bits = (bits ^ (bits >> 16u)) * 2246822519u;
     bits = (bits ^ (bits >> 13u)) * 3266489917u;
@@ -30,8 +29,8 @@ float mistNoise(vec2 p) {
     vec2 id = floor(p);
     vec2 f = fract(p);
     vec2 u = f * f * (vec2(3.0) - 2.0 * f);
-    float a = mix(mistHash(id), mistHash(id + vec2(1.0, 0.0)), u.x);
-    float b = mix(mistHash(id + vec2(0.0, 1.0)), mistHash(id + vec2(1.0)), u.x);
+    float a = mix(mistHash(ivec2(id)), mistHash(ivec2(id + vec2(1.0, 0.0))), u.x);
+    float b = mix(mistHash(ivec2(id + vec2(0.0, 1.0))), mistHash(ivec2(id + vec2(1.0))), u.x);
     return mix(a, b, u.y);
 }
 

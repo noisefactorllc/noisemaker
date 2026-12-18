@@ -13,8 +13,7 @@ const nmExtendedColor: bool = false;
 
 const TAU: f32 = 6.28318530718;
 
-fn mistHash(id: vec2f) -> f32 {
-    var ij: vec2i = vec2i(id);
+fn mistHash(ij: vec2i) -> f32 {
     var bits: u32 = u32(ij.x) * 1597334677u + u32(ij.y) * 3812015801u;
     bits = (bits ^ (bits >> 16u)) * 2246822519u;
     bits = (bits ^ (bits >> 13u)) * 3266489917u;
@@ -25,8 +24,8 @@ fn mistNoise(p: vec2f) -> f32 {
     var id: vec2f = floor(p);
     var f: vec2f = fract(p);
     var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
-    var a: f32 = mix(mistHash(id), mistHash(id + vec2f(1.0, 0.0)), u.x);
-    var b: f32 = mix(mistHash(id + vec2f(0.0, 1.0)), mistHash(id + vec2f(1.0)), u.x);
+    var a: f32 = mix(mistHash(vec2i(id)), mistHash(vec2i(id + vec2f(1.0, 0.0))), u.x);
+    var b: f32 = mix(mistHash(vec2i(id + vec2f(0.0, 1.0))), mistHash(vec2i(id + vec2f(1.0))), u.x);
     return mix(a, b, u.y);
 }
 

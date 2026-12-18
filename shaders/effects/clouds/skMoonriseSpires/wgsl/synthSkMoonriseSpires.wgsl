@@ -73,8 +73,7 @@ fn cloudTurn(q: vec3f) -> vec3f {
             -0.6 * q.x - 0.48 * q.y + 0.64 * q.z);
 }
 
-fn cloudRandom(p: vec2f) -> f32 {
-    var tile: vec2u = vec2u(vec2i(floor(p * fullResolution.y)));
+fn cloudRandom(tile: vec2u) -> f32 {
     var x: u32 = tile.x * 1597334677u + tile.y * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     return f32((x ^ (x >> 13u)) & 65535u) * (1.0 / 65535.0);
@@ -193,12 +192,12 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     var stream: f32 =smoothstep(0.51,0.921,0.76*highLayer+0.24*highRipple);
     sky=mix(sky,sunColor*0.62+0.61*sky,0.49*stream);
 
-    var stars: f32 =cloudRandom(floor(ray.xy*438.0)/fullResolution.y);sky+=vec3f(1.0,0.9,0.8)*smoothstep(0.997,1.0,stars)*smoothstep(0.0,0.19,ray.y);
+    var stars: f32 =cloudRandom(vec2u(vec2i(floor((floor(ray.xy*438.0)/fullResolution.y) * fullResolution.y))));sky+=vec3f(1.0,0.9,0.8)*smoothstep(0.997,1.0,stars)*smoothstep(0.0,0.19,ray.y);
     var trans: f32 =1.0;
     var depth: f32 =0.0;
     var scatter: vec3f =vec3f(0.0);
     var stepLen: f32 =4.64/(46.0+floor(36.0*detail));
-    var travel: f32 =0.57+stepLen*(0.4+0.2*cloudRandom(p));
+    var travel: f32 =0.57+stepLen*(0.4+0.2*cloudRandom(vec2u(vec2i(floor(p * fullResolution.y)))));
     var lobe: f32 =0.34+0.167/pow(max(0.115,1.493-1.369*mu),1.5);
     for(var j: i32 =0;j<82;j++){
         if (travel>=5.21||trans<0.007){break;}

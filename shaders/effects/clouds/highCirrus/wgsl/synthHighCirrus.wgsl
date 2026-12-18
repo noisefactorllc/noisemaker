@@ -74,8 +74,7 @@ fn cloudTurn(q: vec3f) -> vec3f {
             -0.6 * q.x - 0.48 * q.y + 0.64 * q.z);
 }
 
-fn cloudRandom(p: vec2f) -> f32 {
-    var tile: vec2u = vec2u(vec2i(floor(p * fullResolution.y)));
+fn cloudRandom(tile: vec2u) -> f32 {
     var x: u32 = tile.x * 1597334677u + tile.y * 3812015801u;
     x = (x ^ (x >> 16u)) * 2246822519u;
     return f32((x ^ (x >> 13u)) & 65535u) * (1.0 / 65535.0);
@@ -153,7 +152,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     // Forward scattering toward the sun, with a broad secondary lobe.
     var phase: f32 = 0.396 + 0.173 / pow(max(0.107, 1.509 - 1.383 * mu), 1.5);
     var rayStep: f32 = 4.05 / (41.0 + floor(30.0 * detail));
-    var jitter: f32 = 0.26 + 0.48 * cloudRandom(p);
+    var jitter: f32 = 0.26 + 0.48 * cloudRandom(vec2u(vec2i(floor(p * fullResolution.y))));
     var travel: f32 = 0.721 + rayStep * jitter;
     var trans: f32 = 1.0;
     var radiance: vec3f = vec3f(0.0);

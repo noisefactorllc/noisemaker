@@ -54,8 +54,7 @@ vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
 
 const float TAU = 6.28318530718;
 
-float grainHash(vec2 q) {
-    ivec2 tile = ivec2(q);
+float grainHash(ivec2 tile) {
     uint bits = uint(tile.x)*1597334677u + uint(tile.y)*3812015801u;
     bits = (bits ^ (bits >> 16u))*2246822519u;
     bits = (bits ^ (bits >> 13u))*3266489917u;
@@ -65,8 +64,8 @@ float gNoise(vec2 q) {
     vec2 i = floor(q);
     vec2 u = fract(q);
     vec2 w = u*u*(vec2(3.0)-2.0*u);
-    float a = mix(grainHash(i),grainHash(i+vec2(1.0,0.0)),w.x);
-    float b = mix(grainHash(i+vec2(0.0,1.0)),grainHash(i+vec2(1.0)),w.x);
+    float a = mix(grainHash(ivec2(i)),grainHash(ivec2(i+vec2(1.0,0.0))),w.x);
+    float b = mix(grainHash(ivec2(i+vec2(0.0,1.0))),grainHash(ivec2(i+vec2(1.0))),w.x);
     return mix(a,b,w.y);
 }
 vec2 twistXY(vec2 q,float a) {
@@ -104,8 +103,8 @@ vec3 mCell(vec2 q) {
     for(int j=0;j<9;j++){
         vec2 offset = vec2(float(j%3),float(j/3))-vec2(1.0);
         vec2 addr = floor(q)+offset;
-        float ra = grainHash(addr);
-        vec2 d = offset+vec2(0.106)+0.788*vec2(ra,grainHash(addr+vec2(11.0,8.0)))-p;
+        float ra = grainHash(ivec2(addr));
+        vec2 d = offset+vec2(0.106)+0.788*vec2(ra,grainHash(ivec2(addr+vec2(11.0,8.0))))-p;
         float dd = dot(d,d);
         if(dd<nearest) {
             nextD=nearest;
@@ -140,13 +139,13 @@ vec3 profile(vec2 q,float t) {
         float row = floor(p.y)+float(j)-1.0;
         float sx = p.x+0.535*row;
         vec2 addr = vec2(floor(sx),row);
-        float seed = grainHash(addr);
+        float seed = grainHash(ivec2(addr));
         vec2 d = vec2(fract(sx)-0.5,p.y-row-0.5);
         vec2 tip = twistXY(d,0.826*(seed-0.5));
         float radius = 0.379+0.106*seed;
         float cap = capCenter(tip*vec2(1.0,0.867+0.089*seed),radius);
         float h = (0.347+0.267*seed)*cap;
-        if(h>topH) { topH=h; pebbleDye=grainHash(addr+vec2(2.0)); }
+        if(h>topH) { topH=h; pebbleDye=grainHash(ivec2(addr+vec2(2.0))); }
     }
     float grit = 0.052*gNoise(q*49.0)*(1.0-smoothstep(0.0,0.124,topH));
     return skin(0.128+topH+grit,0.09+0.78*pebbleDye,0.151*crest(topH-0.137,0.051));
@@ -156,8 +155,8 @@ vec3 probe(vec2 q,float t) {
 
     vec2 coord = q*vec2(6.8,6.95)+vec2(0.07*sin(5.0*q.y),0.16*motion*cos(t+3.1*q.x));
     vec2 cell = floor(coord);
-    float ra = grainHash(cell);
-    vec2 local = fract(coord)-vec2(0.5)-0.29*(vec2(ra,grainHash(cell+vec2(1.0)))-vec2(0.5));
+    float ra = grainHash(ivec2(cell));
+    vec2 local = fract(coord)-vec2(0.5)-0.29*(vec2(ra,grainHash(ivec2(cell+vec2(1.0))))-vec2(0.5));
     float radius = (0.042+0.226*ra*ra)*0.83000;
     float rain = bead(length(local),radius)*smoothstep(0.29,0.54,ra);
     return vec3(baseLayer.x+0.53*radius*rain,baseLayer.y,baseLayer.z+1.75*rain);

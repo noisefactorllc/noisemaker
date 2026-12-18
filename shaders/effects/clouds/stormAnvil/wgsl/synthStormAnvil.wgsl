@@ -70,8 +70,7 @@ fn stormNoise(q: vec3f, maskZ: u32) -> f32 {
     return mix(b.x, b.y, w.x);
 }
 
-fn stormJitter(p: vec2f) -> f32 {
-    var id: vec2u = vec2u(vec2i(floor(p * fullResolution.y)));
+fn stormJitter(id: vec2u) -> f32 {
     var key: u32 = id.x * 1597334677u + id.y * 3812015801u;
     key = (key ^ (key >> 16u)) * 2246822519u;
     return f32((key ^ (key >> 13u)) & 65535u) / 65535.0;
@@ -212,7 +211,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     if (rigChanged()) {
         stepLength = sliceWidth * rigScale;
     }
-    var z: f32 = -0.514 + (0.18 + 0.64 * stormJitter(p)) * sliceWidth;
+    var z: f32 = -0.514 + (0.18 + 0.64 * stormJitter(vec2u(vec2i(floor(p * fullResolution.y))))) * sliceWidth;
     var trans: f32 = 1.0;
     var radiance: vec3f = vec3f(0.0);
     var depth: f32 = 0.0;

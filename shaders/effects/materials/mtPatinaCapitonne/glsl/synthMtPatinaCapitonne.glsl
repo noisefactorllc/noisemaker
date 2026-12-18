@@ -54,8 +54,7 @@ vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
 
 const float TAU = 6.28318530718;
 
-float grainHash(vec2 q) {
-    ivec2 tile = ivec2(q);
+float grainHash(ivec2 tile) {
     uint bits = uint(tile.x)*1597334677u + uint(tile.y)*3812015801u;
     bits = (bits ^ (bits >> 16u))*2246822519u;
     bits = (bits ^ (bits >> 13u))*3266489917u;
@@ -65,8 +64,8 @@ float gNoise(vec2 q) {
     vec2 i = floor(q);
     vec2 u = fract(q);
     vec2 w = u*u*(vec2(3.0)-2.0*u);
-    float a = mix(grainHash(i),grainHash(i+vec2(1.0,0.0)),w.x);
-    float b = mix(grainHash(i+vec2(0.0,1.0)),grainHash(i+vec2(1.0)),w.x);
+    float a = mix(grainHash(ivec2(i)),grainHash(ivec2(i+vec2(1.0,0.0))),w.x);
+    float b = mix(grainHash(ivec2(i+vec2(0.0,1.0))),grainHash(ivec2(i+vec2(1.0))),w.x);
     return mix(a,b,w.y);
 }
 vec2 twistXY(vec2 q,float a) {
@@ -104,8 +103,8 @@ vec3 mCell(vec2 q) {
     for(int j=0;j<9;j++){
         vec2 offset = vec2(float(j%3),float(j/3))-vec2(1.0);
         vec2 addr = floor(q)+offset;
-        float ra = grainHash(addr);
-        vec2 d = offset+vec2(0.106)+0.788*vec2(ra,grainHash(addr+vec2(11.0,8.0)))-p;
+        float ra = grainHash(ivec2(addr));
+        vec2 d = offset+vec2(0.106)+0.788*vec2(ra,grainHash(ivec2(addr+vec2(11.0,8.0))))-p;
         float dd = dot(d,d);
         if(dd<nearest) {
             nextD=nearest;

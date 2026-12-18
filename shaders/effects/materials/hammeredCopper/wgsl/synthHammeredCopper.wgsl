@@ -49,8 +49,7 @@ fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
 
 const TAU: f32 = 6.28318530718;
 
-fn peenHash(id: vec2f) -> vec4f {
-    var ij: vec2i = vec2i(id);
+fn peenHash(ij: vec2i) -> vec4f {
     var bits: u32 = u32(ij.x) * 1597334677u + u32(ij.y) * 3812015801u + 374761393u;
     bits = (bits ^ (bits >> 16u)) * 2246822519u;
     bits = (bits ^ (bits >> 13u)) * 3266489917u;
@@ -64,10 +63,10 @@ fn peenGrain(q: vec2f) -> vec3f {
     var f: vec2f = fract(q);
     var u: vec2f = f * f * (vec2f(3.0) - 2.0 * f);
     var du: vec2f = 6.0 * f * (vec2f(1.0) - f);
-    var a: f32 = peenHash(id).x;
-    var b: f32 = peenHash(id + vec2f(1.0, 0.0)).x;
-    var c: f32 = peenHash(id + vec2f(0.0, 1.0)).x;
-    var d: f32 = peenHash(id + vec2f(1.0)).x;
+    var a: f32 = peenHash(vec2i(id)).x;
+    var b: f32 = peenHash(vec2i(id + vec2f(1.0, 0.0))).x;
+    var c: f32 = peenHash(vec2i(id + vec2f(0.0, 1.0))).x;
+    var d: f32 = peenHash(vec2i(id + vec2f(1.0))).x;
     var lo: f32 = mix(a, b, u.x);
     var hi: f32 = mix(c, d, u.x);
     return vec3f(mix(lo, hi, u.y), du.x * mix(b - a, d - c, u.y), du.y * (hi - lo));
@@ -84,7 +83,7 @@ fn peenedSheet(q: vec2f, wind: vec2f) -> vec4f {
     var impression: vec3f = vec3f(0.0);
     for (var i: i32 = 0; i < 9; i++) {
         var id: vec2f = origin + vec2f(f32(i % 3), f32(i / 3)) - vec2f(1.0);
-        var seed: vec4f = peenHash(id) - vec4f(0.5);
+        var seed: vec4f = peenHash(vec2i(id)) - vec4f(0.5);
         var r: vec2f = u - id - 0.71 * seed.xy;
         var axes: vec2f = vec2f(0.424) + 0.093 * vec2f(seed.w, -seed.w);
         var curve: vec2f = axes * r + 0.093 * seed.z * r.yx;
@@ -123,7 +122,7 @@ fn peenShadow(hit: vec3f, light: vec3f, wind: vec2f) -> f32 {
 fn peenCut(q: vec2f, pixel: f32) -> vec2f {
     var id: vec2f = floor(q);
     var f: vec2f = fract(q) - vec2f(0.5);
-    var mark: vec4f = peenHash(id);
+    var mark: vec4f = peenHash(vec2i(id));
     var x: f32 = f.x;
     var y: f32 = f.y - (mark.y - 0.5) * 0.46 - x * (0.48 * (mark.x - 0.5) + (mark.w - 0.5) * x);
     var fade: f32 = 1.0 - smoothstep(0.09 + 0.23 * mark.z, 0.497, abs(x));
