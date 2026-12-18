@@ -186,11 +186,37 @@ function tokenize(src) {
         if (/[0-9]/.test(ch) || (ch === '.' && i + 1 < n && /[0-9]/.test(src[i + 1]))) {
             let j = i
 
-            // Hex, binary, octal
+            // Hex, binary, octal (including WGSL hex float literals like 0x1.8p+2, 0x1p-4)
             if (ch === '0' && i + 1 < n && /[xXbBoO]/.test(src[i + 1])) {
+                const isHex = src[i + 1] === 'x' || src[i + 1] === 'X'
                 j += 2
                 while (j < n && /[0-9a-fA-F]/.test(src[j])) {
                     j++
+                }
+                if (isHex) {
+                    const scanHexExponent = (pos) => {
+                        if (pos >= n || !/[pP]/.test(src[pos])) return pos
+                        let k = pos + 1
+                        if (k < n && /[+-]/.test(src[k])) k++
+                        if (k >= n || !/[0-9]/.test(src[k])) return pos
+                        while (k < n && /[0-9]/.test(src[k])) k++
+                        return k
+                    }
+                    if (j < n && src[j] === '.') {
+                        let k = j + 1
+                        while (k < n && /[0-9a-fA-F]/.test(src[k])) {
+                            k++
+                        }
+                        const expEnd = scanHexExponent(k)
+                        if (expEnd > k) {
+                            j = expEnd
+                        }
+                    } else {
+                        const expEnd = scanHexExponent(j)
+                        if (expEnd > j) {
+                            j = expEnd
+                        }
+                    }
                 }
             } else {
                 // Decimal/float
@@ -204,10 +230,15 @@ function tokenize(src) {
                         seenDot = true
                         j++
                     } else if (/[eE]/.test(c) && !seenExp) {
-                        seenExp = true
-                        j++
-                        if (j < n && /[+-]/.test(src[j])) {
-                            j++
+                        let k = j + 1
+                        if (k < n && /[+-]/.test(src[k])) {
+                            k++
+                        }
+                        if (k < n && /[0-9]/.test(src[k])) {
+                            seenExp = true
+                            j = k
+                        } else {
+                            break
                         }
                     } else {
                         break
@@ -215,8 +246,8 @@ function tokenize(src) {
                 }
             }
 
-            // Suffix (u, l, f, etc.)
-            while (j < n && /[uUlLfF]/.test(src[j])) {
+            // Suffix (GLSL u/U/l/L/f/F and WGSL i/u/f/h)
+            while (j < n && /[uUlLfFiIhH]/.test(src[j])) {
                 j++
             }
 
@@ -300,9 +331,9 @@ function minifyTokens(tokens) {
         if (wordTypes.has(prevType) && wordTypes.has(ttype)) {
             outParts.push(' ')
         }
-        // WGSL: Add space after closing generic '>' when followed by identifier
-        // This preserves "var<uniform> name" instead of "var<uniform>name"
-        else if (prevType === 'OP' && prevVal === '>' && ttype === 'IDENT') {
+        // WGSL: Add space after closing generic '>' or '>>' when followed by identifier
+        // This preserves "var<uniform> name" and nested generic closings before identifiers
+        else if (prevType === 'OP' && (prevVal === '>' || prevVal === '>>') && ttype === 'IDENT') {
             outParts.push(' ')
         }
         // Prevent adjacent operators from fusing into multi-char operators or comments
