@@ -68,7 +68,8 @@ const MARKER = /^(?:\.\. stability:(begin|end) (\S+)|<!-- stability:(begin|end) 
  * @returns {Array<{key: string, begin: number, end: number, body: string[]}>} each region's marker lines and the lines between them
  */
 export function findRegions(text) {
-    const lines = text.split('\n')
+    if (typeof text !== 'string') throw new TypeError('findRegions requires string text')
+    const lines = text.split(/\r?\n/)
     const regions = []
     let open = null
     lines.forEach((line, index) => {
@@ -91,6 +92,9 @@ export function findRegions(text) {
 
 /** One feature's entry on the Experimental features page, or in a guide's section. */
 export function featureEntry(file, id, prose) {
+    if (!prose || typeof prose !== 'object' || !Object.hasOwn(prose, id) || !prose[id]) {
+        throw new Error(`${file}: missing experimental prose entry for '${id}'`)
+    }
     const entry = prose[id]
     if (isRst(file)) {
         const lines = [entry.title, '-'.repeat(entry.title.length), '', `\`\`${id}\`\``, '', rstInline(entry.does)]
@@ -110,17 +114,20 @@ export function featureEntry(file, id, prose) {
 
 /** The text between the markers of one region. */
 export function regionBody(file, key, prose, features = FEATURES) {
+    if (!features || typeof features !== 'object') {
+        throw new TypeError(`${file}: stability features map must be an object`)
+    }
     if (key === SECTION_REGION) {
         const ids = experimentalIds(features)
         if (!ids.length) return []
         return ['## Experimental features', '', INTRODUCTION, '', ...ids.flatMap((id) => featureEntry(file, id, prose))]
     }
     if (key === GRAMMAR_REGION) {
-        const marked = Object.values(SURFACE.grammar).some((id) => features[id] === 'experimental')
+        const marked = Object.values(SURFACE.grammar).some((id) => Object.hasOwn(features, id) && features[id] === 'experimental')
         return marked ? [`Productions marked \`\`${GRAMMAR_MARKER}\`\` are experimental. See :ref:\`${PAGE_LABEL}\`.`] : []
     }
     if (!Object.hasOwn(features, key)) throw new Error(`${file}: stability region names '${key}', which the registry does not hold`)
-    if (features[key] !== 'experimental' || !FEATURE_DETAILS[key]?.onMain) return []
+    if (features[key] !== 'experimental' || !Object.hasOwn(FEATURE_DETAILS, key) || !FEATURE_DETAILS[key]?.onMain) return []
     return isRst(file)
         ? ['.. note::', '', `   ${CALLOUT} See :ref:\`${PAGE_LABEL}\`.`]
         : [`> ${CALLOUT} See [Experimental features](${PAGE_URL}).`]
@@ -128,7 +135,8 @@ export function regionBody(file, key, prose, features = FEATURES) {
 
 /** A file's text with every region filled from the registry. */
 export function fillRegions(file, text, prose, features = FEATURES) {
-    const lines = text.split('\n')
+    if (typeof text !== 'string') throw new TypeError(`${file}: fillRegions requires string text`)
+    const lines = text.split(/\r?\n/)
     const out = []
     let cursor = 0
     for (const region of findRegions(text)) {
@@ -143,6 +151,7 @@ export function fillRegions(file, text, prose, features = FEATURES) {
 
 /** The production a grammar line defines, or null. */
 export function grammarProduction(line) {
+    if (typeof line !== 'string') return null
     return line.match(/^ {3}([A-Za-z]+)\s+::=/)?.[1] ?? null
 }
 
@@ -150,13 +159,15 @@ const MARKER_SUFFIX = new RegExp(`\\s*${GRAMMAR_MARKER.replace(/[()]/g, '\\$&')}
 
 /** A grammar line without its marker. */
 export function unmarked(line) {
-    return line.replace(MARKER_SUFFIX, '')
+    return typeof line === 'string' ? line.replace(MARKER_SUFFIX, '') : ''
 }
 
 /** The grammar with each registered production marked, or not, by its feature's stability. */
 export function markGrammar(text, features = FEATURES) {
+    if (typeof text !== 'string') throw new TypeError(`${GRAMMAR_FILE}: markGrammar requires string text`)
+    if (!features || typeof features !== 'object') throw new TypeError(`${GRAMMAR_FILE}: stability features map must be an object`)
     const seen = new Set()
-    const lines = text.split('\n').map((line) => {
+    const lines = text.split(/\r?\n/).map((line) => {
         const production = grammarProduction(line)
         if (!production || !Object.hasOwn(SURFACE.grammar, production)) return line
         seen.add(production)

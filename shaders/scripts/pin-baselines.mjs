@@ -49,10 +49,11 @@ export function pinCaseErrors(pinCase, target, otherFields = null) {
  * @returns {{webgl2: object, webgpu: object}}
  */
 export function baselineForGpu(pinFile, gpu) {
-    if (!gpu) throw new Error('The GPU could not be identified, so no pin baseline applies')
-    const baseline = pinFile?.baselines?.[gpu]
+    if (typeof gpu !== 'string' || !gpu) throw new Error('The GPU could not be identified, so no pin baseline applies')
+    const baselines = pinFile?.baselines && typeof pinFile.baselines === 'object' ? pinFile.baselines : null
+    const baseline = baselines && Object.hasOwn(baselines, gpu) ? baselines[gpu] : null
     if (!baseline) {
-        const listed = Object.keys(pinFile?.baselines ?? {})
+        const listed = Object.keys(baselines ?? {})
         throw new Error(`No pin baseline for this GPU: ${gpu}. ` +
             `The file lists ${listed.length ? listed.join('; ') : 'no GPU'}. ` +
             'Record one on this machine with --out.')
@@ -60,29 +61,31 @@ export function baselineForGpu(pinFile, gpu) {
     return baseline
 }
 
-/**
- * A pin file with one GPU's baseline recorded. Entries for other GPUs are
- * kept when they belong to the same case and resolution.
- * @param {object|null} pinFile - The parsed file being replaced, or null
- * @param {object} pin
- * @param {string} pin.case - Case path, relative to the repository
- * @param {number[]} pin.resolution
- * @param {string} pin.gpu - The GPU's ANGLE renderer string
- * @param {object} pin.webgl2
- * @param {object} pin.webgpu
- * @returns {object} The file to write
- */
 export function withGpuBaseline(pinFile, pin) {
-    if (!pin.gpu) throw new Error('The GPU could not be identified, so no pin baseline can be recorded')
+    if (!pin || typeof pin !== 'object' || typeof pin.gpu !== 'string' || !pin.gpu) {
+        throw new Error('The GPU could not be identified, so no pin baseline can be recorded')
+    }
     const sameCase = pinFile?.case === pin.case &&
         JSON.stringify(pinFile?.resolution) === JSON.stringify(pin.resolution)
+    const baselines = {}
+    if (sameCase && pinFile?.baselines && typeof pinFile.baselines === 'object') {
+        for (const [key, value] of Object.entries(pinFile.baselines)) {
+            if (key !== '__proto__') Object.defineProperty(baselines, key, { value, enumerable: true, writable: true, configurable: true })
+        }
+    }
+    if (pin.gpu === '__proto__') {
+        throw new Error('Refusing reserved GPU key "__proto__"')
+    }
+    Object.defineProperty(baselines, pin.gpu, {
+        value: { webgl2: pin.webgl2, webgpu: pin.webgpu },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
     return {
         case: pin.case,
         resolution: pin.resolution,
-        baselines: {
-            ...(sameCase ? pinFile.baselines : {}),
-            [pin.gpu]: { webgl2: pin.webgl2, webgpu: pin.webgpu },
-        },
+        baselines,
     }
 }
 
@@ -131,6 +134,18 @@ export function readbackOrder(backend, declared) {
  * @returns {Uint8Array}
  */
 export function rowsInOrder(data, width, height, from, to) {
+    if (!READBACK_ORDERS.includes(from)) {
+        throw new Error(`Unknown source readback order ${JSON.stringify(from)}: it is 'top-down' or 'bottom-up'`)
+    }
+    if (!READBACK_ORDERS.includes(to)) {
+        throw new Error(`Unknown target readback order ${JSON.stringify(to)}: it is 'top-down' or 'bottom-up'`)
+    }
+    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+        throw new Error(`Invalid frame dimensions ${width} x ${height}`)
+    }
+    if (!data || typeof data.length !== 'number') {
+        throw new TypeError('rowsInOrder requires array-like RGBA8 byte data')
+    }
     const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data)
     const rowBytes = width * 4
     if (bytes.length !== rowBytes * height) throw new Error(`${bytes.length} bytes are not ${width} x ${height} RGBA8 pixels`)
@@ -156,6 +171,9 @@ const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
  *   image upside down, at the pinned size and counts. It still fails.
  */
 export function compareFrame(backend, before, capture) {
+    if (!capture || typeof capture !== 'object') {
+        throw new TypeError('compareFrame requires a capture object')
+    }
     const pinnedOrder = readbackOrder(backend, before?.readbackOrder)
     const readOrder = readbackOrder(backend, capture.readbackOrder)
     const bytes = rowsInOrder(capture.data, capture.width, capture.height, readOrder, pinnedOrder)
