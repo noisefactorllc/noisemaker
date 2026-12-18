@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 // OSD: On-screen display overlay with bank_ocr digit bitmaps.
 // Renders a small readout of 3-6 digits at the bottom-right corner,
 // with time-cycling digit values and green/white OSD tint.
@@ -199,9 +201,9 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
 
     if (mask < 0.5) {
         write_pixel(base_index, vec4<f32>(
-            clamp(panel_bg.x, 0.0, 1.0),
-            clamp(panel_bg.y, 0.0, 1.0),
-            clamp(panel_bg.z, 0.0, 1.0),
+            select(clamp(panel_bg.x, 0.0, 1.0), panel_bg.x, nmExtendedColor),
+            select(clamp(panel_bg.y, 0.0, 1.0), panel_bg.y, nmExtendedColor),
+            select(clamp(panel_bg.z, 0.0, 1.0), panel_bg.z, nmExtendedColor),
             texel.a,
         ));
         return;
@@ -212,9 +214,9 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     let highlight : vec3<f32> = max(panel_bg, osd_color * mask);
     let blended : vec3<f32> = mix(panel_bg, highlight, blend_alpha);
     write_pixel(base_index, vec4<f32>(
-        clamp(blended.x, 0.0, 1.0),
-        clamp(blended.y, 0.0, 1.0),
-        clamp(blended.z, 0.0, 1.0),
+        select(clamp(blended.x, 0.0, 1.0), blended.x, nmExtendedColor),
+        select(clamp(blended.y, 0.0, 1.0), blended.y, nmExtendedColor),
+        select(clamp(blended.z, 0.0, 1.0), blended.z, nmExtendedColor),
         texel.a,
     ));
 }

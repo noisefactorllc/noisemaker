@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Emboss relief with two explicit visual contracts. This is the mathematical
  * match of emboss.glsl; see that file and help.md for the derivation.
@@ -128,5 +130,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     } else {
         result = grayEmboss(globalUV, origColor.rgb);
     }
-    return vec4<f32>(clamp(result, vec3<f32>(0.0), vec3<f32>(1.0)), origColor.a);
+    return vec4<f32>(select(clamp(result, vec3<f32>(0.0), vec3<f32>(1.0)), result, nmExtendedColor), origColor.a);
 }

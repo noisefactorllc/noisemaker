@@ -8,6 +8,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform sampler2D inputTex;
@@ -24,7 +26,9 @@ const vec3 LUMA_WEIGHTS = vec3(0.2126, 0.7152, 0.0722);
 vec3 srgbToLinear(vec3 srgb) {
     vec3 linear;
     for (int i = 0; i < 3; i++) {
-        if (srgb[i] <= 0.04045) {
+        if (nmExtendedColor && srgb[i] < -0.04045) {
+            linear[i] = -pow((0.055 - srgb[i]) / 1.055, 2.4);
+        } else if (srgb[i] <= 0.04045) {
             linear[i] = srgb[i] / 12.92;
         } else {
             linear[i] = pow((srgb[i] + 0.055) / 1.055, 2.4);
@@ -37,7 +41,9 @@ vec3 srgbToLinear(vec3 srgb) {
 vec3 linearToSrgb(vec3 linear) {
     vec3 srgb;
     for (int i = 0; i < 3; i++) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -113,13 +119,20 @@ void main() {
     vec4 color = texelFetch(inputTex, coord, 0);
     
     // Decode to linear
+    if (nmExtendedColor && wheelShadows == vec3(0.5) &&
+        wheelMidtones == vec3(0.5) &&
+        wheelHighlights == vec3(0.5)) {
+        fragColor = color;
+        return;
+    }
     vec3 rgb = srgbToLinear(color.rgb);
     
     // Apply three-way color wheels
     rgb = applyWheels(rgb, wheelShadows, wheelMidtones, wheelHighlights, wheelBalance);
     
     // Encode back to sRGB
-    rgb = linearToSrgb(max(rgb, vec3(0.0)));
+    if (!nmExtendedColor) { rgb = max(rgb, vec3(0.0)); }
+    rgb = linearToSrgb(rgb);
     
     fragColor = vec4(rgb, color.a);
 }

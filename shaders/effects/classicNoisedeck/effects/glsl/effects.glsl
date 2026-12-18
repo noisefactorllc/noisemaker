@@ -9,6 +9,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 // EFFECT and FLIP are compile-time defines injected by the runtime (see
 // definition.js `globals.effect.define` / `globals.flip.define`). Same Knob 2
 // rationale as classicNoisedeck/noise: a runtime ~20-way `effect` dispatch
@@ -248,6 +250,10 @@ vec3 posterize(vec3 color, float lev) {
     }
 
     float gamma = 0.65;
+    if (nmExtendedColor) {
+        vec3 encoded = pow(abs(color), vec3(gamma));
+        return sign(color) * pow(floor(encoded * lev) / lev, vec3(1.0 / gamma));
+    }
     color = pow(color, vec3(gamma));
     color = floor(color * lev) / lev;
     color = pow(color, vec3(1.0 / gamma));
@@ -309,6 +315,7 @@ vec3 convolve(vec2 uv, float kernel[9], bool divide) {
         conv.rgb /= kernelWeight;
     }
 
+    if (nmExtendedColor) { return conv.rgb; }
     return clamp(conv.rgb, 0.0, 1.0);
 }
 
@@ -605,7 +612,7 @@ vec3 bloom(vec2 st) {
         color = sum * sum * 0.0075 + orig;
     }
 
-    color = clamp(color, 0.0, 1.0);
+    if (!nmExtendedColor) { color = clamp(color, 0.0, 1.0); }
     return color;
 }
 

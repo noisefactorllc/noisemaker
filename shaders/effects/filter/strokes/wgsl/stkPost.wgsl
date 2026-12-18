@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Strokes - stkPost pass. See glsl/stkPost.glsl for the full algorithm
  * description; this is a 1:1 port. The tent3x3 kernel uses literal,
@@ -40,5 +42,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let tent = tent3x3(uv);
     let sharpened = c + (c - tent) * (uniforms.sharpness / 33.0);
 
-    return vec4<f32>(clamp(sharpened, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
+    return vec4<f32>(select(clamp(sharpened, vec3<f32>(0.0), vec3<f32>(1.0)), sharpened, nmExtendedColor), src.a);
 }

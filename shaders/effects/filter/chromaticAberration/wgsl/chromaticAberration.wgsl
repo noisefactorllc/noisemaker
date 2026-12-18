@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Chromatic aberration effect.
  */
@@ -52,5 +54,5 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     // scale original by passthru and add to edges
     let original = green.rgb * mapVal(u.passthru, 0.0, 100.0, 0.0, 2.0);
 
-    return vec4f(min(edges + original, vec3f(1.0)), green.a);
+    return vec4f(select(min(edges + original, vec3f(1.0)), edges + original, nmExtendedColor), green.a);
 }

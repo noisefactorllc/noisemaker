@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Grime - dusty speckles and grime overlay
  *
@@ -175,5 +177,5 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     let blend_mask = clamp01(mask_value * str);
     let final_rgb = mix(base_color.rgb, dusty, blend_mask);
 
-    return vec4<f32>(clamp(final_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), base_color.a);
+    return vec4<f32>(select(clamp(final_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), final_rgb, nmExtendedColor), base_color.a);
 }

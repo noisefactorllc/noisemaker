@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Strokes - stkSmear pass. See glsl/stkSmear.glsl for the full per-mode
  * algorithm derivation; this is a 1:1 port.
@@ -302,5 +304,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let runBase = mix(3.0, 50.0, uniforms.strokeLength / 100.0);
     let outc = smearColor(uv, gc, src, runBase);
 
-    return vec4<f32>(clamp(outc.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
+    return vec4<f32>(select(clamp(outc.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), outc.rgb, nmExtendedColor), src.a);
 }

@@ -9,6 +9,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 #include "shared/hash.glsl"
 
 // SHAPE and KERNEL are compile-time defines injected by the runtime (see
@@ -111,6 +113,7 @@ vec3 convolve(vec2 localUV, float kernel[9], bool divide) {
         conv.rgb /= kernelWeight;
     }
 
+    if (nmExtendedColor) { return conv.rgb; }
     return clamp(conv.rgb, 0.0, 1.0);
 }
 

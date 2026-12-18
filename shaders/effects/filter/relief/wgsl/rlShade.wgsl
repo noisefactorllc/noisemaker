@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Relief - shading pass. See rlShade.glsl for the full algorithm
  * derivation and the Y-orientation / light-angle derivation notes; this is
@@ -102,7 +104,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let globalCoord = pos.xy + uniforms.tileOffset;
         let grain = (hash12(vec2<i32>(floor(globalCoord))) - 0.5) * (uniforms.graininess / 100.0) * 0.15;
 
-        outColor = clamp(sheetOut + vec3<f32>(grain), vec3<f32>(0.0), vec3<f32>(1.0));
+        outColor = select(clamp(sheetOut + vec3<f32>(grain), vec3<f32>(0.0), vec3<f32>(1.0)), sheetOut + vec3<f32>(grain), nmExtendedColor);
     } else {
         // Bas Relief (mode 0, default): shade blended with raw height,
         // linear tonemap.

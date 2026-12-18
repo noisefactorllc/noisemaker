@@ -7,6 +7,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform sampler2D inputTex;
@@ -79,7 +81,10 @@ void main() {
     float inv_factor = 1.0 / lev;
     float half_step = inv_factor * 0.5;
 
-    vec3 working_rgb = srgb_to_linear_rgb(shadedColor);
+    // Quantize the display range and carry the signed remainder unchanged.
+    vec3 bounded = shadedColor;
+    if (nmExtendedColor) { bounded = clamp(bounded, vec3(0.0), vec3(1.0)); }
+    vec3 working_rgb = srgb_to_linear_rgb(bounded);
     working_rgb = pow_vec3(clamp(working_rgb, vec3(0.0), vec3(1.0)), gamma_value);
 
     // Posterize with optional edge smoothing
@@ -95,6 +100,10 @@ void main() {
     }
     quantized_rgb = pow_vec3(clamp(quantized_rgb, vec3(0.0), vec3(1.0)), inv_gamma);
     quantized_rgb = linear_to_srgb_rgb(quantized_rgb);
+    if (nmExtendedColor) {
+        fragColor = vec4(quantized_rgb + (shadedColor - bounded), origColor.a);
+        return;
+    }
 
     fragColor = vec4(clamp(quantized_rgb, 0.0, 1.0), origColor.a);
 }

@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Sharpen convolution effect
  * Enhances image detail and edges
@@ -43,5 +45,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         conv = conv + sample * kernel[i];
     }
     
-    return vec4<f32>(clamp(conv, vec3<f32>(0.0), vec3<f32>(1.0)), origColor.a);
+    return vec4<f32>(select(clamp(conv, vec3<f32>(0.0), vec3<f32>(1.0)), conv, nmExtendedColor), origColor.a);
 }

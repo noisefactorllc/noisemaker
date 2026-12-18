@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Color lab shader.
  * Offers HSL, RGB, and curve adjustments in a single pass for rapid color grading.
@@ -81,6 +83,10 @@ fn posterize(color: vec3f, lev: f32) -> vec3f {
         lvl = 2.0;
     }
     let gamma = 0.65;
+    if (nmExtendedColor) {
+        let encoded = pow(abs(color), vec3<f32>(gamma));
+        return sign(color) * pow(floor(encoded * lvl) / lvl, vec3<f32>(1.0 / gamma));
+    }
     var c = pow(color, vec3f(gamma));
     c = floor(c * lvl) / lvl;
     c = pow(c, vec3f(1.0 / gamma));
@@ -169,22 +175,28 @@ fn rgb2hsv(rgb: vec3f) -> vec3f {
 
 fn linearToSrgb(linear: vec3f) -> vec3f {
     var srgb: vec3f;
-    if (linear.r <= 0.0031308) { srgb.r = linear.r * 12.92; } 
+    if (nmExtendedColor && linear.r < -0.0031308) { srgb.r = 0.055 - 1.055 * pow(-linear.r, 1.0 / 2.4); }
+    else if (linear.r <= 0.0031308) { srgb.r = linear.r * 12.92; }
     else { srgb.r = 1.055 * pow(linear.r, 1.0 / 2.4) - 0.055; }
-    if (linear.g <= 0.0031308) { srgb.g = linear.g * 12.92; }
+    if (nmExtendedColor && linear.g < -0.0031308) { srgb.g = 0.055 - 1.055 * pow(-linear.g, 1.0 / 2.4); }
+    else if (linear.g <= 0.0031308) { srgb.g = linear.g * 12.92; }
     else { srgb.g = 1.055 * pow(linear.g, 1.0 / 2.4) - 0.055; }
-    if (linear.b <= 0.0031308) { srgb.b = linear.b * 12.92; }
+    if (nmExtendedColor && linear.b < -0.0031308) { srgb.b = 0.055 - 1.055 * pow(-linear.b, 1.0 / 2.4); }
+    else if (linear.b <= 0.0031308) { srgb.b = linear.b * 12.92; }
     else { srgb.b = 1.055 * pow(linear.b, 1.0 / 2.4) - 0.055; }
     return srgb;
 }
 
 fn srgbToLinear(srgb: vec3f) -> vec3f {
     var linear: vec3f;
-    if (srgb.r <= 0.04045) { linear.r = srgb.r / 12.92; }
+    if (nmExtendedColor && srgb.r < -0.04045) { linear.r = -pow((0.055 - srgb.r) / 1.055, 2.4); }
+    else if (srgb.r <= 0.04045) { linear.r = srgb.r / 12.92; }
     else { linear.r = pow((srgb.r + 0.055) / 1.055, 2.4); }
-    if (srgb.g <= 0.04045) { linear.g = srgb.g / 12.92; }
+    if (nmExtendedColor && srgb.g < -0.04045) { linear.g = -pow((0.055 - srgb.g) / 1.055, 2.4); }
+    else if (srgb.g <= 0.04045) { linear.g = srgb.g / 12.92; }
     else { linear.g = pow((srgb.g + 0.055) / 1.055, 2.4); }
-    if (srgb.b <= 0.04045) { linear.b = srgb.b / 12.92; }
+    if (nmExtendedColor && srgb.b < -0.04045) { linear.b = -pow((0.055 - srgb.b) / 1.055, 2.4); }
+    else if (srgb.b <= 0.04045) { linear.b = srgb.b / 12.92; }
     else { linear.b = pow((srgb.b + 0.055) / 1.055, 2.4); }
     return linear;
 }

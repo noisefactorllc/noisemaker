@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Hatch - single-pass six-mode sketch engine. See glsl/hatch.glsl for the
  * full per-mode algorithm derivation and mode mapping; this is a
@@ -185,7 +187,7 @@ fn hatchColor(gc: vec2<f32>, uv: vec2<f32>, src: vec3<f32>, theta: f32, stretchA
         let f0 = 1.0 - band1 * darkGain * (1.0 - s);
         let f1 = 1.0 - band2 * darkGain * (1.0 - s45a);
         let f2 = 1.0 - band3 * darkGain * (1.0 - s45b);
-        return clamp(src * f0 * f1 * f2, vec3<f32>(0.0), vec3<f32>(1.0));
+        return select(clamp(src * f0 * f1 * f2, vec3<f32>(0.0), vec3<f32>(1.0)), src * f0 * f1 * f2, nmExtendedColor);
     }
     // coloredPencil (5) - fallback arm (MODE is always 0-5, injected by
     // the runtime, so the last value needs no explicit check).
@@ -216,5 +218,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
     let outColor = hatchColor(gc, uv, src.rgb, theta, stretchAmt, t, pb, s);
 
-    return vec4<f32>(clamp(outColor, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
+    return vec4<f32>(select(clamp(outColor, vec3<f32>(0.0), vec3<f32>(1.0)), outColor, nmExtendedColor), src.a);
 }

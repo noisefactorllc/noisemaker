@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 // Pixel Sort Pass 3: Rotate back and blend with original
 // Fragment shader version for WebGPU render pipeline
 
@@ -64,7 +66,7 @@ fn main(input : VertexOutput) -> @location(0) vec4<f32> {
     }
     
     var blended : vec4<f32> = max(working_source * alpha, working_sorted);
-    blended = clamp(blended, vec4<f32>(0.0), vec4<f32>(1.0));
+    if (!nmExtendedColor) { blended = clamp(blended, vec4<f32>(0.0), vec4<f32>(1.0)); }
     blended.a = working_source.a;
 
     if (darkest != 0.0) {

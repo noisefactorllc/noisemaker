@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Cell refract shader (WGSL port).
  * Uses cell-noise distance fields to refract the input feed in a controllable manner.
@@ -118,6 +120,7 @@ fn convolve(uv: vec2f, kernel: array<f32, 9>, divide: bool) -> vec3f {
         kernelWeight += kernel[i];
     }
     if (divide && kernelWeight != 0.0) { conv /= kernelWeight; }
+    if (nmExtendedColor) { return conv; }
     return clamp(conv, vec3f(0.0), vec3f(1.0));
 }
 

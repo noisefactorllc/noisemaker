@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex; // sorted
 uniform sampler2D originalTex; // original
 uniform vec2 resolution;
@@ -56,7 +58,7 @@ void main() {
     }
     
     vec4 blended = max(working_source * alpha, working_sorted);
-    blended = clamp(blended, 0.0, 1.0);
+    if (!nmExtendedColor) { blended = clamp(blended, 0.0, 1.0); }
     blended.a = working_source.a;
 
     if (darkest) {

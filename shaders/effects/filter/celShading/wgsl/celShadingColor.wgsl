@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Cel Shading - Color Pass
  * sRGB-aware color quantization with diffuse shading
@@ -77,7 +79,10 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let inv_factor = 1.0 / lev;
     let half_step = inv_factor * 0.5;
 
-    var working_rgb = srgb_to_linear_rgb(shadedColor);
+    // Quantize the display range and carry the signed remainder unchanged.
+    var bounded = shadedColor;
+    if (nmExtendedColor) { bounded = clamp(bounded, vec3<f32>(0.0), vec3<f32>(1.0)); }
+    var working_rgb = srgb_to_linear_rgb(bounded);
     working_rgb = pow_vec3(clamp(working_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), gamma_value);
 
     // Posterize with optional edge smoothing
@@ -93,6 +98,9 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     }
     quantized_rgb = pow_vec3(clamp(quantized_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), inv_gamma);
     quantized_rgb = linear_to_srgb_rgb(quantized_rgb);
+    if (nmExtendedColor) {
+        return vec4<f32>(quantized_rgb + (shadedColor - bounded), origColor.a);
+    }
 
     return vec4f(clamp(quantized_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), origColor.a);
 }

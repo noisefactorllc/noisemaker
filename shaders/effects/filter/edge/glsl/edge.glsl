@@ -6,6 +6,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform float kernel;
 uniform float size;
@@ -36,10 +38,20 @@ float getWeight(int dx, int dy, int kernelType) {
     }
 }
 
+// Evaluate the ratio in each channel's available range. Even at the pole,
+// feedback cannot amplify a channel beyond the stronger input or white.
+vec4 nmDodge(vec4 base, vec4 light) {
+    vec4 peak = max(vec4(1.0), max(abs(base), abs(light)));
+    vec4 numerator = base / peak;
+    vec4 divisor = max(1.0 - light / peak, vec4(0.001));
+    return peak * clamp(numerator / divisor, vec4(-1.0), vec4(1.0));
+}
+
 vec4 applyBlend(vec4 edge, vec4 orig, int mode) {
     if (mode == 0) return min(orig + edge, vec4(1.0));                        // add
     if (mode == 1) return min(orig, edge);                                     // darken
     if (mode == 2) return abs(orig - edge);                                    // difference
+    if (nmExtendedColor && mode == 3) { return nmDodge(orig, edge); }
     if (mode == 3) return min(orig / max(1.0 - edge, vec4(0.001)), vec4(1.0)); // dodge
     if (mode == 4) return max(orig, edge);                                     // lighten
     if (mode == 5) return orig * edge;                                         // multiply

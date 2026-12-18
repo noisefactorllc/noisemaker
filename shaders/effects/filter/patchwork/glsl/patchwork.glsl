@@ -128,6 +128,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform vec2 resolution;
 uniform vec2 tileOffset;
@@ -217,6 +219,6 @@ void main() {
         bevelMul = 1.0 + 0.35 * (relief / 100.0) * sign(dh) * signTerm;
     }
 
-    vec3 result = clamp(cellColor * topFaceShade * bevelMul, 0.0, 1.0);
+    vec3 result = (nmExtendedColor ? cellColor * topFaceShade * bevelMul : clamp(cellColor * topFaceShade * bevelMul, 0.0, 1.0));
     fragColor = vec4(result, srcOwn.a);
 }

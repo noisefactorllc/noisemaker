@@ -23,6 +23,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 #include "shared/hash.glsl"
 
 uniform sampler2D inputTex;
@@ -136,6 +138,7 @@ vec3 modeColor(vec2 uv, vec3 c, vec2 globalCoord) {
     // sponge (5, default/fallback)
     float band = fbm((globalCoord + float(seed) * 37.0) / (4.0 + size));
     float shift = (band * 2.0 - 1.0) * (detail / 100.0) * 0.25;
+    if (nmExtendedColor) { return c + vec3(shift); }
     return clamp(c + vec3(shift), 0.0, 1.0);
 #endif
 }
@@ -157,5 +160,5 @@ void main() {
     vec3 grained = outc * (0.85 + 0.3 * vnoise(globalCoord / 2.0));
     outc = mix(outc, grained, (textureAmount / 100.0) * 0.5);
 
-    fragColor = vec4(clamp(outc, 0.0, 1.0), src.a);
+    fragColor = vec4((nmExtendedColor ? outc : clamp(outc, 0.0, 1.0)), src.a);
 }

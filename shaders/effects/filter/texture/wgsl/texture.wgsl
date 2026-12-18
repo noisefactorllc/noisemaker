@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 // Texture effect: generate a height field from one of several texture modes,
 // derive shading from the gradient, then blend back into the source pixels.
 // Modes: 0=canvas, 1=crosshatch, 2=halftone, 3=paper, 4=stucco
@@ -349,7 +351,7 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
             material.g = shape_material(material_value(globalPixel, dims, uv, materialMotion, 0x68bc21ebu));
             material.b = shape_material(material_value(globalPixel, dims, uv, materialMotion, 0x02e5be93u));
         }
-        return vec4<f32>(clamp(mix(base_color.xyz, material, a), vec3<f32>(0.0), vec3<f32>(1.0)), base_color.w);
+        return vec4<f32>(select(clamp(mix(base_color.xyz, material, a), vec3<f32>(0.0), vec3<f32>(1.0)), mix(base_color.xyz, material, a), nmExtendedColor), base_color.w);
     }
 
     // Paper and stucco use different base frequencies
@@ -384,7 +386,7 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     let base_factor: f32 = 0.9 + h_center * 0.35;
     let factor: f32 = clamp(base_factor + highlight_mix * 0.35, 0.85, 1.6);
 
-    let scaled_rgb: vec3<f32> = clamp(base_color.xyz * factor, vec3<f32>(0.0), vec3<f32>(1.0));
+    let scaled_rgb: vec3<f32> = select(clamp(base_color.xyz * factor, vec3<f32>(0.0), vec3<f32>(1.0)), base_color.xyz * factor, nmExtendedColor);
 
     return vec4<f32>(mix(base_color.xyz, scaled_rgb, a), base_color.w);
 }

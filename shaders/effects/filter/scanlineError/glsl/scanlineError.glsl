@@ -3,6 +3,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 #include "shared/hash.glsl"
 
 // Scanline glitch effect with two modes:
@@ -402,7 +404,7 @@ void main() {
         vec4 texel = texelFetch(inputTex, ivec2(localSampleX, int(gid.y)), 0);
 
         float additive = clamp(line_weighted * white_weighted * 4.0 * noise, 0.0, 4.0);
-        vec3 boosted = clamp(texel.rgb + vec3(additive), vec3(0.0), vec3(1.0));
+        vec3 boosted = (nmExtendedColor ? texel.rgb + vec3(additive) : clamp(texel.rgb + vec3(additive), vec3(0.0), vec3(1.0)));
 
         fragColor = vec4(boosted, texel.a);
     }

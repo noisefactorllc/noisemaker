@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Oil Paint - post pass: reshapes the flattened (oilFlatten) result into
  * one of six classic-filter fidelity painterly looks selected by MODE, then
@@ -140,6 +142,7 @@ fn modeColor(uv: vec2<f32>, c: vec3<f32>, globalCoord: vec2<f32>) -> vec3<f32> {
     // sponge (5, default/fallback)
     let band = fbm((globalCoord + f32(uniforms.seed) * 37.0) / (4.0 + uniforms.size));
     let shift = (band * 2.0 - 1.0) * (uniforms.detail / 100.0) * 0.25;
+    if (nmExtendedColor) { return c + vec3<f32>(shift); }
     return clamp(c + vec3<f32>(shift), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
@@ -159,5 +162,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let grained = outc * (0.85 + 0.3 * vnoise(globalCoord / 2.0));
     outc = mix(outc, grained, (uniforms.textureAmount / 100.0) * 0.5);
 
-    return vec4<f32>(clamp(outc, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
+    return vec4<f32>(select(clamp(outc, vec3<f32>(0.0), vec3<f32>(1.0)), outc, nmExtendedColor), src.a);
 }

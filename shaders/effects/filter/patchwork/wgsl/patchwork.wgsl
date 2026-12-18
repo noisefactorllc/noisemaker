@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Patchwork - needlepoint grid of solid-color squares raised by luminance
  * with lit bevel edges. See patchwork.glsl for the full algorithm
@@ -136,6 +138,6 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         bevelMul = 1.0 + 0.35 * (uniforms.relief / 100.0) * sign(dh) * signTerm;
     }
 
-    let result = clamp(cellColor * topFaceShade * bevelMul, vec3<f32>(0.0), vec3<f32>(1.0));
+    let result = select(clamp(cellColor * topFaceShade * bevelMul, vec3<f32>(0.0), vec3<f32>(1.0)), cellColor * topFaceShade * bevelMul, nmExtendedColor);
     return vec4<f32>(result, srcOwn.a);
 }

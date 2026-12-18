@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * High pass - combine pass
  */
@@ -23,5 +25,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let blur = textureSample(blurTex, inputSampler, uv);
     let diff = src.rgb - blur.rgb;
     let hp = select(diff + 0.5, vec3<f32>(lum(diff) + 0.5), uniforms.mono != 0);
-    return vec4<f32>(clamp(hp, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
+    return vec4<f32>(select(clamp(hp, vec3<f32>(0.0), vec3<f32>(1.0)), hp, nmExtendedColor), src.a);
 }

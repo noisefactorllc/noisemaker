@@ -80,11 +80,33 @@ fn blendOverlay(a: f32, b: f32) -> f32 {
     }
 }
 
-// Guard singular channels independently in burn, dodge, glow and reflect.
+// Guard singular channels independently in color burn.
 fn blendDivisor(d: vec4<f32>) -> vec4<f32> {
     if (!nmExtendedColor) { return d; }
     let magnitude = max(abs(d), vec4<f32>(0.001));
     return select(magnitude, -magnitude, d < vec4<f32>(0.0));
+}
+
+// Evaluate the ratio in each channel's available range. Even at the pole,
+// feedback cannot amplify a channel beyond the stronger input or white.
+fn nmDodge(base: vec4<f32>, light: vec4<f32>, squareBase: bool) -> vec4<f32> {
+    if (all(light == vec4<f32>(1.0))) { return max(base, light); }
+    let peak = max(vec4<f32>(1.0), max(abs(base), abs(light)));
+    var numerator = base / peak;
+    if (squareBase) { numerator *= abs(numerator); }
+    let divisor = max(1.0 - light / peak, vec4<f32>(0.001));
+    return peak * clamp(numerator / divisor, vec4<f32>(-1.0), vec4<f32>(1.0));
+}
+
+// The cloak multiplies separately sampled colors. Normalize before both products.
+fn nmCloakReflection(base: vec4<f32>, baseTap: vec4<f32>, light: vec4<f32>, lightTap: vec4<f32>) -> vec4<f32> {
+    let peak = max(vec4<f32>(1.0), max(max(abs(base), abs(baseTap)), max(abs(light), abs(lightTap))));
+    let numerator = (base / peak) * abs(baseTap / peak);
+    let weight = (light / peak) * abs(lightTap / peak);
+    let divisor = max(1.0 - weight, vec4<f32>(0.00000001));
+    var result = peak * clamp(numerator / divisor, vec4<f32>(-1.0), vec4<f32>(1.0));
+    if (weight.a == 1.0) { result.a = 1.0; }
+    return result;
 }
 
 fn blendSoftLight(base: f32, blend: f32) -> f32 {
@@ -118,10 +140,12 @@ fn blend(color1: vec4<f32>, color2: vec4<f32>, mode: i32, factor: f32) -> vec4<f
             }
         }
         case 3: { // color dodge
-            if (all(color2 == vec4<f32>(1.0))) {
+            if (nmExtendedColor) {
+                middle = nmDodge(color1, color2, false);
+            } else if (all(color2 == vec4<f32>(1.0))) {
                 middle = color2;
             } else {
-                middle = min(color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
+                middle = min(color1 / (1.0 - color2), vec4<f32>(1.0));
             }
         }
         case 4: { // darken
@@ -136,10 +160,12 @@ fn blend(color1: vec4<f32>, color2: vec4<f32>, mode: i32, factor: f32) -> vec4<f
             middle.a = max(color1.a, color2.a);
         }
         case 7: { // glow
-            if (all(color2 == vec4<f32>(1.0))) {
+            if (nmExtendedColor) {
+                middle = nmDodge(color1, color2, true);
+            } else if (all(color2 == vec4<f32>(1.0))) {
                 middle = color2;
             } else {
-                middle = min(color1 * color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
+                middle = min(color1 * color1 / (1.0 - color2), vec4<f32>(1.0));
             }
         }
         case 8: { // hard light
@@ -175,10 +201,12 @@ fn blend(color1: vec4<f32>, color2: vec4<f32>, mode: i32, factor: f32) -> vec4<f
             middle = min(color1, color2) - max(color1, color2) + vec4<f32>(1.0);
         }
         case 15: { // reflect
-            if (all(color1 == vec4<f32>(1.0))) {
+            if (nmExtendedColor) {
+                middle = nmDodge(color2, color1, true);
+            } else if (all(color1 == vec4<f32>(1.0))) {
                 middle = color1;
             } else {
-                middle = min(color2 * color2 / blendDivisor(1.0 - color1), vec4<f32>(1.0));
+                middle = min(color2 * color2 / (1.0 - color1), vec4<f32>(1.0));
             }
         }
         case 16: { // screen
@@ -217,6 +245,12 @@ fn blend(color1: vec4<f32>, color2: vec4<f32>, mode: i32, factor: f32) -> vec4<f
 fn brightnessContrast(color: vec3<f32>) -> vec3<f32> {
     let bright = map(uniforms.intensity * 0.1, -100.0, 100.0, -0.5, 0.5);
     let cont = map(uniforms.intensity * 0.1, -100.0, 100.0, 0.5, 1.5);
+    // Fade positive gain in highlights so the feedback loop cannot keep
+    // boosting the same light. A brighter live source still passes through.
+    if (nmExtendedColor && cont > 1.0 && (uniforms.blendMode == 3 || uniforms.blendMode == 7 || uniforms.blendMode == 15 || uniforms.blendMode == 100)) {
+        let adjusted = (color - 0.5) * cont + 0.5 + bright;
+        return mix(adjusted, color, smoothstep(vec3<f32>(1.0), vec3<f32>(2.0), abs(color)));
+    }
     return (color - 0.5) * cont + 0.5 + bright;
 }
 
@@ -360,8 +394,15 @@ fn cloak(st: vec2<f32>) -> vec4<f32> {
     rightUV.y += sin(leftLen * TAU) * rb;
     let rightRefracted = textureSample(selfTex, texSampler, fract(rightUV));
 
-    let leftReflected = min(rightRefracted * rightColor / (1.0 - leftRefracted * leftColor), vec4<f32>(1.0));
-    let rightReflected = min(leftRefracted * leftColor / (1.0 - rightRefracted * rightColor), vec4<f32>(1.0));
+    var leftReflected: vec4<f32>;
+    var rightReflected: vec4<f32>;
+    if (nmExtendedColor) {
+        leftReflected = nmCloakReflection(rightRefracted, rightColor, leftRefracted, leftColor);
+        rightReflected = nmCloakReflection(leftRefracted, leftColor, rightRefracted, rightColor);
+    } else {
+        leftReflected = min(rightRefracted * rightColor / (1.0 - leftRefracted * leftColor), vec4<f32>(1.0));
+        rightReflected = min(leftRefracted * leftColor / (1.0 - rightRefracted * rightColor), vec4<f32>(1.0));
+    }
 
     var left: vec4<f32>;
     var right: vec4<f32>;

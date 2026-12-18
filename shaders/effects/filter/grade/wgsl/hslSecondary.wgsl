@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Grade - HSL Secondary Pass (WGSL)
  * Isolate color range by Hue/Sat/Luma, apply targeted correction
@@ -29,7 +31,9 @@ const LUMA_WEIGHTS = vec3<f32>(0.2126, 0.7152, 0.0722);
 fn srgbToLinear(srgb: vec3<f32>) -> vec3<f32> {
     var linear: vec3<f32>;
     for (var i = 0; i < 3; i++) {
-        if (srgb[i] <= 0.04045) {
+        if (nmExtendedColor && srgb[i] < -0.04045) {
+            linear[i] = -pow((0.055 - srgb[i]) / 1.055, 2.4);
+        } else if (srgb[i] <= 0.04045) {
             linear[i] = srgb[i] / 12.92;
         } else {
             linear[i] = pow((srgb[i] + 0.055) / 1.055, 2.4);
@@ -42,7 +46,9 @@ fn srgbToLinear(srgb: vec3<f32>) -> vec3<f32> {
 fn linearToSrgb(linear: vec3<f32>) -> vec3<f32> {
     var srgb: vec3<f32>;
     for (var i = 0; i < 3; i++) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -157,6 +163,11 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     }
     
     var rgb = srgbToLinear(color.rgb);
+    // The preset and HSL coordinates live in the unit cube. Carry the
+    // out-of-domain residual unchanged through the bounded correction.
+    let originalLinear = rgb;
+    if (nmExtendedColor) { rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)); }
+    let residual = originalLinear - rgb;
     let hsl = rgbToHsl(rgb);
     
     let matte = computeHslKey(hsl, uniforms.hslHueCenter, uniforms.hslHueRange,
@@ -170,7 +181,9 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     
     rgb = mix(rgb, correctedRgb, matte);
     
-    rgb = linearToSrgb(max(rgb, vec3<f32>(0.0)));
+    if (nmExtendedColor) { rgb += residual; }
+    if (!nmExtendedColor) { rgb = max(rgb, vec3<f32>(0.0)); }
+    rgb = linearToSrgb(rgb);
     
     return vec4<f32>(rgb, color.a);
 }

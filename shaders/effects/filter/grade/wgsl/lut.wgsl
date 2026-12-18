@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Grade - LUT Pass (WGSL)
  * Apply 3D color lookup table for film looks
@@ -16,7 +18,9 @@ struct Uniforms {
 fn srgbToLinear(srgb: vec3f) -> vec3f {
     var linear: vec3f;
     for (var i = 0; i < 3; i++) {
-        if (srgb[i] <= 0.04045) {
+        if (nmExtendedColor && srgb[i] < -0.04045) {
+            linear[i] = -pow((0.055 - srgb[i]) / 1.055, 2.4);
+        } else if (srgb[i] <= 0.04045) {
             linear[i] = srgb[i] / 12.92;
         } else {
             linear[i] = pow((srgb[i] + 0.055) / 1.055, 2.4);
@@ -29,7 +33,9 @@ fn srgbToLinear(srgb: vec3f) -> vec3f {
 fn linearToSrgb(linear: vec3f) -> vec3f {
     var srgb: vec3f;
     for (var i = 0; i < 3; i++) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -362,6 +368,11 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     }
     
     var rgb = srgbToLinear(color.rgb);
+    // The preset and HSL coordinates live in the unit cube. Carry the
+    // out-of-domain residual unchanged through the bounded correction.
+    let originalLinear = rgb;
+    if (nmExtendedColor) { rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)); }
+    let residual = originalLinear - rgb;
     var graded = rgb;
     
     if (uniforms.preset == 1) {
@@ -409,7 +420,9 @@ fn main(@builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
     }
     
     rgb = mix(rgb, graded, uniforms.alpha);
-    rgb = linearToSrgb(max(rgb, vec3f(0.0)));
+    if (nmExtendedColor) { rgb += residual; }
+    if (!nmExtendedColor) { rgb = max(rgb, vec3<f32>(0.0)); }
+    rgb = linearToSrgb(rgb);
     
     return vec4f(rgb, color.a);
 }

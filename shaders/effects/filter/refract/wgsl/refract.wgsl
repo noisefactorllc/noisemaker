@@ -86,11 +86,15 @@ fn blendOverlay(a : f32, b : f32) -> f32 {
     return 1.0 - 2.0 * (1.0 - a) * (1.0 - b);
 }
 
-// Guard singular channels independently in burn, dodge, glow and reflect.
-fn blendDivisor(d: vec4<f32>) -> vec4<f32> {
-    if (!nmExtendedColor) { return d; }
-    let magnitude = max(abs(d), vec4<f32>(0.001));
-    return select(magnitude, -magnitude, d < vec4<f32>(0.0));
+// Evaluate the ratio in each channel's available range. Even at the pole,
+// feedback cannot amplify a channel beyond the stronger input or white.
+fn nmDodge(base: vec4<f32>, light: vec4<f32>, squareBase: bool) -> vec4<f32> {
+    if (all(light == vec4<f32>(1.0))) { return max(base, light); }
+    let peak = max(vec4<f32>(1.0), max(abs(base), abs(light)));
+    var numerator = base / peak;
+    if (squareBase) { numerator *= abs(numerator); }
+    let divisor = max(1.0 - light / peak, vec4<f32>(0.001));
+    return peak * clamp(numerator / divisor, vec4<f32>(-1.0), vec4<f32>(1.0));
 }
 
 fn blendSoftLight(base : f32, blend : f32) -> f32 {
@@ -126,10 +130,12 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
         middle = select(max((1.0 - ((1.0 - color1) / safeDenom)), vec4<f32>(0.0)), vec4<f32>(0.0), zeroMask);
     } else if (blendMode == 3) {
         // color dodge
-        if (vec4_eq(color2, vec4<f32>(1.0))) {
+        if (nmExtendedColor) {
+            middle = nmDodge(color1, color2, false);
+        } else if (vec4_eq(color2, vec4<f32>(1.0))) {
             middle = color2;
         } else {
-            middle = min(color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
+            middle = min(color1 / (1.0 - color2), vec4<f32>(1.0));
         }
     } else if (blendMode == 4) {
         // darken
@@ -142,10 +148,12 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
         middle = color1 + color2 - 2.0 * color1 * color2;
     } else if (blendMode == 7) {
         // glow
-        if (vec4_eq(color2, vec4<f32>(1.0))) {
+        if (nmExtendedColor) {
+            middle = nmDodge(color1, color2, true);
+        } else if (vec4_eq(color2, vec4<f32>(1.0))) {
             middle = color2;
         } else {
-            middle = min(color1 * color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
+            middle = min(color1 * color1 / (1.0 - color2), vec4<f32>(1.0));
         }
     } else if (blendMode == 8) {
         // hard light
@@ -180,10 +188,12 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>) -> vec3<f32> {
         middle = min(color1, color2) - max(color1, color2) + vec4<f32>(1.0);
     } else if (blendMode == 15) {
         // reflect
-        if (vec4_eq(color1, vec4<f32>(1.0))) {
+        if (nmExtendedColor) {
+            middle = nmDodge(color2, color1, true);
+        } else if (vec4_eq(color1, vec4<f32>(1.0))) {
             middle = color1;
         } else {
-            middle = min(color2 * color2 / blendDivisor(1.0 - color1), vec4<f32>(1.0));
+            middle = min(color2 * color2 / (1.0 - color1), vec4<f32>(1.0));
         }
     } else if (blendMode == 16) {
         // screen

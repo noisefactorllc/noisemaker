@@ -3,6 +3,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 // OSD: On-screen display overlay with bank_ocr digit bitmaps.
 // Renders a small readout of 3-6 digits at the bottom-right corner,
 // with time-cycling digit values and green/white OSD tint.
@@ -175,7 +177,7 @@ void main() {
     vec3 panel_bg = base_rgb * (1.0 - 0.5 * blend_alpha);
 
     if (mask < 0.5) {
-        fragColor = vec4(clamp(panel_bg, 0.0, 1.0), texel.a);
+        fragColor = vec4((nmExtendedColor ? panel_bg : clamp(panel_bg, 0.0, 1.0)), texel.a);
         return;
     }
 
@@ -183,5 +185,5 @@ void main() {
     vec3 osd_color = vec3(0.7, 1.0, 0.75);
     vec3 highlight = max(panel_bg, osd_color * mask);
     vec3 blended = mix(panel_bg, highlight, blend_alpha);
-    fragColor = vec4(clamp(blended, 0.0, 1.0), texel.a);
+    fragColor = vec4((nmExtendedColor ? blended : clamp(blended, 0.0, 1.0)), texel.a);
 }

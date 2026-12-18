@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Light Leak: Voronoi-based colored light leak with wormhole distortion,
  * bloom approximation, screen blend, center mask, and vaseline blur.
@@ -140,6 +142,6 @@ fn main(@builtin(position) pos : vec4<f32>) -> @location(0) vec4<f32> {
 
     // Final blend with alpha
     let final_color : vec3<f32> = mix(base.rgb, mix(masked, vaseline, blend_alpha), blend_alpha);
-    let clamped : vec3<f32> = clamp(final_color, vec3<f32>(0.0), vec3<f32>(1.0));
+    let clamped : vec3<f32> = select(clamp(final_color, vec3<f32>(0.0), vec3<f32>(1.0)), final_color, nmExtendedColor);
     return vec4<f32>(clamped, base.a);
 }

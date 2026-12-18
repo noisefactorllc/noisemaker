@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Glowing Edge - single-pass Sobel edge detection with glow
  */
@@ -73,5 +75,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // Mix based on alpha
     let mixed = mix(base.rgb, result, uniforms.alpha);
 
-    return vec4<f32>(clamp(mixed, vec3<f32>(0.0), vec3<f32>(1.0)), base.a);
+    return vec4<f32>(select(clamp(mixed, vec3<f32>(0.0), vec3<f32>(1.0)), mixed, nmExtendedColor), base.a);
 }

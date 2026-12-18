@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Mosaic Tiles - covers two filters via `mode`. See
  * mosaicTiles.glsl for the full algorithm derivation (wavy-grid warp,
@@ -154,7 +156,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         let flatShade = 0.6;
         let darkened = tileColor * mix(1.0, 0.35, kC);
         let shadeMul = 1.0 + (shade - flatShade) * 2.0 * (uniforms.relief / 100.0);
-        result = clamp(darkened * shadeMul, vec3<f32>(0.0), vec3<f32>(1.0));
+        result = select(clamp(darkened * shadeMul, vec3<f32>(0.0), vec3<f32>(1.0)), darkened * shadeMul, nmExtendedColor);
     } else {
         // Shifted: regular pixelized tiles, each assigned one representative
         // color from a randomly shifted source position, with a small fixed

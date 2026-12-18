@@ -3,6 +3,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 // Texture effect: generate a height field from one of several texture modes,
 // derive shading from the gradient, then blend back into the source pixels.
 // Modes: 0=canvas, 1=crosshatch, 2=halftone, 3=paper, 4=stucco
@@ -343,7 +345,7 @@ void main() {
         material.g = shape_material(material_value(globalPixel, dims, v_texCoord, materialMotion, 0x68bc21ebu));
         material.b = shape_material(material_value(globalPixel, dims, v_texCoord, materialMotion, 0x02e5be93u));
     }
-    fragColor = vec4(clamp(mix(base_color.rgb, material, a), 0.0, 1.0), base_color.a);
+    fragColor = vec4((nmExtendedColor ? mix(base_color.rgb, material, a) : clamp(mix(base_color.rgb, material, a), 0.0, 1.0)), base_color.a);
     return;
 #endif
 
@@ -383,7 +385,7 @@ void main() {
     float base_factor = 0.9 + h_center * 0.35;
     float factor = clamp(base_factor + highlight_mix * 0.35, 0.85, 1.6);
 
-    vec3 scaled_rgb = clamp(base_color.rgb * factor, 0.0, 1.0);
+    vec3 scaled_rgb = (nmExtendedColor ? base_color.rgb * factor : clamp(base_color.rgb * factor, 0.0, 1.0));
 
     fragColor = vec4(mix(base_color.rgb, scaled_rgb, a), base_color.a);
 }

@@ -30,11 +30,26 @@ fn blendOverlay(a : f32, b : f32) -> f32 {
     return 1.0 - 2.0 * (1.0 - a) * (1.0 - b);
 }
 
-// Guard singular channels independently in burn, dodge, glow and reflect.
-fn blendDivisor(d: vec4<f32>) -> vec4<f32> {
-    if (!nmExtendedColor) { return d; }
-    let magnitude = max(abs(d), vec4<f32>(0.001));
-    return select(magnitude, -magnitude, d < vec4<f32>(0.0));
+// Evaluate the ratio in each channel's available range. Even at the pole,
+// feedback cannot amplify a channel beyond the stronger input or white.
+fn nmDodge(base: vec4<f32>, light: vec4<f32>, squareBase: bool) -> vec4<f32> {
+    if (all(light == vec4<f32>(1.0))) { return max(base, light); }
+    let peak = max(vec4<f32>(1.0), max(abs(base), abs(light)));
+    var numerator = base / peak;
+    if (squareBase) { numerator *= abs(numerator); }
+    let divisor = max(1.0 - light / peak, vec4<f32>(0.001));
+    return peak * clamp(numerator / divisor, vec4<f32>(-1.0), vec4<f32>(1.0));
+}
+
+// The cloak multiplies separately sampled colors. Normalize before both products.
+fn nmCloakReflection(base: vec4<f32>, baseTap: vec4<f32>, light: vec4<f32>, lightTap: vec4<f32>) -> vec4<f32> {
+    let peak = max(vec4<f32>(1.0), max(max(abs(base), abs(baseTap)), max(abs(light), abs(lightTap))));
+    let numerator = (base / peak) * abs(baseTap / peak);
+    let weight = (light / peak) * abs(lightTap / peak);
+    let divisor = max(1.0 - weight, vec4<f32>(0.00000001));
+    var result = peak * clamp(numerator / divisor, vec4<f32>(-1.0), vec4<f32>(1.0));
+    if (weight.a == 1.0) { result.a = 1.0; }
+    return result;
 }
 
 fn blendSoftLight(base : f32, blend : f32) -> f32 {
@@ -77,8 +92,15 @@ fn cloak(st : vec2<f32>) -> vec4<f32> {
 
     // As the mixer approaches midpoint, mix the two refracted outputs using the same
     // logic as the "reflect" mode in coalesce.
-    let leftReflected = min(rightRefracted * rightColor / (1.0 - leftRefracted * leftColor), vec4<f32>(1.0));
-    let rightReflected = min(leftRefracted * leftColor / (1.0 - rightRefracted * rightColor), vec4<f32>(1.0));
+    var leftReflected: vec4<f32>;
+    var rightReflected: vec4<f32>;
+    if (nmExtendedColor) {
+        leftReflected = nmCloakReflection(rightRefracted, rightColor, leftRefracted, leftColor);
+        rightReflected = nmCloakReflection(leftRefracted, leftColor, rightRefracted, rightColor);
+    } else {
+        leftReflected = min(rightRefracted * rightColor / (1.0 - leftRefracted * leftColor), vec4<f32>(1.0));
+        rightReflected = min(leftRefracted * leftColor / (1.0 - rightRefracted * rightColor), vec4<f32>(1.0));
+    }
 
     var left = vec4<f32>(1.0);
     var right = vec4<f32>(1.0);
@@ -197,10 +219,12 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>, mode : i32, factor_in : 
         middle = select(max((1.0 - ((1.0 - color1) / safeDenom)), vec4<f32>(0.0)), vec4<f32>(0.0), zeroMask);
     } else if (mode == 3) {
         // color dodge
-        if (vec4_eq(color2, vec4<f32>(1.0))) {
+        if (nmExtendedColor) {
+            middle = nmDodge(color1, color2, false);
+        } else if (vec4_eq(color2, vec4<f32>(1.0))) {
             middle = color2;
         } else {
-            middle = min(color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
+            middle = min(color1 / (1.0 - color2), vec4<f32>(1.0));
         }
     } else if (mode == 4) {
         // darken
@@ -213,10 +237,12 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>, mode : i32, factor_in : 
         middle = color1 + color2 - 2.0 * color1 * color2;
     } else if (mode == 7) {
         // glow
-        if (vec4_eq(color2, vec4<f32>(1.0))) {
+        if (nmExtendedColor) {
+            middle = nmDodge(color1, color2, true);
+        } else if (vec4_eq(color2, vec4<f32>(1.0))) {
             middle = color2;
         } else {
-            middle = min(color1 * color1 / blendDivisor(1.0 - color2), vec4<f32>(1.0));
+            middle = min(color1 * color1 / (1.0 - color2), vec4<f32>(1.0));
         }
     } else if (mode == 8) {
         // hard light
@@ -241,10 +267,12 @@ fn blend_colors(color1 : vec4<f32>, color2 : vec4<f32>, mode : i32, factor_in : 
         middle = min(color1, color2) - max(color1, color2) + vec4<f32>(1.0);
     } else if (mode == 15) {
         // reflect
-        if (vec4_eq(color1, vec4<f32>(1.0))) {
+        if (nmExtendedColor) {
+            middle = nmDodge(color2, color1, true);
+        } else if (vec4_eq(color1, vec4<f32>(1.0))) {
             middle = color1;
         } else {
-            middle = min(color2 * color2 / blendDivisor(1.0 - color1), vec4<f32>(1.0));
+            middle = min(color2 * color2 / (1.0 - color1), vec4<f32>(1.0));
         }
     } else if (mode == 16) {
         // screen

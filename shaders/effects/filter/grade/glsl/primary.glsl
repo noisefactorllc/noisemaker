@@ -8,6 +8,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform sampler2D inputTex;
@@ -32,7 +34,9 @@ const vec3 LUMA_WEIGHTS = vec3(0.2126, 0.7152, 0.0722);
 vec3 srgbToLinear(vec3 srgb) {
     vec3 linear;
     for (int i = 0; i < 3; i++) {
-        if (srgb[i] <= 0.04045) {
+        if (nmExtendedColor && srgb[i] < -0.04045) {
+            linear[i] = -pow((0.055 - srgb[i]) / 1.055, 2.4);
+        } else if (srgb[i] <= 0.04045) {
             linear[i] = srgb[i] / 12.92;
         } else {
             linear[i] = pow((srgb[i] + 0.055) / 1.055, 2.4);
@@ -45,7 +49,9 @@ vec3 srgbToLinear(vec3 srgb) {
 vec3 linearToSrgb(vec3 linear) {
     vec3 srgb;
     for (int i = 0; i < 3; i++) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -80,6 +86,7 @@ float highlightWeight(float luma) {
 
 float midtoneWeight(float luma) {
     // Midtones peak at 0.5 with falloff at extremes
+    if (nmExtendedColor && (luma < 0.0 || luma > 1.0)) { return 0.0; }
     return 1.0 - abs(luma - 0.5) * 2.0;
 }
 
@@ -113,7 +120,7 @@ vec3 applyTonalRanges(vec3 rgb, float highlights, float shadows, float whites, f
     lumaAdjust += blacks * bWeight * 0.3;
     
     float newLuma = luma + lumaAdjust;
-    newLuma = max(newLuma, 0.0);
+    if (!nmExtendedColor) { newLuma = max(newLuma, 0.0); }
     
     // Reconstruct with preserved chroma
     return newLuma + chroma;
@@ -133,7 +140,7 @@ vec3 applyContrast(vec3 rgb, float contrast) {
     
     // Apply curve per-channel to preserve color but weight toward luma
     float newLuma = (luma - pivot) * factor + pivot;
-    newLuma = clamp(newLuma, 0.0, 1.5); // Allow some headroom
+    if (!nmExtendedColor) { newLuma = clamp(newLuma, 0.0, 1.5); } // Allow some headroom
     
     return newLuma + chroma;
 }
@@ -154,6 +161,9 @@ vec3 applyCurve(vec3 rgb, float shadowLift, float midGamma, float highGain) {
     float gain = 1.0 + highGain * hW * 0.5;
     
     float newLuma = luma + lift;
+    if (nmExtendedColor) {
+        return sign(newLuma) * pow(abs(newLuma), gamma) * gain + chroma;
+    }
     newLuma = pow(max(newLuma, 0.001), gamma);
     newLuma = newLuma * gain;
     
@@ -175,6 +185,13 @@ void main() {
     // The public input is premultiplied. Private grade stages carry straight
     // sRGB until the final vignette pass restores premultiplied coverage.
     vec3 straight = color.a > 0.0 ? color.rgb / color.a : vec3(0.0);
+    if (nmExtendedColor && temperature == 0.0 && tint == 0.0 && exposure == 0.0 &&
+        contrast == 0.0 && highlights == 0.0 && shadows == 0.0 &&
+        whites == 0.0 && blacks == 0.0 && saturation == 1.0 &&
+        curveShadows == 0.0 && curveMidtones == 0.0 && curveHighlights == 0.0) {
+        fragColor = vec4(straight, color.a);
+        return;
+    }
     vec3 rgb = srgbToLinear(straight);
     
     // 1. White Balance
@@ -196,7 +213,8 @@ void main() {
     rgb = applySaturation(rgb, saturation);
     
     // Encode back to sRGB for next pass
-    rgb = linearToSrgb(max(rgb, vec3(0.0)));
+    if (!nmExtendedColor) { rgb = max(rgb, vec3(0.0)); }
+    rgb = linearToSrgb(rgb);
     
     fragColor = vec4(rgb, color.a);
 }

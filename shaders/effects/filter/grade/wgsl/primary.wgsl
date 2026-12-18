@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Grade - Primary Correction Pass (WGSL)
  * White balance, exposure, contrast, tonal range operators, saturation
@@ -29,7 +31,9 @@ const LUMA_WEIGHTS = vec3<f32>(0.2126, 0.7152, 0.0722);
 fn srgbToLinear(srgb: vec3<f32>) -> vec3<f32> {
     var linear: vec3<f32>;
     for (var i = 0; i < 3; i++) {
-        if (srgb[i] <= 0.04045) {
+        if (nmExtendedColor && srgb[i] < -0.04045) {
+            linear[i] = -pow((0.055 - srgb[i]) / 1.055, 2.4);
+        } else if (srgb[i] <= 0.04045) {
             linear[i] = srgb[i] / 12.92;
         } else {
             linear[i] = pow((srgb[i] + 0.055) / 1.055, 2.4);
@@ -42,7 +46,9 @@ fn srgbToLinear(srgb: vec3<f32>) -> vec3<f32> {
 fn linearToSrgb(linear: vec3<f32>) -> vec3<f32> {
     var srgb: vec3<f32>;
     for (var i = 0; i < 3; i++) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -71,6 +77,7 @@ fn highlightWeight(luma: f32) -> f32 {
 }
 
 fn midtoneWeight(luma: f32) -> f32 {
+    if (nmExtendedColor && (luma < 0.0 || luma > 1.0)) { return 0.0; }
     return 1.0 - abs(luma - 0.5) * 2.0;
 }
 
@@ -98,7 +105,7 @@ fn applyTonalRanges(rgb: vec3<f32>, highlights: f32, shadows: f32, whites: f32, 
     lumaAdjust += whites * wWeight * 0.3;
     lumaAdjust += blacks * bWeight * 0.3;
     
-    let newLuma = max(luma + lumaAdjust, 0.0);
+    let newLuma = select(max(luma + lumaAdjust, 0.0), luma + lumaAdjust, nmExtendedColor);
     
     return newLuma + chroma;
 }
@@ -113,7 +120,8 @@ fn applyContrast(rgb: vec3<f32>, contrast: f32) -> vec3<f32> {
     let pivot = 0.5;
     let factor = 1.0 + contrast;
     
-    let newLuma = clamp((luma - pivot) * factor + pivot, 0.0, 1.5);
+    var newLuma = (luma - pivot) * factor + pivot;
+    if (!nmExtendedColor) { newLuma = clamp(newLuma, 0.0, 1.5); }
     
     return newLuma + chroma;
 }
@@ -132,6 +140,9 @@ fn applyCurve(rgb: vec3<f32>, shadowLift: f32, midGamma: f32, highGain: f32) -> 
     let gain = 1.0 + highGain * hW * 0.5;
     
     var newLuma = luma + lift;
+    if (nmExtendedColor) {
+        return sign(newLuma) * pow(abs(newLuma), gamma) * gain + chroma;
+    }
     newLuma = pow(max(newLuma, 0.001), gamma);
     newLuma = newLuma * gain;
     
@@ -157,6 +168,12 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if (color.a > 0.0) {
         straight = color.rgb / color.a;
     }
+    if (nmExtendedColor && uniforms.temperature == 0.0 && uniforms.tint == 0.0 && uniforms.exposure == 0.0 &&
+        uniforms.contrast == 0.0 && uniforms.highlights == 0.0 && uniforms.shadows == 0.0 &&
+        uniforms.whites == 0.0 && uniforms.blacks == 0.0 && uniforms.saturation == 1.0 &&
+        uniforms.curveShadows == 0.0 && uniforms.curveMidtones == 0.0 && uniforms.curveHighlights == 0.0) {
+        return vec4<f32>(straight, color.a);
+    }
     var rgb = srgbToLinear(straight);
     
     // 1. White Balance
@@ -180,7 +197,8 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     rgb = applySaturation(rgb, uniforms.saturation);
     
     // Encode back to sRGB
-    rgb = linearToSrgb(max(rgb, vec3<f32>(0.0)));
+    if (!nmExtendedColor) { rgb = max(rgb, vec3<f32>(0.0)); }
+    rgb = linearToSrgb(rgb);
     
     return vec4<f32>(rgb, color.a);
 }

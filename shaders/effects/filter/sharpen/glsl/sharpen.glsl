@@ -7,6 +7,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform float amount;
 uniform float renderScale;
@@ -46,5 +48,5 @@ void main() {
         conv += texSample * kernel[i];
     }
     
-    fragColor = vec4(clamp(conv, 0.0, 1.0), origColor.a);
+    fragColor = vec4((nmExtendedColor ? conv : clamp(conv, 0.0, 1.0)), origColor.a);
 }

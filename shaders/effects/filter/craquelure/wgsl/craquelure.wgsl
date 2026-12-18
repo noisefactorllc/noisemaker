@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Craquelure - cracked-plaster groove network with carved relief over the
  * image. See craquelure.glsl for the full algorithm derivation (F2-F1
@@ -151,7 +153,7 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let shadeMul = 1.0 + (shade - 0.6) * 2.0 * (0.25 * uniforms.depth / 100.0) * wallMask;
 
     let darkened = src.rgb * mix(1.0, 0.35 + uniforms.brightness / 100.0 * 0.5, kC);
-    let result = clamp(darkened * shadeMul, vec3<f32>(0.0), vec3<f32>(1.0));
+    let result = select(clamp(darkened * shadeMul, vec3<f32>(0.0), vec3<f32>(1.0)), darkened * shadeMul, nmExtendedColor);
 
     return vec4<f32>(result, src.a);
 }

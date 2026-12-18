@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 // Vaseline - N-tap blur with edge-weighted blending
 // Uses golden angle spiral kernel for smooth, non-blocky blur
 
@@ -20,6 +22,7 @@ const GOLDEN_ANGLE: f32 = 2.39996323;
 const BRIGHTNESS_ADJUST: f32 = 0.15;
 
 fn clamp01v(v: vec3f) -> vec3f {
+    if (nmExtendedColor) { return v; }
     return clamp(v, vec3f(0.0), vec3f(1.0));
 }
 

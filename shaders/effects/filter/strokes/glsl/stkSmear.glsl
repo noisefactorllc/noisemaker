@@ -58,6 +58,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 #include "shared/hash.glsl"
 
 uniform sampler2D inputTex;
@@ -331,5 +333,5 @@ void main() {
     outc = mix(src, smeared, shadowMask);
 #endif
 
-    fragColor = vec4(clamp(outc.rgb, 0.0, 1.0), src.a);
+    fragColor = vec4((nmExtendedColor ? outc.rgb : clamp(outc.rgb, 0.0, 1.0)), src.a);
 }

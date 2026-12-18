@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 // WGSL version – WebGPU
 @group(0) @binding(0) var samp: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -45,9 +47,10 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   let size = max(textureDimensions(inputTex, 0), vec2<u32>(1, 1));
   let st = position.xy / vec2<f32>(size);
   let base = textureSampleLevel(inputTex, samp, st, 0.0);
+  if (nmExtendedColor && alpha == 0.0) { return base; }
   var base_rgb = vec3<f32>(0.0);
   if (base.a > 0.0) {
-      base_rgb = clamp(base.rgb / base.a, vec3<f32>(0.0), vec3<f32>(1.0));
+      base_rgb = select(clamp(base.rgb / base.a, vec3<f32>(0.0), vec3<f32>(1.0)), base.rgb / base.a, nmExtendedColor);
   }
 
   let m = i32(mode);
@@ -59,7 +62,11 @@ fn main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
       // Recolor: replace hue with tint color's hue
       let tintHue = rgb_to_hsv(color).x;
       let base_hsv = rgb_to_hsv(base_rgb);
-      tinted = clamp(hsv_to_rgb(vec3<f32>(tintHue, clamp(base_rgb.y, 0.0, 1.0), clamp(base_hsv.z, 0.0, 1.0))), vec3<f32>(0.0), vec3<f32>(1.0));
+      if (nmExtendedColor) {
+          tinted = hsv_to_rgb(vec3<f32>(tintHue, clamp(base_rgb.y, 0.0, 1.0), base_hsv.z));
+      } else {
+          tinted = clamp(hsv_to_rgb(vec3<f32>(tintHue, clamp(base_rgb.y, 0.0, 1.0), clamp(base_hsv.z, 0.0, 1.0))), vec3<f32>(0.0), vec3<f32>(1.0));
+      }
   } else {
       // Overlay (default)
       tinted = color;

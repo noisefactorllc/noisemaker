@@ -8,6 +8,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 // STYLE is a compile-time define injected by the runtime (definition.js
 // globals.style.define). Baking it lets the compiler drop the unused color or
 // gray path entirely instead of carrying both through a runtime branch.
@@ -134,5 +136,5 @@ void main() {
     result = grayEmboss(uv, origColor.rgb);
 #endif
 
-    fragColor = vec4(clamp(result, 0.0, 1.0), origColor.a);
+    fragColor = vec4((nmExtendedColor ? result : clamp(result, 0.0, 1.0)), origColor.a);
 }

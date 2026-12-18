@@ -9,6 +9,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform vec2 resolution;
 uniform vec2 tileOffset;
@@ -76,6 +78,10 @@ vec3 posterize(vec3 color, float lev) {
     }
 
     float gamma = 0.65;
+    if (nmExtendedColor) {
+        vec3 encoded = pow(abs(color), vec3(gamma));
+        return sign(color) * pow(floor(encoded * lev) / lev, vec3(1.0 / gamma));
+    }
     color = pow(color, vec3(gamma));
     color = floor(color * lev) / lev;
     color = pow(color, vec3(1.0 / gamma));
@@ -170,7 +176,8 @@ vec3 rgb2hsv(vec3 rgb) {
 vec3 linearToSrgb(vec3 linear) {
     vec3 srgb;
     for (int i = 0; i < 3; ++i) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) { srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4); }
+        else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -182,7 +189,8 @@ vec3 linearToSrgb(vec3 linear) {
 vec3 srgbToLinear(vec3 srgb) {
     vec3 linear;
     for (int i = 0; i < 3; ++i) {
-        if (srgb[i] <= 0.04045) {
+        if (nmExtendedColor && srgb[i] < -0.04045) { linear[i] = -pow((0.055 - srgb[i]) / 1.055, 2.4); }
+        else if (srgb[i] <= 0.04045) {
             linear[i] = srgb[i] / 12.92;
         } else {
             linear[i] = pow((srgb[i] + 0.055) / 1.055, 2.4);

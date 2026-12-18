@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Posterize: sRGB-aware color quantization with adjustable gamma
  */
@@ -71,7 +73,10 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let gamma_value = max(uniforms.gamma, MIN_GAMMA);
     let inv_gamma = 1.0 / gamma_value;
 
-    var working_rgb = srgb_to_linear_rgb(texel.xyz);
+    // Quantize the display range and carry the signed remainder unchanged.
+    var bounded = texel.xyz;
+    if (nmExtendedColor) { bounded = clamp(bounded, vec3<f32>(0.0), vec3<f32>(1.0)); }
+    var working_rgb = srgb_to_linear_rgb(bounded);
     working_rgb = pow_vec3(clamp(working_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), gamma_value);
 
     // Posterize with optional edge smoothing
@@ -88,6 +93,9 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     quantized_rgb = pow_vec3(clamp(quantized_rgb, vec3<f32>(0.0), vec3<f32>(1.0)), inv_gamma);
 
     quantized_rgb = linear_to_srgb_rgb(quantized_rgb);
+    if (nmExtendedColor) {
+        return vec4<f32>(quantized_rgb + (texel.xyz - bounded), texel.w);
+    }
 
     return vec4<f32>(
         clamp_01(quantized_rgb.x),

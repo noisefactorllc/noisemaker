@@ -7,6 +7,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform sampler2D inputTex;
@@ -81,7 +83,9 @@ vec3 linear_srgb_from_oklab(vec3 c) {
 vec3 linearToSrgb(vec3 linear) {
     vec3 srgb;
     for (int i = 0; i < 3; ++i) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -120,10 +124,13 @@ void main() {
     }
 
     // --- Hue / Saturation ---
-    vec3 hsv = rgb2hsv(color.rgb);
+    // Lift signed components by their common minimum during HSV rotation.
+    float floorValue = 0.0;
+    if (nmExtendedColor) { floorValue = min(0.0, min(color.r, min(color.g, color.b))); }
+    vec3 hsv = rgb2hsv(color.rgb - floorValue);
     hsv.x = fract(hsv.x * map(hueRange, 0.0, 200.0, 0.0, 2.0) + (rotation / 360.0));
     hsv.y *= saturation;
-    color.rgb = hsv2rgb(hsv);
+    color.rgb = hsv2rgb(hsv) + floorValue;
 
     // --- Brightness / Contrast ---
     color.rgb *= brightness;

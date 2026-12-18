@@ -8,6 +8,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform sampler2D inputTex;
@@ -32,7 +34,9 @@ const float PI = 3.14159265359;
 vec3 srgbToLinear(vec3 srgb) {
     vec3 linear;
     for (int i = 0; i < 3; i++) {
-        if (srgb[i] <= 0.04045) {
+        if (nmExtendedColor && srgb[i] < -0.04045) {
+            linear[i] = -pow((0.055 - srgb[i]) / 1.055, 2.4);
+        } else if (srgb[i] <= 0.04045) {
             linear[i] = srgb[i] / 12.92;
         } else {
             linear[i] = pow((srgb[i] + 0.055) / 1.055, 2.4);
@@ -45,7 +49,9 @@ vec3 srgbToLinear(vec3 srgb) {
 vec3 linearToSrgb(vec3 linear) {
     vec3 srgb;
     for (int i = 0; i < 3; i++) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -164,6 +170,11 @@ void main() {
     
     // Decode to linear then HSL
     vec3 rgb = srgbToLinear(color.rgb);
+    // The preset and HSL coordinates live in the unit cube. Carry the
+    // out-of-domain residual unchanged through the bounded correction.
+    vec3 originalLinear = rgb;
+    if (nmExtendedColor) { rgb = clamp(rgb, vec3(0.0), vec3(1.0)); }
+    vec3 residual = originalLinear - rgb;
     vec3 hsl = rgbToHsl(rgb);
     
     // Compute selection matte
@@ -179,7 +190,9 @@ void main() {
     rgb = mix(rgb, correctedRgb, matte);
     
     // Encode back to sRGB
-    rgb = linearToSrgb(max(rgb, vec3(0.0)));
+    if (nmExtendedColor) { rgb += residual; }
+    if (!nmExtendedColor) { rgb = max(rgb, vec3(0.0)); }
+    rgb = linearToSrgb(rgb);
     
     fragColor = vec4(rgb, color.a);
 }

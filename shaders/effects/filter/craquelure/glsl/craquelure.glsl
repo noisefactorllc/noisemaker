@@ -81,6 +81,8 @@ precision highp float;
 precision highp int;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform vec2 resolution;
 uniform vec2 tileOffset;
@@ -216,7 +218,7 @@ void main() {
     float shadeMul = 1.0 + (shade - 0.6) * 2.0 * (0.25 * depth / 100.0) * wallMask;
 
     vec3 darkened = src.rgb * mix(1.0, 0.35 + brightness / 100.0 * 0.5, kC);
-    vec3 result = clamp(darkened * shadeMul, 0.0, 1.0);
+    vec3 result = (nmExtendedColor ? darkened * shadeMul : clamp(darkened * shadeMul, 0.0, 1.0));
 
     fragColor = vec4(result, src.a);
 }

@@ -3,6 +3,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 // Glowing Edge - single-pass effect that computes Sobel edges and applies glow
 
 uniform sampler2D inputTex;
@@ -64,5 +66,5 @@ void main() {
     // Mix based on alpha
     vec3 mixed = mix(base.rgb, result, alpha);
 
-    fragColor = vec4(clamp(mixed, 0.0, 1.0), base.a);
+    fragColor = vec4((nmExtendedColor ? mixed : clamp(mixed, 0.0, 1.0)), base.a);
 }

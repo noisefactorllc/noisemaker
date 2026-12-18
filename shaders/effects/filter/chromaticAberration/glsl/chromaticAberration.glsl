@@ -7,6 +7,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform vec2 resolution;
 uniform vec2 tileOffset;
@@ -49,5 +51,5 @@ void main() {
     // scale original by passthru and add to edges
     vec3 original = green.rgb * map(passthru, 0.0, 100.0, 0.0, 2.0);
 
-    fragColor = vec4(min(edges + original, 1.0), green.a);
+    fragColor = vec4((nmExtendedColor ? edges + original : min(edges + original, 1.0)), green.a);
 }

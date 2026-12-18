@@ -8,6 +8,8 @@ precision highp float;
 precision highp int;
 #endif
 
+const bool nmExtendedColor = false;
+
 #include "shared/hash.glsl"
 
 const float TAU = 6.28318530717958647692;
@@ -134,5 +136,5 @@ void main() {
 
     // Final blend with alpha
     vec3 final_color = mix(base.rgb, mix(masked, vaseline, blend_alpha), blend_alpha);
-    fragColor = vec4(clamp(final_color, vec3(0.0), vec3(1.0)), base.a);
+    fragColor = vec4((nmExtendedColor ? final_color : clamp(final_color, vec3(0.0), vec3(1.0))), base.a);
 }

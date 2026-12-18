@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+const bool nmExtendedColor = false;
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform vec3 color;
@@ -48,7 +50,8 @@ void main() {
   vec2 globalCoord = gl_FragCoord.xy + tileOffset;
   vec2 st = gl_FragCoord.xy / vec2(max(textureSize(inputTex, 0), ivec2(1)));
   vec4 base = texture(inputTex, st);
-  vec3 base_rgb = base.a > 0.0 ? clamp(base.rgb / base.a, 0.0, 1.0) : vec3(0.0);
+  if (nmExtendedColor && alpha == 0.0) { fragColor = base; return; }
+  vec3 base_rgb = base.a > 0.0 ? (nmExtendedColor ? base.rgb / base.a : clamp(base.rgb / base.a, 0.0, 1.0)) : vec3(0.0);
 
   int m = int(mode);
   vec3 tinted;
@@ -59,7 +62,11 @@ void main() {
       // Recolor: replace hue with tint color's hue
       float tintHue = rgb_to_hsv(color).x;
       vec3 base_hsv = rgb_to_hsv(base_rgb);
-      tinted = clamp(hsv_to_rgb(vec3(tintHue, clamp(base_rgb.y, 0.0, 1.0), clamp(base_hsv.z, 0.0, 1.0))), 0.0, 1.0);
+      if (nmExtendedColor) {
+          tinted = hsv_to_rgb(vec3(tintHue, clamp(base_rgb.y, 0.0, 1.0), base_hsv.z));
+      } else {
+          tinted = clamp(hsv_to_rgb(vec3(tintHue, clamp(base_rgb.y, 0.0, 1.0), clamp(base_hsv.z, 0.0, 1.0))), 0.0, 1.0);
+      }
   } else {
       // Overlay (default)
       tinted = color;

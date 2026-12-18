@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * General effects shader (WGSL port).
  * Provides color inversion, emboss, edge, blur, and other effects.
@@ -173,6 +175,10 @@ fn posterize(color: vec3f, levIn: f32) -> vec3f {
     if (lev == 0.0) { return color; }
     else if (lev == 1.0) { return step(vec3f(0.5), color); }
     let gamma = 0.65;
+    if (nmExtendedColor) {
+        let encoded = pow(abs(color), vec3<f32>(gamma));
+        return sign(color) * pow(floor(encoded * lev) / lev, vec3<f32>(1.0 / gamma));
+    }
     var c = pow(color, vec3f(gamma));
     c = floor(c * lev) / lev;
     return pow(c, vec3f(1.0 / gamma));
@@ -227,6 +233,7 @@ fn convolve(uv: vec2f, kernel: array<f32, 9>, divide: bool) -> vec3f {
             conv = select(vec3f(0.0), vec3f(1.0), conv > vec3f(0.0));
         }
     }
+    if (nmExtendedColor) { return conv; }
     return clamp(conv, vec3f(0.0), vec3f(1.0));
 }
 
@@ -381,6 +388,7 @@ fn bloom(st: vec2f) -> vec3f {
     if (orig.r < 0.3) { color = sum * sum * 0.012 + orig; }
     else if (orig.r < 0.5) { color = sum * sum * 0.009 + orig; }
     else { color = sum * sum * 0.0075 + orig; }
+    if (nmExtendedColor) { return color; }
     return clamp(color, vec3f(0.0), vec3f(1.0));
 }
 

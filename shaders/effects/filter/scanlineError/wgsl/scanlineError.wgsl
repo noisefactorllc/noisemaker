@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 // Scanline glitch effect with two modes:
 // - scanlineError: simplex noise bands with horizontal displacement and additive white noise
 // - vhs: hash-based value noise with gradient-gated displacement and noise blending
@@ -341,7 +343,7 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
         let texel = textureLoad(inputTex, vec2<i32>(localSampleX, coord.y), 0);
 
         let additive = clamp(line_weighted * white_weighted * 4.0 * noise, 0.0, 4.0);
-        let boosted = clamp(texel.rgb + vec3<f32>(additive), vec3<f32>(0.0), vec3<f32>(1.0));
+        let boosted = select(clamp(texel.rgb + vec3<f32>(additive), vec3<f32>(0.0), vec3<f32>(1.0)), texel.rgb + vec3<f32>(additive), nmExtendedColor);
 
         return vec4<f32>(boosted, texel.a);
     }

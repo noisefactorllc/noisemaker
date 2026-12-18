@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Convolution Feedback - Sharpen Pass
  * Applies unsharp mask with configurable radius
@@ -61,7 +63,12 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     
     // Unsharp mask: sharpened = original + amount * (original - blurred)
     var sharpened = center.rgb + amount * (center.rgb - blurred);
-    sharpened = clamp(sharpened, vec3<f32>(0.0), vec3<f32>(1.0));
+    // Bound the recursive gain without clipping existing signed or HDR channels.
+    if (nmExtendedColor) {
+        sharpened = clamp(sharpened, min(center.rgb, vec3<f32>(0.0)), max(center.rgb, vec3<f32>(1.0)));
+    } else {
+        sharpened = clamp(sharpened, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
     
     return vec4<f32>(sharpened, center.a);
 }

@@ -9,6 +9,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform vec2 resolution;
 uniform vec2 fullResolution;
@@ -172,5 +174,5 @@ void main() {
     float blend_mask = clamp01(mask_value * str);
     vec3 final_rgb = mix(base_color.rgb, dusty, blend_mask);
 
-    fragColor = vec4(clamp(final_rgb, 0.0, 1.0), base_color.a);
+    fragColor = vec4((nmExtendedColor ? final_rgb : clamp(final_rgb, 0.0, 1.0)), base_color.a);
 }

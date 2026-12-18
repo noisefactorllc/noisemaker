@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Combined color adjustment effect
  * Colorspace reinterpretation + hue/saturation + brightness/contrast
@@ -87,7 +89,9 @@ fn linear_srgb_from_oklab(c: vec3<f32>) -> vec3<f32> {
 fn linearToSrgb(linear: vec3<f32>) -> vec3<f32> {
     var srgb: vec3<f32>;
     for (var i: i32 = 0; i < 3; i = i + 1) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -133,10 +137,13 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     }
 
     // --- Hue / Saturation ---
-    var hsv = rgb2hsv(color.rgb);
+    // Lift signed components by their common minimum during HSV rotation.
+    var floorValue = 0.0;
+    if (nmExtendedColor) { floorValue = min(0.0, min(color.r, min(color.g, color.b))); }
+    var hsv = rgb2hsv(color.rgb - floorValue);
     hsv.x = fract(hsv.x * mapVal(uniforms.hueRange, 0.0, 200.0, 0.0, 2.0) + (uniforms.rotation / 360.0));
     hsv.y = hsv.y * uniforms.saturation;
-    color = vec4<f32>(hsv2rgb(hsv), color.a);
+    color = vec4<f32>(hsv2rgb(hsv) + floorValue, color.a);
 
     // --- Brightness / Contrast ---
     color = vec4<f32>(color.rgb * uniforms.brightness, color.a);

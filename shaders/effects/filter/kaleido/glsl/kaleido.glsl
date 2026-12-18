@@ -9,6 +9,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 #include "shared/hash.glsl"
 
 // LOOP_OFFSET is a compile-time define injected by the runtime (see
@@ -545,6 +547,7 @@ vec3 convolve(vec2 uv, float kernel[9], bool divide) {
         conv.rgb /= kernelWeight;
     }
 
+    if (nmExtendedColor) { return conv.rgb; }
     return clamp(conv.rgb, 0.0, 1.0);
 }
 

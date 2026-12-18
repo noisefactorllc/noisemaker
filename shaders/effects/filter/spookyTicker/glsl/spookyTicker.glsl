@@ -3,6 +3,8 @@
 precision highp float;
 precision highp int;
 
+const bool nmExtendedColor = false;
+
 // Spooky ticker - scrolling bank_ocr digit rows at the bottom of the screen
 
 uniform sampler2D inputTex;
@@ -144,5 +146,5 @@ void main() {
     // Glyph brightens (screen blend)
     result = max(result, vec3(mask) * alpha);
 
-    fragColor = vec4(clamp(result, 0.0, 1.0), src.a);
+    fragColor = vec4((nmExtendedColor ? result : clamp(result, 0.0, 1.0)), src.a);
 }

@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Grade - Creative Pass (WGSL)
  * Vibrance, faded film, shadow/highlight tinting (split tone)
@@ -25,7 +27,9 @@ const LUMA_WEIGHTS = vec3<f32>(0.2126, 0.7152, 0.0722);
 fn srgbToLinear(srgb: vec3<f32>) -> vec3<f32> {
     var linear: vec3<f32>;
     for (var i = 0; i < 3; i++) {
-        if (srgb[i] <= 0.04045) {
+        if (nmExtendedColor && srgb[i] < -0.04045) {
+            linear[i] = -pow((0.055 - srgb[i]) / 1.055, 2.4);
+        } else if (srgb[i] <= 0.04045) {
             linear[i] = srgb[i] / 12.92;
         } else {
             linear[i] = pow((srgb[i] + 0.055) / 1.055, 2.4);
@@ -38,7 +42,9 @@ fn srgbToLinear(srgb: vec3<f32>) -> vec3<f32> {
 fn linearToSrgb(linear: vec3<f32>) -> vec3<f32> {
     var srgb: vec3<f32>;
     for (var i = 0; i < 3; i++) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -63,6 +69,7 @@ fn applyVibrance(rgb: vec3<f32>, vibrance: f32) -> vec3<f32> {
         sat = 0.0;
     }
     
+    if (nmExtendedColor) { sat = min(sat, 1.0); }
     let vibranceGain = 1.0 + vibrance * (1.0 - sat);
     
     // Skin tone protection
@@ -120,6 +127,12 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = pos.xy / texSize;
     let color = textureSample(inputTex, inputSampler, uv);
     
+    if (nmExtendedColor && uniforms.vibrance == 0.0 &&
+        uniforms.fadedFilm == 0.0 &&
+        all(uniforms.shadowTint == vec3<f32>(0.5)) &&
+        all(uniforms.highlightTint == vec3<f32>(0.5))) {
+        return color;
+    }
     var rgb = srgbToLinear(color.rgb);
     
     // 1. Vibrance
@@ -132,7 +145,8 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     rgb = applySplitTone(rgb, uniforms.shadowTint, uniforms.highlightTint, 
                          uniforms.splitToneBalance);
     
-    rgb = linearToSrgb(max(rgb, vec3<f32>(0.0)));
+    if (!nmExtendedColor) { rgb = max(rgb, vec3<f32>(0.0)); }
+    rgb = linearToSrgb(rgb);
     
     return vec4<f32>(rgb, color.a);
 }

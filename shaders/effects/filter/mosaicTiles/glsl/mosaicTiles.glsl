@@ -50,6 +50,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 // MODE is a compile-time define injected by the runtime (see definition.js
 // `globals.mode.define`). Wrapping the 2-way variant dispatch in #if blocks
 // instead of a runtime int dispatch lets the compiler drop the unreachable
@@ -205,7 +207,7 @@ void main() {
     float flatShade = 0.6;
     vec3 darkened = tileColor * mix(1.0, 0.35, kC);
     float shadeMul = 1.0 + (shade - flatShade) * 2.0 * (relief / 100.0);
-    result = clamp(darkened * shadeMul, 0.0, 1.0);
+    result = (nmExtendedColor ? darkened * shadeMul : clamp(darkened * shadeMul, 0.0, 1.0));
 #elif MODE==1
     // Shifted: regular pixelized tiles, each assigned one representative
     // color from a randomly shifted source position, with a small fixed

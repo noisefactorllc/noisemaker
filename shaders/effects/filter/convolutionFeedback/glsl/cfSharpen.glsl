@@ -8,6 +8,8 @@ precision highp float;
 precision highp int;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform int sharpenRadius;
 uniform float sharpenAmount;
@@ -53,7 +55,12 @@ void main() {
     
     // Unsharp mask: sharpened = original + amount * (original - blurred)
     vec3 sharpened = center.rgb + sharpenAmount * (center.rgb - blurred);
-    sharpened = clamp(sharpened, 0.0, 1.0);
+    // Bound the recursive gain without clipping existing signed or HDR channels.
+    if (nmExtendedColor) {
+        sharpened = clamp(sharpened, min(center.rgb, vec3(0.0)), max(center.rgb, vec3(1.0)));
+    } else {
+        sharpened = clamp(sharpened, 0.0, 1.0);
+    }
     
     fragColor = vec4(sharpened, center.a);
 }

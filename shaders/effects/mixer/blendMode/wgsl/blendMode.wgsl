@@ -18,6 +18,15 @@ fn blendOverlay(a: f32, b: f32) -> f32 {
     }
 }
 
+// Evaluate the ratio in each channel's available range. Even at the pole,
+// feedback cannot amplify a channel beyond the stronger input or white.
+fn nmDodge(base: vec4<f32>, light: vec4<f32>) -> vec4<f32> {
+    let peak = max(vec4<f32>(1.0), max(abs(base), abs(light)));
+    let numerator = base / peak;
+    let divisor = max(1.0 - light / peak, vec4<f32>(0.001));
+    return peak * clamp(numerator / divisor, vec4<f32>(-1.0), vec4<f32>(1.0));
+}
+
 fn blendSoftLight(base: f32, blend: f32) -> f32 {
     // A wide-gamut primary may have negative components in working RGB.
     if (nmExtendedColor && base < 0.0) {
@@ -57,6 +66,7 @@ fn applyBlendMode(color1: vec4<f32>, color2: vec4<f32>, m: i32) -> vec4<f32> {
     }
     if (m == 4) {
         // dodge
+        if (nmExtendedColor) { return nmDodge(color1, color2); }
         return min(color1 / max(1.0 - color2, vec4<f32>(0.001)), vec4<f32>(1.0));
     }
     if (m == 5) {

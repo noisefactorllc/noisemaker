@@ -25,6 +25,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 #include "shared/hash.glsl"
 
 uniform sampler2D inputTex;
@@ -215,7 +217,7 @@ void main() {
     float f0 = 1.0 - band1 * darkGain * (1.0 - s);
     float f1 = 1.0 - band2 * darkGain * (1.0 - s45a);
     float f2 = 1.0 - band3 * darkGain * (1.0 - s45b);
-    outColor = clamp(src.rgb * f0 * f1 * f2, 0.0, 1.0);
+    outColor = (nmExtendedColor ? src.rgb * f0 * f1 * f2 : clamp(src.rgb * f0 * f1 * f2, 0.0, 1.0));
 #else
     // coloredPencil (5) - fallback arm of the #if/#elif chain (MODE is
     // always 0-5, injected by the runtime, so the last value needs no
@@ -236,5 +238,5 @@ void main() {
     outColor = mix(paperColor, src.rgb, strokeMask);
 #endif
 
-    fragColor = vec4(clamp(outColor, 0.0, 1.0), src.a);
+    fragColor = vec4((nmExtendedColor ? outColor : clamp(outColor, 0.0, 1.0)), src.a);
 }

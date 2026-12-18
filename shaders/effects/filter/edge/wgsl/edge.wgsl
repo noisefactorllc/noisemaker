@@ -2,6 +2,8 @@
  * Edge detection with multiple kernels, sizes, and blend modes
  */
 
+const nmExtendedColor: bool = false;
+
 struct Uniforms {
     kernel: f32,
     size: f32,
@@ -35,10 +37,20 @@ fn getWeight(dx: i32, dy: i32, kernelType: i32) -> f32 {
     }
 }
 
+// Evaluate the ratio in each channel's available range. Even at the pole,
+// feedback cannot amplify a channel beyond the stronger input or white.
+fn nmDodge(base: vec4<f32>, light: vec4<f32>) -> vec4<f32> {
+    let peak = max(vec4<f32>(1.0), max(abs(base), abs(light)));
+    let numerator = base / peak;
+    let divisor = max(1.0 - light / peak, vec4<f32>(0.001));
+    return peak * clamp(numerator / divisor, vec4<f32>(-1.0), vec4<f32>(1.0));
+}
+
 fn applyBlend(edge: vec4<f32>, orig: vec4<f32>, mode: i32) -> vec4<f32> {
     if (mode == 0) { return min(orig + edge, vec4<f32>(1.0)); }                        // add
     if (mode == 1) { return min(orig, edge); }                                          // darken
     if (mode == 2) { return abs(orig - edge); }                                         // difference
+    if (nmExtendedColor && mode == 3) { return nmDodge(orig, edge); }
     if (mode == 3) { return min(orig / max(1.0 - edge, vec4<f32>(0.001)), vec4<f32>(1.0)); } // dodge
     if (mode == 4) { return max(orig, edge); }                                          // lighten
     if (mode == 5) { return orig * edge; }                                              // multiply

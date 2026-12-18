@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Watercolor - composite pass: pigment pooling, paper granulation, warm
  * paper tint, and a flat-wash lift. See glsl/wcComposite.glsl for the full
@@ -93,5 +95,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     c = mix(c, vec3<f32>(lum(c)), flatness * 0.12);
     c *= 1.0 + flatness * 0.05;
 
-    return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
+    return vec4<f32>(select(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), c, nmExtendedColor), src.a);
 }

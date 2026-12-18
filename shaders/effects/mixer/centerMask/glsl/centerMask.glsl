@@ -23,6 +23,15 @@ float blendOverlay(float a, float b) {
     return a < 0.5 ? (2.0 * a * b) : (1.0 - 2.0 * (1.0 - a) * (1.0 - b));
 }
 
+// Evaluate the ratio in each channel's available range. Even at the pole,
+// feedback cannot amplify a channel beyond the stronger input or white.
+vec4 nmDodge(vec4 base, vec4 light) {
+    vec4 peak = max(vec4(1.0), max(abs(base), abs(light)));
+    vec4 numerator = base / peak;
+    vec4 divisor = max(1.0 - light / peak, vec4(0.001));
+    return peak * clamp(numerator / divisor, vec4(-1.0), vec4(1.0));
+}
+
 float blendSoftLight(float base, float blend) {
     // A wide-gamut primary may have negative components in working RGB.
     if (nmExtendedColor && base < 0.0) {
@@ -60,6 +69,7 @@ vec4 applyBlendMode(vec4 color1, vec4 color2, int m) {
     }
     if (m == 4) {
         // dodge
+        if (nmExtendedColor) { return nmDodge(color1, color2); }
         return min(color1 / max(1.0 - color2, vec4(0.001)), vec4(1.0));
     }
     if (m == 5) {

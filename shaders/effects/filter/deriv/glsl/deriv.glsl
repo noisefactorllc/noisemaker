@@ -7,6 +7,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform vec2 tileOffset;
 uniform vec2 fullResolution;
 uniform sampler2D inputTex;
@@ -38,5 +40,5 @@ void main() {
     
     vec3 dist = sqrt(dx * dx + dy * dy) * 2.5;
     
-    fragColor = vec4(clamp(color.rgb * dist, 0.0, 1.0), color.a);
+    fragColor = vec4((nmExtendedColor ? color.rgb * dist : clamp(color.rgb * dist, 0.0, 1.0)), color.a);
 }

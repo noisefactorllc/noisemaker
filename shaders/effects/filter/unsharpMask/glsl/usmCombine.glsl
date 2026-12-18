@@ -6,6 +6,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform sampler2D blurTex;
 uniform vec2 resolution;
@@ -25,5 +27,5 @@ void main() {
     float mag = max(max(abs(diff.r), abs(diff.g)), abs(diff.b));
     float gate = smoothstep(t, t + 0.02, mag);
     vec3 outc = src.rgb + diff * (amount / 100.0) * gate;
-    fragColor = vec4(clamp(outc, 0.0, 1.0), src.a);
+    fragColor = vec4((nmExtendedColor ? outc : clamp(outc, 0.0, 1.0)), src.a);
 }

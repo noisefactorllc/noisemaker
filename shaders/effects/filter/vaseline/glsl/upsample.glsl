@@ -1,6 +1,8 @@
 #version 300 es
 precision highp float;
 
+const bool nmExtendedColor = false;
+
 // Vaseline - N-tap blur with edge-weighted blending
 // Uses golden angle spiral kernel for smooth, non-blocky blur
 
@@ -19,6 +21,7 @@ const float GOLDEN_ANGLE = 2.39996323;
 const float BRIGHTNESS_ADJUST = 0.15;
 
 vec3 clamp01(vec3 v) {
+    if (nmExtendedColor) { return v; }
     return clamp(v, vec3(0.0), vec3(1.0));
 }
 

@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Grade - Three-Way Color Wheels Pass (WGSL)
  * Shadows/Midtones/Highlights color balance
@@ -27,7 +29,9 @@ const LUMA_WEIGHTS = vec3<f32>(0.2126, 0.7152, 0.0722);
 fn srgbToLinear(srgb: vec3<f32>) -> vec3<f32> {
     var linear: vec3<f32>;
     for (var i = 0; i < 3; i++) {
-        if (srgb[i] <= 0.04045) {
+        if (nmExtendedColor && srgb[i] < -0.04045) {
+            linear[i] = -pow((0.055 - srgb[i]) / 1.055, 2.4);
+        } else if (srgb[i] <= 0.04045) {
             linear[i] = srgb[i] / 12.92;
         } else {
             linear[i] = pow((srgb[i] + 0.055) / 1.055, 2.4);
@@ -40,7 +44,9 @@ fn srgbToLinear(srgb: vec3<f32>) -> vec3<f32> {
 fn linearToSrgb(linear: vec3<f32>) -> vec3<f32> {
     var srgb: vec3<f32>;
     for (var i = 0; i < 3; i++) {
-        if (linear[i] <= 0.0031308) {
+        if (nmExtendedColor && linear[i] < -0.0031308) {
+            srgb[i] = 0.055 - 1.055 * pow(-linear[i], 1.0 / 2.4);
+        } else if (linear[i] <= 0.0031308) {
             srgb[i] = linear[i] * 12.92;
         } else {
             srgb[i] = 1.055 * pow(linear[i], 1.0 / 2.4) - 0.055;
@@ -109,12 +115,18 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let uv = pos.xy / texSize;
     let color = textureSample(inputTex, inputSampler, uv);
     
+    if (nmExtendedColor && all(uniforms.wheelShadows == vec3<f32>(0.5)) &&
+        all(uniforms.wheelMidtones == vec3<f32>(0.5)) &&
+        all(uniforms.wheelHighlights == vec3<f32>(0.5))) {
+        return color;
+    }
     var rgb = srgbToLinear(color.rgb);
     
     rgb = applyWheels(rgb, uniforms.wheelShadows, uniforms.wheelMidtones, 
                       uniforms.wheelHighlights, uniforms.wheelBalance);
     
-    rgb = linearToSrgb(max(rgb, vec3<f32>(0.0)));
+    if (!nmExtendedColor) { rgb = max(rgb, vec3<f32>(0.0)); }
+    rgb = linearToSrgb(rgb);
     
     return vec4<f32>(rgb, color.a);
 }

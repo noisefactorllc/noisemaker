@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 // Degauss: simulate a CRT-style degaussing wobble by lens-warping
 // each color channel independently. Based on the Python
 // implementation in effects.degauss(), which repeatedly invokes
@@ -312,13 +314,13 @@ fn warped_channel_value(
 
     switch channel {
         case 0u: {
-            return clamp01(sample.x);
+            return select(clamp01(sample.x), sample.x, nmExtendedColor);
         }
         case 1u: {
-            return clamp01(sample.y);
+            return select(clamp01(sample.y), sample.y, nmExtendedColor);
         }
         default: {
-            return clamp01(sample.z);
+            return select(clamp01(sample.z), sample.z, nmExtendedColor);
         }
     }
 }

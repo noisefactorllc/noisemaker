@@ -11,6 +11,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 uniform sampler2D inputTex;
 uniform sampler2D smearTex;
 uniform vec2 resolution;
@@ -42,5 +44,5 @@ void main() {
     vec3 tent = tent3x3(uv);
     vec3 sharpened = c + (c - tent) * (sharpness / 33.0);
 
-    fragColor = vec4(clamp(sharpened, 0.0, 1.0), src.a);
+    fragColor = vec4((nmExtendedColor ? sharpened : clamp(sharpened, 0.0, 1.0)), src.a);
 }

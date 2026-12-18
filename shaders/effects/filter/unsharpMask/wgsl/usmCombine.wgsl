@@ -1,3 +1,5 @@
+const nmExtendedColor: bool = false;
+
 /*
  * Unsharp mask - combine pass
  */
@@ -23,5 +25,5 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let mag = max(max(abs(diff.r), abs(diff.g)), abs(diff.b));
     let gate = smoothstep(t, t + 0.02, mag);
     let outc = src.rgb + diff * (uniforms.amount / 100.0) * gate;
-    return vec4<f32>(clamp(outc, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
+    return vec4<f32>(select(clamp(outc, vec3<f32>(0.0), vec3<f32>(1.0)), outc, nmExtendedColor), src.a);
 }

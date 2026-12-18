@@ -50,6 +50,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 #include "shared/hash.glsl"
 
 // MODE is a compile-time define injected by the runtime (see definition.js
@@ -141,7 +143,7 @@ void main() {
     vec2 globalCoord = gl_FragCoord.xy + tileOffset;
     float grain = (hash12(ivec2(floor(globalCoord))) - 0.5) * (graininess / 100.0) * 0.15;
 
-    outColor = clamp(sheetOut + vec3(grain), 0.0, 1.0);
+    outColor = (nmExtendedColor ? sheetOut + vec3(grain) : clamp(sheetOut + vec3(grain), 0.0, 1.0));
 #endif
 
     fragColor = vec4(outColor, src.a);

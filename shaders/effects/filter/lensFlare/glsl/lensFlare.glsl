@@ -37,6 +37,8 @@
 precision highp float;
 #endif
 
+const bool nmExtendedColor = false;
+
 // LENS_TYPE is a compile-time define injected by the runtime (see
 // definition.js `globals.lensType.define`). Each lens type selects a fully
 // distinct ghost-chain table (6/4/3 elements); baking LENS_TYPE lets the
@@ -243,5 +245,5 @@ void main() {
     outFlare *= vec3(0.9, 0.95, 1.1);
     #endif
 
-    fragColor = vec4(clamp(src.rgb + outFlare, 0.0, 1.0), src.a);
+    fragColor = vec4((nmExtendedColor ? src.rgb + outFlare : clamp(src.rgb + outFlare, 0.0, 1.0)), src.a);
 }
