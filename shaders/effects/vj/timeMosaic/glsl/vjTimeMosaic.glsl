@@ -1,5 +1,14 @@
 #version 300 es
 precision highp float;
+const bool nmExtendedColor = false;
+
+// Linear Display P3 to linear sRGB (D65).
+vec3 nmP3Linear(vec3 c) {
+    return vec3(dot(c.rg, vec2(1.22493995, -0.224940095)),
+                dot(c.rg, vec2(-0.042056822, 1.04205693)),
+                dot(c, vec3(-0.019637657, -0.078635984, 1.09827363)));
+}
+
 
 uniform vec2 resolution;
 uniform float time;
@@ -30,6 +39,7 @@ float bell(float x) {
 
 vec3 pigment(float tint) {
     vec3 dye = vec3(0.5) + 0.5 * cos(TAU * (vec3(hue + tint) + vec3(0.0, 0.67, 0.33)));
+    if (nmExtendedColor) { return nmP3Linear(dye * dye + vec3(0.016, 0.008, 0.028)); }
     return dye * dye + vec3(0.016, 0.008, 0.028);
 }
 
@@ -87,5 +97,6 @@ void main() {
     col += pigment(-0.046) * glint * face * (0.043 + 0.21 * luma);
 
     // Carry linear light and coverage separately until the final resolve.
+    if (nmExtendedColor) { fragColor = vec4(clamp(col, vec3(-128.0), vec3(128.0)), sampleColor.a); return; }
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), sampleColor.a);
 }

@@ -1,6 +1,14 @@
 #version 300 es
 precision highp float;
 precision highp sampler2D;
+const bool nmExtendedColor = false;
+
+// Extend the highlight shoulder smoothly above diffuse white.
+vec3 nmHighlight(vec3 light) {
+    vec3 excess = max(light - vec3(1.0), vec3(0.0));
+    return sqrt(vec3(1.0) + excess * (excess / (vec3(1.0) + excess))) - vec3(1.0);
+}
+
 uniform float glow;
 uniform float backdrop;
 uniform sampler2D sceneTex;
@@ -32,8 +40,20 @@ void main() {
     // An isolated specular glint carries farther than an evenly lit panel.
     float head = max(source.r, max(source.g, source.b));
     float ambient = max(haze.r, max(haze.g, haze.b));
+    if (nmExtendedColor) { head = max(0.0, head); ambient = max(0.0, ambient); }
     float glint = head / (0.35 + head + 5.0 * ambient);
     vec3 col = vignette * (source * (0.9 + 0.69 * glint) + glow * haze * (0.93 + 0.58 * glint));
+    if (nmExtendedColor) {
+        vec3 energy = abs(col);
+        float peak = max(energy.r, max(energy.g, energy.b));
+        float white = 1.0 - exp(-0.82 * peak);
+        float roll = 0.29 * smoothstep(1.3, 6.2, peak);
+        float alpha = mix(mix(1.0 - exp(-1.12 * peak), white, roll), 1.0, backdrop);
+        vec3 mapped = sign(col) * (vec3(1.0) - exp(-1.12 * energy));
+        vec3 rgb = mix(mapped, vec3(white), roll) + sign(col) * nmHighlight(1.12 * energy);
+        fragColor = vec4(rgb, alpha) * surface.a;
+        return;
+    }
     // Keep shadow separation and reserve the white shoulder for the brightest emitters.
     float level = max(col.r, max(col.g, col.b));
     vec3 rgb = vec3(1.0) - exp(-1.12 * col);

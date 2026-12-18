@@ -1,3 +1,12 @@
+const nmExtendedColor: bool = false;
+
+// Linear Display P3 to linear sRGB (D65).
+fn nmP3Linear(c: vec3f) -> vec3f {
+    return vec3f(dot(c.rg, vec2f(1.22493995, -0.224940095)),
+                dot(c.rg, vec2f(-0.042056822, 1.04205693)),
+                dot(c, vec3f(-0.019637657, -0.078635984, 1.09827363)));
+}
+
 @group(0) @binding(0) var<uniform> resolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
@@ -36,6 +45,7 @@ fn bell(x: f32) -> f32 {
 
 fn pigment(tint: f32) -> vec3f {
     var dye: vec3f = vec3f(0.5) + 0.5 * cos(TAU * (vec3f(hue + tint) + vec3f(0.0, 0.67, 0.33)));
+    if (nmExtendedColor) { return nmP3Linear(dye * dye + vec3f(0.016, 0.008, 0.028)); }
     return dye * dye + vec3f(0.016, 0.008, 0.028);
 }
 
@@ -102,5 +112,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += cover * (pigment(0.16) + vec3f(0.34)) * shine * (0.316 + 0.83 * depth);
 
     // Carry linear light and coverage separately until the final resolve.
+    if (nmExtendedColor) { return vec4f(clamp(col, vec3f(-128.0), vec3f(128.0)), sampleColor.a); }
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), sampleColor.a);
 }
