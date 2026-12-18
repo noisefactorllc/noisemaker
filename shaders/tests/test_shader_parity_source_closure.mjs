@@ -199,7 +199,11 @@ test('lint comments cannot suppress dependency discovery or cause parser errors'
 test('filesystem aliases do not change hashes or hide affected consumers', t => {
     const f = fixture(t)
     const alias = path.join(f.root, 'alias')
-    fs.symlinkSync(f.root, alias, 'junction')
+    // Only realpath knows this alias. A lexical path.resolve() cannot
+    // substitute for canonicalizing the repository root.
+    const realpath = fs.realpathSync
+    t.mock.method(fs, 'realpathSync', (file, ...args) =>
+        realpath(file === alias ? f.root : file, ...args))
     assert.equal(computeEffectSourceHash(alias, f.ids[0]), computeEffectSourceHash(f.root, f.ids[0]))
     assert.equal(computeParitySourceHash(alias, f.c), computeParitySourceHash(f.root, f.c))
     assert.deepEqual(affectedParityEffectIds(alias, ['adapters/data.bin']), [...f.ids].sort())
