@@ -19,6 +19,7 @@ const testEntries = [
   { file: 'shaders/tests/test_constants_tokenizer_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
+  { file: 'test/simplex-guards.test.js', parity: false },
   { file: 'test/shader-minifier.test.js', parity: false },
   { file: 'test/value.test.js', parity: false },
   { file: 'test/value-parity.test.js', parity: true },

@@ -588,6 +588,9 @@ export function fromSeed(seed) {
 }
 
 export function random(time = 0, seed, speed = 1) {
+  if (!Number.isFinite(time) || !Number.isFinite(speed)) {
+    throw new RangeError('random requires finite time and speed')
+  }
   const angle = Math.PI * 2 * time
   const z = Math.cos(angle) * speed
   const w = Math.sin(angle) * speed
@@ -603,6 +606,20 @@ export function simplex(shape, opts = {}) {
   }
   const { time = 0, seed, speed = 1 } = opts && typeof opts === 'object' ? opts : {}
   const [height, width, channels = 1] = shape
+  if (
+    !Number.isSafeInteger(height) || height <= 0 ||
+    !Number.isSafeInteger(width) || width <= 0 ||
+    !Number.isSafeInteger(channels) || channels <= 0
+  ) {
+    throw new RangeError('simplex shape dimensions must be positive safe integers')
+  }
+  const total = height * width * channels
+  if (!Number.isSafeInteger(total) || total <= 0) {
+    throw new RangeError('simplex shape element count exceeds safe integer limit')
+  }
+  if (!Number.isFinite(time) || !Number.isFinite(speed)) {
+    throw new RangeError('simplex requires finite time and speed')
+  }
   const baseSeed = seed ?? getSeed() // RNG call if seed absent
   // (z, w) traces a circle of radius `speed` so the loop visits unique noise
   // states; otherwise z = cos alone palindromes around t=0.5 (noise(t)==noise(1-t)).
@@ -612,7 +629,7 @@ export function simplex(shape, opts = {}) {
   const angle = Math.PI * 2 * fractionalTime
   const z = Math.cos(angle) * speed
   const w = Math.sin(angle) * speed
-  const data = new Float32Array(height * width * channels)
+  const data = new Float32Array(total)
   for (let c = 0; c < channels; c++) {
     const { os } = fromSeed(baseSeed + c * 65535)
     for (let y = 0; y < height; y++) {
