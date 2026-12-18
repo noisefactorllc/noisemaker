@@ -88,6 +88,25 @@ export class FogNode {
     }
 }
 
+function toFiniteCoord(value) {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : NaN
+    if (typeof value === 'symbol') return NaN
+    try {
+        const n = Number(value)
+        return Number.isFinite(n) ? n : NaN
+    } catch {
+        return NaN
+    }
+}
+
+function readRgbComponent(color, index, fallback) {
+    if (!color || typeof color !== 'object' || typeof color.length !== 'number' || color.length <= index) {
+        return fallback
+    }
+    const value = color[index]
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
 /**
  * Compute view-space fog distance from a camera-space position `[vx, vy, vz]`.
  * In right-handed view space the camera looks down `-Z`, so forward distance is `-vz`.
@@ -97,10 +116,10 @@ export class FogNode {
  * @returns {number}
  */
 export function computeFogDistance(viewPos, distanceMode = 'radial') {
-    if (!viewPos || typeof viewPos.length !== 'number' || viewPos.length < 3) return 0
-    const vx = Number(viewPos[0])
-    const vy = Number(viewPos[1])
-    const vz = Number(viewPos[2])
+    if (!viewPos || typeof viewPos !== 'object' || typeof viewPos.length !== 'number' || viewPos.length < 3) return 0
+    const vx = toFiniteCoord(viewPos[0])
+    const vy = toFiniteCoord(viewPos[1])
+    const vz = toFiniteCoord(viewPos[2])
     if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) return 0
     if (distanceMode === 'plane') return Math.max(-vz, 0)
     if (distanceMode === 'planeAbs') return Math.abs(vz)
@@ -131,8 +150,8 @@ export function computeFogWeight(d, params = {}) {
     }
     const mode = params?.mode ?? FOG_DEFAULTS.mode
     if (mode === 'linear') {
-        const near = Number.isFinite(params.near) ? params.near : FOG_DEFAULTS.near
-        const far = Number.isFinite(params.far) ? params.far : FOG_DEFAULTS.far
+        const near = Number.isFinite(params?.near) ? params.near : FOG_DEFAULTS.near
+        const far = Number.isFinite(params?.far) ? params.far : FOG_DEFAULTS.far
         const denom = far - near
         if (!(denom > 0)) return 0
         return Math.max(0, Math.min(1, (d - near) / denom))
@@ -159,9 +178,15 @@ export function computeFogWeight(d, params = {}) {
 export function applyFogLinear(litColor, fogColor, weight) {
     const w = Number.isFinite(weight) ? Math.max(0, Math.min(1, weight)) : 0
     const inv = 1 - w
+    const lr = readRgbComponent(litColor, 0, FOG_DEFAULTS.color[0])
+    const lg = readRgbComponent(litColor, 1, FOG_DEFAULTS.color[1])
+    const lb = readRgbComponent(litColor, 2, FOG_DEFAULTS.color[2])
+    const fr = readRgbComponent(fogColor, 0, FOG_DEFAULTS.color[0])
+    const fg = readRgbComponent(fogColor, 1, FOG_DEFAULTS.color[1])
+    const fb = readRgbComponent(fogColor, 2, FOG_DEFAULTS.color[2])
     return [
-        litColor[0] * inv + fogColor[0] * w,
-        litColor[1] * inv + fogColor[1] * w,
-        litColor[2] * inv + fogColor[2] * w
+        lr * inv + fr * w,
+        lg * inv + fg * w,
+        lb * inv + fb * w
     ]
 }

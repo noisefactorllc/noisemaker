@@ -58,15 +58,29 @@ export const NON_BINDABLE_SCENE_FIELDS = Object.freeze({
 
 const SCRATCH_INV = mat4.create()
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 function assertFiniteScalar(value, scope, field) {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new RangeError(`Scene binding ${scope}.${field} evaluated to a non-finite value (${String(value)})`)
+        throw new RangeError(`Scene binding ${formatValue(scope)}.${formatValue(field)} evaluated to a non-finite value (${formatValue(value)})`)
     }
 }
 
 function assertNonZeroDirection(dir, scope) {
     if (!Array.isArray(dir) || dir.length < 3) {
-        throw new RangeError(`Scene binding ${scope}.dir must contain 3 finite components`)
+        throw new RangeError(`Scene binding ${formatValue(scope)}.dir must contain 3 finite components`)
     }
     for (let i = 0; i < 3; i++) {
         assertFiniteScalar(dir[i], scope, `dir[${i}]`)
@@ -76,7 +90,7 @@ function assertNonZeroDirection(dir, scope) {
     const fz = Math.fround(dir[2])
     const lenSq = Math.fround(Math.fround(fx * fx) + Math.fround(fy * fy) + Math.fround(fz * fz))
     if (!(Math.fround(Math.hypot(fx, fy, fz)) > 0) || lenSq === 0) {
-        throw new RangeError(`Scene binding ${scope}.dir evaluated to a zero-length direction vector`)
+        throw new RangeError(`Scene binding ${formatValue(scope)}.dir evaluated to a zero-length direction vector`)
     }
 }
 
@@ -84,13 +98,16 @@ function assertNonSingularParent(node, scope) {
     if (!node || !Array.isArray(node.children) || node.children.length === 0) return
     if (typeof node.getWorldMatrix !== 'function') return
     const world = node.getWorldMatrix()
+    if (!world || typeof world !== 'object' || typeof world.length !== 'number' || world.length < 16) {
+        throw new RangeError(`Scene binding ${formatValue(scope)}.scale produced a non-finite parent transform`)
+    }
     for (let i = 0; i < 16; i++) {
-        if (!Number.isFinite(world[i])) {
-            throw new RangeError(`Scene binding ${scope}.scale produced a non-finite parent transform`)
+        if (typeof world[i] !== 'number' || !Number.isFinite(world[i])) {
+            throw new RangeError(`Scene binding ${formatValue(scope)}.scale produced a non-finite parent transform`)
         }
     }
     if (!mat4.invert(SCRATCH_INV, world)) {
-        throw new RangeError(`Scene binding ${scope}.scale produced a singular parent transform`)
+        throw new RangeError(`Scene binding ${formatValue(scope)}.scale produced a singular parent transform`)
     }
 }
 
@@ -114,12 +131,12 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
     for (let i = 0; i < list.length; i++) {
         const b = list[i]
         if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object') continue
-        const scope = b.scope || b.target.id || 'scene'
+        const scope = formatValue(b.scope || b.target.id || 'scene')
 
         if (b.kind === 'transform' || b.channel === 'position' || b.channel === 'rotation' || b.channel === 'scale') {
             const arr = b.target[`_${b.channel}`]
             if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) continue
-            assertFiniteScalar(arr[b.index], scope, `${b.channel}[${b.index}]`)
+            assertFiniteScalar(arr[b.index], scope, `${formatValue(b.channel)}[${b.index}]`)
             if (b.channel === 'scale' && Array.isArray(b.target.children) && b.target.children.length > 0 && !checkedParents.has(b.target)) {
                 checkedParents.add(b.target)
                 assertNonSingularParent(b.target, scope)
@@ -130,7 +147,8 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         if (b.kind === 'light-vector') {
             const arr = b.channel === 'position' ? b.target._position : b.target[b.channel]
             if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) continue
-            assertFiniteScalar(arr[b.index], scope, `${b.field || b.channel}[${b.index}]`)
+            const fieldName = formatValue(b.field || b.channel)
+            assertFiniteScalar(arr[b.index], scope, `${fieldName}[${b.index}]`)
             if (b.channel === 'color' && arr[b.index] < 0) {
                 throw new RangeError(`Scene binding ${scope}.color[${b.index}] evaluated to a negative value (${arr[b.index]})`)
             }
@@ -144,21 +162,23 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         if (b.kind === 'vector') {
             const arr = b.target[b.channel]
             if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) continue
-            assertFiniteScalar(arr[b.index], scope, `${b.field || b.channel}[${b.index}]`)
+            const fieldName = formatValue(b.field || b.channel)
+            assertFiniteScalar(arr[b.index], scope, `${fieldName}[${b.index}]`)
             if (b.nonNegative && arr[b.index] < 0) {
-                throw new RangeError(`Scene binding ${scope}.${b.field || b.channel}[${b.index}] evaluated to a negative value (${arr[b.index]})`)
+                throw new RangeError(`Scene binding ${scope}.${fieldName}[${b.index}] evaluated to a negative value (${arr[b.index]})`)
             }
             continue
         }
 
         if (typeof b.channel !== 'string' || !Object.hasOwn(b.target, b.channel)) continue
+        const fieldName = formatValue(b.field || b.channel)
         const val = b.target[b.channel]
-        assertFiniteScalar(val, scope, b.field || b.channel)
+        assertFiniteScalar(val, scope, fieldName)
         if (b.min !== undefined && val < b.min) {
-            throw new RangeError(`Scene binding ${scope}.${b.field || b.channel} evaluated below minimum ${b.min} (got ${val})`)
+            throw new RangeError(`Scene binding ${scope}.${fieldName} evaluated below minimum ${b.min} (got ${val})`)
         }
         if (b.max !== undefined && val > b.max) {
-            throw new RangeError(`Scene binding ${scope}.${b.field || b.channel} evaluated above maximum ${b.max} (got ${val})`)
+            throw new RangeError(`Scene binding ${scope}.${fieldName} evaluated above maximum ${b.max} (got ${val})`)
         }
         if ((b.channel === 'near' || b.channel === 'far') && b.kind === 'fog' && !checkedFog) {
             checkedFog = true

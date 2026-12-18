@@ -19,6 +19,24 @@ import { REPLICATE_VECTORS } from './replicate.js'
 const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale']
 const ROTATION_RANGE = Object.freeze({ min: 0, max: 360 })
 
+function isUnsafeKey(key) {
+    return key === '__proto__' || key === 'constructor' || key === 'prototype'
+}
+
+function formatScope(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return 'node'
+        }
+    }
+}
+
 /**
  * Evaluate one binding to a percentage and map it onto the channel's range.
  *
@@ -112,7 +130,7 @@ export function collectBindings(tree) {
     const scanNode = (node) => {
         if (!node || typeof node !== 'object' || visited.has(node)) return
         visited.add(node)
-        const nodeScope = node.id != null ? String(node.id) : 'node'
+        const nodeScope = node.id != null ? formatScope(node.id) : 'node'
         for (const channel of TRANSFORM_CHANNELS) {
             const arr = node[`_${channel}`]
             if (!Array.isArray(arr)) continue
@@ -318,6 +336,7 @@ function applyBinding(b, normalizedTime, externalState, now) {
         arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
         return
     }
+    if (typeof b.channel !== 'string' || isUnsafeKey(b.channel)) return
     b.target[b.channel] = bindingValue(b, normalizedTime, externalState, now)
 }
 

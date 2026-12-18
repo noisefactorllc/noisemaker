@@ -459,4 +459,32 @@ for (const selector of [
   assert.strictEqual(wideTarget._position[0], 0, 'percentage 0.5 maps to midpoint on symmetric wide range')
 }
 
+// GAP-632: collectBindings handles null-prototype node ids and applyBinding blocks non-string/prototype-polluting channels
+{
+  const oscDesc = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
+  const nullProtoId = Object.create(null)
+  const toxicId = Object.create(null)
+  Object.defineProperty(toxicId, Symbol.toStringTag, { get() { throw new Error('boom') } })
+
+  for (const id of [nullProtoId, toxicId, Symbol('node')]) {
+    const root = { id, _position: [{ ...oscDesc }, 0, 0], children: [] }
+    const collected = collectBindings({ root, lights: [] })
+    assert.strictEqual(collected.length, 1)
+    assert.strictEqual(typeof collected[0].scope, 'string')
+  }
+
+  const target = {}
+  const origProto = Object.getPrototypeOf(target)
+  evaluateBindings([
+    { target, channel: '__proto__', descriptor: oscDesc },
+    { target, channel: 'constructor', descriptor: oscDesc },
+    { target, channel: 'prototype', descriptor: oscDesc },
+    { target, channel: undefined, descriptor: oscDesc }
+  ], 0.5)
+  assert.strictEqual(Object.getPrototypeOf(target), origProto)
+  assert.strictEqual(Object.hasOwn(target, 'constructor'), false)
+  assert.strictEqual(Object.hasOwn(target, 'prototype'), false)
+  assert.strictEqual(Object.hasOwn(target, 'undefined'), false)
+}
+
 console.log('Scene bindings tests passed')

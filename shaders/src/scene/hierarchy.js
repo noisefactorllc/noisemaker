@@ -1,20 +1,43 @@
 import { mat4 } from './math.js'
 
-/** Visit only declarations in scene and group child positions, in source order. */
-export function* sceneCameras(scene) {
-    for (const child of scene?.args ?? []) {
-        const head = child?.type === 'Chain' ? child.chain?.[0] : child
+function* walkSceneCameras(scene, seen) {
+    if (!scene || typeof scene !== 'object' || seen.has(scene)) return
+    seen.add(scene)
+    if (!Array.isArray(scene.args)) return
+    for (const child of scene.args) {
+        const head = child?.type === 'Chain' && Array.isArray(child.chain) ? child.chain[0] : child
         if (head?.type !== 'Call') continue
         if (head.name === 'camera') yield head
-        if (head.name === 'group') yield* sceneCameras(head)
+        if (head.name === 'group') yield* walkSceneCameras(head, seen)
+    }
+}
+
+/** Visit only declarations in scene and group child positions, in source order. */
+export function* sceneCameras(scene) {
+    yield* walkSceneCameras(scene, new WeakSet())
+}
+
+function assertTransformArgs(out, m, v, fnName) {
+    if (!out || typeof out !== 'object') {
+        throw new TypeError(`${fnName} requires an output vector`)
+    }
+    if (!m || typeof m !== 'object' || typeof m.length !== 'number' || m.length < 16) {
+        throw new TypeError(`${fnName} requires a 16-element matrix`)
+    }
+    if (!v || typeof v !== 'object' || typeof v.length !== 'number' || v.length < 3) {
+        throw new TypeError(`${fnName} requires a 3-element vector`)
     }
 }
 
 export function worldPoint(out, m, v) {
+    assertTransformArgs(out, m, v, 'worldPoint')
     const x = v[0], y = v[1], z = v[2]
-    for (let i = 0; i < 3; i++) {
-        out[i] = m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i]
-    }
+    const ox = m[0] * x + m[4] * y + m[8] * z + m[12]
+    const oy = m[1] * x + m[5] * y + m[9] * z + m[13]
+    const oz = m[2] * x + m[6] * y + m[10] * z + m[14]
+    out[0] = ox
+    out[1] = oy
+    out[2] = oz
     return out
 }
 
@@ -22,13 +45,16 @@ const inverse = mat4.create()
 
 /** Directions use the inverse transpose, including for negative scales. */
 export function worldDirection(out, m, v) {
+    assertTransformArgs(out, m, v, 'worldDirection')
     if (!mat4.invert(inverse, m)) throw new RangeError('Singular camera or light parent transform')
     const x = v[0], y = v[1], z = v[2]
-    for (let i = 0; i < 3; i++) {
-        out[i] = inverse[4 * i] * x + inverse[4 * i + 1] * y + inverse[4 * i + 2] * z
-    }
-    const length = Math.hypot(out[0], out[1], out[2])
+    const dx = inverse[0] * x + inverse[1] * y + inverse[2] * z
+    const dy = inverse[4] * x + inverse[5] * y + inverse[6] * z
+    const dz = inverse[8] * x + inverse[9] * y + inverse[10] * z
+    const length = Math.hypot(dx, dy, dz)
     if (!Number.isFinite(length) || length === 0) throw new RangeError('Invalid transformed direction')
-    for (let i = 0; i < 3; i++) out[i] /= length
+    out[0] = dx / length
+    out[1] = dy / length
+    out[2] = dz / length
     return out
 }

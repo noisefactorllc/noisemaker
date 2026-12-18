@@ -787,4 +787,54 @@ scene(
   }
 }
 
+// GAP-632: SceneNode short/BigInt vector guards and SceneTree.fromIR parent, loadedMeshes, meshRef, and prototype guards
+{
+  const shortNode = new SceneNode({ position: [1], rotation: [2, 3], scale: [] })
+  assert.deepStrictEqual(shortNode.position, [0, 0, 0])
+  assert.deepStrictEqual(shortNode.rotation, [0, 0, 0])
+  assert.deepStrictEqual(shortNode.scale, [1, 1, 1])
+
+  const bigNode = new SceneNode({
+    position: new BigInt64Array([1n, 2n, 3n]),
+    rotation: new BigUint64Array([4n, 5n, 6n]),
+    scale: new BigInt64Array([1n, 1n, 1n])
+  })
+  assert.deepStrictEqual(bigNode.position, [0, 0, 0])
+  assert.deepStrictEqual(bigNode.rotation, [0, 0, 0])
+  assert.deepStrictEqual(bigNode.scale, [1, 1, 1])
+  assert.strictEqual(bigNode.getWorldMatrix().length, 16)
+  assert.throws(() => { bigNode.position = new BigInt64Array([1n, 2n, 3n]) }, TypeError)
+
+  const longNode = new SceneNode({ position: new Float32Array([4, 5, 6, 7, 8]) })
+  assert.deepStrictEqual(longNode.position, [4, 5, 6])
+
+  assert.throws(
+    () => SceneTree.fromIR({ camera: { parent: 0 }, nodes: [] }),
+    RangeError
+  )
+  assert.throws(
+    () => SceneTree.fromIR({ lights: [{ type: 'point', parent: 0 }] }),
+    RangeError
+  )
+  assert.throws(
+    () => SceneTree.fromIR({ nodes: [{ type: 'mesh', meshType: 'loaded', meshRef: 'hero' }] }, {}),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /Mesh hero is not loaded/.test(err.message)
+  )
+  assert.throws(
+    () => SceneTree.fromIR({ nodes: [{ type: 'mesh', meshType: 'loaded', meshRef: Symbol('hero') }] }),
+    (err) => err instanceof Error && !(err instanceof TypeError) && /Symbol\(hero\)/.test(err.message)
+  )
+
+  const hostileSettings = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"bad":1},"ambient":0.25}')
+  const hostileMaterials = JSON.parse('{"__proto__":{"polluted":true},"mat0":{"__proto__":{"bad":1},"pbr":{"__proto__":{"bad":2},"metallic":0.5}}}')
+  const safeTree = SceneTree.fromIR({ settings: hostileSettings, materials: hostileMaterials })
+  assert.strictEqual(safeTree.settings.ambient, 0.25)
+  assert.strictEqual(safeTree.settings.polluted, undefined)
+  assert.strictEqual(Object.hasOwn(safeTree.settings, 'constructor'), false)
+  assert.strictEqual(safeTree.materials.polluted, undefined)
+  assert.strictEqual(safeTree.materials.mat0.bad, undefined)
+  assert.strictEqual(safeTree.materials.mat0.pbr.bad, undefined)
+  assert.strictEqual(safeTree.materials.mat0.pbr.metallic, 0.5)
+}
+
 console.log('Scene tree tests passed')

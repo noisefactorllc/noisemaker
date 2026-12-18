@@ -11,7 +11,13 @@ export function hasId(id) {
 }
 
 export function isVectorLike(v) {
-  return Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof DataView))
+  return (
+    Array.isArray(v) ||
+    (ArrayBuffer.isView(v) &&
+      !(v instanceof DataView) &&
+      !(v instanceof BigInt64Array) &&
+      !(v instanceof BigUint64Array))
+  )
 }
 
 function assertVec3(v, label) {
@@ -28,9 +34,9 @@ export class SceneNode {
     this.parent = null
     this.children = []
 
-    this._position = isVectorLike(position) ? [...position] : [0, 0, 0]
-    this._rotation = isVectorLike(rotation) ? [...rotation] : [0, 0, 0]
-    this._scale = isVectorLike(scale) ? [...scale] : [1, 1, 1]
+    this._position = isVectorLike(position) && position.length >= 3 ? [position[0], position[1], position[2]] : [0, 0, 0]
+    this._rotation = isVectorLike(rotation) && rotation.length >= 3 ? [rotation[0], rotation[1], rotation[2]] : [0, 0, 0]
+    this._scale = isVectorLike(scale) && scale.length >= 3 ? [scale[0], scale[1], scale[2]] : [1, 1, 1]
 
     this._dirty = true
     this._localMatrix = mat4.create()

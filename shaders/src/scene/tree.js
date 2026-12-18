@@ -8,6 +8,19 @@ import { createReplicationPlan, REPLICATE_VECTORS } from './replicate.js'
 import { VolumeNode } from './volume-node.js'
 import { SURFACE } from '../stability.js'
 
+function isUnsafeKey(key) {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype'
+}
+
+function cloneSafeShallowObject(source) {
+  const out = {}
+  for (const [k, v] of Object.entries(source)) {
+    if (isUnsafeKey(k)) continue
+    out[k] = v
+  }
+  return out
+}
+
 function formatValue(value) {
   if (typeof value === 'string') return value
   try {
@@ -108,28 +121,31 @@ export class SceneTree {
     // Clone settings, materials, and environment so collectBindings() can
     // sanitize descriptors on the live tree without mutating compiled sceneIR
     // (which Pipeline.getAudioInputRequirements() inspects).
-    if (ir.settings && typeof ir.settings === 'object') {
+    if (ir.settings && typeof ir.settings === 'object' && !Array.isArray(ir.settings)) {
       const clonedSettings = {}
       for (const [k, v] of Object.entries(ir.settings)) {
+        if (isUnsafeKey(k)) continue
         clonedSettings[k] = Array.isArray(v) ? [...v] : v
       }
       tree.settings = clonedSettings
     } else {
       tree.settings = {}
     }
-    if (ir.materials && typeof ir.materials === 'object') {
+    if (ir.materials && typeof ir.materials === 'object' && !Array.isArray(ir.materials)) {
       const clonedMaterials = {}
       for (const [k, mat] of Object.entries(ir.materials)) {
+        if (isUnsafeKey(k)) continue
         if (!mat || typeof mat !== 'object') {
           clonedMaterials[k] = mat
           continue
         }
+        const safeMat = cloneSafeShallowObject(mat)
         clonedMaterials[k] = {
-          ...mat,
+          ...safeMat,
           ...(Array.isArray(mat.baseColor) && { baseColor: [...mat.baseColor] }),
           ...(Array.isArray(mat.uvScale) && { uvScale: [...mat.uvScale] }),
           ...(Array.isArray(mat.uvOffset) && { uvOffset: [...mat.uvOffset] }),
-          ...(mat.pbr && typeof mat.pbr === 'object' && { pbr: { ...mat.pbr } })
+          ...(mat.pbr && typeof mat.pbr === 'object' && !Array.isArray(mat.pbr) && { pbr: cloneSafeShallowObject(mat.pbr) })
         }
       }
       tree.materials = clonedMaterials
@@ -138,7 +154,7 @@ export class SceneTree {
     }
     if (ir.environment) assertNodeType('environment')
     tree.environment = ir.environment && typeof ir.environment === 'object'
-      ? { ...ir.environment }
+      ? cloneSafeShallowObject(ir.environment)
       : null
     if (ir.fog) {
       assertNodeType('fog')
@@ -146,9 +162,11 @@ export class SceneTree {
     }
 
     // Build scene nodes from flat IR node array
-    if (Array.isArray(ir.nodes) && ir.nodes.length > 0) {
+    const irNodes = Array.isArray(ir.nodes) ? ir.nodes : []
+    let nodes = []
+    if (irNodes.length > 0) {
       // First pass: create all nodes
-      const nodes = ir.nodes.map(desc => {
+      nodes = irNodes.map(desc => {
         if (!desc || typeof desc !== 'object') return null
         const transform = desc.transform && typeof desc.transform === 'object' ? desc.transform : {}
         const opts = {
@@ -161,8 +179,8 @@ export class SceneTree {
         assertNodeType(desc.type)
         if (desc.type === 'mesh') {
           const loaded = desc.meshType === 'loaded'
-          const snapshot = loaded ? loadedMeshes?.get(desc.meshRef)?.snapshot : null
-          if (loaded && !snapshot) throw new Error(`Mesh ${desc.meshRef} is not loaded`)
+          const snapshot = loaded && typeof loadedMeshes?.get === 'function' ? loadedMeshes.get(desc.meshRef)?.snapshot : null
+          if (loaded && !snapshot) throw new Error(`Mesh ${formatValue(desc.meshRef)} is not loaded`)
           return new MeshNode({
             ...opts,
             meshType: desc.meshType,
@@ -188,7 +206,7 @@ export class SceneTree {
       })
 
       // Second pass: wire up parent-child using children arrays
-      ir.nodes.forEach((desc, i) => {
+      irNodes.forEach((desc, i) => {
         if (!nodes[i] || !Array.isArray(desc?.children)) return
         for (const childIdx of desc.children) {
           if (!Number.isInteger(childIdx) || childIdx < 0 || childIdx >= nodes.length || !nodes[childIdx]) {
@@ -199,7 +217,7 @@ export class SceneTree {
       })
 
       // Third pass: attach root-level nodes (those with no parent after pass 2) to synthetic root
-      ir.nodes.forEach((_desc, i) => {
+      irNodes.forEach((_desc, i) => {
         if (nodes[i] && nodes[i].parent === null) {
           tree.root.addChild(nodes[i])
         }
@@ -208,20 +226,20 @@ export class SceneTree {
       if (nodes.some(node => node?.replication)) {
         tree._replicationPlan = createReplicationPlan(ir, nodes)
       }
+    }
 
-      // Keep local camera fields and light bindings separate from the
-      // world-space values each view draws with.
-      const parentOf = index => {
-        if (index == null) return null
-        if (!Number.isInteger(index) || ir.nodes[index]?.type !== 'group') {
-          throw new RangeError('A camera or light parent must name a group')
-        }
-        return nodes[index]
+    // Keep local camera fields and light bindings separate from the
+    // world-space values each view draws with.
+    const parentOf = index => {
+      if (index == null) return null
+      if (!Number.isInteger(index) || index < 0 || index >= nodes.length || irNodes[index]?.type !== 'group' || !nodes[index]) {
+        throw new RangeError('A camera or light parent must name a group')
       }
-      tree.cameraParent = parentOf(ir.camera?.parent)
-      for (let i = 0; i < tree.lights.length; i++) {
-        tree.lights[i].group = parentOf(lights[i].parent)
-      }
+      return nodes[index]
+    }
+    tree.cameraParent = parentOf(ir.camera?.parent)
+    for (let i = 0; i < tree.lights.length; i++) {
+      tree.lights[i].group = parentOf(lights[i].parent)
     }
 
     return tree

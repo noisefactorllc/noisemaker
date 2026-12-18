@@ -14,7 +14,7 @@ import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { SceneTree } from '../src/scene/tree.js'
-import { worldDirection, worldPoint } from '../src/scene/hierarchy.js'
+import { sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { MidiState, AudioState } from '../src/runtime/external-input.js'
@@ -468,4 +468,68 @@ describe('Scene instancing stateless determinism and template identity', () => {
         assert.equal(tree.getById(0).instances.length, 3)
         assert.equal(tree.getById(false).instances.length, 2)
     })
+})
+
+test('GAP-632: fog helpers handle null params, Symbol/null-prototype coords, and null/short RGB colors', () => {
+    approx(computeFogWeight(10, null), 0.1, 1e-6, 'null params falls back to default linear near=0 far=100')
+    assert.equal(computeFogDistance([Symbol('x'), 0, 0]), 0)
+    assert.equal(computeFogDistance([Object.create(null), 0, 0]), 0)
+    assert.equal(computeFogDistance('123'), 0)
+
+    assert.deepEqual(applyFogLinear(null, [0.4, 0.6, 0.8], 0.5), [0.2, 0.3, 0.4])
+    assert.deepEqual(applyFogLinear([0.8, 0.4, 0.2], null, 0.5), [0.4, 0.2, 0.1])
+    assert.deepEqual(applyFogLinear([0.6], [0.2, NaN, 1], 0.5), [0.4, 0, 0.5])
+})
+
+test('GAP-632: sceneCameras guards non-array args and cyclic groups, and worldPoint/worldDirection validate inputs atomically', () => {
+    assert.deepEqual([...sceneCameras(null)], [])
+    assert.deepEqual([...sceneCameras({ args: 123 })], [])
+    const cyclicGroup = { type: 'Call', name: 'group', args: [] }
+    const camCall = { type: 'Call', name: 'camera', args: [] }
+    cyclicGroup.args.push(camCall, cyclicGroup)
+    assert.deepEqual([...sceneCameras({ args: [cyclicGroup] })], [camCall])
+
+    const identity = mat4.create()
+    assert.throws(() => worldPoint(null, identity, [1, 2, 3]), TypeError)
+    assert.throws(() => worldPoint([], [1, 2], [1, 2, 3]), TypeError)
+    assert.throws(() => worldPoint([], identity, [1, 2]), TypeError)
+    assert.throws(() => worldDirection(null, identity, [0, 1, 0]), TypeError)
+    assert.throws(() => worldDirection([], [1, 2], [0, 1, 0]), TypeError)
+    assert.throws(() => worldDirection([], identity, [0, 1]), TypeError)
+
+    const out = [9, 8, 7]
+    assert.throws(() => worldDirection(out, identity, [0, 0, 0]), RangeError)
+    assert.deepEqual(out, [9, 8, 7], 'failed worldDirection must leave out untouched')
+})
+
+test('GAP-632: validateEvaluatedSceneBindings formats null-prototype/Symbol values and rejects malformed parent matrices with RangeError', () => {
+    assert.throws(
+        () => validateEvaluatedSceneBindings(null, [{
+            target: { x: Object.create(null) },
+            channel: 'x',
+            scope: Object.create(null),
+            field: Symbol('f')
+        }]),
+        (err) => err instanceof RangeError && /non-finite value/.test(err.message)
+    )
+    assert.throws(
+        () => validateEvaluatedSceneBindings(null, [{
+            target: { _scale: [1, 1, 1], children: [{}], getWorldMatrix: () => null },
+            channel: 'scale',
+            index: 0,
+            kind: 'transform',
+            scope: 'rig'
+        }]),
+        (err) => err instanceof RangeError && /non-finite parent transform/.test(err.message)
+    )
+    assert.throws(
+        () => validateEvaluatedSceneBindings(null, [{
+            target: { _scale: [1, 1, 1], children: [{}], getWorldMatrix: () => [1, 0, 0] },
+            channel: 'scale',
+            index: 0,
+            kind: 'transform',
+            scope: 'rig'
+        }]),
+        (err) => err instanceof RangeError && /non-finite parent transform/.test(err.message)
+    )
 })
