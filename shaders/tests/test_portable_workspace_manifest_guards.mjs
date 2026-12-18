@@ -7,6 +7,7 @@ import {
     packWorkspace,
     unpackWorkspace,
     importSingleEffect,
+    exportEffect,
     replaceEffect,
 } from '../portable/workspace.mjs'
 import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
@@ -134,6 +135,74 @@ test('packWorkspace enforces ZIP32 filename limit and importSingleEffect/replace
         () => replaceEffect(base, 'fx-one', base.effects[0].files, null),
         /workspace revision conflict/
     )
+
+    // Symbol and null-prototype effect IDs throw clean unknown effect TypeErrors
+    assert.throws(() => exportEffect(base, Symbol('missing')), /unknown effect: Symbol\(missing\)/)
+    assert.throws(() => exportEffect(base, Object.create(null)), /unknown effect: \[object Object\]/)
+    assert.throws(
+        () => replaceEffect(base, Symbol('missing'), base.effects[0].files, { expectedRevision: 0 }),
+        /unknown effect: Symbol\(missing\)/
+    )
+})
+
+test('unpackWorkspace rejects multi-disk ZIPs, encrypted/data-descriptor flags, trailing directory bytes, and central/local header mismatches', () => {
+    const valid = packWorkspace(makeSampleWorkspace())
+
+    // 1. Multi-disk EOCD diskNumber / startDisk
+    const multiDisk = valid.slice()
+    new DataView(multiDisk.buffer).setUint16(multiDisk.length - 22 + 4, 1, true)
+    assert.throws(() => unpackWorkspace(multiDisk), /single-disk ZIP archive/)
+
+    const multiStartDisk = valid.slice()
+    new DataView(multiStartDisk.buffer).setUint16(multiStartDisk.length - 22 + 6, 1, true)
+    assert.throws(() => unpackWorkspace(multiStartDisk), /single-disk ZIP archive/)
+
+    // 2. Non-zero entry diskStart in central directory
+    const entryDisk = valid.slice()
+    const vEntryDisk = new DataView(entryDisk.buffer)
+    const dirStartDisk = vEntryDisk.getUint32(entryDisk.length - 22 + 16, true)
+    vEntryDisk.setUint16(dirStartDisk + 34, 1, true)
+    assert.throws(() => unpackWorkspace(entryDisk), /single-disk ZIP archive/)
+
+    // 3. Trailing bytes between central directory and EOCD
+    const trailingBetween = new Uint8Array(valid.length + 4)
+    const eocdOff = valid.length - 22
+    trailingBetween.set(valid.subarray(0, eocdOff), 0)
+    trailingBetween.set([0xde, 0xad, 0xbe, 0xef], eocdOff)
+    trailingBetween.set(valid.subarray(eocdOff), eocdOff + 4)
+    assert.throws(() => unpackWorkspace(trailingBetween), /out-of-bounds directory/)
+
+    // 4. Encrypted (0x0001) and data-descriptor (0x0008) flags in central and local headers
+    for (const bit of [0x0001, 0x0008]) {
+        const badCentralFlag = valid.slice()
+        const vc = new DataView(badCentralFlag.buffer)
+        const dirStart = vc.getUint32(badCentralFlag.length - 22 + 16, true)
+        vc.setUint16(dirStart + 8, vc.getUint16(dirStart + 8, true) | bit, true)
+        assert.throws(() => unpackWorkspace(badCentralFlag), /encrypted or use data descriptors/)
+
+        const badLocalFlag = valid.slice()
+        const vl = new DataView(badLocalFlag.buffer)
+        const localStart = vl.getUint32(vl.getUint32(badLocalFlag.length - 22 + 16, true) + 42, true)
+        vl.setUint16(localStart + 6, vl.getUint16(localStart + 6, true) | bit, true)
+        assert.throws(() => unpackWorkspace(badLocalFlag), /encrypted or use data descriptors/)
+    }
+
+    // 5. Mismatched local header filename
+    const badLocalName = valid.slice()
+    badLocalName[30] ^= 0x01
+    assert.throws(() => unpackWorkspace(badLocalName), /mismatched local filename/)
+
+    // 6. Mismatched local header CRC
+    const badLocalCrc = valid.slice()
+    const vCrc = new DataView(badLocalCrc.buffer)
+    vCrc.setUint32(14, (vCrc.getUint32(14, true) ^ 0xffffffff) >>> 0, true)
+    assert.throws(() => unpackWorkspace(badLocalCrc), /mismatched header checksum/)
+
+    // 7. Mismatched local header size
+    const badLocalSize = valid.slice()
+    const vSize = new DataView(badLocalSize.buffer)
+    vSize.setUint32(18, vSize.getUint32(18, true) + 1, true)
+    assert.throws(() => unpackWorkspace(badLocalSize), /mismatched header sizes/)
 })
 
 test('buildManifest preserves prototype-named vert/frag stems, normalizes null options, and uses own-property global lookups', async () => {

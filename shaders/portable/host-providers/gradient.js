@@ -29,7 +29,18 @@ export const GRADIENT_DESCRIPTOR = Object.freeze({
     uploadOrientation: 'flipY',
 })
 
-const channel = value => Math.round(Math.min(1, Math.max(0, value)) * 255)
+const channel = value => {
+    const numeric = typeof value === 'number' && Number.isFinite(value) ? value : 0
+    return Math.round(Math.min(1, Math.max(0, numeric)) * 255)
+}
+
+const normalizeColor = (value, fallback) => {
+    const src = Array.isArray(value) || ArrayBuffer.isView(value) ? value : null
+    return [0, 1, 2].map(index => {
+        const raw = src && index < src.length ? src[index] : fallback[index]
+        return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback[index]
+    })
+}
 
 export const gradientProvider = Object.freeze({
     id: GRADIENT_DESCRIPTOR.id,
@@ -37,10 +48,10 @@ export const gradientProvider = Object.freeze({
     descriptor: GRADIENT_DESCRIPTOR,
     // create() runs once for each effect that declares the capability. The
     // host's createCanvas service, when it gives one, makes the canvas.
-    create({ bindings, host }) {
+    create({ bindings, host } = {}) {
         const { top, bottom } = bindings.parameters
         const { target } = bindings.textures
-        const createCanvas = host.createCanvas ?? ((width, height) => {
+        const createCanvas = host?.createCanvas ?? ((width, height) => {
             const canvas = document.createElement('canvas')
             canvas.width = width
             canvas.height = height
@@ -48,13 +59,16 @@ export const gradientProvider = Object.freeze({
         })
         return {
             async asyncInit(context) {
-                const { width, height, params } = context
+                const { width, height, params } = context || {}
+                if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+                    throw new RangeError('gradientProvider requires positive integer width and height')
+                }
                 const canvas = createCanvas(width, height)
                 const ctx = canvas.getContext('2d')
-                const from = params[top] ?? [0, 0, 0]
-                const to = params[bottom] ?? [1, 1, 1]
+                const from = normalizeColor(params?.[top], [0, 0, 0])
+                const to = normalizeColor(params?.[bottom], [1, 1, 1])
                 for (let row = 0; row < height; row++) {
-                    if (context.isCancelled()) return
+                    if (context.isCancelled?.()) return
                     const t = height > 1 ? row / (height - 1) : 0
                     const [r, g, b] = from.map((value, index) => channel(value + (to[index] - value) * t))
                     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`

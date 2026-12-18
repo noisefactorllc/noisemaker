@@ -201,18 +201,23 @@ export function unpackWorkspace(packed) {
     const endAt = bytes.length - 22;
     require(endAt >= 0 && view.getUint32(endAt, true) === 0x06054b50, 'packed workspace must be a ZIP archive without a comment');
     require(view.getUint16(endAt + 20, true) === 0, 'packed workspace must be a ZIP archive without a comment');
+    const diskNumber = view.getUint16(endAt + 4, true);
+    const startDisk = view.getUint16(endAt + 6, true);
+    require(diskNumber === 0 && startDisk === 0, 'packed workspace must be a single-disk ZIP archive');
     const diskCount = view.getUint16(endAt + 8, true);
     const count = view.getUint16(endAt + 10, true);
     require(diskCount === count, 'packed workspace has mismatched directory entry counts');
     const directorySize = view.getUint32(endAt + 12, true);
     const directoryStart = view.getUint32(endAt + 16, true);
-    require(directoryStart + directorySize <= endAt, 'packed workspace has out-of-bounds directory');
+    require(directoryStart + directorySize === endAt, 'packed workspace has out-of-bounds directory');
     let at = directoryStart;
     const directoryEnd = directoryStart + directorySize;
     const entries = new Map();
     for (let n = 0; n < count; n++) {
         require(at + 46 <= directoryEnd, 'packed workspace has a damaged directory');
         require(view.getUint32(at, true) === 0x02014b50, 'packed workspace has a damaged directory');
+        const centralFlags = view.getUint16(at + 8, true);
+        require((centralFlags & 0x09) === 0, 'packed workspace entries must not be encrypted or use data descriptors');
         require(view.getUint16(at + 10, true) === 0, 'packed workspace entries must be stored, not compressed');
         const crc = view.getUint32(at + 16, true);
         const size = view.getUint32(at + 20, true);
@@ -221,6 +226,7 @@ export function unpackWorkspace(packed) {
         const nameLength = view.getUint16(at + 28, true);
         const extraLength = view.getUint16(at + 30, true);
         const commentLength = view.getUint16(at + 32, true);
+        require(view.getUint16(at + 34, true) === 0, 'packed workspace must be a single-disk ZIP archive');
         const local = view.getUint32(at + 42, true);
         const nextAt = at + 46 + nameLength + extraLength + commentLength;
         require(nextAt <= directoryEnd, 'packed workspace has a damaged directory');
@@ -228,16 +234,24 @@ export function unpackWorkspace(packed) {
         at = nextAt;
         require(local + 30 <= directoryStart, `packed workspace entry ${entry} is damaged`);
         require(view.getUint32(local, true) === 0x04034b50, `packed workspace entry ${entry} is damaged`);
+        const localFlags = view.getUint16(local + 6, true);
+        require((localFlags & 0x09) === 0, `packed workspace entry ${entry} must not be encrypted or use data descriptors`);
         require(view.getUint16(local + 8, true) === 0, `packed workspace entry ${entry} must be stored, not compressed`);
+        require(view.getUint32(local + 14, true) === crc, `packed workspace entry ${entry} has mismatched header checksum`);
+        require(view.getUint32(local + 18, true) === size && view.getUint32(local + 22, true) === size,
+            `packed workspace entry ${entry} has mismatched header sizes`);
         const localNameLength = view.getUint16(local + 26, true);
         const localExtraLength = view.getUint16(local + 28, true);
         const start = local + 30 + localNameLength + localExtraLength;
         require(start + size <= directoryStart, `packed workspace entry ${entry} is damaged`);
+        const localName = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(local + 30, local + 30 + localNameLength));
+        require(localName === entry, `packed workspace entry ${entry} has mismatched local filename`);
         const data = bytes.slice(start, start + size);
         require(data.length === size && crc32(data) === crc, `packed workspace entry ${entry} fails its checksum`);
         require(!entries.has(entry), `packed workspace repeats ${entry}`);
         entries.set(entry, data);
     }
+    require(at === directoryEnd, 'packed workspace has a damaged directory');
     require(entries.has(MANIFEST), `packed workspace has no ${MANIFEST}`);
     let workspace;
     try {
@@ -286,9 +300,23 @@ export function importSingleEffect(files, options = {}) {
     });
 }
 
+function formatLabel(value) {
+    if (typeof value === 'string') return value;
+    if (typeof value === 'symbol') return value.toString();
+    try {
+        return String(value);
+    } catch {
+        try {
+            return Object.prototype.toString.call(value);
+        } catch {
+            return '[unformattable value]';
+        }
+    }
+}
+
 function findEffect(workspace, id) {
     const effect = workspace.effects.find(effect => effect.id === id);
-    require(effect, `unknown effect: ${id}`);
+    require(effect, `unknown effect: ${formatLabel(id)}`);
     return effect;
 }
 
