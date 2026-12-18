@@ -2216,6 +2216,53 @@ test('MidiState, MidiChannelState, and AudioState guard null inputs, noteOn boun
     midi.registerPort({ id: 'p1', name: 'Ctrl' })
     assert(midi.getPortState({ name: 'Ctrl' }) !== null, 'valid port alongside null inventory entries should resolve')
     midi.setPortInventory(null)
+    assert(midi.getPortState({ name: 'Ctrl' }) !== null,
+        'setPortInventory(null) must clear inventory and restore _portsByName lookup')
+
+    // AudioInputManager._registerCapture rolls back AudioState device registration and splitter on graph wiring throw
+    const rollbackAudio = new AudioState()
+    const rollbackMgr = new AudioInputManager({ setAudioState: () => rollbackAudio })
+    rollbackMgr._audioState = rollbackAudio
+    let splitterDisconnected = false
+    let sourceDisconnected = false
+    let trackStopped = false
+    rollbackMgr._audioContext = {
+        createMediaStreamSource: () => ({
+            connect() {},
+            disconnect() { sourceDisconnected = true },
+        }),
+        createChannelSplitter: () => ({
+            connect() { throw new Error('splitter wiring failure') },
+            disconnect() { splitterDisconnected = true },
+        }),
+        createAnalyser: () => ({
+            fftSize: 256,
+            frequencyBinCount: 128,
+            smoothingTimeConstant: 0.8,
+        }),
+    }
+    const fakeStream = {
+        getAudioTracks: () => [{
+            label: 'Broken Interface',
+            getSettings: () => ({ channelCount: 2 }),
+            stop() { trackStopped = true },
+        }],
+        getTracks: () => [{ stop() { trackStopped = true } }],
+    }
+    let openThrew = false
+    try {
+        rollbackMgr._openDeviceCapture(fakeStream, 'bad-dev', 'Broken Interface')
+    } catch (err) {
+        openThrew = /splitter wiring failure/.test(err.message)
+    }
+    assertEqual(openThrew, true, '_openDeviceCapture must rethrow splitter wiring error')
+    assertEqual(splitterDisconnected, true, '_registerCapture must disconnect splitter on failure')
+    assertEqual(sourceDisconnected, true, '_openDeviceCapture must disconnect source on failure')
+    assertEqual(trackStopped, true, '_openDeviceCapture must stop stream tracks on failure')
+    assertEqual(rollbackAudio.getDeviceChannelState({ id: 'bad-dev', channel: 1 }), null,
+        'failed _openDeviceCapture must not leave device connected in AudioState')
+    assertEqual(rollbackAudio.getDevices().find(d => d.id === 'bad-dev')?.connected, false,
+        'failed _openDeviceCapture must mark device disconnected in AudioState')
 
     audio.setDeviceInventory([null, undefined, { id: 'd1', name: 'Mic', connected: true }])
     audio.registerDevice({ id: 'd1', name: 'Mic', channelCount: 1 })

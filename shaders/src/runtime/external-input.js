@@ -317,8 +317,12 @@ export class MidiState {
 
     /** Physical discovery is independent of which inputs could be opened. */
     setPortInventory(ports) {
+        if (ports == null) {
+            this._portInventory = null
+            return
+        }
         const names = new Map()
-        if (ports && typeof ports[Symbol.iterator] === 'function') {
+        if (typeof ports[Symbol.iterator] === 'function') {
             for (const port of ports) {
                 if (!port || typeof port !== 'object' || port.connected === false ||
                     typeof port.id !== 'string' || !port.id ||
@@ -1582,29 +1586,41 @@ export class AudioInputManager {
                 channelCount
             })
         }
-        const splitter = this._audioContext.createChannelSplitter(channelCount)
-        source.connect(splitter)
-        const channels = []
-        for (let channel = 0; channel < channelCount; channel++) {
-            const analyser = this._audioContext.createAnalyser()
-            analyser.fftSize = 256
-            analyser.smoothingTimeConstant = this._smoothing
-            splitter.connect(analyser, channel)
-            channels.push({
-                analyser,
-                fftData: new Uint8Array(analyser.frequencyBinCount),
-                timeDomainData: new Uint8Array(analyser.fftSize),
-                defaultState: defaultChannels
-                    ? this._audioState.getDefaultChannelState(channel + 1)
-                    : null,
-                deviceState: deviceId
-                    ? this._audioState.getDeviceChannelState({ id: deviceId, channel: channel + 1 })
-                    : null
-            })
+        let splitter = null
+        try {
+            splitter = this._audioContext.createChannelSplitter(channelCount)
+            source.connect(splitter)
+            const channels = []
+            for (let channel = 0; channel < channelCount; channel++) {
+                const analyser = this._audioContext.createAnalyser()
+                analyser.fftSize = 256
+                analyser.smoothingTimeConstant = this._smoothing
+                splitter.connect(analyser, channel)
+                channels.push({
+                    analyser,
+                    fftData: new Uint8Array(analyser.frequencyBinCount),
+                    timeDomainData: new Uint8Array(analyser.fftSize),
+                    defaultState: defaultChannels
+                        ? this._audioState.getDefaultChannelState(channel + 1)
+                        : null,
+                    deviceState: deviceId
+                        ? this._audioState.getDeviceChannelState({ id: deviceId, channel: channel + 1 })
+                        : null
+                })
+            }
+            const capture = { deviceId, deviceName, source, splitter, channels, registeredDevice }
+            this._captures.set(deviceId, capture)
+            return capture
+        } catch (err) {
+            try {
+                splitter?.disconnect?.()
+            } catch {
+                // Ignore disconnect errors during teardown
+            }
+            if (registeredDevice && deviceId) this._audioState.disconnectDevice(deviceId)
+            if (defaultChannels) this._audioState.disconnectDefaultInput()
+            throw err
         }
-        const capture = { deviceId, deviceName, source, splitter, channels, registeredDevice }
-        this._captures.set(deviceId, capture)
-        return capture
     }
 
     /** Open one additional capture for a selected requirement. */
