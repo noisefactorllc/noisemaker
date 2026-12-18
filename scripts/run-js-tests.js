@@ -259,7 +259,8 @@ const testEntries = [
   { file: 'shaders/tests/test_noisemaker_cli_guards.mjs', parity: false },
   { file: 'shaders/tests/test_value_truncated_buffer_guards.mjs', parity: false },
   { file: 'shaders/tests/test_value_seed_channels_kernel_shape_guards.mjs', parity: false },
-  { file: 'shaders/tests/test_evaluator_points_util_oklab_masks_guards.mjs', parity: false }
+  { file: 'shaders/tests/test_evaluator_points_util_oklab_masks_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_effects_defaults_and_truncated_buffers.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')

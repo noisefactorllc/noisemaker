@@ -95,6 +95,8 @@ async function screenBlend(base, leak, shape) {
   const baseDataMaybe = base.read()
   const leakDataMaybe = leak.read()
   const [baseData, leakData] = await Promise.all([baseDataMaybe, leakDataMaybe])
+  assertEffectDataLength(baseData, shape, "screenBlend")
+  assertEffectDataLength(leakData, shape, "screenBlend")
   const out = new Float32Array(baseData.length)
   for (let i = 0; i < baseData.length; i++) {
     const a = baseData[i]
@@ -683,6 +685,7 @@ export async function bloom(tensor, shape, time, speed, alpha = 0.5) {
   const yOffset = Math.trunc(h * -0.05)
 
   const src = await tensor.read()
+  assertEffectDataLength(src, fullShape, "bloom")
   const bright = new Float32Array(src.length)
   for (let i = 0; i < src.length; i++) {
     let v = src[i] * 2 - 1
@@ -1266,6 +1269,9 @@ export async function voronoi(
       diagramType === VoronoiDiagramType.range_regions ||
       diagramType === VoronoiDiagramType.color_flow)
   const src = tensor ? await tensor.read() : null
+  if (tensor) {
+    assertEffectDataLength(src, tensor.shape || shape, "voronoi")
+  }
   const srcH = tensor ? tensor.shape[0] : 0
   const srcW = tensor ? tensor.shape[1] : 0
   const pointColors = regionColorsNeeded
@@ -1750,6 +1756,16 @@ function assertPositiveFiniteEffectParam(value, fnName, paramName) {
   }
 }
 
+function assertEffectDataLength(data, shape, fnName) {
+  const [h, w, c] = shape
+  const expected = h * w * c
+  if (!data || typeof data.length !== "number" || data.length < expected) {
+    throw new RangeError(
+      `${fnName} tensor data length ${data?.length} is smaller than required ${expected}`,
+    )
+  }
+}
+
 export async function kaleido(
   tensor,
   shape,
@@ -1842,6 +1858,7 @@ export async function kaleido(
     for (let i = 0; i < fader.length; i++) fader[i] = Math.pow(fader[i], 5)
   }
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "kaleido")
   const out = new Float32Array(h * w * c)
   const step = (Math.PI * 2) / sides
   const denomX = w > 1 ? w - 1 : 1
@@ -1914,6 +1931,7 @@ export async function texture(tensor, shape, time, speed) {
   const srcMaybe = tensor.read()
   const src =
     srcMaybe && typeof srcMaybe.then === "function" ? await srcMaybe : srcMaybe
+  assertEffectDataLength(src, shape, "texture")
   const out = new Float32Array(h * w * c)
   for (let i = 0; i < h * w; i++) {
     const m = 0.9 + shade[i] * 0.1
@@ -1926,6 +1944,7 @@ register("texture", texture, {})
 export async function densityMap(tensor, shape, time, speed) {
   assertEffectTensor(tensor, "densityMap")
   assertEffectShape(shape, "densityMap")
+  assertEffectDataLength(await tensor.read(), shape, "densityMap")
   const [h, w, c] = shape
   const bins = Math.max(h, w)
   const normalizedTensor = await normalize(tensor)
@@ -2318,6 +2337,7 @@ export async function jpegDecimate(
   }
   const scale = Math.fround(1 / 255)
   let data = await tensor.read()
+  assertEffectDataLength(data, shape, "jpegDecimate")
   for (let i = 0; i < iterations; i++) {
     const quality = randomInt(5, 50)
     // The pixel density settings change no pixels, but use the RNG.
@@ -2756,6 +2776,7 @@ export async function smoothstep(tensor, shape, time, speed, a = 0, b = 1) {
   }
   const invRange = 1 / delta
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "smoothstep")
   const out = new Float32Array(src.length)
   for (let i = 0; i < src.length; i++) {
     let t = (src[i] - a) * invRange
@@ -2914,6 +2935,7 @@ export async function palette(tensor, shape, time, speed, name = null, alpha = 1
     const srcMaybe = tensor.read()
     const src =
       srcMaybe && typeof srcMaybe.then === "function" ? await srcMaybe : srcMaybe
+    assertEffectDataLength(src, shape, "palette")
     const rgbData = new Float32Array(h * w * 3)
     alphaChan = new Float32Array(h * w)
     for (let i = 0; i < h * w; i++) {
@@ -3006,6 +3028,7 @@ export async function invert(tensor, shape, time, speed) {
   assertEffectTensor(tensor, "invert")
   assertEffectShape(shape, "invert")
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "invert")
   const out = new Float32Array(src.length)
   for (let i = 0; i < src.length; i++) {
     out[i] = 1 - src[i]
@@ -3164,9 +3187,11 @@ export async function aberration(
 }
 register("aberration", aberration, { displacement: 0.005 })
 
-export async function vhs(tensor, shape, time, speed) {
+export async function vhs(tensor, shape, time = 0, speed = 1) {
   assertEffectTensor(tensor, "vhs")
   assertEffectShape(shape, "vhs")
+  assertFiniteEffectParam(time, "vhs", "time")
+  assertFiniteEffectParam(speed, "vhs", "speed")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const scanNoise = await values(Math.floor(h * 0.5) + 1, [h, w, 1], {
@@ -3179,6 +3204,7 @@ export async function vhs(tensor, shape, time, speed) {
   const scanArr = await scanNoise.read()
   const gradArr = await gradNoise.read()
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "vhs")
   // Float32 arithmetic in the order of the Python reference: the offsets are
   // truncated to integers, so a rounding difference changes the pixel read.
   const f32 = Math.fround
@@ -3252,6 +3278,7 @@ export async function lensDistortion(tensor, shape, time, speed, displacement = 
   assertEffectShape(shape, "lensDistortion")
   const [h, w, c] = shape
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "lensDistortion")
   const out = new Float32Array(h * w * c)
   // Float32 arithmetic in the order of the Python reference: the offsets are
   // truncated to integers, so a rounding difference changes the pixel read.
@@ -3314,6 +3341,7 @@ export async function degauss(tensor, shape, time, speed, displacement = 0.0625)
   const [h, w, c] = shape
   const channelShape = [h, w, 1]
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "degauss")
   const channels = Math.min(3, c)
   const out = new Float32Array(h * w * c)
   for (let k = 0; k < channels; k++) {
@@ -3341,9 +3369,11 @@ export async function degauss(tensor, shape, time, speed, displacement = 0.0625)
 }
 register("degauss", degauss, { displacement: 0.0625 })
 
-export async function scanlineError(tensor, shape, time, speed) {
+export async function scanlineError(tensor, shape, time = 0, speed = 1) {
   assertEffectTensor(tensor, "scanlineError")
   assertEffectShape(shape, "scanlineError")
+  assertFiniteEffectParam(time, "scanlineError", "time")
+  assertFiniteEffectParam(speed, "scanlineError", "speed")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -3400,6 +3430,7 @@ export async function scanlineError(tensor, shape, time, speed) {
   const errorData = await errorTensor.read()
 
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "scanlineError")
   const out = new Float32Array(h * w * c)
   const shiftScale = f32(0.025)
   for (let y = 0; y < h; y++) {
@@ -3421,9 +3452,11 @@ export async function scanlineError(tensor, shape, time, speed) {
 }
 register("scanline_error", scanlineError, {})
 
-export async function crt(tensor, shape, time, speed) {
+export async function crt(tensor, shape, time = 0, speed = 1) {
   assertEffectTensor(tensor, "crt")
   assertEffectShape(shape, "crt")
+  assertFiniteEffectParam(time, "crt", "time")
+  assertFiniteEffectParam(speed, "crt", "speed")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -3443,6 +3476,7 @@ export async function crt(tensor, shape, time, speed) {
 
   const scan = await scanNoise.read()
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "crt")
   const f32 = Math.fround
   const keep = f32(1 - 0.05)
   const mix = f32(0.05)
@@ -3588,6 +3622,7 @@ export async function ripple(
   }
   const refData = await refValue.read()
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "ripple")
   const out = new Float32Array(h * w * c)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -3637,10 +3672,14 @@ export async function colorMap(
 ) {
   assertEffectTensor(tensor, "colorMap")
   assertEffectShape(shape, "colorMap")
+  assertFiniteEffectParam(displacement, "colorMap", "displacement")
   if (!clut) return tensor
+  assertEffectTensor(clut, "colorMap clut")
+  assertEffectShape(clut.shape, "colorMap clut")
   const [h, w, c] = shape
   const [ch, cw, cc] = clut.shape
   const clutRaw = await clut.read()
+  assertEffectDataLength(clutRaw, [ch, cw, cc], "colorMap clut")
   const clutFloat = new Float32Array(clutRaw.length)
   for (let i = 0; i < clutRaw.length; i++) {
     const v = clutRaw[i]
@@ -3712,6 +3751,7 @@ export async function tint(tensor, shape, time, speed, alpha = 0.5) {
   const rand1 = random() * 0.333
   const rand2 = random()
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "tint")
   let alphaChan = null
   let rgbData
 
@@ -4528,6 +4568,7 @@ export async function vignette(
   assertEffectShape(shape, "vignette")
   assertFiniteEffectParam(brightness, "vignette", "brightness")
   assertFiniteEffectParam(alpha, "vignette", "alpha")
+  assertEffectDataLength(await tensor.read(), shape, "vignette")
   const [h, w, c] = shape
   const norm = await normalize(tensor)
   const ctx = tensor.ctx
@@ -4590,9 +4631,11 @@ export async function lightLeak(tensor, shape, time, speed, alpha = 0.25) {
 register("lightLeak", lightLeak, { alpha: 0.25 })
 register("light_leak", lightLeak, { alpha: 0.25 })
 
-export async function dither(tensor, shape, time, speed, levels = 2) {
+export async function dither(tensor, shape, time = 0, speed = 1, levels = 2) {
   assertEffectTensor(tensor, "dither")
   assertEffectShape(shape, "dither")
+  assertFiniteEffectParam(time, "dither", "time")
+  assertFiniteEffectParam(speed, "dither", "speed")
   if (!Number.isFinite(levels) || levels <= 0) {
     throw new RangeError(
       `dither levels must be a positive finite number, received ${formatEffectValue(levels)}`,
@@ -4608,6 +4651,7 @@ export async function dither(tensor, shape, time, speed, levels = 2) {
   const nMaybe = noise && typeof noise.read === 'function' ? noise.read() : null
   const n = nMaybe && typeof nMaybe.then === 'function' ? await nMaybe : nMaybe
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "dither")
   const out = new Float32Array(h * w * c)
   for (let i = 0; i < h * w; i++) {
     const d = n[i] - 0.5
@@ -4728,6 +4772,7 @@ export function saturation(tensor, shape, time, speed, amount = 0.75) {
   const f32 = Math.fround
   const scale = f32(amount)
   return withTensorData(tensor, (src) => {
+    assertEffectDataLength(src, [h, w, c], "saturation")
     const out = new Float32Array(h * w * 3)
     for (let i = 0; i < h * w; i++) {
       const r = src[i * c]
@@ -4853,6 +4898,7 @@ export async function adjustBrightness(tensor, shape, time, speed, amount = 0.12
   assertFiniteEffectParam(amount, "adjustBrightness", "amount")
   const [h, w, c] = shape
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "adjustBrightness")
   const out = new Float32Array(src.length)
   for (let i = 0; i < src.length; i++) {
     const v = src[i] + amount
@@ -4901,6 +4947,7 @@ export async function adjustContrast(tensor, shape, time, speed, amount = 1.25) 
   assertFiniteEffectParam(amount, "adjustContrast", "amount")
   const [h, w, c] = shape
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "adjustContrast")
   const out = imageAdjustContrast(src, h * w, c, amount)
   for (let i = 0; i < out.length; i++) {
     const v = out[i]
@@ -4944,6 +4991,7 @@ export async function sine(
   assertFiniteEffectParam(amount, "sine", "amount")
   const [h, w, c] = shape
   const src = await tensor.read()
+  assertEffectDataLength(src, shape, "sine")
   const out = new Float32Array(h * w * c)
   const ns = (v) => (Math.sin(v) + 1) * 0.5
   for (let i = 0; i < h * w; i++) {
@@ -5007,9 +5055,11 @@ register("blur", blur, {
   splineOrder: InterpolationType.bicubic,
 })
 
-export async function wobble(tensor, shape, time, speed) {
+export async function wobble(tensor, shape, time = 0, speed = 1) {
   assertEffectTensor(tensor, "wobble")
   assertEffectShape(shape, "wobble")
+  assertFiniteEffectParam(time, "wobble", "time")
+  assertFiniteEffectParam(speed, "wobble", "speed")
   const xOffset = Math.floor(
     simplexRandom(time, undefined, speed * 0.5) * shape[1],
   )
@@ -5035,6 +5085,7 @@ export async function reverb(
   assertFiniteEffectParam(octaves, "reverb", "octaves")
   assertFiniteEffectParam(iterations, "reverb", "iterations")
   if (!octaves) return tensor
+  assertEffectDataLength(await tensor.read(), shape, "reverb")
   const [h, w, c] = shape
   const reference = ridges ? await ridge(tensor) : tensor
   const base = await reference.read()
@@ -5076,6 +5127,7 @@ async function expandTileInternal(
   if (!srcData) {
     throw new Error("Failed to read tensor data for expandTileInternal")
   }
+  assertEffectDataLength(srcData, inputShape, "expandTileInternal")
   const out = new Float32Array(oh * ow * c)
   const xOffset = withOffset ? Math.floor(iw / 2) : 0
   const yOffset = withOffset ? Math.floor(ih / 2) : 0
@@ -5250,6 +5302,7 @@ async function _pixelSort(tensor, shape, angle, darkest) {
     srcMaybe && typeof srcMaybe.then === "function"
       ? await srcMaybe
       : srcMaybe
+  assertEffectDataLength(srcData, shape, "pixelSort")
   let baseData
   if (srcData instanceof Float32Array) {
     baseData = srcData.slice()
@@ -5748,6 +5801,7 @@ export async function dla(
   const convolved = await convolution(scattered, kernel)
   const convData = await convolved.read()
   const tensorData = await tensor.read()
+  assertEffectDataLength(tensorData, shape, "dla")
   const mult = new Float32Array(convData.length)
   for (let i = 0; i < convData.length; i++) {
     mult[i] = convData[i] * tensorData[i]
@@ -6190,6 +6244,7 @@ export async function nebula(tensor, shape, time, speed) {
     baseDataMaybe && typeof baseDataMaybe.then === "function"
       ? await baseDataMaybe
       : baseDataMaybe
+  assertEffectDataLength(baseData, shape, "nebula")
   const baseArr =
     baseData instanceof Float32Array
       ? baseData
@@ -6350,6 +6405,7 @@ export async function spatter(tensor, shape, time, speed, color = true) {
   }
 
   const tintedMaybe = await withTensorDatas([splash, tensor], (sData, tData) => {
+    assertEffectDataLength(tData, shape, "spatter")
     const out = new Float32Array(tData.length)
     for (let i = 0; i < out.length; i++) {
       out[i] = sData[i] * tData[i]
@@ -6520,6 +6576,7 @@ async function buildScratches(tensor, shape, time, speed) {
     }
     mask = Tensor.fromArray(ctx, maskData, valueShape)
     const outData = await out.read()
+    assertEffectDataLength(outData, shape, "scratches")
     maskData = await mask.read()
     // As in the Python reference, the result is capped at 1, including input
     // values above 1.
@@ -6998,6 +7055,7 @@ export async function spookyTicker(tensor, shape, time, speed) {
     tensor.read(),
     offsetMask.read(),
   ])
+  assertEffectDataLength(tensorData, shape, "spookyTicker")
   const diff = new Float32Array(tensorData.length)
   for (let i = 0; i < diff.length; i++) {
     diff[i] = tensorData[i] - offsetData[i]
