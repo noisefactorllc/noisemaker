@@ -399,22 +399,24 @@ function irFor(src) {
 }
 
 // Symmetry: wherever osc() is rejected, midi() and audio() are rejected the
-// same way. Accepting one descriptor kind on a channel that cannot animate
-// would put a descriptor object where a number is read.
+// same way. Under scene.bindings2, light pos/dir/color and volume
+// threshold accept per-component or scalar descriptors, while mesh shape params,
+// light falloff/angle/penumbra, and implicit scalar vector broadcasts remain
+// rejected.
 {
   const cases = [
-    ['light pos',     'scene(camera(fov: 60), light(type: "point", pos: [midi(1), 2, 0])).write(o0)'],
-    ['light dir',     'scene(camera(fov: 60), light(type: "directional", dir: [audio(audioBand.low), -1, 0])).write(o0)'],
-    ['light color',   'scene(camera(fov: 60), light(type: "point", color: [midi(1), 1, 1])).write(o0)'],
+    ['light pos broadcast', 'scene(camera(fov: 60), light(type: "point", pos: midi(1))).write(o0)'],
+    ['light dir broadcast', 'scene(camera(fov: 60), light(type: "directional", dir: audio(audioBand.low))).write(o0)'],
+    ['light color broadcast', 'scene(camera(fov: 60), light(type: "point", color: midi(1))).write(o0)'],
+    ['light falloff', 'scene(camera(fov: 60), light(type: "point", falloff: midi(1))).write(o0)'],
+    ['spot angle',    'scene(camera(fov: 60), light(type: "spot", angle: audio(audioBand.low))).write(o0)'],
     ['mesh param',    'scene(camera(fov: 60), mesh("sphere", radius: midi(1))).write(o0)'],
-    ['mesh param a',  'scene(camera(fov: 60), mesh("sphere", radius: audio(audioBand.low))).write(o0)'],
-    ['volume threshold', 'scene(camera(fov: 60), volume(vol0, threshold: midi(1))).write(o0)'],
-    ['volume thresh a',  'scene(camera(fov: 60), volume(vol0, threshold: audio(audioBand.low))).write(o0)']
+    ['mesh param a',  'scene(camera(fov: 60), mesh("sphere", radius: audio(audioBand.low))).write(o0)']
   ]
   for (const [label, body] of cases) {
     assert.throws(() => irFor('search synth\n' + body),
-      /must contain finite numbers|must be|midi|audio/i,
-      `${label}: expected a compile error rather than a descriptor reaching the GPU`)
+      /must contain finite numbers|must be|does not accept|components|midi|audio/i,
+      `${label}: expected a compile error rather than an unbindable descriptor reaching the GPU`)
   }
 }
 
@@ -773,20 +775,23 @@ function irFor(src) {
   assert.deepStrictEqual(ir.camera.target, [0, 0, 0], 'documented default target')
 }
 
-// osc() is rejected where it is not supported, instead of reaching the GPU.
-//
-// buildLight read vectors with a bare kw(), so an oscillator descriptor
-// object flowed through to uniform3fv and the light position became NaN with
-// no error anywhere. The camera's fields animate since the program camera
-// as the program camera; the renderer evaluates them for each frame.
+// osc() is accepted per component on bindable light vectors (scene.bindings2)
+// and still rejected on non-bindable fields or implicit scalar broadcasts.
 {
-  const cases = [
-    ['light pos',   'scene(camera(fov: 60), light(type: "point", pos: [osc(), 2, 0])).write(o0)'],
-    ['light dir',   'scene(camera(fov: 60), light(type: "directional", dir: [osc(), -1, 0])).write(o0)'],
+  const boundPos = irFor('search synth\nscene(camera(fov: 60), light(type: "point", pos: [osc(), 2, 0])).write(o0)')
+  assert.strictEqual(boundPos.lights[0].position[0].type, 'Oscillator', 'light pos[0] accepts osc() under scene.bindings2')
+  const boundDir = irFor('search synth\nscene(camera(fov: 60), light(type: "directional", dir: [osc(), -1, 0])).write(o0)')
+  assert.strictEqual(boundDir.lights[0].direction[0].type, 'Oscillator', 'light dir[0] accepts osc() under scene.bindings2')
+
+  const rejected = [
+    ['light pos scalar broadcast', 'scene(camera(fov: 60), light(type: "point", pos: osc())).write(o0)'],
+    ['light dir scalar broadcast', 'scene(camera(fov: 60), light(type: "directional", dir: osc())).write(o0)'],
+    ['light falloff',              'scene(camera(fov: 60), light(type: "point", falloff: osc())).write(o0)'],
+    ['spot angle',                 'scene(camera(fov: 60), light(type: "spot", angle: osc())).write(o0)'],
   ]
-  for (const [label, body] of cases) {
+  for (const [label, body] of rejected) {
     assert.throws(() => irFor('search synth\n' + body),
-      /must contain finite numbers|osc/i,
+      /takes three components|does not accept osc|must be/i,
       `${label}: expected a compile error rather than NaN at runtime`)
   }
 }
@@ -1358,17 +1363,27 @@ function irFor(src) {
     scene(camera(pos: [osc(type: oscKind.sine), 0, 5], target: [audio(band: audioBand.low), 0, 0])).write(o0)
   `), 'camera pos and target take descriptors per component')
 
-  assert.throws(() => irFor(`
+  assert.doesNotThrow(() => irFor(`
     search synth
     scene(light(type: "directional", dir: [osc(type: oscKind.sine), -1, 0])).write(o0)
-  `), /light\(\) dir does not accept osc\(\), midi\(\) or audio\(\).*line/s,
-    'light dir descriptor names the real problem')
+  `), 'light dir accepts per-component descriptors under scene.bindings2')
+
+  assert.doesNotThrow(() => irFor(`
+    search synth
+    scene(light(type: "point", pos: [midi(channel: 1), 0, 0])).write(o0)
+  `), 'light pos accepts per-component descriptors under scene.bindings2')
 
   assert.throws(() => irFor(`
     search synth
-    scene(light(type: "point", pos: [midi(channel: 1), 0, 0])).write(o0)
-  `), /light\(\) pos does not accept osc\(\), midi\(\) or audio\(\).*line/s,
-    'light pos descriptor names the real problem')
+    scene(light(type: "point", falloff: osc(type: oscKind.sine))).write(o0)
+  `), /light\(\) falloff does not accept osc\(\), midi\(\) or audio\(\).*line/s,
+    'non-bindable light falloff still names the real problem')
+
+  assert.throws(() => irFor(`
+    search synth
+    scene(light(type: "directional", dir: osc(type: oscKind.sine))).write(o0)
+  `), /light\(\) dir takes three components.*line/s,
+    'implicit scalar broadcast on light dir is rejected')
 
   // A genuinely malformed vector still gets the arity/finiteness message.
   assert.throws(() => irFor(`
@@ -1506,35 +1521,34 @@ function irFor(src) {
   }, 'zero-valued settings are stored, and nothing else is')
 }
 
-// A descriptor in a scene() setting is named for what it is.
-//
-// None of the settings animates — scene.rst says so — but litValue canonicalized
-// osc()/midi()/audio() and the settings loop stored the descriptor object,
-// which reached the uniform upload as NaN with nothing reported.
+// Scene() scalar and vector settings accept descriptors under scene.bindings2,
+// while bare scalar broadcasts onto vectors and reflectionProbe settings stay
+// rejected.
 {
   const scalars = ['ambient', 'exposure', 'ssao', 'ssaoRadius', 'reflections']
   const vectors = ['sky', 'ground', 'background']
   const kinds = ['osc(oscKind.saw)', 'midi(1)', 'audio(audioBand.low)']
   for (const kind of kinds) {
     for (const name of scalars) {
-      assert.throws(
-        () => irFor(`search synth\nscene(${name}: ${kind}, mesh("box")).write(o0)`),
-        new RegExp(`scene\\(\\) ${name} does not accept osc\\(\\), midi\\(\\) or audio\\(\\).*line [1-9]`, 's'),
-        `scene() ${name}: ${kind} must be rejected by name`)
+      const ir = irFor(`search synth\nscene(${name}: ${kind}, mesh("box")).write(o0)`)
+      assert.ok(isAnimationDescriptor(ir.settings[name]), `scene() ${name}: ${kind} compiles as descriptor`)
     }
     for (const name of vectors) {
-      // Written as one component of the vector...
-      assert.throws(
-        () => irFor(`search synth\nscene(${name}: [${kind}, 0, 0], mesh("box")).write(o0)`),
-        new RegExp(`scene\\(\\) ${name} does not accept osc\\(\\), midi\\(\\) or audio\\(\\).*line [1-9]`, 's'),
-        `scene() ${name}: ${kind} in a component must be rejected by name`)
-      // ...and written in place of the whole vector, where "must contain
-      // exactly 3 values" would have sent the author hunting for an arity.
+      const ir = irFor(`search synth\nscene(${name}: [${kind}, 0, 0], mesh("box")).write(o0)`)
+      assert.ok(isAnimationDescriptor(ir.settings[name][0]), `scene() ${name}: ${kind} in component compiles`)
       assert.throws(
         () => irFor(`search synth\nscene(${name}: ${kind}, mesh("box")).write(o0)`),
-        new RegExp(`scene\\(\\) ${name} does not accept osc\\(\\), midi\\(\\) or audio\\(\\).*line [1-9]`, 's'),
-        `scene() ${name}: a bare ${kind} must be rejected by name`)
+        new RegExp(`scene\\(\\) ${name} takes three components.*line [1-9]`, 's'),
+        `scene() ${name}: a bare ${kind} must be rejected as implicit scalar broadcast`)
     }
+    assert.throws(
+      () => irFor(`search synth\nscene(reflectionProbe: [${kind}, 0, 0], mesh("box")).write(o0)`),
+      /reflectionProbe must be a finite vec3.*line [1-9]/s,
+      `reflectionProbe rejects ${kind}`)
+    assert.throws(
+      () => irFor(`search synth\nscene(reflectionProbe: [0, 0, 0], reflectionProbeSize: ${kind}, mesh("box")).write(o0)`),
+      /reflectionProbeSize must be an integer.*line [1-9]/s,
+      `reflectionProbeSize rejects ${kind}`)
   }
 }
 
@@ -1581,23 +1595,14 @@ function irFor(src) {
   assert.strictEqual(ir.lights[1].intensity, 0, 'an unlit light is a legal light')
 }
 
-// An environment's intensity is a plain number: nothing hoists it.
-//
-// It was read bare like a light's, but no binding is ever collected for it, so
-// a descriptor written here sat in the IR as an object and reached
-// u_envIntensity as NaN.
+// Environment intensity accepts plain non-negative numbers or descriptors
+// under scene.bindings2; invalid literals remain rejected.
 {
   const cases = [
     ['string', 'scene(environment(o1, intensity: "hot")).write(o0)',
       /intensity must be a finite number/],
     ['negative', 'scene(environment(o1, intensity: -1)).write(o0)',
-      /intensity must be non-negative/],
-    ['osc', 'scene(environment(o1, intensity: osc(oscKind.saw))).write(o0)',
-      /environment\(\) intensity does not accept osc\(\), midi\(\) or audio\(\)/],
-    ['midi', 'scene(environment(o1, intensity: midi(1))).write(o0)',
-      /environment\(\) intensity does not accept osc\(\), midi\(\) or audio\(\)/],
-    ['audio', 'scene(environment(o1, intensity: audio(audioBand.low))).write(o0)',
-      /environment\(\) intensity does not accept osc\(\), midi\(\) or audio\(\)/]
+      /intensity must be non-negative/]
   ]
   for (const [label, program, pattern] of cases) {
     let thrown = null
@@ -1610,6 +1615,10 @@ function irFor(src) {
     assert.match(thrown.message, pattern, `environment intensity ${label}: unexpected message`)
     assert.match(thrown.message, /line [1-9]\d* col [1-9]\d*/,
       `environment intensity ${label}: expected a real source position, got "${thrown.message}"`)
+  }
+  for (const kind of ['osc(oscKind.saw)', 'midi(1)', 'audio(audioBand.low)']) {
+    const ir = irFor(`search synth\nscene(environment(o1, intensity: ${kind}), mesh("box")).write(o0)`)
+    assert.ok(isAnimationDescriptor(ir.environment.intensity), `environment intensity accepts ${kind}`)
   }
 
   const ir = irFor('search synth\nscene(environment(o1, intensity: 0), mesh("box")).write(o0)')

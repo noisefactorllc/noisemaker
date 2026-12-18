@@ -217,6 +217,14 @@ function topLevelDiagnostic(name) {
 }
 
 function sceneValueCompiles(name) {
+    if (name === 'vec2') {
+        try {
+            compileGraph('search synth\nscene(camera(fov: 60), mesh("plane").material(surface(o0, uvOffset: vec2(osc(type: oscKind.sine), 0)))).write(o0)\nrender(o0)')
+            return true
+        } catch {
+            return false
+        }
+    }
     const call = { osc: 'osc(type: oscKind.sine)', midi: 'midi(channel: 1)', audio: 'audio(band: 1)' }[name]
     if (!call) return false
     try {

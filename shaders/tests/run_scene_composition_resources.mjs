@@ -23,15 +23,13 @@ const args = parseRunnerArgs(process.argv.slice(2))
 await withSceneBrowser(async ({ browser, port }) => {
     const { context, page, errors } = await openCleanPage(browser, port)
     try {
-        const dsls = [
-            await fs.readFile(path.join(FIXTURES_DIR, 'fog-linear.dsl'), 'utf8'),
-            await fs.readFile(path.join(FIXTURES_DIR, 'fog-exp.dsl'), 'utf8'),
-            await fs.readFile(path.join(FIXTURES_DIR, 'fog-exp2.dsl'), 'utf8'),
-            await fs.readFile(path.join(FIXTURES_DIR, 'fog-bound.dsl'), 'utf8'),
-            await fs.readFile(path.join(FIXTURES_DIR, 'camera-ortho.dsl'), 'utf8'),
-            await fs.readFile(path.join(FIXTURES_DIR, 'camera-parented.dsl'), 'utf8'),
-            await fs.readFile(path.join(FIXTURES_DIR, 'light-parented.dsl'), 'utf8')
-        ]
+        const fixtureNames = (await fs.readdir(FIXTURES_DIR))
+            .filter(name => name.endsWith('.dsl') && !name.includes('-invalid'))
+            .sort()
+        const dsls = []
+        for (const name of fixtureNames) {
+            dsls.push(await fs.readFile(path.join(FIXTURES_DIR, name), 'utf8'))
+        }
 
         const report = await page.evaluate(async ({ backend, cycles, dsls }) => {
             const { CanvasRenderer } = await import('/shaders/src/renderer/canvas.js')
@@ -92,36 +90,49 @@ await withSceneBrowser(async ({ browser, port }) => {
                 }
             }
 
-            // Warm one cycle to establish baseline after renderer boot
-            await renderer.compile(dsls[0])
-            renderer.stop()
-            backendRef = renderer.pipeline.backend
-            const realizedBackend = backendRef.getName().toLowerCase()
-            if (realizedBackend !== backend) {
-                throw new Error(`Backend fallback forbidden: requested ${backend}, realized ${realizedBackend}`)
+            // Warm one pass over every fixture shape and record each fixture's
+            // exact steady-state resource footprint (different fixtures have
+            // different 2D/3D pre-scene pass counts that swapGraph allocates
+            // and frees on switch).
+            let realizedBackend = null
+            const baselineByFixture = []
+            for (const dsl of dsls) {
+                await renderer.compile(dsl)
+                renderer.stop()
+                if (!backendRef) {
+                    backendRef = renderer.pipeline.backend
+                    realizedBackend = backendRef.getName().toLowerCase()
+                    if (realizedBackend !== backend) {
+                        throw new Error(`Backend fallback forbidden: requested ${backend}, realized ${realizedBackend}`)
+                    }
+                    if (backendRef?.device) {
+                        backendRef.device.addEventListener('uncapturederror', (ev) => {
+                            gpuErrors.push(`webgpu uncapturederror: ${ev.error?.message || String(ev.error)}`)
+                        })
+                    }
+                }
+                await renderer.render(0)
+                renderer.sceneRenderer?.dispose?.()
+                renderer._sceneRenderer = null
+                baselineByFixture.push(countResources())
             }
-            if (backendRef?.device) {
-                backendRef.device.addEventListener('uncapturederror', (ev) => {
-                    gpuErrors.push(`webgpu uncapturederror: ${ev.error?.message || String(ev.error)}`)
-                })
-            }
-            await renderer.render(0)
-            renderer.sceneRenderer?.dispose?.()
-            renderer._sceneRenderer = null
-            const baseline = countResources()
+            const endIdx = (cycles - 1) % dsls.length
+            const baseline = baselineByFixture[endIdx]
 
             let midpoint = null
             const midCycle = Math.floor(cycles / 2)
             for (let i = 0; i < cycles; i++) {
-                await renderer.compile(dsls[i % dsls.length])
+                const idx = i % dsls.length
+                await renderer.compile(dsls[idx])
                 renderer.stop()
                 await renderer.render((i % 10) / 10)
                 renderer.sceneRenderer.dispose()
                 renderer._sceneRenderer = null
                 const live = countResources()
-                if (i + 1 === midCycle) midpoint = live
-                if (JSON.stringify(live) !== JSON.stringify(baseline)) {
-                    throw new Error(`Resource drift after cycle ${i + 1}: ${JSON.stringify({ baseline, live })}`)
+                if (midpoint === null && i + 1 >= midCycle && idx === endIdx) midpoint = live
+                const expected = baselineByFixture[idx]
+                if (JSON.stringify(live) !== JSON.stringify(expected)) {
+                    throw new Error(`Resource drift after cycle ${i + 1} (fixture ${idx}): ${JSON.stringify({ expected, live })}`)
                 }
             }
             renderer.sceneRenderer?.dispose?.()

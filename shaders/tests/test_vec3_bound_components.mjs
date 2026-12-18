@@ -278,8 +278,11 @@ test('keywords that take no descriptor, and a short vec3, are unchanged or refus
         try { compileScene(compileClean(src)) } catch (error) { message = error.message }
         assert(message && pattern.test(message), `expected ${pattern} for ${src}, got ${message}`)
     }
-    refused(`${H}scene(light(type: "point", pos: vec3(0, 4, 0)), mesh("box")).write(o0)`, /Unsupported scene value 'Call'/)
-    refused(`${H}scene(light(type: "directional", dir: vec3(0, -1, 0)), mesh("box")).write(o0)`, /Unsupported scene value 'Call'/)
+    // Non-bindable scene keywords refuse vec3() calls; bindable light/camera vectors accept vec3().
+    refused(`${H}scene(light(type: "point", falloff: vec3(1, 2, 3)), mesh("box")).write(o0)`, /Unsupported scene value 'Call'/)
+    refused(`${H}scene(mesh("box", size: vec3(1, 2, 3))).write(o0)`, /Unsupported scene value 'Call'/)
+    compileScene(compileClean(`${H}scene(light(type: "point", pos: vec3(0, 4, 0)), mesh("box")).write(o0)`))
+    compileScene(compileClean(`${H}scene(light(type: "directional", dir: vec3(0, -1, 0)), mesh("box")).write(o0)`))
     // The camera keywords take vec3(), as the program camera's fields.
     compileScene(compileClean(`${H}scene(camera(pos: vec3(0, osc(type: oscKind.saw), 5)), mesh("box")).write(o0)`))
     refused(`${H}scene(mesh("box", pos: vec3(0, 1))).write(o0)`, /pos must contain exactly 3 values/)

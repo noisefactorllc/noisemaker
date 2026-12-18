@@ -14,13 +14,22 @@ import { describe, test } from 'node:test'
 
 import { compile } from '../src/lang/index.js'
 import { unparse } from '../src/lang/unparser.js'
-import { compileProgramCamera, compileProgramCameraCall, compileScene, SCENE_CALL_KINDS } from '../src/rendering/scene-compiler.js'
+import { registerOp } from '../src/lang/ops.js'
+import { registerStarterOps } from '../src/lang/validator.js'
+import { compileProgramCamera, compileProgramCameraCall, compileScene, isAnimationDescriptor, SCENE_CALL_KINDS } from '../src/rendering/scene-compiler.js'
 import { CAMERA_FIELDS, ProgramCamera } from '../src/scene/camera-contract.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { FEATURES, SURFACE } from '../src/stability.js'
+import { groupGlobalsByCategory } from '../src/runtime/effect.js'
+import { readEffectDefinition } from '../../scripts/lib/portable-catalog.mjs'
+
+registerOp('synth3d.noise3d', { name: 'noise3d', args: [] })
+registerOp('synth.gradient', { name: 'gradient', args: [] })
+registerStarterOps(['noise3d', 'synth3d.noise3d', 'gradient', 'synth.gradient'])
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const REPO_ROOT = path.resolve(__dirname, '../..')
 const FIXTURES_DIR = path.join(__dirname, 'fixtures', 'scene-composition')
 
 function compileSceneDsl(source) {
@@ -291,5 +300,283 @@ describe('W26 P1-4 fog() language contract', () => {
         assert.equal(SURFACE.nodeTypes.fog, 'scene.fog')
         assert.equal(SURFACE.modules['scene/fog.js'], 'scene.fog')
         assert.equal(SCENE_CALL_KINDS.fog, 'sceneLevel')
+    })
+})
+
+function readRenderDef(name) {
+    return readEffectDefinition(path.join(REPO_ROOT, 'shaders/effects/render', name)).definition
+}
+
+function extractFamilySnapshot(globals) {
+    const grouped = groupGlobalsByCategory(globals)
+    const out = { categories: Object.keys(grouped), groups: {} }
+    for (const [cat, entries] of Object.entries(grouped)) {
+        out.groups[cat] = entries.map(([key, spec]) => ({
+            key,
+            label: spec?.ui?.label ?? key,
+            type: spec?.type ?? null,
+            widget: spec?.ui?.widget ?? (spec?.choices ? 'select' : spec?.type ?? null),
+            axisOrder: spec?.type === 'vec3' || spec?.type === 'vector3' ? ['x', 'y', 'z']
+                : spec?.type === 'vec2' ? ['x', 'y'] : null,
+            space: spec?.ui?.space ?? null,
+            units: spec?.ui?.units ?? null,
+            step: spec?.step ?? null,
+            domain: spec?.min !== undefined || spec?.max !== undefined ? [spec?.min ?? null, spec?.max ?? null] : null,
+            default: spec?.default ?? null,
+            resetBehavior: spec?.default !== undefined ? 'default' : 'none',
+            choices: spec?.choices ? Object.entries(spec.choices) : null,
+            unsetSemantics: spec?.default === undefined ? 'omitted' : 'default',
+            bindable: spec?.type !== 'surface' && spec?.ui?.control !== false
+        }))
+    }
+    return out
+}
+
+function verifySharedSubsequence(snapA, snapB, category, expectedKeys, recordedDifferences = {}) {
+    const listA = snapA.groups[category]
+    const listB = snapB.groups[category]
+    assert.ok(Array.isArray(listA), `missing category '${category}' in first definition`)
+    assert.ok(Array.isArray(listB), `missing category '${category}' in second definition`)
+    const keysA = listA.map(item => item.key).filter(k => expectedKeys.includes(k))
+    const keysB = listB.map(item => item.key).filter(k => expectedKeys.includes(k))
+    assert.deepEqual(keysA, expectedKeys, `first definition '${category}' subsequence mismatch`)
+    assert.deepEqual(keysB, expectedKeys, `second definition '${category}' subsequence mismatch`)
+
+    const mapA = new Map(listA.map(item => [item.key, item]))
+    const mapB = new Map(listB.map(item => [item.key, item]))
+    for (const key of expectedKeys) {
+        const a = mapA.get(key)
+        const b = mapB.get(key)
+        const allowed = new Set(recordedDifferences[key] ?? [])
+        for (const attr of ['key', 'label', 'type', 'widget', 'axisOrder', 'space', 'units', 'step', 'domain', 'default', 'resetBehavior', 'choices', 'unsetSemantics', 'bindable']) {
+            if (allowed.has(attr)) continue
+            assert.deepEqual(a[attr], b[attr], `attribute '${attr}' mismatch on shared control '${category}.${key}'`)
+        }
+    }
+}
+
+describe('scene.bindings2 scene binding expansion language contract', () => {
+    test('volume(vol0, threshold: osc()) compiles and preserves descriptor on unparse', () => {
+        const src = `search synth, synth3d
+noise3d().write3d(vol0, geo0)
+scene(
+  volume(vol0, threshold: osc(type: oscKind.sine, min: 0.2, max: 0.8))
+).write(o0)
+render(o0)
+`
+        const { compiled, ir } = compileSceneDsl(src)
+        assert.equal(ir.nodes.length, 1)
+        assert.equal(ir.nodes[0].type, 'volume')
+        assert.ok(isAnimationDescriptor(ir.nodes[0].threshold), 'volume threshold must compile to an animation descriptor')
+        assert.equal(ir.nodes[0].threshold.type, 'Oscillator')
+
+        const roundTripped = unparse(compiled)
+        assert.match(roundTripped, /threshold:\s*osc\(/, 'unparse must preserve osc() descriptor on volume threshold')
+        const second = compile(roundTripped)
+        assert.deepEqual(second.diagnostics, [])
+        assert.equal(unparse(second), roundTripped, 'unparse must be idempotent')
+    })
+
+    test('§3.7 closed bindable table compiles osc, midi, audio, vec2/vec3 and preserves literal HDR/mirrored/roughness/emit contracts', () => {
+        const src = `search synth, synth3d
+noise3d().write3d(vol0, geo0)
+gradient().write(o1)
+gradient().write(o2)
+scene(
+  ambient: osc(type: oscKind.saw),
+  exposure: midi(channel: 1),
+  reflections: audio(band: audioBand.low),
+  ssao: osc(type: oscKind.saw),
+  ssaoRadius: midi(channel: 2),
+  background: [osc(), 0.1, 0.2],
+  sky: vec3(0.2, midi(channel: 1), 0.4),
+  ground: [0.1, 0.2, audio(band: audioBand.mid)],
+  environment(o2, intensity: audio(band: audioBand.high)),
+  fog(mode: "linear", color: vec3(osc(), 0.2, 0.4), near: osc(min: 0.0001, max: 0.0002), far: osc(min: 0.0008, max: 0.001)),
+  light(type: "directional", dir: vec3(osc(min: 0.6, max: 0.9), -1, 0), color: [midi(1), 1, 1], intensity: osc()),
+  light(type: "point", pos: [osc(), 2, 0], color: vec3(1, audio(band: audioBand.low), 1), falloff: 1),
+  light(type: "spot", pos: vec3(0, midi(1), 3), dir: [0, -1, osc(min: 0.6, max: 0.9)], angle: 40, penumbra: 0.2),
+  volume(vol0, threshold: audio(band: audioBand.low)),
+  mesh("sphere", id: "hdr-solid")
+    .material(solid(color: [2.5, osc(), 0.5]).pbr(metallic: midi(1), roughness: audio(band: audioBand.mid)).emit(strength: osc())),
+  mesh("plane", id: "mirrored-uv")
+    .material(surface(o1, tint: [osc(), 1.5, 1], uvScale: vec2(osc(), -1), uvOffset: vec2(midi(1), audio(band: audioBand.low))).pbr(roughness: 0)),
+  mesh("box", id: "unlit-emit")
+    .material(solid(color: [1, 1, 1])),
+  mesh("box", id: "bare-emit")
+    .material(solid(color: [1, 1, 1]).emit())
+).write(o0)
+render(o0)
+`
+        const { compiled, ir } = compileSceneDsl(src)
+        assert.ok(isAnimationDescriptor(ir.settings.ambient))
+        assert.ok(isAnimationDescriptor(ir.settings.exposure))
+        assert.ok(isAnimationDescriptor(ir.settings.reflections))
+        assert.ok(isAnimationDescriptor(ir.settings.ssao))
+        assert.ok(isAnimationDescriptor(ir.settings.ssaoRadius))
+        assert.ok(isAnimationDescriptor(ir.settings.background[0]))
+        assert.ok(isAnimationDescriptor(ir.settings.sky[1]))
+        assert.ok(isAnimationDescriptor(ir.settings.ground[2]))
+        assert.ok(isAnimationDescriptor(ir.environment.intensity))
+        assert.ok(isAnimationDescriptor(ir.fog.color[0]))
+        assert.ok(isAnimationDescriptor(ir.fog.near))
+        assert.ok(isAnimationDescriptor(ir.fog.far))
+        assert.ok(isAnimationDescriptor(ir.lights[0].direction[0]))
+        assert.ok(isAnimationDescriptor(ir.lights[0].color[0]))
+        assert.ok(isAnimationDescriptor(ir.lights[1].position[0]))
+        assert.ok(isAnimationDescriptor(ir.lights[2].position[1]))
+        assert.ok(isAnimationDescriptor(ir.lights[2].direction[2]))
+        assert.ok(isAnimationDescriptor(ir.nodes[0].threshold))
+
+        assert.equal(ir.materials.mat_0.baseColor[0], 2.5, 'literal HDR solid.color preserved')
+        assert.equal(ir.materials.mat_1.baseColor[1], 1.5, 'literal HDR surface.tint preserved')
+        assert.equal(ir.materials.mat_1.uvScale[1], -1, 'literal mirrored uvScale preserved')
+        assert.equal(ir.materials.mat_1.pbr.roughness, 0, 'literal authored roughness 0 preserved')
+        assert.equal(ir.materials.mat_2.emission, 0, 'absent emit() stays 0')
+        assert.equal(ir.materials.mat_3.emission, 1, 'bare emit() stays 1')
+
+        const text = unparse(compiled)
+        const recompiled = compile(text)
+        assert.deepEqual(recompiled.diagnostics, [])
+        assert.equal(unparse(recompiled), text)
+
+        // SceneTree.fromIR must NOT mutate ir descriptors
+        const tree = SceneTree.fromIR(ir)
+        const bindings = collectBindings(tree)
+        assert.ok(bindings.length >= 23)
+        assert.ok(isAnimationDescriptor(ir.settings.ambient), 'IR settings descriptor stays intact for audio discovery')
+        assert.ok(isAnimationDescriptor(ir.materials.mat_0.emission), 'IR material descriptor stays intact')
+        assert.ok(isAnimationDescriptor(ir.environment.intensity), 'IR environment descriptor stays intact')
+    })
+
+    test('§3.7 rejects non-bindable fields, implicit scalar broadcasts, and wrong light-type membership', () => {
+        expectSceneError('search synth\nscene(reflectionProbe: [osc(), 0, 0], mesh("box")).write(o0)', /reflectionProbe/i, 'reflectionProbe bound')
+        expectSceneError('search synth\nscene(reflectionProbe: [0, 0, 0], reflectionProbeSize: osc(), mesh("box")).write(o0)', /reflectionProbeSize/i, 'reflectionProbeSize bound')
+        expectSceneError('search synth\nscene(light(type: "point", falloff: osc()), mesh("box")).write(o0)', /falloff does not accept/i, 'light falloff bound')
+        expectSceneError('search synth\nscene(light(type: "spot", angle: midi(1)), mesh("box")).write(o0)', /angle does not accept/i, 'spot angle bound')
+        expectSceneError('search synth\nscene(light(type: "spot", penumbra: audio(band: audioBand.low)), mesh("box")).write(o0)', /penumbra does not accept/i, 'spot penumbra bound')
+
+        expectSceneError('search synth\nscene(light(type: "directional", dir: osc()), mesh("box")).write(o0)', /3 components|three components/i, 'light dir broadcast')
+        expectSceneError('search synth\nscene(light(type: "point", pos: midi(1)), mesh("box")).write(o0)', /3 components|three components/i, 'light pos broadcast')
+        expectSceneError('search synth\nscene(light(type: "point", color: audio(band: audioBand.low)), mesh("box")).write(o0)', /3 components|three components/i, 'light color broadcast')
+        expectSceneError('search synth\nscene(background: osc(), mesh("box")).write(o0)', /3 components|three components/i, 'scene background broadcast')
+        expectSceneError('search synth\nscene(sky: midi(1), mesh("box")).write(o0)', /3 components|three components/i, 'scene sky broadcast')
+        expectSceneError('search synth\nscene(fog(color: osc()), mesh("box")).write(o0)', /3 components|three components/i, 'fog color broadcast')
+        expectSceneError('search synth\nscene(mesh("box").material(solid(color: osc()))).write(o0)', /3 components|three components/i, 'solid color broadcast')
+        expectSceneError('search synth\ngradient().write(o1)\nscene(mesh("plane").material(surface(o1, uvScale: osc()))).write(o0)', /2 components|two components/i, 'surface uvScale broadcast')
+        expectSceneError('search synth\ngradient().write(o1)\nscene(mesh("plane").material(surface(o1, uvOffset: midi(1)))).write(o0)', /2 components|two components/i, 'surface uvOffset broadcast')
+
+        expectSceneError('search synth\nscene(light(type: "directional", pos: [osc(), 0, 0])).write(o0)', /Unknown keyword 'pos'/i, 'directional pos rejected')
+        expectSceneError('search synth\nscene(light(type: "point", dir: [osc(), -1, 0])).write(o0)', /Unknown keyword 'dir'/i, 'point dir rejected')
+    })
+
+    test('all scene.bindings2 fixtures compile, collect bindings, evaluate cleanly, and unparse idempotently', () => {
+        const expected = [
+            'bindings-fog.dsl',
+            'bindings-light.dsl',
+            'bindings-material.dsl',
+            'bindings-volume-scene.dsl'
+        ]
+        const found = fs.readdirSync(FIXTURES_DIR)
+            .filter(name => name.startsWith('bindings-') && name.endsWith('.dsl'))
+            .sort()
+        assert.deepEqual(found, expected)
+
+        for (const name of expected) {
+            const src = fs.readFileSync(path.join(FIXTURES_DIR, name), 'utf8')
+            const { compiled, ir } = compileSceneDsl(src)
+            const tree = SceneTree.fromIR(ir)
+            const bindings = collectBindings(tree)
+            assert.ok(bindings.length > 0, `${name}: expected at least one binding`)
+            evaluateBindings(bindings, 0)
+            evaluateBindings(bindings, 0.25)
+            evaluateBindings(bindings, 0.75)
+
+            const text = unparse(compiled)
+            const recompiled = compile(text)
+            assert.deepEqual(recompiled.diagnostics, [], `${name}: unparsed text must recompile cleanly`)
+            assert.equal(unparse(recompiled), text, `${name}: unparse must be idempotent`)
+        }
+    })
+
+    test('scene.bindings2 stability and surface registration', () => {
+        assert.equal(FEATURES['scene.bindings2'], 'experimental')
+        assert.equal(SURFACE.sceneValues.vec2, 'scene.bindings2')
+        assert.equal(SURFACE.modules['scene/binding-specs.js'], 'scene.bindings2')
+    })
+})
+
+describe('scene renderer property and control-order contract', () => {
+    test('render definition families preserve shared subsequences, full field attributes, and catch negative mutations', () => {
+        const points = extractFamilySnapshot(readRenderDef('pointsRender').globals)
+        const billboards = extractFamilySnapshot(readRenderDef('pointsBillboardRender').globals)
+        const landscape = extractFamilySnapshot(readRenderDef('renderLandscape3d').globals)
+        const mesh = extractFamilySnapshot(readRenderDef('meshRender').globals)
+        const lit3d = extractFamilySnapshot(readRenderDef('renderLit3d').globals)
+        const marcher = extractFamilySnapshot(readRenderDef('render3d').globals)
+
+        verifySharedSubsequence(points, billboards, 'visual', ['density', 'intensity', 'inputIntensity'])
+        verifySharedSubsequence(points, billboards, 'view', ['viewMode', 'rotation', 'translation', 'zoom'])
+
+        verifySharedSubsequence(mesh, lit3d, 'view', ['rotation', 'translation', 'zoom'], {
+            rotation: ['domain', 'default'],
+            translation: ['default'],
+            zoom: ['default']
+        })
+        verifySharedSubsequence(mesh, lit3d, 'diffuse', ['diffuseColor', 'diffuseIntensity'])
+        verifySharedSubsequence(mesh, lit3d, 'specular', ['specularColor', 'specularIntensity', 'shininess'])
+        verifySharedSubsequence(mesh, lit3d, 'rim', ['rimIntensity', 'rimPower'], {
+            rimIntensity: ['label'],
+            rimPower: ['label']
+        })
+
+        // Recorded cross-family observations (existing product layouts untouched)
+        assert.ok(landscape.groups.general.some(c => c.key === 'zoom'), 'observation: renderLandscape3d keeps zoom in general')
+        assert.ok(mesh.groups.view.some(c => c.key === 'zoom'), 'observation: meshRender keeps zoom in view')
+        assert.ok(lit3d.groups.background.some(c => c.key === 'bgColor'), 'observation: renderLit3d separates background')
+        assert.ok(mesh.groups.material.some(c => c.key === 'bgColor'), 'observation: meshRender keeps bgColor in material')
+
+        const marcherThreshold = marcher.groups.general.find(c => c.key === 'threshold')
+        assert.ok(marcherThreshold, 'render3d must declare threshold')
+        assert.deepEqual(marcherThreshold.domain, [0, 1])
+        assert.equal(marcherThreshold.default, 0.5)
+        assert.equal(marcherThreshold.bindable, true)
+        const marcherFiltering = marcher.groups.general.find(c => c.key === 'filtering')
+        assert.ok(marcherFiltering?.choices?.some(([k]) => k === 'isosurface'))
+        assert.ok(marcherFiltering?.choices?.some(([k]) => k === 'voxel'))
+
+        // Negative mutation checks (each fails for the right reason)
+        const badCategory = structuredClone(billboards)
+        badCategory.groups.other = badCategory.groups.view
+        delete badCategory.groups.view
+        assert.throws(
+            () => verifySharedSubsequence(points, badCategory, 'view', ['viewMode', 'rotation', 'translation', 'zoom']),
+            /missing category 'view'/
+        )
+
+        const swapped = structuredClone(billboards)
+        const idxA = swapped.groups.visual.findIndex(c => c.key === 'density')
+        const idxB = swapped.groups.visual.findIndex(c => c.key === 'intensity')
+        ;[swapped.groups.visual[idxA], swapped.groups.visual[idxB]] = [swapped.groups.visual[idxB], swapped.groups.visual[idxA]]
+        assert.throws(
+            () => verifySharedSubsequence(points, swapped, 'visual', ['density', 'intensity', 'inputIntensity']),
+            /subsequence mismatch/
+        )
+
+        const rescaled = structuredClone(lit3d)
+        const specItem = rescaled.groups.specular.find(c => c.key === 'shininess')
+        specItem.domain = [0, 500]
+        assert.throws(
+            () => verifySharedSubsequence(mesh, rescaled, 'specular', ['specularColor', 'specularIntensity', 'shininess']),
+            /attribute 'domain' mismatch/
+        )
+
+        const unbindable = structuredClone(billboards)
+        const dens = unbindable.groups.visual.find(c => c.key === 'density')
+        dens.bindable = false
+        assert.throws(
+            () => verifySharedSubsequence(points, unbindable, 'visual', ['density', 'intensity', 'inputIntensity']),
+            /attribute 'bindable' mismatch/
+        )
     })
 })

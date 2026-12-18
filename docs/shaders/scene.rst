@@ -871,11 +871,82 @@ descriptors <shader-language>` an effect uniform does, in place of numbers:
    render(o0)
 
 What accepts a descriptor: the components of ``pos``, ``rot`` and ``scale`` on
-``mesh()``, ``volume()`` and ``group()``, a light's ``intensity``, and every
-camera keyword (the components of ``pos``, ``target`` and ``up``). What does
-not: a light's ``pos``, ``dir`` and ``color``, material values, ``threshold``
-and every ``scene()`` setting. Those take plain numbers, and a descriptor there
-is an error naming the line.
+``mesh()``, ``volume()`` and ``group()``, camera keywords, and every field of
+the expanded scene binding table below. What remains strictly literal:
+``reflectionProbe``, ``reflectionProbeSize``, ``light()`` ``falloff``/``angle``/``penumbra``,
+mesh shape parameters, and enum/string settings.
+
+.. _shader-scene-bindings:
+
+Expanded scene bindings
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. stability:begin scene.bindings2
+
+.. stability:end scene.bindings2
+
+Normalized ``osc()``, ``midi()`` and ``audio()`` descriptors map linearly from
+``0..1`` onto each bindable field's real-unit interval once per frame; literals
+continue to go directly through field validation (preserving HDR colours,
+mirrored ``uvScale`` values, authored roughness ``0`` and omitted ``sky``/``ground``
+ambient inheritance). Vector fields accept ``[a, b, ...]`` or ``vec2(a, b)`` /
+``vec3(a, b, c)`` with per-component descriptors; implicit scalar broadcast onto
+a vector field is rejected. Complete evaluated tuples (zero light direction,
+crossed linear fog planes, singular bound parent transforms, non-finite values)
+are validated deterministically before upload.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 22 44
+
+   * - Field
+     - Default
+     - Real-unit binding range
+   * - ``light.pos.{x,y,z}``
+     - ``[0, 0, 0]``
+     - ``[-100, 100]``
+   * - ``light.dir.{x,y,z}``
+     - ``[0, -1, 0]``
+     - ``[-1, 1]`` (renormalized; zero direction rejected)
+   * - ``light.color.{r,g,b}``
+     - ``[1, 1, 1]``
+     - ``[0, 1]``
+   * - ``light.intensity``
+     - ``1``
+     - ``[0, 1]``
+   * - ``solid.color.{r,g,b}``, ``surface.tint.{r,g,b}``
+     - ``[1, 1, 1]``
+     - ``[0, 1]``
+   * - ``surface.uvScale.{x,y}``, ``surface.uvOffset.{x,y}``
+     - ``[1, 1]``, ``[0, 0]``
+     - ``[0.01, 16]``, ``[-16, 16]``
+   * - ``pbr.metallic``, ``pbr.roughness``
+     - ``0``, ``1``
+     - ``[0, 1]``
+   * - ``emit.strength``
+     - ``1``
+     - ``[0, 16]``
+   * - ``environment.intensity``
+     - ``1``
+     - ``[0, 8]``
+   * - ``volume.threshold``
+     - ``0.5``
+     - ``[0, 1]``
+   * - ``scene.ambient``, ``exposure``, ``reflections``
+     - ``0.1``, ``1``, ``1``
+     - ``[0, 4]``, ``[0, 8]``, ``[0, 1]``
+   * - ``scene.background/sky/ground.{r,g,b}``
+     - ``[0, 0, 0]`` / inherits ambient
+     - ``[0, 1]``
+   * - ``scene.ssao``, ``scene.ssaoRadius``
+     - ``1``, ``0.75``
+     - ``[0, 1]``, ``[0.01, 10]``
+   * - ``fog.color.{r,g,b}``
+     - ``[0, 0, 0]``
+     - ``[0, 1]``
+   * - ``fog.near``, ``fog.far``, ``fog.density``
+     - ``0``, ``100``, ``0.01``
+     - ``[0, 10000]``, ``[0.001, 10000]``, ``[0, 10]``
 
 Each call means what it means in an effect uniform — same arguments, same
 enums, same defaults. Descriptors are hoisted out of the tree at compile time

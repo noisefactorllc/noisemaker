@@ -22,6 +22,7 @@ export const FEATURE_DETAILS = Object.freeze({
     'scene.deferred': feature('experimental', true),
     'scene.fog': feature('experimental', false),
     'scene.hierarchy2': feature('experimental', false),
+    'scene.bindings2': feature('experimental', false),
     'scene.volume': feature('experimental', true),
     'scene.inputs': feature('experimental', true),
     'scene.cubemapExport': feature('experimental', true),
@@ -60,7 +61,8 @@ export const SURFACE = Object.freeze({
     sceneValues: Object.freeze({
         osc: 'scene',
         midi: 'scene.inputs',
-        audio: 'scene.inputs'
+        audio: 'scene.inputs',
+        vec2: 'scene.bindings2'
     }),
 
     // Productions of the grammar in docs/shaders/language.rst, by name.
@@ -117,6 +119,7 @@ export const SURFACE = Object.freeze({
         'rendering/scene-renderer.js': 'scene.deferred',
         'rendering/volume-renderer.js': 'scene.volume',
         'rendering/volume-shaders.js': 'scene.volume',
+        'scene/binding-specs.js': 'scene.bindings2',
         'scene/bindings.js': 'scene',
         'scene/camera.js': 'scene',
         'scene/clock.js': 'scene',

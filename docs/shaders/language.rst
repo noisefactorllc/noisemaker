@@ -122,7 +122,10 @@ Productions marked ``(experimental)`` are experimental. See :ref:`shader-experim
 ``VolumeCall``, ``NodeLink``, ``MaterialCall``, ``MaterialSpec`` and
 ``MaterialTerm``) form the scene vocabulary: see :ref:`shader-scene`.
 ``CameraCall`` is both a ``SceneArg`` and, as ``CameraStmt``, a statement of a
-program with no scene: see :ref:`shader-language-camera`.
+program with no scene: see :ref:`shader-language-camera`. Within scene
+keywords, ``osc()``, ``midi()`` and ``audio()`` descriptors may also be placed
+in ``vec2(...)`` and ``vec3(...)`` component vectors for the expanded scene
+binding table: see :ref:`shader-scene-bindings`.
 
 .. _shader-language-object-literals:
 

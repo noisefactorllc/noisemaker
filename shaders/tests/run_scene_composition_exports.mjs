@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * W26 Section 4 export determinism GPU gate (direct, seek, tiled, cubemap).
+ * Scene composition export determinism GPU gate (direct, seek, tiled with effects
+ * off and effects active, cubemap repeat, and per-face cubemap perspective
+ * references per §2.3).
  *
  * Usage:
  *   node shaders/tests/run_scene_composition_exports.mjs --backend webgl2 --workers=1 --retries=0
@@ -55,9 +57,8 @@ await withSceneBrowser(async ({ browser, port }) => {
     const { context, page, errors } = await openCleanPage(browser, port)
     try {
         const fixtureNames = (await fs.readdir(FIXTURES_DIR))
-            .filter(name => name.startsWith('fog-') && name.endsWith('.dsl'))
+            .filter(name => name.endsWith('.dsl') && !name.includes('-invalid'))
             .sort()
-        fixtureNames.push('camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl')
         const fixtures = []
         for (const name of fixtureNames) {
             fixtures.push({
@@ -68,10 +69,9 @@ await withSceneBrowser(async ({ browser, port }) => {
 
         fixtures.push({ name: 'orthographic-mirror', dsl: ORTHO_MIRROR }, edgeFixture())
         const report = await page.evaluate(async ({ backend, fixtures }) => {
-            const { CanvasRenderer } = await import('/shaders/src/renderer/canvas.js')
-            const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
-
+            const { CanvasRenderer, computeProgramOverlap } = await import('/shaders/src/index.js')
             const { CUBE_FACES, faceRight } = await import('/shaders/src/renderer/cubeCamera.js')
+            const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
             const checkEdges = (markers, faces) => {
                 const dot = (v, w) => v.reduce((s, x, i) => s + x * w[i], 0)
                 const pixel = c => Math.max(0, Math.min(63, Math.floor((1 + c / 2) * 32)))
@@ -118,10 +118,22 @@ await withSceneBrowser(async ({ browser, port }) => {
             })
             await renderer.loadManifest()
 
-            let realizedBackend = null
-            const summary = {}
+            const prepare = async (dsl) => {
+                const needed = extractEffectNamesFromDsl(dsl, renderer.manifest)
+                    .map(e => e.effectId)
+                    .filter(id => !renderer.loadedEffects.has(id))
+                if (needed.length > 0) await renderer.loadEffects(needed)
+                await renderer.compile(dsl)
+                renderer.stop()
+                if (renderer.pipeline?.backend?.device && !renderer.pipeline.backend._exportErrHooked) {
+                    renderer.pipeline.backend._exportErrHooked = true
+                    renderer.pipeline.backend.device.addEventListener('uncapturederror', (ev) => {
+                        gpuErrors.push(`webgpu uncapturederror: ${ev.error?.message || String(ev.error)}`)
+                    })
+                }
+            }
 
-            const checkCubemapPerspectiveRefs = async (fix, time, faces) => {
+            const checkHierarchyCubemapRefs = async (fix, time, faces) => {
                 const size = 64
                 const { near, far } = renderer.camera
                 const position = fix.name === 'orthographic-mirror' ? [0, 3, 4] : [0, 0, 5]
@@ -165,47 +177,20 @@ await withSceneBrowser(async ({ browser, port }) => {
                 return { faceDeltas, rotatedOrderMaxDelta }
             }
 
-            for (const fix of fixtures) {
-                const needed = extractEffectNamesFromDsl(fix.dsl, renderer.manifest)
-                    .map(e => e.effectId)
-                    .filter(id => !renderer.loadedEffects.has(id))
-                if (needed.length > 0) await renderer.loadEffects(needed)
-                await renderer.compile(fix.dsl)
-                renderer.stop()
-                realizedBackend = renderer.pipeline.backend.getName().toLowerCase()
-                if (realizedBackend !== backend) {
-                    throw new Error(`Backend fallback forbidden: requested ${backend}, realized ${realizedBackend}`)
-                }
-                if (renderer.pipeline?.backend?.device && !renderer.pipeline.backend._w26ExpHooked) {
-                    renderer.pipeline.backend._w26ExpHooked = true
-                    renderer.pipeline.backend.device.addEventListener('uncapturederror', (ev) => {
-                        gpuErrors.push(`webgpu uncapturederror: ${ev.error?.message || String(ev.error)}`)
-                    })
-                }
-
-                // 1. Direct & seek determinism at t=0.25
+            const runTiledComparison = async (time) => {
                 renderer.clearTileRegion()
                 renderer.resize(W, H)
-                await renderer.render(0.25)
-                const direct1 = new Uint8Array((await renderer.sceneRenderer.backend.readPixels('scene_color')).data)
-                await renderer.render(0.75)
-                await renderer.render(0.25)
-                const seekBack = new Uint8Array((await renderer.sceneRenderer.backend.readPixels('scene_color')).data)
-                let seekMaxDelta = 0
-                for (let i = 0; i < direct1.length; i++) {
-                    seekMaxDelta = Math.max(seekMaxDelta, Math.abs(direct1[i] - seekBack[i]))
-                }
+                await renderer.render(time)
+                const direct = new Uint8Array((await renderer.sceneRenderer.backend.readPixels('scene_color')).data)
 
-                // 2. 2x2 tiled export vs untiled full frame (ssao=0, reflections=0)
                 const stitched = new Uint8Array(W * H * 4)
                 const offsets = [[0, 0], [tileW, 0], [0, tileH], [tileW, tileH]]
                 renderer.resize(tileW, tileH)
                 for (const [ox, oy] of offsets) {
                     renderer.setTileRegion({ offset: [ox, oy], fullResolution: [W, H] })
-                    await renderer.render(0.25)
+                    await renderer.render(time)
                     const tile = await renderer.sceneRenderer.backend.readPixels('scene_color')
                     for (let y = 0; y < tileH; y++) {
-                        // readPixels returns top-row-first; offset oy is bottom-left in pipeline coords
                         const destRow = (H - oy - tileH) + y
                         const srcStart = y * tileW * 4
                         const dstStart = (destRow * W + ox) * 4
@@ -222,13 +207,13 @@ await withSceneBrowser(async ({ browser, port }) => {
                     for (let x = 0; x < W; x++) {
                         const idx = (y * W + x) * 4
                         const d = Math.max(
-                            Math.abs(direct1[idx] - stitched[idx]),
-                            Math.abs(direct1[idx + 1] - stitched[idx + 1]),
-                            Math.abs(direct1[idx + 2] - stitched[idx + 2]),
-                            Math.abs(direct1[idx + 3] - stitched[idx + 3])
+                            Math.abs(direct[idx] - stitched[idx]),
+                            Math.abs(direct[idx + 1] - stitched[idx + 1]),
+                            Math.abs(direct[idx + 2] - stitched[idx + 2]),
+                            Math.abs(direct[idx + 3] - stitched[idx + 3])
                         )
                         if (d > fullMaxDelta) fullMaxDelta = d
-                        const nearSeam = Math.abs(x - tileW) < 18 || Math.abs(y - tileH) < 18
+                        const nearSeam = Math.abs(x - tileW) <= 18 || Math.abs(y - tileH) <= 18
                         if (nearSeam) {
                             if (d > seamMaxDelta) seamMaxDelta = d
                         } else if (d > interiorMaxDelta) {
@@ -236,8 +221,53 @@ await withSceneBrowser(async ({ browser, port }) => {
                         }
                     }
                 }
+                return { direct, fullMaxDelta, seamMaxDelta, interiorMaxDelta }
+            }
 
-                // 3. Cubemap export determinism (6 faces, repeat exact)
+            // Data-driven lists so follow-on Phase 1 cards (#422, #418, #421, ...)
+            // can add fixtures without duplicating tiled or cubemap harness code.
+            const SCREEN_SPACE_ACTIVE_FIXTURES = new Set([
+                'bindings-volume-scene.dsl'
+            ])
+            const CUBEMAP_REF_CASES = [
+                { fixture: 'fog-linear.dsl', time: 0 },
+                { fixture: 'bindings-light.dsl', time: 0.25 }
+            ]
+
+            let realizedBackend = null
+            const summary = {}
+
+            for (const fix of fixtures) {
+                await prepare(fix.dsl)
+                realizedBackend = renderer.pipeline.backend.getName().toLowerCase()
+                if (realizedBackend !== backend) {
+                    throw new Error(`Backend fallback forbidden: requested ${backend}, realized ${realizedBackend}`)
+                }
+
+                // 1. Direct, seek determinism, and 2x2 tiled export at t=0.25
+                //    Only tile programs that computeProgramOverlap() classifies
+                //    as tileable (scenes reading 2D surface(oN) or environment(oN)
+                //    fail closed with canTile: false per GAP-146).
+                const tiling = computeProgramOverlap(fix.dsl)
+                let tiled
+                if (tiling.canTile) {
+                    tiled = await runTiledComparison(0.25)
+                } else {
+                    renderer.clearTileRegion()
+                    renderer.resize(W, H)
+                    await renderer.render(0.25)
+                    const direct = new Uint8Array((await renderer.sceneRenderer.backend.readPixels('scene_color')).data)
+                    tiled = { direct, fullMaxDelta: null, seamMaxDelta: null, interiorMaxDelta: null }
+                }
+                await renderer.render(0.75)
+                await renderer.render(0.25)
+                const seekBack = new Uint8Array((await renderer.sceneRenderer.backend.readPixels('scene_color')).data)
+                let seekMaxDelta = 0
+                for (let i = 0; i < tiled.direct.length; i++) {
+                    seekMaxDelta = Math.max(seekMaxDelta, Math.abs(tiled.direct[i] - seekBack[i]))
+                }
+
+                // 2. Cubemap export determinism (6 faces, repeat exact)
                 const faces1 = (await renderer.renderCubemap({ size: 64, time: 0.25 }))
                     .map(f => new Uint8Array(f.data))
                 const faces2 = (await renderer.renderCubemap({ size: 64, time: 0.25 }))
@@ -251,25 +281,128 @@ await withSceneBrowser(async ({ browser, port }) => {
 
                 await renderer.render(0.25)
                 const restored = await renderer.sceneRenderer.backend.readPixels('scene_color')
-                if (direct1.length !== restored.data.length || direct1.some((v, i) => v !== restored.data[i])) {
+                if (tiled.direct.length !== restored.data.length || tiled.direct.some((v, i) => v !== restored.data[i])) {
                     throw new Error(fix.name + ' main view changed across export')
                 }
-                const refs = fix.name.startsWith('fog-') ? {} : await checkCubemapPerspectiveRefs(fix, 0.25, faces1)
+                const isHierarchyFixture = !fix.name.startsWith('fog-') && !fix.name.startsWith('bindings-')
+                const refs = isHierarchyFixture ? await checkHierarchyCubemapRefs(fix, 0.25, faces1) : {}
                 if (renderer.pipeline.backend.gl?.getError()) throw new Error('GL error after ' + fix.name)
+                const hasActiveScreenSpace = SCREEN_SPACE_ACTIVE_FIXTURES.has(fix.name)
                 summary[fix.name] = {
                     ...refs,
                     seekMaxDelta,
-                    tileFullMaxDelta: fullMaxDelta,
-                    tileSeamMaxDelta: seamMaxDelta,
-                    tileInteriorMaxDelta: interiorMaxDelta,
+                    canTile: tiling.canTile,
+                    tileBlockers: tiling.canTile ? undefined : tiling.blockers.map(b => b.reason),
+                    screenSpaceEffectsActive: hasActiveScreenSpace,
+                    tileFullMaxDelta: tiled.fullMaxDelta,
+                    tileSeamMaxDelta: tiled.seamMaxDelta,
+                    tileInteriorMaxDelta: tiled.interiorMaxDelta,
                     edgeSamples: fix.markers ? checkEdges(fix.markers, faces1) : undefined,
                     cubemapFaceCount: faces1.length,
                     cubemapRepeatDelta
                 }
             }
 
+            // 3. §2.3 effects-active tile report on fog-linear (ssao: 0.6, reflections: 0.5)
+            //    plus tileable ssao: 0, reflections: 0 control on bindings-volume-scene (without environment(o2))
+            const fogEffectsActiveDsl = fixtures
+                .find(f => f.name === 'fog-linear.dsl').dsl
+                .replace('ssao: 0,', 'ssao: 0.6,')
+                .replace('reflections: 0,', 'reflections: 0.5,')
+            await prepare(fogEffectsActiveDsl)
+            const fogActiveTiled = await runTiledComparison(0.25)
+
+            const volEffectsOffDsl = fixtures
+                .find(f => f.name === 'bindings-volume-scene.dsl').dsl
+                .replace('gradient().write(o2)\n', '')
+                .replace(/reflections:\s*osc\([^)]*\),/, 'reflections: 0,')
+                .replace(/ssao:\s*osc\([^)]*\),/, 'ssao: 0,')
+                .replace(/\s*environment\(o2,[^)]*\)\),\n/, '\n')
+            await prepare(volEffectsOffDsl)
+            const volOffCanTile = computeProgramOverlap(volEffectsOffDsl).canTile
+            const volOffTiled = await runTiledComparison(0.25)
+
+            // 4. §2.3 per-face cubemap perspective references + rotated face-order
+            //    invariance (6 faces compared against standalone square 90-deg
+            //    perspective renders at identical position, orientation, and
+            //    clipping planes, plus rotated [3,4,5,0,1,2] capture order).
+            const checkCubemapPerspectiveRefs = async (baseDsl, time) => {
+                await prepare(baseDsl)
+                renderer.resize(64, 64)
+                const cubeFaces = (await renderer.renderCubemap({ size: 64, time }))
+                    .map(f => new Uint8Array(f.data))
+                const cam = renderer.sceneTree.camera
+                const pos = [...(cam.pos ?? cam.position)]
+                const near = cam.near
+                const far = cam.far
+
+                // Rotated face order check via SceneRenderer directly
+                const sr = renderer.sceneRenderer
+                sr.resize(64, 64)
+                sr.beginCubemapExport()
+                let rotatedOrderMaxDelta = 0
+                try {
+                    for (const fi of [3, 4, 5, 0, 1, 2]) {
+                        await sr.renderCubemapFace(renderer.sceneTree, renderer.clock, fi, 'scene_color')
+                        const rotImg = await sr.backend.readPixels('scene_color')
+                        for (let i = 0; i < rotImg.data.length; i++) {
+                            rotatedOrderMaxDelta = Math.max(rotatedOrderMaxDelta, Math.abs(cubeFaces[fi][i] - rotImg.data[i]))
+                        }
+                    }
+                } finally {
+                    sr.endCubemapExport()
+                }
+
+                const perFaceMaxDelta = []
+                for (let fi = 0; fi < CUBE_FACES.length; fi++) {
+                    const f = CUBE_FACES[fi]
+                    const target = [pos[0] + f.forward[0], pos[1] + f.forward[1], pos[2] + f.forward[2]]
+                    const up = [-f.up[0], -f.up[1], -f.up[2]]
+                    const refDsl = baseDsl.replace(
+                        /camera\([^)]*\)/,
+                        `camera(fov: 90, near: ${near}, far: ${far}, pos: [${pos.join(', ')}], target: [${target.join(', ')}], up: [${up.join(', ')}])`
+                    )
+                    await prepare(refDsl)
+                    renderer.resize(64, 64)
+                    await renderer.render(time)
+                    const refImg = await renderer.sceneRenderer.backend.readPixels('scene_color')
+                    let d = 0
+                    for (let i = 0; i < refImg.data.length; i++) {
+                        d = Math.max(d, Math.abs(cubeFaces[fi][i] - refImg.data[i]))
+                    }
+                    perFaceMaxDelta.push({ face: f.name, maxDelta: d })
+                }
+                return { perFaceMaxDelta, rotatedOrderMaxDelta }
+            }
+
+            const cubemapPerspectiveRefs = {}
+            for (const entry of CUBEMAP_REF_CASES) {
+                const found = fixtures.find(f => f.name === entry.fixture)
+                if (found) {
+                    cubemapPerspectiveRefs[entry.fixture] = await checkCubemapPerspectiveRefs(found.dsl, entry.time)
+                }
+            }
+
             await renderer.dispose()
-            return { realizedBackend, gpuErrors, summary }
+            return {
+                realizedBackend,
+                gpuErrors,
+                summary,
+                effectsActiveTileChecks: {
+                    'fog-linear.dsl (ssao: 0.6, reflections: 0.5)': {
+                        tileFullMaxDelta: fogActiveTiled.fullMaxDelta,
+                        tileSeamMaxDelta: fogActiveTiled.seamMaxDelta,
+                        tileInteriorMaxDelta: fogActiveTiled.interiorMaxDelta
+                    },
+                    'bindings-volume-scene.dsl (ssao: 0, reflections: 0, tileable)': {
+                        canTile: volOffCanTile,
+                        tileFullMaxDelta: volOffTiled.fullMaxDelta,
+                        tileSeamMaxDelta: volOffTiled.seamMaxDelta,
+                        tileInteriorMaxDelta: volOffTiled.interiorMaxDelta
+                    }
+                },
+                cubemapPerspectiveRefs
+            }
         }, { backend: args.backend, fixtures })
 
         assert.equal(report.realizedBackend, args.backend)
@@ -277,21 +410,40 @@ await withSceneBrowser(async ({ browser, port }) => {
         assert.deepEqual(errors, [], `Page/console errors: ${JSON.stringify(errors)}`)
 
         for (const [name, s] of Object.entries(report.summary)) {
-            if (!name.startsWith('fog-')) {
+            if (s.faceDeltas !== undefined) {
                 assert.equal(s.tileFullMaxDelta, 0, name + ' full frame')
                 assert.deepEqual(s.faceDeltas, Array(6).fill(0), name + ' independent perspective cameras')
                 assert.equal(s.rotatedOrderMaxDelta, 0, name + ' rotated capture order')
             }
             assert.equal(s.seekMaxDelta, 0, `${name}: seekMaxDelta must be 0`)
-            assert.ok(s.tileFullMaxDelta <= 1, `${name}: tileFullMaxDelta=${s.tileFullMaxDelta}`)
+            if (s.canTile && !s.screenSpaceEffectsActive) {
+                assert.ok(s.tileFullMaxDelta <= 1, `${name}: tileFullMaxDelta=${s.tileFullMaxDelta} (expected <= 1 with ssao=0, reflections=0)`)
+            } else if (!s.canTile) {
+                assert.ok(Array.isArray(s.tileBlockers) && s.tileBlockers.length > 0, `${name}: non-tileable fixture must report tiling blockers`)
+            }
             assert.equal(s.cubemapFaceCount, 6, `${name}: cubemap must produce 6 faces`)
             assert.equal(s.cubemapRepeatDelta, 0, `${name}: cubemap repeat must be exact`)
+        }
+        const volOffCheck = report.effectsActiveTileChecks['bindings-volume-scene.dsl (ssao: 0, reflections: 0, tileable)']
+        assert.equal(volOffCheck.canTile, true, 'tileable volume control must have canTile: true')
+        assert.ok(
+            volOffCheck.tileFullMaxDelta <= 8,
+            `bindings-volume-scene smooth-volume tileable control must stitch within §2.3 smooth-volume ceiling 8 (got ${volOffCheck.tileFullMaxDelta})`
+        )
+        for (const [name, entry] of Object.entries(report.cubemapPerspectiveRefs)) {
+            assert.equal(entry.rotatedOrderMaxDelta, 0, `${name}: rotated cubemap face order must match default order (got ${entry.rotatedOrderMaxDelta})`)
+            assert.equal(entry.perFaceMaxDelta.length, 6)
+            for (const f of entry.perFaceMaxDelta) {
+                assert.equal(f.maxDelta, 0, `${name} cubemap face ${f.face} must match its standalone 90-deg square perspective reference (got ${f.maxDelta})`)
+            }
         }
 
         console.log(JSON.stringify({
             runner: 'run_scene_composition_exports',
             backend: report.realizedBackend,
-            summary: report.summary
+            summary: report.summary,
+            effectsActiveTileChecks: report.effectsActiveTileChecks,
+            cubemapPerspectiveRefs: report.cubemapPerspectiveRefs
         }, null, 2))
     } finally {
         await context.close()

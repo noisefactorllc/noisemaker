@@ -10,16 +10,25 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import { compile } from '../src/lang/index.js'
+import { registerOp } from '../src/lang/ops.js'
+import { registerStarterOps } from '../src/lang/validator.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
+import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
+import { MidiState, AudioState } from '../src/runtime/external-input.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import {
     FogNode,
     computeFogDistance,
     computeFogWeight,
     applyFogLinear
 } from '../src/scene/fog.js'
+
+registerOp('synth3d.noise3d', { name: 'noise3d', args: [] })
+registerOp('synth.gradient', { name: 'gradient', args: [] })
+registerStarterOps(['noise3d', 'synth3d.noise3d', 'gradient', 'synth.gradient'])
 
 test('the composed group transforms points and inverse-transposes directions every frame', () => {
     const tree = SceneTree.fromIR(compileScene(compile(`search synth
@@ -149,5 +158,219 @@ render(o0)
         approx(tree.fog.density, 0.3, 1e-5, 'osc density at t=0.5')
         assert.ok(Number.isFinite(tree.fog.color[1]), 'midi color[1] finite')
         assert.ok(Number.isFinite(tree.fog.color[2]), 'audio color[2] finite')
+    })
+})
+
+function buildBoundScene(src) {
+    const compiled = compile(src)
+    assert.deepEqual(compiled.diagnostics, [], `expected clean compile, got ${JSON.stringify(compiled.diagnostics)}`)
+    const ir = compileScene(compiled)
+    const tree = SceneTree.fromIR(ir)
+    const bindings = collectBindings(tree)
+    return { compiled, ir, tree, bindings }
+}
+
+describe('scene.bindings2 scene binding expansion signal contract', () => {
+    test('every scene.bindings2 bindable field maps normalized 0, 0.5, and 1 linearly onto its exact real-unit range', () => {
+        const src = `search synth, synth3d
+noise3d().write3d(vol0, geo0)
+gradient().write(o1)
+gradient().write(o2)
+scene(
+  ambient: osc(type: saw),
+  exposure: osc(type: saw),
+  reflections: osc(type: saw),
+  ssao: osc(type: saw),
+  ssaoRadius: osc(type: saw),
+  background: [osc(type: saw), 0.1, 0.2],
+  sky: [0.1, osc(type: saw), 0.3],
+  ground: [0.1, 0.2, osc(type: saw)],
+  environment(o2, intensity: osc(type: saw)),
+  fog(mode: "exp", color: [osc(type: saw), 0.2, 0.4], density: osc(type: saw)),
+  light(type: "directional", dir: [osc(type: saw), -1, 0], color: [osc(type: saw), 1, 1], intensity: osc(type: saw)),
+  light(type: "point", pos: [osc(type: saw), 2, 0], color: [1, osc(type: saw), 1], falloff: 1),
+  volume(vol0, id: "v0", threshold: osc(type: saw)),
+  mesh("sphere", id: "m0")
+    .material(solid(color: [osc(type: saw), 0.5, 0.5]).pbr(metallic: osc(type: saw), roughness: osc(type: saw)).emit(strength: osc(type: saw))),
+  mesh("plane", id: "m1")
+    .material(surface(o1, tint: [0.5, osc(type: saw), 0.5], uvScale: [osc(type: saw), 1], uvOffset: [osc(type: saw), 0]))
+).write(o0)
+render(o0)
+`
+        const { tree, bindings } = buildBoundScene(src)
+        const vol = tree.getById('v0')
+        const solidMat = tree.materials[tree.getById('m0').materialId]
+        const surfMat = tree.materials[tree.getById('m1').materialId]
+
+        const checkAt = (t, pct) => {
+            evaluateBindings(bindings, t)
+            const lerp = (r) => r.min + pct * (r.max - r.min)
+            approx(tree.settings.ambient, lerp(SCENE_BINDING_RANGES.scene.ambient), 1e-6, `ambient@${t}`)
+            approx(tree.settings.exposure, lerp(SCENE_BINDING_RANGES.scene.exposure), 1e-6, `exposure@${t}`)
+            approx(tree.settings.reflections, lerp(SCENE_BINDING_RANGES.scene.reflections), 1e-6, `reflections@${t}`)
+            approx(tree.settings.ssao, lerp(SCENE_BINDING_RANGES.scene.ssao), 1e-6, `ssao@${t}`)
+            approx(tree.settings.ssaoRadius, lerp(SCENE_BINDING_RANGES.scene.ssaoRadius), 1e-6, `ssaoRadius@${t}`)
+            approx(tree.settings.background[0], lerp(SCENE_BINDING_RANGES.scene.background), 1e-6, `background[0]@${t}`)
+            approx(tree.settings.sky[1], lerp(SCENE_BINDING_RANGES.scene.sky), 1e-6, `sky[1]@${t}`)
+            approx(tree.settings.ground[2], lerp(SCENE_BINDING_RANGES.scene.ground), 1e-6, `ground[2]@${t}`)
+            approx(tree.environment.intensity, lerp(SCENE_BINDING_RANGES.environment.intensity), 1e-6, `environment.intensity@${t}`)
+            approx(tree.fog.color[0], lerp(SCENE_BINDING_RANGES.fog.color), 1e-6, `fog.color[0]@${t}`)
+            approx(tree.fog.density, lerp(SCENE_BINDING_RANGES.fog.density), 1e-6, `fog.density@${t}`)
+            approx(tree.lights[0].direction[0], lerp(SCENE_BINDING_RANGES.light.dir), 1e-6, `light[0].dir[0]@${t}`)
+            approx(tree.lights[0].color[0], lerp(SCENE_BINDING_RANGES.light.color), 1e-6, `light[0].color[0]@${t}`)
+            approx(tree.lights[0].intensity, lerp(SCENE_BINDING_RANGES.light.intensity), 1e-6, `light[0].intensity@${t}`)
+            approx(tree.lights[1].position[0], lerp(SCENE_BINDING_RANGES.light.pos), 1e-6, `light[1].pos[0]@${t}`)
+            approx(tree.lights[1].color[1], lerp(SCENE_BINDING_RANGES.light.color), 1e-6, `light[1].color[1]@${t}`)
+            approx(vol.threshold, lerp(SCENE_BINDING_RANGES.volume.threshold), 1e-6, `volume.threshold@${t}`)
+            approx(solidMat.baseColor[0], lerp(SCENE_BINDING_RANGES.material.baseColor), 1e-6, `solid.color[0]@${t}`)
+            approx(solidMat.pbr.metallic, lerp(SCENE_BINDING_RANGES.material.metallic), 1e-6, `pbr.metallic@${t}`)
+            approx(solidMat.pbr.roughness, lerp(SCENE_BINDING_RANGES.material.roughness), 1e-6, `pbr.roughness@${t}`)
+            approx(solidMat.emission, lerp(SCENE_BINDING_RANGES.material.emission), 1e-6, `emit.strength@${t}`)
+            approx(surfMat.baseColor[1], lerp(SCENE_BINDING_RANGES.material.baseColor), 1e-6, `surface.tint[1]@${t}`)
+            approx(surfMat.uvScale[0], lerp(SCENE_BINDING_RANGES.material.uvScale), 1e-6, `surface.uvScale[0]@${t}`)
+            approx(surfMat.uvOffset[0], lerp(SCENE_BINDING_RANGES.material.uvOffset), 1e-6, `surface.uvOffset[0]@${t}`)
+        }
+
+        checkAt(0, 0)
+        checkAt(0.5, 0.5)
+        checkAt(0.999999, 0.999999)
+    })
+
+    test('osc, midi, and audio evaluate identically at equal normalized inputs and fall back to min offline', () => {
+        const makeDsl = (expr) => `search synth, synth3d
+noise3d().write3d(vol0, geo0)
+gradient().write(o2)
+scene(
+  ambient: ${expr},
+  exposure: ${expr},
+  environment(o2, intensity: ${expr}),
+  fog(mode: "exp", color: [${expr}, 0.2, 0.4], density: ${expr}),
+  light(type: "point", pos: [${expr}, 2, 0], color: [${expr}, 1, 1], intensity: ${expr}),
+  volume(vol0, id: "v0", threshold: ${expr}),
+  mesh("sphere", id: "m0").material(solid(color: [${expr}, 0.5, 0.5]).emit(strength: ${expr}))
+).write(o0)
+render(o0)
+`
+        const oscRun = buildBoundScene(makeDsl('osc(type: saw, min: 0.2, max: 0.8)'))
+        const midiRun = buildBoundScene(makeDsl('midi(channel: 1, mode: cc, cc: 7, min: 0.2, max: 0.8)'))
+        const audioRun = buildBoundScene(makeDsl('audio(band: low, min: 0.2, max: 0.8)'))
+
+        evaluateBindings(oscRun.bindings, 0, null)
+        evaluateBindings(midiRun.bindings, 0, null)
+        evaluateBindings(audioRun.bindings, 0, null)
+        const snapshot = (t) => ({
+            ambient: t.settings.ambient,
+            exposure: t.settings.exposure,
+            env: t.environment.intensity,
+            fogR: t.fog.color[0],
+            fogDensity: t.fog.density,
+            posX: t.lights[0].position[0],
+            colorR: t.lights[0].color[0],
+            intensity: t.lights[0].intensity,
+            threshold: t.getById('v0').threshold,
+            solidR: t.materials[t.getById('m0').materialId].baseColor[0],
+            emit: t.materials[t.getById('m0').materialId].emission
+        })
+        assert.deepEqual(snapshot(midiRun.tree), snapshot(oscRun.tree), 'offline midi fallback matches osc min')
+        assert.deepEqual(snapshot(audioRun.tree), snapshot(oscRun.tree), 'offline audio fallback matches osc min')
+
+        const norm = 64 / 127
+        const midi = new MidiState()
+        midi.getChannel(1).controlChange(7, 64)
+        const audio = new AudioState()
+        audio.low = norm
+        evaluateBindings(oscRun.bindings, norm, null)
+        evaluateBindings(midiRun.bindings, 0, { midi, audio: null })
+        evaluateBindings(audioRun.bindings, 0, { midi: null, audio })
+
+        const oscSnap = snapshot(oscRun.tree)
+        const midiSnap = snapshot(midiRun.tree)
+        const audioSnap = snapshot(audioRun.tree)
+        for (const key of Object.keys(oscSnap)) {
+            approx(midiSnap[key], oscSnap[key], 1e-6, `midi vs osc ${key}`)
+            approx(audioSnap[key], oscSnap[key], 1e-6, `audio vs osc ${key}`)
+        }
+    })
+
+    test('audio requirement discovery deduplicates a named channel across light, material, volume, fog, scene, and camera while preserving needsRaw', () => {
+        const src = `search synth, synth3d
+noise3d().write3d(vol0, geo0)
+scene(
+  ambient: audio(band: low, name: "Desk Mic", channel: 2),
+  camera(fov: audio(band: mid, name: "Desk Mic", channel: 2)),
+  fog(mode: "exp", density: audio(band: low, name: "Desk Mic", channel: 2)),
+  light(type: "directional", dir: [0, -1, 0], color: [audio(band: high, name: "Desk Mic", channel: 2), 1, 1]),
+  volume(vol0, threshold: audio(band: low, name: "Desk Mic", channel: 2)),
+  mesh("box").material(solid(color: [1, 1, 1]).emit(strength: audio(band: raw, name: "Desk Mic", channel: 2)))
+).write(o0)
+render(o0)
+`
+        const compiled = compile(src)
+        assert.deepEqual(compiled.diagnostics, [])
+        const ir = compileScene(compiled)
+        const tree = SceneTree.fromIR(ir)
+        collectBindings(tree)
+
+        const pipe = Object.create(Pipeline.prototype)
+        pipe.graph = { passes: [], camera: null, sceneIR: ir }
+        const reqs = pipe.getAudioInputRequirements()
+        assert.equal(reqs.needsLegacy, false)
+        assert.equal(reqs.selected.length, 1, 'repeated named channel must produce a single capture request')
+        assert.deepEqual(reqs.selected[0], {
+            id: null,
+            name: 'Desk Mic',
+            channel: 2,
+            needsRaw: true
+        })
+    })
+
+    test('invalid evaluated tuples (zero direction, crossed linear fog planes, singular parent, non-finite) throw deterministically with field and scope', () => {
+        const zeroDir = buildBoundScene(`search synth
+scene(
+  light(type: "directional", dir: [osc(type: saw), osc(type: saw), osc(type: saw)]),
+  mesh("box")
+).write(o0)
+render(o0)
+`)
+        assert.throws(
+            () => evaluateBindings(zeroDir.bindings, 0.5),
+            /light\[0\]\.dir.*zero-length/i,
+            'midpoint zero direction must report light[0].dir'
+        )
+
+        const crossedFog = buildBoundScene(`search synth
+scene(
+  fog(mode: "linear", near: osc(type: saw, min: 0.002, max: 0.002), far: osc(type: saw, min: 0.001, max: 0.001)),
+  mesh("box")
+).write(o0)
+render(o0)
+`)
+        assert.throws(
+            () => evaluateBindings(crossedFog.bindings, 0),
+            /fog\.far must be greater than fog\.near/i,
+            'crossed linear fog planes must report fog.far / fog.near'
+        )
+
+        const singularParent = buildBoundScene(`search synth
+scene(
+  group(id: "rig-root", scale: [osc(type: saw), 1, 1],
+    mesh("box")
+  )
+).write(o0)
+render(o0)
+`)
+        assert.throws(
+            () => evaluateBindings(singularParent.bindings, 0),
+            /rig-root\.scale.*singular/i,
+            'singular bound parent scale must report rig-root.scale'
+        )
+        assert.doesNotThrow(() => evaluateBindings(singularParent.bindings, 0.5))
+
+        const badMat = { emission: Number.NaN }
+        assert.throws(
+            () => validateEvaluatedSceneBindings(null, [{ target: badMat, channel: 'emission', field: 'emit.strength', scope: 'mat_0' }]),
+            /mat_0\.emit\.strength.*non-finite/i,
+            'non-finite value must report scope and field'
+        )
     })
 })

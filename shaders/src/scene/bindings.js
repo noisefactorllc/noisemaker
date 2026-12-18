@@ -5,13 +5,15 @@
  * state as effect uniforms.
  *
  * collectBindings() replaces descriptors with their loop-start value, then
- * evaluateBindings() advances them. The evaluators are the pipeline's own —
- * imported, not reimplemented — so a descriptor written into a scene transform
- * behaves exactly as the same call written into an effect uniform.
+ * evaluateBindings() advances them in place and validates every evaluated tuple
+ * before GPU upload. The evaluators are the pipeline's own — imported, not
+ * reimplemented — so a descriptor written into a scene field behaves identically
+ * to the same call written into an effect uniform.
  */
 
 import { evaluateOscillator, evaluateMidi, evaluateAudio } from '../runtime/pipeline.js'
 import { isAnimationDescriptor } from '../rendering/scene-compiler.js'
+import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from './binding-specs.js'
 
 const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale']
 const ROTATION_RANGE = Object.freeze({ min: 0, max: 360 })
@@ -60,12 +62,45 @@ function bindingValue(binding, normalizedTime, externalState, nowMs) {
     return binding.range.min + percentage * span
 }
 
+function hoistScalar(bindings, target, channel, range, meta, now) {
+    if (!target || typeof target !== 'object') return
+    if (!isAnimationDescriptor(target[channel])) return
+    const binding = {
+        target,
+        channel,
+        index: null,
+        descriptor: target[channel],
+        range,
+        ...meta
+    }
+    bindings.push(binding)
+    target[channel] = bindingValue(binding, 0, null, now)
+}
+
+function hoistVector(bindings, target, channel, arr, range, meta, now) {
+    if (!target || typeof target !== 'object' || !Array.isArray(arr)) return
+    for (let i = 0; i < arr.length; i++) {
+        if (!isAnimationDescriptor(arr[i])) continue
+        const binding = {
+            target,
+            channel,
+            index: i,
+            descriptor: arr[i],
+            range,
+            ...meta
+        }
+        bindings.push(binding)
+        arr[i] = bindingValue(binding, 0, null, now)
+    }
+}
+
 /**
- * Walk the tree's nodes and lights for animation descriptors, sanitize them to
- * their loop-start values in place, and return binding records.
+ * Walk the tree's nodes, lights, materials, environment, settings, and fog for
+ * animation descriptors, sanitize them to their loop-start values in place, and
+ * return binding records.
  *
  * @param {SceneTree} tree - Tree built by SceneTree.fromIR
- * @returns {Array<{target, channel, index, descriptor, range}>}
+ * @returns {Array<{target, channel, index, descriptor, range, kind, scope, field}>}
  */
 export function collectBindings(tree) {
     const bindings = []
@@ -76,6 +111,7 @@ export function collectBindings(tree) {
     const scanNode = (node) => {
         if (!node || typeof node !== 'object' || visited.has(node)) return
         visited.add(node)
+        const nodeScope = node.id != null ? String(node.id) : 'node'
         for (const channel of TRANSFORM_CHANNELS) {
             const arr = node[`_${channel}`]
             if (!Array.isArray(arr)) continue
@@ -86,12 +122,24 @@ export function collectBindings(tree) {
                         channel,
                         index: i,
                         descriptor: arr[i],
-                        range: channel === 'rotation' ? ROTATION_RANGE : null
+                        range: channel === 'rotation' ? ROTATION_RANGE : null,
+                        kind: 'transform',
+                        scope: nodeScope,
+                        field: channel
                     }
                     bindings.push(binding)
                     arr[i] = bindingValue(binding, 0, null, now)
                 }
             }
+        }
+        if (isAnimationDescriptor(node.threshold)) {
+            hoistScalar(bindings, node, 'threshold', SCENE_BINDING_RANGES.volume.threshold, {
+                kind: 'scalar',
+                scope: nodeScope,
+                field: 'threshold',
+                min: 0,
+                max: 1
+            }, now)
         }
         const children = node.children
         if (children && typeof children === 'object' && typeof children[Symbol.iterator] === 'function') {
@@ -100,60 +148,139 @@ export function collectBindings(tree) {
     }
     scanNode(tree.root)
 
+    // Lights: intensity (existing [0,1]), pos ([-100,100]), dir ([-1,1]), color ([0,1])
     const lights = tree.lights
     if (lights && typeof lights === 'object' && typeof lights[Symbol.iterator] === 'function') {
+        let lightIdx = 0
         for (const light of lights) {
+            const scope = `light[${lightIdx++}]`
             if (!light || typeof light !== 'object') continue
-            if (isAnimationDescriptor(light.intensity)) {
-                const binding = {
-                    target: light,
-                    channel: 'intensity',
-                    index: null,
-                    descriptor: light.intensity,
-                    range: null
-                }
-                bindings.push(binding)
-                light.intensity = bindingValue(binding, 0, null, now)
-            }
+            hoistScalar(bindings, light, 'intensity', null, {
+                kind: 'scalar',
+                scope,
+                field: 'intensity',
+                min: 0
+            }, now)
+            hoistVector(bindings, light, 'position', light._position, SCENE_BINDING_RANGES.light.pos, {
+                kind: 'light-vector',
+                scope,
+                field: 'pos'
+            }, now)
+            hoistVector(bindings, light, 'direction', light.direction, SCENE_BINDING_RANGES.light.dir, {
+                kind: 'light-vector',
+                scope,
+                field: 'dir'
+            }, now)
+            hoistVector(bindings, light, 'color', light.color, SCENE_BINDING_RANGES.light.color, {
+                kind: 'light-vector',
+                scope,
+                field: 'color',
+                nonNegative: true
+            }, now)
         }
     }
 
-    const fogRanges = {
-        near: { min: 0, max: 10000 },
-        far: { min: 0.001, max: 10000 },
-        density: { min: 0, max: 10 },
-        color: { min: 0, max: 1 }
+    // Materials: baseColor (solid.color / surface.tint), uvScale, uvOffset, pbr.metallic/roughness, emission
+    if (tree.materials && typeof tree.materials === 'object') {
+        for (const [matKey, mat] of Object.entries(tree.materials)) {
+            if (!mat || typeof mat !== 'object') continue
+            const colorField = mat.albedoSurface ? 'surface.tint' : 'solid.color'
+            hoistVector(bindings, mat, 'baseColor', mat.baseColor, SCENE_BINDING_RANGES.material.baseColor, {
+                kind: 'vector',
+                scope: matKey,
+                field: colorField,
+                nonNegative: true
+            }, now)
+            hoistVector(bindings, mat, 'uvScale', mat.uvScale, SCENE_BINDING_RANGES.material.uvScale, {
+                kind: 'vector',
+                scope: matKey,
+                field: 'surface.uvScale'
+            }, now)
+            hoistVector(bindings, mat, 'uvOffset', mat.uvOffset, SCENE_BINDING_RANGES.material.uvOffset, {
+                kind: 'vector',
+                scope: matKey,
+                field: 'surface.uvOffset'
+            }, now)
+            if (mat.pbr && typeof mat.pbr === 'object') {
+                hoistScalar(bindings, mat.pbr, 'metallic', SCENE_BINDING_RANGES.material.metallic, {
+                    kind: 'scalar',
+                    scope: matKey,
+                    field: 'pbr.metallic',
+                    min: 0,
+                    max: 1
+                }, now)
+                hoistScalar(bindings, mat.pbr, 'roughness', SCENE_BINDING_RANGES.material.roughness, {
+                    kind: 'scalar',
+                    scope: matKey,
+                    field: 'pbr.roughness',
+                    min: 0,
+                    max: 1
+                }, now)
+            }
+            hoistScalar(bindings, mat, 'emission', SCENE_BINDING_RANGES.material.emission, {
+                kind: 'scalar',
+                scope: matKey,
+                field: 'emit.strength',
+                min: 0
+            }, now)
+        }
     }
+
+    // Environment: intensity ([0, 8])
+    if (tree.environment && typeof tree.environment === 'object') {
+        hoistScalar(bindings, tree.environment, 'intensity', SCENE_BINDING_RANGES.environment.intensity, {
+            kind: 'scalar',
+            scope: 'environment',
+            field: 'intensity',
+            min: 0
+        }, now)
+    }
+
+    // Scene settings: ambient, exposure, reflections, ssao, ssaoRadius, background/sky/ground
+    if (tree.settings && typeof tree.settings === 'object') {
+        const s = tree.settings
+        const scalarDefs = [
+            ['ambient', SCENE_BINDING_RANGES.scene.ambient, 0],
+            ['exposure', SCENE_BINDING_RANGES.scene.exposure, 0],
+            ['reflections', SCENE_BINDING_RANGES.scene.reflections, 0],
+            ['ssao', SCENE_BINDING_RANGES.scene.ssao, 0],
+            ['ssaoRadius', SCENE_BINDING_RANGES.scene.ssaoRadius, 1e-6]
+        ]
+        for (const [field, range, min] of scalarDefs) {
+            hoistScalar(bindings, s, field, range, {
+                kind: 'scalar',
+                scope: 'scene',
+                field,
+                min
+            }, now)
+        }
+        for (const field of ['background', 'sky', 'ground']) {
+            hoistVector(bindings, s, field, s[field], SCENE_BINDING_RANGES.scene[field], {
+                kind: 'vector',
+                scope: 'scene',
+                field,
+                nonNegative: true
+            }, now)
+        }
+    }
+
+    // Fog: near, far, density, color
     const fog = tree.fog
     if (fog && typeof fog === 'object') {
         for (const field of ['near', 'far', 'density']) {
-            if (isAnimationDescriptor(fog[field])) {
-                const binding = {
-                    target: fog,
-                    channel: field,
-                    index: null,
-                    descriptor: fog[field],
-                    range: fogRanges[field]
-                }
-                bindings.push(binding)
-                fog[field] = bindingValue(binding, 0, null, now)
-            }
+            hoistScalar(bindings, fog, field, SCENE_BINDING_RANGES.fog[field], {
+                kind: 'fog',
+                scope: 'fog',
+                field,
+                ...(field === 'density' && { min: 0 })
+            }, now)
         }
-        if (Array.isArray(fog.color)) {
-            for (let i = 0; i < fog.color.length; i++) {
-                if (isAnimationDescriptor(fog.color[i])) {
-                    const binding = {
-                        target: fog,
-                        channel: 'color',
-                        index: i,
-                        descriptor: fog.color[i],
-                        range: fogRanges.color
-                    }
-                    bindings.push(binding)
-                    fog.color[i] = bindingValue(binding, 0, null, now)
-                }
-            }
-        }
+        hoistVector(bindings, fog, 'color', fog.color, SCENE_BINDING_RANGES.fog.color, {
+            kind: 'vector',
+            scope: 'fog',
+            field: 'color',
+            nonNegative: true
+        }, now)
     }
 
     return bindings
@@ -163,24 +290,32 @@ function applyBinding(b, normalizedTime, externalState, now) {
     if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object' || !b.descriptor || typeof b.descriptor !== 'object') {
         return
     }
-    if (b.channel === 'intensity' || b.channel === 'near' || b.channel === 'far' || b.channel === 'density') {
-        b.target[b.channel] = bindingValue(b, normalizedTime, externalState, now)
-    } else if (b.channel === 'color') {
-        const arr = b.target.color
-        if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
-        arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
-    } else if (typeof b.channel === 'string' && TRANSFORM_CHANNELS.includes(b.channel)) {
+    if (b.kind === 'transform' || (b.kind === undefined && typeof b.channel === 'string' && TRANSFORM_CHANNELS.includes(b.channel))) {
         const arr = b.target[`_${b.channel}`]
         if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
         arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
         if (typeof b.target._markDirty === 'function') b.target._markDirty()
+        return
     }
+    if (b.kind === 'light-vector') {
+        const arr = b.channel === 'position' ? b.target._position : b.target[b.channel]
+        if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
+        arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
+        if (b.channel === 'position' && typeof b.target._markDirty === 'function') b.target._markDirty()
+        return
+    }
+    if (b.kind === 'vector' || b.channel === 'color') {
+        const arr = b.target[b.channel]
+        if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
+        arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
+        return
+    }
+    b.target[b.channel] = bindingValue(b, normalizedTime, externalState, now)
 }
 
 /**
- * Advance all bindings to the given loop position and external input state.
- * Mutates transform components in place and marks nodes dirty directly — no
- * per-frame allocation.
+ * Advance all bindings to the given loop position and external input state,
+ * then validate every evaluated tuple before GPU upload.
  *
  * @param {Array} bindings - From collectBindings
  * @param {number} normalizedTime - Shared animation loop position in [0, 1]
@@ -195,9 +330,12 @@ export function evaluateBindings(bindings, normalizedTime, externalState = null)
     // MIDI uniform, but a frame is a single instant and sharing it keeps every
     // trigger falloff in a scene consistent with itself.
     const now = Date.now()
-    if (Array.isArray(bindings)) {
-        for (let i = 0; i < bindings.length; i++) applyBinding(bindings[i], normalizedTime, externalState, now)
-    } else if (typeof bindings[Symbol.iterator] === 'function') {
-        for (const b of bindings) applyBinding(b, normalizedTime, externalState, now)
-    }
+    const list = Array.isArray(bindings)
+        ? bindings
+        : (typeof bindings[Symbol.iterator] === 'function' ? [...bindings] : null)
+    if (!list) return
+    for (let i = 0; i < list.length; i++) applyBinding(list[i], normalizedTime, externalState, now)
+    validateEvaluatedSceneBindings(null, list)
 }
+
+export { validateEvaluatedSceneBindings }

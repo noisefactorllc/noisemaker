@@ -2,6 +2,11 @@
 /**
  * W26 Section 4 Playwright visual and analytic GPU gate.
  *
+ * Covers all fixtures in `shaders/tests/fixtures/scene-composition/` (`fog-*`
+ * and `bindings-*`), analytic fog distance/formula/probe contracts (P1-4), and
+ * equal-input MIDI/audio/osc parity, ambient inheritance, and invalid-tuple
+ * rejection contracts (`scene.bindings2`).
+ *
  * Usage:
  *   node shaders/tests/run_scene_composition_playwright.mjs --backend webgl2 --workers=1 --retries=0
  *   node shaders/tests/run_scene_composition_playwright.mjs --backend webgpu --workers=1 --retries=0
@@ -64,10 +69,15 @@ await withSceneBrowser(async ({ browser, port }) => {
     const { context, page, errors } = await openCleanPage(browser, port)
     try {
         const fixtureNames = (await fs.readdir(FIXTURES_DIR))
-            .filter(name => name.startsWith('fog-') && name.endsWith('.dsl'))
+            .filter(name => name.endsWith('.dsl') && !name.includes('-invalid'))
             .sort()
-        assert.deepEqual(fixtureNames, ['fog-bound.dsl', 'fog-exp.dsl', 'fog-exp2.dsl', 'fog-linear.dsl'])
-        fixtureNames.push('camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl')
+        for (const req of [
+            'fog-bound.dsl', 'fog-exp.dsl', 'fog-exp2.dsl', 'fog-linear.dsl',
+            'camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl',
+            'bindings-fog.dsl', 'bindings-light.dsl', 'bindings-material.dsl', 'bindings-volume-scene.dsl'
+        ]) {
+            assert.ok(fixtureNames.includes(req), `missing required fixture ${req}`)
+        }
 
         const fixtures = []
         for (const name of fixtureNames) {
@@ -97,7 +107,7 @@ render(o0)` })
         const mixed = (await fs.readFile(path.join(FIXTURES_DIR, '../camera/shared-camera.dsl'), 'utf8'))
             .replace(/camera\((pos:[^()]+)\),/, 'group(pos: [0.6, 0, 0], camera(projection: "orthographic", $1)),')
         const runResult = await page.evaluate(async ({ backend, fixtures, width, height, mixed }) => {
-            const { CanvasRenderer } = await import('/shaders/src/renderer/canvas.js')
+            const { CanvasRenderer, MidiState, AudioState } = await import('/shaders/src/renderer/canvas.js')
             const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
 
             const canvas = document.createElement('canvas')
@@ -106,13 +116,21 @@ render(o0)` })
             document.body.appendChild(canvas)
 
             const gpuErrors = []
+            let captureExpectedErrors = null
             const renderer = new CanvasRenderer({
                 canvas,
                 width,
                 height,
                 basePath: '/shaders',
                 preferWebGPU: backend === 'webgpu',
-                onError: (err) => gpuErrors.push(err?.message || String(err))
+                onError: (err) => {
+                    const msg = err?.message || String(err)
+                    if (captureExpectedErrors) {
+                        captureExpectedErrors.push(msg)
+                    } else {
+                        gpuErrors.push(msg)
+                    }
+                }
             })
             await renderer.loadManifest()
 
@@ -141,6 +159,14 @@ render(o0)` })
                 return [img.data[idx], img.data[idx + 1], img.data[idx + 2], img.data[idx + 3]]
             }
 
+            const maxDiffArrays = (a, b) => {
+                let d = 0
+                for (let i = 0; i < a.length; i++) {
+                    d = Math.max(d, Math.abs(a[i] - b[i]))
+                }
+                return d
+            }
+
             const results = {}
             let realizedBackend = null
 
@@ -163,24 +189,15 @@ render(o0)` })
                 await renderer.render(0)
                 const seekBack0 = await readPresented()
 
-                let repeatDiff = 0
-                let seekBackDiff = 0
-                let midDiff = 0
-                for (let i = 0; i < frame0.data.length; i++) {
-                    repeatDiff = Math.max(repeatDiff, Math.abs(frame0.data[i] - repeat0.data[i]))
-                    seekBackDiff = Math.max(seekBackDiff, Math.abs(frame0.data[i] - seekBack0.data[i]))
-                    midDiff = Math.max(midDiff, Math.abs(frame0.data[i] - frameMid.data[i]))
-                }
-
                 const cx = Math.floor(width / 2)
                 const cy = Math.floor(height / 2)
                 results[fix.name] = {
                     width: frame0.width,
                     height: frame0.height,
                     data: frame0.data,
-                    repeatDiff,
-                    seekBackDiff,
-                    midDiff,
+                    repeatDiff: maxDiffArrays(frame0.data, repeat0.data),
+                    seekBackDiff: maxDiffArrays(frame0.data, seekBack0.data),
+                    midDiff: maxDiffArrays(frame0.data, frameMid.data),
                     centerPixel: sampleAt(frame0, cx, cy),
                     offAxisPixel: sampleAt(frame0, Math.floor(width * 0.85), cy),
                     farLeftPixel: sampleAt(frame0, Math.floor(width * 0.22), cy),
@@ -234,15 +251,9 @@ render(o0)` })
                 if (renderer.pipeline.backend.gl?.getError()) throw new Error(`GL error after ${fix.name}`)
             }
 
-            // Off-axis and synthetic negative-projection GPU shader test:
-            // Render a real emissive plane centered at worldPos=(3, 0, -4) into the real
-            // G-buffer from camera (3, 0, 0) looking at (3, 0, -4), so center pixel holds
-            // exact worldPos=(3, 0, -4) and depth > 0 natively on both WebGL2 and WebGPU.
-            // Then run the real compiled deferred lighting + present passes with:
-            //   - viewMatrix = identity           => viewPos = (3, 0, -4) (off-axis: radial=5, plane=4, planeAbs=4)
-            //   - viewMatrix = diag(1, 1, -1, 1)  => viewPos = (3, 0, +4) (synthetic negative projection: radial=5, plane=0, planeAbs=4)
-            const synthDsl = `
-search synth
+            // P1-4 synthetic off-axis & negative-projection real-GPU shader checks
+            const synthDsl = `search synth
+migration 10
 scene(
   ambient: 0,
   ssao: 0,
@@ -318,13 +329,9 @@ render(o0)
                 negProjPlaneAbs: await evalDeferredFog('planeAbs', flipZView)
             }
 
-            // End-to-end reflection probe unfogged capture + unfogged background with environment():
-            // Mirror sphere at origin (d=3 from camera at z=3, inside unfogged near=10..far=20),
-            // reflecting a bright red emissive wall at z=+15 (which IS inside fog near=10..far=20
-            // from the probe at origin). Because u_probeCapture=1 disables fog during probe capture,
-            // the mirror sphere reflects unfogged red identical to the fog-free control scene.
-            const makeProbeScene = (fogClause) => `
-search synth
+            // P1-4 end-to-end unfogged reflection probe & unfogged environment background
+            const makeProbeScene = (fogClause) => `search synth
+migration 10
 solid(color: [0.1, 0.4, 0.8]).write(o2)
 scene(
   ambient: 0,
@@ -356,6 +363,110 @@ render(o0)
             const probeNoFogBg = sampleAt(probeNoFogImg, 8, 8)
             const probeNoFogSphere = sampleAt(probeNoFogImg, cx, cy)
 
+            // scene.bindings2 GPU check 1: MIDI, audio, and osc produce pixel-exact output at equal normalized input
+            const makeParityDsl = (expr) => `search synth
+migration 10
+scene(
+  ambient: ${expr},
+  ssao: 0,
+  reflections: 0,
+  exposure: ${expr},
+  background: [${expr}, 0.08, 0.14],
+  camera(fov: 60, near: 0.1, far: 100, pos: [0, 0, 4], target: [0, 0, 0]),
+  light(type: "directional", dir: [0.4, -0.7, -0.5], color: [${expr}, 0.8, 0.6], intensity: ${expr}),
+  mesh("sphere", radius: 1.1, pos: [0, 0, 0])
+    .material(solid(color: [0.7, ${expr}, 0.4]).pbr(metallic: 0.2, roughness: 0.5).emit(strength: ${expr}))
+).write(o0)
+render(o0)
+`
+            const normVal = 64 / 127
+            await compileAndPrepare(makeParityDsl('osc(type: saw, min: 0.15, max: 0.85)'))
+            await renderer.render(normVal)
+            const oscImg = await readPresented()
+
+            await compileAndPrepare(makeParityDsl('midi(channel: 1, mode: cc, cc: 7, min: 0.15, max: 0.85)'))
+            const midiState = new MidiState()
+            midiState.getChannel(1).controlChange(7, 64)
+            renderer.setMidiState(midiState)
+            await renderer.render(0)
+            const midiImg = await readPresented()
+
+            await compileAndPrepare(makeParityDsl('audio(band: low, min: 0.15, max: 0.85)'))
+            const audioState = new AudioState()
+            audioState.low = normVal
+            renderer.setAudioState(audioState)
+            await renderer.render(0)
+            const audioImg = await readPresented()
+
+            renderer.setMidiState(null)
+            renderer.setAudioState(null)
+
+            // scene.bindings2 GPU check 2: ambient inheritance vs explicit gray sky
+            const ambInheritedDsl = `search synth
+migration 10
+scene(
+  ambient: osc(type: saw, min: 0.05, max: 0.5),
+  ssao: 0,
+  reflections: 0,
+  exposure: 1,
+  camera(fov: 60, near: 0.1, far: 100, pos: [0, 1.5, 4], target: [0, 0, 0]),
+  mesh("sphere", radius: 1.1, pos: [0, 0, 0])
+    .material(solid(color: [0.8, 0.8, 0.8]).pbr(metallic: 0, roughness: 1))
+).write(o0)
+render(o0)
+`
+            await compileAndPrepare(ambInheritedDsl)
+            await renderer.render(0)
+            const ambLowPx = sampleAt(await readPresented(), cx, cy)
+            await renderer.render(0.95)
+            const ambHighPx = sampleAt(await readPresented(), cx, cy)
+
+            const ambExplicitSkyDsl = `search synth
+migration 10
+scene(
+  ambient: osc(type: saw, min: 0.05, max: 0.5),
+  sky: [0.2, 0.2, 0.2],
+  ground: [0.2, 0.2, 0.2],
+  ssao: 0,
+  reflections: 0,
+  exposure: 1,
+  camera(fov: 60, near: 0.1, far: 100, pos: [0, 1.5, 4], target: [0, 0, 0]),
+  mesh("sphere", radius: 1.1, pos: [0, 0, 0])
+    .material(solid(color: [0.8, 0.8, 0.8]).pbr(metallic: 0, roughness: 1))
+).write(o0)
+render(o0)
+`
+            await compileAndPrepare(ambExplicitSkyDsl)
+            await renderer.render(0)
+            const explicitLowPx = sampleAt(await readPresented(), cx, cy)
+            await renderer.render(0.95)
+            const explicitHighPx = sampleAt(await readPresented(), cx, cy)
+
+            // scene.bindings2 GPU check 3: invalid evaluated tuple (zero light direction) triggers deterministic onError
+            const invalidDirDsl = `search synth
+migration 10
+scene(
+  ssao: 0,
+  reflections: 0,
+  camera(fov: 60, near: 0.1, far: 100, pos: [0, 0, 4], target: [0, 0, 0]),
+  light(type: "directional", dir: [osc(type: saw), osc(type: saw), osc(type: saw)]),
+  mesh("sphere")
+).write(o0)
+render(o0)
+`
+            await compileAndPrepare(invalidDirDsl)
+            captureExpectedErrors = []
+            const origConsoleError = console.error
+            console.error = () => {}
+            try {
+                await renderer.render(0.5)
+            } finally {
+                console.error = origConsoleError
+            }
+            const invalidDirErrors = [...captureExpectedErrors]
+            captureExpectedErrors = null
+
+            // P1-6 mixed camera/scene markers at 1024x1024
             const side = 1024
             renderer.resize(side, side)
             await compileAndPrepare(mixed)
@@ -392,7 +503,16 @@ render(o0)
                 gpuErrors,
                 results,
                 synthetic,
-                probe: { probeFogBg, probeNoFogBg, probeFogSphere, probeNoFogSphere }
+                probe: { probeFogBg, probeNoFogBg, probeFogSphere, probeNoFogSphere },
+                bindingsGpu: {
+                    midiVsOscMaxDelta: maxDiffArrays(oscImg.data, midiImg.data),
+                    audioVsOscMaxDelta: maxDiffArrays(oscImg.data, audioImg.data),
+                    ambLowPx,
+                    ambHighPx,
+                    explicitLowPx,
+                    explicitHighPx,
+                    invalidDirErrors
+                }
             }
         }, { backend: args.backend, fixtures, width: WIDTH, height: HEIGHT, mixed })
 
@@ -409,24 +529,22 @@ render(o0)
             }
         }
 
-        // 1. Analytic checks for fog-linear.dsl (center d=4, near=2, far=10 => w=0.25; off-axis x=1.616, d_radial=4.314 > 4; bg=[0.05,0.1,0.2])
+        // 1. P1-4 fog analytic & fixture checks
         const lin = runResult.results['fog-linear.dsl']
         assert.equal(lin.repeatDiff, 0, 'fog-linear repeat must be exact')
         assert.equal(lin.seekBackDiff, 0, 'fog-linear seek-away-and-back must be exact')
         assertRgbNear(lin.centerPixel, expectedFoggedRgb8([0.8, 0.2, 0.1], [0.2, 0.5, 0.9], 0.25), 2, 'fog-linear center (d=4, w=0.25)')
-        assert.ok(lin.offAxisPixel[2] > lin.centerPixel[2], `fog-linear off-axis radial fog should be stronger (blue ${lin.offAxisPixel[2]} > ${lin.centerPixel[2]})`)
+        assert.ok(lin.offAxisPixel[2] > lin.centerPixel[2], `fog-linear off-axis radial fog stronger (${lin.offAxisPixel[2]} > ${lin.centerPixel[2]})`)
         assertRgbNear(lin.bgPixel, [0.05, 0.1, 0.2].map(c => expectedTonemappedByte(c, 1)), 2, 'fog-linear unfogged background')
 
-        // 2. Analytic checks for fog-exp.dsl (center plane d=4, density=0.2 => w=1-exp(-0.8))
         const exp = runResult.results['fog-exp.dsl']
         const wExp4 = 1 - Math.exp(-0.2 * 4)
         assert.equal(exp.repeatDiff, 0, 'fog-exp repeat must be exact')
         assert.equal(exp.seekBackDiff, 0, 'fog-exp seek-away-and-back must be exact')
         assertRgbNear(exp.centerPixel, expectedFoggedRgb8([0.9, 0.2, 0.15], [0.1, 0.7, 0.4], wExp4), 2, 'fog-exp center (d=4)')
-        assertRgbNear(exp.offAxisPixel, expectedFoggedRgb8([0.9, 0.2, 0.15], [0.1, 0.7, 0.4], wExp4), 2, 'fog-exp off-axis plane distance matches on-axis')
+        assertRgbNear(exp.offAxisPixel, expectedFoggedRgb8([0.9, 0.2, 0.15], [0.1, 0.7, 0.4], wExp4), 2, 'fog-exp off-axis plane matches on-axis')
         assertRgbNear(exp.bgPixel, [0.04, 0.08, 0.16].map(c => expectedTonemappedByte(c, 1)), 2, 'fog-exp unfogged background')
 
-        // 3. Analytic checks for fog-exp2.dsl (center planeAbs d=4, density=0.18 => w=1-exp(-(0.72)^2))
         const exp2 = runResult.results['fog-exp2.dsl']
         const wExp24 = 1 - Math.exp(-Math.pow(0.18 * 4, 2))
         assert.equal(exp2.repeatDiff, 0, 'fog-exp2 repeat must be exact')
@@ -435,13 +553,11 @@ render(o0)
         assertRgbNear(exp2.offAxisPixel, expectedFoggedRgb8([0.15, 0.25, 0.85], [0.85, 0.65, 0.15], wExp24), 2, 'fog-exp2 off-axis planeAbs matches on-axis')
         assertRgbNear(exp2.bgPixel, [0.06, 0.06, 0.14].map(c => expectedTonemappedByte(c, 1)), 2, 'fog-exp2 unfogged background')
 
-        // 4. Bound fog check: animates across loop time and returns exact on seek-back
         const bnd = runResult.results['fog-bound.dsl']
         assert.equal(bnd.repeatDiff, 0, 'fog-bound repeat must be exact')
         assert.equal(bnd.seekBackDiff, 0, 'fog-bound seek-away-and-back must be exact')
-        assert.ok(bnd.midDiff > 10, `fog-bound must vary between t=0 and t=0.5 (got maxDiff=${bnd.midDiff})`)
+        assert.ok(bnd.midDiff > 10, `fog-bound must vary between t=0 and t=0.25 (got maxDiff=${bnd.midDiff})`)
 
-        // 5. Synthetic off-axis + negative projection checks on the real GPU shader
         const s = runResult.synthetic
         assertRgbNear(s.offAxisRadial, expectedFoggedRgb8([0.8, 0.2, 0.1], [0.2, 0.5, 0.9], 0.5), 2, 'GPU off-axis radial (w=0.5)')
         assertRgbNear(s.offAxisPlane, expectedFoggedRgb8([0.8, 0.2, 0.1], [0.2, 0.5, 0.9], 0.4), 2, 'GPU off-axis plane (w=0.4)')
@@ -450,12 +566,29 @@ render(o0)
         assertRgbNear(s.negProjPlane, expectedFoggedRgb8([0.8, 0.2, 0.1], [0.2, 0.5, 0.9], 0.0), 2, 'GPU neg-proj plane clamped to 0 (w=0.0)')
         assertRgbNear(s.negProjPlaneAbs, expectedFoggedRgb8([0.8, 0.2, 0.1], [0.2, 0.5, 0.9], 0.4), 2, 'GPU neg-proj planeAbs (w=0.4)')
 
-        // 6. Background with environment() and reflection probe capture stay unfogged
-        assert.deepEqual(runResult.probe.probeFogBg, runResult.probe.probeNoFogBg, 'background with environment() must stay unfogged')
-        assertRgbNear(runResult.probe.probeFogSphere, runResult.probe.probeNoFogSphere, 2, 'reflection probe capture must stay unfogged (u_probeCapture > 0.5)')
-        assert.ok(runResult.probe.probeFogSphere[0] > runResult.probe.probeFogSphere[1] + 40, 'mirror sphere must reflect unfogged red wall, not green fog')
+        assert.deepEqual(runResult.probe.probeFogBg, runResult.probe.probeNoFogBg, 'background with environment() stays unfogged')
+        assertRgbNear(runResult.probe.probeFogSphere, runResult.probe.probeNoFogSphere, 2, 'reflection probe capture stays unfogged')
+        assert.ok(runResult.probe.probeFogSphere[0] > runResult.probe.probeFogSphere[1] + 40, 'mirror sphere reflects unfogged red wall')
 
-        for (const fix of fixtures.filter(fix => !fix.name.startsWith('fog-'))) {
+        // 2. scene.bindings2 fixtures & GPU contract checks
+        for (const name of ['bindings-fog.dsl', 'bindings-light.dsl', 'bindings-material.dsl', 'bindings-volume-scene.dsl']) {
+            const r = runResult.results[name]
+            assert.equal(r.repeatDiff, 0, `${name}: repeat must be exact`)
+            assert.equal(r.seekBackDiff, 0, `${name}: seek-away-and-back must be exact`)
+            assert.ok(r.midDiff > 5, `${name}: must animate visibly between t=0 and t=0.25 (got midDiff=${r.midDiff})`)
+        }
+
+        const bg = runResult.bindingsGpu
+        assert.equal(bg.midiVsOscMaxDelta, 0, `MIDI vs OSC equal-input parity must be exact (got ${bg.midiVsOscMaxDelta})`)
+        assert.equal(bg.audioVsOscMaxDelta, 0, `Audio vs OSC equal-input parity must be exact (got ${bg.audioVsOscMaxDelta})`)
+        assert.ok(bg.ambHighPx[0] > bg.ambLowPx[0] + 20, `omitted sky/ground must brighten with bound ambient (${bg.ambHighPx[0]} vs ${bg.ambLowPx[0]})`)
+        assert.deepEqual(bg.explicitHighPx, bg.explicitLowPx, 'explicit sky/ground stays fixed while bound ambient changes')
+        assert.ok(
+            bg.invalidDirErrors.some(msg => /light\[0\]\.dir.*zero-length/i.test(msg)),
+            `invalid zero direction must report light[0].dir deterministically (got ${JSON.stringify(bg.invalidDirErrors)})`
+        )
+
+        for (const fix of fixtures.filter(fix => !fix.name.startsWith('fog-') && !fix.name.startsWith('bindings-'))) {
             const { data, width, height, repeatDiff, seekBackDiff } = runResult.results[fix.name]
             assert.equal(repeatDiff, 0, fix.name + ' repeat')
             assert.equal(seekBackDiff, 0, fix.name + ' return after seek')
@@ -509,7 +642,10 @@ render(o0)
         assertRgbNear(light.direction, [-1 / 3, -2 / 3, -2 / 3], 1e-6, 'light direction')
         assertRgbNear(light.eye, [0, 0, 1], 1e-6, 'parallel eye vector')
 
-        // WebGL2 reference save / WebGPU cross-backend parity <= 6
+        // 3. WebGL2 reference save / WebGPU cross-backend parity per §2.3
+        //    (6 for mesh and background; 8 for smooth volume, 7 for voxel volume)
+        const SMOOTH_VOLUME_PARITY_CEILING = 8
+        const VOXEL_VOLUME_PARITY_CEILING = 7
         await fs.mkdir(REF_DIR, { recursive: true })
         const paritySummary = {}
         for (const fix of fixtures) {
@@ -524,11 +660,16 @@ render(o0)
                 assert.equal(refPng.width, cur.width)
                 assert.equal(refPng.height, cur.height)
                 const { maxDelta, diffPixels } = diffRgba(refPng.data, cur.data)
+                const hasVolume = /\bvolume\s*\(/.test(fix.dsl)
+                const isVoxel = hasVolume && /mode\s*:\s*"voxel"/.test(fix.dsl)
+                const ceiling = !hasVolume
+                    ? RGBA8_PARITY_CEILING
+                    : (isVoxel ? VOXEL_VOLUME_PARITY_CEILING : SMOOTH_VOLUME_PARITY_CEILING)
                 assert.ok(
-                    maxDelta <= RGBA8_PARITY_CEILING,
-                    `${fix.name}: WebGPU vs WebGL2 maxDelta=${maxDelta} exceeds ceiling ${RGBA8_PARITY_CEILING}`
+                    maxDelta <= ceiling,
+                    `${fix.name}: WebGPU vs WebGL2 maxDelta=${maxDelta} exceeds §2.3 ceiling ${ceiling}`
                 )
-                paritySummary[fix.name] = { maxDelta, diffPixels, ceiling: RGBA8_PARITY_CEILING }
+                paritySummary[fix.name] = { maxDelta, diffPixels, ceiling }
             }
         }
 
@@ -540,6 +681,15 @@ render(o0)
             syntheticPassed: true,
             probeUnfoggedPassed: true,
             probeMirrorPixel: runResult.probe.probeFogSphere,
+            bindingsGpu: {
+                midiVsOscMaxDelta: bg.midiVsOscMaxDelta,
+                audioVsOscMaxDelta: bg.audioVsOscMaxDelta,
+                ambLowPx: bg.ambLowPx,
+                ambHighPx: bg.ambHighPx,
+                explicitLowPx: bg.explicitLowPx,
+                explicitHighPx: bg.explicitHighPx,
+                invalidDirErrorCount: bg.invalidDirErrors.length
+            },
             paritySummary
         }, null, 2))
     } finally {

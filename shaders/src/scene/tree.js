@@ -104,11 +104,41 @@ export class SceneTree {
     if (lights.length > 0) assertNodeType('light')
     tree.lights = lights.map(l => new LightNode(l))
 
-    // Settings
-    tree.settings = ir.settings && typeof ir.settings === 'object' ? ir.settings : {}
-    tree.materials = ir.materials && typeof ir.materials === 'object' ? ir.materials : {}
+    // Clone settings, materials, and environment so collectBindings() can
+    // sanitize descriptors on the live tree without mutating compiled sceneIR
+    // (which Pipeline.getAudioInputRequirements() inspects).
+    if (ir.settings && typeof ir.settings === 'object') {
+      const clonedSettings = {}
+      for (const [k, v] of Object.entries(ir.settings)) {
+        clonedSettings[k] = Array.isArray(v) ? [...v] : v
+      }
+      tree.settings = clonedSettings
+    } else {
+      tree.settings = {}
+    }
+    if (ir.materials && typeof ir.materials === 'object') {
+      const clonedMaterials = {}
+      for (const [k, mat] of Object.entries(ir.materials)) {
+        if (!mat || typeof mat !== 'object') {
+          clonedMaterials[k] = mat
+          continue
+        }
+        clonedMaterials[k] = {
+          ...mat,
+          ...(Array.isArray(mat.baseColor) && { baseColor: [...mat.baseColor] }),
+          ...(Array.isArray(mat.uvScale) && { uvScale: [...mat.uvScale] }),
+          ...(Array.isArray(mat.uvOffset) && { uvOffset: [...mat.uvOffset] }),
+          ...(mat.pbr && typeof mat.pbr === 'object' && { pbr: { ...mat.pbr } })
+        }
+      }
+      tree.materials = clonedMaterials
+    } else {
+      tree.materials = {}
+    }
     if (ir.environment) assertNodeType('environment')
-    tree.environment = ir.environment || null
+    tree.environment = ir.environment && typeof ir.environment === 'object'
+      ? { ...ir.environment }
+      : null
     if (ir.fog) {
       assertNodeType('fog')
       tree.fog = new FogNode(ir.fog)

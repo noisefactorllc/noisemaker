@@ -52,6 +52,17 @@ Current limits: Accept zero or one authored declaration across the scene and its
 
 See :ref:`Orthographic and parented cameras and lights <shader-scene-hierarchy>`.
 
+Expanded scene bindings
+-----------------------
+
+``scene.bindings2``
+
+``osc()``, ``midi()`` and ``audio()`` descriptors bind light (``pos``, ``dir``, ``color``), material (``solid.color``, ``surface.tint``, ``surface.uvScale``, ``surface.uvOffset``, ``pbr.metallic``, ``pbr.roughness``, ``emit.strength``), ``environment.intensity``, ``volume.threshold``, scene settings (``ambient``, ``exposure``, ``reflections``, ``background``, ``sky``, ``ground``, ``ssao``, ``ssaoRadius``) and ``fog`` fields through the shared resolver, with ``vec2(...)`` and ``vec3(...)`` component bindings and evaluated-tuple validation.
+
+Current limits: ``reflectionProbe``, ``reflectionProbeSize``, ``light.falloff``, ``light.angle``, ``light.penumbra`` and string/enum settings remain literal; implicit scalar broadcast onto vector fields is rejected.
+
+See :ref:`Expanded scene bindings <shader-scene-bindings>`.
+
 Volume nodes
 ------------
 

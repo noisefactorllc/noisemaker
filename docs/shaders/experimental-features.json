@@ -35,6 +35,15 @@
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-fog"
     }
   },
+  "scene.bindings2": {
+    "title": "Expanded scene bindings",
+    "does": "`osc()`, `midi()` and `audio()` descriptors bind light (`pos`, `dir`, `color`), material (`solid.color`, `surface.tint`, `surface.uvScale`, `surface.uvOffset`, `pbr.metallic`, `pbr.roughness`, `emit.strength`), `environment.intensity`, `volume.threshold`, scene settings (`ambient`, `exposure`, `reflections`, `background`, `sky`, `ground`, `ssao`, `ssaoRadius`) and `fog` fields through the shared resolver, with `vec2(...)` and `vec3(...)` component bindings and evaluated-tuple validation.",
+    "limits": "`reflectionProbe`, `reflectionProbeSize`, `light.falloff`, `light.angle`, `light.penumbra` and string/enum settings remain literal; implicit scalar broadcast onto vector fields is rejected.",
+    "page": {
+      "label": "shader-scene-bindings",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-bindings"
+    }
+  },
   "scene.volume": {
     "title": "Volume nodes",
     "does": "`volume()` places a density volume in the scene graph. Its positional argument is one of the pipeline's eight volume surfaces, so a 3D program that fills an atlas with `write3d()` becomes a node beside the meshes rather than a separate fullscreen marcher with its own camera and lights.",

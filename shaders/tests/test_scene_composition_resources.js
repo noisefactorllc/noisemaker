@@ -5,11 +5,18 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import { compile } from '../src/lang/index.js'
+import { registerOp } from '../src/lang/ops.js'
+import { registerStarterOps } from '../src/lang/validator.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { SceneTree } from '../src/scene/tree.js'
+import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { FOG_MODE_CODE, FOG_DISTANCE_CODE } from '../src/scene/fog.js'
+
+registerOp('synth3d.noise3d', { name: 'noise3d', args: [] })
+registerOp('synth.gradient', { name: 'gradient', args: [] })
+registerStarterOps(['noise3d', 'synth3d.noise3d', 'gradient', 'synth.gradient'])
 
 function createMockBackend(lang = 'glsl') {
     const textures = new Map()
@@ -133,6 +140,94 @@ render(o0)
             assert.equal(backend.textures.size, 0, `cycle ${i}: textures returned to 0`)
             assert.equal(backend.cubeTextures.size, 0, `cycle ${i}: cubeTextures returned to 0`)
             assert.equal(backend.programs.size, 0, `cycle ${i}: programs returned to 0`)
+        }
+    })
+})
+
+describe('scene.bindings2 scene binding expansion renderer uniforms and lifecycle', () => {
+    test('bound ambient updates omitted sky/ground while explicit gray sky stays fixed', async () => {
+        const backend = createMockBackend('glsl')
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(64, 64)
+
+        const inheritedDsl = `search synth
+scene(
+  ambient: osc(type: saw),
+  mesh("sphere")
+).write(o0)
+render(o0)
+`
+        const inheritedTree = SceneTree.fromIR(compileScene(compile(inheritedDsl)))
+        const inheritedBindings = collectBindings(inheritedTree)
+        evaluateBindings(inheritedBindings, 0.5)
+        await renderer.render(inheritedTree, { elapsed: 0 }, 'scene_color')
+        const lightingA = backend.passes.find(p => p.id === 'scene_lighting')
+        assert.ok(Math.abs(lightingA.uniforms.u_skyColor[0] - 2.0) < 1e-6, 'omitted sky inherits bound ambient (0.5 * 4 = 2.0)')
+        assert.ok(Math.abs(lightingA.uniforms.u_groundColor[0] - 2.0) < 1e-6, 'omitted ground inherits bound ambient')
+
+        backend.passes.length = 0
+        const explicitSkyDsl = `search synth
+scene(
+  ambient: osc(type: saw),
+  sky: [0.35, 0.35, 0.35],
+  mesh("sphere")
+).write(o0)
+render(o0)
+`
+        const explicitTree = SceneTree.fromIR(compileScene(compile(explicitSkyDsl)))
+        const explicitBindings = collectBindings(explicitTree)
+        evaluateBindings(explicitBindings, 0.5)
+        await renderer.render(explicitTree, { elapsed: 0 }, 'scene_color')
+        const lightingB = backend.passes.find(p => p.id === 'scene_lighting')
+        assert.deepEqual(Array.from(lightingB.uniforms.u_skyColor), [0.35, 0.35, 0.35], 'explicit gray sky stays fixed while ambient changes')
+        assert.ok(Math.abs(lightingB.uniforms.u_groundColor[0] - 2.0) < 1e-6, 'omitted ground still inherits ambient')
+
+        renderer.dispose()
+        assert.equal(backend.textures.size, 0)
+        assert.equal(backend.programs.size, 0)
+    })
+
+    test('bound light, material, volume, environment, and scene settings reach GPU pass uniforms and clean up across 20 cycles', async () => {
+        const backend = createMockBackend('wgsl')
+        const dsl = `search synth, synth3d
+noise3d().write3d(vol0, geo0)
+gradient().write(o1)
+gradient().write(o2)
+scene(
+  ambient: osc(type: saw),
+  exposure: osc(type: saw),
+  reflections: osc(type: saw),
+  ssao: osc(type: saw),
+  ssaoRadius: osc(type: saw),
+  background: [osc(type: saw), 0.1, 0.2],
+  environment(o2, intensity: osc(type: saw)),
+  light(type: "directional", dir: [osc(type: saw, min: 0.6, max: 0.9), -1, 0], color: [osc(type: saw), 0.5, 0.5]),
+  volume(vol0, threshold: osc(type: saw)),
+  mesh("plane").material(surface(o1, tint: [osc(type: saw), 1, 1], uvScale: [osc(type: saw), 1], uvOffset: [osc(type: saw), 0]).pbr(metallic: osc(type: saw), roughness: osc(type: saw)).emit(strength: osc(type: saw)))
+).write(o0)
+render(o0)
+`
+        const ir = compileScene(compile(dsl))
+        for (let i = 0; i < 20; i++) {
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(64, 64)
+            const tree = SceneTree.fromIR(ir)
+            const bindings = collectBindings(tree)
+            evaluateBindings(bindings, 0.5)
+            backend.passes.length = 0
+            await renderer.render(tree, { elapsed: i * 0.05 }, 'scene_color')
+
+            const lighting = backend.passes.find(p => p.id === 'scene_lighting')
+            const present = backend.passes.find(p => p.program === 'scene_tonemap_present')
+            const volumePass = backend.passes.find(p => p.program === 'scene_volume_gbuf')
+            assert.ok(lighting && present && volumePass)
+            assert.ok(Math.abs(lighting.uniforms.u_envIntensity - 4.0) < 1e-6)
+            assert.ok(Math.abs(present.uniforms.u_exposure - 4.0) < 1e-6)
+            assert.ok(Math.abs(volumePass.uniforms.u_threshold - 0.5) < 1e-6)
+
+            renderer.dispose()
+            assert.equal(backend.textures.size, 0, `cycle ${i}: textures freed`)
+            assert.equal(backend.programs.size, 0, `cycle ${i}: programs freed`)
         }
     })
 })

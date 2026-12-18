@@ -541,6 +541,57 @@ function descriptorRejection(call, name) {
     )
 }
 
+function bindableScalarKw(call, name, fallback, { min = -Infinity, max = Infinity, rangeLabel = null } = {}) {
+    const value = kw(call, name)
+    if (value === undefined) return fallback
+    if (isAnimationDescriptor(value)) return value
+    const anchor = located(call.kwargs?.[name], call)
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw sceneError(`${name} must be a finite number or osc(), midi() or audio()`, anchor)
+    }
+    if (value < min || value > max) {
+        const requirement = rangeLabel ?? `between ${min} and ${max}`
+        throw sceneError(`${name} must be ${requirement}`, anchor)
+    }
+    return value
+}
+
+function bindableVectorKw(call, name, fallback, length, { nonNegative = false } = {}) {
+    const rawNode = call.kwargs?.[name]
+    if (rawNode === undefined) return [...fallback]
+    const anchor = located(rawNode, call)
+    const vecFn = length === 2 ? 'vec2' : length === 3 ? 'vec3' : null
+    const source = vecFn && rawNode.type === 'Call' && rawNode.name === vecFn && !rawNode.kwargs
+        ? { type: 'ArrayLiteral', elements: rawNode.args ?? [], ...(rawNode.loc && { loc: rawNode.loc }) }
+        : rawNode
+    const value = litValue(source, call)
+    if (isAnimationDescriptor(value)) {
+        const words = length === 2 ? 'two' : 'three'
+        const example = length === 2 ? '[osc(), 0] or vec2(osc(), 0)' : '[0, osc(), 0] or vec3(0, osc(), 0)'
+        throw sceneError(
+            `${call.name}() ${name} takes ${words} components; bind a component, as in ${example}`,
+            anchor
+        )
+    }
+    if (!Array.isArray(value) || value.length !== length) {
+        throw sceneError(`${name} must contain exactly ${length} values`, anchor)
+    }
+    const out = []
+    for (let i = 0; i < length; i++) {
+        const component = value[i]
+        if (isAnimationDescriptor(component)) {
+            out.push(component)
+        } else if (typeof component !== 'number' || !Number.isFinite(component)) {
+            throw sceneError(`${name} must contain finite numbers or osc(), midi() or audio()`, anchor)
+        } else if (nonNegative && component < 0) {
+            throw sceneError(`${name} values must be non-negative`, anchor)
+        } else {
+            out.push(component)
+        }
+    }
+    return out
+}
+
 function numberKw(call, name, fallback, { min = -Infinity, max = Infinity, rangeLabel = null } = {}) {
     const value = kw(call, name)
     if (value === undefined) return fallback
@@ -551,28 +602,6 @@ function numberKw(call, name, fallback, { min = -Infinity, max = Infinity, range
     if (value < min || value > max) {
         const requirement = rangeLabel ?? `between ${min} and ${max}`
         throw sceneError(`${name} must be ${requirement}`, located(call.kwargs?.[name], call))
-    }
-    return value
-}
-
-function vectorKw(call, name, fallback, length, { nonNegative = false } = {}) {
-    const value = kw(call, name)
-    if (value === undefined) return [...fallback]
-    // Checked ahead of the arity so a descriptor written in place of the whole
-    // vector — `sky: osc()` — is named for what it is rather than reported as
-    // a length the author never wrote.
-    if (isAnimationDescriptor(value) ||
-        (Array.isArray(value) && value.some(component => isAnimationDescriptor(component)))) {
-        throw descriptorRejection(call, name)
-    }
-    if (!Array.isArray(value) || value.length !== length) {
-        throw sceneError(`${name} must contain exactly ${length} values`, located(call.kwargs?.[name], call))
-    }
-    if (!value.every(component => typeof component === 'number' && Number.isFinite(component))) {
-        throw sceneError(`${name} must contain finite numbers`, located(call.kwargs?.[name], call))
-    }
-    if (nonNegative && value.some(component => component < 0)) {
-        throw sceneError(`${name} values must be non-negative`, located(call.kwargs?.[name], call))
     }
     return value
 }
@@ -814,64 +843,30 @@ function buildLight(call) {
     // descriptor as well as a number — see lightIntensity.
     const light = {
         type,
-        color: vectorKw(call, 'color', [1, 1, 1], 3, { nonNegative: true }),
+        color: bindableVectorKw(call, 'color', [1, 1, 1], 3, { nonNegative: true }),
         intensity: lightIntensity(call)
     }
     if (type === 'directional') {
-        light.direction = vectorKw(call, 'dir', [0, -1, 0], 3)
-        assertNonZeroLightDir(light.direction, call)
+        light.direction = bindableVectorKw(call, 'dir', [0, -1, 0], 3)
+        if (light.direction.every(c => typeof c === 'number')) {
+            assertNonZeroLightDir(light.direction, call)
+        }
     } else {
-        light.position = vectorKw(call, 'pos', [0, 0, 0], 3)
+        light.position = bindableVectorKw(call, 'pos', [0, 0, 0], 3)
         light.falloff = numberKw(call, 'falloff', 1, {
             min: 0,
             rangeLabel: 'non-negative'
         })
         if (type === 'spot') {
-            light.direction = vectorKw(call, 'dir', [0, -1, 0], 3)
-            assertNonZeroLightDir(light.direction, call)
+            light.direction = bindableVectorKw(call, 'dir', [0, -1, 0], 3)
+            if (light.direction.every(c => typeof c === 'number')) {
+                assertNonZeroLightDir(light.direction, call)
+            }
             light.angle = numberKw(call, 'angle', 45, { min: 0, max: 180, rangeLabel: 'between 0 and 180 degrees' })
             light.penumbra = numberKw(call, 'penumbra', 0.1, { min: 0, max: 1, rangeLabel: 'between 0 and 1' })
         }
     }
     return light
-}
-
-function fogScalarOrDescriptorKw(call, name, fallback, { min = -Infinity, rangeLabel = null } = {}) {
-    const value = kw(call, name)
-    if (value === undefined) return fallback
-    if (isAnimationDescriptor(value)) return value
-    const anchor = located(call.kwargs?.[name], call)
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw sceneError(`${name} must be a finite number or osc(), midi() or audio()`, anchor)
-    }
-    if (value < min) {
-        const requirement = rangeLabel ?? `at least ${min}`
-        throw sceneError(`${name} must be ${requirement}`, anchor)
-    }
-    return value
-}
-
-function fogColorKw(call) {
-    const value = kw(call, 'color')
-    if (value === undefined) return [...FOG_DEFAULTS.color]
-    const anchor = located(call.kwargs?.color, call)
-    if (!Array.isArray(value) || value.length !== 3) {
-        throw sceneError('color must contain exactly 3 values', anchor)
-    }
-    const out = []
-    for (let i = 0; i < 3; i++) {
-        const component = value[i]
-        if (isAnimationDescriptor(component)) {
-            out.push(component)
-        } else if (typeof component !== 'number' || !Number.isFinite(component)) {
-            throw sceneError('color must contain finite numbers or osc(), midi() or audio()', anchor)
-        } else if (component < 0) {
-            throw sceneError('color values must be non-negative', anchor)
-        } else {
-            out.push(component)
-        }
-    }
-    return out
 }
 
 function buildFog(call) {
@@ -893,10 +888,10 @@ function buildFog(call) {
             located(call.kwargs?.distance, call)
         )
     }
-    const color = fogColorKw(call)
-    const near = fogScalarOrDescriptorKw(call, 'near', FOG_DEFAULTS.near)
-    const far = fogScalarOrDescriptorKw(call, 'far', FOG_DEFAULTS.far)
-    const density = fogScalarOrDescriptorKw(call, 'density', FOG_DEFAULTS.density, {
+    const color = bindableVectorKw(call, 'color', FOG_DEFAULTS.color, 3, { nonNegative: true })
+    const near = bindableScalarKw(call, 'near', FOG_DEFAULTS.near)
+    const far = bindableScalarKw(call, 'far', FOG_DEFAULTS.far)
+    const density = bindableScalarKw(call, 'density', FOG_DEFAULTS.density, {
         min: 0,
         rangeLabel: 'non-negative'
     })
@@ -918,11 +913,7 @@ function buildEnvironment(call) {
     assertKnownKeywords(call, ENVIRONMENT_KEYS)
     return {
         surface: arg.name,
-        // A plain scalar, unlike a light's: collectBindings walks the nodes and
-        // the lights, never the environment, so a descriptor written here would
-        // sit in the IR as an object and be handed to the scalar u_envIntensity.
-        // Read bare, so would a string.
-        intensity: numberKw(call, 'intensity', 1, { min: 0, rangeLabel: 'non-negative' })
+        intensity: bindableScalarKw(call, 'intensity', 1, { min: 0, rangeLabel: 'non-negative' })
     }
 }
 
@@ -1010,7 +1001,7 @@ function internMaterial(materialCall, materials) {
             if (link.name === 'solid') {
                 assertKeywordsOnly(link, SOLID_KEYS)
                 assertKnownKeywords(link, SOLID_KEYS)
-                material.baseColor = vectorKw(link, 'color', material.baseColor, 3, {
+                material.baseColor = bindableVectorKw(link, 'color', material.baseColor, 3, {
                     nonNegative: true
                 })
             } else {
@@ -1021,27 +1012,27 @@ function internMaterial(materialCall, materials) {
                 }
                 assertOnePositional(link, 'the surface reference')
                 material.albedoSurface = arg.name
-                material.baseColor = vectorKw(link, 'tint', material.baseColor, 3, {
+                material.baseColor = bindableVectorKw(link, 'tint', material.baseColor, 3, {
                     nonNegative: true
                 })
-                material.uvScale = vectorKw(link, 'uvScale', material.uvScale, 2)
-                material.uvOffset = vectorKw(link, 'uvOffset', material.uvOffset, 2)
+                material.uvScale = bindableVectorKw(link, 'uvScale', material.uvScale, 2)
+                material.uvOffset = bindableVectorKw(link, 'uvOffset', material.uvOffset, 2)
             }
         } else if (link.name === 'pbr') {
             assertKeywordsOnly(link, PBR_KEYS)
             assertKnownKeywords(link, PBR_KEYS)
-            material.pbr.metallic = numberKw(link, 'metallic', material.pbr.metallic, {
+            material.pbr.metallic = bindableScalarKw(link, 'metallic', material.pbr.metallic, {
                 min: 0,
                 max: 1
             })
-            material.pbr.roughness = numberKw(link, 'roughness', material.pbr.roughness, {
+            material.pbr.roughness = bindableScalarKw(link, 'roughness', material.pbr.roughness, {
                 min: 0,
                 max: 1
             })
         } else if (link.name === 'emit') {
             assertKeywordsOnly(link, EMIT_KEYS)
             assertKnownKeywords(link, EMIT_KEYS)
-            material.emission = numberKw(link, 'strength', 1, {
+            material.emission = bindableScalarKw(link, 'strength', 1, {
                 min: 0,
                 rangeLabel: 'non-negative'
             })
@@ -1234,7 +1225,7 @@ function walkNode(
     if (head.name === 'volume') {
         assertKnownKeywords(head, VOLUME_KEYS)
         node.surface = volumeReference(head)
-        node.threshold = numberKw(head, 'threshold', 0.5, { min: 0, max: 1 })
+        node.threshold = bindableScalarKw(head, 'threshold', 0.5, { min: 0, max: 1 })
         node.mode = volumeMode(head)
         // A raymarched isosurface has no UVs, so surface() has nothing to map
         // onto it. Rejecting here beats binding an albedo texture the volume
@@ -1354,9 +1345,9 @@ export function compileScene(compilationResult) {
             // The two probe settings, checked against each other below.
             settings[key] = litValue(val, sceneAst)
         } else if (spec.kind === 'vec3') {
-            settings[key] = vectorKw(sceneAst, key, spec.fallback, 3, { nonNegative: true })
+            settings[key] = bindableVectorKw(sceneAst, key, spec.fallback, 3, { nonNegative: true })
         } else {
-            settings[key] = numberKw(sceneAst, key, spec.fallback, {
+            settings[key] = bindableScalarKw(sceneAst, key, spec.fallback, {
                 min: spec.min,
                 rangeLabel: spec.rangeLabel
             })

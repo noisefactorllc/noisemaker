@@ -10,9 +10,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { FEATURES, SURFACE } from '../src/stability.js'
-import { SCENE_CALL_KINDS } from '../src/rendering/scene-compiler.js'
+import { SCENE_CALL_KINDS, compileScene } from '../src/rendering/scene-compiler.js'
 import { compile } from '../src/lang/index.js'
-import { compileScene } from '../src/rendering/scene-compiler.js'
+import { registerOp } from '../src/lang/ops.js'
+import { registerStarterOps } from '../src/lang/validator.js'
+
+registerOp('synth3d.noise3d', { name: 'noise3d', args: [] })
+registerOp('synth.gradient', { name: 'gradient', args: [] })
+registerStarterOps(['noise3d', 'synth3d.noise3d', 'gradient', 'synth.gradient'])
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '../..')
@@ -67,6 +72,23 @@ const FEATURE_SPECS = Object.freeze({
         kitAdaptations: [
             'Universal kits consuming scene DSL / deferred renderer: forward `fog` IR and fog uniforms to lighting pass; no Portable v2 schema expansion (scene-only experimental feature under `scene.fog`).'
         ]
+    },
+    bindings2: {
+        stabilityId: 'scene.bindings2',
+        sceneCalls: [],
+        sceneValues: ['vec2'],
+        grammar: [],
+        nodeTypes: [],
+        modules: ['scene/binding-specs.js'],
+        fixtures: ['bindings-fog.dsl', 'bindings-light.dsl', 'bindings-material.dsl', 'bindings-volume-scene.dsl'],
+        portAdaptations: [
+            'Scene compiler & bindings: accept osc/midi/audio descriptors on the closed §3.7 table (light.pos/dir/color, solid.color, surface.tint/uvScale/uvOffset, pbr.metallic/roughness, emit.strength, environment.intensity, volume.threshold, scene.ambient/exposure/reflections/background/sky/ground/ssao/ssaoRadius, fog.*) with vec2/vec3 component bindings and implicit scalar-broadcast rejection.',
+            'Evaluated-tuple validation: validate complete evaluated bindings before GPU upload (zero light direction, crossed linear fog planes, singular bound parent transforms, non-finite scalars) and report field + scope deterministically.',
+            'Audio requirement discovery: keep sceneIR immutable after SceneTree construction so audio capture requirements deduplicate across repeated named channels and preserve needsRaw.'
+        ],
+        kitAdaptations: [
+            'Universal kits consuming scene DSL / runtime bindings: evaluate expanded §3.7 scene bindings with identical normalized [0,1] -> real-unit mapping and host-input offline fallback; no Portable v2 schema expansion (scene-only experimental feature under `scene.bindings2`).'
+        ]
     }
 })
 
@@ -117,6 +139,11 @@ for (const name of selected) {
         }
         if (!Object.hasOwn(SCENE_CALL_KINDS, call)) {
             errors.push(`SCENE_CALL_KINDS.${call} is missing in scene-compiler.js`)
+        }
+    }
+    for (const val of spec.sceneValues ?? []) {
+        if (SURFACE.sceneValues[val] !== spec.stabilityId) {
+            errors.push(`SURFACE.sceneValues.${val} must map to '${spec.stabilityId}'`)
         }
     }
     for (const prod of spec.grammar ?? []) {
