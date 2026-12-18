@@ -478,7 +478,14 @@ function readDescriptorFile(path, bytes, diagnostics) {
  */
 export function packageFiles(loaded) {
     if (!(loaded?.files instanceof Map)) throw new TypeError('packageFiles takes a loaded package')
-    return new Map([...loaded.files].map(([path, bytes]) => [path, new Uint8Array(bytes)]))
+    const out = new Map()
+    for (const [path, bytes] of loaded.files) {
+        if (typeof path !== 'string' || !(bytes instanceof Uint8Array)) {
+            throw new TypeError('packageFiles expects a Map of string paths to Uint8Array bytes')
+        }
+        out.set(path, new Uint8Array(bytes))
+    }
+    return out
 }
 
 // ZIP reading (APPNOTE.TXT): the end of central directory record, the central

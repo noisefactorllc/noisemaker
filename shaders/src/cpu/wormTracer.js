@@ -55,7 +55,8 @@ function yieldToEventLoop() {
  */
 export class SeededRNG {
     constructor(seed) {
-        this.state = ((seed >>> 0) * 747796405 + 2891336453) >>> 0
+        const safeSeed = typeof seed === 'number' && Number.isFinite(seed) ? seed : 0
+        this.state = ((safeSeed >>> 0) * 747796405 + 2891336453) >>> 0
     }
     next() {
         this.state = (this.state * 747796405 + 2891336453) >>> 0
@@ -67,6 +68,7 @@ export class SeededRNG {
     }
     int(min, max) {
         const draw = this.next()
+        if (typeof min !== 'number' || typeof max !== 'number') return 0
         const lo = Math.trunc(Math.min(min, max))
         const hi = Math.trunc(Math.max(min, max))
         if (!Number.isFinite(lo) || !Number.isFinite(hi)) return 0
@@ -192,11 +194,12 @@ export async function traceWorms(ctx, opts) {
         sliceStart = now()
     }
 
-    const rng = new SeededRNG(seed)
+    const safeSeed = typeof seed === 'number' && Number.isFinite(seed) ? seed : 0
+    const rng = new SeededRNG(safeSeed)
     const strideScale = maxDim / 1024
 
     // Generate flow field
-    const flowField = valueNoiseField(fieldW, fieldH, safeFlowFreq, new SeededRNG(seed * 31337))
+    const flowField = valueNoiseField(fieldW, fieldH, safeFlowFreq, new SeededRNG(safeSeed * 31337))
 
     // For obedient behavior, all worms share one base rotation
     const sharedRot = rng.float() * TAU

@@ -66,11 +66,9 @@ function defaultCreateCanvas() {
 }
 
 function rendererName(gl) {
-    if (!gl || typeof gl.getExtension !== 'function' || typeof gl.getParameter !== 'function') {
-        return null
-    }
+    if (!gl || typeof gl.getParameter !== 'function') return null
     try {
-        const info = gl.getExtension('WEBGL_debug_renderer_info')
+        const info = typeof gl.getExtension === 'function' ? gl.getExtension('WEBGL_debug_renderer_info') : null
         return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? null
     } catch {
         return null

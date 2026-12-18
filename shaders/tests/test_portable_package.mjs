@@ -1110,3 +1110,18 @@ test('portable includes reject empty-stem dotfiles, handle escaped quotes in str
     const digestNull = computeStageIncludeDigest(null)
     assert.match(digestNull, /^[0-9a-f]{64}$/)
 })
+
+test('GAP-635: packageFiles rejects non-string paths and non-Uint8Array byte payloads with TypeError', () => {
+    assert.throws(
+        () => packageFiles({ files: new Map([['a.txt', Symbol('x')]]) }),
+        (err) => err instanceof TypeError && /Uint8Array/.test(err.message)
+    )
+    assert.throws(
+        () => packageFiles({ files: new Map([['a.txt', 1e9]]) }),
+        (err) => err instanceof TypeError && /Uint8Array/.test(err.message)
+    )
+    assert.throws(
+        () => packageFiles({ files: new Map([[123, new Uint8Array([1])]]) }),
+        (err) => err instanceof TypeError && /string paths/.test(err.message)
+    )
+})

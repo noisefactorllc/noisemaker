@@ -630,3 +630,34 @@ console.log('Scene math tests passed')
   assert.ok(Number.isFinite(tomOffset[12]) && Math.abs(tomOffset[12] - (-19)) < 1e-12, `tileOrthographicMatrix m12 expected -19, got ${tomOffset[12]}`)
   assert.ok(Number.isFinite(tomOffset[13]) && Math.abs(tomOffset[13] - (-19)) < 1e-12, `tileOrthographicMatrix m13 expected -19, got ${tomOffset[13]}`)
 }
+
+// GAP-635: scene/math.js validates null/short vector, matrix, and output buffer arguments cleanly
+{
+  const id = mat4.create()
+  const v3 = [0, 0, 1]
+  const up = [0, 1, 0]
+  const tile = { x: 0, y: 0, width: 1, height: 1, fullWidth: 1, fullHeight: 1 }
+
+  assert.throws(() => eulerToQuat(null), TypeError)
+  assert.throws(() => eulerToQuat([1, 2]), TypeError)
+  assert.throws(() => quatToEuler(null), TypeError)
+  assert.throws(() => quatToEuler([0, 0, 1]), TypeError)
+  assert.throws(() => composeTransform(null, [0, 0, 0], [1, 1, 1]), TypeError)
+  assert.throws(() => composeTransform([0, 0, 0], null, [1, 1, 1]), TypeError)
+  assert.throws(() => composeTransform([0, 0, 0], [0, 0, 0], [1, 1]), TypeError)
+  assert.throws(() => decomposeTransform(null), TypeError)
+  assert.throws(() => decomposeTransform([1, 2, 3]), TypeError)
+  assert.throws(() => viewUp(null, v3, [0, 0, 0], up), TypeError)
+  assert.throws(() => viewUp(new Float32Array(2), v3, [0, 0, 0], up), TypeError)
+  assert.throws(() => viewUp([], null, [0, 0, 0], up), TypeError)
+  assert.throws(() => lookAtMatrix(null, v3, [0, 0, 0], up), TypeError)
+  assert.throws(() => lookAtMatrix(new Float32Array(8), v3, [0, 0, 0], up), TypeError)
+  assert.throws(() => perspectiveMatrix(null, 60, 1, 0.1, 100), TypeError)
+  assert.throws(() => tileFrustumMatrix(null, 60, 0.1, 100, tile), TypeError)
+  assert.throws(() => orthographicMatrix(null, 2, 1, 0.1, 100), TypeError)
+  assert.throws(() => tileOrthographicMatrix(null, 2, 0.1, 100, tile), TypeError)
+  assert.throws(() => reflectPointAcrossPlane(null, v3, [0, 0, 0], up), TypeError)
+  assert.throws(() => reflectDirectionAcrossPlane(null, v3, up), TypeError)
+  assert.throws(() => planeFromWorldMatrix(null, [], id), TypeError)
+  assert.throws(() => planeFromWorldMatrix([], [], [1, 2, 3]), TypeError)
+}

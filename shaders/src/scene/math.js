@@ -1,6 +1,28 @@
 // shaders/src/scene/math.js
 import { vec3, mat4, quat } from './linalg.js'
 
+function isNumericArrayLike(v) {
+  return (
+    Array.isArray(v) ||
+    (ArrayBuffer.isView(v) &&
+      !(v instanceof DataView) &&
+      !(v instanceof BigInt64Array) &&
+      !(v instanceof BigUint64Array))
+  )
+}
+
+function assertVec(v, minLen, label) {
+  if (!isNumericArrayLike(v) || v.length < minLen) {
+    throw new TypeError(`${label} requires a ${minLen}-element vector`)
+  }
+}
+
+function assertOutBuffer(out, minLen, label) {
+  if (Array.isArray(out)) return
+  if (isNumericArrayLike(out) && out.length >= minLen) return
+  throw new TypeError(`${label} requires an output buffer of length >= ${minLen}`)
+}
+
 export function degToRad(deg) {
   return deg * Math.PI / 180
 }
@@ -10,6 +32,7 @@ export function radToDeg(rad) {
 }
 
 export function eulerToQuat(eulerDeg) {
+  assertVec(eulerDeg, 3, 'eulerToQuat')
   const q = quat.create()
   quat.fromEuler(q, eulerDeg[0], eulerDeg[1], eulerDeg[2])
   return q
@@ -18,7 +41,8 @@ export function eulerToQuat(eulerDeg) {
 const GIMBAL_LOCK_EPS = 1e-6
 
 export function quatToEuler(q) {
-  const [x, y, z, w] = q
+  assertVec(q, 4, 'quatToEuler')
+  const x = q[0], y = q[1], z = q[2], w = q[3]
   const sinp = 2 * (w * y - z * x)
   if (Math.abs(sinp) >= 1 - GIMBAL_LOCK_EPS) {
     // Gimbal lock: pitch at +/-90 degrees.
@@ -41,6 +65,9 @@ export function quatToEuler(q) {
 }
 
 export function composeTransform(position, rotationDeg, scale) {
+  assertVec(position, 3, 'composeTransform position')
+  assertVec(rotationDeg, 3, 'composeTransform rotationDeg')
+  assertVec(scale, 3, 'composeTransform scale')
   const out = mat4.create()
   const q = eulerToQuat(rotationDeg)
   mat4.fromRotationTranslationScale(out, q,
@@ -51,6 +78,7 @@ export function composeTransform(position, rotationDeg, scale) {
 }
 
 export function decomposeTransform(matrix) {
+  assertVec(matrix, 16, 'decomposeTransform')
   const position = vec3.create()
   const rotation = quat.create()
   const scale = vec3.create()
@@ -112,6 +140,10 @@ const LOOK_UP = new Float32Array(3)
  * @returns {ArrayLike<number>} out
  */
 export function viewUp(out, eye, center, up) {
+  assertOutBuffer(out, 3, 'viewUp out')
+  assertVec(eye, 3, 'viewUp eye')
+  assertVec(center, 3, 'viewUp center')
+  assertVec(up, 3, 'viewUp up')
   const e0 = Math.fround(eye[0]), e1 = Math.fround(eye[1]), e2 = Math.fround(eye[2])
   const c0 = Math.fround(center[0]), c1 = Math.fround(center[1]), c2 = Math.fround(center[2])
   const u0 = Math.fround(up[0]), u1 = Math.fround(up[1]), u2 = Math.fround(up[2])
@@ -178,6 +210,10 @@ export function viewUp(out, eye, center, up) {
  * @returns {Float32Array} out
  */
 export function lookAtMatrix(out, eye, center, up) {
+  assertOutBuffer(out, 16, 'lookAtMatrix out')
+  assertVec(eye, 3, 'lookAtMatrix eye')
+  assertVec(center, 3, 'lookAtMatrix center')
+  assertVec(up, 3, 'lookAtMatrix up')
   for (let i = 0; i < 3; i++) {
     LOOK_EYE[i] = eye[i]
     LOOK_CENTER[i] = center[i]
@@ -288,6 +324,7 @@ function negSumDiv(a, b, span) {
 }
 
 export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
+  assertOutBuffer(out, 16, 'perspectiveMatrix out')
   assertPerspectiveFov(fovDeg)
   assertPositiveFinite(aspect, 'aspect')
   assertPerspectivePlanes(near, far, true)
@@ -346,6 +383,7 @@ export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
  * @returns {Float32Array} out, the off-centre projection matrix for the tile
  */
 export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
+  assertOutBuffer(out, 16, 'tileFrustumMatrix out')
   assertPerspectiveFov(fovDeg)
   assertPerspectivePlanes(near, far, false)
   assertTileRect(tile)
@@ -386,6 +424,7 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
  * @returns {Float32Array} out
  */
 export function orthographicMatrix(out, height, aspect, near, far) {
+  assertOutBuffer(out, 16, 'orthographicMatrix out')
   assertPositiveFinite(height, 'height')
   assertPositiveFinite(aspect, 'aspect')
   assertOrthoPlanes(near, far)
@@ -396,6 +435,7 @@ export function orthographicMatrix(out, height, aspect, near, far) {
   const m10 = -2 / (far - near)
   const m14 = negSumDiv(far, near, far - near)
   assertProjectionEntries(out, [m0, m5, m10], [m14], 'orthographicMatrix')
+  if (Array.isArray(out) && out.length < 16) out.length = 16
   out.fill(0)
   out[0] = m0
   out[5] = m5
@@ -421,6 +461,7 @@ export function orthographicMatrix(out, height, aspect, near, far) {
  * @returns {Float32Array} out
  */
 export function tileOrthographicMatrix(out, height, near, far, tile) {
+  assertOutBuffer(out, 16, 'tileOrthographicMatrix out')
   assertPositiveFinite(height, 'height')
   assertOrthoPlanes(near, far)
   assertTileRect(tile)
@@ -443,6 +484,7 @@ export function tileOrthographicMatrix(out, height, near, far, tile) {
   const m14 = negSumDiv(far, near, far - near)
   assertProjectionEntries(out, [m0, m5, m10], [m12, m13, m14], 'tileOrthographicMatrix')
 
+  if (Array.isArray(out) && out.length < 16) out.length = 16
   out.fill(0)
   out[0] = m0
   out[5] = m5
@@ -455,6 +497,10 @@ export function tileOrthographicMatrix(out, height, near, far, tile) {
 }
 
 export function reflectPointAcrossPlane(out, point, planePoint, planeNormal) {
+  assertOutBuffer(out, 3, 'reflectPointAcrossPlane out')
+  assertVec(point, 3, 'reflectPointAcrossPlane point')
+  assertVec(planePoint, 3, 'reflectPointAcrossPlane planePoint')
+  assertVec(planeNormal, 3, 'reflectPointAcrossPlane planeNormal')
   const dx = point[0] - planePoint[0]
   const dy = point[1] - planePoint[1]
   const dz = point[2] - planePoint[2]
@@ -466,6 +512,9 @@ export function reflectPointAcrossPlane(out, point, planePoint, planeNormal) {
 }
 
 export function reflectDirectionAcrossPlane(out, direction, planeNormal) {
+  assertOutBuffer(out, 3, 'reflectDirectionAcrossPlane out')
+  assertVec(direction, 3, 'reflectDirectionAcrossPlane direction')
+  assertVec(planeNormal, 3, 'reflectDirectionAcrossPlane planeNormal')
   const projection =
     direction[0] * planeNormal[0] +
     direction[1] * planeNormal[1] +
@@ -477,6 +526,9 @@ export function reflectDirectionAcrossPlane(out, direction, planeNormal) {
 }
 
 export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
+  assertOutBuffer(pointOut, 3, 'planeFromWorldMatrix pointOut')
+  assertOutBuffer(normalOut, 3, 'planeFromWorldMatrix normalOut')
+  assertVec(worldMatrix, 16, 'planeFromWorldMatrix worldMatrix')
   pointOut[0] = worldMatrix[12]
   pointOut[1] = worldMatrix[13]
   pointOut[2] = worldMatrix[14]

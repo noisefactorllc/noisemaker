@@ -973,3 +973,34 @@ await testAsync('expander scopes parameterized textures3d dimensions, scopes glo
         unregisterEffect('synth.directOutTest')
     }
 })
+
+await testAsync('GAP-635: swapGraph and compileGraphFor tolerate throwing error getters and null pipeline', async () => {
+    const origError = console.error
+    const logged = []
+    console.error = (...args) => logged.push(args.join(' '))
+    try {
+        const throwCode = {}
+        Object.defineProperty(throwCode, 'code', { get() { throw new Error('code getter boom') } })
+        const p1 = { runPendingLifecycleInits() { throw throwCode } }
+        if (swapGraph(p1, { passes: [] }) !== false || p1.swapRefusal !== throwCode) {
+            throw new Error('swapGraph must catch throwing error.code getter and return false')
+        }
+
+        const throwMsg = { code: 'OTHER' }
+        Object.defineProperty(throwMsg, 'message', { get() { throw new Error('msg getter boom') } })
+        const p2 = { runPendingLifecycleInits() { throw throwMsg } }
+        if (swapGraph(p2, { passes: [] }) !== false || p2.swapRefusal !== throwMsg) {
+            throw new Error('swapGraph must catch throwing error.message getter and return false')
+        }
+
+        const compiledNullPipeline = compileGraphFor(null, 'search synth\nosc(10).write(o0)')
+        if (!compiledNullPipeline || !Array.isArray(compiledNullPipeline.passes)) {
+            throw new Error('compileGraphFor(null, validDsl) must compile cleanly without dereferencing pipeline')
+        }
+        if (logged.length < 2) {
+            throw new Error(`Expected logged error lines, got ${logged.length}`)
+        }
+    } finally {
+        console.error = origError
+    }
+})

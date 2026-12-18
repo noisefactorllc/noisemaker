@@ -394,3 +394,23 @@ test('traceWorms validates ctx/colorFn upfront, bounds density/duration/flowFreq
         )
     }
 })
+
+test('GAP-635: SeededRNG and traceWorms handle Symbol and BigInt seeds and non-numeric int bounds without coercion TypeError', async () => {
+    const symRng = new tracer.SeededRNG(Symbol('s'))
+    const bigRng = new tracer.SeededRNG(1n)
+    const zeroRng = new tracer.SeededRNG(0)
+    assert.equal(symRng.state, zeroRng.state)
+    assert.equal(bigRng.state, zeroRng.state)
+    assert.equal(symRng.int(Symbol('a'), 5), 0)
+    assert.equal(symRng.int(0, 5n), 0)
+
+    const ctx = { canvas: {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }
+    await tracer.traceWorms(ctx, {
+        width: 8, height: 8, seed: Symbol('s'), density: 0, duration: 0,
+        colorFn: () => ({ r: 1, g: 1, b: 1, a: 1 })
+    })
+    await tracer.traceWorms(ctx, {
+        width: 8, height: 8, seed: 42n, density: 0, duration: 0,
+        colorFn: () => ({ r: 1, g: 1, b: 1, a: 1 })
+    })
+})

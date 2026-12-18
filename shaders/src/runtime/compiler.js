@@ -155,15 +155,15 @@ const VOLUME_ATLAS_SIZE = 64
  * @returns {Array<{surface: string, producer: object}>} One entry per marched surface with a producer
  */
 function findSceneVolumeProducers(sceneIR, passes) {
-    if (!sceneIR?.nodes) return []
+    if (!Array.isArray(sceneIR?.nodes) || !Array.isArray(passes)) return []
 
     const marched = new Set()
     for (const node of sceneIR.nodes) {
-        if (node.type === 'volume' && node.surface) marched.add(node.surface)
+        if (node && typeof node === 'object' && node.type === 'volume' && node.surface) marched.add(node.surface)
     }
     if (marched.size === 0) return []
 
-    const firstSceneIdx = passes.findIndex(pass => Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
+    const firstSceneIdx = passes.findIndex(pass => pass && typeof pass === 'object' && Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
     const sceneStart = firstSceneIdx < 0 ? passes.length : firstSceneIdx
 
     // Texture id -> the latest pass that produced it up to this point in pass
@@ -174,6 +174,7 @@ function findSceneVolumeProducers(sceneIR, passes) {
     const lastInFrame = new Map()
     for (let i = 0; i < passes.length; i++) {
         const pass = passes[i]
+        if (!pass || typeof pass !== 'object') continue
         const writtenIds = [
             ...(pass.outputs && typeof pass.outputs === 'object' ? Object.values(pass.outputs) : []),
             ...(pass.storageTextures && typeof pass.storageTextures === 'object' ? Object.values(pass.storageTextures) : [])
@@ -396,6 +397,17 @@ function safeString(value, fallback = '[Unformattable error]') {
     }
 }
 
+function readErrorProp(obj, key) {
+    if (obj === null || obj === undefined || (typeof obj !== 'object' && typeof obj !== 'function')) {
+        return undefined
+    }
+    try {
+        return obj[key]
+    } catch {
+        return undefined
+    }
+}
+
 /**
  * Format a compilation error object as readable text.
  */
@@ -403,27 +415,39 @@ function formatError(err) {
     if (err === null || err === undefined || typeof err !== 'object') {
         return safeString(err)
     }
-    if (err.code === 'ERR_COMPILATION_FAILED' && Array.isArray(err.diagnostics)) {
-        return err.diagnostics
-            .filter(d => d && d.severity === 'error')
+    const code = readErrorProp(err, 'code')
+    const diagnostics = readErrorProp(err, 'diagnostics')
+    if (code === 'ERR_COMPILATION_FAILED' && Array.isArray(diagnostics)) {
+        return diagnostics
+            .filter(d => d && readErrorProp(d, 'severity') === 'error')
             .map(d => {
-                let msg = d.message ? safeString(d.message) : 'Unknown error'
-                if (d.location) msg += ` (line ${safeString(d.location.line)}, col ${safeString(d.location.column)})`
+                const dMsg = readErrorProp(d, 'message')
+                let msg = dMsg ? safeString(dMsg) : 'Unknown error'
+                const loc = readErrorProp(d, 'location')
+                if (loc && typeof loc === 'object') {
+                    msg += ` (line ${safeString(readErrorProp(loc, 'line'))}, col ${safeString(readErrorProp(loc, 'column'))})`
+                }
                 return msg
             })
             .join('; ') || 'Unknown compilation error'
     }
-    if ((err.code === 'ERR_EXPANSION_FAILED' || err.code === 'ERR_VOLUME_ATLAS_SIZE')
-        && Array.isArray(err.errors)) {
-        return err.errors
-            .map(e => (e && e.message ? safeString(e.message) : safeString(e)))
+    const errors = readErrorProp(err, 'errors')
+    if ((code === 'ERR_EXPANSION_FAILED' || code === 'ERR_VOLUME_ATLAS_SIZE')
+        && Array.isArray(errors)) {
+        return errors
+            .map(e => {
+                const eMsg = readErrorProp(e, 'message')
+                return eMsg ? safeString(eMsg) : safeString(e)
+            })
             .join('; ')
     }
-    if (err.code === 'ERR_SHADER_COMPILE') {
-        return err.detail ? safeString(err.detail) : 'Shader compile error'
+    const detail = readErrorProp(err, 'detail')
+    if (code === 'ERR_SHADER_COMPILE') {
+        return detail ? safeString(detail) : 'Shader compile error'
     }
-    if (err.message) return safeString(err.message)
-    if (err.detail) return safeString(err.detail)
+    const message = readErrorProp(err, 'message')
+    if (message) return safeString(message)
+    if (detail) return safeString(detail)
     try {
         return JSON.stringify(err)
     } catch {
@@ -464,8 +488,8 @@ export function compileGraphFor(pipeline, newSource, options = {}) {
         // compiled this source to detect a scene program, and a live edit is
         // one keystroke, so re-parsing it here doubles the cost of every one.
         return opts.graph ?? compileGraph(newSource, {
-            width: pipeline.width,
-            height: pipeline.height,
+            width: pipeline?.width,
+            height: pipeline?.height,
             shaderOverrides: opts.shaderOverrides
         })
     } catch (error) {

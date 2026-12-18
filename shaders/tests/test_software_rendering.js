@@ -451,6 +451,28 @@ test('detectSoftwareRendering tolerates missing getContext and throwing WebGL pr
     assert.equal(throwingParam.software, true)
 })
 
+test('GAP-635: detectSoftwareRendering guards stub canvases without getContext and stub contexts without getExtension/getParameter', () => {
+    const noGetContext = detectSoftwareRendering({ createCanvas: () => ({}) })
+    assert.equal(noGetContext.webgl2, false)
+    assert.equal(noGetContext.software, false)
+
+    const stubGl = detectSoftwareRendering({ createCanvas: () => ({ getContext: () => ({}) }) })
+    assert.equal(stubGl.webgl2, true)
+    assert.equal(stubGl.renderer, null)
+    assert.equal(stubGl.software, false)
+
+    const throwingGl = detectSoftwareRendering({
+        createCanvas: () => ({
+            getContext: () => ({
+                getExtension() { throw new Error('ext boom') },
+                getParameter() { throw new Error('param boom') },
+            })
+        })
+    })
+    assert.equal(throwingGl.webgl2, true)
+    assert.equal(throwingGl.renderer, null)
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()
