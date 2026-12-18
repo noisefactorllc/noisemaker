@@ -359,6 +359,9 @@ export function values(freq, shape, opts = {}) {
     throw new TypeError('values requires a [height, width, channels?] shape array')
   }
   const [height, width, channels = 1] = shape
+  if (!Number.isSafeInteger(channels) || channels <= 0) {
+    throw new RangeError(`values channels must be a positive safe integer, got ${formatValueArg(channels)}`)
+  }
   let freqX, freqY
   if (Array.isArray(freq)) {
     // Python's freq argument is [height, width]; mirror that here
@@ -389,6 +392,12 @@ export function values(freq, shape, opts = {}) {
     seed,
     speed = 1,
   } = options
+  if (typeof time !== 'number' || !Number.isFinite(time)) {
+    throw new RangeError(`values time must be a finite number, got ${formatValueArg(time)}`)
+  }
+  if (typeof speed !== 'number' || !Number.isFinite(speed)) {
+    throw new RangeError(`values speed must be a finite number, got ${formatValueArg(speed)}`)
+  }
   const chainTensor = (maybeTensor, fn) => {
     if (maybeTensor && typeof maybeTensor.then === 'function') {
       return maybeTensor.then(fn)
@@ -905,6 +914,11 @@ export function combineOctaves(base, layer, mode = OctaveCombineMode.falloff, we
   if (!base || !layer) {
     throw new Error('combineOctaves requires two tensors')
   }
+  assertTensorWithShape(base, 'combineOctaves')
+  assertTensorWithShape(layer, 'combineOctaves')
+  if (typeof weight !== 'number' || !Number.isFinite(weight)) {
+    throw new RangeError(`combineOctaves weight must be a finite number, got ${formatValueArg(weight)}`)
+  }
 
   const [h, w, c] = base.shape
   const ctx = base.ctx || layer.ctx || null
@@ -967,8 +981,13 @@ export function blend(a, b, t) {
   const ctx = a.ctx
 
   if (typeof t === 'number') {
+    if (!Number.isFinite(t)) {
+      throw new RangeError(`blend factor must be a finite number, got ${formatValueArg(t)}`)
+    }
     if (t <= 0) return a
     if (t >= 1) return b
+  } else {
+    assertTensorWithShape(t, 'blend')
   }
 
   const cpuBlend = (da, db, dt) => {
@@ -1383,6 +1402,20 @@ export function valueMap(tensor, palette) {
   if (!Array.isArray(palette) || palette.length === 0) {
     throw new RangeError('valueMap requires a non-empty palette')
   }
+  for (let i = 0; i < palette.length; i++) {
+    const entry = palette[i]
+    if (!Array.isArray(entry)) {
+      throw new TypeError(`valueMap palette entry ${i} must be an RGB array`)
+    }
+    if (
+      entry.length < 3 ||
+      typeof entry[0] !== 'number' || !Number.isFinite(entry[0]) ||
+      typeof entry[1] !== 'number' || !Number.isFinite(entry[1]) ||
+      typeof entry[2] !== 'number' || !Number.isFinite(entry[2])
+    ) {
+      throw new RangeError(`valueMap palette entry ${i} must contain three finite numeric channels`)
+    }
+  }
   const compute = (src) => {
     const out = new Float32Array(h * w * 3)
     const n = palette.length
@@ -1407,7 +1440,8 @@ export function valueMap(tensor, palette) {
 
 export function toValueMap(tensor) {
   const convert = (t) => {
-    if (!t) return t
+    if (t == null) return t
+    assertTensorWithShape(t, 'toValueMap')
     const [h, w, c] = t.shape
     if (c === 1) {
       return t
@@ -1712,6 +1746,9 @@ export function refract(
   }
 
   const prepare = (t, rx, ry) => {
+    assertTensorWithShape(t, 'refract')
+    if (rx != null) assertTensorWithShape(rx, 'refract referenceX')
+    if (ry != null) assertTensorWithShape(ry, 'refract referenceY')
     const rxMaybe = toValueMap(rx)
     const ryMaybe = toValueMap(ry)
     const rxIsPromise = rxMaybe && typeof rxMaybe.then === 'function'
