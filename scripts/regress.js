@@ -12,6 +12,9 @@ export function parseArgs(argv = process.argv.slice(2)) {
   }
   let help = false
   for (const arg of argv) {
+    if (typeof arg !== 'string') {
+      throw new TypeError('CLI arguments must be strings')
+    }
     if (arg === '--help' || arg === '-h') {
       help = true
     } else {
@@ -21,11 +24,21 @@ export function parseArgs(argv = process.argv.slice(2)) {
   return { help }
 }
 
+function isNumericBuffer(value) {
+  return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
 export function compareSimplexValues(jsVals, pyVals, tolerance = 1e-6) {
-  if (!jsVals || typeof jsVals.length !== 'number' || jsVals.length === 0) {
+  if (!isNumericBuffer(jsVals)) {
+    throw new TypeError('jsVals must be an array or typed array')
+  }
+  if (!isNumericBuffer(pyVals)) {
+    throw new TypeError('pyVals must be an array or typed array')
+  }
+  if (jsVals.length === 0) {
     throw new Error('jsVals must be a non-empty array-like')
   }
-  if (!pyVals || typeof pyVals.length !== 'number' || pyVals.length === 0) {
+  if (pyVals.length === 0) {
     throw new Error('pyVals must be a non-empty array-like')
   }
   if (jsVals.length !== pyVals.length) {
@@ -53,15 +66,19 @@ export function compareSimplexValues(jsVals, pyVals, tolerance = 1e-6) {
   return { meanAbsDiff: diff, count: jsVals.length }
 }
 
-export function runRegression({
-  spawn = spawnSync,
-  python = 'python3',
-  shape = [16, 16],
-  time = 0.25,
-  seed = 12345,
-  speed = 1.0,
-  tolerance = 1e-6,
-} = {}) {
+export function runRegression(options = {}) {
+  if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    throw new TypeError('runRegression options must be a plain object')
+  }
+  const {
+    spawn = spawnSync,
+    python = 'python3',
+    shape = [16, 16],
+    time = 0.25,
+    seed = 12345,
+    speed = 1.0,
+    tolerance = 1e-6,
+  } = options && typeof options === 'object' ? options : {}
   // 16 by 16 reaches every 3D gradient, so a change to any entry of the
   // JavaScript gradient table fails the comparison.
   const js = simplex([...shape], { time, seed, speed })

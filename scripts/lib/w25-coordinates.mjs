@@ -307,8 +307,12 @@ function dihedralSourceCoords(name, x, y, width, height) {
  * @param {string} transformName
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
+function isPixelBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
 function assertValidRgbaImage(image, label = 'image') {
-    if (!image || typeof image !== 'object' || !image.data || typeof image.data.length !== 'number') {
+    if (!image || typeof image !== 'object' || Array.isArray(image) || !isPixelBuffer(image.data)) {
         throw new TypeError(`${label} must provide width, height, and RGBA data`)
     }
     const { width, height, data } = image
@@ -484,6 +488,9 @@ export function imageFeatures(image) {
  * Maximum |NCC| similarity between two same-sized feature sets.
  */
 export function featureSimilarity(a, b) {
+    if (!a || typeof a !== 'object' || !Array.isArray(a.channels) || !b || typeof b !== 'object' || !Array.isArray(b.channels)) {
+        throw new TypeError('featureSimilarity requires precomputed image feature objects')
+    }
     let best = 0
     for (const ca of a.channels) {
         for (const cb of b.channels) {
@@ -499,6 +506,12 @@ export function featureSimilarity(a, b) {
  * orientations (8 for square images, 4 for non-square images).
  */
 export function orientationScores(observed, reference) {
+    if (!observed || typeof observed !== 'object' || Array.isArray(observed)) {
+        throw new TypeError('orientationScores requires an observed image or feature object')
+    }
+    if (!reference || typeof reference !== 'object' || Array.isArray(reference)) {
+        throw new TypeError('orientationScores requires a reference image or feature object')
+    }
     const obsFeat = observed.channels ? observed : imageFeatures(observed)
     const refFeat = reference.channels ? reference : imageFeatures(reference)
     if (obsFeat.width !== refFeat.width || obsFeat.height !== refFeat.height) {
@@ -778,6 +791,9 @@ export const REMAP_EFFECT_IDS = Object.freeze(Object.keys(REMAP_ORACLES))
  * mapping applied to each dihedral orientation of the CPU-authored reference.
  */
 export function remapOrientationScores(observed, cpuReference, remapFn) {
+    if (typeof remapFn !== 'function') {
+        throw new TypeError('remapOrientationScores requires a remapFn function')
+    }
     const obsFeat = observed.channels ? observed : imageFeatures(observed)
     const transforms = cpuReference.width === cpuReference.height ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
     const scores = {}

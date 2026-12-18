@@ -175,6 +175,12 @@ export function isUniformAllowed(p3, caseId, backend = null) {
  * plus the explicit `shaders 1.0`, `shaders 1.0.353`, and `shaders 1` + `gamut p3` cases.
  */
 export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIVE) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
+        throw new TypeError('loadP3Cases requires a non-empty repoRoot path')
+    }
+    if (typeof manifestRel !== 'string' || !manifestRel.trim()) {
+        throw new TypeError('loadP3Cases requires a non-empty manifestRel path')
+    }
     const config = JSON.parse(fs.readFileSync(path.join(repoRoot, manifestRel), 'utf8'))
     if (!config || typeof config !== 'object' || Array.isArray(config)) {
         throw new Error(`${manifestRel} must be a JSON object`)
@@ -345,6 +351,9 @@ export async function resolveLineRelease(
     version,
     options = {},
 ) {
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('resolveLineRelease options must be a plain object')
+    }
     const { origin = DEFAULT_SHADERS_CDN_ORIGIN, fetchImpl = globalThis.fetch } = options ?? {}
     if (typeof origin !== 'string' || !origin.trim()) {
         throw new TypeError('resolveLineRelease requires a non-empty string origin')
@@ -380,14 +389,21 @@ export async function resolveLineRelease(
  * Rejects uninformative uniform pairs (reference frames containing only one
  * distinct RGBA value) unless `allowUniform: true` is explicitly set.
  */
+function isByteBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
 export function compareExactRgbaFrames(
     refBytes,
     candBytes,
     options = {},
 ) {
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('compareExactRgbaFrames options must be a plain object')
+    }
     const { width, height, caseId = null, acceptedDifferences = null, allowUniform = false } = options ?? {}
-    if (!refBytes || !candBytes || typeof refBytes.length !== 'number' || typeof candBytes.length !== 'number') {
-        throw new TypeError('compareExactRgbaFrames requires array-like refBytes and candBytes')
+    if (!isByteBuffer(refBytes) || !isByteBuffer(candBytes)) {
+        throw new TypeError('compareExactRgbaFrames requires array or typed-array refBytes and candBytes')
     }
     if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
         throw new Error(`Invalid frame dimensions: ${width}x${height}`)
