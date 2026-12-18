@@ -454,6 +454,9 @@ export async function shadow(
   alpha = 1,
   reference = null,
 ) {
+  assertEffectTensor(tensor, "shadow")
+  assertEffectShape(shape, "shadow")
+  assertFiniteEffectParam(alpha, "shadow", "alpha")
   const [h, w, c] = shape
   const ctx = tensor.ctx
   let refCandidate = reference ?? tensor
@@ -1685,6 +1688,42 @@ function formatEffectValue(value) {
   }
 }
 
+function assertEffectTensor(tensor, fnName) {
+  if (!tensor || typeof tensor !== "object" || typeof tensor.read !== "function") {
+    throw new TypeError(`${fnName} requires a Tensor`)
+  }
+}
+
+function assertEffectShape(shape, fnName) {
+  if (!Array.isArray(shape) || shape.length < 3) {
+    throw new TypeError(`${fnName} requires a [height, width, channels] shape array`)
+  }
+  const [h, w, c] = shape
+  if (
+    !Number.isSafeInteger(h) || h <= 0 ||
+    !Number.isSafeInteger(w) || w <= 0 ||
+    !Number.isSafeInteger(c) || c <= 0
+  ) {
+    throw new RangeError(`${fnName} shape dimensions must be positive safe integers`)
+  }
+}
+
+function assertFiniteEffectParam(value, fnName, paramName) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new RangeError(
+      `${fnName} ${paramName} must be a finite number, received ${formatEffectValue(value)}`,
+    )
+  }
+}
+
+function assertPositiveFiniteEffectParam(value, fnName, paramName) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    throw new RangeError(
+      `${fnName} ${paramName} must be a positive finite number, received ${formatEffectValue(value)}`,
+    )
+  }
+}
+
 export async function kaleido(
   tensor,
   shape,
@@ -2863,6 +2902,8 @@ export async function palette(tensor, shape, time, speed, name = null, alpha = 1
 register("palette", palette, { name: null, alpha: 1 })
 
 export async function invert(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "invert")
+  assertEffectShape(shape, "invert")
   const src = await tensor.read()
   const out = new Float32Array(src.length)
   for (let i = 0; i < src.length; i++) {
@@ -2938,6 +2979,9 @@ export async function aberration(
   speed,
   displacement = 0.005,
 ) {
+  assertEffectTensor(tensor, "aberration")
+  assertEffectShape(shape, "aberration")
+  assertFiniteEffectParam(displacement, "aberration", "displacement")
   const [h, w, c] = shape
   if (c !== 3) return tensor
 
@@ -3325,6 +3369,9 @@ export async function crt(tensor, shape, time, speed) {
 register("crt", crt, {})
 
 export async function reindex(tensor, shape, time, speed, displacement = 0.5) {
+  assertEffectTensor(tensor, "reindex")
+  assertEffectShape(shape, "reindex")
+  assertFiniteEffectParam(displacement, "reindex", "displacement")
   const [h, w, c] = shape
   const src = await tensor.read()
   let valueTensor = toValueMap(tensor)
@@ -3531,6 +3578,9 @@ export function falseColor(
 register("false_color", falseColor, { horizontal: false, displacement: 0.5 })
 
 export async function tint(tensor, shape, time, speed, alpha = 0.5) {
+  assertEffectTensor(tensor, "tint")
+  assertEffectShape(shape, "tint")
+  assertFiniteEffectParam(alpha, "tint", "alpha")
   const [h, w, c] = shape
   if (c < 3) return tensor
   // Consume similar noise to maintain randomness parity with Python impl
@@ -4323,6 +4373,10 @@ export async function vignette(
   brightness = 0.0,
   alpha = 1.0,
 ) {
+  assertEffectTensor(tensor, "vignette")
+  assertEffectShape(shape, "vignette")
+  assertFiniteEffectParam(brightness, "vignette", "brightness")
+  assertFiniteEffectParam(alpha, "vignette", "alpha")
   const [h, w, c] = shape
   const norm = await normalize(tensor)
   const ctx = tensor.ctx
@@ -4341,6 +4395,9 @@ export async function vignette(
 register("vignette", vignette, { brightness: 0.0, alpha: 1.0 })
 
 export async function vaseline(tensor, shape, time, speed, alpha = 1.0) {
+  assertEffectTensor(tensor, "vaseline")
+  assertEffectShape(shape, "vaseline")
+  assertFiniteEffectParam(alpha, "vaseline", "alpha")
   const blurred = await bloom(tensor, shape, 0, 1, 1.0)
   const masked = await centerMaskInternal(tensor, blurred, shape)
   return await blend(tensor, masked, alpha)
@@ -4348,6 +4405,9 @@ export async function vaseline(tensor, shape, time, speed, alpha = 1.0) {
 register("vaseline", vaseline, { alpha: 1.0 })
 
 export async function lightLeak(tensor, shape, time, speed, alpha = 0.25) {
+  assertEffectTensor(tensor, "lightLeak")
+  assertEffectShape(shape, "lightLeak")
+  assertFiniteEffectParam(alpha, "lightLeak", "alpha")
   // randomInt() returns values inclusive of both endpoints. Clamp to
   // length - 1 so the selected index matches Python's rng.random_int
   // behavior and never exceeds the array bounds. gridMembers keeps the
@@ -4432,6 +4492,9 @@ export function grain(tensor, shape, time, speed, alpha = 0.25) {
 register("grain", grain, { alpha: 0.25 })
 
 export async function snow(tensor, shape, time, speed, alpha = 0.25) {
+  assertEffectTensor(tensor, "snow")
+  assertEffectShape(shape, "snow")
+  assertFiniteEffectParam(alpha, "snow", "alpha")
   const [h, w] = shape
   const ctx = tensor.ctx
   const valueShape = [h, w, 1]
@@ -4624,6 +4687,9 @@ export function normalizeEffect(tensor, shape, time, speed) {
 register("normalize", normalizeEffect, {})
 
 export async function adjustBrightness(tensor, shape, time, speed, amount = 0.125) {
+  assertEffectTensor(tensor, "adjustBrightness")
+  assertEffectShape(shape, "adjustBrightness")
+  assertFiniteEffectParam(amount, "adjustBrightness", "amount")
   const [h, w, c] = shape
   const src = await tensor.read()
   const out = new Float32Array(src.length)
@@ -4669,6 +4735,9 @@ function imageAdjustContrast(src, pixelCount, c, amount) {
 }
 
 export async function adjustContrast(tensor, shape, time, speed, amount = 1.25) {
+  assertEffectTensor(tensor, "adjustContrast")
+  assertEffectShape(shape, "adjustContrast")
+  assertFiniteEffectParam(amount, "adjustContrast", "amount")
   const [h, w, c] = shape
   const src = await tensor.read()
   const out = imageAdjustContrast(src, h * w, c, amount)
@@ -4705,6 +4774,9 @@ export async function sine(
   amount = 1.0,
   rgb = false,
 ) {
+  assertEffectTensor(tensor, "sine")
+  assertEffectShape(shape, "sine")
+  assertFiniteEffectParam(amount, "sine", "amount")
   const [h, w, c] = shape
   const src = await tensor.read()
   const out = new Float32Array(h * w * c)
@@ -4752,6 +4824,9 @@ export async function blur(
   amount = 10.0,
   splineOrder = InterpolationType.bicubic,
 ) {
+  assertEffectTensor(tensor, "blur")
+  assertEffectShape(shape, "blur")
+  assertPositiveFiniteEffectParam(amount, "blur", "amount")
   const [h, w, c] = shape
   const newShape = [
     Math.max(1, Math.floor(h / amount)),
