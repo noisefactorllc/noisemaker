@@ -26,6 +26,9 @@ export const DEFAULT_PACKAGE = path.join(REPO_ROOT, 'shaders/portable/examples/g
 
 /** A package directory's files, by their path from its root, as bytes. */
 export function readPackageDirectory(dir) {
+    if (typeof dir !== 'string' || !dir.trim()) {
+        throw new TypeError('readPackageDirectory requires a non-empty directory path')
+    }
     const files = new Map()
     const walk = (folder, prefix) => {
         for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
@@ -89,10 +92,16 @@ function readDeclared(files) {
 const VALID_BACKENDS = new Set(['webgl2', 'webgpu'])
 
 export function parseValidatePortableArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseValidatePortableArgs requires an argument array')
+    }
     let location = null
     let backend
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index]
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
         if (arg === '--backend' || arg.startsWith('--backend=')) {
             if (backend !== undefined) {
                 throw new Error('--backend may only be passed once')

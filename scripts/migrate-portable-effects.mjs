@@ -76,7 +76,13 @@ export function wrapperFor(effectId, directory, shapes) {
  * their definition.json, as { effectId, file, expected }.
  */
 export function wrapperDrift(options = {}) {
+    if (options != null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('wrapperDrift options must be an object')
+    }
     const { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = options ?? {}
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
+        throw new TypeError('effectsRoot must be a non-empty string')
+    }
     const drift = []
     for (const { effectId, directory } of jsonEffects(effectsRoot)) {
         const expected = wrapperFor(effectId, directory, shapes)
@@ -247,25 +253,42 @@ export async function convertEffects(ids, options = {}) {
     return converted
 }
 
-async function main(argv) {
+export function parseMigratePortableArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseMigratePortableArgs requires an argument array')
+    }
     let effectsRoot = EFFECTS_ROOT
+    let seenEffectsRoot = false
     let check = false
     const convert = []
     let converting = false
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index]
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
         if (arg === '--check') check = true
-        else if (arg === '--effects-root') {
-            if (argv[index + 1] === undefined || argv[index + 1].startsWith('--')) throw new Error('--effects-root needs a directory')
-            effectsRoot = path.resolve(argv[++index])
+        else if (arg === '--effects-root' || arg.startsWith('--effects-root=')) {
+            if (seenEffectsRoot) throw new Error('--effects-root may only be passed once')
+            const value = arg === '--effects-root' ? argv[++index] : arg.slice('--effects-root='.length)
+            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
+                throw new Error('--effects-root needs a directory')
+            }
+            seenEffectsRoot = true
+            effectsRoot = path.resolve(value)
         } else if (arg === '--convert') {
             converting = true
-            while (argv[index + 1] && !argv[index + 1].startsWith('--')) convert.push(argv[++index])
+            while (typeof argv[index + 1] === 'string' && !argv[index + 1].startsWith('-')) convert.push(argv[++index])
         } else throw new Error(`unknown argument ${arg}`)
     }
     // A conversion names its effects, and is not a check.
     if (converting && !convert.length) throw new Error('--convert needs one or more <namespace/effect> IDs')
     if (converting && check) throw new Error('--convert and --check are separate runs')
+    return { effectsRoot, check, convert }
+}
+
+async function main(argv) {
+    const { effectsRoot, check, convert } = parseMigratePortableArgs(argv)
     if (convert.length) {
         const converted = await convertEffects(convert, { effectsRoot })
         console.log(`Converted ${converted.join(', ')}`)
@@ -286,7 +309,16 @@ async function main(argv) {
     return 0
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
+    }
+}
+
+if (isDirectEntry()) {
     main(process.argv.slice(2)).then(code => process.exit(code), error => {
         console.error('Error:', error.message)
         for (const entry of error.diagnostics ?? []) console.error(`  ${entry.path}: ${entry.message} (${entry.code})`)

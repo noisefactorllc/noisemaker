@@ -11,13 +11,13 @@ export const DEFAULT_EFFECTS_DIR = path.resolve(__dirname, '..', 'shaders', 'eff
 // Find all WGSL files
 export function findWgslFiles(dir) {
     const files = []
-    if (!dir || !fs.existsSync(dir)) return files
+    if (typeof dir !== 'string' || !dir || !fs.existsSync(dir)) return files
     function walk(d) {
         const entries = fs.readdirSync(d, { withFileTypes: true })
         for (const e of entries) {
             const full = path.join(d, e.name)
             if (e.isDirectory()) walk(full)
-            else if (e.name.endsWith('.wgsl')) files.push(full)
+            else if (e.isFile() && e.name.endsWith('.wgsl')) files.push(full)
         }
     }
     walk(dir)
@@ -27,6 +27,9 @@ export function findWgslFiles(dir) {
 // The programs an effect's passes name, from its metadata through the catalog
 // reader: the same from its definition.json as from its legacy definition.js.
 export async function findReferencedPrograms(definitionPath) {
+    if (typeof definitionPath !== 'string' || !definitionPath.trim()) {
+        throw new TypeError('findReferencedPrograms requires a non-empty definitionPath string')
+    }
     const definition = await readCatalogMetadata(path.dirname(path.resolve(definitionPath)))
     const rawPasses = definition?.passes
     const passes = Array.isArray(rawPasses)
@@ -37,7 +40,7 @@ export async function findReferencedPrograms(definitionPath) {
 
 export function findDefinitionDirs(dir) {
     const dirs = []
-    if (!dir || !fs.existsSync(dir)) return dirs
+    if (typeof dir !== 'string' || !dir || !fs.existsSync(dir)) return dirs
     function walk(d) {
         const entries = fs.readdirSync(d, { withFileTypes: true })
         const hasDef = entries.some(e => e.isFile() && (e.name === 'definition.json' || e.name === 'definition.js'))
@@ -53,6 +56,9 @@ export function findDefinitionDirs(dir) {
 }
 
 export async function analyzeUnusedShaders(effectsDir = DEFAULT_EFFECTS_DIR) {
+    if (typeof effectsDir !== 'string' || !effectsDir.trim()) {
+        throw new TypeError('analyzeUnusedShaders requires a non-empty effectsDir string')
+    }
     const resolvedRoot = path.resolve(effectsDir)
     const wgslFiles = findWgslFiles(resolvedRoot)
     const defDirs = findDefinitionDirs(resolvedRoot)
@@ -61,15 +67,24 @@ export async function analyzeUnusedShaders(effectsDir = DEFAULT_EFFECTS_DIR) {
     const missingPrograms = []
 
     for (const defDir of defDirs) {
-        const wgslDir = path.join(defDir, 'wgsl')
+        const wgslDir = path.resolve(defDir, 'wgsl')
         const defMarker = fs.existsSync(path.join(defDir, 'definition.json'))
             ? path.join(defDir, 'definition.json')
             : path.join(defDir, 'definition.js')
         const programs = await findReferencedPrograms(defMarker)
 
         for (const prog of programs) {
-            const wgslFile = path.join(wgslDir, prog + '.wgsl')
-            if (fs.existsSync(wgslFile)) {
+            const safeProg =
+                typeof prog === 'string' &&
+                prog.length > 0 &&
+                !prog.includes('\0') &&
+                !prog.includes('/') &&
+                !prog.includes('\\') &&
+                prog !== '.' &&
+                prog !== '..'
+            const wgslFile = path.resolve(wgslDir, `${prog}.wgsl`)
+            const insideWgslDir = safeProg && wgslFile.startsWith(`${wgslDir}${path.sep}`)
+            if (insideWgslDir && fs.existsSync(wgslFile) && fs.statSync(wgslFile).isFile()) {
                 usedWgslFiles.add(wgslFile)
             } else {
                 missingPrograms.push({ def: defMarker, prog, expected: wgslFile })
@@ -79,6 +94,16 @@ export async function analyzeUnusedShaders(effectsDir = DEFAULT_EFFECTS_DIR) {
 
     const unused = wgslFiles.filter(f => !usedWgslFiles.has(f)).sort()
     return { wgslFiles, usedWgslFiles, unused, missingPrograms }
+}
+
+export function parseFindUnusedShadersArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseFindUnusedShadersArgs requires an argument array')
+    }
+    if (args.length > 0) {
+        throw new Error(`Unknown argument: ${args[0]}`)
+    }
+    return {}
 }
 
 function isDirectEntry() {
@@ -91,6 +116,12 @@ function isDirectEntry() {
 }
 
 if (isDirectEntry()) {
+    try {
+        parseFindUnusedShadersArgs(process.argv.slice(2))
+    } catch (err) {
+        console.error(err?.message || String(err))
+        process.exit(2)
+    }
     const { wgslFiles, usedWgslFiles, unused, missingPrograms } = await analyzeUnusedShaders(DEFAULT_EFFECTS_DIR)
 
     console.log('=== ANALYSIS ===')

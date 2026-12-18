@@ -60,6 +60,7 @@ const testEntries = [
   { file: 'shaders/tests/test_w25_loop_camera_agreement_guards.mjs', parity: false },
   { file: 'shaders/tests/test_demo_ui_async_dsl_guards.mjs', parity: false },
   { file: 'shaders/tests/test_build_bundle_standalone_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_unused_validate_migrate_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },
