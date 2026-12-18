@@ -86,6 +86,9 @@ export function random_int(...args) {
   if (typeof a !== 'number' || typeof b !== 'number') {
     throw new Error('random_int(a, b) requires numeric arguments')
   }
+  if (!Number.isFinite(a) || !Number.isFinite(b)) {
+    throw new RangeError('random_int(a, b) requires finite numeric arguments')
+  }
   return _random_int(a, b)
 }
 
@@ -124,7 +127,12 @@ export function preset(...args) {
   return (parentSettings = {}) => {
     const resolved = {}
     for (const [k, v] of Object.entries(settings)) {
-      resolved[k] = typeof v === 'function' ? v(parentSettings) : v
+      Object.defineProperty(resolved, k, {
+        value: typeof v === 'function' ? v(parentSettings) : v,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
     }
     // Python's DSL ``preset()`` helper calls ``PRESETS()`` once and passes the
     // table to the composer ``Preset``; ``_PRESETS()`` draws the same three

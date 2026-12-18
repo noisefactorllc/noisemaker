@@ -43,9 +43,9 @@ let showInfo = (m) => console.log(m)
 
 export function setToastProvider(provider) {
     if (!provider || typeof provider !== 'object') return
-    if (provider.showSuccess) showSuccess = provider.showSuccess
-    if (provider.showError) showError = provider.showError
-    if (provider.showInfo) showInfo = provider.showInfo
+    if (typeof provider.showSuccess === 'function') showSuccess = provider.showSuccess
+    if (typeof provider.showError === 'function') showError = provider.showError
+    if (typeof provider.showInfo === 'function') showInfo = provider.showInfo
 }
 
 import { ProgramState } from './program-state.js'
@@ -113,6 +113,9 @@ export function formatEnumName(name) {
  * @returns {function} Callback for getEffectDef option
  */
 export function createEffectDefCallback(getEffect) {
+    if (typeof getEffect !== 'function') {
+        return () => null
+    }
     return (effectName, namespace) => {
         if (typeof effectName !== 'string' || !effectName) return null
         // effectName might be "filter.grade" or just "grade"
@@ -127,7 +130,7 @@ export function createEffectDefCallback(getEffect) {
         }
 
         // If namespace provided separately, try combining
-        if (namespace) {
+        if (typeof namespace === 'string' && namespace) {
             def = getEffect(`${namespace}/${effectName}`) ||
                   getEffect(`${namespace}.${effectName}`)
             if (def) return def
@@ -225,12 +228,19 @@ export function extractEffectNamesFromDsl(dsl, manifest) {
     return effects
 }
 
+function getLocationSearch() {
+    if (typeof window === 'undefined' || typeof window?.location?.search !== 'string') {
+        return ''
+    }
+    return window.location.search
+}
+
 /**
  * Get backend from URL query parameter
  * @returns {string|null} Backend name or null
  */
 export function getBackendFromURL() {
-    const params = new URLSearchParams(window.location.search)
+    const params = new URLSearchParams(getLocationSearch())
     return params.get('backend')
 }
 
@@ -239,7 +249,7 @@ export function getBackendFromURL() {
  * @returns {boolean} Whether to use pre-built bundles
  */
 export function getUseBundlesFromURL() {
-    const params = new URLSearchParams(window.location.search)
+    const params = new URLSearchParams(getLocationSearch())
     return params.get('bundles') === '1' || params.get('bundles') === 'true'
 }
 
@@ -248,13 +258,13 @@ export function getUseBundlesFromURL() {
  * @returns {string|null} Effect path (namespace/name) or null
  */
 export function getEffectFromURL() {
-    const params = new URLSearchParams(window.location.search)
+    const params = new URLSearchParams(getLocationSearch())
     const effectParam = params.get('effect')
 
     if (!effectParam) return null
 
     const parts = effectParam.split('.')
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] && parts[1]) {
         return `${parts[0]}/${parts[1]}`
     }
 

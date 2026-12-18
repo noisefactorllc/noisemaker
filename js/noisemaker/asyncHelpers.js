@@ -18,8 +18,12 @@ export async function yieldToMain() {
       } catch {
         setTimeout(resolve, 0)
       }
-    } else if (typeof requestIdleCallback !== 'undefined') {
-      requestIdleCallback(() => resolve(), { timeout: 16 })
+    } else if (typeof requestIdleCallback === 'function') {
+      try {
+        requestIdleCallback(() => resolve(), { timeout: 16 })
+      } catch {
+        setTimeout(resolve, 0)
+      }
     } else {
       setTimeout(resolve, 0)
     }
@@ -31,7 +35,7 @@ export async function yieldToMain() {
  */
 export class YieldController {
   constructor(options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     this.yieldIntervalMs = Number.isFinite(opts.yieldIntervalMs) && opts.yieldIntervalMs > 0 ? opts.yieldIntervalMs : 16 // ~60fps
     this.yieldEveryNOps = Number.isFinite(opts.yieldEveryNOps) && opts.yieldEveryNOps > 0 ? opts.yieldEveryNOps : 100
     this.lastYieldTime = performance.now()
@@ -96,7 +100,16 @@ export class YieldController {
  * @returns {Promise<void>}
  */
 export async function asyncLoop(count, callback, controller = null) {
-  const yieldCtrl = controller || new YieldController()
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new RangeError('asyncLoop count must be a non-negative safe integer')
+  }
+  if (typeof callback !== 'function') {
+    throw new TypeError('asyncLoop callback must be a function')
+  }
+  if (controller != null && (typeof controller !== 'object' || typeof controller.checkYield !== 'function')) {
+    throw new TypeError('asyncLoop controller must provide a checkYield() method')
+  }
+  const yieldCtrl = controller ?? new YieldController()
   for (let i = 0; i < count; i++) {
     await callback(i)
     await yieldCtrl.checkYield()
