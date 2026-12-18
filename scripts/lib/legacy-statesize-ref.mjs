@@ -116,8 +116,11 @@ function parseStateSizeArg(arg) {
  * Enumerate every `pointsEmit` pipeline segment in execution order from `ast`.
  */
 export function findParticleEmitterSegments(ast) {
+    if (!ast || typeof ast !== 'object' || !Array.isArray(ast.plans)) {
+        return []
+    }
     const segments = []
-    for (let planIndex = 0; planIndex < (ast.plans || []).length; planIndex++) {
+    for (let planIndex = 0; planIndex < ast.plans.length; planIndex++) {
         const calls = walkPlanCalls(ast.plans[planIndex])
         let current = null
         for (const call of calls) {
@@ -410,8 +413,8 @@ export function validateLegacy1xReferenceStateSize(originalDsl, candidateRefDsl,
 }
 
 function lookupActiveEffectDef(activeDefs, effectKey, effectFunc) {
-    if (!activeDefs) return null
-    const get = (k) => (activeDefs instanceof Map ? activeDefs.get(k) : activeDefs[k])
+    if (!activeDefs || typeof activeDefs !== 'object') return null
+    const get = (k) => (activeDefs instanceof Map ? activeDefs.get(k) : (Object.hasOwn(activeDefs, k) ? activeDefs[k] : undefined))
     if (effectKey && get(effectKey)) return get(effectKey)
     if (effectFunc && get(effectFunc)) return get(effectFunc)
     const keys = activeDefs instanceof Map ? [...activeDefs.keys()] : Object.keys(activeDefs)
@@ -425,22 +428,27 @@ function lookupActiveEffectDef(activeDefs, effectKey, effectFunc) {
 }
 
 function resolveTextureEntry(textures, key) {
-    if (!textures) return undefined
-    return textures instanceof Map ? textures.get(key) : textures[key]
+    if (!textures || typeof textures !== 'object') return undefined
+    return textures instanceof Map ? textures.get(key) : (Object.hasOwn(textures, key) ? textures[key] : undefined)
 }
 
 function listTextureKeys(textures) {
-    if (!textures) return []
+    if (!textures || typeof textures !== 'object') return []
     return textures instanceof Map ? [...textures.keys()] : Object.keys(textures)
 }
 
 function resolveGpuTexture(texId, backendTextures, surfaces, frameReadTextures) {
-    const getTex = (k) => (backendTextures instanceof Map ? backendTextures.get(k) : backendTextures?.[k])
+    if (typeof texId !== 'string') return { resolvedId: texId, gpuTex: null }
+    const readEntry = (source, key) => {
+        if (!source || typeof source !== 'object') return undefined
+        return source instanceof Map ? source.get(key) : (Object.hasOwn(source, key) ? source[key] : undefined)
+    }
+    const getTex = (k) => readEntry(backendTextures, k)
     if (getTex(texId)) return { resolvedId: texId, gpuTex: getTex(texId) }
     const surfName = texId.startsWith('global_') ? texId.slice(7) : texId
-    const readTex = frameReadTextures instanceof Map ? frameReadTextures.get(surfName) : frameReadTextures?.[surfName]
+    const readTex = readEntry(frameReadTextures, surfName)
     if (readTex && getTex(readTex)) return { resolvedId: readTex, gpuTex: getTex(readTex) }
-    const surf = surfaces instanceof Map ? surfaces.get(surfName) : surfaces?.[surfName]
+    const surf = readEntry(surfaces, surfName)
     if (surf?.read && getTex(surf.read)) return { resolvedId: surf.read, gpuTex: getTex(surf.read) }
     return { resolvedId: texId, gpuTex: null }
 }
@@ -461,16 +469,17 @@ function resolveGpuTexture(texId, backendTextures, surfaces, frameReadTextures) 
  *     from the step's bound pass inputs/outputs or node prefix, and asserts
  *     exact scoped param binding and actual GPU dimensions `expectedSize x expectedSize`.
  */
-export function auditInheritedParticleStateSize({
-    passes,
-    textures,
-    backendTextures,
-    surfaces = null,
-    frameReadTextures = null,
-    expectedEmitters,
-    activeDefs,
-    requireInheritsFlag = true,
-}) {
+export function auditInheritedParticleStateSize(options = {}) {
+    const {
+        passes,
+        textures,
+        backendTextures,
+        surfaces = null,
+        frameReadTextures = null,
+        expectedEmitters,
+        activeDefs,
+        requireInheritsFlag = true,
+    } = options && typeof options === 'object' ? options : {}
     const problems = []
     if (!Array.isArray(passes) || passes.length === 0) {
         return { ok: false, problems: ['graph has no passes'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
@@ -483,6 +492,10 @@ export function auditInheritedParticleStateSize({
     const segments = []
     let current = null
     for (const pass of passes) {
+        if (!pass || typeof pass !== 'object') {
+            problems.push('graph pass entry must be an object')
+            continue
+        }
         const func = baseEffectName(pass.effectFunc || pass.effectKey || '')
         if (func === 'pointsEmit') {
             if (!current || current.emitterNodeId !== pass.nodeId) {
@@ -537,8 +550,13 @@ export function auditInheritedParticleStateSize({
 
     for (let i = 0; i < segments.length; i++) {
         const seg = segments[i]
-        const expectedSize = expectedEmitters[i].stateSize
-        const expectedUniform = expectedEmitters[i].isFunctionSource === true ? '__function__' : expectedSize
+        const expectedEmitter = expectedEmitters[i]
+        if (!expectedEmitter || typeof expectedEmitter !== 'object') {
+            problems.push(`expectedEmitters[${i}] must be an object`)
+            continue
+        }
+        const expectedSize = expectedEmitter.stateSize
+        const expectedUniform = expectedEmitter.isFunctionSource === true ? '__function__' : expectedSize
         const scopedParam = `stateSize_${seg.emitterNodeId}`
 
         // Verify emitter owns its authored stateSize
