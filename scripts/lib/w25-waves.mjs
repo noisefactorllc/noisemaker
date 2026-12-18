@@ -138,6 +138,7 @@ function effectHoldsState(definition) {
 }
 
 export function hasFloatHash(code) {
+    if (typeof code !== 'string' || !code) return false
     const stripped = stripShaderComments(code)
     if (/\bfract\s*\(\s*(?:[-+]\s*|abs\s*\(\s*)?sin\s*\(/.test(stripped)) return true
     if (/(?:\.1031\b|43758\.5453|12\.9898)/.test(stripped)) return true
@@ -158,6 +159,7 @@ export function hasFloatHash(code) {
 }
 
 export function readsTimeUniform(code) {
+    if (typeof code !== 'string' || !code) return false
     const stripped = stripShaderComments(code)
         // GLSL uniform declarations (e.g. uniform float time;).
         .replace(/\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(?:float|int|uint)\s+(?:time|deltaTime)\s*;/g, '')
@@ -382,8 +384,20 @@ export function finishedWavesFor(through) {
  * Supports `#include "..."` directives (relative to the shader file or repo root).
  */
 export function effectSharedShaderFiles(repoRoot, effectId) {
-    const dir = path.join(repoRoot, 'shaders/effects', effectId)
-    if (!fs.existsSync(dir)) return []
+    if (typeof repoRoot !== 'string' || !repoRoot || typeof effectId !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(effectId)) {
+        return []
+    }
+    const resolvedRepo = fs.existsSync(repoRoot) ? fs.realpathSync(repoRoot) : path.resolve(repoRoot)
+    const effectsBase = path.resolve(resolvedRepo, 'shaders/effects')
+    const dir = path.resolve(effectsBase, effectId)
+    const relDir = path.relative(effectsBase, dir)
+    if (relDir === '..' || relDir.startsWith(`..${path.sep}`) || path.isAbsolute(relDir) || !fs.existsSync(dir)) {
+        return []
+    }
+    const isWithin = (base, target) => {
+        const rel = path.relative(base, target)
+        return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+    }
     const shared = new Set()
     const visited = new Set()
     const queue = []
@@ -397,17 +411,22 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
     }
 
     const effectPrefix = `shaders/effects/${effectId}/`
+    const sharedBase = path.resolve(resolvedRepo, 'shaders/shared')
+    const resolvedSharedBase = fs.existsSync(sharedBase) ? fs.realpathSync(sharedBase) : sharedBase
     const defJsonPath = path.join(dir, 'definition.json')
     if (fs.existsSync(defJsonPath)) {
         try {
             const rawDef = JSON.parse(fs.readFileSync(defJsonPath, 'utf8'))
             for (const inc of Array.isArray(rawDef?.includes) ? rawDef.includes : []) {
-                if (typeof inc !== 'string' || !inc.startsWith('shared/')) continue
-                const candidate = path.resolve(repoRoot, 'shaders', inc)
+                if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) continue
+                const candidate = path.resolve(resolvedSharedBase, inc.slice('shared/'.length))
+                if (!isWithin(resolvedSharedBase, candidate)) continue
                 if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-                    const rel = path.relative(repoRoot, candidate).split(path.sep).join('/')
-                    if (!rel.startsWith('..') && !rel.startsWith(effectPrefix)) shared.add(rel)
-                    queue.push(candidate)
+                    const realCandidate = fs.realpathSync(candidate)
+                    if (!isWithin(resolvedSharedBase, realCandidate)) continue
+                    const rel = path.relative(resolvedRepo, realCandidate).split(path.sep).join('/')
+                    if (isWithin(resolvedRepo, realCandidate) && !rel.startsWith(effectPrefix)) shared.add(rel)
+                    queue.push(realCandidate)
                 }
             }
         } catch {
@@ -423,19 +442,22 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
         let match
         while ((match = includeRe.exec(text)) !== null) {
             const target = match[1].trim()
+            if (!target || target.includes('\0')) continue
             const candidates = [
                 path.resolve(path.dirname(current), target),
-                path.resolve(repoRoot, target),
-                path.resolve(repoRoot, 'shaders', target),
-                path.resolve(repoRoot, 'shaders/effects', target),
-                path.resolve(repoRoot, 'shaders/src', target),
+                path.resolve(resolvedRepo, target),
+                path.resolve(resolvedRepo, 'shaders', target),
+                path.resolve(resolvedRepo, 'shaders/effects', target),
+                path.resolve(resolvedRepo, 'shaders/src', target),
             ]
             for (const candidate of candidates) {
+                if (!isWithin(resolvedRepo, candidate)) continue
                 if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) continue
-                const rel = path.relative(repoRoot, candidate).split(path.sep).join('/')
-                if (rel.startsWith('..')) continue
+                const realCandidate = fs.realpathSync(candidate)
+                if (!isWithin(resolvedRepo, realCandidate)) continue
+                const rel = path.relative(resolvedRepo, realCandidate).split(path.sep).join('/')
                 if (!rel.startsWith(effectPrefix)) shared.add(rel)
-                queue.push(candidate)
+                queue.push(realCandidate)
                 break
             }
         }
@@ -530,7 +552,7 @@ export function validateNoiseRangeTolerances(
         for (const [effectId, prevBackends] of Object.entries(previousTolerances)) {
             if (activeScopeIds && !activeScopeIds.has(effectId)) continue
             if (!prevBackends || typeof prevBackends !== 'object') continue
-            const curBackends = hasCurrent ? currentTolerances[effectId] : undefined
+            const curBackends = hasCurrent && Object.hasOwn(currentTolerances, effectId) ? currentTolerances[effectId] : undefined
             if (!curBackends || typeof curBackends !== 'object') {
                 const ref = refByKey?.get(effectId) ?? boundaryLabel
                 problems.push(`noiseRangeTolerances.${effectId} was removed since ${ref}`)
@@ -538,7 +560,7 @@ export function validateNoiseRangeTolerances(
             }
             for (const [backend, prevChannels] of Object.entries(prevBackends)) {
                 if (!prevChannels || typeof prevChannels !== 'object') continue
-                const curChannels = curBackends[backend]
+                const curChannels = Object.hasOwn(curBackends, backend) ? curBackends[backend] : undefined
                 if (!curChannels || typeof curChannels !== 'object') {
                     const ref = refByKey?.get(`${effectId}.${backend}`) ?? boundaryLabel
                     problems.push(`noiseRangeTolerances.${effectId}.${backend} was removed since ${ref}`)
@@ -546,7 +568,7 @@ export function validateNoiseRangeTolerances(
                 }
                 for (const [ch, prev] of Object.entries(prevChannels)) {
                     if (!prev || typeof prev !== 'object') continue
-                    const cur = curChannels[ch]
+                    const cur = Object.hasOwn(curChannels, ch) ? curChannels[ch] : undefined
                     if (!cur || typeof cur !== 'object') {
                         const ref = refByKey?.get(`${effectId}.${backend}.${ch}`) ?? boundaryLabel
                         problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch} was removed since ${ref}`)
@@ -555,7 +577,7 @@ export function validateNoiseRangeTolerances(
                     for (const metric of ['p005Spread', 'p995Spread']) {
                         const prevVal = prev?.[metric]
                         if (typeof prevVal !== 'number' || !Number.isFinite(prevVal)) continue
-                        const curVal = cur?.[metric]
+                        const curVal = Object.hasOwn(cur, metric) ? cur[metric] : undefined
                         const ref = refByKey?.get(`${effectId}.${backend}.${ch}.${metric}`) ?? boundaryLabel
                         if (typeof curVal !== 'number' || !Number.isFinite(curVal)) {
                             problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} was removed since ${ref}`)
@@ -578,10 +600,12 @@ export function validateNoiseRangeTolerances(
  */
 export function evaluateCheckResults(waveFile, checkFailures = {}) {
     const problems = []
-    const expectedMap = waveFile?.expectedFailures || {}
-    for (const [checkName, failingIds] of Object.entries(checkFailures || {})) {
-        const expected = new Set(Array.isArray(expectedMap[checkName]) ? expectedMap[checkName] : [])
-        for (const id of failingIds || []) {
+    const expectedMap = waveFile?.expectedFailures && typeof waveFile.expectedFailures === 'object' ? waveFile.expectedFailures : {}
+    if (!checkFailures || typeof checkFailures !== 'object') return problems
+    for (const [checkName, failingIds] of Object.entries(checkFailures)) {
+        const expectedList = Object.hasOwn(expectedMap, checkName) && Array.isArray(expectedMap[checkName]) ? expectedMap[checkName] : []
+        const expected = new Set(expectedList)
+        for (const id of Array.isArray(failingIds) ? failingIds : []) {
             if (!expected.has(id)) {
                 problems.push(`${checkName}: ${id} failed and is not in expectedFailures.${checkName}`)
             }
@@ -797,7 +821,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, {
                     ? allWaveCommits.slice(0, -1)
                     : allWaveCommits
 
-                const tightestTolerances = {}
+                const tightestTolerances = Object.create(null)
                 const refByKey = new Map()
                 for (const sha of priorWaveCommits) {
                     const doc = readJsonAtCommit(repoRoot, sha, waveRelativePath)
@@ -807,19 +831,19 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, {
                     for (const [effectId, backends] of Object.entries(tol)) {
                         if (!backends || typeof backends !== 'object') continue
                         if (!tightestTolerances[effectId]) {
-                            tightestTolerances[effectId] = {}
+                            tightestTolerances[effectId] = Object.create(null)
                             refByKey.set(effectId, label)
                         }
                         for (const [backend, channels] of Object.entries(backends)) {
                             if (!channels || typeof channels !== 'object') continue
                             if (!tightestTolerances[effectId][backend]) {
-                                tightestTolerances[effectId][backend] = {}
+                                tightestTolerances[effectId][backend] = Object.create(null)
                                 refByKey.set(`${effectId}.${backend}`, label)
                             }
                             for (const [ch, metrics] of Object.entries(channels)) {
                                 if (!metrics || typeof metrics !== 'object') continue
                                 if (!tightestTolerances[effectId][backend][ch]) {
-                                    tightestTolerances[effectId][backend][ch] = {}
+                                    tightestTolerances[effectId][backend][ch] = Object.create(null)
                                     refByKey.set(`${effectId}.${backend}.${ch}`, label)
                                 }
                                 for (const metric of ['p005Spread', 'p995Spread']) {
