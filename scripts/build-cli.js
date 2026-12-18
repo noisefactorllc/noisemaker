@@ -15,57 +15,93 @@ const entryPoint = path.join(repoRoot, 'js', 'bin', 'noisemaker-js')
 const cliDistDir = path.join(repoRoot, 'dist', 'cli')
 const presetsDslPath = path.join(repoRoot, 'share', 'dsl', 'presets.dsl')
 
-if (!fs.existsSync(entryPoint)) {
-  console.error(`Noisemaker CLI entry not found at ${entryPoint}`)
-  process.exit(1)
+export function stripCliShebang(code) {
+  if (typeof code !== 'string') return ''
+  if (!code.startsWith('#!')) return code
+  const firstNewline = code.indexOf('\n')
+  return firstNewline === -1 ? '' : code.slice(firstNewline + 1)
 }
 
-if (!fs.existsSync(presetsDslPath)) {
-  console.error(`Preset DSL source missing at ${presetsDslPath}`)
-  process.exit(1)
+export function parseBuildCliArgs(args = []) {
+  if (args.length > 0) {
+    throw new Error(`Unknown argument: ${args[0]}`)
+  }
+  return {}
 }
 
-const presetsSource = fs.readFileSync(presetsDslPath, 'utf8')
-fs.mkdirSync(cliDistDir, { recursive: true })
+export async function buildCli() {
+  if (!fs.existsSync(entryPoint)) {
+    throw new Error(`Noisemaker CLI entry not found at ${entryPoint}`)
+  }
 
-// Note: No shebang banner for SEA bundles - they don't execute as scripts
-const banner = [
-  '/*',
-  ' * Noisemaker CLI bundle',
-  ` * Built on ${new Date().toISOString()}`,
-  ' */',
-].join('\n')
+  if (!fs.existsSync(presetsDslPath)) {
+    throw new Error(`Preset DSL source missing at ${presetsDslPath}`)
+  }
 
-const bundleOut = path.join(cliDistDir, 'noisemaker-bundle.cjs')
+  const presetsSource = fs.readFileSync(presetsDslPath, 'utf8')
+  fs.mkdirSync(cliDistDir, { recursive: true })
 
-await build({
-  entryPoints: [entryPoint],
-  bundle: true,
-  platform: 'node',
-  target: ['node20'],
-  format: 'cjs',
-  outfile: bundleOut,
-  banner: { js: banner },
-  define: {
-    __NOISEMAKER_DISABLE_EFFECT_VALIDATION__: 'true',
-    // Define placeholder for DSL - will be replaced with actual embedded DSL after build
-    NOISEMAKER_PRESETS_DSL: '"__PLACEHOLDER__"',
-  },
-  legalComments: 'none',
-  logLevel: 'info',
-  logOverride: {
-    'empty-import-meta': 'silent',
-  },
-})
+  // Note: No shebang banner for SEA bundles - they don't execute as scripts
+  const banner = [
+    '/*',
+    ' * Noisemaker CLI bundle',
+    ` * Built on ${new Date().toISOString()}`,
+    ' */',
+  ].join('\n')
 
-// Embed presets DSL into bundle for SEA
-let bundleCode = fs.readFileSync(bundleOut, 'utf-8')
+  const bundleOut = path.join(cliDistDir, 'noisemaker-bundle.cjs')
 
-// Strip any shebang that esbuild might have preserved from entry point
-bundleCode = bundleCode.replace(/^#!.*\n/, '')
+  await build({
+    entryPoints: [entryPoint],
+    bundle: true,
+    platform: 'node',
+    target: ['node20'],
+    format: 'cjs',
+    outfile: bundleOut,
+    banner: { js: banner },
+    define: {
+      __NOISEMAKER_DISABLE_EFFECT_VALIDATION__: 'true',
+      // Define placeholder for DSL - will be replaced with actual embedded DSL after build
+      NOISEMAKER_PRESETS_DSL: '"__PLACEHOLDER__"',
+    },
+    legalComments: 'none',
+    logLevel: 'info',
+    logOverride: {
+      'empty-import-meta': 'silent',
+    },
+  })
 
-const encoded = Buffer.from(presetsSource).toString('base64')
-const wrappedCode = `process.env.NOISEMAKER_EMBEDDED_DSL = '${encoded}';\n${bundleCode}`
-fs.writeFileSync(bundleOut, wrappedCode, 'utf-8')
+  // Embed presets DSL into bundle for SEA
+  let bundleCode = fs.readFileSync(bundleOut, 'utf-8')
 
-console.log('✓ Built Noisemaker CLI bundle with embedded DSL in dist/cli/')
+  // Strip any shebang that esbuild might have preserved from entry point
+  bundleCode = stripCliShebang(bundleCode)
+
+  const encoded = Buffer.from(presetsSource).toString('base64')
+  const wrappedCode = `process.env.NOISEMAKER_EMBEDDED_DSL = '${encoded}';\n${bundleCode}`
+  fs.writeFileSync(bundleOut, wrappedCode, 'utf-8')
+
+  console.log('✓ Built Noisemaker CLI bundle with embedded DSL in dist/cli/')
+}
+
+function isDirectEntry(argv1 = process.argv[1]) {
+  if (!argv1) return false
+  try {
+    return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (isDirectEntry()) {
+  try {
+    parseBuildCliArgs(process.argv.slice(2))
+  } catch (err) {
+    console.error(err?.message || String(err))
+    process.exit(2)
+  }
+  buildCli().catch((err) => {
+    console.error(err?.message || err)
+    process.exit(1)
+  })
+}
