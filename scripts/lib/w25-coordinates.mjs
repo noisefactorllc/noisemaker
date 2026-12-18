@@ -1383,6 +1383,17 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = 
  * Evaluate coordinate-check failing effect IDs against the wave file ratchet.
  */
 export function evaluateCoordinateFailures(failingIds, repoRoot = REPO_ROOT, waveFile = null) {
+    if (!Array.isArray(failingIds)) {
+        throw new TypeError('evaluateCoordinateFailures requires an array of failingIds')
+    }
+    for (const id of failingIds) {
+        if (typeof id !== 'string' || !id.trim()) {
+            throw new TypeError('evaluateCoordinateFailures failingIds entries must be non-empty strings')
+        }
+    }
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('evaluateCoordinateFailures requires a non-empty repoRoot path without NUL bytes')
+    }
     const doc = waveFile ?? readW25Waves(repoRoot)
     if (!doc) {
         return {

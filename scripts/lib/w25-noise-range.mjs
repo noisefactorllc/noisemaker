@@ -101,7 +101,10 @@ export function decodeRawTextureValues(bytes, format) {
  * Compute linear-interpolated percentile `p` (0 <= p <= 1) over an unsorted or sorted numeric array.
  */
 export function percentile(values, p) {
-    if (!values || typeof values.length !== 'number' || values.length === 0) throw new Error('Cannot compute percentile of empty array')
+    if (!isNumericBuffer(values)) {
+        throw new TypeError('percentile requires an array or typed array of numbers')
+    }
+    if (values.length === 0) throw new Error('Cannot compute percentile of empty array')
     if (!(p >= 0 && p <= 1)) throw new Error(`Percentile must be in [0, 1], got ${p}`)
     const copy = new Float64Array(values.length)
     for (let i = 0; i < values.length; i++) {
@@ -181,6 +184,9 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
     if (!Array.isArray(seedMeasurements) || seedMeasurements.length === 0) {
         throw new Error('seedMeasurements must be a non-empty array')
     }
+    if (!Array.isArray(channels)) {
+        throw new TypeError('computeReferenceTolerance channels must be an array')
+    }
     const reference = {}
     const tolerances = {}
     for (const channel of channels) {
@@ -229,8 +235,12 @@ export function evaluateNoiseRangeGrid(options = {}) {
     if (!Array.isArray(channels)) {
         throw new TypeError('evaluateNoiseRangeGrid channels must be an array')
     }
-    if (!reference || typeof reference !== 'object') throw new Error('reference measurements are required')
-    if (!tolerances || typeof tolerances !== 'object') throw new Error('tolerances are required')
+    if (!reference || typeof reference !== 'object' || Array.isArray(reference)) {
+        throw new TypeError('reference measurements are required')
+    }
+    if (!tolerances || typeof tolerances !== 'object' || Array.isArray(tolerances)) {
+        throw new TypeError('tolerances are required')
+    }
     if (!Array.isArray(gridMeasurements)) throw new Error('gridMeasurements must be an array')
     const violations = []
     for (const entry of gridMeasurements) {
@@ -288,8 +298,8 @@ export function renderNoiseCaseDsl(caseSpec, params) {
 }
 
 export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('readNoiseRangeCases requires a non-empty repoRoot path')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('readNoiseRangeCases requires a non-empty repoRoot path without NUL bytes')
     }
     return JSON.parse(fs.readFileSync(path.join(repoRoot, NOISE_RANGE_CASES_RELATIVE), 'utf8'))
 }

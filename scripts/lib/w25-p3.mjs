@@ -175,11 +175,11 @@ export function isUniformAllowed(p3, caseId, backend = null) {
  * plus the explicit `shaders 1.0`, `shaders 1.0.353`, and `shaders 1` + `gamut p3` cases.
  */
 export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIVE) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('loadP3Cases requires a non-empty repoRoot path')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('loadP3Cases requires a non-empty repoRoot path without NUL bytes')
     }
-    if (typeof manifestRel !== 'string' || !manifestRel.trim()) {
-        throw new TypeError('loadP3Cases requires a non-empty manifestRel path')
+    if (typeof manifestRel !== 'string' || !manifestRel.trim() || manifestRel.includes('\0')) {
+        throw new TypeError('loadP3Cases requires a non-empty manifestRel path without NUL bytes')
     }
     const config = JSON.parse(fs.readFileSync(path.join(repoRoot, manifestRel), 'utf8'))
     if (!config || typeof config !== 'object' || Array.isArray(config)) {
@@ -405,7 +405,7 @@ export function compareExactRgbaFrames(
     if (!isByteBuffer(refBytes) || !isByteBuffer(candBytes)) {
         throw new TypeError('compareExactRgbaFrames requires array or typed-array refBytes and candBytes')
     }
-    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
         throw new Error(`Invalid frame dimensions: ${width}x${height}`)
     }
     if (refBytes.length !== candBytes.length) {
