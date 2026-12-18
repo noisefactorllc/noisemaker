@@ -124,8 +124,8 @@ function canonicalSceneKeywords(callName, kwargs) {
 
 // The comments the parser keeps inside a call, an array or an object
 // (keepComments in parser.js): before an entry, and after the last one.
-const commentsBefore = node => (node && typeof node === 'object' && node.commentsBefore) || []
-const commentsAtEnd = node => (node && typeof node === 'object' && node.commentsAtEnd) || []
+const commentsBefore = node => (node && typeof node === 'object' && Array.isArray(node.commentsBefore) ? node.commentsBefore : [])
+const commentsAtEnd = node => (node && typeof node === 'object' && Array.isArray(node.commentsAtEnd) ? node.commentsAtEnd : [])
 
 // The fields of the value nodes that osc(), audio() and midi() become, in the
 // parser's parameter order, with the call that writes each.
@@ -150,10 +150,10 @@ function valueNodeFields(node) {
 function sceneChildren(node) {
     if (!node || typeof node !== 'object') return []
     switch (node.type) {
-        case 'Call': return [...Object.values(node.kwargs ?? {}), ...(node.args ?? [])]
-        case 'ArrayLiteral': return node.elements ?? []
+        case 'Call': return [...Object.values(node.kwargs ?? {}), ...(Array.isArray(node.args) ? node.args : [])]
+        case 'ArrayLiteral': return Array.isArray(node.elements) ? node.elements : []
         case 'Object': return Object.values(node.properties ?? {})
-        case 'Chain': return node.chain ?? []
+        case 'Chain': return Array.isArray(node.chain) ? node.chain : []
         case 'Oscillator':
         case 'Audio':
         case 'Midi': return valueNodeFields(node).fields.map(([, value]) => value)
@@ -171,7 +171,7 @@ function hasSceneComments(node, seen = new Set()) {
     if (commentsAtEnd(node).length) return true
     const children = sceneChildren(node)
     return children.some((child, index) => commentsBefore(child).length > 0 ||
-        (node.type === 'Chain' && index > 0 && (child?.leadingComments ?? []).length > 0) ||
+        (node.type === 'Chain' && index > 0 && Array.isArray(child?.leadingComments) && child.leadingComments.length > 0) ||
         hasSceneComments(child, seen))
 }
 
@@ -215,7 +215,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                 const slots = enumArguments(node, searchOrder)
                 const argText = (value, depth) => bareMemberName(value, slots.get(value)) ??
                     formatSceneAst(value, depth, searchOrder, active)
-                const positionals = node.args ?? []
+                const positionals = Array.isArray(node.args) ? node.args : []
                 const keywords = canonicalSceneKeywords(node.name, node.kwargs)
                 if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
                     (SCENE_BLOCK_CALLS.has(node.name) || hasSceneComments(node))) {
@@ -244,15 +244,15 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
             case 'Chain':
                 // A comment before a link of the chain goes on its own line, with
                 // the link on the next.
-                return (node.chain ?? []).map((el, index) => {
+                return (Array.isArray(node.chain) ? node.chain : []).map((el, index) => {
                     const text = formatSceneAst(el, indent, searchOrder, active)
-                    const comments = index > 0 && indent !== null ? (el?.leadingComments ?? []) : []
+                    const comments = index > 0 && indent !== null && Array.isArray(el?.leadingComments) ? el.leadingComments : []
                     if (!comments.length) return index > 0 ? `.${text}` : text
                     const inner = `${indent}  `
                     return `\n${comments.map(comment => `${inner}${comment}`).join('\n')}\n${inner}.${text}`
                 }).join('')
             case 'ArrayLiteral': {
-                const elements = node.elements ?? []
+                const elements = Array.isArray(node.elements) ? node.elements : []
                 if (indent !== null && hasSceneComments(node)) {
                     const inner = `${indent}  `
                     const entries = elements.map(element => ({ node: element, text: formatSceneAst(element, inner, searchOrder, active) }))

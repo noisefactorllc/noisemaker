@@ -143,4 +143,20 @@ const locTo = { line: 2, col: 3 }
 copySourceLocation(locFrom, locTo)
 assert.deepEqual(diagnosticLocation(locTo), { line: 2, col: 7 })
 
+// GAP-633: mergeIntoEnums validates mergeEnumsFn and rejects array sources; mergeIntoIsolatedEnumStore rejects array/frozen stores and array sources.
+await assert.rejects(
+  () => mergeIntoEnums({ gap633Probe: { a: 1 } }, 123),
+  (err) => err instanceof TypeError && /mergeEnumsFn/.test(err.message)
+)
+const beforeArrayMerge = await mergeIntoEnums(null)
+const afterArrayMerge = await mergeIntoEnums(['x', 'y'])
+assert.equal(afterArrayMerge, beforeArrayMerge, 'mergeIntoEnums ignores array sources')
+assert.equal(Object.hasOwn(afterArrayMerge, '0'), false, 'array source must not add numeric keys')
+
+const isoGap633 = createIsolatedEnumStore({ ok: 1 })
+assert.equal(mergeIntoIsolatedEnumStore(isoGap633, ['x', 'y']), isoGap633.frozen, 'mergeIntoIsolatedEnumStore ignores array sources')
+assert.equal(Object.hasOwn(isoGap633.frozen, '0'), false, 'isolated array source must not add numeric keys')
+assert.equal(mergeIntoIsolatedEnumStore({ mutable: [1], frozen: {} }, { a: 1 }), null, 'array mutable store returns null')
+assert.equal(mergeIntoIsolatedEnumStore({ mutable: Object.freeze({}), frozen: {} }, { a: 1 }), null, 'frozen mutable store returns null')
+
 console.log('PASS: enum merge ignores prototype-polluting keys, caller aliasing, and cycles')

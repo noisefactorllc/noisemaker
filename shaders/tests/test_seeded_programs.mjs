@@ -16,7 +16,7 @@ register(new URL('./seeded-draw-log-hooks.mjs', import.meta.url))
 const { CanvasRenderer, compile, registerStarterOps } = await import('../src/index.js')
 const { mergeIntoEnums } = await import('../src/lang/enums.js')
 const { drawU32 } = await import('../src/lang/draws.js')
-const { bindingOf, pinParameter, unpinParameter } = await import('../src/lang/seeding.js')
+const { bindingOf, pinParameter, unpinParameter, compiledRecompileKey } = await import('../src/lang/seeding.js')
 
 const fixtureUrl = new URL('./fixtures/seeded-draws.json', import.meta.url)
 const vectors = JSON.parse(readFileSync(fixtureUrl, 'utf8'))
@@ -184,5 +184,46 @@ if (process.argv.includes('--record')) {
         assert.equal(single.randNode.kwargs?.seed?.type, 'Number')
         assert.equal(unpinParameter(single.compiled, 0, 'toString'), true)
         assert.equal(single.randNode.kwargs, undefined)
+    })
+
+    test('GAP-633: pinParameter stays atomic when a later dependent random call has not drawn, and compiledRecompileKey guards recursive toJSON and throwing getters', () => {
+        const r1 = { type: 'Random', _draw: 123 }
+        const r2 = { type: 'Random' }
+        const compiled = {
+            plans: [{
+                chain: [{
+                    op: 'noise',
+                    args: {},
+                    randomSources: { x: { type: 'ArrayLiteral', elements: [r1, r2] } },
+                }],
+            }],
+        }
+        assert.throws(() => pinParameter(compiled, 0, 'x'), /has not drawn/)
+        assert.equal(r1.kwargs, undefined, 'failed pinParameter must leave earlier random calls untouched')
+
+        const stepWithBadSeeds = {
+            op: 'noise',
+            args: { seed: 7 },
+            inheritedSeeds: { seed: true },
+            authoredSeeds: 'not-an-array',
+            pinnedSeeds: 42,
+        }
+        assert.equal(pinParameter({ plans: [{ chain: [stepWithBadSeeds] }] }, 0, 'seed'), true)
+        assert.deepEqual(stepWithBadSeeds.authoredSeeds, ['seed'])
+        assert.deepEqual(stepWithBadSeeds.pinnedSeeds, ['seed'])
+
+        const infToJson = { toJSON() { return { toJSON: infToJson.toJSON } } }
+        const keyFromInf = compiledRecompileKey({ compileDecisions: [infToJson] })
+        assert.equal(typeof keyFromInf, 'string')
+        assert.ok(keyFromInf.includes('[Circular]'))
+
+        const throwingProp = {}
+        Object.defineProperty(throwingProp, 'x', {
+            enumerable: true,
+            get() { throw new Error('getter boom') }
+        })
+        const keyFromThrow = compiledRecompileKey({ compileDecisions: [throwingProp] })
+        assert.equal(typeof keyFromThrow, 'string')
+        assert.ok(keyFromThrow.includes('[Unserializable]'))
     })
 }

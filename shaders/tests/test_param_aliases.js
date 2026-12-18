@@ -268,3 +268,23 @@ test('param and effect alias helpers ignore non-string op names and Symbol/null-
         assert.equal(checkEffectAlias('ns.preNullProto'), null)
     })
 })
+
+test('GAP-633: param alias helpers reject array aliases/kwargs and non-object registry entries', () => {
+    const reg = Object.create(null)
+    reg['synth.badStr'] = 'bad'
+    reg['synth.badArr'] = ['a', 'b']
+    withParamAliasRegistry(reg, () => {
+        assert.deepEqual(getParamAliases('synth.badStr'), {})
+        assert.deepEqual(getParamAliases('synth.badArr'), {})
+        assert.deepEqual(resolveParamAliases('synth.badStr', { 0: 1 }), [])
+        assert.deepEqual(resolveParamAliases('synth.badArr', { 0: 1 }), [])
+
+        registerParamAliases('synth.arrAlias', ['a', 'b'])
+        assert.deepEqual(getParamAliases('synth.arrAlias'), {})
+
+        registerParamAliases('synth.valid', { 0: 'renamed' })
+        const arrKwargs = ['old']
+        assert.deepEqual(resolveParamAliases('synth.valid', arrKwargs), [])
+        assert.deepEqual(arrKwargs, ['old'])
+    })
+})

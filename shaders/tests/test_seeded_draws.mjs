@@ -289,3 +289,20 @@ test('drawU32, pinSeed, and randIntFrom format Symbol and null-prototype inputs 
         assert.throws(() => colorComponentDraw(0, badName), (err) => err instanceof TypeError && /string/i.test(err.message))
     }
 })
+
+test('GAP-633: fnv1a32 requires a string and chanceFrom formats Symbol/null-prototype what labels in RangeError', () => {
+    const nullProto = Object.create(null)
+    for (const badText of [null, undefined, 123, Symbol('x'), nullProto]) {
+        assert.throws(() => fnv1a32(badText), (err) => err instanceof TypeError && /string/i.test(err.message))
+    }
+    for (const [badWhat, pattern] of [[Symbol('p'), /Symbol\(p\)/], [nullProto, /\[object Object\]/]]) {
+        assert.throws(
+            () => chanceFrom(0, NaN, badWhat),
+            (err) => err instanceof RangeError && pattern.test(err.message)
+        )
+        assert.throws(
+            () => chanceFrom(0, 2, badWhat),
+            (err) => err instanceof RangeError && pattern.test(err.message)
+        )
+    }
+})

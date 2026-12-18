@@ -1091,3 +1091,20 @@ test('formatDslError and isDslSyntaxError handle throwing error.message getters 
     assert.equal(typeof formatDslError('a\nb', throwingSyntax), 'string')
     assert.equal(isDslSyntaxError(throwingSyntax), false)
 })
+
+test('GAP-633: formatDslError and isDslSyntaxError tolerate throwing message and contextLines getters', () => {
+    const throwingMsg = new SyntaxError('ok')
+    Object.defineProperty(throwingMsg, 'message', {
+        get() { throw new Error('message getter boom') }
+    })
+    assert.equal(typeof formatDslError('noise()', throwingMsg), 'string')
+    assert.equal(isDslSyntaxError(throwingMsg), false)
+
+    const throwingOpts = {}
+    Object.defineProperty(throwingOpts, 'contextLines', {
+        get() { throw new Error('opts getter boom') }
+    })
+    const formatted = formatDslError('noise()', new SyntaxError('bad at line 1 col 1'), throwingOpts)
+    assert.match(formatted, /SyntaxError: bad/)
+    assert.match(formatted, /line 1, column 1/)
+})

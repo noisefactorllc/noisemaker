@@ -92,6 +92,9 @@ export function unmix32(h) {
  * @returns {number} uint32
  */
 export function fnv1a32(text) {
+    if (typeof text !== 'string') {
+        throw new TypeError('fnv1a32 requires a string')
+    }
     let h = 0x811C9DC5
     for (const byte of encoder.encode(text)) {
         h ^= byte
@@ -178,10 +181,10 @@ export function pickIndex(u, length) {
 
 function assertProbability(p, what) {
     if (typeof p !== 'number' || Number.isNaN(p)) {
-        throw new RangeError(`${what} requires a numeric probability`)
+        throw new RangeError(`${formatValue(what)} requires a numeric probability`)
     }
     if (p < 0 || p > 1) {
-        throw new RangeError(`${what}: the probability must be between 0 and 1`)
+        throw new RangeError(`${formatValue(what)}: the probability must be between 0 and 1`)
     }
 }
 

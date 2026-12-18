@@ -1224,6 +1224,22 @@ test('unparse handles Symbol/null-prototype scene AST fields, null/NaN Color lit
     assertEqual(typeof nullProtoOpOut, 'string', 'null-prototype step.op must not crash ownProp');
 });
 
+test('GAP-633: unparse scene AST guards non-array args, chain, elements, and comment lists', () => {
+    const cases = [
+        ['non-array Call args', { type: 'Call', name: 'scene', args: 123 }, 'scene()'],
+        ['non-array Chain chain', { type: 'Chain', chain: 123 }, ''],
+        ['non-array ArrayLiteral elements', { type: 'ArrayLiteral', elements: 123 }, '[]'],
+        ['non-array commentsAtEnd', { type: 'Call', name: 'scene', args: [{ type: 'Number', value: 1 }], commentsAtEnd: 123 }, '1'],
+        ['non-array commentsBefore', { type: 'Call', name: 'scene', args: [{ type: 'Number', value: 1, commentsBefore: 123 }] }, '1'],
+        ['non-array leadingComments', { type: 'Chain', chain: [{ type: 'Ident', name: 'a' }, { type: 'Ident', name: 'b', leadingComments: 123 }] }, 'a.b'],
+    ];
+    for (const [label, ast, expected] of cases) {
+        const out = unparse({ plans: [{ chain: [{ scene: true, args: { _ast: ast } }] }] });
+        assertEqual(typeof out, 'string', `${label} returns string`);
+        if (expected) assertIncludes(out, expected, `${label} emits fallback output`);
+    }
+});
+
 test('unparse round-trips return, break, and continue inside maybe blocks, nested if blocks, and part bodies', () => {
     const cases = [
         ['maybe_return_1', 'search synth\nseed 1\nmaybe(1) { return }\nnoise().write(o0)\nrender(o0)', 'return'],

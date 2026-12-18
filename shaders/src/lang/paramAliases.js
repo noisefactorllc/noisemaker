@@ -39,7 +39,7 @@ export function withParamAliasRegistry(nextRegistry, fn) {
  */
 export function registerParamAliases(opName, aliases) {
     if (typeof opName !== 'string' || !opName) return
-    if (!aliases || typeof aliases !== 'object') return
+    if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return
     if (!Object.hasOwn(registry, opName)) {
         Object.defineProperty(registry, opName, {
             value: Object.create(null),
@@ -69,7 +69,7 @@ export function registerParamAliases(opName, aliases) {
 export function getParamAliases(opName) {
     if (typeof opName !== 'string' || !opName) return {}
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
-    return aliases ? { ...aliases } : {}
+    return aliases && typeof aliases === 'object' && !Array.isArray(aliases) ? { ...aliases } : {}
 }
 
 /**
@@ -88,9 +88,9 @@ export function getParamAliases(opName) {
 export function resolveParamAliases(opName, kwargs) {
     const warnings = []
     if (typeof opName !== 'string' || !opName) return warnings
-    if (!kwargs || typeof kwargs !== 'object') return warnings
+    if (!kwargs || typeof kwargs !== 'object' || Array.isArray(kwargs)) return warnings
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
-    if (!aliases || typeof aliases !== 'object') return warnings
+    if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return warnings
 
     for (const [oldName, newName] of Object.entries(aliases)) {
         if (typeof newName !== 'string' || !newName) continue

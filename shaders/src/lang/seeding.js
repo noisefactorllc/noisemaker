@@ -330,9 +330,11 @@ export function pinParameter(compiled, stepIndex, param) {
             throw new Error(`'${formatValue(param)}' draws in a part that is used more than once; pin it at the use instead`)
         }
         delete step.inheritedSeeds[param]
-        step.authoredSeeds = [...(step.authoredSeeds || []), param]
+        const authored = Array.isArray(step.authoredSeeds) ? step.authoredSeeds : []
+        const pinned = Array.isArray(step.pinnedSeeds) ? step.pinnedSeeds : []
+        step.authoredSeeds = [...authored, param]
         // Pinned here, on this element: a save writes it where a let is called.
-        step.pinnedSeeds = [...(step.pinnedSeeds || []), param]
+        step.pinnedSeeds = [...pinned, param]
         if (sourceCall) {
             sourceCall.kwargs = { ...(sourceCall.kwargs || {}), [param]: { type: 'Number', value: ownProp(step.args, param) } }
         }
@@ -343,13 +345,19 @@ export function pinParameter(compiled, stepIndex, param) {
             throw new Error(`'${formatValue(param)}' draws in a part that is used more than once; pin it at the use instead`)
         }
     }
+    // Validate and compute every pin seed before mutating any AST node so a
+    // failed pin leaves the compiled program untouched.
+    const updates = []
     for (const { written, drawn, origin } of pairs) {
         if (written.kwargs?.seed !== undefined) continue
         if (drawn._draw === undefined) throw new Error(`'${formatValue(param)}' has a random call that has not drawn`)
+        updates.push({ written, origin, seed: pinSeed(drawn._draw) })
+    }
+    for (const { written, origin, seed } of updates) {
         // Written both where the compiled step keeps it and in the source
         // statement, which the unparser writes for parts and maybes.
         for (const node of new Set([written, origin])) {
-            node.kwargs = { ...(node.kwargs || {}), seed: { type: 'Number', value: pinSeed(drawn._draw) } }
+            node.kwargs = { ...(node.kwargs || {}), seed: { type: 'Number', value: seed } }
         }
     }
     return true
@@ -545,7 +553,9 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
  * Changes between two compiled programs indicate that a pipeline recompile is
  * required even when top-level effect names and scalar uniforms stay the same.
  */
-function sanitizeForKey(value, active = new Set()) {
+const MAX_TO_JSON_DEPTH = 32
+
+function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
     if (typeof value === 'bigint') return { $bigint: value.toString() }
     if (!value || typeof value !== 'object') return value
     if (active.has(value)) return '[Circular]'
@@ -554,18 +564,26 @@ function sanitizeForKey(value, active = new Set()) {
         let target = value
         try {
             if (typeof value.toJSON === 'function') {
+                if (toJsonDepth >= MAX_TO_JSON_DEPTH) return '[Circular]'
                 target = value.toJSON()
             }
         } catch {
             return '[Unserializable]'
         }
-        if (target !== value) return sanitizeForKey(target, active)
+        if (target !== value) return sanitizeForKey(target, active, toJsonDepth + 1)
         if (Array.isArray(target)) {
-            return target.map(item => sanitizeForKey(item, active))
+            return target.map(item => sanitizeForKey(item, active, toJsonDepth))
         }
         const out = {}
         for (const key of Object.keys(target)) {
-            out[key] = sanitizeForKey(target[key], active)
+            let prop
+            try {
+                prop = target[key]
+            } catch {
+                out[key] = '[Unserializable]'
+                continue
+            }
+            out[key] = sanitizeForKey(prop, active, toJsonDepth)
         }
         return out
     } finally {

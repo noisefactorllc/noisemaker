@@ -21,7 +21,7 @@ function parseLocation(message) {
 }
 
 function readErrorMessage(error) {
-    if (!error) return null
+    if (!error || (typeof error !== 'object' && typeof error !== 'function')) return null
     try {
         return typeof error.message === 'string' ? error.message : null
     } catch {
@@ -29,9 +29,18 @@ function readErrorMessage(error) {
     }
 }
 
+function readContextLines(options) {
+    if (!options || typeof options !== 'object') return undefined
+    try {
+        return options.contextLines
+    } catch {
+        return undefined
+    }
+}
+
 // Multiline tokens can put legacy message coordinates behind the source.
 // Some parser errors carry a location only on the structured diagnostic.
-function errorLocation(error, source, message) {
+function errorLocation(error, source, message = readErrorMessage(error)) {
     const maxColumn = typeof source === 'string' ? source.length + 1 : Number.MAX_SAFE_INTEGER
     try {
         const loc = error.diagnostic?.location
@@ -42,8 +51,7 @@ function errorLocation(error, source, message) {
     } catch {
         // A caller-supplied error can have an unreadable diagnostic.
     }
-    const msg = message !== undefined ? message : readErrorMessage(error)
-    return typeof msg === 'string' ? parseLocation(msg) : null
+    return typeof message === 'string' ? parseLocation(message) : null
 }
 
 /**
@@ -78,13 +86,13 @@ function safeErrorString(value) {
 }
 
 export function formatDslError(source, error, options = {}) {
-    const rawContextLines = options && typeof options === 'object' ? options.contextLines : undefined
+    const rawContextLines = readContextLines(options)
     const contextLines = typeof rawContextLines === 'number' && Number.isFinite(rawContextLines)
         ? Math.max(0, Math.floor(rawContextLines))
         : 2
 
     const message = readErrorMessage(error)
-    if (!error || message === null) {
+    if (message === null) {
         return error ? safeErrorString(error) : 'Unknown error'
     }
 

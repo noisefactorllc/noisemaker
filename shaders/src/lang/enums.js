@@ -92,14 +92,18 @@ function rebuildFrozenEnums(mergeEnumsFn) {
 }
 
 export async function mergeIntoEnums(source, mergeEnumsFn) {
-  if (!source || typeof source !== 'object') { return frozenEnums }
-  if (mergeEnumsFn) {
-      mergeEnumsFn(mutableEnums, source)
+  if (!source || typeof source !== 'object' || Array.isArray(source)) { return frozenEnums }
+  if (mergeEnumsFn !== undefined && mergeEnumsFn !== null && typeof mergeEnumsFn !== 'function') {
+    throw new TypeError('mergeIntoEnums requires a function for mergeEnumsFn')
+  }
+  const merger = typeof mergeEnumsFn === 'function' ? mergeEnumsFn : null
+  if (merger) {
+      merger(mutableEnums, source)
   } else {
       // Use deep merge to properly handle nested namespace paths
       deepMerge(mutableEnums, source)
   }
-  rebuildFrozenEnums(mergeEnumsFn)
+  rebuildFrozenEnums(merger)
   return frozenEnums
 }
 
@@ -114,8 +118,8 @@ export function createIsolatedEnumStore(baseTree = null) {
 
 /** Merge choices into an isolated enum store without mutating global stdEnums. */
 export function mergeIntoIsolatedEnumStore(store, source) {
-  if (!store || typeof store !== 'object' || !store.mutable || typeof store.mutable !== 'object') return null
-  if (!source || typeof source !== 'object') return store.frozen
+  if (!store || typeof store !== 'object' || !store.mutable || typeof store.mutable !== 'object' || Array.isArray(store.mutable) || Object.isFrozen(store.mutable)) return null
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return store.frozen
   deepMerge(store.mutable, source)
   store.frozen = deepFreezeEnumTree(deepClone(store.mutable))
   return store.frozen
