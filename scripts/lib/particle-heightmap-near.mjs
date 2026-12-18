@@ -117,6 +117,7 @@ export function readParticleHeightmapNearPolicy(filePath = DEFAULT_PARTICLE_HEIG
 }
 
 export function matchesNearHost(hostSpec, hostIdentity) {
+    if (!hostSpec || typeof hostSpec !== 'object') return false
     if (!hostIdentity || typeof hostIdentity !== 'object') return false
     if (hostIdentity.platform !== hostSpec.platform) return false
 
@@ -153,9 +154,13 @@ export function selectParticleHeightmapNearPolicy(policyRecord, caseName, hostId
 export function measureParticleHeightmapFrameDiff(
     webgpuData,
     webgl2Data,
-    { rotatedSprite = false, faintDefocus = false } = {},
+    options = {},
 ) {
-    if (webgpuData.length !== webgl2Data.length || webgpuData.length % 4 !== 0) {
+    const { rotatedSprite = false, faintDefocus = false } = options ?? {}
+    if (!webgpuData || !webgl2Data || typeof webgpuData.length !== 'number' || typeof webgl2Data.length !== 'number') {
+        throw new TypeError('measureParticleHeightmapFrameDiff requires array-like RGBA buffers')
+    }
+    if (webgpuData.length === 0 || webgpuData.length !== webgl2Data.length || webgpuData.length % 4 !== 0) {
         throw new Error(`Invalid RGBA frame lengths: ${webgpuData.length} vs ${webgl2Data.length}`)
     }
     let changedChannels = 0
@@ -165,20 +170,30 @@ export function measureParticleHeightmapFrameDiff(
 
     for (let px = 0; px < webgpuData.length; px += 4) {
         const alphaIndex = px + 3
+        const wgAlpha = webgpuData[alphaIndex]
+        const glAlpha = webgl2Data[alphaIndex]
+        if (!Number.isFinite(wgAlpha) || !Number.isFinite(glAlpha)) {
+            throw new Error(`Non-finite alpha channel at index ${alphaIndex}`)
+        }
         let pixelChanged = false
         for (let c = 0; c < 4; c++) {
             const i = px + c
+            const wgVal = webgpuData[i]
+            const glVal = webgl2Data[i]
+            if (!Number.isFinite(wgVal) || !Number.isFinite(glVal)) {
+                throw new Error(`Non-finite RGBA channel at index ${i}`)
+            }
             // Rotated quads can differ at partially covered boundary pixels.
             // Compare their visible premultiplied contribution.
             const a = rotatedSprite && c !== 3
-                ? Math.round(webgpuData[i] * webgpuData[alphaIndex] / 255)
-                : webgpuData[i]
+                ? Math.round(wgVal * wgAlpha / 255)
+                : wgVal
             const b = rotatedSprite && c !== 3
-                ? Math.round(webgl2Data[i] * webgl2Data[alphaIndex] / 255)
-                : webgl2Data[i]
+                ? Math.round(glVal * glAlpha / 255)
+                : glVal
             const d = Math.abs(a - b)
             if (!d) continue
-            if (!rotatedSprite && faintDefocus && webgpuData[alphaIndex] <= 1 && webgl2Data[alphaIndex] <= 1) {
+            if (!rotatedSprite && faintDefocus && wgAlpha <= 1 && glAlpha <= 1) {
                 // Unpremultiplication can turn a 1/255-alpha fringe
                 // difference into RGB 0 vs 255. Its visible delta is 1.
                 faintEdgeChannels++
@@ -200,14 +215,21 @@ export function measureParticleHeightmapFrameDiff(
     }
 }
 
-export function evaluateParticleHeightmapComparison({
-    name,
-    metrics,
-    strictMaxChannels,
-    strictMaxDelta,
-    nearEntry = null,
-}) {
+export function evaluateParticleHeightmapComparison(options = {}) {
+    const {
+        name,
+        metrics,
+        strictMaxChannels,
+        strictMaxDelta,
+        nearEntry = null,
+    } = options ?? {}
+    if (!metrics || typeof metrics !== 'object') {
+        throw new TypeError('evaluateParticleHeightmapComparison requires a metrics object')
+    }
     const { changedChannels, changedPixels, maxChannelDelta } = metrics
+    if (!Number.isFinite(changedChannels) || !Number.isFinite(changedPixels) || !Number.isFinite(maxChannelDelta)) {
+        throw new Error('evaluateParticleHeightmapComparison requires finite diff metrics')
+    }
     if (changedChannels === 0) {
         return { ok: true, mode: 'exact', entry: null, message: null }
     }

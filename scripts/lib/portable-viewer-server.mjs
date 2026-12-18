@@ -55,14 +55,22 @@ const MIME = {
 
 /** The checkout file a request path names, or null. */
 export function fileFor(pathname) {
-    let relative = pathname
+    if (typeof pathname !== 'string' || pathname.length === 0 || pathname.includes('\0')) return null
+    let decoded
+    try {
+        decoded = decodeURIComponent(pathname)
+    } catch {
+        return null
+    }
+    if (decoded.includes('\0')) return null
+    let relative = decoded.startsWith('/') ? decoded : `/${decoded}`
     for (const [prefix, directory] of Object.entries(PORTABLE_ALIASES)) {
-        if (pathname.startsWith(prefix)) {
-            relative = `/${directory}${pathname.slice(prefix.length)}`
+        if (relative.startsWith(prefix)) {
+            relative = `/${directory}${relative.slice(prefix.length)}`
             break
         }
     }
-    const file = path.resolve(ROOT, `.${decodeURIComponent(relative)}`)
+    const file = path.resolve(ROOT, `.${relative}`)
     return file === ROOT || file.startsWith(ROOT + path.sep) ? file : null
 }
 
@@ -78,7 +86,9 @@ export function startPortableViewerServer() {
             if (!file) throw new Error('outside the checkout')
             if ((await stat(file)).isDirectory()) file = path.join(file, 'index.html')
             const body = await readFile(file)
-            res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' })
+            const ext = path.extname(file).toLowerCase()
+            const contentType = Object.hasOwn(MIME, ext) ? MIME[ext] : 'application/octet-stream'
+            res.writeHead(200, { 'Content-Type': contentType })
             res.end(req.method === 'HEAD' ? undefined : body)
         } catch {
             res.writeHead(404)
