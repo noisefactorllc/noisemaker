@@ -1,4 +1,5 @@
 search synth
+migration 10
 
 scene(
   ambient: 0,
