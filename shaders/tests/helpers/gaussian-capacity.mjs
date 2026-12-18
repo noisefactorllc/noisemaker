@@ -1,0 +1,125 @@
+import { camera, project, sample } from './gaussian-oracle.mjs'
+import { check } from './gaussian-handles.mjs'
+
+export const byteLimit = 128 * 1024 * 1024
+// Bound the repeat workload independently of texture storage. Longer fragment
+// loops caused Metal command buffer failure and WebGL context loss on M4.
+export const liveLimit = 65536
+
+export function activeCount({ occupancy, count }) {
+    if (occupancy === 'dead17') return count - Math.floor(count / 17)
+    if (occupancy === 'live16') return Math.ceil(count / 16)
+    return count
+}
+export const raster = { width: 17, height: 17, projection: 'orthographic' }
+export const resized = { ...raster, width: 23, height: 19 }
+const rear = { ...camera, pos: [0, 0, -8], target: [0, 0, 0] }
+export const cameras = [camera, rear, { ...camera, up: [1, 0, 0] }, { ...rear, up: [1, 0, 0] }]
+
+export function workloads() {
+    const cases = []
+    for (const source of ['ply', 'animated']) {
+        const base = { source, count: 16384, occupancy: 'full', sigma: 0.08, grid: 7, cameras: 1, objects: 1 }
+        for (const occupancy of ['full', 'dead17', 'live16']) {
+            for (const count of [16384, 65536, 262144, 1048576]) {
+                cases.push({ ...base, occupancy, count, axis: 'occupancy', value: count })
+            }
+        }
+        for (const sigma of [0.16, 0.32]) cases.push({ ...base, sigma, axis: 'area', value: sigma })
+        for (const grid of [3, 1]) cases.push({ ...base, grid, axis: 'overlap', value: grid ** 2 })
+        for (const n of [2, 4]) {
+            cases.push({ ...base, cameras: n, axis: 'cameras', value: n })
+            cases.push({ ...base, objects: n, axis: 'split', value: n })
+        }
+    }
+    return cases
+}
+
+export function active({ occupancy }, slot) {
+    if (occupancy === 'dead17') return slot % 17 !== 16
+    if (occupancy === 'live16') return slot % 16 === 0
+    return true
+}
+
+// Repeat a finite set of footprints. Keep the actual GPU storage, sort and
+// source-over contributions for every slot, including ties across objects.
+export function templates({ grid, sigma }) {
+    return Array.from({ length: grid * grid * 5 }, (_, i) => {
+        const coord = n => (n % grid - (grid - 1) / 2) * 0.375
+        const depth = Math.floor(i / (grid * grid))
+        return {
+            center: [coord(i), coord(Math.floor(i / grid)), -2 - depth * 0.5],
+            color: [Number(depth % 2 === 0), Number(depth === 2), Number(depth % 2 === 1), 0.5],
+            scale: [sigma, sigma, sigma], rotation: [0, 0, 0, 1],
+        }
+    })
+}
+
+export function reference(spec, backend, view, dx, size = raster) {
+    const { count } = spec
+    const shapes = templates(spec).map(({ center: [x, y, z], ...rest }) => {
+        const point = project({ ...rest, center: [x + dx, y, z] }, { backend, view, size, projection: size.projection })
+        check(point, 'unexpected cull')
+        const coverage = []
+        for (let row = 0; row < size.height; row++) {
+            for (let column = 0; column < size.width; column++) {
+                const rgba = sample([point], column, row, size)
+                if (rgba[3]) coverage.push({ index: 4 * ((size.height - row - 1) * size.width + column), rgba })
+            }
+        }
+        return { distance: point.distance, coverage }
+    })
+    const distance = new Float32Array(count)
+    const slots = new Uint32Array(count)
+    let live = 0
+    for (let i = 0; i < count; i++) {
+        slots[i] = i
+        if (active(spec, i)) {
+            distance[i] = shapes[i % shapes.length].distance
+            live++
+        }
+    }
+    // The input assigns increasing object and birth IDs in physical slot order.
+    slots.sort((a, b) => distance[b] - distance[a] || a - b)
+    const pixels = new Float64Array(size.width * size.height * 4)
+    for (let i = 0; i < live; i++) {
+        for (const { index, rgba } of shapes[slots[i] % shapes.length].coverage) {
+            for (let c = 0; c < 4; c++) pixels[index + c] = rgba[c] + (1 - rgba[3]) * pixels[index + c]
+        }
+    }
+    check(pixels.some(x => x > 0), 'empty reference')
+    return { distance, slots, pixels, live }
+}
+
+export function permutation(spec, expected, order, ids) {
+    const width = Math.sqrt(spec.count)
+    const perObject = spec.count / spec.objects
+    check(order.length === spec.count * 4 && ids.length === order.length, 'truncated order or IDs')
+    for (let rank = 0; rank < spec.count; rank++) {
+        const slot = expected.slots[rank], i = rank * 4, j = slot * 4
+        if (order[i] !== slot % width || order[i + 1] !== Math.floor(slot / width) ||
+            order[i + 2] !== expected.distance[slot] || order[i + 3] !== spec.count ||
+            ids[j] !== 0 || ids[j + 1] !== Math.floor(slot / perObject) + 1 ||
+            ids[j + 2] !== 0 || ids[j + 3] !== slot % perObject) {
+            throw new Error('permutation mismatch at rank ' + rank + ', expected slot ' + slot)
+        }
+    }
+}
+
+export function pixelError(actual, expected) {
+    check(actual.length === expected.length, 'truncated image')
+    let worst = 0
+    for (let i = 0; i < actual.length; i++) worst = Math.max(worst, Math.abs(actual[i] - expected[i]))
+    check(worst <= 1e-5, 'pixel error ' + worst)
+    return worst
+}
+
+// A later success cannot extend a range across an unverified point.
+export function lastVerified(rows, accept) {
+    let end = null
+    for (const row of rows) {
+        if (!accept(row)) break
+        end = row.value
+    }
+    return end
+}
