@@ -63381,6 +63381,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\ncorrugatedTiles().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -63627,6 +63628,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\ncubicBores().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -64242,6 +64244,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nelongatedCells().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -64980,6 +64983,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\ngreatCircles().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -65103,6 +65107,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\ngyroidFolds().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -65349,6 +65354,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nhexagonalCrystals().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -65472,6 +65478,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nhexagonalWells().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -66210,6 +66217,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nkelvinCells().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -66579,6 +66587,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nlinkedTori().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -66825,6 +66834,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nmengerVoids().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -67317,6 +67327,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nnestedCages().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -67563,6 +67574,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nobliqueBlocks().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -67686,6 +67698,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\noctahedralShells().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -67932,6 +67945,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\noctetTruss().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -68055,6 +68069,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nopalFoam().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -68916,6 +68931,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\npistonGrid().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -69285,6 +69301,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\npleatedDrums().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -70515,6 +70532,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nrhombicTransit().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -70884,6 +70902,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nsaddleStack().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -71745,6 +71764,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nsphereStrings().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -71868,6 +71888,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nspiralTreads().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -72114,6 +72135,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nsteppedPyramids().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -72483,6 +72505,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\ntetrahedralHoneycomb().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -72975,6 +72998,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\ntriangularPrisms().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -73221,6 +73245,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\ntruchetPipes().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -73959,6 +73984,7 @@
         "name": "render"
       }
     ],
+    "feature": "effects.spatialCamera",
     "defaultProgram": "search tiles\n\nvaultedGrid().write(o0)\nrender(o0)",
     "format": "json"
   },
@@ -75133,6 +75159,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -75322,6 +75349,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -75522,6 +75550,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -75916,6 +75945,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -76310,6 +76340,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -76693,6 +76724,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -76882,6 +76914,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -77260,6 +77293,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -77449,6 +77483,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -77827,6 +77862,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -78216,6 +78252,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -78599,6 +78636,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -79166,6 +79204,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -79546,6 +79585,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -79735,6 +79775,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -79924,6 +79965,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -80113,6 +80155,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -80302,6 +80345,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -80693,6 +80737,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -80887,6 +80932,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -81087,6 +81133,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -81281,6 +81328,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -81470,6 +81518,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -81659,6 +81708,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -82037,6 +82087,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -82417,6 +82468,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -82606,6 +82658,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -82795,6 +82848,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -83173,6 +83227,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -83362,6 +83417,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -83551,6 +83607,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -83931,6 +83988,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -84120,6 +84178,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -84309,6 +84368,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -84687,6 +84747,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -84876,6 +84937,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -85254,6 +85316,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -85443,6 +85506,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -85632,6 +85696,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -85832,6 +85897,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -86026,6 +86092,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -86406,6 +86473,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -86595,6 +86663,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -86795,6 +86864,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -87180,6 +87250,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -87380,6 +87451,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -87574,6 +87646,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -87763,6 +87836,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -87952,6 +88026,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -88534,6 +88609,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -88728,6 +88804,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -88917,6 +88994,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -89106,6 +89184,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -89295,6 +89374,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -89484,6 +89564,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -89673,6 +89754,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -89873,6 +89955,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -90269,6 +90352,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -90463,6 +90547,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -90841,6 +90926,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -91408,6 +91494,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -91597,6 +91684,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -91977,6 +92065,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -92166,6 +92255,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -92355,6 +92445,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -92544,6 +92635,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -92733,6 +92825,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
@@ -93111,6 +93204,7 @@
         "name": "resolve"
       }
     ],
+    "feature": "effects.spatialCamera",
     "textures": {
       "radiance": {
         "width": "screen",
