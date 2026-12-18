@@ -161,24 +161,62 @@ async function centre(page) {
     return [png.data[i], png.data[i + 1], png.data[i + 2]]
 }
 
-// Chromium 159.0.8154.6 (Playwright r1255), Linux headless-shell SHA-256
-// 24eb0a14de64ab0c9c2e283a5512ca817db64af8fd853cdb4d818f19a8e23b9b,
-// captures a white display-p3 RGBA16F canvas under CI's Vulkan flags even
-// in a bare-WebGL reproduction whose framebuffer contains the correct red.
-// Measure that framebuffer only for this reproduced software-GPU capture
-// defect. All other legs, including native GPUs, retain screenshot coverage.
-async function hostedP3FloatReadback(page, browser, browserOptions, preferWebGPU, colorOutput) {
+// Hosted Linux CI SwiftShader Vulkan Chromium builds (reproduced on r1255 /
+// 159.0.8154.6 and r1259 / 160.0.8195.19) capture a white [255,255,255] image
+// for a display-p3 RGBA16F WebGL2 canvas under CI's Vulkan flags even in a
+// bare-WebGL2 canvas whose framebuffer holds the correct red. Verify that
+// bare-WebGL2 capture defect live on an independent page with zero engine code;
+// measure the framebuffer directly ONLY when that live reproduction holds, so
+// native GPUs always retain screenshot coverage and future fixed Chromium
+// builds automatically return to screenshot coverage.
+async function bareP3FloatScreenshotIsWhite(browser, red) {
+    const probe = await browser.newPage({ viewport: { width: SIZE, height: SIZE } })
+    try {
+        await probe.setContent(`<style>html,body { margin: 0 }</style><canvas id="canvas" width="${SIZE}" height="${SIZE}"></canvas>`)
+        const fb = await probe.evaluate((expectedRed) => {
+            const canvas = document.getElementById('canvas')
+            const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true })
+            if (!gl || !('drawingBufferColorSpace' in gl) || typeof gl.drawingBufferStorage !== 'function') {
+                return { supported: false }
+            }
+            if (!gl.getExtension('EXT_color_buffer_float')) return { supported: false }
+            gl.drawingBufferColorSpace = 'display-p3'
+            gl.drawingBufferStorage(gl.RGBA16F, gl.drawingBufferWidth, gl.drawingBufferHeight)
+            gl.clearColor(expectedRed[0] / 255, expectedRed[1] / 255, expectedRed[2] / 255, 1)
+            gl.clear(gl.COLOR_BUFFER_BIT)
+            const pixel = new Float32Array(4)
+            gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1,
+                1, 1, gl.RGBA, gl.FLOAT, pixel)
+            return {
+                supported: true,
+                colorSpace: gl.drawingBufferColorSpace,
+                floatBuffer: gl.drawingBufferFormat === gl.RGBA16F,
+                error: gl.getError(),
+                pixel: Array.from(pixel.slice(0, 3)).map(channel => Math.round(channel * 255))
+            }
+        }, red)
+        if (!fb.supported || fb.error !== 0 || fb.colorSpace !== 'display-p3' ||
+            !fb.floatBuffer || !matchesRed(fb.pixel, red)) return false
+        const shot = await centre(probe)
+        return shot[0] === 255 && shot[1] === 255 && shot[2] === 255
+    } finally {
+        await probe.close()
+    }
+}
+
+async function hostedP3FloatReadback(page, browser, browserOptions, preferWebGPU, colorOutput, red) {
     if (process.platform !== 'linux' || !['1', 'true'].includes(process.env.CI) ||
         process.env.NOISEMAKER_TEST_GPU || preferWebGPU || colorOutput !== 'display-p3' ||
-        browser.version() !== '159.0.8154.6' ||
         !browserOptions.args.includes('--use-angle=vulkan') ||
         !browserOptions.args.includes('--enable-features=Vulkan')) return false
-    return page.evaluate(() => {
+    const isSwiftShaderP3Float = await page.evaluate(() => {
         const gl = document.getElementById('canvas').getContext('webgl2')
         const info = gl.getExtension('WEBGL_debug_renderer_info')
         return gl.drawingBufferColorSpace === 'display-p3' && gl.drawingBufferFormat === gl.RGBA16F &&
             !!info && /SwiftShader/.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
     })
+    if (!isSwiftShaderP3Float) return false
+    return await bareP3FloatScreenshotIsWhite(browser, red)
 }
 
 async function p3FramebufferCentre(page) {
@@ -262,7 +300,7 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName, colorO
             assert.equal(before.configuration.colorSpace, 'display-p3')
             assert.ok((before.configuration.usage & 1) !== 0, 'the accepted P3 canvas retains COPY_SRC')
         }
-        const useFramebuffer = await hostedP3FloatReadback(page, browser, browserOptions, preferWebGPU, colorOutput)
+        const useFramebuffer = await hostedP3FloatReadback(page, browser, browserOptions, preferWebGPU, colorOutput, red)
         const measure = useFramebuffer ? p3FramebufferCentre : centre
         const acceptedPixel = await measure(page)
         assert.ok(matchesRed(acceptedPixel, red), `${expectedName} ${colorOutput}: program A ${acceptedPixel} matches independent red ${red}`)
@@ -305,7 +343,7 @@ async function runBackend(browser, baseUrl, { preferWebGPU, expectedName, colorO
         assert.deepEqual(pageErrors, [], `${expectedName}: page errors`)
         console.log(`${expectedName} ${colorOutput}: failed compile kept program A presenting, ` +
             `frames ${afterFailure.frameCount} -> ${rendered.frameCount}, 0 device errors, ` +
-            `measurement: ${useFramebuffer ? 'P3 float framebuffer (Chromium r1255 CI capture defect)' : 'screenshot'}`)
+            `measurement: ${useFramebuffer ? `P3 float framebuffer (Chromium ${browser.version()} CI SwiftShader capture defect)` : 'screenshot'}`)
         return `${expectedName}/${colorOutput}`
     } finally {
         await page.close()
