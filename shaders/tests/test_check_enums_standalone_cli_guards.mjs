@@ -6,16 +6,16 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { compare, compareMasks } from '../../scripts/checkEnums.js'
-import { createSEAConfig, stripShebang } from '../../scripts/build-standalone-cli.js'
+import { createSEAConfig, resolvePostjectCliPath, stripShebang } from '../../scripts/build-standalone-cli.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 test('checkEnums and build-standalone-cli import cleanly without executing main', () => {
     for (const rel of ['scripts/checkEnums.js', 'scripts/build-standalone-cli.js']) {
-        const res = spawnSync(process.execPath, ['-e', `await import('./${rel}')`], {
+        const res = spawnSync(process.execPath, ['--input-type=module', '-e', `await import('./${rel}')`], {
             cwd: REPO_ROOT,
             encoding: 'utf8',
-            timeout: 5000,
+            timeout: 15000,
         })
         assert.equal(res.status, 0, `${rel} failed clean import: ${res.stderr}`)
     }
@@ -57,4 +57,16 @@ test('build-standalone-cli stripShebang and createSEAConfig strip single-line an
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('build-standalone-cli resolves and executes postject CLI via process.execPath without a shell', () => {
+    const cliPath = resolvePostjectCliPath()
+    assert.equal(fs.existsSync(cliPath), true, cliPath)
+    const res = spawnSync(process.execPath, [cliPath, '--help'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+        timeout: 15000,
+    })
+    assert.equal(res.status, 0, res.stderr)
+    assert.match(res.stdout, /postject/i)
 })

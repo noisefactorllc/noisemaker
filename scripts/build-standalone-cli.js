@@ -5,10 +5,23 @@
  */
 
 import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+
+export function resolvePostjectCliPath() {
+  const pkgPath = require.resolve('postject/package.json')
+  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+  const binRel = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.postject
+  if (typeof binRel !== 'string' || !binRel) {
+    throw new Error('postject package.json does not declare a CLI entry')
+  }
+  return resolve(dirname(pkgPath), binRel)
+}
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const repoRoot = join(__dirname, '..')
@@ -98,10 +111,11 @@ async function buildPlatform(platform) {
     }
   }
 
-  // Inject SEA blob using postject
+  // Inject SEA blob using postject directly via the current Node binary so
+  // Windows does not require a shell to launch npx.cmd.
   const sentinelFuse = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2'
   const postjectArgs = [
-    'postject',
+    resolvePostjectCliPath(),
     outputPath,
     'NODE_SEA_BLOB',
     blobPath,
@@ -110,7 +124,7 @@ async function buildPlatform(platform) {
     ...(platform.os === 'darwin' ? ['--macho-segment-name', 'NODE_SEA'] : []),
   ]
 
-  execFileSync('npx', postjectArgs, { cwd: repoRoot, stdio: 'inherit' })
+  execFileSync(process.execPath, postjectArgs, { cwd: repoRoot, stdio: 'inherit' })
 
   // Sign binary on macOS
   if (platform.os === 'darwin') {

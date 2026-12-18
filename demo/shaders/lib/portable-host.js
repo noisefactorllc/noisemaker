@@ -114,6 +114,11 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
         ? rawPasses
         : (rawPasses && typeof rawPasses === 'object' ? Object.values(rawPasses) : [])
     const isSafeSegment = (value) => typeof value === 'string' && value.length > 0 && !value.includes('/') && !value.includes('\\') && !value.includes('\0') && value !== '.' && value !== '..'
+    const isSafeCapabilityId = (value) => {
+        if (typeof value !== 'string') return false
+        const parts = value.split('/')
+        return parts.length === 2 && parts.every(isSafeSegment)
+    }
     const programs = [...new Set(passes.map(pass => pass?.program).filter(isSafeSegment))]
     const wanted = new Set(['help.md'])
     for (const program of programs) {
@@ -121,7 +126,7 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
         wanted.add(`wgsl/${program}.wgsl`)
     }
     for (const declaration of Array.isArray(declaredObj?.capabilities) ? declaredObj.capabilities : []) {
-        if (isSafeSegment(declaration?.id) && Number.isInteger(declaration.version)) {
+        if (isSafeCapabilityId(declaration?.id) && Number.isInteger(declaration.version)) {
             wanted.add(`capabilities/${declaration.id}/v${declaration.version}.json`)
         }
     }
