@@ -12,8 +12,10 @@
  *   node shaders/tests/run_scene_composition_playwright.mjs --backend webgpu --workers=1 --retries=0
  */
 import assert from 'node:assert/strict'
+import { realpathSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { geometryViews } from './helpers/scene-geometry.mjs'
 
@@ -31,14 +33,41 @@ const RGBA8_PARITY_CEILING = 6
 const WIDTH = 256
 const HEIGHT = 256
 
-function expectedTonemappedByte(linear, exposure = 1) {
+function isPixelBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView) && !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+}
+
+export function expectedTonemappedByte(linear, exposure = 1) {
+    if (typeof linear !== 'number' || !Number.isFinite(linear)) {
+        throw new RangeError(`expectedTonemappedByte linear must be finite (got ${linear})`)
+    }
+    if (typeof exposure !== 'number' || !Number.isFinite(exposure)) {
+        throw new RangeError(`expectedTonemappedByte exposure must be finite (got ${exposure})`)
+    }
     const hdr = Math.max(0, linear) * exposure
     const mapped = hdr / (hdr + 1)
     const srgb = Math.pow(mapped, 1 / 2.2)
     return Math.round(Math.max(0, Math.min(1, srgb)) * 255)
 }
 
-function expectedFoggedRgb8(lit, fogColor, weight) {
+export function expectedFoggedRgb8(lit, fogColor, weight) {
+    if (!isPixelBuffer(lit) || lit.length !== 3) {
+        throw new RangeError('expectedFoggedRgb8 requires a 3-component lit color array')
+    }
+    if (!isPixelBuffer(fogColor) || fogColor.length !== 3) {
+        throw new RangeError('expectedFoggedRgb8 requires a 3-component fogColor array')
+    }
+    if (typeof weight !== 'number' || !Number.isFinite(weight)) {
+        throw new RangeError(`expectedFoggedRgb8 weight must be finite (got ${weight})`)
+    }
+    for (let i = 0; i < 3; i++) {
+        if (typeof lit[i] !== 'number' || !Number.isFinite(lit[i])) {
+            throw new RangeError(`expectedFoggedRgb8 lit[${i}] must be finite`)
+        }
+        if (typeof fogColor[i] !== 'number' || !Number.isFinite(fogColor[i])) {
+            throw new RangeError(`expectedFoggedRgb8 fogColor[${i}] must be finite`)
+        }
+    }
     return [0, 1, 2].map(i => expectedTonemappedByte(lit[i] * (1 - weight) + fogColor[i] * weight, 1))
 }
 
@@ -48,22 +77,48 @@ function writePng(filePath, width, height, rgba) {
     return fs.writeFile(filePath, PNG.sync.write(png))
 }
 
-function diffRgba(a, b) {
+export function diffRgba(a, b) {
+    if (!isPixelBuffer(a) || !isPixelBuffer(b)) {
+        throw new TypeError('diffRgba requires array or typed-array RGBA buffers')
+    }
+    if (a.length === 0 || b.length === 0) {
+        throw new RangeError('diffRgba requires non-empty RGBA buffers')
+    }
+    if (a.length !== b.length) {
+        throw new RangeError(`diffRgba buffer lengths must match (a=${a.length}, b=${b.length})`)
+    }
+    if (a.length % 4 !== 0) {
+        throw new RangeError(`diffRgba buffer length must be a multiple of 4 (got ${a.length})`)
+    }
     let maxDelta = 0
     let diffPixels = 0
     for (let i = 0; i < a.length; i += 4) {
-        const d = Math.max(
-            Math.abs(a[i] - b[i]),
-            Math.abs(a[i + 1] - b[i + 1]),
-            Math.abs(a[i + 2] - b[i + 2]),
-            Math.abs(a[i + 3] - b[i + 3])
-        )
+        let d = 0
+        for (let c = 0; c < 4; c++) {
+            const av = a[i + c]
+            const bv = b[i + c]
+            if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
+                throw new RangeError(`diffRgba requires finite pixel samples (index ${i + c})`)
+            }
+            const channelDelta = Math.abs(av - bv)
+            if (channelDelta > d) d = channelDelta
+        }
         if (d > 0) diffPixels++
         if (d > maxDelta) maxDelta = d
     }
     return { maxDelta, diffPixels }
 }
 
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === path.resolve(fileURLToPath(import.meta.url))
+    }
+}
+
+async function runPlaywrightSceneComposition() {
 const args = parseRunnerArgs(process.argv.slice(2))
 
 await withSceneBrowser(async ({ browser, port }) => {
@@ -167,8 +222,14 @@ render(o0)` })
             }
 
             const maxDiffArrays = (a, b) => {
+                if (!a || !b || a.length === 0 || a.length !== b.length) {
+                    throw new RangeError(`maxDiffArrays requires non-empty equal-length buffers (${a?.length} vs ${b?.length})`)
+                }
                 let d = 0
                 for (let i = 0; i < a.length; i++) {
+                    if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) {
+                        throw new RangeError(`Non-finite pixel value at index ${i}`)
+                    }
                     d = Math.max(d, Math.abs(a[i] - b[i]))
                 }
                 return d
@@ -994,3 +1055,8 @@ render(o0)`
         await context.close()
     }
 })
+}
+
+if (isDirectEntry()) {
+    await runPlaywrightSceneComposition()
+}
