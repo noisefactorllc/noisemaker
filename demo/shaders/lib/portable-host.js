@@ -67,10 +67,21 @@ export async function readPackage(url, fetchImpl = fetch) {
     return { files, stamps: read }
 }
 
-function resolvePackageChildUrl(packageUrl, relativePath) {
-    const encoded = relativePath.split('/').map(encodeURIComponent).join('/')
-    const resolved = new URL(encoded, packageUrl)
-    if (resolved.origin !== packageUrl.origin || !resolved.pathname.startsWith(packageUrl.pathname)) {
+export function resolvePackageChildUrl(packageUrl, relativePath) {
+    if (typeof relativePath !== 'string' || !relativePath || relativePath.includes('\0') || relativePath.includes('\\')) {
+        return null
+    }
+    const segments = relativePath.split('/')
+    if (segments.some(seg => seg === '' || seg === '.' || seg === '..')) {
+        return null
+    }
+    const baseUrl = new URL(packageUrl.href)
+    if (!baseUrl.pathname.endsWith('/')) {
+        baseUrl.pathname += '/'
+    }
+    const encoded = segments.map(encodeURIComponent).join('/')
+    const resolved = new URL(encoded, baseUrl)
+    if (resolved.origin !== baseUrl.origin || !resolved.pathname.startsWith(baseUrl.pathname)) {
         return null
     }
     return resolved
@@ -86,37 +97,46 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
         for (const [path, bytes] of archive.files) files.set(path, bytes.slice().buffer)
         return
     }
-    await fetchFile(new URL('definition.json', url), files, read, 'definition.json', true, fetchImpl)
+    const baseUrl = new URL(url.href)
+    if (!baseUrl.pathname.endsWith('/')) {
+        baseUrl.pathname += '/'
+    }
+    await fetchFile(new URL('definition.json', baseUrl), files, read, 'definition.json', true, fetchImpl)
     let declared
     try {
         declared = JSON.parse(new TextDecoder().decode(files.get('definition.json')))
     } catch (error) {
         throw new Error(`definition.json is not JSON: ${error.message}`)
     }
-    const passes = Array.isArray(declared?.passes) ? declared.passes : Object.values(declared?.passes ?? {})
-    const programs = [...new Set(passes.map(pass => pass?.program).filter(name => typeof name === 'string'))]
+    const declaredObj = declared && typeof declared === 'object' && !Array.isArray(declared) ? declared : null
+    const rawPasses = declaredObj?.passes
+    const passes = Array.isArray(rawPasses)
+        ? rawPasses
+        : (rawPasses && typeof rawPasses === 'object' ? Object.values(rawPasses) : [])
+    const isSafeSegment = (value) => typeof value === 'string' && value.length > 0 && !value.includes('/') && !value.includes('\\') && !value.includes('\0') && value !== '.' && value !== '..'
+    const programs = [...new Set(passes.map(pass => pass?.program).filter(isSafeSegment))]
     const wanted = new Set(['help.md'])
     for (const program of programs) {
         wanted.add(`glsl/${program}.glsl`)
         wanted.add(`wgsl/${program}.wgsl`)
     }
-    for (const declaration of Array.isArray(declared?.capabilities) ? declared.capabilities : []) {
-        if (typeof declaration?.id === 'string' && Number.isInteger(declaration.version)) {
+    for (const declaration of Array.isArray(declaredObj?.capabilities) ? declaredObj.capabilities : []) {
+        if (isSafeSegment(declaration?.id) && Number.isInteger(declaration.version)) {
             wanted.add(`capabilities/${declaration.id}/v${declaration.version}.json`)
         }
     }
-    for (const includePath of validateDeclaredIncludes(declared?.includes, [])) {
+    for (const includePath of validateDeclaredIncludes(declaredObj?.includes, [])) {
         wanted.add(includePath)
     }
     await Promise.all([...wanted].map(path => {
-        const childUrl = resolvePackageChildUrl(url, path)
+        const childUrl = resolvePackageChildUrl(baseUrl, path)
         return childUrl ? fetchFile(childUrl, files, read, path, false, fetchImpl) : Promise.resolve()
     }))
     // A program without a .glsl file can have split GLSL stages.
     const split = programs.filter(program => !files.has(`glsl/${program}.glsl`))
         .flatMap(program => [`glsl/${program}.vert`, `glsl/${program}.frag`])
     await Promise.all(split.map(path => {
-        const childUrl = resolvePackageChildUrl(url, path)
+        const childUrl = resolvePackageChildUrl(baseUrl, path)
         return childUrl ? fetchFile(childUrl, files, read, path, false, fetchImpl) : Promise.resolve()
     }))
 }

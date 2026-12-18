@@ -37,6 +37,7 @@ const testEntries = [
   { file: 'shaders/tests/test_surface_unused_shaders_guards.mjs', parity: false },
   { file: 'shaders/tests/test_w25_waves_guards.mjs', parity: false },
   { file: 'shaders/tests/test_legacy_statesize_ref_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_portable_host_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },
