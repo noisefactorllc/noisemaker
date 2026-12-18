@@ -36,6 +36,13 @@ const RESERVED_EFFECT_NAMES = new Set([
   "list",
 ])
 
+const RESERVED_DEFAULT_PARAM_NAMES = new Set([
+  "func",
+  "__proto__",
+  "constructor",
+  "prototype",
+])
+
 function isPlainObject(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false
@@ -250,6 +257,11 @@ export function register(name, fn, defaults = {}) {
   const normalizedDefaults = defaults == null ? {} : defaults
   if (!isPlainObject(normalizedDefaults)) {
     throw new TypeError(`Effect "${name}" defaults must be a plain object`)
+  }
+  for (const key of Object.keys(normalizedDefaults)) {
+    if (RESERVED_DEFAULT_PARAM_NAMES.has(key)) {
+      throw new Error(`Effect "${name}" default parameter name "${key}" is reserved`)
+    }
   }
   const params = getParamNames(fn)
   const required = ["tensor", "shape", "time", "speed"]

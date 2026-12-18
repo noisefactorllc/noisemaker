@@ -102,8 +102,8 @@ export function mask_freq(...args) {
     throw new Error(`mask_freq(mask, repeat) requires exactly 2 arguments, received ${args.length}`)
   }
   const [mask, repeat] = args
-  if (typeof repeat !== 'number' || !Number.isFinite(repeat)) {
-    throw new RangeError('mask_freq(mask, repeat) repeat must be a finite number')
+  if (typeof repeat !== 'number' || !Number.isFinite(repeat) || repeat < 0) {
+    throw new RangeError('mask_freq(mask, repeat) repeat must be a non-negative finite number')
   }
   const [h, w] = _maskShape(mask)
   return [Math.floor(h * 0.5 + h * repeat), Math.floor(w * 0.5 + w * repeat)]

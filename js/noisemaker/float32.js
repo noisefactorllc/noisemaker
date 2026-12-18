@@ -85,6 +85,9 @@ export function sin32(value) {
 // `count % 4` values go through the scalar math library instead, which
 // rounds like the float64 result rounded to float32 in nearly all cases.
 export function packetEnd(count) {
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+    throw new RangeError('packetEnd count must be a non-negative safe integer')
+  }
   return count - (count % 4)
 }
 

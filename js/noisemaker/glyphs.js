@@ -41,11 +41,17 @@ export function loadGlyphs(shape) {
   if (!Array.isArray(shape) || shape.length < 2) {
     throw new TypeError('Glyph shape must be an array with a height and width')
   }
+  if (shape.length > 3) {
+    throw new RangeError(`Glyph shape must have 2 or 3 dimensions, got ${shape.length}`)
+  }
   for (let index = 0; index < shape.length; index++) {
     const dimension = shape[index]
     if (!Number.isSafeInteger(dimension) || dimension <= 0) {
       throw new RangeError('Glyph shape dimensions must be positive integers')
     }
+  }
+  if (shape.length === 3 && shape[2] > 4) {
+    throw new RangeError(`Glyph shape channel count must be between 1 and 4, got ${shape[2]}`)
   }
   const key = shape.join('x')
   if (cache.has(key)) return cache.get(key)
