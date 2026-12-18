@@ -71,6 +71,7 @@ const testEntries = [
   { file: 'shaders/tests/test_noise_range_heightmap_guards.mjs', parity: false },
   { file: 'shaders/tests/test_audit_package_surface_guards.mjs', parity: false },
   { file: 'shaders/tests/test_legacy_waves_attest_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_migrate_unused_waves_guards.mjs', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

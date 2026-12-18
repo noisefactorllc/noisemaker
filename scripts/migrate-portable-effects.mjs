@@ -61,6 +61,12 @@ function resolveEffectDirectory(effectsRoot, effectId) {
 
 /** The generated module of the effect at `directory`. */
 export function wrapperFor(effectId, directory, shapes) {
+    if (typeof effectId !== 'string' || !effectId.trim()) {
+        throw new TypeError('wrapperFor requires a non-empty effectId string')
+    }
+    if (typeof directory !== 'string' || !directory.trim()) {
+        throw new TypeError('wrapperFor requires a non-empty directory string')
+    }
     if (!shapes || typeof shapes.get !== 'function') {
         throw new Error(`${effectId}: shapes map is required`)
     }
@@ -198,7 +204,13 @@ function stripInertDimKeys(declaration) {
 
 export async function convertEffects(ids, options = {}) {
     if (!Array.isArray(ids)) throw new Error('ids must be an array of <namespace>/<effect> strings')
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('convertEffects options must be a plain object')
+    }
     const { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = options ?? {}
+    if (typeof effectsRoot !== 'string' || !effectsRoot.trim()) {
+        throw new TypeError('effectsRoot must be a non-empty string')
+    }
     if (!shapes || typeof shapes.get !== 'function') throw new Error('shapes map is required')
     const resolvedDirs = new Map()
     for (const effectId of ids) {
@@ -257,6 +269,11 @@ export function parseMigratePortableArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseMigratePortableArgs requires an argument array')
     }
+    for (const item of argv) {
+        if (typeof item !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
     let effectsRoot = EFFECTS_ROOT
     let seenEffectsRoot = false
     let check = false
@@ -264,9 +281,6 @@ export function parseMigratePortableArgs(argv = []) {
     let converting = false
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index]
-        if (typeof arg !== 'string') {
-            throw new TypeError('CLI arguments must be strings')
-        }
         if (arg === '--check') check = true
         else if (arg === '--effects-root' || arg.startsWith('--effects-root=')) {
             if (seenEffectsRoot) throw new Error('--effects-root may only be passed once')
@@ -277,8 +291,13 @@ export function parseMigratePortableArgs(argv = []) {
             seenEffectsRoot = true
             effectsRoot = path.resolve(value)
         } else if (arg === '--convert') {
+            if (converting) throw new Error('--convert may only be passed once')
             converting = true
-            while (typeof argv[index + 1] === 'string' && !argv[index + 1].startsWith('-')) convert.push(argv[++index])
+            while (typeof argv[index + 1] === 'string' && !argv[index + 1].startsWith('-')) {
+                const next = argv[++index]
+                if (!next.trim()) throw new Error('--convert effect IDs must be non-empty')
+                convert.push(next)
+            }
         } else throw new Error(`unknown argument ${arg}`)
     }
     // A conversion names its effects, and is not a check.

@@ -27,8 +27,8 @@ export function findWgslFiles(dir) {
 // The programs an effect's passes name, from its metadata through the catalog
 // reader: the same from its definition.json as from its legacy definition.js.
 export async function findReferencedPrograms(definitionPath) {
-    if (typeof definitionPath !== 'string' || !definitionPath.trim()) {
-        throw new TypeError('findReferencedPrograms requires a non-empty definitionPath string')
+    if (typeof definitionPath !== 'string' || !definitionPath.trim() || definitionPath.includes('\0')) {
+        throw new TypeError('findReferencedPrograms requires a non-empty definitionPath string without NUL bytes')
     }
     const definition = await readCatalogMetadata(path.dirname(path.resolve(definitionPath)))
     const rawPasses = definition?.passes
@@ -56,8 +56,8 @@ export function findDefinitionDirs(dir) {
 }
 
 export async function analyzeUnusedShaders(effectsDir = DEFAULT_EFFECTS_DIR) {
-    if (typeof effectsDir !== 'string' || !effectsDir.trim()) {
-        throw new TypeError('analyzeUnusedShaders requires a non-empty effectsDir string')
+    if (typeof effectsDir !== 'string' || !effectsDir.trim() || effectsDir.includes('\0')) {
+        throw new TypeError('analyzeUnusedShaders requires a non-empty effectsDir string without NUL bytes')
     }
     const resolvedRoot = path.resolve(effectsDir)
     const wgslFiles = findWgslFiles(resolvedRoot)
@@ -99,6 +99,11 @@ export async function analyzeUnusedShaders(effectsDir = DEFAULT_EFFECTS_DIR) {
 export function parseFindUnusedShadersArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseFindUnusedShadersArgs requires an argument array')
+    }
+    for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
     }
     if (args.length > 0) {
         throw new Error(`Unknown argument: ${args[0]}`)

@@ -21,7 +21,10 @@ export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null
     if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
         throw new TypeError('repoRoot must be a non-empty string')
     }
-    const existingObj = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : null
+    if (existing !== null && existing !== undefined && (typeof existing !== 'object' || Array.isArray(existing))) {
+        throw new TypeError('existing wave document must be a plain object')
+    }
+    const existingObj = existing && typeof existing === 'object' ? existing : null
     const { scopeSets, classicNoisedeckCourses, waves } = await computeW25ScopeAndWaves(repoRoot)
     const doc = {
         schemaVersion: 1,
@@ -48,6 +51,9 @@ export function parseGenerateW25WavesArgs(args = []) {
     let write = false
     let check = false
     for (const arg of args) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
         if (arg === '--write') {
             write = true
         } else if (arg === '--check') {
@@ -63,11 +69,11 @@ export function parseGenerateW25WavesArgs(args = []) {
 }
 
 export async function checkW25WavesFile(repoRoot = REPO_ROOT, relativePath = W25_WAVES_RELATIVE) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
-    if (typeof relativePath !== 'string' || !relativePath.trim()) {
-        throw new TypeError('relativePath must be a non-empty string')
+    if (typeof relativePath !== 'string' || !relativePath.trim() || relativePath.includes('\0')) {
+        throw new TypeError('relativePath must be a non-empty string without NUL bytes')
     }
     const full = path.join(repoRoot, relativePath)
     if (!fs.existsSync(full)) {
