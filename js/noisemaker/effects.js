@@ -805,6 +805,8 @@ export async function sobelOperator(
   speed,
   distMetric = DistanceMetric.euclidean,
 ) {
+  assertEffectTensor(tensor, "sobelOperator")
+  assertEffectShape(shape, "sobelOperator")
   const [h, w, c] = shape
   const blurKernel = [
     [1, 4, 6, 4, 1],
@@ -1066,6 +1068,8 @@ register("glowing_edges", glowingEdges, {
 })
 
 export async function normalMap(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "normalMap")
+  assertEffectShape(shape, "normalMap")
   const [h, w, c] = shape
   const valueShape = [h, w, 1]
   let reference = await toValueMap(tensor)
@@ -1586,6 +1590,8 @@ export async function singularity(
   diagramType = VoronoiDiagramType.range,
   distMetric = DistanceMetric.euclidean,
 ) {
+  if (tensor != null) assertEffectTensor(tensor, "singularity")
+  assertEffectShape(shape, "singularity")
   const [x, y] = pointCloud(1, {
     distrib: PointDistribution.square,
     shape,
@@ -1626,6 +1632,8 @@ export async function lowpoly(
   freq = 10,
   distMetric = DistanceMetric.euclidean,
 ) {
+  assertEffectTensor(tensor, "lowpoly")
+  assertEffectShape(shape, "lowpoly")
   const [xPts, yPts] = pointCloud(freq, {
     distrib,
     shape,
@@ -1916,6 +1924,8 @@ export async function texture(tensor, shape, time, speed) {
 register("texture", texture, {})
 
 export async function densityMap(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "densityMap")
+  assertEffectShape(shape, "densityMap")
   const [h, w, c] = shape
   const bins = Math.max(h, w)
   const normalizedTensor = await normalize(tensor)
@@ -2428,9 +2438,14 @@ export async function convFeedback(
 register("conv_feedback", convFeedback, { iterations: 100, alpha: 0.5 })
 
 export function blendLayers(control, shape, feather = 1, ...layers) {
+  assertEffectTensor(control, "blendLayers")
+  assertEffectShape(shape, "blendLayers")
   let layerCount = layers.length
   if (layerCount === 0) {
     throw new Error("blendLayers requires at least one layer")
+  }
+  for (let i = 0; i < layerCount; i++) {
+    assertEffectTensor(layers[i], `blendLayers layer[${i}]`)
   }
   if (!Number.isFinite(feather)) {
     throw new RangeError(
@@ -2480,6 +2495,10 @@ export function centerMask(
   distMetric = DistanceMetric.chebyshev,
   power = 2,
 ) {
+  assertEffectTensor(center, "centerMask center")
+  assertEffectTensor(edges, "centerMask edges")
+  assertEffectShape(shape, "centerMask")
+  assertFiniteEffectParam(power, "centerMask", "power")
   const run = () => {
     const [h, w, c] = shape
     const cx = (w - 1) / 2
@@ -2516,6 +2535,23 @@ export function centerMask(
 }
 
 export function innerTile(tensor, shape, freq) {
+  assertEffectTensor(tensor, "innerTile")
+  assertEffectShape(shape, "innerTile")
+  if (Array.isArray(freq)) {
+    if (
+      freq.length < 2 ||
+      typeof freq[0] !== "number" ||
+      !Number.isFinite(freq[0]) ||
+      freq[0] <= 0 ||
+      typeof freq[1] !== "number" ||
+      !Number.isFinite(freq[1]) ||
+      freq[1] <= 0
+    ) {
+      throw new RangeError(
+        `innerTile freq array must contain positive finite numbers, received ${formatEffectValue(freq)}`,
+      )
+    }
+  }
   const baseFreq = Array.isArray(freq) ? freq : freqForShape(freq, shape)
   const freqY = Math.max(1, Math.trunc(baseFreq[0] ?? 1))
   const freqX = Math.max(1, Math.trunc(baseFreq[1] ?? 1))
@@ -2553,6 +2589,9 @@ export function expandTile(
   outputShape,
   withOffset = true,
 ) {
+  assertEffectTensor(tensor, "expandTile")
+  assertEffectShape(inputShape, "expandTile inputShape")
+  assertEffectShape(outputShape, "expandTile outputShape")
   const [rawInH, rawInW] = inputShape ?? []
   const [rawOutH, rawOutW] = outputShape ?? []
   const inH = Math.max(0, Math.trunc(rawInH ?? 0))
@@ -2602,6 +2641,16 @@ export function expandTile(
 }
 
 export function offsetIndex(yIndex, height, xIndex, width) {
+  assertEffectTensor(yIndex, "offsetIndex yIndex")
+  assertEffectTensor(xIndex, "offsetIndex xIndex")
+  if (!Number.isSafeInteger(height) || height <= 0 || !Number.isSafeInteger(width) || width <= 0) {
+    throw new RangeError(
+      `offsetIndex dimensions must be positive safe integers, received ${formatEffectValue(height)}x${formatEffectValue(width)}`,
+    )
+  }
+  if (!Number.isSafeInteger(height * width * 2)) {
+    throw new RangeError(`offsetIndex size ${height}x${width} exceeds safe integer limit`)
+  }
   const yOffset = Math.floor(height * 0.5 + random() * height * 0.5)
   const xOffset = Math.floor(random() * width * 0.5)
   const fallback = () =>
@@ -2634,6 +2683,8 @@ export function offsetIndex(yIndex, height, xIndex, width) {
 }
 
 export async function posterize(tensor, shape, time, speed, levels = 9) {
+  assertEffectTensor(tensor, "posterize")
+  assertEffectShape(shape, "posterize")
   if (!Number.isFinite(levels) || levels < 0) {
     throw new RangeError(
       `posterize levels must be a non-negative finite number, received ${formatEffectValue(levels)}`,
@@ -2725,6 +2776,9 @@ export function convolve(
   withNormalize = true,
   alpha = 1,
 ) {
+  assertEffectTensor(tensor, "convolve")
+  assertEffectShape(shape, "convolve")
+  assertFiniteEffectParam(alpha, "convolve", "alpha")
   let kernelArr = kernel
   if (kernelArr == null) {
     throw new TypeError("convolve requires a kernel matrix or ValueMask")
@@ -2802,6 +2856,15 @@ export async function fbm(
   lacunarity = 2,
   gain = 0.5,
 ) {
+  if (tensor != null) assertEffectTensor(tensor, "fbm")
+  assertEffectShape(shape, "fbm")
+  if (typeof octaves !== "number" || !Number.isFinite(octaves) || octaves < 0) {
+    throw new RangeError(
+      `fbm octaves must be a non-negative finite number, received ${formatEffectValue(octaves)}`,
+    )
+  }
+  assertPositiveFiniteEffectParam(lacunarity, "fbm", "lacunarity")
+  assertFiniteEffectParam(gain, "fbm", "gain")
   const [h, w, c] = shape
   const ctx = tensor?.ctx ?? null
   const baseFreq = Array.isArray(freq) ? freq : freqForShape(freq, [h, w])
@@ -3853,6 +3916,8 @@ register("refract", refractEffect, {
 })
 
 export function fxaaEffect(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "fxaaEffect")
+  assertEffectShape(shape, "fxaaEffect")
   return fxaa(tensor)
 }
 register("fxaa_effect", fxaaEffect, {})
@@ -3911,6 +3976,14 @@ export function wormsParams(
   time = 0,
   speed = 1,
 ) {
+  assertEffectShape(shape, "wormsParams")
+  if (typeof density !== "number" || !Number.isFinite(density) || density < 0) {
+    throw new RangeError(
+      `wormsParams density must be a non-negative finite number, received ${formatEffectValue(density)}`,
+    )
+  }
+  assertFiniteEffectParam(stride, "wormsParams", "stride")
+  assertFiniteEffectParam(strideDeviation, "wormsParams", "strideDeviation")
   // RNG: random→y, random→x, randomNormal→stride, makeRots consumes further RNG
   const [h, w] = shape
   const count = Math.floor(Math.max(w, h) * density)
@@ -4733,6 +4806,8 @@ register("adjust_saturation", saturation, { amount: 0.75 })
 export const adjust_saturation = saturation
 
 export function randomHue(tensor, shape, time, speed, range = 0.05) {
+  assertEffectTensor(tensor, "randomHue")
+  assertEffectShape(shape, "randomHue")
   const shift = random() * range * 2 - range
   return adjustHue(tensor, shift)
 }
@@ -4766,6 +4841,8 @@ function seededHueDelta(seed, maxDelta) {
 }
 
 export function normalizeEffect(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "normalizeEffect")
+  assertEffectShape(shape, "normalizeEffect")
   return normalize(tensor)
 }
 register("normalize", normalizeEffect, {})
@@ -4836,6 +4913,8 @@ register("adjust_contrast", adjustContrast, { amount: 1.25 })
 export const adjust_contrast = adjustContrast
 
 export function adjustHueEffect(tensor, shape, time, speed, amount = 0.25) {
+  assertEffectTensor(tensor, "adjustHueEffect")
+  assertEffectShape(shape, "adjustHueEffect")
   if (shape[2] < 3 || amount === 0 || amount === 1 || amount === null)
     return tensor
   const result = adjustHue(tensor, amount)
@@ -4846,6 +4925,8 @@ register("adjust_hue", adjustHueEffect, { amount: 0.25 })
 export const adjust_hue = adjustHueEffect
 
 export function ridgeEffect(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "ridgeEffect")
+  assertEffectShape(shape, "ridgeEffect")
   return ridge(tensor)
 }
 register("ridge", ridgeEffect, {})
@@ -5119,6 +5200,13 @@ async function resizeWithCropOrPad(tensor, inputShape, size) {
 }
 
 export async function squareCropAndResize(tensor, shape, length = 1024) {
+  assertEffectTensor(tensor, "squareCropAndResize")
+  assertEffectShape(shape, "squareCropAndResize")
+  if (typeof length !== "number" || !Number.isSafeInteger(length) || length <= 0) {
+    throw new RangeError(
+      `squareCropAndResize length must be a positive safe integer, received ${formatEffectValue(length)}`,
+    )
+  }
   const [h, w, rawChannels] = shape
   const channels = Math.max(1, rawChannels ?? tensor.shape?.[2] ?? 1)
   const have = Math.min(h, w)
@@ -5895,6 +5983,8 @@ export async function frame(tensor, shape, time, speed) {
 register("frame", frame, {})
 
 export async function sketch(tensor, shape, time, speed) {
+  assertEffectTensor(tensor, "sketch")
+  assertEffectShape(shape, "sketch")
   const [h, w, c] = shape
   const valueShape = [h, w, 1]
   let valuesTensor = await toValueMap(tensor)

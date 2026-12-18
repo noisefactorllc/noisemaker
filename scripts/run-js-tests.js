@@ -248,7 +248,8 @@ const testEntries = [
   { file: 'shaders/tests/test_effects_nan_tensor_guards.mjs', parity: false },
   { file: 'shaders/tests/test_runtime_overflow_atlas_guards.mjs', parity: false },
   { file: 'shaders/tests/test_effects_loop_bounds_and_guards.mjs', parity: false },
-  { file: 'shaders/tests/test_builtins_registry_float32_glyphs_guards.mjs', parity: false }
+  { file: 'shaders/tests/test_builtins_registry_float32_glyphs_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_effects_helper_wrapper_guards.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')
