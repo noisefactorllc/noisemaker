@@ -126,6 +126,7 @@ export {
     is3dProcessor,
     isStarterEffect
 } from './renderer/canvas.js'
+export { EditHistory } from './renderer/edit-history.js'
 export { detectSoftwareRendering, classifySoftwareRendering } from './renderer/software-rendering.js'
 
 // Program camera contract

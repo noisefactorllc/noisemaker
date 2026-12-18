@@ -1,0 +1,158 @@
+const routes = new Set(['controls', 'dsl', 'nodes', 'host', 'mcp'])
+const encoder = new TextEncoder()
+
+function checkRoute(route) {
+    if (!routes.has(route)) throw new TypeError('Unknown edit route')
+}
+
+function program(dsl) {
+    if (typeof dsl !== 'string') throw new TypeError('Expected authored DSL text')
+    return dsl
+}
+
+/**
+ * Authored edits for a live renderer with a program open. Ordinary calls to
+ * renderer.compile() stay outside history. Each operation settles after its
+ * compile, so the next operation observes the accepted program and cursor.
+ */
+export class EditHistory {
+    #renderer
+    #maxEntries
+    #maxBytes
+    #records = []
+    #bytes = 0
+    #cursor = 0
+    #revision = 0
+    #gesture = null
+    #pending = Promise.resolve()
+
+    constructor(renderer, { maxEntries = 100, maxBytes = 8 * 1024 * 1024 } = {}) {
+        program(renderer.currentDsl)
+        if (typeof renderer.compile !== 'function') throw new TypeError('Expected a renderer with compile()')
+        if (![maxEntries, maxBytes].every(n => Number.isSafeInteger(n) && n > 0)) {
+            throw new RangeError('History limits must be positive integers')
+        }
+        this.#renderer = renderer
+        this.#maxEntries = maxEntries
+        this.#maxBytes = maxBytes
+    }
+
+    /** A snapshot including redo entries. The cursor counts the applied prefix. */
+    get entries() {
+        return this.#records.map(record => record.entry)
+    }
+
+    get cursor() {
+        return this.#cursor
+    }
+
+    #run(action, duringGesture = false) {
+        const result = this.#pending.then(() => {
+            if (Boolean(this.#gesture) !== duringGesture) {
+                throw new Error(duringGesture ? 'No active gesture' : 'Finish the active gesture first')
+            }
+            return action()
+        })
+        // A rejected edit reports its diagnostic to its caller and leaves the
+        // session available for the next edit.
+        this.#pending = result.then(() => {}, () => {})
+        return result
+    }
+
+    #record(route, before, after, revision = this.#revision + 1) {
+        if (before === after) return null
+        const entry = Object.freeze({ revision, route, before, after })
+        const size = encoder.encode(JSON.stringify(entry)).byteLength
+        // An unrelated program opened directly on the renderer starts a new
+        // chain. Discard redo only once a new edit has succeeded.
+        const keep = this.#records[this.#cursor - 1]?.entry.after === before ? this.#cursor : 0
+        for (const record of this.#records.splice(keep)) this.#bytes -= record.size
+        this.#records.push({ entry, size })
+        this.#bytes += size
+        while (this.#records.length > this.#maxEntries || this.#bytes > this.#maxBytes) {
+            this.#bytes -= this.#records.shift().size
+        }
+        this.#cursor = this.#records.length
+        this.#revision = revision
+        return entry
+    }
+
+    async #apply(dsl) {
+        const pipeline = await this.#renderer.compile(program(dsl))
+        return pipeline !== null && this.#renderer.currentDsl === dsl
+    }
+
+    commit(dsl, route) {
+        return this.#run(async () => {
+            checkRoute(route)
+            const before = program(this.#renderer.currentDsl)
+            if (before === dsl || !await this.#apply(dsl)) return null
+            return this.#record(route, before, dsl)
+        })
+    }
+
+    beginGesture(route) {
+        return this.#run(() => {
+            checkRoute(route)
+            const before = program(this.#renderer.currentDsl)
+            this.#gesture = { route, before, after: before }
+        })
+    }
+
+    updateGesture(dsl) {
+        return this.#run(async () => {
+            if (await this.#apply(dsl)) this.#gesture.after = dsl
+        }, true)
+    }
+
+    endGesture() {
+        return this.#run(() => {
+            const { route, before, after } = this.#gesture
+            this.#gesture = null
+            if (this.#renderer.currentDsl !== after) return null
+            return this.#record(route, before, after)
+        }, true)
+    }
+
+    undo() {
+        return this.#move(-1)
+    }
+
+    redo() {
+        return this.#move(1)
+    }
+
+    #move(direction) {
+        return this.#run(async () => {
+            const undo = direction < 0
+            const entry = this.#records[undo ? this.#cursor - 1 : this.#cursor]?.entry
+            if (!entry || this.#renderer.currentDsl !== (undo ? entry.after : entry.before)) return null
+            if (!await this.#apply(undo ? entry.before : entry.after)) return null
+            this.#cursor += direction
+            return entry
+        })
+    }
+
+    /** Validate the entire chain first. A compile failure keeps the accepted prefix. */
+    async replay(entries) {
+        const chain = entries.map(({ revision, route, before, after }) => ({ revision, route, before, after }))
+        return this.#run(async () => {
+            if (this.#revision) throw new Error('Replay requires a fresh session')
+            let source = this.#renderer.currentDsl
+            let previous = 0
+            for (const { revision, route, before, after } of chain) {
+                checkRoute(route)
+                if (!Number.isSafeInteger(revision) || revision <= previous || before !== source || before === after) {
+                    throw new Error('Invalid edit history chain')
+                }
+                source = program(after)
+                previous = revision
+            }
+            for (const { revision, route, before, after } of chain) {
+                if (!await this.#apply(after)) return null
+                this.#record(route, before, after, revision)
+            }
+            return this.#cursor
+        })
+    }
+}
