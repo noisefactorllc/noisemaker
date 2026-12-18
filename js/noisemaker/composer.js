@@ -471,8 +471,8 @@ export class Preset {
       ctx.isCPU = true
     }
 
-    const numericFrameIndex = Number(frameIndexOpt)
-    const numericFrameAlt = Number(frameOpt)
+    const numericFrameIndex = typeof frameIndexOpt === 'symbol' ? NaN : Number(frameIndexOpt)
+    const numericFrameAlt = typeof frameOpt === 'symbol' ? NaN : Number(frameOpt)
     if (Number.isFinite(numericFrameIndex) && numericFrameIndex >= 0) {
       Math.floor(numericFrameIndex)
     } else if (Number.isFinite(numericFrameAlt) && numericFrameAlt >= 0) {
@@ -750,7 +750,7 @@ function _flattenAncestorMetadata(preset, settings, key, defaultVal, presets, de
         debugLog(debug, `metadata from ${ancestorName}`, ancestor)
       } catch (e) {
         if (ancestorName === preset.name) throw e
-        throw new Error(`In ancestor "${ancestorName}": ${e}`)
+        throw new Error(`In ancestor "${ancestorName}": ${formatComposerValue(e)}`)
       }
     } else {
       ancestor = defaultVal

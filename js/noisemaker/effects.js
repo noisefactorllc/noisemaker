@@ -1944,11 +1944,11 @@ register("texture", texture, {})
 export async function densityMap(tensor, shape, time, speed) {
   assertEffectTensor(tensor, "densityMap")
   assertEffectShape(shape, "densityMap")
-  assertEffectDataLength(await tensor.read(), shape, "densityMap")
   const [h, w, c] = shape
   const bins = Math.max(h, w)
   const normalizedTensor = await normalize(tensor)
   const vals = await normalizedTensor.read()
+  assertEffectDataLength(vals, shape, "densityMap")
   const total = vals.length
   const binIndices = new Int32Array(total)
   const counts = new Int32Array(bins)
@@ -4568,7 +4568,6 @@ export async function vignette(
   assertEffectShape(shape, "vignette")
   assertFiniteEffectParam(brightness, "vignette", "brightness")
   assertFiniteEffectParam(alpha, "vignette", "alpha")
-  assertEffectDataLength(await tensor.read(), shape, "vignette")
   const [h, w, c] = shape
   const norm = await normalize(tensor)
   const ctx = tensor.ctx
@@ -5085,10 +5084,10 @@ export async function reverb(
   assertFiniteEffectParam(octaves, "reverb", "octaves")
   assertFiniteEffectParam(iterations, "reverb", "iterations")
   if (!octaves) return tensor
-  assertEffectDataLength(await tensor.read(), shape, "reverb")
   const [h, w, c] = shape
   const reference = ridges ? await ridge(tensor) : tensor
   const base = await reference.read()
+  assertEffectDataLength(base, shape, "reverb")
   const outData = base.slice()
   for (let i = 0; i < iterations; i++) {
     for (let octave = 1; octave <= octaves; octave++) {

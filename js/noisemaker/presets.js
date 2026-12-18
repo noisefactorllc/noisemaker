@@ -452,6 +452,10 @@ function buildPresets(names) {
       if (!Object.hasOwn(parsed, name)) return
       const preset = parsed[name]
       if (!preset) return
+      if (typeof preset !== 'object' || Array.isArray(preset)) {
+        Object.defineProperty(presets, name, { value: preset, enumerable: true, writable: true, configurable: true })
+        return preset
+      }
       if (building.has(name)) throw new Error(`Cyclic preset layer reference: ${[...building, name].join(' -> ')}`)
       building.add(name)
 
@@ -483,11 +487,17 @@ function buildPresets(names) {
           p.layers = resolvedLayers
         }
       }
-      if (p.settings && typeof p.settings === 'object') {
+      if (Array.isArray(p.settings)) {
+        const s = p.settings
+        p.settings = () => s
+      } else if (p.settings && typeof p.settings === 'object') {
         const s = p.settings
         p.settings = () => evaluateSettings(s)
       }
-      if (p.generator && typeof p.generator === 'object') {
+      if (Array.isArray(p.generator)) {
+        const g = p.generator
+        p.generator = () => g
+      } else if (p.generator && typeof p.generator === 'object') {
         const g = p.generator
         p.generator = (settings) => {
           const out = {}

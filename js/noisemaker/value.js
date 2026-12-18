@@ -1107,6 +1107,7 @@ export function normalize(tensor) {
   const [h, w, c] = tensor.shape
   const ctx = tensor.ctx
   const compute = (src) => {
+    assertTensorDataLength(src, tensor.shape, 'normalize')
     if (src.length === 0) {
       return tensor
     }
@@ -1576,6 +1577,7 @@ export function toValueMap(tensor) {
 export function ridge(tensor) {
   assertTensorWithShape(tensor, 'ridge')
   return withTensorData(tensor, (data) => {
+    assertTensorDataLength(data, tensor.shape, 'ridge')
     const out = new Float32Array(data.length)
     // Float32 operations of the reference: 1 - |t * 2 - 1|.
     for (let i = 0; i < data.length; i++) {
