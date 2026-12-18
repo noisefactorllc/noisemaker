@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -25,15 +26,25 @@ after(async () => {
     }
 })
 
-async function runQueueRegression(queueCount) {
-    const page = await browser.newPage()
+function attachConsoleCollectors(page) {
     const warnings = []
     const errors = []
     page.on('console', msg => {
+        if (isReadbackPerformanceWarning(msg.type(), msg.text())) return
         if (msg.type() === 'warning') warnings.push(msg.text())
         if (msg.type() === 'error') errors.push(msg.text())
     })
     page.on('pageerror', err => errors.push(err.message))
+    return { warnings, errors }
+}
+
+function assertNoUnexpectedWarnings(warnings) {
+    assert.deepEqual(warnings, [], `unexpected console warnings: ${JSON.stringify(warnings)}`)
+}
+
+async function runQueueRegression(queueCount) {
+    const page = await browser.newPage()
+    const { warnings, errors } = attachConsoleCollectors(page)
 
     try {
         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
@@ -233,9 +244,30 @@ async function runQueueRegression(queueCount) {
     }
 }
 
+test('WebGL2 frame export console filter ignores known Linux ReadPixels stall warning but still fails on unrelated warnings', { timeout: 60000 }, async () => {
+    const page = await browser.newPage()
+    const { warnings, errors } = attachConsoleCollectors(page)
+    try {
+        await page.goto(`${baseUrl}/shaders/tests/blank.html`)
+        await page.evaluate(() => {
+            console.warn('[.WebGL-0x2400154e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels')
+            console.warn('[.WebGL-0x2400154e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)')
+        })
+        assertNoUnexpectedWarnings(warnings)
+        assert.deepEqual(errors, [])
+
+        const unrelated = 'WebGL: ReadPixels shadow-copy discarded on reused buffer'
+        await page.evaluate(msg => { console.warn(msg) }, unrelated)
+        assert.deepEqual(warnings, [unrelated])
+        assert.throws(() => assertNoUnexpectedWarnings(warnings), /unexpected console warnings/)
+    } finally {
+        await page.close()
+    }
+})
+
 test('WebGL2 frame export completes repeated slot reuse for one queue without shadow-copy warnings or leaks', { timeout: 60000 }, async () => {
     const { result, warnings, errors } = await runQueueRegression(1)
-    assert.deepEqual(warnings, [], `unexpected console warnings: ${JSON.stringify(warnings)}`)
+    assertNoUnexpectedWarnings(warnings)
     assert.deepEqual(errors, [], `unexpected console/page errors: ${JSON.stringify(errors)}`)
     assert.equal(result.glError, 0)
     assert.equal(result.received, 4)
@@ -251,7 +283,7 @@ test('WebGL2 frame export completes repeated slot reuse for one queue without sh
 
 test('WebGL2 frame export completes repeated slot reuse for two independent queues without shadow-copy warnings or leaks', { timeout: 60000 }, async () => {
     const { result, warnings, errors } = await runQueueRegression(2)
-    assert.deepEqual(warnings, [], `unexpected console warnings: ${JSON.stringify(warnings)}`)
+    assertNoUnexpectedWarnings(warnings)
     assert.deepEqual(errors, [], `unexpected console/page errors: ${JSON.stringify(errors)}`)
     assert.equal(result.glError, 0)
     assert.equal(result.received, 8)
