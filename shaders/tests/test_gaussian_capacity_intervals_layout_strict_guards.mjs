@@ -18,7 +18,10 @@ import {
 test('gaussian-capacity strict guards reject empty pixel comparisons, unknown occupancy, and invalid specs', () => {
     assert.throws(() => pixelError([], []), /empty|non-empty/i)
     assert.throws(() => pixelError({ length: 0 }, { length: 0 }), /array|typed|buffer/i)
-    assert.throws(() => pixelError(new Float64Array([Number.NaN]), new Float64Array([0])), /finite/i)
+    assert.throws(
+        () => pixelError(new Float64Array([Number.NaN]), new Float64Array([0])),
+        (err) => err instanceof RangeError && /pixel error/i.test(err.message) && /finite/i.test(err.message)
+    )
     assert.throws(() => activeCount({ occupancy: 'bogus', count: 16 }), /occupancy/i)
     assert.throws(() => activeCount({ occupancy: 'full', count: -1 }), /count|safe integer/i)
     assert.throws(() => active({ occupancy: 'bogus' }, 0), /occupancy/i)

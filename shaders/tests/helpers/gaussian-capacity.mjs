@@ -171,7 +171,7 @@ export function pixelError(actual, expected) {
     for (let i = 0; i < actual.length; i++) {
         if (typeof actual[i] !== 'number' || !Number.isFinite(actual[i]) ||
             typeof expected[i] !== 'number' || !Number.isFinite(expected[i])) {
-            throw new RangeError(`pixelError requires finite pixel values at index ${i}`)
+            throw new RangeError(`pixel error: non-finite pixel value at index ${i}`)
         }
         worst = Math.max(worst, Math.abs(actual[i] - expected[i]))
     }
