@@ -40,6 +40,9 @@ export function parseNoiseRangeArgs(argv = []) {
         if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
             throw new Error(`${flag} requires a value`)
         }
+        if (value.includes('\0')) {
+            throw new Error(`${flag} value must be without NUL bytes`)
+        }
         return value
     }
     const seen = new Set()

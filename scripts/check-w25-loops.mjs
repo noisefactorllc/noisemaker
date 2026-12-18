@@ -50,6 +50,9 @@ export function parseLoopCheckArgs(argv = []) {
         ) {
             throw new Error(`${flag} requires a value`)
         }
+        if (value.includes('\0')) {
+            throw new Error(`${flag} value must be without NUL bytes`)
+        }
         return value
     }
     const seen = new Set()

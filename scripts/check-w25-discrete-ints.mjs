@@ -224,6 +224,9 @@ export function parseDiscreteIntArgs(argv = []) {
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path')
             }
+            if (value.includes('\0')) {
+                throw new Error('--fixture path must be without NUL bytes')
+            }
             args.fixture = value
             i++
         } else {

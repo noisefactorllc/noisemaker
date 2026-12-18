@@ -212,12 +212,24 @@ export async function checkCatalogTilingDeclarations(repoRoot = REPO_ROOT) {
     }
 }
 
-function comparePixels(a, b) {
+function isPixelBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView) && !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+}
+
+export function comparePixels(a, b) {
+    if (!isPixelBuffer(a) || !isPixelBuffer(b)) {
+        throw new TypeError('comparePixels requires array or typed-array pixel buffers')
+    }
     if (a.length !== b.length) return { count: Math.max(a.length, b.length), max: 255 }
     let count = 0
     let max = 0
     for (let i = 0; i < a.length; i++) {
-        const diff = Math.abs(a[i] - b[i])
+        const av = a[i]
+        const bv = b[i]
+        if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
+            throw new RangeError(`Non-finite pixel channel sample at index ${i}`)
+        }
+        const diff = Math.abs(av - bv)
         if (diff > 0) {
             count++
             if (diff > max) max = diff
@@ -516,9 +528,15 @@ export function parseTilingArgs(args = []) {
             if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
                 throw new Error('--effects requires a comma-separated list of effect IDs')
             }
-            const parsed = raw.split(',').map(s => s.trim()).filter(Boolean)
-            if (parsed.length === 0) {
-                throw new Error('--effects requires at least one effect ID')
+            if (raw.includes('\0')) {
+                throw new Error('--effects values must be without NUL bytes')
+            }
+            const parsed = raw.split(',').map(s => s.trim())
+            if (parsed.length === 0 || parsed.some(s => s.length === 0)) {
+                throw new Error('--effects must be a non-empty comma-separated list without empty entries')
+            }
+            if (parsed.some(s => s.startsWith('-'))) {
+                throw new Error('--effects entries must not start with a flag prefix')
             }
             effects = effects ? [...effects, ...parsed] : parsed
         } else {
