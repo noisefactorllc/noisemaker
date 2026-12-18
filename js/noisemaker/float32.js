@@ -17,9 +17,19 @@ function nextFloat32(r, toward) {
   return _f32Bits[0]
 }
 
+function assertNumberArg(value, fnName) {
+  if (typeof value !== 'number') {
+    const desc = typeof value === 'symbol' ? value.toString() : typeof value
+    throw new TypeError(`${fnName} requires numeric arguments, got ${desc}`)
+  }
+}
+
 // Fused multiply-add of float32 values with a single float32 rounding, as
 // float32 FMA hardware computes it.
 export function fma32(a, b, c) {
+  assertNumberArg(a, 'fma32')
+  assertNumberArg(b, 'fma32')
+  assertNumberArg(c, 'fma32')
   const p = a * b // exact: a and b have 24-bit significands
   const s = p + c
   const v = s - p
@@ -78,6 +88,7 @@ function sincos32(value, sine) {
 }
 
 export function sin32(value) {
+  assertNumberArg(value, 'sin32')
   return sincos32(value, true)
 }
 
@@ -92,14 +103,18 @@ export function packetEnd(count) {
 }
 
 export function sinScalar32(value) {
+  assertNumberArg(value, 'sinScalar32')
   return Math.fround(Math.sin(Math.fround(value)))
 }
 
 export function powScalar32(base, exponent) {
+  assertNumberArg(base, 'powScalar32')
+  assertNumberArg(exponent, 'powScalar32')
   return Math.fround(Math.pow(Math.fround(base), Math.fround(exponent)))
 }
 
 export function cos32(value) {
+  assertNumberArg(value, 'cos32')
   return sincos32(value, false)
 }
 
@@ -160,6 +175,8 @@ function exp32(x0) {
 // Float32 pow(x, y) with the extended-precision log2/exp2 algorithm of the
 // vectorized float32 kernel that tf.pow uses, for finite inputs.
 export function pow32(base, exponent) {
+  assertNumberArg(base, 'pow32')
+  assertNumberArg(exponent, 'pow32')
   const x = Math.fround(base)
   const y = Math.fround(exponent)
   if (Number.isNaN(x) || Number.isNaN(y)) {

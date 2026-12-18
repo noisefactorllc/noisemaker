@@ -153,6 +153,9 @@ export function tensorFromImage(image) {
   if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
     throw new RangeError(`tensorFromImage requires positive integer image dimensions, got ${formatUtilArg(width)}x${formatUtilArg(height)}`)
   }
+  if (!Number.isSafeInteger(width * height * 4)) {
+    throw new RangeError(`tensorFromImage image dimensions ${width}x${height} exceed safe integer RGBA size`)
+  }
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
@@ -207,7 +210,8 @@ export function savePNG(tensor, filename = 'image.png') {
       imgData.data[idx] = red
       imgData.data[idx + 1] = grayscale ? red : Math.round((data[src + 1] || 0) * 255)
       imgData.data[idx + 2] = grayscale ? red : Math.round((data[src + 2] || 0) * 255)
-      const alpha = c === 2 ? data[src + 1] : useAlpha ? data[src + 3] : 1
+      const rawAlpha = c === 2 ? data[src + 1] : useAlpha ? data[src + 3] : 1
+      const alpha = Number.isFinite(rawAlpha) ? rawAlpha : 1
       imgData.data[idx + 3] = Math.round(alpha * 255)
     }
     ctx2d.putImageData(imgData, 0, 0)
@@ -223,6 +227,9 @@ export function savePNG(tensor, filename = 'image.png') {
 // --------------------- Colour helpers ---------------------
 // Float32 operations of the reference's from_srgb.
 export function srgbToLin(v) {
+  if (typeof v !== 'number') {
+    throw new TypeError(`srgbToLin requires a number, got ${formatUtilArg(v)}`)
+  }
   const f32 = Math.fround
   const value = f32(v)
   if (value < f32(0.04045)) {
@@ -233,6 +240,9 @@ export function srgbToLin(v) {
 
 // Float32 operations of the reference's from_linear_rgb.
 export function linToSRGB(v) {
+  if (typeof v !== 'number') {
+    throw new TypeError(`linToSRGB requires a number, got ${formatUtilArg(v)}`)
+  }
   const f32 = Math.fround
   const value = f32(v)
   const threshold = f32(0.0031308)
@@ -247,7 +257,7 @@ export function fromSRGB(tensor) {
   if (tensor && typeof tensor.then === 'function') {
     return tensor.then(fromSRGB)
   }
-  const [h, w, c] = validateTensor3dShape(tensor, 'fromSRGB')
+  const [h, w, c] = validateTensor3dShape(tensor, 'fromSRGB', { requirePositive: true })
   const expectedLength = h * w * c
   return withTensorData(tensor, (data) => {
     if (!data || typeof data.length !== 'number' || data.length < expectedLength) {
@@ -272,7 +282,7 @@ export function toSRGB(tensor) {
   if (tensor && typeof tensor.then === 'function') {
     return tensor.then(toSRGB)
   }
-  const [h, w, c] = validateTensor3dShape(tensor, 'toSRGB')
+  const [h, w, c] = validateTensor3dShape(tensor, 'toSRGB', { requirePositive: true })
   const expectedLength = h * w * c
   return withTensorData(tensor, (data) => {
     if (!data || typeof data.length !== 'number' || data.length < expectedLength) {

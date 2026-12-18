@@ -286,12 +286,23 @@ export function resolveSettingValue(
   return value
 }
 
-function hasFunction(value, seen = new Set()) {
+const MAX_PRESET_BUILD_DEPTH = 256
+
+function hasFunction(value, seen = new Set(), depth = 0) {
   if (typeof value === 'function') return true
   if (Array.isArray(value)) {
     if (seen.has(value)) return false
+    if (depth >= MAX_SETTING_CONTAINER_DEPTH) {
+      throw new RangeError(
+        `Maximum preset layer nesting depth (${MAX_SETTING_CONTAINER_DEPTH}) exceeded`,
+      )
+    }
     seen.add(value)
-    return value.some((item) => hasFunction(item, seen))
+    try {
+      return value.some((item) => hasFunction(item, seen, depth + 1))
+    } finally {
+      seen.delete(value)
+    }
   }
   return false
 }
@@ -470,7 +481,7 @@ function buildPresets(names) {
     // table that contains one must hold every preset it can select.
     let buildAll = false
 
-    function build(name) {
+    function build(name, depth = 0) {
       if (typeof name !== 'string') return
       if (Object.hasOwn(presets, name)) return presets[name]
       if (!Object.hasOwn(parsed, name)) return
@@ -481,90 +492,97 @@ function buildPresets(names) {
         return preset
       }
       if (building.has(name)) throw new Error(`Cyclic preset layer reference: ${[...building, name].join(' -> ')}`)
+      if (depth >= MAX_PRESET_BUILD_DEPTH) {
+        throw new RangeError(
+          `Preset layer inheritance depth exceeded maximum (${MAX_PRESET_BUILD_DEPTH})`,
+        )
+      }
       building.add(name)
-
-      let resolvedLayers = null
-      if (hasFunction(preset.layers)) {
-        // The reference Python implementation resolves a random layer list each
-        // time a Preset is constructed, from the caller's RNG sequence. Keep the
-        // expression unresolved so the Preset constructor does the same.
-        buildAll = true
-      } else if (preset.layers !== undefined) {
-        resolvedLayers = resolveSettingValue(preset.layers, Object.create(null))
-        if (Array.isArray(resolvedLayers)) {
-          // Recursively build any layer references that are also presets.
-          for (const layer of resolvedLayers) {
-            if (typeof layer === 'string' && Object.hasOwn(parsed, layer)) {
-              build(layer)
+      try {
+        let resolvedLayers = null
+        if (hasFunction(preset.layers)) {
+          // The reference Python implementation resolves a random layer list each
+          // time a Preset is constructed, from the caller's RNG sequence. Keep the
+          // expression unresolved so the Preset constructor does the same.
+          buildAll = true
+        } else if (preset.layers !== undefined) {
+          resolvedLayers = resolveSettingValue(preset.layers, Object.create(null))
+          if (Array.isArray(resolvedLayers)) {
+            // Recursively build any layer references that are also presets.
+            for (const layer of resolvedLayers) {
+              if (typeof layer === 'string' && Object.hasOwn(parsed, layer)) {
+                build(layer, depth + 1)
+              }
             }
           }
         }
-      }
 
-      const p = { ...preset }
-      if (resolvedLayers !== null) {
-        // Static layer lists are copied so consumers cannot mutate the parsed
-        // table.
-        if (Array.isArray(resolvedLayers)) {
-          p.layers = resolvedLayers.slice()
-        } else {
-          p.layers = resolvedLayers
-        }
-      }
-      if (Array.isArray(p.settings)) {
-        const s = p.settings
-        p.settings = () => s
-      } else if (p.settings && typeof p.settings === 'object') {
-        const s = p.settings
-        p.settings = () => evaluateSettings(s)
-      }
-      if (Array.isArray(p.generator)) {
-        const g = p.generator
-        p.generator = () => g
-      } else if (p.generator && typeof p.generator === 'object') {
-        const g = p.generator
-        p.generator = (settings) => {
-          const out = {}
-          for (const [k, v] of Object.entries(g)) {
-            defineOwnProp(out, k, typeof v === 'function' ? v(settings) : v)
+        const p = { ...preset }
+        if (resolvedLayers !== null) {
+          // Static layer lists are copied so consumers cannot mutate the parsed
+          // table.
+          if (Array.isArray(resolvedLayers)) {
+            p.layers = resolvedLayers.slice()
+          } else {
+            p.layers = resolvedLayers
           }
-          return out
         }
-      }
-      if (Array.isArray(p.octaves)) {
-        const o = p.octaves
-        p.octaves = (settings) => o.map((e) => mapEffect(e, settings))
-      } else if (typeof p.octaves === 'function') {
-        const ofn = p.octaves
-        p.octaves = (settings) => {
-          const arr = ofn(settings)
-          return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+        if (Array.isArray(p.settings)) {
+          const s = p.settings
+          p.settings = () => s
+        } else if (p.settings && typeof p.settings === 'object') {
+          const s = p.settings
+          p.settings = () => evaluateSettings(s)
         }
-      }
-      if (Array.isArray(p.post)) {
-        const post = p.post
-        p.post = (settings) => post.map((e) => mapEffect(e, settings))
-      } else if (typeof p.post === 'function') {
-        const pfn = p.post
-        p.post = (settings) => {
-          const arr = pfn(settings)
-          return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+        if (Array.isArray(p.generator)) {
+          const g = p.generator
+          p.generator = () => g
+        } else if (p.generator && typeof p.generator === 'object') {
+          const g = p.generator
+          p.generator = (settings) => {
+            const out = {}
+            for (const [k, v] of Object.entries(g)) {
+              defineOwnProp(out, k, typeof v === 'function' ? v(settings) : v)
+            }
+            return out
+          }
         }
-      }
-      if (Array.isArray(p.final)) {
-        const fin = p.final
-        p.final = (settings) => fin.map((e) => mapEffect(e, settings))
-      } else if (typeof p.final === 'function') {
-        const ffn = p.final
-        p.final = (settings) => {
-          const arr = ffn(settings)
-          return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+        if (Array.isArray(p.octaves)) {
+          const o = p.octaves
+          p.octaves = (settings) => o.map((e) => mapEffect(e, settings))
+        } else if (typeof p.octaves === 'function') {
+          const ofn = p.octaves
+          p.octaves = (settings) => {
+            const arr = ofn(settings)
+            return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+          }
         }
-      }
+        if (Array.isArray(p.post)) {
+          const post = p.post
+          p.post = (settings) => post.map((e) => mapEffect(e, settings))
+        } else if (typeof p.post === 'function') {
+          const pfn = p.post
+          p.post = (settings) => {
+            const arr = pfn(settings)
+            return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+          }
+        }
+        if (Array.isArray(p.final)) {
+          const fin = p.final
+          p.final = (settings) => fin.map((e) => mapEffect(e, settings))
+        } else if (typeof p.final === 'function') {
+          const ffn = p.final
+          p.final = (settings) => {
+            const arr = ffn(settings)
+            return Array.isArray(arr) ? arr.map((e) => mapEffect(e, settings)) : arr
+          }
+        }
 
-      Object.defineProperty(presets, name, { value: p, enumerable: true, writable: true, configurable: true })
-      building.delete(name)
-      return p
+        Object.defineProperty(presets, name, { value: p, enumerable: true, writable: true, configurable: true })
+        return p
+      } finally {
+        building.delete(name)
+      }
     }
 
     if (!names) {

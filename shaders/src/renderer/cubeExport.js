@@ -51,10 +51,14 @@ export function crossLayout(faces) {
     throw new TypeError('crossLayout face 0 must be an object')
   }
   const size = first.width
-  if (!Number.isInteger(size) || size <= 0) {
-    throw new RangeError(`crossLayout face size must be a positive integer, got ${formatValue(size)}`)
+  if (!Number.isSafeInteger(size) || size <= 0) {
+    throw new RangeError(`crossLayout face size must be a positive safe integer, got ${formatValue(size)}`)
   }
   const expectedBytes = size * size * 4
+  const totalCrossBytes = size * size * 48
+  if (!Number.isSafeInteger(expectedBytes) || !Number.isSafeInteger(totalCrossBytes)) {
+    throw new RangeError(`crossLayout output buffer size exceeds safe integer limit for face size ${size}`)
+  }
   for (let f = 0; f < 6; f++) {
     const face = faces[f]
     if (!face || typeof face !== 'object') {

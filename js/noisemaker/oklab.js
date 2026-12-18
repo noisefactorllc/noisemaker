@@ -23,8 +23,8 @@ export function rgbToOklab(tensor) {
   }
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('rgbToOklab expects 3-channel tensor')
-  if (!Number.isSafeInteger(h) || h < 0 || !Number.isSafeInteger(w) || w < 0) {
-    throw new RangeError(`rgbToOklab requires non-negative integer dimensions, got [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}]`)
+  if (!Number.isSafeInteger(h) || h <= 0 || !Number.isSafeInteger(w) || w <= 0) {
+    throw new RangeError(`rgbToOklab requires positive integer dimensions, got [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}]`)
   }
   const expectedLength = h * w * 3
   if (!Number.isSafeInteger(expectedLength) || expectedLength < 0) {
@@ -70,8 +70,8 @@ export function oklabToRgb(tensor) {
   }
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('oklabToRgb expects 3-channel tensor')
-  if (!Number.isSafeInteger(h) || h < 0 || !Number.isSafeInteger(w) || w < 0) {
-    throw new RangeError(`oklabToRgb requires non-negative integer dimensions, got [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}]`)
+  if (!Number.isSafeInteger(h) || h <= 0 || !Number.isSafeInteger(w) || w <= 0) {
+    throw new RangeError(`oklabToRgb requires positive integer dimensions, got [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}]`)
   }
   const expectedLength = h * w * 3
   if (!Number.isSafeInteger(expectedLength) || expectedLength < 0) {

@@ -285,7 +285,8 @@ const testEntries = [
   { file: 'shaders/tests/test_effects_param_symbol_finite_guards.mjs', parity: false },
   { file: 'shaders/tests/test_effects_xy_ref_colors_value_randomhue_guards.mjs', parity: false },
   { file: 'shaders/tests/test_evaluator_numeric_operand_guards.mjs', parity: false },
-  { file: 'shaders/tests/test_generators_resolve_and_octave_effect_guards.mjs', parity: false }
+  { file: 'shaders/tests/test_generators_resolve_and_octave_effect_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_oklab_util_float32_presets_cubeexport_guards.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')
