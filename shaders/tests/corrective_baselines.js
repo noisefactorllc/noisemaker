@@ -36,7 +36,7 @@ function formatIdentity(identity) {
 
 export function correctiveBaselines(identity) {
     if (!identity || typeof identity !== 'object' || Array.isArray(identity)) {
-        throw new TypeError('correctiveBaselines requires a plain identity object')
+        throw new TypeError(`Unsupported GPU for exact corrective pixel baselines: ${formatIdentity(identity)}`)
     }
     const model = identity.renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'
         ? 'Apple M2' : identity.renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)'

@@ -38,8 +38,8 @@ test('harness_effect.js validates effectDef and update dt', () => {
 })
 
 test('corrective_baselines.js validates identity objects and handles circular/BigInt identities safely', () => {
-    assert.throws(() => correctiveBaselines(null), TypeError)
-    assert.throws(() => correctiveBaselines([]), TypeError)
+    assert.throws(() => correctiveBaselines(null), (err) => err instanceof TypeError && /Unsupported GPU/i.test(err.message))
+    assert.throws(() => correctiveBaselines([]), (err) => err instanceof TypeError && /Unsupported GPU/i.test(err.message))
     const circular = { vendor: 'other' }
     circular.self = circular
     assert.throws(() => correctiveBaselines(circular), /Unsupported GPU/i)
