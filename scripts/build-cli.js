@@ -26,8 +26,11 @@ export function parseBuildCliArgs(args = []) {
   if (!Array.isArray(args)) {
     throw new TypeError('parseBuildCliArgs requires an argument array')
   }
-  if (args.length > 0) {
-    throw new Error(`Unknown argument: ${args[0]}`)
+  for (const arg of args) {
+    if (typeof arg !== 'string') {
+      throw new TypeError('parseBuildCliArgs entries must be strings')
+    }
+    throw new Error(`Unknown argument: ${arg}`)
   }
   return {}
 }

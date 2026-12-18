@@ -45,21 +45,24 @@ export function parseBuildStandaloneCliArgs(args = []) {
   if (!Array.isArray(args)) {
     throw new TypeError('parseBuildStandaloneCliArgs requires an argument array')
   }
-  if (args.length > 0) {
-    throw new Error(`Unknown argument: ${args[0]}`)
+  for (const arg of args) {
+    if (typeof arg !== 'string') {
+      throw new TypeError('parseBuildStandaloneCliArgs entries must be strings')
+    }
+    throw new Error(`Unknown argument: ${arg}`)
   }
   return {}
 }
 
 export async function createSEAConfig(entryPath, blobPath, configPath = join(repoRoot, 'dist', 'cli', 'sea-config.json')) {
-  if (typeof entryPath !== 'string' || !entryPath.trim()) {
-    throw new TypeError('createSEAConfig requires a non-empty entryPath string')
+  if (typeof entryPath !== 'string' || !entryPath.trim() || entryPath.includes('\0')) {
+    throw new TypeError('createSEAConfig requires a non-empty entryPath string without NUL bytes')
   }
-  if (typeof blobPath !== 'string' || !blobPath.trim()) {
-    throw new TypeError('createSEAConfig requires a non-empty blobPath string')
+  if (typeof blobPath !== 'string' || !blobPath.trim() || blobPath.includes('\0')) {
+    throw new TypeError('createSEAConfig requires a non-empty blobPath string without NUL bytes')
   }
-  if (typeof configPath !== 'string' || !configPath.trim()) {
-    throw new TypeError('createSEAConfig requires a non-empty configPath string')
+  if (typeof configPath !== 'string' || !configPath.trim() || configPath.includes('\0')) {
+    throw new TypeError('createSEAConfig requires a non-empty configPath string without NUL bytes')
   }
   // Strip shebang from bundle - it's invalid in SEA context
   const originalCode = await readFile(entryPath, 'utf-8')

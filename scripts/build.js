@@ -27,15 +27,18 @@ export function parseBuildArgs(args = []) {
   if (!Array.isArray(args)) {
     throw new TypeError('parseBuildArgs requires an argument array')
   }
-  if (args.length > 0) {
-    throw new Error(`Unknown argument: ${args[0]}`)
+  for (const arg of args) {
+    if (typeof arg !== 'string') {
+      throw new TypeError('parseBuildArgs entries must be strings')
+    }
+    throw new Error(`Unknown argument: ${arg}`)
   }
   return {}
 }
 
 export function buildModuleBundles(distDir = path.join(repoRoot, 'dist')) {
-  if (typeof distDir !== 'string' || !distDir.trim()) {
-    throw new TypeError('buildModuleBundles requires a non-empty distDir string')
+  if (typeof distDir !== 'string' || !distDir.trim() || distDir.includes('\0')) {
+    throw new TypeError('buildModuleBundles requires a non-empty distDir string without NUL bytes')
   }
   fs.mkdirSync(distDir, { recursive: true })
 
