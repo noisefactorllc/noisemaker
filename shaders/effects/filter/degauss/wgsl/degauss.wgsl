@@ -169,6 +169,14 @@ fn simplex_noise(v : vec3<f32>) -> f32 {
     );
 }
 
+// Round each seeded coordinate before adding the channel offset, as in
+// WebGL2. The runtime mask is zero for every valid width and prevents
+// the compiler from reassociating the additions across this point.
+fn round_seed(value : f32) -> f32 {
+    let mask = select(0u, 1u, params.dims0.x < 0.0);
+    return bitcast<f32>(bitcast<u32>(value) ^ mask);
+}
+
 fn compute_noise_value(
     coord : vec2<u32>,
     width : f32,
@@ -193,30 +201,18 @@ fn compute_noise_value(
     let channel_offset : f32 = f32(channel) * 37.0;
     let seed_offset : f32 = f32(i32(params.dims1.y)) * 73.0;
     let base_seed : vec3<f32> = vec3<f32>(
-        17.0 + channel_offset + seed_offset,
-        29.0 + channel_offset * 1.3 + seed_offset * 1.1,
-        47.0 + channel_offset * 1.7 + seed_offset * 0.7
+        round_seed(uv.x + (17.0 + seed_offset)) + channel_offset,
+        round_seed(uv.y + (29.0 + seed_offset * 1.1)) + channel_offset * 1.3,
+        round_seed(47.0 + seed_offset * 0.7) + channel_offset * 1.7
     );
 
-    let base_noise : f32 = simplex_noise(vec3<f32>(
-        uv.x + base_seed.x,
-        uv.y + base_seed.y,
-        z_base + base_seed.z
-    ));
+    let base_noise : f32 = simplex_noise(vec3<f32>(base_seed.xy, z_base + base_seed.z));
 
     var value : f32 = clamp(base_noise * 0.5 + 0.5, 0.0, 1.0);
 
     if (speed != 0.0) {
-        let time_seed : vec3<f32> = vec3<f32>(
-            base_seed.x + 54.0,
-            base_seed.y + 82.0,
-            base_seed.z + 124.0
-        );
-        let time_noise : f32 = simplex_noise(vec3<f32>(
-            uv.x + time_seed.x,
-            uv.y + time_seed.y,
-            time_seed.z
-        ));
+        let time_seed : vec3<f32> = base_seed + vec3<f32>(54.0, 82.0, 124.0);
+        let time_noise : f32 = simplex_noise(time_seed);
         let time_value : f32 = clamp(time_noise * 0.5 + 0.5, 0.0, 1.0);
         let scaled_time : f32 = periodic_value(time, time_value) * speed;
         value = clamp01(periodic_value(scaled_time, value));
