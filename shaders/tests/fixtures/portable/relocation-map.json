@@ -393,6 +393,12 @@
         "shaders/tests/test_gamut_directive.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_gaussian_ply_import.mjs": {
+            "role": "portable-package"
+        },
+        "shaders/tests/test_gaussian_ply_import_render.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_grain_original_output.mjs": {
             "role": "generated-module"
         },
