@@ -17,8 +17,10 @@
  * the noise3d step) and an unbound seed (seedVol: vol5, a volume no step
  * writes). The unbound case keeps seedTex out of the bound textures, so the
  * declared-sampler rule above decides what it reads; the bound case renders
- * the seeded chain normally. Both must match across the backends at weight
- * 100.
+ * the seeded chain normally. Both use render3d(filtering: voxel) (matching
+ * reactionDiffusion3d's parity-case.json and weight parity test) so cross-GPU
+ * FMA/f16 rounding does not flip an isosurface grazing ray, and both must
+ * match pixel-for-pixel across the backends at weight 100.
  */
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -60,7 +62,7 @@ solid(color: #804020).unboundSamplerFixture().write(o0)
 render(o0)`
 const volumeDsl = (effect, source) => `search synth3d, render
 noise3d(volumeSize: x32).write3d(vol0, geo0)
-${effect}(volumeSize: x32, seedVol: ${source}, weight: 100).render3d().write(o0)
+${effect}(volumeSize: x32, seedVol: ${source}, weight: 100).render3d(filtering: voxel).write(o0)
 render(o0)`
 const CASES = [
     ['fixture', fixtureDsl, 2],
