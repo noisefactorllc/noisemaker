@@ -183,16 +183,37 @@
          * Returns square dimensions that fit within the available space.
          * Falls back to 1024 if container dimensions are unavailable.
          */
+        function safeErrorMessage(err) {
+            if (err && typeof err === 'object') {
+                try {
+                    if (typeof err.message === 'string' && err.message) return err.message;
+                } catch {
+                    // Fall through on throwing getter
+                }
+            }
+            if (typeof err === 'string') return err;
+            if (typeof err === 'symbol') return err.toString();
+            try {
+                return String(err);
+            } catch {
+                try {
+                    return Object.prototype.toString.call(err);
+                } catch {
+                    return 'unknown error';
+                }
+            }
+        }
+
         function computeCanvasSize() {
             // Get container dimensions (minus padding)
             const containerStyle = getComputedStyle(canvasContainer);
-            const paddingX = parseFloat(containerStyle.paddingLeft) + parseFloat(containerStyle.paddingRight);
-            const paddingY = parseFloat(containerStyle.paddingTop) + parseFloat(containerStyle.paddingBottom);
-            const availableWidth = canvasContainer.clientWidth - paddingX;
-            const availableHeight = canvasContainer.clientHeight - paddingY;
+            const paddingX = (parseFloat(containerStyle?.paddingLeft) || 0) + (parseFloat(containerStyle?.paddingRight) || 0);
+            const paddingY = (parseFloat(containerStyle?.paddingTop) || 0) + (parseFloat(containerStyle?.paddingBottom) || 0);
+            const availableWidth = Number(canvasContainer?.clientWidth) - paddingX;
+            const availableHeight = Number(canvasContainer?.clientHeight) - paddingY;
             
             // Ensure we have valid dimensions (fallback to 1024 if container not laid out)
-            if (availableWidth <= 0 || availableHeight <= 0) {
+            if (!Number.isFinite(availableWidth) || !Number.isFinite(availableHeight) || availableWidth <= 0 || availableHeight <= 0) {
                 return 1024;
             }
             
@@ -343,7 +364,7 @@
             });
             
             objFileInput.addEventListener('change', async (e) => {
-                const file = e.target.files[0];
+                const file = e?.target?.files?.[0];
                 if (!file) return;
                 
                 try {
@@ -353,21 +374,22 @@
                     const text = await file.text();
                     const result = await renderer.loadOBJFromString(text, 'mesh0');
                     
-                    if (result.success) {
+                    if (result && result.success) {
                         objLoadBtn.textContent = `obj (${result.vertexCount})`;
                         objLoadBtn.style.opacity = '1';
                         if (statusEl) statusEl.textContent = `Loaded ${file.name}: ${result.vertexCount} vertices`;
                         console.log(`[Demo] Loaded OBJ: ${file.name} with ${result.vertexCount} vertices`);
                     } else {
+                        const errDetail = (result && result.error) || 'unknown';
                         objLoadBtn.textContent = 'obj (error)';
                         objLoadBtn.style.opacity = '0.5';
-                        if (statusEl) statusEl.textContent = `OBJ load failed: ${result.error}`;
-                        console.error('[Demo] OBJ load failed:', result.error);
+                        if (statusEl) statusEl.textContent = `OBJ load failed: ${errDetail}`;
+                        console.error('[Demo] OBJ load failed:', errDetail);
                     }
                 } catch (err) {
                     objLoadBtn.textContent = 'obj (error)';
                     objLoadBtn.style.opacity = '0.5';
-                    if (statusEl) statusEl.textContent = `OBJ load error: ${err.message}`;
+                    if (statusEl) statusEl.textContent = `OBJ load error: ${safeErrorMessage(err)}`;
                     console.error('[Demo] OBJ load error:', err);
                 }
                 
@@ -575,22 +597,30 @@
         /**
          * Select and load an effect
          */
+        let activeSelectToken = 0;
+
         async function selectEffect(effectPath, allEffects) {
+            if (typeof effectPath !== 'string' || !effectPath.includes('/')) {
+                ui.showStatus('invalid effect selection', 'error');
+                return;
+            }
             const [namespace, name] = effectPath.split('/');
-            
-            const placeholderEntry = allEffects.find(e => e.namespace === namespace && e.name === name);
+            const list = Array.isArray(allEffects) ? allEffects : [];
+            const placeholderEntry = list.find(e => e && e.namespace === namespace && e.name === name);
             
             if (!placeholderEntry) {
                 ui.showStatus(`effect ${namespace}/${name} not found`, 'error');
                 return;
             }
 
+            const token = ++activeSelectToken;
             const effectId = `${namespace}/${name}`;
             let effect;
             
             try {
                 const loadedEffectsList = await loadEffectsOnDemand([effectId]);
-                effect = loadedEffectsList[0];
+                if (token !== activeSelectToken) return;
+                effect = loadedEffectsList?.[0];
                 
                 if (!effect) {
                     ui.showStatus(`failed to load effect ${effectId}`, 'error');
@@ -600,8 +630,9 @@
                 placeholderEntry.instance = effect.instance;
                 placeholderEntry.loaded = true;
             } catch (err) {
+                if (token !== activeSelectToken) return;
                 console.error(`Failed to load effect ${effectId}:`, err);
-                ui.showStatus(`failed to load effect ${effectId}: ${err.message}`, 'error');
+                ui.showStatus(`failed to load effect ${effectId}: ${safeErrorMessage(err)}`, 'error');
                 return;
             }
 
@@ -613,6 +644,7 @@
             ui.showStatus(`selected ${namespace}/${name}`, 'success');
             
             await renderer.dispose({ loseContext: false, resetCanvas: false });
+            if (token !== activeSelectToken) return;
             
             await rebuildPipeline();
         }
@@ -647,7 +679,7 @@
                     await loadEffectsOnDemand(effectIdsToLoad);
                 } catch (err) {
                     console.error('Failed to load effects for pipeline:', err);
-                    ui.showStatus(`failed to load effects: ${err.message}`, 'error');
+                    ui.showStatus(`failed to load effects: ${safeErrorMessage(err)}`, 'error');
                     return;
                 }
             }
@@ -772,24 +804,31 @@
                     return;
                 }
 
-                await renderer.switchBackend(nextBackend);
+                try {
+                    await renderer.switchBackend(nextBackend);
 
-                // Update canvas reference after reset
-                canvas = document.getElementById('canvas');
-                renderer._canvas = canvas;
+                    // Update canvas reference after reset
+                    canvas = document.getElementById('canvas');
+                    renderer._canvas = canvas;
 
-                const dsl = ui.getDsl();
-                if (dsl) {
-                    await rebuildPipelineFromDsl({ rebuildControls: false });
-                } else if (renderer.currentEffect) {
-                    await rebuildPipeline({ silent: true });
+                    const dsl = ui.getDsl();
+                    if (dsl) {
+                        await rebuildPipelineFromDsl({ rebuildControls: false });
+                    } else if (renderer.currentEffect) {
+                        await rebuildPipeline({ silent: true });
+                    }
+
+                    // Re-upload media textures — old backend's GPU resources were destroyed
+                    ui.reuploadAllMediaTextures();
+
+                    // After the rebuild, backend names the backend that renders.
+                    ui.showStatus(`switched to ${renderer.backend}`, 'success');
+                } catch (err) {
+                    console.error('Backend switch failed:', err);
+                    ui.showStatus(`backend switch failed: ${safeErrorMessage(err)}`, 'error');
+                } finally {
+                    syncBackendTabs();
                 }
-
-                // Re-upload media textures — old backend's GPU resources were destroyed
-                ui.reuploadAllMediaTextures();
-
-                // After the rebuild, backend names the backend that renders.
-                ui.showStatus(`switched to ${renderer.backend}`, 'success');
             });
         });
 
@@ -900,13 +939,14 @@
                 
                 ui.showStatus('pipeline loaded successfully', 'success');
             } catch (err) {
+                const errMsg = safeErrorMessage(err);
                 console.error('Initialization failed:', err);
-                loadingEl.textContent = `error: ${err.message}`;
+                loadingEl.textContent = `error: ${errMsg}`;
                 loadingEl.style.color = '#d44';
                 // A realm of the package viewer tells the viewer it did not start.
                 if (params.has('package') && window.parent !== window) {
                     window.parent.postMessage({ source: 'portable-viewer', type: 'failed', revision: null,
-                        error: `The viewer frame did not start: ${err.message}` }, location.origin);
+                        error: `The viewer frame did not start: ${errMsg}` }, location.origin);
                 }
             }
         }

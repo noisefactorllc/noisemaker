@@ -1182,3 +1182,33 @@ test('UIController guards volume/geometry null setValue, hex color arrays, BigIn
   assert.equal(statuses.at(-1).kind, 'success')
   assert.equal(setCalls.length, 0)
 })
+
+test('UIController _updateAllMediaTextures and _updateMediaTexture work without global HTMLVideoElement and on null texture results', () => {
+  const prevVideoCtor = globalThis.HTMLVideoElement
+  delete globalThis.HTMLVideoElement
+  try {
+    const ctrl = Object.create(UIController.prototype)
+    const videoEl = { paused: false, videoWidth: 128 }
+    let uploadCalls = 0
+    let applyCalls = 0
+    ctrl._mediaInputs = new Map([[0, { source: videoEl, videoEl, textureId: 'imageTex_step_0' }]])
+    ctrl._renderer = {
+      _pipeline: {},
+      updateTextureFromSource: () => {
+        uploadCalls++
+        return null
+      },
+    }
+    ctrl._boundTextureId = () => 'imageTex_step_0'
+    ctrl._applyStepParams = () => { applyCalls++ }
+
+    assert.doesNotThrow(() => ctrl._updateAllMediaTextures())
+    assert.equal(uploadCalls, 1)
+    assert.equal(applyCalls, 1)
+
+    ctrl._renderer = null
+    assert.doesNotThrow(() => ctrl._updateMediaTexture(0))
+  } finally {
+    if (prevVideoCtor !== undefined) globalThis.HTMLVideoElement = prevVideoCtor
+  }
+})

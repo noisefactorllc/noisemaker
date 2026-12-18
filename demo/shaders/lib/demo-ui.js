@@ -498,7 +498,9 @@ export class UIController {
             if (!media.source) continue
 
             // Only update video sources continuously
-            if (media.source instanceof HTMLVideoElement) {
+            const isVideoSource = (typeof HTMLVideoElement !== 'undefined' && media.source instanceof HTMLVideoElement) ||
+                (Boolean(media.videoEl) && media.source === media.videoEl)
+            if (isVideoSource) {
                 if (!media.source.paused && media.source.videoWidth > 0) {
                     this._updateMediaTexture(stepIndex)
                     anyUpdated = true
@@ -558,14 +560,14 @@ export class UIController {
      */
     _updateMediaTexture(stepIndex) {
         const media = this._mediaInputs.get(stepIndex)
-        if (!media || !media.source || !this._renderer._pipeline) return
+        if (!media || !media.source || !this._renderer?._pipeline) return
 
         const texId = this._boundTextureId(stepIndex, media.externalTexture ?? 'imageTex') ?? media.textureId
         // Don't flip Y - the mediaInput shader handles UV flipping internally (st.y = 1.0 - st.y)
         const resultOrPromise = this._renderer.updateTextureFromSource(texId, media.source, { flipY: false })
 
         const applySize = (result) => {
-            if (result.width > 0 && result.height > 0) {
+            if (result && result.width > 0 && result.height > 0) {
                 const effectKey = `step_${stepIndex}`
                 media.size = [result.width, result.height]
                 this._programState.setValue(effectKey, 'imageSize', media.size)

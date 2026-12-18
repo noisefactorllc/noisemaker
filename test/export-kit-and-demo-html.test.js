@@ -90,3 +90,80 @@ test('demo/shaders/index.html guards needsMidi/needsAudio regex/null entries, se
   const manifestLookups = html.match(/Object\.hasOwn\(renderer\.manifest,\s*id\)/g) || []
   assert.equal(manifestLookups.length, 2, 'both pipeline loaders must use Object.hasOwn on renderer.manifest')
 })
+
+test('demo/shaders/index.html guards computeCanvasSize unset padding, selectEffect async races, OBJ null results, and backend tab error sync', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'demo/shaders/index.html'), 'utf8')
+  const safeStart = html.indexOf('function safeErrorMessage(err)')
+  const safeEnd = html.indexOf('// Initialize with computed size')
+  const selectStart = html.indexOf('let activeSelectToken = 0;')
+  const selectEnd = html.indexOf('// =====================================================================\n        // Pipeline Building')
+
+  let clientW = 800
+  let clientH = 600
+  const pendingLoads = []
+  const rebuildCalls = []
+  const statuses = []
+  const win = {}
+  const renderer = {
+    currentEffect: null,
+    async dispose() {},
+  }
+  const vmCtx = vm.createContext({
+    canvasContainer: {
+      get clientWidth() { return clientW },
+      get clientHeight() { return clientH },
+    },
+    getComputedStyle: () => ({ paddingLeft: '', paddingRight: '', paddingTop: '', paddingBottom: '' }),
+    window: win,
+    renderer,
+    ui: {
+      showStatus(msg, kind) { statuses.push({ msg, kind }) },
+      initParameterValues() {},
+    },
+    console: { error() {} },
+    loadEffectsOnDemand: (ids) => new Promise((resolve, reject) => pendingLoads.push({ ids, resolve, reject })),
+    rebuildPipeline: async () => { rebuildCalls.push(renderer.currentEffect?.name) },
+  })
+  vm.runInContext(
+    `${html.slice(safeStart, safeEnd)}\n${html.slice(selectStart, selectEnd)}\nthis.computeCanvasSize = computeCanvasSize; this.safeErrorMessage = safeErrorMessage; this.selectEffect = selectEffect;`,
+    vmCtx
+  )
+
+  // computeCanvasSize treats unset padding as 0 and falls back to 1024 on non-finite/non-positive dimensions
+  assert.equal(vmCtx.computeCanvasSize(), 600)
+  clientW = NaN
+  assert.equal(vmCtx.computeCanvasSize(), 1024)
+  clientW = 0
+  assert.equal(vmCtx.computeCanvasSize(), 1024)
+
+  // safeErrorMessage handles null, Symbol, and null-prototype inputs
+  assert.equal(vmCtx.safeErrorMessage(Symbol('e')), 'Symbol(e)')
+  assert.equal(vmCtx.safeErrorMessage(Object.create(null)), '[object Object]')
+
+  // selectEffect rejects non-string/non-array inputs cleanly and suppresses stale async resolutions
+  await vmCtx.selectEffect(null, null)
+  assert.equal(statuses.at(-1).msg, 'invalid effect selection')
+
+  const allEffects = [
+    { namespace: 'synth', name: 'first' },
+    { namespace: 'synth', name: 'second' },
+  ]
+  const firstPromise = vmCtx.selectEffect('synth/first', allEffects)
+  const secondPromise = vmCtx.selectEffect('synth/second', allEffects)
+  assert.equal(pendingLoads.length, 2)
+
+  // Second selection completes first; stale first selection must not overwrite it
+  pendingLoads[1].resolve([{ instance: { id: 'second' } }])
+  await secondPromise
+  assert.equal(renderer.currentEffect.name, 'second')
+  assert.deepEqual(rebuildCalls, ['second'])
+
+  pendingLoads[0].resolve([{ instance: { id: 'first' } }])
+  await firstPromise
+  assert.equal(renderer.currentEffect.name, 'second')
+  assert.deepEqual(rebuildCalls, ['second'])
+
+  // Backend tab click handler reconciles tabs in finally on switch errors
+  const tabSection = html.slice(html.indexOf('// Backend selector (pill tabs)'), html.indexOf('// Duration input'))
+  assert.ok(tabSection.includes('finally {\n                    syncBackendTabs();\n                }'), tabSection)
+})
