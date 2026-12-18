@@ -2003,3 +2003,14 @@ test('Classic merge migrations keep called let-bound effects compilable or fail 
         assert.ok(res.report.some(r => r.kind === 'failed'), `${label}: expected failed report entry`)
     }
 })
+
+test('migrate rejects malformed custom rule apply() results with a descriptive TypeError', () => {
+    for (const badResult of [null, undefined, 'bad', { source: 123, report: [] }, { source: 'ok', report: null }]) {
+        assert.throws(
+            () => migrate('search synth\nnoise().write(o0)\nrender(o0)', {
+                entries: [{ kind: 'rule', revision: 1, name: 'customBad', apply: () => badResult }],
+            }),
+            (err) => err instanceof TypeError && /customBad/.test(err.message)
+        )
+    }
+})

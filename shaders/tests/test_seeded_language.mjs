@@ -1159,3 +1159,41 @@ test('choices() supports enum-backed params, ignores same-named lets, and works 
     const shadowedChoicesFn = compile('search synth\nseed 3\nlet choices = 5\nsacredGeometry(geometry: pick(choices(sacredGeometry, geometry))).write(o0)')
     assert.deepEqual(codes(shadowedChoicesFn), ['S012'])
 })
+
+test('resolveRandom guards null seed kwargs, non-array args/elements, non-function hooks, bad choicesFor returns, and frozen AST nodes', () => {
+    const ctx = { seed: 7, key: 'guards' }
+
+    assert.throws(
+        () => resolveRandom({ type: 'Random', fn: 'rand', args: [], kwargs: { seed: null } }, ctx),
+        (err) => err instanceof RandomCallError && err.code === 'S012'
+    )
+    assert.throws(
+        () => resolveRandom({ type: 'Random', fn: 'rand', args: [], kwargs: { seed: 42 } }, ctx),
+        (err) => err instanceof RandomCallError && err.code === 'S012'
+    )
+
+    const nonArrayRand = resolveRandom({ type: 'Random', fn: 'rand', args: 'bad' }, ctx)
+    assert.equal(nonArrayRand.type, 'Number')
+    const nonArrayArr = resolveRandom({ type: 'ArrayLiteral', elements: 'bad' }, ctx)
+    assert.deepEqual(nonArrayArr.elements, [])
+    const nonArrayVec = resolveRandom({ type: 'Call', name: 'vec2', args: 'bad', kwargs: 123 }, ctx)
+    assert.deepEqual(nonArrayVec.args, [])
+
+    const withBadIsShadowed = resolveRandom({ type: 'Random', fn: 'rand', args: [] }, { ...ctx, isShadowed: true })
+    assert.equal(withBadIsShadowed.type, 'Number')
+
+    const choicesNode = { type: 'Random', fn: 'choices', args: [{ type: 'Ident', name: 'noise' }, { type: 'Ident', name: 'type' }] }
+    assert.throws(
+        () => resolveRandom(choicesNode, { ...ctx, choicesFor: true }),
+        (err) => err instanceof RandomCallError && /not available/.test(err.message)
+    )
+    assert.throws(
+        () => resolveRandom({ type: 'Random', fn: 'pick', args: [choicesNode] }, { ...ctx, choicesFor: () => null }),
+        (err) => err instanceof RandomCallError && /list of choices/.test(err.message)
+    )
+
+    const frozenNode = Object.freeze({ type: 'Random', fn: 'rand', args: [] })
+    const resolvedFrozen = resolveRandom(frozenNode, ctx)
+    assert.equal(resolvedFrozen.type, 'Number')
+    assert.equal(resolvedFrozen.value, randFrom(drawU32(7, 'guards')))
+})

@@ -76,6 +76,10 @@ function copyInto(out, values, length) {
     return out
 }
 
+function isArrayLikeOfLength(value, length) {
+    return value != null && typeof value === 'object' && typeof value.length === 'number' && value.length >= length
+}
+
 function formatKey(value) {
     if (typeof value === 'string') return value
     if (typeof value === 'symbol') return value.toString()
@@ -193,8 +197,25 @@ export class ViewContext {
      * @returns {ViewContext} this
      */
     copyFrom(view) {
-        if (!view || typeof view !== 'object' || !view._sets) {
+        if (!view || typeof view !== 'object' || !view._sets || typeof view._sets !== 'object' ||
+            !isArrayLikeOfLength(view.position, 3) || !isArrayLikeOfLength(view.target, 3) ||
+            !isArrayLikeOfLength(view.up, 3) || !isArrayLikeOfLength(view.viewMatrix, 16)) {
             throw new TypeError('ViewContext.copyFrom requires a ViewContext')
+        }
+        for (const backend of BACKENDS) {
+            const backendSets = Object.hasOwn(view._sets, backend) ? view._sets[backend] : null
+            if (!backendSets || typeof backendSets !== 'object') {
+                throw new TypeError('ViewContext.copyFrom requires a ViewContext')
+            }
+            for (const projection of PROJECTIONS) {
+                const from = Object.hasOwn(backendSets, projection) ? backendSets[projection] : null
+                if (!from || typeof from !== 'object' ||
+                    !isArrayLikeOfLength(from.projection, 16) ||
+                    !isArrayLikeOfLength(from.viewProjection, 16) ||
+                    !isArrayLikeOfLength(from.inverseViewProjection, 16)) {
+                    throw new TypeError('ViewContext.copyFrom requires a ViewContext')
+                }
+            }
         }
         this.camera = view.camera
         this.width = view.width
@@ -243,7 +264,10 @@ export class ViewContext {
         const tile = resolveTile(tileRegion, width, height)
         const frameAspect = validSize ? width / height : 1
         const aspect = tile ? tile.fullWidth / tile.fullHeight : frameAspect
-        const renderScale = tileRegion?.renderScale ?? 1
+        const rawRenderScale = tileRegion?.renderScale
+        const renderScale = typeof rawRenderScale === 'number' && Number.isFinite(rawRenderScale) && rawRenderScale > 0
+            ? rawRenderScale
+            : 1
         const tanHalfFov = Math.tan(degToRad(state.fov) * 0.5)
 
         // Compute view and projection matrices into scratch buffers before

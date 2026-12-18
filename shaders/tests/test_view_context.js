@@ -809,4 +809,29 @@ check('GAP-292: ViewContext guards null options, null constructor/copyFrom/write
     assert.deepEqual(vcZeroW.pixelToWorld([1, 2, 3], 50, 50, 0.5), [0, 0, 0])
 })
 
+check('ViewContext.copyFrom validates before mutating receiver and latch normalizes invalid renderScale', () => {
+    const vc = new ViewContext().latch(64, 48)
+    const prevCamera = vc.camera
+    const prevPos = [...vc.position]
+    const prevView = Array.from(vc.viewMatrix)
+
+    for (const badView of [
+        { _sets: {}, width: 999, height: 999, camera: null },
+        { _sets: { webgl2: {}, webgpu: {} }, position: [1, 2, 3], target: [0, 0, 0], up: [0, 1, 0], viewMatrix: new Float32Array(16), width: 999 },
+        { _sets: { webgl2: { perspective: { projection: new Float32Array(4) } } }, position: [1, 2, 3], target: [0, 0, 0], up: [0, 1, 0], viewMatrix: new Float32Array(16), width: 999 },
+    ]) {
+        assert.throws(() => vc.copyFrom(badView), TypeError)
+        assert.equal(vc.width, 64)
+        assert.equal(vc.height, 48)
+        assert.equal(vc.camera, prevCamera)
+        assert.deepEqual(vc.position, prevPos)
+        assert.deepEqual(Array.from(vc.viewMatrix), prevView)
+    }
+
+    for (const badScale of [NaN, Infinity, -Infinity, 0, -2, '2', null]) {
+        const vcScale = new ViewContext().latch(64, 64, { offset: [0, 0], fullResolution: [128, 128], renderScale: badScale })
+        assert.equal(vcScale.renderScale, 1, `expected renderScale fallback to 1 for ${String(badScale)}`)
+    }
+})
+
 console.log(`view context: ${checks} checks passed`)

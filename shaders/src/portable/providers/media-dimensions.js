@@ -46,16 +46,23 @@ export function createMediaDimensions(input) {
     }
     return {
         onInit() {
+            if (!this || typeof this !== 'object') return
+            if (!this.state || typeof this.state !== 'object') this.state = {}
             this.state.imageWidth = 1
             this.state.imageHeight = 1
         },
         onUpdate() {
+            const state = this && typeof this === 'object' && this.state && typeof this.state === 'object'
+                ? this.state
+                : null
             return {
-                [size]: [sanitizeDimension(this.state.imageWidth), sanitizeDimension(this.state.imageHeight)]
+                [size]: [sanitizeDimension(state?.imageWidth), sanitizeDimension(state?.imageHeight)]
             }
         },
         methods: {
             setMediaDimensions(width, height) {
+                if (!this || typeof this !== 'object') return
+                if (!this.state || typeof this.state !== 'object') this.state = {}
                 this.state.imageWidth = width
                 this.state.imageHeight = height
             }

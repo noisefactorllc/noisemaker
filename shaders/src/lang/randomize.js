@@ -143,12 +143,13 @@ function hexToColor(hex, from) {
  */
 function bindArguments(node, names) {
     const bound = Object.create(null)
-    const args = node.args || []
+    const args = Array.isArray(node.args) ? node.args : []
     if (args.length > names.length) {
         throw new RandomCallError(node, `${node.fn}() takes at most ${names.length} argument${names.length === 1 ? '' : 's'}`)
     }
     args.forEach((arg, i) => { bound[names[i]] = arg })
-    for (const [key, value] of Object.entries(node.kwargs || {})) {
+    const kwargs = node.kwargs && typeof node.kwargs === 'object' ? node.kwargs : {}
+    for (const [key, value] of Object.entries(kwargs)) {
         if (key === 'seed') continue
         if (!names.includes(key)) {
             throw new RandomCallError(node, `${node.fn}() has no argument '${key}'`)
@@ -166,10 +167,10 @@ function bindArguments(node, names) {
  * or from the scope's seed under the call's key.
  */
 function drawFor(node, ctx, path) {
-    const own = node.kwargs && Object.hasOwn(node.kwargs, 'seed') ? node.kwargs.seed : undefined
+    const own = node.kwargs && typeof node.kwargs === 'object' && Object.hasOwn(node.kwargs, 'seed') ? node.kwargs.seed : undefined
     if (own !== undefined) {
-        if (own.type !== 'Number' || !Number.isInteger(own.value) || own.value < 0 || own.value > 4294967295) {
-            throw new RandomCallError(own, `${node.fn}(seed:) must be a whole number from 0 to 4294967295`, own.type === 'Random' ? 'S013' : 'S012')
+        if (!own || typeof own !== 'object' || own.type !== 'Number' || !Number.isInteger(own.value) || own.value < 0 || own.value > 4294967295) {
+            throw new RandomCallError(own, `${node.fn}(seed:) must be a whole number from 0 to 4294967295`, own?.type === 'Random' ? 'S013' : 'S012')
         }
         return drawU32(own.value, PIN_KEY)
     }
@@ -183,6 +184,7 @@ function drawFor(node, ctx, path) {
 // The draw of a call, kept on its node (not enumerable) so that a pin can
 // write the seed that reproduces it.
 function recordDraw(node, u) {
+    if (!node || typeof node !== 'object' || !Object.isExtensible(node)) return
     Object.defineProperty(node, '_draw', { value: u, configurable: true, writable: true })
 }
 
@@ -192,14 +194,18 @@ function rangeError(node, error) {
 }
 
 function resolveChoices(node, ctx) {
-    if (!ctx.choicesFor) {
+    if (typeof ctx.choicesFor !== 'function') {
         throw new RandomCallError(node, 'choices() is not available here')
     }
-    const [effect, param] = node.args || []
-    if (!effect || !param || (node.args || []).length !== 2 || node.kwargs) {
+    const args = Array.isArray(node.args) ? node.args : []
+    const [effect, param] = args
+    if (!effect || !param || args.length !== 2 || node.kwargs) {
         throw new RandomCallError(node, 'choices(effect, parameter) requires an effect and a parameter')
     }
     const names = ctx.choicesFor(effect, param)
+    if (!Array.isArray(names)) {
+        throw new RandomCallError(node, 'choices() did not return a list of choices')
+    }
     return names.map(name => {
         const ident = withLoc({ type: 'Ident', name }, node)
         Object.defineProperty(ident, '_choiceLiteral', { value: true, configurable: true, writable: true })
@@ -260,17 +266,19 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
             case 'Unary':
                 return withLoc({ type: 'Number', value: -numberOf(resolveRandom(node.arg, safeCtx, [...safePath, pathSegment.operand(0)], active), "'-'") }, node)
             case 'ArrayLiteral': {
-                const resolved = { ...node, elements: (node.elements || []).map((e, i) => resolveRandom(e, safeCtx, [...safePath, pathSegment.component(i)], active)) }
+                const elements = Array.isArray(node.elements) ? node.elements : []
+                const resolved = { ...node, elements: elements.map((e, i) => resolveRandom(e, safeCtx, [...safePath, pathSegment.component(i)], active)) }
                 if (node.position) Object.defineProperty(resolved, 'position', { value: node.position, enumerable: false })
                 return resolved
             }
             case 'Call': {
                 if (!isVectorCall(node)) return node
+                const args = Array.isArray(node.args) ? node.args : []
                 const resolved = {
                     ...node,
-                    args: (node.args || []).map((a, i) => resolveRandom(a, safeCtx, [...safePath, pathSegment.component(i)], active))
+                    args: args.map((a, i) => resolveRandom(a, safeCtx, [...safePath, pathSegment.component(i)], active))
                 }
-                if (node.kwargs) {
+                if (node.kwargs && typeof node.kwargs === 'object') {
                     resolved.kwargs = Object.fromEntries(
                         Object.entries(node.kwargs).map(([key, value]) => [
                             key,
@@ -299,7 +307,7 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
 
 function resolveCall(node, ctx, path, active) {
     const fnLabel = formatDiagnosticValue(node.fn)
-    if (ctx.isShadowed?.(node.fn)) {
+    if (typeof ctx.isShadowed === 'function' && ctx.isShadowed(node.fn)) {
         throw new RandomCallError(node, `'${fnLabel}' is a variable here and cannot be called`)
     }
     if (node.fn === 'choices') {
@@ -356,14 +364,16 @@ function resolveCall(node, ctx, path, active) {
 }
 
 function resolvePick(node, ctx, path, active) {
-    const kwargNames = Object.keys(node.kwargs || {}).filter(k => k !== 'seed')
+    const kwargs = node.kwargs && typeof node.kwargs === 'object' ? node.kwargs : {}
+    const kwargNames = Object.keys(kwargs).filter(k => k !== 'seed')
     if (kwargNames.length) {
         throw new RandomCallError(node, `pick() has no argument '${kwargNames[0]}'`)
     }
     const items = []
-    ;(node.args || []).forEach((arg, i) => {
+    const args = Array.isArray(node.args) ? node.args : []
+    args.forEach((arg, i) => {
         if (arg && arg.type === 'Random' && arg.fn === 'choices') {
-            if (ctx.isShadowed?.('choices')) {
+            if (typeof ctx.isShadowed === 'function' && ctx.isShadowed('choices')) {
                 throw new RandomCallError(arg, "'choices' is a variable here and cannot be called")
             }
             items.push(...resolveChoices(arg, ctx))

@@ -221,8 +221,16 @@ export function toDiagnostic(err, context) {
     if (err instanceof ShaderDiagnostic) return err
 
     const ctx = context && typeof context === 'object' ? context : {}
-    const detail = err && typeof err === 'object' && typeof err.message === 'string'
-        ? err.message
+    let rawMessage
+    if (err && typeof err === 'object') {
+        try {
+            rawMessage = err.message
+        } catch {
+            rawMessage = undefined
+        }
+    }
+    const detail = typeof rawMessage === 'string'
+        ? rawMessage
         : safeToString(err)
     const parsed = parseDiagnosticText(detail)
 

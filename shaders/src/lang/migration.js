@@ -233,6 +233,9 @@ export function migrate(source, options = {}) {
         const apply = rule.apply ?? (typeof rule.name === 'string' && Object.hasOwn(RULES, rule.name) ? RULES[rule.name] : undefined)
         if (!apply) throw new Error(`no migration rule named '${formatDiagnosticValue(rule.name)}'`)
         const result = apply(text, { entries, revision: rule.revision, from })
+        if (!result || typeof result !== 'object' || typeof result.source !== 'string' || !Array.isArray(result.report)) {
+            throw new TypeError(`migration rule '${formatDiagnosticValue(rule.name)}' apply must return an object with string source and array report`)
+        }
         report.push(...result.report)
         text = result.source
         if (result.pragma) {

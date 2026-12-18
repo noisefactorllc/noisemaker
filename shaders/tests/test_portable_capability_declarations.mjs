@@ -419,3 +419,21 @@ test('sameDescriptor and checkCapabilityDeclarations handle cyclic objects and n
     assert.ok(arrCheck.diagnostics.some(d => d.code === 'circular-value'),
         `cyclic array option should produce circular-value diagnostic: ${JSON.stringify(arrCheck.diagnostics)}`)
 })
+
+test('createMediaDimensions hooks tolerate missing receiver or missing state', async () => {
+    const { createMediaDimensions } = await import('../src/portable/providers/media-dimensions.js')
+    const hooks = createMediaDimensions({ uniforms: { size: 'uSize' } })
+
+    assert.doesNotThrow(() => hooks.onInit.call(null))
+    assert.doesNotThrow(() => hooks.methods.setMediaDimensions.call(null, 320, 240))
+    assert.deepEqual(hooks.onUpdate.call(null), { uSize: [1, 1] })
+    assert.deepEqual(hooks.onUpdate.call({}), { uSize: [1, 1] })
+
+    const effect = {}
+    hooks.methods.setMediaDimensions.call(effect, 640, 480)
+    assert.deepEqual(hooks.onUpdate.call(effect), { uSize: [640, 480] })
+
+    const effectInit = {}
+    hooks.onInit.call(effectInit)
+    assert.deepEqual(hooks.onUpdate.call(effectInit), { uSize: [1, 1] })
+})

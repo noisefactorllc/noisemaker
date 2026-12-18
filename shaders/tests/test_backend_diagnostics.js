@@ -929,3 +929,22 @@ test('GAP-356: WebGPUBackend._onUncapturedError guards null/null-prototype event
     const queueFromPrim = backend.createFrameExportQueue(42)
     assert.ok(queueFromPrim && typeof queueFromPrim.close === 'function')
 })
+
+test('toDiagnostic handles throwing err.message getter without throwing', () => {
+    const throwingMsg = {
+        get message() { throw new Error('boom-msg') },
+        toString() { return 'fallback-detail' }
+    }
+    const diag = toDiagnostic(throwingMsg, { backend: 'webgl2', stage: 'compile', program: 'p0' })
+    assert.ok(diag instanceof ShaderDiagnostic)
+    assert.equal(diag.detail, 'fallback-detail')
+    assert.equal(diag.backend, 'webgl2')
+    assert.equal(diag.stage, 'compile')
+
+    const toxicAll = Object.create(null)
+    Object.defineProperty(toxicAll, 'message', { get() { throw new Error('boom-msg') } })
+    Object.defineProperty(toxicAll, Symbol.toStringTag, { get() { throw new Error('boom-tag') } })
+    const diag2 = toDiagnostic(toxicAll, { backend: 'webgpu', stage: 'link' })
+    assert.ok(diag2 instanceof ShaderDiagnostic)
+    assert.equal(diag2.detail, '[Unformattable error]')
+})
