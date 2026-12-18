@@ -134,8 +134,11 @@ function evalNode(node, ctx) {
         throw new TypeError('Invalid ObjectExpr node')
       }
       const out = {}
-      for (const { key, value } of node.properties) {
-        defineOwnDataProperty(out, key, evalNode(value, ctx))
+      for (const prop of node.properties) {
+        if (!prop || typeof prop !== 'object' || typeof prop.key !== 'string') {
+          throw new TypeError('Invalid ObjectExpr property')
+        }
+        defineOwnDataProperty(out, prop.key, evalNode(prop.value, ctx))
       }
       return out
     }

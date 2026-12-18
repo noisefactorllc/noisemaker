@@ -493,6 +493,9 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
     if (!Array.isArray(glyphShape) || glyphShape.length < 2) {
       throw new TypeError('glyphShape must be a [height, width, channels?] array')
     }
+    if (glyphShape.length >= 3 && (!Number.isSafeInteger(glyphShape[2]) || glyphShape[2] <= 0)) {
+      throw new RangeError(`Invalid glyphShape channel count: ${glyphShape[2]}`)
+    }
     glyphShape = [...glyphShape]
   } else {
     glyphShape = [...shape]
@@ -506,6 +509,30 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
   const totalSize = h * w * c
   if (!Number.isSafeInteger(totalSize) || totalSize <= 0) {
     throw new RangeError(`glyphShape total size exceeds safe integer limit: ${totalSize}`)
+  }
+
+  if (atlas != null) {
+    if (!Array.isArray(atlas)) {
+      throw new TypeError('maskValues atlas override must be an array of 2D glyph grids')
+    }
+    for (let i = 0; i < atlas.length; i++) {
+      const tile = atlas[i]
+      if (!Array.isArray(tile)) {
+        throw new TypeError(`maskValues atlas entry ${i} must be a 2D array`)
+      }
+      if (tile.length < shape[0]) {
+        throw new RangeError(`maskValues atlas entry ${i} height ${tile.length} is smaller than mask height ${shape[0]}`)
+      }
+      for (let r = 0; r < shape[0]; r++) {
+        const row = tile[r]
+        if (!Array.isArray(row)) {
+          throw new TypeError(`maskValues atlas entry ${i} row ${r} must be an array`)
+        }
+        if (row.length < shape[1]) {
+          throw new RangeError(`maskValues atlas entry ${i} row ${r} width ${row.length} is smaller than mask width ${shape[1]}`)
+        }
+      }
+    }
   }
 
   const atlasData = atlas ?? getAtlas(mask)

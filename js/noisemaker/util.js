@@ -90,6 +90,9 @@ export function shuffle(arr) {
   if (!arr || typeof arr !== 'object' || typeof arr.length !== 'number') {
     return arr
   }
+  if (!Number.isSafeInteger(arr.length) || arr.length < 0) {
+    throw new RangeError(`shuffle requires a non-negative safe integer length, got ${arr.length}`)
+  }
   for (let i = arr.length - 1; i > 0; --i) {
     const j = Math.floor(random() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]]
@@ -107,8 +110,11 @@ export function shapeFromParams(width, height, colorSpace = 'rgb', withAlpha = f
 }
 
 function validateTensor3dShape(tensor, fnName, { requirePositive = false, maxChannels = Infinity } = {}) {
-  if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape) || tensor.shape.length < 3) {
+  if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
     throw new TypeError(`${fnName} requires a Tensor with a valid [height, width, channels] shape`)
+  }
+  if (tensor.shape.length !== 3) {
+    throw new RangeError(`${fnName} requires a 3D [height, width, channels] shape, got length ${tensor.shape.length}`)
   }
   const [h, w, c] = tensor.shape
   const minDim = requirePositive ? 1 : 0
@@ -117,6 +123,10 @@ function validateTensor3dShape(tensor, fnName, { requirePositive = false, maxCha
   }
   if (!Number.isSafeInteger(c) || c < 1 || c > maxChannels) {
     throw new RangeError(`${fnName} requires valid channel count, got ${c}`)
+  }
+  const expectedLength = h * w * c
+  if (!Number.isSafeInteger(expectedLength) || expectedLength < 0) {
+    throw new RangeError(`${fnName} tensor shape [${h}, ${w}, ${c}] exceeds safe integer element count`)
   }
   return [h, w, c]
 }
@@ -234,7 +244,7 @@ export function fromSRGB(tensor) {
     if (!data || typeof data.length !== 'number' || data.length < expectedLength) {
       throw new RangeError(`fromSRGB tensor data length ${data?.length} is smaller than required ${expectedLength}`)
     }
-    const out = new Float32Array(data.length)
+    const out = new Float32Array(expectedLength)
     const channels = Math.min(c, 3)
     for (let i = 0; i < h * w; i++) {
       const base = i * c
@@ -259,7 +269,7 @@ export function toSRGB(tensor) {
     if (!data || typeof data.length !== 'number' || data.length < expectedLength) {
       throw new RangeError(`toSRGB tensor data length ${data?.length} is smaller than required ${expectedLength}`)
     }
-    const out = new Float32Array(data.length)
+    const out = new Float32Array(expectedLength)
     const channels = Math.min(c, 3)
     for (let i = 0; i < h * w; i++) {
       const base = i * c

@@ -125,9 +125,13 @@ export function tokenize(source) {
           }
         }
       }
+      const numericValue = parseFloat(numStr)
+      if (!Number.isFinite(numericValue)) {
+        throw makeError('Number literal out of range', tokenLine, tokenColumn)
+      }
       tokens.push({
         type: 'number',
-        value: parseFloat(numStr),
+        value: numericValue,
         line: tokenLine,
         column: tokenColumn,
       })

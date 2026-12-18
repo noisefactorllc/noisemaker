@@ -9,12 +9,18 @@ export function rgbToOklab(tensor) {
   if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
     throw new TypeError('rgbToOklab requires a Tensor with a valid shape')
   }
+  if (tensor.shape.length !== 3) {
+    throw new RangeError(`rgbToOklab requires a 3D [height, width, 3] shape, got length ${tensor.shape.length}`)
+  }
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('rgbToOklab expects 3-channel tensor')
   if (!Number.isSafeInteger(h) || h < 0 || !Number.isSafeInteger(w) || w < 0) {
     throw new RangeError(`rgbToOklab requires non-negative integer dimensions, got [${h}, ${w}, ${c}]`)
   }
   const expectedLength = h * w * 3
+  if (!Number.isSafeInteger(expectedLength) || expectedLength < 0) {
+    throw new RangeError(`rgbToOklab tensor shape [${h}, ${w}, ${c}] exceeds safe integer element count`)
+  }
   return withTensorData(tensor, (src) => {
     if (!src || typeof src.length !== 'number' || src.length < expectedLength) {
       throw new RangeError(`rgbToOklab tensor data length ${src?.length} is smaller than required ${expectedLength}`)
@@ -50,12 +56,18 @@ export function oklabToRgb(tensor) {
   if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
     throw new TypeError('oklabToRgb requires a Tensor with a valid shape')
   }
+  if (tensor.shape.length !== 3) {
+    throw new RangeError(`oklabToRgb requires a 3D [height, width, 3] shape, got length ${tensor.shape.length}`)
+  }
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('oklabToRgb expects 3-channel tensor')
   if (!Number.isSafeInteger(h) || h < 0 || !Number.isSafeInteger(w) || w < 0) {
     throw new RangeError(`oklabToRgb requires non-negative integer dimensions, got [${h}, ${w}, ${c}]`)
   }
   const expectedLength = h * w * 3
+  if (!Number.isSafeInteger(expectedLength) || expectedLength < 0) {
+    throw new RangeError(`oklabToRgb tensor shape [${h}, ${w}, ${c}] exceeds safe integer element count`)
+  }
   return withTensorData(tensor, (src) => {
     if (!src || typeof src.length !== 'number' || src.length < expectedLength) {
       throw new RangeError(`oklabToRgb tensor data length ${src?.length} is smaller than required ${expectedLength}`)

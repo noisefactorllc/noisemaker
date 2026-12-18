@@ -235,6 +235,17 @@ export function pointCloud(freq, opts = {}) {
     throw new Error("Procedural ValueMask can't be used as a PointDistribution.")
   }
 
+  const driftScaleX = (drift / freq) * width
+  const driftScaleY = (drift / freq) * height
+  if (
+    !Number.isFinite(driftScaleX) ||
+    !Number.isFinite(driftScaleY) ||
+    !Number.isFinite(width + Math.abs(driftScaleX)) ||
+    !Number.isFinite(height + Math.abs(driftScaleY))
+  ) {
+    return [[], []]
+  }
+
   const rangeX = width * 0.5
   const rangeY = height * 0.5
 
@@ -363,7 +374,13 @@ export function rand(opts = {}) {
     !Number.isFinite(centerX) ||
     !Number.isFinite(centerY) ||
     !Number.isFinite(rangeX) ||
-    !Number.isFinite(rangeY)
+    !Number.isFinite(rangeY) ||
+    !Number.isFinite(rangeX * 2) ||
+    !Number.isFinite(rangeY * 2) ||
+    !Number.isFinite(centerX + rangeX) ||
+    !Number.isFinite(centerX - rangeX) ||
+    !Number.isFinite(centerY + rangeY) ||
+    !Number.isFinite(centerY - rangeY)
   ) {
     return [[], []]
   }
@@ -396,7 +413,13 @@ export function squareGrid(opts = {}) {
     !Number.isFinite(centerX) ||
     !Number.isFinite(centerY) ||
     !Number.isFinite(rangeX) ||
-    !Number.isFinite(rangeY)
+    !Number.isFinite(rangeY) ||
+    !Number.isFinite(rangeX * 2) ||
+    !Number.isFinite(rangeY * 2) ||
+    !Number.isFinite(centerX + rangeX * 2) ||
+    !Number.isFinite(centerX - rangeX * 2) ||
+    !Number.isFinite(centerY + rangeY * 2) ||
+    !Number.isFinite(centerY - rangeY * 2)
   ) {
     return [[], []]
   }
@@ -449,7 +472,11 @@ export function spiral(opts = {}) {
     !Number.isFinite(centerX) ||
     !Number.isFinite(centerY) ||
     !Number.isFinite(rangeX) ||
-    !Number.isFinite(rangeY)
+    !Number.isFinite(rangeY) ||
+    !Number.isFinite(centerX + rangeX) ||
+    !Number.isFinite(centerX - rangeX) ||
+    !Number.isFinite(centerY + rangeY) ||
+    !Number.isFinite(centerY - rangeY)
   ) {
     return [[], []]
   }
@@ -484,7 +511,11 @@ export function circular(opts = {}) {
     !Number.isFinite(centerX) ||
     !Number.isFinite(centerY) ||
     !Number.isFinite(rangeX) ||
-    !Number.isFinite(rangeY)
+    !Number.isFinite(rangeY) ||
+    !Number.isFinite(centerX + rangeX) ||
+    !Number.isFinite(centerX - rangeX) ||
+    !Number.isFinite(centerY + rangeY) ||
+    !Number.isFinite(centerY - rangeY)
   ) {
     return [[], []]
   }
