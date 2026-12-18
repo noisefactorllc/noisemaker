@@ -409,11 +409,20 @@ export function stripBundledManifest(manifest) {
  * Copy shader manifest (needed by CanvasRenderer), stripping build-time includes.
  */
 export function copyShaderManifest(options) {
+    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+        throw new TypeError('copyShaderManifest options must be a plain object')
+    }
     const safeOptions = options && typeof options === 'object' ? options : {}
     const {
         manifestSrc = path.join(repoRoot, 'shaders', 'effects', 'manifest.json'),
         manifestDest = path.join(siteDir, 'lib', 'shaders', 'effects', 'manifest.json')
     } = safeOptions
+    if (typeof manifestSrc !== 'string' || !manifestSrc.trim()) {
+        throw new TypeError('copyShaderManifest requires a non-empty manifestSrc path')
+    }
+    if (typeof manifestDest !== 'string' || !manifestDest.trim()) {
+        throw new TypeError('copyShaderManifest requires a non-empty manifestDest path')
+    }
     if (fs.existsSync(manifestSrc)) {
         const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
         if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
@@ -446,6 +455,9 @@ function copyMeshFiles() {
 }
 
 export function parseBundleSiteArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseBundleSiteArgs requires an argument array')
+    }
     if (args.length > 0) {
         throw new Error(`Unknown argument: ${args[0]}`)
     }

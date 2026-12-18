@@ -278,6 +278,9 @@ export function renderPortableSchema() {
 }
 
 export function parseGeneratePortableSchemaArgs(args = []) {
+    if (!Array.isArray(args)) {
+        throw new TypeError('parseGeneratePortableSchemaArgs requires an argument array')
+    }
     let check = false
     for (const arg of args) {
         if (arg === '--check') {

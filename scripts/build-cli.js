@@ -23,6 +23,9 @@ export function stripCliShebang(code) {
 }
 
 export function parseBuildCliArgs(args = []) {
+  if (!Array.isArray(args)) {
+    throw new TypeError('parseBuildCliArgs requires an argument array')
+  }
   if (args.length > 0) {
     throw new Error(`Unknown argument: ${args[0]}`)
   }

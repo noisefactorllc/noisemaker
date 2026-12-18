@@ -30,6 +30,9 @@ function getGitBuildInfo() {
 }
 
 export function parseBundleArgs(args = []) {
+  if (!Array.isArray(args)) {
+    throw new TypeError('parseBundleArgs requires an argument array')
+  }
   if (args.length > 0) {
     throw new Error(`Unknown argument: ${args[0]}`)
   }
