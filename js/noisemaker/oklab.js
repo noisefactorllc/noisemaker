@@ -2,6 +2,15 @@ import { Tensor } from './tensor.js'
 import { srgbToLin, linToSRGB, withTensorData } from './util.js'
 import { pow32 } from './float32.js'
 
+function formatOklabArg(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return '[unformattable value]'
+  }
+}
+
 export function rgbToOklab(tensor) {
   if (tensor && typeof tensor.then === 'function') {
     return tensor.then(rgbToOklab)
@@ -15,11 +24,11 @@ export function rgbToOklab(tensor) {
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('rgbToOklab expects 3-channel tensor')
   if (!Number.isSafeInteger(h) || h < 0 || !Number.isSafeInteger(w) || w < 0) {
-    throw new RangeError(`rgbToOklab requires non-negative integer dimensions, got [${h}, ${w}, ${c}]`)
+    throw new RangeError(`rgbToOklab requires non-negative integer dimensions, got [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}]`)
   }
   const expectedLength = h * w * 3
   if (!Number.isSafeInteger(expectedLength) || expectedLength < 0) {
-    throw new RangeError(`rgbToOklab tensor shape [${h}, ${w}, ${c}] exceeds safe integer element count`)
+    throw new RangeError(`rgbToOklab tensor shape [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}] exceeds safe integer element count`)
   }
   return withTensorData(tensor, (src) => {
     if (!src || typeof src.length !== 'number' || src.length < expectedLength) {
@@ -62,11 +71,11 @@ export function oklabToRgb(tensor) {
   const [h, w, c] = tensor.shape
   if (c !== 3) throw new Error('oklabToRgb expects 3-channel tensor')
   if (!Number.isSafeInteger(h) || h < 0 || !Number.isSafeInteger(w) || w < 0) {
-    throw new RangeError(`oklabToRgb requires non-negative integer dimensions, got [${h}, ${w}, ${c}]`)
+    throw new RangeError(`oklabToRgb requires non-negative integer dimensions, got [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}]`)
   }
   const expectedLength = h * w * 3
   if (!Number.isSafeInteger(expectedLength) || expectedLength < 0) {
-    throw new RangeError(`oklabToRgb tensor shape [${h}, ${w}, ${c}] exceeds safe integer element count`)
+    throw new RangeError(`oklabToRgb tensor shape [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}] exceeds safe integer element count`)
   }
   return withTensorData(tensor, (src) => {
     if (!src || typeof src.length !== 'number' || src.length < expectedLength) {

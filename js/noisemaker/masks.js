@@ -480,6 +480,15 @@ const preloadMasks = [
 ]
 preloadMasks.forEach((m) => getAtlas(m))
 
+function formatMaskArg(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return '[unformattable value]'
+  }
+}
+
 export function maskValues(mask, glyphShape = null, opts = {}) {
   const {
     atlas = null,
@@ -494,7 +503,7 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
       throw new TypeError('glyphShape must be a [height, width, channels?] array')
     }
     if (glyphShape.length >= 3 && (!Number.isSafeInteger(glyphShape[2]) || glyphShape[2] <= 0)) {
-      throw new RangeError(`Invalid glyphShape channel count: ${glyphShape[2]}`)
+      throw new RangeError(`Invalid glyphShape channel count: ${formatMaskArg(glyphShape[2])}`)
     }
     glyphShape = [...glyphShape]
   } else {
@@ -504,7 +513,7 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
 
   const [h, w, c] = glyphShape
   if (!Number.isSafeInteger(h) || h <= 0 || !Number.isSafeInteger(w) || w <= 0 || !Number.isSafeInteger(c) || c <= 0) {
-    throw new RangeError(`Invalid glyphShape dimensions: [${h}, ${w}, ${c}]`)
+    throw new RangeError(`Invalid glyphShape dimensions: [${formatMaskArg(h)}, ${formatMaskArg(w)}, ${formatMaskArg(c)}]`)
   }
   const totalSize = h * w * c
   if (!Number.isSafeInteger(totalSize) || totalSize <= 0) {

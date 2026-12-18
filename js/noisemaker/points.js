@@ -3,12 +3,21 @@ import { Masks, maskShape } from './masks.js'
 import { random as simplexRandom } from './simplex.js'
 import { random as seededRandom, setSeed as setUtilSeed } from './util.js'
 
+function formatPointArg(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return '[unformattable value]'
+  }
+}
+
 function isGrid(distrib) {
-  return distrib >= PointDistribution.square && distrib < PointDistribution.spiral
+  return typeof distrib === 'number' && distrib >= PointDistribution.square && distrib < PointDistribution.spiral
 }
 
 function isCircular(distrib) {
-  return distrib >= PointDistribution.circular
+  return typeof distrib === 'number' && distrib >= PointDistribution.circular
 }
 
 // The reference's % operator: the result takes the sign of the divisor.
@@ -37,8 +46,8 @@ const hashView = new DataView(new ArrayBuffer(8))
 
 // hash() of a finite float or int: |value| modulo 2**61 - 1, with its sign.
 function pyHashNumber(value) {
-  if (!Number.isFinite(value)) {
-    throw new RangeError(`pyHashNumber requires a finite number, received ${value}`)
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new RangeError(`pyHashNumber requires a finite number, received ${formatPointArg(value)}`)
   }
   if (value === 0) return 0n
   hashView.setFloat64(0, Math.abs(value))
@@ -217,8 +226,12 @@ export function pointCloud(freq, opts = {}) {
     height = shape[0]
     width = shape[1]
     if (!Number.isFinite(height) || height <= 0 || !Number.isFinite(width) || width <= 0) {
-      throw new RangeError(`pointCloud shape dimensions must be positive finite numbers, received [${height}, ${width}]`)
+      throw new RangeError(`pointCloud shape dimensions must be positive finite numbers, received [${formatPointArg(height)}, ${formatPointArg(width)}]`)
     }
+  }
+
+  if (typeof distrib !== 'number' && typeof distrib !== 'string') {
+    throw new TypeError(`pointCloud distrib must be a number or string, received ${formatPointArg(distrib)}`)
   }
 
   if (typeof distrib === 'string') {

@@ -15,9 +15,18 @@ function defineOwnDataProperty(target, key, value) {
   })
 }
 
+function formatEvalArg(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return '[unformattable value]'
+  }
+}
+
 function repeatArray(arr, count) {
-  if (!Number.isFinite(count) || !Number.isInteger(count) || count < 0) {
-    throw new RangeError(`Array repeat count must be a non-negative finite integer, received ${count}`)
+  if (typeof count !== 'number' || !Number.isFinite(count) || !Number.isInteger(count) || count < 0) {
+    throw new RangeError(`Array repeat count must be a non-negative finite integer, received ${formatEvalArg(count)}`)
   }
   if (count === 0 || arr.length === 0) return []
   if (count * arr.length > MAX_ARRAY_REPEAT_LENGTH) {
@@ -40,6 +49,13 @@ function arrayMul(left, right) {
     throw new RangeError(`Array multiplication requires matching lengths, received ${left.length} and ${right.length}`)
   }
   return left.map((n, i) => n * right[i])
+}
+
+function arrayDiv(left, right) {
+  if (left.length !== right.length) {
+    throw new RangeError(`Array division requires matching lengths, received ${left.length} and ${right.length}`)
+  }
+  return left.map((n, i) => n / right[i])
 }
 
 function readSurfaceProperty(surface, prop) {
@@ -145,7 +161,7 @@ function evalNode(node, ctx) {
     case 'UnaryExpr': {
       const v = evalNode(node.argument, ctx)
       if (node.operator !== '+' && node.operator !== '-') {
-        throw new Error(`Unknown operator ${node.operator}`)
+        throw new Error(`Unknown operator ${formatEvalArg(node.operator)}`)
       }
       const applyUnary = (val) => {
         if (node.operator === '+') {
@@ -179,14 +195,15 @@ function evalNode(node, ctx) {
               return L - R
             case '*':
               if (Array.isArray(L) && Array.isArray(R)) return arrayMul(L, R)
-              if (Array.isArray(L) && typeof R === 'number') {
+              if (Array.isArray(L)) {
                 return repeatArray(L, R)
               }
-              if (typeof L === 'number' && Array.isArray(R)) {
+              if (Array.isArray(R)) {
                 return repeatArray(R, L)
               }
               return L * R
             case '/':
+              if (Array.isArray(L) && Array.isArray(R)) return arrayDiv(L, R)
               if (Array.isArray(L) && typeof R === 'number') return L.map((n) => n / R)
               if (typeof L === 'number' && Array.isArray(R)) return R.map((n) => L / n)
               return L / R
@@ -195,7 +212,7 @@ function evalNode(node, ctx) {
             case '>':
               return L > R
             default:
-              throw new Error(`Unknown operator ${op}`)
+              throw new Error(`Unknown operator ${formatEvalArg(op)}`)
           }
         }
       }
@@ -212,14 +229,15 @@ function evalNode(node, ctx) {
           return l - r
         case '*':
           if (Array.isArray(l) && Array.isArray(r)) return arrayMul(l, r)
-          if (Array.isArray(l) && typeof r === 'number') {
+          if (Array.isArray(l)) {
             return repeatArray(l, r)
           }
-          if (typeof l === 'number' && Array.isArray(r)) {
+          if (Array.isArray(r)) {
             return repeatArray(r, l)
           }
           return l * r
         case '/':
+          if (Array.isArray(l) && Array.isArray(r)) return arrayDiv(l, r)
           if (Array.isArray(l) && typeof r === 'number') return l.map((n) => n / r)
           if (typeof l === 'number' && Array.isArray(r)) return r.map((n) => l / n)
           return l / r
@@ -228,7 +246,7 @@ function evalNode(node, ctx) {
         case '>':
           return l > r
         default:
-          throw new Error(`Unknown operator ${op}`)
+          throw new Error(`Unknown operator ${formatEvalArg(op)}`)
       }
     }
     case 'TernaryExpr': {
@@ -246,7 +264,7 @@ function evalNode(node, ctx) {
     case 'CallExpr':
       return evalCall(node, ctx)
     default:
-      throw new Error(`Unsupported node type: ${node.type}`)
+      throw new Error(`Unsupported node type: ${formatEvalArg(node.type)}`)
   }
 }
 

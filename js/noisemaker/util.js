@@ -85,13 +85,22 @@ export const logger = {
   error: (...args) => logWith('error', args),
 }
 
+function formatUtilArg(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return '[unformattable value]'
+  }
+}
+
 // --------------------- Seeded random utilities ---------------------
 export function shuffle(arr) {
   if (!arr || typeof arr !== 'object' || typeof arr.length !== 'number') {
     return arr
   }
   if (!Number.isSafeInteger(arr.length) || arr.length < 0) {
-    throw new RangeError(`shuffle requires a non-negative safe integer length, got ${arr.length}`)
+    throw new RangeError(`shuffle requires a non-negative safe integer length, got ${formatUtilArg(arr.length)}`)
   }
   for (let i = arr.length - 1; i > 0; --i) {
     const j = Math.floor(random() * (i + 1));
@@ -103,7 +112,7 @@ export function shuffle(arr) {
 // --------------------- Shape helpers ---------------------
 export function shapeFromParams(width, height, colorSpace = 'rgb', withAlpha = false) {
   if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
-    throw new RangeError(`shapeFromParams requires positive integer dimensions, got ${width}x${height}`)
+    throw new RangeError(`shapeFromParams requires positive integer dimensions, got ${formatUtilArg(width)}x${formatUtilArg(height)}`)
   }
   const channels = colorSpace === 'grayscale' ? 1 : 3
   return [height, width, withAlpha ? channels + 1 : channels]
@@ -119,14 +128,14 @@ function validateTensor3dShape(tensor, fnName, { requirePositive = false, maxCha
   const [h, w, c] = tensor.shape
   const minDim = requirePositive ? 1 : 0
   if (!Number.isSafeInteger(h) || h < minDim || !Number.isSafeInteger(w) || w < minDim) {
-    throw new RangeError(`${fnName} requires valid integer height and width, got [${h}, ${w}, ${c}]`)
+    throw new RangeError(`${fnName} requires valid integer height and width, got [${formatUtilArg(h)}, ${formatUtilArg(w)}, ${formatUtilArg(c)}]`)
   }
   if (!Number.isSafeInteger(c) || c < 1 || c > maxChannels) {
-    throw new RangeError(`${fnName} requires valid channel count, got ${c}`)
+    throw new RangeError(`${fnName} requires valid channel count, got ${formatUtilArg(c)}`)
   }
   const expectedLength = h * w * c
   if (!Number.isSafeInteger(expectedLength) || expectedLength < 0) {
-    throw new RangeError(`${fnName} tensor shape [${h}, ${w}, ${c}] exceeds safe integer element count`)
+    throw new RangeError(`${fnName} tensor shape [${formatUtilArg(h)}, ${formatUtilArg(w)}, ${formatUtilArg(c)}] exceeds safe integer element count`)
   }
   return [h, w, c]
 }
@@ -142,7 +151,7 @@ export function tensorFromImage(image) {
   const width = image.width
   const height = image.height
   if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
-    throw new RangeError(`tensorFromImage requires positive integer image dimensions, got ${width}x${height}`)
+    throw new RangeError(`tensorFromImage requires positive integer image dimensions, got ${formatUtilArg(width)}x${formatUtilArg(height)}`)
   }
   const canvas = document.createElement('canvas')
   canvas.width = width
