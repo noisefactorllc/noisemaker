@@ -110,7 +110,9 @@ function injectStyles() {
  *
  * @fires change - Fires when the toggle state changes
  */
-class ToggleSwitch extends HTMLElement {
+const BaseElement = typeof HTMLElement !== 'undefined' ? HTMLElement : class {}
+
+class ToggleSwitch extends BaseElement {
     constructor() {
         super()
 

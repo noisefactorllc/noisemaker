@@ -108,3 +108,73 @@ test('readPackage loads carried owner/name capability descriptors from shipped h
     assert.ok(names.includes('wgsl/washBlend.wgsl'), names.join('\n'))
     assert.ok(names.includes('help.md'), names.join('\n'))
 })
+
+test('startPackageRealm unsubscribes programState listener and suppresses post-dispose messages', async () => {
+    const { startPackageRealm } = await import('../../demo/shaders/lib/portable-realm.js')
+    const prevWindow = globalThis.window
+    const prevLocation = globalThis.location
+    const posted = []
+    const winListeners = new Map()
+    const parent = { postMessage(msg) { posted.push(msg) } }
+    const fakeWindow = {
+        parent,
+        dispatchEvent() {},
+        addEventListener(type, fn) { winListeners.set(type, fn) },
+        removeEventListener(type, fn) {
+            if (winListeners.get(type) === fn) winListeners.delete(type)
+        },
+    }
+    globalThis.window = fakeWindow
+    globalThis.location = { origin: 'http://localhost' }
+
+    let changeHandler = null
+    let unsubscribed = false
+    let stopped = false
+    let disposedRenderer = false
+    const demo = {
+        renderer: {
+            backend: 'glsl',
+            stop() { stopped = true },
+            async dispose() { disposedRenderer = true },
+            async render() {},
+            async registerPortableEffect() { return { instance: { func: 'fx', starter: true } } },
+        },
+        ui: {
+            programState: {
+                on(evt, fn) { if (evt === 'change') changeHandler = fn },
+                off(evt, fn) { if (evt === 'change' && fn === changeHandler) { unsubscribed = true; changeHandler = null } },
+                getStructure() { return [{ stepIndex: 0, effectKey: 'user.fx' }] },
+                batch(fn) { fn() },
+                setValue() {},
+            },
+            setDsl() {},
+            _syncControlValuesFromState() {},
+        },
+        async compileDsl() {},
+        setPaused() {},
+        setPausedTime() {},
+    }
+
+    try {
+        startPackageRealm(demo)
+        assert.equal(posted.length, 1)
+        assert.equal(posted[0].type, 'ready')
+        assert.equal(typeof changeHandler, 'function')
+
+        const savedHandler = changeHandler
+        await fakeWindow.__portableRealm.dispose()
+        assert.equal(unsubscribed, true)
+        assert.equal(stopped, true)
+        assert.equal(disposedRenderer, true)
+        assert.equal(winListeners.has('message'), false)
+
+        // Calling a retained reference to the change handler after dispose must not post
+        savedHandler({ stepKey: 'step_0', paramName: 'gain', value: 0.5 })
+        assert.equal(posted.length, 1)
+    } finally {
+        if (prevWindow !== undefined) globalThis.window = prevWindow
+        else delete globalThis.window
+        if (prevLocation !== undefined) globalThis.location = prevLocation
+        else delete globalThis.location
+    }
+})

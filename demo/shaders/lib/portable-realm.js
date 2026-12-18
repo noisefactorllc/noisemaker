@@ -106,7 +106,11 @@ export function startPackageRealm(demo) {
         throw new TypeError('startPackageRealm requires renderer, ui, compileDsl, and setPaused')
     }
     const parent = window.parent !== window ? window.parent : null
-    const post = message => parent?.postMessage({ source: SOURCE, ...message }, location.origin)
+    let disposed = false
+    const post = message => {
+        if (disposed) return
+        parent?.postMessage({ source: SOURCE, ...message }, location.origin)
+    }
     // The demo sizes its canvas to its layout on a resize; its layout is
     // shown now, so size the canvas before the first frame.
     window.dispatchEvent(new Event('resize'))
@@ -118,7 +122,7 @@ export function startPackageRealm(demo) {
     // Apply the edits of earlier revisions on this package's steps, as a
     // control change applies them, and show them in the controls.
     function applyEdits(edits) {
-        if (!edits || typeof edits !== 'object' || Array.isArray(edits)) return
+        if (disposed || !func || !edits || typeof edits !== 'object' || Array.isArray(edits)) return
         const structure = ui.programState.getStructure()
         if (!Array.isArray(structure)) return
         const steps = structure.filter(entry => entry?.effectKey === `user.${func}`)
@@ -134,16 +138,18 @@ export function startPackageRealm(demo) {
 
     // Report an edit of the package's own step, so that the viewer can replay
     // it in the next revision's realm. Built-in effects keep their own values.
-    ui.programState.on('change', change => {
-        if (!func || !change?.stepKey || change.paramName === undefined) return
+    const onStateChange = change => {
+        if (disposed || !func || !change?.stepKey || change.paramName === undefined) return
         const structure = ui.programState.getStructure()
         if (!Array.isArray(structure)) return
         const step = structure.find(entry => `step_${entry?.stepIndex}` === change.stepKey)
         if (step?.effectKey !== `user.${func}`) return
         post({ type: 'edit', revision, name: change.paramName, value: change.value })
-    })
+    }
+    ui.programState.on('change', onStateChange)
 
     async function load({ revision: next, files, edits = {} }) {
+        if (disposed) return
         revision = next
         try {
             if (!Array.isArray(files)) {
@@ -175,21 +181,26 @@ export function startPackageRealm(demo) {
                 throw new Error('paramAliases is retired: use the canonical parameter names in the program')
             }
             const cached = await renderer.registerPortableEffect({ ...definition, shaders: loaded.shaders }, { files: loaded.files })
+            if (disposed) return
             func = cached.instance?.func ?? definition.func
             const dsl = packageProgram({ ...definition, func }, Boolean(cached.instance?.starter))
             ui.setDsl(dsl)
             await compileDsl(dsl)
+            if (disposed) return
             globals = definition.globals && typeof definition.globals === 'object' ? definition.globals : {}
             applyEdits(edits)
             await renderer.render(0)
+            if (disposed) return
             setPaused(false)
             post({ type: 'accepted', revision: next, func, backend: renderer.backend })
         } catch (error) {
+            if (disposed) return
             post({ type: 'failed', revision: next, error: errorText(error) })
         }
     }
 
     const onMessage = event => {
+        if (disposed) return
         if (event.source !== parent || event.origin !== location.origin) return
         const message = event.data
         if (message?.source !== SOURCE) return
@@ -197,7 +208,9 @@ export function startPackageRealm(demo) {
             loading = load(message)
         } else if (message.type === 'edits' && loading) {
             // Edits made in the previous realm while this one compiled.
-            loading.then(() => applyEdits(message.edits))
+            loading.then(() => {
+                if (!disposed) applyEdits(message.edits)
+            })
         }
     }
     window.addEventListener('message', onMessage)
@@ -209,7 +222,12 @@ export function startPackageRealm(demo) {
         setPaused,
         setPausedTime,
         async dispose() {
+            if (disposed) return
+            disposed = true
             window.removeEventListener('message', onMessage)
+            if (typeof ui.programState.off === 'function') {
+                ui.programState.off('change', onStateChange)
+            }
             renderer.stop()
             await renderer.dispose()
         },

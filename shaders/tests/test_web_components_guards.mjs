@@ -196,3 +196,14 @@ test('EffectSelect guards null values, malformed effects, out-of-range focusedIn
         env.restore()
     }
 })
+
+test('ToggleSwitch imports cleanly without global HTMLElement', async () => {
+    const prevHtmlElement = globalThis.HTMLElement
+    delete globalThis.HTMLElement
+    try {
+        const mod = await import(`../../demo/shaders/lib/toggle-switch.js?headless=${Date.now()}`)
+        assert.equal(typeof mod.ToggleSwitch, 'function')
+    } finally {
+        if (prevHtmlElement !== undefined) globalThis.HTMLElement = prevHtmlElement
+    }
+})
