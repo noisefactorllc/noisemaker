@@ -2475,11 +2475,16 @@ export function blendLayers(control, shape, feather = 1, ...layers) {
   const controlNorm = normalize(control)
   const ctrl = controlNorm.read()
   const [h, w, c] = shape
+  assertEffectDataLength(ctrl, [h, w, 1], "blendLayers")
   const scaled = new Float32Array(h * w)
   for (let i = 0; i < h * w; i++) scaled[i] = ctrl[i] * layerCount
   const floors = new Int32Array(h * w)
   for (let i = 0; i < h * w; i++) floors[i] = Math.floor(scaled[i])
-  const layerData = layers.map((l) => l.read())
+  const layerData = layers.map((l, idx) => {
+    const data = l.read()
+    assertEffectDataLength(data, shape, `blendLayers layer[${idx}]`)
+    return data
+  })
   layerData.push(layerData[layerData.length - 1])
   layerCount += 1
   // Float32 operations, as in the Python reference.
@@ -2583,6 +2588,7 @@ export function innerTile(tensor, shape, freq) {
 
   const run = () =>
     withTensorData(tensor, (src) => {
+      assertEffectDataLength(src, shape, "innerTile")
       const tiled = new Float32Array(tileH * tileW * cRaw)
       for (let y = 0; y < tileH; y++) {
         const srcY = (y % innerH) * freqY
@@ -2627,6 +2633,7 @@ export function expandTile(
 
   const run = () =>
     withTensorData(tensor, (src) => {
+      assertEffectDataLength(src, [inH, inW, channelCount], "expandTile")
       const out = new Float32Array(outH * outW * channelCount)
       const wrap = (n, mod) => {
         if (mod <= 0) return 0
@@ -2675,6 +2682,8 @@ export function offsetIndex(yIndex, height, xIndex, width) {
   const xOffset = Math.floor(random() * width * 0.5)
   const fallback = () =>
     withTensorDatas([yIndex, xIndex], (yData, xData) => {
+      assertEffectDataLength(yData, [height, width, 1], "offsetIndex yIndex")
+      assertEffectDataLength(xData, [height, width, 1], "offsetIndex xIndex")
       const total = height * width
       const yArr = new Int32Array(total)
       const xArr = new Int32Array(total)
@@ -4024,6 +4033,8 @@ export function wormsParams(
   }
   assertFiniteEffectParam(stride, "wormsParams", "stride")
   assertFiniteEffectParam(strideDeviation, "wormsParams", "strideDeviation")
+  assertFiniteEffectParam(time, "wormsParams", "time")
+  assertFiniteEffectParam(speed, "wormsParams", "speed")
   // RNG: random→y, random→x, randomNormal→stride, makeRots consumes further RNG
   const [h, w] = shape
   const count = Math.floor(Math.max(w, h) * density)
@@ -5444,6 +5455,9 @@ export async function pixelSort(
 ) {
   assertEffectTensor(tensor, "pixelSort")
   assertEffectShape(shape, "pixelSort")
+  if (typeof angled !== "boolean") {
+    assertFiniteEffectParam(angled, "pixelSort", "angled")
+  }
   let angle = false
   if (angled) angle = angled === true ? random() * 360 : angled
   return _pixelSort(tensor, shape, angle, darkest)

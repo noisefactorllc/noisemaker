@@ -272,7 +272,8 @@ const testEntries = [
   { file: 'shaders/tests/test_evaluator_points_util_oklab_masks_guards.mjs', parity: false },
   { file: 'shaders/tests/test_effects_defaults_and_truncated_buffers.mjs', parity: false },
   { file: 'shaders/tests/test_generators_hsv_seed_tensor_guards.mjs', parity: false },
-  { file: 'shaders/tests/test_composer_presets_value_normalize_guards.mjs', parity: false }
+  { file: 'shaders/tests/test_composer_presets_value_normalize_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_effects_pixelsort_tiling_blend_offset_guards.mjs', parity: false }
 ]
 
 const skipParity = process.argv.includes('--skip-parity')
