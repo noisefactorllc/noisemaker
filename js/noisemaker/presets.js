@@ -220,16 +220,34 @@ export function mapEffect(e, settings) {
   return e
 }
 
-export function resolveSettingValue(value, settings, seen = new WeakMap(), activeFns = new Set()) {
+const MAX_SETTING_RESOLVE_DEPTH = 64
+const MAX_SETTING_CONTAINER_DEPTH = 512
+
+export function resolveSettingValue(
+  value,
+  settings,
+  seen = new WeakMap(),
+  activeFns = new Set(),
+  fnDepth = 0,
+  containerDepth = 0,
+) {
   if (typeof value === 'function') {
     if (activeFns.has(value)) return value
+    if (fnDepth >= MAX_SETTING_RESOLVE_DEPTH) {
+      throw new Error('Runaway dynamic setting function')
+    }
     activeFns.add(value)
     try {
       const arity = value.length
-      if (arity === 0) return resolveSettingValue(value(), settings, seen, activeFns)
-      if (arity === 1) return resolveSettingValue(value(settings), settings, seen, activeFns)
-      return value
-    } catch {
+      if (arity === 0 || arity === 1) {
+        let next
+        try {
+          next = arity === 0 ? value() : value(settings)
+        } catch {
+          return value
+        }
+        return resolveSettingValue(next, settings, seen, activeFns, fnDepth + 1, containerDepth)
+      }
       return value
     } finally {
       activeFns.delete(value)
@@ -238,20 +256,26 @@ export function resolveSettingValue(value, settings, seen = new WeakMap(), activ
   if (ArrayBuffer.isView(value)) return value
   if (Array.isArray(value)) {
     if (seen.has(value)) return seen.get(value)
+    if (containerDepth >= MAX_SETTING_CONTAINER_DEPTH) {
+      throw new RangeError(`Maximum setting nesting depth (${MAX_SETTING_CONTAINER_DEPTH}) exceeded`)
+    }
     const out = []
     seen.set(value, out)
     for (const v of value) {
-      out.push(resolveSettingValue(v, settings, seen, activeFns))
+      out.push(resolveSettingValue(v, settings, seen, activeFns, fnDepth, containerDepth + 1))
     }
     return out
   }
   if (value && typeof value === 'object') {
     if (seen.has(value)) return seen.get(value)
+    if (containerDepth >= MAX_SETTING_CONTAINER_DEPTH) {
+      throw new RangeError(`Maximum setting nesting depth (${MAX_SETTING_CONTAINER_DEPTH}) exceeded`)
+    }
     const out = {}
     seen.set(value, out)
     for (const [k, v] of Object.entries(value)) {
       Object.defineProperty(out, k, {
-        value: resolveSettingValue(v, settings, seen, activeFns),
+        value: resolveSettingValue(v, settings, seen, activeFns, fnDepth, containerDepth + 1),
         enumerable: true,
         writable: true,
         configurable: true,

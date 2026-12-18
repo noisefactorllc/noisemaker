@@ -140,17 +140,21 @@ export function parse(tokens, enforcePresetKeys = true) {
   function parseTernary() {
     let node = parseComparison()
     if (peekIs('identifier') && peek().value === 'if') {
-      consume('identifier') // 'if'
-      const testExpr = parseTernary()
-      const elseTok = consume('identifier')
-      if (elseTok.value !== 'else') unexpected(elseTok)
-      const falseExpr = parseTernary()
-      return { type: 'TernaryExpr', test: testExpr, consequent: node, alternate: falseExpr }
+      return withDepth(() => {
+        consume('identifier') // 'if'
+        const testExpr = parseTernary()
+        const elseTok = consume('identifier')
+        if (elseTok.value !== 'else') unexpected(elseTok)
+        const falseExpr = parseTernary()
+        return { type: 'TernaryExpr', test: testExpr, consequent: node, alternate: falseExpr }
+      })
     } else if (match('?')) {
-      const trueExpr = parseTernary()
-      consume(':')
-      const falseExpr = parseTernary()
-      return { type: 'TernaryExpr', test: node, consequent: trueExpr, alternate: falseExpr }
+      return withDepth(() => {
+        const trueExpr = parseTernary()
+        consume(':')
+        const falseExpr = parseTernary()
+        return { type: 'TernaryExpr', test: node, consequent: trueExpr, alternate: falseExpr }
+      })
     }
     return node
   }

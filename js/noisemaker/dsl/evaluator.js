@@ -1,6 +1,7 @@
 import { defaultContext } from './builtins.js'
 
 const MAX_ARRAY_REPEAT_LENGTH = 1_000_000
+const MAX_EVAL_DEPTH = 512
 
 function hasOwn(obj, key) {
   return obj != null && (typeof obj === 'object' || typeof obj === 'function') && Object.hasOwn(obj, key)
@@ -63,7 +64,10 @@ function readSurfaceProperty(surface, prop) {
     : val
 }
 
-function evalNode(node, ctx) {
+function evalNode(node, ctx, depth = 0) {
+  if (depth > MAX_EVAL_DEPTH) {
+    throw new RangeError(`Maximum DSL evaluation depth (${MAX_EVAL_DEPTH}) exceeded`)
+  }
   if (!node || typeof node !== 'object') {
     throw new TypeError('AST node must be an object')
   }
@@ -106,7 +110,7 @@ function evalNode(node, ctx) {
           return readSurfaceProperty(ctx.surfaces[objName], prop)
         }
       }
-      const objVal = evalNode(node.object, ctx)
+      const objVal = evalNode(node.object, ctx, depth + 1)
       if (objVal !== null && (typeof objVal === 'object' || typeof objVal === 'function')) {
         return Object.hasOwn(objVal, prop) ? objVal[prop] : undefined
       }
@@ -116,7 +120,7 @@ function evalNode(node, ctx) {
       if (!Array.isArray(node.elements)) {
         throw new TypeError('Invalid ArrayExpr node')
       }
-      const arr = node.elements.map((el) => evalNode(el, ctx))
+      const arr = node.elements.map((el) => evalNode(el, ctx, depth + 1))
       const enumNames = node.elements.map((el) => {
         if (el.type !== 'MemberExpr' || el.object.type !== 'Identifier') return null
         const name = el.object.name
@@ -147,12 +151,12 @@ function evalNode(node, ctx) {
         if (!prop || typeof prop !== 'object' || typeof prop.key !== 'string') {
           throw new TypeError('Invalid ObjectExpr property')
         }
-        defineOwnDataProperty(out, prop.key, evalNode(prop.value, ctx))
+        defineOwnDataProperty(out, prop.key, evalNode(prop.value, ctx, depth + 1))
       }
       return out
     }
     case 'UnaryExpr': {
-      const v = evalNode(node.argument, ctx)
+      const v = evalNode(node.argument, ctx, depth + 1)
       if (node.operator !== '+' && node.operator !== '-') {
         throw new Error(`Unknown operator ${formatEvalArg(node.operator)}`)
       }
@@ -168,8 +172,8 @@ function evalNode(node, ctx) {
       return applyUnary(v)
     }
     case 'BinaryExpr': {
-      const l = evalNode(node.left, ctx)
-      const r = evalNode(node.right, ctx)
+      const l = evalNode(node.left, ctx, depth + 1)
+      const r = evalNode(node.right, ctx, depth + 1)
       const op = node.operator
       if (hasFunction(l) || hasFunction(r)) {
         return (settings) => {
@@ -247,25 +251,25 @@ function evalNode(node, ctx) {
       }
     }
     case 'TernaryExpr': {
-      const test = evalNode(node.test, ctx)
+      const test = evalNode(node.test, ctx, depth + 1)
       if (!hasFunction(test)) {
-        return test ? evalNode(node.consequent, ctx) : evalNode(node.alternate, ctx)
+        return test ? evalNode(node.consequent, ctx, depth + 1) : evalNode(node.alternate, ctx, depth + 1)
       }
       return (settings) => {
         const taken = resolveValue(test, settings)
-          ? evalNode(node.consequent, ctx)
-          : evalNode(node.alternate, ctx)
+          ? evalNode(node.consequent, ctx, depth + 1)
+          : evalNode(node.alternate, ctx, depth + 1)
         return resolveValue(taken, settings)
       }
     }
     case 'CallExpr':
-      return evalCall(node, ctx)
+      return evalCall(node, ctx, depth + 1)
     default:
       throw new Error(`Unsupported node type: ${formatEvalArg(node.type)}`)
   }
 }
 
-function evalArgs(arglist, ctx) {
+function evalArgs(arglist, ctx, depth = 0) {
   if (!arglist || typeof arglist !== 'object' || Array.isArray(arglist)) {
     throw new TypeError('Invalid CallExpr args')
   }
@@ -276,7 +280,7 @@ function evalArgs(arglist, ctx) {
     const params = {}
     const names = []
     for (const [k, v] of Object.entries(arglist.named)) {
-      defineOwnDataProperty(params, k, evalNode(v, ctx))
+      defineOwnDataProperty(params, k, evalNode(v, ctx, depth + 1))
       names.push(k)
     }
     return { args: [params], params, paramNames: names }
@@ -284,11 +288,14 @@ function evalArgs(arglist, ctx) {
   if (!Array.isArray(arglist.positional)) {
     throw new TypeError('Invalid CallExpr positional args')
   }
-  const arr = arglist.positional.map((a) => evalNode(a, ctx))
+  const arr = arglist.positional.map((a) => evalNode(a, ctx, depth + 1))
   return { args: arr, params: null, paramNames: null }
 }
 
-function hasFunction(v, seen = new WeakSet()) {
+function hasFunction(v, seen = new WeakSet(), depth = 0) {
+  if (depth > MAX_EVAL_DEPTH) {
+    throw new RangeError(`Maximum DSL evaluation depth (${MAX_EVAL_DEPTH}) exceeded`)
+  }
   if (typeof v === 'function') return true
   if (!v || typeof v !== 'object') return false
   if (seen.has(v)) return false
@@ -296,12 +303,12 @@ function hasFunction(v, seen = new WeakSet()) {
   try {
     if (Array.isArray(v)) {
       for (let i = 0; i < v.length; i++) {
-        if (hasFunction(v[i], seen)) return true
+        if (hasFunction(v[i], seen, depth + 1)) return true
       }
       return false
     }
     for (const val of Object.values(v)) {
-      if (hasFunction(val, seen)) return true
+      if (hasFunction(val, seen, depth + 1)) return true
     }
     return false
   } finally {
@@ -309,7 +316,10 @@ function hasFunction(v, seen = new WeakSet()) {
   }
 }
 
-function resolveValue(v, settings, seen = new WeakMap()) {
+function resolveValue(v, settings, seen = new WeakMap(), depth = 0) {
+  if (depth > MAX_EVAL_DEPTH) {
+    throw new RangeError(`Maximum DSL evaluation depth (${MAX_EVAL_DEPTH}) exceeded`)
+  }
   if (typeof v === 'function') return v(settings)
   if (!v || typeof v !== 'object') return v
   if (seen.has(v)) return seen.get(v)
@@ -318,7 +328,7 @@ function resolveValue(v, settings, seen = new WeakMap()) {
     seen.set(v, out)
     try {
       for (let i = 0; i < v.length; i++) {
-        out.push(resolveValue(v[i], settings, seen))
+        out.push(resolveValue(v[i], settings, seen, depth + 1))
       }
     } finally {
       seen.delete(v)
@@ -335,7 +345,7 @@ function resolveValue(v, settings, seen = new WeakMap()) {
   seen.set(v, out)
   try {
     for (const [k, val] of Object.entries(v)) {
-      defineOwnDataProperty(out, k, resolveValue(val, settings, seen))
+      defineOwnDataProperty(out, k, resolveValue(val, settings, seen, depth + 1))
     }
   } finally {
     seen.delete(v)
@@ -343,12 +353,15 @@ function resolveValue(v, settings, seen = new WeakMap()) {
   return out
 }
 
-function evalCall(node, ctx) {
+function evalCall(node, ctx, depth = 0) {
+  if (depth > MAX_EVAL_DEPTH) {
+    throw new RangeError(`Maximum DSL evaluation depth (${MAX_EVAL_DEPTH}) exceeded`)
+  }
   if (!node.callee || typeof node.callee !== 'object') {
     throw new TypeError('Invalid CallExpr callee')
   }
-  const input = node.input ? evalNode(node.input, ctx) : undefined
-  const { args, params, paramNames } = evalArgs(node.args, ctx)
+  const input = node.input ? evalNode(node.input, ctx, depth + 1) : undefined
+  const { args, params, paramNames } = evalArgs(node.args, ctx, depth + 1)
   const callee = node.callee
   if (callee.type === 'Identifier') {
     const name = callee.name
@@ -367,7 +380,7 @@ function evalCall(node, ctx) {
     }
     return out
   }
-  const fn = evalNode(callee, ctx)
+  const fn = evalNode(callee, ctx, depth + 1)
   if (typeof fn === 'function') {
     if (fn.__thunk || hasFunction(args) || hasFunction(input)) {
       return (settings) => fn(...resolveValue(args, settings))
