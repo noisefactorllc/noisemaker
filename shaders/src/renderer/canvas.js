@@ -30,7 +30,7 @@ import { registerStarterOps, validate } from '../lang/validator.js'
 import { createRuntime, compileGraph, compileGraphFor, swapGraph } from '../runtime/compiler.js'
 import { isRuntimeIntegerFunction } from '../runtime/pipeline.js'
 import { createPointView } from './point-view.js'
-import { createGaussianEditor, gaussianEdit } from './gaussian-editor.js'
+import { createGaussianEditor, createGaussianView, gaussianEdit } from './gaussian-editor.js'
 import { WebGPUBackend } from '../runtime/backends/webgpu.js'
 import { resolveSoftwareRendering } from './software-rendering.js'
 import { registerEffect, getEffect, unregisterEffect } from '../runtime/registry.js'
@@ -1274,7 +1274,8 @@ export class CanvasRenderer {
     }
 
     /**
-     * Create an independent camera view of a committed billboard emitter.
+     * Create an independent camera view of a committed billboard emitter
+     * or a standalone Gaussian resource loaded on this renderer's backend.
      * render(camera, { width, height }) returns borrowed color and order texture
      * IDs valid until the next render or disposal. It never presents the canvas.
      * Dispose the view before recompiling to release its textures if the
@@ -1283,6 +1284,9 @@ export class CanvasRenderer {
      * @param {{step?: number}} [options] Select the billboard step if ambiguous.
      */
     createPointView(resource, options = {}) {
+        if (resource?.kind === 'gaussians' && resource.ownerStep === null) {
+            return createGaussianView(this, resource)
+        }
         return createPointView(this._pipeline, resource, options)
     }
 

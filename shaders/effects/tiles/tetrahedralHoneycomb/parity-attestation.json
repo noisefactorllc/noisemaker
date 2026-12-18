@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/tetrahedralHoneycomb",
-  "sourceHash": "18b7188689589f36d478fb893bed5cc0fae8426e6fdb69faee0d1e2d69dd2ac8",
+  "sourceHash": "d384d6f267ec8b310375e9f6470345c5b75a5256ec787f8f09ebb514ca6ba3a1",
   "caseHash": "a65589c9a2774d4df575e07620ac9e843e702547483b4c952d8d178b8e334425",
   "resolution": [
     64,

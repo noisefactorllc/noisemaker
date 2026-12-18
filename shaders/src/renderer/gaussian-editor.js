@@ -1,6 +1,7 @@
 import { lex } from '../lang/lexer.js'
 import { parse } from '../lang/parser.js'
 import { formatValue } from '../lang/unparser.js'
+import { GaussianRenderer } from '../rendering/gaussian-renderer.js'
 import { assertGaussianRenderable, assertValidBirthId, assertValidObjectId } from '../runtime/point-resource.js'
 import { EditHistory } from './edit-history.js'
 import { unchargedBytes } from './point-view.js'
@@ -27,6 +28,46 @@ function centerSource(dsl, nodeId) {
     return { prefix: dsl.slice(0, tokens[start].position.start), suffix: dsl.slice(tokens[end].position.end) }
 }
 
+// Count pipeline textures outside the point ledger once alongside staging
+// or replacement storage.
+function reservePipeline(pipeline, { budget }, owner) {
+    const id = owner + '_pipeline'
+    budget.reserve({ id, category: 'object', bytes: unchargedBytes(pipeline, budget) })
+    return () => budget.release(id)
+}
+
+export function createGaussianView(renderer, resource, checkBinding) {
+    const { pipeline } = renderer
+    function checkLive() {
+        checkBinding?.()
+        if (!pipeline || renderer.pipeline !== pipeline || resource.disposed || resource._backend !== pipeline.backend) {
+            throw new Error('Expected a live Gaussian resource on the active renderer backend')
+        }
+    }
+    checkLive()
+    const view = new GaussianRenderer(pipeline.backend, resource)
+    const handle = {
+        render(camera, size) {
+            checkLive()
+            if (pipeline._frameOpen || pipeline.isCompiling || renderer._gaussianEditPending) {
+                throw new Error('Cannot render a view during a frame or compilation')
+            }
+            const release = reservePipeline(pipeline, resource, view.owner)
+            try {
+                return view.render(camera, size)
+            } finally {
+                release()
+            }
+        },
+        dispose() {
+            resource._views.delete(handle)
+            view.dispose()
+        },
+    }
+    resource._views.add(handle)
+    return handle
+}
+
 /** Bind a single authored center to one live identity, never a texture slot. */
 export function createGaussianEditor(renderer, resource, { objectId, birthId }, nodeId) {
     assertGaussianRenderable(resource)
@@ -42,15 +83,6 @@ export function createGaussianEditor(renderer, resource, { objectId, birthId }, 
     checkLive()
     const { prefix, suffix } = centerSource(renderer.currentDsl, nodeId)
 
-    // The emitter and its other consumers occupy textures outside the
-    // point ledger. Count them once alongside staging or replacement storage.
-    function reservePipeline(owner) {
-        const id = owner + '_pipeline'
-        const { budget } = resource
-        budget.reserve({ id, category: 'object', bytes: unchargedBytes(pipeline, budget) })
-        return () => budget.release(id)
-    }
-
     async function apply(graph) {
         checkLive()
         const next = centerSource(graph.source, nodeId)
@@ -58,7 +90,7 @@ export function createGaussianEditor(renderer, resource, { objectId, birthId }, 
             throw new Error('A Gaussian center edit may only change the selected group position')
         }
         const position = graph.sceneIR.nodes.find(n => n.type === 'group' && n.id === nodeId).transform.position
-        const release = reservePipeline(resource.id)
+        const release = reservePipeline(pipeline, resource, resource.id)
         try {
             await resource.moveCenterByIdentity(identity, position)
         } finally {
@@ -92,29 +124,7 @@ export function createGaussianEditor(renderer, resource, { objectId, birthId }, 
             return moveCenter(edited.position, 'nodes')
         },
         async createView() {
-            const { GaussianRenderer } = await import('../rendering/gaussian-renderer.js')
-            checkLive()
-            const view = new GaussianRenderer(pipeline.backend, resource)
-            const handle = {
-                render(camera, size) {
-                    checkLive()
-                    if (pipeline._frameOpen || pipeline.isCompiling || renderer._gaussianEditPending) {
-                        throw new Error('Cannot render a view during a frame or compilation')
-                    }
-                    const release = reservePipeline(view.owner)
-                    try {
-                        return view.render(camera, size)
-                    } finally {
-                        release()
-                    }
-                },
-                dispose() {
-                    resource._views.delete(handle)
-                    view.dispose()
-                },
-            }
-            resource._views.add(handle)
-            return handle
+            return createGaussianView(renderer, resource, checkLive)
         },
     }
 }

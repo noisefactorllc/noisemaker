@@ -3,10 +3,9 @@ import { GpuMemoryBudget, GpuMemoryBudgetError, measurePipelineBytes } from '../
 import { WebGL2Backend } from '../../src/runtime/backends/webgl2.js'
 import { WebGPUBackend } from '../../src/runtime/backends/webgpu.js'
 import { GaussianRenderer } from '../../src/rendering/gaussian-renderer.js'
+import { check, trackHandles } from './gaussian-handles.mjs'
 
-export function check(condition, message) {
-    if (!condition) throw new Error(message)
-}
+export { check, trackHandles }
 
 export async function openBackend(name, errors) {
     if (name === 'webgl2') {
@@ -20,62 +19,6 @@ export async function openBackend(name, errors) {
     device.addEventListener('uncapturederror', event => errors.push(event.error.message))
     device.pushErrorScope('validation')
     return new WebGPUBackend(device, null)
-}
-
-// Count the actual create/destroy calls independently of the budget ledger.
-// Exclude device initialization and count each texture once across views.
-export function trackHandles({ gl, device }) {
-    const live = new Map()
-    let bytes = 0, peak = 0, allocations = 0
-    function add(handle, size) {
-        live.set(handle, size)
-        bytes += size
-        peak = Math.max(peak, bytes)
-        allocations++
-    }
-    function remove(handle) {
-        if (live.has(handle)) bytes -= live.get(handle)
-        live.delete(handle)
-    }
-    if (gl) {
-        for (const type of ['Framebuffer', 'Texture', 'Program', 'Shader', 'VertexArray', 'Buffer']) {
-            const create = gl['create' + type].bind(gl)
-            const destroy = gl['delete' + type].bind(gl)
-            gl['create' + type] = (...args) => {
-                const handle = create(...args)
-                add(handle, 0)
-                return handle
-            }
-            gl['delete' + type] = handle => { remove(handle); destroy(handle) }
-        }
-        const allocate = gl.texImage2D.bind(gl)
-        gl.texImage2D = (...args) => {
-            const handle = gl.getParameter(gl.TEXTURE_BINDING_2D)
-            const bpp = args[2] === gl.RGBA32F ? 16 : args[2] === gl.RGBA8 ? 4 : 0
-            check(bpp && live.has(handle), 'unexpected WebGL2 texture')
-            remove(handle)
-            add(handle, args[3] * args[4] * bpp)
-            allocate(...args)
-        }
-    } else {
-        for (const method of ['createBuffer', 'createTexture']) {
-            const create = device[method].bind(device)
-            device[method] = spec => {
-                const handle = create(spec)
-                const bpp = handle.format === 'rgba32float' ? 16 : handle.format === 'rgba8unorm' ? 4 : 0
-                const size = method === 'createBuffer' ? handle.size : handle.width * handle.height * bpp
-                check(size > 0, 'unexpected WebGPU allocation')
-                add(handle, size)
-                const destroy = handle.destroy.bind(handle)
-                handle.destroy = () => { remove(handle); destroy() }
-                return handle
-            }
-        }
-    }
-    return {
-        live, resetPeak() { peak = bytes },
-        get bytes() { return bytes }, get peak() { return peak }, get allocations() { return allocations },
-    }
 }
 
 export async function read(backend, budget, id) {
