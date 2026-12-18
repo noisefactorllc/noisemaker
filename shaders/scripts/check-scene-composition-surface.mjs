@@ -92,16 +92,26 @@ const FEATURE_SPECS = Object.freeze({
     }
 })
 
-function parseArgs(argv) {
+export function parseSurfaceCheckArgs(argv = []) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseSurfaceCheckArgs requires an argument array')
+    }
     const out = { feature: null, ports: 'maintained', kits: 'universal' }
+    const readValue = (flag, index) => {
+        const value = argv[index + 1]
+        if (typeof value !== 'string' || value.length === 0 || value.startsWith('--')) {
+            throw new Error(`Unknown or incomplete argument: ${flag}`)
+        }
+        return value
+    }
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
-        if (arg === '--feature' && argv[i + 1]) {
-            out.feature = argv[++i]
-        } else if (arg === '--ports' && argv[i + 1]) {
-            out.ports = argv[++i]
-        } else if (arg === '--kits' && argv[i + 1]) {
-            out.kits = argv[++i]
+        if (arg === '--feature') {
+            out.feature = readValue('--feature', i++)
+        } else if (arg === '--ports') {
+            out.ports = readValue('--ports', i++)
+        } else if (arg === '--kits') {
+            out.kits = readValue('--kits', i++)
         } else {
             throw new Error(`Unknown or incomplete argument: ${arg}`)
         }
@@ -110,109 +120,125 @@ function parseArgs(argv) {
     return out
 }
 
-const args = parseArgs(process.argv.slice(2))
-const selected = args.feature === 'all' ? Object.keys(FEATURE_SPECS) : [args.feature]
+export function runSceneCompositionSurfaceCheck(args) {
+    const selected = args.feature === 'all' ? Object.keys(FEATURE_SPECS) : [args.feature]
 
-const errors = []
-const report = {
-    feature: args.feature,
-    portsScope: args.ports,
-    kitsScope: args.kits,
-    maintainedPorts: args.ports === 'maintained' ? MAINTAINED_PORTS : [args.ports],
-    universalKits: args.kits === 'universal' ? UNIVERSAL_KITS : [args.kits],
-    features: {}
-}
-
-for (const name of selected) {
-    const spec = FEATURE_SPECS[name]
-    if (!spec) {
-        errors.push(`Unknown feature selector '${name}' (known: ${Object.keys(FEATURE_SPECS).join(', ')}, all)`)
-        continue
+    const errors = []
+    const report = {
+        feature: args.feature,
+        portsScope: args.ports,
+        kitsScope: args.kits,
+        maintainedPorts: args.ports === 'maintained' ? MAINTAINED_PORTS : [args.ports],
+        universalKits: args.kits === 'universal' ? UNIVERSAL_KITS : [args.kits],
+        features: {}
     }
 
-    if (FEATURES[spec.stabilityId] !== 'experimental' && FEATURES[spec.stabilityId] !== 'stable') {
-        errors.push(`FEATURES['${spec.stabilityId}'] is missing in shaders/src/stability.js`)
-    }
-    for (const call of spec.sceneCalls) {
-        if (SURFACE.sceneCalls[call] !== spec.stabilityId) {
-            errors.push(`SURFACE.sceneCalls.${call} must map to '${spec.stabilityId}'`)
-        }
-        if (!Object.hasOwn(SCENE_CALL_KINDS, call)) {
-            errors.push(`SCENE_CALL_KINDS.${call} is missing in scene-compiler.js`)
-        }
-    }
-    for (const val of spec.sceneValues ?? []) {
-        if (SURFACE.sceneValues[val] !== spec.stabilityId) {
-            errors.push(`SURFACE.sceneValues.${val} must map to '${spec.stabilityId}'`)
-        }
-    }
-    for (const prod of spec.grammar ?? []) {
-        if (SURFACE.grammar[prod] !== spec.stabilityId) {
-            errors.push(`SURFACE.grammar.${prod} must map to '${spec.stabilityId}'`)
-        }
-    }
-    for (const nodeType of spec.nodeTypes) {
-        if (SURFACE.nodeTypes[nodeType] !== spec.stabilityId) {
-            errors.push(`SURFACE.nodeTypes.${nodeType} must map to '${spec.stabilityId}'`)
-        }
-    }
-    for (const mod of spec.modules) {
-        if (SURFACE.modules[mod] !== spec.stabilityId) {
-            errors.push(`SURFACE.modules['${mod}'] must map to '${spec.stabilityId}'`)
-        }
-        const full = path.join(ROOT, 'shaders/src', mod)
-        if (!fs.existsSync(full)) {
-            errors.push(`Declared module missing on disk: shaders/src/${mod}`)
-        }
-    }
-
-    const fixtureResults = []
-    for (const fixture of spec.fixtures) {
-        const fixturePath = path.join(FIXTURES_DIR, fixture)
-        if (!fs.existsSync(fixturePath)) {
-            errors.push(`Missing required fixture: shaders/tests/fixtures/scene-composition/${fixture}`)
+    for (const name of selected) {
+        const spec = Object.hasOwn(FEATURE_SPECS, name) ? FEATURE_SPECS[name] : null
+        if (!spec) {
+            errors.push(`Unknown feature selector '${name}' (known: ${Object.keys(FEATURE_SPECS).join(', ')}, all)`)
             continue
         }
-        const src = fs.readFileSync(fixturePath, 'utf8')
-        const compiled = compile(src)
-        if (compiled.diagnostics.length > 0) {
-            errors.push(`Fixture ${fixture} failed validation: ${JSON.stringify(compiled.diagnostics)}`)
-            continue
+
+        if (FEATURES[spec.stabilityId] !== 'experimental' && FEATURES[spec.stabilityId] !== 'stable') {
+            errors.push(`FEATURES['${spec.stabilityId}'] is missing in shaders/src/stability.js`)
         }
-        const ir = compileScene(compiled)
-        if (name === 'hierarchy2') {
-            const groupedLights = ir.lights.filter(light => light.parent != null).length
-            if ((fixture === 'camera-ortho.dsl' && ir.camera.projection !== 'orthographic') ||
-                (fixture === 'camera-parented.dsl' && ir.camera.parent == null) ||
-                (fixture === 'light-parented.dsl' && !groupedLights)) {
-                errors.push(`Fixture ${fixture} lost its scene hierarchy`)
+        for (const call of spec.sceneCalls) {
+            if (SURFACE.sceneCalls[call] !== spec.stabilityId) {
+                errors.push(`SURFACE.sceneCalls.${call} must map to '${spec.stabilityId}'`)
             }
-            fixtureResults.push({ fixture, projection: ir.camera.projection ?? 'perspective',
-                cameraParent: ir.camera.parent ?? null, groupedLights })
-            continue
+            if (!Object.hasOwn(SCENE_CALL_KINDS, call)) {
+                errors.push(`SCENE_CALL_KINDS.${call} is missing in scene-compiler.js`)
+            }
         }
-        fixtureResults.push({
-            fixture,
-            ok: true,
-            fogMode: ir.fog?.mode ?? null,
-            fogDistance: ir.fog?.distance ?? null
-        })
+        for (const val of spec.sceneValues ?? []) {
+            if (SURFACE.sceneValues[val] !== spec.stabilityId) {
+                errors.push(`SURFACE.sceneValues.${val} must map to '${spec.stabilityId}'`)
+            }
+        }
+        for (const prod of spec.grammar ?? []) {
+            if (SURFACE.grammar[prod] !== spec.stabilityId) {
+                errors.push(`SURFACE.grammar.${prod} must map to '${spec.stabilityId}'`)
+            }
+        }
+        for (const nodeType of spec.nodeTypes) {
+            if (SURFACE.nodeTypes[nodeType] !== spec.stabilityId) {
+                errors.push(`SURFACE.nodeTypes.${nodeType} must map to '${spec.stabilityId}'`)
+            }
+        }
+        for (const mod of spec.modules) {
+            if (SURFACE.modules[mod] !== spec.stabilityId) {
+                errors.push(`SURFACE.modules['${mod}'] must map to '${spec.stabilityId}'`)
+            }
+            const full = path.join(ROOT, 'shaders/src', mod)
+            if (!fs.existsSync(full)) {
+                errors.push(`Declared module missing on disk: shaders/src/${mod}`)
+            }
+        }
+
+        const fixtureResults = []
+        for (const fixture of spec.fixtures) {
+            const fixturePath = path.join(FIXTURES_DIR, fixture)
+            if (!fs.existsSync(fixturePath)) {
+                errors.push(`Missing required fixture: shaders/tests/fixtures/scene-composition/${fixture}`)
+                continue
+            }
+            const src = fs.readFileSync(fixturePath, 'utf8')
+            const compiled = compile(src)
+            if (compiled.diagnostics.length > 0) {
+                errors.push(`Fixture ${fixture} failed validation: ${JSON.stringify(compiled.diagnostics)}`)
+                continue
+            }
+            const ir = compileScene(compiled)
+            if (name === 'hierarchy2') {
+                const groupedLights = ir.lights.filter(light => light.parent != null).length
+                if ((fixture === 'camera-ortho.dsl' && ir.camera.projection !== 'orthographic') ||
+                    (fixture === 'camera-parented.dsl' && ir.camera.parent == null) ||
+                    (fixture === 'light-parented.dsl' && !groupedLights)) {
+                    errors.push(`Fixture ${fixture} lost its scene hierarchy`)
+                }
+                fixtureResults.push({ fixture, projection: ir.camera.projection ?? 'perspective',
+                    cameraParent: ir.camera.parent ?? null, groupedLights })
+                continue
+            }
+            fixtureResults.push({
+                fixture,
+                ok: true,
+                fogMode: ir.fog?.mode ?? null,
+                fogDistance: ir.fog?.distance ?? null
+            })
+        }
+
+        report.features[name] = {
+            stabilityId: spec.stabilityId,
+            stability: FEATURES[spec.stabilityId],
+            sceneCalls: spec.sceneCalls,
+            nodeTypes: spec.nodeTypes,
+            modules: spec.modules.map(m => `shaders/src/${m}`),
+            fixtures: fixtureResults,
+            requiredPortAdaptations: spec.portAdaptations,
+            requiredKitAdaptations: spec.kitAdaptations
+        }
     }
 
-    report.features[name] = {
-        stabilityId: spec.stabilityId,
-        stability: FEATURES[spec.stabilityId],
-        sceneCalls: spec.sceneCalls,
-        nodeTypes: spec.nodeTypes,
-        modules: spec.modules.map(m => `shaders/src/${m}`),
-        fixtures: fixtureResults,
-        requiredPortAdaptations: spec.portAdaptations,
-        requiredKitAdaptations: spec.kitAdaptations
+    return { report, errors }
+}
+
+function isDirectEntry() {
+    if (!process.argv[1]) return false
+    try {
+        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
     }
 }
 
-console.log(JSON.stringify(report, null, 2))
-if (errors.length > 0) {
-    console.error('SURFACE CHECK FAILED:\n' + errors.map(e => `  - ${e}`).join('\n'))
-    process.exit(1)
+if (isDirectEntry()) {
+    const args = parseSurfaceCheckArgs(process.argv.slice(2))
+    const { report, errors } = runSceneCompositionSurfaceCheck(args)
+    console.log(JSON.stringify(report, null, 2))
+    if (errors.length > 0) {
+        console.error('SURFACE CHECK FAILED:\n' + errors.map(e => `  - ${e}`).join('\n'))
+        process.exit(1)
+    }
 }
