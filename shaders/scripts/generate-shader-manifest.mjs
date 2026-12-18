@@ -58,12 +58,12 @@ function scanEffect(effectDir) {
                 result.glsl[stem] = 'combined';
             } else if (name.endsWith('.vert')) {
                 const stem = name.slice(0, -5);
-                if (!(stem in result.glsl)) result.glsl[stem] = {};
-                if (typeof result.glsl[stem] === 'object') result.glsl[stem].v = 1;
+                if (!Object.hasOwn(result.glsl, stem)) result.glsl[stem] = {};
+                if (result.glsl[stem] && typeof result.glsl[stem] === 'object') result.glsl[stem].v = 1;
             } else if (name.endsWith('.frag')) {
                 const stem = name.slice(0, -5);
-                if (!(stem in result.glsl)) result.glsl[stem] = {};
-                if (typeof result.glsl[stem] === 'object') result.glsl[stem].f = 1;
+                if (!Object.hasOwn(result.glsl, stem)) result.glsl[stem] = {};
+                if (result.glsl[stem] && typeof result.glsl[stem] === 'object') result.glsl[stem].f = 1;
             }
         }
     }
@@ -102,7 +102,10 @@ function sortKeys(obj) {
  * The manifest of the effects under `effectsRoot`, with its keys sorted, as
  * main() writes it.
  */
-export async function buildManifest(effectsRoot = EFFECTS_ROOT, { exportShapes = baselineExportShapes().shapes, allowLegacyCatalog = false } = {}) {
+export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const exportShapes = opts.exportShapes ?? baselineExportShapes().shapes;
+    const allowLegacyCatalog = opts.allowLegacyCatalog ?? false;
     assertNativeCatalogIfRetired(effectsRoot, { allowLegacyCatalog });
     const manifest = {};
     const shapes = exportShapes;
@@ -128,29 +131,34 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, { exportShapes =
             // The effect's metadata, from its definition.json or its legacy
             // definition.js, through the catalog reader.
             const definition = await readCatalogMetadata(effectDir, { exportShapes: shapes, allowLegacyCatalog: allowLegacyCatalog ? true : undefined });
+            const safeDef = definition && typeof definition === 'object' ? definition : {};
 
-            const description = text(definition.description);
+            const description = text(safeDef.description);
             if (description) effectManifest.description = description;
 
-            effectManifest.starter = isStarterEffect(definition);
+            effectManifest.starter = isStarterEffect(safeDef);
 
-            const externalTexture = text(definition.externalTexture);
+            const externalTexture = text(safeDef.externalTexture);
             if (externalTexture) effectManifest.externalTexture = externalTexture;
 
-            const externalMesh = text(definition.externalMesh);
+            const externalMesh = text(safeDef.externalMesh);
             if (externalMesh) effectManifest.externalMesh = externalMesh;
 
-            const texGlobal = definition.globals?.tex
-                ?? (typeof definition.paramAliases?.tex === 'string'
-                    ? definition.globals?.[definition.paramAliases.tex]
-                    : undefined);
+            const globals = safeDef.globals && typeof safeDef.globals === 'object' ? safeDef.globals : null;
+            const aliases = safeDef.paramAliases && typeof safeDef.paramAliases === 'object' ? safeDef.paramAliases : null;
+            const texAlias = aliases && Object.hasOwn(aliases, 'tex') && typeof aliases.tex === 'string'
+                ? aliases.tex
+                : null;
+            const texGlobal = globals && Object.hasOwn(globals, 'tex')
+                ? globals.tex
+                : (globals && texAlias && Object.hasOwn(globals, texAlias) ? globals[texAlias] : undefined);
             if (texGlobal?.type === 'surface') effectManifest.hasTex = true;
 
-            if (Array.isArray(definition.tags) && definition.tags.length) effectManifest.tags = [...definition.tags];
+            if (Array.isArray(safeDef.tags) && safeDef.tags.length) effectManifest.tags = [...safeDef.tags];
 
-            if (definition.hidden === true) {
+            if (safeDef.hidden === true) {
                 effectManifest.hidden = true;
-                const deprecatedBy = text(definition.deprecatedBy);
+                const deprecatedBy = text(safeDef.deprecatedBy);
                 if (deprecatedBy) effectManifest.deprecatedBy = deprecatedBy;
             }
 

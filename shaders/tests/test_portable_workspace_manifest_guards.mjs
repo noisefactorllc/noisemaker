@@ -1,11 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import {
     packWorkspace,
     unpackWorkspace,
     importSingleEffect,
     replaceEffect,
 } from '../portable/workspace.mjs'
+import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
 
 function makeSampleWorkspace() {
     return {
@@ -132,3 +136,34 @@ test('packWorkspace enforces ZIP32 filename limit and importSingleEffect/replace
     )
 })
 
+test('buildManifest preserves prototype-named vert/frag stems, normalizes null options, and uses own-property global lookups', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-manifest-guards-'))
+    try {
+        // Null options must not throw on destructuring
+        const emptyManifest = await buildManifest(tmp, null)
+        assert.deepEqual(emptyManifest, {})
+
+        const fxDir = path.join(tmp, 'filter', 'protoStem')
+        fs.mkdirSync(path.join(fxDir, 'glsl'), { recursive: true })
+        fs.writeFileSync(path.join(fxDir, 'glsl', 'toString.vert'), 'void main() {}')
+        fs.writeFileSync(path.join(fxDir, 'glsl', 'toString.frag'), 'void main() {}')
+        fs.writeFileSync(path.join(fxDir, 'definition.js'), [
+            'export default class ProtoStem {',
+            '  name = "ProtoStem";',
+            '  func = "protoStem";',
+            '  namespace = "filter";',
+            '  description = "Prototype stem guard fixture";',
+            '  globals = Object.create({ tex: { type: "surface" } });',
+            '  paramAliases = { tex: "toString" };',
+            '  passes = [{ name: "render", program: "toString", inputs: { inputTex: "inputTex" }, outputs: { fragColor: "outputTex" } }];',
+            '}',
+        ].join('\n'))
+
+        const manifest = await buildManifest(tmp, { allowLegacyCatalog: true })
+        assert.ok(manifest['filter/protoStem'])
+        assert.deepEqual(manifest['filter/protoStem'].glsl.toString, { f: 1, v: 1 })
+        assert.equal(manifest['filter/protoStem'].hasTex, undefined)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
