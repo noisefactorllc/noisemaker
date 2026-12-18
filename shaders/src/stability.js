@@ -91,6 +91,7 @@ export const SURFACE = Object.freeze({
     hostMembers: Object.freeze({
         isScene: 'scene',
         sceneTree: 'scene',
+        createGaussianEditor: 'scene',
         clock: 'scene',
         sceneRenderer: 'scene.deferred',
         camera: 'scene',
@@ -109,6 +110,7 @@ export const SURFACE = Object.freeze({
         'geometry/gltf-loader.js': 'gltf',
         'geometry/primitives.js': 'scene',
         'geometry/procedural.js': 'scene',
+        'renderer/gaussian-editor.js': 'scene',
         'rendering/gaussian-passes.js': 'scene',
         'rendering/gaussian-renderer.js': 'scene',
         'rendering/gaussian-shaders.js': 'scene',

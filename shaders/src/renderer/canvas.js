@@ -30,6 +30,7 @@ import { registerStarterOps, validate } from '../lang/validator.js'
 import { createRuntime, compileGraph, compileGraphFor, swapGraph } from '../runtime/compiler.js'
 import { isRuntimeIntegerFunction } from '../runtime/pipeline.js'
 import { createPointView } from './point-view.js'
+import { createGaussianEditor, gaussianEdit } from './gaussian-editor.js'
 import { WebGPUBackend } from '../runtime/backends/webgpu.js'
 import { resolveSoftwareRendering } from './software-rendering.js'
 import { registerEffect, getEffect, unregisterEffect } from '../runtime/registry.js'
@@ -1286,6 +1287,22 @@ export class CanvasRenderer {
     }
 
     /**
+     * Bind an attached Gaussian emitter's (objectId, birthId) to the local
+     * pos of an empty top-level scene group. Start with that point's current
+     * center as a literal vector. Reopen after replacing the scene.
+     *
+     * Await editor.moveCenter(xyz) from a host or pass 'controls' as its
+     * second argument for a vector control. Use editor.applyNode(draft)
+     * for a scene node with the group's id, or editor.history.commit(dsl,
+     * 'dsl') for a source edit confined to the vector. Undo, redo and replay
+     * through editor.history. Each awaited editor.createView() returns a
+     * separate camera view. Dispose it when its camera is removed.
+     */
+    createGaussianEditor(resource, identity, nodeId) {
+        return createGaussianEditor(this, resource, identity, nodeId)
+    }
+
+    /**
      * Retrieve a registered PointResource by resource id or emitter step index.
      * @param {string|number} [idOrStep]
      * @returns {import('../runtime/point-resource.js').PointResource|null}
@@ -1778,6 +1795,7 @@ export class CanvasRenderer {
      * @returns {Promise<void>}
      */
     async render(normalizedTime) {
+        if (this._gaussianEditPending) await this._gaussianEditPending
         // Scene programs draw into SCENE_COLOR_TEXTURE at the scene chain's
         // place in the program: after the chains before it, and before the
         // pipeline passes that blit it into its surface and run the rest.
@@ -2061,6 +2079,7 @@ export class CanvasRenderer {
         // stay phase-locked to vsync instead of missing the compositor commit
         // cutoff while waiting for GPU queue completion.
         this._animationFrameId = requestAnimationFrame(this._boundRenderLoop)
+        if (this._gaussianEditPending) return
 
         const pacedWebGPU = Boolean(this._pipeline?.usesPacedWebGPUSteps?.())
         if (pacedWebGPU && this._loopSimPending) return
@@ -2496,6 +2515,17 @@ export class CanvasRenderer {
      * program that was rendering, not the rejected one.
      */
     async _compile(dsl, options = {}) {
+        if (options?.[gaussianEdit]) {
+            // Point readback itself drains pending GPU frames. Keep this
+            // barrier out of that queue so it never waits for its own work.
+            const pending = this._compileGaussianCenter(dsl, options[gaussianEdit])
+            this._gaussianEditPending = pending.then(() => {}, () => {})
+            try {
+                return await pending
+            } finally {
+                this._gaussianEditPending = null
+            }
+        }
         const previousDsl = this._currentDsl
         this._currentDsl = dsl
         try {
@@ -2504,6 +2534,16 @@ export class CanvasRenderer {
             if (this._currentDsl === dsl) this._currentDsl = previousDsl
             throw err
         }
+    }
+
+    /** @private Compile a position-only edit without swapping the running graph. */
+    async _compileGaussianCenter(dsl, apply) {
+        await this._waitForSimRenderQueue()
+        if (this._sceneRenderPending) await this._sceneRenderPending
+        if (this._isContextLost || this._isDisposed) return null
+        const pipeline = await apply(compileGraph(dsl))
+        this._currentDsl = dsl
+        return pipeline
     }
 
     /** @private Build the pipeline for `dsl`, or recompile the active one. */

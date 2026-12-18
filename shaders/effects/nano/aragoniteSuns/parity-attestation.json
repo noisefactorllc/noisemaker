@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/aragoniteSuns",
-  "sourceHash": "05c0d118466facda3d52ea018a7619995530ac701413ee2aa3ccdf6b06c8f39b",
+  "sourceHash": "3c55cf4d9fb42871ec23a7c051162e91ec560e862b69de91733951859c6c5664",
   "caseHash": "009b9fcdf300ace03f133c596c645356cac6db0bb54e09ed76b857e4c03cdbac",
   "resolution": [
     64,

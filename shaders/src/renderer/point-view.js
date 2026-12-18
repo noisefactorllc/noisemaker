@@ -67,7 +67,7 @@ function planTargets(frame, resource, step, width, height, owner) {
 
 // Count primary textures and other consumers which the resource's budget
 // does not own. Texture aliases share a physical handle.
-function unchargedBytes(pipeline, budget) {
+export function unchargedBytes(pipeline, budget) {
     const { textures, handleMap } = measurePipelineBytes(pipeline)
     const charged = new Set(budget.entries().map(record => record.handle).filter(Boolean))
     return textures.reduce((sum, record) => sum + (charged.has(handleMap.get(record.id)) ? 0 : record.bytes), 0)
