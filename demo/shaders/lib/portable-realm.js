@@ -102,8 +102,11 @@ export function startPackageRealm(demo) {
         throw new TypeError('startPackageRealm requires a demo configuration object')
     }
     const { renderer, ui, compileDsl, setPaused, setPausedTime } = demo
-    if (!renderer || typeof renderer !== 'object' || !ui || typeof ui !== 'object' || typeof compileDsl !== 'function' || typeof setPaused !== 'function') {
-        throw new TypeError('startPackageRealm requires renderer, ui, compileDsl, and setPaused')
+    if (!renderer || typeof renderer !== 'object' || !ui || typeof ui !== 'object' ||
+        !ui.programState || typeof ui.programState.on !== 'function' ||
+        typeof ui.programState.getStructure !== 'function' ||
+        typeof compileDsl !== 'function' || typeof setPaused !== 'function') {
+        throw new TypeError('startPackageRealm requires renderer, ui (with programState), compileDsl, and setPaused')
     }
     const parent = window.parent !== window ? window.parent : null
     let disposed = false
@@ -133,7 +136,7 @@ export function startPackageRealm(demo) {
                 for (const [name, value] of known) ui.programState.setValue(`step_${step.stepIndex}`, name, value)
             }
         })
-        ui._syncControlValuesFromState()
+        ui._syncControlValuesFromState?.()
     }
 
     // Report an edit of the package's own step, so that the viewer can replay
@@ -182,9 +185,9 @@ export function startPackageRealm(demo) {
             }
             const cached = await renderer.registerPortableEffect({ ...definition, shaders: loaded.shaders }, { files: loaded.files })
             if (disposed) return
-            func = cached.instance?.func ?? definition.func
-            const dsl = packageProgram({ ...definition, func }, Boolean(cached.instance?.starter))
-            ui.setDsl(dsl)
+            func = cached?.instance?.func ?? definition.func
+            const dsl = packageProgram({ ...definition, func }, Boolean(cached?.instance?.starter))
+            ui.setDsl?.(dsl)
             await compileDsl(dsl)
             if (disposed) return
             globals = definition.globals && typeof definition.globals === 'object' ? definition.globals : {}
@@ -228,8 +231,11 @@ export function startPackageRealm(demo) {
             if (typeof ui.programState.off === 'function') {
                 ui.programState.off('change', onStateChange)
             }
-            renderer.stop()
-            await renderer.dispose()
+            try {
+                renderer.stop?.()
+            } finally {
+                await renderer.dispose?.()
+            }
         },
     }
     post({ type: 'ready' })

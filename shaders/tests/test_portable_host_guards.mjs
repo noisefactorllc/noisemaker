@@ -267,3 +267,64 @@ test('startPortableHost guards missing #status, null __portableSelectEffect opti
         globalThis.setInterval = prevSetInterval
     }
 })
+
+test('readPackage rejects non-URL inputs and handles responses lacking headers or arrayBuffer, and startPackageRealm validates programState and guarantees dispose', async () => {
+    await assert.rejects(
+        () => readPackage(null),
+        err => err instanceof TypeError && err.stamps instanceof Map
+    )
+    await assert.rejects(
+        () => readPackage('https://example.com/pkg/'),
+        err => err instanceof TypeError && err.stamps instanceof Map
+    )
+    await assert.rejects(
+        () => readPackage(new URL('http://localhost/pkg/'), async () => ({ ok: true })),
+        err => err instanceof TypeError && /Invalid response/.test(err.message) && err.stamps instanceof Map
+    )
+    await assert.rejects(
+        () => readPackage(new URL('http://localhost/pkg/effect.zip'), async () => null),
+        err => /Failed to load/.test(err.message) && err.stamps instanceof Map
+    )
+
+    const { startPackageRealm } = await import('../../demo/shaders/lib/portable-realm.js')
+    assert.throws(
+        () => startPackageRealm({ renderer: {}, ui: {}, compileDsl() {}, setPaused() {} }),
+        TypeError
+    )
+
+    const prevWindow = globalThis.window
+    const prevLocation = globalThis.location
+    const fakeWindow = {
+        parent: { postMessage() {} },
+        dispatchEvent() {},
+        addEventListener() {},
+        removeEventListener() {},
+    }
+    globalThis.window = fakeWindow
+    globalThis.location = { origin: 'http://localhost' }
+    let disposed = false
+    try {
+        startPackageRealm({
+            renderer: {
+                stop() { throw new Error('stop failed') },
+                async dispose() { disposed = true },
+            },
+            ui: {
+                programState: {
+                    on() {},
+                    off() {},
+                    getStructure() { return [] },
+                },
+            },
+            compileDsl() {},
+            setPaused() {},
+        })
+        await assert.rejects(() => fakeWindow.__portableRealm.dispose(), /stop failed/)
+        assert.equal(disposed, true)
+    } finally {
+        if (prevWindow !== undefined) globalThis.window = prevWindow
+        else delete globalThis.window
+        if (prevLocation !== undefined) globalThis.location = prevLocation
+        else delete globalThis.location
+    }
+})

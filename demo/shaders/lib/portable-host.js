@@ -33,7 +33,9 @@ function isZip(url) {
 // A file's change validator: Last-Modified, or the ETag that static servers
 // send instead.
 function validator(response) {
-    return response.ok ? (response.headers.get('Last-Modified') || response.headers.get('ETag')) : null
+    return response?.ok && typeof response.headers?.get === 'function'
+        ? (response.headers.get('Last-Modified') || response.headers.get('ETag'))
+        : null
 }
 
 async function fetchFile(url, files, read, path, required, fetchImpl = fetch) {
@@ -42,9 +44,12 @@ async function fetchFile(url, files, read, path, required, fetchImpl = fetch) {
     read.set(url.href, null)
     const response = await fetchImpl(url, { cache: 'no-store' })
     read.set(url.href, validator(response))
-    if (!response.ok) {
-        if (required) throw new Error(`Failed to load ${path} (${response.status})`)
+    if (!response || !response.ok) {
+        if (required) throw new Error(`Failed to load ${path} (${response?.status ?? 'unknown'})`)
         return
+    }
+    if (typeof response.arrayBuffer !== 'function') {
+        throw new TypeError(`Invalid response for ${path}`)
     }
     files.set(path, await response.arrayBuffer())
 }
@@ -96,11 +101,15 @@ export function resolvePackageChildUrl(packageUrl, relativePath) {
 }
 
 async function readFiles(url, files, read, fetchImpl = fetch) {
+    if (!url || typeof url !== 'object' || typeof url.href !== 'string' || typeof url.pathname !== 'string') {
+        throw new TypeError('readPackage requires a URL object')
+    }
     if (isZip(url)) {
         read.set(url.href, null)
         const response = await fetchImpl(url, { cache: 'no-store' })
         read.set(url.href, validator(response))
-        if (!response.ok) throw new Error(`Failed to load ${url.pathname} (${response.status})`)
+        if (!response || !response.ok) throw new Error(`Failed to load ${url.pathname} (${response?.status ?? 'unknown'})`)
+        if (typeof response.arrayBuffer !== 'function') throw new TypeError(`Invalid response for ${url.pathname}`)
         const archive = await fileMapFromZip(new Uint8Array(await response.arrayBuffer()))
         if (!archive.files) throw Object.assign(new Error('the archive does not read'), { diagnostics: archive.diagnostics })
         for (const [path, bytes] of archive.files) files.set(path, bytes.slice().buffer)
@@ -115,7 +124,7 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
     try {
         declared = JSON.parse(new TextDecoder().decode(files.get('definition.json')))
     } catch (error) {
-        throw new Error(`definition.json is not JSON: ${error.message}`)
+        throw new Error(`definition.json is not JSON: ${errorText(error)}`)
     }
     const declaredObj = declared && typeof declared === 'object' && !Array.isArray(declared) ? declared : null
     const rawPasses = declaredObj?.passes
@@ -273,7 +282,7 @@ function createRealm(backend) {
     const src = new URL(REALM_URL)
     src.searchParams.set('backend', backend)
     frame.src = src.href
-    frames.appendChild(frame)
+    frames?.appendChild(frame)
     return frame
 }
 
@@ -502,7 +511,7 @@ window.__portableSelectEffect = (id, options = {}) => runLoad(() => {
 window.__portableSetBackend = async backend => {
     const requested = backend === 'wgsl' ? 'wgsl' : 'glsl'
     const result = await runLoad(() => { requestedBackend = requested })
-    if (result.ok && currentBackend !== requested) {
+    if (result?.ok && currentBackend !== requested) {
         throw new Error(`This effect has no ${requested === 'wgsl' ? 'WGSL' : 'GLSL'} shader for every pass`)
     }
     return result

@@ -208,3 +208,56 @@ test('export-kit webgl2 and webgpu templates guard throwing error getters and no
     assert.match(html, /Array\.isArray\(extracted\)/)
   }
 })
+
+test('demo/shaders/index.html guards null canvasContainer, null pausePlayBtn, throwing load errors, and zero-height divider drags', () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'demo/shaders/index.html'), 'utf8')
+  const safeStart = html.indexOf('function safeErrorMessage(err)')
+  const safeEnd = html.indexOf('// Initialize with computed size')
+  const setPausedMatch = html.match(/function setPaused\(paused\) \{[\s\S]*?\n {8}\}/)
+  const dividerSection = html.slice(html.indexOf('// Mobile divider drag'), html.lastIndexOf('</script>'))
+  assert.ok(safeStart >= 0 && safeEnd > safeStart && setPausedMatch && dividerSection)
+
+  const ctx = {
+    canvasContainer: null,
+    getComputedStyle() { throw new Error('must not be called when canvasContainer is null') },
+    renderer: { _loopDuration: 10, _loopStartTime: 0, syncTime() {}, stop() {}, start() {} },
+    isPaused: false,
+    pausedNormalizedTime: 0,
+    pausePlayBtn: null,
+    performance: { now: () => 1000 },
+  }
+  vm.runInNewContext(`${html.slice(safeStart, safeEnd)}\n${setPausedMatch[0]}`, ctx)
+  assert.equal(ctx.computeCanvasSize(), 1024)
+  assert.doesNotThrow(() => ctx.setPaused(true))
+  assert.equal(ctx.isPaused, true)
+
+  // rebuildPipelineFromDsl uses safeErrorMessage(err) rather than raw err.message
+  const fromDslSection = html.slice(html.indexOf('async function rebuildPipelineFromDsl'), html.indexOf('// Event Handlers'))
+  assert.ok(fromDslSection.includes('safeErrorMessage(err)'), fromDslSection)
+  assert.ok(!fromDslSection.includes('${err.message}'), fromDslSection)
+
+  // Mobile divider drag guards non-finite clientY and non-positive window.innerHeight
+  const setProps = []
+  const pointerHandlers = new Map()
+  const divCtx = {
+    document: {
+      getElementById: () => ({
+        setPointerCapture() {},
+        addEventListener(type, fn) { pointerHandlers.set(type, fn) },
+      }),
+      documentElement: {
+        style: { setProperty(k, v) { setProps.push([k, v]) } },
+      },
+    },
+    window: { innerHeight: 0 },
+    handleResize() {},
+  }
+  vm.runInNewContext(dividerSection, divCtx)
+  pointerHandlers.get('pointerdown')({ pointerId: 1 })
+  pointerHandlers.get('pointermove')({ clientY: 100 })
+  divCtx.window.innerHeight = 1000
+  pointerHandlers.get('pointermove')({ clientY: Number.NaN })
+  assert.deepEqual(setProps, [])
+  pointerHandlers.get('pointermove')({ clientY: 500 })
+  assert.deepEqual(setProps, [['--mobile-canvas-fraction', 0.5]])
+})

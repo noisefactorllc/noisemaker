@@ -127,10 +127,10 @@ class ToggleSwitch extends BaseElement {
 
         this._hostClickAttached = false
         this._handleHostClick = (e) => {
-            if (this._disabled) return
+            if (!e || this._disabled) return
             // Prevent double-toggle if event came from track
             if (e.target === this._track || this._track?.contains?.(e.target)) return
-            e.preventDefault()
+            e.preventDefault?.()
             this._toggle()
         }
     }
@@ -209,11 +209,11 @@ class ToggleSwitch extends BaseElement {
                 <div class="ts-thumb"></div>
             </div>
         `
-        this._track = this.querySelector('.ts-track')
+        this._track = typeof this.querySelector === 'function' ? this.querySelector('.ts-track') : null
 
         // Sync initial state from attributes
-        this._checked = this.hasAttribute('checked')
-        this._disabled = this.hasAttribute('disabled')
+        this._checked = typeof this.hasAttribute === 'function' ? this.hasAttribute('checked') : this._checked
+        this._disabled = typeof this.hasAttribute === 'function' ? this.hasAttribute('disabled') : this._disabled
         this._updateVisualState()
     }
 
@@ -225,9 +225,9 @@ class ToggleSwitch extends BaseElement {
         if (!this._track) return
 
         this._track.addEventListener('click', (e) => {
-            if (this._disabled) return
-            e.preventDefault()
-            e.stopPropagation()
+            if (!e || this._disabled) return
+            e.preventDefault?.()
+            e.stopPropagation?.()
             this._toggle()
         })
 
@@ -238,9 +238,9 @@ class ToggleSwitch extends BaseElement {
         }
 
         this._track.addEventListener('keydown', (e) => {
-            if (this._disabled) return
+            if (!e || this._disabled) return
             if (e.key === ' ' || e.key === 'Enter') {
-                e.preventDefault()
+                e.preventDefault?.()
                 this._toggle()
             }
         })
@@ -261,8 +261,8 @@ class ToggleSwitch extends BaseElement {
      */
     _updateVisualState() {
         if (!this._track) return
-        this._track.classList.toggle('ts-checked', this._checked)
-        this._track.setAttribute('aria-checked', String(this._checked))
+        this._track.classList?.toggle?.('ts-checked', this._checked)
+        this._track.setAttribute?.('aria-checked', String(this._checked))
     }
 }
 

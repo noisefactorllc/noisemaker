@@ -205,6 +205,7 @@
         }
 
         function computeCanvasSize() {
+            if (!canvasContainer) return 1024;
             // Get container dimensions (minus padding)
             const containerStyle = getComputedStyle(canvasContainer);
             const paddingX = (parseFloat(containerStyle?.paddingLeft) || 0) + (parseFloat(containerStyle?.paddingRight) || 0);
@@ -426,8 +427,10 @@
                 renderer._loopStartTime = now - (pausedElapsedSeconds * 1000);
             }
             isPaused = paused;
-            pausePlayBtn.textContent = paused ? 'play' : 'pause';
-            pausePlayBtn.classList.toggle('active', paused);
+            if (pausePlayBtn) {
+                pausePlayBtn.textContent = paused ? 'play' : 'pause';
+                pausePlayBtn.classList.toggle('active', paused);
+            }
             if (paused) {
                 renderer.stop();
             } else {
@@ -736,7 +739,7 @@
                 try {
                     await loadEffectsOnDemand(effectIdsToLoad);
                 } catch (err) {
-                    ui.showStatus(`failed to load effects: ${err.message}`, 'error');
+                    ui.showStatus(`failed to load effects: ${safeErrorMessage(err)}`, 'error');
                     // A caller that asks for the error reports it.
                     if (throwOnError) throw err;
                     console.error('Failed to load effects for DSL:', err);
@@ -958,6 +961,7 @@
             let dragging = false;
             const onMove = (clientY) => {
                 if (!dragging) return;
+                if (!Number.isFinite(clientY) || !Number.isFinite(window.innerHeight) || window.innerHeight <= 0) return;
                 const frac = Math.max(0.15, Math.min(0.7, clientY / window.innerHeight));
                 document.documentElement.style.setProperty('--mobile-canvas-fraction', frac);
                 handleResize();

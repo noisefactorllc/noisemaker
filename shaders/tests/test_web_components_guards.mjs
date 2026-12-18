@@ -207,3 +207,32 @@ test('ToggleSwitch imports cleanly without global HTMLElement', async () => {
         if (prevHtmlElement !== undefined) globalThis.HTMLElement = prevHtmlElement
     }
 })
+
+test('ToggleSwitch tolerates null click/keydown events and minimal DOM stubs without throwing', async () => {
+    const env = installComponentEnv()
+    try {
+        const { ToggleSwitch } = await import('../../demo/shaders/lib/toggle-switch.js')
+        const sw = new ToggleSwitch()
+        sw.connectedCallback()
+        assert.doesNotThrow(() => sw._handleHostClick(null))
+        assert.doesNotThrow(() => sw._handleHostClick({ target: sw }))
+        assert.equal(sw.checked, true)
+
+        const track = sw.querySelector('.ts-track')
+        for (const fn of track.listeners.get('click') || []) {
+            assert.doesNotThrow(() => fn(null))
+            assert.doesNotThrow(() => fn({ target: track }))
+        }
+        assert.equal(sw.checked, false)
+        for (const fn of track.listeners.get('keydown') || []) {
+            assert.doesNotThrow(() => fn(null))
+            assert.doesNotThrow(() => fn({ key: 'Enter' }))
+        }
+        assert.equal(sw.checked, true)
+
+        sw._track = {}
+        assert.doesNotThrow(() => sw._updateVisualState())
+    } finally {
+        env.restore()
+    }
+})
