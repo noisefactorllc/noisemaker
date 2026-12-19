@@ -11,6 +11,7 @@ import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compile, getEffect, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { expand } from '../src/runtime/expander.js'
 import { writeUniformAliases } from '../src/runtime/uniform-aliases.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
@@ -105,6 +106,33 @@ describe('pass-level uniform aliases', () => {
         assert.equal(writeUniformAliases({ uniformAliases: { a: 'x' }, uniforms: 123 }, 'x', 'x', 1), false)
         assert.equal(writeUniformAliases({ uniformAliases: ['x'], uniforms: {} }, 'x', 'x', 1), false)
         assert.equal(writeUniformAliases(null, 'x', 'x', 1), false)
+    })
+
+    test('Pipeline.setUniform reuses writeUniformAliases guards and preserves automation aliases and own __proto__ properties', () => {
+        const autoCfg = { type: 'Oscillator', oscType: 0, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
+        const pass = {
+            id: 'p0',
+            program: 'p',
+            inputs: {},
+            outputs: { c: 'global_o0' },
+            uniforms: { mix: 0.5, mixAmt: [1, 2], autoAlias: autoCfg },
+            uniformAliases: { ['__proto__']: 'mix', constructor: 'mix', prototype: 'mix', mixAmt: 'mix', autoAlias: 'mix' }
+        }
+        const pipeline = new Pipeline({ passes: [pass], textures: new Map(), programs: {} }, {})
+        pipeline.setUniform('mix', [3, 4])
+        assert.equal(Object.getPrototypeOf(pass.uniforms), Object.prototype)
+        assert.equal(Object.hasOwn(pass.uniforms, '__proto__'), false)
+        assert.equal(Object.hasOwn(pass.uniforms, 'constructor'), false)
+        assert.equal(Object.hasOwn(pass.uniforms, 'prototype'), false)
+        assert.deepEqual(pass.uniforms.mixAmt, [3, 4])
+        assert.equal(pass.uniforms.autoAlias, autoCfg)
+
+        const protoPass = { id: 'p1', program: 'p', inputs: {}, outputs: { c: 'global_o0' }, uniforms: {} }
+        Object.defineProperty(protoPass.uniforms, '__proto__', { value: 1, writable: true, enumerable: true, configurable: true })
+        const protoPipeline = new Pipeline({ passes: [protoPass], textures: new Map(), programs: {} }, {})
+        protoPipeline.setUniform('__proto__', { own: true })
+        assert.equal(Object.getPrototypeOf(protoPass.uniforms), Object.prototype)
+        assert.deepEqual(Object.getOwnPropertyDescriptor(protoPass.uniforms, '__proto__').value, { own: true })
     })
 })
 

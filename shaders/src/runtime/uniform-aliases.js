@@ -19,9 +19,11 @@ const UNSAFE_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
  * @param {string} paramName - Global parameter name
  * @param {string} uniformName - The parameter's own uniform name
  * @param {*} value - Converted uniform value
+ * @param {object} [options]
+ * @param {function(*): boolean} [options.shouldSkip] - Skip writing when returning true for the current own value
  * @returns {boolean} True if any aliased uniform was written
  */
-export function writeUniformAliases(pass, paramName, uniformName, value) {
+export function writeUniformAliases(pass, paramName, uniformName, value, options = {}) {
     const aliases = pass?.uniformAliases
     const uniforms = pass?.uniforms
     if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return false
@@ -29,11 +31,18 @@ export function writeUniformAliases(pass, paramName, uniformName, value) {
     const hasParam = typeof paramName === 'string' && paramName.length > 0
     const hasUniform = typeof uniformName === 'string' && uniformName.length > 0
     if (!hasParam && !hasUniform) return false
+    const shouldSkip = options && typeof options === 'object' && typeof options.shouldSkip === 'function'
+        ? options.shouldSkip
+        : null
     let wrote = false
     for (const [shaderName, globalName] of Object.entries(aliases)) {
         if (UNSAFE_ALIAS_KEYS.has(shaderName)) continue
         if (typeof globalName !== 'string' || globalName.length === 0) continue
         if ((!hasParam || globalName !== paramName) && (!hasUniform || globalName !== uniformName)) continue
+        if (shouldSkip) {
+            const currentValue = Object.hasOwn(uniforms, shaderName) ? uniforms[shaderName] : undefined
+            if (shouldSkip(currentValue)) continue
+        }
         uniforms[shaderName] = Array.isArray(value) ? value.slice() : value
         wrote = true
     }

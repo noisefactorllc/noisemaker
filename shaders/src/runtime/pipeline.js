@@ -23,6 +23,7 @@ import { isLegacy1xEdition } from './shaders-pragma.js'
 import { PointResource, formatValue, parseCanonicalStepKey } from './point-resource.js'
 import { computeTextureBytes } from './gpu-memory-budget.js'
 import { parseDimensionPercent } from './dimension-percent.js'
+import { writeUniformAliases } from './uniform-aliases.js'
 
 // A uniform scoped to one element by its `_id:` (expander elementStateKey()).
 const ELEMENT_SCOPED = new RegExp(`_id_${ELEMENT_IDENTITY}@[^@]+$`)
@@ -3494,19 +3495,24 @@ export class Pipeline {
                     // These are set by the DSL and should take precedence over UI/defaults
                     const currentValue = pass.uniforms[name]
                     if (!this.isAutomationConfig(currentValue)) {
-                        pass.uniforms[name] = value
+                        if (name === '__proto__') {
+                            Object.defineProperty(pass.uniforms, name, {
+                                value,
+                                writable: true,
+                                enumerable: true,
+                                configurable: true
+                            })
+                        } else {
+                            pass.uniforms[name] = value
+                        }
                     }
                 }
                 // Shader uniforms the pass feeds from this parameter under
                 // another name (uniforms: { mixAmt: "mix" }), as the UI
                 // parameter paths do.
-                if (pass.uniformAliases && pass.uniforms) {
-                    for (const [shaderName, globalName] of Object.entries(pass.uniformAliases)) {
-                        const currentValue = Object.hasOwn(pass.uniforms, shaderName) ? pass.uniforms[shaderName] : undefined
-                        if (globalName !== name || this.isAutomationConfig(currentValue)) continue
-                        pass.uniforms[shaderName] = Array.isArray(value) ? value.slice() : value
-                    }
-                }
+                writeUniformAliases(pass, name, name, value, {
+                    shouldSkip: currentValue => this.isAutomationConfig(currentValue)
+                })
                 if (!isScopedUniform && pass.uniforms) {
                     for (const key of Object.keys(pass.uniforms)) {
                         if (key.startsWith(name + '_node_') || key.startsWith(name + '_chain_') || key.startsWith(name + '_id_')) {
