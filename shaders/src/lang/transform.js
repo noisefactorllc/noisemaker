@@ -730,9 +730,13 @@ function bindPositionalArgNames(specArgs, declPosArgs, declKwargs, usePosArgs, u
 
     const declPos = Array.isArray(declPosArgs) ? declPosArgs : []
     const positionals = [...declPos, ...usePosArgs]
-    const mergedRawKw = {}
-    if (declKwargs) Object.assign(mergedRawKw, declKwargs)
-    if (useKwargs) Object.assign(mergedRawKw, useKwargs)
+    const mergedRawKw = Object.create(null)
+    if (declKwargs) {
+        for (const [k, v] of Object.entries(declKwargs)) mergedRawKw[k] = v
+    }
+    if (useKwargs) {
+        for (const [k, v] of Object.entries(useKwargs)) mergedRawKw[k] = v
+    }
     const hasMergedKw = Object.keys(mergedRawKw).length > 0
     const kw = hasMergedKw ? canonicalizeKwargsMap(mergedRawKw, aliases) : null
 
@@ -1025,12 +1029,12 @@ function buildCallAstKwargs(canonicalProvided, specArgs, preservedAstKwargs = nu
     if (preservedAstKwargs) {
         for (const [key, node] of Object.entries(preservedAstKwargs)) {
             if (!Object.hasOwn(canonicalProvided, key)) {
-                kwargs[key] = deepClone(node)
+                defineOwnDataProp(kwargs, key, deepClone(node))
             }
         }
     }
     for (const [key, value] of Object.entries(canonicalProvided)) {
-        kwargs[key] = valueToAstNode(value, defByName.get(key) || null)
+        defineOwnDataProp(kwargs, key, valueToAstNode(value, defByName.get(key) || null))
     }
     return kwargs
 }
@@ -1471,8 +1475,10 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                         newPos.push(...ds.useCall.args)
                     }
                     if (ds.useCall.kwargs) {
-                        Object.assign(oldKw, ds.useCall.kwargs)
-                        Object.assign(newKw, canonicalizeKwargsMap(ds.useCall.kwargs, aliases))
+                        for (const [k, v] of Object.entries(ds.useCall.kwargs)) defineOwnDataProp(oldKw, k, v)
+                        for (const [k, v] of Object.entries(canonicalizeKwargsMap(ds.useCall.kwargs, aliases))) {
+                            defineOwnDataProp(newKw, k, v)
+                        }
                     }
                 }
                 return { oldPos, oldKw, newPos, newKw, dsChain }

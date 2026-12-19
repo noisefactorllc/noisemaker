@@ -1584,4 +1584,47 @@ test('predictReplacement guards malformed specs, non-array passes, Symbol/null-p
     }
 })
 
+test('transform kwarg merges preserve own __proto__ properties without mutating prototypes (GAP-733)', () => {
+    const protoArg = { name: '__proto__', type: 'float', default: 1 }
+    registerOp('filter.gap733Base', { name: 'gap733Base', args: [protoArg, { name: 'x', type: 'float', default: 0 }] })
+    registerOp('filter.gap733Target', { name: 'gap733Target', args: [protoArg, { name: 'x', type: 'float', default: 0 }] })
+    const src = 'search synth, filter\ngapNoise().gap733Base(__proto__: 2, x: 3).write(o0)\nrender(o0)'
+    const initial = compile(src)
+    assertEqual(initial.diagnostics.length, 0, JSON.stringify(initial.diagnostics))
+    const stepIndex = initial.plans[0].chain[1].temp
+    const newArgs = Object.defineProperty({ x: 3 }, '__proto__', { value: 2, writable: true, enumerable: true, configurable: true })
+    const res = replaceEffect(initial, stepIndex, 'filter.gap733Target', newArgs)
+    assertTrue(res.success, `replaceEffect failed: ${res.error}`)
+    const stepArgs = res.program.plans[0].chain[1].args
+    assertEqual(Object.getPrototypeOf(stepArgs), Object.prototype)
+    assertTrue(Object.hasOwn(stepArgs, '__proto__'), 'step.args must retain own __proto__ data property')
+    assertEqual(Object.getOwnPropertyDescriptor(stepArgs, '__proto__').value, 2)
+
+    const letSrc = 'search synth, mixer, filter\nlet b = gapNoise().gap733Base(__proto__: 2, x: 3)\ngapGrad().gapBlend(blendTex: b).write(o0)\nrender(o0)'
+    const letCompiled = compile(letSrc)
+    assertEqual(letCompiled.diagnostics.length, 0, JSON.stringify(letCompiled.diagnostics))
+    const letStep = letCompiled.plans.flatMap(p => p.chain).find(s => s.op === 'filter.gap733Base')
+    assertTrue(Boolean(letStep), 'expected filter.gap733Base step in compiled plans')
+    const letRes = replaceEffect(letCompiled, letStep.temp, 'filter.gap733Target', newArgs)
+    assertTrue(letRes.success, `let replaceEffect failed: ${letRes.error}`)
+    const letReplaced = letRes.program.plans.flatMap(p => p.chain).find(s => s.op === 'filter.gap733Target')
+    assertEqual(Object.getPrototypeOf(letReplaced.args), Object.prototype)
+    assertTrue(Object.hasOwn(letReplaced.args, '__proto__'), 'let step.args must retain own __proto__ data property')
+    const letDeclCall = letRes.program.vars[0].expr.chain[1]
+    assertEqual(Object.getPrototypeOf(letDeclCall.kwargs), Object.prototype)
+    assertTrue(Object.hasOwn(letDeclCall.kwargs, '__proto__'), 'let decl call.kwargs must retain own __proto__ data property')
+    assertEqual(Object.getOwnPropertyDescriptor(letDeclCall.kwargs, '__proto__').value.value, 2)
+
+    const partSrc = 'search synth, filter\npart p {\n    let m = 0.25\n    .gap733Base(__proto__: m, x: 1)\n}\ngapNoise().use(p).use(p, m: 4).write(o0)\nrender(o0)'
+    const partCompiled = compile(partSrc)
+    assertEqual(partCompiled.diagnostics.length, 0, JSON.stringify(partCompiled.diagnostics))
+    const partStepIndex = partCompiled.plans[0].chain[1].temp
+    const partRes = replaceEffect(partCompiled, partStepIndex, 'filter.gap733Target', { x: 5 })
+    assertTrue(partRes.success, `part replaceEffect failed: ${partRes.error}`)
+    const partStepArgs = partRes.program.plans[0].chain[1].args
+    assertEqual(Object.getPrototypeOf(partStepArgs), Object.prototype)
+    assertEqual(partStepArgs.x, 5)
+    assertTrue(Object.hasOwn(partRes.program.plans[0].chain[1].args, 'x'), 'part step.args must retain x')
+})
+
 console.log('\nAll transform tests completed!')
