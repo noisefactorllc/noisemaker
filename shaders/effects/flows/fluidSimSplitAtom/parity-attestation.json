@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimSplitAtom",
-  "sourceHash": "55a8087579331c688494251d4bf9645cc36955b9b23efd15406af9a073f66196",
+  "sourceHash": "716d7b489d8bbc1bf6cf9130207a13d5a513b386a676027e086d1473518db70d",
   "caseHash": "05cd5d52d0c92a6be898cc4377c5ff39aa45b4b069a0d5dad0b39892943506cb",
   "resolution": [
     64,

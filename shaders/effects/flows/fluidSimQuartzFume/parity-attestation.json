@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimQuartzFume",
-  "sourceHash": "7c74ae5f888493d0b7f14913549eaae28ebf63395f2d81bcd84f4ede34bafb53",
+  "sourceHash": "fa2d3f3d08a81654f1f2aaa0f6084292905b8199252fe4e7c07392a2284f6208",
   "caseHash": "8e47652f4801a2ba2e58d3aa6ffd03a17890bc83decddc039b80198cd6135064",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimSunkenBell",
-  "sourceHash": "1b3e84b4c1a7895ba8caf464d2b68e209c95a8127d2fd479647485e6cc1c286e",
+  "sourceHash": "f1f51efc7315f5d4711bb404e2d22c23a761170aa604ba978c98b8ca72afac0a",
   "caseHash": "87743cf543ebb12f2b27f2ff51b32e3195cbae50156b06c86fd61ca306b964bc",
   "resolution": [
     64,

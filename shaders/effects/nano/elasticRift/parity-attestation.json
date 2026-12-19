@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/elasticRift",
-  "sourceHash": "b56b34a27aee0c3d1bdc5764ad55d6ea0af398096ee0a9e5fd5abd533c4483b7",
+  "sourceHash": "ddb718f275a75111769a8974dcdb5c019a30cdb83f87f083c1038bbc09e60628",
   "caseHash": "3b344cddb137d9c57be63d402a8ba4c39a2c65c5bf4aa16d562bcb676dd1ea54",
   "resolution": [
     64,

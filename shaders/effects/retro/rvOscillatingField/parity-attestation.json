@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/rvOscillatingField",
-  "sourceHash": "38cd6599bd0a11a8a5f99b8577593a1ca01510a2b69ffa6af6fe39a169db5255",
+  "sourceHash": "2ff3a34f9f1e23ff07b762993b94238bb375625193c752826de6f308984f3178",
   "caseHash": "0bb75cc39f651a97ab8ead971730b5c550f5d50c3258c15cba9d1c3f4fd981f4",
   "resolution": [
     64,
