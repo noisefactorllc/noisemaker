@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/chromaticDrift",
-  "sourceHash": "c0353a2d70796caedc44bdb2283ceea946468d84d294a9e24932819803b675f4",
+  "sourceHash": "93f614bf4b1ad346e686aea91e593f47cf4434715cdfb905d015bc2ecef2e39f",
   "caseHash": "cb106f409d294dc25d961b8f056978dfd37178cc1e03ebb133dbc25a47fca0cb",
   "resolution": [
     64,
