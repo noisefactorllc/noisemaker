@@ -481,8 +481,15 @@ function formatDiagnosticArg(value) {
 }
 
 export function marchingCubes(field, xRes, yRes, zRes, threshold) {
-  if (field == null || typeof field !== 'object' || typeof field.length !== 'number') {
-    throw new TypeError('marchingCubes field must be an array-like scalar buffer')
+  if (
+    field == null ||
+    typeof field !== 'object' ||
+    typeof field.length !== 'number' ||
+    field instanceof DataView ||
+    field instanceof BigInt64Array ||
+    field instanceof BigUint64Array
+  ) {
+    throw new TypeError('marchingCubes field must be a numeric array-like scalar buffer')
   }
   if (
     !Number.isSafeInteger(xRes) || xRes < 2 ||
@@ -499,6 +506,13 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
   }
   if (typeof threshold !== 'number' || !Number.isFinite(threshold)) {
     throw new RangeError(`marchingCubes threshold must be a finite number, got ${formatDiagnosticArg(threshold)}`)
+  }
+  if (!ArrayBuffer.isView(field)) {
+    for (let i = 0; i < expectedLength; i++) {
+      if (typeof field[i] !== 'number') {
+        throw new TypeError(`marchingCubes field[${i}] must be a number`)
+      }
+    }
   }
 
   const positions = []
