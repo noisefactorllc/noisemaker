@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/sevenTombs",
-  "sourceHash": "cf9d48877f8323b493e0770eeceb1698aa6e219ae2ca699774140351a8851c23",
+  "sourceHash": "53cdc238346159d2b4eb6230bfc41109ab6ee772cd52dff255ae4a79b95906c7",
   "caseHash": "54c386bdb9c36ada89c2eb5cf7937cc78ec5359cfea32080473e1a680d298742",
   "resolution": [
     64,

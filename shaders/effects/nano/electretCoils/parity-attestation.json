@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/electretCoils",
-  "sourceHash": "d328a0c320d1ad011bbf50e1f8e533e10e94e9005101b5c71f6b590aac236c6f",
+  "sourceHash": "fd4b64f7c832ccfc7020c1a85dc708e1d2df91d402fab642ab6c4d6715307291",
   "caseHash": "4e276739afb19a989c72c70b36c89809c53b0cf88bd786965734b2ec4e8ef5d6",
   "resolution": [
     64,
