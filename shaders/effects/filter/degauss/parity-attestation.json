@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/degauss",
-  "sourceHash": "ba284c216e40b7ff255212561e9652dbc935f67f5cec86682c6ed1795163f68f",
+  "sourceHash": "7ca495e1cece4602208a19b1004d5e94bdfbcb4287d28948725d7a98f9fd415d",
   "caseHash": "9696d25ddbcc1fbcde7be187fb80517a2afe19b7c0aa21797b483b16eee99e8e",
   "resolution": [
     64,
