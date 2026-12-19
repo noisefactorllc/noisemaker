@@ -36,6 +36,7 @@ import {
     normalizePointAttributeLayout,
     packageFiles,
 } from '../src/index.js'
+import { validatePackagePointAttributePayloads } from '../src/portable/point-attribute-layout.js'
 import {
     CUSTOM_FLAGS_DEFAULT,
     CUSTOM_SIGNAL_DEFAULT,
@@ -754,4 +755,29 @@ test('expectedPointAttributePayloadBytes formats Symbol, null-prototype, and thr
             (e) => e instanceof TypeError && /^Point attribute format must be 'rgba32f' or 'rgba8', got /.test(e.message)
         )
     }
+})
+
+test('GAP-802: validatePackagePointAttributePayloads and checkPointAttributeLayoutCompatibility require own option properties', () => {
+    const inh = Object.create({ requireAllPayloads: true, basePath: 'evilBase', requireMatchingDimensions: true })
+    assert.deepEqual(
+        validatePackagePointAttributePayloads({ attributes: [{ name: 'xyz' }] }, new Map(), inh),
+        []
+    )
+    const ownVal = validatePackagePointAttributePayloads(
+        { attributes: [{ name: 'xyz' }] },
+        new Map(),
+        { requireAllPayloads: true, basePath: 'customBase' }
+    )
+    assert.equal(ownVal.length, 1)
+    assert.equal(ownVal[0].path, 'customBase.attributes.0.asset')
+
+    const cur = { version: 1, kind: 'core', width: 2, height: 2, attributes: [] }
+    const cand = { version: 1, kind: 'core', width: 4, height: 4, attributes: [] }
+    const inhCompat = checkPointAttributeLayoutCompatibility(cur, cand, inh)
+    assert.equal(inhCompat.ok, true)
+    assert.deepEqual(inhCompat.diagnostics, [])
+
+    const ownCompat = checkPointAttributeLayoutCompatibility(cur, cand, { requireMatchingDimensions: true, basePath: 'customBase' })
+    assert.equal(ownCompat.ok, false)
+    assert.equal(ownCompat.diagnostics[0].path, 'customBase')
 })

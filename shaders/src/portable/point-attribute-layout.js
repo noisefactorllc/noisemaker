@@ -526,10 +526,15 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
  * @param {{ requireAllPayloads?: boolean, basePath?: string }} [options]
  * @returns {Array<{code: string, path: string, message: string}>}
  */
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function validatePackagePointAttributePayloads(layout, assets, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
-    const requireAllPayloads = opts.requireAllPayloads === true
-    const basePath = typeof opts.basePath === 'string' && opts.basePath.length > 0 ? opts.basePath : 'pointAttributeLayout'
+    const requireAllPayloads = ownProp(opts, 'requireAllPayloads') === true
+    const rawBasePath = ownProp(opts, 'basePath')
+    const basePath = typeof rawBasePath === 'string' && rawBasePath.length > 0 ? rawBasePath : 'pointAttributeLayout'
     const diagnostics = []
     if (!layout || typeof layout !== 'object' || !Array.isArray(layout.attributes)) {
         return [diagnostic('invalid-value', basePath, `${basePath} must be a normalized point attribute layout`)]
@@ -572,7 +577,8 @@ export function validatePackagePointAttributePayloads(layout, assets, options = 
  */
 export function checkPointAttributeLayoutCompatibility(currentLayout, candidateLayout, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
-    const basePath = typeof opts.basePath === 'string' && opts.basePath.length > 0 ? opts.basePath : 'pointAttributeLayout'
+    const rawBasePath = ownProp(opts, 'basePath')
+    const basePath = typeof rawBasePath === 'string' && rawBasePath.length > 0 ? rawBasePath : 'pointAttributeLayout'
     const diagnostics = []
 
     if (!currentLayout || typeof currentLayout !== 'object' || !Array.isArray(currentLayout.attributes)) {
@@ -597,7 +603,7 @@ export function checkPointAttributeLayoutCompatibility(currentLayout, candidateL
         diagnostics.push(diagnostic('layout-kind-mismatch', `${basePath}.kind`,
             `cannot replace '${currentLayout.kind}' point resource with '${candidateLayout.kind}' layout`))
     }
-    if (opts.requireMatchingDimensions === true &&
+    if (ownProp(opts, 'requireMatchingDimensions') === true &&
         (candidateLayout.width !== currentLayout.width || candidateLayout.height !== currentLayout.height)) {
         diagnostics.push(diagnostic('layout-dimensions-mismatch', basePath,
             `replacement layout dimensions ${candidateLayout.width}x${candidateLayout.height} must match attached resource ${currentLayout.width}x${currentLayout.height}`))
