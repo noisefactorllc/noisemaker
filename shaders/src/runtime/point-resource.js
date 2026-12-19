@@ -1626,10 +1626,12 @@ function resolveLegacyEmitterBinding(pipeline, emitterStep) {
     let ownerRecord = null
 
     if (emitterStep !== undefined && emitterStep !== null) {
-        const key = String(emitterStep)
-        const rec = Object.hasOwn(stepStateKeys, key) ? stepStateKeys[key] : null
+        const key = (typeof emitterStep === 'string' || typeof emitterStep === 'number' || typeof emitterStep === 'bigint')
+            ? String(emitterStep)
+            : null
+        const rec = key !== null && Object.hasOwn(stepStateKeys, key) ? stepStateKeys[key] : null
         if (!rec || !isPointsEmitOp(rec.op)) {
-            throw new PointResourceError(`Step ${key} is not a pointsEmit owner`, 'POINT_EMITTER_NOT_FOUND')
+            throw new PointResourceError(`Step ${formatValue(emitterStep)} is not a pointsEmit owner`, 'POINT_EMITTER_NOT_FOUND')
         }
         resolvedStep = Number(key)
         ownerRecord = rec
@@ -1739,7 +1741,7 @@ export class PointResource {
         }
         const kind = opts.kind === undefined ? 'points' : opts.kind
         if (!VALID_KINDS.has(kind)) {
-            throw new TypeError(`Invalid point resource kind: ${String(kind)}`)
+            throw new TypeError(`Invalid point resource kind: ${formatValue(kind)}`)
         }
         if (kind !== 'points') {
             throw new PointResourceError(
@@ -1897,22 +1899,22 @@ export class PointResource {
         const width = opts.width
         const height = opts.height
         if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
-            throw new RangeError(`PointResource dimensions must be positive integers, got ${width}x${height}`)
+            throw new RangeError(`PointResource dimensions must be positive integers, got ${formatValue(width)}x${formatValue(height)}`)
         }
         const storageSlots = width * height
         const capacity = opts.capacity === undefined ? storageSlots : opts.capacity
         if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > storageSlots) {
-            throw new RangeError(`capacity must be an integer in [0, ${storageSlots}], got ${capacity}`)
+            throw new RangeError(`capacity must be an integer in [0, ${storageSlots}], got ${formatValue(capacity)}`)
         }
         const kind = opts.kind === undefined ? 'points' : opts.kind
         if (!VALID_KINDS.has(kind)) {
-            throw new TypeError(`Invalid point resource kind: ${String(kind)}`)
+            throw new TypeError(`Invalid point resource kind: ${formatValue(kind)}`)
         }
 
         const localTransform = normalizeMat4(opts.localTransform)
         const initialBirthId = opts.initialBirthId ?? 0
         if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
-            throw new RangeError(`initialBirthId out of range: ${initialBirthId}`)
+            throw new RangeError(`initialBirthId out of range: ${formatValue(initialBirthId)}`)
         }
 
         const customDefs = normalizeCustomAttributes(opts.customAttributes, kind)

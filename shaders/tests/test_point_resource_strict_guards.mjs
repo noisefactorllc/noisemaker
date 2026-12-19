@@ -3,6 +3,8 @@ import test from 'node:test'
 import {
     PointIdAllocator,
     PointOperatorContractError,
+    PointResource,
+    PointResourceError,
     assertRgbaPointFormat,
     assertValidBirthId,
     assertValidObjectId,
@@ -81,6 +83,37 @@ test('writeRawRgbaTexture, readRawRgbaTexture, and validatePointOperator format 
         assert.throws(
             () => validatePointOperator({ name: 'op', topologyChange: badId }, {}),
             PointOperatorContractError
+        )
+    }
+})
+
+test('PointResource.attachToLegacyEmitter and createStandalone format Symbol, null-prototype, and throwing inputs cleanly', () => {
+    const toxic = [Symbol('x'), Object.create(null), { toString() { throw new Error('boom') } }]
+    const backend = { createTexture() {} }
+    for (const bad of toxic) {
+        assert.throws(
+            () => PointResource.attachToLegacyEmitter({ pipeline: { backend }, kind: bad }),
+            (e) => e instanceof TypeError && /^Invalid point resource kind: /.test(e.message)
+        )
+        assert.throws(
+            () => PointResource.attachToLegacyEmitter({ pipeline: { backend, graph: { stepStateKeys: {} } }, emitterStep: bad }),
+            (e) => e instanceof PointResourceError && e.code === 'POINT_EMITTER_NOT_FOUND'
+        )
+        assert.throws(
+            () => PointResource.createStandalone({ backend, width: 1, height: 1, kind: bad }),
+            (e) => e instanceof TypeError && /^Invalid point resource kind: /.test(e.message)
+        )
+        assert.throws(
+            () => PointResource.createStandalone({ backend, width: bad, height: 1 }),
+            (e) => e instanceof RangeError && /^PointResource dimensions must be positive integers, got /.test(e.message)
+        )
+        assert.throws(
+            () => PointResource.createStandalone({ backend, width: 1, height: 1, capacity: bad }),
+            (e) => e instanceof RangeError && /^capacity must be an integer in \[0, 1\], got /.test(e.message)
+        )
+        assert.throws(
+            () => PointResource.createStandalone({ backend, width: 1, height: 1, initialBirthId: bad }),
+            (e) => e instanceof RangeError && /^initialBirthId out of range: /.test(e.message)
         )
     }
 })
