@@ -4184,6 +4184,9 @@ export class CanvasRenderer {
                         if (result) this._enums = result
                     }
                 })
+                .catch(err => {
+                    console.warn('[registerEffectsFromBundle] Failed to merge enums:', err?.message || err)
+                })
         }
 
         return count

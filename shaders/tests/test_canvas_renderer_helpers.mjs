@@ -738,3 +738,36 @@ test('registerEffectWithRuntime skips null choice entries matching shaders-pragm
     assert.deepEqual(modeChoices.alpha, { type: 'Number', value: 0 })
     assert.deepEqual(modeChoices.beta, { type: 'Number', value: 1 })
 })
+
+test('registerEffectsFromBundle catches rejected enum merge promises instead of leaking unhandledRejection (GAP-742)', async () => {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    renderer._loadedEffects = new Map()
+    renderer._pendingEnumMerges = [{
+        synth: {
+            get gap742Boom() {
+                throw new Error('enum merge getter boom')
+            },
+        },
+    }]
+    renderer.registerEffectWithRuntime = () => null
+    renderer.registerStarterOpForEffect = () => {}
+
+    const unhandled = []
+    const onUnhandled = (reason) => unhandled.push(reason)
+    const warnings = []
+    const origWarn = console.warn
+    process.on('unhandledRejection', onUnhandled)
+    console.warn = (...args) => warnings.push(args.join(' '))
+    try {
+        assert.equal(renderer.registerEffectsFromBundle({
+            namespace: 'synth',
+            effects: { gap742Probe: {} },
+        }), 1)
+        await new Promise(resolve => setImmediate(resolve))
+    } finally {
+        process.off('unhandledRejection', onUnhandled)
+        console.warn = origWarn
+    }
+    assert.equal(unhandled.length, 0)
+    assert.ok(warnings.some(msg => msg.includes('[registerEffectsFromBundle]') && msg.includes('enum merge getter boom')))
+})
