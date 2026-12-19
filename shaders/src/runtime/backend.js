@@ -8,6 +8,8 @@
 const BYTE_LAYOUT_ALIASES = { includeChannelCount: true }
 const SIGNED_UNIFORM = /^(?:int|i32|ivec[234]|vec[234](?:i|<i32>))$/
 const UNSIGNED_UNIFORM = /^(?:uint|u32|uvec[234]|vec[234](?:u|<u32>))$/
+const PACKED_COMPONENT_OFFSET = Object.freeze({ x: 0, y: 4, z: 8, w: 12 })
+const MAX_PACKED_UNIFORM_SLOT = Math.floor(Number.MAX_SAFE_INTEGER / 16) - 1
 
 export class Backend {
     constructor(context) {
@@ -39,6 +41,21 @@ export class Backend {
 
     _isUniformArray(value) {
         return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    }
+
+    _isValidPackedSlot(slot) {
+        return typeof slot === 'number' && Number.isSafeInteger(slot) && slot >= 0 && slot <= MAX_PACKED_UNIFORM_SLOT
+    }
+
+    _packedComponentOffset(components) {
+        if (typeof components !== 'string') return -1
+        const len = components.length
+        if (len < 1 || len > 4) return -1
+        for (let i = 0; i < len; i++) {
+            if (!Object.hasOwn(PACKED_COMPONENT_OFFSET, components[i])) return -1
+        }
+        const compOff = PACKED_COMPONENT_OFFSET[components[0]]
+        return compOff + len * 4 <= 16 ? compOff : -1
     }
 
     _byteLayoutSize(entries, structSize = 0) {

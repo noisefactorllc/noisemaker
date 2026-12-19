@@ -4991,7 +4991,7 @@ export class WebGPUBackend extends Backend {
         let maxSlot = 0
         for (const entry of layoutArray) {
             if (!entry || typeof entry !== 'object') continue
-            if (Number.isFinite(entry.slot) && entry.slot >= 0) {
+            if (this._isValidPackedSlot(entry.slot)) {
                 maxSlot = Math.max(maxSlot, entry.slot)
             }
         }
@@ -5001,64 +5001,31 @@ export class WebGPUBackend extends Backend {
         const buffer = new ArrayBuffer(bufferSize)
         const view = new DataView(buffer)
 
-        // Component offset mapping
-        const componentOffset = { x: 0, y: 4, z: 8, w: 12 }
-
         for (const entry of layoutArray) {
             if (!entry || typeof entry !== 'object') continue
-            if (!Number.isFinite(entry.slot) || entry.slot < 0 || typeof entry.components !== 'string') continue
+            if (!this._isValidPackedSlot(entry.slot)) continue
+            const compOff = this._packedComponentOffset(entry.components)
+            if (compOff < 0) continue
             const value = this._resolveUniformAlias(entry.name, uniforms)
             if (value === undefined || value === null) {
                 continue
             }
 
-            const slotOffset = entry.slot * 16
+            const offset = entry.slot * 16 + compOff
+            const count = entry.components.length
 
-            if (entry.components.length === 1) {
-                // Single component (x, y, z, or w)
-                const compOff = componentOffset[entry.components]
-                const offset = slotOffset + compOff
-
+            if (count === 1) {
                 if (typeof value === 'boolean') {
                     view.setFloat32(offset, value ? 1.0 : 0.0, true)
                 } else if (typeof value === 'number') {
                     view.setFloat32(offset, value, true)
                 }
-            } else if (entry.components.length === 2) {
-                // Two components (xy, yz, etc.)
-                const startComp = entry.components[0]
-                const offset = slotOffset + componentOffset[startComp]
-
-                if (this._isUniformArray(value)) {
-                    for (let i = 0; i < Math.min(value.length, 2); i++) {
-                        view.setFloat32(offset + i * 4, value[i], true)
-                    }
-                } else if (typeof value === 'number') {
-                    view.setFloat32(offset, value, true)
+            } else if (this._isUniformArray(value)) {
+                for (let i = 0; i < Math.min(value.length, count); i++) {
+                    view.setFloat32(offset + i * 4, value[i], true)
                 }
-            } else if (entry.components.length === 3) {
-                // Three components (xyz)
-                const startComp = entry.components[0]
-                const offset = slotOffset + componentOffset[startComp]
-
-                if (this._isUniformArray(value)) {
-                    for (let i = 0; i < Math.min(value.length, 3); i++) {
-                        view.setFloat32(offset + i * 4, value[i], true)
-                    }
-                } else if (typeof value === 'number') {
-                    view.setFloat32(offset, value, true)
-                }
-            } else if (entry.components.length === 4) {
-                // Four components (xyzw)
-                const offset = slotOffset
-
-                if (this._isUniformArray(value)) {
-                    for (let i = 0; i < Math.min(value.length, 4); i++) {
-                        view.setFloat32(offset + i * 4, value[i], true)
-                    }
-                } else if (typeof value === 'number') {
-                    view.setFloat32(offset, value, true)
-                }
+            } else if (typeof value === 'number') {
+                view.setFloat32(offset, value, true)
             }
         }
 

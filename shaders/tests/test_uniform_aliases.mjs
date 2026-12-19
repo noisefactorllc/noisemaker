@@ -372,5 +372,33 @@ describe('uniform layout packing', () => {
             const slots = [{ name: 'color', slot: 0, components: 'xyz' }]
             assert.deepEqual(backend.packUniformsWithLayout({ color }, slots), expected)
         })
+
+        test(backend.getName() + ' skips unsafe slots, unknown components, and cross-slot spans', () => {
+            const unknownComp = backend.packUniformsWithLayout(
+                { a: 1, b: 99, c: [11, 22], d: 5 },
+                [
+                    { name: 'a', slot: 0, components: 'x' },
+                    { name: 'b', slot: 1, components: 'q' },
+                    { name: 'd', slot: 1, components: 'x' },
+                    { name: 'c', slot: 0, components: 'wy' },
+                ]
+            )
+            const view = new DataView(unknownComp.buffer, unknownComp.byteOffset, unknownComp.byteLength)
+            assert.equal(unknownComp.byteLength, 32)
+            assert.equal(view.getFloat32(0, true), 1)
+            assert.equal(view.getFloat32(12, true), 0)
+            assert.equal(view.getFloat32(16, true), 5)
+
+            const badSlots = backend.packUniformsWithLayout(
+                { a: 42, b: 7, c: 9 },
+                [
+                    { name: 'a', slot: 0.5, components: 'x' },
+                    { name: 'b', slot: 1e308, components: 'x' },
+                    { name: 'c', slot: Number.MAX_SAFE_INTEGER, components: 'x' },
+                ]
+            )
+            assert.equal(badSlots.byteLength, 16)
+            assert.deepEqual(badSlots, new Uint8Array(16))
+        })
     }
 })
