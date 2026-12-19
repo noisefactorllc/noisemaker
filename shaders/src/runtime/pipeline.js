@@ -791,7 +791,7 @@ function reportSinkError(error, sink) {
 
 export class Pipeline {
     constructor(graph, backend, options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         this.graph = graph
         // The per-step state of the graph that this one replaced (swapGraph()),
         // for a move from a position key (isRenameOf()). A new pipeline has none.
@@ -3695,7 +3695,7 @@ export class Pipeline {
      */
     resolveDimension(spec, screenSize, uniforms = {}, options = {}) {
         const uniformMap = uniforms && typeof uniforms === 'object' ? uniforms : {}
-        const rawMin = options && typeof options === 'object' && Object.hasOwn(options, 'min') && options.min !== undefined ? options.min : 1
+        const rawMin = options && typeof options === 'object' && !Array.isArray(options) && Object.hasOwn(options, 'min') && options.min !== undefined ? options.min : 1
         const min = Number.isFinite(rawMin) ? rawMin : 1
         const fallback = Number.isFinite(screenSize) ? Math.max(min, Math.floor(screenSize)) : min
 
@@ -5593,7 +5593,7 @@ export class Pipeline {
  *   globals from; a default one when omitted
  */
 export async function createPipeline(graph, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const preferWebGPU = Object.hasOwn(opts, 'preferWebGPU') ? opts.preferWebGPU : undefined
     const optCanvas = Object.hasOwn(opts, 'canvas') ? opts.canvas : undefined
     const optColorOutput = Object.hasOwn(opts, 'colorOutput') ? opts.colorOutput : undefined

@@ -209,10 +209,10 @@ export class WebGL2Backend extends Backend {
      * @param {{requested: string, env?: object}} [options.colorRequest] - The host's request, which a display change applies again
      */
     constructor(context, canvas, options = {}) {
-        if (!context || typeof context !== 'object') {
+        if (!context || typeof context !== 'object' || Array.isArray(context)) {
             throw new TypeError('WebGL2Backend requires a WebGL2 rendering context')
         }
-        const opts = (options && typeof options === 'object') ? options : {}
+        const opts = (options && typeof options === 'object' && !Array.isArray(options)) ? options : {}
         const rawColorOutput = Object.hasOwn(opts, 'colorOutput') ? opts.colorOutput : undefined
         const colorOutput = rawColorOutput === undefined ? SRGB : rawColorOutput
         const rawColorRequest = Object.hasOwn(opts, 'colorRequest') ? opts.colorRequest : undefined
@@ -611,7 +611,7 @@ export class WebGL2Backend extends Backend {
      * @param {boolean} [options.unclamped=false] - Skip the sRGB clamp, for a program that declares `gamut p3`
      */
     createDisplayP3PresentProgram(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const unclamped = Object.hasOwn(opts, 'unclamped') && opts.unclamped !== undefined ? opts.unclamped : false
         const fs = `#version 300 es
         precision highp float;
@@ -1359,7 +1359,7 @@ ${DISPLAY_P3_GLSL}
         if (!gl) return { width: 0, height: 0 }
         let tex = this.textures.get(id)
 
-        const opts = options && typeof options === 'object' ? options : null
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : null
         const flipY = !(opts && Object.hasOwn(opts, 'flipY') && opts.flipY === false)
         const context2d = opts && Object.hasOwn(opts, 'context2d') ? opts.context2d : undefined
 
@@ -3549,7 +3549,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
      * @param {string|null} [options.gamut] - The program's gamut directive: 'p3' skips the sRGB clamp on a Display P3 canvas
      */
     present(textureId, options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawGamut = Object.hasOwn(opts, 'gamut') ? opts.gamut : undefined
         const gamut = rawGamut === undefined ? null : rawGamut
         const gl = this.gl
@@ -3624,7 +3624,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             return
         }
 
-        const opts = options && typeof options === 'object' ? options : null
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : null
         const skipTextures = opts && Object.hasOwn(opts, 'skipTextures') ? opts.skipTextures : false
         if (!skipTextures) {
             // Delete textures and associated framebuffers

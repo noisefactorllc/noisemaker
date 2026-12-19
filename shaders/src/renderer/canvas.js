@@ -95,7 +95,11 @@ function isAutomationControlled(value, seen = new Set()) {
         if (seen.has(value)) return false
         seen.add(value)
         try {
-            return value.some(item => isAutomationControlled(item, seen))
+            for (let i = 0; i < value.length; i++) {
+                if (!Object.hasOwn(value, i)) continue
+                if (isAutomationControlled(value[i], seen)) return true
+            }
+            return false
         } finally {
             seen.delete(value)
         }
@@ -433,7 +437,7 @@ export class CanvasRenderer {
      *   frame.
      */
     constructor(options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         this._canvas = ownProp(opts, 'canvas')
         this._canvasContainer = ownProp(opts, 'canvasContainer') || null
         this._width = ownProp(opts, 'width') || 1024
@@ -4772,8 +4776,16 @@ export class CanvasRenderer {
                     const parsed = parseHexRgb(value)
                     if (parsed) return parsed
                     if (Array.isArray(spec.default) && spec.default.length >= 3) {
-                        const fallback = spec.default.slice(0, 3)
-                        if (fallback.every((component) => typeof component === 'number' && Number.isFinite(component))) {
+                        const fallback = []
+                        let validFallback = true
+                        for (let i = 0; i < 3; i++) {
+                            if (!Object.hasOwn(spec.default, i) || typeof spec.default[i] !== 'number' || !Number.isFinite(spec.default[i])) {
+                                validFallback = false
+                                break
+                            }
+                            fallback.push(spec.default[i])
+                        }
+                        if (validFallback) {
                             return fallback
                         }
                     }

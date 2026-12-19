@@ -199,7 +199,15 @@ export function setCapabilityUse(effect, use) {
     if (!resources || typeof resources === 'string' || typeof resources[Symbol.iterator] !== 'function') {
         throw new TypeError('setCapabilityUse requires iterable resources')
     }
-    capabilityUse.set(effect, Object.freeze({ dependencies: Object.freeze([...dependencies]), resources: Object.freeze([...resources]) }))
+    const copyIterable = (items) => {
+        if (!Array.isArray(items)) return [...items]
+        const out = []
+        for (let i = 0; i < items.length; i++) {
+            if (Object.hasOwn(items, i)) out.push(items[i])
+        }
+        return out
+    }
+    capabilityUse.set(effect, Object.freeze({ dependencies: Object.freeze(copyIterable(dependencies)), resources: Object.freeze(copyIterable(resources)) }))
 }
 
 /**
@@ -253,7 +261,13 @@ export function dependencyGlobals(declaration, descriptor) {
     const roles = deps && Object.hasOwn(deps, 'parameters') && Array.isArray(deps.parameters) ? deps.parameters : []
     const bindings = ownRecordProp(declaration, 'bindings')
     const bound = ownRecordProp(bindings, 'parameters') ?? {}
-    return roles.filter(role => typeof role === 'string' && Object.hasOwn(bound, role)).map(role => bound[role])
+    const out = []
+    for (let i = 0; i < roles.length; i++) {
+        if (!Object.hasOwn(roles, i)) continue
+        const role = roles[i]
+        if (typeof role === 'string' && Object.hasOwn(bound, role)) out.push(bound[role])
+    }
+    return out
 }
 
 /**
@@ -267,5 +281,11 @@ export function dependencyTextures(declaration, descriptor) {
     const roles = deps && Object.hasOwn(deps, 'resources') && Array.isArray(deps.resources) ? deps.resources : []
     const bindings = ownRecordProp(declaration, 'bindings')
     const bound = ownRecordProp(bindings, 'textures') ?? {}
-    return roles.filter(role => typeof role === 'string' && Object.hasOwn(bound, role)).map(role => bound[role])
+    const out = []
+    for (let i = 0; i < roles.length; i++) {
+        if (!Object.hasOwn(roles, i)) continue
+        const role = roles[i]
+        if (typeof role === 'string' && Object.hasOwn(bound, role)) out.push(bound[role])
+    }
+    return out
 }

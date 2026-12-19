@@ -522,10 +522,10 @@ export class WebGPUBackend extends Backend {
      *   What the host asked for and the sRGB configuration, to reconfigure the canvas after a display change
      */
     constructor(device, context, options = {}) {
-        if (!device || typeof device !== 'object') {
+        if (!device || typeof device !== 'object' || Array.isArray(device)) {
             throw new TypeError('WebGPUBackend requires a GPUDevice object')
         }
-        const opts = (options && typeof options === 'object') ? options : {}
+        const opts = (options && typeof options === 'object' && !Array.isArray(options)) ? options : {}
         const rawCanvasConfiguration = Object.hasOwn(opts, 'canvasConfiguration') ? opts.canvasConfiguration : undefined
         const canvasConfiguration = rawCanvasConfiguration === undefined ? null : rawCanvasConfiguration
         const rawColorOutput = Object.hasOwn(opts, 'colorOutput') ? opts.colorOutput : undefined
@@ -622,7 +622,7 @@ export class WebGPUBackend extends Backend {
     }
 
     createFrameExportQueue(options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawGpuConstants = Object.hasOwn(opts, 'gpuConstants') ? opts.gpuConstants : undefined
         const gpuConstants = rawGpuConstants === undefined ? globalThis : rawGpuConstants
         const queueOptions = { ...opts }
@@ -1185,7 +1185,7 @@ export class WebGPUBackend extends Backend {
             return { width: 0, height: 0 }
         }
 
-        const opts = options && typeof options === 'object' ? options : null
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : null
         const flipY = !(opts && Object.hasOwn(opts, 'flipY') && opts.flipY === false)
         const optContext2d = opts && Object.hasOwn(opts, 'context2d') ? opts.context2d : undefined
 
