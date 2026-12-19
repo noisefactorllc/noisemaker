@@ -1,5 +1,10 @@
 // shaders/src/scene/clock.js
 
+function diffSeconds(toMs, fromMs) {
+  const diffMs = toMs - fromMs
+  return Number.isFinite(diffMs) ? diffMs / 1000 : (toMs / 1000) - (fromMs / 1000)
+}
+
 /**
  * Frame timing for scene programs. Driven by canvas.js, which ticks it from
  * two different time bases: the raw rAF timestamp in the animation loop, and
@@ -7,11 +12,6 @@
  * only what survives both: monotonic-per-tick `delta`, plus `elapsed` and
  * `frame`. Loop position belongs to the canvas (`_loopDuration`), not here.
  */
-function diffSeconds(toMs, fromMs) {
-  const diffMs = toMs - fromMs
-  return Number.isFinite(diffMs) ? diffMs / 1000 : (toMs / 1000) - (fromMs / 1000)
-}
-
 export class Clock {
   constructor() {
     this.elapsed = 0

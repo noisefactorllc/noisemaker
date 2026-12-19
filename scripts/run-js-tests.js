@@ -140,6 +140,7 @@ const testEntries = [
   { file: 'shaders/tests/test_camera_contract.js', parity: false },
   { file: 'shaders/tests/test_scene_camera_nodes_own_property_guards.mjs', parity: false },
   { file: 'shaders/tests/test_view_context.js', parity: false },
+  { file: 'shaders/tests/test_clock_view_context_worm_guards.mjs', parity: false },
   { file: 'shaders/tests/test_framing_corpus_fixture.mjs', parity: false },
   { file: 'shaders/tests/test_cube_driver.js', parity: false },
   { file: 'shaders/tests/test_cube_texture.js', parity: false },

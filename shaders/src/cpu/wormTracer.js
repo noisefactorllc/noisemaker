@@ -33,6 +33,11 @@ function formatValue(value) {
     }
 }
 
+function ownProp(obj, key) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Longest stretch, in milliseconds, that the tracer draws before it gives the
  * event loop a turn. A worm is never split, so a slice can run one worm past
@@ -161,14 +166,23 @@ function valueNoiseField(w, h, freq, rng) {
  * @returns {Promise<void>}
  */
 export async function traceWorms(ctx, opts) {
-    if (!ctx || typeof ctx !== 'object') {
+    if (!ctx || typeof ctx !== 'object' || Array.isArray(ctx)) {
         throw new TypeError('traceWorms: ctx must be a non-null 2D canvas context object')
     }
-    const {
-        width, height, seed, density, kink, stride, strideDeviation,
-        duration, behavior, flowFreq, colorFn, lineWidth,
-        isCancelled, onProgress
-    } = opts || {}
+    const width = ownProp(opts, 'width')
+    const height = ownProp(opts, 'height')
+    const seed = ownProp(opts, 'seed')
+    const density = ownProp(opts, 'density')
+    const kink = ownProp(opts, 'kink')
+    const stride = ownProp(opts, 'stride')
+    const strideDeviation = ownProp(opts, 'strideDeviation')
+    const duration = ownProp(opts, 'duration')
+    const behavior = ownProp(opts, 'behavior')
+    const flowFreq = ownProp(opts, 'flowFreq')
+    const colorFn = ownProp(opts, 'colorFn')
+    const lineWidth = ownProp(opts, 'lineWidth')
+    const isCancelled = ownProp(opts, 'isCancelled')
+    const onProgress = ownProp(opts, 'onProgress')
 
     if (typeof colorFn !== 'function') {
         throw new TypeError('traceWorms: colorFn must be a function')
@@ -234,14 +248,16 @@ export async function traceWorms(ctx, opts) {
         const rawStride = rng.normal(safeStride, safeStrideDeviation) * strideScale
         const rot = behavior === 'obedient' ? sharedRot : rng.float() * TAU
         const rawColor = colorFn(rng, i)
-        const color = rawColor && typeof rawColor === 'object'
-            ? {
-                r: Number.isFinite(rawColor.r) ? rawColor.r : 0,
-                g: Number.isFinite(rawColor.g) ? rawColor.g : 0,
-                b: Number.isFinite(rawColor.b) ? rawColor.b : 0,
-                a: Number.isFinite(rawColor.a) ? rawColor.a : 1
-            }
-            : { r: 0, g: 0, b: 0, a: 1 }
+        const rawR = ownProp(rawColor, 'r')
+        const rawG = ownProp(rawColor, 'g')
+        const rawB = ownProp(rawColor, 'b')
+        const rawA = ownProp(rawColor, 'a')
+        const color = {
+            r: Number.isFinite(rawR) ? rawR : 0,
+            g: Number.isFinite(rawG) ? rawG : 0,
+            b: Number.isFinite(rawB) ? rawB : 0,
+            a: Number.isFinite(rawA) ? rawA : 1
+        }
         worms.push({
             x,
             y,

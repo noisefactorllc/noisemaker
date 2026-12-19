@@ -56,8 +56,8 @@ export function resolveTile(region, width, height) {
     if (!region || typeof region !== 'object' || Array.isArray(region)) return null
     const offset = Object.hasOwn(region, 'offset') ? region.offset : null
     const fullResolution = Object.hasOwn(region, 'fullResolution') ? region.fullResolution : null
-    if (!Array.isArray(offset) || offset.length !== 2) return null
-    if (!Array.isArray(fullResolution) || fullResolution.length !== 2) return null
+    if (!Array.isArray(offset) || offset.length !== 2 || !Object.hasOwn(offset, 0) || !Object.hasOwn(offset, 1)) return null
+    if (!Array.isArray(fullResolution) || fullResolution.length !== 2 || !Object.hasOwn(fullResolution, 0) || !Object.hasOwn(fullResolution, 1)) return null
     const [x, y] = offset
     const [fullWidth, fullHeight] = fullResolution
     for (const value of [x, y, width, height, fullWidth, fullHeight]) {
@@ -78,7 +78,18 @@ function copyInto(out, values, length) {
 }
 
 function isArrayLikeOfLength(value, length) {
-    return value != null && typeof value === 'object' && typeof value.length === 'number' && value.length >= length
+    if (value == null || typeof value !== 'object') return false
+    if (ArrayBuffer.isView(value)) {
+        if (value instanceof DataView || value instanceof BigInt64Array || value instanceof BigUint64Array) {
+            return false
+        }
+        return typeof value.length === 'number' && value.length >= length
+    }
+    if (!Array.isArray(value) || value.length < length) return false
+    for (let i = 0; i < length; i++) {
+        if (!Object.hasOwn(value, i)) return false
+    }
+    return true
 }
 
 function formatKey(value) {
@@ -198,19 +209,20 @@ export class ViewContext {
      * @returns {ViewContext} this
      */
     copyFrom(view) {
-        if (!view || typeof view !== 'object' || !view._sets || typeof view._sets !== 'object' ||
+        if (!view || typeof view !== 'object' || Array.isArray(view) ||
+            !view._sets || typeof view._sets !== 'object' || Array.isArray(view._sets) ||
             !isArrayLikeOfLength(view.position, 3) || !isArrayLikeOfLength(view.target, 3) ||
             !isArrayLikeOfLength(view.up, 3) || !isArrayLikeOfLength(view.viewMatrix, 16)) {
             throw new TypeError('ViewContext.copyFrom requires a ViewContext')
         }
         for (const backend of BACKENDS) {
             const backendSets = Object.hasOwn(view._sets, backend) ? view._sets[backend] : null
-            if (!backendSets || typeof backendSets !== 'object') {
+            if (!backendSets || typeof backendSets !== 'object' || Array.isArray(backendSets)) {
                 throw new TypeError('ViewContext.copyFrom requires a ViewContext')
             }
             for (const projection of PROJECTIONS) {
                 const from = Object.hasOwn(backendSets, projection) ? backendSets[projection] : null
-                if (!from || typeof from !== 'object' ||
+                if (!from || typeof from !== 'object' || Array.isArray(from) ||
                     !isArrayLikeOfLength(from.projection, 16) ||
                     !isArrayLikeOfLength(from.viewProjection, 16) ||
                     !isArrayLikeOfLength(from.inverseViewProjection, 16)) {
@@ -355,7 +367,7 @@ export class ViewContext {
      * @returns {number[]|Float32Array} out
      */
     viewToClip(out, point, options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawBackend = Object.hasOwn(opts, 'backend') ? opts.backend : undefined
         const backend = rawBackend === undefined ? 'webgl2' : rawBackend
         const rawProjection = Object.hasOwn(opts, 'projection') ? opts.projection : undefined
@@ -386,7 +398,7 @@ export class ViewContext {
      * @returns {number[]|Float32Array} out
      */
     pixelToWorld(out, x, y, depth, options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawBackend = Object.hasOwn(opts, 'backend') ? opts.backend : undefined
         const backend = rawBackend === undefined ? 'webgl2' : rawBackend
         const rawProjection = Object.hasOwn(opts, 'projection') ? opts.projection : undefined
