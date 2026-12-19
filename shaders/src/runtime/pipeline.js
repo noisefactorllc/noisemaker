@@ -363,7 +363,7 @@ function lerpRange(safeMin, safeMax, t) {
 
 function scaleAutomationValue(value, range) {
     if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max)) return value
-    return range.min + value * (range.max - range.min)
+    return lerpRange(range.min, range.max, value)
 }
 
 function resolveAutomationField(value, normalizedTime, range, externalState, depth, stack, fallback, context) {

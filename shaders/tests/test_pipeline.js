@@ -2777,4 +2777,31 @@ test('Pipeline - uniform copies preserve own __proto__ properties via Object.cre
     }
 })
 
+test('Pipeline - resolveUniformValue stays finite on wide finite ranges via lerpRange (GAP-741)', () => {
+    const wideRange = { min: -1e308, max: 1e308 }
+    const p = new Pipeline({ passes: [] }, new MockBackend())
+    p.externalState = {
+        midi: {
+            getChannel: () => ({ key: 0, velocity: 0, gate: 0 }),
+        },
+        audio: { low: 0, mid: 0.5, high: 1 },
+    }
+    const midiMin = p.resolveUniformValue({ _ast: { type: 'Midi' }, type: 'Midi', channel: 1, mode: 0, min: 0, max: 1 }, 0, wideRange)
+    if (midiMin !== -1e308) {
+        throw new Error(`Expected Midi at 0 on [-1e308, 1e308] to be -1e308, got ${midiMin}`)
+    }
+    const oscMin = p.resolveUniformValue({ _ast: { type: 'Oscillator' }, type: 'Oscillator', oscType: 0, min: 0, max: 1, speed: 0, offset: 0.75 }, 0, wideRange)
+    if (!Number.isFinite(oscMin)) {
+        throw new Error(`Expected Oscillator at 0 on [-1e308, 1e308] to be finite, got ${oscMin}`)
+    }
+    const oscMid = p.resolveUniformValue({ _ast: { type: 'Oscillator' }, type: 'Oscillator', oscType: 1, min: 0, max: 1, speed: 0, offset: 0.25 }, 0, wideRange)
+    if (!Number.isFinite(oscMid) || oscMid !== 0) {
+        throw new Error(`Expected Oscillator at 0.5 on [-1e308, 1e308] to be 0, got ${oscMid}`)
+    }
+    const audioMid = p.resolveUniformValue({ _ast: { type: 'Audio' }, type: 'Audio', band: 1, min: 0, max: 1 }, 0, wideRange)
+    if (audioMid !== 0) {
+        throw new Error(`Expected Audio at 0.5 on [-1e308, 1e308] to be 0, got ${audioMid}`)
+    }
+})
+
 runTests()
