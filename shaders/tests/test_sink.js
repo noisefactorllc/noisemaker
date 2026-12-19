@@ -561,3 +561,29 @@ test('CanvasSink rejects null or non-presentable backends upfront with TypeError
     assert.throws(() => new CanvasSink({}), TypeError)
     assert.throws(() => new CanvasSink({ present: 'nope' }), TypeError)
 })
+
+test('GAP-784: SinkManager ignores prototype-inherited onError option', () => {
+    let inheritedCalls = 0
+    const inheritedManager = new SinkManager(Object.create({ onError: () => { inheritedCalls++ } }))
+    assert.equal(inheritedManager._onError, undefined)
+    inheritedManager.configure({ width: 4, height: 4 })
+    inheritedManager.add({
+        configure() {},
+        submit() { throw new Error('boom') },
+        close() {}
+    })
+    inheritedManager.submit({}, 0)
+    assert.equal(inheritedCalls, 0)
+
+    let ownCalls = 0
+    const ownManager = new SinkManager({ onError: () => { ownCalls++ } })
+    assert.equal(typeof ownManager._onError, 'function')
+    ownManager.configure({ width: 4, height: 4 })
+    ownManager.add({
+        configure() {},
+        submit() { throw new Error('boom') },
+        close() {}
+    })
+    ownManager.submit({}, 0)
+    assert.equal(ownCalls, 1)
+})

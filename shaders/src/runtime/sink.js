@@ -42,7 +42,8 @@ export class CanvasSink {
 
 export class SinkManager {
     constructor(options = {}) {
-        const { onError } = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' ? options : {}
+        const onError = Object.hasOwn(opts, 'onError') ? opts.onError : undefined
         this._onError = onError
         this._registrations = []
         this._registrationsBySink = new Map()
