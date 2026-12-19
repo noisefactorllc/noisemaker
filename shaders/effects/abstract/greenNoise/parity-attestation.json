@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/greenNoise",
-  "sourceHash": "325a6866936c5b760389e0b0883b9a49b5a63e79854ac3d963b9f19530c29879",
+  "sourceHash": "c8b0fa4e6cd7b561d2aec9577d67778566a7c953b28703fd6765a6fcf1d48c9a",
   "caseHash": "1d7b801d748113c1b9ceb444bf9feebcbdcd6a42afd9be85ab3f89ee340a4715",
   "resolution": [
     64,
