@@ -1423,6 +1423,36 @@ test('formatValue ignores prototype-inherited type, oscillator, and _ast propert
     assertIncludes(formatValue({ type: 'Audio', band: 1, min: 0, max: 1 }, 'float'), 'audio(');
 });
 
+test('formatValue ignores prototype-inherited _varRef, _ast Ident/Func, AST refs, and kind (GAP-758)', () => {
+    for (const [label, val] of [
+        ['inherited _varRef', Object.create({ _varRef: 'leaked' })],
+        ['inherited _ast Ident', Object.create({ _ast: { type: 'Ident', name: 'leaked' } })],
+        ['inherited _ast Func', Object.create({ _ast: { type: 'Func', params: ['x'], body: { type: 'Ident', name: 'x' } } })],
+        ['inherited Read', Object.create({ type: 'Read', surface: 'o0' })],
+        ['inherited Read3D', Object.create({ type: 'Read3D', tex3d: 'vol0' })],
+        ['inherited OutputRef', Object.create({ type: 'OutputRef', name: 'o0' })],
+        ['inherited SourceRef', Object.create({ type: 'SourceRef', name: 'src0' })],
+        ['inherited VolRef', Object.create({ type: 'VolRef', name: 'vol0' })],
+        ['inherited GeoRef', Object.create({ type: 'GeoRef', name: 'geo0' })],
+        ['inherited Number', Object.create({ type: 'Number', value: 42 })],
+        ['inherited Boolean', Object.create({ type: 'Boolean', value: true })],
+        ['inherited kind output', Object.create({ kind: 'output', name: 'o0' })],
+        ['inherited kind feedback', Object.create({ kind: 'feedback', name: 'fb0' })],
+        ['inherited kind source', Object.create({ kind: 'source', name: 'src0' })],
+    ]) {
+        assertEqual(formatValue(val, 'float'), '[object Object]', `${label} with float type`);
+        assertEqual(formatValue(val, null), '[object Object]', `${label} with null type`);
+    }
+    assertEqual(formatValue({ _varRef: 'x' }, 'float'), 'x');
+    assertEqual(formatValue({ _ast: { type: 'Ident', name: 'y' } }, 'float'), 'y');
+    assertEqual(formatValue({ type: 'Read', surface: 'o0' }, 'float'), 'read(o0)');
+    assertEqual(formatValue({ type: 'Read3D', tex3d: 'vol0' }, 'float'), 'read3d(vol0)');
+    assertEqual(formatValue({ type: 'OutputRef', name: 'o1' }, 'float'), 'o1');
+    assertEqual(formatValue({ type: 'Number', value: 7 }, 'float'), '7');
+    assertEqual(formatValue({ type: 'Boolean', value: true }, 'float'), 'true');
+    assertEqual(formatValue({ kind: 'output', name: 'o2' }, { type: 'surface' }), 'read(o2)');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

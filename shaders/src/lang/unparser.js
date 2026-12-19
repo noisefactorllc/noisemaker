@@ -588,12 +588,17 @@ function formatValue(value, spec, options = {}, sourceForm) {
     }
 
     // Handle variable reference marker - output just the variable name
-    if (value && typeof value === 'object' && value._varRef) {
+    if (value && typeof value === 'object' && Object.hasOwn(value, '_varRef') && value._varRef) {
         return value._varRef
     }
 
-    if (value?._ast?.type === 'Ident') {
-        return value._ast.name
+    const earlyAst = value && typeof value === 'object' && Object.hasOwn(value, '_ast') && value._ast && typeof value._ast === 'object'
+        ? value._ast
+        : null
+    const earlyAstType = earlyAst && Object.hasOwn(earlyAst, 'type') ? earlyAst.type : undefined
+
+    if (earlyAstType === 'Ident') {
+        return earlyAst.name
     }
 
     if (spec?.type === 'color' && value && typeof value === 'object' && typeof value.length === 'number') {
@@ -603,8 +608,8 @@ function formatValue(value, spec, options = {}, sourceForm) {
 
     // Arrow-function arguments compile to {fn} objects that keep their
     // parser Func node, which carries the let name when one was used.
-    if (value?._ast?.type === 'Func') {
-        return formatLetExpr(value._ast, safeOptions)
+    if (earlyAstType === 'Func') {
+        return formatLetExpr(earlyAst, safeOptions)
     }
 
     if (typeof value === 'boolean') {
@@ -827,7 +832,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         }
         if (ownType === 'Midi' || ownType === 'Audio') return formatLetExpr(value, options)
         // Handle Read node (pipeline built-in)
-        if (value.type === 'Read') {
+        if (ownType === 'Read') {
             const surfaceName = value.surface?.name || value.surface
             const id = elementIdValue(value._id)
             return id !== undefined ? `read(_id: ${formatStringLiteral(id)}, surface: ${surfaceName})` : `read(${surfaceName})`
@@ -835,7 +840,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         // Handle Read3D node (pipeline built-in)
         // 1 arg: read3d(vol0) - for param use
         // 2 args: read3d(vol0, geo0) - starter node
-        if (value.type === 'Read3D') {
+        if (ownType === 'Read3D') {
             const tex3dName = value.tex3d?.name || value.tex3d
             const id = elementIdValue(value._id)
             const idPart = id !== undefined ? `_id: ${formatStringLiteral(id)}, ` : ''
@@ -846,26 +851,27 @@ function formatValue(value, spec, options = {}, sourceForm) {
                 return id !== undefined ? `read3d(${idPart}tex3d: ${tex3dName})` : `read3d(${tex3dName})`
             }
         }
-        if (value.type === 'OutputRef') {
+        if (ownType === 'OutputRef') {
             return value.name
         }
-        if (value.type === 'SourceRef') {
+        if (ownType === 'SourceRef') {
             return value.name
         }
-        if (value.type === 'VolRef') {
+        if (ownType === 'VolRef') {
             return value.name
         }
-        if (value.type === 'GeoRef') {
+        if (ownType === 'GeoRef') {
             return value.name
         }
-        if (value.type === 'Number') {
+        if (ownType === 'Number') {
             return formatValue(value.value, spec, options)
         }
-        if (value.type === 'Boolean') {
+        if (ownType === 'Boolean') {
             return value.value ? 'true' : 'false'
         }
         // Surface reference - wrap in read() if spec indicates surface type
-        if (value.kind === 'output' || value.kind === 'feedback' || value.kind === 'source') {
+        const ownKind = Object.hasOwn(value, 'kind') ? value.kind : undefined
+        if (ownKind === 'output' || ownKind === 'feedback' || ownKind === 'source') {
             if (spec && spec.type === 'surface') {
                 return `read(${value.name})`
             }
