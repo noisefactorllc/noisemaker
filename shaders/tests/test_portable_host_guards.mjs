@@ -328,3 +328,111 @@ test('readPackage rejects non-URL inputs and handles responses lacking headers o
         else delete globalThis.location
     }
 })
+
+test('portable-realm and portable-host guard throwing diagnostic elements, headless realm startup, invalid response buffers, negative capability versions, and Symbol select IDs', async () => {
+    const { errorText: realmErrorText, startPackageRealm } = await import('../../demo/shaders/lib/portable-realm.js')
+    const { errorText: hostErrorText, startPortableHost } = await import('../../demo/shaders/lib/portable-host.js')
+
+    // Throwing diagnostic element getter preserves sibling diagnostics and throwing diagnostics getter preserves error.message
+    const arr = []
+    Object.defineProperty(arr, 0, { enumerable: true, get() { throw new Error('elem boom') } })
+    arr[1] = { message: 'valid diag' }
+    assert.equal(realmErrorText({ diagnostics: arr, message: 'fallback msg' }), '[unformattable value]; valid diag')
+    assert.equal(hostErrorText({ diagnostics: arr, message: 'fallback msg' }), '[unformattable value]; valid diag')
+
+    const throwingDiagHolder = {
+        get diagnostics() { throw new Error('diag boom') },
+        message: 'preserved message',
+    }
+    assert.equal(realmErrorText(throwingDiagHolder), 'preserved message')
+    assert.equal(hostErrorText(throwingDiagHolder), 'preserved message')
+
+    // startPackageRealm rejects headless environments with a descriptive Error rather than raw ReferenceError
+    const prevWindow = globalThis.window
+    const prevLocation = globalThis.location
+    delete globalThis.window
+    delete globalThis.location
+    try {
+        assert.throws(
+            () => startPackageRealm({
+                renderer: {},
+                ui: { programState: { on() {}, getStructure: () => [] } },
+                compileDsl: async () => {},
+                setPaused: () => {},
+            }),
+            /browser window and location/
+        )
+    } finally {
+        if (prevWindow !== undefined) globalThis.window = prevWindow
+        else delete globalThis.window
+        if (prevLocation !== undefined) globalThis.location = prevLocation
+        else delete globalThis.location
+    }
+
+    // readPackage rejects non-function fetchImpl upfront and rejects non-ArrayBuffer zip/file responses with TypeError
+    await assert.rejects(
+        () => readPackage(new URL('http://localhost/pkg/'), null),
+        err => err instanceof TypeError && /fetch function/.test(err.message) && err.stamps instanceof Map && err.stamps.size === 0
+    )
+    await assert.rejects(
+        () => readPackage(new URL('http://localhost/pkg/fx.zip'), async () => ({
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            arrayBuffer: async () => null,
+        })),
+        err => err instanceof TypeError && /Invalid response/.test(err.message) && err.stamps instanceof Map
+    )
+    await assert.rejects(
+        () => readPackage(new URL('http://localhost/pkg/'), async () => ({
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            arrayBuffer: async () => 'not-bytes',
+        })),
+        err => err instanceof TypeError && /Invalid response/.test(err.message) && err.stamps instanceof Map
+    )
+
+    // Negative capability versions are ignored
+    const fetched = []
+    const defFile = ['definition', 'json'].join('.')
+    const defBytes = new TextEncoder().encode(JSON.stringify({
+        passes: {},
+        capabilities: [{ id: 'example/gradient', version: -1 }, { id: 'example/gradient', version: 0 }],
+    }))
+    await readPackage(new URL('http://localhost/pkg/'), async (url) => {
+        const href = String(url)
+        fetched.push(href)
+        if (href.endsWith(`/${defFile}`)) {
+            return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => defBytes.buffer }
+        }
+        return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) }
+    })
+    assert.equal(fetched.some(u => u.includes('v-1.json')), false)
+    assert.equal(fetched.some(u => u.includes('v0.json')), true)
+
+    // __portableSelectEffect rejects Symbol ID without options.url cleanly
+    const prevDoc = globalThis.document
+    const prevFetch = globalThis.fetch
+    const prevSetInterval = globalThis.setInterval
+    const fakeWin = { addEventListener() {}, removeEventListener() {} }
+    globalThis.window = fakeWin
+    globalThis.document = { getElementById: () => null, createElement: () => ({ classList: { add() {} }, remove() {} }) }
+    globalThis.location = { href: 'http://localhost/demo/shaders/package.html?package=/pkg/', origin: 'http://localhost', search: '?package=/pkg/' }
+    globalThis.setInterval = () => 1
+    globalThis.fetch = async () => ({ ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) })
+    try {
+        startPortableHost()
+        await assert.rejects(() => fakeWin.__portableSelectEffect(Symbol('bad')), TypeError)
+    } finally {
+        if (prevWindow !== undefined) globalThis.window = prevWindow
+        else delete globalThis.window
+        if (prevDoc !== undefined) globalThis.document = prevDoc
+        else delete globalThis.document
+        if (prevLocation !== undefined) globalThis.location = prevLocation
+        else delete globalThis.location
+        if (prevFetch !== undefined) globalThis.fetch = prevFetch
+        else delete globalThis.fetch
+        globalThis.setInterval = prevSetInterval
+    }
+})

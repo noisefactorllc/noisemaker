@@ -1303,7 +1303,9 @@ export class UIController {
 
         // Find the radio buttons and set the correct source type
         const radioName = `media-source-${stepIndex}`
-        const radios = document.querySelectorAll(`input[name="${radioName}"]`)
+        const radios = typeof document !== 'undefined' && typeof document.querySelectorAll === 'function'
+            ? document.querySelectorAll(`input[name="${radioName}"]`)
+            : []
         const isCameraSource = preserved.sourceType === 'camera'
 
         for (const radio of radios) {
@@ -1312,8 +1314,8 @@ export class UIController {
 
         // Show/hide the appropriate groups
         if (media.fileGroup && media.cameraGroup) {
-            media.fileGroup.style.display = isCameraSource ? 'none' : 'block'
-            media.cameraGroup.style.display = isCameraSource ? 'block' : 'none'
+            if (media.fileGroup.style) media.fileGroup.style.display = isCameraSource ? 'none' : 'block'
+            if (media.cameraGroup.style) media.cameraGroup.style.display = isCameraSource ? 'block' : 'none'
         }
 
         // For file sources, restore the source element
@@ -1322,28 +1324,41 @@ export class UIController {
                 media.objectUrl = preserved.objectUrl
             }
             if (preserved.isVideo && preserved.videoSrc) {
+                if (!media.videoEl) return
                 // Restore video source
                 media.videoEl.src = preserved.videoSrc
-                media.videoEl.load()
+                if (typeof media.videoEl.load === 'function') media.videoEl.load()
                 media.videoEl.onloadedmetadata = () => {
+                    if (this._mediaInputs.get(stepIndex) !== media) return
                     media.source = media.videoEl
-                    media.statusEl.textContent = `video: ${media.videoEl.videoWidth}x${media.videoEl.videoHeight}`
-                    media.videoEl.play()
+                    if (media.statusEl) {
+                        media.statusEl.textContent = `video: ${media.videoEl.videoWidth}x${media.videoEl.videoHeight}`
+                    }
+                    if (typeof media.videoEl.play === 'function') {
+                        Promise.resolve(media.videoEl.play()).catch(() => {})
+                    }
                     this._updateMediaTexture(stepIndex)
                     this._applyStepParams()
                 }
             } else if (preserved.imageSrc) {
+                if (!media.imageEl) return
                 // Restore image source
                 const completeRestore = () => {
+                    if (this._mediaInputs.get(stepIndex) !== media) return
                     media.source = media.imageEl
-                    media.statusEl.textContent = `image: ${media.imageEl.naturalWidth}x${media.imageEl.naturalHeight}`
+                    if (media.statusEl) {
+                        media.statusEl.textContent = `image: ${media.imageEl.naturalWidth}x${media.imageEl.naturalHeight}`
+                    }
                     this._updateMediaTexture(stepIndex)
                     this._applyStepParams()
                 }
 
                 media.imageEl.onload = completeRestore
                 media.imageEl.onerror = () => {
-                    media.statusEl.textContent = 'failed to restore image'
+                    if (this._mediaInputs.get(stepIndex) !== media) return
+                    if (media.statusEl) {
+                        media.statusEl.textContent = 'failed to restore image'
+                    }
                 }
                 media.imageEl.src = preserved.imageSrc
 
@@ -1357,13 +1372,17 @@ export class UIController {
             if (media.cameraGroup?._selectHandle) {
                 this._populateCameraList(stepIndex, media.cameraGroup._selectHandle)
                     .then(() => {
+                        if (this._mediaInputs.get(stepIndex) !== media) return
                         // Pre-select the previous camera device if available
                         if (preserved.cameraDeviceId && media.cameraGroup._selectHandle) {
                             media.cameraGroup._selectHandle.setValue(preserved.cameraDeviceId)
                         }
                     })
+                    .catch(() => {})
             }
-            media.statusEl.textContent = 'camera stopped (re-select to start)'
+            if (media.statusEl) {
+                media.statusEl.textContent = 'camera stopped (re-select to start)'
+            }
         }
     }
 
@@ -1373,19 +1392,27 @@ export class UIController {
      */
     async _loadDefaultMediaImage(stepIndex) {
         const media = this._mediaInputs.get(stepIndex)
-        if (!media) return
+        if (!media || typeof Image !== 'function') return
 
         const img = new Image()
         img.onload = () => {
+            if (this._mediaInputs.get(stepIndex) !== media) return
             media.source = img
-            media.imageEl.src = img.src
-            media.statusEl.textContent = `default: ${img.naturalWidth}x${img.naturalHeight}`
+            if (media.imageEl) {
+                media.imageEl.src = img.src
+            }
+            if (media.statusEl) {
+                media.statusEl.textContent = `default: ${img.naturalWidth}x${img.naturalHeight}`
+            }
             this._updateMediaTexture(stepIndex)
             // Apply step-specific parameters to the pipeline
             this._applyStepParams()
         }
         img.onerror = () => {
-            media.statusEl.textContent = 'no media loaded'
+            if (this._mediaInputs.get(stepIndex) !== media) return
+            if (media.statusEl) {
+                media.statusEl.textContent = 'no media loaded'
+            }
         }
         img.src = 'img/testcard.png'
     }
@@ -1444,8 +1471,8 @@ export class UIController {
      * @private
      */
     _hexToRgb(hex) {
-        // If already an array, sanitize to 3 finite RGB channels
-        if (Array.isArray(hex)) {
+        // If already an array or TypedArray, sanitize to 3 finite RGB channels
+        if (Array.isArray(hex) || (ArrayBuffer.isView(hex) && !(hex instanceof DataView))) {
             return [
                 finiteChannel(hex[0], 1),
                 finiteChannel(hex[1], 1),
@@ -1472,7 +1499,9 @@ export class UIController {
         canvas.height = resolution
 
         const ctx = canvas.getContext('2d')
-        if (!ctx) return
+        if (!ctx || typeof ctx.clearRect !== 'function' || typeof ctx.save !== 'function' ||
+            typeof ctx.translate !== 'function' || typeof ctx.rotate !== 'function' ||
+            typeof ctx.fillText !== 'function' || typeof ctx.restore !== 'function') return
 
         // Clear to transparent - background blending is handled by the shader
         ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -1480,21 +1509,23 @@ export class UIController {
         // Get text parameters
         const text = textState.textContent == null ? '' : safeString(textState.textContent)
         const lines = text.split('\n')
-        const fontSize = Math.round(textState.size * canvas.height)
+        const sizeNum = finiteChannel(textState.size, 0.1)
+        const fontSize = Math.max(1, Math.round(sizeNum * canvas.height))
         const lineHeight = fontSize * 1.2
         const textColor = this._hexToRgb(textState.color)
-        const rotation = textState.rotation * Math.PI / 180
-        const justify = textState.justify
+        const rotation = finiteChannel(textState.rotation, 0) * Math.PI / 180
+        const justify = typeof textState.justify === 'string' && textState.justify ? textState.justify : 'center'
+        const fontFamily = typeof textState.font === 'string' && textState.font.trim() ? textState.font : 'sans-serif'
 
         // Set up text rendering
-        ctx.font = `${fontSize}px ${textState.font}`
+        ctx.font = `${fontSize}px ${fontFamily}`
         ctx.textAlign = justify
         ctx.textBaseline = 'middle'
         ctx.fillStyle = `rgba(${Math.round(textColor[0]*255)}, ${Math.round(textColor[1]*255)}, ${Math.round(textColor[2]*255)}, 1)`
 
         // Position and rotation
-        const x = textState.posX * canvas.width
-        const y = textState.posY * canvas.height
+        const x = finiteChannel(textState.posX, 0.5) * canvas.width
+        const y = finiteChannel(textState.posY, 0.5) * canvas.height
 
         ctx.save()
         ctx.translate(x, y)
@@ -1523,14 +1554,22 @@ export class UIController {
     _updateTextTexture(stepIndex) {
         const textState = this._textInputs.get(stepIndex)
         if (!textState || !textState.canvas || !this._renderer?._pipeline) return
+        if (typeof this._renderer.updateTextureFromSource !== 'function') return
 
         const texId = this._boundTextureId(stepIndex, 'textTex') ?? textState.textureId
-        const result = this._renderer.updateTextureFromSource(texId, textState.canvas, { flipY: true })
-
-        if (result && result.width > 0 && result.height > 0) {
-            // Update textSize uniform for this specific step
-            const effectKey = `step_${stepIndex}`
-            this._programState.setValue(effectKey, 'textSize', [result.width, result.height])
+        const resultOrPromise = this._renderer.updateTextureFromSource(texId, textState.canvas, { flipY: true })
+        const applySize = (result) => {
+            if (this._textInputs.get(stepIndex) !== textState) return
+            if (result && result.width > 0 && result.height > 0) {
+                // Update textSize uniform for this specific step
+                const effectKey = `step_${stepIndex}`
+                this._programState.setValue(effectKey, 'textSize', [result.width, result.height])
+            }
+        }
+        if (resultOrPromise && typeof resultOrPromise.then === 'function') {
+            resultOrPromise.then(applySize).catch(() => {})
+        } else {
+            applySize(resultOrPromise)
         }
     }
 

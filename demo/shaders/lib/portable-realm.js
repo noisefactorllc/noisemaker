@@ -80,13 +80,42 @@ function formatDiagnostic(entry) {
 /** The text of an error, with a package's diagnostics joined. */
 export function errorText(error) {
     if (error && typeof error === 'object') {
+        let diagnostics = null
         try {
             if (Array.isArray(error.diagnostics) && error.diagnostics.length) {
-                return Array.from(error.diagnostics, formatDiagnostic).join('; ')
+                diagnostics = error.diagnostics
             }
+        } catch {
+            // Fall through to error.message / safeString on throwing diagnostics getter.
+        }
+        if (diagnostics) {
+            const parts = []
+            let len = 0
+            try {
+                len = diagnostics.length >>> 0
+            } catch {
+                len = 0
+            }
+            for (let i = 0; i < len; i++) {
+                let item
+                try {
+                    if (!(i in diagnostics)) {
+                        parts.push(formatDiagnostic(undefined))
+                        continue
+                    }
+                    item = diagnostics[i]
+                } catch {
+                    parts.push('[unformattable value]')
+                    continue
+                }
+                parts.push(formatDiagnostic(item))
+            }
+            if (parts.length) return parts.join('; ')
+        }
+        try {
             if (typeof error.message === 'string' && error.message) return error.message
         } catch {
-            // Fall through to safeString on throwing property getters.
+            // Fall through to safeString on throwing message getter.
         }
     }
     return safeString(error)
@@ -107,6 +136,9 @@ export function startPackageRealm(demo) {
         typeof ui.programState.getStructure !== 'function' ||
         typeof compileDsl !== 'function' || typeof setPaused !== 'function') {
         throw new TypeError('startPackageRealm requires renderer, ui (with programState), compileDsl, and setPaused')
+    }
+    if (typeof window === 'undefined' || !window || typeof location === 'undefined' || !location) {
+        throw new Error('startPackageRealm requires a browser window and location')
     }
     const parent = window.parent !== window ? window.parent : null
     let disposed = false
@@ -131,11 +163,17 @@ export function startPackageRealm(demo) {
         const steps = structure.filter(entry => entry?.effectKey === `user.${func}`)
         const known = Object.entries(edits).filter(([name]) => Object.hasOwn(globals, name))
         if (!steps.length || !known.length) return
-        ui.programState.batch(() => {
+        if (typeof ui.programState.setValue !== 'function') return
+        const apply = () => {
             for (const step of steps) {
                 for (const [name, value] of known) ui.programState.setValue(`step_${step.stepIndex}`, name, value)
             }
-        })
+        }
+        if (typeof ui.programState.batch === 'function') {
+            ui.programState.batch(apply)
+        } else {
+            apply()
+        }
         ui._syncControlValuesFromState?.()
     }
 
@@ -213,7 +251,7 @@ export function startPackageRealm(demo) {
             // Edits made in the previous realm while this one compiled.
             loading.then(() => {
                 if (!disposed) applyEdits(message.edits)
-            })
+            }).catch(() => {})
         }
     }
     window.addEventListener('message', onMessage)

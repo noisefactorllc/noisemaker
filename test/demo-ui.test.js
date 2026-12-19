@@ -1706,3 +1706,105 @@ test('UIController resets multi-program shader overrides via programHandle, prun
     else delete globalThis.document
   }
 })
+
+test('UIController supports TypedArray colors in _hexToRgb and guards _renderTextToCanvas, _updateTextTexture, _loadDefaultMediaImage, and _restoreMediaFromPreviousState', async () => {
+  const updatedTextSizes = []
+  let resolveUpload = null
+  const renderer = {
+    _pipeline: {},
+    _width: 200,
+    updateTextureFromSource() {
+      return new Promise((resolve) => { resolveUpload = resolve })
+    },
+  }
+  const ui = new UIController(renderer, {})
+  ui._programState.setValue = (effectKey, param, value) => {
+    updatedTextSizes.push({ effectKey, param, value })
+  }
+
+  // TypedArray RGB input is preserved rather than falling back to white
+  const rgb = ui._hexToRgb(new Float32Array([0.2, 0.4, 0.6]))
+  assert.ok(Math.abs(rgb[0] - 0.2) < 1e-5 && Math.abs(rgb[1] - 0.4) < 1e-5 && Math.abs(rgb[2] - 0.6) < 1e-5)
+
+  // _renderTextToCanvas handles Symbol font, non-finite size/pos/rotation, and stub 2D contexts without throwing
+  const drawn = []
+  const goodCtx = {
+    font: '',
+    textAlign: '',
+    textBaseline: '',
+    fillStyle: '',
+    clearRect() {},
+    save() {},
+    translate(x, y) { drawn.push(['translate', x, y]) },
+    rotate(r) { drawn.push(['rotate', r]) },
+    fillText(t) { drawn.push(['fillText', t]) },
+    restore() {},
+  }
+  ui._textInputs.set(0, {
+    canvas: { getContext: () => goodCtx },
+    textureId: 'textTex_step_0',
+    textContent: 'hello',
+    font: Symbol('sans'),
+    size: Number.NaN,
+    posX: Number.NaN,
+    posY: Number.POSITIVE_INFINITY,
+    color: new Float32Array([0.5, 0.25, 0]),
+    rotation: Number.NaN,
+    justify: null,
+  })
+  assert.doesNotThrow(() => ui._renderTextToCanvas(0))
+  assert.equal(goodCtx.font, '20px sans-serif')
+  assert.equal(goodCtx.textAlign, 'center')
+  assert.deepEqual(drawn, [['translate', 100, 100], ['rotate', 0], ['fillText', 'hello']])
+
+  // Async Promise return from updateTextureFromSource updates textSize once resolved
+  resolveUpload({ width: 200, height: 200 })
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(updatedTextSizes, [{ effectKey: 'step_0', param: 'textSize', value: [200, 200] }])
+
+  // Stub 2D context missing canvas methods does not throw
+  ui._textInputs.set(1, {
+    canvas: { getContext: () => ({}) },
+    textureId: 'textTex_step_1',
+    textContent: 'stub',
+  })
+  assert.doesNotThrow(() => ui._renderTextToCanvas(1))
+
+  // Missing renderer.updateTextureFromSource does not throw
+  const noUploadUi = new UIController({ _pipeline: {} }, {})
+  noUploadUi._textInputs.set(0, { canvas: {}, textureId: 'textTex_step_0' })
+  assert.doesNotThrow(() => noUploadUi._updateTextTexture(0))
+
+  // Headless _loadDefaultMediaImage and _restoreMediaFromPreviousState do not throw when Image/document are unavailable
+  const prevImage = globalThis.Image
+  const prevDoc = globalThis.document
+  delete globalThis.Image
+  delete globalThis.document
+  try {
+    ui._mediaInputs.set(0, { source: null, imageEl: null, videoEl: null, statusEl: null })
+    await assert.doesNotReject(() => ui._loadDefaultMediaImage(0))
+    assert.doesNotThrow(() => ui._restoreMediaFromPreviousState(0, { sourceType: 'file', source: {}, imageSrc: 'x.png' }))
+    assert.doesNotThrow(() => ui._restoreMediaFromPreviousState(0, { sourceType: 'file', source: {}, isVideo: true, videoSrc: 'x.mp4' }))
+    assert.doesNotThrow(() => ui._restoreMediaFromPreviousState(0, { sourceType: 'camera' }))
+
+    // Stale async Image onload after stopAllMedia must not mutate detached media state
+    let createdImg = null
+    globalThis.Image = class FakeImage {
+      constructor() { createdImg = this }
+      set src(v) { this._src = v }
+      get src() { return this._src }
+    }
+    const staleMedia = { source: null, imageEl: { src: '' }, statusEl: { textContent: 'init' } }
+    ui._mediaInputs.set(2, staleMedia)
+    await ui._loadDefaultMediaImage(2)
+    ui.stopAllMedia()
+    createdImg.onload()
+    assert.equal(staleMedia.source, null)
+    assert.equal(staleMedia.statusEl.textContent, 'init')
+  } finally {
+    if (prevImage !== undefined) globalThis.Image = prevImage
+    else delete globalThis.Image
+    if (prevDoc !== undefined) globalThis.document = prevDoc
+    else delete globalThis.document
+  }
+})

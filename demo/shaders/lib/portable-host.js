@@ -51,7 +51,14 @@ async function fetchFile(url, files, read, path, required, fetchImpl = fetch) {
     if (typeof response.arrayBuffer !== 'function') {
         throw new TypeError(`Invalid response for ${path}`)
     }
-    files.set(path, await response.arrayBuffer())
+    const raw = await response.arrayBuffer()
+    if (raw instanceof ArrayBuffer) {
+        files.set(path, raw)
+    } else if (ArrayBuffer.isView(raw)) {
+        files.set(path, raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
+    } else {
+        throw new TypeError(`Invalid response for ${path}`)
+    }
 }
 
 /**
@@ -104,13 +111,21 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
     if (!url || typeof url !== 'object' || typeof url.href !== 'string' || typeof url.pathname !== 'string') {
         throw new TypeError('readPackage requires a URL object')
     }
+    if (typeof fetchImpl !== 'function') {
+        throw new TypeError('readPackage requires a fetch function')
+    }
     if (isZip(url)) {
         read.set(url.href, null)
         const response = await fetchImpl(url, { cache: 'no-store' })
         read.set(url.href, validator(response))
         if (!response || !response.ok) throw new Error(`Failed to load ${url.pathname} (${response?.status ?? 'unknown'})`)
         if (typeof response.arrayBuffer !== 'function') throw new TypeError(`Invalid response for ${url.pathname}`)
-        const archive = await fileMapFromZip(new Uint8Array(await response.arrayBuffer()))
+        const raw = await response.arrayBuffer()
+        const zipBytes = raw instanceof ArrayBuffer
+            ? new Uint8Array(raw)
+            : (ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) : null)
+        if (!zipBytes) throw new TypeError(`Invalid response for ${url.pathname}`)
+        const archive = await fileMapFromZip(zipBytes)
         if (!archive.files) throw Object.assign(new Error('the archive does not read'), { diagnostics: archive.diagnostics })
         for (const [path, bytes] of archive.files) files.set(path, bytes.slice().buffer)
         return
@@ -144,7 +159,7 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
         wanted.add(`wgsl/${program}.wgsl`)
     }
     for (const declaration of Array.isArray(declaredObj?.capabilities) ? declaredObj.capabilities : []) {
-        if (isSafeCapabilityId(declaration?.id) && Number.isInteger(declaration.version)) {
+        if (isSafeCapabilityId(declaration?.id) && Number.isSafeInteger(declaration.version) && declaration.version >= 0) {
             wanted.add(`capabilities/${declaration.id}/v${declaration.version}.json`)
         }
     }
@@ -216,13 +231,42 @@ function formatDiagnostic(entry) {
 
 export function errorText(error) {
     if (error && typeof error === 'object') {
+        let diagnostics = null
         try {
             if (Array.isArray(error.diagnostics) && error.diagnostics.length) {
-                return Array.from(error.diagnostics, formatDiagnostic).join('; ')
+                diagnostics = error.diagnostics
             }
+        } catch {
+            // Fall through to error.message / safeString on throwing diagnostics getter.
+        }
+        if (diagnostics) {
+            const parts = []
+            let len = 0
+            try {
+                len = diagnostics.length >>> 0
+            } catch {
+                len = 0
+            }
+            for (let i = 0; i < len; i++) {
+                let item
+                try {
+                    if (!(i in diagnostics)) {
+                        parts.push(formatDiagnostic(undefined))
+                        continue
+                    }
+                    item = diagnostics[i]
+                } catch {
+                    parts.push('[unformattable value]')
+                    continue
+                }
+                parts.push(formatDiagnostic(item))
+            }
+            if (parts.length) return parts.join('; ')
+        }
+        try {
             if (typeof error.message === 'string' && error.message) return error.message
         } catch {
-            // Fall through to safeString on throwing property getters.
+            // Fall through to safeString on throwing message getter.
         }
     }
     return safeString(error)
@@ -499,12 +543,16 @@ window.__portableSetPausedTime = time => realm()?.setPausedTime(time)
 // Select an effect by its id and the URL its directory is served at.
 window.__portableSelectEffect = (id, options = {}) => runLoad(() => {
     const opts = options && typeof options === 'object' ? options : {}
-    const url = resolvePackageUrl(opts.url || `../${id}/`)
+    const explicitUrl = typeof opts.url === 'string' && opts.url ? opts.url : ''
+    if (!explicitUrl && (typeof id !== 'string' || !id)) {
+        throw new TypeError('__portableSelectEffect requires a non-empty string id or options.url')
+    }
+    const url = resolvePackageUrl(explicitUrl || `../${id}/`)
     if (url.href !== packageUrl.href) {
         packageUrl = url
         edits = Object.create(null)
     }
-    currentEffectId = id
+    currentEffectId = typeof id === 'string' ? id : effectIdOf(url)
 })
 // Show the package on another backend. A package without that language for
 // every program is refused.
