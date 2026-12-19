@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/needleTunnel",
-  "sourceHash": "914604ff2877bc66bc4396717bbf8023512e912cfb26280765e33d3a153252b9",
+  "sourceHash": "1144fb79701544b8ad17e361fc7a6427acf4dbe44f52048ab34dc91c52b48eb4",
   "caseHash": "3abfb09015525e19ba929e789d2da2f612234009eb5b8574272767fc4dce7064",
   "resolution": [
     64,
