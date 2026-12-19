@@ -77,8 +77,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "form",
             "ui": {
                 "label": "vertical scale",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "spread": {
@@ -91,7 +90,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "lens length",
                 "control": "slider",
-                "category": "geometry"
+                "category": "view"
             }
         },
         "detail": {
@@ -103,8 +102,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -117,7 +115,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

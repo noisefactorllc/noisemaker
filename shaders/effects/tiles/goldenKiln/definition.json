@@ -58,8 +58,7 @@
             "uniform": "shape",
             "ui": {
                 "label": "inlay width",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "relief": {
@@ -71,8 +70,7 @@
             "uniform": "relief",
             "ui": {
                 "label": "relief",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "motion": {

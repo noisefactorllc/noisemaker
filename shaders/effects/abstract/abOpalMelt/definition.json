@@ -72,7 +72,7 @@
             "ui": {
                 "label": "distortion",
                 "control": "slider",
-                "category": "geometry"
+                "category": "distortion"
             }
         },
         "spread": {
@@ -84,8 +84,7 @@
             "uniform": "spread",
             "ui": {
                 "label": "diffusion",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "detail": {
@@ -97,8 +96,7 @@
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -111,7 +109,7 @@
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

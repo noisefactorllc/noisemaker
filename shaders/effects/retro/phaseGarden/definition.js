@@ -77,8 +77,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "orbitTilt",
             "ui": {
                 "label": "orbit tilt",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lacquer": {
@@ -91,7 +90,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "floor polish",
                 "control": "slider",
-                "category": "light"
+                "category": "reflection"
             }
         },
         "detail": {
@@ -103,8 +102,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -117,7 +115,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

@@ -52,7 +52,7 @@ for (const id of selection.length ? selection : ids) {
     assert.deepEqual(Object.keys(def.globals), ['zoom', 'angle', 'phase', 'shape', 'relief', 'motion', 'hue'])
     const controls = structuredClone(def.globals)
     assert(def.starter && controls.shape.ui.label.trim(), id)
-    assert.deepEqual(Object.values(controls).map(ctrl => ctrl.ui.category), ['view', 'view', 'view', 'geometry', 'geometry', 'motion', 'color'])
+    assert.deepEqual(Object.values(controls).map(ctrl => ctrl.ui.category), ['view', 'view', 'view', undefined, undefined, 'motion', 'color'])
     for (const [name, control] of Object.entries(controls)) {
         assert.equal(control.ui.control, 'slider', id)
         assert.equal(control.uniform, name, id)

@@ -71,8 +71,7 @@
             "uniform": "foldDepth",
             "ui": {
                 "label": "fold depth",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "fiberCurl": {
@@ -84,8 +83,7 @@
             "uniform": "fiberCurl",
             "ui": {
                 "label": "fiber curl",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "detail": {
@@ -97,8 +95,7 @@
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -111,7 +108,7 @@
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

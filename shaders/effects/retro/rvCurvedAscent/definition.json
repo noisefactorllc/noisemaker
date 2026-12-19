@@ -71,8 +71,7 @@
             "uniform": "form",
             "ui": {
                 "label": "vertical scale",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "spread": {
@@ -85,7 +84,7 @@
             "ui": {
                 "label": "lens length",
                 "control": "slider",
-                "category": "geometry"
+                "category": "view"
             }
         },
         "detail": {
@@ -97,8 +96,7 @@
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -111,7 +109,7 @@
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

@@ -78,7 +78,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "oxidation",
                 "control": "slider",
-                "category": "geometry"
+                "category": "material"
             }
         },
         "buffing": {
@@ -91,7 +91,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "polish",
                 "control": "slider",
-                "category": "geometry"
+                "category": "specular"
             }
         },
         "detail": {
@@ -103,8 +103,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -117,7 +116,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

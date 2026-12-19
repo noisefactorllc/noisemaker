@@ -71,8 +71,7 @@
             "uniform": "orbitTilt",
             "ui": {
                 "label": "orbit tilt",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lacquer": {
@@ -85,7 +84,7 @@
             "ui": {
                 "label": "floor polish",
                 "control": "slider",
-                "category": "light"
+                "category": "reflection"
             }
         },
         "detail": {
@@ -97,8 +96,7 @@
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -111,7 +109,7 @@
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

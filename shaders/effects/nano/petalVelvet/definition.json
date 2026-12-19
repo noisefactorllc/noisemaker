@@ -58,8 +58,7 @@
             "uniform": "shape",
             "ui": {
                 "label": "cone height",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "relief": {
@@ -71,8 +70,7 @@
             "uniform": "relief",
             "ui": {
                 "label": "relief",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "motion": {
@@ -163,7 +161,7 @@
             "ui": {
                 "label": "edge response",
                 "control": "slider",
-                "category": "light"
+                "category": "edges"
             }
         },
         "azimuth": {
@@ -176,7 +174,7 @@
             "ui": {
                 "label": "light angle",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "stain": {

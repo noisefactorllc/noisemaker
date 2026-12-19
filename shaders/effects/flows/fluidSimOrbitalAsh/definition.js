@@ -169,7 +169,7 @@ export default new Effect({
             "uniform": "glint",
             "ui": {
                 "label": "glints",
-                "category": "light",
+                "category": "visual",
                 "control": "slider"
             }
         },

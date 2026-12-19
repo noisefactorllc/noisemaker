@@ -72,8 +72,7 @@ export default new Effect({
             "uniform": "foldDepth",
             "ui": {
                 "label": "fold depth",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "fiberCurl": {
@@ -85,8 +84,7 @@ export default new Effect({
             "uniform": "fiberCurl",
             "ui": {
                 "label": "fiber curl",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "detail": {
@@ -98,8 +96,7 @@ export default new Effect({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -112,7 +109,7 @@ export default new Effect({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

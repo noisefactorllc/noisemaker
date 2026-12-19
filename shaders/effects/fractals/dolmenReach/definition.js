@@ -78,7 +78,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "stone fold",
                 "control": "slider",
-                "category": "geometry"
+                "category": "fractal"
             }
         },
         "archSpan": {
@@ -91,7 +91,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "arch span",
                 "control": "slider",
-                "category": "geometry"
+                "category": "fractal"
             }
         },
         "detail": {
@@ -103,8 +103,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -117,7 +116,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

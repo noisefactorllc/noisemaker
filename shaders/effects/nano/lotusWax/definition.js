@@ -59,8 +59,7 @@ export default new Effect({
             "uniform": "shape",
             "ui": {
                 "label": "tube bore",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "relief": {
@@ -72,8 +71,7 @@ export default new Effect({
             "uniform": "relief",
             "ui": {
                 "label": "relief",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "motion": {
@@ -164,7 +162,7 @@ export default new Effect({
             "ui": {
                 "label": "edge response",
                 "control": "slider",
-                "category": "light"
+                "category": "edges"
             }
         },
         "azimuth": {
@@ -177,7 +175,7 @@ export default new Effect({
             "ui": {
                 "label": "light angle",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "stain": {

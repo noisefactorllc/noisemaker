@@ -59,8 +59,7 @@ export default new Effect({
             "uniform": "shape",
             "ui": {
                 "label": "bead size",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "relief": {
@@ -72,8 +71,7 @@ export default new Effect({
             "uniform": "relief",
             "ui": {
                 "label": "relief",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "motion": {

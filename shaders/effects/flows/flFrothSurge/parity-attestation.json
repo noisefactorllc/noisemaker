@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/flFrothSurge",
-  "sourceHash": "0b54ae0db5665b021456a342060c581e9c109648d7498a76bee457ad7bf3cf14",
+  "sourceHash": "699390a99a819bf0839d9bc42eb6bbf18bf794809d11c10b82dba755acbec1b7",
   "caseHash": "62972206047c471a3ec74c528513f9a7fcdec486172ff8d41fd3a8350c7d7120",
   "resolution": [
     64,

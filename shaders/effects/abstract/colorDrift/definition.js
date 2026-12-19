@@ -72,8 +72,7 @@ export default new Effect({
             "uniform": "currentScale",
             "ui": {
                 "label": "current scale",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "swirl": {
@@ -86,7 +85,7 @@ export default new Effect({
             "ui": {
                 "label": "swirl",
                 "control": "slider",
-                "category": "geometry"
+                "category": "distortion"
             }
         },
         "detail": {
@@ -98,8 +97,7 @@ export default new Effect({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -112,7 +110,7 @@ export default new Effect({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

@@ -72,8 +72,7 @@ export default new Effect({
             "uniform": "ribbonWidth",
             "ui": {
                 "label": "ribbon width",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "dispersion": {
@@ -98,8 +97,7 @@ export default new Effect({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -112,7 +110,7 @@ export default new Effect({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

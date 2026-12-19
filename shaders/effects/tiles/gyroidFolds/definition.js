@@ -64,8 +64,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "shape",
             "ui": {
                 "label": "skin thickness",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "relief": {
@@ -77,8 +76,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "relief",
             "ui": {
                 "label": "relief",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "motion": {

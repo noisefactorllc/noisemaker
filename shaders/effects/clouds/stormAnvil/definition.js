@@ -77,8 +77,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "windShear",
             "ui": {
                 "label": "wind shear",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lightning": {
@@ -91,7 +90,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "sheet lightning",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "detail": {
@@ -103,8 +102,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -117,7 +115,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

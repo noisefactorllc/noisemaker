@@ -78,7 +78,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "lathe depth",
                 "control": "slider",
-                "category": "geometry"
+                "category": "fractal"
             }
         },
         "spread": {
@@ -91,7 +91,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "fin clearance",
                 "control": "slider",
-                "category": "geometry"
+                "category": "fractal"
             }
         },
         "detail": {
@@ -103,8 +103,7 @@ const capabilities = composeCatalogCapabilities({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -117,7 +116,7 @@ const capabilities = composeCatalogCapabilities({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

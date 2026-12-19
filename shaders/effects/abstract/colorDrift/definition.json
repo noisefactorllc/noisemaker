@@ -71,8 +71,7 @@
             "uniform": "currentScale",
             "ui": {
                 "label": "current scale",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "swirl": {
@@ -85,7 +84,7 @@
             "ui": {
                 "label": "swirl",
                 "control": "slider",
-                "category": "geometry"
+                "category": "distortion"
             }
         },
         "detail": {
@@ -97,8 +96,7 @@
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -111,7 +109,7 @@
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

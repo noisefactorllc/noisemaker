@@ -71,8 +71,7 @@
             "uniform": "ribbonWidth",
             "ui": {
                 "label": "ribbon width",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "dispersion": {
@@ -97,8 +96,7 @@
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -111,7 +109,7 @@
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {

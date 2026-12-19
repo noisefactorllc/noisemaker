@@ -73,7 +73,7 @@ export default new Effect({
             "ui": {
                 "label": "distortion",
                 "control": "slider",
-                "category": "geometry"
+                "category": "distortion"
             }
         },
         "spread": {
@@ -85,8 +85,7 @@ export default new Effect({
             "uniform": "spread",
             "ui": {
                 "label": "diffusion",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "detail": {
@@ -98,8 +97,7 @@ export default new Effect({
             "uniform": "detail",
             "ui": {
                 "label": "detail",
-                "control": "slider",
-                "category": "geometry"
+                "control": "slider"
             }
         },
         "lighting": {
@@ -112,7 +110,7 @@ export default new Effect({
             "ui": {
                 "label": "lighting",
                 "control": "slider",
-                "category": "light"
+                "category": "lighting"
             }
         },
         "focus": {
