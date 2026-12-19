@@ -147,8 +147,11 @@ export function resolveSoftwareRendering(mode = 'off', detect = detectSoftwareRe
  * @returns {ReturnType<typeof classifySoftwareRendering>}
  */
 export function detectSoftwareRendering(options = {}) {
-    const createCanvas = options && typeof options === 'object' && typeof options.createCanvas === 'function'
+    const rawCreateCanvas = options && typeof options === 'object' && Object.hasOwn(options, 'createCanvas')
         ? options.createCanvas
+        : undefined
+    const createCanvas = typeof rawCreateCanvas === 'function'
+        ? rawCreateCanvas
         : defaultCreateCanvas
     let caveatContext = null
     let plainContext = null

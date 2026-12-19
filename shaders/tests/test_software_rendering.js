@@ -473,6 +473,35 @@ test('GAP-635: detectSoftwareRendering guards stub canvases without getContext a
     assert.equal(throwingGl.renderer, null)
 })
 
+test('GAP-806: detectSoftwareRendering requires own createCanvas option', () => {
+    let inheritedCalled = false
+    detectSoftwareRendering(Object.create({
+        createCanvas: () => {
+            inheritedCalled = true
+            return null
+        },
+    }))
+    assert.equal(inheritedCalled, false)
+
+    let ownCalled = false
+    detectSoftwareRendering({
+        createCanvas: () => {
+            ownCalled = true
+            return null
+        },
+    })
+    assert.equal(ownCalled, true)
+
+    let ownUndefInheritedCalled = false
+    detectSoftwareRendering(Object.assign(Object.create({
+        createCanvas: () => {
+            ownUndefInheritedCalled = true
+            return null
+        },
+    }), { createCanvas: undefined }))
+    assert.equal(ownUndefInheritedCalled, false)
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()
