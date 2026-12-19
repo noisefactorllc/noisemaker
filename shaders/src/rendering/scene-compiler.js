@@ -359,11 +359,11 @@ const DESCRIPTOR_DISCRIMINANT = Object.freeze(Object.assign(Object.create(null),
 export function isAnimationDescriptor(value) {
     if (isSceneSignal(value)) return true
     if (value === null || typeof value !== 'object') return false
-    if (typeof value.type !== 'string') return false
-    if (value.type === 'Midi' && Number.isFinite(value.zone)) return true
+    if (!Object.hasOwn(value, 'type') || typeof value.type !== 'string') return false
+    if (value.type === 'Midi' && Object.hasOwn(value, 'zone') && Number.isFinite(value.zone)) return true
     if (!Object.hasOwn(DESCRIPTOR_DISCRIMINANT, value.type)) return false
     const discriminant = DESCRIPTOR_DISCRIMINANT[value.type]
-    return Number.isFinite(value[discriminant])
+    return Object.hasOwn(value, discriminant) && Number.isFinite(value[discriminant])
 }
 
 function descriptorNumber(node, name, fallback, descriptorNode) {
@@ -586,11 +586,11 @@ function litValue(node, anchor) {
             if (isSceneValueSource(node.type)) return canonicalAudio(node)
             break
         case 'Object': {
-            const out = {}
+            const out = Object.create(null)
             for (const [key, val] of Object.entries(node.properties)) {
                 out[key] = litValue(val, here)
             }
-            if (out.type === 'SceneSignal') throw sceneError('Use a native scene expression', here)
+            if (Object.hasOwn(out, 'type') && out.type === 'SceneSignal') throw sceneError('Use a native scene expression', here)
             const impostor = Object.hasOwn(out, 'type') && typeof out.type === 'string' && Object.hasOwn(DESCRIPTOR_FUNCTION, out.type)
                 ? DESCRIPTOR_FUNCTION[out.type]
                 : undefined

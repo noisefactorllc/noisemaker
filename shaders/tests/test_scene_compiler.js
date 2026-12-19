@@ -2187,4 +2187,52 @@ scene(
   )
 }
 
+// GAP-750: litValue preserves own __proto__ keys without mutating prototypes or
+// triggering inherited SceneSignal/impostor checks; isAnimationDescriptor requires own properties.
+{
+  for (const [label, expr] of [
+    ['osc()', 'osc()'],
+    ['midi(zone: 1)', 'midi(zone: 1)'],
+    ['audio(band: audioBand.low)', 'audio(band: audioBand.low)'],
+  ]) {
+    assert.throws(
+      () => irFor(`search synth\nscene(camera(pos: { __proto__: ${expr} })).write(o0)\nrender(o0)`),
+      err => err instanceof SyntaxError && /pos must contain exactly 3 values/.test(err.message),
+      `camera pos with { __proto__: ${label} } must fail normal vec3 validation`
+    )
+    assert.throws(
+      () => irFor(`search synth\nscene(mesh("sphere", pos: vec3({ __proto__: ${expr} }, 0, 0))).write(o0)\nrender(o0)`),
+      err => err instanceof SyntaxError && /pos values must be finite numbers/.test(err.message),
+      `mesh pos component with { __proto__: ${label} } must be rejected as non-descriptor object`
+    )
+  }
+
+  assert.throws(
+    () => irFor('search synth\nscene(light(type: "point", intensity: { __proto__: osc() })).write(o0)\nrender(o0)'),
+    err => err instanceof SyntaxError && /intensity must be a finite number/.test(err.message),
+    'light intensity with { __proto__: osc() } must be rejected as non-number, not accepted as oscillator'
+  )
+
+  const runAst = (sceneAst) => compileScene({
+    plans: [{ chain: [{ op: '_scene.scene', args: { _ast: sceneAst } }] }]
+  })
+  assert.throws(
+    () => runAst({
+      type: 'Call',
+      name: 'scene',
+      args: [],
+      kwargs: { reflectionProbe: { type: 'Object', properties: { type: { type: 'String', value: 'SceneSignal' } } } }
+    }),
+    err => err instanceof SyntaxError && /Use a native scene expression/.test(err.message),
+    'own SceneSignal literal still throws native scene expression error'
+  )
+
+  assert.strictEqual(isAnimationDescriptor(Object.create({ type: 'Oscillator', oscType: 0 })), false)
+  assert.strictEqual(isAnimationDescriptor(Object.create({ type: 'Midi', zone: 1 })), false)
+  assert.strictEqual(isAnimationDescriptor(Object.create({ type: 'Audio', band: 2 })), false)
+  assert.strictEqual(isAnimationDescriptor(Object.assign(Object.create({ oscType: 0 }), { type: 'Oscillator' })), false)
+  assert.strictEqual(isAnimationDescriptor(Object.assign(Object.create({ zone: 1 }), { type: 'Midi' })), false)
+  assert.strictEqual(isAnimationDescriptor(Object.assign(Object.create({ band: 2 }), { type: 'Audio' })), false)
+}
+
 console.log('Scene compiler tests passed')
