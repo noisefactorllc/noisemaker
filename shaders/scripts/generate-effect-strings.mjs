@@ -30,15 +30,6 @@ const PROJECT_ROOT = resolve(SCRIPT_DIR, '..', '..')
 const EFFECTS_ROOT = join(PROJECT_ROOT, 'shaders', 'effects')
 const OUTPUT_FILE = join(EFFECTS_ROOT, 'strings.en.json')
 
-const COLLECTION_LABELS = {
-    nano: 'Nano', tiles: 'Tiles', vj: 'VJ',
-    materials: 'Materials',
-    flows: 'Flows',
-    clouds: 'Clouds',
-    fractals: 'Fractal Places',
-    abstract: 'Abstract Backgrounds',
-    retro: 'Retro CGI',
-}
 const NAMESPACES = [
     'abstract', 'classicNoisedeck', 'clouds', 'filter', 'filter3d', 'flows', 'fractals', 'materials',
     'mixer', 'nano', 'points', 'render', 'retro', 'synth', 'synth3d', 'tiles', 'vj',
@@ -57,7 +48,6 @@ function camelToSpaceCase(str) {
         .toLowerCase()
 }
 
-const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
 
 function sortKeys(obj) {
     const sorted = {}
@@ -116,9 +106,7 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
     for (const namespace of NAMESPACES) {
         const nsDir = join(effectsRoot, namespace)
         if (!existsSync(nsDir)) continue
-        catalog[`@ns/${namespace}`] = hasOwn(COLLECTION_LABELS, namespace)
-            ? COLLECTION_LABELS[namespace]
-            : camelToSpaceCase(namespace)
+        catalog[`@ns/${namespace}`] = camelToSpaceCase(namespace)
 
         for (const entry of readdirSync(nsDir).sort()) {
             const effectDir = join(nsDir, entry)

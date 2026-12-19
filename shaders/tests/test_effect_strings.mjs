@@ -13,7 +13,7 @@
  * The localizer is exercised on a real (headless) CanvasRenderer; fetch is
  * stubbed to serve catalogs, the same way the runtime fetches them from the CDN.
  */
-import { readFileSync } from 'fs'
+import { readdirSync, readFileSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { buildCatalog } from '../scripts/generate-effect-strings.mjs'
@@ -46,6 +46,15 @@ await test('committed strings.en.json is in sync with the generator', async () =
     const committed = readFileSync(EN_PATH, 'utf8')
     const fresh = JSON.stringify(await buildCatalog(), null, 2) + '\n'
     if (fresh !== committed) throw new Error('strings.en.json is out of date — run `npm run strings`')
+})
+
+await test('namespace labels are lowercase in every effect catalog', () => {
+    for (const file of readdirSync(EFFECTS_DIR).filter(name => /^strings\.[^.]+\.json$/.test(name))) {
+        const catalog = JSON.parse(readFileSync(join(EFFECTS_DIR, file), 'utf8'))
+        for (const [key, label] of Object.entries(catalog)) {
+            if (key.startsWith('@ns/')) assertEqual(label, label.toLowerCase(), `${file} ${key}`)
+        }
+    }
 })
 
 await test('translated catalogs match English key order and contain no empty values', async () => {
