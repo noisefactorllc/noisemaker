@@ -261,10 +261,12 @@ function surfaceKeyForRef(ref) {
         return null
     }
     if (!isRecord(ref)) return null
-    if (ref.name === 'none') return null
-    if (ref.kind === 'feedback') return typeof ref.name === 'string' ? `feedback:${ref.name}` : null
-    if (['output', 'source', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh'].includes(ref.kind) && typeof ref.name === 'string' && ref.name.length > 0) {
-        return ref.name
+    const ownName = Object.hasOwn(ref, 'name') ? ref.name : undefined
+    const ownKind = Object.hasOwn(ref, 'kind') ? ref.kind : undefined
+    if (ownName === 'none') return null
+    if (ownKind === 'feedback') return typeof ownName === 'string' ? `feedback:${ownName}` : null
+    if (['output', 'source', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh'].includes(ownKind) && typeof ownName === 'string' && ownName.length > 0) {
+        return ownName
     }
     return null
 }
@@ -389,9 +391,11 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             if (isRecord(step.args)) {
                 for (const [argName, arg] of Object.entries(step.args)) {
                     if (argName === '_id' || argName === '_seed' || argName === '_skip' || argName === '_drawOp') continue
-                    if (isRecord(arg) && arg.kind === 'temp' && typeof arg.index === 'number') {
-                        if (tempRadius.has(arg.index)) {
-                            mergeSource(tempRadius.get(arg.index), tempBlockers.get(arg.index))
+                    const ownArgKind = isRecord(arg) && Object.hasOwn(arg, 'kind') ? arg.kind : undefined
+                    const ownArgIndex = isRecord(arg) && Object.hasOwn(arg, 'index') ? arg.index : undefined
+                    if (ownArgKind === 'temp' && typeof ownArgIndex === 'number') {
+                        if (tempRadius.has(ownArgIndex)) {
+                            mergeSource(tempRadius.get(ownArgIndex), tempBlockers.get(ownArgIndex))
                         }
                         continue
                     }

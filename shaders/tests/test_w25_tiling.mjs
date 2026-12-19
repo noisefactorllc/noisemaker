@@ -1473,3 +1473,30 @@ test('evaluateSamplingRadius ignores prototype-inherited descriptor and bound pr
     assert.equal(evaluateSamplingRadius(spec, { r: { value: 4 } }, { globals }), 4)
     assert.equal(evaluateSamplingRadius(spec, { r: { min: 2, max: 6 } }, { globals }), 6)
 })
+
+test('computeProgramOverlap ignores prototype-inherited kind, name, and index on surface/temp args (GAP-764)', () => {
+    const inhFeedback = Object.create({ kind: 'feedback', name: 'fb0' })
+    const rInhFb = computeProgramOverlap({
+        plans: [{ chain: [{ temp: 0, op: 'blur', args: { radius: 4 } }, { temp: 1, op: '_read', args: { tex: inhFeedback } }] }],
+    })
+    assert.equal(rInhFb.blockers.some(b => /feedback surface/.test(b.reason)), false)
+
+    const rOwnFb = computeProgramOverlap({
+        plans: [{ chain: [{ temp: 0, op: 'blur', args: { radius: 4 } }, { temp: 1, op: '_read', args: { tex: { kind: 'feedback', name: 'fb0' } } }] }],
+    })
+    assert.equal(rOwnFb.blockers.some(b => /reads previous-frame feedback surface 'fb0'/.test(b.reason)), true)
+
+    const inhTemp = Object.create({ kind: 'temp', index: 0 })
+    const rInhTemp = computeProgramOverlap({
+        plans: [{ chain: [{ temp: 0, op: 'filter.blur', args: { radiusX: 5, radiusY: 3 } }, { temp: 1, from: null, op: 'filter.adjust', args: { tex: inhTemp } }], write: { kind: 'output', name: 'o0' } }],
+        render: { kind: 'output', name: 'o0' },
+    })
+    const rOwnTemp = computeProgramOverlap({
+        plans: [{ chain: [{ temp: 0, op: 'filter.blur', args: { radiusX: 5, radiusY: 3 } }, { temp: 1, from: null, op: 'filter.adjust', args: { tex: { kind: 'temp', index: 0 } } }], write: { kind: 'output', name: 'o0' } }],
+        render: { kind: 'output', name: 'o0' },
+    })
+    assert.equal(rInhTemp.canTile, true)
+    assert.equal(rInhTemp.overlap, 0)
+    assert.equal(rOwnTemp.canTile, true)
+    assert.equal(rOwnTemp.overlap, 5)
+})
