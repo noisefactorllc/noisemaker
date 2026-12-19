@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimRiptide",
-  "sourceHash": "0e389c2af7437a88c8905b60da8a5cd386706b5e1a4b704d7289dcc94d902e02",
+  "sourceHash": "21f69c9e7418ea9b2096e9f06f75e2311323928a43be20144da72f48879d06da",
   "caseHash": "bc971f196f09a92e4e34643fbbf120fdd4ba5994ea6cd87ecbae2e47794fbd92",
   "resolution": [
     64,

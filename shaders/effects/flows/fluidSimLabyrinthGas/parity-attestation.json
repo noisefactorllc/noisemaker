@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimLabyrinthGas",
-  "sourceHash": "9d74e84ff7e06ba87bd260f7c7100414b8278d9807ad2fee1d27268b9ffa2871",
+  "sourceHash": "ba04bc83f34d3b1f4de32fe9c08c03aaf0266f6cfdb311ef87cb08e59beaea32",
   "caseHash": "d022d63c71abb07982e9cba052c17ae3cb01978ab7f2b681242299fcd9cd733a",
   "resolution": [
     64,

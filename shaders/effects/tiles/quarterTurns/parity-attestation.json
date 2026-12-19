@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/quarterTurns",
-  "sourceHash": "c37b3e46228a6b23aa4e890bbcbfd817f7564d87a160a74a7a38a6d2b6cbffaa",
+  "sourceHash": "ce86642fef53917d09e8d219b844ca4c58e218288eec9ad493f655a461d4e773",
   "caseHash": "8535e4474947aaa651ece1a8f19f30dcb8adc3c5304245c4f4c2c28eb9eeb079",
   "resolution": [
     64,

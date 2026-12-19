@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/abHaloCurrent",
-  "sourceHash": "0046b036fe9c1bcc3ef98055602c05b823d96acf58170c5bd45f3d47a6f8fba0",
+  "sourceHash": "e04d608d7eac7653954b0937c9c815cef1a900248c43ea5ace12f038e5dd8e1d",
   "caseHash": "68269fd71a8a93df6fffd926c94ab2878fe908a20a084fedeec47c7f8aaff4f3",
   "resolution": [
     64,
