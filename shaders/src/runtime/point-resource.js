@@ -3007,10 +3007,7 @@ export class PointResource {
             drops: [],
             topologyChange: 'compact',
         }
-        const validated = validatePointOperator(operator, this.attributes, { kind: this._kind })
-        if (validated.topologyChange !== 'compact') {
-            throw new PointOperatorContractError('compact() requires an operator with topologyChange === "compact"')
-        }
+        const validated = this._validateMethodOperator('compact', operator, 'compact')
 
         const storageSlots = this._width * this._height
         const dropSet = new Set(validated.drops)
@@ -3079,6 +3076,16 @@ export class PointResource {
         return { revision: this._revision, movedCount: liveSlots.length, slotMap }
     }
 
+    _validateMethodOperator(methodName, operator, expectedTopology) {
+        const validated = validatePointOperator(operator, this.attributes, { kind: this._kind })
+        if (validated.topologyChange !== expectedTopology) {
+            throw new PointOperatorContractError(
+                `${methodName}() requires an operator with topologyChange === "${expectedTopology}"`
+            )
+        }
+        return validated
+    }
+
     /**
      * Move a live particle's center by exact (objectId, birthId), leaving W,
      * velocity, color, identity, and all unknown custom attributes untouched.
@@ -3103,7 +3110,7 @@ export class PointResource {
             drops: [],
             topologyChange: 'none',
         }
-        validatePointOperator(operator, this.attributes, { kind: this._kind })
+        const validated = this._validateMethodOperator('moveCenterByIdentity', operator, 'none')
 
         const targetLimbs = encodePointIdLimbs(identity.objectId, identity.birthId)
         const { data: xyzData } = await this.readAttribute('xyz')
@@ -3132,6 +3139,7 @@ export class PointResource {
         xyzData[base + 2] = newPosition[2]
 
         await writeRawRgbaTexture(this._backend, this.getAttributeTextureId('xyz'), xyzData)
+        this._dropAttributes(validated.drops)
         const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
         this._recordSyncedStateFromXyz(xyzData)
         this._activeCount = activeCount
@@ -3168,7 +3176,7 @@ export class PointResource {
             drops: [],
             topologyChange: 'none',
         }
-        validatePointOperator(operator, this.attributes, { kind: this._kind })
+        const validated = this._validateMethodOperator('killByIdentity', operator, 'none')
 
         const targetLimbs = encodePointIdLimbs(identity.objectId, identity.birthId)
         const { data: xyzData } = await this.readAttribute('xyz')
@@ -3192,6 +3200,7 @@ export class PointResource {
 
         xyzData[foundSlot * 4 + 3] = 0
         await writeRawRgbaTexture(this._backend, this.getAttributeTextureId('xyz'), xyzData)
+        this._dropAttributes(validated.drops)
         const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
         this._recordSyncedStateFromXyz(xyzData)
         this._activeCount = activeCount
@@ -3228,7 +3237,7 @@ export class PointResource {
             drops: [],
             topologyChange: 'respawn',
         }
-        validatePointOperator(operator, this.attributes, { kind: this._kind })
+        const validated = this._validateMethodOperator('respawnIntoSlot', operator, 'respawn')
 
         // Preflight birthId capacity BEFORE mutating state.
         this._idAllocator.preflightBirthIds(this._objectId, 1)
@@ -3249,6 +3258,7 @@ export class PointResource {
             }
         }
         const { revision, writtenIdentities } = await this.writeSlots([entry])
+        this._dropAttributes(validated.drops)
         return { revision, ...writtenIdentities[0], w: 2 }
     }
 
@@ -3269,7 +3279,7 @@ export class PointResource {
             drops: [],
             topologyChange: 'none',
         }
-        validatePointOperator(operator, this.attributes, { kind: this._kind })
+        const validated = this._validateMethodOperator('adaptLegacyRgbaToLinear', operator, 'none')
 
         let linearDesc = this._attributes.get('linearColor')
         let createdNew = false
@@ -3340,6 +3350,7 @@ export class PointResource {
             this._attributes.set('linearColor', linearDesc)
             this._ownedAllocationIds.add(linearDesc.budgetId)
         }
+        this._dropAttributes(validated.drops)
         this._revision += 1
         return {
             revision: this._revision,

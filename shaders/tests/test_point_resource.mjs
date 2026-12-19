@@ -1861,3 +1861,237 @@ test('GpuMemoryBudget and byte helpers safely handle Symbol, null-prototype, nul
     assert.equal(budget.releaseMany(['a', 'b', 'c', 'd', 'staged_1']), 72)
     assert.equal(budget.liveBytes, 0)
 })
+
+test('PointResource mutation methods enforce operator topologyChange and apply validated drops only after success', async () => {
+    const liveIdentity = async (points) => {
+        const ids = (await points.readAttribute('ids')).data
+        return decodePointIdLimbs(ids[4], ids[5], ids[6], ids[7])
+    }
+
+    // moveCenterByIdentity
+    {
+        const { points, snapshot } = await mutationFixture()
+        const id = await liveIdentity(points)
+        const before = snapshot()
+        await assert.rejects(
+            () => points.moveCenterByIdentity(id, [2, 3, 4], {
+                operator: {
+                    name: 'badMove',
+                    reads: ['xyz', 'ids'],
+                    writes: ['xyz'],
+                    preserves: 'all-untouched',
+                    drops: ['tag'],
+                    topologyChange: 'compact',
+                },
+            }),
+            (err) => err instanceof PointOperatorContractError && /topologyChange === "none"/.test(err.message)
+        )
+        assert.deepEqual(snapshot(), before)
+
+        await assert.rejects(
+            () => points.moveCenterByIdentity({ objectId: id.objectId, birthId: id.birthId + 999 }, [2, 3, 4], {
+                operator: {
+                    name: 'missingMove',
+                    reads: ['xyz', 'ids'],
+                    writes: ['xyz'],
+                    preserves: 'all-untouched',
+                    drops: ['tag'],
+                    topologyChange: 'none',
+                },
+            }),
+            (err) => err instanceof PointResourceError && err.code === 'POINT_IDENTITY_NOT_FOUND'
+        )
+        assert.ok(points.attributes.tag)
+
+        const res = await points.moveCenterByIdentity(id, [2, 3, 4], {
+            operator: {
+                name: 'moveAndDropTag',
+                reads: ['xyz', 'ids'],
+                writes: ['xyz'],
+                preserves: 'all-untouched',
+                drops: ['tag'],
+                topologyChange: 'none',
+            },
+        })
+        assert.deepEqual(res.position, [2, 3, 4])
+        assert.equal(points.attributes.tag, undefined)
+        points.dispose()
+        assert.equal(points.budget.liveBytes, 0)
+    }
+
+    // killByIdentity
+    {
+        const { points, snapshot } = await mutationFixture()
+        const id = await liveIdentity(points)
+        const before = snapshot()
+        await assert.rejects(
+            () => points.killByIdentity(id, {
+                operator: {
+                    name: 'badKill',
+                    reads: ['xyz', 'ids'],
+                    writes: ['xyz'],
+                    preserves: 'all-untouched',
+                    drops: ['tag'],
+                    topologyChange: 'respawn',
+                },
+            }),
+            (err) => err instanceof PointOperatorContractError && /topologyChange === "none"/.test(err.message)
+        )
+        assert.deepEqual(snapshot(), before)
+
+        await assert.rejects(
+            () => points.killByIdentity({ objectId: id.objectId, birthId: id.birthId + 999 }, {
+                operator: {
+                    name: 'missingKill',
+                    reads: ['xyz', 'ids'],
+                    writes: ['xyz'],
+                    preserves: 'all-untouched',
+                    drops: ['tag'],
+                    topologyChange: 'none',
+                },
+            }),
+            (err) => err instanceof PointResourceError && err.code === 'POINT_IDENTITY_NOT_FOUND'
+        )
+        assert.ok(points.attributes.tag)
+
+        await points.killByIdentity(id, {
+            operator: {
+                name: 'killAndDropTag',
+                reads: ['xyz', 'ids'],
+                writes: ['xyz'],
+                preserves: 'all-untouched',
+                drops: ['tag'],
+                topologyChange: 'none',
+            },
+        })
+        assert.equal(points.attributes.tag, undefined)
+        points.dispose()
+        assert.equal(points.budget.liveBytes, 0)
+    }
+
+    // respawnIntoSlot
+    {
+        const { points, snapshot } = await mutationFixture()
+        const before = snapshot()
+        await assert.rejects(
+            () => points.respawnIntoSlot(0, { position: [5, 6, 7] }, {
+                operator: {
+                    name: 'badRespawn',
+                    reads: ['xyz', 'ids'],
+                    writes: ['xyz', 'vel', 'legacyRgba', 'ids'],
+                    preserves: 'all-untouched',
+                    drops: ['tag'],
+                    topologyChange: 'none',
+                },
+            }),
+            (err) => err instanceof PointOperatorContractError && /topologyChange === "respawn"/.test(err.message)
+        )
+        assert.deepEqual(snapshot(), before)
+
+        await points.respawnIntoSlot(0, { position: [5, 6, 7] }, {
+            operator: {
+                name: 'respawnAndDropTag',
+                reads: ['xyz', 'ids'],
+                writes: ['xyz', 'vel', 'legacyRgba', 'ids'],
+                preserves: 'all-untouched',
+                drops: ['tag'],
+                topologyChange: 'respawn',
+            },
+        })
+        assert.equal(points.attributes.tag, undefined)
+        points.dispose()
+        assert.equal(points.budget.liveBytes, 0)
+    }
+
+    // adaptLegacyRgbaToLinear
+    {
+        const backend = createMemoryTrackedWebGpuDouble()
+        const points = PointResource.createStandalone({
+            backend, width: 2, height: 1, kind: 'points', objectId: 9,
+            customAttributes: [{ name: 'tag', format: 'rgba8', defaultValue: [1, 2, 3, 4] }],
+        })
+        await points.writeSlots([
+            { slot: 0, xyz: [0, 0, 0, 0], custom: { tag: [99, 88, 77, 255] } },
+            { slot: 1, xyz: [1, 0, 0, 1], vel: [50, 60, 70, 80] },
+        ], { clearUnlisted: true })
+        const snapshot = () => ({
+            header: points.getHeader(),
+            nextBirth: points.idAllocator.nextBirthIdFor(points.objectId),
+            owned: [...points._ownedAllocationIds],
+            budget: [points.budget.liveBytes, points.budget.liveCount],
+            live: backend.getMemoryStats().liveTotalBytes,
+            textures: [...backend.textures].map(([id, { handle }]) => [id, handle._raw.slice()]),
+        })
+        const before = snapshot()
+        await assert.rejects(
+            () => points.adaptLegacyRgbaToLinear({
+                operator: {
+                    name: 'badAdapt',
+                    reads: ['legacyRgba'],
+                    writes: ['linearColor'],
+                    creates: [{ name: 'linearColor', format: 'rgba32f' }],
+                    preserves: 'all-untouched',
+                    drops: ['tag'],
+                    topologyChange: 'compact',
+                },
+            }),
+            (err) => err instanceof PointOperatorContractError && /topologyChange === "none"/.test(err.message)
+        )
+        assert.deepEqual(snapshot(), before)
+
+        // Failed GPU pass must roll back linearColor and retain tag.
+        await assert.rejects(
+            () => points.adaptLegacyRgbaToLinear({
+                operator: {
+                    name: 'failAdaptDropTag',
+                    reads: ['legacyRgba'],
+                    writes: ['linearColor'],
+                    creates: [{ name: 'linearColor', format: 'rgba32f' }],
+                    preserves: 'all-untouched',
+                    drops: ['tag'],
+                    topologyChange: 'none',
+                },
+            }),
+            TypeError
+        )
+        assert.equal(points.attributes.linearColor, undefined)
+        assert.ok(points.attributes.tag)
+        assert.deepEqual(snapshot(), before)
+
+        // With minimal WebGPU pass hooks, success creates linearColor and drops tag.
+        const passStub = { setPipeline() {}, setBindGroup() {}, draw() {}, end() {} }
+        const encoderStub = { beginRenderPass: () => passStub, finish: () => ({}) }
+        backend.device = {
+            createShaderModule: () => ({}),
+            createBindGroupLayout: () => ({}),
+            createPipelineLayout: () => ({}),
+            createRenderPipeline: () => ({}),
+            createBindGroup: () => ({}),
+            createCommandEncoder: () => encoderStub,
+        }
+        backend.queue = { submit() {}, onSubmittedWorkDone: async () => {} }
+        const hadStage = Object.hasOwn(globalThis, 'GPUShaderStage')
+        const prevStage = globalThis.GPUShaderStage
+        globalThis.GPUShaderStage = { FRAGMENT: 2 }
+        try {
+            await points.adaptLegacyRgbaToLinear({
+                operator: {
+                    name: 'adaptAndDropTag',
+                    reads: ['legacyRgba'],
+                    writes: ['linearColor'],
+                    creates: [{ name: 'linearColor', format: 'rgba32f' }],
+                    preserves: 'all-untouched',
+                    drops: ['tag'],
+                    topologyChange: 'none',
+                },
+            })
+        } finally {
+            if (hadStage) globalThis.GPUShaderStage = prevStage
+            else delete globalThis.GPUShaderStage
+        }
+        assert.ok(points.attributes.linearColor)
+        assert.equal(points.attributes.tag, undefined)
+        points.dispose()
+        assert.equal(points.budget.liveBytes, 0)
+    }
+})
