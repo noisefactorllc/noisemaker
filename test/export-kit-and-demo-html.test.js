@@ -306,3 +306,54 @@ test('export-kit webgl2 and webgpu templates guard missing DOM nodes and throwin
     }
   }
 })
+
+test('GAP-645: demo/shaders/index.html guards null canvas resize, non-string escapeRegExp, non-finite paused time, and null divider pointer events', () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'demo/shaders/index.html'), 'utf8')
+  const escMatch = html.match(/function escapeRegExp\(str\) \{[\s\S]*?\n {8}\}/)
+  const resizeMatch = html.match(/function handleResize\(\) \{[\s\S]*?\n {8}\}/)
+  const setPausedTimeMatch = html.match(/window\.__noisemakerSetPausedTime = \(t\) => \{[\s\S]*?\n {8}\};/)
+  const dividerSection = html.slice(html.indexOf('// Mobile divider drag'), html.lastIndexOf('</script>'))
+  assert.ok(escMatch && resizeMatch && setPausedTimeMatch && dividerSection)
+
+  const synced = []
+  const ctx = {
+    canvas: null,
+    computeCanvasSize: () => 512,
+    window: {},
+    pausedNormalizedTime: 0.25,
+    renderer: { syncTime(t) { synced.push(t) } },
+  }
+  vm.runInNewContext(`${escMatch[0]}\n${resizeMatch[0]}\n${setPausedTimeMatch[0]}`, ctx)
+
+  assert.doesNotThrow(() => ctx.handleResize())
+  assert.equal(ctx.escapeRegExp(Object.create(null)), '')
+  assert.equal(ctx.escapeRegExp(Symbol('x')), '')
+  assert.equal(ctx.escapeRegExp('a+b'), 'a\\+b')
+
+  ctx.window.__noisemakerSetPausedTime(Number.NaN)
+  ctx.window.__noisemakerSetPausedTime(Number.POSITIVE_INFINITY)
+  assert.equal(ctx.pausedNormalizedTime, 0.25)
+  assert.deepEqual(synced, [])
+  ctx.window.__noisemakerSetPausedTime(0.75)
+  assert.equal(ctx.pausedNormalizedTime, 0.75)
+  assert.deepEqual(synced, [0.75])
+
+  // Null pointer events on mobile divider do not throw even without setPointerCapture
+  const handlers = new Map()
+  const divCtx = {
+    document: {
+      getElementById: () => ({ addEventListener(t, fn) { handlers.set(t, fn) } }),
+      documentElement: { style: { setProperty() {} } },
+    },
+    window: { innerHeight: 1000 },
+    handleResize() {},
+  }
+  vm.runInNewContext(dividerSection, divCtx)
+  assert.doesNotThrow(() => handlers.get('pointerdown')(null))
+  assert.doesNotThrow(() => handlers.get('pointerdown')({ pointerId: 1 }))
+  assert.doesNotThrow(() => handlers.get('pointermove')(null))
+
+  // Pipeline rebuilders guard non-array extractEffectNamesFromDsl results and optional DOM nodes
+  assert.equal((html.match(/Array\.isArray\(effectsInDsl\)/g) || []).length, 2)
+  assert.match(html, /if \(loadingEl\)/)
+})

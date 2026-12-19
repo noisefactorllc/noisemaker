@@ -261,6 +261,7 @@
          * and update the pipeline accordingly.
          */
         function handleResize() {
+            if (!canvas) return;
             const newSize = computeCanvasSize();
             if (newSize && (canvas.width !== newSize || canvas.height !== newSize)) {
                 // Setting canvas dimensions triggers the CanvasRenderer's observer
@@ -282,7 +283,8 @@
         const audioManager = new AudioInputManager(renderer);
 
         function escapeRegExp(str) {
-            return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            if (typeof str !== 'string') return '';
+            return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         }
 
         // Check if DSL needs MIDI or audio (by function call or effect tag)
@@ -438,7 +440,7 @@
             }
         }
         
-        pausePlayBtn.addEventListener('click', () => {
+        pausePlayBtn?.addEventListener('click', () => {
             setPaused(!isPaused);
         });
         
@@ -490,8 +492,9 @@
         // Expose pause/play controls for test harness
         window.__noisemakerSetPaused = (paused) => setPaused(paused);
         window.__noisemakerIsPaused = () => isPaused;
-        window.__noisemakerSetPausedTime = (t) => { 
-            pausedNormalizedTime = t; 
+        window.__noisemakerSetPausedTime = (t) => {
+            if (!Number.isFinite(t)) return;
+            pausedNormalizedTime = t;
             renderer.syncTime(t);  // Sync pipeline time so deltaTime = 0
         };
         window.__noisemakerGetCanvas = () => renderer.canvas;
@@ -673,9 +676,9 @@
 
             // Load any dependencies in the DSL
             const effectsInDsl = extractEffectNamesFromDsl(dsl, renderer.manifest);
-            const effectIdsToLoad = effectsInDsl
-                .map(e => e.effectId)
-                .filter(id => !renderer.loadedEffects.has(id) && renderer.manifest && Object.hasOwn(renderer.manifest, id) && renderer.manifest[id]);
+            const effectIdsToLoad = (Array.isArray(effectsInDsl) ? effectsInDsl : [])
+                .map(e => e?.effectId)
+                .filter(id => typeof id === 'string' && !renderer.loadedEffects.has(id) && renderer.manifest && Object.hasOwn(renderer.manifest, id) && renderer.manifest[id]);
             
             if (effectIdsToLoad.length > 0) {
                 try {
@@ -731,9 +734,9 @@
 
             // Load any dependencies in the DSL
             const effectsInDsl = extractEffectNamesFromDsl(dsl, renderer.manifest);
-            const effectIdsToLoad = effectsInDsl
-                .map(e => e.effectId)
-                .filter(id => !renderer.loadedEffects.has(id) && renderer.manifest && Object.hasOwn(renderer.manifest, id) && renderer.manifest[id]);
+            const effectIdsToLoad = (Array.isArray(effectsInDsl) ? effectsInDsl : [])
+                .map(e => e?.effectId)
+                .filter(id => typeof id === 'string' && !renderer.loadedEffects.has(id) && renderer.manifest && Object.hasOwn(renderer.manifest, id) && renderer.manifest[id]);
             
             if (effectIdsToLoad.length > 0) {
                 try {
@@ -835,38 +838,39 @@
         });
 
         // Duration input
-        document.getElementById('duration-input').addEventListener('change', (e) => {
-            const newDuration = parseFloat(e.target.value);
+        document.getElementById('duration-input')?.addEventListener('change', (e) => {
+            const newDuration = parseFloat(e?.target?.value);
             if (newDuration >= 1 && newDuration <= 300) {
                 renderer.setLoopDuration(newDuration);
             }
         });
 
         // DSL run button
-        dslRunBtn.addEventListener('click', async () => {
+        dslRunBtn?.addEventListener('click', async () => {
             await rebuildPipelineFromDsl();
         });
 
         // Pipeline code button toggle
         const pipelineCodeBtn = document.getElementById('pipeline-code-btn');
         const dslEditorSection = document.getElementById('dsl-editor-section');
-        pipelineCodeBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
+        pipelineCodeBtn?.addEventListener('click', (e) => {
+            e?.stopPropagation?.();
+            if (!dslEditorSection) return;
             const isVisible = dslEditorSection.style.display !== 'none';
             dslEditorSection.style.display = isVisible ? 'none' : 'block';
             pipelineCodeBtn.classList.toggle('active', !isVisible);
         });
 
         // DSL editor keyboard shortcut (Ctrl+Enter or Cmd+Enter to run)
-        dslEditor.addEventListener('forcerecompile', async () => {
+        dslEditor?.addEventListener('forcerecompile', async () => {
             await rebuildPipelineFromDsl();
         });
 
         // Effect selector
         let allLoadedEffects = [];
-        effectSelect.addEventListener('change', async (e) => {
+        effectSelect?.addEventListener('change', async (e) => {
             // Support both custom element (detail.value) and native select (target.value)
-            const value = e.detail?.value ?? e.target.value;
+            const value = e?.detail?.value ?? e?.target?.value;
             await selectEffect(value, allLoadedEffects);
         });
 
@@ -943,8 +947,10 @@
             } catch (err) {
                 const errMsg = safeErrorMessage(err);
                 console.error('Initialization failed:', err);
-                loadingEl.textContent = `error: ${errMsg}`;
-                loadingEl.style.color = '#d44';
+                if (loadingEl) {
+                    loadingEl.textContent = `error: ${errMsg}`;
+                    loadingEl.style.color = '#d44';
+                }
                 // A realm of the package viewer tells the viewer it did not start.
                 if (params.has('package') && window.parent !== window) {
                     window.parent.postMessage({ source: 'portable-viewer', type: 'failed', revision: null,
@@ -968,9 +974,11 @@
             };
             divider.addEventListener('pointerdown', (e) => {
                 dragging = true;
-                divider.setPointerCapture(e.pointerId);
+                if (e && e.pointerId !== undefined) {
+                    divider.setPointerCapture?.(e.pointerId);
+                }
             });
-            divider.addEventListener('pointermove', (e) => onMove(e.clientY));
+            divider.addEventListener('pointermove', (e) => { if (e) onMove(e.clientY); });
             divider.addEventListener('pointerup', () => { dragging = false; });
             divider.addEventListener('pointercancel', () => { dragging = false; });
         }

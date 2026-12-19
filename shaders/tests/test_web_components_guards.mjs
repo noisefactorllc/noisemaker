@@ -281,3 +281,39 @@ test('GAP-638: EffectSelect imports cleanly without global HTMLElement and guard
         env.restore()
     }
 })
+
+test('GAP-645: ToggleSwitch setters, _toggle, _setupEventListeners, disconnectedCallback, and injectStyles work in headless/stub environments', async () => {
+    const prevHtmlElement = globalThis.HTMLElement
+    const prevDoc = globalThis.document
+    delete globalThis.HTMLElement
+    globalThis.document = { head: {} }
+    try {
+        const { ToggleSwitch } = await import(`../../demo/shaders/lib/toggle-switch.js?gap645=${Date.now()}`)
+        const sw = new ToggleSwitch()
+        assert.doesNotThrow(() => { sw.checked = true })
+        assert.equal(sw.checked, true)
+        assert.doesNotThrow(() => { sw.checked = false })
+        assert.equal(sw.checked, false)
+        assert.doesNotThrow(() => { sw.disabled = true })
+        assert.equal(sw.disabled, true)
+        assert.doesNotThrow(() => { sw.disabled = false })
+        assert.equal(sw.disabled, false)
+        assert.doesNotThrow(() => sw._toggle())
+        assert.equal(sw.checked, true)
+
+        sw._track = {}
+        assert.doesNotThrow(() => sw._setupEventListeners())
+        assert.equal(sw._hostClickAttached, false)
+
+        sw._hostClickAttached = true
+        assert.doesNotThrow(() => sw.disconnectedCallback())
+        assert.equal(sw._hostClickAttached, false)
+
+        assert.doesNotThrow(() => sw.connectedCallback())
+    } finally {
+        if (prevHtmlElement !== undefined) globalThis.HTMLElement = prevHtmlElement
+        else delete globalThis.HTMLElement
+        if (prevDoc !== undefined) globalThis.document = prevDoc
+        else delete globalThis.document
+    }
+})

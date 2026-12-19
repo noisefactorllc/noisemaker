@@ -19,6 +19,7 @@ let stylesInjected = false
 function injectStyles() {
     if (stylesInjected) return
     if (typeof document === 'undefined' || !document.head) return
+    if (typeof document.createElement !== 'function' || typeof document.head.appendChild !== 'function') return
     if (typeof document.getElementById === 'function' && document.getElementById('toggle-switch-styles')) {
         stylesInjected = true
         return
@@ -147,7 +148,9 @@ class ToggleSwitch extends BaseElement {
 
     disconnectedCallback() {
         if (this._hostClickAttached) {
-            this.removeEventListener('click', this._handleHostClick)
+            if (typeof this.removeEventListener === 'function') {
+                this.removeEventListener('click', this._handleHostClick)
+            }
             this._hostClickAttached = false
         }
     }
@@ -172,9 +175,9 @@ class ToggleSwitch extends BaseElement {
         if (this._checked !== newVal) {
             this._checked = newVal
             if (newVal) {
-                this.setAttribute('checked', '')
+                if (typeof this.setAttribute === 'function') this.setAttribute('checked', '')
             } else {
-                this.removeAttribute('checked')
+                if (typeof this.removeAttribute === 'function') this.removeAttribute('checked')
             }
             this._updateVisualState()
         }
@@ -191,9 +194,9 @@ class ToggleSwitch extends BaseElement {
         if (this._disabled !== newVal) {
             this._disabled = newVal
             if (newVal) {
-                this.setAttribute('disabled', '')
+                if (typeof this.setAttribute === 'function') this.setAttribute('disabled', '')
             } else {
-                this.removeAttribute('disabled')
+                if (typeof this.removeAttribute === 'function') this.removeAttribute('disabled')
             }
             this._updateVisualState()
         }
@@ -224,26 +227,28 @@ class ToggleSwitch extends BaseElement {
     _setupEventListeners() {
         if (!this._track) return
 
-        this._track.addEventListener('click', (e) => {
-            if (!e || this._disabled) return
-            e.preventDefault?.()
-            e.stopPropagation?.()
-            this._toggle()
-        })
+        if (typeof this._track.addEventListener === 'function') {
+            this._track.addEventListener('click', (e) => {
+                if (!e || this._disabled) return
+                e.preventDefault?.()
+                e.stopPropagation?.()
+                this._toggle()
+            })
+
+            this._track.addEventListener('keydown', (e) => {
+                if (!e || this._disabled) return
+                if (e.key === ' ' || e.key === 'Enter') {
+                    e.preventDefault?.()
+                    this._toggle()
+                }
+            })
+        }
 
         // Also listen on host element for clicks that miss the track (attach once per connection)
-        if (!this._hostClickAttached) {
+        if (!this._hostClickAttached && typeof this.addEventListener === 'function') {
             this.addEventListener('click', this._handleHostClick)
             this._hostClickAttached = true
         }
-
-        this._track.addEventListener('keydown', (e) => {
-            if (!e || this._disabled) return
-            if (e.key === ' ' || e.key === 'Enter') {
-                e.preventDefault?.()
-                this._toggle()
-            }
-        })
     }
 
     /**
@@ -252,7 +257,9 @@ class ToggleSwitch extends BaseElement {
      */
     _toggle() {
         this.checked = !this._checked
-        this.dispatchEvent(new Event('change', { bubbles: true }))
+        if (typeof this.dispatchEvent === 'function' && typeof Event === 'function') {
+            this.dispatchEvent(new Event('change', { bubbles: true }))
+        }
     }
 
     /**
