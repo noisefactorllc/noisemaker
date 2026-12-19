@@ -27,7 +27,15 @@ function compute(op, args, loc) {
         case 'fract': return a - Math.floor(a)
         case 'map': {
             if (b[0] === b[1]) throw diagnostic(RangeError, 'map() from range has zero width', loc)
-            const fraction = (a - b[0]) / (b[1] - b[0])
+            const span = b[1] - b[0]
+            let fraction
+            if (Number.isFinite(span)) {
+                const num = a - b[0]
+                fraction = Number.isFinite(num) ? num / span : (a / span) - (b[0] / span)
+            } else {
+                const scale = Math.max(Math.abs(a), Math.abs(b[0]), Math.abs(b[1]))
+                fraction = (a / scale - b[0] / scale) / (b[1] / scale - b[0] / scale)
+            }
             const amount = d ? Math.max(0, Math.min(1, fraction)) : fraction
             return (1 - amount) * c[0] + amount * c[1]
         }

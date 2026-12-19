@@ -24,6 +24,7 @@ import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
+import { evaluateSignal } from '../src/scene/signals.js'
 import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { MidiState, AudioState } from '../src/runtime/external-input.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
@@ -225,6 +226,21 @@ describe('native signals in scene fields', () => {
         approx(scalar('time / 4', 1), 0.25)
         approx(scalar('map(time, from: [1, 0], to: [-1, 1])', 0.25), 0.5)
         approx(scalar('sin(time) + pow(time, 2) + sqrt(time)', 0.25), Math.sin(0.25) + 0.5625)
+    })
+
+    test('map() handles extreme finite input spans without returning 0 or throwing (GAP-744)', () => {
+        const evalMap = (a, from, to = [0, 1], clamp = true) => evaluateSignal({
+            type: 'SceneSignal',
+            op: 'map',
+            args: [{ type: 'SceneSignal', op: 'time', args: [] }, from, to, clamp],
+        }, a)
+        assert.equal(evalMap(0, [-1e308, 1e308]), 0.5)
+        assert.equal(evalMap(1e308, [-1e308, 1e308]), 1)
+        assert.equal(evalMap(-1e308, [-1e308, 1e308]), 0)
+        assert.equal(evalMap(1e308, [1e308, -1e308]), 0)
+        assert.equal(evalMap(-1e308, [1e308, -1e308]), 1)
+        assert.equal(evalMap(-1e308, [0, 1e308]), 0)
+        assert.equal(evalMap(-1e308, [0, 1e308], [0, 1], false), -1)
     })
 
     test('a bad sample reports signal, field and scope before upload and does not poison a seek', () => {
