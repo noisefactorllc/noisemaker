@@ -159,7 +159,7 @@ export class SceneTree {
       const clonedMaterials = {}
       for (const [k, mat] of Object.entries(irMaterials)) {
         if (isUnsafeKey(k)) continue
-        if (!mat || typeof mat !== 'object') {
+        if (!mat || typeof mat !== 'object' || Array.isArray(mat)) {
           clonedMaterials[k] = mat
           continue
         }

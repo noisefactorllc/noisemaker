@@ -59,6 +59,10 @@ function isObj(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isObj(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value)
 }
@@ -153,58 +157,71 @@ function validateDimSpec(spec, errors, label) {
                 errors.push(`${label}: unknown dimension field '${key}'`)
             }
         }
-        if (spec.param !== undefined) {
-            if (typeof spec.param !== 'string' || !spec.param) {
+        const specParam = ownProp(spec, 'param')
+        if (specParam !== undefined) {
+            if (typeof specParam !== 'string' || !specParam) {
                 errors.push(`${label}: "param" must be a non-empty string`)
             }
-            if (spec.power !== undefined && !isFiniteNumber(spec.power)) {
+            const specPower = ownProp(spec, 'power')
+            if (specPower !== undefined && !isFiniteNumber(specPower)) {
                 errors.push(`${label}: "power" must be a finite number`)
             }
-            if (spec.multiply !== undefined && !isFiniteNumber(spec.multiply)) {
+            const specMultiply = ownProp(spec, 'multiply')
+            if (specMultiply !== undefined && !isFiniteNumber(specMultiply)) {
                 errors.push(`${label}: "multiply" must be a finite number`)
             }
-            if (spec.default !== undefined && !isFiniteNumber(spec.default)) {
+            const specDefault = ownProp(spec, 'default')
+            if (specDefault !== undefined && !isFiniteNumber(specDefault)) {
                 errors.push(`${label}: "default" must be a finite number`)
             }
-            if (spec.paramDefault !== undefined && !isFiniteNumber(spec.paramDefault)) {
+            const specParamDefault = ownProp(spec, 'paramDefault')
+            if (specParamDefault !== undefined && !isFiniteNumber(specParamDefault)) {
                 errors.push(`${label}: "paramDefault" must be a finite number`)
             }
-            if (spec.inputOverride !== undefined &&
-                (typeof spec.inputOverride !== 'string' || !spec.inputOverride)) {
+            const specInputOverride = ownProp(spec, 'inputOverride')
+            if (specInputOverride !== undefined &&
+                (typeof specInputOverride !== 'string' || !specInputOverride)) {
                 errors.push(`${label}: "inputOverride" must be a non-empty string`)
             }
-            if (spec.inherit !== undefined && typeof spec.inherit !== 'boolean') {
+            const specInherit = ownProp(spec, 'inherit')
+            if (specInherit !== undefined && typeof specInherit !== 'boolean') {
                 errors.push(`${label}: "inherit" must be a boolean`)
             }
             return
         }
-        if (spec.screenDivide !== undefined) {
-            if (typeof spec.screenDivide !== 'string' || !spec.screenDivide) {
+        const specScreenDivide = ownProp(spec, 'screenDivide')
+        if (specScreenDivide !== undefined) {
+            if (typeof specScreenDivide !== 'string' || !specScreenDivide) {
                 errors.push(`${label}: "screenDivide" must be a non-empty string`)
             }
-            if (spec.default !== undefined && (!isFiniteNumber(spec.default) || spec.default <= 0)) {
+            const specDefault = ownProp(spec, 'default')
+            if (specDefault !== undefined && (!isFiniteNumber(specDefault) || specDefault <= 0)) {
                 errors.push(`${label}: "default" must be a positive finite number`)
             }
             return
         }
-        if (spec.scale !== undefined) {
-            if (!isFiniteNumber(spec.scale) || spec.scale <= 0) {
+        const specScale = ownProp(spec, 'scale')
+        if (specScale !== undefined) {
+            if (!isFiniteNumber(specScale) || specScale <= 0) {
                 errors.push(`${label}: "scale" must be a positive finite number`)
             }
-            if (spec.clamp !== undefined) {
-                if (!isObj(spec.clamp)) {
+            const specClamp = ownProp(spec, 'clamp')
+            if (specClamp !== undefined) {
+                if (!isObj(specClamp)) {
                     errors.push(`${label}: "clamp" must be an object`)
                 } else {
-                    if (spec.clamp.min !== undefined && (!isFiniteNumber(spec.clamp.min) || spec.clamp.min <= 0)) {
+                    const clampMin = ownProp(specClamp, 'min')
+                    const clampMax = ownProp(specClamp, 'max')
+                    if (clampMin !== undefined && (!isFiniteNumber(clampMin) || clampMin <= 0)) {
                         errors.push(`${label}: "clamp.min" must be a positive finite number`)
                     }
-                    if (spec.clamp.max !== undefined && (!isFiniteNumber(spec.clamp.max) || spec.clamp.max <= 0)) {
+                    if (clampMax !== undefined && (!isFiniteNumber(clampMax) || clampMax <= 0)) {
                         errors.push(`${label}: "clamp.max" must be a positive finite number`)
                     }
-                    if (isFiniteNumber(spec.clamp.min) && isFiniteNumber(spec.clamp.max) && spec.clamp.min > spec.clamp.max) {
+                    if (isFiniteNumber(clampMin) && isFiniteNumber(clampMax) && clampMin > clampMax) {
                         errors.push(`${label}: "clamp.min" must not exceed "clamp.max"`)
                     }
-                    for (const key of Object.keys(spec.clamp)) {
+                    for (const key of Object.keys(specClamp)) {
                         if (key !== 'min' && key !== 'max') {
                             errors.push(`${label}: unknown clamp field '${key}'`)
                         }

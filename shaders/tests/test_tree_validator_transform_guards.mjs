@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { SceneTree } from '../src/scene/tree.js'
+import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
+import { listSteps, predictReplacement, replaceEffect } from '../src/lang/transform.js'
+
+function withArrayPrototypePollution(entries, fn) {
+    const previous = new Map()
+    for (const [key, value] of Object.entries(entries)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(Array.prototype, key))
+        Object.defineProperty(Array.prototype, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+    try {
+        return fn()
+    } finally {
+        for (const [key, desc] of previous) {
+            if (desc) {
+                Object.defineProperty(Array.prototype, key, desc)
+            } else {
+                delete Array.prototype[key]
+            }
+        }
+    }
+}
+
+test('SceneTree.fromIR preserves Array material entries without flattening them into objects', () => {
+    const arrMat = Object.assign([], { baseColor: [1, 0, 0] })
+    const tree = SceneTree.fromIR({
+        materials: { arrMat },
+        nodes: [],
+    })
+    assert.equal(Array.isArray(tree.materials.arrMat), true)
+})
+
+test('validateEffectDefinition rejects inherited dimension spec fields', () => {
+    const inheritedDim = Object.create({ param: 'size' })
+    const def = {
+        name: 'DimTest',
+        namespace: 'synth',
+        func: 'dimTest',
+        textures: {
+            t0: { width: inheritedDim, height: 64, format: 'rgba16f' },
+        },
+        passes: [{ name: 'main', program: 'main', outputs: { fragColor: 'outputTex' } }],
+    }
+    const errors = validateEffectDefinition(def)
+    assert.equal(
+        errors.some((e) => /dimension object must reference "param", "screenDivide", or "scale"/.test(e)),
+        true
+    )
+})
+
+test('transform listSteps, replaceEffect, and predictReplacement reject Array compiled/newArgs and sparse plans/chains', () => {
+    const arrayCompiled = Object.assign([], {
+        plans: [{ chain: [{ op: 'synth.noise', temp: 0, args: {} }] }],
+    })
+    assert.deepEqual(listSteps(arrayCompiled), [])
+    assert.equal(replaceEffect(arrayCompiled, 0, 'synth.solid').success, false)
+
+    const sparsePlans = new Array(1)
+    withArrayPrototypePollution({ 0: { chain: [{ op: 'synth.noise', temp: 0, args: {} }] } }, () => {
+        assert.deepEqual(listSteps({ plans: sparsePlans }), [])
+    })
+
+    const sparseChain = new Array(1)
+    withArrayPrototypePollution({ 0: { op: 'synth.noise', temp: 0, args: {} } }, () => {
+        assert.deepEqual(listSteps({ plans: [{ chain: sparseChain }] }), [])
+    })
+
+    const pred = predictReplacement('synth.noise', { args: [] }, ['not-named-args'], null)
+    assert.deepEqual(pred.arguments.unknown, [])
+})

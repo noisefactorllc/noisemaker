@@ -325,8 +325,10 @@ function typeMatches(value, type) {
 function collectAcceptedArgNames(spec, instance, aliases) {
     const accepted = new Set()
     const specArgs = Array.isArray(spec?.args) ? spec.args : []
-    for (const def of specArgs) {
-        if (def && typeof def === 'object' && typeof def.name === 'string' && def.name) accepted.add(def.name)
+    for (let i = 0; i < specArgs.length; i++) {
+        if (!Object.hasOwn(specArgs, i)) continue
+        const def = specArgs[i]
+        if (isRecord(def) && typeof def.name === 'string' && def.name) accepted.add(def.name)
     }
     if (instance?.globals && typeof instance.globals === 'object') {
         for (const key of Object.keys(instance.globals)) accepted.add(key)
@@ -469,7 +471,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     const aliases = aliasMapFor(resolvedName)
     const accepted = collectAcceptedArgNames(spec, instance, aliases)
 
-    const provided = (newArgs && typeof newArgs === 'object') ? newArgs : {}
+    const provided = isRecord(newArgs) ? newArgs : {}
     const resolveAlias = (key) => (Object.hasOwn(aliases, key) ? aliases[key] : key)
     const providedCanonical = new Set(Object.keys(provided).map(resolveAlias))
     for (const key of Object.keys(provided)) {
@@ -480,8 +482,10 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     }
     const knownDefs = new Map()
     const specArgs = Array.isArray(spec?.args) ? spec.args : []
-    for (const def of specArgs) {
-        if (def && typeof def === 'object' && typeof def.name === 'string') {
+    for (let i = 0; i < specArgs.length; i++) {
+        if (!Object.hasOwn(specArgs, i)) continue
+        const def = specArgs[i]
+        if (isRecord(def) && typeof def.name === 'string') {
             knownDefs.set(def.name, def)
         }
     }
@@ -1222,7 +1226,7 @@ function rebuildReplacedStep(prevStep, {
  *   - error: error message (only if !success)
  */
 export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, options = {}) {
-    if (!Array.isArray(compiled?.plans)) {
+    if (!isRecord(compiled) || !Array.isArray(compiled.plans)) {
         return { success: false, error: 'Invalid compiled program: missing plans' }
     }
     if (typeof newEffectName !== 'string' || newEffectName.trim() === '') {
@@ -1930,19 +1934,21 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
  * @returns {Array<object>} Array of step info objects
  */
 export function listSteps(compiled, options = {}) {
-    if (!Array.isArray(compiled?.plans)) return []
+    if (!isRecord(compiled) || !Array.isArray(compiled.plans)) return []
 
     const searchOrder = normalizeSearchOrder(ownProp(options, 'searchOrder'), compiled.searchNamespaces)
     const allowInlineStarters = !isLegacy1xProgram(compiled)
     const steps = []
 
     for (let planIndex = 0; planIndex < compiled.plans.length; planIndex++) {
+        if (!Object.hasOwn(compiled.plans, planIndex)) continue
         const plan = compiled.plans[planIndex]
-        if (!Array.isArray(plan?.chain)) continue
+        if (!isRecord(plan) || !Array.isArray(plan.chain)) continue
 
         for (let chainIndex = 0; chainIndex < plan.chain.length; chainIndex++) {
+            if (!Object.hasOwn(plan.chain, chainIndex)) continue
             const step = plan.chain[chainIndex]
-            if (!step || typeof step !== 'object') continue
+            if (!isRecord(step)) continue
             const isStarter = checkIsStarter(step.op, searchOrder)
             const builtin = isBuiltinOp(step.op)
             const isStarterPosition = chainIndex === 0
