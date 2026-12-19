@@ -39,9 +39,31 @@ function compileGL(backend, spec) {
     }
 }
 
+function assertPassIO(table, name, inputs, outputs, maxOutputs) {
+    if (typeof name !== 'string' || !Object.hasOwn(table, name)) {
+        throw new RangeError(`Unknown Gaussian pass: ${String(name)}`)
+    }
+    if (!Array.isArray(inputs)) {
+        throw new TypeError(`Gaussian pass '${name}' requires an inputs array`)
+    }
+    if (!Array.isArray(outputs) || outputs.length === 0 || (maxOutputs !== undefined && outputs.length > maxOutputs)) {
+        throw new RangeError(`Gaussian pass '${name}' requires a non-empty outputs array`)
+    }
+    return table[name]
+}
+
 // Keep projection and accumulation independent of the caller's GL state.
 // Only the final scene overlay enables premultiplied source-over blending.
 export function createGaussianGL(backend) {
+    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+        throw new TypeError('createGaussianGL requires a backend object')
+    }
+    if (!backend.gl || typeof backend.gl !== 'object') {
+        throw new TypeError('createGaussianGL requires backend.gl')
+    }
+    if (typeof backend.compileShader !== 'function') {
+        throw new TypeError('createGaussianGL requires backend.compileShader')
+    }
     const gl = backend.gl
     const programs = {}
     const vao = gl.createVertexArray()
@@ -61,7 +83,7 @@ export function createGaussianGL(backend) {
         throw error
     }
     function draw(name, inputs, outputs, camera) {
-        const pass = programs[name]
+        const pass = assertPassIO(programs, name, inputs, outputs, 2)
         gl.useProgram(pass.program)
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo)
         const { width, height } = outputs[0]
@@ -107,6 +129,9 @@ export function createGaussianGL(backend) {
         if (error !== gl.NO_ERROR) throw new Error(`Gaussian ${name} failed with GL error ${error}`)
     }
     function run(render) {
+        if (typeof render !== 'function') {
+            throw new TypeError('Gaussian pass runner requires a render callback function')
+        }
         const program = gl.getParameter(gl.CURRENT_PROGRAM)
         const array = gl.getParameter(gl.VERTEX_ARRAY_BINDING)
         const drawFbo = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)
@@ -145,6 +170,15 @@ export function createGaussianGL(backend) {
 }
 
 export function createGaussianGPU(backend) {
+    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+        throw new TypeError('createGaussianGPU requires a backend object')
+    }
+    if (!backend.device || typeof backend.device !== 'object') {
+        throw new TypeError('createGaussianGPU requires backend.device')
+    }
+    if (!backend.queue || typeof backend.queue !== 'object') {
+        throw new TypeError('createGaussianGPU requires backend.queue')
+    }
     const { device, queue } = backend
     const pipelines = {}
     for (const [name, spec] of Object.entries(gaussianPasses)) {
@@ -172,10 +206,13 @@ export function createGaussianGPU(backend) {
     }
 
     function run(render) {
+        if (typeof render !== 'function') {
+            throw new TypeError('Gaussian pass runner requires a render callback function')
+        }
         // Scene lighting and depth are still in the open frame's command encoder.
         const encoder = backend.commandEncoder ?? device.createCommandEncoder({ label: 'Gaussian projection' })
         const output = render((name, inputs, outputs, camera, buffer) => {
-            const { pipeline, layout } = pipelines[name]
+            const { pipeline, layout } = assertPassIO(pipelines, name, inputs, outputs)
             const entries = inputs.map((input, binding) => ({ binding, resource: input.renderView }))
             if (camera) {
                 const { offset, bytes } = camera
