@@ -17,6 +17,7 @@ import {
 } from '../default-shaders.js'
 import { injectVertexClipWGSL } from '../../scene/camera-contract.js'
 import { WebGPUFrameExportAdapter } from './webgpu-frame-export.js'
+import { parseCanonicalStepKey } from '../point-resource.js'
 import { DISPLAY_P3, SRGB, configureWebGPUCanvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
 import { DISPLAY_P3_WGSL, MEDIA_DISPLAY_P3_WGSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
 import {
@@ -4109,9 +4110,9 @@ export class WebGPUBackend extends Backend {
                 if (!view) {
                     // Try to find by common patterns
                     if (binding.name.startsWith('tex')) {
-                        const idx = parseInt(binding.name.slice(3), 10)
+                        const idx = parseCanonicalStepKey(binding.name.slice(3))
                         const inputKeys = Object.keys(pass.inputs || {})
-                        if (!isNaN(idx) && idx < inputKeys.length) {
+                        if (idx !== null && idx < inputKeys.length) {
                             view = textureMap.get(inputKeys[idx])
                         }
                     }

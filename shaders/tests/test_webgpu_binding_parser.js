@@ -871,3 +871,46 @@ fn nested_main() {
     console.error(error)
     process.exit(1)
 }
+
+test('createBindGroup positional texN fallback requires canonical non-negative integer index', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    backend.device = { createBindGroup: (desc) => desc, createBindGroupLayout: (d) => d }
+    backend.dummyTextureView = 'DUMMY'
+    backend.defaultSampler = 'SAMP'
+    backend.textures = new Map([['in0', { view: 'VIEW_IN0' }], ['in1', { view: 'VIEW_IN1' }]])
+    backend.samplers = new Map()
+    backend.getOrCreateSampler = () => 'SAMP'
+    backend.createUniformBuffer = () => null
+    backend.createSingleUniformBuffer = () => null
+    backend.uniformBuffers = new Map()
+    backend.frameBuffers = new Set()
+    backend.frameTextureViews = new Map()
+    backend.getTextureView = (id) => backend.textures.get(id)?.view ?? null
+
+    const resolve = (name) => {
+        const bg = backend.createBindGroup(
+            { name: 'p', inputs: { inputTex: 'in0', maskTex: 'in1' } },
+            { bindings: [{ group: 0, binding: 0, name, type: 'texture', typeDecl: 'texture_2d<f32>' }] },
+            {},
+            { getBindGroupLayout: () => ({}) }
+        )
+        return bg.entries[0].resource
+    }
+
+    const cases = [
+        ['tex0', 'VIEW_IN0'],
+        ['tex1', 'VIEW_IN1'],
+        ['tex2', 'DUMMY'],
+        ['tex0_mask', 'DUMMY'],
+        ['tex0Foo', 'DUMMY'],
+        ['tex01', 'DUMMY'],
+        ['tex-0', 'DUMMY'],
+        ['tex', 'DUMMY']
+    ]
+    for (const [name, expected] of cases) {
+        const actual = resolve(name)
+        if (actual !== expected) {
+            throw new Error(`binding ${name}: expected ${expected}, got ${actual}`)
+        }
+    }
+})
