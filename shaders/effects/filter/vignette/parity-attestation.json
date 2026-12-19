@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/vignette",
-  "sourceHash": "a6226aaa2e5ec893b7411179491838b577714654ee45d5e3fa093378cdffa0fe",
+  "sourceHash": "c9b20ab692c80465a9a248202187a5050d06d7da0359b095a7dde241599f0dcf",
   "caseHash": "1ac85017ec4a5ee667c98a68facb38abd5a9d2bffe72f82c7a6161fabb2d9f27",
   "resolution": [
     64,
