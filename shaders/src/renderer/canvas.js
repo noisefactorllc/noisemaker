@@ -1525,7 +1525,7 @@ export class CanvasRenderer {
      * @param {number} height - New height
      */
     resize(width, height) {
-        if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
+        if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
             throw new RangeError(
                 `CanvasRenderer resize dimensions must be positive integers, got ${formatValueSafely(width)}x${formatValueSafely(height)}`
             )
@@ -1544,7 +1544,7 @@ export class CanvasRenderer {
             this._width = width
             this._height = height
         } catch (err) {
-            if (sceneResized && this._sceneRenderer && Number.isInteger(prevWidth) && prevWidth >= 1 && Number.isInteger(prevHeight) && prevHeight >= 1) {
+            if (sceneResized && this._sceneRenderer && Number.isSafeInteger(prevWidth) && prevWidth >= 1 && Number.isSafeInteger(prevHeight) && prevHeight >= 1) {
                 try {
                     this._sceneRenderer.resize(prevWidth, prevHeight)
                 } catch {

@@ -398,7 +398,7 @@ test('CanvasRenderer.resize validates positive integer dimensions and preserves 
         },
     }
 
-    for (const [w, h] of [[0, 0], [0, 512], [512, 0], [-10, 512], [NaN, 512], [512, Infinity], [12.5, 512], ['512', 512]]) {
+    for (const [w, h] of [[0, 0], [0, 512], [512, 0], [-10, 512], [NaN, 512], [512, Infinity], [12.5, 512], ['512', 512], [Number.MAX_SAFE_INTEGER + 1, 512], [512, Number.MAX_SAFE_INTEGER + 1]]) {
         assert.throws(() => renderer.resize(w, h), RangeError)
         assert.equal(renderer._width, 512)
         assert.equal(renderer._height, 512)
