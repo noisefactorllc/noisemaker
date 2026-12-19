@@ -57,6 +57,7 @@ export const NON_BINDABLE_SCENE_FIELDS = Object.freeze({
 })
 
 const SCRATCH_INV = mat4.create()
+export const UNSAFE_CHANNEL_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 function formatDiagnosticValue(value) {
     if (typeof value === 'string') return value
@@ -133,6 +134,7 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
     for (let i = 0; i < list.length; i++) {
         const b = list[i]
         if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object') continue
+        if (typeof b.channel !== 'string' || !b.channel || UNSAFE_CHANNEL_KEYS.has(b.channel)) continue
         const scope = formatDiagnosticValue(b.scope || b.target.id || 'scene')
 
         if (b.kind === 'transform' || (b.kind === undefined && (b.channel === 'position' || b.channel === 'rotation' || b.channel === 'scale'))) {

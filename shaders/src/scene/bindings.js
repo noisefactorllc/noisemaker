@@ -13,13 +13,12 @@
 
 import { evaluateOscillator, evaluateMidi, evaluateAudio } from '../runtime/pipeline.js'
 import { isAnimationDescriptor } from '../rendering/scene-compiler.js'
-import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from './binding-specs.js'
+import { SCENE_BINDING_RANGES, UNSAFE_CHANNEL_KEYS, validateEvaluatedSceneBindings } from './binding-specs.js'
 import { REPLICATE_VECTORS } from './replicate.js'
 import { evaluateSignal, isSceneSignal } from './signals.js'
 
 const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale']
 const ROTATION_RANGE = Object.freeze({ min: 0, max: 360 })
-const UNSAFE_CHANNEL_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 function formatNodeScope(id) {
     if (typeof id === 'string') return id
