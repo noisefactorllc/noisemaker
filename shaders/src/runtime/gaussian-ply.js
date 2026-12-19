@@ -55,7 +55,7 @@ const MAX_SAFE_VERTEX_COUNT = Math.floor(Number.MAX_SAFE_INTEGER / GAUSSIAN_PLY_
 const MAX_OBJECT_ID = 0xFFFFFFFF
 
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 export class GaussianPlyError extends Error {
@@ -125,15 +125,20 @@ function readFiniteVectorOption(opts, label, defaults) {
 }
 
 function readPointTuple(pt, field, length, slot) {
-    const tuple = pt[field]
+    const tuple = ownProp(pt, field)
     if (
-        (!Array.isArray(tuple) && !(ArrayBuffer.isView(tuple) && !(tuple instanceof DataView))) ||
+        (!Array.isArray(tuple) && !(ArrayBuffer.isView(tuple) && !(tuple instanceof DataView) &&
+            !(tuple instanceof BigInt64Array) && !(tuple instanceof BigUint64Array))) ||
         tuple.length !== length
     ) {
         throw new GaussianPlyError('invalid-input', `point ${slot} field '${field}' must be ${length} finite numbers`)
     }
+    const isArray = Array.isArray(tuple)
     const out = new Array(length)
     for (let c = 0; c < length; c++) {
+        if (isArray && !Object.hasOwn(tuple, c)) {
+            throw new GaussianPlyError('invalid-input', `point ${slot} field '${field}[${c}]' must be a finite number`)
+        }
         const v = tuple[c]
         if (typeof v !== 'number' || !Number.isFinite(v)) {
             throw new GaussianPlyError('invalid-input', `point ${slot} field '${field}[${c}]' must be a finite number`)
@@ -495,7 +500,7 @@ export function encodeGaussianPly(rawVertices, options = {}) {
     out.set(headerBytes, 0)
     const view = new DataView(out.buffer, headerBytes.byteLength, payloadBytes)
     for (let i = 0; i < rawVertices.length; i++) {
-        const v = rawVertices[i]
+        const v = Object.hasOwn(rawVertices, i) ? rawVertices[i] : undefined
         if (!v || typeof v !== 'object' || Array.isArray(v)) {
             throw new GaussianPlyError('invalid-input', `raw vertex ${i} must be an object`)
         }
@@ -639,7 +644,9 @@ function pointsToSlotEntries(points, customSlotValues = null) {
     if (customSlotValues !== undefined && customSlotValues !== null && typeof customSlotValues !== 'function') {
         throw new GaussianPlyError('invalid-slot-value', 'customSlotValues must be a function')
     }
-    return points.map((pt, slot) => {
+    const entries = new Array(points.length)
+    for (let slot = 0; slot < points.length; slot++) {
+        const pt = Object.hasOwn(points, slot) ? points[slot] : undefined
         if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
             throw new GaussianPlyError('invalid-input', `point ${slot} must be an object`)
         }
@@ -655,8 +662,8 @@ function pointsToSlotEntries(points, customSlotValues = null) {
             linearColor,
             scale: [...scale, 0],
             rotation,
-            objectId: pt.objectId,
-            birthId: pt.birthId,
+            objectId: ownProp(pt, 'objectId'),
+            birthId: ownProp(pt, 'birthId'),
         }
         if (customSlotValues) {
             const extra = customSlotValues(slot, pt)
@@ -671,8 +678,9 @@ function pointsToSlotEntries(points, customSlotValues = null) {
                 entry.custom = custom
             }
         }
-        return entry
-    })
+        entries[slot] = entry
+    }
+    return entries
 }
 
 function validateCustomSlotEntries(entries, attributes) {
@@ -685,10 +693,18 @@ function validateCustomSlotEntries(entries, attributes) {
                 throw new GaussianPlyError('invalid-slot-value', `slot ${i} references undeclared custom attribute '${attrName}'`)
             }
             const tuple = custom[attrName]
-            if ((!Array.isArray(tuple) && !ArrayBuffer.isView(tuple)) || tuple.length !== 4) {
+            if (
+                (!Array.isArray(tuple) && !(ArrayBuffer.isView(tuple) && !(tuple instanceof DataView) &&
+                    !(tuple instanceof BigInt64Array) && !(tuple instanceof BigUint64Array))) ||
+                tuple.length !== 4
+            ) {
                 throw new GaussianPlyError('invalid-slot-value', `slot ${i} attribute '${attrName}' must be a 4-element tuple`)
             }
+            const isArray = Array.isArray(tuple)
             for (let c = 0; c < 4; c++) {
+                if (isArray && !Object.hasOwn(tuple, c)) {
+                    throw new GaussianPlyError('invalid-slot-value', `slot ${i} attribute '${attrName}[${c}]' must be finite float32`)
+                }
                 const v = tuple[c]
                 if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
                     throw new GaussianPlyError('invalid-slot-value', `slot ${i} attribute '${attrName}[${c}]' must be finite float32`)
@@ -709,11 +725,11 @@ export async function createGaussianPointResource(backend, points, options = {})
     if (!Array.isArray(points) || points.length === 0) {
         throw new GaussianPlyError('invalid-vertex-count', 'createGaussianPointResource requires at least one point')
     }
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const entries = pointsToSlotEntries(points, ownProp(opts, 'customSlotValues'))
     const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
     const { width, height } = computeGaussianStorageDimensions(points.length, opts)
-    const objectId = ownProp(opts, 'objectId') ?? points[0].objectId ?? 0
+    const objectId = ownProp(opts, 'objectId') ?? ownProp(points[0], 'objectId') ?? 0
     if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
         throw new GaussianPlyError('invalid-object-id', `objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
     }
@@ -762,7 +778,7 @@ function computeRemainingBudget(budget, explicitLimit) {
  * `PointResource` under the supplied `GpuMemoryBudget`.
  */
 export async function loadGaussianPlyIntoPointResource(backend, bytes, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
     const decoded = decodeGaussianPly(bytes, {
         profile: ownProp(opts, 'profile'),
@@ -908,18 +924,19 @@ export async function exportGaussianSourcePackage(resource, basePackageFiles, so
     if (resource.kind !== 'gaussians') {
         throw new GaussianPlyError('invalid-resource-kind', `exportGaussianSourcePackage requires a 'gaussians' PointResource, got '${describeValue(resource.kind)}'`)
     }
-    if (!sourceSpec || typeof sourceSpec !== 'object') {
+    if (!sourceSpec || typeof sourceSpec !== 'object' || Array.isArray(sourceSpec)) {
         throw new GaussianPlyError('invalid-source-spec', 'sourceSpec must be an object describing ply or procedural source')
     }
-    const kind = sourceSpec.kind
+    const kind = ownProp(sourceSpec, 'kind')
     if (kind !== 'ply' && kind !== 'procedural') {
         throw new GaussianPlyError('invalid-source-spec', `sourceSpec.kind must be 'ply' or 'procedural', got '${describeValue(kind)}'`)
     }
-    const profile = sourceSpec.profile === undefined ? GAUSSIAN_PLY_PROFILE : sourceSpec.profile
+    const rawProfile = ownProp(sourceSpec, 'profile')
+    const profile = rawProfile === undefined ? GAUSSIAN_PLY_PROFILE : rawProfile
     assertValidProfile(profile)
 
-    const opts = options && typeof options === 'object' ? options : {}
-    const baseLoaded = basePackageFiles && typeof basePackageFiles === 'object' && Object.hasOwn(basePackageFiles, 'files')
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const baseLoaded = basePackageFiles && typeof basePackageFiles === 'object' && !Array.isArray(basePackageFiles) && Object.hasOwn(basePackageFiles, 'files')
         ? basePackageFiles
         : loadPortablePackage(basePackageFiles, { backend: ownProp(opts, 'backendProfile') ?? ownProp(opts, 'backend') })
     if (!baseLoaded.definition || !Array.isArray(baseLoaded.diagnostics) || baseLoaded.diagnostics.length > 0) {
@@ -935,34 +952,36 @@ export async function exportGaussianSourcePackage(resource, basePackageFiles, so
         localTransform: Array.from(resource.localTransform),
     }
 
+    const rawOperatorParams = ownProp(sourceSpec, 'operatorParams')
     if (kind === 'ply') {
-        const plyBytes = toUint8Array(sourceSpec.plyBytes)
+        const plyBytes = toUint8Array(ownProp(sourceSpec, 'plyBytes'))
         // Verify source bytes conform to the narrow DC-only profile before saving.
         decodeGaussianPly(plyBytes, { profile, objectId: resource.objectId })
-        const plyAssetPath = sourceSpec.sourceAsset ?? GAUSSIAN_SOURCE_PLY_ASSET
+        const plyAssetPath = ownProp(sourceSpec, 'sourceAsset') ?? GAUSSIAN_SOURCE_PLY_ASSET
         if (!isSafePlyAssetPath(plyAssetPath)) {
             throw new GaussianPlyError('invalid-source-asset', `PLY sourceAsset must be a normalized assets/*.ply path, got '${describeValue(plyAssetPath)}'`)
         }
         metadata.sourceAsset = plyAssetPath
-        if (sourceSpec.operatorParams !== undefined) {
-            if (sourceSpec.operatorParams === null || typeof sourceSpec.operatorParams !== 'object' || Array.isArray(sourceSpec.operatorParams)) {
+        if (rawOperatorParams !== undefined) {
+            if (rawOperatorParams === null || typeof rawOperatorParams !== 'object' || Array.isArray(rawOperatorParams)) {
                 throw new GaussianPlyError('invalid-source-spec', 'sourceSpec.operatorParams must be a plain object')
             }
-            metadata.operatorParams = clonePlainJsonObject(sourceSpec.operatorParams, 'sourceSpec.operatorParams')
+            metadata.operatorParams = clonePlainJsonObject(rawOperatorParams, 'sourceSpec.operatorParams')
         }
         enrichedFiles.set(plyAssetPath, new Uint8Array(plyBytes))
     } else {
-        if (!Number.isInteger(sourceSpec.seed) || sourceSpec.seed < 0 || sourceSpec.seed > 0xFFFFFFFF) {
+        const seed = ownProp(sourceSpec, 'seed')
+        if (!Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) {
             throw new GaussianPlyError('invalid-source-spec', 'procedural sourceSpec requires an unsigned 32-bit integer seed')
         }
         if (
-            sourceSpec.operatorParams !== undefined &&
-            (sourceSpec.operatorParams === null || typeof sourceSpec.operatorParams !== 'object' || Array.isArray(sourceSpec.operatorParams))
+            rawOperatorParams !== undefined &&
+            (rawOperatorParams === null || typeof rawOperatorParams !== 'object' || Array.isArray(rawOperatorParams))
         ) {
             throw new GaussianPlyError('invalid-source-spec', 'sourceSpec.operatorParams must be a plain object')
         }
-        metadata.seed = sourceSpec.seed
-        metadata.operatorParams = clonePlainJsonObject(sourceSpec.operatorParams ?? {}, 'sourceSpec.operatorParams')
+        metadata.seed = seed
+        metadata.operatorParams = clonePlainJsonObject(rawOperatorParams ?? {}, 'sourceSpec.operatorParams')
     }
 
     enrichedFiles.set(GAUSSIAN_SOURCE_METADATA_ASSET, new TextEncoder().encode(`${JSON.stringify(metadata, null, 2)}\n`))
@@ -979,8 +998,8 @@ export async function exportGaussianSourcePackage(resource, basePackageFiles, so
  * validated source metadata / PLY bytes.
  */
 export async function importGaussianSourcePackage(backend, packageInput, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
-    const loaded = packageInput && typeof packageInput === 'object' && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const loaded = packageInput && typeof packageInput === 'object' && !Array.isArray(packageInput) && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
         ? packageInput
         : loadPortablePackage(packageInput, { backend: ownProp(opts, 'backendProfile'), requirePointPayloads: true })
     if (!loaded.definition || !Array.isArray(loaded.diagnostics) || loaded.diagnostics.length > 0) {
@@ -1014,8 +1033,8 @@ export async function replacePointResourceFromGaussianSourcePackage(resource, pa
     if (resource.kind !== 'gaussians') {
         throw new GaussianPlyError('invalid-resource-kind', `cannot replace '${describeValue(resource.kind)}' PointResource with Gaussian source package`)
     }
-    const opts = options && typeof options === 'object' ? options : {}
-    const loaded = packageInput && typeof packageInput === 'object' && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const loaded = packageInput && typeof packageInput === 'object' && !Array.isArray(packageInput) && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
         ? packageInput
         : loadPortablePackage(packageInput, { backend: ownProp(opts, 'backendProfile') ?? ownProp(opts, 'backend'), requirePointPayloads: true })
     if (!loaded.definition || !Array.isArray(loaded.diagnostics) || loaded.diagnostics.length > 0) {

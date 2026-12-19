@@ -193,6 +193,7 @@ const testEntries = [
   { file: 'shaders/tests/test_stability_registry.js', parity: false },
   { file: 'shaders/tests/test_mesh_packing.js', parity: false },
   { file: 'shaders/tests/test_scene_tree.js', parity: false },
+  { file: 'shaders/tests/test_gaussian_tree_replicate_own_property_guards.mjs', parity: false },
   { file: 'shaders/tests/test_gltf_loader.js', parity: false },
   { file: 'shaders/tests/test_scene_parser.js', parity: false },
   { file: 'shaders/tests/test_scene_compiler.js', parity: false },

@@ -27,14 +27,23 @@ const ONE = [1, 1, 1]
 const UV_ONE = [1, 1]
 const UV_ZERO = [0, 0]
 
+function isPlainRecord(value) {
+  return value != null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+  return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function materialHasBinderSignal(mat) {
-  if (!mat || typeof mat !== 'object') return false
-  return hasBinderSignal(mat.baseColor) ||
-    hasBinderSignal(mat.uvScale) ||
-    hasBinderSignal(mat.uvOffset) ||
-    hasBinderSignal(mat.pbr?.metallic) ||
-    hasBinderSignal(mat.pbr?.roughness) ||
-    hasBinderSignal(mat.emission)
+  if (!isPlainRecord(mat)) return false
+  const pbr = ownProp(mat, 'pbr')
+  return hasBinderSignal(ownProp(mat, 'baseColor')) ||
+    hasBinderSignal(ownProp(mat, 'uvScale')) ||
+    hasBinderSignal(ownProp(mat, 'uvOffset')) ||
+    hasBinderSignal(ownProp(pbr, 'metallic')) ||
+    hasBinderSignal(ownProp(pbr, 'roughness')) ||
+    hasBinderSignal(ownProp(mat, 'emission'))
 }
 
 function formatIndexPath(indexPath) {
@@ -89,88 +98,114 @@ function formatNodeId(nodeId) {
 }
 
 function collectLeaves(ir, nodes, materials = null) {
-  if (!ir || typeof ir !== 'object' || Array.isArray(ir)) {
+  if (!isPlainRecord(ir)) {
     throw new TypeError('createReplicationPlan requires an IR object')
   }
-  if (!Array.isArray(ir.nodes)) {
+  const irNodes = ownProp(ir, 'nodes')
+  if (!Array.isArray(irNodes)) {
     throw new TypeError('createReplicationPlan requires an ir.nodes array')
   }
   if (nodes !== null && !Array.isArray(nodes)) {
     throw new TypeError('createReplicationPlan nodes must be an array or null')
   }
-  const activeMaterials = materials ?? ir.materials
+  const irMaterials = ownProp(ir, 'materials')
+  const activeMaterials = materials ?? irMaterials
   const leaves = []
   const empty = new Set()
-  ir.nodes.forEach((desc, index) => {
-    if (!desc || typeof desc !== 'object') {
+  for (let index = 0; index < irNodes.length; index++) {
+    const desc = Object.hasOwn(irNodes, index) ? irNodes[index] : undefined
+    if (!isPlainRecord(desc)) {
       throw new TypeError(`createReplicationPlan ir.nodes[${index}] must be an object`)
     }
-    if (desc.type === 'replicate') empty.add(index)
-    if (desc.type !== 'mesh') return
+    const descType = ownProp(desc, 'type')
+    if (descType === 'replicate') empty.add(index)
+    if (descType !== 'mesh') continue
     const chain = []
     const multipliers = []
     const seen = new Set()
-    for (let i = index; i != null; i = ir.nodes[i].parent) {
-      if (!Number.isInteger(i) || i < 0 || i >= ir.nodes.length) {
-        throw new RangeError(`createReplicationPlan parent index ${formatValue(i)} out of bounds for ${ir.nodes.length} nodes`)
+    for (let i = index; i != null; i = ownProp(irNodes[i], 'parent')) {
+      if (!Number.isInteger(i) || i < 0 || i >= irNodes.length) {
+        throw new RangeError(`createReplicationPlan parent index ${formatValue(i)} out of bounds for ${irNodes.length} nodes`)
       }
       if (seen.has(i)) {
         throw new RangeError(`createReplicationPlan detected a parent cycle at node index ${i}`)
       }
       seen.add(i)
-      const part = ir.nodes[i]
-      if (!part || typeof part !== 'object') {
+      const part = Object.hasOwn(irNodes, i) ? irNodes[i] : undefined
+      if (!isPlainRecord(part)) {
         throw new TypeError(`createReplicationPlan ir.nodes[${i}] must be an object`)
       }
-      if (part.type === 'replicate') {
+      const partType = ownProp(part, 'type')
+      if (partType === 'replicate') {
         empty.delete(i)
         let repeat
         if (nodes) {
-          const liveNode = nodes[i]
-          if (!liveNode || typeof liveNode !== 'object' || !liveNode.replication || typeof liveNode.replication !== 'object') {
+          const liveNode = Object.hasOwn(nodes, i) ? nodes[i] : undefined
+          const liveReplication = ownProp(liveNode, 'replication')
+          if (!isPlainRecord(liveReplication)) {
             throw new TypeError(`createReplicationPlan nodes[${i}].replication must be an object`)
           }
-          repeat = liveNode.replication
+          repeat = liveReplication
         } else {
           repeat = { ...part }
         }
-        if (!Number.isSafeInteger(repeat.copies) || repeat.copies < 1) {
-          throw new RangeError(`replicate() copies must be a positive safe integer, got ${formatValue(repeat.copies)}`)
+        const copies = ownProp(repeat, 'copies')
+        const mode = ownProp(repeat, 'mode')
+        const curve = ownProp(repeat, 'curve')
+        if (!Number.isSafeInteger(copies) || copies < 1) {
+          throw new RangeError(`replicate() copies must be a positive safe integer, got ${formatValue(copies)}`)
         }
-        if (!REPLICATE_MODES.includes(repeat.mode)) {
-          throw new RangeError(`replicate() mode must be "lerp" or "step", got ${formatValue(repeat.mode)}`)
+        if (!REPLICATE_MODES.includes(mode)) {
+          throw new RangeError(`replicate() mode must be "lerp" or "step", got ${formatValue(mode)}`)
         }
-        if (typeof repeat.curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, repeat.curve)) {
-          throw new RangeError(`replicate() unknown curve '${formatValue(repeat.curve)}'`)
+        if (typeof curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, curve)) {
+          throw new RangeError(`replicate() unknown curve '${formatValue(curve)}'`)
         }
-        multipliers.unshift(repeat.copies)
+        multipliers.unshift(copies)
         chain.unshift({
           repeat,
-          hasBinder: REPLICATE_VECTORS.some(field => hasBinderSignal(repeat[field]))
+          hasBinder: REPLICATE_VECTORS.some(field => hasBinderSignal(ownProp(repeat, field)))
         })
-      } else if (part.type === 'iterate') {
+      } else if (partType === 'iterate') {
         let iter
         if (nodes) {
-          const liveNode = nodes[i]
-          if (!liveNode || typeof liveNode !== 'object' || !liveNode.iteration || typeof liveNode.iteration !== 'object') {
+          const liveNode = Object.hasOwn(nodes, i) ? nodes[i] : undefined
+          const liveIteration = ownProp(liveNode, 'iteration')
+          if (!isPlainRecord(liveIteration)) {
             throw new TypeError(`createReplicationPlan nodes[${i}].iteration must be an object`)
           }
-          iter = liveNode.iteration
+          iter = liveIteration
         } else {
           iter = part
         }
-        if (typeof iter.binder !== 'string' || iter.binder.length === 0) {
-          throw new TypeError(`iterate() binder must be a non-empty string, got ${formatValue(iter.binder)}`)
+        const binder = ownProp(iter, 'binder')
+        const count = ownProp(iter, 'count')
+        if (typeof binder !== 'string' || binder.length === 0) {
+          throw new TypeError(`iterate() binder must be a non-empty string, got ${formatValue(binder)}`)
         }
-        if (!Number.isSafeInteger(iter.count) || iter.count < 1) {
-          throw new RangeError(`iterate() count must be a positive safe integer, got ${formatValue(iter.count)}`)
+        if (!Number.isSafeInteger(count) || count < 1) {
+          throw new RangeError(`iterate() count must be a positive safe integer, got ${formatValue(count)}`)
         }
-        multipliers.unshift(iter.count)
-        chain.unshift({ iterate: { binder: iter.binder, count: iter.count } })
+        multipliers.unshift(count)
+        chain.unshift({ iterate: { binder, count } })
       } else {
-        const transform = nodes ? nodes[i] : part.transform
-        if (!transform || typeof transform !== 'object') {
-          throw new TypeError(`createReplicationPlan transform at node index ${i} must be an object`)
+        let transform
+        if (nodes) {
+          const liveNode = Object.hasOwn(nodes, i) ? nodes[i] : undefined
+          if (!isPlainRecord(liveNode)) {
+            throw new TypeError(`createReplicationPlan transform at node index ${i} must be an object`)
+          }
+          transform = liveNode
+        } else {
+          const rawTransform = ownProp(part, 'transform')
+          if (!isPlainRecord(rawTransform)) {
+            throw new TypeError(`createReplicationPlan transform at node index ${i} must be an object`)
+          }
+          transform = {
+            position: ownProp(rawTransform, 'position'),
+            rotation: ownProp(rawTransform, 'rotation'),
+            scale: ownProp(rawTransform, 'scale')
+          }
         }
         const hasBinder = hasBinderSignal(transform.position) ||
           hasBinderSignal(transform.rotation) ||
@@ -178,24 +213,28 @@ function collectLeaves(ir, nodes, materials = null) {
         chain.unshift({ transform, hasBinder })
       }
     }
-    if (!multipliers.length) return
-    const mesh = nodes?.[index]
-    const params = mesh?.meshParams ?? desc.meshParams
-    const geometry = desc.meshType === 'loaded' ? [params?.meshId ?? desc.meshRef, params?.generation] : params
-    const material = activeMaterials && typeof activeMaterials === 'object' && Object.hasOwn(activeMaterials, desc.material)
-      ? activeMaterials[desc.material]
+    if (!multipliers.length) continue
+    const mesh = nodes && Object.hasOwn(nodes, index) ? nodes[index] : undefined
+    const meshType = ownProp(desc, 'meshType')
+    const meshRef = ownProp(desc, 'meshRef')
+    const descParams = ownProp(desc, 'meshParams')
+    const params = mesh?.meshParams ?? descParams
+    const geometry = meshType === 'loaded' ? [params?.meshId ?? meshRef, params?.generation] : params
+    const descMaterial = ownProp(desc, 'material')
+    const material = isPlainRecord(activeMaterials) && typeof descMaterial === 'string' && Object.hasOwn(activeMaterials, descMaterial)
+      ? activeMaterials[descMaterial]
       : null
-    const irMaterial = ir.materials && typeof ir.materials === 'object' && Object.hasOwn(ir.materials, desc.material)
-      ? ir.materials[desc.material]
+    const irMaterial = isPlainRecord(irMaterials) && typeof descMaterial === 'string' && Object.hasOwn(irMaterials, descMaterial)
+      ? irMaterials[descMaterial]
       : null
-    const surface = material?.albedoSurface ?? irMaterial?.albedoSurface
+    const surface = ownProp(material, 'albedoSurface') ?? ownProp(irMaterial, 'albedoSurface')
     leaves.push({
-      nodeId: desc.id, chain, mesh, multipliers,
+      nodeId: ownProp(desc, 'id'), chain, mesh, multipliers,
       material, hasMaterialExpr: materialHasBinderSignal(material),
-      meshType: desc.meshType, params, geometryKey: JSON.stringify([desc.meshType, geometry]),
-      batchKey: JSON.stringify([desc.meshType, geometry, surface, Boolean(desc.planarReflection)])
+      meshType, params, geometryKey: JSON.stringify([meshType, geometry]),
+      batchKey: JSON.stringify([meshType, geometry, surface, Boolean(ownProp(desc, 'planarReflection'))])
     })
-  })
+  }
   if (empty.size) throw new Error('replicate() requires a mesh descendant')
   return leaves
 }
@@ -211,8 +250,12 @@ function checkVector(context, field, values, compiling, env = null, length = 3, 
   if (!isVectorLike(values) || values.length < length) {
     invalid(context, field, `must be a ${length}-component vector`)
   }
+  const isArray = Array.isArray(values)
   let result = values
   for (let i = 0; i < length; i++) {
+    if (isArray && !Object.hasOwn(values, i)) {
+      invalid(context, field, `component ${i} is not finite in float32`)
+    }
     let v = values[i]
     let loc
     if (hasBinderSignal(v)) {
@@ -318,7 +361,7 @@ function prepareChain(leaf, context, compiling, q) {
     if (part.iterate) continue
     if (part.repeat) {
       for (const field of REPLICATE_VECTORS) {
-        const value = checkVector(context, field, part.repeat[field], compiling)
+        const value = checkVector(context, field, ownProp(part.repeat, field), compiling)
         if (compiling && !part.hasBinder) part.repeat[field] = value
       }
     } else if (part.hasBinder) {
@@ -366,9 +409,13 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
       if (part.repeat) {
         const k = indexPath[depth++]
         if (part.hasBinder) {
-          const resolved = { copies: part.repeat.copies, curve: part.repeat.curve, mode: part.repeat.mode }
+          const resolved = {
+            copies: ownProp(part.repeat, 'copies'),
+            curve: ownProp(part.repeat, 'curve'),
+            mode: ownProp(part.repeat, 'mode')
+          }
           for (const field of REPLICATE_VECTORS) {
-            resolved[field] = checkVector(context, field, part.repeat[field], compiling, env, 3, phase, signalCache)
+            resolved[field] = checkVector(context, field, ownProp(part.repeat, field), compiling, env, 3, phase, signalCache)
           }
           composeCopy(part.matrix, resolved, k, scratch, context)
         } else {
@@ -388,13 +435,14 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
     }
     let matFields = null
     if (hasMaterialExpr && material) {
-      const colorField = material.albedoSurface ? 'surface.tint' : 'solid.color'
-      const baseColor = resolveMaterialColor(material.baseColor, env, context, colorField, compiling, phase, signalCache)
-      const uvScale = checkVector(context, 'uvScale', material.uvScale ?? UV_ONE, compiling, env, 2, phase, signalCache)
-      const uvOffset = checkVector(context, 'uvOffset', material.uvOffset ?? UV_ZERO, compiling, env, 2, phase, signalCache)
-      const metallic = resolveMaterialScalar(material.pbr?.metallic, 0, env, context, 'metallic', 0, 1, compiling, phase, signalCache)
-      const roughness = resolveMaterialScalar(material.pbr?.roughness, 1, env, context, 'roughness', 0, 1, compiling, phase, signalCache)
-      const emission = resolveMaterialScalar(material.emission, 0, env, context, 'emission', 0, undefined, compiling, phase, signalCache)
+      const colorField = ownProp(material, 'albedoSurface') ? 'surface.tint' : 'solid.color'
+      const pbr = ownProp(material, 'pbr')
+      const baseColor = resolveMaterialColor(ownProp(material, 'baseColor'), env, context, colorField, compiling, phase, signalCache)
+      const uvScale = checkVector(context, 'uvScale', ownProp(material, 'uvScale') ?? UV_ONE, compiling, env, 2, phase, signalCache)
+      const uvOffset = checkVector(context, 'uvOffset', ownProp(material, 'uvOffset') ?? UV_ZERO, compiling, env, 2, phase, signalCache)
+      const metallic = resolveMaterialScalar(ownProp(pbr, 'metallic'), 0, env, context, 'metallic', 0, 1, compiling, phase, signalCache)
+      const roughness = resolveMaterialScalar(ownProp(pbr, 'roughness'), 1, env, context, 'roughness', 0, 1, compiling, phase, signalCache)
+      const emission = resolveMaterialScalar(ownProp(material, 'emission'), 0, env, context, 'emission', 0, undefined, compiling, phase, signalCache)
       matFields = { baseColor, uvScale: [uvScale[0], uvScale[1]], uvOffset: [uvOffset[0], uvOffset[1]], metallic, roughness, emission }
     }
     if (context.boundScale) continue
@@ -437,9 +485,10 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
     if (!counts.has(geometryKey)) counts.set(geometryKey, createMeshGeometry(meshType, params).vertexCount)
     leaf.vertexCount = counts.get(geometryKey)
   }
-  const reflected = ir.settings?.reflections !== 0
-  const viewCount = 1 + (reflected && ir.settings?.reflectionProbe ? 6 : 0) +
-    (reflected && ir.nodes.some(node => node.planarReflection) ? 1 : 0)
+  const irSettings = ownProp(ir, 'settings')
+  const reflected = ownProp(irSettings, 'reflections') !== 0
+  const viewCount = 1 + (reflected && ownProp(irSettings, 'reflectionProbe') ? 6 : 0) +
+    (reflected && ir.nodes.some(node => ownProp(node, 'planarReflection')) ? 1 : 0)
   const budget = validateSceneInstancingBudget({ leaves, viewCount })
   const scratch = {
     q: quat.create(), local: mat4.create(), normal: mat4.create(), world: mat4.create(),

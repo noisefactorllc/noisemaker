@@ -12,6 +12,10 @@ function isPlainObject(value) {
     return value != null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 // A named, empty group supplies a local position without moving any other
 // scene objects. Keep the surrounding source intact, including comments.
 function centerSource(dsl, nodeId) {
@@ -99,7 +103,8 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
     if (typeof nodeId !== 'string' || !nodeId.length) {
         throw new TypeError('createGaussianEditor requires a non-empty string nodeId')
     }
-    const { objectId, birthId } = identityArg
+    const objectId = ownProp(identityArg, 'objectId')
+    const birthId = ownProp(identityArg, 'birthId')
     const identity = { objectId: assertValidObjectId(objectId), birthId: assertValidBirthId(birthId) }
     const { pipeline, sceneTree } = renderer
     const node = sceneTree?.getById(nodeId)
@@ -147,8 +152,14 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
     })
 
     function moveCenter(position, route = 'host') {
-        if (!Array.isArray(position) || position.length !== 3 ||
-            !position.every(v => Number.isFinite(v) && Number.isFinite(Math.fround(v)))) {
+        if (
+            !Array.isArray(position) ||
+            position.length !== 3 ||
+            !Object.hasOwn(position, 0) ||
+            !Object.hasOwn(position, 1) ||
+            !Object.hasOwn(position, 2) ||
+            !position.every(v => typeof v === 'number' && Number.isFinite(v) && Number.isFinite(Math.fround(v)))
+        ) {
             throw new TypeError('Expected a finite Gaussian center')
         }
         return history.commit(prefix + formatValue(position, null, {}, 'array') + suffix, route)

@@ -34,6 +34,24 @@ function formatValue(value) {
   }
 }
 
+function isPlainRecord(value) {
+  return value != null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+  return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function isDenseVector3(v) {
+  if (!isVectorLike(v) || v.length !== 3) return false
+  const isArray = Array.isArray(v)
+  for (let i = 0; i < 3; i++) {
+    if (isArray && !Object.hasOwn(v, i)) return false
+    if (typeof v[i] !== 'number' || !Number.isFinite(v[i])) return false
+  }
+  return true
+}
+
 /** A scene tree builds only the node types the stability registry lists. */
 function assertNodeType(type) {
   if (typeof type !== 'string' || !Object.hasOwn(SURFACE.nodeTypes, type)) {
@@ -54,19 +72,14 @@ function assertNodeType(type) {
  */
 function programCameraFromIR(camera) {
   const fields = defaultProgramCamera()
-  const src = camera && typeof camera === 'object' ? camera : {}
+  const src = isPlainRecord(camera) ? camera : {}
   for (const [from, to] of [['fov', 'fov'], ['near', 'near'], ['far', 'far'], ['height', 'height']]) {
-    if (src[from] !== undefined && src[from] !== null) fields[to] = src[from]
+    const value = ownProp(src, from)
+    if (value !== undefined && value !== null) fields[to] = value
   }
   for (const [from, to] of [['position', 'pos'], ['target', 'target'], ['up', 'up']]) {
-    const v = src[from]
-    if (
-      isVectorLike(v) &&
-      v.length === 3 &&
-      typeof v[0] === 'number' && Number.isFinite(v[0]) &&
-      typeof v[1] === 'number' && Number.isFinite(v[1]) &&
-      typeof v[2] === 'number' && Number.isFinite(v[2])
-    ) {
+    const v = ownProp(src, from)
+    if (isDenseVector3(v)) {
       fields[to] = [v[0], v[1], v[2]]
     }
   }
@@ -104,27 +117,32 @@ export class SceneTree {
 
   static fromIR(ir, loadedMeshes) {
     const tree = new SceneTree()
-    if (!ir || typeof ir !== 'object') {
+    if (!isPlainRecord(ir)) {
       tree.environment = null
       return tree
     }
 
-    if (ir.camera && typeof ir.camera === 'object') {
+    const irCamera = ownProp(ir, 'camera')
+    if (isPlainRecord(irCamera)) {
       assertNodeType('camera')
-      tree.camera = programCameraFromIR(ir.camera)
-      tree.projection = ir.camera.projection ?? 'perspective'
+      tree.camera = programCameraFromIR(irCamera)
+      tree.projection = ownProp(irCamera, 'projection') ?? 'perspective'
     }
 
-    const lights = Array.isArray(ir.lights) ? ir.lights.filter(l => l && typeof l === 'object') : []
+    const irLights = ownProp(ir, 'lights')
+    const lights = Array.isArray(irLights)
+      ? irLights.filter((l, idx) => Object.hasOwn(irLights, idx) && isPlainRecord(l))
+      : []
     if (lights.length > 0) assertNodeType('light')
     tree.lights = lights.map(l => new LightNode(l))
 
     // Clone settings, materials, and environment so collectBindings() can
     // sanitize descriptors on the live tree without mutating compiled sceneIR
     // (which Pipeline.getAudioInputRequirements() inspects).
-    if (ir.settings && typeof ir.settings === 'object' && !Array.isArray(ir.settings)) {
+    const irSettings = ownProp(ir, 'settings')
+    if (isPlainRecord(irSettings)) {
       const clonedSettings = {}
-      for (const [k, v] of Object.entries(ir.settings)) {
+      for (const [k, v] of Object.entries(irSettings)) {
         if (isUnsafeKey(k)) continue
         clonedSettings[k] = Array.isArray(v) ? [...v] : v
       }
@@ -132,101 +150,127 @@ export class SceneTree {
     } else {
       tree.settings = {}
     }
-    if (ir.materials && typeof ir.materials === 'object' && !Array.isArray(ir.materials)) {
+    const irMaterials = ownProp(ir, 'materials')
+    if (isPlainRecord(irMaterials)) {
       const clonedMaterials = {}
-      for (const [k, mat] of Object.entries(ir.materials)) {
+      for (const [k, mat] of Object.entries(irMaterials)) {
         if (isUnsafeKey(k)) continue
         if (!mat || typeof mat !== 'object') {
           clonedMaterials[k] = mat
           continue
         }
         const safeMat = cloneSafeShallowObject(mat)
+        const baseColor = ownProp(mat, 'baseColor')
+        const uvScale = ownProp(mat, 'uvScale')
+        const uvOffset = ownProp(mat, 'uvOffset')
+        const pbr = ownProp(mat, 'pbr')
         clonedMaterials[k] = {
           ...safeMat,
-          ...(Array.isArray(mat.baseColor) && { baseColor: [...mat.baseColor] }),
-          ...(Array.isArray(mat.uvScale) && { uvScale: [...mat.uvScale] }),
-          ...(Array.isArray(mat.uvOffset) && { uvOffset: [...mat.uvOffset] }),
-          ...(mat.pbr && typeof mat.pbr === 'object' && !Array.isArray(mat.pbr) && { pbr: cloneSafeShallowObject(mat.pbr) })
+          ...(Array.isArray(baseColor) && { baseColor: [...baseColor] }),
+          ...(Array.isArray(uvScale) && { uvScale: [...uvScale] }),
+          ...(Array.isArray(uvOffset) && { uvOffset: [...uvOffset] }),
+          ...(isPlainRecord(pbr) && { pbr: cloneSafeShallowObject(pbr) })
         }
       }
       tree.materials = clonedMaterials
     } else {
       tree.materials = {}
     }
-    if (ir.environment) assertNodeType('environment')
-    tree.environment = ir.environment && typeof ir.environment === 'object'
-      ? cloneSafeShallowObject(ir.environment)
+    const irEnvironment = ownProp(ir, 'environment')
+    if (irEnvironment) assertNodeType('environment')
+    tree.environment = isPlainRecord(irEnvironment)
+      ? cloneSafeShallowObject(irEnvironment)
       : null
-    if (ir.fog) {
+    const irFog = ownProp(ir, 'fog')
+    if (irFog) {
       assertNodeType('fog')
-      tree.fog = new FogNode(ir.fog)
+      tree.fog = new FogNode(irFog)
     }
 
     // Build scene nodes from flat IR node array
-    const irNodes = Array.isArray(ir.nodes) ? ir.nodes : []
+    const rawNodes = ownProp(ir, 'nodes')
+    const irNodes = Array.isArray(rawNodes) ? rawNodes : []
     let nodes = []
     if (irNodes.length > 0) {
       // First pass: create all nodes
-      nodes = irNodes.map(desc => {
-        if (!desc || typeof desc !== 'object') return null
-        const transform = desc.transform && typeof desc.transform === 'object' ? desc.transform : {}
+      nodes = Array.from({ length: irNodes.length }, (_, i) => {
+        if (!Object.hasOwn(irNodes, i)) return null
+        const desc = irNodes[i]
+        if (!isPlainRecord(desc)) return null
+        const rawTransform = ownProp(desc, 'transform')
+        const transform = isPlainRecord(rawTransform) ? rawTransform : {}
         const opts = {
-          id: desc.id,
-          position: transform.position,
-          rotation: transform.rotation,
-          scale: transform.scale
+          id: ownProp(desc, 'id'),
+          position: ownProp(transform, 'position'),
+          rotation: ownProp(transform, 'rotation'),
+          scale: ownProp(transform, 'scale')
         }
 
-        assertNodeType(desc.type)
-        if (desc.type === 'mesh') {
-          const loaded = desc.meshType === 'loaded'
-          const snapshot = loaded && typeof loadedMeshes?.get === 'function' ? loadedMeshes.get(desc.meshRef)?.snapshot : null
-          if (loaded && !snapshot) throw new Error(`Mesh ${formatValue(desc.meshRef)} is not loaded`)
+        const descType = ownProp(desc, 'type')
+        assertNodeType(descType)
+        if (descType === 'mesh') {
+          const meshType = ownProp(desc, 'meshType')
+          const meshRef = ownProp(desc, 'meshRef')
+          const loaded = meshType === 'loaded'
+          const snapshot = loaded && typeof loadedMeshes?.get === 'function' ? loadedMeshes.get(meshRef)?.snapshot : null
+          if (loaded && !snapshot) throw new Error(`Mesh ${formatValue(meshRef)} is not loaded`)
           return new MeshNode({
             ...opts,
-            meshType: desc.meshType,
-            meshParams: snapshot ?? desc.meshParams,
-            material: desc.material,
-            planarReflection: desc.planarReflection
+            meshType,
+            meshParams: snapshot ?? ownProp(desc, 'meshParams'),
+            material: ownProp(desc, 'material'),
+            planarReflection: ownProp(desc, 'planarReflection')
           })
-        } else if (desc.type === 'volume') {
+        } else if (descType === 'volume') {
           return new VolumeNode({
             ...opts,
-            surface: desc.surface,
-            threshold: desc.threshold,
-            mode: desc.mode,
-            material: desc.material
+            surface: ownProp(desc, 'surface'),
+            threshold: ownProp(desc, 'threshold'),
+            mode: ownProp(desc, 'mode'),
+            material: ownProp(desc, 'material')
           })
         }
         const node = new SceneNode(opts)
-        if (desc.type === 'replicate') {
-          node.replication = { copies: desc.copies, mode: desc.mode, curve: desc.curve }
-          for (const field of REPLICATE_VECTORS) {
-            node.replication[field] = isVectorLike(desc[field]) ? Array.from(desc[field]) : desc[field]
+        if (descType === 'replicate') {
+          node.replication = {
+            copies: ownProp(desc, 'copies'),
+            mode: ownProp(desc, 'mode'),
+            curve: ownProp(desc, 'curve')
           }
-        } else if (desc.type === 'iterate') {
-          node.iteration = { binder: desc.binder, count: desc.count }
+          for (const field of REPLICATE_VECTORS) {
+            const rawField = ownProp(desc, field)
+            node.replication[field] = isVectorLike(rawField)
+              ? (Array.isArray(rawField)
+                ? Array.from({ length: rawField.length }, (_, idx) => Object.hasOwn(rawField, idx) ? rawField[idx] : undefined)
+                : Array.from(rawField))
+              : rawField
+          }
+        } else if (descType === 'iterate') {
+          node.iteration = { binder: ownProp(desc, 'binder'), count: ownProp(desc, 'count') }
         }
         return node
       })
 
       // Second pass: wire up parent-child using children arrays
-      irNodes.forEach((desc, i) => {
-        if (!nodes[i] || !Array.isArray(desc?.children)) return
-        for (const childIdx of desc.children) {
+      for (let i = 0; i < irNodes.length; i++) {
+        if (!Object.hasOwn(irNodes, i) || !nodes[i]) continue
+        const children = ownProp(irNodes[i], 'children')
+        if (!Array.isArray(children)) continue
+        for (let c = 0; c < children.length; c++) {
+          const childIdx = Object.hasOwn(children, c) ? children[c] : undefined
           if (!Number.isInteger(childIdx) || childIdx < 0 || childIdx >= nodes.length || !nodes[childIdx]) {
             throw new RangeError(`SceneTree.fromIR child index ${formatValue(childIdx)} out of bounds for ${nodes.length} nodes`)
           }
           nodes[i].addChild(nodes[childIdx])
         }
-      })
+      }
 
       // Third pass: attach root-level nodes (those with no parent after pass 2) to synthetic root
-      irNodes.forEach((_desc, i) => {
+      for (let i = 0; i < irNodes.length; i++) {
         if (nodes[i] && nodes[i].parent === null) {
           tree.root.addChild(nodes[i])
         }
-      })
+      }
 
       if (nodes.some(node => node?.replication || node?.iteration)) {
         tree._replicationPlan = createReplicationPlan(ir, nodes, tree.materials)
@@ -237,14 +281,14 @@ export class SceneTree {
     // world-space values each view draws with.
     const parentOf = index => {
       if (index == null) return null
-      if (!Number.isInteger(index) || index < 0 || index >= nodes.length || irNodes[index]?.type !== 'group' || !nodes[index]) {
+      if (!Number.isInteger(index) || index < 0 || index >= nodes.length || !Object.hasOwn(irNodes, index) || ownProp(irNodes[index], 'type') !== 'group' || !nodes[index]) {
         throw new RangeError('A camera or light parent must name a group')
       }
       return nodes[index]
     }
-    tree.cameraParent = parentOf(ir.camera?.parent)
+    tree.cameraParent = parentOf(ownProp(irCamera, 'parent'))
     for (let i = 0; i < tree.lights.length; i++) {
-      tree.lights[i].group = parentOf(lights[i].parent)
+      tree.lights[i].group = parentOf(ownProp(lights[i], 'parent'))
     }
 
     return tree
