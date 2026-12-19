@@ -53,8 +53,9 @@ const PROJECTIONS = ['perspective', 'orthographic']
  *             fullWidth: number, fullHeight: number}}
  */
 export function resolveTile(region, width, height) {
-    if (!region) return null
-    const { offset, fullResolution } = region
+    if (!region || typeof region !== 'object' || Array.isArray(region)) return null
+    const offset = Object.hasOwn(region, 'offset') ? region.offset : null
+    const fullResolution = Object.hasOwn(region, 'fullResolution') ? region.fullResolution : null
     if (!Array.isArray(offset) || offset.length !== 2) return null
     if (!Array.isArray(fullResolution) || fullResolution.length !== 2) return null
     const [x, y] = offset
@@ -264,7 +265,10 @@ export class ViewContext {
         const tile = resolveTile(tileRegion, width, height)
         const frameAspect = validSize ? width / height : 1
         const aspect = tile ? tile.fullWidth / tile.fullHeight : frameAspect
-        const rawRenderScale = tileRegion?.renderScale
+        const rawRenderScale = tileRegion && typeof tileRegion === 'object' && !Array.isArray(tileRegion) &&
+            Object.hasOwn(tileRegion, 'renderScale')
+            ? tileRegion.renderScale
+            : undefined
         const renderScale = typeof rawRenderScale === 'number' && Number.isFinite(rawRenderScale) && rawRenderScale > 0
             ? rawRenderScale
             : 1
@@ -351,11 +355,9 @@ export class ViewContext {
      * @returns {number[]|Float32Array} out
      */
     viewToClip(out, point, options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
-        const rawBackend = Object.hasOwn(opts, 'backend') ? opts.backend : undefined
-        const backend = rawBackend === undefined ? 'webgl2' : rawBackend
-        const rawProjection = Object.hasOwn(opts, 'projection') ? opts.projection : undefined
-        const projection = rawProjection === undefined ? 'perspective' : rawProjection
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : null
+        const backend = opts && Object.hasOwn(opts, 'backend') && opts.backend !== undefined ? opts.backend : 'webgl2'
+        const projection = opts && Object.hasOwn(opts, 'projection') && opts.projection !== undefined ? opts.projection : 'perspective'
         const m = this.matrices(backend, projection).projection
         const x = point[0]
         const y = point[1]
@@ -382,11 +384,9 @@ export class ViewContext {
      * @returns {number[]|Float32Array} out
      */
     pixelToWorld(out, x, y, depth, options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
-        const rawBackend = Object.hasOwn(opts, 'backend') ? opts.backend : undefined
-        const backend = rawBackend === undefined ? 'webgl2' : rawBackend
-        const rawProjection = Object.hasOwn(opts, 'projection') ? opts.projection : undefined
-        const projection = rawProjection === undefined ? 'perspective' : rawProjection
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : null
+        const backend = opts && Object.hasOwn(opts, 'backend') && opts.backend !== undefined ? opts.backend : 'webgl2'
+        const projection = opts && Object.hasOwn(opts, 'projection') && opts.projection !== undefined ? opts.projection : 'perspective'
         const m = this.matrices(backend, projection).inverseViewProjection
         const tile = this.tile
         const left = tile ? tile.x : 0
@@ -435,10 +435,18 @@ export class ViewContext {
             throw new TypeError('ViewContext.writeGlobals requires a globals object')
         }
         const set = this.matrices(backend, 'perspective')
-        if (!Array.isArray(globals.viewMatrix)) globals.viewMatrix = new Array(16).fill(0)
-        if (!Array.isArray(globals.projectionMatrix)) globals.projectionMatrix = new Array(16).fill(0)
-        if (!Array.isArray(globals.inverseViewProjection)) globals.inverseViewProjection = new Array(16).fill(0)
-        if (!Array.isArray(globals.viewPosition)) globals.viewPosition = [0, 0, 0]
+        if (!Object.hasOwn(globals, 'viewMatrix') || !Array.isArray(globals.viewMatrix)) {
+            globals.viewMatrix = new Array(16).fill(0)
+        }
+        if (!Object.hasOwn(globals, 'projectionMatrix') || !Array.isArray(globals.projectionMatrix)) {
+            globals.projectionMatrix = new Array(16).fill(0)
+        }
+        if (!Object.hasOwn(globals, 'inverseViewProjection') || !Array.isArray(globals.inverseViewProjection)) {
+            globals.inverseViewProjection = new Array(16).fill(0)
+        }
+        if (!Object.hasOwn(globals, 'viewPosition') || !Array.isArray(globals.viewPosition)) {
+            globals.viewPosition = [0, 0, 0]
+        }
         copyInto(globals.viewMatrix, this.viewMatrix, 16)
         copyInto(globals.projectionMatrix, set.projection, 16)
         copyInto(globals.inverseViewProjection, set.inverseViewProjection, 16)

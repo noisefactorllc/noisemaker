@@ -55,10 +55,11 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
         }
     }
     let percentage
-    switch (binding.descriptor.type) {
+    const descriptorType = Object.hasOwn(binding.descriptor, 'type') ? binding.descriptor.type : undefined
+    switch (descriptorType) {
         case 'Midi':
             {
-                const aggregateState = (externalState && typeof externalState === 'object')
+                const aggregateState = (externalState && typeof externalState === 'object' && Object.hasOwn(externalState, 'midi'))
                     ? (externalState.midi ?? null)
                     : null
                 const selectedState = (aggregateState && typeof aggregateState.getPortState === 'function')
@@ -69,7 +70,7 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
             break
         case 'Audio':
             {
-                const audioState = (externalState && typeof externalState === 'object')
+                const audioState = (externalState && typeof externalState === 'object' && Object.hasOwn(externalState, 'audio'))
                     ? (externalState.audio ?? null)
                     : null
                 percentage = evaluateAudio(binding.descriptor, audioState)
@@ -78,7 +79,17 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
         default:
             percentage = evaluateOscillator(binding.descriptor, normalizedTime)
     }
-    if (!binding.range || typeof binding.range !== 'object' || !Number.isFinite(binding.range.min) || !Number.isFinite(binding.range.max)) {
+    const hasRange = Boolean(
+        binding.range &&
+        typeof binding.range === 'object' &&
+        Object.hasOwn(binding.range, 'min') &&
+        Object.hasOwn(binding.range, 'max') &&
+        typeof binding.range.min === 'number' &&
+        typeof binding.range.max === 'number' &&
+        Number.isFinite(binding.range.min) &&
+        Number.isFinite(binding.range.max)
+    )
+    if (!hasRange) {
         return percentage
     }
     const span = binding.range.max - binding.range.min
@@ -89,7 +100,7 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
 }
 
 function hoistScalar(bindings, target, channel, range, meta, now) {
-    if (!target || typeof target !== 'object') return
+    if (!target || typeof target !== 'object' || !Object.hasOwn(target, channel)) return
     if (!isHoistableBinding(target[channel])) return
     const binding = {
         target,
@@ -137,9 +148,10 @@ export function collectBindings(tree) {
     const scanNode = (node) => {
         if (!node || typeof node !== 'object' || visited.has(node)) return
         visited.add(node)
-        const nodeScope = node.id != null ? formatNodeScope(node.id) : 'node'
+        const nodeScope = Object.hasOwn(node, 'id') && node.id != null ? formatNodeScope(node.id) : 'node'
         for (const channel of TRANSFORM_CHANNELS) {
-            const arr = node[`_${channel}`]
+            const arrKey = `_${channel}`
+            const arr = Object.hasOwn(node, arrKey) ? node[arrKey] : null
             if (!Array.isArray(arr)) continue
             for (let i = 0; i < arr.length; i++) {
                 if (isHoistableBinding(arr[i])) {
@@ -158,14 +170,16 @@ export function collectBindings(tree) {
                 }
             }
         }
-        if (node.replication) {
+        const replication = Object.hasOwn(node, 'replication') ? node.replication : null
+        if (replication && typeof replication === 'object') {
             for (const channel of REPLICATE_VECTORS) {
                 const angle = channel === 'rotation' || channel === 'orientation'
-                hoistVector(bindings, node.replication, channel, node.replication[channel],
+                const arr = Object.hasOwn(replication, channel) ? replication[channel] : null
+                hoistVector(bindings, replication, channel, arr,
                     angle ? ROTATION_RANGE : null, { kind: 'vector', scope: nodeScope, field: channel }, now)
             }
         }
-        if (isHoistableBinding(node.threshold)) {
+        if (Object.hasOwn(node, 'threshold') && isHoistableBinding(node.threshold)) {
             hoistScalar(bindings, node, 'threshold', SCENE_BINDING_RANGES.volume.threshold, {
                 kind: 'scalar',
                 scope: nodeScope,
@@ -174,15 +188,15 @@ export function collectBindings(tree) {
                 max: 1
             }, now)
         }
-        const children = node.children
+        const children = Object.hasOwn(node, 'children') ? node.children : null
         if (children && typeof children === 'object' && typeof children[Symbol.iterator] === 'function') {
             for (const child of children) scanNode(child)
         }
     }
-    scanNode(tree.root)
+    scanNode(Object.hasOwn(tree, 'root') ? tree.root : null)
 
     // Lights: intensity (existing [0,1]), pos ([-100,100]), dir ([-1,1]), color ([0,1])
-    const lights = tree.lights
+    const lights = Object.hasOwn(tree, 'lights') ? tree.lights : null
     if (lights && typeof lights === 'object' && typeof lights[Symbol.iterator] === 'function') {
         let lightIdx = 0
         for (const light of lights) {
@@ -194,17 +208,17 @@ export function collectBindings(tree) {
                 field: 'intensity',
                 min: 0
             }, now)
-            hoistVector(bindings, light, 'position', light._position, SCENE_BINDING_RANGES.light.pos, {
+            hoistVector(bindings, light, 'position', Object.hasOwn(light, '_position') ? light._position : null, SCENE_BINDING_RANGES.light.pos, {
                 kind: 'light-vector',
                 scope,
                 field: 'pos'
             }, now)
-            hoistVector(bindings, light, 'direction', light.direction, SCENE_BINDING_RANGES.light.dir, {
+            hoistVector(bindings, light, 'direction', Object.hasOwn(light, 'direction') ? light.direction : null, SCENE_BINDING_RANGES.light.dir, {
                 kind: 'light-vector',
                 scope,
                 field: 'dir'
             }, now)
-            hoistVector(bindings, light, 'color', light.color, SCENE_BINDING_RANGES.light.color, {
+            hoistVector(bindings, light, 'color', Object.hasOwn(light, 'color') ? light.color : null, SCENE_BINDING_RANGES.light.color, {
                 kind: 'light-vector',
                 scope,
                 field: 'color',
@@ -214,35 +228,37 @@ export function collectBindings(tree) {
     }
 
     // Materials: baseColor (solid.color / surface.tint), uvScale, uvOffset, pbr.metallic/roughness, emission
-    if (tree.materials && typeof tree.materials === 'object' && !Array.isArray(tree.materials)) {
-        for (const [matKey, mat] of Object.entries(tree.materials)) {
+    const materials = Object.hasOwn(tree, 'materials') ? tree.materials : null
+    if (materials && typeof materials === 'object' && !Array.isArray(materials)) {
+        for (const [matKey, mat] of Object.entries(materials)) {
             if (!mat || typeof mat !== 'object') continue
-            const colorField = mat.albedoSurface ? 'surface.tint' : 'solid.color'
-            hoistVector(bindings, mat, 'baseColor', mat.baseColor, SCENE_BINDING_RANGES.material.baseColor, {
+            const colorField = Object.hasOwn(mat, 'albedoSurface') && mat.albedoSurface ? 'surface.tint' : 'solid.color'
+            hoistVector(bindings, mat, 'baseColor', Object.hasOwn(mat, 'baseColor') ? mat.baseColor : null, SCENE_BINDING_RANGES.material.baseColor, {
                 kind: 'vector',
                 scope: matKey,
                 field: colorField,
                 nonNegative: true
             }, now)
-            hoistVector(bindings, mat, 'uvScale', mat.uvScale, SCENE_BINDING_RANGES.material.uvScale, {
+            hoistVector(bindings, mat, 'uvScale', Object.hasOwn(mat, 'uvScale') ? mat.uvScale : null, SCENE_BINDING_RANGES.material.uvScale, {
                 kind: 'vector',
                 scope: matKey,
                 field: 'surface.uvScale'
             }, now)
-            hoistVector(bindings, mat, 'uvOffset', mat.uvOffset, SCENE_BINDING_RANGES.material.uvOffset, {
+            hoistVector(bindings, mat, 'uvOffset', Object.hasOwn(mat, 'uvOffset') ? mat.uvOffset : null, SCENE_BINDING_RANGES.material.uvOffset, {
                 kind: 'vector',
                 scope: matKey,
                 field: 'surface.uvOffset'
             }, now)
-            if (mat.pbr && typeof mat.pbr === 'object') {
-                hoistScalar(bindings, mat.pbr, 'metallic', SCENE_BINDING_RANGES.material.metallic, {
+            const pbr = Object.hasOwn(mat, 'pbr') ? mat.pbr : null
+            if (pbr && typeof pbr === 'object') {
+                hoistScalar(bindings, pbr, 'metallic', SCENE_BINDING_RANGES.material.metallic, {
                     kind: 'scalar',
                     scope: matKey,
                     field: 'pbr.metallic',
                     min: 0,
                     max: 1
                 }, now)
-                hoistScalar(bindings, mat.pbr, 'roughness', SCENE_BINDING_RANGES.material.roughness, {
+                hoistScalar(bindings, pbr, 'roughness', SCENE_BINDING_RANGES.material.roughness, {
                     kind: 'scalar',
                     scope: matKey,
                     field: 'pbr.roughness',
@@ -260,8 +276,9 @@ export function collectBindings(tree) {
     }
 
     // Environment: intensity ([0, 8])
-    if (tree.environment && typeof tree.environment === 'object') {
-        hoistScalar(bindings, tree.environment, 'intensity', SCENE_BINDING_RANGES.environment.intensity, {
+    const environment = Object.hasOwn(tree, 'environment') ? tree.environment : null
+    if (environment && typeof environment === 'object') {
+        hoistScalar(bindings, environment, 'intensity', SCENE_BINDING_RANGES.environment.intensity, {
             kind: 'scalar',
             scope: 'environment',
             field: 'intensity',
@@ -270,8 +287,9 @@ export function collectBindings(tree) {
     }
 
     // Scene settings: ambient, exposure, reflections, ssao, ssaoRadius, background/sky/ground
-    if (tree.settings && typeof tree.settings === 'object') {
-        const s = tree.settings
+    const settings = Object.hasOwn(tree, 'settings') ? tree.settings : null
+    if (settings && typeof settings === 'object') {
+        const s = settings
         const scalarDefs = [
             ['ambient', SCENE_BINDING_RANGES.scene.ambient, 0],
             ['exposure', SCENE_BINDING_RANGES.scene.exposure, 0],
@@ -288,7 +306,7 @@ export function collectBindings(tree) {
             }, now)
         }
         for (const field of ['background', 'sky', 'ground']) {
-            hoistVector(bindings, s, field, s[field], SCENE_BINDING_RANGES.scene[field], {
+            hoistVector(bindings, s, field, Object.hasOwn(s, field) ? s[field] : null, SCENE_BINDING_RANGES.scene[field], {
                 kind: 'vector',
                 scope: 'scene',
                 field,
@@ -298,7 +316,7 @@ export function collectBindings(tree) {
     }
 
     // Fog: near, far, density, color
-    const fog = tree.fog
+    const fog = Object.hasOwn(tree, 'fog') ? tree.fog : null
     if (fog && typeof fog === 'object') {
         for (const field of ['near', 'far', 'density']) {
             hoistScalar(bindings, fog, field, SCENE_BINDING_RANGES.fog[field], {
@@ -308,7 +326,7 @@ export function collectBindings(tree) {
                 ...(field === 'density' && { min: 0 })
             }, now)
         }
-        hoistVector(bindings, fog, 'color', fog.color, SCENE_BINDING_RANGES.fog.color, {
+        hoistVector(bindings, fog, 'color', Object.hasOwn(fog, 'color') ? fog.color : null, SCENE_BINDING_RANGES.fog.color, {
             kind: 'vector',
             scope: 'fog',
             field: 'color',
@@ -323,27 +341,30 @@ function applyBinding(b, normalizedTime, externalState, now, cache) {
     if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object' || !b.descriptor || typeof b.descriptor !== 'object') {
         return
     }
-    if (b.kind === 'transform' || (b.kind === undefined && typeof b.channel === 'string' && TRANSFORM_CHANNELS.includes(b.channel))) {
-        const arr = b.target[`_${b.channel}`]
+    if (typeof b.channel !== 'string' || !b.channel || UNSAFE_CHANNEL_KEYS.has(b.channel)) return
+    if (b.kind === 'transform' || (b.kind === undefined && TRANSFORM_CHANNELS.includes(b.channel))) {
+        const arrKey = `_${b.channel}`
+        const arr = Object.hasOwn(b.target, arrKey) ? b.target[arrKey] : null
         if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
         arr[b.index] = bindingValue(b, normalizedTime, externalState, now, cache)
         if (typeof b.target._markDirty === 'function') b.target._markDirty()
         return
     }
     if (b.kind === 'light-vector') {
-        const arr = b.channel === 'position' ? b.target._position : b.target[b.channel]
+        const arrKey = b.channel === 'position' ? '_position' : b.channel
+        const arr = Object.hasOwn(b.target, arrKey) ? b.target[arrKey] : null
         if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
         arr[b.index] = bindingValue(b, normalizedTime, externalState, now, cache)
         if (b.channel === 'position' && typeof b.target._markDirty === 'function') b.target._markDirty()
         return
     }
     if (b.kind === 'vector' || b.channel === 'color') {
-        const arr = b.target[b.channel]
+        const arr = Object.hasOwn(b.target, b.channel) ? b.target[b.channel] : null
         if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
         arr[b.index] = bindingValue(b, normalizedTime, externalState, now, cache)
         return
     }
-    if (typeof b.channel !== 'string' || !b.channel || UNSAFE_CHANNEL_KEYS.has(b.channel)) return
+    if (!Object.hasOwn(b.target, b.channel)) return
     b.target[b.channel] = bindingValue(b, normalizedTime, externalState, now, cache)
 }
 

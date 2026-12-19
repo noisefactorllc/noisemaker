@@ -153,7 +153,8 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         const scope = formatDiagnosticValue(b.scope || b.target.id || 'scene')
 
         if (b.kind === 'transform' || (b.kind === undefined && (b.channel === 'position' || b.channel === 'rotation' || b.channel === 'scale'))) {
-            const arr = b.target[`_${b.channel}`]
+            const arrKey = `_${b.channel}`
+            const arr = Object.hasOwn(b.target, arrKey) ? b.target[arrKey] : null
             if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) continue
             assertFiniteScalar(arr[b.index], scope, `${formatDiagnosticValue(b.channel)}[${b.index}]`)
             if (b.channel === 'scale' && Array.isArray(b.target.children) && b.target.children.length > 0 && !checkedParents.has(b.target)) {
@@ -164,7 +165,8 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         }
 
         if (b.kind === 'light-vector') {
-            const arr = b.channel === 'position' ? b.target._position : b.target[b.channel]
+            const arrKey = b.channel === 'position' ? '_position' : b.channel
+            const arr = Object.hasOwn(b.target, arrKey) ? b.target[arrKey] : null
             if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) continue
             const fieldLabel = formatDiagnosticValue(b.field || b.channel)
             assertFiniteScalar(arr[b.index], scope, `${fieldLabel}[${b.index}]`)
@@ -173,13 +175,13 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
             }
             if (b.channel === 'direction' && !checkedLights.has(b.target)) {
                 checkedLights.add(b.target)
-                assertNonZeroDirection(b.target.direction, scope)
+                assertNonZeroDirection(Object.hasOwn(b.target, 'direction') ? b.target.direction : null, scope)
             }
             continue
         }
 
         if (b.kind === 'vector') {
-            const arr = b.target[b.channel]
+            const arr = Object.hasOwn(b.target, b.channel) ? b.target[b.channel] : null
             if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) continue
             const fieldLabel = formatDiagnosticValue(b.field || b.channel)
             assertFiniteScalar(arr[b.index], scope, `${fieldLabel}[${b.index}]`)

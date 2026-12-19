@@ -2,14 +2,21 @@ import { mat4 } from './math.js'
 import { isVectorLike } from './node.js'
 
 function* walkSceneCameras(scene, seen) {
-    if (!scene || typeof scene !== 'object' || seen.has(scene)) return
+    if (!scene || typeof scene !== 'object' || Array.isArray(scene) || seen.has(scene)) return
     seen.add(scene)
-    if (!Array.isArray(scene.args)) return
-    for (const child of scene.args) {
-        const head = child?.type === 'Chain' && Array.isArray(child.chain) ? child.chain[0] : child
-        if (head?.type !== 'Call') continue
-        if (head.name === 'camera') yield head
-        if (head.name === 'group') yield* walkSceneCameras(head, seen)
+    const args = Object.hasOwn(scene, 'args') ? scene.args : null
+    if (!Array.isArray(args)) return
+    for (const child of args) {
+        if (!child || typeof child !== 'object' || Array.isArray(child)) continue
+        const childType = Object.hasOwn(child, 'type') ? child.type : null
+        const childChain = Object.hasOwn(child, 'chain') ? child.chain : null
+        const head = childType === 'Chain' && Array.isArray(childChain) ? childChain[0] : child
+        if (!head || typeof head !== 'object' || Array.isArray(head)) continue
+        const headType = Object.hasOwn(head, 'type') ? head.type : null
+        if (headType !== 'Call') continue
+        const headName = Object.hasOwn(head, 'name') ? head.name : null
+        if (headName === 'camera') yield head
+        if (headName === 'group') yield* walkSceneCameras(head, seen)
     }
 }
 
@@ -61,12 +68,26 @@ const inverse = mat4.create()
 export function worldDirection(out, m, v) {
     assertTransformArgs(out, m, v, 'worldDirection')
     if (!mat4.invert(inverse, m)) throw new RangeError('Singular camera or light parent transform')
-    const x = v[0], y = v[1], z = v[2]
-    const dx = inverse[0] * x + inverse[1] * y + inverse[2] * z
-    const dy = inverse[4] * x + inverse[5] * y + inverse[6] * z
-    const dz = inverse[8] * x + inverse[9] * y + inverse[10] * z
-    const length = Math.hypot(dx, dy, dz)
-    if (!Number.isFinite(length) || length === 0) throw new RangeError('Invalid transformed direction')
+    const vMax = Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2]))
+    if (vMax === 0) throw new RangeError('Invalid transformed direction')
+    const x = v[0] / vMax, y = v[1] / vMax, z = v[2] / vMax
+    let dx = inverse[0] * x + inverse[1] * y + inverse[2] * z
+    let dy = inverse[4] * x + inverse[5] * y + inverse[6] * z
+    let dz = inverse[8] * x + inverse[9] * y + inverse[10] * z
+    let length = Math.hypot(dx, dy, dz)
+    if (!Number.isFinite(length) || length === 0) {
+        const invMax = Math.max(
+            Math.abs(inverse[0]), Math.abs(inverse[1]), Math.abs(inverse[2]),
+            Math.abs(inverse[4]), Math.abs(inverse[5]), Math.abs(inverse[6]),
+            Math.abs(inverse[8]), Math.abs(inverse[9]), Math.abs(inverse[10])
+        )
+        if (!Number.isFinite(invMax) || invMax === 0) throw new RangeError('Invalid transformed direction')
+        dx = (inverse[0] / invMax) * x + (inverse[1] / invMax) * y + (inverse[2] / invMax) * z
+        dy = (inverse[4] / invMax) * x + (inverse[5] / invMax) * y + (inverse[6] / invMax) * z
+        dz = (inverse[8] / invMax) * x + (inverse[9] / invMax) * y + (inverse[10] / invMax) * z
+        length = Math.hypot(dx, dy, dz)
+        if (!Number.isFinite(length) || length === 0) throw new RangeError('Invalid transformed direction')
+    }
     out[0] = dx / length
     out[1] = dy / length
     out[2] = dz / length
