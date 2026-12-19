@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/crystalEngine",
-  "sourceHash": "0adb0ef074d235748fd8aac9eef63b3d25d126c4e0e208bb2f46e8dd31c86076",
+  "sourceHash": "8c5b3509759e4bdaadbbe42cb7e73523770bc3c82f0d3ca8d5746d862cc308b0",
   "caseHash": "57d17e904d1aa5b5f61605caaaac0473934136da3369250d5541d7a143a9ecc3",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3812
+      "uniqueColors": 3779
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3812
+      "uniqueColors": 3779
     }
   },
   "execution": {

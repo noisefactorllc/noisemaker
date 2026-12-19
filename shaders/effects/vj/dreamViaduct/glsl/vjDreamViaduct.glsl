@@ -72,10 +72,10 @@ vec3 pigment(float tint) {
 // Surface distance, inlay coordinate and material mask.
 vec3 field(vec3 atPoint, float t) {
     float z = TAU * atPoint.z / 16.0;
-    float turn = z + 0.43 * sin(3.0 * z - 2.0 * t) + 0.36 * 0.24;
+    float turn = 0.17 * sin(z) + 0.31 * sin(3.0 * z - 2.0 * t) + 0.36 * 0.24;
     vec2 shift = vec2(0.21 * cos(2.0 * z), 0.126 * sin(z));
     vec2 v = abs(rot(atPoint.xy - shift, turn));
-    float hole = -box(v, vec2(0.784, 0.462)) + 0.117;
+    float hole = -box(v, vec2(0.784 + 0.124 * sin(2.0 * t - 4.0 * z), 0.462 + 0.083 * cos(t + 5.0 * z))) + 0.117;
     float arcade = -box(v - vec2(1.294, 0.0), vec2(0.087, 0.493)) + 0.077;
     float skylight = -box(v - vec2(0.42, 0.922), vec2(0.245, 0.087)) + 0.063;
     float opening = max(hole, max(arcade, skylight));
@@ -98,9 +98,9 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 lean = vec2(0.165 * sin(3.0 * t), 0.143 * cos(2.0 * t));
+    vec2 lean = vec2(0.082 * sin(3.0 * t), 0.067 + 0.076 * cos(2.0 * t));
     vec3 origin = vec3(lean, (16.0 * t + 1.4 * sin(3.0 * t)) / TAU);
-    vec2 view = rot(p, 0.29 * cos(2.0 * t)) - 0.96 * lean;
+    vec2 view = rot(p, 0.21 + 0.08 * cos(2.0 * t)) - 0.96 * lean;
     vec3 rd = normalize(vec3(view, 1.27));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 2.0);
@@ -173,7 +173,7 @@ void main() {
         surface += (pigment(0.16) + vec3(0.59)) * slot * lamp * panelGate;
         float phaseZ = TAU * pos.z / 16.0;
         vec2 axisXY = pos.xy - vec2(0.21 * cos(2.0 * phaseZ), 0.126 * sin(phaseZ));
-        vec2 plane = abs(rot(axisXY, phaseZ + 0.43 * sin(3.0 * phaseZ - 2.0 * t) + 0.36 * 0.24));
+        vec2 plane = abs(rot(axisXY, 0.17 * sin(phaseZ) + 0.31 * sin(3.0 * phaseZ - 2.0 * t) + 0.36 * 0.24));
         float hub = length(plane - vec2(0.99, 0.709));
         float nut = 1.0 - smoothstep(0.145, 0.171, hub);
         float bearing = bell(97.0 * (hub - 0.116));

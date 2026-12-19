@@ -130,9 +130,9 @@ fn honeyEdge(p: vec2f) -> f32 {
 }
 
 fn vertexAt(id: vec2f, t: f32) -> vec3f {
-    var wave: f32 = 1.679 * id.x + 0.786 * id.y - 2.0 * t;
+    var wave: f32 = 1.679 * id.x + 0.786 * id.y - 2.0 * t + 1.48 * sin(t + 1.63 * id.y - 0.85 * id.x);
     var height: f32 = 0.201 + 0.39 * shape + 0.241 * pulse(wave);
-    var wobble: vec2f = 0.062 * travelAmount() * vec2f(cos(wave + t), sin(wave + t));
+    var wobble: vec2f = 0.062 * travelAmount() * vec2f(cos(wave + t), sin(2.0 * wave - id.x));
     return vec3f(wobble, height);
 }
 
@@ -142,8 +142,8 @@ fn gemColor(h: f32) -> vec3f {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.17 * sin(t));
+    var sway: f32 = travelAmount() * (0.93 + 0.07 * cos(2.0 * t));
     var tilt: vec2f = 0.416 * vec2f(cos(0.61 + 0.56 * swing), sin(0.61 + 0.56 * swing));
     var view: vec3f = normalize(vec3f(tilt, 1.0));
     var right: vec3f = normalize(vec3f(1.0, 0.0, -tilt.x));
@@ -215,7 +215,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var w: f32 = max(0.001, 2.44 * px());
     var seam: f32 = max(0.0, -honeyEdge(rayFoot));
     var cut: f32 = second - zHit;
-    var swingLight: f32 = 1.679 * id.x + 0.786 * id.y - 2.0 * t;
+    var swingLight: f32 = 1.679 * id.x + 0.786 * id.y - 2.0 * t + 1.48 * sin(t + 1.63 * id.y - 0.85 * id.x);
     var hueGem: f32 = 0.571 + 0.149 * sin(swingLight) + 0.088 * (normal.x - normal.y);
     var crystal: vec3f = gemColor(hueGem);
     var caustic: vec3f = gemColor(hueGem + 0.156);

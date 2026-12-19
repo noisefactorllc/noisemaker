@@ -102,7 +102,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var driftUV: vec2f = p + vec2f(0.21 * sin(t), -0.073 * cos(2.0 * t));
     var depthUV: f32 = max(0.15, 1.47 - p.y);
     var beamUV: f32 = (p.x - 0.36 + 0.28 * cos(t)) / depthUV;
-    var mist: f32 = relief(3.7 * driftUV + 0.47 * vec2f(cos(t), sin(t)));
+    var mist: f32 = relief(3.7 * driftUV + 0.47 * vec2f(cos(t + 1.16 * p.y), sin(2.0 * t - 1.43 * p.x)));
     var shaftField: f32 = relief(vec2f(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
     var lensLight: f32 = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
     var surface: vec2f = vec2f(4.1 * beamUV + 0.46 * cos(t), 7.24 / depthUV + 0.57 * sin(2.0 * t));
@@ -115,9 +115,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // View from above. Project travelling sand ripples through the refracted light.
     var seafloorZ: f32 = 1.47 / max(0.64,0.97 - p.y);
-    var bottom: vec2f = vec2f(p.x * seafloorZ + 0.21 * cos(t),seafloorZ + 0.21 * sin(t));
+    var bottom: vec2f = vec2f(p.x * seafloorZ + 0.21,seafloorZ + 0.092 * sin(2.0 * t));
     var trench: f32 = length(vec2f(bottom.x + 0.46 * sin(3.01 * bottom.y - t), 0.46 * bottom.y));
-    var swell: f32 = 8.1 * bottom.y + 2.0 * sin(1.73 * bottom.x + t) + 4.0 * t;
+    var swell: f32 = 8.1 * bottom.y + 2.0 * sin(1.73 * bottom.x + t + 1.24 * cos(1.63 * bottom.y - 2.0 * t)) + 4.0 * t;
     var sandUV: vec2f = vec2f(cos(swell), sin(swell)) + vec2f(bottom.x * 2.16, 0.34 * sin(3.77 * p.x));
     var gritSand: f32 = relief(sandUV);
     var sand: f32 = bell(2.87 * (p.y + 0.633 - 0.21 * mist));
@@ -224,7 +224,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = mix(eye,col,smoothstep(0.93,1.06,iris));
 
     // Close sea fans sway across the drifting edge of the reef.
-    var fanUV: f32 = p.x * (0.89 - 0.191 * p.y) + 0.29 * sin(t) + 0.078 * sin(p.y * 6.6 - 2.0 * t);
+    var fanUV: f32 = p.x * (0.89 - 0.191 * p.y) + 0.137 * sin(t - 2.31 * p.y) + 0.078 * sin(p.y * 6.6 - 2.0 * t);
     var fanEdge: f32 = smoothstep(0.81, 1.86, abs(p.x));
     for (var fanIndex: i32 = 0; fanIndex < 2; fanIndex++) {
         var zFan: f32 = f32(fanIndex);
@@ -232,7 +232,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var fanSeed: f32 = sin(29.83 * floor(fanGrid + 0.5) + 3.14 * zFan);
         var fanHeight: f32 = (p.y + 1.18) / (0.27 + fanEdge * (0.72 + 0.36 * fanSeed) + 0.124 * fanSeed + 0.094 * zFan);
         var u: f32 = cell(fanGrid);
-        var torsion: f32 = 1.19 * sin(4.61 * fanHeight + fanSeed + t * 2.0);
+        var torsion: f32 = 1.19 * sin(4.61 * fanHeight + fanSeed + t * 2.0 + 0.92 * sin(t - 4.13 * fanHeight + fanSeed));
         var blade: f32 = u / max(0.037,0.31 * cos(torsion) * (1.0 - fanHeight * fanHeight));
         var bladeZ: f32 = sqrt(max(0.0,1.0 - blade * blade));
         var glint: f32 = bell(7.8 * (blade - 0.47 * sin(torsion) * bladeZ));

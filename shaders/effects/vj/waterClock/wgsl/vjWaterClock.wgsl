@@ -121,7 +121,7 @@ fn glazeSurface(tint: vec3f, n: vec3f, rayDir: vec3f, key: vec3f, grain: f32) ->
 
 // Intersect a tilted circular rail in its own moving frame.
 fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, count: f32) -> vec3f {
-    var roll: vec2f = rot(p, 0.41 * sin(t) + 0.15);
+    var roll: vec2f = rot(p, 0.091 * sin(t) + 0.15);
     var o: vec3f = vec3f(0.0,rot(vec2f(0.0,3.8),tilt));
     var r: vec3f = normalize(vec3f(roll.x,rot(vec2f(roll.y,-3.8),tilt)));
     if (rigChanged()) {
@@ -166,12 +166,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var eye: vec2f = rot(p * 1.12, t + 0.29 * sin(2.0 * t));
-    var swing: f32 = 0.57 * cos(3.0 * t);
+    var eye: vec2f = rot(p * 1.12, 0.069 * sin(2.0 * t));
+    var swing: f32 = 0.57 * cos(3.0 * t + 0.47 * sin(2.0 * t));
     var bob: vec2f = vec2f(swing, 0.13 * cos(6.0 * t));
     var v: vec2f = eye - bob;
     var distanceToBob: f32 = length(v);
-    var wave: f32 = 17.2 * distanceToBob - 5.0 * t;
+    var wave: f32 = 17.2 * distanceToBob - 5.0 * t + 1.53 * cos(t - 8.01 * distanceToBob);
     var ripple: f32 = (0.077 + 0.039 * 0.18f) * sin(wave) * bell(1.52 * distanceToBob);
     var lens: vec2f = eye + v * ripple;
     var flow: vec2f = lens + vec2f(0.098 * cos(4.7 * lens.y + 2.0 * t), 0.105 * sin(4.8 * lens.x - 2.0 * t));

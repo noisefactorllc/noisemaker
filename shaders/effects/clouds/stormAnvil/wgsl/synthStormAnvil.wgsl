@@ -144,9 +144,9 @@ fn stormLight(q: vec3f, flash: vec2f) -> f32 {
 }
 
 // Distant veils of precipitation descend toward a nearly black plain.
-fn stormSky(p: vec2f, wind: vec3f, flash: vec2f) -> vec4f {
+fn stormSky(p: vec2f, wind: vec3f, flash: vec2f, rise: f32) -> vec4f {
     var y: f32 = p.y;
-    var x: f32 = p.x + 0.018 * wind.x;
+    var x: f32 = p.x;
     var ridge: f32 = 0.014 * stormNoise(vec3f(7.0 * x, 1.54, 3.0), 255u);
     ridge += 0.005 * stormNoise(vec3f(24.0 * x, 2.8, 9.2), 255u);
     ridge += 0.002 * stormNoise(vec3f(91.0 * x, 7.1, 3.9), 255u);
@@ -160,8 +160,8 @@ fn stormSky(p: vec2f, wind: vec3f, flash: vec2f) -> vec4f {
     var veil: f32 = stormNoise(streak, 255u) + 0.42 * stormNoise(2.17 * streak, 255u);
     sky += vec3f(0.035, 0.029, 0.064) * smoothstep(0.73, 1.27, veil) * (1.0 - upper);
     var slant: f32 = x - 0.204 * y - 0.04 * wind.z;
-    var rain: f32 = stormNoise(vec3f(slant * 15.0, y * 2.0, wind.z), 255u);
-    rain += 0.54 * stormNoise(vec3f(slant * 48.0, y * 4.8, 1.12 + wind.z), 255u);
+    var rain: f32 = stormNoise(vec3f(slant * 15.0, wind.z, y * 2.0 + rise), 3u);
+    rain += 0.54 * stormNoise(vec3f(slant * 48.0, 1.12 + wind.z, y * 4.8 + 2.0 * rise), 7u);
     var shaft: f32 = exp(-7.1 * (slant + 0.045) * (slant + 0.045)) * (1.0 - smoothstep(0.116, 0.264, y));
     var mist: vec3f = vec3f(0.023, 0.034, 0.081) + vec3f(0.018, 0.03, 0.069) * (flash.x + flash.y);
     sky = mix(sky, mist, shaft * clamp(0.673 + 0.225 * rain, 0.0, 0.987));
@@ -173,7 +173,7 @@ fn stormSky(p: vec2f, wind: vec3f, flash: vec2f) -> vec4f {
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec3f = motion * vec3f(sin(t), cos(t), sin(2.0 * t + 1.63));
+    var wind: vec3f = motion * vec3f(sin(t - 0.39 * cos(t)), 0.61 * cos(2.0 * t - 0.24), sin(2.0 * t + 1.63));
     var rise: f32 = 4.0 * t / TAU;
     var flash: vec2f = vec2f(stormPulse(t, 0.14), 0.78 * stormPulse(t, 3.78));
     flash = (vec2f(0.078, 0.045) + (2.3 * lightning * motion) * flash) * (0.45 + 0.84 * lighting);
@@ -204,7 +204,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         rigMarch = rigExit > rigEntry;
         rigScale = max(0.0, rigExit - rigEntry) / 1.19;
     }
-    var background: vec4f = stormSky(view, wind, flash);
+    var background: vec4f = stormSky(view, wind, flash, rise);
     var cosSun: f32 = max(0.0, dot(normalize(ray), sun));
     var directional: f32 = 0.76 + 0.78 * cosSun * cosSun;
     var sliceWidth: f32 = 1.19 / (33.0 + floor(detail * 26.0));

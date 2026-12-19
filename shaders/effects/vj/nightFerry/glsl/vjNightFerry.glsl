@@ -74,7 +74,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -150,8 +150,8 @@ vec3 glint(vec3 d, float t) {
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 ro = vec3(0.61 * sin(t), 1.17 + 0.16 * cos(2.0 * t), -3.8);
-    vec3 rd = normalize(vec3(p.x + 0.23 * cos(t), p.y - 0.227, 1.61));
+    vec3 ro = vec3(0.198 * sin(t), 1.17 + 0.16 * cos(2.0 * t), -3.8);
+    vec3 rd = normalize(vec3(p.x + 0.18 + 0.05 * cos(2.0 * t), p.y - 0.227, 1.61));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.8);
         rd = rigDirection(normalize(vec3(rd.xy * rigFov(), rd.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
@@ -191,8 +191,8 @@ void main() {
     for (int i = 0; i < 40; i++) {
         if (!direct && !bounced) { break; }
         float k = float(i);
-        float a = k * TAU / 40.0 + t;
-        float b = 3.0 * a + t + 0.53 * 0.24;
+        float a = k * TAU / 40.0 + 0.17 * sin(t - k * TAU / 20.0);
+        float b = 3.0 * a + 2.0 * t + 0.96 * sin(t - 2.0 * a) + 0.53 * 0.24;
         vec3 centre = vec3(3.22 * sin(a), 1.17 + 0.79 * cos(b), 2.71 + 3.99 * cos(a));
         vec3 axis = normalize(vec3(3.22 * cos(a), -2.37 * sin(b), -3.99 * sin(a)));
         vec3 side = normalize(cross(axis, vec3(0.0, 1.0, 0.0)));

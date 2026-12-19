@@ -86,7 +86,7 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, -0.32) * 2.23 + travelAmount() * vec2f(0.63 * sin(t), 0.39 * cos(t));
+    var q: vec2f = rot(p, -0.32) * 2.23 + travelAmount() * vec2f(0.0, 0.39);
     var slope: f32 = q.y + 0.58 * sin(1.42 * q.x + 0.4 * q.y) + 0.29 * cos(q.x * 2.73 - 0.54 * q.y) + 0.25 * fbm(q * 1.8);
     var levels: f32 = slope * 3.15;
     var id: f32 = floor(levels);
@@ -94,8 +94,8 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var x: f32 = q.x * 1.24 + noise2(vec2f(id, 3.3)) * 3.4 + q.y * 0.32;
     var seed: f32 = hash21(vec2i(floor(vec2f(floor(x), id))));
     var lip: f32 = min(min(v, 1.0 - v), 3.0 * abs(cell(x)));
-    var boundary: f32 = 0.21 + 0.65 * shape + 0.34 * (seed - 0.5) + 0.21 * travelAmount() * cos(0.75 * id + 2.0 * t);
-    var shine: f32 = pulse(q.x * 1.53 + q.y * 0.77 + seed + travelAmount() * 2.91 * cos(t));
+    var boundary: f32 = 0.21 + 0.65 * shape + 0.34 * (seed - 0.5) + 0.21 * travelAmount() * cos(0.75 * id + 2.0 * t + 0.68 * sin(t - 0.44 * id + 1.83 * seed));
+    var shine: f32 = pulse(q.x * 1.53 + q.y * 0.77 + seed + travelAmount() * 2.91 * cos(t + 0.54 * id - 0.87 * q.x));
     var sky: vec3f = mix(vec3f(0.09, 0.38, 0.42), vec3f(0.91, 0.87, 0.68), shine);
     sky *= 0.81 + 0.17 * noise2(q * vec2f(14.0, 59.0));
     var grass: vec3f = mix(vec3f(0.124, 0.292, 0.081), vec3f(0.58, 0.68, 0.25), seed);

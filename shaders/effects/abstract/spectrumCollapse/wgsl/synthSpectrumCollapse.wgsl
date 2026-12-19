@@ -73,7 +73,7 @@ fn abCloud(p: vec2f) -> f32 {
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 fn abCurl(p: vec2f, a: f32) -> vec2f {
-    var flow: vec2f = vec2f(cos(a),sin(a));
+    var flow: vec2f = vec2f(0.61*sin(a+0.94*p.y),0.46*sin(2.0*a+1.48*p.x));
     var x: f32 = abCloud(p+flow*0.54+vec2f(11.4,3.7));
     var y: f32 = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2f(y-0.5,0.5-x);
@@ -94,13 +94,13 @@ fn abGlow(under: vec4f, tint: vec3f, amount: f32, z: f32) -> vec4f {
     var intensity: f32 = max(0.0,amount);
     return vec4f(under.rgb+tint*intensity,mix(under.w,z,1.0-exp(-intensity)));
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.00632,0.00192,0.03741);
     var B: vec3f = vec3f(0.04402,0.00778,0.18691);
     var C: vec3f = vec3f(0.34796,0.07986,0.55990);
     var D: vec3f = vec3f(0.81783,0.09642,0.05679);
     var E: vec3f = vec3f(1.00000,0.79132,0.10397);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (1.47*length(p)+1.13*p.x)*0.890;
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -119,7 +119,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var amountV: f32 = 0.08000*gain;
         for(var k: i32 =0;k<2;k++){
             var stepV: f32 = f32(k);
-            u += amountV*vec2f(sin(3.1*u.y+t+stepV),cos(2.6*u.x-t+0.7*stepV));
+            u += amountV*vec2f(sin(3.1*u.y+t+stepV),0.63*cos(2.6*u.x-2.0*t+0.7*stepV));
             u = abRotate(u,0.53);
             amountV *= 0.71;
         }
@@ -129,9 +129,9 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var sumLight: vec3f = vec3f(0.0);
         for(var j: i32 =0;j<18;j++){
             var k: f32 = f32(j)/17.00000-0.5;
-            var axisV: vec2f = abRotate(q,k*1.34000+0.17*sin(4.92*k+t));
-            var h: f32 = axisV.y+0.076*gain*sin(5.3*axisV.x-3.91*k+t);
-            var strength: f32 = abVelvet(h,0.03600*soft*(0.47+0.73*abs(axisV.x)));
+            var axisV: vec2f = abRotate(q,k*1.34000+0.13*sin(4.92*k+t-3.1*length(q)));
+            var h: f32 = axisV.y+0.074*gain*sin(5.3*axisV.x-3.91*k-t)*(0.63+0.42*sin(t+4.11*k));
+            var strength: f32 = abVelvet(h,0.03600*soft*(0.47+0.73*abs(axisV.x)+0.19*cos(2.0*t-6.1*axisV.x+2.18*k)));
             sumLight += abShade(0.5+k,C,D,E)*strength*smoothstep(-0.31,0.53,axisV.x);
         }
         ink = abGlow(ink,sumLight,0.71000,0.40000);

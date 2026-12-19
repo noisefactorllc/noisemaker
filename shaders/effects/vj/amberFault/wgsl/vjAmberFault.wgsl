@@ -46,7 +46,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Amber strata shear above the slower, dark bed of the fissure.
     var shear: f32 = 0.18 * sin(2.0 * t);
-    var eye: vec2f = vec2f(p.x, p.y + shear * p.x - 0.152 * sin(2.46 * p.x - 2.0 * t));
+    var eye: vec2f = vec2f(p.x, p.y + shear * p.x - 0.152 * sin(2.46 * p.x - 2.0 * t + 0.77 * cos(t + 5.62 * p.x)));
     var vein: f32 = 0.04 * sin(7.2 * eye.x + 2.0 * t) + 0.017 * cos(16.0 * eye.x - 3.0 * t);
     var y: f32 = eye.y - vein;
     var side: f32 = 2.0 * smoothstep(-0.04, 0.04, y) - 1.0;
@@ -82,7 +82,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Unproject each membrane onto its own banked spar. The rear pair lags the forewings.
-    var center: vec2f = vec2f(0.29 * cos(t),0.061 + 0.18 * sin(2.0 * t));
+    var center: vec2f = vec2f(0.17 + 0.12 * cos(t),0.061 + 0.089 * sin(2.0 * t));
     var local: vec2f = (p - center) * (0.94 + 0.19 * sin(t - 0.48));
     var roll: f32 = 0.391 * cos(2.0 * t) + 0.21 * 0.24f;
     var bug: vec2f = local * cos(roll) + vec2f(-local.y, local.x) * sin(roll);
@@ -125,7 +125,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     // The abdomen flexes from the thorax. The eye facets take the same light as the wings.
     var v: f32 = bug.y / cos(pitch);
-    var u: f32 = bug.x + 0.23 * v * v * sin(3.0 * t - 6.0 * v);
+    var u: f32 = bug.x + 0.23 * v * v * sin(3.0 * t - 6.0 * v + 0.71 * sin(t + 4.1 * v));
     var bestZ: f32 = -1.0;
     var lacquer: vec3f = vec3f(0.0);
     var body: f32 = 1.0;

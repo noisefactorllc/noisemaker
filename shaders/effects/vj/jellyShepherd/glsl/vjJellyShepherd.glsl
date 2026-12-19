@@ -107,7 +107,7 @@ float bedAt(vec2 q) {
 }
 
 vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
-    vec3 ro = vec3(0.48 * sin(t), 1.48 + 0.12 * cos(t), 0.673 * cos(t));
+    vec3 ro = vec3(0.13 * sin(2.0 * t), 1.56 + 0.04 * cos(3.0 * t), 0.467 + 0.206 * cos(t));
     vec3 ray = normalize(vec3(p.x, p.y - 0.138, 1.38));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -179,7 +179,7 @@ void main() {
     vec2 driftUV = waterUV + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
     float depthUV = max(0.15, 1.47 - waterUV.y);
     float beamUV = (waterUV.x - 0.79 + 0.28 * cos(t)) / depthUV;
-    float mist = relief(3.7 * driftUV + 0.47 * vec2(cos(t), sin(t)));
+    float mist = relief(3.7 * driftUV + 0.47 * vec2(cos(t - 2.03 * driftUV.y), sin(2.0 * t + 1.51 * driftUV.x)));
     float shaftField = relief(vec2(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
     float lensLight = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
     vec2 surface = vec2(4.1 * beamUV + 0.46 * cos(t), 7.24 / depthUV + 0.57 * sin(2.0 * t));
@@ -194,7 +194,7 @@ void main() {
     float stroke = 3.0 * t + 0.66 * sin(3.0 * t);
     float surge = pulse(stroke);
     float tilt = 0.471 * cos(t) + 0.17 * sin(3.0 * t);
-    vec2 centre = vec2(0.489 * sin(t) - 0.106 * cos(3.0 * t), 0.091 + 0.113 * sin(stroke));
+    vec2 centre = vec2(0.179 * sin(t) - 0.106 * cos(3.0 * t), 0.091 + 0.113 * sin(stroke));
     vec2 lens = rot(p - centre, -0.29 * cos(t));
     float span = 0.537 + 0.171 * surge + 0.113 * 0.18;
     float crest = 0.574 - 0.236 * surge;
@@ -210,13 +210,13 @@ void main() {
     float closest = -2.0;
     vec3 tentacles = vec3(0.0);
     for (int i = 0; i < 19; i++) {
-        float a = TAU * float(i) / 19.0 + t;
+        float a = TAU * float(i) / 19.0 + 0.21 * sin(2.0 * t);
         float height = (span * sin(a) * sin(tilt) - lens.y) / cos(tilt);
         float lengthArm = 0.831 + 0.241 * sin(3.0 * a - 2.0 * t);
         float reach = height / lengthArm;
-        float wave = 8.0 * height - 5.0 * t + a;
+        float wave = 8.0 * height - 5.0 * t + a + 1.81 * sin(stroke - 4.07 * height + 2.0 * a);
         float roll = a + (0.71 + 0.41 * 0.24) * height * sin(wave);
-        float drift = height * (0.224 * cos(4.1 * height - 2.0 * t) + 0.189 * 0.24);
+        float drift = height * (0.224 * cos(4.1 * height - 2.0 * t + 0.69 * sin(wave)) + 0.189 * 0.24);
         float x = drift + span * (1.0 - 0.611 * reach) * cos(roll);
         float z = span * sin(roll) - height * sin(tilt);
         float radial = lens.x - x;

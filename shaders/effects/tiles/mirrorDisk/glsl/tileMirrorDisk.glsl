@@ -75,12 +75,12 @@ vec3 pattern(vec2 p, float t) {
     vec2 uv = wrap2(v) * 2.0;
     float r = length(uv);
     // A disk automorphism moves the focal point while keeping the rim fixed.
-    vec2 focus = travelAmount() * vec2(0.576 * cos(t), 0.464 * sin(t));
+    vec2 focus = travelAmount() * vec2(0.576 * cos(t - 1.47 * floor(v.x + 0.5)), 0.249 * sin(2.0 * t + 1.77 * floor(v.y + 0.5)));
     vec2 num = uv - focus;
     vec2 den = vec2(1.0 - dot(focus, uv), focus.y * uv.x - focus.x * uv.y);
     float scale = 1.0 / dot(den, den);
     vec2 shifted = scale * vec2(dot(num, den), num.y * den.x - num.x * den.y);
-    vec2 q = rot(shifted, t * 0.25 + 0.27 * travelAmount() * sin(t));
+    vec2 q = rot(shifted, 0.42 * travelAmount() * sin(t - 0.69 * sin(2.0 * t)));
     float stretch = (1.0 - dot(focus, focus)) * scale;
     float radius = min(0.999, length(shifted));
     float distanceToFocus = log((1.0 + radius) / (1.0 - radius));

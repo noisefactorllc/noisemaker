@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/honeyExine",
-  "sourceHash": "f4425df10294bacf85cf509c6cdb47e97224899d8b13f535306eb9bfbcf76c66",
+  "sourceHash": "df7aebeec252253a110cf2ee3a4ae34c2a63e2f35ed72aeb17e92965128a6338",
   "caseHash": "6e7fb562f352d7d76ef66f128c3bcf8019e2531c4b3228b6243a10d94012a7db",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3297
+      "uniqueColors": 3206
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3297
+      "uniqueColors": 3206
     }
   },
   "execution": {

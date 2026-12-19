@@ -70,7 +70,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -147,8 +147,8 @@ fn glint(d: vec3f, t: f32) -> vec3f {
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var ro: vec3f = vec3f(0.61 * sin(t), 1.17 + 0.16 * cos(2.0 * t), -3.8);
-    var rd: vec3f = normalize(vec3f(p.x + 0.23 * cos(t), p.y - 0.227, 1.61));
+    var ro: vec3f = vec3f(0.198 * sin(t), 1.17 + 0.16 * cos(2.0 * t), -3.8);
+    var rd: vec3f = normalize(vec3f(p.x + 0.18 + 0.05 * cos(2.0 * t), p.y - 0.227, 1.61));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.8);
         rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
@@ -188,8 +188,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var i: i32 = 0; i < 40; i++) {
         if (!direct && !bounced) { break; }
         var k: f32 = f32(i);
-        var a: f32 = k * TAU / 40.0 + t;
-        var b: f32 = 3.0 * a + t + 0.53 * 0.24f;
+        var a: f32 = k * TAU / 40.0 + 0.17 * sin(t - k * TAU / 20.0);
+        var b: f32 = 3.0 * a + 2.0 * t + 0.96 * sin(t - 2.0 * a) + 0.53 * 0.24f;
         var centre: vec3f = vec3f(3.22 * sin(a), 1.17 + 0.79 * cos(b), 2.71 + 3.99 * cos(a));
         var axis: vec3f = normalize(vec3f(3.22 * cos(a), -2.37 * sin(b), -3.99 * sin(a)));
         var side: vec3f = normalize(cross(axis, vec3f(0.0, 1.0, 0.0)));

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/floatingIcebergs",
-  "sourceHash": "6b98d6a43221e5deda02e82a36cb17415993f9450e863202dbb3fb00b47604b6",
+  "sourceHash": "a55d4a782fbcb27fd61aad91c129554b7db9e6949db18b844f6b10aacb707bbc",
   "caseHash": "aa65dfeadbc39fcf925ed3d888422343c9e6e1357944ac41cdc56c71f782bacd",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2675
+      "uniqueColors": 2457
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2675
+      "uniqueColors": 2457
     }
   },
   "execution": {

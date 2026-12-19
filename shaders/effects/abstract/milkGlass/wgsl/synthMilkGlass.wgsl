@@ -73,7 +73,7 @@ fn abCloud(p: vec2f) -> f32 {
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 fn abCurl(p: vec2f, a: f32) -> vec2f {
-    var flow: vec2f = vec2f(cos(a),sin(a));
+    var flow: vec2f = vec2f(0.52*sin(2.0*a+2.3*p.y)+0.28*cos(a-1.1*p.x),0.66*cos(a+1.2*p.x));
     var x: f32 = abCloud(p+flow*0.54+vec2f(11.4,3.7));
     var y: f32 = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2f(y-0.5,0.5-x);
@@ -84,7 +84,7 @@ fn abFog(p: vec2f, a: f32) -> f32 {
     var total: f32 = 0.0;
     for(var j: i32 =0;j<5;j++){
         var k: f32 = f32(j);
-        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2f(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -119,13 +119,14 @@ fn abVolume(pos: vec3f, angleV: f32) -> f32 {
     }
     return pattern;
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.88588,0.81116,0.61135);
     var B: vec3f = vec3f(0.05873,0.13100,0.29191);
     var C: vec3f = vec3f(0.24425,0.40856,0.53772);
     var D: vec3f = vec3f(0.04066,0.17369,0.32586);
     var E: vec3f = vec3f(1.00000,1.00000,0.97811);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (1.36*p.x+0.56*sin(4.3*p.y))*0.835;
+    var l: vec2f = vec2f(0.52*sin(2.0*t+2.3*p.y)+0.28*cos(t-1.1*p.x),0.66*cos(t+1.2*p.x));
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -139,8 +140,8 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         for(var j: i32 =0;j<16;j++){
             var section: f32 = (f32(j)+0.5)/16.0;
             var pos: vec3f = vec3f(q*(0.88+0.27*section),section*1.70000-0.71);
-            pos += vec3f(0.18*l,0.26*sin(t+2.3*section));
-            var valueV: f32 = abVolume(pos*2.24000,t);
+            pos += vec3f(0.11*l*(1.0-section),0.23*sin(t-5.33*section));
+            var valueV: f32 = abVolume(pos*2.24000,t-2.6*section);
             var extinction: f32 = smoothstep(-0.01000-0.11,-0.01000+0.41*soft,valueV);
             var weightV: f32 = (1.0-exp(-extinction*0.61000))*trans;
             var albedo: vec3f = abShade(0.44+0.38*valueV+0.35*section,D,C,B);

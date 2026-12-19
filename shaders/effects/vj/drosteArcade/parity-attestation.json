@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/drosteArcade",
-  "sourceHash": "c1105e11f1b07e12294c95a5dda66a932b4ec3f66b76b75bd82c1552dbc19d48",
+  "sourceHash": "7103185b739d18a80f497f92724ada15a1e82baf71244fcb746034bc4632e96a",
   "caseHash": "1fd28e1189817b1198905c53fdc674c652af74b1161775f19c2e3da2b8b829d8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4056
+      "uniqueColors": 4022
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4056
+      "uniqueColors": 4022
     }
   },
   "execution": {

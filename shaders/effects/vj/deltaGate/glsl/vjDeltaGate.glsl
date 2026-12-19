@@ -162,7 +162,7 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
     if (rigChanged()) { airUV = rigLayerUV(uv, 1.0, 24.0) + vec2(0.14 * path, -horizon); }
     vec2 lamp = airUV - vec2(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
     float ray = length(lamp);
-    float wisps = vaporAt(airUV * vec2(1.81, 8.14) + vec2(0.32 * cos(t), 0.24 * sin(t)));
+    float wisps = vaporAt(airUV * vec2(1.81, 8.14) + vec2(0.32 * cos(t - 1.27 * airUV.y), 0.24 * sin(2.0 * t + 1.93 * airUV.x)));
     float sun = 1.0 - smoothstep(0.146, 0.155, ray);
     vec3 glowColor = pigment(tint + 0.33) + vec3(0.23, 0.12, 0.09);
     vec3 air = pigment(tint) * (0.028 + 0.52 * bell(2.76 * airUV.y) * (0.38 + wisps));
@@ -229,7 +229,7 @@ void main() {
 
     float tilt = 0.54 * sin(t + 0.27);
     vec2 slope = vec2(0.51 * p.x,0.51 * p.y);
-    float turn = -t + 0.21 * sin(2.0 * t);
+    float turn = 0.17 * sin(t) + 0.09 * sin(2.0 * t);
     float scale = 0.9 + 0.23 * sin(2.0 * t);
     float skew = 1.0 / max(0.45,cos(tilt) + slope.x * sin(tilt));
     vec2 face = vec2(p.x,p.y * cos(tilt)) * skew;
@@ -239,8 +239,8 @@ void main() {
     float weight = 1.0;
     for (int i = 0; i < 8; i++) {
         float k = float(i);
-        q = fold(q, 3.0) * 1.91 - vec2(0.94 + 0.12 * 0.18, 0.0);
-        q = rot(q, 0.21 * 0.24 + 0.31 * sin(2.0 * t - 0.45 * k));
+        q = fold(q, 3.0) * 1.91 - vec2(0.94 + 0.12 * 0.18 + 0.111 * sin(t + 0.71 * k), 0.0);
+        q = rot(q, 0.21 * 0.24 + 0.31 * sin(2.0 * t - 0.45 * k + 0.83 * sin(t - 1.36 * k)));
         float d = fold(q, 3.0).x - 0.47;
         float s = q.x - 0.88 * q.y;
         float tint = k * 0.118 + 0.107 * cos(s);
@@ -271,10 +271,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / -1.2, windowUV.y), 1.0, 2.9) * vec2(-1.2, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.2, windowUV.y), 1.0, 4.35) * vec2(-1.2, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     float jamb = abs(throat - 0.073) - 0.044;

@@ -186,7 +186,7 @@ void main() {
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
     vec2 stratus = vec2(3.2 * windPos.x - 0.86 * windPos.y, 3.1 * windPos.y + 0.23 * sin(6.1 * windPos.x + t));
-    float vapour = relief(stratus + vec2(-0.86 * sin(t), 0.23 * cos(t)));
+    float vapour = relief(stratus + vec2(-0.86 * sin(t + 0.36 * stratus.y), 0.23 * cos(2.0 * t - 0.27 * stratus.x)));
     float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
     float billows = 0.72 * vapour + 0.28 * wisps;
     float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -200,10 +200,10 @@ void main() {
     // The moons eclipse one another at conjunction. Smaller orbits pass behind.
     for (int k = 0; k < 3; k++) {
         float s = float(k);
-        float turn = 2.0 * t + 0.61 + 3.14159 * s;
+        float turn = 2.0 * t + 0.61 + 3.14159 * s + 0.64 * sin(t);
         float mainBody = smoothstep(1.0, 2.0, s);
         float depth = 0.87 + 0.192 * cos(turn);
-        vec2 orbit = vec2((1.096 + 0.244 * 0.24) * sin(turn), 0.241 * cos(turn) + 0.124 * sin(turn));
+        vec2 orbit = vec2((1.096 + 0.244 * 0.24) * sin(turn), 0.241 * cos(turn) * cos(2.0 * t) + 0.124 * sin(turn) + 0.21 * sin(3.0 * t));
         vec2 q = moon - orbit * (1.0 - mainBody);
         float size = radius * mix(0.613 * depth, 1.118 + 0.11 * sin(3.0 * t), mainBody);
         float d = length(q) - size;
@@ -235,7 +235,7 @@ void main() {
     floorLight += pigment(-0.164) * ridge(cos(2.44 * z + 7.0 * t)) * bell(2.71 * x);
     float distant = 1.0 - smoothstep(0.21, 0.64, fwidth(z));
     floorLight *= (0.13 + 0.87 * distant) * smoothstep(0.0, 0.127, h);
-    vec2 floorPos = vec2(x * 3.41 + 0.38 * sin(t), z * 8.17 + 1.36 * cos(t));
+    vec2 floorPos = vec2(x * 3.41 + 0.38 * sin(2.0 * t - z), z * 8.17 + 1.36 * cos(t - x));
     float wet = relief(floorPos);
     float glassEdge = bell(17.81 * (grid - 0.076));
     vec3 mirrored = mix(coldSky, sunlit, (0.5 + 0.5 * cos(3.17 * x - 2.0 * t)));
@@ -265,7 +265,7 @@ void main() {
     float nearestStone = 90.0;
     for (int i = 0; i < 14; i++) {
         float j = float(i);
-        float arc = 2.0*t+j*TAU/14.0;
+        float arc = j*TAU/14.0+0.52*sin(2.0*t-j*TAU/7.0);
         float wobble = sin(2.31*j+3.0*t);
         float spin = 3.14*j-3.0*t;
         vec3 axis = vec3(cos(spin),0.0,sin(spin));
@@ -281,7 +281,7 @@ void main() {
         }
     }
     vec3 bankRay = normalize(vec3(abs(p.x),-h,1.41));
-    vec3 bankOrigin = vec3(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    vec3 bankOrigin = vec3(sign(p.x)*0.067*sin(3.0*t),0.06,0.41+0.1*cos(2.0*t));
     float bankSide = sign(p.x);
     if (rigChanged()) {
         bankSide = 2.0 * step(0.0, p.x) - 1.0;
@@ -302,7 +302,7 @@ void main() {
         float u = 0.5+0.5*sin(4.31*j+2.4*bankSide);
         float v = 0.5+0.5*cos(j*1.86+u*1.98);
         float az = j*0.71+0.21*cos(t);
-        float lean = 0.15+0.13*cos(4.0*t+j)+0.13*0.24;
+        float lean = 0.15+0.13*cos(4.0*t+j+1.13*sin(t-0.78*j))+0.13*0.24;
         float sizeY = 0.521+0.847*v+0.25*0.24;
         vec3 halfSize = vec3(0.078+0.089*u,sizeY,0.171);
         vec3 anchor = vec3(2.18-0.47*u+0.033*j,-1.11+sizeY*0.84,1.32+0.316*j);

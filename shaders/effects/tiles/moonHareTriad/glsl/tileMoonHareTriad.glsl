@@ -109,9 +109,9 @@ float hareIsland(vec2 anchor, vec2 focus, vec2 spread, float lean) {
 vec3 pattern(vec2 p, float t) {
     vec2 plane = 2.463 * p;
     float w = 2.463 * px();
-    vec2 focus = travelAmount() * vec2(0.943 * sin(t), 0.436 * cos(t));
+    vec2 focus = travelAmount() * vec2(0.78 * sin(t + 0.37 * sin(2.0 * t)), 0.18 + 0.256 * cos(2.0 * t));
     float breath = travelAmount() * cos(2.0 * t - 0.271);
-    vec2 spread = vec2(2.387 + 0.267 * breath, 1.389 - 0.107 * breath);
+    vec2 spread = vec2(2.387 + 0.516 * breath, 1.389 - 0.311 * breath);
     float lean = 0.254 * travelAmount() * sin(2.0 * t + 0.213);
     vec2 base = hexCell(plane);
     vec2 origin = plane - base;
@@ -141,7 +141,7 @@ vec3 pattern(vec2 p, float t) {
     float wreath = blossom * (1.0 - smoothstep(0.563, 0.765, stage));
     float tips = smoothstep(0.423, 0.907, stage);
     float mask = smoothstep(0.66, 0.931, stage);
-    float cycle = 2.0 * t + TAU * (id.x + id.y / 1.73205081) / 3.0;
+    float cycle = 2.0 * t + TAU * (id.x + id.y / 1.73205081) / 3.0 - 1.13 * length(id - focus);
     float radius = length(q);
     float twist = knot * (1.0 - 0.86 * mask);
     float spin = (PI / 6.0) * (1.0 - knot) + (0.894 + 0.753 * travelAmount() * sin(cycle)) * twist * (1.0 - smoothstep(0.136, 0.507, radius));

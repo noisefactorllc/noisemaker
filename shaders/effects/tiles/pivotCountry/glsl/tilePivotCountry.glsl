@@ -104,7 +104,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 fieldGrid = rot(p, 0.17) * 2.21 + travelAmount() * vec2(0.39 * cos(t), 0.35 * sin(t));
+    vec2 fieldGrid = rot(p, 0.17) * 2.21 + travelAmount() * vec2(0.39, 0.0);
     vec2 block = floor(fieldGrid);
     float n = 1.0 + step(0.38, hash21(ivec2(floor(block))));
     vec2 q = fract(fieldGrid) * n;
@@ -113,9 +113,9 @@ vec3 pattern(vec2 p, float t) {
     float seed = hash21(ivec2(floor(id)));
     float key = hash21(ivec2(floor(id + vec2(9.0))));
     float r = length(u);
-    float radius = 0.269 + 0.191 * shape + 0.066 * (key - 0.5);
-    float a = angleOf(u) + TAU * seed + travelAmount() * 2.93 * sin(2.0 * t + key * TAU);
-    float rows = pulse(92.0 * r);
+    float radius = (0.269 + 0.191 * shape + 0.066 * (key - 0.5)) * (1.0 - 0.63 * travelAmount() * pulse(t - 1.2 * block.x - 1.1 * id.y + seed));
+    float a = angleOf(u) + TAU * seed + travelAmount() * 2.23 * sin(2.0 * t + key * TAU - 4.57 * length(u) + 0.92 * sin(t + 1.6 * block.x));
+    float rows = pulse(92.0 * r - 6.1 * radius);
     float w = px() * 2.21 * n;
     float dirt = 0.5 - max(abs(u.x), abs(u.y));
     float crop = hash21(ivec2(floor((q + block * 2.0) * vec2(1.0, 2.0))));
@@ -130,7 +130,7 @@ vec3 pattern(vec2 p, float t) {
     green += vec3(0.84, 0.93, 0.68) * relief * bell(arm * 123.0) * 0.63;
     vec3 col = mix(field, green, aa(r - radius, w) * smoothstep(0.13, 0.17, key));
     col = mix(col, vec3(0.74, 0.59, 0.37), aa(dirt - 0.009, w));
-    float cloud = fbm(fieldGrid * 0.69 + travelAmount() * vec2(cos(t), sin(t)));
+    float cloud = fbm(fieldGrid * 0.69 + travelAmount() * vec2(0.41 * sin(t - 1.2 * fieldGrid.y), 0.23 * cos(2.0 * t - 0.72 * fieldGrid.x)));
     return col * (1.0 - 0.41 * relief * smoothstep(0.47, 0.68, cloud));
 }
 

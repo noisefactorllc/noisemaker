@@ -180,7 +180,7 @@ vec2 tileSample(vec3 point, float t) {
     float y = point.y + 0.135 * point.z;
     float row = floor(y / 0.67 + 0.5);
     float u = point.z * 0.69 - 0.5 * row;
-    float lift = sin(row * 1.72 + 1.37 * floor(u + 0.5) - 3.0 * t);
+    float lift = sin(row * 1.72 + 1.37 * floor(u + 0.5) - 3.0 * t + 1.46 * sin(t + row - 0.77 * floor(u + 0.5)));
     vec3 v = vec3(abs(point.x) - 1.65 - 0.229 * lift, cell(y / 0.67) * 0.67, cell(u) / 0.69);
     v.x += v.y * lean;
     float brick = solidBox(v, vec3(0.449, 0.252, 0.646)) - 0.036;
@@ -195,8 +195,8 @@ float tileField(vec3 point, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.76 * sin(t + 0.28 * sin(2.0 * t)));
+    float sway = travelAmount() * (0.89 + 0.11 * cos(2.0 * t));
     vec2 film = rot(p, -0.31 + 0.24 * swing);
     vec3 ro = vec3(0.18 * swing, 0.23 * sway, 0.44 + 2.12 * swing);
     vec3 forward = vec3(0.13 * sway, -0.085 + 0.31 * swing, -1.0);

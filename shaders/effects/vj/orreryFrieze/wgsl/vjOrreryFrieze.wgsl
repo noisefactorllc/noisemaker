@@ -74,7 +74,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -144,7 +144,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var ray: vec3f = normalize(vec3f(p, 2.13));
-    var ro: vec3f = vec3f(0.373 * cos(t), 0.14 * sin(t), -3.2);
+    var ro: vec3f = vec3f(0.26 + 0.113 * cos(t), 0.069 * sin(2.0 * t), -3.2);
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.2);
         ray = rigDirection(normalize(vec3f(ray.xy * rigFov(), ray.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
@@ -153,7 +153,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var hit: vec4f = vec4f(col, 100.0);
     for (var i: i32 = 0; i < 5; i++) {
         var k: f32 = f32(i) - 2.0;
-        var wave: f32 = t - 1.14 * k;
+        var wave: f32 = t - 1.14 * k + 0.62 * sin(2.0 * t - 1.71 * k);
         var centre: vec3f = vec3f(k * 1.723, 0.348 * sin(wave), 0.713 * cos(wave));
         var o: vec3f = turn(ro - centre, 0.651 * sin(t + k), 0.517 * cos(wave));
         var d: vec3f = turn(ray, 0.651 * sin(t + k), 0.517 * cos(wave));
@@ -163,7 +163,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var a: f32 = wave + f * 2.09;
             var eye: vec3f = turn(o, 0.617 * f + 0.28 * cos(a + 0.24f), 0.823 * sin(a));
             var dir: vec3f = turn(d, 0.617 * f + 0.28 * cos(a + 0.24f), 0.823 * sin(a));
-            var radius: f32 = 0.57 + 0.243 * f;
+            var radius: f32 = 0.57 + 0.243 * f + 0.1 * sin(2.0 * wave - 1.21 * f);
             var spin: vec2f = rot(vec2f(radius, 0.0), a * (f + 1.0));
             hit = bead(hit, eye, dir, vec3f(spin, 0.0), vec3f(0.129 + 0.043 * 0.16f), 0.158 + f * 0.166, t);
             // Intersect each inclined brass track from both sides.

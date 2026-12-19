@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/theDeepSurvey",
-  "sourceHash": "cdd2d0575e34507aaa953fe285bfac145c85d8a3628b92a5ec447363605f2905",
+  "sourceHash": "4b85a8957e10042c64257ca76eccfdbd96a12eac61d287ed720b70507fa9ce08",
   "caseHash": "323cde5f273f232d5b7e67229ea91b0441d3ad849d04a4d2e99ee7bbec7bc4a6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3663
+      "uniqueColors": 3612
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3663
+      "uniqueColors": 3612
     }
   },
   "execution": {
@@ -29,9 +29,63 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 0,
-    "meanDiff": 0,
-    "mismatchCount": 0,
-    "mismatchPercent": 0
+    "maxDiff": 1,
+    "meanDiff": 0.0003662109375,
+    "mismatchCount": 6,
+    "mismatchPercent": 0.03662109375
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "816edf6d3f49648f517e1ee027cfac26b010e819b97a6e7fa879b7dc65a153fe",
+    "differences": [
+      {
+        "x": 47,
+        "y": 5,
+        "channel": 0,
+        "webgl2": 76,
+        "webgpu": 75,
+        "difference": 1
+      },
+      {
+        "x": 49,
+        "y": 11,
+        "channel": 2,
+        "webgl2": 103,
+        "webgpu": 104,
+        "difference": 1
+      },
+      {
+        "x": 18,
+        "y": 21,
+        "channel": 0,
+        "webgl2": 82,
+        "webgpu": 81,
+        "difference": 1
+      },
+      {
+        "x": 16,
+        "y": 30,
+        "channel": 1,
+        "webgl2": 166,
+        "webgpu": 165,
+        "difference": 1
+      },
+      {
+        "x": 49,
+        "y": 60,
+        "channel": 1,
+        "webgl2": 171,
+        "webgpu": 170,
+        "difference": 1
+      },
+      {
+        "x": 56,
+        "y": 62,
+        "channel": 0,
+        "webgl2": 85,
+        "webgpu": 84,
+        "difference": 1
+      }
+    ]
   }
 }

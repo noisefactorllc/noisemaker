@@ -173,16 +173,16 @@ fn tileField(point: vec3f, t: f32) -> f32 {
     q.z = min(q.z, point.z);
     h.z = min(h.z, point.z - 0.5);
     k.z = min(k.z, point.z);
-    var linkA: f32 = length(vec2f(length(q.xz) - 0.327, q.y));
-    var linkB: f32 = length(vec2f(length(h.yz) - 0.337, h.x));
-    var linkC: f32 = length(vec2f(length(k.xy) - 0.337, k.z));
+    var linkA: f32 = length(vec2f(length(q.xz) - 0.327 - 0.032 * sin(t - 1.68 * q.y + 2.13 * q.x), q.y));
+    var linkB: f32 = length(vec2f(length(h.yz) - 0.337 + 0.042 * sin(2.0 * t + 3.2 * h.y), h.x));
+    var linkC: f32 = length(vec2f(length(k.xy) - 0.337 - 0.029 * cos(t + 3.46 * k.y), k.z));
     var links: f32 = min(linkA, min(linkB, linkC)) - 0.031 - 0.057 * shape;
-    return links;
+    return 0.88 * links;
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.13 * sin(t));
+    var sway: f32 = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     var film: vec2f = rot(p, -0.531 + 0.26 * swing);
     var ro: vec3f = vec3f(0.36 + 1.17 * swing, 0.71 + 0.57 * sway, -1.31 - 0.38 * sway);
     var forward: vec3f = vec3f(-0.31 * swing, -0.14 - 0.29 * sway, 1.0);
@@ -257,9 +257,9 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         q.z = min(q.z, pos.z);
         h.z = min(h.z, pos.z - 0.5);
         k.z = min(k.z, pos.z);
-        var linkA: f32 = length(vec2f(length(q.xz) - 0.327, q.y));
-        var linkB: f32 = length(vec2f(length(h.yz) - 0.337, h.x));
-        var linkC: f32 = length(vec2f(length(k.xy) - 0.337, k.z));
+        var linkA: f32 = length(vec2f(length(q.xz) - 0.327 - 0.032 * sin(t - 1.68 * q.y + 2.13 * q.x), q.y));
+        var linkB: f32 = length(vec2f(length(h.yz) - 0.337 + 0.042 * sin(2.0 * t + 3.2 * h.y), h.x));
+        var linkC: f32 = length(vec2f(length(k.xy) - 0.337 - 0.029 * cos(t + 3.46 * k.y), k.z));
         var blue: f32 = smoothstep(-0.009, 0.009, linkA - min(linkB, linkC));
         var flash: f32 = crest(cos(4.27 * pos.x + 3.69 * pos.y - 5.0 * t));
         var engraving: f32 = stripe((q.x + q.y - q.z) * 11.0, 0.137) * detail;

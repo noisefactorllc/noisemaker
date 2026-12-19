@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/elasticRift",
-  "sourceHash": "47ece0f4bacf10afe66778043620a57e1bca73b51ee6a2f6e115bcdfb1645a67",
+  "sourceHash": "28920d8315e525acce9c41362f7c060b245946e5da9deb0c1bc4a43e5b59551e",
   "caseHash": "3b344cddb137d9c57be63d402a8ba4c39a2c65c5bf4aa16d562bcb676dd1ea54",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2707
+      "uniqueColors": 2896
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2707
+      "uniqueColors": 2896
     }
   },
   "execution": {

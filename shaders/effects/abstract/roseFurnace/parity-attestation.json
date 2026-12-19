@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/roseFurnace",
-  "sourceHash": "ce0f655bdae98443a323d8ead79e4defecc81aa3b705a95a1b3a81c4a669a7d5",
+  "sourceHash": "ef413e2570f153ffa69b90ae4338be1bbf426155abc1a7729a016cbf2a8ef3f1",
   "caseHash": "b5113616423c46337dda7dc78a9170fcf14cde951b63f732c288a52e719829e8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3041
+      "uniqueColors": 3200
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3041
+      "uniqueColors": 3200
     }
   },
   "execution": {

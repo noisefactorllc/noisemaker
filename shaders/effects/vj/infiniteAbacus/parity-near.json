@@ -21,19 +21,11 @@
             },
             "channels": [
                 {
-                    "x": 55,
-                    "y": 26,
-                    "channel": 2,
-                    "webgl2": 69,
-                    "webgpu": 68,
-                    "maxDiff": 1
-                },
-                {
-                    "x": 51,
-                    "y": 63,
-                    "channel": 2,
-                    "webgl2": 183,
-                    "webgpu": 184,
+                    "x": 37,
+                    "y": 33,
+                    "channel": 0,
+                    "webgl2": 153,
+                    "webgpu": 154,
                     "maxDiff": 1
                 }
             ]

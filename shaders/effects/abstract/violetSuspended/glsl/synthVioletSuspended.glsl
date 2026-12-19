@@ -78,7 +78,7 @@ float abCloud(vec2 p){
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 vec2 abCurl(vec2 p,float a){
-    vec2 flow = vec2(cos(a),sin(a));
+    vec2 flow = vec2(0.62*cos(a+1.17*p.y),0.37*sin(2.0*a-1.52*p.x));
     float x = abCloud(p+flow*0.54+vec2(11.4,3.7));
     float y = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2(y-0.5,0.5-x);
@@ -101,7 +101,7 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
 float abVolume(vec3 pos,float angleV){
     vec3 f = pos;
@@ -116,13 +116,14 @@ float abVolume(vec3 pos,float angleV){
     }
     return pattern;
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.87207,0.79132,0.89979);
     vec3 B = vec3(0.34796,0.30867,0.69554);
     vec3 C = vec3(0.02986,0.04931,0.13387);
     vec3 D = vec3(0.21469,0.04066,0.37537);
     vec3 E = vec3(1.00000,0.98538,1.00000);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (-2.12*p.y+0.69*sin(2.63*p.x+1.7*p.y))*0.890;
+    vec2 l = vec2(0.62*cos(t+1.17*p.y),0.37*sin(2.0*t-1.52*p.x));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -135,8 +136,8 @@ vec4 scene(vec2 p,float t){
         for(int j=0;j<16;j++){
             float section = (float(j)+0.5)/16.0;
             vec3 pos = vec3(q*(0.88+0.27*section),section*2.62000-0.71);
-            pos += vec3(0.18*l,0.26*sin(t+2.3*section));
-            float valueV = abVolume(pos*2.49000,t);
+            pos += vec3(0.11*l*(1.0-section),0.23*sin(t-5.76*section));
+            float valueV = abVolume(pos*2.49000,t-2.6*section);
             float extinction = smoothstep(-0.06000-0.11,-0.06000+0.41*soft,valueV);
             float weightV = (1.0-exp(-extinction*0.46000))*trans;
             vec3 albedo = abShade(0.44+0.38*valueV+0.35*section,C,D,B);

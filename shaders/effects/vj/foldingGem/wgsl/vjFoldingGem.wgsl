@@ -66,14 +66,14 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, t + 0.24f * 0.67), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.39 * sin(t) + 0.24f * 0.67), point.z);
     q = vec3f(q.x, rot(q.yz, 0.73 * cos(3.0 * t) + 0.53));
     var a: vec3f = abs(q);
     if (a.y > a.x) { a = a.yxz; }
     if (a.z > a.y) { a = a.xzy; }
     if (a.y > a.x) { a = a.yxz; }
-    var bloom: f32 = 0.5 + 0.5 * sin(4.0 * t);
-    var v: vec3f = abs(a - vec3f(0.53 + 0.19 * bloom, 0.26 + 0.105 * sin(3.0 * t), 0.137 + 0.08 * cos(5.0 * t)));
+    var bloom: f32 = 0.5 + 0.5 * sin(3.0 * t - 1.41 * q.y + 0.91 * sin(t + q.z));
+    var v: vec3f = abs(a - vec3f(0.53 + 0.19 * bloom, 0.26 + 0.105 * sin(3.0 * t - 2.38 * q.z), 0.137 + 0.08 * cos(5.0 * t)));
     var petal: f32 = (v.x + v.y + v.z - 0.285 + 0.128 * bloom - 0.088 * 0.18f) * 0.57735 - 0.029;
     var seed: f32 = (a.x + a.y + a.z - 0.44) * 0.57735 - 0.01;
     var d: f32 = min(petal, seed);
@@ -110,7 +110,7 @@ fn tessellate(sky: vec3f, uv: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
 }
 
 fn fissures(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
-    var eye: vec3f = vec3f(0.79 * sin(t), 0.137 * cos(2.0 * t), -0.35 * cos(t));
+    var eye: vec3f = vec3f(0.19 * sin(2.0 * t), 0.137 * cos(3.0 * t), -0.26 - 0.09 * cos(t));
     var rd: vec3f = vec3f(rot(uv, 0.16 * sin(t)), 1.7);
     if (rigChanged()) {
         eye = rigOrigin(eye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);

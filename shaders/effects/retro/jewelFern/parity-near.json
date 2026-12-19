@@ -1,0 +1,51 @@
+{
+    "schemaVersion": 1,
+    "effect": "retro/jewelFern",
+    "decision": "Preserve the authored rendering. Accept only the recorded WebGL2 and WebGPU byte pairs for this case.",
+    "cause": "The two backend captures differ by one code value at the listed RGB samples. The alpha channel is identical.",
+    "cases": [
+        {
+            "case": {
+                "schemaVersion": 1,
+                "surface": "o0",
+                "resolution": [
+                    64,
+                    64
+                ],
+                "epsilon": 0,
+                "requireColorVariation": true,
+                "effects": [
+                    "retro/jewelFern"
+                ],
+                "dsl": "search retro\n\njewelFern().write(o0)\nrender(o0)"
+            },
+            "channels": [
+                {
+                    "x": 57,
+                    "y": 34,
+                    "channel": 0,
+                    "webgl2": 111,
+                    "webgpu": 110,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 39,
+                    "y": 43,
+                    "channel": 1,
+                    "webgl2": 132,
+                    "webgpu": 133,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 40,
+                    "y": 58,
+                    "channel": 1,
+                    "webgl2": 124,
+                    "webgpu": 123,
+                    "maxDiff": 1
+                }
+            ]
+        }
+    ],
+    "review": "Side-by-side comparison of the captured frames showed no visible difference in composition, orientation or color."
+}

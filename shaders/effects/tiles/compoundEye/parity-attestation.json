@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/compoundEye",
-  "sourceHash": "413918e3d1cbda8030bfb72101bc3d0e9d773ffb6c1add6c6c6b2c941a7c3405",
+  "sourceHash": "16e9fa88a6ced08866503498c66b94920cb9e8404521da37374880c6c8254497",
   "caseHash": "e12d45ec81e2d91e72d1afc4cc2a794122d55611c156dcf766f9d61b9ec74f7d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3963
+      "uniqueColors": 3887
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3963
+      "uniqueColors": 3887
     }
   },
   "execution": {

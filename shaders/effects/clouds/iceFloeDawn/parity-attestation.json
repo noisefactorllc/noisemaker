@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/iceFloeDawn",
-  "sourceHash": "0436aa27899de3d3e81ec07bbbce2af8942eb78738a6ee3a4a31046f72cf86ac",
+  "sourceHash": "031481889c2278d5d9af8ff79d0dc4d2c7a87a6632f84fd564a29f062dd6b60b",
   "caseHash": "1af65b795bfa442bd3149edc05697535724495797b40d77d91b6ec7eec581c68",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2574
+      "uniqueColors": 2706
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2574
+      "uniqueColors": 2706
     }
   },
   "execution": {

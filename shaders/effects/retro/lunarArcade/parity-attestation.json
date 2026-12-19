@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/lunarArcade",
-  "sourceHash": "80d29a9df112c1a171a672b57fb1107d3f972b1a95b0287716e3429eaee16bc3",
+  "sourceHash": "fc5dfa8ed60e40a616cabfa1e0274a405f47dd01c2b653193983441d72423bda",
   "caseHash": "b86716a978df727533477d621c4bd9b7545eef2cdbc420b3ef1fba068915a43d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2946
+      "uniqueColors": 2910
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2946
+      "uniqueColors": 2910
     }
   },
   "execution": {

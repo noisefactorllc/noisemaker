@@ -67,14 +67,14 @@ vec3 pigment(float tint) {
 // Surface distance, inlay coordinate and material mask.
 vec3 field(vec3 atPoint, float t) {
     float z = TAU * atPoint.z;
-    vec2 offset = vec2(0.244 * cos(z / 6.0), 0.194 * sin(z / 6.0));
+    vec2 offset = vec2(0.244 * cos(z / 6.0), 0.138 * sin(z / 3.0));
     vec2 q = atPoint.xy - offset;
     float a = angleOf(q);
     float r = length(q);
     float curl = 7.0 * a + z / 3.0 + (0.74 + 0.88 * 0.24) * sin(z / 6.0 + t);
     float ridgeWave = cos(curl);
     float pulseWave = cos(z + 0.72 * ridgeWave);
-    float constrict = 0.09 * cos(z / 2.0 - 2.0 * t);
+    float constrict = 0.136 * cos(z / 2.0 - 2.0 * t + 0.83 * sin(t - z / 6.0));
     float lumen = 0.95 - 0.145 * 0.18 + 0.127 * ridgeWave + 0.062 * pulseWave + constrict;
     float d = (lumen - r) * 0.41;
     // Seed chambers form in the furrows between the turning flutes.
@@ -92,7 +92,7 @@ void main() {
     vec3 col = vec3(0.0);
 
     float run = (12.0 * t + 1.25 * sin(3.0 * t)) / TAU;
-    vec2 orbit = vec2(cos(TAU * run / 6.0), sin(TAU * run / 6.0));
+    vec2 orbit = vec2(0.74 * cos(TAU * run / 6.0), 0.42 * sin(TAU * run / 3.0));
     vec3 origin = vec3(0.35 * orbit, run);
     vec2 view = p + vec2(-orbit.y, orbit.x) * 0.193 - orbit * 0.11;
     vec3 rd = normalize(vec3(view, 1.15));
@@ -161,7 +161,7 @@ void main() {
         surface *= 1.0 - 0.25 * scales;
         surface += pigment(-0.179) * (0.23 + 1.02 * wave) * speckle * (0.32 + 1.2 * scales);
         float axial = TAU * pos.z;
-        vec2 stalk = pos.xy - vec2(0.244 * cos(axial / 6.0), 0.194 * sin(axial / 6.0));
+        vec2 stalk = pos.xy - vec2(0.244 * cos(axial / 6.0), 0.138 * sin(axial / 3.0));
         float angle = angleOf(stalk);
         float trace = 7.0 * angle + axial / 3.0 + (0.74 + 0.88 * 0.24) * sin(axial / 6.0 + t);
         vec2 chamber = vec2(cell(trace / TAU - 0.5) * 0.68, cell(pos.z + 0.034 * cos(trace)));

@@ -59,13 +59,13 @@ fn travelAmount() -> f32 {
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var warpGrid: vec2f = rot(p, 0.785398163) * 3.41;
-    var st: vec2f = warpGrid + vec2f(2.0, -2.0) * (t / TAU);
+    var st: vec2f = warpGrid + vec2f(2.0, -2.0) * ((t + 0.35 * sin(2.0 * t)) / TAU);
     st += 0.49 * travelAmount() * vec2f(sin(0.81 * warpGrid.y + 2.0 * t), cos(0.92 * warpGrid.x - t));
     var q: vec2f = wrap2(st);
     var width: f32 = 0.162 + 0.19 * shape;
     var w: f32 = 3.13 * px();
     var high: f32 = step(0.0, cos(PI * (floor(st.x + 0.5) + floor(st.y + 0.5))));
-    var roll: f32 = 1.41 * travelAmount() * cos(2.0 * t);
+    var roll: f32 = 1.41 * travelAmount() * cos(2.0 * t - 1.26 * warpGrid.x + 0.76 * warpGrid.y);
     var yarn: vec2f = q + 0.031 * sin(TAU * st.yx + vec2f(roll, -roll));
     var d: vec2f = abs(yarn) - vec2f(width);
     var h: vec2f = sqrt(max(vec2f(0.0), vec2f(1.0) - yarn * yarn / (width * width)));

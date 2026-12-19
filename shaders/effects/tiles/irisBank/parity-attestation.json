@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/irisBank",
-  "sourceHash": "3f8cf5478030c6422764c12431129985d5e05aee1ea24e22a0ba8c9a47f3d796",
+  "sourceHash": "8008b23083b2e1b31e168dd314d99451048d574533e8adce3509e8b4dee7c21f",
   "caseHash": "3fa3986a2fac22438b65bfb1366ff6ccda9ca4ba45ef829fba4595b11c6387d0",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2572
+      "uniqueColors": 2540
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2572
+      "uniqueColors": 2540
     }
   },
   "execution": {

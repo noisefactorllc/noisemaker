@@ -119,7 +119,7 @@ float bedAt(vec2 q) {
 }
 
 vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
-    vec3 ro = vec3(0.47 * cos(t), 1.41 + 0.109 * sin(t), 0.96 * sin(t));
+    vec3 ro = vec3(0.33 + 0.14 * cos(2.0 * t), 1.41 + 0.068 * sin(3.0 * t), 0.46 * sin(t));
     vec3 ray = normalize(vec3(p.x, p.y - 0.138, 1.38));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -168,7 +168,7 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-    vec2 moon = p - vec2(0.317 * sin(t), 0.213 + 0.113 * cos(2.0 * t));
+    vec2 moon = p - vec2(0.121 * sin(t), 0.213 + 0.113 * cos(2.0 * t));
     float r = length(moon);
     float radius = 0.51 + 0.066 * 0.18;
     float a = angleOf(moon);
@@ -186,7 +186,7 @@ void main() {
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
     vec2 stratus = vec2(2.1 * windPos.x + 0.71 * windPos.y, 5.2 * windPos.y + 0.97 * sin(3.9 * windPos.x + t));
-    float vapour = relief(stratus + vec2(0.71 * sin(t), 0.97 * cos(t)));
+    float vapour = relief(stratus + vec2(0.71 * sin(t + 0.36 * stratus.y), 0.97 * cos(2.0 * t - 0.27 * stratus.x)));
     float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
     float billows = 0.72 * vapour + 0.28 * wisps;
     float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -200,7 +200,7 @@ void main() {
     // A hot prominence sweeps around the cool rim as the shadow crosses it.
     float ring = r - radius;
     float flare = ridge(cos(a - 3.0 * t - 1.8 * 0.24));
-    float storm = 11.0 * a + 28.0 * ring - 7.0 * t + 1.68 * sin(4.0 * a + 2.0 * t);
+    float storm = 11.0 * a + 28.0 * ring - 7.0 * t + 1.68 * sin(4.0 * a + 2.0 * t + 0.69 * cos(t - 8.0 * ring));
     float corona = ridge(sin(53.0 * a + 2.0 * sin(storm) + 4.0 * t));
     float plume = ring - (0.021 + 0.093 * pulse(storm)) * (0.45 + flare + 0.21 * 0.24);
     col += pigment(0.044) * (0.43 + 1.17 * corona + 0.44 * sin(storm)) * exp(-abs(ring) * (6.4 - 2.0 * 0.24));
@@ -209,7 +209,7 @@ void main() {
     vec2 bodyXY = moon / radius;
     float bodyZ = sqrt(max(0.0, 1.0 - dot(bodyXY, bodyXY)));
     vec3 n = vec3(bodyXY, bodyZ);
-    vec2 meridian = rot(n.xz, t);
+    vec2 meridian = rot(n.xz, 0.42 * sin(t - 3.6 * n.y) + 0.149 * cos(2.0 * t + 7.61 * n.y));
     float swirls = relief(vec2(2.1 * meridian.x + meridian.y, 7.2 * n.y + 0.8 * meridian.y));
     float limb = pow(max(0.0, 1.0 - bodyZ), 2.2);
     float sheen = max(0.0, dot(n, normalize(vec3(cos(3.0 * t), sin(3.0 * t), -0.56))));

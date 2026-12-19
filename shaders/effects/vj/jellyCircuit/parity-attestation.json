@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/jellyCircuit",
-  "sourceHash": "a9b5478093a9fd1cde80c6cd56cd2401943304f8be66837eca480f0685f8085d",
+  "sourceHash": "5b6a81076be3f167c93d298ad054497cec9ee0279497a2bd04019129f4068274",
   "caseHash": "d2d640eed920c4d03ba21feab28114c2d83c7f488bf5152922bfe8b6a098327d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3936
+      "uniqueColors": 3847
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3936
+      "uniqueColors": 3847
     }
   },
   "execution": {

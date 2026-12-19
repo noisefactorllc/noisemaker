@@ -79,10 +79,10 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, 0.55) * vec2(6.31, 5.44) + travelAmount() * vec2(0.92 * sin(t), 0.71 * cos(t));
+    vec2 q = rot(p, 0.55) * vec2(6.31, 5.44) + travelAmount() * vec2(0.0, 0.71);
     q += vec2(0.41 * sin(q.y * 0.49 + travelAmount() * 0.76 * sin(t)), 0.81 * cos(0.59 * q.x + travelAmount() * 0.81 * cos(2.0 * t)));
     vec2 id = floor(q);
-    float wave = sin(0.83 * id.x + 0.39 * id.y + travelAmount() * 3.42 * sin(t));
+    float wave = sin(0.83 * id.x + 0.39 * id.y + travelAmount() * (2.0 * sin(t - 0.41 * id.y) + 1.17 * sin(2.0 * t + 0.93 * id.x)));
     float radius = (0.272 + 0.173 * shape) * (0.78 + 0.196 * wave);
     vec2 u = fract(q) - vec2(0.5);
     float d = length(u) - radius;

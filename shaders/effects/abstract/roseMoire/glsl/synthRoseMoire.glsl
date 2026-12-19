@@ -79,15 +79,15 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.01300,0.00042,0.01204);
     vec3 B = vec3(0.24425,0.01300,0.05679);
     vec3 C = vec3(0.50522,0.03430,0.13968);
     vec3 D = vec3(0.95645,0.22925,0.17045);
     vec3 E = vec3(1.00000,0.59973,0.29606);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (2.21*p.y+0.55*p.x*p.x)*0.835;
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);

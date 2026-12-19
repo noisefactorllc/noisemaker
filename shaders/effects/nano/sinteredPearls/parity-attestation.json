@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/sinteredPearls",
-  "sourceHash": "5c1befe879b22255146cfc74659006748890b116953e7f6f4c950bba84745296",
+  "sourceHash": "ac02298f0dc4a90c935dc4fa5fce1e63ba722f59a3c30b0628ccf1929c17574a",
   "caseHash": "067dd6eeaa7de1f810d4f0ec803a049e1d6710107732683ea91d49b69d46d3a4",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2375
+      "uniqueColors": 2467
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2375
+      "uniqueColors": 2467
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/shellExchange",
-  "sourceHash": "1f1a68e698f9876f548f53511c75928a414bffc427c098772cef41f065746e60",
+  "sourceHash": "ada0658d8603c45f7c04afebe8e218b2ec532787d02424f86b34dd02c8f62d84",
   "caseHash": "a952bc72a18d0eb686886b70291a1e7ee3764a034c9ba52dc90489a371ade672",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2873
+      "uniqueColors": 2530
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2873
+      "uniqueColors": 2530
     }
   },
   "execution": {

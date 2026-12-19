@@ -135,9 +135,9 @@ float honeyEdge(vec2 p) {
 }
 
 vec3 vertexAt(vec2 id, float t) {
-    float wave = 1.679 * id.x + 0.786 * id.y - 2.0 * t;
+    float wave = 1.679 * id.x + 0.786 * id.y - 2.0 * t + 1.48 * sin(t + 1.63 * id.y - 0.85 * id.x);
     float height = 0.201 + 0.39 * shape + 0.241 * pulse(wave);
-    vec2 wobble = 0.062 * travelAmount() * vec2(cos(wave + t), sin(wave + t));
+    vec2 wobble = 0.062 * travelAmount() * vec2(cos(wave + t), sin(2.0 * wave - id.x));
     return vec3(wobble, height);
 }
 
@@ -147,8 +147,8 @@ vec3 gemColor(float h) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.17 * sin(t));
+    float sway = travelAmount() * (0.93 + 0.07 * cos(2.0 * t));
     vec2 tilt = 0.416 * vec2(cos(0.61 + 0.56 * swing), sin(0.61 + 0.56 * swing));
     vec3 view = normalize(vec3(tilt, 1.0));
     vec3 right = normalize(vec3(1.0, 0.0, -tilt.x));
@@ -220,7 +220,7 @@ vec3 pattern(vec2 p, float t) {
     float w = max(0.001, 2.44 * px());
     float seam = max(0.0, -honeyEdge(rayFoot));
     float cut = second - zHit;
-    float swingLight = 1.679 * id.x + 0.786 * id.y - 2.0 * t;
+    float swingLight = 1.679 * id.x + 0.786 * id.y - 2.0 * t + 1.48 * sin(t + 1.63 * id.y - 0.85 * id.x);
     float hueGem = 0.571 + 0.149 * sin(swingLight) + 0.088 * (normal.x - normal.y);
     vec3 crystal = gemColor(hueGem);
     vec3 caustic = gemColor(hueGem + 0.156);

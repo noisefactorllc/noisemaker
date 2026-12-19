@@ -60,9 +60,9 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    vec2 id = floor((p + vec2(0.24 * sin(t + p.y), 0.14 * cos(2.0 * t))) * 1.89);
-    vec2 v = fract((p + vec2(0.24 * sin(t + p.y), 0.14 * cos(2.0 * t))) * 1.89) - vec2(0.5);
-    float roll = (0.73 * 0.24 + 1.06) * cos(3.0 * t + id.x + id.y * 0.86);
+    vec2 id = floor((p + vec2(0.161 * sin(t + 2.36 * p.y), 0.124 * cos(2.0 * t - 2.31 * p.x))) * 1.89);
+    vec2 v = fract((p + vec2(0.161 * sin(t + 2.36 * p.y), 0.124 * cos(2.0 * t - 2.31 * p.x))) * 1.89) - vec2(0.5);
+    float roll = (0.73 * 0.24 + 1.06) * cos(3.0 * t + id.x + id.y * 0.86 + 0.97 * sin(t - 1.71 * length(id)));
     vec2 q = (id + vec2(0.5)) / 1.89 + rot(v, roll) * (0.44 + 0.17 * 0.18);
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;

@@ -62,7 +62,7 @@ fn triHeight(i: vec2f, t: f32) -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var v: vec2f = p * 3.11;
     var grid: vec2f = vec2f(v.x - 0.577350269 * v.y, v.y * 1.15470054);
-    grid += 0.263 * travelAmount() * vec2f(sin(v.y * 2.08 + t), cos(v.x * 2.11 - t));
+    grid += 0.263 * travelAmount() * vec2f(sin(v.y * 2.08 + t + 0.61 * sin(2.0 * t - v.y)), cos(v.x * 1.73 - 2.0 * t));
     var n: vec2f = floor(grid);
     var q: vec2f = fract(grid);
     var flip: f32 = step(1.0, q.x + q.y);
@@ -74,7 +74,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var z: f32 = dot(vec3f(1.0 - q.x - q.y, q.x, q.y), height);
     var slope: vec2f = (height.yz - vec2f(height.x)) * (1.0 - 2.0 * flip) * (0.32 + 2.6 * relief);
     var normal: vec3f = normalize(vec3f(-slope.x, 0.577350269 * slope.x - 1.15470054 * slope.y, 1.0));
-    var sun: vec3f = normalize(vec3f(cos(t), sin(t), 0.77));
+    var sun: vec3f = normalize(vec3f(0.8 + 0.4 * cos(t), 0.74 * sin(2.0 * t), 0.77));
     var lambert: f32 = max(0.0, dot(normal, sun));
     var spec: f32 = pow(max(0.0, dot(normal, normalize(sun + vec3f(0.0, 0.0, 1.0)))), 23.0);
     var dye: vec3f = mix(vec3f(0.139, 0.079, 0.39), vec3f(1.0, 0.33, 0.084), z);

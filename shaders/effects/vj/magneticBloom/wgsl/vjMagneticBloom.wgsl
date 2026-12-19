@@ -83,9 +83,9 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, t + 0.61 * 0.24f), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.12 * sin(t) + 0.61 * 0.24f), point.z);
     q = vec3f(q.x, rot(q.yz, 0.29 + 0.52 * sin(3.0 * t)));
-    var bud: f32 = 0.5 + 0.5 * cos(4.0 * t);
+    var bud: f32 = 0.5 + 0.5 * cos(3.0 * t - 2.01 * q.x + 0.92 * sin(t + 1.76 * q.y));
     var v: vec2f = fold(rot(q.xy, (0.25 + 0.51 * bud) * length(q.xy)), 8.0);
     var lift: f32 = 0.28 * bud + 0.15 * sin(4.1 * v.x + 3.0 * t);
     var a: vec3f = vec3f((v.x - 0.476 + 0.077 * bud) * (0.31 + 0.14 * bud), v.y, q.z - lift * v.x);
@@ -140,7 +140,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn pollenCloud(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -298,9 +298,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(0.276) * (0.23 + 1.42 * 0.16f) * (0.34 * pollen + 1.83 * heart);
         col += vec3f(0.61 * pollen * sheen + 0.79 * heart * diffuse);
         // Fine side veins converge on a raised central rib.
-        var petalPos: vec3f = vec3f(rot(pos.xy, t + 0.61 * 0.24f), pos.z);
+        var petalPos: vec3f = vec3f(rot(pos.xy, 0.12 * sin(t) + 0.61 * 0.24f), pos.z);
         petalPos = vec3f(petalPos.x, rot(petalPos.yz, 0.29 + 0.52 * sin(3.0 * t)));
-        var leaf: vec2f = fold(rot(petalPos.xy, (0.25 + 0.255 * (1.0 + cos(4.0 * t))) * length(petalPos.xy)), 8.0);
+        var leaf: vec2f = fold(rot(petalPos.xy, (0.25 + 0.255 * (1.0 + cos(3.0 * t - 2.01 * petalPos.x + 0.92 * sin(t + 1.76 * petalPos.y)))) * length(petalPos.xy)), 8.0);
         var vein: f32 = cell(10.0 * leaf.x - 6.5 * leaf.y - 8.0 * leaf.y * leaf.y);
         var silk: f32 = bell(vein / (0.047 + 12.0 * pixel));
         var rib: f32 = bell(leaf.y / (0.007 + pixel));
@@ -319,10 +319,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2f(windowUV.x / -1.2, windowUV.y), 3.35 + 0.32 * cos(4.0 * t), 2.9) * vec2f(-1.2, 1.0); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -1.2, windowUV.y), 3.35 + 0.32 * cos(4.0 * t), 4.35) * vec2f(-1.2, 1.0); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

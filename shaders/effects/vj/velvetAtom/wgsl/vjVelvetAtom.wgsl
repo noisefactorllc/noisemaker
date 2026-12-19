@@ -74,10 +74,10 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, 0.85 * sin(3.0 * t) + 0.24f * 0.98), point.z);
-    q = vec3f(q.x, rot(q.yz, 2.0 * t + 0.21));
+    var q: vec3f = vec3f(rot(point.xy, 0.21 * sin(3.0 * t) + 0.24f * 0.98), point.z);
+    q = vec3f(q.x, rot(q.yz, 0.51 * sin(t) + 0.21));
     var a: vec3f = sin(q * 6.0 + vec3f(3.0 * t, -2.0 * t, 4.0 * t));
-    var tide: f32 = 0.062 * cos(5.0 * t);
+    var tide: f32 = 0.088 * cos(3.0 * t + 3.12 * q.z - 1.41 * q.y);
     var core: f32 = (length(q) - 0.52 - 0.086 * 0.18f + tide + 0.144 * a.x * a.y * a.z) * 0.54;
     var cage: f32 = abs(length(q) - 0.91 - 0.048 * sin(3.0 * t)) - 0.033;
     var shell: f32 = max(cage, (abs(a.x + a.y + a.z) - 0.31 - 0.103 * cos(4.0 * t)) * 0.093);
@@ -139,8 +139,8 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 fn nebula(uv: vec2f, t: f32, tint: f32, starUV: vec2f) -> vec3f {
-    var lane: vec2f = rot(uv, 0.33 + 0.19 * cos(t)) + vec2f(0.13 * sin(t), 0.06 * cos(t));
-    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(t), sin(t)) * 0.47);
+    var lane: vec2f = rot(uv, 0.52) + vec2f(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     var strand: f32 = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     var gas: f32 = vaporAt(lane * vec2f(4.7, 8.1) + vec2f(3.0 * folds, strand));
     var rim: f32 = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -148,7 +148,7 @@ fn nebula(uv: vec2f, t: f32, tint: f32, starUV: vec2f) -> vec3f {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(starUV + vec2f(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(starUV + vec2f(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -250,7 +250,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var starWindow: vec2f = windowUV;
     if (rigChanged()) { starWindow = rigLayerUV(windowUV, 3.02 + 0.22 * sin(4.0 * t), 11.0); }
     col = 0.79 * col + 1.04 * nebula(rot(cloudWindow, 2.35), t, 0.19, rot(starWindow, 2.35));
-    var serum: vec2f = vista * 2.17 + vec2f(0.19 * cos(t), 0.33 * sin(t));
+    var serum: vec2f = vista * 2.17 + vec2f(0.19 * cos(2.0 * t + 1.51 * vista.y), 0.33 * sin(t - 1.31 * vista.x));
     var capillary: f32 = sin(serum.x * 4.46 + 2.3 * sin(serum.y + t) + 9.21 * vaporAt(serum));
     var cells: f32 = cos(serum.y * 3.28 + 4.02 * sin(serum.x - t) + 4.38 * densityAt(serum * 5.15));
     var membrane: f32 = abs(capillary - cells);
@@ -315,10 +315,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 3.02 + 0.22 * sin(4.0 * t), 2.9); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 3.02 + 0.22 * sin(4.0 * t), 4.35); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

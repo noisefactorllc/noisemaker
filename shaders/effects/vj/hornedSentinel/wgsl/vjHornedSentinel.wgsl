@@ -127,7 +127,7 @@ fn sculpture(pos: vec3f, t: f32) -> vec2f {
     shell = min(shell, brow * 0.269);
     var crest: f32 = max(abs(q.y + 0.03) - 0.59, length(vec2f(q.x, q.z - 0.493 + 0.41 * q.y * q.y)) - 0.111);
     shell = min(shell, 0.82 * crest);
-    var hinge: f32 = 0.178 * beat + 0.098 * sin(2.0 * t);
+    var hinge: f32 = 0.178 * beat + 0.124 * sin(2.0 * t - 1.16 * q.y + 0.77 * sin(t - q.y));
     var axis: vec2f = rot(q.xy - vec2f(0.58, 0.37), -hinge) - vec2f(0.217, 0.549);
     var arc: f32 = length(axis) - 0.531;
     var radius: f32 = max(0.025, 0.159 - 0.137 * (axis.x + 0.173));
@@ -174,7 +174,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var vault: vec3f = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
     vault += bronze * (0.17 * fume + 0.21 * beam) * (soot + patina * 0.39);
     col = (0.74 + 0.61 * patina) * col + vault * descent;
-    var yaw: f32 = 0.61 * sin(t) + 0.14 * sin(3.0 * t);
+    var yaw: f32 = 0.29 * sin(t) + 0.074 * sin(3.0 * t);
     var pitch: f32 = 0.147 * cos(2.0 * t) - 0.049;
     var eye: vec3f = vec3f(0.0, 0.0, 3.27);
     var ray: vec3f = normalize(vec3f(p, -2.798));
@@ -241,7 +241,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         if (result.y == 3.0) {
             var iris: vec2f = hit.xy - vec2f(sign(hit.x) * 0.311 + 0.057 * sin(t + 1.37 * 0.24f), 0.065 + 0.039 * cos(2.0 * t));
             var pupil: f32 = length(iris * vec2f(1.82, 0.89));
-            var blink: f32 = 0.84 + 0.111 * cos(4.0 * t);
+            var blink: f32 = 0.951 - 0.37 * smoothstep(0.36, 1.0, -cos(4.0 * t + 1.23 * sin(t)));
             internal = pigment(0.33) * smoothstep(0.028, 0.052, pupil) * blink * (1.36 + 0.16f);
             internal += vec3f(2.41 * bell(116.0 * (pupil - 0.071)));
         }

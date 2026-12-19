@@ -73,13 +73,13 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
     float intensity = max(0.0,amount);
     return vec4(under.rgb+tint*intensity,mix(under.w,z,1.0-exp(-intensity)));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00564,0.00632,0.01607);
     vec3 B = vec3(0.06892,0.00632,0.05113);
     vec3 C = vec3(0.53772,0.02986,0.05873);
     vec3 D = vec3(0.94214,0.13387,0.02986);
     vec3 E = vec3(1.00000,0.65884,0.49989);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (2.21*p.y+0.55*p.x*p.x)*1.000;
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -90,7 +90,7 @@ vec4 scene(vec2 p,float t){
         float amountV = 0.14000*gain;
         for(int k=0;k<3;k++){
             float stepV = float(k);
-            u += amountV*vec2(sin(3.1*u.y+t+stepV),cos(2.6*u.x-t+0.7*stepV));
+            u += amountV*vec2(sin(3.1*u.y+t+stepV),0.63*cos(2.6*u.x-2.0*t+0.7*stepV));
             u = abRotate(u,0.53);
             amountV *= 0.71;
         }

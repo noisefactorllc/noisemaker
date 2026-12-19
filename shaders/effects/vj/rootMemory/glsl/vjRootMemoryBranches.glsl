@@ -32,15 +32,26 @@ void main() {
         if (address <= 1) { break; }
         root += axis * size;
         float side = 2.0 * float(address % 2) - 1.0;
-        vec3 branch = vec3(rot(axis.xy, side * (0.784 + 0.163 * 0.18 + 0.181 * sin(t + k))), axis.z);
-        vec2 az = rot(branch.xz, 0.97 + 0.29 * cos(t + k + side));
+        vec3 branch = vec3(rot(axis.xy, side * (0.784 + 0.163 * 0.18 + 0.204 * sin(t - 0.87 * k + 0.51 * sin(2.0 * t + side - 1.47 * k)))), axis.z);
+        float fan = smoothstep(0.0, 2.0, k);
+        float azimuth = 0.37 + fan * (0.32 + 0.28 * side) + (0.16 + 0.38 * fan) * cos(t - 1.27 * k + side * 1.13);
+        vec2 az = rot(branch.xz, azimuth);
         axis = vec3(az.x, branch.y, az.y);
-        size = (0.689 + 0.073 * sin(2.0 * t - 1.31 * k + side)) * exp(-0.267 * k);
+        size = (0.674 + 0.088 * sin(2.0 * t - 1.31 * k + side + 0.89 * sin(t - 0.73 * k))) * exp(-0.267 * k);
         address = address / 2;
         k += 1.0;
     }
-    vec3 pos = root + axis * size * 0.5;
-    float yaw = t + 0.36 * 0.24;
+    // Bend both endpoints with the same height law so adjoining forks meet.
+    // Compression preserves the length bounds used by the direct and reflected rays.
+    vec3 tip = root + axis * size;
+    vec2 rise = max(vec2(0.0), vec2(root.y, tip.y) - vec2(1.02));
+    vec2 bend = 0.52 * rise * rise / (rise + vec2(0.136));
+    root.y -= bend.x;
+    tip.y -= bend.y;
+    size = length(tip - root);
+    axis = (tip - root) / size;
+    vec3 pos = 0.5 * (root + tip);
+    float yaw = 0.18 * sin(t) + 0.36 * 0.24;
     vec3 a = turn(axis, yaw, 0.0);
     vec3 centre = turn(pos, yaw, 0.0);
     vec3 end = centre + a * size * 0.5;

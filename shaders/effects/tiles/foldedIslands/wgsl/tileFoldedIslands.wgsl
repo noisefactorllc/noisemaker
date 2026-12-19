@@ -84,7 +84,7 @@ fn plane6(p: vec2f) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var x: vec2f = rot(p, PI * 0.5) * 1.61 + travelAmount() * vec2f(0.31 * cos(t), 0.22 * sin(t));
+    var x: vec2f = rot(p, PI * 0.5) * 1.61 + travelAmount() * vec2f(0.31, 0.0);
     var q: vec2f = lattice6(x);
     var ctr: vec2f = x - q;
     q = rot(q, -PI / 6.0);
@@ -92,13 +92,13 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var local: vec2f = rot(q, -turn * TAU / 3.0);
     var st: vec2f = vec2f(0.866025404 * local.x + 0.5 * local.y, 0.866025404 * local.x - 0.5 * local.y) * 2.0 - vec2f(0.5);
     var key: f32 = pulse(1.84 * ctr.y + 3.1 * ctr.x - t);
-    var flip: f32 = 0.25 * (1.0 + cos(2.0 * t - 1.86 * ctr.y));
-    var halfSide: f32 = 0.209 + 0.134 * shape;
+    var flip: f32 = 0.25 * (1.0 + cos(2.0 * t - 1.86 * ctr.y + 1.21 * sin(t - 2.17 * ctr.x)));
+    var halfSide: f32 = 0.211 + 0.117 * shape + 0.139 * travelAmount() * (0.61 - 2.0 * flip);
     var d: f32 = box2(st, vec2f(halfSide));
     var edge: f32 = box2(st, vec2f(0.494));
     var wall: vec3f = mix(vec3f(0.14, 0.18, 0.39), vec3f(0.37, 0.21, 0.63), step(0.1, turn));
     if (abs(turn) < 0.1) { wall = vec3f(0.88, 0.67, 0.96); }
-    var height: f32 = 0.26 * travelAmount() * (key - 0.5);
+    var height: f32 = 0.29 * travelAmount() * (key - 0.5);
     var roof: f32 = box2(st - vec2f(height), vec2f(halfSide * (0.86 - travelAmount() * flip)));
     var panel: vec3f = mix(vec3f(0.03, 0.57, 0.76), vec3f(1.0, 0.39, 0.35), key);
     panel *= 0.37 + 0.47 * step(0.0, st.x - st.y + height) + 0.15 * turn;

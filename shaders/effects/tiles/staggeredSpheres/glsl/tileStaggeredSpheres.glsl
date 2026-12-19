@@ -104,7 +104,7 @@ float travelAmount() {
 }
 
 vec4 packedSphere(vec2 id, float tier, float t) {
-    float wave = 2.0 * t + 1.431 * id.x - 1.073 * id.y;
+    float wave = 2.0 * t + 1.431 * id.x - 1.073 * id.y + 1.46 * cos(t - 1.08 * length(id));
     float radius = 0.446 + 0.016 * cos(wave);
     float height = 0.231 * travelAmount() * sin(wave) + 0.054 * cos(t + 2.3 * id.y);
     if (tier == 1.0) {
@@ -128,8 +128,8 @@ vec3 sphereDye(vec2 id, float tier, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.13 * sin(t));
+    float sway = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     vec2 panel = rot(p, 0.59 + 0.252 * swing);
     vec2 tilt = vec2(0.181 + 0.226 * sway, -0.259 + 0.151 * swing);
     vec3 view = normalize(vec3(tilt, 1.0));
@@ -148,7 +148,7 @@ vec3 pattern(vec2 p, float t) {
         origin = centerEye + rigFov() * (filmX * dot(origin, right) + filmY * dot(origin, up));
         view = rigView;
     }
-    vec2 drift = vec2(0.74 * swing, 0.53 * sway + 0.242 * travelAmount() * sin(2.0 * t));
+    vec2 drift = vec2(0.74 * swing, 0.53 * sway + 0.046 * travelAmount() * sin(2.0 * t));
     vec2 baseXY = origin.xy - origin.z * tilt + drift;
     float w = max(0.00015, px() * 1.52);
     vec4 ball = vec4(0.0);

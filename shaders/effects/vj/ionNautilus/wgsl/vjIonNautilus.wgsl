@@ -87,13 +87,13 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, 2.0 * t + 0.83 * 0.24f), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.19 * sin(t) + 0.83 * 0.24f), point.z);
     q = vec3f(q.x, rot(q.yz, 0.27 + 0.89 * sin(3.0 * t)));
     var s: vec2f = fold(q.xy, 13.0);
-    var spiral: f32 = dot(q.xy, vec2f(cos(5.0 * t), sin(5.0 * t)));
+    var spiral: f32 = dot(q.xy, vec2f(cos(2.0 * t), sin(3.0 * t)) * 0.79);
     var crest: f32 = 2.0 * spiral * spiral - dot(q.xy, q.xy);
     var globe: f32 = length(vec3f(s - vec2f(0.76 + 0.09 * crest, 0.0), q.z - 0.24 * spiral)) - 0.121 - 0.043 * 0.18f - 0.068 * spiral;
-    var tube: f32 = length(vec2f(length(q.xy) - 0.55 - 0.046 * sin(4.0 * t), q.z + 0.11 * crest)) - 0.048;
+    var tube: f32 = length(vec2f(length(q.xy) - 0.55 - 0.046 * sin(4.0 * t - 1.74 * q.x + 2.27 * q.y), q.z + 0.11 * crest)) - 0.048;
     var pearl: f32 = length(q) - 0.26 - 0.09 * 0.18f - 0.056 * sin(5.0 * t);
     var d: f32 = min(globe * 0.86, min(tube, pearl));
     var stripe: f32 = q.z - 0.76 * q.y + 0.42 * q.x;
@@ -268,7 +268,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // The nacre chambers turn in an underwater colonnade.
     var stormWindow: vec2f = vista;
     if (rigChanged()) { stormWindow = rigLayerUV(vista, 2.97 + 0.36 * sin(3.0 * t), 18.0); }
-    var beams: f32 = vaporAt(vec2f(3.1 * stormWindow.x + 1.24 * stormWindow.y + sin(t), 0.26 * stormWindow.y + 0.74 * cos(t)));
+    var beams: f32 = vaporAt(vec2f(3.1 * stormWindow.x + 1.24 * stormWindow.y + sin(2.0 * t - stormWindow.y), 0.26 * stormWindow.y + 0.74 * cos(t)));
     var shaftLight: f32 = smoothstep(-1.22, 1.52, stormWindow.y);
     var grotto: vec3f = pigment(0.468) * (0.11 + 2.6 * beams * beams * shaftLight);
     grotto += pigment(0.347) * 0.38 * bell(2.4 * (stormWindow.y + 0.41));
@@ -332,10 +332,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 2.97 + 0.36 * sin(3.0 * t), 2.9); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.97 + 0.36 * sin(3.0 * t), 4.35); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

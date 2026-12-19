@@ -11,26 +11,26 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3200,
+        "uniqueColors": 3202,
         "alpha": [
           255,
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "484b9976b897499f4356b7912761c8b8369593b700a76bfb032fb02cb4c83872"
+        "sha256": "7d55500ecfa28041d1ab0347e960915de8aed5ac242c598ed6d46d45f7d3708d"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3200,
+        "uniqueColors": 3202,
         "alpha": [
           255,
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "1d5fef2d2f8164e5f917c2f012315079f16792ca0d71fb75150aac8e7916a6f2"
+        "sha256": "7d55500ecfa28041d1ab0347e960915de8aed5ac242c598ed6d46d45f7d3708d"
       }
     },
     "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)": {

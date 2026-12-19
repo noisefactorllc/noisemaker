@@ -175,14 +175,14 @@ fn tileField(point: vec3f, t: f32) -> f32 {
     var exposed: vec3f = abs(fccPoint(vec3f(point.xy, min(point.z, 0.0)) + vec3f(1.0, 0.0, 0.0)));
     exposed.z += max(0.0, point.z);
     octa = (dot(exposed, vec3f(1.0)) - 1.0) * 0.57735;
-    var inset: f32 = 0.047 + 0.118 * shape + 0.032 * travelAmount() * cos(3.2 * point.y + 3.0 * t);
+    var inset: f32 = 0.047 + 0.118 * shape + 0.032 * travelAmount() * cos(3.2 * point.y + 3.0 * t + 1.51 * sin(t - 1.37 * point.x + 0.78 * point.z));
     var lattice: f32 = min(octa, tetra) + inset;
     return max(lattice, -point.z - 3.0);
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.16 * sin(2.0 * t));
+    var sway: f32 = travelAmount() * (0.78 + 0.22 * cos(t + 0.34 * sin(2.0 * t)));
     var film: vec2f = rot(p, 0.24 * swing);
     var ro: vec3f = vec3f(2.76 * swing, 1.93 * sway, 4.57 + 1.16 * sway);
     var forward: vec3f = vec3f(-0.43 * swing, -0.33 * sway, -1.0);

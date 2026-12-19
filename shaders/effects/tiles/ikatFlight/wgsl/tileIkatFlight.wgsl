@@ -71,7 +71,7 @@ fn travelAmount() -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var g: vec2f = vec2f(1.327, 0.853) * p;
     var w: f32 = px() * 1.327;
-    var fold: f32 = cos(PI * g.x + 2.0 * t + 0.341 * travelAmount() * sin(PI * g.y + t));
+    var fold: f32 = cos(PI * g.x + 2.0 * t + 0.341 * travelAmount() * sin(PI * g.y + t + 0.9 * cos(2.0 * t - 1.79 * g.x)));
     var x: f32 = g.x + 0.043 * travelAmount() * sin(2.0 * t + PI * g.y);
     var yarn: f32 = floor(53.0 * x);
     var slot: f32 = yarn - floor(yarn / 106.0) * 106.0;
@@ -84,7 +84,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var d: f32 = abs(q.x) + abs(q.y);
     var flare: f32 = 0.039 * travelAmount() * sin(3.0 * t - d * TAU);
     var border: f32 = abs(d - 0.5) - 0.129 - 0.037 * shape - flare;
-    var drop: f32 = abs(abs(q.x) - 0.245) + 0.537 * abs(abs(q.y) - 0.245 + 0.054 * travelAmount() * cos(2.0 * t));
+    var drop: f32 = abs(abs(q.x) - 0.245) + 0.537 * abs(abs(q.y) - 0.245 + 0.054 * travelAmount() * cos(2.0 * t - 2.37 * g.y + 0.53 * g.x));
     var dark: vec3f = vec3f(0.078, 0.097, 0.193);
     var red: vec3f = vec3f(0.733, 0.123, 0.178);
     var gold: vec3f = vec3f(0.934, 0.567, 0.153);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothOrbit",
-  "sourceHash": "a0dbc56c7211612206eeb460fe710f9dce20766b9b6e5559be2832414b778c68",
+  "sourceHash": "4f9fad3d45ddc39b91781ffa629dcb87d6c7b0eb867e4627df56ce3f72ff61da",
   "caseHash": "1b14c5bcf3d99542c5eb036c3f5e1650c69e9bad8dc29b97d1b9197380331ae9",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4083,
+      "nonzeroRgbPixels": 4084,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3439
+      "uniqueColors": 3432
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4083,
+      "nonzeroRgbPixels": 4084,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3439
+      "uniqueColors": 3432
     }
   },
   "execution": {

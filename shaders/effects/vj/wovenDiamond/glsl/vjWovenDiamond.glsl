@@ -94,14 +94,14 @@ void main() {
     // Move a whole weave repeat. Both threads retain their over-under order.
     float roll = 0.27 * cos(2.2 * p.x + 2.0 * t);
     vec2 loom = vec2(p.x + p.y * 0.58 + roll, p.x - p.y * 0.58 - roll) * 0.82;
-    loom += vec2(2.0, -2.0) * t / TAU;
+    loom += vec2(2.0, -2.0) * (t + 0.31 * sin(t - 1.41 * p.y)) / TAU;
 
     vec2 q = loom / 0.82;
     float weight = 1.0;
     for (int i = 0; i < 7; i++) {
         float k = float(i);
         q = abs(fract(q * 0.82 + vec2(0.5)) * 2.0 - vec2(1.0)) - vec2(0.5);
-        q = rot(q, 0.47 * sin(2.0 * t + 0.24) + 0.28 * 0.24);
+        q = rot(q, 0.399 * sin(2.0 * t + 0.24 + 1.61 * k + 0.75 * sin(t - 1.36 * k)) + 0.28 * 0.24);
         float d = abs(q.x) + abs(q.y) - 0.31 - 0.19 * 0.18;
         float s = q.y - q.x;
         float tint = k * 0.047 + 0.052 * cos(s);

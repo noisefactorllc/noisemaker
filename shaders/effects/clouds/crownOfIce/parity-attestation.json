@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/crownOfIce",
-  "sourceHash": "06d43d70ce26ab767ce66c98919c60c8bb0fda66b87d01046827ca7f1b901b7e",
+  "sourceHash": "8d89cde1f726436b7e897f166bafdb05288491516d9e9753dad7ad74b276d61d",
   "caseHash": "bee0c9860ba822b38716ad9548974c5a081cec1ad2ac83919de878bc10530de9",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2584
+      "uniqueColors": 2560
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2584
+      "uniqueColors": 2560
     }
   },
   "execution": {

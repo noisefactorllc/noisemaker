@@ -66,7 +66,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -103,7 +103,7 @@ fn terrain(v: vec2f, t: f32) -> f32 {
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var ro: vec3f = vec3f(0.74 * sin(t), 0.84 + 0.113 * cos(t), -3.2 + 1.41 * cos(t));
+    var ro: vec3f = vec3f(0.16 * sin(2.0 * t), 0.953, -2.31 + 0.52 * cos(t));
     var rd: vec3f = normalize(vec3f(p.x, p.y - 0.117, 1.39));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
@@ -119,8 +119,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var pos: vec3f = ro + rd * k;
             if (pos.y <= 1.46) { continue; }
             var path: f32 = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * 0.24f);
-            var height: f32 = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t);
-            var streak: f32 = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t);
+            var height: f32 = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t + 0.47 * cos(1.1 * pos.z - 2.0 * t));
+            var streak: f32 = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t + 1.67 * sin(t - 1.67 * pos.x + 1.1 * pos.z));
             var veil: f32 = bell(2.27 * path) * smoothstep(-0.24, 0.113, height) * exp(-max(height, 0.0) * 0.67);
             col += (pigment(0.071 + height * 0.113) + vec3f(0.047)) * veil * (0.51 + streak * (0.531 + 0.16f));
         }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/theFourthShelf",
-  "sourceHash": "fed7e5b4165790e805d78f334edeb84c9ddc76dcee6e4e0124b2eb591ce804a6",
+  "sourceHash": "7efb45c1db2a6f4d0d03ad9015992f81bcf87ff84b17bce3ef4dd78732f4eaf1",
   "caseHash": "d9dffc5cbc21ff13386c504d5c395ff6226ce7f5ac041ce6d791b6f854c6ab80",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3144
+      "uniqueColors": 3009
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3144
+      "uniqueColors": 3009
     }
   },
   "execution": {

@@ -121,7 +121,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // The vortices pull the upper and lower faces of the weave in opposite directions.
-    var pole: vec2f = vec2f(0.634 * cos(t), 0.464 * sin(t));
+    var pole: vec2f = vec2f(0.482 + 0.152 * cos(2.0 * t), 0.391 * sin(t + 0.39 * sin(3.0 * t)));
     var warp: f32 = 3.78 + 1.24 * 0.18f + 0.49 * cos(3.0 * t);
     var eye: vec2f = rot(p, 0.14 * cos(2.0 * t));
     col = pigment(-0.209) * (0.043 + 0.28 * bell(3.9 * length(p + pole)));
@@ -167,9 +167,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var j: i32 = 0; j < 2; j++) {
         var side: f32 = 1.0-2.0*f32(j);
         var beat: f32 = 4.0*t+side;
-        var pos: vec3f = vec3f(pole*side,3.18+0.52*side*cos(t));
+        var pos: vec3f = vec3f(pole*side,3.18+0.52*side*cos(2.0*t));
         if (rigChanged()) { pos -= rayEye; }
-        var axis: vec3f = side*normalize(vec3f(-0.65*sin(t),0.51*cos(t),-0.46*sin(t)));
+        var axis: vec3f = side*normalize(vec3f(-0.37*sin(t),0.51+0.18*sin(3.0*t),-0.46*sin(2.0*t)));
         var base: vec3f = normalize(cross(vec3f(0.0,0.0,1.0),axis));
         var roll: f32 = 0.61*sin(3.0*t+side)+0.24*0.24f;
         var across: vec3f = base*cos(roll)+cross(axis,base)*sin(roll);
@@ -189,7 +189,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         }
         for (var k: i32 = 0; k < 2; k++) {
             var signFin: f32 = f32(k)*2.0-1.0;
-            var swish: f32 = 0.47*sin(beat)+0.159*sin(7.0*t);
+            var swish: f32 = 0.47*sin(beat+0.84*sin(t-side))+0.159*sin(7.0*t+side);
             var heel: vec3f = pos-0.295*axis;
             var finAxis: vec3f = normalize(-axis+across*(swish+0.43*signFin));
             var rib: vec3f = normalize(cross(dorsal,finAxis));

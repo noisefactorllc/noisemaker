@@ -78,7 +78,7 @@ float abCloud(vec2 p){
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 vec2 abCurl(vec2 p,float a){
-    vec2 flow = vec2(cos(a),sin(a));
+    vec2 flow = vec2(0.64*sin(a-1.21*p.x+0.73*p.y),0.44*cos(2.0*a+1.6*p.y));
     float x = abCloud(p+flow*0.54+vec2(11.4,3.7));
     float y = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2(y-0.5,0.5-x);
@@ -89,7 +89,7 @@ float abFog(vec2 p,float a){
     float total = 0.0;
     for(int j=0;j<5;j++){
         float k = float(j);
-        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -117,15 +117,15 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00632,0.00234,0.02844);
     vec3 B = vec3(0.08214,0.01112,0.12536);
     vec3 C = vec3(0.40374,0.02185,0.12817);
     vec3 D = vec3(0.83798,0.13100,0.04575);
     vec3 E = vec3(1.00000,0.53223,0.16092);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (1.28*sin(2.5*p.y)+0.81*sin(2.91*p.x+1.7*p.y))*0.615;
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -133,7 +133,7 @@ vec4 scene(vec2 p,float t){
     q = abRotate(p-vec2(0.27000,0.15000),0.00000)*1.00000*((0.89+0.11*gain)/(0.77+0.23*soft));
     q += abCurl(q*1.67000,t)*(0.39000*gain);
     {
-        float smoke = abFog(q*2.30000+0.63000*vec2(sin(t),cos(t)),t);
+        float smoke = abFog(q*2.30000+vec2(0.36*sin(t+2.1*q.y),0.21*cos(2.0*t-1.3*q.x)),t);
         float amountV = smoothstep(0.22,0.82,smoke)*0.68000*(1.0);
         ink = abOver(ink,B,amountV,0.55000);
     }
@@ -142,7 +142,7 @@ vec4 scene(vec2 p,float t){
         vec2 pressure = vec2(0.0);
         for(int j=0;j<7;j++){
             float k = float(j);
-            vec2 coreV = vec2(.54*cos(t+k*2.86),.36*sin(2.0*t+k*1.62));
+            vec2 coreV = vec2(.43*cos(k*2.86)+.17*sin(t-1.27*k),.28*sin(k*1.62)+.11*sin(2.0*t+k));
             vec2 v = (q-coreV)/(0.23000*soft);
             float amp = abPulse(v);
             mass += amp;
@@ -161,7 +161,7 @@ vec4 scene(vec2 p,float t){
     }
     q = abSwirl(q,t,-1.52000*gain);
     {
-        float smoke = abFog(q*2.42000+0.63000*vec2(sin(-t),cos(-t)),-t);
+        float smoke = abFog(q*2.42000+vec2(0.14*cos(2.0*t+q.y),0.43*sin(1.9*q.x-t)),-t);
         float amountV = smoothstep(0.22,0.82,smoke)*0.81000*(smoothstep(-.42,.39,q.y));
         ink = abOver(ink,A,amountV,0.55000);
     }

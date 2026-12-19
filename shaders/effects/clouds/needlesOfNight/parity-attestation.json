@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/needlesOfNight",
-  "sourceHash": "ef9b690155706e979f954ad606c6b89772d72c4964579188a4d2fbeeb9f9d922",
+  "sourceHash": "7c6bd64b98dbb20577d8c49e133bba1643d81c6630297bdb56d9ea199b358860",
   "caseHash": "ed55d031740c67a753d72d9cfd5f3aa97ad181518056ca05c9a4c40569fa8f24",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3394
+      "uniqueColors": 3441
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3394
+      "uniqueColors": 3441
     }
   },
   "execution": {

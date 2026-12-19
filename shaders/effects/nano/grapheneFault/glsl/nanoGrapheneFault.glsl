@@ -70,7 +70,7 @@ vec4 specimen(vec2 p, float t, float drive) {
     float grit = fbm(q * 6.1);
     float bed = fbm(q * vec2(4.1, 15.8));
     float fault = noise2(vec2(1.8 * q.x, 0.35 * q.y));
-    float gap = (0.07 + 0.27 * shape) * (1.0 + 0.38 * sin(q.x * 3.0));
+    float gap = (0.07 + 0.27 * shape + 0.061 * drive * sin(t)) * (1.0 + 0.38 * sin(q.x * 3.0));
     float y = abs(q.y + (grit - 0.5) * 0.23 + 0.14 * sin(q.x * 2.9));
     float h = 0.17 + 0.25 * bed + 0.051 * fault;
     float m = 0.0;
@@ -94,11 +94,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 1.7415;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 0.216) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 4.62 * p.x + 1.91 * p.y;
+    float localPhase = t - arrival - 0.58 * cos(t - arrival) + 0.19 * sin(2.0 * (t - arrival));
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

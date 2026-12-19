@@ -58,7 +58,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 v = p * 0.88 + vec2(0.34 * sin(t), 0.49 * cos(t)) * travelAmount();
+    vec2 v = p * 0.88 + vec2(0.0, 0.49) * travelAmount();
     vec2 skew = vec2(v.x - 0.577350269 * v.y, v.y * 1.15470054);
     vec2 q = fract(skew);
     float side = step(1.0, q.x + q.y);
@@ -80,8 +80,8 @@ vec3 pattern(vec2 p, float t) {
     }
     if (rank < 5.0) { bary = vec3(1.0) - 2.0 * bary; }
     float plate = min(min(bary.x, bary.y), bary.z);
-    float pulseHeight = pulse(2.0 * t + a + rank + side);
-    float vCut = 0.061 + 0.113 * shape;
+    float pulseHeight = pulse(2.0 * t + a + rank + side + 1.49 * sin(t - 3.43 * skew.y + 1.31 * skew.x));
+    float vCut = 0.061 + 0.113 * shape + 0.046 * travelAmount() * (2.0 * pulseHeight - 1.0);
     vec3 base = mix(vec3(0.19, 0.029, 0.36), vec3(0.089, 0.61, 0.97), pulseHeight);
     vec3 face = 1.0 - smoothstep(vec3(plate), vec3(plate + 0.018), bary);
     float light = dot(face, cos(vec3(0.0, 2.094395, -2.094395) + vec3(t + a)));

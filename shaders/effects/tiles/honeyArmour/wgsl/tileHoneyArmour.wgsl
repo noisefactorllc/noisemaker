@@ -115,7 +115,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var w: f32 = px() * 2.61;
     var v: vec2f = hexCell(plane);
     var id: vec2f = plane - v;
-    var wave: f32 = travelAmount() * (0.98 * sin(t - 0.39) + 0.114 * sin(3.0 * t + 1.75));
+    var wave: f32 = travelAmount() * (1.08 * sin(t - 0.39 + 0.55 * cos(2.0 * t)) + 0.146 * sin(3.0 * t + 1.75));
     var owner: vec2f = id;
     var rim: f32 = 1.0;
     for (var i: i32 = 0; i < 6; i++) {
@@ -129,7 +129,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var band: f32 = 0.5 * axis + wave;
     var growth: f32 = sectionAt(band);
     var hatch: f32 = smoothstep(0.25, 1.0, growth);
-    var cycle: f32 = 2.0 * t - 0.94 * axis;
+    var cycle: f32 = 2.0 * t - 0.94 * axis + 1.16 * sin(t - 2.45 * owner.y);
     var openAngle: f32 = (0.048 + 0.302 * shape + 0.299 * travelAmount() * pulse(cycle)) * hatch;
     var size: f32 = max(0.12, min(1.0, 1.278 * growth));
     var insect: vec2f = localUV / size;

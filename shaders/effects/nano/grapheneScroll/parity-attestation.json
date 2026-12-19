@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/grapheneScroll",
-  "sourceHash": "19e01b38829585e2b916c3950a83df0f2b5c5745bd2959a004e4750421af5474",
+  "sourceHash": "9ad0d5cb304ea3ab863731decc994d1a34e744057d6d5ad9831021a4116a8ad7",
   "caseHash": "9c5c47e1e419eb37d9eb2f79585a2e216e532e79589abe359d51a3b076e8d9e6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2432
+      "uniqueColors": 2428
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2432
+      "uniqueColors": 2428
     }
   },
   "execution": {

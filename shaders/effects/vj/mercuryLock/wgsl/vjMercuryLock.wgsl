@@ -94,7 +94,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Alternate the tumblers. A moving reflected stripe joins each throat to its dial.
     var advance: f32 = (12.0 * t + 1.2 * sin(4.0 * t)) / TAU;
-    var pivot: vec2f = vec2f(0.181 * cos(2.0 * t), 0.13 * sin(3.0 * t));
+    var pivot: vec2f = vec2f(0.132 + 0.049 * cos(2.0 * t), 0.04 * sin(3.0 * t));
     var eye: vec2f = p - pivot;
     col = pigment(0.142) * (0.018 + 0.31 * bell(length(eye) * 4.4));
     col += vec3f(1.48, 0.68, 0.26) * bell(34.0 * length(eye));
@@ -102,7 +102,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.135, z) * (1.0 - smoothstep(0.8, 1.0, z));
         var side: f32 = cos(0.5 * TAU * (7.0 * z + advance));
-        var turn: f32 = t + 4.2 * z + (0.27 + 0.16 * 0.24f) * sin(3.0 * t + 6.0 * z);
+        var turn: f32 = 0.32 * sin(t - 3.8 * z) + 4.2 * z + (0.27 + 0.16 * 0.24f) * sin(3.0 * t + 6.0 * z);
         var plane: vec2f = rot(eye, turn + 0.37 * side) * exp(4.47 * z - 1.61);
         var q: vec2f = plane + vec2f(0.095 * sin(2.0 * t + 7.0 * z), 0.087 * side);
         var hinge: f32 = 0.5 + 0.5 * sin(4.0 * t + 9.0 * z + side);
@@ -130,7 +130,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         body += neon(length(bolt), 0.027, -0.426) * (0.56 + 1.4 * hinge);
         var toothBand: f32 = abs(roundCap - 0.232) - 0.04;
         var teethMask: f32 = smoothstep(-0.28, -0.139, q.y);
-        var gears: f32 = abs(cell(12.0 * a / TAU + 0.39 * side * sin(2.0 * t)));
+        var gears: f32 = abs(cell(12.0 * a / TAU + 0.39 * side * sin(2.0 * t + 7.6 * z)));
         var cut: f32 = max(toothBand, (gears - 0.334) * 0.374);
         body += pigment(-0.071) * teethMask * (1.0 - smoothstep(-0.011, 0.003, cut)) * (0.21 + foil);
         body += neon(cut, 0.004, 0.13) * teethMask * (0.17 + 0.74 * chase);

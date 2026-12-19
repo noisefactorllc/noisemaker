@@ -62,12 +62,17 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var center: vec2f = vec2f(0.92 * cos(t), 0.39 * sin(2.0 * t));
+    var center: vec2f = vec2f(0.17 * cos(t + 0.46 * sin(2.0 * t)), 0.031 * sin(2.0 * t));
     var v: vec2f = p - center;
     var r: f32 = length(v);
-    var radius: f32 = 0.62 + 0.21 * cos(3.0 * t) + 0.31 * 0.18f;
+    // Carry the same wave through the lens, bezel and reflected arc.
+    var bearing: f32 = angleOf(v);
+    var swell: f32 = 0.113 * cos(3.0 * bearing + 0.71 * sin(2.0 * t)) * sin(t + 0.72 * sin(2.0 * t - 2.0 * bearing));
+    swell += 0.066 * sin(5.0 * bearing + 0.42 * cos(t)) * cos(2.0 * t);
+    swell *= smoothstep(0.06, 0.32, r);
+    var radius: f32 = 0.585 + 0.058 * cos(3.0 * t) + 0.31 * 0.18f + swell;
     var mask: f32 = 1.0 - smoothstep(radius - 0.146, radius, r);
-    var q: vec2f = center + rot(v, mask * (1.4 + 1.12 * sin(2.0 * t) + 1.57 * 0.24f)) * (1.0 + 0.7 * mask * cos(5.0 * r + 2.0 * t));
+    var q: vec2f = center + rot(v, mask * (1.4 + 1.12 * sin(2.0 * t - 3.13 * r + 1.89 * swell) + 1.57 * 0.24f)) * (1.0 + 0.7 * mask * cos(5.0 * r + 2.0 * t + 0.89 * sin(t - 3.27 * v.x)));
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -81,7 +86,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(tint) * ink * (0.11 + 0.43 * 0.16f);
     col += pigment(0.237) * 0.14 * mask;
     col += neon(boundary, 0.011 + 0.007 * 0.16f, 0.052) + neon(boundary + 0.057, 0.006, 0.24);
-    var glint: f32 = angleOf(v) - t;
+    var glint: f32 = bearing + 0.18 * sin(t - 2.0 * bearing);
     col += vec3f(1.11 * ridge(cos(glint)) * bell((boundary + 0.086) * 39.0));
 
     var facet: f32 = 0.62 + 0.38 * cos(16.0 * glint + 2.0 * t);

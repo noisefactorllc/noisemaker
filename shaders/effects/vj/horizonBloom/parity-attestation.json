@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/horizonBloom",
-  "sourceHash": "0f22d638bf43f5f292890b20021866069bd24e0f70c25c9fe93e569965ce3878",
+  "sourceHash": "f48104768928c736575cbb058fc1425ca5b58cc1f9b2431fc982971fa5d23b67",
   "caseHash": "f3e43ebbb191c33035b542f6ee06c68aad33c15e3ba8ffcd0749873dc285e2d6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4011
+      "uniqueColors": 4002
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4011
+      "uniqueColors": 4002
     }
   },
   "execution": {

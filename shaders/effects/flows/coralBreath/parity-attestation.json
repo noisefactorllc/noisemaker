@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/coralBreath",
-  "sourceHash": "ba5d89bb40c29df7a43350855e3c3436e8be54d661123767ecc2662458017528",
+  "sourceHash": "8a58e333e55f08224414461f717bdbd6f98e01b3661ba3613c06ca68a459db43",
   "caseHash": "25671b977607c1719c45f8ef7da659e5f1055be7a08874e57ff287fbc9517dae",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4080,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3173
+      "uniqueColors": 3181
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4080,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3173
+      "uniqueColors": 3181
     }
   },
   "execution": {

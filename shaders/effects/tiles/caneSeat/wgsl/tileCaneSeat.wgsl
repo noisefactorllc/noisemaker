@@ -78,8 +78,8 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = p * 3.48 + travelAmount() * vec2f(0.64 * sin(t), 0.48 * cos(t));
-    q += travelAmount() * 0.088 * sin(q.yx * 1.56 + vec2f(t, -t));
+    var q: vec2f = p * 3.48 + travelAmount() * vec2f(0.0, 0.48);
+    q += travelAmount() * vec2f(0.172, 0.129) * sin(q.yx * vec2f(1.16, 1.73) + vec2f(2.0 * t, -t));
     var w: f32 = px() * 3.6;
     var width: f32 = 0.057 + shape * 0.052;
     var col: vec3f = vec3f(0.074, 0.055, 0.034);
@@ -94,7 +94,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var d: f32 = abs(z) - width;
         var strand: f32 = hash21(vec2i(floor(vec2f(floor(u.x + 0.5 - 0.5 * step(1.5, k)), k))));
         var grain: f32 = noise2(vec2f(94.0 * z, u.y * 2.0));
-        var sheen: f32 = pulse(0.71 * u.y + strand + travelAmount() * 2.74 * sin(2.0 * t + k) + z * 16.0);
+        var sheen: f32 = pulse(0.71 * u.y + strand + travelAmount() * 2.74 * sin(2.0 * t - u.y + k + strand) + z * 16.0);
         var fiber: vec3f = mix(vec3f(0.43, 0.195, 0.075), vec3f(0.93, 0.67, 0.33), strand);
         fiber *= 0.61 + 0.33 * grain + 0.28 * sheen;
         fiber += vec3f(0.92, 0.86, 0.56) * relief * bell((z + width * 0.34) * 102.0) * sheen;

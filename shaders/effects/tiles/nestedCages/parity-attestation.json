@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/nestedCages",
-  "sourceHash": "a800987138e79e3d87032eef8dde30224f16b5b243f6799b70cbb6ebb87b0bb9",
+  "sourceHash": "884df43231e237277a574cc34a7d0a5ceebdb67a3994783b7f02139e712c2780",
   "caseHash": "04bf40829d237fb883d243d4eae1c22c4b92b925064de0568d45508f3cd60134",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3757
+      "uniqueColors": 3782
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3757
+      "uniqueColors": 3782
     }
   },
   "execution": {

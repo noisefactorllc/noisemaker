@@ -34,12 +34,12 @@ vec2 rot(vec2 v, float a) {
 }
 
 vec3 pathPoint(float a, float t, float side) {
-    float twist = a * (2.21 + 0.64 * 0.24 + 0.39 * sin(3.0 * t)) + 4.0 * t + side * 0.5 * TAU;
+    float twist = a * (2.21 + 0.64 * 0.24 + 0.19 * sin(3.0 * t)) + 0.81 * sin(t - a) + side * 0.5 * TAU;
     float rise = a / TAU - 0.5;
     float bend = 0.29 * sin(1.24 * a - 3.0 * t);
-    float broad = 0.31 + 0.137 * 0.18 + 0.065 * cos(a - 4.0 * t);
-    vec3 q = vec3(bend + broad * cos(twist), 1.398 * rise, 0.409 * sin(twist));
-    q = vec3(rot(q.xy, 0.58 * cos(2.0 * t) + 0.29), q.z);
+    float broad = 0.31 + 0.137 * 0.18 + 0.111 * cos(1.6 * a - 3.0 * t);
+    vec3 q = vec3(bend + broad * cos(twist), 1.398 * rise + 0.081 * sin(2.0 * a - 3.0 * t), 0.409 * sin(twist));
+    q = vec3(rot(q.xy, 0.39 + 0.19 * cos(2.0 * t) + 0.29), q.z);
     if (rigChanged()) {
         vec3 projected = rigProject(q, 3.3);
         float magnification = 3.3 / max(0.05, 3.3 - projected.z);

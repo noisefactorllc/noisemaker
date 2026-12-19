@@ -107,11 +107,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 1.29;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 5.832) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 3.67 * p.y + 1.18 * p.x;
+    var localPhase: f32 = 2.0 * t - arrival + 0.55 * sin(t + 0.73 * arrival);
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

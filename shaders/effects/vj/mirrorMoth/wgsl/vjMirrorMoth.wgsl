@@ -74,7 +74,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -170,9 +170,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var wisp: f32 = crest(cos(39.0 * a + 11.0 * f - t));
         col += pigment(0.728 + 0.213 + 0.131 * sin(z)) * (0.097 + wisp * 0.438) * bell(4.2 * f);
     }
-    var swing: f32 = 0.61 * sin(t + 1.3);
+    var swing: f32 = 0.38 + 0.216 * sin(t + 1.3);
     var beat: f32 = sin(3.0 * t + 0.54 * 0.24f);
-    var hub: vec3f = vec3f(0.37 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.24 * cos(t));
+    var hub: vec3f = vec3f(0.19 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.16 + 0.08 * cos(3.0 * t));
     var o: vec3f = turn(eye - hub, swing, 0.33 * sin(2.0 * t));
     var d: vec3f = turn(ray, swing, 0.33 * sin(2.0 * t));
     var roll: f32 = 0.25 * sin(t - 0.19);
@@ -184,8 +184,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         // The hinge turns through depth. Resolve the far wing against the thorax.
         for (var i: i32 = 0; i < 3; i++) {
             var k: f32 = f32(i);
-            var hinge: f32 = 0.21 + 0.83 * beat + 0.17 * k * cos(3.0 * t);
-            var fan: f32 = 0.324 - 0.36 * k + 0.08 * beat;
+            var hinge: f32 = 0.21 + 0.69 * beat + 0.24 * k * cos(3.0 * t - 0.82 * k + 0.54 * sin(t));
+            var fan: f32 = 0.324 - 0.36 * k + 0.08 * beat + 0.069 * sin(2.0 * t - 1.7 * k);
             var span: vec3f = vec3f(s * cos(hinge), 0.0, sin(hinge));
             var up: vec3f = vec3f(0.0, 1.0, 0.0);
             var axis: vec3f = span * cos(fan) + up * sin(fan);

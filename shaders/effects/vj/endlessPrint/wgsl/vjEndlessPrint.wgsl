@@ -59,20 +59,21 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    p -= vec2f(0.49 * sin(t), 0.24 * cos(2.0 * t));
+    p -= vec2f(0.066 * sin(t), 0.18 + 0.06 * cos(2.0 * t));
 
     // Mirror at the source edges before shading in straight color.
     var r: f32 = max(0.003, length(p));
     var u: f32 = log(r) * 0.671 - 2.0 * t / TAU;
-    var a: f32 = angleOf(p) + u * TAU + (0.24f + 0.3) * sin(2.46 * log(r) + t);
+    var a: f32 = angleOf(p) + log(r) * 0.671 * TAU + 0.42 * sin(u * TAU) + (0.24f + 0.3) * sin(2.46 * log(r) + t);
     var incline: f32 = 0.517 + 0.247 * cos(2.0 * t);
-    var axis: vec2f = vec2f(cos(t), sin(t));
+    var slope: f32 = 0.33 * sin(t + 1.84 * log(r));
+    var axis: vec2f = vec2f(cos(slope), sin(slope));
     var height: f32 = dot(p, axis);
     var depth: f32 = max(0.19, 1.0 + 0.47 * incline * height);
     var bank: vec2f = (p + axis * height * (1.0 / cos(incline) - 1.0)) / depth;
     var sweep: f32 = angleOf(bank);
     var coil: f32 = 0.671 * log(0.006 + length(bank)) - 2.0 * t / TAU - sweep / TAU;
-    var roll: f32 = 0.981 * sin(3.0 * sweep - 2.0 * t + 0.27 * sin(5.0 * sweep));
+    var roll: f32 = 0.981 * sin(3.0 * sweep - 2.0 * t + 0.67 * sin(5.0 * sweep + t));
     var strand: f32 = cell(coil);
     var crossSection: f32 = strand / (0.271 * cos(roll));
     var normalZ: f32 = sqrt(max(0.0, 1.0 - crossSection * crossSection));

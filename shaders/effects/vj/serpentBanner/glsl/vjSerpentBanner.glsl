@@ -188,12 +188,12 @@ void main() {
         float tint = 0.053*side;
         for (int k = 0; k < 16; k++) {
             float f = float(k+1)/16.0;
-            float a = 12.1*f-4.0*t;
+            float a = 12.1*f-4.0*t+1.01*sin(5.61*f-t+side);
             float spread = smoothstep(0.53,0.94,f);
             float lateral = mix(0.347*sin(a),0.61+(0.206+0.24*0.156)*sin(cycle+2.7*f),spread);
-            float deep = mix(0.46*cos(a),0.59*cos(2.0*t+0.91*f),spread);
+            float deep = mix(0.46*cos(a),0.59*cos(2.0*t+0.91*f+0.54*sin(a)),spread);
             last = neck;
-            neck = vec3(side*lateral+0.16*sin(6.0*f+t),-1.42+1.86*f+0.097*f*sin(cycle),3.23+side*deep);
+            neck = vec3(side*lateral+0.16*sin(6.0*f+t),-1.42+1.86*f+0.123*f*sin(cycle-3.1*f+0.76*cos(t+side)),3.23+side*deep);
             if (rigChanged()) { neck -= rayEye; }
             float girth = 0.059+f*0.068+0.024*0.18;
             vec4 h = spineHit(rd,last,neck,girth);

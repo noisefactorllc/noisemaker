@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/tidalCrucible",
-  "sourceHash": "e9fdd5d6d637a7d2b4674db95a97dd89db16397bfbe3750e693b7189eb2e71be",
+  "sourceHash": "08c08b59e85c3d39b2d6da923c6f9aeb1ca30d20328f3e7dbe993084d9df1523",
   "caseHash": "1e9fd81e6f1ef177d8c0ee993ff7ae9c8a27813237431c19d9e56dde23b40ae8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3987
+      "uniqueColors": 3938
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3987
+      "uniqueColors": 3938
     }
   },
   "execution": {

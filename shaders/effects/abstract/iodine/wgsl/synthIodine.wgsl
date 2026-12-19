@@ -69,13 +69,14 @@ fn abOver(under: vec4f, tint: vec3f, alpha: f32, z: f32) -> vec4f {
     var w: f32 = clamp(alpha,0.0,1.0);
     return mix(under,vec4f(tint,z),w);
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.00120,0.00938,0.02986);
     var B: vec3f = vec3f(0.01024,0.06892,0.12259);
     var C: vec3f = vec3f(0.02571,0.33022,0.32586);
     var D: vec3f = vec3f(0.67097,0.13100,0.02844);
     var E: vec3f = vec3f(1.00000,0.67097,0.24807);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (1.7*p.x-1.43*p.y+0.41*sin(4.6*p.x+2.4*p.y))*0.890;
+    var l: vec2f = vec2f(0.58*sin(t-0.93*p.y),0.61*cos(2.0*t+1.2*p.x-1.3*p.y));
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -86,7 +87,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var amountV: f32 = 0.13000*gain;
         for(var k: i32 =0;k<2;k++){
             var stepV: f32 = f32(k);
-            u += amountV*vec2f(sin(3.1*u.y+t+stepV),cos(2.6*u.x-t+0.7*stepV));
+            u += amountV*vec2f(sin(3.1*u.y+t+stepV),0.63*cos(2.6*u.x-2.0*t+0.7*stepV));
             u = abRotate(u,0.53);
             amountV *= 0.71;
         }

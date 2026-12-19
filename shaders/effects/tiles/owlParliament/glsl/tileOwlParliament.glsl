@@ -89,7 +89,7 @@ float owlBand(float center, float front) {
 vec3 pattern(vec2 p, float t) {
     vec2 plane = p * vec2(1.847, 2.131);
     float w = px() * 2.131;
-    float front = 1.081 * travelAmount() * sin(t + 0.49);
+    float front = 1.081 * travelAmount() * sin(t + 0.49 + 0.45 * sin(2.0 * t));
 
     // The half-period identifies a single edge between two opposite triangles.
     float nearID = floor(2.0 * plane.x + 0.5);
@@ -123,7 +123,7 @@ vec3 pattern(vec2 p, float t) {
     float twin = smoothstep(0.263, 0.719, late);
     float eye = smoothstep(0.457, 0.849, late);
     float plume = smoothstep(0.593, 0.904, late);
-    float cycle = 2.0 * t - PI * (row + center);
+    float cycle = 2.0 * t - PI * (row + center) + 1.31 * cos(t - 1.82 * row + 0.83 * center);
     float lift = 0.027 * plume * travelAmount() * sin(cycle);
     vec2 local = vec2((u - inverted) * 0.5 * (1.0 - 2.0 * side), dir * (v - baseBend * 0.84));
     vec2 q = vec2(abs(local.x), (local.y + lift) * 0.861);

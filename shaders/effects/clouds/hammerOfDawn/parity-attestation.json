@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/hammerOfDawn",
-  "sourceHash": "0ffe335fded3f5fa7c0684fd2d6b19f022794afc3f40593e8e9cb489d65cc4b9",
+  "sourceHash": "e12d886d99214c21236af233bf3346b28a716acc1fa143c43cb8ac805abfa656",
   "caseHash": "498dc8e62fdbb385ee6dd17840aa21e7d5d29abebf146aa5e6ca009b6f052274",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2955
+      "uniqueColors": 2856
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2955
+      "uniqueColors": 2856
     }
   },
   "execution": {
@@ -29,9 +29,23 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 0,
-    "meanDiff": 0,
-    "mismatchCount": 0,
-    "mismatchPercent": 0
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "4f16329c35ce931581c242581fea41e8f466fd54761a7e3ed5b8fa268394e3e7",
+    "differences": [
+      {
+        "x": 51,
+        "y": 12,
+        "channel": 0,
+        "webgl2": 184,
+        "webgpu": 185,
+        "difference": 1
+      }
+    ]
   }
 }

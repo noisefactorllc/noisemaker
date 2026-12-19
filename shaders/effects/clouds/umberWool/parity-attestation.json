@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/umberWool",
-  "sourceHash": "c777ce5304b3266ae1bdb34b19f6b304285ec47238b4375ae044b90c517b768f",
+  "sourceHash": "f80d7e84cd30da6103b6257b4403b855024ac7e080e34b926a7b1e4da738a198",
   "caseHash": "e6b1c33205464d91c7127e5da31c43aa72008cf7c27cfe56da11282266a07264",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3048
+      "uniqueColors": 2962
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3048
+      "uniqueColors": 2962
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/moonCouncil",
-  "sourceHash": "3625f9468a9e069f888a55eab86d671e9c2f0272db62cf724142aa770a8a3c5b",
+  "sourceHash": "e9eba115665415e0ade41681c8585917ea0e1bfe5cd147a6f5fce5668a3744da",
   "caseHash": "a9ab1bea8edabd701620700491b662ab504061a330b8a84e1db13144fbf05059",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3462
+      "uniqueColors": 3504
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3462
+      "uniqueColors": 3504
     }
   },
   "execution": {

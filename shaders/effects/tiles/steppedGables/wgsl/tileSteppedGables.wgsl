@@ -78,12 +78,12 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = p * vec2f(2.26, 3.76) + travelAmount() * vec2f(0.27 * sin(t), 0.42 * cos(t));
+    var q: vec2f = p * vec2f(2.26, 3.76) + travelAmount() * vec2f(0.0, 0.42);
     var x: f32 = cell(q.x);
     var w: f32 = px() * 2.85;
     var k: f32 = floor(abs(x) * 10.0);
-    var rise: f32 = 0.081 + 0.175 * shape + 0.052 * travelAmount() * sin(t + 0.58 * floor(q.x + 0.5));
-    var shift: f32 = 0.163 * travelAmount() * sin(t * 2.0 + floor(q.x + 0.5) * 1.32);
+    var rise: f32 = 0.081 + 0.175 * shape + 0.052 * travelAmount() * sin(t + 0.58 * floor(q.x + 0.5) + 1.17 * sin(2.0 * t - 0.93 * q.x));
+    var shift: f32 = 0.261 * travelAmount() * sin(t * 2.0 + floor(q.x + 0.5) * 1.32);
     var y: f32 = q.y + k * rise + shift;
     var edge: f32 = min(0.5 - abs(x), 0.55 * abs(cell(y)));
     var v: f32 = fract(y);

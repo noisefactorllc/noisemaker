@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/velvetRope",
-  "sourceHash": "d588af81f283aedd2be70703de72a93606f66bec7b7bab90caed6477b08e2945",
+  "sourceHash": "6795f11ae1aa6fabfa4328166afb7caff41cecc8d50ee45f5f544d9b2c4e72f9",
   "caseHash": "eef6b3606e80525d12844d0809e42f4d922f14166d3037a7067aeaf39e25090c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3288
+      "uniqueColors": 3374
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3288
+      "uniqueColors": 3374
     }
   },
   "execution": {

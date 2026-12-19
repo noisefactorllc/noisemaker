@@ -93,10 +93,10 @@ fn hexRad(v: vec2f) -> f32 {
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var q: vec2f = rot(p, 0.75) * vec2f(2.85, 1.65);
-    q += 0.086 * sin(q.yx * 4.6 + vec2f(0.3, 0.1)) + travelAmount() * vec2f(0.31 * sin(t), 0.34 * cos(t));
+    q += 0.086 * sin(q.yx * 4.6 + vec2f(0.3, 0.1)) + travelAmount() * vec2f(0.0, 0.34);
     var h: vec4f = honey(q);
     var seed: f32 = hash21(vec2i(floor(h.zw)));
-    var flow: f32 = sin(1.12 * h.w - 0.52 * h.z + 2.0 * t);
+    var flow: f32 = sin(1.12 * h.w - 0.52 * h.z + 2.0 * t + 1.45 * sin(t - 1.17 * length(h.zw)));
     var u: vec2f = rot(h.xy, 0.44 * (seed - 0.5) + travelAmount() * 0.094 * flow);
     var w: f32 = 2.4 * px();
     var vein: f32 = 0.5 - hexRad(h.xy);

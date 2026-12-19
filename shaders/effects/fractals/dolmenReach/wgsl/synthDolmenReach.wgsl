@@ -80,14 +80,16 @@ fn drFbm(p: vec2f) -> f32 {
 
 // Three monoliths share the same folded stone. Shear sends the side
 // formations deeper into the valley so they silhouette against the mist.
-fn drStone(p: vec3f, hinge: f32) -> f32 {
+fn drStone(p: vec3f, t: f32) -> f32 {
+    var pressure: f32 = motion * sin(t - 0.672 * p.x + 0.928 * p.y);
+    var hinge: f32 = 0.451 + 0.566 * (stoneFold - 0.5) + 0.098 * pressure;
     var side: f32 = max(0.0, abs(p.x) - 3.62);
     var x: f32 = abs(abs(p.x + 0.34 + 0.19 * (p.y - 1.7)) - 4.81) - 4.81;
     x = abs(x);
     var y: f32 = p.y - 2.15 - 0.114 * side;
     var z: f32 = p.z - 0.46 - 0.16 * p.x - 0.51 * side;
     var block: f32 = max(max(0.423 * y - 0.977, x * 0.308 - 1.0), abs(z) * 0.52 - 0.935);
-    var arch: f32 = 0.533 + 0.437 * (archSpan - 0.5) - max(0.392 * x, 0.239 * x + 0.45 * y);
+    var arch: f32 = 0.533 + 0.437 * (archSpan - 0.5) + 0.122 * pressure - max(0.392 * x, 0.239 * x + 0.45 * y);
     var d: f32 = max(block, arch);
     if (d > 0.145) { return d * 1.29; }
 
@@ -102,7 +104,7 @@ fn drStone(p: vec3f, hinge: f32) -> f32 {
         var big: f32 = max(hi, r.z);
         var mid: f32 = min(hi, max(lo, r.z));
         var small: f32 = min(lo, r.z);
-        var twist: f32 = hinge + f32(i) * (detail - 0.46) * 0.114;
+        var twist: f32 = hinge + 0.026 * pressure * f32(i) + f32(i) * (detail - 0.46) * 0.114;
         q.x = 2.682 * big + twist * mid - 1.73;
         q.y = 2.682 * mid - twist * big - 1.59;
         q.z = 1.01 - abs(small * 2.72 - 1.01);
@@ -114,13 +116,13 @@ fn drStone(p: vec3f, hinge: f32) -> f32 {
     return d * 1.31;
 }
 
-fn drNormal(pos: vec3f, e: f32, hinge: f32) -> vec3f {
+fn drNormal(pos: vec3f, e: f32, t: f32) -> vec3f {
     var d1: vec3f = vec3f(e, -e, -e);
     var d2: vec3f = vec3f(-e, -e, e);
     var d3: vec3f = vec3f(-e, e, -e);
     var d4: vec3f = vec3f(e);
-    var g: vec3f = d1 * drStone(pos + d1, hinge) + d2 * drStone(pos + d2, hinge);
-    g += d3 * drStone(pos + d3, hinge) + d4 * drStone(pos + d4, hinge);
+    var g: vec3f = d1 * drStone(pos + d1, t) + d2 * drStone(pos + d2, t);
+    g += d3 * drStone(pos + d3, t) + d4 * drStone(pos + d4, t);
     return g * (1.0 / sqrt(max(1.0e-18, dot(g, g))));
 }
 
@@ -141,10 +143,10 @@ fn drSky(ray: vec3f, sun: vec3f, drift: vec2f) -> vec3f {
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var drift: vec2f = motion * vec2f(sin(t), cos(t));
-    var hinge: f32 = 0.451 + 0.566 * (stoneFold - 0.5) + 0.053 * drift.y;
-    var eye: vec3f = vec3f(0.28 + 0.94 * drift.x, 1.41 + 0.29 * drift.y, -9.48 + 0.816 * drift.y);
-    var forward: vec3f = normalize(vec3f(-0.24 - 0.71 * drift.x, 0.649 - 0.21 * drift.y, 9.64));
+    var drift: vec2f = motion * vec2f(sin(2.0 * t - 0.47), cos(t));
+    var eye: vec3f = vec3f(0.28, 1.613, -8.9088)
+        + vec3f(0.46,0.0,0.0) * (motion * (sin(t-0.21*sin(t))));
+    var forward: vec3f = normalize(vec3f(-0.24, 0.502, 9.64));
     var right: vec3f = normalize(vec3f(forward.z, 0.0, -forward.x));
     var up: vec3f = cross(forward, right);
     var ray: vec3f = normalize(1.034 * forward + p.x * right + p.y * up);
@@ -156,7 +158,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         ray = rigDirection(normalize(rigAxial + (ray - rigAxial) * rigFov()), right, up, forward);
         rigSkip = max(0.018, rigSkip - length(eye - rigOriginal));
     }
-    var sun: vec3f = normalize(vec3f(-0.043 - 0.029 * drift.x, 0.064 + 0.022 * drift.y, 1.0));
+    var sun: vec3f = normalize(vec3f(-0.043, 0.064 + 0.022 * drift.y, 1.0));
     var lightDir: vec3f = normalize(vec3f(-0.59 + 0.23 * drift.x, 0.59 + 0.08 * drift.y, 0.57));
     var px: f32 = 1.0 / max(fullResolution.y, 1.0);
     var floorT: f32 = eye.y / max(0.0001, -ray.y);
@@ -173,7 +175,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     var dust: f32 = 0.0;
     for (var i: i32 = 0; i < 75; i++) {
         if (dist >= limit) { break; }
-        var sd: f32 = drStone(eye + ray * dist, hinge);
+        var sd: f32 = drStone(eye + ray * dist, t);
         eps = max(0.00085, min(0.00118, 0.243 * px) * dist);
         if (sd < eps) {
             hit = 1.0;
@@ -188,12 +190,12 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     var halo: f32 = 1.0 / (1.0 + 33.0 * (1.0 - bearing));
     if (hit > 0.5) {
         var pos: vec3f = eye + dist * ray;
-        var n: vec3f = drNormal(pos, max(0.0014, eps * 0.81), hinge);
-        var relief: f32 = drStone(pos + n * 0.163, hinge) * 4.76;
-        relief += drStone(pos + n * 0.451, hinge) * 1.259;
+        var n: vec3f = drNormal(pos, max(0.0014, eps * 0.81), t);
+        var relief: f32 = drStone(pos + n * 0.163, t) * 4.76;
+        relief += drStone(pos + n * 0.451, t) * 1.259;
         var ao: f32 = clamp(relief, 0.036, 1.0);
-        var shade: f32 = clamp(drStone(pos + lightDir * 0.267, hinge) * 7.35, 0.0, 1.0);
-        shade *= clamp(drStone(pos + lightDir * 1.17, hinge) * 3.19, 0.0, 1.0);
+        var shade: f32 = clamp(drStone(pos + lightDir * 0.267, t) * 7.35, 0.0, 1.0);
+        shade *= clamp(drStone(pos + lightDir * 1.17, t) * 3.19, 0.0, 1.0);
         var diffuse: f32 = max(0.0, dot(n, lightDir));
         var glint: f32 = 1.0 - clamp(dot(n, -ray), 0.0, 1.0);
         var vein: vec2f = vec2f(pos.x + 0.57 * pos.z, pos.y + 0.38 * pos.z);
@@ -215,7 +217,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var bed: vec3f = eye + floorT * ray;
         var uv: vec2f = bed.xz;
         var channel: f32 = abs(uv.x + 0.42 * sin(uv.y * 0.87) + 0.84);
-        var ripple: f32 = drFbm(uv * vec2f(3.87, 31.0) + 0.81 * drift);
+        var ripple: f32 = drFbm(uv * vec2f(3.87, 31.0) + vec2f(0.21 * motion * sin(t - 1.11 * uv.y), 0.84 * motion * cos(2.0 * t + 1.79 * uv.x)));
         var silt: f32 = drFbm(uv * vec2f(1.74, 2.14));
         var dry: f32 = smoothstep(0.45, 1.74, channel + 0.94 * (silt - 0.49));
         var wet: f32 = 1.0 - dry;

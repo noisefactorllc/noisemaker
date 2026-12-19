@@ -100,13 +100,13 @@ vec4 specimen(vec2 p, float t, float drive) {
         float sway = 0.125 * drive * sin(j + t);
         vec2 turn = vec2(0.43 + 0.32 * seedX, 0.29 + sway);
         vec2 root = vec2(-0.882, 0.097 - sway);
-        vec2 endW = vec2(0.74 + sway, 0.92 + 0.146 * drive * cos(t + j));
+        vec2 endW = vec2(0.74 + sway, 0.92 + 0.076 * drive * cos(2.0 * t - j));
         vec2 neck = vec2(-0.41, -0.063 + 0.47 * sway);
         float stem = smin(seg(q, root, neck), seg(q, neck, turn), 0.027);
         float d = smin(stem, seg(q, turn, endW), 0.026);
         float heel = length(q - root);
         d = smin(d, heel - 0.031, 0.064);
-        float width = 0.005 + 0.031 * shape + 0.021 * seedX;
+        float width = 0.005 + 0.031 * shape + 0.021 * seedX + 0.014 * drive * seedX * sin(t - 1.3 * j);
         float cap = sqrt(max(0.0, 1.0 - max(d, 0.0) * max(d, 0.0) / (width * width)));
         float aa = max(0.003, 0.77 * px());
         float k = smoothstep(-aa, aa, width - d);
@@ -126,11 +126,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 1.677;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 2.592) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 1.21 * p.x + 1.45 * p.y;
+    float localPhase = t - arrival + 0.63 * sin(t - arrival + 0.9);
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

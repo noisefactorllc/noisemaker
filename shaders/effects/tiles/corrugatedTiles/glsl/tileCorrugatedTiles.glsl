@@ -169,7 +169,7 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 
 float tileField(vec3 point, float t) {
     float z = cell(point.z * 0.75);
-    float wave = (0.37 + 0.79 * shape) * abs(z);
+    float wave = (0.37 + 0.79 * shape + 0.119 * sin(TAU * point.z / 4.0 - t)) * abs(z);
     float height = abs(point.y) - 1.08 - wave;
     float roof = max(-height, abs(point.x) - 1.52);
     float wall = 1.46 - abs(point.x) + wave;
@@ -180,11 +180,11 @@ float tileField(vec3 point, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.19 * sin(2.0 * t));
+    float sway = travelAmount() * (0.81 + 0.19 * cos(2.0 * t));
     vec2 film = rot(p, 0.168 * sway);
     vec3 ro = vec3(0.71 * swing, 0.24 * sway, -8.0 * t / TAU);
-    vec3 forward = vec3(-0.36 * swing, 0.18 * sin(2.0 * t), -1.0);
+    vec3 forward = vec3(-0.36 * swing, 0.051 * sin(2.0 * t), -1.0);
     vec3 rd = lensRay(film, 1.18, forward);
     float focalLength = 1.18;
     if (rigChanged()) {

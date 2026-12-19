@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/corrugatedTiles",
-  "sourceHash": "d4bdf70bdd97cdfb3122e62b19b1d51ee57732fbadff91dbe995b4bc7c14a690",
+  "sourceHash": "b1f2e046bd14591c8dff3ca4b9d707e567b45ba38bf6745d8ab930a72bb7a780",
   "caseHash": "462f9dd297d7a9ef0b9792e0f900bd7aaf4bd90a0747b07d4db25d9a0674cadc",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3566
+      "uniqueColors": 3528
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3566
+      "uniqueColors": 3528
     }
   },
   "execution": {

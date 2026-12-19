@@ -84,7 +84,7 @@ vec4 specimen(vec2 p, float t, float drive) {
             float n = hash21(latticeCell(id));
             vec2 a = q - id - vec2(0.27 + 0.46 * fract(id.y * 0.5), 0.5) - vec2(0.12 * n, 0.1 * sin(n * 14.0));
             a.x += 0.11 * drive * sin(t + id.y * 0.5);
-            float d = length(a) - 0.19 - 0.19 * shape - 0.079 * n;
+            float d = length(a) - 0.19 - 0.19 * shape - 0.079 * n - 0.063 * drive * sin(t + TAU * n);
             wall = smin(wall, d, 0.045);
         }
     }
@@ -103,11 +103,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 3.225;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 0.648) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 3.3 * length(p - vec2(0.34, 0.11));
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

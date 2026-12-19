@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/wovenDiamond",
-  "sourceHash": "83457090d88cc73f397970071db7b9a56026a5106363cdb92ff41c71022cd030",
+  "sourceHash": "c913022ce43d56a6b2d40abfc248a249794c416ab7a26c2bc8e4eca2dcca2926",
   "caseHash": "f01db96d173d353cdc77d614041d469fea4e852ad2fa441398045292b1545ecf",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3816
+      "uniqueColors": 3797
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3816
+      "uniqueColors": 3797
     }
   },
   "execution": {

@@ -132,13 +132,13 @@ vec3 substrate(vec2 q) {
 vec3 profile(vec2 q,float t) {
     float x = q.x;
     float y = q.y;
-    float u = motion*sin(t);
-    float v = motion*cos(t);
-    vec2 d = q*vec2(3.76,4.981)+0.077*vec2(sin(17.0*y+t),cos(15.0*x));
+    float arrival = 3.87*x+1.6*y;
+    float localPhase = t - arrival + 0.26 * cos(2.0 * t - 1.43 * arrival);
+    vec2 d = q*vec2(3.76,4.981)+0.077*vec2(sin(17.0*y+localPhase),cos(15.0*x));
     vec3 c = mCell(d);
     float stone = smoothstep(0.019,0.145,c.y);
     float vein = crest(c.y,0.049);
-    return skin(0.23+stone*(0.19+0.242*c.z)+0.056*vein,c.z,vein);
+    return skin(0.23+stone*(0.19+0.242*c.z+0.115*motion*cos(localPhase+TAU*c.z))+0.056*vein,c.z,vein);
 }
 vec3 probe(vec2 q,float t) {
     vec3 baseLayer = profile(q,t);
@@ -174,12 +174,12 @@ SheetView sheetView(vec3 eye, vec3 ray, vec3 up, float distanceToSheet) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 wind = motion*vec2(cos(t),sin(t));
+    vec2 wind = motion * vec2(0.34 * sin(t - 0.48 * sin(t)), 0.21 * cos(2.0 * t));
     float lens = (0.69 + 0.62*spread)/sheetFront(1.0-0.30200*p.y, 0.2);
-    float heading = 0.22689+0.036*wind.x;
-    vec2 plane = twistXY(p*lens,heading)+0.036*wind;
+    float heading = 0.22689;
+    vec2 plane = twistXY(p*lens,heading);
     float thickness = 0.17000*(0.43+1.11*form);
-    vec2 slant = twistXY(vec2(0.19+0.11*wind.x,-0.381+0.118*wind.y),heading);
+    vec2 slant = twistXY(vec2(0.19,-0.381),heading);
     float focusShift = 0.0;
     if (rigChanged()) {
         // Calibrate the tilted sheet to its authored projection p / (1 - tilt * p.y).
@@ -194,7 +194,7 @@ vec4 scene(vec2 p, float t) {
         SheetView camera = sheetView(eye, ray, up, distanceToSheet);
         float along = camera.eye.z / -camera.ray.z;
         vec2 hit = camera.eye.xy + along * camera.ray.xy;
-        plane = twistXY(hit, heading) + 0.036 * wind;
+        plane = twistXY(hit, heading);
 
         // Keep the painted relief bias and add the incidence change at the same hit.
         vec2 oldSlope = (eye.xy - hit) / eye.z;

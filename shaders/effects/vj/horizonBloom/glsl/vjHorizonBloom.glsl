@@ -120,7 +120,7 @@ float bedAt(vec2 q) {
 }
 
 vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
-    vec3 ro = vec3(1.06 * sin(t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * 0.18, 1.39 * cos(t));
+    vec3 ro = vec3(0.14 * sin(2.0 * t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * 0.18, 0.92 + 0.47 * cos(t));
     vec3 ray = normalize(vec3(p.x, p.y - 0.138, 1.38));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -159,7 +159,7 @@ vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
     float river = hit.x - 0.89 * sin(1.32 * hit.z);
     float width = 0.119 + 0.51 * 0.18;
     float run = bell(0.762 * river / width) + (0.286 + 0.61 * 0.18) * bell(94.0 * (abs(river) - width));
-    float current = ridge(cos(13.0 * river + 5.97 * hit.z - 7.0 * t));
+    float current = ridge(cos(13.0 * river + 5.97 * hit.z - 7.0 * t + 1.86 * sin(t - 3.91 * river + 2.1 * hit.z)));
     vec3 rock = pigment(0.073) * (0.032 + key * (0.118 + grain * 0.367));
     rock += pigment(0.361) * (0.12 + 0.51 * rim) * (fissure + hot * shade);
     rock += (vec3(0.63, 0.29, 0.14) + pigment(0.561)) * run * (0.61 + 0.948 * 0.18 + 1.92 * current + 0.16);
@@ -172,7 +172,7 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-    vec2 moon = p - vec2(0.686 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t) + 0.257 * 0.18);
+    vec2 moon = p - vec2(0.109 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t) + 0.257 * 0.18);
     float r = length(moon);
     float radius = 0.36 + 0.317 * 0.18;
     float a = angleOf(moon);
@@ -190,7 +190,7 @@ void main() {
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
     vec2 stratus = vec2(1.26 * windPos.x + 0.23 * windPos.y, 11.3 * windPos.y + 0.16 * sin(6.3 * windPos.x + t));
-    float vapour = relief(stratus + vec2(0.23 * sin(t), 0.16 * cos(t)));
+    float vapour = relief(stratus + vec2(0.23 * sin(t + 0.36 * stratus.y), 0.16 * cos(2.0 * t - 0.27 * stratus.x)));
     float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
     float billows = 0.72 * vapour + 0.28 * wisps;
     float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -203,7 +203,7 @@ void main() {
 
     float spoke = cell(a * 21.0 / TAU + 0.42 * 0.24 + 4.0 * t / TAU + 0.075 * sin(3.0 * t + 3.0 * a));
     float edge = abs(spoke) - 0.154 * 0.16;
-    float fan = bell(edge * 11.0) * (0.27 + 0.96 * pulse(5.0 * a - 4.0 * t)) * (0.39 + 1.54 * pulse(2.0 * a + t));
+    float fan = bell(edge * 11.0) * (0.27 + 0.96 * pulse(5.0 * a - 4.0 * t + 1.13 * sin(3.0 * a + t))) * (0.39 + 1.54 * pulse(2.0 * a + t));
     float haze = 0.149 * cos(5.3 * p.x - 11.0 * p.y + 2.0 * t) + 0.091 * sin(7.5 * p.x + 19.0 * p.y + 5.0 * t);
     col += pigment(0.248 - 0.168 * r + 0.061 * sin(4.0 * a)) * (fan * (0.61 + wisps) + 0.314 + haze) * bell(r * 1.21);
     col += vec3(2.71 * bell(6.9 * r));

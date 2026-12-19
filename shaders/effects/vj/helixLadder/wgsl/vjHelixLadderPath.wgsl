@@ -30,12 +30,12 @@ fn rot(v: vec2f, a: f32) -> vec2f {
 }
 
 fn pathPoint(a: f32, t: f32, side: f32) -> vec3f {
-    var twist: f32 = a * (2.21 + 0.64 * 0.24f + 0.39 * sin(3.0 * t)) + 4.0 * t + side * 0.5 * TAU;
+    var twist: f32 = a * (2.21 + 0.64 * 0.24f + 0.19 * sin(3.0 * t)) + 0.81 * sin(t - a) + side * 0.5 * TAU;
     var rise: f32 = a / TAU - 0.5;
     var bend: f32 = 0.29 * sin(1.24 * a - 3.0 * t);
-    var broad: f32 = 0.31 + 0.137 * 0.18f + 0.065 * cos(a - 4.0 * t);
-    var q: vec3f = vec3f(bend + broad * cos(twist), 1.398 * rise, 0.409 * sin(twist));
-    q = vec3f(rot(q.xy, 0.58 * cos(2.0 * t) + 0.29), q.z);
+    var broad: f32 = 0.31 + 0.137 * 0.18f + 0.111 * cos(1.6 * a - 3.0 * t);
+    var q: vec3f = vec3f(bend + broad * cos(twist), 1.398 * rise + 0.081 * sin(2.0 * a - 3.0 * t), 0.409 * sin(twist));
+    q = vec3f(rot(q.xy, 0.39 + 0.19 * cos(2.0 * t) + 0.29), q.z);
     if (rigChanged()) {
         var projected: vec3f = rigProject(q, 3.3);
         var magnification: f32 = 3.3 / max(0.05, 3.3 - projected.z);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/insideTheEddy",
-  "sourceHash": "8f2d0c080226bc973edbfafdabb159a6e7eaa1496c0195e96d91efd82ce22d2e",
+  "sourceHash": "c6c7c03f1e466e1c40a912b4643f290a6f89fced1b51dc2fc4d837dbd4734a27",
   "caseHash": "e783b198bbd0409c9cb2a8637072a96cf6074b8cd71d9574c27c2fd1d3034bf3",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3788
+      "uniqueColors": 3264
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3788
+      "uniqueColors": 3264
     }
   },
   "execution": {

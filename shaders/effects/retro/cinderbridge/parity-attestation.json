@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/cinderbridge",
-  "sourceHash": "b0753dd6c73331f7f5cebd41efd9f39d76b62f9eed73cd2a1391167b49da2844",
+  "sourceHash": "f93ad5fd82e58dec981ca08a761ce87b54246be2c03bfe804c7142ed473d9395",
   "caseHash": "983d5d9da18b663f472d8f357767c5e8154d9694d4c4660dd94b58ad7912d717",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2298
+      "uniqueColors": 2288
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2298
+      "uniqueColors": 2288
     }
   },
   "execution": {

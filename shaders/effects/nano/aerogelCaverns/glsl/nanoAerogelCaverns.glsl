@@ -72,10 +72,10 @@ vec4 specimen(vec2 p, float t, float drive) {
     float clump = 0.0;
     for (int i = 0; i < 26; i++) {
         vec3 v = vec3(q * 1.58, z * 4.9);
-        v += 0.26 * cos(v.zxy + vec3(sin(t), cos(t), 0.2) * drive);
+        v += 0.26 * cos(v.zxy + vec3(sin(t), 0.63 * cos(2.0 * t + 0.41), 0.2) * drive);
         v += 0.17 * sin(v.yzx * 2.6);
         vec3 delta = fract(v + vec3(0.5)) - vec3(0.5);
-        float voids = length(delta) - 0.48 - shape * 0.34;
+        float voids = length(delta) - 0.48 - shape * 0.34 - 0.049 * drive * sin(t - 2.9 * z);
         float ceilingZ = z - 0.71 + 0.21 * sin(v.y * 0.79 + 0.24 * v.x) + 0.08 * grout;
         float coarse = smax(-voids * 0.145, ceilingZ, 0.015);
         vec3 b = fract(v * 4.45) - vec3(0.5);
@@ -94,11 +94,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 4.902;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 1.512) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 2.7 * p.x - 2.1 * p.y + noise2(1.5 * p);
+    float localPhase = t - arrival + 0.28 * sin(2.0 * t - 0.71 * arrival);
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

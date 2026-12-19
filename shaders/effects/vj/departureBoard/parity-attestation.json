@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/departureBoard",
-  "sourceHash": "ed10a1f5885c85e95e53b18be3216915261aa70f61a044a341c7e1e1ea8dc089",
+  "sourceHash": "9935cec0bed80cb7ac13fb9695ec49f21b22fa4b442f2552f1c30af58dcd3815",
   "caseHash": "e04fab746ba7699b8ce2047e53d01ec0d0188a70954d111aff559a0000eb5761",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3991
+      "uniqueColors": 4014
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3991
+      "uniqueColors": 4014
     }
   },
   "execution": {

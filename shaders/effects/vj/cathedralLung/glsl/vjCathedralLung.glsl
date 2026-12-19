@@ -92,7 +92,7 @@ void main() {
 
     // Slip beneath the hanging vaults. The aisle moves with the foot of each pier.
     float advance = (10.0 * t + 1.4 * sin(3.0 * t)) / TAU;
-    vec2 drift = vec2(0.156 * sin(2.0 * t), 0.091 * sin(3.0 * t) + 0.066);
+    vec2 drift = vec2(0.062 * sin(2.0 * t), 0.046 * sin(3.0 * t) + 0.066);
     vec2 eye = rot(p - drift, 0.081 * cos(2.0 * t));
     float aisle = bell(2.9 * eye.x) * bell(13.0 * eye.y);
     col = pigment(0.083) * (0.038 + 0.74 * aisle);
@@ -100,7 +100,7 @@ void main() {
     for (int i = 0; i < 7; i++) {
         float z = (6.0 - float(i) + fract(-advance)) / 7.0;
         float gate = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.79, 1.0, z));
-        float hinge = 1.0 + 0.089 * sin(3.0 * t - 7.0 * z) + 0.125 * 0.18;
+        float hinge = 1.0 + 0.151 * sin(2.0 * t - 7.0 * z + 0.91 * sin(t + 12.41 * z)) + 0.125 * 0.18;
         vec2 ray = rot(eye, (0.107 + 0.221 * 0.24) * sin(2.0 * t + 5.7 * z));
         vec2 pitch = vec2(0.24 * sin(t + z * 4.1),0.13 * cos(2.0 * t - z * 4.7));
         float denom = max(0.54,1.0 + dot(pitch,ray));

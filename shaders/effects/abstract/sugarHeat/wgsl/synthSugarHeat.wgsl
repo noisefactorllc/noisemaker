@@ -76,13 +76,13 @@ fn abGlow(under: vec4f, tint: vec3f, amount: f32, z: f32) -> vec4f {
     var intensity: f32 = max(0.0,amount);
     return vec4f(under.rgb+tint*intensity,mix(under.w,z,1.0-exp(-intensity)));
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.02185,0.00090,0.00703);
     var B: vec3f = vec3f(0.19368,0.00856,0.03279);
     var C: vec3f = vec3f(0.82452,0.05113,0.02185);
     var D: vec3f = vec3f(1.00000,0.24425,0.02310);
     var E: vec3f = vec3f(0.97811,0.81116,0.39894);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (1.7*p.x-1.43*p.y+0.41*sin(4.6*p.x+2.4*p.y))*0.835;
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -114,7 +114,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var amountV: f32 = 0.17000*gain;
         for(var k: i32 =0;k<2;k++){
             var stepV: f32 = f32(k);
-            u += amountV*vec2f(sin(3.1*u.y+t+stepV),cos(2.6*u.x-t+0.7*stepV));
+            u += amountV*vec2f(sin(3.1*u.y+t+stepV),0.63*cos(2.6*u.x-2.0*t+0.7*stepV));
             u = abRotate(u,0.53);
             amountV *= 0.71;
         }
@@ -126,7 +126,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var weight: f32 = 1.0;
         for(var j: i32 =0;j<5;j++){
             var k: f32 = f32(j);
-            u += (1.27000*gain)*vec2f(cos(u.y+t+0.61*k),sin(u.x-t+1.4*k));
+            u += (1.27000*gain)*vec2f(cos(u.y+t+0.61*k),sin(u.x-2.0*t+1.4*k));
             var focusV: f32 = cos(u.x+0.8*cos(u.y+t))+cos(u.y-0.57*sin(u.x-t));
             var strand: f32 = abVelvet(focusV,0.17*soft);
             waves += weight*abShade(0.5+0.5*cos(k+u.y*0.34),C,D,E)*(0.35*exp(-abs(focusV))+strand*detail);

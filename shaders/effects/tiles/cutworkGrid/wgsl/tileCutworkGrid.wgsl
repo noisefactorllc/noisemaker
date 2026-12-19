@@ -77,8 +77,8 @@ fn travelAmount() -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var g: vec2f = p * 1.218;
     var w: f32 = px() * 1.218;
-    var beat: f32 = 2.0 * t;
-    var shift: vec2f = vec2f(cos(beat), sin(beat)) * 0.217 * travelAmount();
+    var beat: f32 = 2.0 * t - 2.4 * length(g) + 0.48 * sin(t + 2.18 * g.x);
+    var shift: vec2f = vec2f(cos(beat), 0.58 * sin(beat * 2.0 - 1.6 * g.y)) * 0.217 * travelAmount();
     var q: vec2f = abs(wrap2(g));
     var f: vec2f = vec2f(max(q.x, q.y), min(q.x, q.y));
     var corner: vec2f = vec2f(0.5) - f.yx;

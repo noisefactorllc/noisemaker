@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/cholestericFold",
-  "sourceHash": "83bcac07a03100db27882cce9eaf13486b118e3b7625c17083a7be33bb2c7d0f",
+  "sourceHash": "78765d6df22d0039b2eca126f2a195f657459cf1d763ab21a04cb71c60cb7205",
   "caseHash": "de0354c18b42705e631affff8060303998b20e8288bcc7407b3d10730a9279d9",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2916
+      "uniqueColors": 2902
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2916
+      "uniqueColors": 2902
     }
   },
   "execution": {

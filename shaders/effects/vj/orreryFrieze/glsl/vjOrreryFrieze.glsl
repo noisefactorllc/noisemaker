@@ -78,7 +78,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -147,7 +147,7 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 ray = normalize(vec3(p, 2.13));
-    vec3 ro = vec3(0.373 * cos(t), 0.14 * sin(t), -3.2);
+    vec3 ro = vec3(0.26 + 0.113 * cos(t), 0.069 * sin(2.0 * t), -3.2);
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.2);
         ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
@@ -156,7 +156,7 @@ void main() {
     vec4 hit = vec4(col, 100.0);
     for (int i = 0; i < 5; i++) {
         float k = float(i) - 2.0;
-        float wave = t - 1.14 * k;
+        float wave = t - 1.14 * k + 0.62 * sin(2.0 * t - 1.71 * k);
         vec3 centre = vec3(k * 1.723, 0.348 * sin(wave), 0.713 * cos(wave));
         vec3 o = turn(ro - centre, 0.651 * sin(t + k), 0.517 * cos(wave));
         vec3 d = turn(ray, 0.651 * sin(t + k), 0.517 * cos(wave));
@@ -166,7 +166,7 @@ void main() {
             float a = wave + f * 2.09;
             vec3 eye = turn(o, 0.617 * f + 0.28 * cos(a + 0.24), 0.823 * sin(a));
             vec3 dir = turn(d, 0.617 * f + 0.28 * cos(a + 0.24), 0.823 * sin(a));
-            float radius = 0.57 + 0.243 * f;
+            float radius = 0.57 + 0.243 * f + 0.1 * sin(2.0 * wave - 1.21 * f);
             vec2 spin = rot(vec2(radius, 0.0), a * (f + 1.0));
             hit = bead(hit, eye, dir, vec3(spin, 0.0), vec3(0.129 + 0.043 * 0.16), 0.158 + f * 0.166, t);
             // Intersect each inclined brass track from both sides.

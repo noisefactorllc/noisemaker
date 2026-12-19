@@ -96,13 +96,13 @@ fn hexRad(v: vec2f) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, 0.25) * vec2f(3.37, 4.76) + travelAmount() * vec2f(0.29 * sin(t), 0.32 * cos(t));
+    var q: vec2f = rot(p, 0.25) * vec2f(3.37, 4.76) + travelAmount() * vec2f(0.0, 0.32);
     q += 0.136 * vec2f(noise2(q * 1.7), noise2(q * 1.5 + vec2f(9.0)));
     var h: vec4f = honey(q);
     var k: f32 = hash21(vec2i(floor(h.zw)));
     var d: f32 = 0.5 - hexRad(h.xy);
     var grit: f32 = fbm(q * 12.0);
-    var tide: f32 = 0.45 * sin(0.92 * q.y + 0.3 * q.x + travelAmount() * 2.74 * cos(t)) + 0.22 * travelAmount() * cos(q.x + 3.0 * t);
+    var tide: f32 = 0.45 * sin(0.92 * q.y + 0.3 * q.x + travelAmount() * 2.74 * cos(t - 0.73 * q.x + 0.43 * sin(2.0 * t + 1.59 * q.y))) + 0.22 * travelAmount() * cos(q.x + 3.0 * t);
     var height: f32 = 0.84 * k + 0.33 * grit + min(d * 3.7, 0.16) - 0.31 - shape + tide;
     var stone: vec3f = mix(vec3f(0.064, 0.088, 0.126), vec3f(0.59, 0.46, 0.35), 0.48 * k + grit * 0.47);
     stone *= 0.29 + 0.79 * smoothstep(0.005, 0.113, d) + 0.15 * noise2(q * 41.0);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/mauveRupture",
-  "sourceHash": "de741a77a1f8f378473a0153f2e77a29f31f5207cb02428356aa89b5dac1b29a",
+  "sourceHash": "d2744109dc78703033667a29b809391add769d42ed5f0c05e5f1021bae2a818d",
   "caseHash": "651ea56550c07751bb0ca922260e40e13d37d5a1f3271a15187e01f55c90a51a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1307
+      "uniqueColors": 1445
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1307
+      "uniqueColors": 1445
     }
   },
   "execution": {

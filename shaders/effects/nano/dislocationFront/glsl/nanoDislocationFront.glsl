@@ -51,7 +51,7 @@ float cycle() {
 vec4 specimen(vec2 p, float t, float drive) {
     // Fixed specimen orientation at 0.42 radians.
     vec2 q = mat2(0.9130889403, 0.4077604531, -0.4077604531, 0.9130889403) * p;
-    q += vec2(0.076 * drive * cos(t), 0.11 * drive * sin(t));
+    q += vec2(0.11 * drive * sin(t), 0.036 * drive * cos(2.0 * t - 0.31));
     float bend = atan(q.y, q.x + 0.00001);
     float r = length(q);
     float shear = exp(-4.4 * abs(q.y)) * (0.24 + 0.79 * shape);
@@ -63,7 +63,7 @@ vec4 specimen(vec2 p, float t, float drive) {
     float sum = 0.0;
     float gold = 0.0;
     // Convolve each Gaussian site with the pixel footprint, preserving its integral.
-    float pitch = 5.3 * (2.0 * (1.0 - 0.080 * drive * cos(t)) / (zoom * fullResolution.y));
+    float pitch = 5.3 * (2.0 / (zoom * fullResolution.y));
     vec2 weight = vec2(1.0) / (vec2(1.0) + (26.0 / 12.0) * pitch * pitch * vec2(1.0, 4.0 / 3.0));
     float peak = sqrt(weight.x * weight.y);
     for (int i = -1; i <= 1; i++) {
@@ -86,11 +86,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 1.161;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.104) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 4.87 * p.x - 0.83 * p.y;
+    float localPhase = t - arrival - 0.58 * cos(t - arrival) + 0.19 * sin(2.0 * (t - arrival));
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

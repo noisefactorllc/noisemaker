@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/telluriumHollows",
-  "sourceHash": "956cab88fec4b796695cc6784eb11a2c93e785c0431e4d78a9634962c4b210db",
+  "sourceHash": "4af4c57067eebc703d84fc93a1a94573c710559470923842301788950acddf5a",
   "caseHash": "7be5a96a854a3496b155d9152da173701843a240e9234b398186cd38a4de894f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2710
+      "uniqueColors": 2721
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2710
+      "uniqueColors": 2721
     }
   },
   "execution": {

@@ -74,7 +74,7 @@ vec4 specimen(vec2 p, float t, float drive) {
     for (int i = 0; i < 4; i++) {
         float k = float(i);
         vec2 q = rot(uv, 1.91 * k);
-        q += 0.034 * (k + 1.0) * drive * vec2(cos(t), sin(t + 0.35 * k));
+        q += 0.034 * (k + 1.0) * drive * vec2(cos(t), 0.46 * sin(2.0 * t + 0.35 * k));
         vec2 w = q * (5.36 - 0.7 * k) + vec2(11.5 * k);
         vec2 a = w + 0.314 * vec2(noise2(w * 1.78), noise2(w * 2.39));
         float h = noise2(a) - (0.46 + 0.062 * drive * sin(t + q.x));
@@ -98,11 +98,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 1.29;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 2.376) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 3.11 * p.y + 0.72 * p.x;
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

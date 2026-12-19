@@ -34,7 +34,7 @@ vec2 rotateFrame(vec2 p, float a) {
 
 // The two nozzles inject on opposite sides of the shear layer.
 vec2 nozzle(float side, float t) {
-    return side * vec2(0.305 + 0.113 * cos(2.0 * t + side), 0.086 + 0.109 * sin(2.0 * t + 0.82 * side));
+    return side * vec2(0.305 + 0.071 * sin(t - 0.73 * side), 0.086 + 0.109 * sin(2.0 * t + 0.82 * side));
 }
 
 vec2 jetAxis(float side, float t) {

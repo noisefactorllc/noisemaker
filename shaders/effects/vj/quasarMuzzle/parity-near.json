@@ -21,11 +21,43 @@
             },
             "channels": [
                 {
-                    "x": 28,
-                    "y": 41,
+                    "x": 16,
+                    "y": 28,
+                    "channel": 2,
+                    "webgl2": 139,
+                    "webgpu": 140,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 31,
+                    "y": 52,
+                    "channel": 2,
+                    "webgl2": 115,
+                    "webgpu": 116,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 49,
+                    "y": 53,
+                    "channel": 2,
+                    "webgl2": 176,
+                    "webgpu": 175,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 25,
+                    "y": 59,
+                    "channel": 1,
+                    "webgl2": 46,
+                    "webgpu": 45,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 60,
+                    "y": 60,
                     "channel": 0,
-                    "webgl2": 123,
-                    "webgpu": 124,
+                    "webgl2": 63,
+                    "webgpu": 64,
                     "maxDiff": 1
                 }
             ]

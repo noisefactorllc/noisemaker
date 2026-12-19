@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/cordedSpine",
-  "sourceHash": "e2000ba82427c629d72265c102f6af5d261f03916ce00fb59a504640cbe42930",
+  "sourceHash": "dddab72879f8e2d744dff80a5d44e6e29b2cfe9e1eb8e82b7624cb44897ff041",
   "caseHash": "24fb44eddac4c937c664d9bcd64a2597e0ca0c4bc8129c587fddd8ead8766800",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3514
+      "uniqueColors": 3500
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3514
+      "uniqueColors": 3500
     }
   },
   "execution": {

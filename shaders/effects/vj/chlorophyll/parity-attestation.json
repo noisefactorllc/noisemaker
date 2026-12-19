@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/chlorophyll",
-  "sourceHash": "42b76494fd088803351fce2ce497e676256f1275d01cce20786e9cb26f0d10de",
+  "sourceHash": "cb829bb29ede4ef9f665e7f230028f75a9c089b70e54df29d9b08e5d2d2b83a2",
   "caseHash": "d153c4dd24112e7e6ae43aacdd7a98e2931086c12b64648eb76452d8ae09bf9e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3812
+      "uniqueColors": 3828
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3812
+      "uniqueColors": 3828
     }
   },
   "execution": {

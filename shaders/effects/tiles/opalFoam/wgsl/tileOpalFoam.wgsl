@@ -165,13 +165,13 @@ fn kelvin(v: vec3f) -> f32 {
 
 fn deepSea(d: vec3f, t: f32, h: f32) -> vec3f {
     var uv: vec2f = vec2f(d.x + d.y * 0.49, d.y);
-    var ray: f32 = fbm(uv * vec2f(8.61, 1.06) + vec2f(cos(t), sin(t)));
+    var ray: f32 = fbm(uv * vec2f(8.61, 1.06) + vec2f(0.68 * sin(2.0 * t - 2.3 * uv.y), 0.4 * sin(t - 4.1 * dot(uv, uv))));
     var fall: f32 = smoothstep(-0.63, 0.83, d.y);
     return lacquer(h + 0.1) * (0.043 + 0.13 * ray) + lacquer(h) * (0.11 + 1.81 * ray * ray) * fall;
 }
 
 fn sparks(p: vec2f, t: f32, h: f32) -> vec3f {
-    var cellP: vec2f = p + vec2f(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    var cellP: vec2f = p + vec2f(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     var id: vec2f = floor(cellP);
     var z: f32 = hash21(vec2i(floor(id + vec2f(7.1, 31.3))));
     var seed: vec2f = vec2f(hash21(vec2i(floor(id))), hash21(vec2i(floor(id + vec2f(6.0, 27.0)))));
@@ -191,7 +191,7 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
 
 fn tileField(point: vec3f, t: f32) -> f32 {
     // Bend the lattice with its lower rim, then round the exposed struts.
-    var level: f32 = point.y + 0.071 * sin(2.36 * point.x - 3.0 * t);
+    var level: f32 = point.y + 0.084 * sin(2.36 * point.x - 3.0 * t + 0.89 * sin(t + 1.78 * point.z));
     var v: vec3f = abs(bccPoint(vec3f(point.x, max(0.0, level), point.z)));
     var side: f32 = 0.5 - max(v.x, max(v.y, v.z));
     var wall: f32 = (0.75 - dot(v, vec3f(1.0))) * 0.57735027;
@@ -202,8 +202,8 @@ fn tileField(point: vec3f, t: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.27 * sin(t + 0.33 * sin(3.0 * t)));
+    var sway: f32 = travelAmount() * (0.51 + 0.49 * cos(2.0 * t));
     var film: vec2f = rot(p, -0.17 + 0.21 * swing);
     var ro: vec3f = vec3f(0.63 * swing, -0.71 - 0.205 * sway, 0.55 + 0.82 * sway);
     var forward: vec3f = vec3f(0.34 * sway, 0.93, -0.52);
@@ -272,7 +272,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var base: vec3f = lacquer(tone);
         var lit: vec3f = vec3f(0.0);
         var gloss: f32 = 0.69;
-        var level: f32 = pos.y + 0.071 * sin(2.36 * pos.x - 3.0 * t);
+        var level: f32 = pos.y + 0.084 * sin(2.36 * pos.x - 3.0 * t + 0.89 * sin(t + 1.78 * pos.z));
         var v: vec3f = bccPoint(vec3f(pos.x, max(0.0, level), pos.z));
         var c: f32 = length(v);
         var oil: f32 = 0.64 + 0.163 * sin(11.0 * c + 2.1 * n.x + 2.0 * t + pos.x);

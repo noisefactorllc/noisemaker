@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/twoTides",
-  "sourceHash": "c9a26800259ae12e6b514b249f6edde7c8761d24a0c4f228a2b9d7174c2ff752",
+  "sourceHash": "59d8a3ee52440277afab765715372b7661293b25c3f1289613fefbb34c470bf3",
   "caseHash": "11ba2f3fbbce3a0edd381a735928f4da8e86832473c2f4cdb3f61f15579fb6b6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2554
+      "uniqueColors": 2639
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2554
+      "uniqueColors": 2639
     }
   },
   "execution": {

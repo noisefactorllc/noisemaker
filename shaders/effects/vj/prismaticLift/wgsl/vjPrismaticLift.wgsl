@@ -77,13 +77,13 @@ fn pigment(tint: f32) -> vec3f {
 // Surface distance, inlay coordinate and material mask.
 fn field(atPoint: vec3f, t: f32) -> vec3f {
     var z: f32 = atPoint.z;
-    var railPlane: vec2f = rot(atPoint.xy, z * (TAU / 18.0) + 0.29 * 0.24f * sin(z * TAU / 9.0));
+    var railPlane: vec2f = rot(atPoint.xy, 0.21 * sin(t - z * TAU / 18.0) + 0.29 * 0.24f * sin(z * TAU / 9.0));
     var s: vec2f = fold(railPlane, 9.0);
     var r: f32 = length(railPlane);
     var dz: f32 = abs(cell(z));
     var rail: f32 = box(s - vec2f(0.96, 0.0), vec2f(0.069, 0.035)) - 0.018;
     var cap: vec2f = abs(s - vec2f(0.94, 0.0));
-    var crystal: f32 = max(cap.x, 0.52 * cap.x + 0.87 * cap.y);
+    var crystal: f32 = max(cap.x, (0.52 + 0.17 * sin(2.0 * t - TAU * z / 6.0)) * cap.x + 0.87 * cap.y);
     var clasp: f32 = max(crystal + 0.36 * dz - 0.17 - 0.07 * 0.18f, dz - 0.27);
     var truss: f32 = max(abs(r - 1.16) - 0.16, dz - 0.034);
     var cable: f32 = length(s - vec2f(1.377, 0.312)) - 0.026;
@@ -107,9 +107,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Lean into the turn, with the car moving through a complete twist of the shaft.
-    var swing: vec2f = vec2f(cos(2.0 * t), sin(2.0 * t));
+    var swing: vec2f = vec2f(0.68 + 0.32 * cos(t), 0.23 * sin(2.0 * t));
     var origin: vec3f = vec3f(0.34 * swing, (18.0 * t + 1.15 * sin(3.0 * t)) / TAU);
-    var view: vec2f = rot(p, 0.34 * sin(2.0 * t) + 0.16 * 0.24f) - 0.24 * swing;
+    var view: vec2f = rot(p, 0.071 * sin(2.0 * t) + 0.16 * 0.24f) - 0.24 * swing;
     var rd: vec3f = normalize(vec3f(view, 1.16));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.0);

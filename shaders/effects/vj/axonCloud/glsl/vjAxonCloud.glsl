@@ -56,7 +56,7 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Separate paired ganglia from the fine fibres behind them.
-    vec2 eye = rot(p, 0.156 * sin(2.0 * t) + 0.114 * 0.24);
+    vec2 eye = rot(p, 0.046 * sin(2.0 * t) + 0.114 * 0.24);
     float cloud = sin(3.7 * eye.x + t) + cos(4.0 * eye.y - 2.0 * t) + 0.56 * sin(6.6 * eye.y + 3.2 * eye.x);
     col = pigment(0.145) * (0.072 + 0.126 * pulse(cloud * 2.0 + t));
     col += pigment(-0.054) * (0.18 + 0.082 * sin(cloud)) * bell(1.63 * length(eye));
@@ -75,7 +75,7 @@ void main() {
     for (int i = 0; i < 3; i++) {
         float k = float(i);
         float z = 0.5 * k;
-        float bend = 2.0 * t + 2.3 * k;
+        float bend = 2.0 * t + 2.3 * k + 0.86 * sin(t - 0.79 * k);
         vec2 shift = vec2(0.123 * cos(bend), 0.143 * sin(bend));
         vec2 q = rot(eye - shift, 0.44 * sin(bend) + 0.16 * 0.24) * (1.53 - 0.59 * z);
         float span = 0.61 + 0.162 * sin(3.0 * t + k) + 0.17 * 0.18;
@@ -83,7 +83,7 @@ void main() {
         float arch = 0.22 * sin(2.57 * q.x + bend) + 0.142 * cos(4.62 * q.x - 3.0 * t + k);
         float y = q.y - arch;
         float node = length(vec2(x, y));
-        float voltage = ridge(cos(5.8 * q.x - 6.0 * t - 1.47 * k));
+        float voltage = ridge(cos(5.8 * q.x - 4.0 * t - 1.47 * k + 1.6 * sin(t - 2.33 * q.x)));
         float axis = y + 0.058 * sin(12.0 * x + 3.0 * t);
         float tip = 0.33 + 0.156 * 0.18;
         float fork = length(vec2(axis, 0.017)) - tip * x - 0.066 * sin(7.6 * x - bend);

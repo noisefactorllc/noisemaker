@@ -67,7 +67,7 @@ vec3 field(vec3 atPoint, float t) {
     float z = atPoint.z + 0.48 * bank;
     float x = atPoint.x + 0.36 * bank + 0.12 * sin(TAU * z / 8.0);
     vec2 grid = abs(vec2(cell(1.39 * x), cell(z)));
-    float depth = 0.758 + 0.164 * cos(3.41 * x + TAU * z / 4.0) - 0.238 * 0.18;
+    float depth = 0.758 + 0.164 * cos(3.41 * x + TAU * z / 4.0 + 2.0 * t + 0.79 * sin(t - 2.38 * x)) - 0.238 * 0.18;
     float facet = max(grid.x, grid.y) + 0.48 * min(grid.x, grid.y);
     float cone = 1.54 * facet + depth - abs(atPoint.y);
     // Shorter split points between the large crystals break up the silhouettes.
@@ -91,9 +91,9 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 sway = vec2((0.46 + 0.18 * 0.24) * sin(2.0 * t), 0.18 * sin(3.0 * t));
+    vec2 sway = vec2((0.18 + 0.18 * 0.24) * sin(2.0 * t), 0.18 * sin(3.0 * t));
     vec3 origin = vec3(sway, (16.0 * t + 2.01 * sin(2.0 * t)) / TAU);
-    float bank = 0.22 * cos(2.0 * t);
+    float bank = 0.16 + 0.06 * cos(2.0 * t);
     vec2 view = p * cos(bank) + vec2(-p.y, p.x) * sin(bank) - 0.42 * sway;
     vec3 rd = normalize(vec3(view, 1.24));
     if (rigChanged()) {

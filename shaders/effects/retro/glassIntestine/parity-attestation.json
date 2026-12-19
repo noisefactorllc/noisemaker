@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/glassIntestine",
-  "sourceHash": "c23224d1d2f65007a9c15dd6bac33be4ff0f9138e4d358214ca94998d2509ca9",
+  "sourceHash": "777fe9a880138d33aab28ec3e03bbb10f6ff75c64055a4f86d092d278ca4524a",
   "caseHash": "5cc5a23a3beea68474f4a82659f8f91854f0ad3612d77b31f1480d9f02036659",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2912
+      "uniqueColors": 3070
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2912
+      "uniqueColors": 3070
     }
   },
   "execution": {

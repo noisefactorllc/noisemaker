@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/tendonFugue",
-  "sourceHash": "d6012d1e4e59b201eb4db0cc3000273a044bbac98fde7544665fee8ee61cdc92",
+  "sourceHash": "ccc809125cda8423c64e5c2dfa953c799348c03416bb589ee8b9fe53b222f062",
   "caseHash": "ae2795f37101df5f62fd95e4e7eb08269c38860554ae1c096d029d6ab9672dd6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2954
+      "uniqueColors": 3004
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2954
+      "uniqueColors": 3004
     }
   },
   "execution": {

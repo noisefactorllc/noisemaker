@@ -27,7 +27,7 @@ fn rotateFrame(p: vec2f, a: f32) -> vec2f {
 
 // The two nozzles inject on opposite sides of the shear layer.
 fn nozzle(side: f32, t: f32) -> vec2f {
-    return side * vec2f(0.305 + 0.113 * cos(2.0 * t + side), 0.086 + 0.109 * sin(2.0 * t + 0.82 * side));
+    return side * vec2f(0.305 + 0.071 * sin(t - 0.73 * side), 0.086 + 0.109 * sin(2.0 * t + 0.82 * side));
 }
 
 fn jetAxis(side: f32, t: f32) -> vec2f {
@@ -50,7 +50,7 @@ fn current(q: vec2f, t: f32) -> vec2f {
     var drift: vec2f = eddy(q - left, 0.247, 1.3) + eddy(q - right, 0.227, 1.45);
     drift += eddy(q + vec2f(0.31 + 0.12 * sin(t), 0.19), 0.137, -0.87);
     drift += eddy(q - vec2f(0.27 + 0.09 * cos(2.0 * t), 0.22), 0.127, -1.07);
-    var slip: vec2f = q + vec2f(0.17 * cos(t), 0.12 * sin(t));
+    var slip: vec2f = q + vec2f(0.082 * sin(t - 9.7 * q.y), 0.061 * cos(2.0 * t + 11.1 * q.x));
     drift += 0.074 * vec2f(sin(27.0 * slip.y + 2.0 * t), cos(22.0 * slip.x - t));
     // Paired vortices shepherd each new ribbon into the older wake.
     drift += eddy(q - vec2f(0.103 * sin(2.0 * t), 0.256 * cos(t)), 0.066, -1.07);

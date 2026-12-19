@@ -85,7 +85,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var a: f32 = angleOf(q);
     var id: vec2f = plane - q;
     var timeV: f32 = 2.0 * t + TAU * (id.x + id.y / 1.73205081) / 3.0;
-    var lift: f32 = travelAmount() * sin(timeV - 8.14 * r);
+    var lift: f32 = travelAmount() * sin(timeV - 8.14 * r + 0.87 * sin(t + 1.83 * id.y + 5.61 * r));
     var spin: f32 = 0.159 * lift + PI / 6.0;
     var s: f32 = cell((a + spin) * 6.0 / TAU) * PI / 3.0;
     var v: vec2f = r * vec2f(cos(s), sin(s));

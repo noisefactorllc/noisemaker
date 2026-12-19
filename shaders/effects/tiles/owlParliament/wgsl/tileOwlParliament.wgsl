@@ -84,7 +84,7 @@ fn owlBand(center: f32, front: f32) -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var plane: vec2f = p * vec2f(1.847, 2.131);
     var w: f32 = px() * 2.131;
-    var front: f32 = 1.081 * travelAmount() * sin(t + 0.49);
+    var front: f32 = 1.081 * travelAmount() * sin(t + 0.49 + 0.45 * sin(2.0 * t));
 
     // The half-period identifies a single edge between two opposite triangles.
     var nearID: f32 = floor(2.0 * plane.x + 0.5);
@@ -118,7 +118,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var twin: f32 = smoothstep(0.263, 0.719, late);
     var eye: f32 = smoothstep(0.457, 0.849, late);
     var plume: f32 = smoothstep(0.593, 0.904, late);
-    var cycle: f32 = 2.0 * t - PI * (row + center);
+    var cycle: f32 = 2.0 * t - PI * (row + center) + 1.31 * cos(t - 1.82 * row + 0.83 * center);
     var lift: f32 = 0.027 * plume * travelAmount() * sin(cycle);
     var local: vec2f = vec2f((u - inverted) * 0.5 * (1.0 - 2.0 * side), dir * (v - baseBend * 0.84));
     var q: vec2f = vec2f(abs(local.x), (local.y + lift) * 0.861);

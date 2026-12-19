@@ -68,12 +68,12 @@ fn pigment(tint: f32) -> vec3f {
 fn field(atPoint: vec3f, t: f32) -> vec3f {
     var bend: f32 = atPoint.z * TAU / 8.0;
     var center: vec2f = vec2f((0.29 + 0.19 * 0.24f) * sin(bend), 0.15 * sin(2.0 * bend));
-    var local: vec2f = rot(atPoint.xy - center, 0.51 * cos(bend));
+    var local: vec2f = rot(atPoint.xy - center, 0.23 * cos(bend));
     var v: vec3f = abs(vec3f(local, cell(atPoint.z)));
     var socket: f32 = length(v.xy - vec2f(1.02, 0.48));
     var ribRadius: f32 = length(vec2f(v.x * 0.72, v.y + 0.14 * v.x * v.x));
-    var rib: f32 = length(vec2f(ribRadius - 0.935, v.z)) - 0.094 - 0.18f * 0.059;
-    var bone: f32 = socket - 0.112 - 0.086 * bell(6.3 * v.z);
+    var rib: f32 = length(vec2f(ribRadius - 0.935 - 0.091 * sin(2.0 * t - 3.0 * bend + 0.79 * sin(t + bend)), v.z)) - 0.094 - 0.18f * 0.059;
+    var bone: f32 = socket - 0.112 - (0.089 + 0.052 * cos(t + 4.0 * bend)) * bell(6.3 * v.z);
     var spine: f32 = length(vec2f(v.x, v.y - 1.02)) - 0.127;
     var joint: f32 = length(vec3f(v.x * 0.75, v.y - 0.972, v.z)) - 0.219;
     var d: f32 = min(min(bone, rib), min(joint, spine)) - 0.037 * bell(11.0 * (rib - bone));

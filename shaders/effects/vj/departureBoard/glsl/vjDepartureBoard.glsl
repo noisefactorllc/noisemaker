@@ -89,8 +89,8 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-    vec2 centerUV = p - vec2(0.312 * sin(2.0 * t),0.259 + 0.081 * sin(3.0 * t));
-    float yaw = 0.58 * sin(t - 0.29);
+    vec2 centerUV = p - vec2(0.104 * sin(2.0 * t),0.259 + 0.081 * sin(3.0 * t));
+    float yaw = 0.26 * sin(t - 0.69);
     float denom = max(0.43,cos(yaw) + 0.41 * centerUV.x * sin(yaw));
     vec2 moon = vec2(centerUV.x,centerUV.y * cos(yaw)) / denom;
     vec2 axial = (vec2(sin(yaw),0.0) + 0.41 * centerUV) / denom;
@@ -109,7 +109,7 @@ void main() {
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
     vec2 stratus = vec2(4.6 * windPos.x + 0.76 * windPos.y, 2.1 * windPos.y + 0.6 * sin(5.08 * windPos.x + t));
-    float vapour = relief(stratus + vec2(0.76 * sin(t), 0.6 * cos(t)));
+    float vapour = relief(stratus + vec2(0.76 * sin(t + 2.37 * windPos.y), 0.6 * cos(2.0 * t - 1.73 * windPos.x)));
     float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
     float billows = 0.72 * vapour + 0.28 * wisps;
     float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -169,9 +169,9 @@ void main() {
     casing += sunlit * (0.22 + 0.97 * lips) * ridge(cos(3.0 * a + t));
     col = mix(col,casing,1.0 - smoothstep(-0.005,0.005,wall));
     vec2 displaced = moon * (1.0 - 0.61 * bell(3.1 * (r - b)));
-    displaced = mix(displaced, rot(moon, 2.0 * t + 4.0 * r) * 1.274, lens);
+    displaced = mix(displaced, rot(moon, 0.79 * sin(2.0 * t - 4.1 * r) + 4.0 * r) * 1.274, lens);
     float slot = floor(22.0 * displaced.x + 0.5);
-    float y = 0.101 * sin(0.271 * slot - 6.0 * t) + 0.084 * cos(0.157 * slot + 4.0 * t);
+    float y = 0.101 * sin(0.271 * slot - 6.0 * t + 1.66 * sin(t - 0.079 * slot)) + 0.084 * cos(0.157 * slot + 4.0 * t);
     float drive = pulse(0.32 * slot - 5.0 * t + 1.49 * sin(0.64 * slot + 3.0 * t));
     float height = 0.068 + (0.278 + 0.226 * 0.24) * drive;
     float d = box(vec2(cell(displaced.x * 22.0) / 22.0, displaced.y - y), vec2(0.012, height));

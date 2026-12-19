@@ -172,7 +172,7 @@ fn glassSky(d: vec3f, t: f32, h: f32) -> vec3f {
 }
 
 fn sparks(p: vec2f, t: f32, h: f32) -> vec3f {
-    var cellP: vec2f = p + vec2f(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    var cellP: vec2f = p + vec2f(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     var id: vec2f = floor(cellP);
     var z: f32 = hash21(vec2i(floor(id + vec2f(7.1, 31.3))));
     var seed: vec2f = vec2f(hash21(vec2i(floor(id))), hash21(vec2i(floor(id + vec2f(6.0, 27.0)))));
@@ -193,13 +193,13 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
 fn tileField(point: vec3f, t: f32) -> f32 {
     var q: vec3f = abs(fccPoint(point));
     var second: f32 = middlePlane(q.xyz + q.yzx);
-    return 0.7071 * (1.0 - second) - (0.012 + 0.067 * shape);
+    return 0.7071 * (1.0 - second) - (0.012 + 0.067 * shape + 0.0095 * (1.0 + cos(TAU * point.z / 4.0 - 3.0 * t + 1.67 * point.x - 1.21 * point.y)));
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
-    var film: vec2f = rot(p, t + 0.24 * swing);
+    var swing: f32 = travelAmount() * (0.23 * sin(t + 0.49 * sin(2.0 * t)));
+    var sway: f32 = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
+    var film: vec2f = rot(p, 0.24 * swing);
     var ro: vec3f = vec3f(0.385 + 0.059 * sway, 0.067 + 0.032 * swing, -8.0 * t / TAU);
     var forward: vec3f = vec3f(0.33 * sway, 0.177 * sin(2.0 * t), -1.0);
     var rd: vec3f = lensRay(film, 1.18, forward);

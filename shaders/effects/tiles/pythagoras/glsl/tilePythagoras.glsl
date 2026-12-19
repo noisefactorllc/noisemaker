@@ -92,8 +92,8 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float s = 0.31 + 0.405 * shape + 0.076 * travelAmount() * sin(t);
-    vec2 v = 3.24 * p + travelAmount() * 0.27 * vec2(cos(t), sin(t));
+    float s = 0.31 + 0.405 * shape + 0.083 * travelAmount() * sin(t - 0.54 * p.x + 0.61 * sin(2.0 * t + 0.71 * p.y));
+    vec2 v = 3.24 * p + travelAmount() * vec2(0.27, 0.0);
     vec2 uv = vec2(v.x + v.y * s, v.y - v.x * s) / (1.0 + s * s);
     vec2 q = wrap2(uv);
     vec2 large = vec2(q.x - s * q.y, q.x * s + q.y);

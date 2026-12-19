@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/tumbledCobbles",
-  "sourceHash": "5f15afde25720cb0110c5306558ebce85bb1a43d6fcbc9be3728e960aab5efd8",
+  "sourceHash": "54ba7f49f4e3e363aff6a7868c8fd53fa79296ac68d9aea4aa31b4a5bb980e17",
   "caseHash": "b394f9969720307ce2965b948f664a73f1095a2a3144241e6a09c541f4e570da",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2589
+      "uniqueColors": 2562
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2589
+      "uniqueColors": 2562
     }
   },
   "execution": {

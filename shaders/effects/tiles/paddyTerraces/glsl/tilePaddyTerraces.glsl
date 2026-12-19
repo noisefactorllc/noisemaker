@@ -91,7 +91,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, -0.32) * 2.23 + travelAmount() * vec2(0.63 * sin(t), 0.39 * cos(t));
+    vec2 q = rot(p, -0.32) * 2.23 + travelAmount() * vec2(0.0, 0.39);
     float slope = q.y + 0.58 * sin(1.42 * q.x + 0.4 * q.y) + 0.29 * cos(q.x * 2.73 - 0.54 * q.y) + 0.25 * fbm(q * 1.8);
     float levels = slope * 3.15;
     float id = floor(levels);
@@ -99,8 +99,8 @@ vec3 pattern(vec2 p, float t) {
     float x = q.x * 1.24 + noise2(vec2(id, 3.3)) * 3.4 + q.y * 0.32;
     float seed = hash21(ivec2(floor(vec2(floor(x), id))));
     float lip = min(min(v, 1.0 - v), 3.0 * abs(cell(x)));
-    float boundary = 0.21 + 0.65 * shape + 0.34 * (seed - 0.5) + 0.21 * travelAmount() * cos(0.75 * id + 2.0 * t);
-    float shine = pulse(q.x * 1.53 + q.y * 0.77 + seed + travelAmount() * 2.91 * cos(t));
+    float boundary = 0.21 + 0.65 * shape + 0.34 * (seed - 0.5) + 0.21 * travelAmount() * cos(0.75 * id + 2.0 * t + 0.68 * sin(t - 0.44 * id + 1.83 * seed));
+    float shine = pulse(q.x * 1.53 + q.y * 0.77 + seed + travelAmount() * 2.91 * cos(t + 0.54 * id - 0.87 * q.x));
     vec3 sky = mix(vec3(0.09, 0.38, 0.42), vec3(0.91, 0.87, 0.68), shine);
     sky *= 0.81 + 0.17 * noise2(q * vec2(14.0, 59.0));
     vec3 grass = mix(vec3(0.124, 0.292, 0.081), vec3(0.58, 0.68, 0.25), seed);

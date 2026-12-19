@@ -19,8 +19,7 @@ fn nmHighlight(light: vec3f) -> vec3f {
 @group(0) @binding(10) var<uniform> viewMatrix: mat4x4f;
 @group(0) @binding(11) var<uniform> viewTanHalfFov: f32;
 
-// Apply the program view relative to the animated shot. Leave its original
-// camera and lens arithmetic intact when the program view is at rest.
+// Apply the program view relative to the opening shot.
 fn rigChanged() -> bool {
     return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
         any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
@@ -127,7 +126,7 @@ fn rvArch(a: vec3f, r: f32, w: f32, d: f32) -> f32 {
 }
 
 fn rvLight(t: f32) -> vec3f {
-    return normalize(vec3f(0.1100+0.088*sin(t),0.2400+0.052*cos(t),-0.82));
+    return normalize(vec3f(0.1100,0.2400+0.036+0.024*motion*cos(t-0.28*sin(2.0*t)),-0.82));
 }
 fn rvSky(d: vec3f, t: f32) -> vec3f {
     var upper: vec3f = vec3f(0.0017,0.0033,0.0697);
@@ -137,7 +136,9 @@ fn rvSky(d: vec3f, t: f32) -> vec3f {
     var side: f32 = 1.0000;
     var h: f32 = max(0.0,d.y);
     var sky: vec3f = mix(rim,upper,smoothstep(0.0,0.58,h));
-    var u: vec2f = d.xz*3.12/(h+0.39)+vec2f(sin(t),cos(t))*0.47;
+    var u: vec2f = d.xz*3.12/(h+0.39);
+    u.x += 0.41*motion*sin(t-0.79*u.y);
+    u.y += 0.47+0.19*motion*sin(2.0*t+0.63*u.x);
     var cloud: f32 = rvFbm(u*vec2f(0.56,1.57));
     sky += key*smoothstep(0.54,0.72,cloud)*(detail*0.223+0.057);
     var stars: vec2f = vec2f(d.x+0.17*d.z,d.y)*122.0;
@@ -164,7 +165,8 @@ fn rvSet(world: vec3f, t: f32) -> vec2f {
         var section2: f32 = clamp(home2+f32(probe2)-1.0,-12.0000,12.0000);
         var w2: vec3f = w1;
         w2.z -= section2*0.8600;
-        var w3: vec3f = w2-vec3f(0.0000,(0.18*sin(2.0*t+section2*1.1)),0.0000);
+        var note: f32 = motion*smoothstep(0.47,0.99,cos(2.0*t-0.73*section2));
+        var w3: vec3f = w2-vec3f(0.0000,(0.587*note-0.082*motion),0.0000);
         best = rvJoin(best,vec2f(rvBox(w3,vec3f(2.3800,0.1800,0.3900))-0.0280,2.0000));
         var w4: vec3f = w3-vec3f(-1.4000,0.2900,0.1600);
         best = rvJoin(best,vec2f(rvBox(w4,vec3f(0.9700,0.1360,0.0810))-0.0280,5.0000));
@@ -310,15 +312,15 @@ fn rvWater(pos: vec3f, ray: vec3f, t: f32, dist: f32) -> vec3f {
     return liquid;
 }
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var eye: vec3f = vec3f(1.4200,2.7600,6.1100)+vec3f(0.37*cos(t),0.08*sin(t),0.37*sin(t));
-    var focusV: vec3f = vec3f(0.2700,0.9100,-4.0000)+vec3f(0.04*cos(t),0.14*sin(t+0.84),0.0);
+    var eye: vec3f = vec3f(1.4200,2.7600,6.1100)+vec3f(0.37,0.0,0.0);
+    var focusV: vec3f = vec3f(0.2700,0.9100,-4.0000)+vec3f(0.04,0.14*sin(0.84),0.0);
     var forwardV: vec3f = normalize(focusV-eye);
     var rightV: vec3f = normalize(cross(forwardV,vec3f(0.0,1.0,0.0)));
     var upV: vec3f = cross(rightV,forwardV);
-    var uv: vec2f = rvRot(p,0.0000+0.0120*sin(t));
+    var uv: vec2f = rvRot(p,0.0000);
     var ray: vec3f = normalize(forwardV*(0.7400*(0.78+0.44*spread))+uv.x*rightV+uv.y*upV);
     if (rigChanged()) {
-        var rigRoll: f32 = 0.0000+0.0120*sin(t);
+        var rigRoll: f32 = 0.0000;
         var rigRight: vec3f = cos(rigRoll) * rightV + sin(rigRoll) * upV;
         var rigUp: vec3f = cos(rigRoll) * upV - sin(rigRoll) * rightV;
         eye = rigOrigin(eye, rigRight, rigUp, forwardV, length(focusV - eye));

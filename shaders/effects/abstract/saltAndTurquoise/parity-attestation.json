@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/saltAndTurquoise",
-  "sourceHash": "3b24ba4b68f7b8c1f95d27e7261d3856b925f0a5837db8475034534b67ac7353",
+  "sourceHash": "cc2583d8a8ec07322304fd8fcc6e3400e39e974bf274f80251a63f16ec68b4dd",
   "caseHash": "2defa2c594b7ada9db10f5588b7833b436b76da2519f0872a064418a7a448060",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3349
+      "uniqueColors": 3308
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3349
+      "uniqueColors": 3308
     }
   },
   "execution": {

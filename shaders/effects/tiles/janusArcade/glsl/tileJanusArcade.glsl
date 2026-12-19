@@ -84,8 +84,8 @@ vec3 pattern(vec2 p, float t) {
     float travel = travelAmount() * 0.42 * sin(t + 1.27 * row);
     float u = side * (p.x * 2.91 - travel);
     float nearest = floor(u + 0.5);
-    float wave = travelAmount() * (0.63 * sin(2.0 * t) + 0.29 * cos(t + 0.55 * row)) - travel;
-    float tempo = 3.0 * t + 1.37 * row;
+    float wave = travelAmount() * (0.77 * sin(2.0 * t - 0.87 * row) + 0.43 * cos(t + 0.55 * row)) - travel;
+    float tempo = 3.0 * t + 1.37 * row + 0.94 * sin(t + row);
     float lipY = y + 0.169 + 0.021 * travelAmount() * sin(tempo);
     float bridge = clamp(min((0.152 - y) * 5.28, (y + 0.126) * 14.2), 0.0, 1.0);
     float nose = (0.136 + 0.147 * shape) * bridge;

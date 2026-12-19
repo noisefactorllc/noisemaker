@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/rootMemory",
-  "sourceHash": "d3b3eb539c8930cf5b7a4053ac0b57b7ddc8f620019c40cd2bdf1691c73d87a6",
+  "sourceHash": "ba02589d4b93b9f142babc38d01a2b008adb44c0c6933fb5da41d25c598d469d",
   "caseHash": "0ed0db90cd26efc04d64b0c0c149b6aef162de2339b9c699c7a1eb44ca9c591c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3665
+      "uniqueColors": 3735
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3665
+      "uniqueColors": 3735
     }
   },
   "execution": {

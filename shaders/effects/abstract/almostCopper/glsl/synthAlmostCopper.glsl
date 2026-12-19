@@ -85,13 +85,13 @@ float abDust(vec2 p,float a,float softness){
     vec2 cell = floor(p);
     vec2 u = fract(p)-vec2(0.5);
     float id = abHash(ivec2(cell));
-    vec2 offset = 0.186*vec2(cos(a+id*17.3),sin(a+id*15.1));
-    float sizeV = softness*(0.04+0.11*id);
+    vec2 offset = vec2(0.063*sin(a+id*17.3),0.16*cos(a+0.38*cell.x+id));
+    float sizeV = softness*(0.04+0.11*id)*(0.81+0.38*sin(2.0*a+0.42*cell.y+6.3*id));
     return abPulse((u-offset)/sizeV)*smoothstep(0.48,0.96,id);
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
 float abVolume(vec3 pos,float angleV){
     vec3 f = pos;
@@ -106,13 +106,14 @@ float abVolume(vec3 pos,float angleV){
     }
     return pattern;
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00383,0.00234,0.00564);
     vec3 B = vec3(0.07986,0.02185,0.06071);
     vec3 C = vec3(0.49989,0.09891,0.03741);
     vec3 D = vec3(0.87896,0.39418,0.10914);
     vec3 E = vec3(0.98538,0.82452,0.52135);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (3.35*length(p)+0.53*sin(3.9*p.y-1.7*p.x))*0.560;
+    vec2 l = vec2(0.88*sin(t-1.4*length(p)),0.52*sin(2.0*t+1.7*p.x));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -145,8 +146,8 @@ vec4 scene(vec2 p,float t){
         for(int j=0;j<16;j++){
             float section = (float(j)+0.5)/16.0;
             vec3 pos = vec3(q*(0.88+0.27*section),section*1.74000-0.71);
-            pos += vec3(0.18*l,0.26*sin(t+2.3*section));
-            float valueV = abVolume(pos*3.36000,t);
+            pos += vec3(0.11*l*(1.0-section),0.23*sin(t-3.18*section));
+            float valueV = abVolume(pos*3.36000,t-2.6*section);
             float extinction = smoothstep(0.07000-0.11,0.07000+0.41*soft,valueV);
             float weightV = (1.0-exp(-extinction*0.44000))*trans;
             vec3 albedo = abShade(0.44+0.38*valueV+0.35*section,B,C,D);
@@ -159,7 +160,7 @@ vec4 scene(vec2 p,float t){
         ink = abOver(ink,fogColor/cover,cover*gate,focusW/cover);
     }
     {
-        float motes = abDust(q*21.00000+0.34*l,t,soft)*(abPulse(q*2.41));
+        float motes = abDust(q*21.00000,t,soft)*(abPulse(q*2.41));
         ink = abGlow(ink,E,motes*0.61000*detail,0.26000);
     }
     float luminanceV = 0.56+0.77*lighting;

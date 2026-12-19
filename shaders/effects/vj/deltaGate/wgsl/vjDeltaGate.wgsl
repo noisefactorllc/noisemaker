@@ -158,7 +158,7 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
     if (rigChanged()) { airUV = rigLayerUV(uv, 1.0, 24.0) + vec2f(0.14 * path, -horizon); }
     var lamp: vec2f = airUV - vec2f(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
     var ray: f32 = length(lamp);
-    var wisps: f32 = vaporAt(airUV * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t), 0.24 * sin(t)));
+    var wisps: f32 = vaporAt(airUV * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t - 1.27 * airUV.y), 0.24 * sin(2.0 * t + 1.93 * airUV.x)));
     var sun: f32 = 1.0 - smoothstep(0.146, 0.155, ray);
     var glowColor: vec3f = pigment(tint + 0.33) + vec3f(0.23, 0.12, 0.09);
     var air: vec3f = pigment(tint) * (0.028 + 0.52 * bell(2.76 * airUV.y) * (0.38 + wisps));
@@ -226,7 +226,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     var tilt: f32 = 0.54 * sin(t + 0.27);
     var slope: vec2f = vec2f(0.51 * p.x,0.51 * p.y);
-    var turn: f32 = -t + 0.21 * sin(2.0 * t);
+    var turn: f32 = 0.17 * sin(t) + 0.09 * sin(2.0 * t);
     var scale: f32 = 0.9 + 0.23 * sin(2.0 * t);
     var skew: f32 = 1.0 / max(0.45,cos(tilt) + slope.x * sin(tilt));
     var face: vec2f = vec2f(p.x,p.y * cos(tilt)) * skew;
@@ -236,8 +236,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 8; i++) {
         var k: f32 = f32(i);
-        q = fold(q, 3.0) * 1.91 - vec2f(0.94 + 0.12 * 0.18f, 0.0);
-        q = rot(q, 0.21 * 0.24f + 0.31 * sin(2.0 * t - 0.45 * k));
+        q = fold(q, 3.0) * 1.91 - vec2f(0.94 + 0.12 * 0.18f + 0.111 * sin(t + 0.71 * k), 0.0);
+        q = rot(q, 0.21 * 0.24f + 0.31 * sin(2.0 * t - 0.45 * k + 0.83 * sin(t - 1.36 * k)));
         var d: f32 = fold(q, 3.0).x - 0.47;
         var s: f32 = q.x - 0.88 * q.y;
         var tint: f32 = k * 0.118 + 0.107 * cos(s);
@@ -268,10 +268,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2f(windowUV.x / -1.2, windowUV.y), 1.0, 2.9) * vec2f(-1.2, 1.0); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -1.2, windowUV.y), 1.0, 4.35) * vec2f(-1.2, 1.0); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     var jamb: f32 = abs(throat - 0.073) - 0.044;

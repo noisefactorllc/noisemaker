@@ -57,26 +57,33 @@ void main() {
     // Mirror at the source edges before shading in straight color.
     float pane = 4.3 * p.x + 0.15 * sin(2.0 * t + 2.3 * p.y);
     float id = floor(pane);
-    float surge = 3.0 * t + 4.13 * id;
+    float surge = 3.0 * t + 4.13 * id + 1.26 * sin(t - 1.79 * id);
     float stride = 1.73 + 1.26 * pulse(8.16 * id);
-    float flow = (2.0 + floor(4.0 * pulse(id * 7.17))) * t / TAU;
+    float flow = (2.0 + floor(4.0 * pulse(id * 7.17))) * (t + 0.37 * sin(2.0 * t + 2.9 * id)) / TAU;
     float run = p.y * stride + flow + 0.22 * sin(surge) + 0.079 * sin(2.0 * surge);
     float release = pulse(surge + 1.71 * sin(3.7 * id));
     float size = pulse(id * 7.45 + 1.38 * sin(2.0 * t));
     vec2 bead = vec2(fract(pane) - 0.5, cell(run));
-    float r0 = 0.119 + 0.079 * size + 0.069 * 0.18;
+    float r0 = 0.123 + 0.153 * size * size + 0.032 * release + 0.069 * 0.18;
     float stretch = 0.87 + 0.327 * release + 0.181 * 0.24;
     float taper = 1.0 + 0.333 * smoothstep(0.0, r0, bead.y);
     vec2 lens = vec2(bead.x * stretch * taper, bead.y / stretch);
-    float trailY = 0.138 + 0.227 * release;
-    vec2 trail = (bead - vec2(0.041 * cos(surge), trailY)) * (2.31 + 1.61 * release);
+    float trailY = 0.175 + 0.19 * release;
+    float bend = 0.041 * cos(surge);
+    vec2 trail = (bead - vec2(bend, trailY)) * (2.78 + 1.08 * release);
     vec2 spray = (bead - vec2(0.281 + 0.056 * size, 0.241 * cos(id + t))) * 4.27;
     float drop = length(lens);
     float neck = clamp(0.5 + 6.0 * (drop - length(trail)), 0.0, 1.0);
     drop = mix(drop, length(trail), neck) - 0.082 * neck * (1.0 - neck);
     lens = mix(lens, trail, neck);
     if (length(spray) < drop) { lens = spray; drop = length(spray); }
-    vec2 q = p - lens * (0.38 + 0.29 * 0.24) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
+    // Follow each bead across the vertical cell edge and let the film dry before the next one.
+    float age = fract(run + 0.08) - 0.08;
+    float track = bead.x - bend * smoothstep(0.0, 0.14, age);
+    float wet = bell(track / (0.042 + 0.052 * size)) * smoothstep(0.09, trailY, age);
+    wet *= (1.0 - smoothstep(0.38 + 0.23 * release, 0.91, age)) * (1.0 - smoothstep(0.24, 0.42, abs(track)));
+    vec2 q = p - lens * (0.51 + 0.29 * 0.24) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
+    q -= vec2(1.81 * track, 0.093 * sin(9.1 * age - surge)) * wet;
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -92,10 +99,8 @@ void main() {
     col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.14 + 0.29 * 0.16);
     col += vec3(1.73 * bell(spot / 0.042)) * (1.0 - smoothstep(-0.03, 0.0, boundary));
 
-    // A film of water runs ahead of the suspended drops.
-    float wet = bell(14.0 * bead.x) * smoothstep(0.17, 0.32, bead.y) * (1.0 - smoothstep(0.41, 0.5, bead.y));
     float caustic = length(lens - r0 * vec2(0.34, -0.46));
-    col += pigment(0.53) * (1.16 * bell(27.0 * caustic) + 0.31 * wet);
+    col += pigment(0.53) * (1.16 * bell(27.0 * caustic) + (0.27 + 0.32 * release) * wet);
 
     vec2 n = lens / r0;
     float z = sqrt(max(0.0, 1.0 - dot(n,n)));

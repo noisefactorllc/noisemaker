@@ -62,8 +62,8 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, 0.41 * sin(4.0 * t) + 0.6 * 0.24f + 0.19), point.z);
-    q = vec3f(q.x, rot(q.yz, 2.0 * t + 0.48));
+    var q: vec3f = vec3f(rot(point.xy, 0.19 * sin(4.0 * t) + 0.6 * 0.24f + 0.19), point.z);
+    q = vec3f(q.x, rot(q.yz, 0.68 * sin(t - 0.28 * sin(2.0 * t)) + 0.48));
     q = vec3f(rot(q.xz, 0.61 * sin(3.0 * t)), q.y);
     var a: vec3f = abs(q);
     var d: f32 = max(max(a.x, a.y), a.z) - 0.665;
@@ -71,7 +71,7 @@ fn field(point: vec3f, t: f32) -> vec2f {
     for (var j: i32 = 0; j < 2; j++) {
         var v: vec3f = abs(fract(q * (s / 1.33) + vec3f(0.5)) - vec3f(0.5));
         var crossCut: f32 = min(max(v.x, v.y), min(max(v.y, v.z), max(v.z, v.x)));
-        var aperture: f32 = 0.203 + 0.059 * 0.18f + 0.088 * sin(4.0 * t + 2.36 * f32(j));
+        var aperture: f32 = 0.203 + 0.059 * 0.18f + 0.113 * sin(3.0 * t + 2.36 * f32(j) + 1.17 * cos(t - 1.68 * f32(j)));
         d = max(d, (aperture - crossCut) * 1.33 / s);
         s *= 3.0;
     }
@@ -282,8 +282,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(0.31) * scan * (0.84 + 0.16f);
         col *= 0.38 + 0.62 * smoothstep(0.49, 0.86, radius);
         // Angle-cut tiled cladding has inset luminous sockets.
-        var panel: vec3f = vec3f(rot(pos.xy, 0.41 * sin(4.0 * t) + 0.6 * 0.24f + 0.19), pos.z);
-        panel = vec3f(panel.x, rot(panel.yz, 2.0 * t + 0.48));
+        var panel: vec3f = vec3f(rot(pos.xy, 0.19 * sin(4.0 * t) + 0.6 * 0.24f + 0.19), pos.z);
+        panel = vec3f(panel.x, rot(panel.yz, 0.68 * sin(t - 0.28 * sin(2.0 * t)) + 0.48));
         panel = vec3f(rot(panel.xz, 0.61 * sin(3.0 * t)), panel.y);
         var grid: vec3f = abs(fract(panel * 6.767 + vec3f(0.5)) - vec3f(0.5));
         var bevel: f32 = max(grid.x, max(grid.y, grid.z));

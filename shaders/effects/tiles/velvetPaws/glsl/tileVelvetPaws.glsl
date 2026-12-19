@@ -85,7 +85,7 @@ float cheekCut(float edgeID, float y, float front, float t) {
 vec3 pattern(vec2 p, float t) {
     vec2 uv = p * 2.529;
     float w = 2.529 * px();
-    float front = travelAmount() * (1.123 * sin(t) + 0.217 * sin(3.0 * t + 1.221));
+    float front = travelAmount() * (1.32 * sin(t + 0.19 * sin(2.0 * t - 0.76 * uv.y)) + 0.217 * sin(3.0 * t + 1.221));
 
     // One vertical boundary owns the cut on both sides of each column.
     float boundary = floor(uv.x) + 0.5;
@@ -131,7 +131,7 @@ vec3 pattern(vec2 p, float t) {
 
     // The corners of the lozenge separate and grow into the two eyes.
     vec2 lid = q - vec2(0.203 * eyes, 0.052);
-    float blink = travelAmount() * pow(pulse(3.0 * t + odd * 2.47 + row * PI), 15.0);
+    float blink = travelAmount() * pow(pulse(3.0 * t + odd * 2.47 + row * PI + 1.38 * colID), 15.0);
     float almond = mix(0.733 * abs(lid.x), 4.172 * lid.x * lid.x, mask);
     float iris = abs(lid.y) + almond - 0.098 * eyes * (1.0 - 0.891 * blink);
     float pupil = abs(lid.x - 0.03 * sign(x) * dir * travelAmount() * sin(beat)) + 1.17 * lid.y * lid.y;

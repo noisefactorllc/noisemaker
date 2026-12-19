@@ -95,7 +95,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, -0.25) * 3.52 + travelAmount() * vec2(0.38 * cos(t), 0.34 * sin(t));
+    vec2 q = rot(p, -0.25) * 3.52 + travelAmount() * vec2(0.38, 0.0);
     vec2 id = floor(q);
     vec2 u = fract(q) - vec2(0.5);
     float k = hash21(ivec2(floor(id)));
@@ -109,12 +109,12 @@ vec3 pattern(vec2 p, float t) {
     col *= 0.57 + 0.43 * smoothstep(0.0, 0.052, iron);
     col += vec3(0.68, 0.51, 0.39) * relief * (bell((e - 0.042) * 93.0) + 0.33 * bell((iron - 0.023) * 123.0)) * (0.5 + u.y - u.x * 0.49);
     float bevel = smoothstep(-0.1, -0.019, e);
-    float halo = pulse(dot(q, vec2(0.87, 1.55)) + travelAmount() * (2.82 * sin(2.0 * t) + 0.91 * cos(q.x * 0.56 + t)) + bevel * 1.46);
+    float halo = pulse(dot(q, vec2(0.87, 1.55)) + travelAmount() * (2.82 * sin(2.0 * t - 1.81 * length(id)) + 0.91 * cos(q.x * 0.56 + t)) + bevel * 1.46);
     vec3 dye = mix(vec3(0.25, 0.087, 0.37), vec3(0.79, 0.54, 0.84), halo);
     dye = mix(dye, vec3(0.078, 0.49, 0.58), smoothstep(0.81, 0.97, k));
     dye *= 0.74 + 0.21 * grain + 0.17 * k - 0.62 * bevel;
     float ridge = length(u + vec2(0.034, -0.042)) - rim * 0.71;
-    vec2 focus = u + vec2(0.098 - 0.076 * travelAmount() * sin(t), -0.126 + 0.052 * travelAmount() * cos(t));
+    vec2 focus = u + vec2(0.098 - 0.099 * travelAmount() * sin(t - 1.36 * id.x), -0.126 + 0.061 * travelAmount() * cos(2.0 * t + 1.72 * id.y));
     float spot = pulse(2.0 * angleOf(u) + 0.5 + travelAmount() * cos(t));
     dye += vec3(0.97, 0.89, 1.0) * relief * (0.9 * bell(63.0 * ridge) * spot + 0.57 * bell((e + 0.013) * 116.0));
     dye += vec3(0.79, 0.84, 0.98) * relief * bell(length(focus) * 28.0);

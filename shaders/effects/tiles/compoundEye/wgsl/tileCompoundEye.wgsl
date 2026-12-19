@@ -83,14 +83,14 @@ fn hexRad(v: vec2f) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var dome: vec2f = p + travelAmount() * vec2f(0.22 * sin(t), 0.184 * cos(2.0 * t));
+    var dome: vec2f = p + travelAmount() * vec2f(0.0, 0.184);
     var curvature: f32 = dot(dome, dome);
-    var q: vec2f = p * (3.61 + 0.93 * curvature / (1.0 + 0.114 * curvature)) + travelAmount() * vec2f(0.48 * sin(t), 0.65 * cos(t));
+    var q: vec2f = p * (3.61 + 0.93 * curvature / (1.0 + 0.114 * curvature)) + travelAmount() * vec2f(0.0, 0.65) + p * (0.14 * travelAmount() * sin(t * 2.0 - 4.31 * length(dome)));
     var h: vec4f = honey(q);
     var d: f32 = hexRad(h.xy);
     var r: f32 = length(h.xy);
     var seed: f32 = hash21(vec2i(floor(h.zw)));
-    var eye: vec2f = p + travelAmount() * vec2f(0.89 * cos(t), 0.64 * sin(2.0 * t));
+    var eye: vec2f = p + travelAmount() * vec2f(0.89 * cos(t - 1.19 * p.y), 0.54 * sin(2.0 * t - 3.13 * length(dome)));
     var tint: f32 = pulse(length(eye) * 2.37 + seed * 0.81);
     var glint: vec2f = eye * 0.18 + h.xy;
     var sheen: f32 = bell(16.0 * (glint.x - 0.36 * glint.y)) * bell(4.9 * glint.y);

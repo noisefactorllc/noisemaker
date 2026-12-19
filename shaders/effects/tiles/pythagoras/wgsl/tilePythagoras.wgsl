@@ -87,8 +87,8 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var s: f32 = 0.31 + 0.405 * shape + 0.076 * travelAmount() * sin(t);
-    var v: vec2f = 3.24 * p + travelAmount() * 0.27 * vec2f(cos(t), sin(t));
+    var s: f32 = 0.31 + 0.405 * shape + 0.083 * travelAmount() * sin(t - 0.54 * p.x + 0.61 * sin(2.0 * t + 0.71 * p.y));
+    var v: vec2f = 3.24 * p + travelAmount() * vec2f(0.27, 0.0);
     var uv: vec2f = vec2f(v.x + v.y * s, v.y - v.x * s) / (1.0 + s * s);
     var q: vec2f = wrap2(uv);
     var large: vec2f = vec2f(q.x - s * q.y, q.x * s + q.y);

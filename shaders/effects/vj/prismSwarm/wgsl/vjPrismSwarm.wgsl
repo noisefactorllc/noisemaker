@@ -58,12 +58,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var v: vec2f = rot(p, 0.42 * sin(2.0 * t));
+    var v: vec2f = p;
+    v.x += 0.32 * sin(t) * v.y;
+    v.y += 0.21 * sin(2.0 * t) * v.x;
     var grid: vec2f = vec2f(v.x + v.y * 0.57735, v.y * 1.1547) * (2.04 + 0.52 * cos(t));
     var pane: vec2f = fract(grid) - vec2f(0.5);
     var side: f32 = 2.0 * step(0.0, pane.x + pane.y) - 1.0;
-    var wave: f32 = sin(dot(floor(grid), vec2f(1.37, 2.71)) - 3.0 * t);
-    var q: vec2f = p + (0.23 + 0.42 * 0.18f) * rot(pane, t + side * 0.24f * 1.4);
+    var wave: f32 = sin(dot(floor(grid), vec2f(1.37, 2.71)) - 3.0 * t + 0.79 * sin(t - length(floor(grid))));
+    var q: vec2f = p + (0.23 + 0.42 * 0.18f) * rot(pane, 1.36 * wave + side * 0.24f * 1.4);
     q += side * vec2f(0.18, 0.117) * wave;
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;

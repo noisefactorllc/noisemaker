@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/foamedSheath",
-  "sourceHash": "bbb129e0ba8c828433c927ec1e001d0ff9dc4ee363efdc37670ac0761c900c97",
+  "sourceHash": "196810e225a269ac654af8dbd6cd33e64d0aadf028e6e53aab08530d68dad909",
   "caseHash": "155e0b717644701997a92ba3b80b0c8d1599d579dfba6d9ea646750c9dbfe20f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3080
+      "uniqueColors": 3132
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3080
+      "uniqueColors": 3132
     }
   },
   "execution": {

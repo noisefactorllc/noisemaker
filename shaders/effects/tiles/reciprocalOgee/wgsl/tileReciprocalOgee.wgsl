@@ -64,7 +64,7 @@ fn travelAmount() -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var w: f32 = px() * 1.371;
     var g: vec2f = p * vec2f(1.269, 0.694);
-    var pinch: f32 = (0.151 + 0.196 * shape) + 0.078 * travelAmount() * sin(2.0 * t);
+    var pinch: f32 = (0.151 + 0.196 * shape) + 0.078 * travelAmount() * sin(2.0 * t + 1.23 * g.y - 0.82 * sin(t - 1.41 * g.x));
     var slide: f32 = 0.096 * travelAmount() * cos(TAU * g.x - 2.0 * t);
     var y: f32 = g.y + slide;
     var leaf: f32 = 0.5 + pinch * sin(PI * y);
@@ -76,7 +76,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var v: f32 = cell(0.5 * (y - 0.5 - odd)) * 2.0;
     var cut: f32 = side - u;
     var angleV: f32 = atan2(v, u + 0.000001);
-    var flourish: f32 = length(vec2f(u * 1.361, v)) - 0.476 - 0.124 * cos(6.0 * angleV + 0.861 * travelAmount() * sin(t * 2.0));
+    var flourish: f32 = length(vec2f(u * 1.361, v)) - 0.476 - 0.124 * cos(6.0 * angleV + 0.861 * travelAmount() * sin(t * 2.0 - 1.57 * g.x));
     var feather: f32 = abs(v) - 0.713 + 0.641 * u + 0.023 * travelAmount() * sin(17.43 * u + 3.0 * t);
     var dark: vec3f = vec3f(0.076, 0.107, 0.143);
     var gold: vec3f = vec3f(0.979, 0.698, 0.301);

@@ -159,10 +159,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var nearest: f32 = 90.0;
     for (var j: i32 = 0; j < 3; j++) {
         var q: f32 = f32(j)*TAU/3.0;
-        var orbit: f32 = q+t+0.4*sin(2.0*t)+0.61*0.24f;
-        var beat: f32 = 6.0*t+q;
-        var reach: f32 = 0.41+0.343*divide+0.086*0.18f;
-        var pos: vec3f = vec3f(reach*cos(orbit),0.81*reach*sin(orbit),3.12+0.64*sin(orbit)+0.096*cos(beat));
+        var orbit: f32 = q+0.39*sin(t+q)+0.14*sin(2.0*t-q)+0.61*0.24f;
+        var beat: f32 = 6.0*t+q+1.31*cos(t-2.0*q);
+        var reach: f32 = 0.45+0.23*divide+0.139*sin(2.0*t-q)+0.086*0.18f;
+        var pos: vec3f = vec3f(reach*cos(orbit),0.81*reach*sin(orbit),3.12+0.56*sin(orbit)+0.21*sin(t-q)+0.096*cos(beat));
         if (rigChanged()) { pos -= rayEye; }
         var axis: vec3f = normalize(vec3f(-sin(orbit),0.81*cos(orbit),0.59*cos(orbit)));
         var radialDir: vec3f = normalize(cross(axis,vec3f(0.0,0.0,1.0)));

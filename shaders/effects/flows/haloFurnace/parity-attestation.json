@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/haloFurnace",
-  "sourceHash": "c84a3beffab29da3019a10033e86730dba613efcc7758a9dbb4552ff64e6b1c0",
+  "sourceHash": "202eeba70147921d0065dd4dd5752e9263d6a4d730ccf502516e66b7248fdef3",
   "caseHash": "f635cba9947742d8b3f00b9121a7ebc2592c239629a05e1a3f385b8d3a1fef8a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4080,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3242
+      "uniqueColors": 3240
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4080,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3242
+      "uniqueColors": 3240
     }
   },
   "execution": {

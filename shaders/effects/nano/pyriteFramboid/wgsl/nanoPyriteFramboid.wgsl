@@ -74,7 +74,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
         var cover: f32 = cluster * smoothstep(-0.02, 0.02, bulk - h);
         h = mix(h, bulk, cover);
         a = mix(a, 0.245 + 0.191 * ground, cover);
-        var st: vec2f = (q + vec2f(0.112 * drift, 0.058 * drive * cos(t + 2.06 * j))) * (6.0 + 2.1 * (1.0 - dome));
+        var st: vec2f = (q + vec2f(0.112 * drift, 0.042 * drive * cos(2.0 * t + 0.81 * j))) * (6.0 + 2.1 * (1.0 - dome));
         st.x += 0.24 * sin(1.177 * st.y + j);
         st.y += 0.264 * cos(1.12 * st.x + 0.35 * j);
         for (var n: i32 = 0; n < 4; n++) {
@@ -83,7 +83,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
             var jtr: f32 = hash21(latticeCell(id));
             var part: vec2f = rot(st - id + vec2f(jtr - 0.5, fract(17.0 * jtr) - 0.5) * 0.49, 4.0 * jtr);
             var oct: f32 = abs(part.x) + abs(part.y) * 1.17;
-            var d: f32 = max(oct * 0.76, max(abs(part.x), abs(part.y))) - 0.602 + 0.212 * shape - 0.089 * jtr;
+            var d: f32 = max(oct * 0.76, max(abs(part.x), abs(part.y))) - 0.602 + 0.212 * shape - 0.089 * jtr - 0.071 * drive * sin(t + 2.33 * jtr);
             var z: f32 = 0.285 + 0.371 * dome + 0.126 * jtr + 0.039 * drift * (0.5 - jtr) - 0.061 * j + 0.116 * max(0.0, 0.92 - oct);
             var aa: f32 = max(0.032, 6.94 * px());
             var k: f32 = smoothstep(-aa, aa, -d) * smoothstep(-0.018, 0.018, 1.0 - length(id) * 0.129) * smoothstep(-0.015, 0.015, z - h);
@@ -102,11 +102,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 4.8375;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.968) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 2.28 * length(p + vec2f(0.41, 0.02));
+    var localPhase: f32 = t - arrival;
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

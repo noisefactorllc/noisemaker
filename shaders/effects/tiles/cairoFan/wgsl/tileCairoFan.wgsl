@@ -62,7 +62,7 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var grid: vec2f = rot(p, 0.31) * 1.86 + vec2f(0.22 * cos(t), 0.18 * sin(t)) * travelAmount();
+    var grid: vec2f = rot(p, 0.31) * 1.86 + vec2f(0.22 + 0.146 * sin(t - 2.17 * p.y), 0.091 * sin(2.0 * t - 3.19 * p.x)) * travelAmount();
     var h: f32 = 0.577350269;
     var spine: f32 = 0.5 * (1.0 - h);
     var id: vec2f = floor(grid + vec2f(0.5));
@@ -77,7 +77,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     q = vec2f(q.x, abs(q.y));
     var edge: f32 = min(q.y, min((spine - abs(q.x)) * 0.866025404 + 0.5 * q.y, 0.866025404 * (1.0 - spine - q.y) - 0.5 * abs(q.x)));
     var a: f32 = atan(q.x / (q.y + 0.27));
-    var wave: f32 = pulse(2.0 * t + 0.97 * grid.x + 1.27 * grid.y);
+    var wave: f32 = pulse(2.0 * t + 0.97 * grid.x + 1.27 * grid.y + 0.67 * sin(t + 0.81 * grid.y));
     var r: f32 = length(q + vec2f(0.0, 0.27));
     var crease: f32 = cell(a * (4.0 + 6.0 * shape) + 1.52 * travelAmount() * wave);
     var dye: vec3f = mix(vec3f(0.16, 0.55, 0.61), vec3f(0.82, 0.13, 0.043), 2.0 * flip);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/lastInterlock",
-  "sourceHash": "2b3c2d5f4f524c9de65fea97401e53c5e8808c183d17a94145b993c5b9a52e88",
+  "sourceHash": "301063e137576d9aff6cacad14891b350d96a1bbe850a6941fc3435b734a9c4a",
   "caseHash": "e60ddb4548d1d96057546260477a191564c72e4aac2ae1bd72829dc088dd4e1e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2824
+      "uniqueColors": 2830
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2824
+      "uniqueColors": 2830
     }
   },
   "execution": {

@@ -107,7 +107,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var sector: f32 = floor(6.0 * a / TAU + 0.5);
     var v: vec2f = rot(q, -sector * PI / 3.0);
     var b: vec2f = abs(v);
-    var lean: f32 = 0.131 * travelAmount() * sin(2.0 * t + sector * PI + (g.x - q.x) * TAU / 3.0);
+    var lean: f32 = 0.131 * travelAmount() * sin(2.0 * t + sector * PI + (g.x - q.x) * TAU / 3.0 + 0.94 * sin(1.81 * (g.y - q.y) - t));
     var joint: vec2f = vec2f(0.333 + lean, 0.0);
     var spine: f32 = seg(b, vec2f(0.0), vec2f(0.5, 0.288675));
     var limb: f32 = seg(b, joint, vec2f(0.5, 0.288675));
@@ -117,7 +117,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var grain: f32 = noise2(v * vec2f(12.1, 129.1));
     var fleck: f32 = noise2(q * vec2f(211.0, 83.3));
     var sun: f32 = pulse(PI * g.x + 3.6275987 * g.y + 2.0 * t);
-    var paper: vec3f = mix(vec3f(0.746, 0.537, 0.334), vec3f(1.0, 0.899, 0.651), 0.47 * pulse(6.0 * a + 1.62 * travelAmount() * sin(t)) + 0.53 * sun);
+    var paper: vec3f = mix(vec3f(0.746, 0.537, 0.334), vec3f(1.0, 0.899, 0.651), 0.47 * pulse(6.0 * a + 1.62 * travelAmount() * sin(t - 1.68 * g.y + 7.2 * r)) + 0.53 * sun);
     paper += vec3f(0.087, 0.104, 0.089) * (fleck - 0.5);
     paper *= 1.0 - relief * 0.61 * bell(cut * 44.0);
     var tint: vec3f = vec3f(0.119, 0.398, 0.349);

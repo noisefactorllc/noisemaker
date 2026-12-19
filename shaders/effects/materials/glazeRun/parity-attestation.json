@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/glazeRun",
-  "sourceHash": "e59a79d440ebb1eb422bf1cfbf8ed5a991b4a3a29b44f55610b870ed3da2422d",
+  "sourceHash": "b1448a4b9d5ddfba289ecc5850707336a76ddb7dc97be822dc33f5fd8109c3f7",
   "caseHash": "ad87d1ee055e56c103589280b54f52156c0caa4cc4cd6520dda0f0e4dd85f297",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2354
+      "uniqueColors": 2727
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2354
+      "uniqueColors": 2727
     }
   },
   "execution": {

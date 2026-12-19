@@ -152,8 +152,8 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 fn nebula(uv: vec2f, t: f32, tint: f32, starUV: vec2f) -> vec3f {
-    var lane: vec2f = rot(uv, 0.33 + 0.19 * cos(t)) + vec2f(0.13 * sin(t), 0.06 * cos(t));
-    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(t), sin(t)) * 0.47);
+    var lane: vec2f = rot(uv, 0.52) + vec2f(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     var strand: f32 = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     var gas: f32 = vaporAt(lane * vec2f(4.7, 8.1) + vec2f(3.0 * folds, strand));
     var rim: f32 = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -161,7 +161,7 @@ fn nebula(uv: vec2f, t: f32, tint: f32, starUV: vec2f) -> vec3f {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(starUV + vec2f(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(starUV + vec2f(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -175,8 +175,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
     var windowUV: vec2f = p;
 
-    var lens: vec2f = p - vec2f((0.69 + 0.18 * 0.24f) * cos(t), 0.26 * sin(2.0 * t));
-    var q: vec2f = rot(lens, t + 0.21 * sin(2.0 * t)) * (0.78 + 0.13 * cos(3.0 * t));
+    var lens: vec2f = p - vec2f((0.31 + 0.18 * 0.24f) * cos(t), 0.087 * sin(2.0 * t));
+    var q: vec2f = rot(lens, 0.21 * sin(2.0 * t - 2.41 * length(lens))) * (0.78 + 0.13 * cos(3.0 * t));
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 9; i++) {
         var k: f32 = f32(i);
@@ -205,12 +205,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var opacity: f32 = 0.0;
     for (var i: i32 = 0; i < 27; i++) {
         var k: f32 = f32(i);
-        var orbit: f32 = k * 2.399963 + t;
+        var orbit: f32 = k * 2.399963 + 0.77 * sin(t - 0.87 * k);
         var radial: f32 = 0.27 * sqrt(k);
         var incline: f32 = 0.63 * sin(2.0 * t + 0.47 * radial);
         var limb: vec2f = rot(vec2f(radial * sin(orbit), 0.42 * cos(k * 1.31 + 2.0 * t)),incline);
         var centre: vec3f = vec3f(radial * cos(orbit), limb.x, 2.839 + limb.y);
-        var size: f32 = 0.134 + 0.166 * (0.5 + 0.5 * cos(k * 3.91 + 2.0 * t)) + 0.063 * 0.18f;
+        var size: f32 = 0.134 + 0.166 * (0.5 + 0.5 * cos(k * 3.91 + 2.0 * t + 0.88 * cos(t - k))) + 0.063 * 0.18f;
         if (i == 0) { size = 0.384 + 0.124 * 0.18f; }
         if (rigChanged()) { centre -= rayEye; }
         var along: f32 = dot(centre,ray);
@@ -224,9 +224,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var rim: f32 = 1.0 - h / size;
             var tint: f32 = 0.133 + 0.27 * sin(0.871 * k + t);
             var spark: f32 = ridge(dot(mirror, normalize(vec3f(-0.39,0.43,-0.71))));
-            var filament: f32 = bell(18.7 * (n.y + 0.11 * sin(7.0 * n.x + 2.37 * n.z - 3.0 * t)));
+            var current: f32 = 3.0 * t - 0.85 * k + 2.1 * limb.y;
+            var filament: f32 = bell(18.7 * (n.y + 0.11 * sin(7.0 * n.x + 2.37 * n.z - current)));
+            var arc: f32 = mirror.x + 0.36 * mirror.y + 0.41 * mirror.z - 0.29 * sin(2.41 * mirror.y - current);
+            var ribbon: f32 = bell(12.1 * arc) * (0.26 + 0.74 * smoothstep(0.06, 0.69, -mirror.z));
             var glass: vec3f = pigment(tint) * (0.091 + 1.319 * rim * rim + 0.519 * filament);
-            glass += (pigment(tint + 0.231) + vec3f(0.34)) * (1.49 * spark + 0.971 * bell(19.0 * mirror.x));
+            glass += (pigment(tint + 0.231) + vec3f(0.34)) * (1.49 * spark + 0.971 * ribbon);
             glass *= smoothstep(0.0, 0.038, h);
             if (along - h < best) {
                 col += foremost * 0.263;
@@ -251,10 +254,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 2.831, 2.9); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.831, 4.35); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

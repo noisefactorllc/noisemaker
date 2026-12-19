@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/crucibleNight",
-  "sourceHash": "c132bfe85944b72cf85235cd35f4cb0653b0b9ee051af9c46b5d2916988ed1cc",
+  "sourceHash": "2c9a8de6d4f0be5407e7c1df357ca69ad7dd177dc30af5a576da5dae010d8324",
   "caseHash": "642367f1288d9b00a0414a7e41f15307146d31f9acd6e75e78dc2edfcdaba4ae",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2016
+      "uniqueColors": 1915
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2016
+      "uniqueColors": 1915
     }
   },
   "execution": {

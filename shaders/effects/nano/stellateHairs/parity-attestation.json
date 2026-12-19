@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/stellateHairs",
-  "sourceHash": "72b7bdcecc9912c4717a5669ec19ed7d9767e282f3753c45090f25fa53204ba9",
+  "sourceHash": "8ce0aa79b9ed185a533f4ca8edce87ca654c22f88d46725c5d83b1ef89cbac12",
   "caseHash": "8fe14c60f0ab31200c3075192156214e32738e2aab549de7352c196e96cb6664",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1368
+      "uniqueColors": 1406
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1368
+      "uniqueColors": 1406
     }
   },
   "execution": {

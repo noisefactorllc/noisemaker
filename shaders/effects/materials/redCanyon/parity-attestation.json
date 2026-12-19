@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/redCanyon",
-  "sourceHash": "053b37f4cf8d6a3840afd1271140987b7a321f528134689ce85067af41ed71e2",
+  "sourceHash": "252d35f588a42653cc1550afb60f604807b5c886515e8b45c198cdad4511c6b5",
   "caseHash": "a7a6c29c202bbf176a1980b745fd618de325cc87d0153d5c94e307bbb7f2ea2a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3401
+      "uniqueColors": 3360
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3401
+      "uniqueColors": 3360
     }
   },
   "execution": {

@@ -74,10 +74,10 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, 0.227 * sin(3.0 * t) + 0.11 * cos(2.0 * t)), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.108 * sin(3.0 * t) + 0.11 * cos(2.0 * t)), point.z);
     q = vec3f(rot(q.xz, 0.41 * sin(2.0 * t)), q.y);
-    var arch: f32 = 0.14 * sin(2.6 * q.x + 3.0 * t);
-    var spine: vec2f = q.yz - vec2f(0.068 * cos(3.0 * t + q.x), arch);
+    var arch: f32 = 0.21 * sin(2.6 * q.x + 3.0 * t + 0.63 * sin(t - 2.71 * q.x));
+    var spine: vec2f = q.yz - vec2f(0.092 * cos(3.0 * t + 2.63 * q.x - 1.16 * sin(t + q.x)), arch);
     var along: f32 = clamp(q.x, -1.19, 1.19);
     var turn: f32 = along * (4.0 + 0.73 * sin(3.0 * t)) + 4.0 * t + 0.24f * 1.71;
     var s: vec2f = rot(spine, turn);
@@ -149,7 +149,7 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32, spires: f32) -> vec3f {
     if (rigChanged()) { airUV = rigLayerUV(uv, 1.0, 24.0) + vec2f(0.14 * path, -horizon); }
     var lamp: vec2f = airUV - vec2f(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
     var ray: f32 = length(lamp);
-    var wisps: f32 = vaporAt(airUV * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t), 0.24 * sin(t)));
+    var wisps: f32 = vaporAt(airUV * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t - 1.27 * airUV.y), 0.24 * sin(2.0 * t + 1.93 * airUV.x)));
     var sun: f32 = 1.0 - smoothstep(0.146, 0.155, ray);
     var glowColor: vec3f = pigment(tint + 0.33) + vec3f(0.23, 0.12, 0.09);
     var air: vec3f = pigment(tint) * (0.028 + 0.52 * bell(2.76 * airUV.y) * (0.38 + wisps));
@@ -316,7 +316,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         ray = rigDirection(normalize(vec3f(ray.xy * rigFov(), ray.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, -1.0));
     }
     // Clip against the coil envelope in its rotated cross-section.
-    var tilt: f32 = 0.227 * sin(3.0 * t) + 0.11 * cos(2.0 * t);
+    var tilt: f32 = 0.108 * sin(3.0 * t) + 0.11 * cos(2.0 * t);
     var swivel: f32 = 0.41 * sin(2.0 * t);
     var slope: vec2f = rot(ray.xy, tilt);
     var axisRay: vec2f = vec2f(rot(vec2f(slope.x, ray.z), swivel).y, slope.y);
@@ -385,7 +385,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col = 0.52 * col + 0.79 * basin(windowUV, t, 0.43, -0.34, 0.7);
         var gridUV: vec2f = vista + vec2f(0.08 * cos(t), 0.81);
         var corona: f32 = 0.52 + 0.41 * sin(t * 4.0);
-        var lightning: f32 = abs(gridUV.y - 0.84 + 0.33 * sin(1.8 * gridUV.x + t) + 0.14 * sin(8.0 * gridUV.x + 3.0 * t) + 0.29 * vaporAt(9.0 * gridUV + vec2f(cos(t), sin(t))));
+        var lightning: f32 = abs(gridUV.y - 0.84 + 0.33 * sin(1.8 * gridUV.x + t) + 0.14 * sin(8.0 * gridUV.x + 3.0 * t) + 0.29 * vaporAt(9.0 * gridUV + vec2f(cos(2.0 * t + gridUV.y), sin(t - 4.73 * gridUV.x))));
         col += pigment(-0.13) * (0.09 + 0.32 * corona) * bell(2.0 * (gridUV.y - 0.8));
         col += (pigment(-0.11) + vec3f(0.26)) * corona * (2.16 * bell(177.0 * lightning) + 0.77 * bell(14.0 * lightning));
         var slack: f32 = 1.31 * 1.31 - gridUV.x * gridUV.x;
@@ -456,10 +456,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2f(windowUV.x / 1.07, windowUV.y), 3.11 + 0.144 * sin(4.0 * t), 2.9) * vec2f(1.07, 1.0); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / 1.07, windowUV.y), 3.11 + 0.144 * sin(4.0 * t), 4.35) * vec2f(1.07, 1.0); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

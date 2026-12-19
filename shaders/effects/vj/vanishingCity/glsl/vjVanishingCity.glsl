@@ -132,7 +132,7 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-    vec2 moon = p - vec2(0.25 * sin(t), 0.32 + 0.09 * cos(t));
+    vec2 moon = p - vec2(0.073 * sin(t), 0.32 + 0.09 * cos(2.0 * t));
     float r = length(moon);
     float a = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
@@ -149,7 +149,7 @@ void main() {
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
     vec2 stratus = vec2(1.3 * windPos.x - 0.57 * windPos.y, 6.4 * windPos.y + 0.43 * sin(2.8 * windPos.x + t));
-    float vapour = relief(stratus + vec2(-0.57 * sin(t), 0.43 * cos(t)));
+    float vapour = relief(stratus + vec2(-0.57 * sin(t + 0.36 * stratus.y), 0.43 * cos(2.0 * t - 0.27 * stratus.x)));
     float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
     float billows = 0.72 * vapour + 0.28 * wisps;
     float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -191,13 +191,13 @@ void main() {
     col += pigment(0.222) * 0.67 * bell(h * 27.0);
 
     // Repeating blocks in world space. Advance by one city length per loop.
-    float traverse = 16.0*t/TAU;
+    float traverse = 16.0*(t+0.21*sin(2.0*t))/TAU;
     vec3 rd = normalize(vec3(abs(side),-h,1.4));
     float nearest = 90.0;
     vec3 localHit = vec3(0.0);
     vec3 extent = vec3(0.0);
     float seedHit = 0.0;
-    vec3 origin = vec3(0.32*sin(t)*sign(side),0.08*sin(3.0*t),fract(traverse));
+    vec3 origin = vec3(0.121*sin(t)*sign(side),0.08*sin(3.0*t),fract(traverse));
     float bankSide = sign(side);
     if (rigChanged()) {
         bankSide = 2.0 * step(0.0, side) - 1.0;
@@ -214,7 +214,7 @@ void main() {
         float id = 16.0*fract((j+floor(traverse))/16.0);
         float u = 0.5+0.5*sin(2.13*id+0.94*bankSide);
         float v = 0.5+0.5*cos(5.71*id+0.42*bankSide);
-        float height = (1.81+3.66*u+0.61*0.24);
+        float height = (1.81+3.66*u+0.61*0.24+0.57*sin(2.0*t-id*TAU/8.0+0.93*sin(t-id*TAU/16.0)));
         vec3 dims = vec3(0.53+0.72*v,height*0.5,0.41+0.07*u);
         vec3 block = vec3(1.62+0.63*v+dims.x,height*0.5-0.97,j+0.51);
         vec4 building = plankHit(origin-block,rd,dims);

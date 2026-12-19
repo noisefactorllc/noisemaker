@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/sapphireFlight",
-  "sourceHash": "8dfecbc6f765f6a83f78d7e265ff4fc431b7d280189da7c4cc12148e6f79f3df",
+  "sourceHash": "4c8bcb00f4b27a5b9def85954f4ac228563c97e8a4625160ab8720cce9290fd2",
   "caseHash": "9b2fd55ee3b5ae8993f1f2acbac283e9b86de03dff84031043b25a839c959d42",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2273
+      "uniqueColors": 2300
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2273
+      "uniqueColors": 2300
     }
   },
   "execution": {

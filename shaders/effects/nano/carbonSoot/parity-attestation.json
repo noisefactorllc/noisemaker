@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/carbonSoot",
-  "sourceHash": "9aed69ba9a0b9612fe806696144d764434cd4c77b71b9917bc4c6b5108748f1a",
+  "sourceHash": "85ba9010acc5457adcfc9bc3ee0fdb381134b8cc73730ee72f10fa1a89fb47af",
   "caseHash": "aab19914e92cc28690bf861a1cd26d2049944ebd82ddb8816895ddf67653e40b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1638
+      "uniqueColors": 1674
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1638
+      "uniqueColors": 1674
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/fossilImprint",
-  "sourceHash": "6fff457de35fee8c5fd63152843acb5dd51ceb927c4adf97dd1d909e27f5d913",
+  "sourceHash": "f7b965791e0d50fae4a6b7d62796e0cbf8ab7bd061b3773eb981ce609e66f7bf",
   "caseHash": "afcc404f279c61412bb63b36f27cf6e83ef240e074f48828d1241b2c570da037",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2813
+      "uniqueColors": 2884
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2813
+      "uniqueColors": 2884
     }
   },
   "execution": {

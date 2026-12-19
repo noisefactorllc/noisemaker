@@ -81,13 +81,13 @@ vec3 pigment(float tint) {
 // Surface distance, inlay coordinate and material mask.
 vec3 field(vec3 atPoint, float t) {
     float z = atPoint.z;
-    vec2 railPlane = rot(atPoint.xy, z * (TAU / 18.0) + 0.29 * 0.24 * sin(z * TAU / 9.0));
+    vec2 railPlane = rot(atPoint.xy, 0.21 * sin(t - z * TAU / 18.0) + 0.29 * 0.24 * sin(z * TAU / 9.0));
     vec2 s = fold(railPlane, 9.0);
     float r = length(railPlane);
     float dz = abs(cell(z));
     float rail = box(s - vec2(0.96, 0.0), vec2(0.069, 0.035)) - 0.018;
     vec2 cap = abs(s - vec2(0.94, 0.0));
-    float crystal = max(cap.x, 0.52 * cap.x + 0.87 * cap.y);
+    float crystal = max(cap.x, (0.52 + 0.17 * sin(2.0 * t - TAU * z / 6.0)) * cap.x + 0.87 * cap.y);
     float clasp = max(crystal + 0.36 * dz - 0.17 - 0.07 * 0.18, dz - 0.27);
     float truss = max(abs(r - 1.16) - 0.16, dz - 0.034);
     float cable = length(s - vec2(1.377, 0.312)) - 0.026;
@@ -110,9 +110,9 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Lean into the turn, with the car moving through a complete twist of the shaft.
-    vec2 swing = vec2(cos(2.0 * t), sin(2.0 * t));
+    vec2 swing = vec2(0.68 + 0.32 * cos(t), 0.23 * sin(2.0 * t));
     vec3 origin = vec3(0.34 * swing, (18.0 * t + 1.15 * sin(3.0 * t)) / TAU);
-    vec2 view = rot(p, 0.34 * sin(2.0 * t) + 0.16 * 0.24) - 0.24 * swing;
+    vec2 view = rot(p, 0.071 * sin(2.0 * t) + 0.16 * 0.24) - 0.24 * swing;
     vec3 rd = normalize(vec3(view, 1.16));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 2.0);

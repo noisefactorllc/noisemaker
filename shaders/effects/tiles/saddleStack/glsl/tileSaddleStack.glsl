@@ -94,7 +94,7 @@ float travelAmount() {
 
 vec3 pattern(vec2 p, float t) {
     vec2 x = 8.41 * rot(p, 0.51);
-    vec2 tilt = vec2(cos(t), sin(t)) * travelAmount();
+    vec2 tilt = vec2(0.62 + 0.38 * cos(2.0 * t), 0.71 * sin(t)) * travelAmount();
     vec2 ray = 0.036 * x + 0.46 * tilt;
     vec3 rd = normalize(vec3(ray / sqrt(1.0 + 1.82 * dot(ray, ray)), -1.0));
     vec3 ro = vec3(x + tilt, 3.0);
@@ -122,10 +122,10 @@ vec3 pattern(vec2 p, float t) {
         }
         vec3 norm = normalize(vec3(0.68 * sin(q.x), -0.68 * sin(q.y), 1.0));
         float clipD = cos(q.x) + cos(q.y) + 0.31 - 0.91 * shape;
-        float key = pulse(j * PI + t);
+        float key = pulse(j * 2.07 + t + 0.88 * sin(2.0 * t - 1.39 * j));
         vec3 dye = mix(vec3(0.051, 0.34, 0.54), vec3(0.93, 0.23, 0.089), key);
         dye = mix(dye, vec3(0.11, 0.26, 0.48), 1.0 - exp(-0.23 * j));
-        vec3 light = normalize(vec3(cos(t + j), sin(t + j), 0.86));
+        vec3 light = normalize(vec3(cos(t + j), sin(2.0 * t - 1.74 * j), 0.86));
         float spec = pow(max(dot(norm, normalize(light - rd)), 0.0), 32.0);
         float band = bell(14.0 * (clipD - 0.135));
         dye *= 0.43 + 0.72 * max(0.0, dot(norm, light)) + 0.23 * z;

@@ -63,14 +63,14 @@ fn pigment(tint: f32) -> vec3f {
 // Surface distance, inlay coordinate and material mask.
 fn field(atPoint: vec3f, t: f32) -> vec3f {
     var z: f32 = TAU * atPoint.z;
-    var offset: vec2f = vec2f(0.244 * cos(z / 6.0), 0.194 * sin(z / 6.0));
+    var offset: vec2f = vec2f(0.244 * cos(z / 6.0), 0.138 * sin(z / 3.0));
     var q: vec2f = atPoint.xy - offset;
     var a: f32 = angleOf(q);
     var r: f32 = length(q);
     var curl: f32 = 7.0 * a + z / 3.0 + (0.74 + 0.88 * 0.24f) * sin(z / 6.0 + t);
     var ridgeWave: f32 = cos(curl);
     var pulseWave: f32 = cos(z + 0.72 * ridgeWave);
-    var constrict: f32 = 0.09 * cos(z / 2.0 - 2.0 * t);
+    var constrict: f32 = 0.136 * cos(z / 2.0 - 2.0 * t + 0.83 * sin(t - z / 6.0));
     var lumen: f32 = 0.95 - 0.145 * 0.18f + 0.127 * ridgeWave + 0.062 * pulseWave + constrict;
     var d: f32 = (lumen - r) * 0.41;
     // Seed chambers form in the furrows between the turning flutes.
@@ -89,7 +89,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     var run: f32 = (12.0 * t + 1.25 * sin(3.0 * t)) / TAU;
-    var orbit: vec2f = vec2f(cos(TAU * run / 6.0), sin(TAU * run / 6.0));
+    var orbit: vec2f = vec2f(0.74 * cos(TAU * run / 6.0), 0.42 * sin(TAU * run / 3.0));
     var origin: vec3f = vec3f(0.35 * orbit, run);
     var view: vec2f = p + vec2f(-orbit.y, orbit.x) * 0.193 - orbit * 0.11;
     var rd: vec3f = normalize(vec3f(view, 1.15));
@@ -158,7 +158,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         surface *= 1.0 - 0.25 * scales;
         surface += pigment(-0.179) * (0.23 + 1.02 * wave) * speckle * (0.32 + 1.2 * scales);
         var axial: f32 = TAU * pos.z;
-        var stalk: vec2f = pos.xy - vec2f(0.244 * cos(axial / 6.0), 0.194 * sin(axial / 6.0));
+        var stalk: vec2f = pos.xy - vec2f(0.244 * cos(axial / 6.0), 0.138 * sin(axial / 3.0));
         var angle: f32 = angleOf(stalk);
         var trace: f32 = 7.0 * angle + axial / 3.0 + (0.74 + 0.88 * 0.24f) * sin(axial / 6.0 + t);
         var chamber: vec2f = vec2f(cell(trace / TAU - 0.5) * 0.68, cell(pos.z + 0.034 * cos(trace)));

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/stormFoundry",
-  "sourceHash": "b6a1d03448752cc0f44cc48dcd9c1bd8bb5f3a3b3ecd8a6b67ffb69c27646dee",
+  "sourceHash": "877051bff468d4e9984fa8f9f52a772641925f84bf79490a28d62077d6b68d1d",
   "caseHash": "1215c06a274534fe8a35ef85424ba89f0afbfe6d6eedbfcfb5e735973c043b92",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2329
+      "uniqueColors": 2184
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2329
+      "uniqueColors": 2184
     }
   },
   "execution": {

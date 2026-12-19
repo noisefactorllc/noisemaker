@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/copperVertigo",
-  "sourceHash": "bc15430ced88df7f6f018428a4fa83ecd6ff3fcb981e72d42a9c3dfbfaf41fbc",
+  "sourceHash": "fb7d34df40d8a9944cdfce0fcbc60f48cc18acb1a96580e95d5c0557b0104ff2",
   "caseHash": "9299d4f8d7edaa56061c3c9e838ab563a3337474ece8f6742b16ffb275aec64e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1845
+      "uniqueColors": 2098
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1845
+      "uniqueColors": 2098
     }
   },
   "execution": {

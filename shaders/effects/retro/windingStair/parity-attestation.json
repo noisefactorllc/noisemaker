@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/windingStair",
-  "sourceHash": "8ce9377546a305eed8f13ad965ef2825097a9e92493931037a67e20e768ce08b",
+  "sourceHash": "2d619f01cce106520e3033212029d3307cdbb7dba29d8cabeec5d371a8a4910d",
   "caseHash": "aed8c9704dd21e93967ed018f937c59278baa059a4467dcd36324c682a775cde",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1996
+      "uniqueColors": 1990
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1996
+      "uniqueColors": 1990
     }
   },
   "execution": {

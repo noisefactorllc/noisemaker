@@ -28,8 +28,8 @@ const float TAU = 6.28318530718;
 // Evaluate a pair of phase gradients as a stack of stretched sheets.
 // Each layer bends the next one before its highlights are integrated.
 vec4 scene(vec2 p, float t) {
-    vec2 pulse = vec2(cos(t), sin(t)) * motion;
-    vec2 origin = vec2(0.37 * pulse.y, -0.241 * pulse.x);
+    vec2 pulse = vec2(sin(t-2.2*p.x), 0.58*cos(2.0*t+1.2*p.y)) * motion;
+    vec2 origin = vec2(0.061 * pulse.y, -0.038 * pulse.x);
     vec2 q = vec2(0.88 * p.x + 0.475 * p.y, 0.88 * p.y - 0.475 * p.x) + origin;
     vec3 night = vec3(0.0059, 0.0016, 0.021);
     vec3 color = night;
@@ -40,7 +40,7 @@ vec4 scene(vec2 p, float t) {
     for (int i = 0; i < 21; i++) {
         float z = float(i) * 0.05;
         vec2 sheet = q * (1.1 + 0.63 * z);
-        float twist = 3.7 * z + pulse.x * 0.93;
+        float twist = 3.7 * z + motion * (0.74 * sin(t - 4.2 * z - 2.1 * sheet.x) + 0.19 * sin(2.0 * t + 6.3 * z));
         sheet.y += 0.22 * sin(2.41 * sheet.x + twist) + 0.118 * pulse.y;
         sheet.x -= 0.091 * cos(5.04 * sheet.y + 4.0 * z - pulse.y * 1.77);
         sheet += 0.16 * vec2(bridge.y, -bridge.x);

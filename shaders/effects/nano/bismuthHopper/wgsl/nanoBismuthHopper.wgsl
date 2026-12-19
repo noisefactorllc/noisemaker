@@ -86,7 +86,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
         q /= scl;
         q += vec2f(0.023 * grit, 0.026 * pulse(12.0 * q.x + 1.73 * grit) * grit);
         var r: f32 = box2(q, vec2f(0.973, 0.881 + 0.158 * sin(j))) + 0.95;
-        var steps: f32 = (1.0 - r) * (4.1 + 7.87 * shape) - 0.19 * q.x * q.y + 0.431 * rise;
+        var steps: f32 = (1.0 - r) * (4.1 + 7.87 * shape) - 0.19 * q.x * q.y + 0.431 * rise + 0.31 * drive * sin(t - r * 5.4 + j);
         var ledge: f32 = fract(steps);
         ledge -= smoothstep(1.0 - clamp(px() * 12.0, 0.029, 0.26), 1.0, ledge);
         var ridged: f32 = 0.055 * (ledge - 0.51) + 0.036 * bell(9.0 * (ledge - 0.79));
@@ -108,11 +108,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 5.289;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 1.728) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 2.43 * max(abs(p.x), abs(p.y));
+    var localPhase: f32 = t - arrival + 0.28 * sin(2.0 * t - 0.71 * arrival);
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

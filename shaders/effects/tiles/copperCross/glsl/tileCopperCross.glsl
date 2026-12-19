@@ -96,7 +96,7 @@ vec3 pattern(vec2 p, float t) {
     vec2 crossUV = wrap2(grid - vec2(0.5));
     float w = px() * 1.119;
     vec2 id = floor(grid + vec2(0.5));
-    float turn = 2.0 * t + PI * (id.x + id.y);
+    float turn = 2.0 * t + PI * (id.x + id.y) + 0.97 * sin(t - 1.88 * length(id));
     float swell = 0.031 * travelAmount() * sin(turn);
     float size = 0.278 + 0.041 * shape + swell;
     float a = angleOf(q);
@@ -110,7 +110,7 @@ vec3 pattern(vec2 p, float t) {
     vec3 white = vec3(0.918, 0.835, 0.693);
     vec3 copper = vec3(0.859, 0.434, 0.161);
     float ra = length(crossUV);
-    float scroll = ra - 0.181 - 0.067 * cos(4.0 * angleOf(crossUV) + 2.93 * travelAmount() * sin(2.0 * t));
+    float scroll = ra - 0.181 - 0.067 * cos(4.0 * angleOf(crossUV) + 2.93 * travelAmount() * sin(2.0 * t + 1.53 * length(grid - crossUV) - 5.2 * ra));
     vec3 glaze = mix(teal, cobalt, 0.42 * pulse(31.7 * ra));
     glaze = mix(glaze, white, aa(abs(scroll) - 0.014, w));
     glaze = mix(glaze, cobalt, aa(abs(scroll + 0.046) - 0.016, w));

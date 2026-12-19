@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/furnaceWeave",
-  "sourceHash": "d493fc99f9e81719fc2ef71ce6d7e4ed81f290ccf30eb371744121b4b693559d",
+  "sourceHash": "874e8109922d33a4c3c66d601316bb41c083d593099e5141d0cf6934b1081615",
   "caseHash": "9315b815f1763ea31f09483683b72947c6f78b82102106eb8180d995f48086b6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3234
+      "uniqueColors": 3277
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3234
+      "uniqueColors": 3277
     }
   },
   "execution": {

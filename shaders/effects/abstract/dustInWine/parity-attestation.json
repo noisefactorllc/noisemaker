@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/dustInWine",
-  "sourceHash": "94bed8df4422fc34cfc217b9479ce2ca8b5faf657d4b431b731b7e54a3247644",
+  "sourceHash": "440d2026077d6e5598c80dfdcf174e7270ea11d18e04a580089d1bcfd759fe93",
   "caseHash": "edc77760f2cd35afcae0dcebb0d8ca209fa2f9aa5581e53530d73c47d47f56da",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3189
+      "uniqueColors": 3040
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3189
+      "uniqueColors": 3040
     }
   },
   "execution": {

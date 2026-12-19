@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/foldedCopper",
-  "sourceHash": "8e3df99e82e4169a938b4f2fc4fd6973ca9f9b1c93b95f49f8090a06d082cc3a",
+  "sourceHash": "63c58e2dd4c58c12bae898d563975b34b7166833d62999f227701616254ec834",
   "caseHash": "0d622d7f9c7cb4ea6c86488922cca62297ca1e87ee55888290eeba9e07af6fda",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3590
+      "uniqueColors": 3572
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3590
+      "uniqueColors": 3572
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/signalCairn",
-  "sourceHash": "14c0dee69014d136540129200ae28725d1bd668e29390dae53457035e7b58494",
+  "sourceHash": "584b6ee99d636cd98de8c25453656a750742c6b28bceda30bbe18fec10b7012b",
   "caseHash": "73914d39cf444cd530ccd25d2afbd533b12705b5ff989eb672564ae705b2dd69",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3423
+      "uniqueColors": 3345
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3423
+      "uniqueColors": 3345
     }
   },
   "execution": {
@@ -29,9 +29,23 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 0,
-    "meanDiff": 0,
-    "mismatchCount": 0,
-    "mismatchPercent": 0
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "0bd3da00a6bd37eeb3db051404a5e074fdc2ff91fd5f832f2ed36d75e57cc651",
+    "differences": [
+      {
+        "x": 56,
+        "y": 60,
+        "channel": 0,
+        "webgl2": 70,
+        "webgpu": 69,
+        "difference": 1
+      }
+    ]
   }
 }

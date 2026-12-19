@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/theGardenBelow",
-  "sourceHash": "62615a44610d7e6a5dbd8bc896f81bfa3a0b61988846628590a812dea27c2440",
+  "sourceHash": "ff579e83f4d00ce65e28aa1c57a2ae430cd1501c4eb20647c22f2fb6f115c3cf",
   "caseHash": "b9058d742dced12111471fb1d47175cfe16551f8fc50201c271fa4e4d9f00bac",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3344
+      "uniqueColors": 3374
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3344
+      "uniqueColors": 3374
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/waterClock",
-  "sourceHash": "806f575f6b015d573051e6633ca19e41e811963611dd83cd611ea7e87208372d",
+  "sourceHash": "fbfaa563fdb56eb096f1673f7d81ef304e92513b1e727ec52fb87cf6a88cdf20",
   "caseHash": "27fdd926723edc034e5798eb3bf26d83f9f63d0862276ea5d73abb89dcb7626b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4033
+      "uniqueColors": 4018
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4033
+      "uniqueColors": 4018
     }
   },
   "execution": {

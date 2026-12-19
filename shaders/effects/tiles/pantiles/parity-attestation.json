@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/pantiles",
-  "sourceHash": "6df86825f05f481259197a09baa1c86661e746ea97ebbc759434e8191476ff25",
+  "sourceHash": "613deebcd5e989b16513bc91153f4c6ffb175e4b7a38d41dfe1f494233463509",
   "caseHash": "bfbb34565e50c85429c11bb0fa1acf45bf4cd509841f95cd7594e0ca157a5b80",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3519
+      "uniqueColors": 3536
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3519
+      "uniqueColors": 3536
     }
   },
   "execution": {

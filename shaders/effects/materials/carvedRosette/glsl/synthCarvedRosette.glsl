@@ -133,14 +133,15 @@ vec3 substrate(vec2 q) {
 vec3 profile(vec2 q,float t) {
     float x = q.x;
     float y = q.y;
-    float u = motion*sin(t);
-    float v = motion*cos(t);
+    float arrival = 12.46*length(q-vec2(0.161,0.0));
+    float localPhase = t - arrival;
+    float u = motion * sin(localPhase);
     vec2 d = q-vec2(0.161,0.0);
     float r = length(d);
     float a = angleOf(d)+0.44*r;
-    float scoop = capCenter(vec2(1.018*groove(9.0*a/TAU),(r-0.273)*2.89),0.465);
-    float core = bead(r,0.104+0.004*u);
-    return skin(0.512-0.324*scoop+0.326*core-0.166*crest(r-0.433,0.015),0.73-0.59*scoop,core);
+    float scoop = capCenter(vec2(1.018*groove(9.0*a/TAU),(r-0.273+0.052*motion*cos(localPhase+3.0*a))*2.89),0.465);
+    float core = bead(r,0.104+0.028*u);
+    return skin(0.512-(0.324+0.12*u)*scoop+0.326*core-0.166*crest(r-0.433,0.015),0.73-0.59*scoop,core);
 }
 vec3 probe(vec2 q,float t) {
     vec3 baseLayer = profile(q,t);
@@ -176,12 +177,12 @@ SheetView sheetView(vec3 eye, vec3 ray, vec3 up, float distanceToSheet) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 wind = motion*vec2(cos(t),sin(t));
+    vec2 wind = motion * vec2(0.28 * cos(2.0 * t - 0.57), 0.41 * sin(t));
     float lens = (0.69 + 0.62*spread)/sheetFront(1.0-0.30200*p.y, 0.2);
-    float heading = 0.13963+0.036*wind.x;
-    vec2 plane = twistXY(p*lens,heading)+0.036*wind;
+    float heading = 0.13963;
+    vec2 plane = twistXY(p*lens,heading);
     float thickness = 0.14200*(0.43+1.11*form);
-    vec2 slant = twistXY(vec2(0.19+0.11*wind.x,-0.381+0.118*wind.y),heading);
+    vec2 slant = twistXY(vec2(0.19,-0.381),heading);
     float focusShift = 0.0;
     if (rigChanged()) {
         // Calibrate the tilted sheet to its authored projection p / (1 - tilt * p.y).
@@ -196,7 +197,7 @@ vec4 scene(vec2 p, float t) {
         SheetView camera = sheetView(eye, ray, up, distanceToSheet);
         float along = camera.eye.z / -camera.ray.z;
         vec2 hit = camera.eye.xy + along * camera.ray.xy;
-        plane = twistXY(hit, heading) + 0.036 * wind;
+        plane = twistXY(hit, heading);
 
         // Keep the painted relief bias and add the incidence change at the same hit.
         vec2 oldSlope = (eye.xy - hit) / eye.z;

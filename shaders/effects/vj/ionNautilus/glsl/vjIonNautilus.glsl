@@ -91,13 +91,13 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 2.0 * t + 0.83 * 0.24), point.z);
+    vec3 q = vec3(rot(point.xy, 0.19 * sin(t) + 0.83 * 0.24), point.z);
     q = vec3(q.x, rot(q.yz, 0.27 + 0.89 * sin(3.0 * t)));
     vec2 s = fold(q.xy, 13.0);
-    float spiral = dot(q.xy, vec2(cos(5.0 * t), sin(5.0 * t)));
+    float spiral = dot(q.xy, vec2(cos(2.0 * t), sin(3.0 * t)) * 0.79);
     float crest = 2.0 * spiral * spiral - dot(q.xy, q.xy);
     float globe = length(vec3(s - vec2(0.76 + 0.09 * crest, 0.0), q.z - 0.24 * spiral)) - 0.121 - 0.043 * 0.18 - 0.068 * spiral;
-    float tube = length(vec2(length(q.xy) - 0.55 - 0.046 * sin(4.0 * t), q.z + 0.11 * crest)) - 0.048;
+    float tube = length(vec2(length(q.xy) - 0.55 - 0.046 * sin(4.0 * t - 1.74 * q.x + 2.27 * q.y), q.z + 0.11 * crest)) - 0.048;
     float pearl = length(q) - 0.26 - 0.09 * 0.18 - 0.056 * sin(5.0 * t);
     float d = min(globe * 0.86, min(tube, pearl));
     float stripe = q.z - 0.76 * q.y + 0.42 * q.x;
@@ -271,7 +271,7 @@ void main() {
     // The nacre chambers turn in an underwater colonnade.
     vec2 stormWindow = vista;
     if (rigChanged()) { stormWindow = rigLayerUV(vista, 2.97 + 0.36 * sin(3.0 * t), 18.0); }
-    float beams = vaporAt(vec2(3.1 * stormWindow.x + 1.24 * stormWindow.y + sin(t), 0.26 * stormWindow.y + 0.74 * cos(t)));
+    float beams = vaporAt(vec2(3.1 * stormWindow.x + 1.24 * stormWindow.y + sin(2.0 * t - stormWindow.y), 0.26 * stormWindow.y + 0.74 * cos(t)));
     float shaftLight = smoothstep(-1.22, 1.52, stormWindow.y);
     vec3 grotto = pigment(0.468) * (0.11 + 2.6 * beams * beams * shaftLight);
     grotto += pigment(0.347) * 0.38 * bell(2.4 * (stormWindow.y + 0.41));
@@ -335,10 +335,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 2.97 + 0.36 * sin(3.0 * t), 2.9); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.97 + 0.36 * sin(3.0 * t), 4.35); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

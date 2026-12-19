@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/ceramicThroats",
-  "sourceHash": "d5bbe7c1d2d6d90dc9de1c17904f6ce9cea7024853e1296f23bf48b26923c818",
+  "sourceHash": "429b40d5b68ed9b34bdc91e6571c96fd7a6f329b782a39784ee889b8e629d757",
   "caseHash": "37badbea22e98754667c0e0b8991b948efd7306e82219a9124801fa2614a16cd",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3098
+      "uniqueColors": 3068
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3098
+      "uniqueColors": 3068
     }
   },
   "execution": {

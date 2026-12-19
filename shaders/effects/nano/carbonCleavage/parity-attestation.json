@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/carbonCleavage",
-  "sourceHash": "a3f6ffd791c3f4f333c42e602b6292dc21d38b6a7c32ea8434439739e33442ea",
+  "sourceHash": "fb6f91225906b3e361f23d6fdfa882bb6bb138925250fd1a2453a0e1915c8ab8",
   "caseHash": "e26d42c7c8ca8ba5e36597f93301b724825237483f895a571ecac7a5252ec173",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2870
+      "uniqueColors": 2904
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2870
+      "uniqueColors": 2904
     }
   },
   "execution": {

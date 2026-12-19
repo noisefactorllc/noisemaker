@@ -74,7 +74,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -102,7 +102,7 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
     var q: vec2f = rot(pos.xy, 0.174 * sin(0.57 * k - t + 0.24f));
     var a: f32 = atan2(q.y, q.x + 0.00001);
     var radius: f32 = length(pos.xy);
-    var profile: f32 = 2.039 + 0.393 * sin(3.0 * a - t) + 0.13 * cos(8.0 * a + t);
+    var profile: f32 = 2.039 + 0.393 * sin(3.0 * a - t + 0.94 * sin(2.0 * t - 0.83 * k)) + 0.13 * cos(8.0 * a + t - 0.51 * k);
     var contour: f32 = radius - profile;
     var race: f32 = abs(contour) - 0.132 - 0.064 * 0.18f;
     var hoop: f32 = min(max(race, abs(z) - 0.156), length(vec2f(race, abs(z) - 0.151)) - 0.036);
@@ -121,8 +121,8 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var ro: vec3f = vec3f(0.74 * sin(t), 0.23 * cos(t), -0.71 + 0.68 * cos(t));
-    var rd: vec3f = normalize(vec3f(rot(p, 0.138 * sin(t)), 1.31));
+    var ro: vec3f = vec3f(0.17 * sin(2.0 * t), 0.23, -0.71 + 0.68 * cos(t));
+    var rd: vec3f = normalize(vec3f(rot(p, 0.048 * sin(t)), 1.31));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
         rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));

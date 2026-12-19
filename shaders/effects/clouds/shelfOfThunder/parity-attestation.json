@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/shelfOfThunder",
-  "sourceHash": "e33f9c26f3566a58bf9f878014f10bc9c670fe3d75aa3dae3f323ec415e1fede",
+  "sourceHash": "d99da2d9260745305ce0901a032511de1bdcb20bd13c5e75ba2861787674e846",
   "caseHash": "698074c3de68b1b724aae6039971259f7ca71c944c2eb44ddd824dc3aea80623",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2748
+      "uniqueColors": 2875
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2748
+      "uniqueColors": 2875
     }
   },
   "execution": {

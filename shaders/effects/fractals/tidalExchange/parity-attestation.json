@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/tidalExchange",
-  "sourceHash": "d7e8fd7fdf6278d8712da96b61fb59e731361d1bf1c89b804984d65094032997",
+  "sourceHash": "c3e42fb22302ffbeab72ec6a399a6110770c5d2fdb9013866ee91ca7bb2d0a8c",
   "caseHash": "2705c931dabb5dbe612d7cd756806d13e55913b0418121c74ff0d21ebbb06775",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3410
+      "uniqueColors": 3446
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3410
+      "uniqueColors": 3446
     }
   },
   "execution": {

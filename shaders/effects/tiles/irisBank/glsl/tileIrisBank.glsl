@@ -105,12 +105,12 @@ float hexRad(vec2 v) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, 0.13) * 1.84 + travelAmount() * vec2(0.23 * sin(t), 0.16 * cos(t));
+    vec2 q = rot(p, 0.13) * 1.84 + travelAmount() * vec2(0.0, 0.16);
     vec4 h = honey(q);
     float w = px() * 1.92;
     float r = length(h.xy);
     float key = hash21(ivec2(floor(h.zw)));
-    float wave = sin(0.89 * h.z - 0.68 * h.w + 2.0 * t + 0.42 * sin(t));
+    float wave = sin(0.89 * h.z - 0.68 * h.w + 2.0 * t + 0.84 * sin(t - 1.62 * h.w + key) + 0.34 * sin(3.0 * t + 2.7 * key));
     float opening = 0.078 + shape * 0.17 + travelAmount() * 0.119 * wave;
     float iris = clamp(opening, 0.023, 0.322);
     float a = angleOf(h.xy) + key - iris * 2.1;

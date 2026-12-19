@@ -52,8 +52,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // The upper and lower wavefronts travel in opposition around a live carrier.
     var advance: f32 = (13.0 * t + 1.51 * sin(3.0 * t)) / TAU;
-    var roll: f32 = 0.19 * cos(2.0 * t);
-    var eye: vec2f = p * cos(roll) + vec2f(-p.y, p.x) * sin(roll) - vec2f(0.26 * sin(2.0 * t), 0.104 * cos(3.0 * t));
+    var roll: f32 = 0.14 + 0.05 * cos(2.0 * t);
+    var eye: vec2f = p * cos(roll) + vec2f(-p.y, p.x) * sin(roll) - vec2f(0.063 * sin(2.0 * t), 0.071 + 0.033 * cos(3.0 * t));
     var impulse: f32 = ridge(cos(4.0 * eye.x - 4.0 * t));
     var carrier: f32 = eye.y - (0.016 + 0.059 * impulse + 0.018 * 0.18f) * sin(21.0 * eye.x - 5.0 * t);
     col = pigment(0.126) * (0.013 + 0.34 * bell(6.0 * carrier));
@@ -84,7 +84,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var rollPhase: f32 = 3.0 * t + 9.7 * z;
         var x: f32 = q.x * (1.0 - 2.0 * bank);
         var pulseWave: f32 = ridge(cos(3.7 * x - 4.0 * t + 10.7 * z));
-        var wave: f32 = 0.14 * sin(3.21 * x + rollPhase) + 0.041 * sin(9.4 * x - 2.0 * t + 7.0 * z);
+        var wave: f32 = 0.213 * sin(3.21 * x + rollPhase + 0.91 * cos(t - 7.24 * z + 1.83 * x)) + 0.041 * sin(9.4 * x - 2.0 * t + 7.0 * z);
         var gap: f32 = 0.57 + 0.19 * 0.24f + wave - (0.088 + 0.115 * 0.18f) * pulseWave;
         var d: f32 = abs(q.y) - gap;
         var tide: f32 = 0.11 + 0.063 * sin(9.0 * x + 3.0 * t - 5.0 * z);

@@ -110,7 +110,7 @@ vec3 spawnSite(vec3 r,float t) {
     float s=sign(r.z-0.5);
     float k=fract(2.0*r.z)-0.5;
     float w=(0.016+0.10*width);
-    float d=0.216+0.103*cos(7.0*a+s*t+1.4*s)+w*h;vec3 pt=vec3(d*vec2(cos(a),sin(a)),0.091*sin(4.0*a)+w*k);return vec3(spin(pt.xy,rotation * PI / 180.0),pt.z);
+    float d=0.216+0.103*cos(7.0*a+1.4*s)*(0.68+0.32*sin(t-2.3*cos(a)))+w*h;vec3 pt=vec3(d*vec2(cos(a),sin(a)),0.091*sin(4.0*a)+w*k);return vec3(spin(pt.xy,rotation * PI / 180.0),pt.z);
 }
 vec3 wind(vec3 p,float t,float key) {
     vec3 v=velocityAt(p);

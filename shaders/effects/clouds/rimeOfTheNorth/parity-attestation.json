@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/rimeOfTheNorth",
-  "sourceHash": "41b7de4c00eb44b86dedb257d7e202db0951f415f1dfea71602366eb92e55f35",
+  "sourceHash": "e795a9c502c13bb3ffde225b78c9644ad11bcae75bc22c0ec0c0156c9494239b",
   "caseHash": "345b8477a954370a311d12f6ca8bfd2c89cc071030fb73d735b0dd27fcaec3da",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3214
+      "uniqueColors": 3171
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3214
+      "uniqueColors": 3171
     }
   },
   "execution": {

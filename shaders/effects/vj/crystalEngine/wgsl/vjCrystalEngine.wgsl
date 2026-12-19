@@ -86,15 +86,15 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, 0.24f * 0.34 - 0.6 * cos(t)), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.24f * 0.34 - (0.44 + 0.16 * cos(t))), point.z);
     // Use the untwisted radius for the shaft and the inlay.
     let shaftRadius: f32 = length(q.yz);
-    q = vec3f(q.x, rot(q.yz, t + 0.44 * sin(3.0 * q.x - 2.0 * t)));
+    q = vec3f(q.x, rot(q.yz, 0.21 * sin(t) + 0.55 * sin(3.0 * q.x - 2.0 * t)));
     var v: vec2f = fold(q.yz);
     // Accumulate the constant offset first. Reassociation can change which
     // surface sample is nearest along a grazing ray.
     let baseLift = fma(0.17, 0.18f, 0.56);
-    let lift = fma(0.19, cos(q.x * 4.0 - 3.0 * t), baseLift);
+    let lift = fma(0.19, cos(q.x * 4.0 - 3.0 * t + 0.92 * cos(t + q.x * 2.11)), baseLift);
     var beam: f32 = box(v - vec2f(lift, 0.0), vec2f(0.11, 0.135));
     var d: f32 = max(max(beam, abs(q.x) - 1.09), 0.049 - abs(cell(q.x * 2.0)) * 0.5) - 0.032;
     d = min(d * 0.58, max(shaftRadius - 0.157, abs(q.x) - 1.16));
@@ -161,7 +161,7 @@ fn basin(uv: vec2f, t: f32, tint: f32, horizon: f32) -> vec3f {
     if (rigChanged()) { airUV = rigLayerUV(uv, 1.0, 24.0) + vec2f(0.14 * path, -horizon); }
     var lamp: vec2f = airUV - vec2f(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
     var ray: f32 = length(lamp);
-    var wisps: f32 = vaporAt(airUV * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t), 0.24 * sin(t)));
+    var wisps: f32 = vaporAt(airUV * vec2f(1.81, 8.14) + vec2f(0.32 * cos(t - 1.27 * airUV.y), 0.24 * sin(2.0 * t + 1.93 * airUV.x)));
     var sun: f32 = 1.0 - smoothstep(0.146, 0.155, ray);
     var glowColor: vec3f = pigment(tint + 0.33) + vec3f(0.23, 0.12, 0.09);
     var air: vec3f = pigment(tint) * (0.028 + 0.52 * bell(2.76 * airUV.y) * (0.38 + wisps));
@@ -294,7 +294,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     p = (p - vec2f(0.0, 0.052)) * 1.33;
 
     // Orbit the axle so each row of prisms can occlude the next.
-    var yaw: f32 = 0.96 * sin(t);
+    var yaw: f32 = 0.39 * sin(t);
     var view: vec3f = normalize(vec3f(p, -2.86));
     var direction: vec2f = rot(view.xz, yaw);
     var ray: vec3f = vec3f(direction.x, view.y, direction.y);
@@ -348,7 +348,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (coverage < 1.0) {
         col = pigment(0.07) * (0.046 + 0.29 * glow) * bell(closest * 13.0) * smoothstep(0.0, 0.16, entry);
         col += pigment(0.22) * (0.037 + 0.045 * glow) * bell(2.2 * (length(p) - 0.74));
-        var track: vec2f = rot(p, 0.6 * cos(t));
+        var track: vec2f = rot(p, (0.44 + 0.16 * cos(t)));
         var rail: f32 = cell(track.y * 3.5 + 0.31 * sin(4.0 * track.x - 2.0 * t));
         var flash: f32 = ridge(cos(4.0 * track.x - 6.0 * t));
         col += pigment(0.38) * (0.04 + 0.34 * flash) * bell(7.0 * rail) * bell(1.5 * track.y);
@@ -420,10 +420,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2f(windowUV.x / -1.14, windowUV.y), 2.86, 2.9) * vec2f(-1.14, 1.0); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -1.14, windowUV.y), 2.86, 4.35) * vec2f(-1.14, 1.0); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

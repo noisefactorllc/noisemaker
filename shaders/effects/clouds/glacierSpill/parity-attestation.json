@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/glacierSpill",
-  "sourceHash": "f0c1b5dab7bd51cbba5965cb83657a654c705c80fa9df51f14c499d435d6f327",
+  "sourceHash": "8d93385dbfc3384b39892c838cc6de11bd1647a8ba2e5362d28d7ed4778ff7f0",
   "caseHash": "21353329e21105722b24f5661fa5dfae8706c8181ae1dd20637a6e23b8810b74",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3630
+      "uniqueColors": 3440
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3630
+      "uniqueColors": 3440
     }
   },
   "execution": {

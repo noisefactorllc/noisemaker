@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothConfluence",
-  "sourceHash": "903dc51d98689bd6330fbeee81a7bcd878f329dac1f165baca83cb44a9973590",
+  "sourceHash": "1b788e381811eec9b81eaf73db4ca5afe7addea683a83c5815fdb865ba4818e8",
   "caseHash": "863a36d16d5828127f8cd3b14afdd7a276be3f1b0980251bcc89b005c3d0771a",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4084,
+      "nonzeroRgbPixels": 4083,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3453
+      "uniqueColors": 3474
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4084,
+      "nonzeroRgbPixels": 4083,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3453
+      "uniqueColors": 3474
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/aerogelCaverns",
-  "sourceHash": "9d42be2ea69cabf9e4ee93872d18638d7116c76cf3b4927106c5ccde96f3f553",
+  "sourceHash": "e6d48af81dfd95ffb59a62c46d14ecb26de411e9dcc2dd121bd8f7ae30f68416",
   "caseHash": "9ae04bb60947b863c3f4eddb6c74816680c54a05208560a7e689cfec97b28fbc",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2887
+      "uniqueColors": 2919
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2887
+      "uniqueColors": 2919
     }
   },
   "execution": {

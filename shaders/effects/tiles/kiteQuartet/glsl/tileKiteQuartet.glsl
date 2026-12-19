@@ -113,10 +113,10 @@ vec3 pattern(vec2 p, float t) {
     float cx = scroll + 0.5 * log(max(0.0001, pole.z - east.z) / max(0.0001, pole.z + east.z));
     float cy = sign(north.z) * log(abs(north.z) + sqrt(1.0 + north.z * north.z));
     float crestX = 1.27 + travel + travelAmount() * (1.68 * cos(t + lane) + 0.79 * sin(2.0 * t));
-    vec2 span = vec2((cx - crestX) * 0.338, 0.48 * (cy - 0.45 * sin(t)));
+    vec2 span = vec2((cx - crestX) * 0.338, 0.48 * (cy - 0.57 * sin(t - 0.78 * cx + lane)));
     float bloom = smoothstep(0.03, 0.83, exp(-dot(span, span)));
     float sweep = smoothstep(0.03, 0.96, bloom);
-    float rhythm = 2.0 * t - 0.69 * cx + cy + parity * PI;
+    float rhythm = 2.0 * t - 0.69 * cx + cy + parity * PI + 1.13 * sin(t - 1.59 * cy);
     float pitch = 2.22 * px() / max(0.0001, cos(latitude));
     float w = min(0.061, pitch);
     float r = length(localUV);
@@ -159,7 +159,7 @@ vec3 pattern(vec2 p, float t) {
     col = mix(col, ink, aa(rim - 0.009, w));
     float hem = abs(cos(latitude));
     vec3 thread = mix(ink, pearl, 0.61 * bell((hem - 0.032) / (0.009 + 1.29 * px())));
-    return mix(col, thread, smoothstep(0.042, 0.185, pitch));
+    return mix(col, thread, smoothstep(0.084, 0.32, pitch));
 }
 
 void main() {

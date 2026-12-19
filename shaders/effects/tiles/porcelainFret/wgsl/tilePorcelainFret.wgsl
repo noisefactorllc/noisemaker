@@ -87,10 +87,10 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var w: f32 = px() * 1.273;
     var row: f32 = floor(g.y + 0.5);
     var odd: f32 = 2.0 * fract(row * 0.5);
-    var k: f32 = 2.0 * t + PI * row;
+    var k: f32 = 2.0 * t + PI * row + 0.86 * sin(t - 1.62 * row);
     var x: f32 = g.x + 0.239 * travelAmount() * sin(k) + 0.5 * odd;
     var q: vec2f = vec2f(cell(x), cell(g.y) * (1.0 - 2.0 * odd));
-    var elbow: f32 = 0.129 + 0.059 * travelAmount() * sin(k + 1.27 + PI * floor(x + 0.5));
+    var elbow: f32 = 0.129 + 0.059 * travelAmount() * sin(k + 1.27 + 2.23 * floor(x + 0.5));
     var gauge: f32 = 0.031 + 0.034 * shape;
     var v: vec2f = vec2f(abs(q.x), q.y);
     var a: vec2f = vec2f(0.089, 0.343);

@@ -128,7 +128,7 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 // Traverse the city grid in front-to-back order. The first slab hit
 // gives both the visible face and its floor coordinates.
 fn district(sky: vec3f, view: vec2f, t: f32, tint: f32) -> vec3f {
-    var ro: vec3f = vec3f(1.41 * sin(t), 3.61 + 0.13 * cos(t), -1.63 + 0.62 * cos(t));
+    var ro: vec3f = vec3f(0.52 * sin(2.0 * t), 3.61 + 0.13 * cos(t), -1.33 + 0.32 * cos(t));
     var d: vec3f = normalize(vec3f(view.x, view.y - 0.127, 1.49));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
@@ -197,7 +197,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var city: vec2f = vista + vec2f(0.11 * sin(t), 0.61);
     var halo: f32 = length(p - tip);
     var trace: f32 = bell(34.0 * (p.x - tip.x)) * bell(3.48 * halo);
-    var spray: f32 = vaporAt(city * vec2f(1.62, 4.63) + vec2f(cos(t), 0.71 * sin(t)));
+    var spray: f32 = vaporAt(city * vec2f(1.62, 4.63) + vec2f(cos(t - 0.89 * city.y), 0.71 * sin(2.0 * t + 1.31 * city.x)));
     var inkSky: vec3f = pigment(-0.12 + 0.29 * spray) * (0.42 + 0.67 * spray) * bell(city.y);
     inkSky += pigment(0.25) * (1.27 * trace + 0.52 * bell(2.81 * halo));
     col = district(inkSky, city, t, 0.32) + col * 0.81;
@@ -283,10 +283,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2f(windowUV.x / -1.31, windowUV.y), 3.3, 2.9) * vec2f(-1.31, 1.0); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -1.31, windowUV.y), 3.3, 4.35) * vec2f(-1.31, 1.0); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

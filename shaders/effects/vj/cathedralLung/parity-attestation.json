@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/cathedralLung",
-  "sourceHash": "0c88b7d7545b6d45b2ba708b3240ed7b35d10687c4603cbb343b7b92cb880287",
+  "sourceHash": "047c809ba43b36d6d26e65ed68eb5f8032cfbead72c6e1a539d62af5470affce",
   "caseHash": "dcae5e5558a39be368a602065f736272b65ea700b910ae056097885a4c60ac5e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3961
+      "uniqueColors": 3917
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3961
+      "uniqueColors": 3917
     }
   },
   "execution": {

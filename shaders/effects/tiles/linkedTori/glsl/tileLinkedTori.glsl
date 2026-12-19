@@ -178,16 +178,16 @@ float tileField(vec3 point, float t) {
     q.z = min(q.z, point.z);
     h.z = min(h.z, point.z - 0.5);
     k.z = min(k.z, point.z);
-    float linkA = length(vec2(length(q.xz) - 0.327, q.y));
-    float linkB = length(vec2(length(h.yz) - 0.337, h.x));
-    float linkC = length(vec2(length(k.xy) - 0.337, k.z));
+    float linkA = length(vec2(length(q.xz) - 0.327 - 0.032 * sin(t - 1.68 * q.y + 2.13 * q.x), q.y));
+    float linkB = length(vec2(length(h.yz) - 0.337 + 0.042 * sin(2.0 * t + 3.2 * h.y), h.x));
+    float linkC = length(vec2(length(k.xy) - 0.337 - 0.029 * cos(t + 3.46 * k.y), k.z));
     float links = min(linkA, min(linkB, linkC)) - 0.031 - 0.057 * shape;
-    return links;
+    return 0.88 * links;
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.13 * sin(t));
+    float sway = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     vec2 film = rot(p, -0.531 + 0.26 * swing);
     vec3 ro = vec3(0.36 + 1.17 * swing, 0.71 + 0.57 * sway, -1.31 - 0.38 * sway);
     vec3 forward = vec3(-0.31 * swing, -0.14 - 0.29 * sway, 1.0);
@@ -262,9 +262,9 @@ vec3 pattern(vec2 p, float t) {
         q.z = min(q.z, pos.z);
         h.z = min(h.z, pos.z - 0.5);
         k.z = min(k.z, pos.z);
-        float linkA = length(vec2(length(q.xz) - 0.327, q.y));
-        float linkB = length(vec2(length(h.yz) - 0.337, h.x));
-        float linkC = length(vec2(length(k.xy) - 0.337, k.z));
+        float linkA = length(vec2(length(q.xz) - 0.327 - 0.032 * sin(t - 1.68 * q.y + 2.13 * q.x), q.y));
+        float linkB = length(vec2(length(h.yz) - 0.337 + 0.042 * sin(2.0 * t + 3.2 * h.y), h.x));
+        float linkC = length(vec2(length(k.xy) - 0.337 - 0.029 * cos(t + 3.46 * k.y), k.z));
         float blue = smoothstep(-0.009, 0.009, linkA - min(linkB, linkC));
         float flash = crest(cos(4.27 * pos.x + 3.69 * pos.y - 5.0 * t));
         float engraving = stripe((q.x + q.y - q.z) * 11.0, 0.137) * detail;

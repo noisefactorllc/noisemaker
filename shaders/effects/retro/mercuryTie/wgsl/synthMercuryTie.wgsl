@@ -19,8 +19,7 @@ fn nmHighlight(light: vec3f) -> vec3f {
 @group(0) @binding(10) var<uniform> viewMatrix: mat4x4f;
 @group(0) @binding(11) var<uniform> viewTanHalfFov: f32;
 
-// Apply the program view relative to the animated shot. Leave its original
-// camera and lens arithmetic intact when the program view is at rest.
+// Apply the program view relative to the opening shot.
 fn rigChanged() -> bool {
     return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
         any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
@@ -127,7 +126,7 @@ fn rvArch(a: vec3f, r: f32, w: f32, d: f32) -> f32 {
 }
 
 fn rvLight(t: f32) -> vec3f {
-    return normalize(vec3f(-0.3200+0.088*sin(t),0.3600+0.052*cos(t),-0.82));
+    return normalize(vec3f(-0.3200,0.3600+0.036+0.024*motion*cos(t-0.28*sin(2.0*t)),-0.82));
 }
 fn rvSky(d: vec3f, t: f32) -> vec3f {
     var upper: vec3f = vec3f(0.0001,0.0119,0.0210);
@@ -137,7 +136,9 @@ fn rvSky(d: vec3f, t: f32) -> vec3f {
     var side: f32 = -1.0000;
     var h: f32 = max(0.0,d.y);
     var sky: vec3f = mix(rim,upper,smoothstep(0.0,0.58,h));
-    var u: vec2f = d.xz*3.12/(h+0.39)+vec2f(sin(t),cos(t))*0.47;
+    var u: vec2f = d.xz*3.12/(h+0.39);
+    u.x += 0.41*motion*sin(t-0.79*u.y);
+    u.y += 0.47+0.19*motion*sin(2.0*t+0.63*u.x);
     var cloud: f32 = rvFbm(u*vec2f(0.56,1.57));
     sky += key*smoothstep(0.54,0.72,cloud)*(detail*0.223+0.057);
     var stars: vec2f = vec2f(d.x+0.17*d.z,d.y)*122.0;
@@ -163,14 +164,16 @@ fn rvSet(world: vec3f, t: f32) -> vec2f {
     var best: vec2f = vec2f(65.0,0.0);
 
     var w1: vec3f = q-vec3f(0.0000,1.3100,-1.0000);
-    best = rvJoin(best,vec2f((length(vec2f(w1.y-(0.7800)*cos(0.6800*w1.x+t),w1.z))-0.1800)*0.68,4.0000));
+    best = rvJoin(best,vec2f((length(vec2f(w1.y-(0.78)*(0.87+0.188*motion*sin(3.0*t-0.67*w1.x))*cos(0.68*w1.x+t),w1.z))-0.1800)*0.68,4.0000));
+    var drive: f32 = t+0.39*motion*sin(2.0*t);
+    var coupling: f32 = 0.83+0.26*motion*sin(3.0*t-0.67*w1.x);
     var w2: vec3f = w1-vec3f(0.0000,0.0000,0.6100);
-    best = rvJoin(best,vec2f((length(vec2f(w2.y-(-0.7800)*cos(0.6800*w2.x+t),w2.z))-0.1800)*0.68,1.0000));
+    best = rvJoin(best,vec2f((length(vec2f(w2.y-(-0.78)*coupling*cos(0.68*w2.x+t),w2.z))-0.1800)*0.68,1.0000));
     var w3: vec3f = rvYaw(q-vec3f(-4.5000,1.2900,-1.0000),1.5700);
     best = rvJoin(best,vec2f(length(vec2f(length(w3.xy)-2.4600,w3.z))-0.3100,3.0000));
     var w4: vec3f = rvTip(w3-vec3f(0.0000,0.0000,0.0000),1.5700);
-    var section5: f32 = floor((atan2(w4.x,w4.z+0.00001)-(t))/0.8976+0.5);
-    var w5: vec3f = rvYaw(w4,section5*0.8976+(t));
+    var section5: f32 = floor((atan2(w4.x,w4.z+0.00001)-drive)/(TAU/7.0)+0.5);
+    var w5: vec3f = rvYaw(w4,section5*(TAU/7.0)+drive);
     w5.z -= 1.1600;
     var w6: vec3f = rvRoll(rvTip(w5-vec3f(0.0000,0.0000,0.0000),0.2300),0.1800);
     best = rvJoin(best,vec2f(rvBox(w6,vec3f(0.2200,0.0940,0.9396))-0.0280,7.0000));
@@ -311,15 +314,15 @@ fn rvWater(pos: vec3f, ray: vec3f, t: f32, dist: f32) -> vec3f {
     return liquid;
 }
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var eye: vec3f = vec3f(5.0200,1.3100,3.7000)+vec3f(0.37*cos(t),0.08*sin(t),0.37*sin(t));
-    var focusV: vec3f = vec3f(-1.9400,1.3600,-1.0000)+vec3f(0.04*cos(t),0.14*sin(t+0.84),0.0);
+    var eye: vec3f = vec3f(5.0200,1.3100,3.7000)+vec3f(0.37,0.0,0.0);
+    var focusV: vec3f = vec3f(-1.9400,1.3600,-1.0000)+vec3f(0.04,0.14*sin(0.84),0.0);
     var forwardV: vec3f = normalize(focusV-eye);
     var rightV: vec3f = normalize(cross(forwardV,vec3f(0.0,1.0,0.0)));
     var upV: vec3f = cross(rightV,forwardV);
-    var uv: vec2f = rvRot(p,0.0000+0.0120*sin(t));
+    var uv: vec2f = rvRot(p,0.0000);
     var ray: vec3f = normalize(forwardV*(0.8500*(0.78+0.44*spread))+uv.x*rightV+uv.y*upV);
     if (rigChanged()) {
-        var rigRoll: f32 = 0.0000+0.0120*sin(t);
+        var rigRoll: f32 = 0.0000;
         var rigRight: vec3f = cos(rigRoll) * rightV + sin(rigRoll) * upV;
         var rigUp: vec3f = cos(rigRoll) * upV - sin(rigRoll) * rightV;
         eye = rigOrigin(eye, rigRight, rigUp, forwardV, length(focusV - eye));

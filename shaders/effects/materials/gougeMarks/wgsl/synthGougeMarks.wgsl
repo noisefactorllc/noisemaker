@@ -128,14 +128,14 @@ fn substrate(q: vec2f) -> vec3f {
 fn profile(q: vec2f, t: f32) -> vec3f {
     var x: f32 = q.x;
     var y: f32 = q.y;
-    var u: f32 = motion*sin(t);
-    var v: f32 = motion*cos(t);
+    var arrival: f32 = 8.12*y-1.3*x;
+    var localPhase: f32 = t - arrival + 0.26 * cos(2.0 * t - 1.43 * arrival);
     var lane: f32 = floor(6.0*y);
     var s: f32 = 1.43*x+0.438*lane+0.319*grainHash(vec2i(vec2f(lane,5.0)));
-    var d: vec2f = vec2f(2.14*groove(s),2.01*groove(6.0*y-0.5+0.047*sin(5.0*x+t)));
+    var d: vec2f = vec2f(2.14*groove(s),2.01*groove(6.0*y-0.5+0.047*sin(5.0*x+localPhase)));
     var cut: f32 = capCenter(d,1.0)*(0.65+0.57*grainHash(vec2i(vec2f(floor(s+0.5),lane))));
     var lip: f32 = crest(length(d)-1.0,0.067);
-    return skin(0.649-0.349*cut+0.037*lip,0.41+0.45*cut,0.425*lip);
+    return skin(0.649-(0.349+0.152*motion*cos(localPhase+0.76*lane))*cut+0.037*lip,0.41+0.45*cut,0.425*lip);
 }
 fn probe(q: vec2f, t: f32) -> vec3f {
     var baseLayer: vec3f = profile(q,t);
@@ -171,12 +171,12 @@ fn sheetView(eye: vec3f, ray: vec3f, up: vec3f, distanceToSheet: f32) -> SheetVi
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec2f = motion*vec2f(cos(t),sin(t));
+    var wind: vec2f = motion * vec2f(0.34 * sin(t - 0.48 * sin(t)), 0.21 * cos(2.0 * t));
     var lens: f32 = (0.69 + 0.62*spread)/sheetFront(1.0-0.14800*p.y, 0.2);
-    var heading: f32 = -0.41888+0.036*wind.x;
-    var plane: vec2f = twistXY(p*lens,heading)+0.036*wind;
+    var heading: f32 = -0.41888;
+    var plane: vec2f = twistXY(p*lens,heading);
     var thickness: f32 = 0.18400*(0.43+1.11*form);
-    var slant: vec2f = twistXY(vec2f(0.19+0.11*wind.x,-0.381+0.118*wind.y),heading);
+    var slant: vec2f = twistXY(vec2f(0.19,-0.381),heading);
     var focusShift: f32 = 0.0;
     if (rigChanged()) {
         // Calibrate the tilted sheet to its authored projection p / (1 - tilt * p.y).
@@ -191,7 +191,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var camera: SheetView = sheetView(eye, ray, up, distanceToSheet);
         var along: f32 = camera.eye.z / -camera.ray.z;
         var hit: vec2f = camera.eye.xy + along * camera.ray.xy;
-        plane = twistXY(hit, heading) + 0.036 * wind;
+        plane = twistXY(hit, heading);
 
         // Keep the painted relief bias and add the incidence change at the same hit.
         var oldSlope: vec2f = (eye.xy - hit) / eye.z;

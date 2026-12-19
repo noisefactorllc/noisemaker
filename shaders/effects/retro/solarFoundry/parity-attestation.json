@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/solarFoundry",
-  "sourceHash": "bde537ecea19f76dd6ab9b52fd5e99ae7e1d9d1cd5797cbd25a9402de017b96c",
+  "sourceHash": "6c6444f2bcedcd7a5e2f358de8f8985d168fc1a680e022e137b2481a2e6f41e0",
   "caseHash": "39d15d79fe5983c96fe167da5ce812c99e294df460e609f2d9b0aac7dd891e2e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2208
+      "uniqueColors": 2222
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2208
+      "uniqueColors": 2222
     }
   },
   "execution": {

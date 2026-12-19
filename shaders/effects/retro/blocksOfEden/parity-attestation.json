@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/blocksOfEden",
-  "sourceHash": "8d5e1a589b213ae54ec51779c65afb852794b91489e5222a00b4e5dd7924e805",
+  "sourceHash": "aa6e56e245a121af73c710c78cb32c92d0c8295ecd8e47b86b7e2b4fc3ba770c",
   "caseHash": "56e5ff5ee54be26fefae4a32513373ca50c9fb1c05e5f5468a14cac3bb73e974",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2954
+      "uniqueColors": 2827
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2954
+      "uniqueColors": 2827
     }
   },
   "execution": {

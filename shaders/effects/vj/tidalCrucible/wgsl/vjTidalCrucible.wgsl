@@ -74,13 +74,13 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, t + 0.24f * 0.83), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.24f * 0.83 + 0.19 * sin(2.0 * t)), point.z);
     q = vec3f(q.x, rot(q.yz, 0.69 * cos(2.0 * t) + 0.38));
-    var swirl: vec3f = vec3f(rot(q.xy, 3.0 * t + 1.42 * 0.24f), q.z);
-    swirl = vec3f(swirl.x, rot(swirl.yz, t + 0.25));
-    var iris: vec3f = vec3f(rot(q.xy, -2.0 * t), q.z);
-    iris = vec3f(iris.x, rot(iris.yz, 4.0 * t));
-    var swell: f32 = 0.047 * sin(5.0 * t);
+    var swirl: vec3f = vec3f(rot(q.xy, 1.17 * sin(t) + 1.42 * 0.24f), q.z);
+    swirl = vec3f(swirl.x, rot(swirl.yz, 1.37 * sin(2.0 * t + 0.37 * sin(t)) + 0.25));
+    var iris: vec3f = vec3f(rot(q.xy, -1.21 * sin(t + 0.5 * sin(2.0 * t))), q.z);
+    iris = vec3f(iris.x, rot(iris.yz, 1.37 * sin(3.0 * t)));
+    var swell: f32 = 0.061 * sin(4.0 * t - dot(q, vec3f(1.92, -1.71, 0.61)));
     var a: f32 = length(vec2f(length(q.xy) - 0.84, q.z)) - 0.076;
     var b: f32 = length(vec2f(length(swirl.yz) - 0.595 - swell, swirl.x)) - 0.08;
     var c: f32 = length(vec2f(length(iris.zx) - 0.319 + swell, iris.y)) - 0.064;
@@ -215,7 +215,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
     var stormWindow: vec2f = vista;
     if (rigChanged()) { stormWindow = rigLayerUV(vista, 2.96 + 0.25 * sin(3.0 * t), 18.0); }
-    var mist: f32 = vaporAt(2.36*stormWindow+vec2f(0.97*cos(t),1.18*sin(t)));
+    var mist: f32 = vaporAt(2.36*stormWindow+vec2f(0.97*cos(t-1.91*stormWindow.y),1.18*sin(2.0*t+1.61*stormWindow.x)));
     var flash: f32 = ridge(cos(6.0*t));
     var lightning: f32 = bell(113.0*(stormWindow.x+0.81+0.64*mist-0.19*stormWindow.y));
     var tideSky: vec3f = pigment(0.169)*(0.091+0.72*flash)*mist+vec3f((0.32+5.4*flash)*lightning);
@@ -224,7 +224,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (elev<-0.01) {
         var v: vec2f = vec2f(vista.x,1.57);
         var d: f32 = -0.64/elev;
-        var hull: vec2f = vec2f(0.32*sin(t),0.57*cos(t));
+        var hull: vec2f = vec2f(0.19*sin(2.0*t),0.57*cos(t));
         for (var j: i32 = 0; j < 4; j++) {
             var h: f32 = stormWake(v*d+hull,t)*smoothstep(0.06,0.47,-elev);
             d = mix(d,(h-0.64)/elev,0.71);
@@ -299,10 +299,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2f(windowUV.x / 1.38, windowUV.y), 2.96 + 0.25 * sin(3.0 * t), 2.9) * vec2f(1.38, 1.0); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / 1.38, windowUV.y), 2.96 + 0.25 * sin(3.0 * t), 4.35) * vec2f(1.38, 1.0); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

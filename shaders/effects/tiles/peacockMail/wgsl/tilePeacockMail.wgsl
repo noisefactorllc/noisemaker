@@ -70,14 +70,14 @@ fn travelAmount() -> f32 {
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var q: vec2f = rot(p, 0.16) * vec2f(2.6, 2.04);
-    q += vec2f(0.27 * cos(q.y * 1.26) + travelAmount() * 0.31 * sin(q.y + t), travelAmount() * 0.23 * cos(t));
+    q += vec2f(0.27 * cos(q.y * 1.26) + travelAmount() * 0.31 * sin(q.y + t), travelAmount() * 0.19 * cos(2.0 * t + 0.96 * q.x));
     var w: f32 = px() * 2.6;
     var col: vec3f = vec3f(0.013, 0.054, 0.069);
     for (var i: i32 = 0; i < 2; i++) {
         var row: f32 = floor(q.y) - 1.0 + f32(i);
         var cx: f32 = q.x + row * 0.5;
         var seed: f32 = hash21(vec2i(floor(vec2f(floor(cx), row))));
-        var swish: f32 = sin(1.33 * floor(cx) + 0.45 * row + 2.0 * t + seed);
+        var swish: f32 = sin(1.33 * floor(cx) + 0.45 * row + 2.0 * t + seed + 1.26 * sin(t - 0.57 * row));
         var u: vec2f = vec2f(cell(cx - 0.5), q.y - row - 0.69);
         var x: f32 = u.x + 0.11 * travelAmount() * swish * u.y;
         var shaft: f32 = u.y - abs(x) * (0.42 + 0.55 * u.y) - 1.31 * x * x;

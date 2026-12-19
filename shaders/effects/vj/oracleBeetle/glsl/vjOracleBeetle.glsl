@@ -78,7 +78,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -169,7 +169,7 @@ void main() {
         eye = rigOrigin(eye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.31);
         ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
     }
-    vec3 hub = vec3(0.37 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.24 * cos(t));
+    vec3 hub = vec3(0.14 * sin(3.0 * t), 0.11 * sin(2.0 * t + 0.4), 0.24 * cos(t));
     float surround = smoothstep(0.37, 1.81, length(cross(eye - hub, ray)));
     vec3 col = drift(ray, t, 0.376) * (0.29 + 0.37 * surround);
     for (int j = 0; j < 14; j++) {
@@ -184,7 +184,7 @@ void main() {
         float wisp = mix(0.15625, crest(cos(filaments)), contrast);
         col += pigment(0.376 + 0.213 + 0.131 * sin(z)) * (0.031 + 0.17 * wisp) * (0.13 + 0.87 * surround) * bell(4.2 * f);
     }
-    float swing = 0.83 * sin(t - 1.37);
+    float swing = -0.46 + 0.36 * sin(t - 1.37);
     float beat = cos(2.0 * t + 0.83 * sin(t));
     vec3 o = turn(eye - hub, swing, 0.33 * sin(2.0 * t));
     vec3 d = turn(ray, swing, 0.33 * sin(2.0 * t));
@@ -212,10 +212,10 @@ void main() {
             // Three pairs of legs fold under the armour.
             for (int leg = 0; leg < 3; leg++) {
                 float k = float(leg);
-                float a = 1.061 - 0.977 * k + 0.27 * cos(2.0 * t + k);
+                float a = 1.061 - 0.977 * k + 0.27 * cos(2.0 * t + 3.14159 * k + 1.5708 * s);
                 vec3 axis = normalize(vec3(s * cos(a), sin(a), 0.35));
                 vec3 root = segment(1.0 + 2.0 * k, t) + vec3(0.046 * s, 0.0, 0.067);
-                vec3 toe = normalize(vec3(s * 0.91, sin(a) - 0.71, 0.18 * sin(t + k)));
+                vec3 toe = normalize(vec3(s * 0.91, sin(a) - 0.71, 0.18 * sin(2.0 * t + 3.14159 * k + 1.5708 * s)));
                 vec3 knee = root + axis * 0.78;
                 hit = jewel(hit, o, d, root + axis * 0.39, axis, normalize(cross(axis, vec3(0.0, 0.0, 1.0))), vec3(0.42, 0.056, 0.061), 0.316, t, 0.0);
                 hit = jewel(hit, o, d, knee + toe * 0.22, toe, normalize(cross(toe, vec3(0.0, 0.0, 1.0))), vec3(0.256, 0.038, 0.03), 0.13, t, 0.0);

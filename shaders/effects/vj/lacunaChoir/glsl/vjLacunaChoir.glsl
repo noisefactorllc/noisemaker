@@ -118,7 +118,7 @@ void main() {
     vec2 windowUV = p;
 
     // Travel around the shared throat as the lobes open and close.
-    p -= vec2(0.41 * sin(2.0 * t), 0.26 * cos(t));
+    p -= vec2(0.072 * sin(2.0 * t), 0.17 + 0.09 * cos(t));
     float throat = length(p);
     float ray = angleOf(p) + 0.31 * sin(t + 2.0 * throat);
     col += pigment(0.42) * bell(4.2 * throat) * (0.24 + 1.36 * ridge(cos(16.0 * ray - 3.0 * t)));
@@ -129,15 +129,15 @@ void main() {
         float gate = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
         float u = TAU * z;
         float bank = 0.79 * sin(u + t) + 0.218 * cos(2.0 * t);
-        vec2 axis = vec2(cos(u + 2.0 * t), sin(u + 2.0 * t));
+        vec2 axis = vec2(cos(u + 0.57 * sin(2.0 * t - u)), sin(u + 0.57 * sin(2.0 * t - u)));
         float lateral = dot(p, axis);
         float projection = 1.0 + 0.31 * lateral * sin(bank);
         float depth = exp(4.3 * z - 1.7) / max(projection, 0.28);
         vec2 hit = p * depth;
         vec2 q = hit + axis * dot(hit, axis) * (1.0 / cos(bank) - 1.0);
-        q = rot(q, 0.68 * sin(u + t) - t + 0.18 * sin(3.0 * t));
+        q = rot(q, 0.54 * sin(u + t) + 0.18 * sin(3.0 * t - 1.31 * u));
         gate *= smoothstep(0.28, 0.53, projection);
-        float separation = 0.58 + 0.24 * 0.19 + 0.24 * cos(u - 2.0 * t);
+        float separation = 0.58 + 0.24 * 0.19 + 0.34 * cos(u - 2.0 * t + 1.07 * sin(t + 2.41 * u));
         q.x = abs(q.x) - separation;
         float d = length(q * vec2(1.25, 0.84)) - 0.71;
         d += 0.09 * cos(5.0 * angleOf(q) + t + u);

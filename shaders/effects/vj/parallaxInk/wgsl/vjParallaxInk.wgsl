@@ -54,7 +54,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tone: f32 = dot(inkColor(original), vec3f(0.2126, 0.7152, 0.0722));
     var offset: f32 = tone - 0.5;
     var plate: f32 = smoothstep(0.12, 0.18, offset) + smoothstep(-0.16, -0.1, offset) - 1.0;
-    var drift: vec2f = vec2f(cos(2.0 * t + 0.24f * 1.1), sin(2.0 * t + 0.24f * 1.1));
+    var drift: vec2f = vec2f(cos(t + 0.24f * 1.1 - 2.11 * p.y), sin(2.0 * t + 0.24f * 1.1 + 1.57 * p.x - 1.14 * offset));
     var q: vec2f = p + drift * (0.22 + 0.26 * 0.18f) * (0.68 * plate + 0.32 * offset);
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;

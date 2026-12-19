@@ -111,7 +111,7 @@ fn spawnSite(r: vec3f, t: f32) -> vec3f {
     var s: f32 =sign(r.z-0.5);
     var k: f32 =fract(2.0*r.z)-0.5;
     var w: f32 =(0.016+0.10*u.width);
-    var x: f32 =s*(0.305+0.113*cos(2.0*t+s));
+    var x: f32 =s*(0.305+0.071*sin(t-0.73*s));
     var y: f32 =s*(0.086+0.109*sin(2.0*t+0.82*s));
     var ribbon: vec2f =spin(vec2f(-s*(0.395*r.x),h*w+0.091*sin(8.0*r.x+5.3*k+t)),0.12+0.39*sin(3.0*t-0.9*s));
     var pt: vec3f =vec3f(vec2f(x,y)+ribbon-vec2f(0.0,0.037),k*0.143+0.116*cos(a+4.9*h));return vec3f(spin(pt.xy,u.rotation * PI / 180.0),pt.z);

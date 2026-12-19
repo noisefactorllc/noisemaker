@@ -56,7 +56,7 @@ void main() {
     float tone = dot(inkColor(original), vec3(0.2126, 0.7152, 0.0722));
     float offset = tone - 0.5;
     float plate = smoothstep(0.12, 0.18, offset) + smoothstep(-0.16, -0.1, offset) - 1.0;
-    vec2 drift = vec2(cos(2.0 * t + 0.24 * 1.1), sin(2.0 * t + 0.24 * 1.1));
+    vec2 drift = vec2(cos(t + 0.24 * 1.1 - 2.11 * p.y), sin(2.0 * t + 0.24 * 1.1 + 1.57 * p.x - 1.14 * offset));
     vec2 q = p + drift * (0.22 + 0.26 * 0.18) * (0.68 * plate + 0.32 * offset);
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;

@@ -168,20 +168,21 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
 
 fn tileField(point: vec3f, t: f32) -> f32 {
     var q: vec3f = repeatBox(point);
-    var v: vec3f = vec3f(rot(q.xy, 0.81 * sin(2.0 * t) + t), q.z);
-    var u: vec3f = vec3f(v.x, rot(v.yz, t + 0.28 * sin(t * 3.0)));
+    var latch: f32 = t + dot(floor(point + vec3f(0.5)), vec3f(1.29, 2.47, TAU / 3.0));
+    var v: vec3f = vec3f(rot(q.xy, 1.13 * sin(latch) + 0.37 * sin(2.0 * latch)), q.z);
+    var u: vec3f = vec3f(v.x, rot(v.yz, 1.31 * cos(2.0 * latch - 0.47 * sin(t))));
     var a: vec3f = abs(u);
     var ring: f32 = min(a.x, min(a.y, a.z));
     var r: f32 = length(u);
     var shell: f32 = max(abs(r - 0.397) - 0.027, ring - 0.018 - 0.056 * shape);
-    var bead: f32 = r - 0.146 - 0.043 * cos(4.0 * t);
+    var bead: f32 = r - 0.146 - 0.049 * cos(2.0 * latch - t);
     var join: f32 = max(abs(r - 0.397) - 0.043, middlePlane(a) - 0.026 - 0.059 * shape);
     return min(min(shell, bead), join);
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.21 * sin(2.0 * t));
+    var sway: f32 = travelAmount() * (0.74 + 0.26 * cos(t));
     var film: vec2f = rot(p, 0.33 * sway);
     var ro: vec3f = vec3f(0.5 + 0.154 * swing, 0.5 + 0.147 * sway, -3.0 * t / TAU);
     var forward: vec3f = vec3f(0.369 + 0.233 * swing, 0.261 * sway, -1.0);

@@ -95,12 +95,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Two interleaved grids produce contiguous hexagonal shafts.
     var period: vec2f = vec2f(2.73664, 1.58);
     var advance: f32 = (13.0 * t + 1.38 * sin(3.0 * t)) / TAU;
-    var eye: vec2f = p - vec2f(0.246 * sin(2.0 * t), 0.132 * cos(3.0 * t));
+    var eye: vec2f = p - vec2f(0.089 * sin(2.0 * t), 0.089 + 0.043 * cos(3.0 * t));
     col = pigment(-0.368) * (0.032 + 0.44 * bell(4.9 * length(eye)));
     for (var i: i32 = 0; i < 7; i++) {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.14, z) * (1.0 - smoothstep(0.78, 1.0, z));
-        var bend: f32 = 2.0 * t + 6.0 * z;
+        var bend: f32 = 2.0 * t + 6.0 * z + 0.83 * sin(t - 9.31 * z);
         var offset: vec2f = vec2f((0.45 + 0.42 * 0.24f) * sin(bend), 0.327 * cos(3.0 * t - 4.0 * z));
         var roll: vec2f = rot(eye,0.21*sin(bend)+0.36*z);
         var tilt: f32 = 0.43*cos(t+5.0*z);
@@ -138,7 +138,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var key: vec3f = normalize(vec3f(-0.64,0.51+tilt,0.39));
         var shine: f32 = bell(11.0*(dot(n,key)-0.79));
         var glint: f32 = ridge(max(0.0,dot(n,normalize(key+vec3f(0.0,0.0,1.0)))));
-        var spiral: vec2f = rot(cellUV,t+2.1*membrane+z*8.1);
+        var spiral: vec2f = rot(cellUV,0.47*sin(t-6.49*z)+2.1*membrane+z*8.1);
         var net: f32 = bell(7.0*sin(5.0*spiral.y+2.3*sin(4.0*spiral.x-3.0*t)));
         var core: f32 = bell(4.2*length(spiral-vec2f(0.29,-0.124)));
         var skin: f32 = smoothstep(0.0,0.31,membrane);
@@ -168,7 +168,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     col += pigment(-0.426) * 0.42 * bell(length(eye) * 9.0);
 
-    var tide: f32 = vaporAt(eye * vec2f(2.34, 4.01) + vec2f(cos(t), sin(t)));
+    var tide: f32 = vaporAt(eye * vec2f(2.34, 4.01) + vec2f(cos(2.0 * t - 1.78 * eye.y), sin(t + 1.27 * eye.x)));
     col = col * (0.31 + 0.65 * tide) + pigment(-0.24) * 0.03 * tide;
 
     // Carry linear light and coverage separately until the final resolve.

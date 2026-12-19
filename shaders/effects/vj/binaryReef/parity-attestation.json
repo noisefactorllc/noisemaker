@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/binaryReef",
-  "sourceHash": "66b224f2d448814c143c07e2679bd9b820272211c5278344721b70210f0b9a6e",
+  "sourceHash": "b24d9eab3e83f9976cc2fd7410eaeff2ffa3113a30b88260d11e785792ce06df",
   "caseHash": "a3bd97c4138d08cf855bb8861bb4620bc355f91fe6ab2b33f0a3c0313d987ee8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4022
+      "uniqueColors": 4024
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4022
+      "uniqueColors": 4024
     }
   },
   "execution": {

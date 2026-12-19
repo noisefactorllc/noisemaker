@@ -60,10 +60,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var seam: f32 = p.x - 0.83 * sin(2.9 * p.y + 2.0 * t) - 0.45 * cos(t) - 0.17 * cos(7.0 * p.y - 3.0 * t);
+    var seam: f32 = p.x - 0.79 * sin(2.9 * p.y + 2.0 * t + 0.81 * cos(t - 4.37 * p.y)) - 0.27 * cos(t) - 0.17 * cos(7.0 * p.y - 3.0 * t);
     var amount: f32 = smoothstep(-0.05, 0.05, seam);
     var q: vec2f = mix(p, vec2f(-p.x, p.y) * (1.15 + 0.26 * cos(2.0 * t) + 0.41 * 0.18f), amount);
-    q += (0.29 + 0.24f * 0.28) * vec2f(cos(7.0 * seam + t), sin(t)) * bell(6.0 * seam);
+    q += (0.29 + 0.24f * 0.28) * vec2f(cos(7.0 * seam + t), sin(2.0 * t - 6.23 * p.y)) * bell(6.0 * seam);
     var curl: f32 = sin(18.0 * p.y + 4.0 * t + 2.1 * sin(7.0 * p.y - t));
     var veil: f32 = abs(seam) - 0.135 - 0.059 * curl;
     q += vec2f(curl, 0.71 * cos(t + 12.0 * p.y)) * bell(21.0 * veil) * (0.071 + 0.064 * 0.24f);

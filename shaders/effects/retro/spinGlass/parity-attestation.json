@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/spinGlass",
-  "sourceHash": "5b7250552e92b3806e6397d22ce69d9c1ba4c023538dbec76d9c6960648d18cd",
+  "sourceHash": "33b4fc94d16a4420e8ceb982d1491a23070c19df3eda5d05f6b758a8245d2fa4",
   "caseHash": "e5477e1f5abc6c6e2bd5b2e4ff7f740994f390e8fd1c289e8d5cb2d262756857",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3413
+      "uniqueColors": 3291
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3413
+      "uniqueColors": 3291
     }
   },
   "execution": {

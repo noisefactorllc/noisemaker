@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/darkroomLeak",
-  "sourceHash": "24f3452c978a19f26dbd8dfef7bd3960fbdcbfaaa69b9adcaac2d552c87d8785",
+  "sourceHash": "10bdc9b1554519e11f47c3d3c29705d18f9ac83bb098191dbb66b6fd33d34a4f",
   "caseHash": "7ee02ec0d33aa2557907946f2ed20e6a6f170e6e9bbe3d661eb942e6842b1912",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1901
+      "uniqueColors": 2000
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1901
+      "uniqueColors": 2000
     }
   },
   "execution": {

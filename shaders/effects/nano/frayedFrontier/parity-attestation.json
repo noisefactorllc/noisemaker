@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/frayedFrontier",
-  "sourceHash": "fcc42df85d5487d325897fae9dd460b472c479eaede21e84afe1fc4f3b84498b",
+  "sourceHash": "246f0c334cbd101b08341a346ad86a6d5055758ace7eb1b75877f586e10b078c",
   "caseHash": "f82335fba42e38f37468f67b08fc02ebccf8eb8ad87e20ef118f8491d52ba795",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2707
+      "uniqueColors": 2619
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2707
+      "uniqueColors": 2619
     }
   },
   "execution": {

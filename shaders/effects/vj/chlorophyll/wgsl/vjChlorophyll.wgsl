@@ -68,14 +68,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var k: f32 = f32(i);
         var z: f32 = 0.5 * k;
         var side: f32 = cos(0.5 * TAU * k);
-        var sway: f32 = 2.0 * t + 0.98 * k;
+        var sway: f32 = 2.0 * t + 0.98 * k + 0.84 * cos(t - 1.66 * k);
         var turn: f32 = 0.32 * sin(sway) + 0.31 * 0.24f + 0.73 * (1.0 - z) * side;
         var drift: vec2f = vec2f(0.14 * sin(sway), side * 0.82 * (1.0 - z));
         var view: vec2f = rot(p - drift,turn);
         var yaw: f32 = 0.29 * cos(sway + 1.2);
         var q: vec2f = view / max(0.55,1.0 + yaw * view.x);
         var x: f32 = q.x / (1.19 + 0.29 * z + 0.12 * sin(sway));
-        var yAxis: f32 = q.y + 0.16 * sin(3.72 * x - 3.0 * t) + 0.082 * sin(5.0 * x + sway);
+        var yAxis: f32 = q.y + 0.16 * sin(3.72 * x - 3.0 * t + 1.03 * sin(t + 0.86 * k)) + 0.082 * sin(5.0 * x + sway);
         var width: f32 = 0.546 + 0.081 * cos(sway) + 0.098 * 0.18f;
         var gap: f32 = width * (1.0 - x * x) * (1.0 + 0.081 * sin(6.1 * x + sway));
         // Invert the projected arc of a leaf turning about the central rib.
@@ -89,7 +89,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         }
         var y: f32 = v * max(0.041,gap);
         var surfaceRoll: f32 = tilt - atan2(2.0 * camber * v,1.0);
-        var incline: f32 = 0.43 * cos(3.72 * x - 3.0 * t) + 0.31 * cos(5.0 * x + sway);
+        var incline: f32 = 0.43 * cos(3.72 * x - 3.0 * t + 1.03 * sin(t + 0.86 * k)) + 0.31 * cos(5.0 * x + sway);
         var normal: vec3f = normalize(vec3f(yaw + incline * sin(surfaceRoll),-sin(surfaceRoll),cos(surfaceRoll)));
         var lamp: vec3f = normalize(vec3f(rot(light - p,turn),0.56));
         var glintBlade: f32 = ridge(max(0.0,dot(normal,lamp)));
@@ -99,7 +99,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var rib: f32 = cell(stem);
         var branch: f32 = cell(16.0 * y + 1.21 * abs(rib) + 0.26 * sin(11.0 * x));
         var tissue: f32 = ridge(cos(9.0 * rib + 1.1 * sin(4.26 * branch)));
-        var link: f32 = 0.28 + 0.72 * pulse(5.2 * x - 4.0 * t - 5.1 * abs(y));
+        var link: f32 = 0.28 + 0.72 * pulse(5.2 * x - 4.0 * t - 5.1 * abs(y) + 1.33 * cos(t + k));
         var ray: f32 = bell(4.0 * (cord - 0.39 - 0.184 * sin(6.1 * x + sway)));
         var leaf: vec3f = pigment(0.063) * (0.15 + 0.29 * tissue + 0.29 * link);
         leaf += pigment(-0.063) * ray * (0.19 + 0.79 * back + 0.25 * 0.18f);

@@ -80,7 +80,7 @@ fn cheekCut(edgeID: f32, y: f32, front: f32, t: f32) -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var uv: vec2f = p * 2.529;
     var w: f32 = 2.529 * px();
-    var front: f32 = travelAmount() * (1.123 * sin(t) + 0.217 * sin(3.0 * t + 1.221));
+    var front: f32 = travelAmount() * (1.32 * sin(t + 0.19 * sin(2.0 * t - 0.76 * uv.y)) + 0.217 * sin(3.0 * t + 1.221));
 
     // One vertical boundary owns the cut on both sides of each column.
     var boundary: f32 = floor(uv.x) + 0.5;
@@ -126,7 +126,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
 
     // The corners of the lozenge separate and grow into the two eyes.
     var lid: vec2f = q - vec2f(0.203 * eyes, 0.052);
-    var blink: f32 = travelAmount() * pow(pulse(3.0 * t + odd * 2.47 + row * PI), 15.0);
+    var blink: f32 = travelAmount() * pow(pulse(3.0 * t + odd * 2.47 + row * PI + 1.38 * colID), 15.0);
     var almond: f32 = mix(0.733 * abs(lid.x), 4.172 * lid.x * lid.x, mask);
     var iris: f32 = abs(lid.y) + almond - 0.098 * eyes * (1.0 - 0.891 * blink);
     var pupil: f32 = abs(lid.x - 0.03 * sign(x) * dir * travelAmount() * sin(beat)) + 1.17 * lid.y * lid.y;

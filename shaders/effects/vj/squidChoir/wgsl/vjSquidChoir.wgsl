@@ -183,7 +183,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var driftUV: vec2f = waterUV + vec2f(0.21 * sin(t), -0.073 * cos(2.0 * t));
     var depthUV: f32 = max(0.15, 1.47 - waterUV.y);
     var beamUV: f32 = (waterUV.x + 1.13 + 0.28 * cos(t)) / depthUV;
-    var mist: f32 = relief(3.7 * driftUV + 0.47 * vec2f(cos(t), sin(t)));
+    var mist: f32 = relief(3.7 * driftUV + 0.47 * vec2f(cos(t - 2.03 * driftUV.y), sin(2.0 * t + 1.51 * driftUV.x)));
     var shaftField: f32 = relief(vec2f(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
     var lensLight: f32 = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
     var surface: vec2f = vec2f(4.1 * beamUV + 0.46 * cos(t), 7.24 / depthUV + 0.57 * sin(2.0 * t));
@@ -236,7 +236,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var j: i32 = 0; j < 2; j++) {
         var layer: f32 = f32(j);
         var z: f32 = 2.56+1.66*layer;
-        var drift: f32 = 0.43*sin(t+layer);
+        var drift: f32 = 0.19*sin(t+1.41*layer);
         var stepX: f32 = 1.06-0.27*layer;
         var across: f32 = p.x * z / 2.83 - drift;
         if (rigChanged()) {
@@ -249,10 +249,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         for (var neighbour: i32 = -neighbours; neighbour <= neighbours; neighbour++) {
             var id: f32 = nearestId + f32(neighbour);
             if (abs(across - id * stepX) > span) { continue; }
-            var beat: f32 = 4.0*t+id*2.14+1.6*layer;
+            var beat: f32 = 4.0*t+id*2.14+1.6*layer+1.11*sin(t-1.57*id);
             var kick: f32 = pulse(beat);
-            var spin: f32 = t+0.65*id;
-            var pos: vec3f = vec3f(id*stepX+drift,0.16+0.39*sin(2.0*t+id)+0.118*kick,z+0.137*cos(spin));
+            var spin: f32 = 0.65*id+0.58*sin(t+layer-1.27*id)+0.31*sin(beat);
+            var pos: vec3f = vec3f(id*stepX+drift,0.16+0.39*sin(2.0*t+id-0.91*layer+0.41*sin(t-id))+0.118*kick,z+0.137*cos(spin));
             if (rigChanged()) { pos -= rayEye; }
             var rayGap: vec3f = cross(pos, rd);
             if (dot(rayGap, rayGap) > 0.95) { continue; }

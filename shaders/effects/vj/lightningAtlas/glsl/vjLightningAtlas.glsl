@@ -144,7 +144,7 @@ float bedAt(vec2 q) {
 }
 
 vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
-    vec3 ro = vec3(1.149 * cos(t), 1.38 + 0.146 * sin(2.0 * t), 1.37 * sin(t));
+    vec3 ro = vec3(0.929 + 0.22 * cos(3.0 * t), 1.38 + 0.067 * sin(2.0 * t), 0.47 * sin(t));
     vec3 ray = normalize(vec3(p.x, p.y - 0.138, 1.38));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -202,7 +202,7 @@ void main() {
 
     vec2 q = p;
     q.x -= 4.0 * t / (0.49 * TAU);
-    q.y += 0.3 * sin(2.2 * p.x + 2.0 * t) + 0.13 * sin(4.0 * p.x - 3.0 * t);
+    q.y += 0.3 * sin(2.2 * p.x + 2.0 * t + 0.81 * cos(t - 3.39 * p.x)) + 0.13 * sin(4.0 * p.x - 3.0 * t);
     float weight = 1.0;
     for (int i = 0; i < 9; i++) {
         float k = float(i);
@@ -220,7 +220,7 @@ void main() {
         col += weight * neon(length(vec2(q.x, d)), 0.043, 0.15) * (0.62 + 0.16);
         weight *= 0.74;
     }
-    float arc = p.y + 0.3 * sin(2.2 * p.x + 2.0 * t) + 0.13 * sin(4.0 * p.x - 3.0 * t);
+    float arc = p.y + 0.3 * sin(2.2 * p.x + 2.0 * t + 0.81 * cos(t - 3.39 * p.x)) + 0.13 * sin(4.0 * p.x - 3.0 * t);
     col += neon(abs(arc) - 0.21 - 0.11 * 0.18 - 0.031 * sin(21.0 * p.x + t), 0.009, 0.076);
     col += pigment(0.0) * 0.26 * bell(2.8 * arc);
     col += (0.16 + 0.31) * neon(arc - 0.013 * cos(48.0 * p.x - 9.0 * t), 0.004, 0.25) * ridge(cos(5.0 * p.x - 7.0 * t));
@@ -231,7 +231,7 @@ void main() {
 
     col *= 0.76;
     float transmission = bell(4.5 * dot(col, vec3(0.28, 0.55, 0.17)));
-    vec2 drift = weatherUV + vec2(0.77 * sin(t), 0.57 * cos(t));
+    vec2 drift = weatherUV + vec2(0.77 * sin(t - 2.3 * weatherUV.y), 0.57 * cos(2.0 * t + 1.73 * weatherUV.x));
     float storm = vaporAt(drift * vec2(2.1, 3.7));
     col += transmission * pigment(0.013 + 0.31 * storm) * (0.123 + 0.651 * flash) * storm;
 
@@ -240,10 +240,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / -1.31, windowUV.y), 1.38, 2.9) * vec2(-1.31, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.31, windowUV.y), 1.38, 4.35) * vec2(-1.31, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     col = terrain(col, p, t, vec3(0.67 * sin(3.0 * t), 0.67, 0.58), flash);
 

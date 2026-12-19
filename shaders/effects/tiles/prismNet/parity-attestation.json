@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/prismNet",
-  "sourceHash": "9ec7014d5822569c3d095a1fadf970426f88f0a8583ca74a01f14159b03a812a",
+  "sourceHash": "5e8aa646100c36914c5f5495bdb6002b615240a28a493f42cf7c024ad652a14e",
   "caseHash": "f6a1642a393eb005c02f89d862b2fbe1548129d55ff782d0af8bdf4013624beb",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3639
+      "uniqueColors": 3594
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3639
+      "uniqueColors": 3594
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/axialDrift",
-  "sourceHash": "7c8ac835897ff95d431d91888e7618f0673dfd37e961c4636435e53c32699a03",
+  "sourceHash": "5c962407ed4166318bfa98a31193065cbc5c4b0a9a4a9d6b30a2731668546016",
   "caseHash": "3287d3c26c9417212ea3e84fb85b5c77f96cd705b7b51601e2dec8fc8b6c1c5d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3796
+      "uniqueColors": 3709
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3796
+      "uniqueColors": 3709
     }
   },
   "execution": {

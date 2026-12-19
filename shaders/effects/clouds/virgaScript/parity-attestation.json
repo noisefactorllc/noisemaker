@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/virgaScript",
-  "sourceHash": "87480fd64bfe3e320962f9345a2c7fb78bb293d11fe0b49fd94be25f3d2e39b7",
+  "sourceHash": "11763d39aeef50544959b3ff3ff616979c50b2428a993e2c2abb22bcbb8db908",
   "caseHash": "415357df8213028e7a0d717da4f3d4d4d43adb23b3ee03bae0bf675a3ec65c3b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2515
+      "uniqueColors": 2555
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2515
+      "uniqueColors": 2555
     }
   },
   "execution": {

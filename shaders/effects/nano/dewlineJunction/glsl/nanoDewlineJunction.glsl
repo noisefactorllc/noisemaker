@@ -81,7 +81,7 @@ vec4 specimen(vec2 p, float t, float drive) {
     vec2 q = rot(p, -0.43);
     float moss = fbm(7.1 * q);
     float creep = drive * sin(t);
-    vec2 hub = vec2(-0.34 + 0.142 * creep, 0.137 * drive * cos(t));
+    vec2 hub = vec2(-0.34 + 0.142 * creep, 0.057 * drive * sin(2.0 * t - 0.7));
     vec2 v = q - hub;
     float mass = length(v * vec2(0.93, 1.13)) - (0.144 + 0.206 * shape);
     float stains = 0.184;
@@ -119,11 +119,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 5.2245;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.752) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 2.03 * p.x + 1.72 * abs(p.y);
+    float localPhase = t - arrival - 0.58 * cos(t - arrival) + 0.19 * sin(2.0 * (t - arrival));
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

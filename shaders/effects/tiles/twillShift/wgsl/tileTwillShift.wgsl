@@ -63,7 +63,7 @@ fn travelAmount() -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var v: vec2f = rot(p, -0.26) * 12.0;
     var fold: f32 = sin(v.x * 0.23 + v.y * 0.15 + t);
-    var x: vec2f = v + travelAmount() * vec2f(2.4 * fold + 1.41 * cos(t), 1.37 * sin(t) + 0.91 * sin(2.0 * t + v.y * 0.29));
+    var x: vec2f = v + travelAmount() * vec2f(2.4 * fold + 1.41 * cos(2.0 * t - 0.33 * v.y), 1.37 * sin(t - 0.27 * v.x) + 0.91 * sin(2.0 * t + v.y * 0.29));
     var i: vec2f = floor(x);
     var course: f32 = fract((i.x - i.y) * 0.25);
     var over: f32 = step(0.5, course);

@@ -70,7 +70,7 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var x: vec2f = 5.37 * p + travelAmount() * vec2f(sin(t), 1.41 * cos(t));
+    var x: vec2f = 5.37 * p + travelAmount() * vec2f(0.42 * sin(2.0 * t - 4.13 * p.y), 1.41 + 0.74 * sin(t + 2.55 * p.x));
     var n: vec2f = floor(x * 0.723606798);
     var lo: vec2f = n + 0.618033989 * floor(0.618033989 * n);
     var next: vec2f = n + vec2f(1.0);
@@ -83,7 +83,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var span: vec2f = hi - lo;
     var q: vec2f = (x - lo) / span - vec2f(0.5);
     var id: f32 = hash21(vec2i(floor(n)));
-    var lift: f32 = pulse(t * 2.0 + n.x * 1.94 + n.y * 0.63);
+    var lift: f32 = pulse(t * 2.0 + n.x * 1.94 + n.y * 0.63 + 0.94 * cos(t - 1.618 * n.x));
     var center: vec2f = q * span;
     center.y += 0.139 * travelAmount() * (lift - 0.5);
     var extent: vec2f = span * 0.5 - vec2f(0.079 + 0.066 * shape);

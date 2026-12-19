@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/thinWeather",
-  "sourceHash": "ffb3d12f9a96a23fa16f5b9086e96403cf5b175090627fec29e24a34a601b8c8",
+  "sourceHash": "94c4c841f6d4d8fcb0cf7521e9f3879faf0faff855ad3c3d8e4ea0abc020bb04",
   "caseHash": "a000bf19c2d590f1cd99cb02b63e470a75d151eb877910b620067c337df8aea4",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2738
+      "uniqueColors": 2707
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2738
+      "uniqueColors": 2707
     }
   },
   "execution": {

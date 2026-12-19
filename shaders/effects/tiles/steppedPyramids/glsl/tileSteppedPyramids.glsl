@@ -164,7 +164,7 @@ vec3 sunset(vec3 d, float t, float h) {
 }
 
 vec3 sparks(vec2 p, float t, float h) {
-    vec2 cellP = p + vec2(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    vec2 cellP = p + vec2(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     vec2 id = floor(cellP);
     float z = hash21(ivec2(floor(id + vec2(7.1, 31.3))));
     vec2 seed = vec2(hash21(ivec2(floor(id))), hash21(ivec2(floor(id + vec2(6.0, 27.0)))));
@@ -185,7 +185,7 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 float tileField(vec3 point, float t) {
     vec2 q = abs(wrap2(point.xz / 1.74)) * 1.74;
     float r = max(q.x, q.y);
-    float rise = 0.074 + 0.149 * shape;
+    float rise = 0.074 + 0.149 * shape + 0.034 * sin(2.0 * t - 2.6 * length(point.xz));
     float k = clamp(floor((r - 1.0 / 7.0 - point.y + 6.0 * rise) / (rise + 1.0 / 7.0)), 0.0, 5.0);
     float a = max(r - (k + 1.0) / 7.0, point.y - rise * (6.0 - k));
     float j = min(5.0, k + 1.0);
@@ -194,8 +194,8 @@ float tileField(vec3 point, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.16 * sin(2.0 * t));
+    float sway = travelAmount() * (0.78 + 0.22 * cos(t + 0.34 * sin(2.0 * t)));
     vec2 film = rot(p, -0.078 * sway);
     vec3 ro = vec3(0.67 + 1.39 * swing, 1.47 + 0.34 * (1.0 + sway), 2.81 + 1.51 * sway);
     vec3 forward = vec3(-0.66 - 0.34 * sway, -0.49 - 0.13 * swing, -1.0);
@@ -266,7 +266,7 @@ vec3 pattern(vec2 p, float t) {
         float gloss = 0.69;
         vec2 q = abs(wrap2(pos.xz / 1.74));
         float grain = noise2(pos.xz * 23.0 + vec2(pos.y * 14.0));
-        float rise = 0.074 + 0.149 * shape;
+        float rise = 0.074 + 0.149 * shape + 0.034 * sin(2.0 * t - 2.6 * length(pos.xz));
         float sapphire = stripe(pos.y / rise + 0.21, 0.098);
         float cap = smoothstep(5.41 * rise, 5.94 * rise, pos.y);
         float bevel = stripe(max(q.x, q.y) * 12.18 + 0.069, 0.094);

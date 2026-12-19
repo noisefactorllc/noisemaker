@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/magnolia",
-  "sourceHash": "a8bd107624477b407ed284e1f6ad82f57a5c6401cfe5df6e39c74deac86752ef",
+  "sourceHash": "0ef590271940f73ea7a4f125e7720e858cbc945bd688e112416aff11bab75c36",
   "caseHash": "118ddd79333a9f00417815feb60d1a5965efa6b491fe7ef702e403b5a7291315",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3192
+      "uniqueColors": 3216
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3192
+      "uniqueColors": 3216
     }
   },
   "execution": {

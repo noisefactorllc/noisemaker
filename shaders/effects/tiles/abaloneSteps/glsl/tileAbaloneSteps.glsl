@@ -82,14 +82,14 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, -0.38) * 2.7 + travelAmount() * vec2(0.33 * sin(t), 0.48 * cos(t));
-    float fold = q.y + 0.31 * fbm(q * 1.6) + 0.46 * sin(q.x + 0.32 * q.y + travelAmount() * sin(t + 0.35 * q.y)) + 0.091 * sin(5.4 * q.x + 1.8 * q.y);
+    vec2 q = rot(p, -0.38) * 2.7 + travelAmount() * vec2(0.0, 0.48);
+    float fold = q.y + 0.31 * fbm(q * 1.6) + 0.46 * sin(q.x + 0.32 * q.y + travelAmount() * sin(t - 1.48 * q.x + 0.68 * q.y + 0.74 * sin(1.81 * q.y - 2.0 * t))) + 0.091 * sin(5.4 * q.x + 1.8 * q.y);
     float level = fold * (3.8 - 2.6 * shape);
     float k = floor(level);
     float v = fract(level);
     float chip = noise2(vec2(q.x * 2.0, k));
     float flake = pulse(q.x * 6.3 + fold * 2.1 + chip * 5.7);
-    float flash = travelAmount() * (1.83 * sin(t * 2.0 + q.x * 0.6) + 0.86 * cos(t + q.y * 0.74)) + 0.45 * q.y;
+    float flash = travelAmount() * (1.83 * sin(t * 2.0 - 0.77 * k + chip * 1.9 + q.x * 0.6) + 0.86 * cos(t + q.y * 0.74)) + 0.45 * q.y;
     float tint = 4.9 * chip + 0.42 * v + 0.44 * q.x + flash + 0.26 * noise2(q * 15.0);
     vec3 col = vec3(0.60, 0.64, 0.67) + vec3(0.29, 0.22, 0.19) * cos(vec3(0.2, 2.8, 4.04) + vec3(tint));
     float jade = smoothstep(0.21, 0.62, noise2(q * 0.75));

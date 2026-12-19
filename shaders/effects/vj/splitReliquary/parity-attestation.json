@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/splitReliquary",
-  "sourceHash": "13cf6ab34424403d95eec83aad826399805a468d0d02912dbd03fcfb82983c7a",
+  "sourceHash": "965a7fb9a4c3ed2ff15d0e99b066583a53623a0ab5a39b57503ff3be023b341d",
   "caseHash": "790cfc307bedb58196e71fb92c78712afffac6920c54d8755b92cf89a8f47ed3",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3199
+      "uniqueColors": 3285
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3199
+      "uniqueColors": 3285
     }
   },
   "execution": {

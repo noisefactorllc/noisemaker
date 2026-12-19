@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/plasmaConfluence",
-  "sourceHash": "0b262c2d3c292736b3a69a947c26d702c62ba7e8654e8a70dc1f8e124da15632",
+  "sourceHash": "a9e8d3dbbefd60385719d61b6a1fb22bd02c096362b0bb1acbbc096a1e416a4a",
   "caseHash": "3c9c51572517c01a503c9ba04a25f08f1cfe802369af0804746f0d26b9db32c0",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3445
+      "uniqueColors": 3438
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3445
+      "uniqueColors": 3438
     }
   },
   "execution": {

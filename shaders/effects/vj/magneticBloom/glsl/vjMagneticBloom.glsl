@@ -87,9 +87,9 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, t + 0.61 * 0.24), point.z);
+    vec3 q = vec3(rot(point.xy, 0.12 * sin(t) + 0.61 * 0.24), point.z);
     q = vec3(q.x, rot(q.yz, 0.29 + 0.52 * sin(3.0 * t)));
-    float bud = 0.5 + 0.5 * cos(4.0 * t);
+    float bud = 0.5 + 0.5 * cos(3.0 * t - 2.01 * q.x + 0.92 * sin(t + 1.76 * q.y));
     vec2 v = fold(rot(q.xy, (0.25 + 0.51 * bud) * length(q.xy)), 8.0);
     float lift = 0.28 * bud + 0.15 * sin(4.1 * v.x + 3.0 * t);
     vec3 a = vec3((v.x - 0.476 + 0.077 * bud) * (0.31 + 0.14 * bud), v.y, q.z - lift * v.x);
@@ -144,7 +144,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 pollenCloud(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -301,9 +301,9 @@ void main() {
         col += pigment(0.276) * (0.23 + 1.42 * 0.16) * (0.34 * pollen + 1.83 * heart);
         col += vec3(0.61 * pollen * sheen + 0.79 * heart * diffuse);
         // Fine side veins converge on a raised central rib.
-        vec3 petalPos = vec3(rot(pos.xy, t + 0.61 * 0.24), pos.z);
+        vec3 petalPos = vec3(rot(pos.xy, 0.12 * sin(t) + 0.61 * 0.24), pos.z);
         petalPos = vec3(petalPos.x, rot(petalPos.yz, 0.29 + 0.52 * sin(3.0 * t)));
-        vec2 leaf = fold(rot(petalPos.xy, (0.25 + 0.255 * (1.0 + cos(4.0 * t))) * length(petalPos.xy)), 8.0);
+        vec2 leaf = fold(rot(petalPos.xy, (0.25 + 0.255 * (1.0 + cos(3.0 * t - 2.01 * petalPos.x + 0.92 * sin(t + 1.76 * petalPos.y)))) * length(petalPos.xy)), 8.0);
         float vein = cell(10.0 * leaf.x - 6.5 * leaf.y - 8.0 * leaf.y * leaf.y);
         float silk = bell(vein / (0.047 + 12.0 * pixel));
         float rib = bell(leaf.y / (0.007 + pixel));
@@ -322,10 +322,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / -1.2, windowUV.y), 3.35 + 0.32 * cos(4.0 * t), 2.9) * vec2(-1.2, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.2, windowUV.y), 3.35 + 0.32 * cos(4.0 * t), 4.35) * vec2(-1.2, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

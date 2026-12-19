@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothColumn",
-  "sourceHash": "f3d620c47bc2c987a6c23b9a022a0209986f468919dbba1c34031bcea39ba2ca",
+  "sourceHash": "776d208a8bb2b8a80a7efa7c0562a3d2ab1ef3e12c3172a40ca970d843b7d0ff",
   "caseHash": "9c0e3d7f03a2661e917f5f39dfbd79f17abe3f3fa6556c30a856f43d4b451ffd",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4084,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3468
+      "uniqueColors": 3466
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4084,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3468
+      "uniqueColors": 3466
     }
   },
   "execution": {

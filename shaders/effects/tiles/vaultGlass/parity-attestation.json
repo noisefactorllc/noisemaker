@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/vaultGlass",
-  "sourceHash": "c142a5407255056eacc8b12df68ada3b5c83a2fbb3f8aa6092e8d9f55931570f",
+  "sourceHash": "357db5793dfc0f3294276b4b6fe61ad539a9b8db66521eab5e140f96f17d0eed",
   "caseHash": "2f4eb4f999d44d87cc1ff2e5e9d3efb3fe0a9441e8a6c351d801cc8dc26885de",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2636
+      "uniqueColors": 2622
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2636
+      "uniqueColors": 2622
     }
   },
   "execution": {

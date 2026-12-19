@@ -67,7 +67,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 grid = rot(p, 0.31) * 1.86 + vec2(0.22 * cos(t), 0.18 * sin(t)) * travelAmount();
+    vec2 grid = rot(p, 0.31) * 1.86 + vec2(0.22 + 0.146 * sin(t - 2.17 * p.y), 0.091 * sin(2.0 * t - 3.19 * p.x)) * travelAmount();
     float h = 0.577350269;
     float spine = 0.5 * (1.0 - h);
     vec2 id = floor(grid + vec2(0.5));
@@ -82,7 +82,7 @@ vec3 pattern(vec2 p, float t) {
     q = vec2(q.x, abs(q.y));
     float edge = min(q.y, min((spine - abs(q.x)) * 0.866025404 + 0.5 * q.y, 0.866025404 * (1.0 - spine - q.y) - 0.5 * abs(q.x)));
     float a = atan(q.x / (q.y + 0.27));
-    float wave = pulse(2.0 * t + 0.97 * grid.x + 1.27 * grid.y);
+    float wave = pulse(2.0 * t + 0.97 * grid.x + 1.27 * grid.y + 0.67 * sin(t + 0.81 * grid.y));
     float r = length(q + vec2(0.0, 0.27));
     float crease = cell(a * (4.0 + 6.0 * shape) + 1.52 * travelAmount() * wave);
     vec3 dye = mix(vec3(0.16, 0.55, 0.61), vec3(0.82, 0.13, 0.043), 2.0 * flip);

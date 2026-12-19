@@ -75,8 +75,8 @@ vec3 pattern(vec2 p, float t) {
     for (int i = 0; i < 9; i++) {
         vec2 id = n + vec2(float(i % 3) - 1.0, float(i / 3) - 1.0);
         float key = hash21(ivec2(floor(8.0 * fract(id / 8.0) + vec2(0.01))));
-        float h = pulse(45.3 * key + t);
-        vec2 u = id + vec2(0.5) + 0.198 * vec2(cos(key * 17.0 + t), sin(key * 23.0 - 2.0 * t)) * travelAmount();
+        float h = pulse(5.3 * key + t - TAU * (id.x - id.y) / 8.0);
+        vec2 u = id + vec2(0.5) + 0.198 * vec2(cos(key * 3.7 + t - TAU * id.y / 8.0), sin(key * 2.3 - 2.0 * t + TAU * id.x / 4.0)) * travelAmount();
         float d = dot(x - u, x - u) - (0.064 + 0.22 * shape) * h;
         edge = min(edge, max(best, d));
         if (d < best) {

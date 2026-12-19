@@ -76,7 +76,7 @@ float travelAmount() {
 vec3 pattern(vec2 p, float t) {
     vec2 g = vec2(1.327, 0.853) * p;
     float w = px() * 1.327;
-    float fold = cos(PI * g.x + 2.0 * t + 0.341 * travelAmount() * sin(PI * g.y + t));
+    float fold = cos(PI * g.x + 2.0 * t + 0.341 * travelAmount() * sin(PI * g.y + t + 0.9 * cos(2.0 * t - 1.79 * g.x)));
     float x = g.x + 0.043 * travelAmount() * sin(2.0 * t + PI * g.y);
     float yarn = floor(53.0 * x);
     float slot = yarn - floor(yarn / 106.0) * 106.0;
@@ -89,7 +89,7 @@ vec3 pattern(vec2 p, float t) {
     float d = abs(q.x) + abs(q.y);
     float flare = 0.039 * travelAmount() * sin(3.0 * t - d * TAU);
     float border = abs(d - 0.5) - 0.129 - 0.037 * shape - flare;
-    float drop = abs(abs(q.x) - 0.245) + 0.537 * abs(abs(q.y) - 0.245 + 0.054 * travelAmount() * cos(2.0 * t));
+    float drop = abs(abs(q.x) - 0.245) + 0.537 * abs(abs(q.y) - 0.245 + 0.054 * travelAmount() * cos(2.0 * t - 2.37 * g.y + 0.53 * g.x));
     vec3 dark = vec3(0.078, 0.097, 0.193);
     vec3 red = vec3(0.733, 0.123, 0.178);
     vec3 gold = vec3(0.934, 0.567, 0.153);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/vaultOfHail",
-  "sourceHash": "b0ffc03ba40e821d813d9c9f79190b9f5ca7d6546dff3fbebe90fd6dd7f51ad2",
+  "sourceHash": "3a54b9559c5126afb1c3280e349bb6b76760efa56bd6787ea8a70b8cec14a373",
   "caseHash": "5b08cef3027fb9568c4e2a13821b4c00ae6b5beca5b3b1f14ce670f865316239",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2431
+      "uniqueColors": 2218
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2431
+      "uniqueColors": 2218
     }
   },
   "execution": {

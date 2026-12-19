@@ -24,8 +24,7 @@ out vec4 fragColor;
 uniform mat4 viewMatrix;
 uniform float viewTanHalfFov;
 
-// Apply the program view relative to the animated shot. Leave its original
-// camera and lens arithmetic intact when the program view is at rest.
+// Apply the program view relative to the opening shot.
 bool rigChanged() {
     return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
         any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
@@ -132,7 +131,7 @@ float rvArch(vec3 a,float r,float w,float d){
 }
 
 vec3 rvLight(float t){
-    return normalize(vec3(0.3900+0.088*sin(t),0.2700+0.052*cos(t),-0.82));
+    return normalize(vec3(0.3900,0.2700+0.036+0.024*motion*cos(t-0.28*sin(2.0*t)),-0.82));
 }
 vec3 rvSky(vec3 d,float t){
     vec3 upper = vec3(0.0161,0.0370,0.0846);
@@ -142,7 +141,9 @@ vec3 rvSky(vec3 d,float t){
     float side = 1.0000;
     float h = max(0.0,d.y);
     vec3 sky = mix(rim,upper,smoothstep(0.0,0.58,h));
-    vec2 u = d.xz*3.12/(h+0.39)+vec2(sin(t),cos(t))*0.47;
+    vec2 u = d.xz*3.12/(h+0.39);
+    u.x += 0.41*motion*sin(t-0.79*u.y);
+    u.y += 0.47+0.19*motion*sin(2.0*t+0.63*u.x);
     float cloud = rvFbm(u*vec2(0.56,1.57));
     sky += key*smoothstep(0.54,0.72,cloud)*(detail*0.223+0.057);
     vec2 stars = vec2(d.x+0.17*d.z,d.y)*122.0;
@@ -181,10 +182,14 @@ vec2 rvSet(vec3 world,float t){
         float section2 = clamp(home2+float(probe2)-1.0,-3.5000,3.5000);
         vec3 w2 = w1;
         w2.x -= section2*3.4000;
-        best = rvJoin(best,vec2(max(abs(w2.y)-2.4600,(max(abs(w2.x),abs(w2.z))+w2.y*0.3369-1.1200)*0.8)-0.022,12.0000));
-        vec3 w3 = w2-vec3(0.0000,(2.21+.66*sin(t+section2)),0.0000);
-        best = rvJoin(best,vec2(rvDrum(w3,0.1800,0.8200)-0.0250,1.0000));
-        vec3 w4 = w3-vec3(0.0000,0.8400,0.0000);
+        float tone = cos(2.0*t-0.81*section2+0.47*sin(t+1.14*section2));
+        float attack = motion*smoothstep(-0.31,0.944,tone);
+        float lip = 2.4600-0.91*attack;
+        float shell = max(abs(w2.x),abs(w2.z))+w2.y*0.3369-1.1200-0.36*attack;
+        best = rvJoin(best,vec2(max(abs(w2.y)-lip,shell*0.8)-0.022,12.0000));
+        vec3 w3 = w2-vec3(0.0000,(1.87+0.44*attack),0.0000);
+        best = rvJoin(best,vec2(rvDrum(w3,0.1800+0.23*attack,0.8200+0.88*attack)-0.0250,1.0000));
+        vec3 w4 = w3-vec3(0.0000,0.8400+0.88*attack,0.0000);
         best = rvJoin(best,vec2(length(w4)-0.2700,4.0000));
     }
     vec3 w5 = q-vec3(0.0000,0.0000,-7.0000);
@@ -303,15 +308,15 @@ vec3 rvFog(vec3 rgb,float dist,float h){
 }
 
 vec4 scene(vec2 p,float t){
-    vec3 eye = vec3(2.4000,1.4100,6.8800)+vec3(1.42*sin(t),0.12*cos(t),0.19*cos(t));
-    vec3 focusV = vec3(-1.2100,1.5100,-0.4000)+vec3(0.92*sin(t),0.14*sin(t+0.84),0.0);
+    vec3 eye = vec3(2.4000,1.4100,6.8800)+vec3(0.0,0.12,0.19);
+    vec3 focusV = vec3(-1.2100,1.5100,-0.4000)+vec3(0.0,0.14*sin(0.84),0.0);
     vec3 forwardV = normalize(focusV-eye);
     vec3 rightV = normalize(cross(forwardV,vec3(0.0,1.0,0.0)));
     vec3 upV = cross(rightV,forwardV);
-    vec2 uv = rvRot(p,0.0000+0.0120*sin(t));
+    vec2 uv = rvRot(p,0.0000);
     vec3 ray = normalize(forwardV*(1.0900*(0.78+0.44*spread))+uv.x*rightV+uv.y*upV);
     if (rigChanged()) {
-        float rigRoll = 0.0000+0.0120*sin(t);
+        float rigRoll = 0.0000;
         vec3 rigRight = cos(rigRoll) * rightV + sin(rigRoll) * upV;
         vec3 rigUp = cos(rigRoll) * upV - sin(rigRoll) * rightV;
         eye = rigOrigin(eye, rigRight, rigUp, forwardV, length(focusV - eye));

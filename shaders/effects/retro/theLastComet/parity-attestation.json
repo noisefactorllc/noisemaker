@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/theLastComet",
-  "sourceHash": "44cd1e0378b86a2f3c0e74f365985bd447a0f84bf169c82e5425bdac703b9f34",
+  "sourceHash": "8cbe4c6039ec98a15f3374c976c03b927efed5e7e6692fd50dddfde7554df876",
   "caseHash": "f8d2416fdf8ea8f7c2b65c343203faa9dc6ee4961461468be7844ea132ea420e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2263
+      "uniqueColors": 2289
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2263
+      "uniqueColors": 2289
     }
   },
   "execution": {

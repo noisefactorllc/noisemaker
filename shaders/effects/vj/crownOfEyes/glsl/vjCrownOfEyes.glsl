@@ -136,7 +136,7 @@ void main() {
         float rank = float(ringIndex);
         vec2 ringUV = well + 0.067 * axis * rank;
         float theta = angleOf(ringUV);
-        float rotor = theta + cos(3.14159 * rank) * t + 1.88 * rank;
+        float rotor = theta + 0.36 * cos(3.14159 * rank) * sin(t - 1.71 * rank) + 1.88 * rank;
         float steps = 21.0 + 3.0 * rank;
         float run = cell(rotor * steps / TAU);
         float arc = length(ringUV) - 1.07 - rank * 0.213 - 0.067 * sin(6.0 * theta + rank - 3.0 * t);
@@ -154,9 +154,9 @@ void main() {
         col = mix(col, metal, (1.0 - smoothstep(-0.015, 0.001, panel)));
         col += bronze * bell(133.0 * panel) * (0.143 + 0.66 * metalGlow);
     }
-    float turn = 0.57 * 0.24 + t + 0.143 * sin(3.0 * t);
+    float turn = 0.57 * 0.24 + 0.074 * sin(t) + 0.041 * sin(3.0 * t);
     vec2 orbit = rot(plate,turn);
-    float beat = -t + 0.68 * 0.24;
+    float beat = -0.087 * sin(2.0 * t) + 0.68 * 0.24;
     float breath = 0.049 * sin(4.0 * t) + 0.108 * 0.18;
     // Turns of the small gears run against the sweep of the long arms.
     vec2 axle = vec2(1.237 + 0.13 * cos(3.0 * t), 0.0);
@@ -180,7 +180,7 @@ void main() {
     col = mix(col, gear, 1.0 - smoothstep(-0.011, 0.004, gearEdge));
     float sector = floor(angleOf(orbit) * 12.0 / TAU + 0.5);
     float walk = sector * TAU / 12.0;
-    float phasePod = 3.0 * walk - 4.0 * t;
+    float phasePod = 3.0 * walk - 4.0 * t + 1.61 * sin(t - walk);
     vec2 localAxis = rot(axis,turn - walk);
     vec2 v = rot(orbit,-walk) - vec2(0.674 + 0.078 * cos(phasePod) + breath * 0.45, 0.0);
     vec2 pod = v / vec2(0.218,0.139);

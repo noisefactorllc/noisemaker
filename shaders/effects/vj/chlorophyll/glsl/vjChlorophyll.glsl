@@ -71,14 +71,14 @@ void main() {
         float k = float(i);
         float z = 0.5 * k;
         float side = cos(0.5 * TAU * k);
-        float sway = 2.0 * t + 0.98 * k;
+        float sway = 2.0 * t + 0.98 * k + 0.84 * cos(t - 1.66 * k);
         float turn = 0.32 * sin(sway) + 0.31 * 0.24 + 0.73 * (1.0 - z) * side;
         vec2 drift = vec2(0.14 * sin(sway), side * 0.82 * (1.0 - z));
         vec2 view = rot(p - drift,turn);
         float yaw = 0.29 * cos(sway + 1.2);
         vec2 q = view / max(0.55,1.0 + yaw * view.x);
         float x = q.x / (1.19 + 0.29 * z + 0.12 * sin(sway));
-        float yAxis = q.y + 0.16 * sin(3.72 * x - 3.0 * t) + 0.082 * sin(5.0 * x + sway);
+        float yAxis = q.y + 0.16 * sin(3.72 * x - 3.0 * t + 1.03 * sin(t + 0.86 * k)) + 0.082 * sin(5.0 * x + sway);
         float width = 0.546 + 0.081 * cos(sway) + 0.098 * 0.18;
         float gap = width * (1.0 - x * x) * (1.0 + 0.081 * sin(6.1 * x + sway));
         // Invert the projected arc of a leaf turning about the central rib.
@@ -92,7 +92,7 @@ void main() {
         }
         float y = v * max(0.041,gap);
         float surfaceRoll = tilt - atan(2.0 * camber * v,1.0);
-        float incline = 0.43 * cos(3.72 * x - 3.0 * t) + 0.31 * cos(5.0 * x + sway);
+        float incline = 0.43 * cos(3.72 * x - 3.0 * t + 1.03 * sin(t + 0.86 * k)) + 0.31 * cos(5.0 * x + sway);
         vec3 normal = normalize(vec3(yaw + incline * sin(surfaceRoll),-sin(surfaceRoll),cos(surfaceRoll)));
         vec3 lamp = normalize(vec3(rot(light - p,turn),0.56));
         float glintBlade = ridge(max(0.0,dot(normal,lamp)));
@@ -102,7 +102,7 @@ void main() {
         float rib = cell(stem);
         float branch = cell(16.0 * y + 1.21 * abs(rib) + 0.26 * sin(11.0 * x));
         float tissue = ridge(cos(9.0 * rib + 1.1 * sin(4.26 * branch)));
-        float link = 0.28 + 0.72 * pulse(5.2 * x - 4.0 * t - 5.1 * abs(y));
+        float link = 0.28 + 0.72 * pulse(5.2 * x - 4.0 * t - 5.1 * abs(y) + 1.33 * cos(t + k));
         float ray = bell(4.0 * (cord - 0.39 - 0.184 * sin(6.1 * x + sway)));
         vec3 leaf = pigment(0.063) * (0.15 + 0.29 * tissue + 0.29 * link);
         leaf += pigment(-0.063) * ray * (0.19 + 0.79 * back + 0.25 * 0.18);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/quasarMuzzle",
-  "sourceHash": "41b3c2b43855058eb315c3642b9306f2e503c6cd46c387a0e9417f0e9b2f8354",
+  "sourceHash": "259709d46ca8b8112a4df54da84717422cdf64da0de7ebeffbe009b474000906",
   "caseHash": "a918146f2fb98e994d4c5a50966043f1517c7c8ae64f13934bfa7cf53a76270d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4029
+      "uniqueColors": 4042
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4029
+      "uniqueColors": 4042
     }
   },
   "execution": {
@@ -30,20 +30,52 @@
   "parity": {
     "epsilon": 0,
     "maxDiff": 1,
-    "meanDiff": 0.00006103515625,
-    "mismatchCount": 1,
-    "mismatchPercent": 0.006103515625
+    "meanDiff": 0.00030517578125,
+    "mismatchCount": 5,
+    "mismatchPercent": 0.030517578125
   },
   "near": {
     "status": "near",
-    "policyHash": "7502590d149186bb48a3795a58d747599a9ab4f1941dcf64d5c95eebbb036643",
+    "policyHash": "64c3521eb2a74bd1926e817fe50ff65ccd9456147e890129431ab19742a493d2",
     "differences": [
       {
-        "x": 28,
-        "y": 41,
+        "x": 16,
+        "y": 28,
+        "channel": 2,
+        "webgl2": 139,
+        "webgpu": 140,
+        "difference": 1
+      },
+      {
+        "x": 31,
+        "y": 52,
+        "channel": 2,
+        "webgl2": 115,
+        "webgpu": 116,
+        "difference": 1
+      },
+      {
+        "x": 49,
+        "y": 53,
+        "channel": 2,
+        "webgl2": 176,
+        "webgpu": 175,
+        "difference": 1
+      },
+      {
+        "x": 25,
+        "y": 59,
+        "channel": 1,
+        "webgl2": 46,
+        "webgpu": 45,
+        "difference": 1
+      },
+      {
+        "x": 60,
+        "y": 60,
         "channel": 0,
-        "webgl2": 123,
-        "webgpu": 124,
+        "webgl2": 63,
+        "webgpu": 64,
         "difference": 1
       }
     ]

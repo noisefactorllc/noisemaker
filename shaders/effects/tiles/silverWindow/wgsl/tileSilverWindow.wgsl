@@ -86,7 +86,7 @@ fn face8(p: vec2f, e: vec2f, g: vec2f, k: vec2f, l: vec2f, a: vec2f, b: vec2f, u
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var x: vec2f = 3.13 * p + travelAmount() * vec2f(cos(t), sin(t));
+    var x: vec2f = 3.13 * p + travelAmount() * vec2f(1.0, 0.0);
     var face: vec3f = vec3f(0.0, 0.0, 2.0);
     var candidate: vec3f = face;
     var e: vec2f = vec2f(0.0);
@@ -135,10 +135,11 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var id: f32 = pulse(18.0 * center.x + 9.0 * center.y);
     var square: f32 = 1.0 - step(0.4, abs(dot(e, g)));
     var distanceToEdge: f32 = min(0.5 - abs(q.x), 0.5 - abs(q.y));
-    var r: f32 = length(local) / ((0.147 + 0.123 * shape) * (1.0 + 0.39 * square));
+    var glint: f32 = t - 1.76 * length(center) + 0.61 * sin(2.0 * t + id);
+    var r: f32 = length(local) / ((0.147 + 0.123 * shape + 0.048 * travelAmount() * cos(glint)) * (1.0 + 0.39 * square));
     var z: f32 = sqrt(max(0.0, 1.0 - r * r));
     var normal: vec3f = vec3f(normalize(local + vec2f(0.00001, 0.0)) * r, z);
-    var spec: f32 = max(0.0, dot(normal, vec3f(0.6 * cos(t), 0.6 * sin(t), 0.8)));
+    var spec: f32 = max(0.0, dot(normal, vec3f(0.6 * cos(glint), 0.6 * sin(glint), 0.8)));
     var glass: vec3f = mix(vec3f(0.09, 0.42, 0.73), vec3f(0.34, 0.92, 0.76), square);
     glass *= (0.21 + id * 0.29 + z * 0.37);
     glass += relief * (vec3f(1.2) * pow(min(1.0, spec), 39.0) + vec3f(0.22, 0.37, 0.43) * bell(14.0 * (r - 0.88)));
@@ -146,7 +147,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var col: vec3f = vec3f(0.053, 0.128, 0.21) * (0.68 + id);
     col += vec3f(1.0, 0.55, 0.26) * (0.23 + 0.68 * shine) * (bell(64.0 * (distanceToEdge - 0.05)) + bell(18.0 * (r - 1.14)));
     col += vec3f(0.16, 0.32, 0.41) * bell(74.0 * (abs(q.x) - abs(q.y))) * distanceToEdge;
-    var caustic: f32 = length(local + 0.067 * vec2f(cos(t), sin(t)));
+    var caustic: f32 = length(local + 0.067 * vec2f(cos(glint), sin(2.0 * glint + id)));
     col *= 1.0 - 0.62 * relief * bell(24.0 * (caustic - 0.31));
     glass += relief * vec3f(0.19, 0.42, 0.45) * bell(18.0 * (caustic - 0.13));
     return mix(col, glass, aa(r - 1.0, px() * 11.6));

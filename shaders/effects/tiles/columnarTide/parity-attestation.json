@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/columnarTide",
-  "sourceHash": "476865c99adf3ed0a5d2562e07063c05ddac392f535a4b39b13a4bca72e483cb",
+  "sourceHash": "0336f961c89b868c1b08b3b02435f50e1349074bc55ac1e8a3b5f9115eb6b52b",
   "caseHash": "6b27b70e7529c26b42d733700e812dcdc61bab82a6454f5b08f5650c2a95fb50",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3316
+      "uniqueColors": 3285
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3316
+      "uniqueColors": 3285
     }
   },
   "execution": {

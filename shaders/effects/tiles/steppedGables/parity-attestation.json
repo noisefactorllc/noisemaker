@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/steppedGables",
-  "sourceHash": "cc2f0e69c9d647c8ce59e160a6158e3c9a4567b3c12a22edf32a9ca33749d27e",
+  "sourceHash": "e20b33ef40d2bf4a5bc800ce818f484e806d0e69d9b14f0c35646498c1d3c621",
   "caseHash": "e70707dffe4860b8b8c1cf80546d06031048dae5578d0ec69c654322f83c40f9",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2606
+      "uniqueColors": 2619
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2606
+      "uniqueColors": 2619
     }
   },
   "execution": {

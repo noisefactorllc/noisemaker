@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/spoonCarving",
-  "sourceHash": "73921719468c9c4a4f09ffbdd6893b0a6501f7ce74287c0ce76b809e3c21cf75",
+  "sourceHash": "86e823427a7e7a4977b5055238111b9f17ebdb51d1dcf9fde5e7270d63666357",
   "caseHash": "1d065f9b56b5342759fe70fecfdaacbfe8d439831561f10e8c4192314d076faa",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3487
+      "uniqueColors": 3419
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3487
+      "uniqueColors": 3419
     }
   },
   "execution": {

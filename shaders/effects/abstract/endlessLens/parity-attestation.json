@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/endlessLens",
-  "sourceHash": "7608d3e33447578d82a7faf9a25ce724a3a90e3bc448c76f55fe587e65bd1f4c",
+  "sourceHash": "97ab44fd1b508a6d9ad282d3c1ad2cb886f5105fe77cf30665573b6ef02a158e",
   "caseHash": "df758c902c8e97669c8cb8aa53062656f9ed196ac81d1db7beb6e2b196b1753c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3618
+      "uniqueColors": 3706
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3618
+      "uniqueColors": 3706
     }
   },
   "execution": {

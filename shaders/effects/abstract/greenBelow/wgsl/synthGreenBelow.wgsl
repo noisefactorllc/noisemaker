@@ -73,7 +73,7 @@ fn abCloud(p: vec2f) -> f32 {
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 fn abCurl(p: vec2f, a: f32) -> vec2f {
-    var flow: vec2f = vec2f(cos(a),sin(a));
+    var flow: vec2f = vec2f(0.4*cos(2.0*a-1.17*p.y),0.83*sin(a-1.9*p.y));
     var x: f32 = abCloud(p+flow*0.54+vec2f(11.4,3.7));
     var y: f32 = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2f(y-0.5,0.5-x);
@@ -84,7 +84,7 @@ fn abFog(p: vec2f, a: f32) -> f32 {
     var total: f32 = 0.0;
     for(var j: i32 =0;j<5;j++){
         var k: f32 = f32(j);
-        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2f(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -108,7 +108,7 @@ fn abGlow(under: vec4f, tint: vec3f, amount: f32, z: f32) -> vec4f {
 }
 fn abSwirl(p: vec2f, a: f32, power: f32) -> vec2f {
     var m: f32 = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
 fn abVolume(pos: vec3f, angleV: f32) -> f32 {
     var f: vec3f = pos;
@@ -123,13 +123,14 @@ fn abVolume(pos: vec3f, angleV: f32) -> f32 {
     }
     return pattern;
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.00154,0.01828,0.01828);
     var B: vec3f = vec3f(0.00778,0.07539,0.07761);
     var C: vec3f = vec3f(0.00938,0.34348,0.23296);
     var D: vec3f = vec3f(0.33904,0.61719,0.18024);
     var E: vec3f = vec3f(0.94214,0.75875,0.34796);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (2.77*p.y+0.47*sin(p.x*5.0))*0.725 + 1.36*(abNoise(2.15*p+vec2f(3.7,1.2))-0.5);
+    var l: vec2f = vec2f(0.4*cos(2.0*t-1.17*p.y),0.83*sin(t-1.9*p.y));
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -143,8 +144,8 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         for(var j: i32 =0;j<16;j++){
             var section: f32 = (f32(j)+0.5)/16.0;
             var pos: vec3f = vec3f(q*(0.88+0.27*section),section*1.73000-0.71);
-            pos += vec3f(0.18*l,0.26*sin(t+2.3*section));
-            var valueV: f32 = abVolume(pos*3.80000,t);
+            pos += vec3f(0.11*l*(1.0-section),0.23*sin(t-4.47*section));
+            var valueV: f32 = abVolume(pos*3.80000,t-2.6*section);
             var extinction: f32 = smoothstep(0.04000-0.11,0.04000+0.41*soft,valueV);
             var weightV: f32 = (1.0-exp(-extinction*0.49000))*trans;
             var albedo: vec3f = abShade(0.44+0.38*valueV+0.35*section,B,C,D);
@@ -157,7 +158,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         ink = abOver(ink,fogColor/cover,cover*gate,focusW/cover);
     }
     {
-        var smoke: f32 = abFog(q*2.13000+0.63000*vec2f(sin(t),cos(t)),t);
+        var smoke: f32 = abFog(q*2.13000+vec2f(0.36*sin(t+2.1*q.y),0.21*cos(2.0*t-1.3*q.x)),t);
         var amountV: f32 = smoothstep(0.22,0.82,smoke)*0.53000*(1.0);
         ink = abOver(ink,B,amountV,0.55000);
     }

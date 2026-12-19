@@ -74,7 +74,7 @@ vec4 specimen(vec2 p, float t, float drive) {
         float z = 0.81 * sin(0.39 * v.x + 0.71 * v.y + twist) + j;
         float field = sin(u) * cos(w) + sin(w) * cos(z) + sin(z) * cos(u);
         float branch = 0.79 + 0.33 * sin(w + j);
-        float net = abs(field) - (0.296 + 0.451 * shape) * branch;
+        float net = abs(field) - (0.296 + 0.451 * shape + 0.065 * drive * sin(t - 1.2 * j)) * branch;
         float joint = abs(sin(0.54 * w + 0.31 * u)) + abs(cos(u)) - 0.38;
         float d = smin(net, joint, 0.398);
         float depth = 0.191 + 0.174 * j + 0.087 * cos(z) + 0.196 * sqrt(max(0.0, -d));
@@ -92,11 +92,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 0.516;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 3.456) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 2.51 * p.x - 1.82 * p.y;
+    float localPhase = t - arrival + 0.63 * sin(t - arrival + 0.9);
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

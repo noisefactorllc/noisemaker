@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/peacockDial",
-  "sourceHash": "082094ade8d5825152de779cbac509c5dfbdf6d97fcc160dd87ed4143c9668aa",
+  "sourceHash": "087840967b5af7f48871625c2beffd9f3a1b87dc6e9b14e1196a2d5f0cd101cf",
   "caseHash": "8774aa2c4c46370d63d7a8b7bbec88d012393040f832dc076e74d06f10cda5bf",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4074
+      "uniqueColors": 4045
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4074
+      "uniqueColors": 4045
     }
   },
   "execution": {

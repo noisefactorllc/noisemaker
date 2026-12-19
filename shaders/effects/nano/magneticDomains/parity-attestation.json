@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/magneticDomains",
-  "sourceHash": "65c0f5b87ffa2612cf9f2f945af7d5dbbfd766154c10a185170041919f459680",
+  "sourceHash": "7634f0ca173712961198c51d03747a04d90314c75122d0da05e9602aa99c9894",
   "caseHash": "a52838c612933d691799350089745d8b89a672f84956712bb56ecbe674d23d2e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1414
+      "uniqueColors": 1432
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1414
+      "uniqueColors": 1432
     }
   },
   "execution": {

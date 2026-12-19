@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/silkUndertow",
-  "sourceHash": "df2e727c4b703787cf5003265bb05c9aee038e3cb761cf63159dabee8e294282",
+  "sourceHash": "07b611b49f2e1fa58ec2753541f351ba23414dabcc617f93a666c6955049ba78",
   "caseHash": "beac73ee9ca21f71adf12b2a165965c4292bde642eff7d0ab28e41146f225d4d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1677
+      "uniqueColors": 1741
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1677
+      "uniqueColors": 1741
     }
   },
   "execution": {

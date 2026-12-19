@@ -74,7 +74,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -162,7 +162,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         rayEye = rigOrigin(rayEye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.27);
         ray = rigDirection(normalize(vec3f(ray.xy * rigFov(), ray.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     }
-    var yaw: f32 = 0.538 * sin(t);
+    var yaw: f32 = 0.157 * sin(2.0 * t);
     var tilt: f32 = 0.28 + 0.18 * cos(t);
     var o: vec3f = turn(rayEye, yaw, tilt);
     var d: vec3f = turn(ray, yaw, tilt);
@@ -172,13 +172,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var row: f32 = floor(f32(i) / 12.0);
         var k: f32 = f32(i) - row * 12.0 - 5.5;
         var fan: f32 = 0.219 + 0.091 * 0.18f + 0.057 * sin(t + 0.53 * row);
-        var a: f32 = k * fan + 0.051 * sin(k - 2.0 * t) + 0.109 * row;
-        var roll: f32 = 0.383 * cos(a + 2.0 * t) - 0.314 * row + 0.21 * 0.24f;
+        var a: f32 = k * fan + 0.062 * sin(k - 2.0 * t - 1.73 * row) + 0.109 * row;
+        var roll: f32 = 0.383 * cos(a + 2.0 * t + 1.12 * sin(t - 0.69 * k + 1.68 * row)) - 0.314 * row + 0.21 * 0.24f;
         var axis: vec3f = vec3f(sin(a) * cos(roll), cos(a) * cos(roll), sin(roll));
         var across: vec3f = vec3f(cos(a), -sin(a), 0.0);
         var scale: f32 = 1.0 - 0.254 * row;
         var root: vec3f = vec3f(0.0, 0.0, 0.139 - 0.19 * row);
-        var centre: vec3f = root + axis * scale * (1.31 + 0.19 * sin(k * 0.54 + 2.0 * t));
+        var centre: vec3f = root + axis * scale * (1.31 + 0.22 * sin(k * 0.54 + 2.0 * t - 1.37 * row));
         var r: vec3f = scale * vec3f(0.786, 0.229 + 0.039 * 0.16f, 0.102);
         hit = jewel(hit, o, d, centre, axis, across, r, 0.402 + k * 0.021 + 0.08 * row, t + k, 1.0);
     }

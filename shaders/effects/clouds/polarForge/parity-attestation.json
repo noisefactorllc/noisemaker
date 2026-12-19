@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/polarForge",
-  "sourceHash": "acb377c99d5cd1031f26d94f4fc5db4ca428d1a02e163c1e086c9f1f801fa703",
+  "sourceHash": "15782a3aea47e1186bb03be69c05ca9538e2d0270c3acf9d74524ea16e8e04b8",
   "caseHash": "1f7f4d20c760373ddabc6ab91ecec0f5eb6cfd155bedbe648002458ed0c8c04c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3330
+      "uniqueColors": 3379
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3330
+      "uniqueColors": 3379
     }
   },
   "execution": {

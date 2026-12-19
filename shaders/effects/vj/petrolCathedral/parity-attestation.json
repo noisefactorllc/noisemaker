@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/petrolCathedral",
-  "sourceHash": "52e4efbe7bbc1f50af161e19cb977b6504a9c72670049622444b29727918fe51",
+  "sourceHash": "b696b25801a01501d74d753e9059849edd1ba6e2149e21bbbced6ada8e3e1104",
   "caseHash": "f3717a3337da56668bda1cbcf7a28f5ab69d446fda84243d8dc8cec0fcd3b990",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4037
+      "uniqueColors": 4026
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4038
+      "uniqueColors": 4026
     }
   },
   "execution": {
@@ -30,44 +30,20 @@
   "parity": {
     "epsilon": 0,
     "maxDiff": 1,
-    "meanDiff": 0.000244140625,
-    "mismatchCount": 4,
-    "mismatchPercent": 0.0244140625
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
   },
   "near": {
     "status": "near",
-    "policyHash": "f3ed2d8750536ec9512e521151cd3a9c2cb0e8b996ce149ad81f9f9f0e0d66e8",
+    "policyHash": "1c578f6a6eda5e9c089fb942bcb7bfa4b75b6926e5515c54902089daf521bb0d",
     "differences": [
       {
-        "x": 1,
-        "y": 16,
-        "channel": 1,
-        "webgl2": 15,
-        "webgpu": 16,
-        "difference": 1
-      },
-      {
-        "x": 35,
-        "y": 24,
-        "channel": 1,
-        "webgl2": 64,
-        "webgpu": 63,
-        "difference": 1
-      },
-      {
-        "x": 13,
-        "y": 27,
+        "x": 51,
+        "y": 12,
         "channel": 0,
-        "webgl2": 93,
-        "webgpu": 94,
-        "difference": 1
-      },
-      {
-        "x": 20,
-        "y": 34,
-        "channel": 0,
-        "webgl2": 91,
-        "webgpu": 90,
+        "webgl2": 56,
+        "webgpu": 57,
         "difference": 1
       }
     ]

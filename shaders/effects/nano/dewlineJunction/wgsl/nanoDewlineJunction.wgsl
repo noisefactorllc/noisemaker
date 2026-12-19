@@ -76,7 +76,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var q: vec2f = rot(p, -0.43);
     var moss: f32 = fbm(7.1 * q);
     var creep: f32 = drive * sin(t);
-    var hub: vec2f = vec2f(-0.34 + 0.142 * creep, 0.137 * drive * cos(t));
+    var hub: vec2f = vec2f(-0.34 + 0.142 * creep, 0.057 * drive * sin(2.0 * t - 0.7));
     var v: vec2f = q - hub;
     var mass: f32 = length(v * vec2f(0.93, 1.13)) - (0.144 + 0.206 * shape);
     var stains: f32 = 0.184;
@@ -114,11 +114,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 5.2245;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.752) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 2.03 * p.x + 1.72 * abs(p.y);
+    var localPhase: f32 = t - arrival - 0.58 * cos(t - arrival) + 0.19 * sin(2.0 * (t - arrival));
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

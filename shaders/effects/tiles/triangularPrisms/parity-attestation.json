@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/triangularPrisms",
-  "sourceHash": "3840ab3a20e8e8dc1299d514dcbbbb60e0dd3278a3a23067274c39fd8d920bee",
+  "sourceHash": "d6499ca7b36cc1ba79e74c993057c1f3edad75d1c6a5f8368a96773a491c8307",
   "caseHash": "574fafee4f2bf4a4763f8c688fea2414d0d1f03ab515e823f25f70c7b2614849",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3502
+      "uniqueColors": 3507
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3502
+      "uniqueColors": 3507
     }
   },
   "execution": {

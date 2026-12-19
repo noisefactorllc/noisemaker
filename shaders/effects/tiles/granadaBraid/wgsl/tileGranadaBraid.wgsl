@@ -69,16 +69,16 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var w: f32 = px() * 1.419;
     var base: vec2f = 1.419 * p;
     var sway: f32 = 0.042 * travelAmount();
-    var g: vec2f = base + sway * vec2f(cos(PI * base.y + 2.0 * t), sin(PI * base.x + 2.0 * t));
+    var g: vec2f = base + sway * vec2f(cos(PI * base.y + t), sin(PI * base.x + 2.0 * t));
     var q: vec2f = wrap2(g);
     var corner: vec2f = wrap2(g - vec2f(0.5));
     var v: vec2f = abs(q);
     var a: f32 = angleOf(q);
     var r: f32 = length(q);
-    var rise: f32 = 0.047 * travelAmount() * sin(2.0 * t);
+    var rise: f32 = 0.047 * travelAmount() * sin(2.0 * t - 1.07 * base.x + 1.78 * base.y);
     var b: f32 = 0.022 + 0.038 * shape;
     // Reserve the full width of the braid before folding across a cell.
-    var draw: f32 = (0.348 - b) - 0.023 * (1.0 + travelAmount() * cos(2.0 * t));
+    var draw: f32 = (0.348 - b) - 0.023 * (1.0 + travelAmount() * cos(2.0 * t + 2.11 * base.y));
     var outer: f32 = max(v.x, v.y) - 0.336 - rise;
     var inner: f32 = (v.x + v.y) * 0.70710678 - draw;
     var top: f32 = step(0.0, sin(4.0 * a));

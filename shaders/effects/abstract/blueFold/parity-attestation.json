@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/blueFold",
-  "sourceHash": "2b7e619d7d152038e9a7bc84f4dbb928a1be64cf038bd58c04be554e9dde7e21",
+  "sourceHash": "70e51c2b8cfd50a5aae428bfe5e1a84f6530614e2f6296640efe8cca92a290e8",
   "caseHash": "3e438ed47b884f690687b2c759fd13c729d52cfc2add297b15bfbff888970aa7",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2002
+      "uniqueColors": 2233
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2002
+      "uniqueColors": 2233
     }
   },
   "execution": {

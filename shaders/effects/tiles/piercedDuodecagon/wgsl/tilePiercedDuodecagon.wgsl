@@ -82,7 +82,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var q: vec2f = hexCell(g);
     var id: vec2f = g - q;
     var w: f32 = px() * 1.277;
-    var phi: f32 = 2.0 * t - 2.0943951 * (id.x + id.y / 1.7320508);
+    var phi: f32 = 2.0 * t - 2.0943951 * (id.x + id.y / 1.7320508) + 1.38 * sin(t - length(id) * 1.35);
     var r: f32 = length(q);
     var a: f32 = angleOf(q);
     var gate: f32 = hexRadius(q);

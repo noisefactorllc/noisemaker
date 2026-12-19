@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/siliconPits",
-  "sourceHash": "4e31c8f4c4f34b8dbdf7c819dd1fa34268055b1741861af1273954313c226914",
+  "sourceHash": "7c38f5cc98b84744325d3c8c304d6d7d1604f9a0d4e19ff8c4fea7e7d710afde",
   "caseHash": "380a9572625940a4ec7cbcb6527fc00bb932bb97165de4d4ae713b858f3370da",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2328
+      "uniqueColors": 2325
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2328
+      "uniqueColors": 2325
     }
   },
   "execution": {

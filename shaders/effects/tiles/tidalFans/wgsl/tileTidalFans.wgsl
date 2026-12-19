@@ -77,7 +77,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     for (var i: i32 = 0; i < 3; i++) {
         var j: f32 = row + 2.0 - f32(i);
         var k: f32 = floor(g.x - 0.5 * j + 0.5);
-        var rhythm: f32 = 2.0 * t + j * PI * 0.5 + k * PI;
+        var rhythm: f32 = 2.0 * t + j * PI * 0.5 + k * PI + 0.96 * sin(t - 2.12 * j + 1.67 * k);
         var q: vec2f = vec2f(cell(g.x - 0.5 * j), y - j * pitch);
         var r: f32 = length(q * vec2f(1.0, 0.857));
         var d: f32 = r - 0.497;

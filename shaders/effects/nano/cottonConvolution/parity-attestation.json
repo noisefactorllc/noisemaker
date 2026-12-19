@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/cottonConvolution",
-  "sourceHash": "fdc82499aca34da245a5af66b5b46aea8819e22516456c4e221f7367d4e8a946",
+  "sourceHash": "9f0a5db3aa4833e55ad9fe7e737add704c9ce9c5029a111e19b2d0b895f617d7",
   "caseHash": "e12986be1ecb50323d89d627c9898cca4428e4b91e5e48d346995ebf6a3a5703",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2443
+      "uniqueColors": 2549
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2443
+      "uniqueColors": 2549
     }
   },
   "execution": {

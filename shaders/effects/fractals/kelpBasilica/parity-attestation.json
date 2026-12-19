@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/kelpBasilica",
-  "sourceHash": "04d9d91c8d11dcde6cb56158f7552726f48163b90fa68210f79aac44150b9019",
+  "sourceHash": "0fb278e7f52a53e4d0cfc63f155bc72ac89f9f9310ab7dc395ea154865d8ea6c",
   "caseHash": "2274bd014afb62f45e4652ad0c4f6b75ccce88982853c3bfba3cb8e405582fdf",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3457
+      "uniqueColors": 3495
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3457
+      "uniqueColors": 3495
     }
   },
   "execution": {

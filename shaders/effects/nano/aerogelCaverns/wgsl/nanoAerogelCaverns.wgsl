@@ -67,10 +67,10 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var clump: f32 = 0.0;
     for (var i: i32 = 0; i < 26; i++) {
         var v: vec3f = vec3f(q * 1.58, z * 4.9);
-        v += 0.26 * cos(v.zxy + vec3f(sin(t), cos(t), 0.2) * drive);
+        v += 0.26 * cos(v.zxy + vec3f(sin(t), 0.63 * cos(2.0 * t + 0.41), 0.2) * drive);
         v += 0.17 * sin(v.yzx * 2.6);
         var delta: vec3f = fract(v + vec3f(0.5)) - vec3f(0.5);
-        var voids: f32 = length(delta) - 0.48 - shape * 0.34;
+        var voids: f32 = length(delta) - 0.48 - shape * 0.34 - 0.049 * drive * sin(t - 2.9 * z);
         var ceilingZ: f32 = z - 0.71 + 0.21 * sin(v.y * 0.79 + 0.24 * v.x) + 0.08 * grout;
         var coarse: f32 = smax(-voids * 0.145, ceilingZ, 0.015);
         var b: vec3f = fract(v * 4.45) - vec3f(0.5);
@@ -89,11 +89,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 4.902;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 1.512) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 2.7 * p.x - 2.1 * p.y + noise2(1.5 * p);
+    var localPhase: f32 = t - arrival + 0.28 * sin(2.0 * t - 0.71 * arrival);
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

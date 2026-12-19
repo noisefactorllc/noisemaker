@@ -78,10 +78,10 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 0.85 * sin(3.0 * t) + 0.24 * 0.98), point.z);
-    q = vec3(q.x, rot(q.yz, 2.0 * t + 0.21));
+    vec3 q = vec3(rot(point.xy, 0.21 * sin(3.0 * t) + 0.24 * 0.98), point.z);
+    q = vec3(q.x, rot(q.yz, 0.51 * sin(t) + 0.21));
     vec3 a = sin(q * 6.0 + vec3(3.0 * t, -2.0 * t, 4.0 * t));
-    float tide = 0.062 * cos(5.0 * t);
+    float tide = 0.088 * cos(3.0 * t + 3.12 * q.z - 1.41 * q.y);
     float core = (length(q) - 0.52 - 0.086 * 0.18 + tide + 0.144 * a.x * a.y * a.z) * 0.54;
     float cage = abs(length(q) - 0.91 - 0.048 * sin(3.0 * t)) - 0.033;
     float shell = max(cage, (abs(a.x + a.y + a.z) - 0.31 - 0.103 * cos(4.0 * t)) * 0.093);
@@ -143,8 +143,8 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 vec3 nebula(vec2 uv, float t, float tint, vec2 starUV) {
-    vec2 lane = rot(uv, 0.33 + 0.19 * cos(t)) + vec2(0.13 * sin(t), 0.06 * cos(t));
-    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(t), sin(t)) * 0.47);
+    vec2 lane = rot(uv, 0.52) + vec2(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     float strand = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     float gas = vaporAt(lane * vec2(4.7, 8.1) + vec2(3.0 * folds, strand));
     float rim = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -152,7 +152,7 @@ vec3 nebula(vec2 uv, float t, float tint, vec2 starUV) {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(starUV + vec2(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(starUV + vec2(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -253,7 +253,7 @@ void main() {
     vec2 starWindow = windowUV;
     if (rigChanged()) { starWindow = rigLayerUV(windowUV, 3.02 + 0.22 * sin(4.0 * t), 11.0); }
     col = 0.79 * col + 1.04 * nebula(rot(cloudWindow, 2.35), t, 0.19, rot(starWindow, 2.35));
-    vec2 serum = vista * 2.17 + vec2(0.19 * cos(t), 0.33 * sin(t));
+    vec2 serum = vista * 2.17 + vec2(0.19 * cos(2.0 * t + 1.51 * vista.y), 0.33 * sin(t - 1.31 * vista.x));
     float capillary = sin(serum.x * 4.46 + 2.3 * sin(serum.y + t) + 9.21 * vaporAt(serum));
     float cells = cos(serum.y * 3.28 + 4.02 * sin(serum.x - t) + 4.38 * densityAt(serum * 5.15));
     float membrane = abs(capillary - cells);
@@ -318,10 +318,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 3.02 + 0.22 * sin(4.0 * t), 2.9); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 3.02 + 0.22 * sin(4.0 * t), 4.35); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

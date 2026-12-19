@@ -90,12 +90,12 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 0.24 * 0.34 - 0.6 * cos(t)), point.z);
+    vec3 q = vec3(rot(point.xy, 0.24 * 0.34 - (0.44 + 0.16 * cos(t))), point.z);
     // Use the untwisted radius for the shaft and the inlay.
     float shaftRadius = length(q.yz);
-    q = vec3(q.x, rot(q.yz, t + 0.44 * sin(3.0 * q.x - 2.0 * t)));
+    q = vec3(q.x, rot(q.yz, 0.21 * sin(t) + 0.55 * sin(3.0 * q.x - 2.0 * t)));
     vec2 v = fold(q.yz);
-    float lift = 0.56 + 0.17 * 0.18 + 0.19 * cos(q.x * 4.0 - 3.0 * t);
+    float lift = 0.56 + 0.17 * 0.18 + 0.19 * cos(q.x * 4.0 - 3.0 * t + 0.92 * cos(t + q.x * 2.11));
     float beam = box(v - vec2(lift, 0.0), vec2(0.11, 0.135));
     float d = max(max(beam, abs(q.x) - 1.09), 0.049 - abs(cell(q.x * 2.0)) * 0.5) - 0.032;
     d = min(d * 0.58, max(shaftRadius - 0.157, abs(q.x) - 1.16));
@@ -162,7 +162,7 @@ vec3 basin(vec2 uv, float t, float tint, float horizon) {
     if (rigChanged()) { airUV = rigLayerUV(uv, 1.0, 24.0) + vec2(0.14 * path, -horizon); }
     vec2 lamp = airUV - vec2(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
     float ray = length(lamp);
-    float wisps = vaporAt(airUV * vec2(1.81, 8.14) + vec2(0.32 * cos(t), 0.24 * sin(t)));
+    float wisps = vaporAt(airUV * vec2(1.81, 8.14) + vec2(0.32 * cos(t - 1.27 * airUV.y), 0.24 * sin(2.0 * t + 1.93 * airUV.x)));
     float sun = 1.0 - smoothstep(0.146, 0.155, ray);
     vec3 glowColor = pigment(tint + 0.33) + vec3(0.23, 0.12, 0.09);
     vec3 air = pigment(tint) * (0.028 + 0.52 * bell(2.76 * airUV.y) * (0.38 + wisps));
@@ -294,7 +294,7 @@ void main() {
     p = (p - vec2(0.0, 0.052)) * 1.33;
 
     // Orbit the axle so each row of prisms can occlude the next.
-    float yaw = 0.96 * sin(t);
+    float yaw = 0.39 * sin(t);
     vec3 view = normalize(vec3(p, -2.86));
     vec2 direction = rot(view.xz, yaw);
     vec3 ray = vec3(direction.x, view.y, direction.y);
@@ -348,7 +348,7 @@ void main() {
     if (coverage < 1.0) {
         col = pigment(0.07) * (0.046 + 0.29 * glow) * bell(closest * 13.0) * smoothstep(0.0, 0.16, entry);
         col += pigment(0.22) * (0.037 + 0.045 * glow) * bell(2.2 * (length(p) - 0.74));
-        vec2 track = rot(p, 0.6 * cos(t));
+        vec2 track = rot(p, (0.44 + 0.16 * cos(t)));
         float rail = cell(track.y * 3.5 + 0.31 * sin(4.0 * track.x - 2.0 * t));
         float flash = ridge(cos(4.0 * track.x - 6.0 * t));
         col += pigment(0.38) * (0.04 + 0.34 * flash) * bell(7.0 * rail) * bell(1.5 * track.y);
@@ -420,10 +420,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / -1.14, windowUV.y), 2.86, 2.9) * vec2(-1.14, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.14, windowUV.y), 2.86, 4.35) * vec2(-1.14, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

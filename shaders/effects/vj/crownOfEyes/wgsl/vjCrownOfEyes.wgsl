@@ -133,7 +133,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var rank: f32 = f32(ringIndex);
         var ringUV: vec2f = well + 0.067 * axis * rank;
         var theta: f32 = angleOf(ringUV);
-        var rotor: f32 = theta + cos(3.14159 * rank) * t + 1.88 * rank;
+        var rotor: f32 = theta + 0.36 * cos(3.14159 * rank) * sin(t - 1.71 * rank) + 1.88 * rank;
         var steps: f32 = 21.0 + 3.0 * rank;
         var run: f32 = cell(rotor * steps / TAU);
         var arc: f32 = length(ringUV) - 1.07 - rank * 0.213 - 0.067 * sin(6.0 * theta + rank - 3.0 * t);
@@ -151,9 +151,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col = mix(col, metal, (1.0 - smoothstep(-0.015, 0.001, panel)));
         col += bronze * bell(133.0 * panel) * (0.143 + 0.66 * metalGlow);
     }
-    var turn: f32 = 0.57 * 0.24f + t + 0.143 * sin(3.0 * t);
+    var turn: f32 = 0.57 * 0.24f + 0.074 * sin(t) + 0.041 * sin(3.0 * t);
     var orbit: vec2f = rot(plate,turn);
-    var beat: f32 = -t + 0.68 * 0.24f;
+    var beat: f32 = -0.087 * sin(2.0 * t) + 0.68 * 0.24f;
     var breath: f32 = 0.049 * sin(4.0 * t) + 0.108 * 0.18f;
     // Turns of the small gears run against the sweep of the long arms.
     var axle: vec2f = vec2f(1.237 + 0.13 * cos(3.0 * t), 0.0);
@@ -177,7 +177,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col = mix(col, gear, 1.0 - smoothstep(-0.011, 0.004, gearEdge));
     var sector: f32 = floor(angleOf(orbit) * 12.0 / TAU + 0.5);
     var walk: f32 = sector * TAU / 12.0;
-    var phasePod: f32 = 3.0 * walk - 4.0 * t;
+    var phasePod: f32 = 3.0 * walk - 4.0 * t + 1.61 * sin(t - walk);
     var localAxis: vec2f = rot(axis,turn - walk);
     var v: vec2f = rot(orbit,-walk) - vec2f(0.674 + 0.078 * cos(phasePod) + breath * 0.45, 0.0);
     var pod: vec2f = v / vec2f(0.218,0.139);

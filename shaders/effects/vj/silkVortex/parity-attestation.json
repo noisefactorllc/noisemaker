@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/silkVortex",
-  "sourceHash": "e38f9ec8093402f8f1046aeb5a613d57ff6b68c626b2e653503a2e29a1a710fc",
+  "sourceHash": "184d45fa7787b1053457df583b05aa6a3c98028120e0798224a355384f46df91",
   "caseHash": "e846d8c0da6786412c3d10c0b4d0cbcc5fe017c9219e2e1f42f13c3812ce91c5",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3197
+      "uniqueColors": 3191
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3197
+      "uniqueColors": 3191
     }
   },
   "execution": {

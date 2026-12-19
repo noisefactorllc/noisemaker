@@ -83,10 +83,10 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, -0.31) * vec2f(1.55, 5.75) + travelAmount() * vec2f(0.53 * sin(t), 0.88 * cos(t));
+    var q: vec2f = rot(p, -0.31) * vec2f(1.55, 5.75) + travelAmount() * vec2f(0.0, 0.88);
     var lane: f32 = 0.03 + 0.19 * shape;
     var row: f32 = floor(q.y);
-    var shift: f32 = 0.5 * row + 0.33 * travelAmount() * sin(2.0 * t + PI * row + 0.21 * row);
+    var shift: f32 = 0.5 * row + 0.33 * travelAmount() * sin(2.0 * t + PI * row + 0.21 * row + 1.13 * sin(t - 0.66 * row));
     var v: vec2f = vec2f(q.x + shift, q.y);
     var u: vec2f = fract(v) - vec2f(0.5);
     var id: vec2f = floor(v);

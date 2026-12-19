@@ -159,7 +159,7 @@ fn sunset(d: vec3f, t: f32, h: f32) -> vec3f {
 }
 
 fn sparks(p: vec2f, t: f32, h: f32) -> vec3f {
-    var cellP: vec2f = p + vec2f(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    var cellP: vec2f = p + vec2f(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     var id: vec2f = floor(cellP);
     var z: f32 = hash21(vec2i(floor(id + vec2f(7.1, 31.3))));
     var seed: vec2f = vec2f(hash21(vec2i(floor(id))), hash21(vec2i(floor(id + vec2f(6.0, 27.0)))));
@@ -180,7 +180,7 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
 fn tileField(point: vec3f, t: f32) -> f32 {
     var q: vec2f = abs(wrap2(point.xz / 1.74)) * 1.74;
     var r: f32 = max(q.x, q.y);
-    var rise: f32 = 0.074 + 0.149 * shape;
+    var rise: f32 = 0.074 + 0.149 * shape + 0.034 * sin(2.0 * t - 2.6 * length(point.xz));
     var k: f32 = clamp(floor((r - 1.0 / 7.0 - point.y + 6.0 * rise) / (rise + 1.0 / 7.0)), 0.0, 5.0);
     var a: f32 = max(r - (k + 1.0) / 7.0, point.y - rise * (6.0 - k));
     var j: f32 = min(5.0, k + 1.0);
@@ -189,8 +189,8 @@ fn tileField(point: vec3f, t: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.16 * sin(2.0 * t));
+    var sway: f32 = travelAmount() * (0.78 + 0.22 * cos(t + 0.34 * sin(2.0 * t)));
     var film: vec2f = rot(p, -0.078 * sway);
     var ro: vec3f = vec3f(0.67 + 1.39 * swing, 1.47 + 0.34 * (1.0 + sway), 2.81 + 1.51 * sway);
     var forward: vec3f = vec3f(-0.66 - 0.34 * sway, -0.49 - 0.13 * swing, -1.0);
@@ -261,7 +261,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var gloss: f32 = 0.69;
         var q: vec2f = abs(wrap2(pos.xz / 1.74));
         var grain: f32 = noise2(pos.xz * 23.0 + vec2f(pos.y * 14.0));
-        var rise: f32 = 0.074 + 0.149 * shape;
+        var rise: f32 = 0.074 + 0.149 * shape + 0.034 * sin(2.0 * t - 2.6 * length(pos.xz));
         var sapphire: f32 = stripe(pos.y / rise + 0.21, 0.098);
         var cap: f32 = smoothstep(5.41 * rise, 5.94 * rise, pos.y);
         var bevel: f32 = stripe(max(q.x, q.y) * 12.18 + 0.069, 0.094);

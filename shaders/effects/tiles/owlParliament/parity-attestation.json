@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/owlParliament",
-  "sourceHash": "833bcb3ec512114bf4ff78e2b7f4770cbb76b1912259d00824e0db29a06adad6",
+  "sourceHash": "1efa0bf88f2c68dfa0b45ebd57f5973b0fa03f3a9dced22dafe60a2a338af844",
   "caseHash": "8fe2652dbd7d3c55a76309d49c91d9be1078e842803fe535a9ea405ebf5af4aa",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2743
+      "uniqueColors": 2809
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2743
+      "uniqueColors": 2809
     }
   },
   "execution": {

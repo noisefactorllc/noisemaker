@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/stoneLabyrinth",
-  "sourceHash": "0d45f52a4dcec0165e68d9ec9a1b6d74e6c71983a8976abef1b5c4e5fe115f22",
+  "sourceHash": "ce484dd1cda78a0aeddd1f066b4ed2070d99f263f2f30c5f575996488b7e3c91",
   "caseHash": "5118948e2f56d3d94de6415511633d7bec03a0aa7edcfc3af495e5a8d21fa624",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2945
+      "uniqueColors": 2908
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2945
+      "uniqueColors": 2908
     }
   },
   "execution": {

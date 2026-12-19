@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/abaloneSteps",
-  "sourceHash": "ee2ccfbd6d7c244b85918096327579e93a15490f22096c9ca0e90c7d2032d905",
+  "sourceHash": "781c961906c32a1de9404c2f4c9fe0eb3a1687e3e6a7c9130263494f64506c28",
   "caseHash": "715872df06ad2b3fbde4d3cb7c7b1df549864803a1565e461c89ab614050a0a5",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4016
+      "uniqueColors": 3998
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4016
+      "uniqueColors": 3998
     }
   },
   "execution": {

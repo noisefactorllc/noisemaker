@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/strangeOil",
-  "sourceHash": "cab7ba57ec40e5f0189e19ac14078e5c52676fc9fabc89fea3c391325f41edaa",
+  "sourceHash": "165df2cddfca05e6926d3db2669a38f959cde2f856f4037bc43b2d714788dca6",
   "caseHash": "086112764e35ec9e4805daf006d1e42d58c903b9847b56e78d2a3b4aec9cc3e6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3736
+      "uniqueColors": 3750
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3736
+      "uniqueColors": 3750
     }
   },
   "execution": {

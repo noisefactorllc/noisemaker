@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/fourfoldCrease",
-  "sourceHash": "a92930ecc56d8e3826e524f1a6c9ce9cc3428b16bcf96399b3d24a6e74b1bd70",
+  "sourceHash": "96817e76728fd30749edcb009e18a4af7fb08f894cde645c547cc80a0201ad7b",
   "caseHash": "716e9196d3a762a36fcac8748975e18c35f485a68ff7916f813f917bcfc631b4",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2404
+      "uniqueColors": 2551
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2404
+      "uniqueColors": 2551
     }
   },
   "execution": {

@@ -98,8 +98,8 @@ vec3 pattern(vec2 p, float t) {
     col += vec3(1.0, 0.59, 0.147) * (bell((r - aperture) * 128.0) + bell(136.0 * (d + 0.031)));
     col += vec3(0.91, 0.71, 0.41) * bell(171.0 * (r - 0.423)) * pulse(32.0 * a);
     vec2 part = rot(fract(x) - vec2(0.5), -0.78539816);
-    vec2 pin = rot(part, -t);
-    float key = box2(pin, vec2(0.097 + 0.012 * travelAmount() * sin(2.0 * t)));
+    vec2 pin = rot(part, -t + 1.03 * k);
+    float key = box2(pin, vec2(0.097 + 0.022 * travelAmount() * sin(2.0 * t - 2.65 * k)));
     vec3 copper = vec3(0.87, 0.49, 0.19) * (0.74 + relief * pin.x * 2.7);
     copper *= 0.29 + 0.71 * aa(key, width);
     copper += vec3(0.51, 0.49, 0.27) * bell(166.0 * key);

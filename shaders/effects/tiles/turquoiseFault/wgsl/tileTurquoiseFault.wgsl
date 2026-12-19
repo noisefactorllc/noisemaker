@@ -107,13 +107,13 @@ fn facets(q: vec2f, jitter: f32) -> vec4f {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, -0.32) * 3.4 + travelAmount() * vec2f(0.47 * cos(t), 0.29 * sin(2.0 * t));
+    var q: vec2f = rot(p, -0.32) * 3.4 + travelAmount() * vec2f(0.47, 0.0);
     var grain: f32 = fbm(q * 6.2);
     var h: vec4f = facets(q + 0.18 * vec2f(grain, noise2(q * 3.5)), 0.77);
     var w: f32 = 0.008 + 0.068 * shape;
     var d: f32 = h.z - w;
     var cloud: f32 = 0.47 * h.w + 0.59 * grain;
-    var light: f32 = pulse(q.x + q.y * 1.4 + travelAmount() * (2.16 * sin(t * 2.0) + 0.88 * cos(t + q.x)) + 1.2 * h.x);
+    var light: f32 = pulse(q.x + q.y * 1.4 + travelAmount() * (2.16 * sin(t * 2.0 - grain * 3.9 + 0.53 * q.y) + 1.07 * cos(t + q.x - q.y)) + 1.2 * h.x);
     var gem: vec3f = mix(vec3f(0.008, 0.145, 0.236), vec3f(0.27, 0.88, 0.76), cloud);
     var seam: f32 = bell((grain + 0.24 * h.w - 0.754) * 69.0);
     gem = mix(gem, vec3f(0.46, 0.31, 0.145), 0.54 * seam);

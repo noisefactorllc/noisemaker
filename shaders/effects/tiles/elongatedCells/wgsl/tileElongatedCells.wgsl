@@ -181,12 +181,12 @@ fn tileField(point: vec3f, t: f32) -> f32 {
     var q: vec3f = vec3f(point.x, point.y * 0.534, point.z);
     var v: vec3f = fccPoint(vec3f(q.xy, min(q.z, 1.0)));
     v.z += max(0.0, q.z - 1.0);
-    return rhombus(v) + 0.043 + 0.214 * shape;
+    return (rhombus(v) + 0.043 + 0.214 * shape + 0.038 * sin(2.71 * q.y - 1.82 * q.x + t + 0.87 * cos(2.0 * t + q.z))) * 0.88;
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.16 * sin(2.0 * t));
+    var sway: f32 = travelAmount() * (0.78 + 0.22 * cos(t + 0.34 * sin(2.0 * t)));
     var film: vec2f = rot(p, 0.31 + 0.24 * swing);
     var ro: vec3f = vec3f(1.83 * swing, 1.43 * sway, 5.49 + 0.64 * sway);
     var forward: vec3f = vec3f(0.147 - 0.183 * swing, -0.081 - 0.223 * sway, -1.0);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/ruptureBasin",
-  "sourceHash": "a6e144aff2fbb2248567efe38f513823da72365706f90f95861b32e04f7dc36c",
+  "sourceHash": "35b782e15b7902fc892f99548a23ee0c348a1547b3bd86c14274b4b21adc57d6",
   "caseHash": "8cf36ef7a0b1038f08ea98b23595172daa8851bac31bc3430bb7176caa1102ee",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3091
+      "uniqueColors": 3124
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3091
+      "uniqueColors": 3124
     }
   },
   "execution": {

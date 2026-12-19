@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/electricFence",
-  "sourceHash": "99a35a436246842cdc819d0b4d83910906ae94ae3e96789e902b4f941ab4aca9",
+  "sourceHash": "7d817b924df76751219c0c5e547efe1be9c29c7324dc8d0725a92189dd3850f2",
   "caseHash": "d99d246e00adb9eab16bde6374f18c2b7b3d5968f63b6c08f8f145e50500bfe9",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3338
+      "uniqueColors": 3366
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3338
+      "uniqueColors": 3366
     }
   },
   "execution": {

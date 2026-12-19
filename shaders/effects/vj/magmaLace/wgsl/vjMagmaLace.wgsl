@@ -83,7 +83,7 @@ fn terrain(v: vec2f, t: f32) -> f32 {
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var ro: vec3f = vec3f(0.74 * sin(t), 1.06 + 0.23 * sin(2.0 * t), -3.2 + 1.41 * cos(t));
+    var ro: vec3f = vec3f(0.12 * sin(3.0 * t), 1.06 + 0.11 * sin(2.0 * t), -2.21 + 0.42 * cos(t));
     var rd: vec3f = normalize(vec3f(p.x, p.y - 0.239, 1.39));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
@@ -121,8 +121,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var light: f32 = max(0.0, dot(n, sun));
         var spark: f32 = crest(dot(r, sun));
         var grit: f32 = cascade(pos * 4.6, t);
-        var flow: vec2f = q * vec2f(2.37, 1.72) + vec2f(sin(t), cos(t)) * (0.58 + 0.24f);
-        flow += 0.37 * sin(flow.yx * 2.32 + t + grit * 0.38);
+        var flow: vec2f = q * vec2f(2.37, 1.72) + vec2f(sin(t - 0.91 * q.y), cos(2.0 * t + 0.76 * q.x)) * (0.58 + 0.24f);
+        flow += 0.37 * sin(flow.yx * 2.32 + t + grit * 0.38 + 0.81 * sin(1.89 * grit - 2.0 * t));
         var gap: f32 = abs(sin(flow.x) * cos(flow.y) + 0.318 * sin(3.69 * flow.y + t));
         var crack: f32 = bell((11.7 - 5.3 * 0.18f) * gap);
         var heat: f32 = (0.113 + 2.22 * crack) * exp(-max(pos.y + 0.18, 0.0) * 2.76);

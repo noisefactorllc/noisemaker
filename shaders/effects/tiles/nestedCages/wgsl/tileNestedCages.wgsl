@@ -179,11 +179,11 @@ fn tileSample(point: vec3f, t: f32) -> vec2f {
     var q: vec3f = repeatBox(point);
     q.z = clamp(q.z, point.z, point.z + 1.0);
     var id: vec3f = floor(point + vec3f(0.5));
-    var spin: f32 = t + 0.47 * sin(t * 3.0 + dot(id.xy, vec2f(2.7, 1.8)));
+    var spin: f32 = 1.12 * sin(t + dot(id.xy, vec2f(2.7, 1.8))) + 0.23 * sin(3.0 * t + id.z);
     var u: vec3f = vec3f(rot(q.xy, spin), q.z);
-    var v: vec3f = vec3f(u.x, rot(u.yz, 2.0 * t + 0.37 * id.x));
+    var v: vec3f = vec3f(u.x, rot(u.yz, 1.21 * sin(2.0 * t + 0.37 * id.x + spin)));
     var cage: f32 = boxFrame(q, vec3f(0.411), 0.023 + 0.039 * shape);
-    var turn: f32 = boxFrame(v, vec3f(0.202), 0.025 + 0.034 * shape);
+    var turn: f32 = boxFrame(v, vec3f(0.187 + 0.032 * cos(t + spin - id.y)), 0.025 + 0.034 * shape);
     var layer: f32 = max(point.z - 0.476, -1.476 - point.z);
     var seam: f32 = max(layer, max(0.079, 0.5 - max(max(abs(q.x), abs(q.y)), abs(q.z))));
     var surface: f32 = min(cage, turn);
@@ -195,8 +195,8 @@ fn tileField(point: vec3f, t: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.13 * sin(t));
+    var sway: f32 = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     var film: vec2f = rot(p, -0.22 + 0.26 * sway);
     var ro: vec3f = vec3f(1.53 * swing, 1.11 * sway, 2.21 + 0.59 * sway);
     var forward: vec3f = vec3f(0.13 - 0.29 * swing, -0.23 * sway, -1.0);

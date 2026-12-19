@@ -69,10 +69,10 @@ float streaks(vec2 q, vec2 wind, float footprint) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 tide = motion * vec2(cos(t), sin(t));
-    vec2 eddy = motion * vec2(cos(2.0 * t), sin(2.0 * t));
+    vec2 tide = motion * vec2(sin(t-2.3*p.y), 0.62*sin(2.0*t+2.6*p.x));
+    vec2 eddy = motion * vec2(cos(2.0*t+3.7*p.y-1.4*p.x), sin(t+2.1*p.x+1.2*sin(2.9*p.y)));
     float pixels = 5.17 / fullResolution.y;
-    vec2 uv = 1.02 * p + 0.173 * tide.yx;
+    vec2 uv = 1.02 * p + 0.077 * tide.yx;
     vec2 mapQ = currentMap(uv, tide);
     float warp = streaks(mapQ, tide * 0.32, pixels);
     vec2 q = mapQ + vec2(-0.14, 0.28) * warp;

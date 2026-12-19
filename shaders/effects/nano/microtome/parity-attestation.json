@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/microtome",
-  "sourceHash": "07845cbb3c812dc97085a144ddc85abc1dcad0d6ea191b2a433bfa186e230dbb",
+  "sourceHash": "918e92803c7dc2fcbce2c290d64a73b5cfe586f80b8310f25104fc53c08b7335",
   "caseHash": "2622c11fcd7acfc7431b65f74a15a71b4170259aa5857cfff685b3b1e57646a4",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1251
+      "uniqueColors": 1232
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1251
+      "uniqueColors": 1232
     }
   },
   "execution": {

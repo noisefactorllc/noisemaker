@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/dendriteComb",
-  "sourceHash": "88b9345183dfa5304394927eed2cce217c92d772348671e51b65d1d768d7889b",
+  "sourceHash": "4f1709ed055a02b1c8f78f5cc732288b6fb160deb4a1d1b640119b3017abfb47",
   "caseHash": "29da0f2a746fa13d0021d9332a7f5f098487d79b4d50c15e33c11c96d9e08358",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2390
+      "uniqueColors": 2275
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2390
+      "uniqueColors": 2275
     }
   },
   "execution": {

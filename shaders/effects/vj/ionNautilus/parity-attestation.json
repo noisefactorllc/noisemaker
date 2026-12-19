@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/ionNautilus",
-  "sourceHash": "a7e19feba2a204305ccd567d796e2bcfeb6300e8f42ed04dd4e8f02843d546c3",
+  "sourceHash": "5f2fc674a386930935f30f9f9f4bf73da38f6ed58a6c64ad0d650a8c1ce1d1d2",
   "caseHash": "c13dcf3858a06e6c9d34019f85edcc6218ad0139b9d55b2570b0b1086f65b44e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3983
+      "uniqueColors": 3969
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3983
+      "uniqueColors": 3969
     }
   },
   "execution": {

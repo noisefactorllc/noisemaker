@@ -46,7 +46,7 @@ fn cycle() -> f32 {
 fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     // Fixed specimen orientation at 0.42 radians.
     var q: vec2f = mat2x2f(0.9130889403, 0.4077604531, -0.4077604531, 0.9130889403) * p;
-    q += vec2f(0.076 * drive * cos(t), 0.11 * drive * sin(t));
+    q += vec2f(0.11 * drive * sin(t), 0.036 * drive * cos(2.0 * t - 0.31));
     var bend: f32 = atan2(q.y, q.x + 0.00001);
     var r: f32 = length(q);
     var shear: f32 = exp(-4.4 * abs(q.y)) * (0.24 + 0.79 * shape);
@@ -58,7 +58,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var sum: f32 = 0.0;
     var gold: f32 = 0.0;
     // Convolve each Gaussian site with the pixel footprint, preserving its integral.
-    let pitch = 5.3 * (2.0 * (1.0 - 0.080 * drive * cos(t)) / (zoom * fullResolution.y));
+    let pitch = 5.3 * (2.0 / (zoom * fullResolution.y));
     let weight = vec2f(1.0) / (vec2f(1.0) + (26.0 / 12.0) * pitch * pitch * vec2f(1.0, 4.0 / 3.0));
     let peak = sqrt(weight.x * weight.y);
     for (var i: i32 = -1; i <= 1; i++) {
@@ -81,11 +81,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 1.161;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.104) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 4.87 * p.x - 0.83 * p.y;
+    var localPhase: f32 = t - arrival - 0.58 * cos(t - arrival) + 0.19 * sin(2.0 * (t - arrival));
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

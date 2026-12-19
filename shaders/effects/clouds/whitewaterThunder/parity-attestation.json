@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/whitewaterThunder",
-  "sourceHash": "95911e3236ebb7acb6f9ab7ffda70936794d96f85c93a7820e2eb4588483db18",
+  "sourceHash": "ec1d79022104d42dadcf84e7a69b02062a2ee9649539a5e13c307dd002f1b5b4",
   "caseHash": "54674ebaf39774a165262ba41eac53b645ed8b967ce471f7063645dc1f047f49",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1662
+      "uniqueColors": 1482
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1662
+      "uniqueColors": 1482
     }
   },
   "execution": {

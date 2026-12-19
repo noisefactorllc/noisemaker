@@ -78,7 +78,7 @@ float abCloud(vec2 p){
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 vec2 abCurl(vec2 p,float a){
-    vec2 flow = vec2(cos(a),sin(a));
+    vec2 flow = vec2(0.4*cos(2.0*a-1.17*p.y),0.83*sin(a-1.9*p.y));
     float x = abCloud(p+flow*0.54+vec2(11.4,3.7));
     float y = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2(y-0.5,0.5-x);
@@ -115,13 +115,14 @@ float abVolume(vec3 pos,float angleV){
     }
     return pattern;
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.05299,0.03279,0.08915);
     vec3 B = vec3(0.33022,0.23296,0.48932);
     vec3 C = vec3(0.92085,0.43805,0.29191);
     vec3 D = vec3(0.93501,0.77170,0.45316);
     vec3 E = vec3(1.00000,0.93501,0.67097);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (2.77*p.y+0.47*sin(p.x*5.0))*0.780 + 1.36*(abNoise(2.15*p+vec2(3.7,1.2))-0.5);
+    vec2 l = vec2(0.4*cos(2.0*t-1.17*p.y),0.83*sin(t-1.9*p.y));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -138,8 +139,8 @@ vec4 scene(vec2 p,float t){
         for(int j=0;j<16;j++){
             float section = (float(j)+0.5)/16.0;
             vec3 pos = vec3(q*(0.88+0.27*section),section*1.47000-0.71);
-            pos += vec3(0.18*l,0.26*sin(t+2.3*section));
-            float valueV = abVolume(pos*2.20000,t);
+            pos += vec3(0.11*l*(1.0-section),0.23*sin(t-4.90*section));
+            float valueV = abVolume(pos*2.20000,t-2.6*section);
             float extinction = smoothstep(0.21000-0.11,0.21000+0.41*soft,valueV);
             float weightV = (1.0-exp(-extinction*0.31000))*trans;
             vec3 albedo = abShade(0.44+0.38*valueV+0.35*section,B,C,D);

@@ -116,7 +116,7 @@ fn bedAt(q: vec2f) -> f32 {
 }
 
 fn terrain(sky: vec3f, p: vec2f, t: f32, lamp: vec3f, flash: f32) -> vec3f {
-    var ro: vec3f = vec3f(1.06 * sin(t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * 0.18f, 1.39 * cos(t));
+    var ro: vec3f = vec3f(0.14 * sin(2.0 * t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * 0.18f, 0.92 + 0.47 * cos(t));
     var ray: vec3f = normalize(vec3f(p.x, p.y - 0.138, 1.38));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
@@ -155,7 +155,7 @@ fn terrain(sky: vec3f, p: vec2f, t: f32, lamp: vec3f, flash: f32) -> vec3f {
     var river: f32 = hit.x - 0.89 * sin(1.32 * hit.z);
     var width: f32 = 0.119 + 0.51 * 0.18f;
     var run: f32 = bell(0.762 * river / width) + (0.286 + 0.61 * 0.18f) * bell(94.0 * (abs(river) - width));
-    var current: f32 = ridge(cos(13.0 * river + 5.97 * hit.z - 7.0 * t));
+    var current: f32 = ridge(cos(13.0 * river + 5.97 * hit.z - 7.0 * t + 1.86 * sin(t - 3.91 * river + 2.1 * hit.z)));
     var rock: vec3f = pigment(0.073) * (0.032 + key * (0.118 + grain * 0.367));
     rock += pigment(0.361) * (0.12 + 0.51 * rim) * (fissure + hot * shade);
     rock += (vec3f(0.63, 0.29, 0.14) + pigment(0.561)) * run * (0.61 + 0.948 * 0.18f + 1.92 * current + 0.16f);
@@ -169,7 +169,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
-    var moon: vec2f = p - vec2f(0.686 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t) + 0.257 * 0.18f);
+    var moon: vec2f = p - vec2f(0.109 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t) + 0.257 * 0.18f);
     var r: f32 = length(moon);
     var radius: f32 = 0.36 + 0.317 * 0.18f;
     var a: f32 = angleOf(moon);
@@ -187,7 +187,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
     var stratus: vec2f = vec2f(1.26 * windPos.x + 0.23 * windPos.y, 11.3 * windPos.y + 0.16 * sin(6.3 * windPos.x + t));
-    var vapour: f32 = relief(stratus + vec2f(0.23 * sin(t), 0.16 * cos(t)));
+    var vapour: f32 = relief(stratus + vec2f(0.23 * sin(t + 0.36 * stratus.y), 0.16 * cos(2.0 * t - 0.27 * stratus.x)));
     var wisps: f32 = relief(stratus * vec2f(3.76, 3.18) + vec2f(vapour, 3.9 * vapour));
     var billows: f32 = 0.72 * vapour + 0.28 * wisps;
     var threadLight: f32 = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -200,7 +200,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     var spoke: f32 = cell(a * 21.0 / TAU + 0.42 * 0.24f + 4.0 * t / TAU + 0.075 * sin(3.0 * t + 3.0 * a));
     var edge: f32 = abs(spoke) - 0.154 * 0.16f;
-    var fan: f32 = bell(edge * 11.0) * (0.27 + 0.96 * pulse(5.0 * a - 4.0 * t)) * (0.39 + 1.54 * pulse(2.0 * a + t));
+    var fan: f32 = bell(edge * 11.0) * (0.27 + 0.96 * pulse(5.0 * a - 4.0 * t + 1.13 * sin(3.0 * a + t))) * (0.39 + 1.54 * pulse(2.0 * a + t));
     var haze: f32 = 0.149 * cos(5.3 * p.x - 11.0 * p.y + 2.0 * t) + 0.091 * sin(7.5 * p.x + 19.0 * p.y + 5.0 * t);
     col += pigment(0.248 - 0.168 * r + 0.061 * sin(4.0 * a)) * (fan * (0.61 + wisps) + 0.314 + haze) * bell(r * 1.21);
     col += vec3f(2.71 * bell(6.9 * r));

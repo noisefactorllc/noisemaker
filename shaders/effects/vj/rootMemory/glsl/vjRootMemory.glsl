@@ -80,7 +80,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));

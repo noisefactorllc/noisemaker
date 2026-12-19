@@ -67,7 +67,7 @@ vec3 pigment(float tint) {
 // Surface distance, inlay coordinate and material mask.
 vec3 field(vec3 atPoint, float t) {
     float z = atPoint.z * TAU;
-    float tide = 0.177 * sin(z / 6.0) + 0.083 * cos(2.7 * atPoint.x + z / 3.0);
+    float tide = 0.177 * sin(z / 6.0) + 0.083 * cos(2.7 * atPoint.x + z / 3.0 + t);
     vec2 q = atPoint.xy - vec2(0.0, tide);
     // Bound the two lips and the highest coral rim before evaluating either surface.
     float waterGap = 0.453 - abs(q.y);
@@ -80,7 +80,7 @@ vec3 field(vec3 atPoint, float t) {
     if (q.y < -0.092) {
         // A cup and its stem share the same radial profile.
         vec2 bedCell = vec2(cell(q.x * 1.47 + 0.071 * sin(z + 3.0 * q.y + q.x * 2.1)), cell(atPoint.z));
-        float crown = q.y + 0.429 + 0.061 * cos(3.6 * q.x + z / 3.0);
+        float crown = q.y + 0.429 + 0.061 * cos(3.6 * q.x + z / 3.0 - 2.0 * t + 0.74 * sin(t + z / 6.0));
         float radius = length(bedCell);
         float stalk = radius - 0.036 - 0.024 * bell(15.2 * crown);
         float cup = abs(radius - 0.071 - 0.47 * crown) - 0.017;
@@ -107,9 +107,9 @@ void main() {
     vec3 col = vec3(0.0);
 
     float run = (12.0 * t + 1.26 * sin(2.0 * t)) / TAU;
-    vec2 swim = vec2(0.75 * sin(2.0 * t), 0.17 * sin(run * TAU / 6.0) + 0.08 * cos(3.0 * t));
+    vec2 swim = vec2(0.26 * sin(2.0 * t), 0.17 * sin(run * TAU / 6.0) + 0.08 * cos(3.0 * t));
     vec3 origin = vec3(swim, run);
-    vec2 view = rot(p, 0.32 * cos(2.0 * t) - 0.19 + 0.35 * 0.24) - 0.28 * swim;
+    vec2 view = rot(p, 0.07 * cos(2.0 * t) + 0.06 + 0.35 * 0.24) - 0.28 * swim;
     vec3 rd = normalize(vec3(view, 1.21));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 2.0);

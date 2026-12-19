@@ -71,8 +71,8 @@ fn braidCord(tint: vec3f, s: f32, w: f32, v: f32, t: f32) -> vec3f {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var w: f32 = px() * 1.298;
     var g: vec2f = rot(p, 0.78539816) * 1.298;
-    var stretch: f32 = 0.207 + 0.109 * travelAmount() * sin(2.0 * t);
-    var reach: f32 = 0.118 * travelAmount() * sin(t * 2.0 + 1.03);
+    var stretch: f32 = 0.207 + 0.109 * travelAmount() * sin(2.0 * t + 1.81 * g.x + 0.69 * g.y);
+    var reach: f32 = 0.118 * travelAmount() * sin(t - 0.87 * g.x + 1.33 * g.y + 1.03);
     var x: f32 = g.x + reach * cos(TAU * g.y);
     var y: f32 = g.y + reach * sin(TAU * x);
     var warp: f32 = cell(x - stretch * sin(TAU * y));

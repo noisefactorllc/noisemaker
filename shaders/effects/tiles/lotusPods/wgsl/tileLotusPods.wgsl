@@ -96,16 +96,16 @@ fn hexRad(v: vec2f) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, 0.18) * 1.54 + travelAmount() * vec2f(0.36 * sin(t), 0.26 * cos(t));
+    var q: vec2f = rot(p, 0.18) * 1.54 + travelAmount() * vec2f(0.0, 0.26);
     var h: vec4f = honey(q);
     var seed: f32 = hash21(vec2i(floor(h.zw)));
-    var bob: f32 = travelAmount() * sin(2.0 * t + 4.0 * seed + h.z);
+    var bob: f32 = travelAmount() * sin(2.0 * t + 4.0 * seed + h.z + 1.48 * sin(t + h.w - h.z));
     var u: vec2f = rot(h.xy, seed * 5.0 + 0.61 * bob);
     var r: f32 = length(u) * (1.0 + 0.038 * cos(7.0 * angleOf(u)) + 0.041 * bob);
     var f: vec4f = honey(u * (5.41 + 0.15 * bob));
     var bean: f32 = hash21(vec2i(floor(f.zw + 4.0 * h.zw)));
     var hole: f32 = length(f.xy);
-    var cap: f32 = 0.096 + 0.184 * shape + 0.054 * bean + 0.025 * travelAmount() * cos(t * 3.0 + bean * 6.0);
+    var cap: f32 = 0.096 + 0.184 * shape + 0.054 * bean + 0.025 * travelAmount() * cos(t * 3.0 + bean * 6.0 - 1.66 * bob);
     var spokes: f32 = pulse(12.0 * angleOf(u) + 0.18 * noise2(u * 41.0));
     var raised: f32 = smoothstep(0.29, 0.446, r);
     var col: vec3f = mix(vec3f(0.75, 0.81, 0.26), vec3f(0.14, 0.33, 0.105), raised);

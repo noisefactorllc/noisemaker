@@ -91,11 +91,11 @@ void main() {
     p.x += 0.23 * sin(hinge);
     col = pigment(0.44) * (0.015 + 0.12 * ridge(cos(hinge + 0.7)));
 
-    vec2 q = p * (0.87 + 0.25 * sin(t));
+    vec2 q = p * (0.87 + 0.17 * sin(t + 0.38 * sin(hinge)));
     float weight = 1.0;
     for (int i = 0; i < 8; i++) {
         float k = float(i);
-        q = abs(rot(q, 0.39 * sin(2.0 * t + k) + 0.25 * 0.24)) * 1.89 - vec2(1.23 + 0.21 * sin(t - k), 0.75 + 0.145 * cos(3.0 * t - k) + 0.18 * 0.18);
+        q = abs(rot(q, 0.39 * sin(2.0 * t + k + 0.82 * cos(t - 1.46 * k)) + 0.25 * 0.24)) * 1.89 - vec2(1.23 + 0.21 * sin(t - k + 0.84 * cos(2.0 * t + 1.41 * k)), 0.75 + 0.145 * cos(3.0 * t - k) + 0.18 * 0.18);
         float d = box(q, vec2(0.92 - 0.18 * 0.24, 0.36 - 0.18 * 0.083)) - 0.13;
         float s = q.x - q.y + t;
         float tint = k * 0.157 + 0.12 * cos(s);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/powerDiagram",
-  "sourceHash": "4f262a536cd26f8ce9fa833d52b5fcb3e45715147bc060c84c9fe435f174eb7c",
+  "sourceHash": "775ad78a9515ecdbb7b5b9e5361ee8e909b6ef48089ec5d3abc05dd653748734",
   "caseHash": "d30c99fc2084d6b74e4fe917af46eb115e709c38a61189c63d36a25e3cd0ebde",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3820
+      "uniqueColors": 3878
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3820
+      "uniqueColors": 3878
     }
   },
   "execution": {

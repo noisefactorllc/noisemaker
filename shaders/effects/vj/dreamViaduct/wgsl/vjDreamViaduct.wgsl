@@ -68,10 +68,10 @@ fn pigment(tint: f32) -> vec3f {
 // Surface distance, inlay coordinate and material mask.
 fn field(atPoint: vec3f, t: f32) -> vec3f {
     var z: f32 = TAU * atPoint.z / 16.0;
-    var turn: f32 = z + 0.43 * sin(3.0 * z - 2.0 * t) + 0.36 * 0.24f;
+    var turn: f32 = 0.17 * sin(z) + 0.31 * sin(3.0 * z - 2.0 * t) + 0.36 * 0.24f;
     var shift: vec2f = vec2f(0.21 * cos(2.0 * z), 0.126 * sin(z));
     var v: vec2f = abs(rot(atPoint.xy - shift, turn));
-    var hole: f32 = -box(v, vec2f(0.784, 0.462)) + 0.117;
+    var hole: f32 = -box(v, vec2f(0.784 + 0.124 * sin(2.0 * t - 4.0 * z), 0.462 + 0.083 * cos(t + 5.0 * z))) + 0.117;
     var arcade: f32 = -box(v - vec2f(1.294, 0.0), vec2f(0.087, 0.493)) + 0.077;
     var skylight: f32 = -box(v - vec2f(0.42, 0.922), vec2f(0.245, 0.087)) + 0.063;
     var opening: f32 = max(hole, max(arcade, skylight));
@@ -95,9 +95,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var lean: vec2f = vec2f(0.165 * sin(3.0 * t), 0.143 * cos(2.0 * t));
+    var lean: vec2f = vec2f(0.082 * sin(3.0 * t), 0.067 + 0.076 * cos(2.0 * t));
     var origin: vec3f = vec3f(lean, (16.0 * t + 1.4 * sin(3.0 * t)) / TAU);
-    var view: vec2f = rot(p, 0.29 * cos(2.0 * t)) - 0.96 * lean;
+    var view: vec2f = rot(p, 0.21 + 0.08 * cos(2.0 * t)) - 0.96 * lean;
     var rd: vec3f = normalize(vec3f(view, 1.27));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.0);
@@ -170,7 +170,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         surface += (pigment(0.16) + vec3f(0.59)) * slot * lamp * panelGate;
         var phaseZ: f32 = TAU * pos.z / 16.0;
         var axisXY: vec2f = pos.xy - vec2f(0.21 * cos(2.0 * phaseZ), 0.126 * sin(phaseZ));
-        var plane: vec2f = abs(rot(axisXY, phaseZ + 0.43 * sin(3.0 * phaseZ - 2.0 * t) + 0.36 * 0.24f));
+        var plane: vec2f = abs(rot(axisXY, 0.17 * sin(phaseZ) + 0.31 * sin(3.0 * phaseZ - 2.0 * t) + 0.36 * 0.24f));
         var hub: f32 = length(plane - vec2f(0.99, 0.709));
         var nut: f32 = 1.0 - smoothstep(0.145, 0.171, hub);
         var bearing: f32 = bell(97.0 * (hub - 0.116));

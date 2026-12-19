@@ -83,12 +83,12 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = p * vec2(2.26, 3.76) + travelAmount() * vec2(0.27 * sin(t), 0.42 * cos(t));
+    vec2 q = p * vec2(2.26, 3.76) + travelAmount() * vec2(0.0, 0.42);
     float x = cell(q.x);
     float w = px() * 2.85;
     float k = floor(abs(x) * 10.0);
-    float rise = 0.081 + 0.175 * shape + 0.052 * travelAmount() * sin(t + 0.58 * floor(q.x + 0.5));
-    float shift = 0.163 * travelAmount() * sin(t * 2.0 + floor(q.x + 0.5) * 1.32);
+    float rise = 0.081 + 0.175 * shape + 0.052 * travelAmount() * sin(t + 0.58 * floor(q.x + 0.5) + 1.17 * sin(2.0 * t - 0.93 * q.x));
+    float shift = 0.261 * travelAmount() * sin(t * 2.0 + floor(q.x + 0.5) * 1.32);
     float y = q.y + k * rise + shift;
     float edge = min(0.5 - abs(x), 0.55 * abs(cell(y)));
     float v = fract(y);

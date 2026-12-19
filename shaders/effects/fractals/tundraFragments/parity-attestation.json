@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/tundraFragments",
-  "sourceHash": "e09bd8a3b860768792e3b6b4b4d1a38ac86539c05537a1879dd52f996631bd2a",
+  "sourceHash": "548f767270a6579be83a34e5efbb45214a8bef26aee82295e3d76296beb10db2",
   "caseHash": "fd257e54b124eff966099c9db6ce0e77429d1691b5e9d90e6e281a308dc11a1f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3289
+      "uniqueColors": 3260
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3289
+      "uniqueColors": 3260
     }
   },
   "execution": {

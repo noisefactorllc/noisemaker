@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/bullseyeBrick",
-  "sourceHash": "e2d00a8b7b1e55a06d1d65b88d71d6b16abd4725dfab53078b9000d4cf684f45",
+  "sourceHash": "b8a30bb5cbad6dfa8ada1440888be5e582b8facb7826011272f3fe65e3f899b8",
   "caseHash": "07bbd2b5f33a3768128a8ddd7df79016f1be56f460a6750420221cd93a8517df",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4094,
+      "nonzeroRgbPixels": 4093,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3207
+      "uniqueColors": 3117
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4094,
+      "nonzeroRgbPixels": 4093,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3207
+      "uniqueColors": 3117
     }
   },
   "execution": {

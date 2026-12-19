@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/opalineDrift",
-  "sourceHash": "3ec5c61131c2fe41e9e262ba4a900fc7e0f2cca50c5a706c99d71d7edfefba27",
+  "sourceHash": "a90cb01a648be68ad1daa7c71ee67ae2c2dcbd0af179b74c723ba5f854504305",
   "caseHash": "b4949e515d201b9351222d6d0c4591257cd5654426fc66ca7b79894cca6ba74b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3724
+      "uniqueColors": 3670
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3724
+      "uniqueColors": 3670
     }
   },
   "execution": {

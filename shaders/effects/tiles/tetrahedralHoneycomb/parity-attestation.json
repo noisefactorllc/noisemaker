@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/tetrahedralHoneycomb",
-  "sourceHash": "00d5e6b9d461a9b1176eb9fc57e55624646ba8bbab2f7fa94d3e451b238cd956",
+  "sourceHash": "a7a265536c3b42d56467c72a745ce51e8029dea03bf5affb4536eda2d977d756",
   "caseHash": "a65589c9a2774d4df575e07620ac9e843e702547483b4c952d8d178b8e334425",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3823
+      "uniqueColors": 3821
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3823
+      "uniqueColors": 3821
     }
   },
   "execution": {

@@ -99,8 +99,8 @@ fn peenedSheet(q: vec2f, wind: vec2f) -> vec4f {
     slope *= -1.0 - 0.63 * rim * bevel * bevel;
     var ax: vec2f = vec2f(0.54, -0.93);
     var ay: vec2f = vec2f(1.19, 0.65);
-    var flute: f32 = dot(q, ax) + 0.74 * wind.x;
-    var hollow: f32 = dot(q, ay) + 0.61 * wind.y;
+    var flute: f32 = dot(q, ax) + 1.81 * wind.x;
+    var hollow: f32 = dot(q, ay) + 1.22 * wind.y;
     var z: f32 = 0.171 - impression.x + 0.015 * bevel + 0.192 * sin(flute) + 0.106 * cos(hollow);
     slope += 0.192 * cos(flute) * ax - 0.106 * sin(hollow) * ay;
     return vec4f(z, slope, impression.x);
@@ -176,13 +176,13 @@ fn sheetView(eye: vec3f, ray: vec3f, up: vec3f, distanceToSheet: f32) -> SheetVi
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec2f = motion * vec2f(cos(t), sin(t));
+    var wind: vec2f = motion * vec2f(sin(t - 0.49 * cos(t)), 0.72 * sin(2.0 * t - 0.93));
     var scale: f32 = 5.71;
-    var sn: f32 = 0.302 + 0.064 * wind.x;
+    var sn: f32 = 0.302;
     var cs: f32 = sqrt(1.0 - sn * sn);
     var eye: vec3f = scale * 1.88 * vec3f(0.0, -sn, cs);
     var ray: vec3f = scale * vec3f(p.x, cs * p.y, sn * p.y) - eye;
-    var drift: vec2f = vec2f(0.39 * wind.y, 0.24 * wind.x) + vec2f(1.72, -2.25);
+    var drift: vec2f = vec2f(1.72, -2.25);
     var distanceToSheet: f32 = scale * 1.88;
     var forward: vec3f = vec3f(0.0, sn, -cs);
     if (rigChanged()) {

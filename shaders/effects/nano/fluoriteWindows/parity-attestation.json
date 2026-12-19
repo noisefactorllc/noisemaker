@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/fluoriteWindows",
-  "sourceHash": "c4d3b864a6469a7715e9001e1432c7755c136898060f638cb25fdfcf49b21a6d",
+  "sourceHash": "0a8caedf93b7614c19637a92c8f4ee61ea4213439febc246433ef8f064512021",
   "caseHash": "a57b8e16b5f1e4b994b566254f7be970b576f4d48c2bcaeb89ea7615074f8925",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2437
+      "uniqueColors": 2500
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2437
+      "uniqueColors": 2500
     }
   },
   "execution": {

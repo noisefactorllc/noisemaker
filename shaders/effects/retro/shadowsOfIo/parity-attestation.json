@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/shadowsOfIo",
-  "sourceHash": "fb6651f5d2a51fae8956cdf82a9824e888b92b7a1db9624966b920f99c7f7cfb",
+  "sourceHash": "fdbaa76c7f0976736b9d85b2759fe93b0454b8b91c0c700a79dd024748d118c7",
   "caseHash": "72759e222f03098498a5715cd6a457af2b6724b7c8fdc5e6f39869f25afad948",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2520
+      "uniqueColors": 2517
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2520
+      "uniqueColors": 2517
     }
   },
   "execution": {

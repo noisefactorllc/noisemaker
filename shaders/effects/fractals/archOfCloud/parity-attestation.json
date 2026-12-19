@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/archOfCloud",
-  "sourceHash": "029ec1acb8fc582ed2f8a105255310d1e6213c9dfea09d128f238b6ed4caf08a",
+  "sourceHash": "8f2ab34877cdb282d591494429f24abf5762f575c19f3cc418f06a557e7543ad",
   "caseHash": "205ebb54c655291a722aad2e64fe3c1274464e4c304ef2ba5afe4e221ebb6dc1",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2246
+      "uniqueColors": 2297
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2246
+      "uniqueColors": 2297
     }
   },
   "execution": {

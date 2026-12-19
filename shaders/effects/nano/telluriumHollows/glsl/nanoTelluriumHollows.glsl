@@ -85,7 +85,7 @@ vec4 specimen(vec2 p, float t, float drive) {
         float hex = max(abs(ty), 0.866 * u + 0.5 * abs(ty));
         float hull = max(ty, 0.866 * u + 0.5 * max(ty, 0.0)) - 0.9;
         float d = max(u - 1.038, hull);
-        float bore = smoothstep(0.0, 0.045, 0.27 + 0.48 * shape - hex);
+        float bore = smoothstep(0.0, 0.045, 0.27 + 0.48 * shape + 0.113 * drive * sin(t + 3.6 * r) - hex);
         float wall = 1.0 - smoothstep(0.88, 0.92, hex);
         float innerWall = bore * smoothstep(-0.12, 0.53, ty);
         float rim = pulse(hex * 26.0);
@@ -108,11 +108,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 2.451;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 1.08) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 1.53 * p.x + 1.15 * p.y;
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

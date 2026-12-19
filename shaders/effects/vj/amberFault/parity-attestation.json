@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/amberFault",
-  "sourceHash": "e8d18266af477005a665c35786de6fe7c387ec3418bf36d2ae5d5acfef17ceb9",
+  "sourceHash": "a34f7482f622d08bb07b23b991aa856ef00f39d12fefa05d9540953ae6a178f6",
   "caseHash": "fee68b41d276764aa463a5841eee300d96776f3e940835009c61080b711fd74d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3899
+      "uniqueColors": 3922
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3899
+      "uniqueColors": 3922
     }
   },
   "execution": {

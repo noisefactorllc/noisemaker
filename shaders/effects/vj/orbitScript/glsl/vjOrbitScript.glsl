@@ -132,7 +132,7 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 // Traverse the city grid in front-to-back order. The first slab hit
 // gives both the visible face and its floor coordinates.
 vec3 district(vec3 sky, vec2 view, float t, float tint) {
-    vec3 ro = vec3(1.41 * sin(t), 3.61 + 0.13 * cos(t), -1.63 + 0.62 * cos(t));
+    vec3 ro = vec3(0.52 * sin(2.0 * t), 3.61 + 0.13 * cos(t), -1.33 + 0.32 * cos(t));
     vec3 d = normalize(vec3(view.x, view.y - 0.127, 1.49));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -200,7 +200,7 @@ void main() {
     vec2 city = vista + vec2(0.11 * sin(t), 0.61);
     float halo = length(p - tip);
     float trace = bell(34.0 * (p.x - tip.x)) * bell(3.48 * halo);
-    float spray = vaporAt(city * vec2(1.62, 4.63) + vec2(cos(t), 0.71 * sin(t)));
+    float spray = vaporAt(city * vec2(1.62, 4.63) + vec2(cos(t - 0.89 * city.y), 0.71 * sin(2.0 * t + 1.31 * city.x)));
     vec3 inkSky = pigment(-0.12 + 0.29 * spray) * (0.42 + 0.67 * spray) * bell(city.y);
     inkSky += pigment(0.25) * (1.27 * trace + 0.52 * bell(2.81 * halo));
     col = district(inkSky, city, t, 0.32) + col * 0.81;
@@ -286,10 +286,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / -1.31, windowUV.y), 3.3, 2.9) * vec2(-1.31, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.31, windowUV.y), 3.3, 4.35) * vec2(-1.31, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

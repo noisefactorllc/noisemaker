@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/duneCap",
-  "sourceHash": "2ca4397527122ebce57cb2cf78c1a5b0cb6670072bdc885bb1949c728bb2d6ed",
+  "sourceHash": "d8fbc5a6c09a228d20e07effb39119c27768bcae6bbbaef3e888b9ff8f8553e5",
   "caseHash": "a94706497d2ef5d235ac3c045f9d2a0ef23d980bd30115038f148317e0107a7c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3052
+      "uniqueColors": 3073
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3052
+      "uniqueColors": 3073
     }
   },
   "execution": {

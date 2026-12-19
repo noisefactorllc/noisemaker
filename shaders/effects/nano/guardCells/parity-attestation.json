@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/guardCells",
-  "sourceHash": "aa1f3d2439ec0c74762e5c4434d6b031e79f9a7cf8337e4800dcb928713242c9",
+  "sourceHash": "45210538ca95bd4e8152055b21aef6204c2e96b65f1b6651a75a8a7278f1d1a9",
   "caseHash": "9fb1c757e43e51c700c15af841159648621d34ca8c93e0a0e398e2edcf0c833f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2054
+      "uniqueColors": 2014
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2054
+      "uniqueColors": 2014
     }
   },
   "execution": {

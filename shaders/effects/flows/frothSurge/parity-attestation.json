@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothSurge",
-  "sourceHash": "dc0a8a08d3e8005759efc6c600b4b3a516f89786b5354243e74fa961d0bbdd3a",
+  "sourceHash": "b1fb031fc8a352243ec086a4283f35670af07bb64264aec7dfc936cd13aca043",
   "caseHash": "0ae8eae20b55e17fbaac9dd6f76bc2e126e83c8b1e0ac0531fd60ebdbc61fd7b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4085,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3540
+      "uniqueColors": 3536
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4085,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3540
+      "uniqueColors": 3536
     }
   },
   "execution": {

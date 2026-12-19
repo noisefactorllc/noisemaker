@@ -78,7 +78,7 @@ float abCloud(vec2 p){
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 vec2 abCurl(vec2 p,float a){
-    vec2 flow = vec2(cos(a),sin(a));
+    vec2 flow = vec2(0.62*cos(a+1.17*p.y),0.37*sin(2.0*a-1.52*p.x));
     float x = abCloud(p+flow*0.54+vec2(11.4,3.7));
     float y = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2(y-0.5,0.5-x);
@@ -89,7 +89,7 @@ float abFog(vec2 p,float a){
     float total = 0.0;
     for(int j=0;j<5;j++){
         float k = float(j);
-        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -119,17 +119,18 @@ float abDust(vec2 p,float a,float softness){
     vec2 cell = floor(p);
     vec2 u = fract(p)-vec2(0.5);
     float id = abHash(ivec2(cell));
-    vec2 offset = 0.186*vec2(cos(a+id*17.3),sin(a+id*15.1));
-    float sizeV = softness*(0.04+0.11*id);
+    vec2 offset = vec2(0.063*sin(a+id*17.3),0.16*cos(a+0.38*cell.x+id));
+    float sizeV = softness*(0.04+0.11*id)*(0.81+0.38*sin(2.0*a+0.42*cell.y+6.3*id));
     return abPulse((u-offset)/sizeV)*smoothstep(0.48,0.96,id);
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00856,0.00120,0.01112);
     vec3 B = vec3(0.11984,0.00778,0.03131);
     vec3 C = vec3(0.40856,0.02706,0.06682);
     vec3 D = vec3(1.00000,0.16407,0.01501);
     vec3 E = vec3(1.00000,0.73316,0.31721);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (-2.12*p.y+0.69*sin(2.63*p.x+1.7*p.y))*0.615;
+    vec2 l = vec2(0.62*cos(t+1.17*p.y),0.37*sin(2.0*t-1.52*p.x));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -146,15 +147,15 @@ vec4 scene(vec2 p,float t){
         vec3 sumLight = vec3(0.0);
         for(int j=0;j<14;j++){
             float k = float(j)/13.00000-0.5;
-            vec2 axisV = abRotate(q,k*1.11000+0.17*sin(4.92*k+t));
-            float h = axisV.y+0.076*gain*sin(5.3*axisV.x-3.91*k+t);
-            float strength = abVelvet(h,0.02800*soft*(0.47+0.73*abs(axisV.x)));
+            vec2 axisV = abRotate(q,k*1.11000+0.13*sin(4.92*k+t-3.1*length(q)));
+            float h = axisV.y+0.074*gain*sin(5.3*axisV.x-3.91*k-t)*(0.63+0.42*sin(t+4.11*k));
+            float strength = abVelvet(h,0.02800*soft*(0.47+0.73*abs(axisV.x)+0.19*cos(2.0*t-6.1*axisV.x+2.18*k)));
             sumLight += abShade(0.5+k,B,C,D)*strength*smoothstep(-0.31,0.53,axisV.x);
         }
         ink = abGlow(ink,sumLight,0.56000,0.40000);
     }
     {
-        float motes = abDust(q*29.00000+0.34*l,t,soft)*(abPulse(q*vec2(3.19,1.41)));
+        float motes = abDust(q*29.00000,t,soft)*(abPulse(q*vec2(3.19,1.41)));
         ink = abGlow(ink,E,motes*1.67000*detail,0.26000);
     }
     float luminanceV = 0.56+0.77*lighting;

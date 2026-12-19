@@ -162,11 +162,11 @@ void main() {
     vec3 col = vec3(0.0);
 
     float advance = (8.0 * t + 0.79 * sin(3.0 * t)) / TAU;
-    vec2 eye = p - vec2(0.21 * cos(2.0 * t), 0.11 * sin(3.0 * t));
+    vec2 eye = p - vec2(0.151 + 0.059 * cos(2.0 * t), 0.037 * sin(3.0 * t));
     float r = length(eye);
     float a = angleOf(eye);
     float eclipse = 0.117 + 0.025 * cos(3.0 * t) + 0.022 * 0.18;
-    float corona = 0.58 + 0.42 * cos(17.0 * a + 2.0 * t + 1.2 * sin(7.0 * a - t));
+    float corona = 0.58 + 0.42 * cos(17.0 * a + 2.0 * t + 1.87 * sin(7.0 * a - t + 0.69 * cos(3.0 * t + 2.0 * a)));
     col = pigment(-0.094) * (0.092 + (0.84 + corona) * bell(4.7 * r));
     vec3 gearEye = vec3(0.0);
     vec3 gearRay = normalize(vec3(eye, 2.61));
@@ -196,7 +196,7 @@ void main() {
         float ray = angleOf(q);
         float az = floor(12.0*ray/TAU+0.5)*TAU/12.0;
         float rake = az+side*(0.24+0.13*sin(3.0*t+7.0*z));
-        float tilt = 0.42*sin(2.0*t+6.0*z);
+        float tilt = 0.32*sin(2.0*t+6.0*z+1.25*cos(t-5.8*z));
         vec3 axis = vec3(cos(rake)*cos(tilt),sin(rake)*cos(tilt),sin(tilt));
         vec3 flank = vec3(-sin(rake),cos(rake),0.0);
         vec3 anchor = center+vec3(0.736*cos(az),0.736*sin(az),0.0);
@@ -252,7 +252,7 @@ void main() {
     col += neon(r - eclipse, 0.004 + 0.003 * 0.16, 0.028) * corona;
 
     vec2 solar = vec2(cos(a), sin(a));
-    float plumes = vaporAt(solar * (3.6 + r * 1.46) + vec2(sin(t), cos(t)));
+    float plumes = vaporAt(solar * (3.6 + r * 1.46) + vec2(sin(t - 4.18 * r), cos(2.0 * t + 3.91 * solar.x)));
     float arcs = bell(86.0 * (r - eclipse - 0.108 * plumes));
     col += (pigment(-0.06) + vec3(0.42)) * arcs * plumes * (1.2 + 0.18);
     col *= 0.59 + plumes;

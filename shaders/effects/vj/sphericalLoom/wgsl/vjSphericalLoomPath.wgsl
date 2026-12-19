@@ -30,9 +30,9 @@ fn rot(v: vec2f, a: f32) -> vec2f {
 }
 
 fn pathPoint(a: f32, t: f32) -> vec3f {
-    var lat: f32 = (1.064 + 0.303 * sin(4.0 * t)) * sin(5.0 * a + 3.0 * t);
+    var lat: f32 = (1.064 + 0.303 * sin(4.0 * t - 2.0 * a)) * sin(5.0 * a + 3.0 * t);
     var r: f32 = (0.77 + 0.072 * 0.18f) * cos(lat);
-    var q: vec3f = vec3f(r * cos(a + 0.24f + 2.0 * t), 0.799 * sin(lat), r * sin(a + 0.24f + 2.0 * t));
+    var q: vec3f = vec3f(r * cos(a + 0.24f + 0.33 * sin(t - a) + 0.12 * sin(3.0 * a + 2.0 * t)), 0.799 * sin(lat), r * sin(a + 0.24f + 0.33 * sin(t - a) + 0.12 * sin(3.0 * a + 2.0 * t)));
     q = vec3f(q.x, rot(q.yz, 0.48 * cos(3.0 * t)));
     if (rigChanged()) {
         var projected: vec3f = rigProject(q, 3.3);

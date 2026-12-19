@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/crossfadeInLilac",
-  "sourceHash": "c57338ad3164eee9ae7008c4e2d0f5b038714b77a7677cd5351860c3a0194b61",
+  "sourceHash": "241b3b0d7ea94c9efec0a62aced25c656f46afc8d2b74a161ecedb5f85a7be2e",
   "caseHash": "4b4647c4a3ba62a29bdbeab5e63f0aa71db0903afa11c65b3b33151092c7574c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2528
+      "uniqueColors": 2831
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2528
+      "uniqueColors": 2831
     }
   },
   "execution": {

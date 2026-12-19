@@ -91,7 +91,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Sweep a pressure-sensitive nib across the plate, selecting the upper stroke at crossings.
-    var yaw: f32 = 0.22 * sin(2.0 * t) + 0.15 * 0.24f;
+    var yaw: f32 = 0.079 * sin(2.0 * t) + 0.15 * 0.24f;
     var eye: vec2f = rot(p, yaw) - vec2f(0.13 * cos(2.0 * t), 0.112 * sin(3.0 * t));
     var q: vec2f = eye + 0.074 * vec2f(sin(4.22 * eye.y + 2.0 * t), cos(2.97 * eye.x - 2.0 * t));
     var wave: f32 = 3.8 * q.y + 1.39 * cos(q.x * 3.8 + 2.0 * t) + 0.47 * sin(5.1 * q.y + 3.0 * t);

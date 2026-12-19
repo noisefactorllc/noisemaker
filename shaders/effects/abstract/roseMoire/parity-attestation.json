@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/roseMoire",
-  "sourceHash": "eaf2bcec9c1e4c5d3181ba698f687cb33e3e4f828831494c8888d1fb080b69d0",
+  "sourceHash": "24b978666ccbc2a7745cb2654b58a669228091a3444031e4c060f61ea271369f",
   "caseHash": "0325a15856ffcb8f118b9fb6d576c138ebe8b3e44052ff5feb259df2d65252a9",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2519
+      "uniqueColors": 2547
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2519
+      "uniqueColors": 2547
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/galenaRift",
-  "sourceHash": "9fd1746c5be81a47ebb1307c51d00119b7667b16744b6d61e2a22494772d06f8",
+  "sourceHash": "7a018377142acfa4be6d00c35685bb9d6a150828c8467891921d37e6e84779dd",
   "caseHash": "c46414a35343ca86997a2dfd72064c7640e20c9ea175fdbc5b8dc06c9231bf94",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3247
+      "uniqueColors": 3355
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3247
+      "uniqueColors": 3355
     }
   },
   "execution": {

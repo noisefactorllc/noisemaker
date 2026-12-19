@@ -180,14 +180,14 @@ float tileField(vec3 point, float t) {
     vec3 exposed = abs(fccPoint(vec3(point.xy, min(point.z, 0.0)) + vec3(1.0, 0.0, 0.0)));
     exposed.z += max(0.0, point.z);
     octa = (dot(exposed, vec3(1.0)) - 1.0) * 0.57735;
-    float inset = 0.047 + 0.118 * shape + 0.032 * travelAmount() * cos(3.2 * point.y + 3.0 * t);
+    float inset = 0.047 + 0.118 * shape + 0.032 * travelAmount() * cos(3.2 * point.y + 3.0 * t + 1.51 * sin(t - 1.37 * point.x + 0.78 * point.z));
     float lattice = min(octa, tetra) + inset;
     return max(lattice, -point.z - 3.0);
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.16 * sin(2.0 * t));
+    float sway = travelAmount() * (0.78 + 0.22 * cos(t + 0.34 * sin(2.0 * t)));
     vec2 film = rot(p, 0.24 * swing);
     vec3 ro = vec3(2.76 * swing, 1.93 * sway, 4.57 + 1.16 * sway);
     vec3 forward = vec3(-0.43 * swing, -0.33 * sway, -1.0);

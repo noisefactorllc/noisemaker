@@ -24,8 +24,7 @@ out vec4 fragColor;
 uniform mat4 viewMatrix;
 uniform float viewTanHalfFov;
 
-// Apply the program view relative to the animated shot. Leave its original
-// camera and lens arithmetic intact when the program view is at rest.
+// Apply the program view relative to the opening shot.
 bool rigChanged() {
     return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
         any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
@@ -119,11 +118,11 @@ float vtGround(vec2 p) {
 }
 
 vec3 vtOrb(vec2 tide) {
-    return vec3(0.857 + 0.198 * tide.x, 1.286 + 0.369 * tide.y, 1.034 - 0.223 * tide.x);
+    return vec3(0.857, 1.286 + 0.49 * tide.y, 1.034);
 }
 
 vec3 vtPearl(vec2 tide) {
-    return vec3(-0.17 - 0.58 * tide.y, 2.536 + 0.371 * tide.x, 2.193 + 0.86 * tide.x);
+    return vec3(-0.576, 2.536 + 0.476 * tide.x, 2.193 + 0.172 * tide.x);
 }
 
 float vtBall(vec3 p, vec3 ray, float r) {
@@ -199,7 +198,7 @@ vec2 vtTrace(vec3 origin, vec3 ray, vec2 tide, vec2 axis) {
     return found;
 }
 
-vec3 vtNormal(vec3 q, float id, vec2 tide, vec2 axis, float distanceToEye) {
+vec3 vtNormal(vec3 q, float id, vec2 tide, vec2 axis, float distanceToEye, float clockT) {
     if (id == 1.0) {
         float smallWave = 1.0 - smoothstep(6.0, 17.0, distanceToEye);
         vec2 uv = q.xz;
@@ -207,7 +206,8 @@ vec3 vtNormal(vec3 q, float id, vec2 tide, vec2 axis, float distanceToEye) {
         float gust = vtNoise(uv * vec2(3.27, 21.0) + 1.42 * tide);
         vec2 v = uv - vtOrb(tide).xz;
         float r = length(v);
-        float ring = sin(25.2 * r - 6.81 * tide.x) / (1.0 + 0.93 * r * r);
+        float crest = 1.0 - smoothstep(-0.211, 0.929, cos(clockT - 2.23 * r));
+        float ring = sin(25.2 * r - 4.0 * clockT) * (0.43 + 1.34 * crest) / (1.0 + 0.93 * r * r);
         vec2 ns = v * (0.149 * ring / max(0.001, r));
         ns += vec2(0.063 * (swell - 0.5), 0.061 * (gust - 0.5) + 0.023 * sin(uv.y * 7.1 + tide.x * 2.7));
         float dent = 0.096 * (vtNoise(uv * vec2(8.7, 42.1) + tide * 2.49) - 0.5);
@@ -275,10 +275,10 @@ vec3 vtBase(vec3 q, vec3 ray, vec3 n, float id, vec3 sun, vec2 tide) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 tide = motion * vec2(sin(t), cos(t));
-    float spin = -0.516 + 0.717 * tide.x + 0.136 * tide.x * tide.y;
+    vec2 tide = motion * vec2(sin(2.0 * t + 0.511 * sin(t)), cos(t - 0.43 * sin(t)));
+    float spin = -0.516 + 0.139 * tide.x + 0.196 * tide.y;
     vec2 axis = vec2(cos(spin), sin(spin));
-    vec3 eye = vec3(0.393 + 0.396 * tide.y, 1.566 + 0.186 * tide.x, -5.324 + 0.27 * tide.x);
+    vec3 eye = vec3(0.6702, 1.566, -5.324);
     vec3 aim = vec3(0.0, 1.297, 1.18);
     vec3 forward = normalize(aim - eye);
     vec3 right = normalize(vec3(forward.z, 0.0, -forward.x));
@@ -297,7 +297,7 @@ vec4 scene(vec2 p, float t) {
         col = vtDome(ray, sun, tide);
     } else {
         vec3 q = eye + best.x * ray;
-        vec3 n = vtNormal(q, best.y, tide, axis, best.x);
+        vec3 n = vtNormal(q, best.y, tide, axis, best.x, t);
         if (best.y != 3.0 && best.y != 4.0) { col = vtBase(q, ray, n, best.y, sun, tide); }
         depth = clamp(best.x / 14.2, 0.0, 1.0);
         if (best.y != 2.0) {
@@ -310,7 +310,7 @@ vec4 scene(vec2 p, float t) {
                 bounce = vtDome(reflected, sun, tide);
             } else {
                 vec3 targetPos = start + nextHit.x * reflected;
-                vec3 nextN = vtNormal(targetPos, nextHit.y, tide, axis, nextHit.x);
+                vec3 nextN = vtNormal(targetPos, nextHit.y, tide, axis, nextHit.x, t);
                 bounce = vtBase(targetPos, reflected, nextN, nextHit.y, sun, tide);
                 if (nextHit.y == 1.0) {
                     vec3 waterSky = vtDome(reflect(reflected, nextN), sun, tide);

@@ -59,12 +59,14 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    vec2 v = rot(p, 0.42 * sin(2.0 * t));
+    vec2 v = p;
+    v.x += 0.32 * sin(t) * v.y;
+    v.y += 0.21 * sin(2.0 * t) * v.x;
     vec2 grid = vec2(v.x + v.y * 0.57735, v.y * 1.1547) * (2.04 + 0.52 * cos(t));
     vec2 pane = fract(grid) - vec2(0.5);
     float side = 2.0 * step(0.0, pane.x + pane.y) - 1.0;
-    float wave = sin(dot(floor(grid), vec2(1.37, 2.71)) - 3.0 * t);
-    vec2 q = p + (0.23 + 0.42 * 0.18) * rot(pane, t + side * 0.24 * 1.4);
+    float wave = sin(dot(floor(grid), vec2(1.37, 2.71)) - 3.0 * t + 0.79 * sin(t - length(floor(grid))));
+    vec2 q = p + (0.23 + 0.42 * 0.18) * rot(pane, 1.36 * wave + side * 0.24 * 1.4);
     q += side * vec2(0.18, 0.117) * wave;
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;

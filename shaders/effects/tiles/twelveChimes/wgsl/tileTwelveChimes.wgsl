@@ -83,10 +83,10 @@ fn plane6(p: vec2f) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var plane: vec2f = p * 1.58 + 0.34 * travelAmount() * vec2f(cos(t), sin(t));
+    var plane: vec2f = p * 1.58 + travelAmount() * vec2f(0.34, 0.0);
     var q: vec2f = lattice6(plane);
     var c: vec2f = plane - q;
-    var f: f32 = pulse(2.0 * t - 2.43 * c.x - c.y);
+    var f: f32 = pulse(2.0 * t - 2.43 * c.x - c.y + 1.09 * sin(t - 1.73 * c.y));
     var clip: f32 = plane6(rot(q, PI / 6.0)) - 0.5;
     var d: f32 = max(plane6(q) - 0.5, clip);
     var a: f32 = angleOf(q);

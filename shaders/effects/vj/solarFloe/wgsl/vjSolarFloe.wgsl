@@ -156,7 +156,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
-    var moon: vec2f = p - vec2f(0.471 * sin(t), 0.29 + 0.162 * cos(2.0 * t));
+    var moon: vec2f = p - vec2f(0.143 * sin(t), 0.29 + 0.162 * cos(2.0 * t));
     var r: f32 = length(moon);
     var radius: f32 = 0.41 + 0.066 * 0.18f;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
@@ -180,8 +180,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         sight = rigDirection(normalize(vec3f(sight.xy * rigFov(), sight.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     }
     var pitch: f32 = 0.31*sin(2.0*t)+0.19*0.24f;
-    var axis: vec3f = vec3f(cos(t),0.0,sin(t));
-    var flank: vec3f = vec3f(-sin(t)*sin(pitch),cos(pitch),cos(t)*sin(pitch));
+    var tilt: f32 = 0.43 * sin(t) + 0.141 * sin(3.0 * t);
+    var axis: vec3f = vec3f(cos(tilt),0.0,sin(tilt));
+    var flank: vec3f = vec3f(-sin(tilt)*sin(pitch),cos(pitch),cos(tilt)*sin(pitch));
     var starHit: vec4f = ovalHit(sight,vec3f(0.0,0.0,3.0) - skyEye,axis,flank,vec3f(radius));
     if (starHit.w<90.0) {
         var n: vec3f = ovalNormal(starHit.xyz,axis,flank,vec3f(radius));
@@ -194,7 +195,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
     var stratus: vec2f = vec2f(1.8 * windPos.x + 0.42 * windPos.y, 14.1 * windPos.y + 0.12 * sin(4.3 * windPos.x + t));
-    var vapour: f32 = relief(stratus + vec2f(0.42 * sin(t), 0.12 * cos(t)));
+    var vapour: f32 = relief(stratus + vec2f(0.42 * sin(t + 0.36 * stratus.y), 0.12 * cos(2.0 * t - 0.27 * stratus.x)));
     var wisps: f32 = relief(stratus * vec2f(3.76, 3.18) + vec2f(vapour, 3.9 * vapour));
     var billows: f32 = 0.72 * vapour + 0.28 * wisps;
     var threadLight: f32 = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -207,7 +208,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var h: f32 = -tide;
     var z: f32 = 1.0 / (0.21 + max(0.0, h));
     var seaX: f32 = p.x * z;
-    var wave: f32 = (0.014 + 0.014 * 0.16f) * sin(16.0 * seaX + 6.0 * z + 4.0 * t) + 0.041 * sin(5.0 * seaX + z - 4.0 * t);
+    var wave: f32 = (0.014 + 0.014 * 0.16f) * sin(16.0 * seaX + 6.0 * z + 4.0 * t) + 0.041 * sin(5.0 * seaX + z - 4.0 * t + 1.17 * sin(t - 2.91 * seaX + 3.06 * z));
     wave += 0.031 * sin(18.0 * z + 7.0 * t + 0.81 * sin(13.0 * seaX + 2.0 * t));
     var ripple: f32 = cell((z + wave) * 3.77 + 8.0 * t / TAU);
     var mask: f32 = bell((moon.x + wave) * (2.1 + 0.51 * z));
@@ -217,7 +218,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var reflected: f32 = length(vec2f(moon.x + 3.1 * wave, imageY)) - radius;
     var stripe: f32 = cell(8.5 * imageY - 4.0 * t / TAU);
     sea += (0.26 + 1.18 * pulse(TAU * stripe)) * pigment(0.34 * imageY + 0.064) * (1.0 - smoothstep(-0.096, 0.12, reflected));
-    var rippled: vec2f = vec2f(p.x * z, z * 2.51) + vec2f(0.24 * cos(t), 0.72 * sin(t));
+    var rippled: vec2f = vec2f(p.x * z, z * 2.51) + vec2f(0.24 * cos(t - 1.86 * z), 0.72 * sin(2.0 * t - 1.93 * p.x));
     var surface: f32 = relief(rippled * vec2f(5.8, 9.1) + vec2f(wave * 4.93));
     var foam: f32 = bell(17.21 * (surface - 0.621)) * bell(3.83 * ripple);
     sea *= 0.37 + 1.13 * surface;
@@ -227,7 +228,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += neon(h, 0.002, 0.1) * 0.48;
 
     var bankRay: vec3f = normalize(vec3f(abs(p.x),tide,1.41));
-    var bankOrigin: vec3f = vec3f(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    var bankOrigin: vec3f = vec3f(sign(p.x)*0.079*sin(2.0*t),0.06,0.36+0.15*cos(t));
     var bankSide: f32 = sign(p.x);
     if (rigChanged()) {
         bankSide = 2.0 * step(0.0, p.x) - 1.0;
@@ -248,7 +249,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var u: f32 = 0.5+0.5*sin(4.31*j+2.4*bankSide);
         var v: f32 = 0.5+0.5*cos(j*1.86+u*1.98);
         var az: f32 = j*0.71+0.21*cos(t);
-        var lean: f32 = -0.32+0.69*v+0.15*sin(2.0*t+j);
+        var lean: f32 = -0.32+0.69*v+0.15*sin(2.0*t+j+1.11*sin(t-1.63*j));
         var sizeY: f32 = 0.24+0.75*u;
         var halfSize: vec3f = vec3f(0.193+0.26*v,sizeY,0.341);
         var anchor: vec3f = vec3f(1.49+0.76*v+0.014*j,-0.89+sizeY*0.88+0.05*sin(2.0*t+j),1.04+0.299*j);

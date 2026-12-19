@@ -75,7 +75,8 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float a = 0.821 * travelAmount() * cos(t) * abs(cos(t));
+    float press = cos(t - 0.93 * p.x + 0.51 * sin(2.0 * t + 1.19 * p.y));
+    float a = 0.821 * travelAmount() * press * abs(press);
     float lengthSide = 1.0 / (cos(a) + abs(sin(a)));
     vec2 x = 2.72 * p * lengthSide;
     vec2 id = floor(x + vec2(0.5));
@@ -83,7 +84,7 @@ vec3 pattern(vec2 p, float t) {
     float gap = length(wrap2(x - vec2(0.5)));
     col += vec3(0.073, 0.22, 0.36) * bell(39.0 * (gap - 0.214));
     vec2 socket = wrap2(x - vec2(0.5));
-    float link = box2(rot(socket, 0.5 * t), vec2(0.117, 0.078));
+    float link = box2(rot(socket, 0.5 * t + 0.74 * press), vec2(0.117, 0.078));
     col += vec3(0.72, 0.4, 0.16) * aa(link - 0.026, px() * 2.2);
     col *= 0.35 + 0.65 * smoothstep(0.056, 0.09, gap);
     float w = px() * 2.1;

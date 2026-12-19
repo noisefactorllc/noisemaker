@@ -108,8 +108,8 @@ fn wingCut(x: f32, shoulder: f32, phase: f32, bend: f32) -> f32 {
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var w: f32 = 2.21 * px();
-    var pos: vec2f = vec2f(2.62, 3.79) * p + vec2f(0.34 * travelAmount() * cos(t), 0.65 * travelAmount() * sin(t));
-    var tide: f32 = 1.63 * travelAmount() * cos(t);
+    var pos: vec2f = vec2f(2.62, 3.79) * p + vec2f(0.34 * travelAmount(), 0.0);
+    var tide: f32 = 1.63 * travelAmount() * cos(t + 0.67 * sin(1.18 * pos.y - 2.0 * t));
     var left: f32 = floor(pos.x);
     var stage: f32 = mix(flockStage(left, tide), flockStage(left + 1.0, tide), fract(pos.x));
     var beat: f32 = 2.0 * t + 1.73 * pos.x;

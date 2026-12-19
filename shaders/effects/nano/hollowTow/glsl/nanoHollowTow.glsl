@@ -81,17 +81,17 @@ vec4 specimen(vec2 p, float t, float drive) {
             vec2 id = corner + vec2(float(i), float(j));
             float r = hash21(latticeCell(id));
             vec2 uv = q - id - vec2(0.41 + 0.13 * r, 0.41 + 0.2 * hash21(latticeCell(id + vec2(17.0))));
-            float w = 0.373 + 0.176 * r;
+            float w = 0.373 + 0.176 * r - 0.039 * drive * cos(t + r * TAU);
             float z = 0.4 + 0.43 * hash21(latticeCell(id - vec2(8.0)));
             float tip = length(uv);
             float a = atan(uv.y, uv.x + 0.00001) + r * TAU + 0.12 * drive * sin(t + 3.8 * r);
             float ports = 3.0 + floor(r * 5.9);
             float b = cell(a * ports / TAU) * TAU / ports;
             float reliefN = noise2(uv * 8.13 + id);
-            float radius = (0.066 + 0.171 * shape + 0.04 * drive * cos(t + r * TAU)) * w;
+            float radius = (0.066 + 0.171 * shape + 0.059 * drive * cos(t + r * TAU)) * w;
             float hole = 0.076 * (reliefN - 0.52) + smin(length(vec2(tip * cos(b) - w * 0.51, tip * sin(b))), tip, 0.031) - radius;
             float dark = 1.0 - smoothstep(-0.048, 0.012, hole);
-            float side = length(vec2(uv.x, max(uv.y, min(0.0, uv.y + 0.396 * z))));
+            float side = length(vec2(uv.x, max(uv.y, min(0.0, uv.y + (0.396 + 0.112 * drive * sin(t + 4.8 * r)) * z))));
             float wall = 1.0 - smoothstep(w - 0.021, w + 0.012, side);
             float face = 1.0 - smoothstep(w - 0.072, w, tip);
             float h = z + 0.051 * bell((tip - w * 0.83) / 0.052) - 0.134 * dark - 0.14 * (1.0 - face);
@@ -110,11 +110,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 1.032;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 2.592) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 2.76 * p.y + 0.87 * p.x;
+    float localPhase = t - arrival + 0.63 * sin(t - arrival + 0.9);
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

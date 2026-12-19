@@ -56,15 +56,21 @@ fn cloudHash(key: vec4u) -> vec4f {
     return vec4f((x ^ (x >> vec4u(16u))) & vec4u(65535u)) * (1.0 / 65535.0);
 }
 
-fn cloudNoise(q: vec3f) -> f32 {
+fn cloudNoiseZ(q: vec3f, maskZ: u32) -> f32 {
     var id: vec3u = vec3u(vec3i(floor(q)));
-    var base: u32 = id.x * 1597334677u + id.y * 3812015801u + id.z * 2798796415u;
-    var plane: vec4u = vec4u(base, base + 1597334677u, base + 3812015801u, base + 1114383182u);
-    var w: vec3f = fract(q);
-    w = w * w * (vec3f(3.0) - 2.0 * w);
-    var z: vec4f = mix(cloudHash(plane), cloudHash(plane + vec4u(2798796415u)), w.z);
-    var y: vec2f = mix(z.xy, z.zw, w.y);
-    return mix(y.x, y.y, w.x);
+    var key: u32 = id.x * 1597334677u + id.y * 3812015801u;
+    var plane: vec4u = vec4u(key, key + 1597334677u, key + 3812015801u, key + 1114383182u);
+    var z0: u32 = (id.z & maskZ) * 2798796415u;
+    var z1: u32 = ((id.z + 1u) & maskZ) * 2798796415u;
+    var f: vec3f = fract(q);
+    var w: vec3f = f * f * (vec3f(3.0) - 2.0 * f);
+    var a: vec4f = mix(cloudHash(plane + vec4u(z0)), cloudHash(plane + vec4u(z1)), w.z);
+    var b: vec2f = mix(a.xy, a.zw, w.y);
+    return mix(b.x, b.y, w.x);
+}
+
+fn cloudNoise(q: vec3f) -> f32 {
+    return cloudNoiseZ(q, 0xffffffffu);
 }
 
 // Orthonormal rotation between octaves breaks up the lattice axes.
@@ -151,8 +157,13 @@ fn climate(p: vec3f, wind: vec3f) -> f32 {
     var b: f32 =wind.z;
     return max(skirt(p,0.76,2.26,0.47,3.31,-0.207),min(0.47-length(vec2f(x+0.24,z-3.16)),0.39-y));
 }
-fn vapor(p: vec3f, wind: vec3f, coarse: bool) -> f32 {
-    var q: vec3f =p+vec3f(0.122*wind.x+0.033*wind.z,0.046*wind.z,0.031*wind.y);
+fn vapor(p: vec3f, pulsePhase: f32, coarse: bool) -> f32 {
+    var drift: vec2f = p.xz - vec2f(0.47, 3.31);
+    var rad: f32 = length(drift);
+    var pinch: f32 = sin(pulsePhase - 4.258 * rad + 2.47 * p.y);
+    var lee: f32 = cos(2.0 * pulsePhase + 1.027 * p.x + 1.93 * p.z);
+    var wind: vec3f = motion * vec3f(0.31 * lee, 0.22 * pinch, 0.29 * pinch + 0.073 * lee);
+    var q: vec3f = p + vec3f(0.17 * wind.x, 0.38 * wind.y, 0.26 * wind.z);
     var d: f32 =climate(q,wind)+0.585*(form-0.5);
     if (d < -0.57) {return 0.0;}
 
@@ -167,15 +178,16 @@ fn vapor(p: vec3f, wind: vec3f, coarse: bool) -> f32 {
     return smoothstep(-0.074,0.271,b);
 }
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec3f =motion*vec3f(0.66*cos(t+4.42800),0.177*sin(t*2.0+4.42800),0.46*sin(t+4.42800));
-    var sun: vec3f =normalize(vec3f(-0.23000+0.936*(spread-0.5)+0.16*wind.z,0.33579+0.12*wind.y,1.0));
-    var eye: vec3f =vec3f(0.18000,-0.41000,0.0)-wind*0.42;
-    var rollAngle: f32 =0.11900+0.044*wind.x;
+    var pulsePhase: f32 = t + 4.42800;
+    var wind: vec3f = motion * vec3f(0.36 * sin(pulsePhase), 0.14 * sin(2.0 * pulsePhase - 0.72), 0.26 * sin(pulsePhase - 0.59 * cos(pulsePhase)));
+    var sun: vec3f =normalize(vec3f(-0.23000+0.936*(spread-0.5),0.33579,1.0));
+    var eye: vec3f =vec3f(0.18000,-0.41000,0.0);
+    var rollAngle: f32 =0.11900;
     var viewP: vec2f =cos(rollAngle)*p+sin(rollAngle)*vec2f(-p.y,p.x);
     if (rigChanged()) {
         viewP *= rigFov();
     }
-    var ray: vec3f =normalize(vec3f(viewP.x+0.058*wind.z,viewP.y+0.19000+0.041*wind.x,1.17000));
+    var ray: vec3f =normalize(vec3f(viewP.x,viewP.y+0.19000,1.17000));
     if (rigChanged()) {
         var rigRight: vec3f = vec3f(cos(rollAngle), sin(rollAngle), 0.0);
         var rigUp: vec3f = vec3f(-sin(rollAngle), cos(rollAngle), 0.0);
@@ -193,7 +205,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     var stream: f32 =smoothstep(0.51,0.921,0.76*highLayer+0.24*highRipple);
     sky=mix(sky,sunColor*0.62+0.61*sky,0.49*stream);
 
-    var rain: f32 =cloudNoise(vec3f(ray.x*112.0+ray.y*8.4,ray.y*2.0+5.7*wind.x,2.57+wind.y));
+    var rain: f32 =cloudNoiseZ(vec3f(ray.x*112.0+ray.y*8.4, 2.57+wind.y, ray.y*3.1+4.0*(pulsePhase/TAU)), 3u);
 var shaft: f32 =cloudNoise(vec3f(ray.x*12.0+ray.y*1.43,0.194*ray.y+wind.x,wind.z*0.52));
 sky*=0.58+0.16*rain+0.35*shaft;
 sky+=sunColor*(0.14*rain*shaft);
@@ -206,12 +218,12 @@ sky+=sunColor*(0.14*rain*shaft);
     for(var j: i32 =0;j<82;j++){
         if (travel>=5.21||trans<0.007){break;}
         var q: vec3f =eye+travel*ray;
-        var rho: f32 =vapor(q,wind,false)*smoothstep(0.59,1.16,travel)*(1.0-smoothstep(4.62,5.21,travel));
+        var rho: f32 =vapor(q,pulsePhase,false)*smoothstep(0.59,1.16,travel)*(1.0-smoothstep(4.62,5.21,travel));
         if(rho>0.002){
-            var nearD: f32 =vapor(q+sun*0.101,wind,true);
-            var midD: f32 =vapor(q+sun*0.298,wind,true);
-            var farD: f32 =vapor(q+sun*0.725,wind,true);
-            var highD: f32 =vapor(q+vec3f(0.0,0.28,0.0),wind,true);
+            var nearD: f32 =vapor(q+sun*0.101,pulsePhase,true);
+            var midD: f32 =vapor(q+sun*0.298,pulsePhase,true);
+            var farD: f32 =vapor(q+sun*0.725,pulsePhase,true);
+            var highD: f32 =vapor(q+vec3f(0.0,0.28,0.0),pulsePhase,true);
             var thick: f32 =7.57*(0.033*rho+0.127*nearD+0.30*midD+0.472*farD);
             var horizonLight: f32 =1.0-0.56*smoothstep(0.13,0.87,highD);
             var direct: f32 =exp(-thick);
@@ -226,7 +238,7 @@ sky+=sunColor*(0.14*rain*shaft);
             trans*=1.0-loss;
         }
         if(j%5==1 && rho<0.04){
-            var shade: f32 =vapor(q+sun*0.764,wind,true);
+            var shade: f32 =vapor(q+sun*0.764,pulsePhase,true);
             var beam: f32 =exp(-3.59*shade)*pow(mu,8.0);
             scatter+=sunColor*(0.067*stepLen*beam*trans*lighting);
         }

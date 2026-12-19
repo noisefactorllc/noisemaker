@@ -78,7 +78,7 @@ float abFog(vec2 p,float a){
     float total = 0.0;
     for(int j=0;j<5;j++){
         float k = float(j);
-        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -101,13 +101,13 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
     float intensity = max(0.0,amount);
     return vec4(under.rgb+tint*intensity,mix(under.w,z,1.0-exp(-intensity)));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.01024,0.00703,0.04232);
     vec3 B = vec3(0.04402,0.02844,0.14263);
     vec3 C = vec3(0.61719,0.02063,0.05113);
     vec3 D = vec3(0.87896,0.33462,0.07986);
     vec3 E = vec3(0.97811,0.89282,0.40856);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (2.34*p.x-0.43*cos(3.1*p.y))*0.725;
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -126,7 +126,7 @@ vec4 scene(vec2 p,float t){
         ink = abGlow(ink,D,radiance,0.40000);
     }
     {
-        float smoke = abFog(q*3.20000+0.63000*vec2(sin(-t),cos(-t)),-t);
+        float smoke = abFog(q*3.20000+vec2(0.14*cos(2.0*t+q.y),0.43*sin(1.9*q.x-t)),-t);
         float amountV = smoothstep(0.22,0.82,smoke)*0.42000*(abVelvet(q.x,.32));
         ink = abOver(ink,E,amountV,0.55000);
     }

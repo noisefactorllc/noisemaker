@@ -67,12 +67,12 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var x: vec2f = 1.14 * p + 0.23 * travelAmount() * vec2f(cos(t), sin(t));
-    var radius: f32 = max(length(x), px());
+    var x: vec2f = 1.14 * p + travelAmount() * vec2f(0.23, 0.0);
+    var radius: f32 = max(length(x), px()) * exp(0.14 * travelAmount() * sin(t - 2.13 * log(max(length(x), px()))));
     var u: f32 = 3.12 * log(radius);
     var row: f32 = floor(u);
     var side: f32 = cos(PI * row);
-    var tilePos: vec2f = vec2f(28.0 * angleOf(x) / TAU + 4.0 * side * t / TAU + 0.71 * row + travelAmount() * 1.18 * sin(t + row), u);
+    var tilePos: vec2f = vec2f(28.0 * angleOf(x) / TAU + 1.24 * side * sin(2.0 * t - 0.52 * row) + 0.71 * row + travelAmount() * 1.18 * sin(t + row), u);
     var q: vec2f = fract(tilePos) - vec2f(0.5);
     var key: f32 = 0.255 + 0.15 * shape;
     var d: f32 = box2(q, vec2f(key, 0.421)) - 0.038;

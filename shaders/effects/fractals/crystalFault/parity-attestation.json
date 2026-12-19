@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/crystalFault",
-  "sourceHash": "7ac14c1cfad2f7a32b0f3d4bfcac5adf2e6284b1b1272ec1acdee089157a77c8",
+  "sourceHash": "cc9aa79510d962fd073c3b568f5a825c8578f3868b1c139fc82d0e2e94f5bef5",
   "caseHash": "1ce77a0bf2463e9270859e76f8a1ebcf0c89678b2e73386fe84da55eb9916338",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3334
+      "uniqueColors": 3354
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3334
+      "uniqueColors": 3354
     }
   },
   "execution": {

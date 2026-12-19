@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/bambooJoint",
-  "sourceHash": "74338d03468e3575703984b2bc58ecc462df131b7f37f3198d29853055483ede",
+  "sourceHash": "220f61d49347af8548a8a8656acaea2b2cac15c5414ee2710f08c17ea18ddc95",
   "caseHash": "305e148980613ad8955eb9bec233d592ff6eeb0576af4a979803e4c32a876087",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2884
+      "uniqueColors": 3209
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2884
+      "uniqueColors": 3209
     }
   },
   "execution": {

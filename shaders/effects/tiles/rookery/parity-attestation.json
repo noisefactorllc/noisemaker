@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/rookery",
-  "sourceHash": "8429ead97a8f9084abad326cb6d3ad6d0562c86ba71ce5b9c27931d8eaca1c8f",
+  "sourceHash": "914c5357cd031d3602366e2f7428009b7d7a9a197a5467d2c89db32dfac5dc75",
   "caseHash": "88ac6e161d856931d344d843ee9e19ce92ee27c795f1ac002da60fd544b5ab89",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1600
+      "uniqueColors": 1724
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1600
+      "uniqueColors": 1724
     }
   },
   "execution": {

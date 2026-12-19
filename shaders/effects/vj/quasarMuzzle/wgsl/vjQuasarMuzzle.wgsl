@@ -74,7 +74,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -99,7 +99,7 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
     if (clearance > 0.41) { return vec2f(clearance, clearance + 0.19); }
     var k: f32 = floor(pos.z / 1.411 + 0.5);
     var z: f32 = pos.z - k * 1.411;
-    var q: vec2f = rot(pos.xy, 0.09 * k + 0.64 * sin(0.37 * k - t + 0.24f));
+    var q: vec2f = rot(pos.xy, 0.09 * k + 0.48 * sin(0.57 * k - t + 0.24f + 0.63 * cos(2.0 * t - 1.18 * k)));
     var a: f32 = atan2(q.y, q.x + 0.00001);
     var radius: f32 = length(q);
     // Project onto the nearest triangle face. The clearance test excludes the origin.
@@ -122,8 +122,8 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var ro: vec3f = vec3f(0.264 * sin(2.0 * t), 0.23 * cos(t), -1.161 + 0.741 * cos(t));
-    var rd: vec3f = normalize(vec3f(rot(p, t + 0.21 * sin(2.0 * t)), 1.31));
+    var ro: vec3f = vec3f(0.088 * sin(2.0 * t), 0.23, -1.161 + 0.741 * cos(t));
+    var rd: vec3f = normalize(vec3f(rot(p, 0.087 * sin(2.0 * t)), 1.31));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
         rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));

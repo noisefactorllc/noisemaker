@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/capillaryFan",
-  "sourceHash": "4844887917ea0f3182426880cdf0283c7d2f88d0c5faa4092687bd7e7cedb27f",
+  "sourceHash": "417cac41362c47c9885290c52888d352983d82f9a1f4fc7ec7d82d19198807c6",
   "caseHash": "7f671f4d016fa9df0392ba3dd8b17475f05ec1e1de2350b9c85105bd17081837",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4080,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3263
+      "uniqueColors": 3284
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4080,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3263
+      "uniqueColors": 3284
     }
   },
   "execution": {

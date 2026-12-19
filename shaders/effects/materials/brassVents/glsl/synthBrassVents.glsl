@@ -131,14 +131,15 @@ vec3 substrate(vec2 q) {
 vec3 profile(vec2 q,float t) {
     float x = q.x;
     float y = q.y;
-    float u = motion*sin(t);
-    float v = motion*cos(t);
-    float row = 4.91*y+0.073*u;
+    float arrival = 11.4*y-2.85*x;
+    float localPhase = t - arrival + 0.59 * sin(t - arrival - 0.74);
+    float u = motion * sin(localPhase);
+    float row = 4.91*y+0.146*u;
     vec2 d = vec2(x-0.052*cos(floor(row)),(fract(row)-0.5)*0.204);
     float s = oblong(d,vec2(0.369,0.002),0.053);
     float slot = edgeCut(-s,0.014);
     float lip = crest(s-0.019,0.017)*edgeCut(d.y,0.038);
-    return skin(0.397-0.37*slot+0.243*lip,0.677-0.658*slot,0.83*lip);
+    return skin(0.397-0.37*slot+(0.243+0.197*u)*lip,0.677-0.658*slot,0.83*lip);
 }
 vec3 probe(vec2 q,float t) {
     vec3 baseLayer = profile(q,t);
@@ -174,12 +175,12 @@ SheetView sheetView(vec3 eye, vec3 ray, vec3 up, float distanceToSheet) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 wind = motion*vec2(cos(t),sin(t));
+    vec2 wind = motion * vec2(0.39 * sin(t), 0.26 * sin(2.0 * t + 1.06));
     float lens = (0.69 + 0.62*spread)/sheetFront(1.0-0.23600*p.y, 0.2);
-    float heading = -0.22689+0.036*wind.x;
-    vec2 plane = twistXY(p*lens,heading)+0.036*wind;
+    float heading = -0.22689;
+    vec2 plane = twistXY(p*lens,heading);
     float thickness = 0.24000*(0.43+1.11*form);
-    vec2 slant = twistXY(vec2(0.19+0.11*wind.x,-0.381+0.118*wind.y),heading);
+    vec2 slant = twistXY(vec2(0.19,-0.381),heading);
     float focusShift = 0.0;
     if (rigChanged()) {
         // Calibrate the tilted sheet to its authored projection p / (1 - tilt * p.y).
@@ -194,7 +195,7 @@ vec4 scene(vec2 p, float t) {
         SheetView camera = sheetView(eye, ray, up, distanceToSheet);
         float along = camera.eye.z / -camera.ray.z;
         vec2 hit = camera.eye.xy + along * camera.ray.xy;
-        plane = twistXY(hit, heading) + 0.036 * wind;
+        plane = twistXY(hit, heading);
 
         // Keep the painted relief bias and add the incidence change at the same hit.
         vec2 oldSlope = (eye.xy - hit) / eye.z;

@@ -75,11 +75,11 @@ vec4 specimen(vec2 p, float t, float drive) {
         float sizeR = hash21(latticeCell(vec2(k, 8.0)));
         float r = 0.082 + 0.52 * sizeR * sizeR;
         vec2 originXY = vec2(3.9 * (hash21(latticeCell(vec2(k, 5.0))) - 0.5), 1.9 * (hash21(latticeCell(vec2(k, 11.0))) - 0.5));
-        vec2 a = q - originXY - drive * 0.067 * vec2(cos(t + 2.7 * k), sin(t + k));
+        vec2 a = q - originXY - drive * 0.067 * vec2(cos(t + 2.7 * k), 0.38 * sin(2.0 * t + k));
         float w = dot(a, a) / (r * r);
         float cap = sqrt(max(0.0, 1.0 - w)) * (0.93 + 0.06 * sand);
         float z = 0.26 + 0.12 * sizeR + 0.88 * r * cap - 0.69 * max(0.0, w - 1.0);
-        float blendK = 0.019 + 0.33 * shape;
+        float blendK = 0.019 + 0.33 * shape * (1.0 + 0.63 * drive * sin(t));
         dye = mix(dye, hash21(latticeCell(vec2(k, 3.0))), smoothstep(-blendK, blendK, z - h));
         h = smax(h, z, blendK);
     }
@@ -94,11 +94,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 4.515;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 1.08) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 2.98 * length(p - vec2(0.7, -0.1));
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

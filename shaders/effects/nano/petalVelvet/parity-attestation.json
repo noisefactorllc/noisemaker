@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/petalVelvet",
-  "sourceHash": "4a4fbafc0b211ee54c751084e37cd06d3c09a57cbba81ebc2f5822006b0931c3",
+  "sourceHash": "70a9ff6d69e22ba49b6d7c88ea728576a8a83bb47062ddf227d9199f5d6a5101",
   "caseHash": "6e25762fa07c840d4632fb19a03c7015ba1b5b2c339264b1edd36aceaf7b6594",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3026
+      "uniqueColors": 3070
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3026
+      "uniqueColors": 3070
     }
   },
   "execution": {

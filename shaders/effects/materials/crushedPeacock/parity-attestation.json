@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/crushedPeacock",
-  "sourceHash": "8e0b4a6bae36562d1b145080f5ff73f287cc4b9274e697d8cca114ceb05f211c",
+  "sourceHash": "82f805775888998be57e030d07e92ba9d4520e0f6e36ca29774d75be7270ed52",
   "caseHash": "ba0d3468b6dd3b0b387c35a69a94685c2724fbb0b80943b1a9aae4f116847628",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3393
+      "uniqueColors": 3468
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3393
+      "uniqueColors": 3468
     }
   },
   "execution": {

@@ -170,14 +170,14 @@ fn tileField(point: vec3f, t: f32) -> f32 {
     var u: vec3f = vec3f(point.x - 0.57735027 * point.z, 1.15470054 * point.z, point.x + 0.57735027 * point.z);
     var v: vec3f = abs(repeatBox(u));
     var seam: f32 = 0.8660254 * min(v.x, min(v.y, v.z));
-    var top: f32 = 0.31 * sin(2.16 * point.x - 3.0 * t) + 0.269 * cos(2.97 * point.z + t);
+    var top: f32 = 0.31 * sin(2.16 * point.x - 3.0 * t + 0.94 * cos(t - 1.73 * point.z)) + 0.269 * cos(2.97 * point.z + t);
     var d: f32 = max(0.031 + 0.079 * shape - seam, (point.y - top) * 0.62);
     return min(d, point.y + 0.94);
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.17 * sin(t));
+    var sway: f32 = travelAmount() * (0.93 + 0.07 * cos(2.0 * t));
     var film: vec2f = rot(p, 0.26 * swing);
     var ro: vec3f = vec3f(1.63 * swing, 1.78 + 0.45 * sway, 2.84 + 0.61 * sway);
     var forward: vec3f = vec3f(-ro.x * 0.92, -1.24 + 0.23 * swing, -ro.z);

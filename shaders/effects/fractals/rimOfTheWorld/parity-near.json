@@ -1,0 +1,67 @@
+{
+    "schemaVersion": 1,
+    "effect": "fractals/rimOfTheWorld",
+    "decision": "Preserve the authored rendering. Accept only the recorded WebGL2 and WebGPU byte pairs for this case.",
+    "cause": "The two backend captures differ by one code value at the listed RGB samples. The alpha channel is identical.",
+    "cases": [
+        {
+            "case": {
+                "schemaVersion": 1,
+                "surface": "o0",
+                "resolution": [
+                    64,
+                    64
+                ],
+                "epsilon": 0,
+                "requireColorVariation": true,
+                "effects": [
+                    "fractals/rimOfTheWorld"
+                ],
+                "dsl": "search fractals\n\nrimOfTheWorld().write(o0)\nrender(o0)"
+            },
+            "channels": [
+                {
+                    "x": 15,
+                    "y": 17,
+                    "channel": 0,
+                    "webgl2": 128,
+                    "webgpu": 129,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 45,
+                    "y": 21,
+                    "channel": 1,
+                    "webgl2": 157,
+                    "webgpu": 158,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 5,
+                    "y": 34,
+                    "channel": 0,
+                    "webgl2": 79,
+                    "webgpu": 80,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 55,
+                    "y": 41,
+                    "channel": 0,
+                    "webgl2": 159,
+                    "webgpu": 158,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 45,
+                    "y": 58,
+                    "channel": 0,
+                    "webgl2": 129,
+                    "webgpu": 130,
+                    "maxDiff": 1
+                }
+            ]
+        }
+    ],
+    "review": "Side-by-side comparison of the captured frames showed no visible difference in composition, orientation or color."
+}

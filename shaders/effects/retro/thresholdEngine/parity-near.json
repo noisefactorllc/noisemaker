@@ -1,0 +1,43 @@
+{
+    "schemaVersion": 1,
+    "effect": "retro/thresholdEngine",
+    "decision": "Preserve the authored rendering. Accept only the recorded WebGL2 and WebGPU byte pairs for this case.",
+    "cause": "The two backend captures differ by one code value at the listed RGB samples. The alpha channel is identical.",
+    "cases": [
+        {
+            "case": {
+                "schemaVersion": 1,
+                "surface": "o0",
+                "resolution": [
+                    64,
+                    64
+                ],
+                "epsilon": 0,
+                "requireColorVariation": true,
+                "effects": [
+                    "retro/thresholdEngine"
+                ],
+                "dsl": "search retro\n\nthresholdEngine().write(o0)\nrender(o0)"
+            },
+            "channels": [
+                {
+                    "x": 41,
+                    "y": 56,
+                    "channel": 2,
+                    "webgl2": 209,
+                    "webgpu": 210,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 45,
+                    "y": 59,
+                    "channel": 0,
+                    "webgl2": 114,
+                    "webgpu": 115,
+                    "maxDiff": 1
+                }
+            ]
+        }
+    ],
+    "review": "Side-by-side comparison of the captured frames showed no visible difference in composition, orientation or color."
+}

@@ -105,8 +105,8 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 vec3 nebula(vec2 uv, float t, float tint) {
-    vec2 lane = rot(uv, 0.33 + 0.19 * cos(t)) + vec2(0.13 * sin(t), 0.06 * cos(t));
-    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(t), sin(t)) * 0.47);
+    vec2 lane = rot(uv, 0.52) + vec2(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     float strand = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     float gas = vaporAt(lane * vec2(4.7, 8.1) + vec2(3.0 * folds, strand));
     float rim = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -114,7 +114,7 @@ vec3 nebula(vec2 uv, float t, float tint) {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(uv + vec2(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(uv + vec2(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -131,7 +131,7 @@ void main() {
     float weight = 1.0;
     for (int i = 0; i < 9; i++) {
         float k = float(i);
-        q = rot(q / max(0.19, dot(q, q)), t + 0.64 * 0.24);
+        q = rot(q / max(0.19, dot(q, q)), 0.42 * sin(t) + 0.64 * 0.24);
         q.x = abs(q.x) - 0.77 - 0.25 * 0.18;
         float d = max(abs(q.x) - 0.29, abs(q.y) - 0.51);
         float s = q.x + q.y + 0.5 * k;
@@ -158,7 +158,7 @@ void main() {
     col += nebula(rot(windowUV, 2.82), t, 0.46) * transmission;
 
     // Defocus increases as the nearest motes sweep across the focal plane.
-    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = windowUV + vec2(0.16 * sin(2.0 * t - 1.37 * windowUV.y), 0.21 + 0.05 * cos(t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
@@ -166,7 +166,7 @@ void main() {
     // Reconstruct the surface normal before the front half of the ring.
     vec2 uv = p / (length(p) - sun);
     vec3 n = vec3(uv, sqrt(max(0.0, 1.0 - dot(uv, uv))));
-    vec2 world = rot(n.xz, t);
+    vec2 world = rot(n.xz, 0.41 * sin(t + 2.11 * n.y));
     float density = vaporAt(4.27 * vec2(world.x, n.y) + world.y);
     float rim = 1.0 - n.z;
     float sunrise = ridge(dot(n, normalize(vec3(cos(t), 0.52, -0.19))));
@@ -176,12 +176,12 @@ void main() {
 
     // Intersect the tilted sheet on opposite sides of the eclipse.
     float radius = length(p) - sun;
-    vec2 orbit = rot(p, 0.32 + 0.41 * sin(t));
+    vec2 orbit = rot(p, 0.32 + 0.13 * sin(t));
     orbit.y *= 2.72 + 0.81 * cos(2.0 * t);
     float radial = length(orbit);
     float azimuth = angleOf(orbit);
-    float filament = sin(35.0 * radial + 4.0 * azimuth - 5.0 * t) + 0.41 * cos(94.0 * radial - 7.0 * azimuth + 8.0 * t);
-    float dust = vaporAt(rot(orbit, -2.0 * t) * 4.0);
+    float filament = sin(35.0 * radial + 4.0 * azimuth - 5.0 * t + 1.39 * sin(t - 6.73 * radial + 3.0 * azimuth)) + 0.41 * cos(94.0 * radial - 7.0 * azimuth + 8.0 * t);
+    float dust = vaporAt(rot(orbit, 0.41 * sin(2.0 * t - 3.17 * length(orbit))) * 4.0);
     float plume = 0.27 + dust * dust * (3.7 + 2.12 * filament);
     float lane = radial - 1.49 * radius;
     float heat = ridge(cos(azimuth + 1.1 * sin(t)));

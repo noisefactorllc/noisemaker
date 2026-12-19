@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/motherOfPearl",
-  "sourceHash": "b9471c9a6f10d9102d6ef48f2cddb68ac78552838020edf57f5bb22a3accc0ca",
+  "sourceHash": "257b99d0a2259e5dc1dc723d10a570407028c61c6e9739a3055ae36a5716626e",
   "caseHash": "34c4ae0841baf6fba9a8bc7ed4c3adb0005289bc880b97ce40042e8fdf08fbdf",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3765
+      "uniqueColors": 3805
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3765
+      "uniqueColors": 3805
     }
   },
   "execution": {

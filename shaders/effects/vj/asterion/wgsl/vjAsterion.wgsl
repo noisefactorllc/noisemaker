@@ -110,8 +110,8 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
-    var lane: vec2f = rot(uv, 0.33 + 0.19 * cos(t)) + vec2f(0.13 * sin(t), 0.06 * cos(t));
-    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(t), sin(t)) * 0.47);
+    var lane: vec2f = rot(uv, 0.52) + vec2f(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     var strand: f32 = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     var gas: f32 = vaporAt(lane * vec2f(4.7, 8.1) + vec2f(3.0 * folds, strand));
     var rim: f32 = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -119,7 +119,7 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(uv + vec2f(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(uv + vec2f(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -147,11 +147,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
     var windowUV: vec2f = p;
 
-    var q: vec2f = rot(p, t + length(p) * (0.58 * 0.24f + 0.62 + 0.65 * sin(2.0 * t)));
+    var q: vec2f = rot(p, 0.18 * sin(t) + length(p) * (0.58 * 0.24f + 0.62 + 0.65 * sin(2.0 * t)));
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 8; i++) {
         var k: f32 = f32(i);
-        q = fold(q, 5.0) * 1.71 - vec2f(1.04 + 0.18 * 0.18f, 0.21 + 0.14 * sin(2.0 * t - k));
+        q = fold(q, 5.0) * 1.71 - vec2f(1.04 + 0.18 * 0.18f, 0.21 + 0.164 * sin(2.0 * t - k + 0.96 * cos(t + 1.21 * k)));
         q = abs(q);
         var d: f32 = min(abs(q.y - 0.31), abs(length(q - vec2f(0.2, 0.0)) - 0.28));
         var s: f32 = q.x + q.y + t;
@@ -166,7 +166,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
     var tilt: f32 = 0.623 * sin(t + 0.23);
     var denom: f32 = max(0.48,cos(tilt) + 0.37 * p.x * sin(tilt));
-    var spin: f32 = -t + 0.12 * sin(2.0 * t);
+    var spin: f32 = 0.31 * sin(t) + 0.12 * sin(2.0 * t);
     var forward: vec2f = vec2f(p.x, p.y * cos(tilt)) / denom;
     var back: vec2f = 1.19 * forward + vec2f(0.26 * sin(tilt) / denom,0.0);
     var star: vec2f = fold(rot(forward,spin),5.0);
@@ -201,7 +201,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.28) * bell(96.0 * inner) * (0.53 + 0.16f);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
-    var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = windowUV + vec2f(0.16 * sin(2.0 * t - 1.37 * windowUV.y), 0.21 + 0.05 * cos(t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);

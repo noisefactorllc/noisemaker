@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/basaltOrgan",
-  "sourceHash": "c736dc57a943996e7383b73fec2d9122cf66ad3b533703c5a887d19a271c8170",
+  "sourceHash": "b335cffe5788b561a5e922c1e55a439a08677092d831f09fd4a4e24ecc216542",
   "caseHash": "6b8d5fc37ca8699c755973c06096512bc9856ffeb37e972ed056fe068f3b0a3d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1919
+      "uniqueColors": 2410
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1919
+      "uniqueColors": 2410
     }
   },
   "execution": {

@@ -92,11 +92,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
     var windowUV: vec2f = p;
 
-    var plane: vec2f = rot(vec2f(0.69, 1.0) * p, t) + vec2f(0.21 * sin(t), -0.17 * cos(2.0 * t));
+    var plane: vec2f = rot(vec2f(0.69, 1.0) * p, 0.19 * sin(t)) + vec2f(0.068 * sin(t), -0.11 - 0.06 * cos(2.0 * t));
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 12; i++) {
         var k: f32 = f32(i);
-        plane = rot(plane - vec2f(0.171 + 0.18f * 0.081, 0.0), 0.4 + 0.14 * 0.24f + 0.29 * cos(2.0 * t)) * 1.22;
+        plane = rot(plane - vec2f(0.171 + 0.18f * 0.081, 0.0), 0.4 + 0.14 * 0.24f + 0.24f * cos(2.0 * t - 0.79 * k + 0.81 * sin(t - k))) * 1.22;
         var tilt: vec2f = vec2f(0.29 * sin(2.0 * t + 1.13 * k),0.22 * cos(t + 1.61 * k));
         var denom: f32 = max(0.52, 1.0 + dot(plane,tilt) * 0.56);
         var q: vec2f = plane / denom;

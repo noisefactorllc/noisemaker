@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/theCometPass",
-  "sourceHash": "3653743fc930fa7ea11a74daca75ebd7f6fa26594569c4f199e1be7084c11d7b",
+  "sourceHash": "85cef648c0925375bc1c08f8ef10619bcf725a68cc1ba6bb85321ceb7616fa0e",
   "caseHash": "47044255ce7b550a867fac2296d213d74f51ebd420653bd9ddc58ca277a2a56c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3417
+      "uniqueColors": 3206
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3417
+      "uniqueColors": 3206
     }
   },
   "execution": {

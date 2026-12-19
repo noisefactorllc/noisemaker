@@ -170,13 +170,13 @@ float kelvin(vec3 v) {
 
 vec3 deepSea(vec3 d, float t, float h) {
     vec2 uv = vec2(d.x + d.y * 0.49, d.y);
-    float ray = fbm(uv * vec2(8.61, 1.06) + vec2(cos(t), sin(t)));
+    float ray = fbm(uv * vec2(8.61, 1.06) + vec2(0.68 * sin(2.0 * t - 2.3 * uv.y), 0.4 * sin(t - 4.1 * dot(uv, uv))));
     float fall = smoothstep(-0.63, 0.83, d.y);
     return lacquer(h + 0.1) * (0.043 + 0.13 * ray) + lacquer(h) * (0.11 + 1.81 * ray * ray) * fall;
 }
 
 vec3 sparks(vec2 p, float t, float h) {
-    vec2 cellP = p + vec2(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    vec2 cellP = p + vec2(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     vec2 id = floor(cellP);
     float z = hash21(ivec2(floor(id + vec2(7.1, 31.3))));
     vec2 seed = vec2(hash21(ivec2(floor(id))), hash21(ivec2(floor(id + vec2(6.0, 27.0)))));
@@ -196,7 +196,7 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 
 float tileField(vec3 point, float t) {
     // Bend the lattice with its lower rim, then round the exposed struts.
-    float level = point.y + 0.071 * sin(2.36 * point.x - 3.0 * t);
+    float level = point.y + 0.084 * sin(2.36 * point.x - 3.0 * t + 0.89 * sin(t + 1.78 * point.z));
     vec3 v = abs(bccPoint(vec3(point.x, max(0.0, level), point.z)));
     float side = 0.5 - max(v.x, max(v.y, v.z));
     float wall = (0.75 - dot(v, vec3(1.0))) * 0.57735027;
@@ -207,8 +207,8 @@ float tileField(vec3 point, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.27 * sin(t + 0.33 * sin(3.0 * t)));
+    float sway = travelAmount() * (0.51 + 0.49 * cos(2.0 * t));
     vec2 film = rot(p, -0.17 + 0.21 * swing);
     vec3 ro = vec3(0.63 * swing, -0.71 - 0.205 * sway, 0.55 + 0.82 * sway);
     vec3 forward = vec3(0.34 * sway, 0.93, -0.52);
@@ -277,7 +277,7 @@ vec3 pattern(vec2 p, float t) {
         vec3 base = lacquer(tone);
         vec3 lit = vec3(0.0);
         float gloss = 0.69;
-        float level = pos.y + 0.071 * sin(2.36 * pos.x - 3.0 * t);
+        float level = pos.y + 0.084 * sin(2.36 * pos.x - 3.0 * t + 0.89 * sin(t + 1.78 * pos.z));
         vec3 v = bccPoint(vec3(pos.x, max(0.0, level), pos.z));
         float c = length(v);
         float oil = 0.64 + 0.163 * sin(11.0 * c + 2.1 * n.x + 2.0 * t + pos.x);

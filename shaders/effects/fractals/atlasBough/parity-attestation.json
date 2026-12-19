@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/atlasBough",
-  "sourceHash": "124855d928dca1f73576b7ae47b5fbef64f36c8d89bc6bd1da12f725db6f7531",
+  "sourceHash": "73a0392e903cc9aee82ed8fda8e06ef5d800d1ebfceab1204b9c84aee849ef7e",
   "caseHash": "3feff401dc3f6e1983e25a593c50785a34581fde9d090d36f467904090e5c875",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3508
+      "uniqueColors": 3454
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3508
+      "uniqueColors": 3454
     }
   },
   "execution": {

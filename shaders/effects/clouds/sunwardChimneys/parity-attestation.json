@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/sunwardChimneys",
-  "sourceHash": "087632c02ca25c0f16f0cb5128864ef4509affb094d9750b1c4d55433f9cb6a6",
+  "sourceHash": "5632cfb74cccd2d53a9dfb6e62157dbf3ed48ead06b43d7ed1f5139c9eedb4f8",
   "caseHash": "9844c9ab5b333ba060b033fc63bd42151fb04f47e82d5ad0ecad7ea2fc079e9e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2618
+      "uniqueColors": 2801
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2618
+      "uniqueColors": 2801
     }
   },
   "execution": {

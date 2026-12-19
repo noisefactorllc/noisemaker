@@ -70,7 +70,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -106,7 +106,7 @@ float terrain(vec2 v, float t) {
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 ro = vec3(0.74 * sin(t), 0.84 + 0.113 * cos(t), -3.2 + 1.41 * cos(t));
+    vec3 ro = vec3(0.16 * sin(2.0 * t), 0.953, -2.31 + 0.52 * cos(t));
     vec3 rd = normalize(vec3(p.x, p.y - 0.117, 1.39));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -122,8 +122,8 @@ void main() {
             vec3 pos = ro + rd * k;
             if (pos.y <= 1.46) { continue; }
             float path = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * 0.24);
-            float height = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t);
-            float streak = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t);
+            float height = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t + 0.47 * cos(1.1 * pos.z - 2.0 * t));
+            float streak = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t + 1.67 * sin(t - 1.67 * pos.x + 1.1 * pos.z));
             float veil = bell(2.27 * path) * smoothstep(-0.24, 0.113, height) * exp(-max(height, 0.0) * 0.67);
             col += (pigment(0.071 + height * 0.113) + vec3(0.047)) * veil * (0.51 + streak * (0.531 + 0.16));
         }

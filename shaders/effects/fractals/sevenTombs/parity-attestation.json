@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/sevenTombs",
-  "sourceHash": "d46a9643ee7d57a627c83d77dd52c077bf83ccde6b75d367a2a489821799b465",
+  "sourceHash": "89a7454598f50c46584ffc116fb04f2da97125c75321fa8a6894c4c6cf1fd439",
   "caseHash": "54c386bdb9c36ada89c2eb5cf7937cc78ec5359cfea32080473e1a680d298742",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3686
+      "uniqueColors": 3676
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3686
+      "uniqueColors": 3676
     }
   },
   "execution": {

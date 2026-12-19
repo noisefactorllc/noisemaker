@@ -70,12 +70,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Mirror at the source edges before shading in straight color.
     var tilt: f32 = 0.71 * sin(t);
-    var turn: vec2f = rot(p, 0.31 * cos(t));
+    var turn: vec2f = rot(p, 0.21 + 0.1 * cos(t));
     var projection: f32 = max(0.34, 1.0 + 0.31 * turn.y * sin(tilt));
     var disk: vec2f = vec2f(turn.x, turn.y / cos(tilt)) / projection;
     var r: f32 = length(disk);
     var ring: f32 = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * 0.18f;
-    var rotateUV: vec2f = rot(disk, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + 0.24f);
+    var rotateUV: vec2f = rot(disk, 0.48 * sin(2.0 * t + r * 2.1 + 0.93 * cos(t - 3.46 * r)) + 0.24f);
     var blade: f32 = cell(angleOf(rotateUV) * 9.0 / TAU);
     var curl: f32 = blade * 1.82;
     var bevel: f32 = sqrt(max(0.0, 1.0 - curl * curl));

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/kiteQuartet",
-  "sourceHash": "0ce5b632b106cbcb7feae4dcd72365e044bf8ed8f914364c32f56732b268f1f3",
+  "sourceHash": "7f8b006ad9d76b326e54804af8928cd3192f0480493bef374a09f5b936ef0ecb",
   "caseHash": "f16c46b19543146b05cad00d003e1705aff889d463844481f10f90d5f341b130",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2118
+      "uniqueColors": 2498
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2118
+      "uniqueColors": 2498
     }
   },
   "execution": {

@@ -78,7 +78,7 @@ float abFog(vec2 p,float a){
     float total = 0.0;
     for(int j=0;j<5;j++){
         float k = float(j);
-        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -103,7 +103,7 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
 float abVolume(vec3 pos,float angleV){
     vec3 f = pos;
@@ -118,13 +118,14 @@ float abVolume(vec3 pos,float angleV){
     }
     return pattern;
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00064,0.00025,0.00703);
     vec3 B = vec3(0.02063,0.00440,0.08915);
     vec3 C = vec3(0.22925,0.04931,0.54322);
     vec3 D = vec3(0.54876,0.27962,0.77822);
     vec3 E = vec3(0.04931,0.75232,0.87896);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (1.47*length(p)+1.13*p.x)*0.780;
+    vec2 l = vec2(0.61*sin(t+0.94*p.y),0.46*sin(2.0*t+1.48*p.x));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -132,7 +133,7 @@ vec4 scene(vec2 p,float t){
     q = abRotate(p-vec2(0.06000,-0.13000),0.00000)*1.00000*((0.89+0.11*gain)/(0.77+0.23*soft));
     q = abSwirl(q,t,2.78000*gain);
     {
-        float smoke = abFog(q*3.03000+0.63000*vec2(sin(t),cos(t)),t);
+        float smoke = abFog(q*3.03000+vec2(0.36*sin(t+2.1*q.y),0.21*cos(2.0*t-1.3*q.x)),t);
         float amountV = smoothstep(0.22,0.82,smoke)*0.78000*(1.0);
         ink = abOver(ink,B,amountV,0.55000);
     }
@@ -143,8 +144,8 @@ vec4 scene(vec2 p,float t){
         for(int j=0;j<16;j++){
             float section = (float(j)+0.5)/16.0;
             vec3 pos = vec3(q*(0.88+0.27*section),section*1.75000-0.71);
-            pos += vec3(0.18*l,0.26*sin(t+2.3*section));
-            float valueV = abVolume(pos*2.81000,t);
+            pos += vec3(0.11*l*(1.0-section),0.23*sin(t-4.90*section));
+            float valueV = abVolume(pos*2.81000,t-2.6*section);
             float extinction = smoothstep(0.04000-0.11,0.04000+0.41*soft,valueV);
             float weightV = (1.0-exp(-extinction*0.53000))*trans;
             vec3 albedo = abShade(0.44+0.38*valueV+0.35*section,B,C,D);
@@ -160,9 +161,9 @@ vec4 scene(vec2 p,float t){
         vec3 sumLight = vec3(0.0);
         for(int j=0;j<5;j++){
             float k = float(j)/4.00000-0.5;
-            vec2 axisV = abRotate(q,k*0.77000+0.17*sin(4.92*k+t));
-            float h = axisV.y+0.076*gain*sin(5.3*axisV.x-3.91*k+t);
-            float strength = abVelvet(h,0.04600*soft*(0.47+0.73*abs(axisV.x)));
+            vec2 axisV = abRotate(q,k*0.77000+0.13*sin(4.92*k+t-3.1*length(q)));
+            float h = axisV.y+0.074*gain*sin(5.3*axisV.x-3.91*k-t)*(0.63+0.42*sin(t+4.11*k));
+            float strength = abVelvet(h,0.04600*soft*(0.47+0.73*abs(axisV.x)+0.19*cos(2.0*t-6.1*axisV.x+2.18*k)));
             sumLight += abShade(0.5+k,C,E,E)*strength*smoothstep(-0.31,0.53,axisV.x);
         }
         ink = abGlow(ink,sumLight,0.37000,0.40000);

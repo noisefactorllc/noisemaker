@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/spiralTreads",
-  "sourceHash": "ea7e3aa767fd7951c9fa3af6ca340c2be75136227434385fa9690f2153d02b82",
+  "sourceHash": "fa78d0aea37daf46a8ff6c3db9927b82037dc6bbda2dd424df95575fd085cfe5",
   "caseHash": "148025ce8667073d5d2f2e79bb7227a85829e5e0760ff8399766ab3fd3953d2d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3697
+      "uniqueColors": 3763
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3697
+      "uniqueColors": 3763
     }
   },
   "execution": {

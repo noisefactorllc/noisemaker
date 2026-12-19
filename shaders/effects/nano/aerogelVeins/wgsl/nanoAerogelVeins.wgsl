@@ -69,7 +69,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
         var z: f32 = 0.81 * sin(0.39 * v.x + 0.71 * v.y + twist) + j;
         var field: f32 = sin(u) * cos(w) + sin(w) * cos(z) + sin(z) * cos(u);
         var branch: f32 = 0.79 + 0.33 * sin(w + j);
-        var net: f32 = abs(field) - (0.296 + 0.451 * shape) * branch;
+        var net: f32 = abs(field) - (0.296 + 0.451 * shape + 0.065 * drive * sin(t - 1.2 * j)) * branch;
         var joint: f32 = abs(sin(0.54 * w + 0.31 * u)) + abs(cos(u)) - 0.38;
         var d: f32 = smin(net, joint, 0.398);
         var depth: f32 = 0.191 + 0.174 * j + 0.087 * cos(z) + 0.196 * sqrt(max(0.0, -d));
@@ -87,11 +87,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 0.516;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 3.456) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 2.51 * p.x - 1.82 * p.y;
+    var localPhase: f32 = t - arrival + 0.63 * sin(t - arrival + 0.9);
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

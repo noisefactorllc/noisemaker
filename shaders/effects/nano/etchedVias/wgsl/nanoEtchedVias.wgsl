@@ -80,7 +80,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var slab: f32 = smoothstep(-0.02, 0.023, edge);
     var x: f32 = cell(3.8 * q.x);
     var y: f32 = q.y * 0.98 + 0.15;
-    var via: f32 = box2(vec2f(x,y), vec2f(0.21 + 0.11 * shape, 0.55));
+    var via: f32 = box2(vec2f(x,y), vec2f(0.21 + 0.11 * shape + 0.047 * drive * sin(t + 3.15 * n), 0.55));
     var top: f32 = length(vec2f(x, (y + 0.55) * 3.2)) - 0.35;
     var metal: f32 = smin(via, top, 0.075);
     var contact: f32 = smoothstep(-0.043, 0.037, -metal);
@@ -99,11 +99,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 3.4185;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.968) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 2.8 * p.x - 4.7 * p.y;
+    var localPhase: f32 = t - arrival + 0.28 * sin(2.0 * t - 0.71 * arrival);
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

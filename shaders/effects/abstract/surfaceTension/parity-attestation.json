@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/surfaceTension",
-  "sourceHash": "a948b42b6f5bbb0ccd16b8cd03f2de862a5db7aee1ca9de69dd4b4e525fbb519",
+  "sourceHash": "0406968493848fd39564dd7f4fcc1cc76c4bfcacd0a5dc42b802883ea74bcc18",
   "caseHash": "84a393b1e3a7cb3b60584405eac032c95c62ccea131a94fb5b4923af462eb69f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3419
+      "uniqueColors": 3536
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3419
+      "uniqueColors": 3536
     }
   },
   "execution": {

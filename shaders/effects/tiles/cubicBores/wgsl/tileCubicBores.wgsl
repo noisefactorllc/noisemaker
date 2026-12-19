@@ -155,13 +155,13 @@ fn middlePlane(v: vec3f) -> f32 {
 
 fn deepSea(d: vec3f, t: f32, h: f32) -> vec3f {
     var uv: vec2f = vec2f(d.x + d.y * 0.49, d.y);
-    var ray: f32 = fbm(uv * vec2f(8.61, 1.06) + vec2f(cos(t), sin(t)));
+    var ray: f32 = fbm(uv * vec2f(8.61, 1.06) + vec2f(sin(t - uv.x - 2.6 * uv.y), 0.21 * cos(3.0 * t - 5.8 * uv.x)));
     var fall: f32 = smoothstep(-0.63, 0.83, d.y);
     return lacquer(h + 0.1) * (0.043 + 0.13 * ray) + lacquer(h) * (0.11 + 1.81 * ray * ray) * fall;
 }
 
 fn sparks(p: vec2f, t: f32, h: f32) -> vec3f {
-    var cellP: vec2f = p + vec2f(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    var cellP: vec2f = p + vec2f(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     var id: vec2f = floor(cellP);
     var z: f32 = hash21(vec2i(floor(id + vec2f(7.1, 31.3))));
     var seed: vec2f = vec2f(hash21(vec2i(floor(id))), hash21(vec2i(floor(id + vec2f(6.0, 27.0)))));
@@ -184,13 +184,13 @@ fn tileField(point: vec3f, t: f32) -> f32 {
     var a: vec3f = q * q;
     var radius: f32 = 0.479 + 0.387 * shape;
     var d: f32 = sqrt(min(a.x + a.y, min(a.x + a.z, a.y + a.z)));
-    return radius + 0.061 * cos(TAU * 3.0 * point.z / 2.1 - 2.0 * t) - d;
+    return radius + 0.048 * cos(TAU * 3.0 * point.z / 2.1 - 2.0 * t) + 0.117 * sin(TAU * point.z / 8.4 + t + 0.63 * (point.x + point.y)) - d;
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
-    var film: vec2f = rot(p, t + 0.47 * sway);
+    var swing: f32 = travelAmount() * (0.23 * sin(t + 0.49 * sin(2.0 * t)));
+    var sway: f32 = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
+    var film: vec2f = rot(p, 0.47 * sway);
     var ro: vec3f = vec3f(0.21 * swing, 0.17 * sway, 0.3 - 8.4 * t / TAU);
     var forward: vec3f = vec3f(-0.41 * swing, 0.36 * sway, -1.0);
     var rd: vec3f = lensRay(film, 1.187, forward);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/taffetaDepths",
-  "sourceHash": "adb9d31fd23ea3c3e193d31410d68460526b1a851fd3be4f1cbc2972f6f8172b",
+  "sourceHash": "d9f8e7d114b215fcedbe53c8138395f178824add1a16843e32a8a4e1d607b91c",
   "caseHash": "c2d2bfbd1be4ca88f542f3356d9fd40cb2b5585330717b8a9fa755a1d1a0a730",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1912
+      "uniqueColors": 1768
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1912
+      "uniqueColors": 1768
     }
   },
   "execution": {

@@ -91,14 +91,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Move a whole weave repeat. Both threads retain their over-under order.
     var roll: f32 = 0.27 * cos(2.2 * p.x + 2.0 * t);
     var loom: vec2f = vec2f(p.x + p.y * 0.58 + roll, p.x - p.y * 0.58 - roll) * 0.82;
-    loom += vec2f(2.0, -2.0) * t / TAU;
+    loom += vec2f(2.0, -2.0) * (t + 0.31 * sin(t - 1.41 * p.y)) / TAU;
 
     var q: vec2f = loom / 0.82;
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 7; i++) {
         var k: f32 = f32(i);
         q = abs(fract(q * 0.82 + vec2f(0.5)) * 2.0 - vec2f(1.0)) - vec2f(0.5);
-        q = rot(q, 0.47 * sin(2.0 * t + 0.24f) + 0.28 * 0.24f);
+        q = rot(q, 0.399 * sin(2.0 * t + 0.24f + 1.61 * k + 0.75 * sin(t - 1.36 * k)) + 0.28 * 0.24f);
         var d: f32 = abs(q.x) + abs(q.y) - 0.31 - 0.19 * 0.18f;
         var s: f32 = q.y - q.x;
         var tint: f32 = k * 0.047 + 0.052 * cos(s);

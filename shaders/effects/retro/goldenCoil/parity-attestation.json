@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/goldenCoil",
-  "sourceHash": "644ab57075caed1df59bce4e3f2e26d68521ca1e43710e9d2c08aaf745b9dfcd",
+  "sourceHash": "741cefa94441053b0ddc4acef5cdb8bb2374afe0abe79908f5d80d3e676ddccf",
   "caseHash": "5dd5719ef9129be891b158c5082ab2d2d05a17a3863469e25572583363535c65",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2731
+      "uniqueColors": 2758
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2731
+      "uniqueColors": 2758
     }
   },
   "execution": {

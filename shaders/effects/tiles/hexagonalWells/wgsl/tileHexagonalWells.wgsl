@@ -160,13 +160,13 @@ fn honeyEdge(p: vec2f) -> f32 {
 
 fn deepSea(d: vec3f, t: f32, h: f32) -> vec3f {
     var uv: vec2f = vec2f(d.x + d.y * 0.49, d.y);
-    var ray: f32 = fbm(uv * vec2f(8.61, 1.06) + vec2f(cos(t), sin(t)));
+    var ray: f32 = fbm(uv * vec2f(8.61, 1.06) + vec2f(0.61 * sin(t - 1.83 * uv.y), 0.34 * cos(2.0 * t - 3.25 * uv.x)));
     var fall: f32 = smoothstep(-0.63, 0.83, d.y);
     return lacquer(h + 0.1) * (0.043 + 0.13 * ray) + lacquer(h) * (0.11 + 1.81 * ray * ray) * fall;
 }
 
 fn sparks(p: vec2f, t: f32, h: f32) -> vec3f {
-    var cellP: vec2f = p + vec2f(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    var cellP: vec2f = p + vec2f(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     var id: vec2f = floor(cellP);
     var z: f32 = hash21(vec2i(floor(id + vec2f(7.1, 31.3))));
     var seed: vec2f = vec2f(hash21(vec2i(floor(id))), hash21(vec2i(floor(id + vec2f(6.0, 27.0)))));
@@ -191,13 +191,13 @@ fn tileField(point: vec3f, t: f32) -> f32 {
     var id: vec2f = point.xz - q;
     var h: f32 = 0.27 * sin(1.82 * id.x + 3.0 * t) + 0.23 * sin(1.49 * id.y + t);
     var wall: f32 = max(well, point.y + 0.24 - h);
-    var drop: f32 = length(vec3f(q, point.y - h + 0.167 - 0.31 * sin(2.0 * t + id.x))) - 0.173;
+    var drop: f32 = length(vec3f(q, point.y - h + 0.167 - 0.31 * sin(2.0 * t + id.x + 1.13 * cos(t - 1.69 * id.y)))) - 0.173;
     return min(min(wall, drop), point.y + 1.14);
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.17 * sin(t));
+    var sway: f32 = travelAmount() * (0.93 + 0.07 * cos(2.0 * t));
     var film: vec2f = rot(p, 0.29 * sway);
     var ro: vec3f = vec3f(0.47 + 1.29 * swing, 1.51 + 0.32 * sway, 1.5 * sway);
     var forward: vec3f = vec3f(0.071 - 0.35 * swing, -1.18, -0.86 - 0.27 * sway);
@@ -277,7 +277,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var horizontal: f32 = stripe(pos.y * 6.0 + t / TAU, 0.097);
         var center: vec2f = pos.xz - q;
         var lift: f32 = 0.27 * sin(1.82 * center.x + 3.0 * t) + 0.23 * sin(1.49 * center.y + t);
-        var focus: f32 = pos.y - lift + 0.167 - 0.31 * sin(2.0 * t + center.x);
+        var focus: f32 = pos.y - lift + 0.167 - 0.31 * sin(2.0 * t + center.x + 1.13 * cos(t - 1.69 * center.y));
         var caustic: f32 = bell(9.0 * focus);
         var rings: f32 = stripe(length(q) * 18.0 + 3.0 * t / TAU, 0.117);
         base = mix(vec3f(1.0, 0.31, 0.061), vec3f(0.037, 0.156, 0.196), cap);

@@ -70,8 +70,8 @@ vec3 field(vec3 atPoint, float t) {
     float x = atPoint.x;
     float swell = z + 1.71 * smoothstep(-0.22, 0.22, atPoint.y);
     float s = sin(3.2 * x + swell) * cos(2.8 * x - t);
-    float wave = 0.101 * sin(5.0 * x - swell) + (0.086 + 0.142 * 0.18) * s;
-    float drift = 0.081 * cos(z / 4.0 + 1.57 * x);
+    float wave = 0.127 * sin(5.0 * x - swell + 0.92 * sin(t - z / 4.0)) + (0.086 + 0.142 * 0.18) * s;
+    float drift = 0.094 * cos(z / 4.0 + 1.57 * x - 2.0 * t);
     float detail = sin(11.0 * x + 2.0 * z) * cos(7.7 * x - z);
     float d = (0.635 - abs(atPoint.y - drift) + wave + 0.017 * detail) * 0.331;
     // Pairs of tilted basalt sentinels break the open horizon.
@@ -91,9 +91,9 @@ void main() {
     vec3 col = vec3(0.0);
 
     float run = (12.0 * t + 1.26 * sin(3.0 * t)) / TAU;
-    vec2 coast = vec2(0.71 * sin(t), 0.078 * cos(3.0 * t) + 0.079 * sin(2.0 * t));
+    vec2 coast = vec2(0.29 * sin(t), 0.078 * cos(3.0 * t) + 0.079 * sin(2.0 * t));
     vec3 origin = vec3(coast, run);
-    vec2 view = rot(p, 0.29 * cos(2.0 * t) + 0.29 * 0.24) + vec2(0.17 * cos(t), 0.076 * sin(2.0 * t));
+    vec2 view = rot(p, 0.22 + 0.07 * cos(2.0 * t) + 0.29 * 0.24) + vec2(0.17 * cos(t), 0.076 * sin(2.0 * t));
     vec3 rd = normalize(vec3(view, 1.37));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 2.0);

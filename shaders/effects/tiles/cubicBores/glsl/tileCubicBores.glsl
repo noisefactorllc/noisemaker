@@ -160,13 +160,13 @@ float middlePlane(vec3 v) {
 
 vec3 deepSea(vec3 d, float t, float h) {
     vec2 uv = vec2(d.x + d.y * 0.49, d.y);
-    float ray = fbm(uv * vec2(8.61, 1.06) + vec2(cos(t), sin(t)));
+    float ray = fbm(uv * vec2(8.61, 1.06) + vec2(sin(t - uv.x - 2.6 * uv.y), 0.21 * cos(3.0 * t - 5.8 * uv.x)));
     float fall = smoothstep(-0.63, 0.83, d.y);
     return lacquer(h + 0.1) * (0.043 + 0.13 * ray) + lacquer(h) * (0.11 + 1.81 * ray * ray) * fall;
 }
 
 vec3 sparks(vec2 p, float t, float h) {
-    vec2 cellP = p + vec2(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    vec2 cellP = p + vec2(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     vec2 id = floor(cellP);
     float z = hash21(ivec2(floor(id + vec2(7.1, 31.3))));
     vec2 seed = vec2(hash21(ivec2(floor(id))), hash21(ivec2(floor(id + vec2(6.0, 27.0)))));
@@ -189,13 +189,13 @@ float tileField(vec3 point, float t) {
     vec3 a = q * q;
     float radius = 0.479 + 0.387 * shape;
     float d = sqrt(min(a.x + a.y, min(a.x + a.z, a.y + a.z)));
-    return radius + 0.061 * cos(TAU * 3.0 * point.z / 2.1 - 2.0 * t) - d;
+    return radius + 0.048 * cos(TAU * 3.0 * point.z / 2.1 - 2.0 * t) + 0.117 * sin(TAU * point.z / 8.4 + t + 0.63 * (point.x + point.y)) - d;
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
-    vec2 film = rot(p, t + 0.47 * sway);
+    float swing = travelAmount() * (0.23 * sin(t + 0.49 * sin(2.0 * t)));
+    float sway = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
+    vec2 film = rot(p, 0.47 * sway);
     vec3 ro = vec3(0.21 * swing, 0.17 * sway, 0.3 - 8.4 * t / TAU);
     vec3 forward = vec3(-0.41 * swing, 0.36 * sway, -1.0);
     vec3 rd = lensRay(film, 1.187, forward);

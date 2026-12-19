@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/marquetryStar",
-  "sourceHash": "05300999a8a13f59bda7da87834e284ba6a50b726daf6a4689e63035944d4535",
+  "sourceHash": "6cca17eba781d89706f1d372c4e252558c1735b826807d9e38f7bc0f120cb3e7",
   "caseHash": "9fe8c24d1215024d512e504c4c5cd699c22303f2a58611a6ec0149ade46183f2",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2140
+      "uniqueColors": 2315
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2140
+      "uniqueColors": 2315
     }
   },
   "execution": {

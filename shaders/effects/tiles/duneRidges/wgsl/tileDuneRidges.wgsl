@@ -66,8 +66,8 @@ fn travelAmount() -> f32 {
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var q: vec2f = rot(p, 0.54) * vec2f(1.6, 3.56);
-    var curl: f32 = 0.77 * sin(q.x * 1.32 + travelAmount() * sin(t)) + 0.28 * cos(q.x * 3.71 + 0.33 * q.y + travelAmount() * cos(t * 2.0));
-    var h: f32 = q.y + curl + 0.58 * noise2(q * 1.36) + travelAmount() * 0.46 * sin(t + q.x * 0.42);
+    var curl: f32 = 0.77 * sin(q.x * 1.32 + travelAmount() * sin(t - 0.51 * q.y + 0.34 * cos(q.x - 2.0 * t))) + 0.28 * cos(q.x * 3.71 + 0.33 * q.y + travelAmount() * cos(t * 2.0));
+    var h: f32 = q.y + curl + 0.58 * noise2(q * 1.36) + travelAmount() * 0.46 * sin(t + q.x * 0.42 - 0.86 * q.y);
     var ridge: f32 = fract(h);
     var k: f32 = 0.36 + 0.49 * shape + 0.047 * sin(2.3 * q.x + q.y);
     var rise: f32 = min(ridge / k, (1.0 - ridge) / (1.0 - k));
@@ -79,7 +79,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     col += relief * vec3f(0.6, 0.54, 0.36) * bell((ridge - k) * 45.0);
     var stream: f32 = pulse(5.6 * curl + q.x * 5.0 + travelAmount() * 1.26 * cos(t * 2.0));
     col += vec3f(0.91, 0.69, 0.44) * relief * stream * 0.37 * bell((ridge - k + 0.067) * 31.0);
-    var lee: f32 = smoothstep(0.42, 0.86, noise2(q * 0.76 + travelAmount() * vec2f(cos(t), sin(t))));
+    var lee: f32 = smoothstep(0.42, 0.86, noise2(q * 0.76 + travelAmount() * vec2f(0.7 * sin(t - 0.72 * q.y), 0.34 * sin(3.0 * t - 1.6 * q.x))));
     return col * (1.0 - 0.39 * relief * lee);
 }
 

@@ -88,10 +88,10 @@ float plane6(vec2 p) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 plane = p * 1.58 + 0.34 * travelAmount() * vec2(cos(t), sin(t));
+    vec2 plane = p * 1.58 + travelAmount() * vec2(0.34, 0.0);
     vec2 q = lattice6(plane);
     vec2 c = plane - q;
-    float f = pulse(2.0 * t - 2.43 * c.x - c.y);
+    float f = pulse(2.0 * t - 2.43 * c.x - c.y + 1.09 * sin(t - 1.73 * c.y));
     float clip = plane6(rot(q, PI / 6.0)) - 0.5;
     float d = max(plane6(q) - 0.5, clip);
     float a = angleOf(q);

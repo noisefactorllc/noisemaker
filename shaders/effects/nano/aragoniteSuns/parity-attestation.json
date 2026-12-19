@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/aragoniteSuns",
-  "sourceHash": "0b8be3b6aadbe993e1e4dc0454fef7d8ff3d6cc0c97e90efaedf74752f2d6667",
+  "sourceHash": "96d5228e090bde78a258b8be555218d2ff79e40a604b466afc7814beac96e801",
   "caseHash": "009b9fcdf300ace03f133c596c645356cac6db0bb54e09ed76b857e4c03cdbac",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3721
+      "uniqueColors": 3739
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3721
+      "uniqueColors": 3739
     }
   },
   "execution": {

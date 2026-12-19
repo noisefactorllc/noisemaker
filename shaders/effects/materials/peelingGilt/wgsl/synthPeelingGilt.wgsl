@@ -126,10 +126,11 @@ fn substrate(q: vec2f) -> vec3f {
 fn profile(q: vec2f, t: f32) -> vec3f {
     var x: f32 = q.x;
     var y: f32 = q.y;
-    var u: f32 = motion*sin(t);
-    var v: f32 = motion*cos(t);
+    var arrival: f32 = 4.33*y+2.91*x;
+    var localPhase: f32 = t - arrival + 0.26 * cos(2.0 * t - 1.43 * arrival);
+    var v: f32 = motion * cos(localPhase);
     var s: f32 = 0.611*gNoise(q*2.63)+0.303*gNoise(q*7.89)+0.119*gNoise(q*39.0);
-    var d: f32 = s-0.481+0.177*y+0.028*v;
+    var d: f32 = s-0.481+0.177*y+0.087*v;
     var peel: f32 = edgeCut(d,0.028);
     var lip: f32 = crest(d-0.039,0.042);
     return skin(0.183+peel*0.228+lip*0.186+0.16*s,0.29+0.48*s,peel*(0.61+0.36*lip));
@@ -168,12 +169,12 @@ fn sheetView(eye: vec3f, ray: vec3f, up: vec3f, distanceToSheet: f32) -> SheetVi
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec2f = motion*vec2f(cos(t),sin(t));
+    var wind: vec2f = motion * vec2f(0.34 * sin(t - 0.48 * sin(t)), 0.21 * cos(2.0 * t));
     var lens: f32 = (0.69 + 0.62*spread)/sheetFront(1.0-0.21400*p.y, 0.2);
-    var heading: f32 = 0.47124+0.036*wind.x;
-    var plane: vec2f = twistXY(p*lens,heading)+0.036*wind;
+    var heading: f32 = 0.47124;
+    var plane: vec2f = twistXY(p*lens,heading);
     var thickness: f32 = 0.18400*(0.43+1.11*form);
-    var slant: vec2f = twistXY(vec2f(0.19+0.11*wind.x,-0.381+0.118*wind.y),heading);
+    var slant: vec2f = twistXY(vec2f(0.19,-0.381),heading);
     var focusShift: f32 = 0.0;
     if (rigChanged()) {
         // Calibrate the tilted sheet to its authored projection p / (1 - tilt * p.y).
@@ -188,7 +189,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var camera: SheetView = sheetView(eye, ray, up, distanceToSheet);
         var along: f32 = camera.eye.z / -camera.ray.z;
         var hit: vec2f = camera.eye.xy + along * camera.ray.xy;
-        plane = twistXY(hit, heading) + 0.036 * wind;
+        plane = twistXY(hit, heading);
 
         // Keep the painted relief bias and add the incidence change at the same hit.
         var oldSlope: vec2f = (eye.xy - hit) / eye.z;

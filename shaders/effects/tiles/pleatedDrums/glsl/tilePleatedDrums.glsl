@@ -183,7 +183,7 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 vec2 tileSample(vec3 point, float t) {
     vec2 q = honey(point.xy);
     vec2 id = point.xy - q;
-    float wave = sin(dot(id, vec2(1.47, -1.56)) + 4.0 * t);
+    float wave = sin(dot(id, vec2(1.47, -1.56)) + 3.0 * t + 1.68 * cos(t - 0.88 * length(id)));
     float h = 0.446 + 0.36 * wave;
     float r = length(q);
     float bellows = abs(cell(point.z * 5.73 + 0.41 * wave));
@@ -204,8 +204,8 @@ float tileField(vec3 point, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.13 * sin(t));
+    float sway = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     vec2 film = rot(p, -0.27 + 0.19 * swing);
     vec3 ro = vec3(1.26 * swing, -1.89 + 0.78 * sway, 2.13 + 0.49 * sway);
     vec3 forward = vec3(0.084 - 0.46 * swing, 0.98 - 0.29 * sway, -1.0);
@@ -279,7 +279,7 @@ vec3 pattern(vec2 p, float t) {
         vec2 id = pos.xy - q;
         float r = length(q);
         float a = angleOf(q);
-        float wave = sin(dot(id, vec2(1.47, -1.56)) + 4.0 * t);
+        float wave = sin(dot(id, vec2(1.47, -1.56)) + 3.0 * t + 1.68 * cos(t - 0.88 * length(id)));
         float crestHeight = pos.z - 0.446 - 0.36 * wave;
         float inner = smoothstep(0.031, 0.071, r);
         float visible = smoothstep(1.9 * footprint, 5.73 * footprint, r);

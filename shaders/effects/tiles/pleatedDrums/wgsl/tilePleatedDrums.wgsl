@@ -178,7 +178,7 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
 fn tileSample(point: vec3f, t: f32) -> vec2f {
     var q: vec2f = honey(point.xy);
     var id: vec2f = point.xy - q;
-    var wave: f32 = sin(dot(id, vec2f(1.47, -1.56)) + 4.0 * t);
+    var wave: f32 = sin(dot(id, vec2f(1.47, -1.56)) + 3.0 * t + 1.68 * cos(t - 0.88 * length(id)));
     var h: f32 = 0.446 + 0.36 * wave;
     var r: f32 = length(q);
     var bellows: f32 = abs(cell(point.z * 5.73 + 0.41 * wave));
@@ -199,8 +199,8 @@ fn tileField(point: vec3f, t: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.13 * sin(t));
+    var sway: f32 = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     var film: vec2f = rot(p, -0.27 + 0.19 * swing);
     var ro: vec3f = vec3f(1.26 * swing, -1.89 + 0.78 * sway, 2.13 + 0.49 * sway);
     var forward: vec3f = vec3f(0.084 - 0.46 * swing, 0.98 - 0.29 * sway, -1.0);
@@ -274,7 +274,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var id: vec2f = pos.xy - q;
         var r: f32 = length(q);
         var a: f32 = angleOf(q);
-        var wave: f32 = sin(dot(id, vec2f(1.47, -1.56)) + 4.0 * t);
+        var wave: f32 = sin(dot(id, vec2f(1.47, -1.56)) + 3.0 * t + 1.68 * cos(t - 0.88 * length(id)));
         var crestHeight: f32 = pos.z - 0.446 - 0.36 * wave;
         var inner: f32 = smoothstep(0.031, 0.071, r);
         var visible: f32 = smoothstep(1.9 * footprint, 5.73 * footprint, r);

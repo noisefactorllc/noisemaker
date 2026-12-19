@@ -30,10 +30,10 @@ fn rot(v: vec2f, a: f32) -> vec2f {
 }
 
 fn pathPoint(a: f32, t: f32, side: f32) -> vec3f {
-    var turn: f32 = 7.0 * a + 5.0 * t + 0.5 * TAU * side;
-    var r: f32 = 0.618 + (0.139 + 0.064 * cos(4.0 * t) + 0.073 * 0.18f) * cos(turn);
+    var turn: f32 = 7.0 * a + 3.0 * t + 0.5 * TAU * side + 0.96 * sin(t - 2.0 * a);
+    var r: f32 = 0.618 + (0.139 + 0.089 * cos(4.0 * t + 3.0 * a) + 0.073 * 0.18f) * cos(turn);
     var q: vec3f = vec3f(rot(vec2f(r, 0.0), a), (0.212 + 0.24f * 0.146) * sin(turn));
-    q = vec3f(q.x, rot(q.yz, 0.21 + 0.86 * sin(3.0 * t)));
+    q = vec3f(q.x, rot(q.yz, 0.21 + 0.48 * sin(3.0 * t)));
     if (rigChanged()) {
         var projected: vec3f = rigProject(q, 3.3);
         var magnification: f32 = 3.3 / max(0.05, 3.3 - projected.z);

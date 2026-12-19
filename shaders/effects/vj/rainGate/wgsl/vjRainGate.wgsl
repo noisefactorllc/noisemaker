@@ -74,7 +74,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -102,7 +102,7 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
     var q: vec2f = rot(pos.xy, 0.097 * cos(t + 0.41 * k));
     var a: f32 = atan2(q.y, q.x + 0.00001);
     var radius: f32 = length(q);
-    var profile: f32 = 1.837 + 0.146 * cos(16.0 * a + t) + 0.093 * sin(k - t);
+    var profile: f32 = 1.837 + 0.146 * cos(16.0 * a + t + 1.23 * sin(2.0 * t - 1.03 * k)) + 0.093 * sin(k - t);
     var contour: f32 = radius - profile;
     var race: f32 = abs(contour) - 0.132 - 0.064 * 0.18f;
     var hoop: f32 = min(max(race, abs(z) - 0.156), length(vec2f(race, abs(z) - 0.151)) - 0.036);
@@ -121,15 +121,18 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var ro: vec3f = vec3f(0.38 * sin(t + 0.24f), 0.23 * cos(t), -1.32 + 0.461 * sin(t));
+    var ro: vec3f = vec3f(0.089 + 0.081 * sin(2.0 * t), 0.23, -1.32 + 0.461 * sin(t));
     var rd: vec3f = normalize(vec3f(rot(p, 0.0), 1.31));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
         rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     }
+    var directEye: vec3f = ro;
+    var directRay: vec3f = rd;
     var pool: f32 = 0.0;
     var splash: f32 = 0.0;
-    var water: f32 = (ro.y + 0.76) / max(0.00001, -rd.y);
+    var water: f32 = 99.0;
+    if (ro.y > -0.76 && rd.y < -0.00001) { water = (ro.y + 0.76) / -rd.y; }
     var z: f32 = 0.026;
     var mist: f32 = 0.0;
     var light: f32 = 0.0;
@@ -162,7 +165,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var resolved: f32 = 1.0 - smoothstep(0.021, 0.103, widthOnWater);
             splash = resolved * strength * bell(0.41 * frequency);
             var slope: vec2f = delta / max(0.01, r) * cos(frequency) * strength * resolved;
-            slope += 0.29 * sin(3.9 * q + vec2f(2.0 * t, -t));
+            // Long swells refract both the gate and the falling sheets beyond it.
+            var swell: f32 = 2.0 * t + 2.41 * q.y + 0.81 * sin(3.1 * q.x - t);
+            slope += 0.34 * sin(3.9 * q + vec2f(2.0 * t, -t));
+            slope += vec2f(0.21 * cos(swell - 1.31 * q.x), 0.53 * sin(swell));
             var tilt: vec2f = slope * (0.086 + 0.143 * 0.18f);
             var rise: f32 = max(0.001, -rd.y + tilt.y);
             rd = normalize(vec3f(rd.x + tilt.x, rise, rd.z));
@@ -199,15 +205,37 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += (pigment(0.841) + vec3f(0.24)) * splash * (0.51 + 0.16f);
     for (var j: i32 = 0; j < 3; j++) {
         var k: f32 = f32(j) + 1.0;
-        var planeDepth: f32 = 0.64 + 1.51 * f32(j);
-        var drops: vec2f = vec2f(p.x * 16.0 * k + 0.19 * sin(t + p.y) + p.y * 1.72, p.y * 2.19 * k + (9.0 - k) * t / TAU);
-        var id: f32 = floor(drops.x + 0.5);
-        var stream: f32 = cell(drops.y + 0.24 * sin(9.34 * id) + 0.816 * sin(id * 3.72 - t));
-        var line: f32 = cell(drops.x + 0.018 * cos(17.0 * p.y + t));
-        var spread: f32 = max(0.03277, 21.0 * k / (resolution.y * zoom));
-        var mistLight: f32 = (0.03277 / spread) * bell(length(vec2f(line / spread, 7.6 * stream)));
-        var visible: f32 = smoothstep(planeDepth - 0.16, planeDepth + 0.16, min(water, z));
-        col += pigment(0.519 + 0.123 * k) * (0.53 + 0.16f) * visible * mistLight;
+        // Both ray segments advance along the same depth axis. Intersect a
+        // sheet on the reflected segment only after crossing the water.
+        var planeZ: f32 = -0.29 + 1.51 * f32(j);
+        if (abs(directRay.z) < 0.0001) { continue; }
+        var planeDepth: f32 = (planeZ - directEye.z) / directRay.z;
+        var rainPos: vec3f = directEye + directRay * planeDepth;
+        var transmission: f32 = 1.0;
+        if (pool > 0.0 && planeDepth > water) {
+            if (abs(rd.z) < 0.0001) { continue; }
+            planeDepth = (planeZ - ro.z) / rd.z;
+            rainPos = ro + rd * planeDepth;
+            transmission = 0.64;
+        }
+        if (planeDepth < 0.001 || planeDepth >= z) { continue; }
+        var visible: f32 = smoothstep(0.001, 0.29, planeDepth) * smoothstep(0.0, 0.12, z - planeDepth);
+        var gust: f32 = sin(t - 1.72 * k + 1.53 * rainPos.y);
+        var lane: f32 = 10.6 * rainPos.x + 0.48 * gust + 0.71 * rainPos.y;
+        var id: f32 = floor(lane + 0.5);
+        var fall: f32 = 1.63 * rainPos.y + (9.0 - k) * t / TAU;
+        fall += 0.24 * sin(9.34 * id) + 0.61 * sin(id * 3.72 - t) + 0.18 * sin(2.0 * t - 1.14 * k + id);
+        var stream: f32 = fract(fall + 0.24) - 0.24;
+        var trail: f32 = smoothstep(-0.09, 0.041, stream) * (1.0 - smoothstep(0.14, 0.54, stream));
+        var line: f32 = lane - id;
+        var footprint: f32 = 16.2 * planeDepth * rigFov() / (resolution.y * zoom * abs(directRay.z));
+        var spread: f32 = max(0.058, footprint);
+        var streak: f32 = (0.058 / spread) * bell(line / spread) * (1.0 - smoothstep(0.29, 0.5, abs(line)));
+        var glint: f32 = 0.59 + 0.41 * cos(4.0 * t - 0.93 * id + 1.7 * k);
+        var head: f32 = bell(19.0 * stream) * (1.0 - smoothstep(0.09, 0.23, abs(stream)));
+        var rain: vec3f = pigment(0.519 + 0.123 * k) * (0.51 + 0.16f + glint) * trail;
+        rain += (vec3f(0.37) + pigment(0.63 + 0.09 * k)) * (0.41 + glint) * head;
+        col += rain * (visible * streak * transmission);
     }
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

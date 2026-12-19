@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/seedStitch",
-  "sourceHash": "9d40096bab48f5879ba09dbccd5e08d9f7eda0859787530ad33e219cb0c6c7c0",
+  "sourceHash": "d0d823da23c004036e9dda5f445555f40f253599780bc84e1263c880acdd75ee",
   "caseHash": "e3cbdd6174f5321c91a7e2e03f492aa627962f65c449016e8275305014080144",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3728
+      "uniqueColors": 3650
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3728
+      "uniqueColors": 3650
     }
   },
   "execution": {

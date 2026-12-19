@@ -95,11 +95,11 @@ void main() {
     vec3 col = vec3(0.0);
     vec2 windowUV = p;
 
-    vec2 plane = rot(vec2(0.69, 1.0) * p, t) + vec2(0.21 * sin(t), -0.17 * cos(2.0 * t));
+    vec2 plane = rot(vec2(0.69, 1.0) * p, 0.19 * sin(t)) + vec2(0.068 * sin(t), -0.11 - 0.06 * cos(2.0 * t));
     float weight = 1.0;
     for (int i = 0; i < 12; i++) {
         float k = float(i);
-        plane = rot(plane - vec2(0.171 + 0.18 * 0.081, 0.0), 0.4 + 0.14 * 0.24 + 0.29 * cos(2.0 * t)) * 1.22;
+        plane = rot(plane - vec2(0.171 + 0.18 * 0.081, 0.0), 0.4 + 0.14 * 0.24 + 0.24 * cos(2.0 * t - 0.79 * k + 0.81 * sin(t - k))) * 1.22;
         vec2 tilt = vec2(0.29 * sin(2.0 * t + 1.13 * k),0.22 * cos(t + 1.61 * k));
         float denom = max(0.52, 1.0 + dot(plane,tilt) * 0.56);
         vec2 q = plane / denom;

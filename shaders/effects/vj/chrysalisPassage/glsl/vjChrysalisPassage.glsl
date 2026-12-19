@@ -83,15 +83,15 @@ void main() {
     vec3 col = vec3(0.0);
 
     float advance = (10.0 * t + 1.6 * sin(3.0 * t)) / TAU;
-    vec2 wander = vec2(0.17 * cos(2.0 * t), 0.16 * sin(2.0 * t));
+    vec2 wander = vec2(0.093 + 0.077 * cos(t), 0.047 * sin(2.0 * t));
     vec2 eye = p - wander;
     col = pigment(-0.133) * (0.029 + 0.46 * bell(5.1 * length(eye)));
     col += (pigment(0.348) + vec3(0.25)) * 1.76 * bell(21.0 * length(eye * vec2(0.71, 1.4)));
     for (int i = 0; i < 8; i++) {
         float z = (7.0 - float(i) + fract(-advance)) / 8.0;
         float gate = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.78, 1.0, z));
-        float curl = 0.46 * sin(2.0 * t - 6.0 * z) + 0.64 * z;
-        float breath = 0.5 + 0.5 * cos(3.0 * t + 10.0 * z);
+        float curl = 0.36 * sin(2.0 * t - 6.0 * z + 0.89 * sin(t + 3.72 * z)) + 0.64 * z;
+        float breath = 0.5 + 0.5 * cos(3.0 * t + 10.0 * z + 1.68 * sin(t - 6.0 * z));
         vec2 drift = vec2(0.207 * cos(2.0 * t + 5.8 * z), 0.104 * sin(3.0 * t + 7.0 * z));
         vec2 view = rot(eye, curl + 0.29 * 0.24);
         vec2 incline = vec2(0.227 * cos(t - 6.0 * z),0.169 * sin(t + 9.0 * z));

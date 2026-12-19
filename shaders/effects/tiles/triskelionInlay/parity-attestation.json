@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/triskelionInlay",
-  "sourceHash": "9c4aafc58337940809bbb00c1b3bfd2e10b3410606ca516dfc291a9404bf8201",
+  "sourceHash": "a532c2d24f58bdcc5edcfec56410eb9316e3609fdc1366252733f1b38c5455a2",
   "caseHash": "c3a517df51cf7d89cad20671c27f996b0d8559f23d0046188de52b9a260c1776",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3041
+      "uniqueColors": 3073
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3041
+      "uniqueColors": 3073
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/plasmaSurge",
-  "sourceHash": "5e7321e5b6f0e647ff8a9a2072d143dabb07fe500ddede7d12ff6b6c3b5535cc",
+  "sourceHash": "7fab9bdb9d81ed54628e29c780d33ed8d7008945572881b28025dd3da13141df",
   "caseHash": "56122c4d5dde55a6cd228288b6fb2fb9c6f0b0b459521af97543919ddc65435b",
   "resolution": [
     64,
@@ -11,16 +11,16 @@
     "webgl2": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4088,
+      "nonzeroRgbPixels": 4089,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3464
+      "uniqueColors": 3463
     },
     "webgpu": {
       "width": 64,
       "height": 64,
-      "nonzeroRgbPixels": 4088,
+      "nonzeroRgbPixels": 4089,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3464
+      "uniqueColors": 3463
     }
   },
   "execution": {

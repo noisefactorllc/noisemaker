@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/cedarHemp",
-  "sourceHash": "0b01c4f8bbc0cc5ce33aeddcd693bc9c8dec07283c5614d6a99874a427ed7ad7",
+  "sourceHash": "0f1ce2665c92a069be800a2115cc38a61bc926dc81f4dddae925885a4144cb05",
   "caseHash": "e65707944dbd9e4ebdf4a67ba91a653e2f60d36487d73db54261511e4e575d1b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3283
+      "uniqueColors": 3325
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3283
+      "uniqueColors": 3325
     }
   },
   "execution": {

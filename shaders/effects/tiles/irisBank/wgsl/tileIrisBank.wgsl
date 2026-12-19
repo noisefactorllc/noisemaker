@@ -100,12 +100,12 @@ fn hexRad(v: vec2f) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, 0.13) * 1.84 + travelAmount() * vec2f(0.23 * sin(t), 0.16 * cos(t));
+    var q: vec2f = rot(p, 0.13) * 1.84 + travelAmount() * vec2f(0.0, 0.16);
     var h: vec4f = honey(q);
     var w: f32 = px() * 1.92;
     var r: f32 = length(h.xy);
     var key: f32 = hash21(vec2i(floor(h.zw)));
-    var wave: f32 = sin(0.89 * h.z - 0.68 * h.w + 2.0 * t + 0.42 * sin(t));
+    var wave: f32 = sin(0.89 * h.z - 0.68 * h.w + 2.0 * t + 0.84 * sin(t - 1.62 * h.w + key) + 0.34 * sin(3.0 * t + 2.7 * key));
     var opening: f32 = 0.078 + shape * 0.17 + travelAmount() * 0.119 * wave;
     var iris: f32 = clamp(opening, 0.023, 0.322);
     var a: f32 = angleOf(h.xy) + key - iris * 2.1;

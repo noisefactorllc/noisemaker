@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/theRedRift",
-  "sourceHash": "4b73f8e256f0758e519edfc433aaac69919dffae4e94bbf61c0352c06493a419",
+  "sourceHash": "e13f4be90e9ec9549a52288bbb939a93016f7f7927f47041f9fdd345fb75f8b7",
   "caseHash": "fdba1489ad1702dc1a0a807d6f35151241aa09ed016ca2848f18690996b18957",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3846
+      "uniqueColors": 3735
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3846
+      "uniqueColors": 3735
     }
   },
   "execution": {

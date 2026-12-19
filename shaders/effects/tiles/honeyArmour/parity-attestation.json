@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/honeyArmour",
-  "sourceHash": "759e7bb021791b53b8c7f15d9f5e057c51acd575a761111198664bbc30d9827b",
+  "sourceHash": "59a4b2170328c92d4eefb3effa625292405fbdf083f54ee5f70d6363a6312944",
   "caseHash": "6b75cce2418cfe1d7a2deae1f06a195830ff45c9dd2416a413e6d2dc0efd3752",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3309
+      "uniqueColors": 3546
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3309
+      "uniqueColors": 3546
     }
   },
   "execution": {

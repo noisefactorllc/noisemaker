@@ -66,8 +66,8 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 0.41 * sin(4.0 * t) + 0.6 * 0.24 + 0.19), point.z);
-    q = vec3(q.x, rot(q.yz, 2.0 * t + 0.48));
+    vec3 q = vec3(rot(point.xy, 0.19 * sin(4.0 * t) + 0.6 * 0.24 + 0.19), point.z);
+    q = vec3(q.x, rot(q.yz, 0.68 * sin(t - 0.28 * sin(2.0 * t)) + 0.48));
     q = vec3(rot(q.xz, 0.61 * sin(3.0 * t)), q.y);
     vec3 a = abs(q);
     float d = max(max(a.x, a.y), a.z) - 0.665;
@@ -75,7 +75,7 @@ vec2 field(vec3 point, float t) {
     for (int j = 0; j < 2; j++) {
         vec3 v = abs(fract(q * (s / 1.33) + vec3(0.5)) - vec3(0.5));
         float crossCut = min(max(v.x, v.y), min(max(v.y, v.z), max(v.z, v.x)));
-        float aperture = 0.203 + 0.059 * 0.18 + 0.088 * sin(4.0 * t + 2.36 * float(j));
+        float aperture = 0.203 + 0.059 * 0.18 + 0.113 * sin(3.0 * t + 2.36 * float(j) + 1.17 * cos(t - 1.68 * float(j)));
         d = max(d, (aperture - crossCut) * 1.33 / s);
         s *= 3.0;
     }
@@ -285,8 +285,8 @@ void main() {
         col += pigment(0.31) * scan * (0.84 + 0.16);
         col *= 0.38 + 0.62 * smoothstep(0.49, 0.86, radius);
         // Angle-cut tiled cladding has inset luminous sockets.
-        vec3 panel = vec3(rot(pos.xy, 0.41 * sin(4.0 * t) + 0.6 * 0.24 + 0.19), pos.z);
-        panel = vec3(panel.x, rot(panel.yz, 2.0 * t + 0.48));
+        vec3 panel = vec3(rot(pos.xy, 0.19 * sin(4.0 * t) + 0.6 * 0.24 + 0.19), pos.z);
+        panel = vec3(panel.x, rot(panel.yz, 0.68 * sin(t - 0.28 * sin(2.0 * t)) + 0.48));
         panel = vec3(rot(panel.xz, 0.61 * sin(3.0 * t)), panel.y);
         vec3 grid = abs(fract(panel * 6.767 + vec3(0.5)) - vec3(0.5));
         float bevel = max(grid.x, max(grid.y, grid.z));

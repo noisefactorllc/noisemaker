@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/peacockBarbules",
-  "sourceHash": "1e720dabb3c313181fc0bbb4e2bdc953660d5954c90c79df911e9e53bad1440b",
+  "sourceHash": "4657a8869bc8d2e3cae4db3cda23b8380351dff9789c2f473cd9a6fb37732c2b",
   "caseHash": "5d0452158476111b65e76a79498abe2a2ebae5dd5c10027f0798125cca7d4d1e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2762
+      "uniqueColors": 2757
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2762
+      "uniqueColors": 2757
     }
   },
   "execution": {

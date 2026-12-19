@@ -131,11 +131,11 @@ vec3 substrate(vec2 q) {
 vec3 profile(vec2 q,float t) {
     float x = q.x;
     float y = q.y;
-    float u = motion*sin(t);
-    float v = motion*cos(t);
+    float arrival = 3.4*x-1.27*y;
+    float localPhase = t - arrival;
     float s = abs(y+0.112*sin(5.32*x)+0.076*gNoise(q*6.0));
     float shelf = smoothstep(0.101,0.147,s)+0.54*smoothstep(0.192,0.237,s);
-    float wave = sin(29.0*x+11.0*s+1.31*sin(23.0*y+t)-2.0*t);
+    float wave = sin(29.0*x+11.0*s+1.31*sin(23.0*y+localPhase)-2.0*localPhase);
     return skin(0.18+0.31*shelf+0.03*wave+0.052*gNoise(q*32.0),0.32+0.36*shelf,1.0-edgeCut(s-0.129,0.015));
 }
 vec3 probe(vec2 q,float t) {
@@ -172,12 +172,12 @@ SheetView sheetView(vec3 eye, vec3 ray, vec3 up, float distanceToSheet) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 wind = motion*vec2(cos(t),sin(t));
+    vec2 wind = motion * vec2(0.28 * cos(2.0 * t - 0.57), 0.41 * sin(t));
     float lens = (0.69 + 0.62*spread)/sheetFront(1.0-0.21400*p.y, 0.2);
-    float heading = -0.43633+0.036*wind.x;
-    vec2 plane = twistXY(p*lens,heading)+0.036*wind;
+    float heading = -0.43633;
+    vec2 plane = twistXY(p*lens,heading);
     float thickness = 0.14200*(0.43+1.11*form);
-    vec2 slant = twistXY(vec2(0.19+0.11*wind.x,-0.381+0.118*wind.y),heading);
+    vec2 slant = twistXY(vec2(0.19,-0.381),heading);
     float focusShift = 0.0;
     if (rigChanged()) {
         // Calibrate the tilted sheet to its authored projection p / (1 - tilt * p.y).
@@ -192,7 +192,7 @@ vec4 scene(vec2 p, float t) {
         SheetView camera = sheetView(eye, ray, up, distanceToSheet);
         float along = camera.eye.z / -camera.ray.z;
         vec2 hit = camera.eye.xy + along * camera.ray.xy;
-        plane = twistXY(hit, heading) + 0.036 * wind;
+        plane = twistXY(hit, heading);
 
         // Keep the painted relief bias and add the incidence change at the same hit.
         vec2 oldSlope = (eye.xy - hit) / eye.z;

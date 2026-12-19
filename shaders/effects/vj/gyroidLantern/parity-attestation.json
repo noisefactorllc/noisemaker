@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/gyroidLantern",
-  "sourceHash": "61b241691b85f3f6c8287cd3a7c843061f7b57b962124d7ed06d5e25fc24929b",
+  "sourceHash": "54a887204e8eac275790ff3b1687a4d1a586ca486b85a1dc5ae7a782c946d9d2",
   "caseHash": "b957a69ada77548ee5aebffd98b06078741f4f52c99a3e5e4b4023f56f72c57c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3995
+      "uniqueColors": 3968
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3995
+      "uniqueColors": 3968
     }
   },
   "execution": {

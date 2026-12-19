@@ -151,13 +151,13 @@ fn stripe(x: f32, softness: f32) -> f32 {
 
 fn deepSea(d: vec3f, t: f32, h: f32) -> vec3f {
     var uv: vec2f = vec2f(d.x + d.y * 0.49, d.y);
-    var ray: f32 = fbm(uv * vec2f(8.61, 1.06) + vec2f(cos(t), sin(t)));
+    var ray: f32 = fbm(uv * vec2f(8.61, 1.06) + vec2f(0.47 * sin(3.0 * t - uv.y), cos(t - 3.1 * uv.x)));
     var fall: f32 = smoothstep(-0.63, 0.83, d.y);
     return lacquer(h + 0.1) * (0.043 + 0.13 * ray) + lacquer(h) * (0.11 + 1.81 * ray * ray) * fall;
 }
 
 fn sparks(p: vec2f, t: f32, h: f32) -> vec3f {
-    var cellP: vec2f = p + vec2f(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    var cellP: vec2f = p + vec2f(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     var id: vec2f = floor(cellP);
     var z: f32 = hash21(vec2i(floor(id + vec2f(7.1, 31.3))));
     var seed: vec2f = vec2f(hash21(vec2i(floor(id))), hash21(vec2i(floor(id + vec2f(6.0, 27.0)))));
@@ -177,7 +177,7 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
 
 fn tileField(point: vec3f, t: f32) -> f32 {
     var plan: vec2f = wrap2(point.xz / 2.16) * 2.16;
-    var arch: f32 = length(vec2f(plan.x, max(0.0, point.y - 0.203))) - (0.54 + 0.37 * shape);
+    var arch: f32 = length(vec2f(plan.x, max(0.0, point.y - 0.203 - 0.086 * sin(TAU * point.z / 6.48 - 2.0 * t + 1.22 * point.x)))) - (0.54 + 0.37 * shape);
     var pier: f32 = max(-arch, abs(plan.y) - 0.18);
     var beam: f32 = max(abs(point.y - 1.12) - 0.137, abs(abs(plan.x) - 0.88) - 0.069);
     var water: f32 = point.y + 0.711 + 0.009 * sin(9.0 * point.x + sin(5.0 * point.z / 2.16 * TAU + 4.0 * t));
@@ -185,8 +185,8 @@ fn tileField(point: vec3f, t: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.23 * sin(t + 0.49 * sin(2.0 * t)));
+    var sway: f32 = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     var film: vec2f = rot(p, 0.073 * sway);
     var ro: vec3f = vec3f(0.31 * swing, 0.03 + 0.16 * sway, 0.77 - 6.48 * t / TAU);
     var forward: vec3f = vec3f(-0.15 * swing, 0.087 + 0.18 * sway, -1.0);

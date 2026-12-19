@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/antimonyTwins",
-  "sourceHash": "3a19095e5549c1a4c4260c9aff538e00ba67ac8feaa32d01bb269552661199d4",
+  "sourceHash": "173d1f96535bffe199fb33331969cb8329e46f36edc7dda2871bef2009ef2d3f",
   "caseHash": "811b33fd757bc8afe60143db8ee02ef4f6f620ed053dbcd9f15fbd60dd49be2b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2650
+      "uniqueColors": 2624
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2650
+      "uniqueColors": 2624
     }
   },
   "execution": {

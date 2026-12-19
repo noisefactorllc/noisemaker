@@ -53,7 +53,7 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var v: vec2f = p * 0.88 + vec2f(0.34 * sin(t), 0.49 * cos(t)) * travelAmount();
+    var v: vec2f = p * 0.88 + vec2f(0.0, 0.49) * travelAmount();
     var skew: vec2f = vec2f(v.x - 0.577350269 * v.y, v.y * 1.15470054);
     var q: vec2f = fract(skew);
     var side: f32 = step(1.0, q.x + q.y);
@@ -75,8 +75,8 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     }
     if (rank < 5.0) { bary = vec3f(1.0) - 2.0 * bary; }
     var plate: f32 = min(min(bary.x, bary.y), bary.z);
-    var pulseHeight: f32 = pulse(2.0 * t + a + rank + side);
-    var vCut: f32 = 0.061 + 0.113 * shape;
+    var pulseHeight: f32 = pulse(2.0 * t + a + rank + side + 1.49 * sin(t - 3.43 * skew.y + 1.31 * skew.x));
+    var vCut: f32 = 0.061 + 0.113 * shape + 0.046 * travelAmount() * (2.0 * pulseHeight - 1.0);
     var base: vec3f = mix(vec3f(0.19, 0.029, 0.36), vec3f(0.089, 0.61, 0.97), pulseHeight);
     var face: vec3f = 1.0 - smoothstep(vec3f(plate), vec3f(plate + 0.018), bary);
     var light: f32 = dot(face, cos(vec3f(0.0, 2.094395, -2.094395) + vec3f(t + a)));

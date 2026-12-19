@@ -83,7 +83,7 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, 0.52) * 2.68 + travelAmount() * vec2f(0.39 * sin(t), 0.33 * cos(t));
+    var q: vec2f = rot(p, 0.52) * 2.68 + travelAmount() * vec2f(0.0, 0.33);
     var u: vec2f = fract(q) - vec2f(0.5);
     var edge: vec2f = vec2f(0.5) - abs(u);
     var lane: f32 = 0.041 + shape * 0.119;
@@ -93,7 +93,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var f: vec2f = fract(lot) - vec2f(0.5);
     var seed: f32 = hash21(vec2i(floor(cellId)));
     var b: f32 = box2(f, vec2f(0.37, 0.407));
-    var shine: f32 = pulse(q.y * 1.08 + q.x * 2.16 + seed * 4.3 + travelAmount() * 2.64 * sin(t));
+    var shine: f32 = pulse(q.y * 1.08 + q.x * 2.16 + seed * 4.3 + travelAmount() * 2.64 * sin(t + 0.77 * q.x + 0.41 * q.y));
     var roof: vec3f = mix(vec3f(0.029, 0.054, 0.128), vec3f(0.23, 0.50, 0.72), seed * shine);
     roof += vec3f(0.68, 0.51, 0.36) * bell((b + 0.047) * 25.0) * shine * relief;
     roof *= 0.31 + 0.69 * aa(b, px() * 9.0);
@@ -103,7 +103,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var v: vec2f = mix(q, q.yx, f32(i));
         var rail: f32 = cell(v.y);
         var key: f32 = hash21(vec2i(floor(vec2f(floor(v.y + 0.5), f32(i)))));
-        var shift: f32 = v.x * 0.41 + key + travelAmount() * (0.72 * sin(t + key * TAU) + 0.14 * sin(t * 3.0 + key));
+        var shift: f32 = v.x * 0.41 + key + travelAmount() * (0.72 * sin(t + key * TAU - 1.21 * q.y) + 0.14 * sin(t * 3.0 + key));
         var signalLight: vec3f = mix(vec3f(0.94, 0.34, 0.088), vec3f(0.047, 0.69, 1.0), f32(i));
         var tail: f32 = aa(abs(cell(shift)) - 0.138, 0.012);
         var pulseBar: f32 = bell(rail * 69.0) * tail * (0.65 + 0.39 * pulse(shift * TAU * 12.0));

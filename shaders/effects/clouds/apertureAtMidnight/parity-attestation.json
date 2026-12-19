@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/apertureAtMidnight",
-  "sourceHash": "ba66a3d5977d60eb036bcef83c17116e9d93dffb7aaede50f84f961974f34c42",
+  "sourceHash": "d5b8f782b32a6c10ff0c64a8c1990737d02abf59d7078c6f1aeae55c57f9d30f",
   "caseHash": "e93b11ce5c56859ed2775bb99667a6cc858a7f0024fd11dea7e46c2ade566e86",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1632
+      "uniqueColors": 1633
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1632
+      "uniqueColors": 1633
     }
   },
   "execution": {

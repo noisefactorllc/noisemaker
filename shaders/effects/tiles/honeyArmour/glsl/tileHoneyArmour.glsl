@@ -120,7 +120,7 @@ vec3 pattern(vec2 p, float t) {
     float w = px() * 2.61;
     vec2 v = hexCell(plane);
     vec2 id = plane - v;
-    float wave = travelAmount() * (0.98 * sin(t - 0.39) + 0.114 * sin(3.0 * t + 1.75));
+    float wave = travelAmount() * (1.08 * sin(t - 0.39 + 0.55 * cos(2.0 * t)) + 0.146 * sin(3.0 * t + 1.75));
     vec2 owner = id;
     float rim = 1.0;
     for (int i = 0; i < 6; i++) {
@@ -134,7 +134,7 @@ vec3 pattern(vec2 p, float t) {
     float band = 0.5 * axis + wave;
     float growth = sectionAt(band);
     float hatch = smoothstep(0.25, 1.0, growth);
-    float cycle = 2.0 * t - 0.94 * axis;
+    float cycle = 2.0 * t - 0.94 * axis + 1.16 * sin(t - 2.45 * owner.y);
     float openAngle = (0.048 + 0.302 * shape + 0.299 * travelAmount() * pulse(cycle)) * hatch;
     float size = max(0.12, min(1.0, 1.278 * growth));
     vec2 insect = localUV / size;

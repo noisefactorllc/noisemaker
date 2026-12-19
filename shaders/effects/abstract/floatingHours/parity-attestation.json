@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/floatingHours",
-  "sourceHash": "abf2affe7489819403484a0bb41aae47f4a3edb16984f6fadfea57e2169f7dfe",
+  "sourceHash": "fe59b905d654955420de16bdbb58eaba377b5184e4017c82c2440d53d79a03e0",
   "caseHash": "e8717a73d04670c9b93b6ef24a1fee01f7d924c84d3cd72db569d194736da8c1",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3462
+      "uniqueColors": 3406
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3462
+      "uniqueColors": 3406
     }
   },
   "execution": {

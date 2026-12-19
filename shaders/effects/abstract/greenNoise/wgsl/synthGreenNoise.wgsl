@@ -73,7 +73,7 @@ fn abCloud(p: vec2f) -> f32 {
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 fn abCurl(p: vec2f, a: f32) -> vec2f {
-    var flow: vec2f = vec2f(cos(a),sin(a));
+    var flow: vec2f = vec2f(0.44*cos(2.0*a+1.76*p.y),0.77*sin(a-1.12*p.x));
     var x: f32 = abCloud(p+flow*0.54+vec2f(11.4,3.7));
     var y: f32 = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2f(y-0.5,0.5-x);
@@ -84,7 +84,7 @@ fn abFog(p: vec2f, a: f32) -> f32 {
     var total: f32 = 0.0;
     for(var j: i32 =0;j<5;j++){
         var k: f32 = f32(j);
-        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2f(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -102,13 +102,13 @@ fn abOver(under: vec4f, tint: vec3f, alpha: f32, z: f32) -> vec4f {
     var w: f32 = clamp(alpha,0.0,1.0);
     return mix(under,vec4f(tint,z),w);
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.00234,0.02063,0.01944);
     var B: vec3f = vec3f(0.00564,0.12259,0.08444);
     var C: vec3f = vec3f(0.04575,0.36612,0.21112);
     var D: vec3f = vec3f(0.40374,0.69554,0.27558);
     var E: vec3f = vec3f(1.00000,0.89979,0.61719);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (2.26*p.x+1.32*sin(3.47*p.y+2.0*p.x))*0.560;
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);

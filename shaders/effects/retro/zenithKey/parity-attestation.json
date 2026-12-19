@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/zenithKey",
-  "sourceHash": "26f872a71d463240f35018c6ead35c8b546ee3e84409ac944d707173266b543d",
+  "sourceHash": "bdfe2eeea4b1eea1ad90b525b20b54825ad4c88ff3b93c01ff4498e1a4a71b93",
   "caseHash": "e214ca4d08fd2cc6768d3e422f17e1cfe83a5bb4ead6ed6a10333115f76fcc84",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2578
+      "uniqueColors": 2610
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2578
+      "uniqueColors": 2610
     }
   },
   "execution": {

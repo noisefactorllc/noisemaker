@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/solarFloe",
-  "sourceHash": "34e322ac3983ccd3e0e169b9af437dbb1d9824b64418e0d9b88a75792fd41e1b",
+  "sourceHash": "31362a2beb654fbc6e71c41fd65beeb34f3c795ae20d4a23549f68140e66561e",
   "caseHash": "250df4d07bd9527ebdb188560d812ca74aeee38daef12190f0ac9132a836b6ff",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3999
+      "uniqueColors": 4003
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3999
+      "uniqueColors": 4003
     }
   },
   "execution": {

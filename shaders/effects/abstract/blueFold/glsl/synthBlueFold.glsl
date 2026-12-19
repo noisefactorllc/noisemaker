@@ -78,7 +78,7 @@ float abCloud(vec2 p){
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 vec2 abCurl(vec2 p,float a){
-    vec2 flow = vec2(cos(a),sin(a));
+    vec2 flow = vec2(0.65*sin(a+1.3*p.y),0.32*cos(2.0*a-1.73*p.x));
     float x = abCloud(p+flow*0.54+vec2(11.4,3.7));
     float y = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2(y-0.5,0.5-x);
@@ -89,7 +89,7 @@ float abFog(vec2 p,float a){
     float total = 0.0;
     for(int j=0;j<5;j++){
         float k = float(j);
-        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -113,7 +113,7 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
 float abVolume(vec3 pos,float angleV){
     vec3 f = pos;
@@ -128,13 +128,14 @@ float abVolume(vec3 pos,float angleV){
     }
     return pattern;
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00090,0.00120,0.02439);
     vec3 B = vec3(0.01204,0.04066,0.24425);
     vec3 C = vec3(0.01607,0.20406,0.75232);
     vec3 D = vec3(0.20757,0.65281,0.98538);
     vec3 E = vec3(0.83124,0.87896,1.00000);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (2.21*p.y+0.55*p.x*p.x)*0.560;
+    vec2 l = vec2(0.65*sin(t+1.3*p.y),0.32*cos(2.0*t-1.73*p.x));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -147,8 +148,8 @@ vec4 scene(vec2 p,float t){
         for(int j=0;j<16;j++){
             float section = (float(j)+0.5)/16.0;
             vec3 pos = vec3(q*(0.88+0.27*section),section*1.89000-0.71);
-            pos += vec3(0.18*l,0.26*sin(t+2.3*section));
-            float valueV = abVolume(pos*2.69000,t);
+            pos += vec3(0.11*l*(1.0-section),0.23*sin(t-3.18*section));
+            float valueV = abVolume(pos*2.69000,t-2.6*section);
             float extinction = smoothstep(0.02000-0.11,0.02000+0.41*soft,valueV);
             float weightV = (1.0-exp(-extinction*0.32000))*trans;
             vec3 albedo = abShade(0.44+0.38*valueV+0.35*section,B,C,D);

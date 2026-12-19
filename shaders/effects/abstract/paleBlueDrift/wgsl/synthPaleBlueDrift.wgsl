@@ -73,7 +73,7 @@ fn abCloud(p: vec2f) -> f32 {
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 fn abCurl(p: vec2f, a: f32) -> vec2f {
-    var flow: vec2f = vec2f(cos(a),sin(a));
+    var flow: vec2f = vec2f(0.64*sin(a-1.21*p.x+0.73*p.y),0.44*cos(2.0*a+1.6*p.y));
     var x: f32 = abCloud(p+flow*0.54+vec2f(11.4,3.7));
     var y: f32 = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2f(y-0.5,0.5-x);
@@ -84,7 +84,7 @@ fn abFog(p: vec2f, a: f32) -> f32 {
     var total: f32 = 0.0;
     for(var j: i32 =0;j<5;j++){
         var k: f32 = f32(j);
-        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2f(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -112,15 +112,16 @@ fn abGlow(under: vec4f, tint: vec3f, amount: f32, z: f32) -> vec4f {
 }
 fn abSwirl(p: vec2f, a: f32, power: f32) -> vec2f {
     var m: f32 = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.24807,0.42812,0.62307);
     var B: vec3f = vec3f(0.00440,0.07320,0.22925);
     var C: vec3f = vec3f(0.03279,0.30023,0.54876);
     var D: vec3f = vec3f(0.92792,0.81116,0.62307);
     var E: vec3f = vec3f(0.95645,0.97087,0.79132);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (1.28*sin(2.5*p.y)+0.81*sin(2.91*p.x+1.7*p.y))*0.670;
+    var l: vec2f = vec2f(0.64*sin(t-1.21*p.x+0.73*p.y),0.44*cos(2.0*t+1.6*p.y));
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -132,7 +133,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var pressure: vec2f = vec2f(0.0);
         for(var j: i32 =0;j<8;j++){
             var k: f32 = f32(j);
-            var coreV: vec2f = vec2f(0.54*cos(t+k*2.86),0.36*sin(2.0*t+k*1.62));
+            var coreV: vec2f = vec2f(0.43*cos(k*2.86)+0.17*sin(t-1.27*k),0.28*sin(k*1.62)+0.11*sin(2.0*t+k));
             var v: vec2f = (q-coreV)/(0.27000*soft);
             var amp: f32 = abPulse(v);
             mass += amp;
@@ -145,7 +146,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         ink = abGlow(ink,E,highlight*surfaceV*0.56000*detail,0.37000);
     }
     {
-        var smoke: f32 = abFog(q*1.32000+0.63000*vec2f(sin(t),cos(t)),t);
+        var smoke: f32 = abFog(q*1.32000+vec2f(0.36*sin(t+2.1*q.y),0.21*cos(2.0*t-1.3*q.x)),t);
         var amountV: f32 = smoothstep(0.22,0.82,smoke)*0.61000*(1.0);
         ink = abOver(ink,A,amountV,0.55000);
     }

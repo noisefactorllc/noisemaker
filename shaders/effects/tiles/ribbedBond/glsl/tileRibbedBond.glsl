@@ -88,10 +88,10 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, -0.31) * vec2(1.55, 5.75) + travelAmount() * vec2(0.53 * sin(t), 0.88 * cos(t));
+    vec2 q = rot(p, -0.31) * vec2(1.55, 5.75) + travelAmount() * vec2(0.0, 0.88);
     float lane = 0.03 + 0.19 * shape;
     float row = floor(q.y);
-    float shift = 0.5 * row + 0.33 * travelAmount() * sin(2.0 * t + PI * row + 0.21 * row);
+    float shift = 0.5 * row + 0.33 * travelAmount() * sin(2.0 * t + PI * row + 0.21 * row + 1.13 * sin(t - 0.66 * row));
     vec2 v = vec2(q.x + shift, q.y);
     vec2 u = fract(v) - vec2(0.5);
     vec2 id = floor(v);

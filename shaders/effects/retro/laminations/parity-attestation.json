@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/laminations",
-  "sourceHash": "57867ef48a5ea2183ffc1dd66873e0d9e6549d5cab478a60ee3f5322755d1a94",
+  "sourceHash": "afe6fae2c17e6615205df24d2a869aa5a2b5961db68535bf2782587563f5f9ed",
   "caseHash": "91e65cfe488cf961924b418692579f5ade083c541254c8c74a1e682534775310",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3354
+      "uniqueColors": 3167
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3354
+      "uniqueColors": 3167
     }
   },
   "execution": {

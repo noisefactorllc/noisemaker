@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/linkedTori",
-  "sourceHash": "132b0a09ef30614371e01d28f0fb4a62cf6be9611f2f050ad199709c9e6ca453",
+  "sourceHash": "cbaeb94a294f16c1680efdb634fae962262bee188c07b7aba4ce6800032ec23a",
   "caseHash": "1c7a5b73d3c931e963552b4551e4ef8bcdf8d63e75f171ec8910d5a52fb68762",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4012
+      "uniqueColors": 4009
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4012
+      "uniqueColors": 4009
     }
   },
   "execution": {

@@ -169,7 +169,7 @@ fn sunset(d: vec3f, t: f32, h: f32) -> vec3f {
 }
 
 fn sparks(p: vec2f, t: f32, h: f32) -> vec3f {
-    var cellP: vec2f = p + vec2f(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    var cellP: vec2f = p + vec2f(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     var id: vec2f = floor(cellP);
     var z: f32 = hash21(vec2i(floor(id + vec2f(7.1, 31.3))));
     var seed: vec2f = vec2f(hash21(vec2i(floor(id))), hash21(vec2i(floor(id + vec2f(6.0, 27.0)))));
@@ -193,14 +193,15 @@ fn tileField(point: vec3f, t: f32) -> f32 {
     var diff: f32 = max(q.x, max(q.y, q.z)) - middlePlane(q);
     var wire: f32 = sqrt(0.5 * diff * diff + smallest * smallest);
     var beam: f32 = wire - 0.019 - 0.048 * shape;
-    var joint: f32 = length(q) - 0.121 - 0.083 * shape;
+    var expansion: f32 = 0.043 * sin(PI * point.z + 4.0 * t + 2.0 * point.x);
+    var joint: f32 = length(q) - 0.121 - 0.083 * shape - expansion;
     var sleeve: f32 = max(beam - 0.014, abs(joint - 0.071) - 0.033);
-    return min(min(beam, joint), sleeve);
+    return 0.87 * min(min(beam, joint), sleeve);
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.23 * sin(t + 0.49 * sin(2.0 * t)));
+    var sway: f32 = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     var film: vec2f = rot(p, 0.74 * swing);
     var ro: vec3f = vec3f(0.18 + 0.041 * sway, 0.48 + 0.075 * swing, 1.22 - 6.0 * t / TAU);
     var forward: vec3f = vec3f(0.36 * swing, 0.073 + 0.22 * sway, -1.0);
@@ -274,7 +275,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var bearings: f32 = aa(radius - 0.136 - 0.083 * shape, 0.007);
         var thermal: f32 = crest(cos(PI * pos.z + 4.0 * t + 2.0 * pos.x));
         var thread: f32 = stripe(radius * 10.0, 0.093) * detail;
-        var sleeve: f32 = aa(abs(radius - 0.192 - 0.083 * shape) - 0.033, epsilon);
+        var sleeve: f32 = aa(abs(radius - 0.192 - 0.083 * shape - 0.043 * sin(PI * pos.z + 4.0 * t + 2.0 * pos.x)) - 0.033, epsilon);
         base = mix(vec3f(0.053, 0.094, 0.127) * (0.61 + thread), vec3f(0.94, 0.55, 0.129), bearings);
         base = mix(base, vec3f(0.71, 0.33, 0.086), sleeve);
         gloss = 0.52 + 0.68 * bearings + 0.34 * sleeve;

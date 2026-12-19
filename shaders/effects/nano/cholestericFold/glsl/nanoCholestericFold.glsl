@@ -62,7 +62,7 @@ float cycle() {
 // Height toward the detector, reflectance, material mix and grain.
 vec4 specimen(vec2 p, float t, float drive) {
     vec2 q = rot(p, 0.71);
-    vec2 wave = drive * vec2(sin(t), cos(t));
+    vec2 wave = drive * vec2(sin(t - 1.8 * q.y), 0.58 * sin(2.0 * t + 1.7 * q.x));
     float dust = fbm(q * 8.7);
     q += 0.11 * vec2(sin(4.2 * q.y + wave.y), cos(3.3 * q.x + wave.x));
     vec2 a = q - vec2(-0.56, 0.03) - wave * 0.19;
@@ -84,11 +84,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 0.0;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 0.0) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 1.2 * p.x + 1.06 * sin(2.46 * p.y);
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

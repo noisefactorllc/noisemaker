@@ -124,7 +124,7 @@ void main() {
     vec3 col = vec3(0.0);
 
     // The vortices pull the upper and lower faces of the weave in opposite directions.
-    vec2 pole = vec2(0.634 * cos(t), 0.464 * sin(t));
+    vec2 pole = vec2(0.482 + 0.152 * cos(2.0 * t), 0.391 * sin(t + 0.39 * sin(3.0 * t)));
     float warp = 3.78 + 1.24 * 0.18 + 0.49 * cos(3.0 * t);
     vec2 eye = rot(p, 0.14 * cos(2.0 * t));
     col = pigment(-0.209) * (0.043 + 0.28 * bell(3.9 * length(p + pole)));
@@ -170,9 +170,9 @@ void main() {
     for (int j = 0; j < 2; j++) {
         float side = 1.0-2.0*float(j);
         float beat = 4.0*t+side;
-        vec3 pos = vec3(pole*side,3.18+0.52*side*cos(t));
+        vec3 pos = vec3(pole*side,3.18+0.52*side*cos(2.0*t));
         if (rigChanged()) { pos -= rayEye; }
-        vec3 axis = side*normalize(vec3(-0.65*sin(t),0.51*cos(t),-0.46*sin(t)));
+        vec3 axis = side*normalize(vec3(-0.37*sin(t),0.51+0.18*sin(3.0*t),-0.46*sin(2.0*t)));
         vec3 base = normalize(cross(vec3(0.0,0.0,1.0),axis));
         float roll = 0.61*sin(3.0*t+side)+0.24*0.24;
         vec3 across = base*cos(roll)+cross(axis,base)*sin(roll);
@@ -192,7 +192,7 @@ void main() {
         }
         for (int k = 0; k < 2; k++) {
             float signFin = float(k)*2.0-1.0;
-            float swish = 0.47*sin(beat)+0.159*sin(7.0*t);
+            float swish = 0.47*sin(beat+0.84*sin(t-side))+0.159*sin(7.0*t+side);
             vec3 heel = pos-0.295*axis;
             vec3 finAxis = normalize(-axis+across*(swish+0.43*signFin));
             vec3 rib = normalize(cross(dorsal,finAxis));

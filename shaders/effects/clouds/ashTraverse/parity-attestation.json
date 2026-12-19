@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/ashTraverse",
-  "sourceHash": "defa168e5b8eeaea6b9000b4f5a8a99cb48571258819a0f81bb8779c89135414",
+  "sourceHash": "a23596934f454df006cc78cd4a2b8a1f02520ed4a6981a1df50beb9cdbeff1fd",
   "caseHash": "d6bfde13a3692e17ee3038ee2e1c606cd1184405896889ced04e3b25bc980878",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3039
+      "uniqueColors": 3057
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3039
+      "uniqueColors": 3057
     }
   },
   "execution": {

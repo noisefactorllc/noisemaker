@@ -78,7 +78,7 @@ float abCloud(vec2 p){
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 vec2 abCurl(vec2 p,float a){
-    vec2 flow = vec2(cos(a),sin(a));
+    vec2 flow = vec2(0.52*sin(2.0*a+2.3*p.y)+0.28*cos(a-1.1*p.x),0.66*cos(a+1.2*p.x));
     float x = abCloud(p+flow*0.54+vec2(11.4,3.7));
     float y = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2(y-0.5,0.5-x);
@@ -98,13 +98,13 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
     float intensity = max(0.0,amount);
     return vec4(under.rgb+tint*intensity,mix(under.w,z,1.0-exp(-intensity)));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00064,0.00280,0.00778);
     vec3 B = vec3(0.02310,0.04402,0.07761);
     vec3 C = vec3(0.73952,0.94214,0.88588);
     vec3 D = vec3(0.04752,0.24046,0.29191);
     vec3 E = vec3(1.00000,0.99268,0.55432);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (1.36*p.x+0.56*sin(4.3*p.y))*1.000;
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -115,7 +115,7 @@ vec4 scene(vec2 p,float t){
         float amountV = 0.16000*gain;
         for(int k=0;k<2;k++){
             float stepV = float(k);
-            u += amountV*vec2(sin(3.1*u.y+t+stepV),cos(2.6*u.x-t+0.7*stepV));
+            u += amountV*vec2(sin(3.1*u.y+t+stepV),0.63*cos(2.6*u.x-2.0*t+0.7*stepV));
             u = abRotate(u,0.53);
             amountV *= 0.71;
         }

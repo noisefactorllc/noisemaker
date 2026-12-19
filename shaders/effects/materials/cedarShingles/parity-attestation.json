@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/cedarShingles",
-  "sourceHash": "686ba27cc1587462d002bf7961c37468c9b08f744adcf6bb8842e75ebaaea9bc",
+  "sourceHash": "c2496866bdc2a11e5369cbc56c557028fa4e64d1aeaa651c6b1d78cfa4184b91",
   "caseHash": "0f57751b5922f0c556d36cccf430f0efcb925b0a4c3d864b8551e30d33947395",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2823
+      "uniqueColors": 3038
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2823
+      "uniqueColors": 3038
     }
   },
   "execution": {

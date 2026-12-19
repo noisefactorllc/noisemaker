@@ -108,10 +108,10 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var cx: f32 = scroll + 0.5 * log(max(0.0001, pole.z - east.z) / max(0.0001, pole.z + east.z));
     var cy: f32 = sign(north.z) * log(abs(north.z) + sqrt(1.0 + north.z * north.z));
     var crestX: f32 = 1.27 + travel + travelAmount() * (1.68 * cos(t + lane) + 0.79 * sin(2.0 * t));
-    var span: vec2f = vec2f((cx - crestX) * 0.338, 0.48 * (cy - 0.45 * sin(t)));
+    var span: vec2f = vec2f((cx - crestX) * 0.338, 0.48 * (cy - 0.57 * sin(t - 0.78 * cx + lane)));
     var bloom: f32 = smoothstep(0.03, 0.83, exp(-dot(span, span)));
     var sweep: f32 = smoothstep(0.03, 0.96, bloom);
-    var rhythm: f32 = 2.0 * t - 0.69 * cx + cy + parity * PI;
+    var rhythm: f32 = 2.0 * t - 0.69 * cx + cy + parity * PI + 1.13 * sin(t - 1.59 * cy);
     var pitch: f32 = 2.22 * px() / max(0.0001, cos(latitude));
     var w: f32 = min(0.061, pitch);
     var r: f32 = length(localUV);
@@ -154,7 +154,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     col = mix(col, ink, aa(rim - 0.009, w));
     var hem: f32 = abs(cos(latitude));
     var thread: vec3f = mix(ink, pearl, 0.61 * bell((hem - 0.032) / (0.009 + 1.29 * px())));
-    return mix(col, thread, smoothstep(0.042, 0.185, pitch));
+    return mix(col, thread, smoothstep(0.084, 0.32, pitch));
 }
 
 @fragment

@@ -91,7 +91,7 @@ float plane6(vec2 p) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 v = p * 2.29 + 0.53 * travelAmount() * vec2(cos(t), sin(t));
+    vec2 v = p * 2.29 + travelAmount() * vec2(0.53, 0.0);
     vec2 q = lattice6(v);
     vec2 center = v - q;
     // Staggered columns lie on half-integers. Snap back to that grid
@@ -105,8 +105,8 @@ vec3 pattern(vec2 p, float t) {
     float d = abs(r - 0.288675135);
     float span = 0.077 + 0.077 * shape;
     float path = angleOf(u) * (1.0 - 2.0 * step(0.5, seed));
-    float pulseArc = pulse(9.0 * path + 3.0 * t);
-    float sparkle = pulse(18.0 * path - 4.0 * t);
+    float pulseArc = pulse(9.0 * path + 3.0 * t + 1.32 * sin(t - 1.73 * v.y + 1.09 * v.x));
+    float sparkle = pulse(18.0 * path - 4.0 * t + 0.79 * sin(2.0 * t + 1.31 * v.x));
     float w = 2.29 * px();
     vec3 surface = mix(vec3(0.051, 0.062, 0.103), vec3(0.072, 0.088, 0.144), seed);
     surface *= 1.0 - relief * 0.68 * bell(39.0 * (d - span));

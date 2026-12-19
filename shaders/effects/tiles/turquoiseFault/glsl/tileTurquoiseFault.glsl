@@ -112,13 +112,13 @@ vec4 facets(vec2 q, float jitter) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, -0.32) * 3.4 + travelAmount() * vec2(0.47 * cos(t), 0.29 * sin(2.0 * t));
+    vec2 q = rot(p, -0.32) * 3.4 + travelAmount() * vec2(0.47, 0.0);
     float grain = fbm(q * 6.2);
     vec4 h = facets(q + 0.18 * vec2(grain, noise2(q * 3.5)), 0.77);
     float w = 0.008 + 0.068 * shape;
     float d = h.z - w;
     float cloud = 0.47 * h.w + 0.59 * grain;
-    float light = pulse(q.x + q.y * 1.4 + travelAmount() * (2.16 * sin(t * 2.0) + 0.88 * cos(t + q.x)) + 1.2 * h.x);
+    float light = pulse(q.x + q.y * 1.4 + travelAmount() * (2.16 * sin(t * 2.0 - grain * 3.9 + 0.53 * q.y) + 1.07 * cos(t + q.x - q.y)) + 1.2 * h.x);
     vec3 gem = mix(vec3(0.008, 0.145, 0.236), vec3(0.27, 0.88, 0.76), cloud);
     float seam = bell((grain + 0.24 * h.w - 0.754) * 69.0);
     gem = mix(gem, vec3(0.46, 0.31, 0.145), 0.54 * seam);

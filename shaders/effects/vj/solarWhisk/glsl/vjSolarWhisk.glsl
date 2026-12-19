@@ -145,7 +145,7 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 
 // Intersect a tilted circular rail in its own moving frame.
 vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, float count) {
-    vec2 roll = rot(p, 0.41 * sin(t) + 0.15);
+    vec2 roll = rot(p, 0.14 * sin(t) + 0.15);
     vec3 o = vec3(0.0,rot(vec2(0.0,3.8),tilt));
     vec3 r = normalize(vec3(roll.x,rot(vec2(roll.y,-3.8),tilt)));
     if (rigChanged()) {
@@ -251,7 +251,7 @@ void main() {
     col += pigment(0.106) * (0.084 + 0.87 * flare) * bell(28.0 * (p.y + 0.08 * p.x));
     // The sun is cradled in a rotating solar furnace.
     vec3 day = pigment(-0.071) * (0.59 + 0.67 * bell(1.1 * vista.y));
-    float cloud = vaporAt(vec2(1.88 * vista.x + cos(t), 7.0 * vista.y + sin(t)));
+    float cloud = vaporAt(vec2(1.88 * vista.x + cos(t + 1.14 * vista.y), 7.0 * vista.y + sin(2.0 * t - 1.67 * vista.x)));
     day += pigment(0.064) * (0.68 + 1.06 * cloud) * bell(1.48 * length(vista - drift));
     // The hot lining is fixed to the cylindrical wall around the moving cage.
     vec3 furnaceRay = normalize(vec3(vista-0.44*drift,-1.46));
@@ -365,10 +365,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 3.3, 2.9); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 3.3, 4.35); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

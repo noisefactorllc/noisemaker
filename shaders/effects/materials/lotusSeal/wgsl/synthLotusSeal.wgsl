@@ -126,8 +126,9 @@ fn substrate(q: vec2f) -> vec3f {
 fn profile(q: vec2f, t: f32) -> vec3f {
     var x: f32 = q.x;
     var y: f32 = q.y;
-    var u: f32 = motion*sin(t);
-    var v: f32 = motion*cos(t);
+    var arrival: f32 = 13.48*length(q+vec2f(0.131,0.044));
+    var localPhase: f32 = t - arrival + 0.59 * sin(t - arrival - 0.74);
+    var u: f32 = motion * sin(localPhase);
     var d: vec2f = q+vec2f(0.131,0.044);
     var r: f32 = length(d);
     var a: f32 = angleOf(d)+0.056*u;
@@ -135,7 +136,7 @@ fn profile(q: vec2f, t: f32) -> vec3f {
     var innerPetal: f32 = capCenter(vec2f(groove(5.0*a/TAU)*0.182,(r-0.141)*0.743),0.082);
     var border: f32 = bead(r-0.411,0.027);
     var comb: f32 = crest(r-0.463,0.022)*crest(groove(46.0*a/TAU),0.24);
-    return skin(0.24+0.268*outerPetal+0.362*innerPetal+0.33*bead(r,0.065)+0.135*border+0.056*comb,0.316+0.56*outerPetal+0.47*border,innerPetal+0.68*comb);
+    return skin(0.24+(0.268+0.14*motion*sin(localPhase+3.0*a))*outerPetal+(0.362-0.149*u)*innerPetal+0.33*bead(r,0.065)+0.135*border+0.056*comb,0.316+0.56*outerPetal+0.47*border,innerPetal+0.68*comb);
 }
 fn probe(q: vec2f, t: f32) -> vec3f {
     var baseLayer: vec3f = profile(q,t);
@@ -171,12 +172,12 @@ fn sheetView(eye: vec3f, ray: vec3f, up: vec3f, distanceToSheet: f32) -> SheetVi
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec2f = motion*vec2f(cos(t),sin(t));
+    var wind: vec2f = motion * vec2f(0.39 * sin(t), 0.26 * sin(2.0 * t + 1.06));
     var lens: f32 = (0.69 + 0.62*spread)/sheetFront(1.0-0.23600*p.y, 0.2);
-    var heading: f32 = 0.48869+0.036*wind.x;
-    var plane: vec2f = twistXY(p*lens,heading)+0.036*wind;
+    var heading: f32 = 0.48869;
+    var plane: vec2f = twistXY(p*lens,heading);
     var thickness: f32 = 0.15600*(0.43+1.11*form);
-    var slant: vec2f = twistXY(vec2f(0.19+0.11*wind.x,-0.381+0.118*wind.y),heading);
+    var slant: vec2f = twistXY(vec2f(0.19,-0.381),heading);
     var focusShift: f32 = 0.0;
     if (rigChanged()) {
         // Calibrate the tilted sheet to its authored projection p / (1 - tilt * p.y).
@@ -191,7 +192,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var camera: SheetView = sheetView(eye, ray, up, distanceToSheet);
         var along: f32 = camera.eye.z / -camera.ray.z;
         var hit: vec2f = camera.eye.xy + along * camera.ray.xy;
-        plane = twistXY(hit, heading) + 0.036 * wind;
+        plane = twistXY(hit, heading);
 
         // Keep the painted relief bias and add the incidence change at the same hit.
         var oldSlope: vec2f = (eye.xy - hit) / eye.z;

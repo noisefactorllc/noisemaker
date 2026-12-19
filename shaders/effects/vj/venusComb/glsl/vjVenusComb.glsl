@@ -86,9 +86,9 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 0.24 * 1.02 + 0.54 * cos(3.0 * t) + 0.13), point.z);
+    vec3 q = vec3(rot(point.xy, 0.24 * 1.02 + 0.36 + 0.18 * cos(3.0 * t) + 0.13), point.z);
     q = vec3(q.x, rot(q.yz, 0.74 * cos(2.0 * t) + 0.18));
-    float flex = q.y * 5.0 - 4.0 * t;
+    float flex = q.y * 5.0 - 3.0 * t + 0.92 * cos(t - 2.36 * q.x);
     float sweep = 0.176 + 0.114 * sin(3.0 * t);
     vec2 platter = q.xz - sweep * vec2(cos(flex), 0.61 * sin(flex));
     float shelf = cell(q.y * 7.0) / 7.0;
@@ -130,7 +130,7 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 
 // Intersect a tilted circular rail in its own moving frame.
 vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, float count) {
-    vec2 roll = rot(p, 0.41 * sin(t) + 0.15);
+    vec2 roll = rot(p, 0.079 * sin(t) + 0.15);
     vec3 o = vec3(0.0,rot(vec2(0.0,3.8),tilt));
     vec3 r = normalize(vec3(roll.x,rot(vec2(roll.y,-3.8),tilt)));
     if (rigChanged()) {
@@ -350,10 +350,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / -1.14, windowUV.y), 2.94 + 0.19 * sin(4.0 * t), 2.9) * vec2(-1.14, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.14, windowUV.y), 2.94 + 0.19 * sin(4.0 * t), 4.35) * vec2(-1.14, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

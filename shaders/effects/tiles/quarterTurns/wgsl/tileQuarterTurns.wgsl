@@ -65,7 +65,7 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var v: vec2f = 2.73 * p + vec2f(0.62 * cos(t), 0.47 * sin(t)) * travelAmount();
+    var v: vec2f = 2.73 * p + vec2f(0.62, 0.0) * travelAmount();
     var n: vec2f = floor(v);
     var q: vec2f = fract(v);
     if (hash21(vec2i(floor(n))) < 0.5) { q.x = 1.0 - q.x; }
@@ -76,11 +76,11 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var phi: f32 = atan2(corner.y, corner.x + 0.000001);
     var order: f32 = 1.0 - 2.0 * fract(0.5 * (n.y + n.x)) * 2.0;
     var arc: f32 = phi * order;
-    var width: f32 = 0.11 + 0.083 * shape;
+    var width: f32 = 0.11 + 0.083 * shape + 0.046 * travelAmount() * sin(2.0 * t - 2.81 * v.x + 1.43 * v.y);
     var rim: f32 = gap - width;
     var w: f32 = px() * 2.29;
     var gloss: f32 = pulse(2.0 * t + 1.67 * v.x + 1.3 * v.y);
-    var tide: f32 = pulse(16.0 * arc + 3.0 * t);
+    var tide: f32 = pulse(16.0 * arc + 3.0 * t + 1.07 * sin(t + 1.28 * v.x + 1.74 * v.y));
     var zip: f32 = pulse(40.0 * arc - 4.0 * t);
     var floorColor: vec3f = vec3f(0.029, 0.058, 0.119) + vec3f(0.13, 0.11, 0.16) * bell(151.0 * (gap - width - 0.036));
     var enamel: vec3f = mix(vec3f(0.018, 0.42, 0.45), vec3f(0.039, 0.91, 0.76), tide);

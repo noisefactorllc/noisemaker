@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/outflowBoundary",
-  "sourceHash": "6a6bdca0829663508ea9f60a28c14ccd11f9b5714808240fd533940dc7e5c8ba",
+  "sourceHash": "642f519cef4a47e3f55adb2516c768dd98fb7150ec4a884522f1883df3b1f5bd",
   "caseHash": "ffeb36ec316f78d7e1dcbc88e6d8fddbc54eb0830366a1d180f62d96268a8772",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2676
+      "uniqueColors": 2486
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2676
+      "uniqueColors": 2486
     }
   },
   "execution": {

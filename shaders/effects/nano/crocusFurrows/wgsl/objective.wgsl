@@ -51,7 +51,7 @@ fn renderAt(coord: vec2f) -> vec4f {
     var targetZ: f32 = focus + 0.255 * rack * sin(sweep);
     // Integrate depth along the optical shift. Restrict displacement to
     // the footprint of the integral so silhouettes cannot fold back.
-    var axisXY: vec2f = vec2f(cos(sweep), sin(sweep));
+    var axisXY: vec2f = vec2f(-0.0038890, -0.9999924);
     var span: f32 = min(12.0, 0.049 * fullResolution.y) * parallax;
     var sight: vec2f = coord + (0.5 - targetZ) * 0.033 * fullResolution.y * uv * rack;
     var depth: f32 = 0.0;

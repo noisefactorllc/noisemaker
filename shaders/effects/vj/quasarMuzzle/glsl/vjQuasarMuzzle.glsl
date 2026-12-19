@@ -78,7 +78,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -103,7 +103,7 @@ vec2 vault(vec3 pos, float t) {
     if (clearance > 0.41) { return vec2(clearance, clearance + 0.19); }
     float k = floor(pos.z / 1.411 + 0.5);
     float z = pos.z - k * 1.411;
-    vec2 q = rot(pos.xy, 0.09 * k + 0.64 * sin(0.37 * k - t + 0.24));
+    vec2 q = rot(pos.xy, 0.09 * k + 0.48 * sin(0.57 * k - t + 0.24 + 0.63 * cos(2.0 * t - 1.18 * k)));
     float a = atan(q.y, q.x + 0.00001);
     float radius = length(q);
     // Project onto the nearest triangle face. The clearance test excludes the origin.
@@ -125,8 +125,8 @@ vec2 vault(vec3 pos, float t) {
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 ro = vec3(0.264 * sin(2.0 * t), 0.23 * cos(t), -1.161 + 0.741 * cos(t));
-    vec3 rd = normalize(vec3(rot(p, t + 0.21 * sin(2.0 * t)), 1.31));
+    vec3 ro = vec3(0.088 * sin(2.0 * t), 0.23, -1.161 + 0.741 * cos(t));
+    vec3 rd = normalize(vec3(rot(p, 0.087 * sin(2.0 * t)), 1.31));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
         rd = rigDirection(normalize(vec3(rd.xy * rigFov(), rd.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));

@@ -170,7 +170,7 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
 fn tileSample(point: vec3f, t: f32) -> vec2f {
     var q: vec2f = wrap2(point.xz);
     var id: vec2f = point.xz - q;
-    var wave: f32 = 0.31 * sin(1.83 * id.x + 1.37 * id.y - 4.0 * t);
+    var wave: f32 = 0.31 * (2.0 * smoothstep(-0.53, 0.91, sin(1.83 * id.x + 1.37 * id.y - 3.0 * t + 1.18 * sin(t - 1.43 * id.y))) - 1.0);
     var hole: f32 = length(q) - 0.153 - 0.238 * shape;
     var panel: f32 = max(max(max(abs(q.x), abs(q.y)) - 0.438, point.y - 0.018), -hole);
     var cap: f32 = max(hole + 0.072, point.y - wave - 0.141);
@@ -185,8 +185,8 @@ fn tileField(point: vec3f, t: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.17 * sin(t));
+    var sway: f32 = travelAmount() * (0.93 + 0.07 * cos(2.0 * t));
     var film: vec2f = rot(p, 0.36 + 0.33 * sway);
     var ro: vec3f = vec3f(0.6 + 1.41 * swing, 1.79 + 0.53 * sway, 1.83 + 1.42 * sway);
     var forward: vec3f = vec3f(-0.18 + 0.32 * swing, -0.88 + 0.34 * sway, -1.0);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/amberGlands",
-  "sourceHash": "a2ec5c2bb43443f304c68717bf400f01a005bf7c27b11fb044cdc44ebde2b97a",
+  "sourceHash": "2d226920385b23ce807639be34bf9c6fdfade208c08dc4d2847377e8e45847fe",
   "caseHash": "b428d1cb8b2ff579879faf591bf6441f277fce46a7548aaea9ae85ac99719e2f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1362
+      "uniqueColors": 1357
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1362
+      "uniqueColors": 1357
     }
   },
   "execution": {

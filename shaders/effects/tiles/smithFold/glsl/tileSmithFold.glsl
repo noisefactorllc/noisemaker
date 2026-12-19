@@ -74,7 +74,9 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 v = rot(p, 0.785398163 + travelAmount() * 0.087 * cos(t)) * 3.13 + 0.48 * travelAmount() * vec2(cos(t), sin(t));
+    vec2 v = rot(p, 0.785398163 + travelAmount() * 0.087) * 3.13 + vec2(0.48 * travelAmount(), 0.0);
+    v.y += 0.21 * travelAmount() * sin(t) * v.x;
+    v.x -= 0.14 * travelAmount() * sin(2.0 * t) * v.y;
     vec2 n = floor(v);
     vec2 q = fract(v) - vec2(0.5);
     float key = floor(4.0 * hash21(ivec2(floor(n))));

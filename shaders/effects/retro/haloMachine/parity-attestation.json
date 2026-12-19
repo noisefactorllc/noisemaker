@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/haloMachine",
-  "sourceHash": "ddbb9e70bf5edc576d370f95e936d11e04aace20b5cdfbde8ea180457c9eeff9",
+  "sourceHash": "bbe6513202878400444cf085ccb7868576edfea13a58d6d8ca51f82f61e3a79f",
   "caseHash": "7012f2e0b8d1468cb39cd80ef0bcc74b6c05f431f28616e2ccb0cc6619f64cfc",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3337
+      "uniqueColors": 3296
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3337
+      "uniqueColors": 3296
     }
   },
   "execution": {

@@ -1,0 +1,59 @@
+{
+    "schemaVersion": 1,
+    "effect": "fractals/ironStair",
+    "decision": "Preserve the authored rendering. Accept only the recorded WebGL2 and WebGPU byte pairs for this case.",
+    "cause": "The two backend captures differ by one code value at the listed RGB samples. The alpha channel is identical.",
+    "cases": [
+        {
+            "case": {
+                "schemaVersion": 1,
+                "surface": "o0",
+                "resolution": [
+                    64,
+                    64
+                ],
+                "epsilon": 0,
+                "requireColorVariation": true,
+                "effects": [
+                    "fractals/ironStair"
+                ],
+                "dsl": "search fractals\n\nironStair().write(o0)\nrender(o0)"
+            },
+            "channels": [
+                {
+                    "x": 24,
+                    "y": 21,
+                    "channel": 0,
+                    "webgl2": 157,
+                    "webgpu": 156,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 53,
+                    "y": 43,
+                    "channel": 2,
+                    "webgl2": 104,
+                    "webgpu": 105,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 24,
+                    "y": 59,
+                    "channel": 1,
+                    "webgl2": 193,
+                    "webgpu": 192,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 46,
+                    "y": 63,
+                    "channel": 2,
+                    "webgl2": 80,
+                    "webgpu": 79,
+                    "maxDiff": 1
+                }
+            ]
+        }
+    ],
+    "review": "Side-by-side comparison of the captured frames showed no visible difference in composition, orientation or color."
+}

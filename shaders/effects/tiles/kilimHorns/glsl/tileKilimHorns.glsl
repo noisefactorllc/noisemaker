@@ -90,7 +90,7 @@ float travelAmount() {
 vec3 pattern(vec2 p, float t) {
     vec2 g = vec2(1.048, 1.091) * p;
     float w = px() * 1.091;
-    float k = 2.0 * t;
+    float k = 2.0 * t + 1.1 * sin(t + 1.81 * g.x - 0.91 * g.y);
     float dy = 0.123 * travelAmount() * sin(k + PI * g.x);
     vec2 v = g + vec2(0.087 * travelAmount() * sin(PI * g.y + k), dy);
     vec2 u = abs(wrap2(v));

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/cloudNeedle",
-  "sourceHash": "1f0b750fbf13c76bd9bc5894014390d93e1a8911f0d4198acac70b24b0c50007",
+  "sourceHash": "739a4cd37b13c27000e76040e87101cf4cd492f6ef314774307c1f9e3d56bdbe",
   "caseHash": "68bea5adc13a16bb9d17361e5a2bc7a3e842600ef338cb70df58f83a1a661ebc",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2305
+      "uniqueColors": 2294
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2305
+      "uniqueColors": 2294
     }
   },
   "execution": {

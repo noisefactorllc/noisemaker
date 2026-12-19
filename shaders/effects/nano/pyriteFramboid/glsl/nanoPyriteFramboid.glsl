@@ -79,7 +79,7 @@ vec4 specimen(vec2 p, float t, float drive) {
         float cover = cluster * smoothstep(-0.02, 0.02, bulk - h);
         h = mix(h, bulk, cover);
         a = mix(a, 0.245 + 0.191 * ground, cover);
-        vec2 st = (q + vec2(0.112 * drift, 0.058 * drive * cos(t + 2.06 * j))) * (6.0 + 2.1 * (1.0 - dome));
+        vec2 st = (q + vec2(0.112 * drift, 0.042 * drive * cos(2.0 * t + 0.81 * j))) * (6.0 + 2.1 * (1.0 - dome));
         st.x += 0.24 * sin(1.177 * st.y + j);
         st.y += 0.264 * cos(1.12 * st.x + 0.35 * j);
         for (int n = 0; n < 4; n++) {
@@ -88,7 +88,7 @@ vec4 specimen(vec2 p, float t, float drive) {
             float jtr = hash21(latticeCell(id));
             vec2 part = rot(st - id + vec2(jtr - 0.5, fract(17.0 * jtr) - 0.5) * 0.49, 4.0 * jtr);
             float oct = abs(part.x) + abs(part.y) * 1.17;
-            float d = max(oct * 0.76, max(abs(part.x), abs(part.y))) - 0.602 + 0.212 * shape - 0.089 * jtr;
+            float d = max(oct * 0.76, max(abs(part.x), abs(part.y))) - 0.602 + 0.212 * shape - 0.089 * jtr - 0.071 * drive * sin(t + 2.33 * jtr);
             float z = 0.285 + 0.371 * dome + 0.126 * jtr + 0.039 * drift * (0.5 - jtr) - 0.061 * j + 0.116 * max(0.0, 0.92 - oct);
             float aa = max(0.032, 6.94 * px());
             float k = smoothstep(-aa, aa, -d) * smoothstep(-0.018, 0.018, 1.0 - length(id) * 0.129) * smoothstep(-0.015, 0.015, z - h);
@@ -107,11 +107,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 4.8375;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.968) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 2.28 * length(p + vec2(0.41, 0.02));
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

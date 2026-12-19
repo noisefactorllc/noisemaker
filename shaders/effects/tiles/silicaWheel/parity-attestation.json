@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/silicaWheel",
-  "sourceHash": "0ff9e05a4f11b1079140826ad7de0382606fe716fe4ff8c3b0a3e055c8776102",
+  "sourceHash": "03a03bd8f043fc8942cf5f8f352128c47cb4da30a93a592e3cf18659b11f3370",
   "caseHash": "7018b196f0b1b1c54b4e75cee26225417251bdae98dbfcd19019ba9e8edb1b75",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3240
+      "uniqueColors": 3259
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3240
+      "uniqueColors": 3259
     }
   },
   "execution": {

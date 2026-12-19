@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/bendingSound",
-  "sourceHash": "b87512fa5c0afa4464cb62f31aba442594e1a402f3b8b3369b5ba3cdf75eeae6",
+  "sourceHash": "f5e4ee939d42d9221f65918758e1b8973f35794788909ae76b06c29f815eeb22",
   "caseHash": "0450f5626406b0c8b332fa6a9dd4c873438fa1ad9e817cf421ce0416c286831d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3570
+      "uniqueColors": 3039
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3570
+      "uniqueColors": 3039
     }
   },
   "execution": {

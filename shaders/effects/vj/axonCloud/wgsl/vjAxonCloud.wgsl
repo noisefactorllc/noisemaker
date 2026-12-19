@@ -53,7 +53,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Separate paired ganglia from the fine fibres behind them.
-    var eye: vec2f = rot(p, 0.156 * sin(2.0 * t) + 0.114 * 0.24f);
+    var eye: vec2f = rot(p, 0.046 * sin(2.0 * t) + 0.114 * 0.24f);
     var cloud: f32 = sin(3.7 * eye.x + t) + cos(4.0 * eye.y - 2.0 * t) + 0.56 * sin(6.6 * eye.y + 3.2 * eye.x);
     col = pigment(0.145) * (0.072 + 0.126 * pulse(cloud * 2.0 + t));
     col += pigment(-0.054) * (0.18 + 0.082 * sin(cloud)) * bell(1.63 * length(eye));
@@ -72,7 +72,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var i: i32 = 0; i < 3; i++) {
         var k: f32 = f32(i);
         var z: f32 = 0.5 * k;
-        var bend: f32 = 2.0 * t + 2.3 * k;
+        var bend: f32 = 2.0 * t + 2.3 * k + 0.86 * sin(t - 0.79 * k);
         var shift: vec2f = vec2f(0.123 * cos(bend), 0.143 * sin(bend));
         var q: vec2f = rot(eye - shift, 0.44 * sin(bend) + 0.16 * 0.24f) * (1.53 - 0.59 * z);
         var span: f32 = 0.61 + 0.162 * sin(3.0 * t + k) + 0.17 * 0.18f;
@@ -80,7 +80,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var arch: f32 = 0.22 * sin(2.57 * q.x + bend) + 0.142 * cos(4.62 * q.x - 3.0 * t + k);
         var y: f32 = q.y - arch;
         var node: f32 = length(vec2f(x, y));
-        var voltage: f32 = ridge(cos(5.8 * q.x - 6.0 * t - 1.47 * k));
+        var voltage: f32 = ridge(cos(5.8 * q.x - 4.0 * t - 1.47 * k + 1.6 * sin(t - 2.33 * q.x)));
         var axis: f32 = y + 0.058 * sin(12.0 * x + 3.0 * t);
         var tip: f32 = 0.33 + 0.156 * 0.18f;
         var fork: f32 = length(vec2f(axis, 0.017)) - tip * x - 0.066 * sin(7.6 * x - bend);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/emberfall",
-  "sourceHash": "dbabd8bafb4d49025511738935ade101917d6b6297ae59f687b11ae5a5c4c3ab",
+  "sourceHash": "e5c546ca929af7a3ab114d02edffc5d9aee202706c7b45136922e07981c71fad",
   "caseHash": "2ec923f7fb59aa112a81030a788979fa1d8e31528e08e019764567db3e3e7b72",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1185
+      "uniqueColors": 982
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1185
+      "uniqueColors": 982
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/bambooGlaze",
-  "sourceHash": "6122a0d8c2316da57220b7bc3093ecf24b76e98529ed3fb7d1439cbbeb48316d",
+  "sourceHash": "92ec1413f9e60133fa2122fcc7d5563c28298ed56e8c1c7aac0f0bbf368b1d40",
   "caseHash": "2ff36642a73e40cc2cc8998db3adc4d624d85d3a2e427d09713112b9c27c17fe",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2408
+      "uniqueColors": 2708
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2408
+      "uniqueColors": 2708
     }
   },
   "execution": {

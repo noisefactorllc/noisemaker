@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/climbToDay",
-  "sourceHash": "560e06ea624f70c958235f3c1421ddfadf17ad293bf41f881cfb9eeffae7f4a0",
+  "sourceHash": "b9d55cdc028500cfe79564231f8c17493b510a56ac8ba0a87ac4c4d3bd705e6d",
   "caseHash": "992a900916dd81a4e7f857694f3bd5a96d3caa0c9efefd1b06f3f42fb210fea3",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2318
+      "uniqueColors": 2418
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2318
+      "uniqueColors": 2418
     }
   },
   "execution": {

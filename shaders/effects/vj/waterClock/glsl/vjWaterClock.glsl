@@ -125,7 +125,7 @@ vec3 glazeSurface(vec3 tint, vec3 n, vec3 rayDir, vec3 key, float grain) {
 
 // Intersect a tilted circular rail in its own moving frame.
 vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, float count) {
-    vec2 roll = rot(p, 0.41 * sin(t) + 0.15);
+    vec2 roll = rot(p, 0.091 * sin(t) + 0.15);
     vec3 o = vec3(0.0,rot(vec2(0.0,3.8),tilt));
     vec3 r = normalize(vec3(roll.x,rot(vec2(roll.y,-3.8),tilt)));
     if (rigChanged()) {
@@ -169,12 +169,12 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 eye = rot(p * 1.12, t + 0.29 * sin(2.0 * t));
-    float swing = 0.57 * cos(3.0 * t);
+    vec2 eye = rot(p * 1.12, 0.069 * sin(2.0 * t));
+    float swing = 0.57 * cos(3.0 * t + 0.47 * sin(2.0 * t));
     vec2 bob = vec2(swing, 0.13 * cos(6.0 * t));
     vec2 v = eye - bob;
     float distanceToBob = length(v);
-    float wave = 17.2 * distanceToBob - 5.0 * t;
+    float wave = 17.2 * distanceToBob - 5.0 * t + 1.53 * cos(t - 8.01 * distanceToBob);
     float ripple = (0.077 + 0.039 * 0.18) * sin(wave) * bell(1.52 * distanceToBob);
     vec2 lens = eye + v * ripple;
     vec2 flow = lens + vec2(0.098 * cos(4.7 * lens.y + 2.0 * t), 0.105 * sin(4.8 * lens.x - 2.0 * t));

@@ -56,7 +56,8 @@ vec4 feed(vec3 p, float s, float t, float breadth) {
     float d = length(vec2(length(p.xz)-0.196,y-0.112*s-0.051*cos(16.0*x+t)));
     float h = d / (breadth * (0.017 + 0.044 * width));
     float gate = 1.0 - smoothstep(0.239,0.343,r);
-    float pulse = 0.62 + 0.38 * sin(2.0000 * t + 8.0000 * x + 16.0 * y + s);
+    float arrival = 2.0*t - (19.2*s*y-12.3*length(p.xz)) + 1.21*s;
+    float pulse = 0.57 + 0.31*sin(arrival) - 0.12*cos(2.0*arrival+0.65*s);
     float intensity = gate * exp(-h*h) * pulse;
     vec3 direction = vec3(-4.0*z,0.71*s,4.0*x);
     return vec4(direction * intensity, intensity);

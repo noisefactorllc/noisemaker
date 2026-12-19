@@ -101,7 +101,7 @@ vec4 facets(vec2 q, float jitter) {
 
 vec3 pattern(vec2 p, float t) {
     vec2 q = rot(p, 0.46) * vec2(6.7 - 4.4 * shape, 6.8);
-    q += vec2(0.24 * q.y + travelAmount() * 0.68 * sin(t), 0.45 * sin(q.x * 0.88) + travelAmount() * 0.41 * cos(t));
+    q += vec2(0.24 * q.y + travelAmount() * 0.29 * sin(t - 1.47 * q.y + 0.32 * cos(2.0 * q.x + t)), 0.45 * sin(q.x * 0.88) + travelAmount() * (0.41 + 0.17 * sin(1.07 * q.x - 2.0 * t)));
     vec4 h = facets(q, 0.78);
     float arch = 0.5 - abs(cell(q.y * 0.25 + 0.032 * sin(q.x * 1.33)));
     float d = min(h.z, arch * 1.05);

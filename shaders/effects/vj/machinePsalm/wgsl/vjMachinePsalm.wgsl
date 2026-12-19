@@ -71,7 +71,7 @@ fn field(atPoint: vec3f, t: f32, pixel: f32) -> vec3f {
     var point: vec2f = rot(atPoint.xy, (0.24 + 0.24 * 0.24f) * sin(TAU * z / 8.0));
     var a: vec2f = abs(point);
     var bank: f32 = smoothstep(-0.12, 0.12, a.x - a.y);
-    var cycle: f32 = cos(TAU * z / 4.0 + 3.0 * t) * (2.0 * bank - 1.0);
+    var cycle: f32 = cos(TAU * z / 4.0 + 3.0 * t + 1.14 * sin(t - TAU * z / 8.0)) * (2.0 * bank - 1.0);
     var wall: f32 = 1.15 - max(a.x, a.y) - 0.134 * 0.18f;
     var u: f32 = min(a.x, a.y);
     // Test each scale only if its maximum extension can beat the current clearance.
@@ -114,10 +114,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var lurch: vec2f = vec2f(0.18 * cos(2.0 * t), 0.23 * sin(3.0 * t + 0.4));
+    var lurch: vec2f = vec2f(0.112 + 0.068 * cos(2.0 * t), 0.04 + 0.112 * sin(3.0 * t + 0.4));
     var origin: vec3f = vec3f(lurch, (16.0 * t + 1.22 * sin(4.0 * t)) / TAU);
     // Interpolate the camera offset to stabilize the first hit on grazing rays.
-    let rotated = rot(p, 0.38 * sin(2.0 * t) + 0.29 * 0.24f);
+    let rotated = rot(p, 0.078 * sin(2.0 * t) + 0.29 * 0.24f);
     let view = mix(rotated, rotated - lurch, 0.78);
     var rd: vec3f = normalize(vec3f(view, 1.28));
     if (rigChanged()) {
@@ -166,7 +166,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var edge: f32 = width + pixel * 1.4;
         var border: f32 = bell((mark + 0.044) / edge) * width / edge;
         var port: f32 = bell((mark + 0.149) / edge) * width / edge;
-        var chase: f32 = ridge(cos(TAU * pos.z / 4.0 + 3.0 * t + TAU * lane * 0.5));
+        var chase: f32 = ridge(cos(TAU * pos.z / 4.0 + 3.0 * t + 1.14 * sin(t - TAU * pos.z / 8.0) + TAU * lane * 0.5));
         var lamp: vec3f = mix(pigment(-0.38), pigment(0.195), lane);
         var plate: vec3f = pigment(-0.042) * (0.13 + 0.56 * diffuse + 0.32 * sheen);
         var surface: vec3f = (plate + lamp * (0.21 * rim + 0.42 * diffuse)) * (0.21 + 0.88 * material);

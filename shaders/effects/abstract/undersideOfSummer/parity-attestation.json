@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/undersideOfSummer",
-  "sourceHash": "225cd0e8eaeb32b90515a2e4ee7196b8597e564a52da9f5c6b2cbfec7a349eee",
+  "sourceHash": "665c2ce8d427030c638094e30f2364062ed45b50e31fe878972638106757b29d",
   "caseHash": "753a9a2c9cf9d18c8509bad67daff5a61f3df9a4558c2624a7c04587d853c8a3",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2745
+      "uniqueColors": 2612
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2745
+      "uniqueColors": 2612
     }
   },
   "execution": {

@@ -100,10 +100,10 @@ fn hexRad(v: vec2f) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, 0.24) * 2.16 + travelAmount() * vec2f(0.62 * sin(t), 0.28 * cos(2.0 * t));
+    var q: vec2f = rot(p, 0.24) * 2.16 + travelAmount() * vec2f(0.0, 0.28);
     var h: vec4f = honey(q);
     var seed: f32 = hash21(vec2i(floor(h.zw)));
-    var wave: f32 = sin(t * 2.0 + h.z * 0.78 + h.w * 1.2);
+    var wave: f32 = sin(t * 2.0 + h.z * 0.78 + h.w * 1.2 + 1.09 * cos(t - 1.35 * h.w + seed * 4.0));
     var u: vec2f = rot(h.xy, seed * 2.4 + travelAmount() * (wave * 0.24 + sin(t + seed * 4.0) * 0.46));
     var w: f32 = px() * 1.8;
     var r: f32 = length(u);
@@ -114,7 +114,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var poreRing: f32 = floor((r - lens) * 25.0);
     var theta: f32 = a * spokes * (3.0 + max(0.0, poreRing)) / TAU;
     var pore: vec2f = vec2f(cell(theta + 0.5 * poreRing), cell((r - lens) * 25.0 - 0.5));
-    var hole: f32 = aa(length(pore) - 0.323, w * 24.0);
+    var hole: f32 = aa(length(pore) - 0.314 - 0.117 * travelAmount() * sin(t - 0.96 * poreRing + wave), w * 24.0);
     var spoke: f32 = bell(sin(rib) * 13.0);
     var halo: f32 = bell((r - 0.46) * 80.0);
     var shore: f32 = aa(r - 0.457, w);

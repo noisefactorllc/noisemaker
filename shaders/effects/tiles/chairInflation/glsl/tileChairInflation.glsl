@@ -62,7 +62,7 @@ float chairEdge(vec2 p) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 uv = p * 0.91 + vec2(cos(t), sin(t)) * 0.71 * travelAmount();
+    vec2 uv = p * 0.91 + vec2(0.71 + 0.112 * sin(t - 2.37 * p.y), 0.069 * sin(2.0 * t - 1.9 * p.x)) * travelAmount();
     vec2 q = fract(uv / vec2(3.0, 2.0)) * vec2(3.0, 2.0);
     if (q.x > 2.0 || (q.x > 1.0 && q.y > 1.0)) { q = vec2(3.0, 2.0) - q; }
     float parent = 10.0;
@@ -85,9 +85,9 @@ vec3 pattern(vec2 p, float t) {
         hueKey = 0.52 * hueKey + dir * 0.25;
     }
     float rim = chairEdge(q);
-    float wave = pulse(2.0 * t + 9.7 * hueKey);
+    float wave = pulse(t + 9.7 * hueKey + 1.19 * sin(2.0 * t - 1.87 * uv.y + uv.x));
     float w = 5.9 * px();
-    float inset = 0.026 + 0.064 * shape + 0.074 * wave * travelAmount();
+    float inset = 0.026 + 0.064 * shape + 0.139 * wave * wave * travelAmount();
     vec3 dye = mix(vec3(0.092, 0.39, 0.43), vec3(0.96, 0.73, 0.41), wave);
     if (dir > 1.4) { dye = mix(vec3(0.68, 0.096, 0.052), vec3(0.99, 0.41, 0.073), wave); }
     dye *= 0.79 + 0.18 * q.y + relief * (0.57 * bell(34.0 * (rim - inset - 0.092)) - 0.5 * bell(41.0 * (rim - inset - 0.036)));

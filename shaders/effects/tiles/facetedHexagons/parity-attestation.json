@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/facetedHexagons",
-  "sourceHash": "b475b2bd6273e60c6dbd0ed5812a58a048630b4c2e891bae7691dbaeb5dfc9ea",
+  "sourceHash": "e1db19360555dcc39d430eebac9e1585e87ae9324c0e16fdcabe39a0ec364754",
   "caseHash": "120e8ab59cce54d7affaf4bfc4e1e8c4ad56bd62c2b9744e25d0c97ce58c8818",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4088
+      "uniqueColors": 4081
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4088
+      "uniqueColors": 4081
     }
   },
   "execution": {

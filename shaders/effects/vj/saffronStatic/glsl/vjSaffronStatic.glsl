@@ -124,7 +124,7 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Gather the cloth toward a moving pinch. The outer hems peel back at different rates.
-    vec2 eye = rot(p, 0.347 + 0.238 * sin(2.0 * t));
+    vec2 eye = rot(p, 0.347 + 0.055 * sin(2.0 * t));
     float ray = bell(4.2 * (eye.y - 0.31 * sin(2.2 * eye.x - 2.0 * t)));
     col = pigment(-0.114) * (0.041 + 0.272 * ray);
     col += pigment(0.482) * 0.145 * bell(2.3 * length(p + vec2(0.58, 0.0)));
@@ -162,7 +162,7 @@ void main() {
         float x = q.x * (1.13 - 0.39 * z) + 0.33 * cos(clock - 0.4 * q.y);
         float pinch = bell(1.91 * (x - 0.61 * cos(2.0 * t - z)));
         float width = 0.338 - 0.14 * pinch + 0.133 * 0.18 + 0.058 * sin(4.2 * x + clock);
-        float arc = (0.138 + 0.29 * z) * sin(2.37 * x + clock) + 0.078 * cos(5.0 * x - 3.0 * t);
+        float arc = (0.138 + 0.29 * z) * sin(2.37 * x + clock + 0.84 * cos(t - 3.57 * z + x)) + 0.133 * cos(5.0 * x - 3.0 * t + 2.16 * z);
         float parting = 0.43 * bell(1.34 * (x - sunCenter.x));
         float y = (q.y - arc + side * (0.408 + 0.49 * z + parting)) / width;
         float d = abs(y) - 1.0;

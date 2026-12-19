@@ -82,9 +82,9 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, 0.24f * 1.02 + 0.54 * cos(3.0 * t) + 0.13), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.24f * 1.02 + 0.36 + 0.18 * cos(3.0 * t) + 0.13), point.z);
     q = vec3f(q.x, rot(q.yz, 0.74 * cos(2.0 * t) + 0.18));
-    var flex: f32 = q.y * 5.0 - 4.0 * t;
+    var flex: f32 = q.y * 5.0 - 3.0 * t + 0.92 * cos(t - 2.36 * q.x);
     var sweep: f32 = 0.176 + 0.114 * sin(3.0 * t);
     var platter: vec2f = q.xz - sweep * vec2f(cos(flex), 0.61 * sin(flex));
     var shelf: f32 = cell(q.y * 7.0) / 7.0;
@@ -126,7 +126,7 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 
 // Intersect a tilted circular rail in its own moving frame.
 fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, count: f32) -> vec3f {
-    var roll: vec2f = rot(p, 0.41 * sin(t) + 0.15);
+    var roll: vec2f = rot(p, 0.079 * sin(t) + 0.15);
     var o: vec3f = vec3f(0.0,rot(vec2f(0.0,3.8),tilt));
     var r: vec3f = normalize(vec3f(roll.x,rot(vec2f(roll.y,-3.8),tilt)));
     if (rigChanged()) {
@@ -347,10 +347,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2f(windowUV.x / -1.14, windowUV.y), 2.94 + 0.19 * sin(4.0 * t), 2.9) * vec2f(-1.14, 1.0); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -1.14, windowUV.y), 2.94 + 0.19 * sin(4.0 * t), 4.35) * vec2f(-1.14, 1.0); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

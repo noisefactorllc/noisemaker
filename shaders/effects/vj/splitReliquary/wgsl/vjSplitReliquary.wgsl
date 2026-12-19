@@ -74,9 +74,9 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, t + 0.49 * sin(4.0 * t) + 0.24f), point.z);
-    q = vec3f(q.x, rot(q.yz, 2.0 * t + 0.47));
-    var lift: f32 = 0.105 * (1.0 + sin(4.0 * t)) + 0.09 * 0.18f;
+    var q: vec3f = vec3f(rot(point.xy, 0.31 * sin(2.0 * t) + 0.24f), point.z);
+    q = vec3f(q.x, rot(q.yz, 0.64 * sin(t + 0.35 * sin(3.0 * t)) + 0.47));
+    var lift: f32 = 0.148 * (1.0 + sin(3.0 * t + 0.72 * sin(t))) + 0.09 * 0.18f;
     var a: vec3f = abs(q) - vec3f(lift);
     var shell: f32 = (a.x + a.y + a.z - 0.95) * 0.57735;
     var slot: f32 = 0.071 - min(min(a.x, a.y), a.z);
@@ -317,9 +317,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(0.217) * (0.43 + glow) * (2.9 * fire + 0.73 * sheen);
         col += pigment(0.165) * 0.92 * bell(58.0 * (abs(cut) - 0.158));
         // A recessed triangular channel carries short banks of pilot lights.
-        var plate: vec3f = vec3f(rot(pos.xy, t + 0.49 * sin(4.0 * t) + 0.24f), pos.z);
-        plate = abs(vec3f(plate.x, rot(plate.yz, 2.0 * t + 0.47)));
-        var margin: f32 = min(plate.x, min(plate.y, plate.z)) - 0.105 * (1.0 + sin(4.0 * t)) - 0.09 * 0.18f;
+        var plate: vec3f = vec3f(rot(pos.xy, 0.31 * sin(2.0 * t) + 0.24f), pos.z);
+        plate = abs(vec3f(plate.x, rot(plate.yz, 0.64 * sin(t + 0.35 * sin(3.0 * t)) + 0.47)));
+        var margin: f32 = min(plate.x, min(plate.y, plate.z)) - 0.148 * (1.0 + sin(3.0 * t + 0.72 * sin(t))) - 0.09 * 0.18f;
         var trench: f32 = bell((margin - 0.128) / (0.014 + pixel));
         var recess: f32 = 1.0 - smoothstep(0.009, 0.019, abs(margin - 0.18));
         var studs: f32 = bell(cell(17.0 * hit.y) / (0.123 + 12.0 * pixel));
@@ -347,10 +347,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2f(windowUV.x / -0.81, windowUV.y), 2.65 - 0.26 * sin(4.0 * t), 2.9) * vec2f(-0.81, 1.0); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -0.81, windowUV.y), 2.65 - 0.26 * sin(4.0 * t), 4.35) * vec2f(-0.81, 1.0); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

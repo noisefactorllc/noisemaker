@@ -78,9 +78,9 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, t + 0.49 * sin(4.0 * t) + 0.24), point.z);
-    q = vec3(q.x, rot(q.yz, 2.0 * t + 0.47));
-    float lift = 0.105 * (1.0 + sin(4.0 * t)) + 0.09 * 0.18;
+    vec3 q = vec3(rot(point.xy, 0.31 * sin(2.0 * t) + 0.24), point.z);
+    q = vec3(q.x, rot(q.yz, 0.64 * sin(t + 0.35 * sin(3.0 * t)) + 0.47));
+    float lift = 0.148 * (1.0 + sin(3.0 * t + 0.72 * sin(t))) + 0.09 * 0.18;
     vec3 a = abs(q) - vec3(lift);
     float shell = (a.x + a.y + a.z - 0.95) * 0.57735;
     float slot = 0.071 - min(min(a.x, a.y), a.z);
@@ -320,9 +320,9 @@ void main() {
         col += pigment(0.217) * (0.43 + glow) * (2.9 * fire + 0.73 * sheen);
         col += pigment(0.165) * 0.92 * bell(58.0 * (abs(cut) - 0.158));
         // A recessed triangular channel carries short banks of pilot lights.
-        vec3 plate = vec3(rot(pos.xy, t + 0.49 * sin(4.0 * t) + 0.24), pos.z);
-        plate = abs(vec3(plate.x, rot(plate.yz, 2.0 * t + 0.47)));
-        float margin = min(plate.x, min(plate.y, plate.z)) - 0.105 * (1.0 + sin(4.0 * t)) - 0.09 * 0.18;
+        vec3 plate = vec3(rot(pos.xy, 0.31 * sin(2.0 * t) + 0.24), pos.z);
+        plate = abs(vec3(plate.x, rot(plate.yz, 0.64 * sin(t + 0.35 * sin(3.0 * t)) + 0.47)));
+        float margin = min(plate.x, min(plate.y, plate.z)) - 0.148 * (1.0 + sin(3.0 * t + 0.72 * sin(t))) - 0.09 * 0.18;
         float trench = bell((margin - 0.128) / (0.014 + pixel));
         float recess = 1.0 - smoothstep(0.009, 0.019, abs(margin - 0.18));
         float studs = bell(cell(17.0 * hit.y) / (0.123 + 12.0 * pixel));
@@ -350,10 +350,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / -0.81, windowUV.y), 2.65 - 0.26 * sin(4.0 * t), 2.9) * vec2(-0.81, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -0.81, windowUV.y), 2.65 - 0.26 * sin(4.0 * t), 4.35) * vec2(-0.81, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

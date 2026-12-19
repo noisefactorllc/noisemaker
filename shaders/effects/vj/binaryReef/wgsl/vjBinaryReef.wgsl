@@ -63,7 +63,7 @@ fn pigment(tint: f32) -> vec3f {
 // Surface distance, inlay coordinate and material mask.
 fn field(atPoint: vec3f, t: f32) -> vec3f {
     var z: f32 = atPoint.z * TAU;
-    var tide: f32 = 0.177 * sin(z / 6.0) + 0.083 * cos(2.7 * atPoint.x + z / 3.0);
+    var tide: f32 = 0.177 * sin(z / 6.0) + 0.083 * cos(2.7 * atPoint.x + z / 3.0 + t);
     var q: vec2f = atPoint.xy - vec2f(0.0, tide);
     // Bound the two lips and the highest coral rim before evaluating either surface.
     var waterGap: f32 = 0.453 - abs(q.y);
@@ -76,7 +76,7 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     if (q.y < -0.092) {
         // A cup and its stem share the same radial profile.
         var bedCell: vec2f = vec2f(cell(q.x * 1.47 + 0.071 * sin(z + 3.0 * q.y + q.x * 2.1)), cell(atPoint.z));
-        var crown: f32 = q.y + 0.429 + 0.061 * cos(3.6 * q.x + z / 3.0);
+        var crown: f32 = q.y + 0.429 + 0.061 * cos(3.6 * q.x + z / 3.0 - 2.0 * t + 0.74 * sin(t + z / 6.0));
         var radius: f32 = length(bedCell);
         var stalk: f32 = radius - 0.036 - 0.024 * bell(15.2 * crown);
         var cup: f32 = abs(radius - 0.071 - 0.47 * crown) - 0.017;
@@ -104,9 +104,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     var run: f32 = (12.0 * t + 1.26 * sin(2.0 * t)) / TAU;
-    var swim: vec2f = vec2f(0.75 * sin(2.0 * t), 0.17 * sin(run * TAU / 6.0) + 0.08 * cos(3.0 * t));
+    var swim: vec2f = vec2f(0.26 * sin(2.0 * t), 0.17 * sin(run * TAU / 6.0) + 0.08 * cos(3.0 * t));
     var origin: vec3f = vec3f(swim, run);
-    var view: vec2f = rot(p, 0.32 * cos(2.0 * t) - 0.19 + 0.35 * 0.24f) - 0.28 * swim;
+    var view: vec2f = rot(p, 0.07 * cos(2.0 * t) + 0.06 + 0.35 * 0.24f) - 0.28 * swim;
     var rd: vec3f = normalize(vec3f(view, 1.21));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.0);

@@ -72,12 +72,12 @@ vec3 pigment(float tint) {
 vec3 field(vec3 atPoint, float t) {
     float bend = atPoint.z * TAU / 8.0;
     vec2 center = vec2((0.29 + 0.19 * 0.24) * sin(bend), 0.15 * sin(2.0 * bend));
-    vec2 local = rot(atPoint.xy - center, 0.51 * cos(bend));
+    vec2 local = rot(atPoint.xy - center, 0.23 * cos(bend));
     vec3 v = abs(vec3(local, cell(atPoint.z)));
     float socket = length(v.xy - vec2(1.02, 0.48));
     float ribRadius = length(vec2(v.x * 0.72, v.y + 0.14 * v.x * v.x));
-    float rib = length(vec2(ribRadius - 0.935, v.z)) - 0.094 - 0.18 * 0.059;
-    float bone = socket - 0.112 - 0.086 * bell(6.3 * v.z);
+    float rib = length(vec2(ribRadius - 0.935 - 0.091 * sin(2.0 * t - 3.0 * bend + 0.79 * sin(t + bend)), v.z)) - 0.094 - 0.18 * 0.059;
+    float bone = socket - 0.112 - (0.089 + 0.052 * cos(t + 4.0 * bend)) * bell(6.3 * v.z);
     float spine = length(vec2(v.x, v.y - 1.02)) - 0.127;
     float joint = length(vec3(v.x * 0.75, v.y - 0.972, v.z)) - 0.219;
     float d = min(min(bone, rib), min(joint, spine)) - 0.037 * bell(11.0 * (rib - bone));

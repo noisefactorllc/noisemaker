@@ -24,8 +24,7 @@ out vec4 fragColor;
 uniform mat4 viewMatrix;
 uniform float viewTanHalfFov;
 
-// Apply the program view relative to the animated shot. Leave its original
-// camera and lens arithmetic intact when the program view is at rest.
+// Apply the program view relative to the opening shot.
 bool rigChanged() {
     return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
         any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
@@ -66,18 +65,20 @@ vec2 plazaTorus(vec3 p, vec3 axis, float r, float w, float mat) {
 vec2 plazaSurface(vec3 point, vec2 wave) {
     vec3 q = point - vec3(-0.36, 2.274 + 0.143 * wave.y, 3.02);
     vec2 hit = vec2(length(q) - 0.783, 1.0);
-    vec2 band = plazaTorus(q, normalize(vec3(0.431 + 2.47 * (orbitTilt - 0.5) + 0.42 * wave.x, 1.0, 0.513 + 0.42 * wave.y)), 1.189, 0.128, 2.0);
+    vec2 band = plazaTorus(q, normalize(vec3(0.431 + 2.47 * (orbitTilt - 0.5) + 0.42 * wave.x, 1.0, 0.513 + 0.42 * wave.y)), 1.189 + 0.106 * wave.x, 0.128, 2.0);
     if (band.x < hit.x) { hit = band; }
-    vec2 outer = plazaTorus(q, normalize(vec3(-0.917, 0.323 + 0.718 * wave.y, 0.573 + 0.681 * wave.x)), 1.674, 0.205, 3.0);
+    vec2 outer = plazaTorus(q, normalize(vec3(-0.917, 0.323 + 0.718 * wave.y, 0.573 + 0.681 * wave.x)), 1.674 + 0.091 * wave.x, 0.205 + 0.036 * wave.y, 3.0);
     if (outer.x < hit.x) { hit = outer; }
-    vec2 orbit = plazaTorus(q, normalize(vec3(0.389 + 0.48 * wave.y, -0.233, 1.0)), 2.217, 0.044, 2.0);
+    vec2 orbit = plazaTorus(q, normalize(vec3(0.389 + 0.48 * wave.y, -0.233, 1.0)), 2.217 + 0.136 * wave.y, 0.044, 2.0);
     if (orbit.x < hit.x) { hit = orbit; }
     // Receding staggered aisles share the vanishing point.
     vec3 row = vec3(abs(point.x) - 4.68, point.y, 0.0);
     row.z = min(point.z - 3.0, 0.0) + 3.3 * (fract((max(point.z - 3.0, 0.0) / 3.3) + 0.5) - 0.5);
-    float column = max(length(row.xz) - 0.568, point.y - 2.736);
+    float distanceAlong = 0.442 * (point.z - row.z) + 0.17 * point.x;
+    float rise = 0.66 * (wave.x * sin(distanceAlong) + wave.y * cos(distanceAlong));
+    float column = max(length(row.xz) - 0.568, point.y - 2.736 - rise);
     if (column < hit.x) { hit = vec2(column, 4.0); }
-    float planet = length(row - vec3(0.0, 3.53, 0.0)) - 0.723;
+    float planet = length(row - vec3(0.0, 3.53 + rise, 0.0)) - 0.723;
     if (planet < hit.x) { hit = vec2(planet, 3.0); }
     return hit;
 }
@@ -94,8 +95,8 @@ vec3 plazaSky(vec3 d, vec3 sun) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 wave = motion * vec2(cos(t), sin(t));
-    vec3 eye = vec3(2.29 * wave.x, 1.704 + 0.99 * wave.y, -4.71 - 0.82 * wave.y);
+    vec2 wave = motion * vec2(cos(t - 0.34 * sin(t)), sin(2.0 * t - 0.72));
+    vec3 eye = vec3(2.29 * motion, 1.704, -4.71);
     vec3 front = normalize(vec3(0.0, 1.708, 3.013) - eye);
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), front));
     vec3 rd = normalize(front * 1.29 + right * p.x + cross(front, right) * p.y);

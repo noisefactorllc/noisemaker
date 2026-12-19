@@ -81,7 +81,7 @@ vec3 pattern(vec2 p, float t) {
     float gap = 0.7071 * (f.x - abs(f.y));
     float seam = min(gap, 0.5 - f.x);
     float unfold = t - dot(id, vec2(1.279, 0.941)) + turn * PI * 0.5;
-    float ratio = (0.54 * sin(2.0 * t + PI * alt + 1.31) + 0.34 * cos(unfold)) * travelAmount();
+    float ratio = (0.54 * sin(2.0 * unfold + PI * alt + 1.31) + 0.34 * cos(unfold - 0.61 * sin(unfold))) * travelAmount();
     float crease = f.y - ratio * f.x;
     float lip = 0.287 - f.x + 0.401 * f.y + 0.102 * travelAmount() * cos(unfold - 4.31 * f.y);
     vec3 lime = vec3(0.969, 0.854, 0.463);

@@ -71,8 +71,8 @@ float travelAmount() {
 
 vec3 pattern(vec2 p, float t) {
     vec2 q = rot(p, 0.54) * vec2(1.6, 3.56);
-    float curl = 0.77 * sin(q.x * 1.32 + travelAmount() * sin(t)) + 0.28 * cos(q.x * 3.71 + 0.33 * q.y + travelAmount() * cos(t * 2.0));
-    float h = q.y + curl + 0.58 * noise2(q * 1.36) + travelAmount() * 0.46 * sin(t + q.x * 0.42);
+    float curl = 0.77 * sin(q.x * 1.32 + travelAmount() * sin(t - 0.51 * q.y + 0.34 * cos(q.x - 2.0 * t))) + 0.28 * cos(q.x * 3.71 + 0.33 * q.y + travelAmount() * cos(t * 2.0));
+    float h = q.y + curl + 0.58 * noise2(q * 1.36) + travelAmount() * 0.46 * sin(t + q.x * 0.42 - 0.86 * q.y);
     float ridge = fract(h);
     float k = 0.36 + 0.49 * shape + 0.047 * sin(2.3 * q.x + q.y);
     float rise = min(ridge / k, (1.0 - ridge) / (1.0 - k));
@@ -84,7 +84,7 @@ vec3 pattern(vec2 p, float t) {
     col += relief * vec3(0.6, 0.54, 0.36) * bell((ridge - k) * 45.0);
     float stream = pulse(5.6 * curl + q.x * 5.0 + travelAmount() * 1.26 * cos(t * 2.0));
     col += vec3(0.91, 0.69, 0.44) * relief * stream * 0.37 * bell((ridge - k + 0.067) * 31.0);
-    float lee = smoothstep(0.42, 0.86, noise2(q * 0.76 + travelAmount() * vec2(cos(t), sin(t))));
+    float lee = smoothstep(0.42, 0.86, noise2(q * 0.76 + travelAmount() * vec2(0.7 * sin(t - 0.72 * q.y), 0.34 * sin(3.0 * t - 1.6 * q.x))));
     return col * (1.0 - 0.39 * relief * lee);
 }
 

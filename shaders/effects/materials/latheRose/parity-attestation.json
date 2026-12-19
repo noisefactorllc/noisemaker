@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/latheRose",
-  "sourceHash": "8c872c7ad17eaed9cf47a19e8d628cbf6414edf553b05884556301802dec9b59",
+  "sourceHash": "0c5a956e5de6dba3fff2837eddeb1a2e2b32811562629f5162b1d253e2e5a54a",
   "caseHash": "d42e9c82f25390c66eac53d98905aac10425b16e501c0af24128e77a935c0d5f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3680
+      "uniqueColors": 3625
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3680
+      "uniqueColors": 3625
     }
   },
   "execution": {

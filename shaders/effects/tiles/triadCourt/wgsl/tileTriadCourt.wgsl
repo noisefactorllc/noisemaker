@@ -91,12 +91,12 @@ fn plane6(p: vec2f) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var x: vec2f = 2.37 * p + 0.27 * travelAmount() * vec2f(cos(t), sin(t));
+    var x: vec2f = 2.37 * p + travelAmount() * vec2f(0.27, 0.0);
     var q: vec2f = lattice6(x);
     var id: vec2f = x - q;
     var d: f32 = plane6(rot(q, PI / 6.0)) - 0.433012702;
-    var rim: f32 = 0.192 + 0.13 * shape + 0.067 * travelAmount() * cos(t + 1.2 * id.y - 1.7 * id.x);
-    var drift: vec2f = vec2f(cos(t), sin(t)) * travelAmount();
+    var rim: f32 = 0.192 + 0.13 * shape + 0.092 * travelAmount() * cos(t + 1.2 * id.y - 1.7 * id.x + 0.83 * sin(2.0 * t + id.x));
+    var drift: vec2f = vec2f(cos(t - id.y), sin(2.0 * t - id.x)) * travelAmount();
     var w: f32 = px() * 2.2;
     var basin: f32 = d + 0.433012702 - rim;
     var castEdge: f32 = plane6(rot(q + 0.164 * drift, PI / 6.0)) - rim;

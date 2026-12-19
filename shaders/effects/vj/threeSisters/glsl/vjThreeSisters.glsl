@@ -162,10 +162,10 @@ void main() {
     float nearest = 90.0;
     for (int j = 0; j < 3; j++) {
         float q = float(j)*TAU/3.0;
-        float orbit = q+t+0.4*sin(2.0*t)+0.61*0.24;
-        float beat = 6.0*t+q;
-        float reach = 0.41+0.343*divide+0.086*0.18;
-        vec3 pos = vec3(reach*cos(orbit),0.81*reach*sin(orbit),3.12+0.64*sin(orbit)+0.096*cos(beat));
+        float orbit = q+0.39*sin(t+q)+0.14*sin(2.0*t-q)+0.61*0.24;
+        float beat = 6.0*t+q+1.31*cos(t-2.0*q);
+        float reach = 0.45+0.23*divide+0.139*sin(2.0*t-q)+0.086*0.18;
+        vec3 pos = vec3(reach*cos(orbit),0.81*reach*sin(orbit),3.12+0.56*sin(orbit)+0.21*sin(t-q)+0.096*cos(beat));
         if (rigChanged()) { pos -= rayEye; }
         vec3 axis = normalize(vec3(-sin(orbit),0.81*cos(orbit),0.59*cos(orbit)));
         vec3 radialDir = normalize(cross(axis,vec3(0.0,0.0,1.0)));

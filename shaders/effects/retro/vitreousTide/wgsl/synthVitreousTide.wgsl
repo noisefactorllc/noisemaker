@@ -19,8 +19,7 @@ fn nmHighlight(light: vec3f) -> vec3f {
 @group(0) @binding(10) var<uniform> viewMatrix: mat4x4f;
 @group(0) @binding(11) var<uniform> viewTanHalfFov: f32;
 
-// Apply the program view relative to the animated shot. Leave its original
-// camera and lens arithmetic intact when the program view is at rest.
+// Apply the program view relative to the opening shot.
 fn rigChanged() -> bool {
     return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
         any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
@@ -114,11 +113,11 @@ fn vtGround(p: vec2f) -> f32 {
 }
 
 fn vtOrb(tide: vec2f) -> vec3f {
-    return vec3f(0.857 + 0.198 * tide.x, 1.286 + 0.369 * tide.y, 1.034 - 0.223 * tide.x);
+    return vec3f(0.857, 1.286 + 0.49 * tide.y, 1.034);
 }
 
 fn vtPearl(tide: vec2f) -> vec3f {
-    return vec3f(-0.17 - 0.58 * tide.y, 2.536 + 0.371 * tide.x, 2.193 + 0.86 * tide.x);
+    return vec3f(-0.576, 2.536 + 0.476 * tide.x, 2.193 + 0.172 * tide.x);
 }
 
 fn vtBall(p: vec3f, ray: vec3f, r: f32) -> f32 {
@@ -194,7 +193,7 @@ fn vtTrace(origin: vec3f, ray: vec3f, tide: vec2f, axis: vec2f) -> vec2f {
     return found;
 }
 
-fn vtNormal(q: vec3f, id: f32, tide: vec2f, axis: vec2f, distanceToEye: f32) -> vec3f {
+fn vtNormal(q: vec3f, id: f32, tide: vec2f, axis: vec2f, distanceToEye: f32, clockT: f32) -> vec3f {
     if (id == 1.0) {
         var smallWave: f32 = 1.0 - smoothstep(6.0, 17.0, distanceToEye);
         var uv: vec2f = q.xz;
@@ -202,7 +201,8 @@ fn vtNormal(q: vec3f, id: f32, tide: vec2f, axis: vec2f, distanceToEye: f32) -> 
         var gust: f32 = vtNoise(uv * vec2f(3.27, 21.0) + 1.42 * tide);
         var v: vec2f = uv - vtOrb(tide).xz;
         var r: f32 = length(v);
-        var ring: f32 = sin(25.2 * r - 6.81 * tide.x) / (1.0 + 0.93 * r * r);
+        var crest: f32 = 1.0 - smoothstep(-0.211, 0.929, cos(clockT - 2.23 * r));
+        var ring: f32 = sin(25.2 * r - 4.0 * clockT) * (0.43 + 1.34 * crest) / (1.0 + 0.93 * r * r);
         var ns: vec2f = v * (0.149 * ring / max(0.001, r));
         ns += vec2f(0.063 * (swell - 0.5), 0.061 * (gust - 0.5) + 0.023 * sin(uv.y * 7.1 + tide.x * 2.7));
         var dent: f32 = 0.096 * (vtNoise(uv * vec2f(8.7, 42.1) + tide * 2.49) - 0.5);
@@ -270,10 +270,10 @@ fn vtBase(q: vec3f, ray: vec3f, n: vec3f, id: f32, sun: vec3f, tide: vec2f) -> v
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var tide: vec2f = motion * vec2f(sin(t), cos(t));
-    var spin: f32 = -0.516 + 0.717 * tide.x + 0.136 * tide.x * tide.y;
+    var tide: vec2f = motion * vec2f(sin(2.0 * t + 0.511 * sin(t)), cos(t - 0.43 * sin(t)));
+    var spin: f32 = -0.516 + 0.139 * tide.x + 0.196 * tide.y;
     var axis: vec2f = vec2f(cos(spin), sin(spin));
-    var eye: vec3f = vec3f(0.393 + 0.396 * tide.y, 1.566 + 0.186 * tide.x, -5.324 + 0.27 * tide.x);
+    var eye: vec3f = vec3f(0.6702, 1.566, -5.324);
     var aim: vec3f = vec3f(0.0, 1.297, 1.18);
     var forward: vec3f = normalize(aim - eye);
     var right: vec3f = normalize(vec3f(forward.z, 0.0, -forward.x));
@@ -292,7 +292,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         col = vtDome(ray, sun, tide);
     } else {
         var q: vec3f = eye + best.x * ray;
-        var n: vec3f = vtNormal(q, best.y, tide, axis, best.x);
+        var n: vec3f = vtNormal(q, best.y, tide, axis, best.x, t);
         if (best.y != 3.0 && best.y != 4.0) { col = vtBase(q, ray, n, best.y, sun, tide); }
         depth = clamp(best.x / 14.2, 0.0, 1.0);
         if (best.y != 2.0) {
@@ -305,7 +305,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
                 bounce = vtDome(reflected, sun, tide);
             } else {
                 var targetPos: vec3f = start + nextHit.x * reflected;
-                var nextN: vec3f = vtNormal(targetPos, nextHit.y, tide, axis, nextHit.x);
+                var nextN: vec3f = vtNormal(targetPos, nextHit.y, tide, axis, nextHit.x, t);
                 bounce = vtBase(targetPos, reflected, nextN, nextHit.y, sun, tide);
                 if (nextHit.y == 1.0) {
                     var waterSky: vec3f = vtDome(reflect(reflected, nextN), sun, tide);

@@ -51,14 +51,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Surface ripples refract the submerged tilework at different depths.
     var yaw: f32 = 0.37 * sin(t);
     var pitch: f32 = 0.32 + 0.17 * cos(2.0 * t);
-    var eye: vec2f = vec2f(0.37 * sin(t),0.29 * cos(2.0 * t));
+    var eye: vec2f = vec2f(0.1 * sin(t),0.21 + 0.08 * cos(2.0 * t));
     var water: vec2f = p;
     var wave: f32 = 0.141 + 0.064 * 0.24f;
     for (var i: i32 = 0; i < 5; i++) {
         var f: f32 = f32(i) + 1.0;
-        var clock: f32 = 2.0 * t + 0.623 * f;
+        var clock: f32 = 2.0 * t + 0.623 * f + 0.87 * sin(t - 1.51 * f);
         var origin: vec2f = vec2f(0.42 * cos(clock), 0.297 * sin(clock + t));
-        var lens: f32 = sin((3.4 + f * 2.1) * length(water - origin) - 3.0 * t);
+        var lens: f32 = sin((3.4 + f * 2.1) * length(water - origin) - 3.0 * t + 1.31 * sin(3.1 * water.x - t + f));
         water += wave * vec2f(cos(2.3 * f * water.y + clock), lens);
         wave *= 0.61;
     }

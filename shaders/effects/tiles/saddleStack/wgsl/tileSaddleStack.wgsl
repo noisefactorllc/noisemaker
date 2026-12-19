@@ -89,7 +89,7 @@ fn travelAmount() -> f32 {
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var x: vec2f = 8.41 * rot(p, 0.51);
-    var tilt: vec2f = vec2f(cos(t), sin(t)) * travelAmount();
+    var tilt: vec2f = vec2f(0.62 + 0.38 * cos(2.0 * t), 0.71 * sin(t)) * travelAmount();
     var ray: vec2f = 0.036 * x + 0.46 * tilt;
     var rd: vec3f = normalize(vec3f(ray / sqrt(1.0 + 1.82 * dot(ray, ray)), -1.0));
     var ro: vec3f = vec3f(x + tilt, 3.0);
@@ -117,10 +117,10 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         }
         var norm: vec3f = normalize(vec3f(0.68 * sin(q.x), -0.68 * sin(q.y), 1.0));
         var clipD: f32 = cos(q.x) + cos(q.y) + 0.31 - 0.91 * shape;
-        var key: f32 = pulse(j * PI + t);
+        var key: f32 = pulse(j * 2.07 + t + 0.88 * sin(2.0 * t - 1.39 * j));
         var dye: vec3f = mix(vec3f(0.051, 0.34, 0.54), vec3f(0.93, 0.23, 0.089), key);
         dye = mix(dye, vec3f(0.11, 0.26, 0.48), 1.0 - exp(-0.23 * j));
-        var light: vec3f = normalize(vec3f(cos(t + j), sin(t + j), 0.86));
+        var light: vec3f = normalize(vec3f(cos(t + j), sin(2.0 * t - 1.74 * j), 0.86));
         var spec: f32 = pow(max(dot(norm, normalize(light - rd)), 0.0), 32.0);
         var band: f32 = bell(14.0 * (clipD - 0.135));
         dye *= 0.43 + 0.72 * max(0.0, dot(norm, light)) + 0.23 * z;

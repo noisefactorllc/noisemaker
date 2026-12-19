@@ -170,21 +170,27 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
     return normalize(u * p.x + cross(u, w) * p.y + lens * w);
 }
 
+fn apertures(point: vec3f, t: f32) -> vec3f {
+    var inset: f32 = 0.134 + 0.091 * shape;
+    var breathing: f32 = TAU * 0.51 * point.z / 3.0 - t + 1.26 * point.y;
+    return vec3f(inset) + vec3f(0.034 * sin(breathing), 0.049 * cos(2.0 * breathing), 0.063 * sin(3.0 * breathing));
+}
+
 fn tileField(point: vec3f, t: f32) -> f32 {
     var q: vec3f = repeatBox(point * 0.51);
-    var inset: f32 = 0.134 + 0.091 * shape;
-    var a: f32 = inset - middlePlane(abs(q));
+    var inset: vec3f = apertures(point, t);
+    var a: f32 = inset.x - middlePlane(abs(q));
     var u: vec3f = repeatBox(q * 3.0);
-    var b: f32 = (inset - middlePlane(abs(u))) / 3.0;
+    var b: f32 = (inset.y - middlePlane(abs(u))) / 3.0;
     var v: vec3f = repeatBox(q * 9.0);
-    var c: f32 = (inset - middlePlane(abs(v))) / 9.0;
-    return max(a, max(b, c)) / 0.51;
+    var c: f32 = (inset.z - middlePlane(abs(v))) / 9.0;
+    return max(a, max(b, c)) / 0.57;
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
-    var film: vec2f = rot(p, -t + 0.141 * sway);
+    var swing: f32 = travelAmount() * (0.19 * sin(2.0 * t));
+    var sway: f32 = travelAmount() * (0.81 + 0.19 * cos(2.0 * t));
+    var film: vec2f = rot(p, 0.141 * sway);
     var ro: vec3f = vec3f(0.142 * swing, 0.12 * sway, -3.0 * t / (0.51 * TAU));
     var forward: vec3f = vec3f(0.18 * sway, 0.22 * swing, -1.0);
     var rd: vec3f = lensRay(film, 1.16, forward);
@@ -255,16 +261,16 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var q: vec3f = repeatBox(pos * 0.51);
         var u: vec3f = repeatBox(q * 3.0);
         var v: vec3f = repeatBox(q * 9.0);
-        var inset: f32 = 0.134 + 0.091 * shape;
-        var large: f32 = bell(81.0 * (middlePlane(abs(q)) - inset));
-        var small: f32 = bell(41.0 * (middlePlane(abs(v)) - inset));
+        var inset: vec3f = apertures(pos, t);
+        var large: f32 = bell(81.0 * (middlePlane(abs(q)) - inset.x));
+        var small: f32 = bell(41.0 * (middlePlane(abs(v)) - inset.z));
         var pulseLight: f32 = pulse(TAU * pos.z * 0.51 + 5.0 * t);
-        var lip: f32 = bell(103.0 * (middlePlane(abs(q)) - inset - 0.023));
+        var lip: f32 = bell(103.0 * (middlePlane(abs(q)) - inset.x - 0.023));
         var bolt: f32 = smoothstep(0.34, 0.39, middlePlane(abs(u)));
         base = mix(vec3f(0.071, 0.053, 0.124), vec3f(0.26, 0.047, 0.031), large) + vec3f(0.137 * small);
         lit = vec3f(1.0, 0.031, 0.041) * small * (0.111 + 1.32 * pulseLight) * bolt;
         lit += vec3f(0.9, 0.24, 0.05) * large * (0.036 + 0.091 * pulseLight);
-        var seam: f32 = bell(48.0 * (middlePlane(abs(u)) - inset - 0.039));
+        var seam: f32 = bell(48.0 * (middlePlane(abs(u)) - inset.y - 0.039));
         lit += vec3f(0.054, 0.36, 0.57) * seam * (1.0 - large) * (0.28 + pulseLight);
         base *= 1.0 - 0.31 * stripe(21.0 * dot(abs(q), vec3f(1.0)), 0.113);
         base += vec3f(0.71, 0.241, 0.147) * lip;

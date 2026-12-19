@@ -90,7 +90,7 @@ vec3 pattern(vec2 p, float t) {
     float a = angleOf(q);
     vec2 id = plane - q;
     float timeV = 2.0 * t + TAU * (id.x + id.y / 1.73205081) / 3.0;
-    float lift = travelAmount() * sin(timeV - 8.14 * r);
+    float lift = travelAmount() * sin(timeV - 8.14 * r + 0.87 * sin(t + 1.83 * id.y + 5.61 * r));
     float spin = 0.159 * lift + PI / 6.0;
     float s = cell((a + spin) * 6.0 / TAU) * PI / 3.0;
     vec2 v = r * vec2(cos(s), sin(s));

@@ -69,7 +69,10 @@ fn travelAmount() -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var x: vec2f = p * 5.73;
     var a: vec2f = rot(x, 0.19 * travelAmount() * cos(t));
-    var b: vec2f = rot(x, 0.102 + 0.23 * travelAmount() * sin(t)) + travelAmount() * vec2f(cos(t), sin(t));
+    a.x += 0.14 * travelAmount() * sin(t) * a.y;
+    a.y += 0.11 * travelAmount() * sin(2.0 * t) * a.x;
+    var b: vec2f = rot(x, 0.102 + 0.12 * travelAmount() * sin(t)) + travelAmount() * vec2f(1.0, 0.0);
+    b.y -= 0.17 * travelAmount() * sin(t + 0.47 * sin(2.0 * t)) * b.x;
     var w: f32 = px() * 4.86;
     var radius: f32 = 0.336 + 0.146 * shape;
     var u: vec2f = wrap2(a);

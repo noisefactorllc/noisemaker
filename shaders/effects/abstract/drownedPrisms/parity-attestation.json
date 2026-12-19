@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/drownedPrisms",
-  "sourceHash": "a593fe89423f17db8b06bc11460b49ae61cd5bdc3ccd496014504bb854971ba8",
+  "sourceHash": "5de30084ccb9efa1f74d64ee9a26874212b9f5219c5d3aa36aa4674933939a74",
   "caseHash": "f3131fe71d5e60e8452c8d75d56653967c9a02b8b1fee89894a9698cffd47269",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3863
+      "uniqueColors": 3888
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3863
+      "uniqueColors": 3888
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/negativeSun",
-  "sourceHash": "3bf07c1e6fe982afb96d246765d21df3e518f67bb6e75c8bd58c9090790f279d",
+  "sourceHash": "c02ff6e5d942e6b2e56ca876d65cf1ca5c8e19ee72b8be159acc72f5f01f54de",
   "caseHash": "1d492bae6a8163db65861ad81cc55240332f2d1ce57e3bf6f078b11463cd3aa5",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3695
+      "uniqueColors": 3656
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3695
+      "uniqueColors": 3656
     }
   },
   "execution": {

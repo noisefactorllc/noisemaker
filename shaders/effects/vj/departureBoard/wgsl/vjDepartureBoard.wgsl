@@ -86,8 +86,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
-    var centerUV: vec2f = p - vec2f(0.312 * sin(2.0 * t),0.259 + 0.081 * sin(3.0 * t));
-    var yaw: f32 = 0.58 * sin(t - 0.29);
+    var centerUV: vec2f = p - vec2f(0.104 * sin(2.0 * t),0.259 + 0.081 * sin(3.0 * t));
+    var yaw: f32 = 0.26 * sin(t - 0.69);
     var denom: f32 = max(0.43,cos(yaw) + 0.41 * centerUV.x * sin(yaw));
     var moon: vec2f = vec2f(centerUV.x,centerUV.y * cos(yaw)) / denom;
     var axial: vec2f = (vec2f(sin(yaw),0.0) + 0.41 * centerUV) / denom;
@@ -106,7 +106,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
     var stratus: vec2f = vec2f(4.6 * windPos.x + 0.76 * windPos.y, 2.1 * windPos.y + 0.6 * sin(5.08 * windPos.x + t));
-    var vapour: f32 = relief(stratus + vec2f(0.76 * sin(t), 0.6 * cos(t)));
+    var vapour: f32 = relief(stratus + vec2f(0.76 * sin(t + 2.37 * windPos.y), 0.6 * cos(2.0 * t - 1.73 * windPos.x)));
     var wisps: f32 = relief(stratus * vec2f(3.76, 3.18) + vec2f(vapour, 3.9 * vapour));
     var billows: f32 = 0.72 * vapour + 0.28 * wisps;
     var threadLight: f32 = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -166,9 +166,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     casing += sunlit * (0.22 + 0.97 * lips) * ridge(cos(3.0 * a + t));
     col = mix(col,casing,1.0 - smoothstep(-0.005,0.005,wall));
     var displaced: vec2f = moon * (1.0 - 0.61 * bell(3.1 * (r - b)));
-    displaced = mix(displaced, rot(moon, 2.0 * t + 4.0 * r) * 1.274, lens);
+    displaced = mix(displaced, rot(moon, 0.79 * sin(2.0 * t - 4.1 * r) + 4.0 * r) * 1.274, lens);
     var slot: f32 = floor(22.0 * displaced.x + 0.5);
-    var y: f32 = 0.101 * sin(0.271 * slot - 6.0 * t) + 0.084 * cos(0.157 * slot + 4.0 * t);
+    var y: f32 = 0.101 * sin(0.271 * slot - 6.0 * t + 1.66 * sin(t - 0.079 * slot)) + 0.084 * cos(0.157 * slot + 4.0 * t);
     var drive: f32 = pulse(0.32 * slot - 5.0 * t + 1.49 * sin(0.64 * slot + 3.0 * t));
     var height: f32 = 0.068 + (0.278 + 0.226 * 0.24f) * drive;
     var d: f32 = box(vec2f(cell(displaced.x * 22.0) / 22.0, displaced.y - y), vec2f(0.012, height));

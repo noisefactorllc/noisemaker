@@ -73,7 +73,7 @@ fn abCloud(p: vec2f) -> f32 {
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 fn abCurl(p: vec2f, a: f32) -> vec2f {
-    var flow: vec2f = vec2f(cos(a),sin(a));
+    var flow: vec2f = vec2f(0.7*cos(a+0.74*p.x*p.y),0.47*sin(2.0*a-2.4*p.x));
     var x: f32 = abCloud(p+flow*0.54+vec2f(11.4,3.7));
     var y: f32 = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2f(y-0.5,0.5-x);
@@ -89,21 +89,22 @@ fn abDust(p: vec2f, a: f32, softness: f32) -> f32 {
     var cell: vec2f = floor(p);
     var u: vec2f = fract(p)-vec2f(0.5);
     var id: f32 = abHash(vec2i(cell));
-    var offset: vec2f = 0.186*vec2f(cos(a+id*17.3),sin(a+id*15.1));
-    var sizeV: f32 = softness*(0.04+0.11*id);
+    var offset: vec2f = vec2f(0.063*sin(a+id*17.3),0.16*cos(a+0.38*cell.x+id));
+    var sizeV: f32 = softness*(0.04+0.11*id)*(0.81+0.38*sin(2.0*a+0.42*cell.y+6.3*id));
     return abPulse((u-offset)/sizeV)*smoothstep(0.48,0.96,id);
 }
 fn abSwirl(p: vec2f, a: f32, power: f32) -> vec2f {
     var m: f32 = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.00440,0.00192,0.02063);
     var B: vec3f = vec3f(0.08214,0.00856,0.06682);
     var C: vec3f = vec3f(0.05679,0.06071,0.48408);
     var D: vec3f = vec3f(0.00025,0.55990,0.49460);
     var E: vec3f = vec3f(1.00000,0.84474,0.63489);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (1.62*(p.x-p.y)+1.35*dot(p,p))*0.725;
+    var l: vec2f = vec2f(0.7*cos(t+0.74*p.x*p.y),0.47*sin(2.0*t-2.4*p.x));
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -127,7 +128,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         ink = abGlow(ink,E,energy,0.38000);
     }
     {
-        var motes: f32 = abDust(q*19.00000+0.34*l,t,soft)*(abPulse(q*1.82));
+        var motes: f32 = abDust(q*19.00000,t,soft)*(abPulse(q*1.82));
         ink = abGlow(ink,E,motes*0.51000*detail,0.26000);
     }
     var luminanceV: f32 = 0.56+0.77*lighting;

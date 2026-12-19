@@ -156,13 +156,13 @@ float stripe(float x, float softness) {
 
 vec3 deepSea(vec3 d, float t, float h) {
     vec2 uv = vec2(d.x + d.y * 0.49, d.y);
-    float ray = fbm(uv * vec2(8.61, 1.06) + vec2(cos(t), sin(t)));
+    float ray = fbm(uv * vec2(8.61, 1.06) + vec2(0.47 * sin(3.0 * t - uv.y), cos(t - 3.1 * uv.x)));
     float fall = smoothstep(-0.63, 0.83, d.y);
     return lacquer(h + 0.1) * (0.043 + 0.13 * ray) + lacquer(h) * (0.11 + 1.81 * ray * ray) * fall;
 }
 
 vec3 sparks(vec2 p, float t, float h) {
-    vec2 cellP = p + vec2(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    vec2 cellP = p + vec2(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     vec2 id = floor(cellP);
     float z = hash21(ivec2(floor(id + vec2(7.1, 31.3))));
     vec2 seed = vec2(hash21(ivec2(floor(id))), hash21(ivec2(floor(id + vec2(6.0, 27.0)))));
@@ -182,7 +182,7 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 
 float tileField(vec3 point, float t) {
     vec2 plan = wrap2(point.xz / 2.16) * 2.16;
-    float arch = length(vec2(plan.x, max(0.0, point.y - 0.203))) - (0.54 + 0.37 * shape);
+    float arch = length(vec2(plan.x, max(0.0, point.y - 0.203 - 0.086 * sin(TAU * point.z / 6.48 - 2.0 * t + 1.22 * point.x)))) - (0.54 + 0.37 * shape);
     float pier = max(-arch, abs(plan.y) - 0.18);
     float beam = max(abs(point.y - 1.12) - 0.137, abs(abs(plan.x) - 0.88) - 0.069);
     float water = point.y + 0.711 + 0.009 * sin(9.0 * point.x + sin(5.0 * point.z / 2.16 * TAU + 4.0 * t));
@@ -190,8 +190,8 @@ float tileField(vec3 point, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.23 * sin(t + 0.49 * sin(2.0 * t)));
+    float sway = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     vec2 film = rot(p, 0.073 * sway);
     vec3 ro = vec3(0.31 * swing, 0.03 + 0.16 * sway, 0.77 - 6.48 * t / TAU);
     vec3 forward = vec3(-0.15 * swing, 0.087 + 0.18 * sway, -1.0);

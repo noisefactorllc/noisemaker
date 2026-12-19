@@ -175,7 +175,7 @@ fn tileSample(point: vec3f, t: f32) -> vec2f {
     var y: f32 = point.y + 0.135 * point.z;
     var row: f32 = floor(y / 0.67 + 0.5);
     var u: f32 = point.z * 0.69 - 0.5 * row;
-    var lift: f32 = sin(row * 1.72 + 1.37 * floor(u + 0.5) - 3.0 * t);
+    var lift: f32 = sin(row * 1.72 + 1.37 * floor(u + 0.5) - 3.0 * t + 1.46 * sin(t + row - 0.77 * floor(u + 0.5)));
     var v: vec3f = vec3f(abs(point.x) - 1.65 - 0.229 * lift, cell(y / 0.67) * 0.67, cell(u) / 0.69);
     v.x += v.y * lean;
     var brick: f32 = solidBox(v, vec3f(0.449, 0.252, 0.646)) - 0.036;
@@ -190,8 +190,8 @@ fn tileField(point: vec3f, t: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.76 * sin(t + 0.28 * sin(2.0 * t)));
+    var sway: f32 = travelAmount() * (0.89 + 0.11 * cos(2.0 * t));
     var film: vec2f = rot(p, -0.31 + 0.24 * swing);
     var ro: vec3f = vec3f(0.18 * swing, 0.23 * sway, 0.44 + 2.12 * swing);
     var forward: vec3f = vec3f(0.13 * sway, -0.085 + 0.31 * swing, -1.0);

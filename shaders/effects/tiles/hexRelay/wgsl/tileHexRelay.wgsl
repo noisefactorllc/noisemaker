@@ -86,7 +86,7 @@ fn plane6(p: vec2f) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var v: vec2f = p * 2.29 + 0.53 * travelAmount() * vec2f(cos(t), sin(t));
+    var v: vec2f = p * 2.29 + travelAmount() * vec2f(0.53, 0.0);
     var q: vec2f = lattice6(v);
     var center: vec2f = v - q;
     // Staggered columns lie on half-integers. Snap back to that grid
@@ -100,8 +100,8 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var d: f32 = abs(r - 0.288675135);
     var span: f32 = 0.077 + 0.077 * shape;
     var path: f32 = angleOf(u) * (1.0 - 2.0 * step(0.5, seed));
-    var pulseArc: f32 = pulse(9.0 * path + 3.0 * t);
-    var sparkle: f32 = pulse(18.0 * path - 4.0 * t);
+    var pulseArc: f32 = pulse(9.0 * path + 3.0 * t + 1.32 * sin(t - 1.73 * v.y + 1.09 * v.x));
+    var sparkle: f32 = pulse(18.0 * path - 4.0 * t + 0.79 * sin(2.0 * t + 1.31 * v.x));
     var w: f32 = 2.29 * px();
     var surface: vec3f = mix(vec3f(0.051, 0.062, 0.103), vec3f(0.072, 0.088, 0.144), seed);
     surface *= 1.0 - relief * 0.68 * bell(39.0 * (d - span));

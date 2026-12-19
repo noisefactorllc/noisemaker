@@ -73,7 +73,7 @@ fn abCloud(p: vec2f) -> f32 {
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 fn abCurl(p: vec2f, a: f32) -> vec2f {
-    var flow: vec2f = vec2f(cos(a),sin(a));
+    var flow: vec2f = vec2f(0.7*cos(a+0.74*p.x*p.y),0.47*sin(2.0*a-2.4*p.x));
     var x: f32 = abCloud(p+flow*0.54+vec2f(11.4,3.7));
     var y: f32 = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2f(y-0.5,0.5-x);
@@ -84,7 +84,7 @@ fn abFog(p: vec2f, a: f32) -> f32 {
     var total: f32 = 0.0;
     for(var j: i32 =0;j<5;j++){
         var k: f32 = f32(j);
-        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2f(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2f(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -108,15 +108,16 @@ fn abGlow(under: vec4f, tint: vec3f, amount: f32, z: f32) -> vec4f {
 }
 fn abSwirl(p: vec2f, a: f32, power: f32) -> vec2f {
     var m: f32 = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.01112,0.00329,0.02844);
     var B: vec3f = vec3f(0.14263,0.00856,0.03584);
     var C: vec3f = vec3f(0.60553,0.00632,0.02844);
     var D: vec3f = vec3f(1.00000,0.22925,0.11443);
     var E: vec3f = vec3f(1.00000,0.81116,0.52678);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (1.62*(p.x-p.y)+1.35*dot(p,p))*0.670;
+    var l: vec2f = vec2f(0.7*cos(t+0.74*p.x*p.y),0.47*sin(2.0*t-2.4*p.x));
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -130,7 +131,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     q = abSwirl(q,t,1.87000*gain);
     q += abCurl(q*2.42000,t)*(0.65000*gain);
     {
-        var smoke: f32 = abFog(q*2.07000+0.63000*vec2f(sin(-t),cos(-t)),-t);
+        var smoke: f32 = abFog(q*2.07000+vec2f(0.14*cos(2.0*t+q.y),0.43*sin(1.9*q.x-t)),-t);
         var amountV: f32 = smoothstep(0.22,0.82,smoke)*1.44000*(1.0);
         ink = abOver(ink,A,amountV,0.55000);
     }

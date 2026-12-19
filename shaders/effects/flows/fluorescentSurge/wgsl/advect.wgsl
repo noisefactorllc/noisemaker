@@ -91,7 +91,10 @@ fn curlWaves(q: vec3f, t: f32) -> vec3f {
     return 0.53*a+0.44*b;
 }
 fn forceAt(p: vec3f, t: f32, key: f32) -> vec3f {
-    var desired: vec3f =u.coupling*wind(p,t,key)+u.jitter*curlWaves(p,t);
+    let front = 2.0*t - (11.7*p.x+15.2*p.y+6.3*p.z);
+    let surge = cos(front)*cos(4.3*p.x-2.1*p.y+t);
+    var desired: vec3f = u.coupling*((1.0+0.48*surge)*wind(p,t,key) + surge*vec3f(-0.17*p.y,0.075,0.045))
+        + u.jitter*curlWaves(p,t);
     return (1.0+0.19*key)*desired;
 }
 fn inkRamp(h: f32) -> vec3f {

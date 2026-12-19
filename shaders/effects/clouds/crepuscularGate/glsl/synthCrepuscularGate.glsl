@@ -156,8 +156,12 @@ float climate(vec3 p,vec3 wind) {
     float b=wind.z;
     return max(wall(p,0.42,3.15,0.44,0.17),bank(p,-0.76,0.28))-0.79*exp(-1.81*x*x);
 }
-float vapor(vec3 p,vec3 wind,bool coarse) {
-    vec3 q=p+vec3(0.122*wind.x+0.033*wind.z,0.046*wind.z,0.031*wind.y);
+float vapor(vec3 p,float pulsePhase,bool coarse) {
+    float arc = length(vec2(0.77 * p.x, p.y + 0.16));
+    float opening = sin(pulsePhase - 5.944 * arc + 1.087 * p.z);
+    float fringe = cos(2.0 * pulsePhase + 2.81 * p.x - 2.11 * p.y);
+    vec3 wind = motion * vec3(0.41 * opening, 0.26 * fringe, 0.19 * opening + 0.12 * fringe);
+    vec3 q = p + vec3(p.xy * (0.22 * wind.x / (1.0 + arc)), 0.13 * wind.z);
     float d=climate(q,wind)+0.585*(form-0.5);
     if (d < -0.57) {return 0.0;}
 
@@ -172,15 +176,16 @@ float vapor(vec3 p,vec3 wind,bool coarse) {
     return smoothstep(-0.074,0.271,b);
 }
 vec4 scene(vec2 p,float t) {
-    vec3 wind=motion*vec3(0.66*cos(t+1.67000),0.177*sin(t*2.0+1.67000),0.46*sin(t+1.67000));
-    vec3 sun=normalize(vec3(0.23000+0.936*(spread-0.5)+0.16*wind.z,0.10047+0.12*wind.y,1.0));
-    vec3 eye=vec3(-0.28000,-0.26000,0.0)-wind*0.42;
-    float rollAngle=-0.14000+0.044*wind.x;
+    float pulsePhase = t + 1.67000;
+    vec3 wind = motion * vec3(0.36 * sin(pulsePhase), 0.14 * sin(2.0 * pulsePhase - 0.72), 0.26 * sin(pulsePhase - 0.59 * cos(pulsePhase)));
+    vec3 sun=normalize(vec3(0.23000+0.936*(spread-0.5),0.10047,1.0));
+    vec3 eye=vec3(-0.28000,-0.26000,0.0);
+    float rollAngle=-0.14000;
     vec2 viewP=cos(rollAngle)*p+sin(rollAngle)*vec2(-p.y,p.x);
     if (rigChanged()) {
         viewP *= rigFov();
     }
-    vec3 ray=normalize(vec3(viewP.x+0.058*wind.z,viewP.y+0.09600+0.041*wind.x,0.96000));
+    vec3 ray=normalize(vec3(viewP.x,viewP.y+0.09600,0.96000));
     if (rigChanged()) {
         vec3 rigRight = vec3(cos(rollAngle), sin(rollAngle), 0.0);
         vec3 rigUp = vec3(-sin(rollAngle), cos(rollAngle), 0.0);
@@ -209,12 +214,12 @@ sky+=(0.22+0.56*smoothstep(-0.05,0.19,arcSign*(ray.y-sun.y)+0.36*(ray.x-sun.x)))
     for(int j=0;j<82;j++){
         if (travel>=5.21||trans<0.007){break;}
         vec3 q=eye+travel*ray;
-        float rho=vapor(q,wind,false)*smoothstep(0.59,1.16,travel)*(1.0-smoothstep(4.62,5.21,travel));
+        float rho=vapor(q,pulsePhase,false)*smoothstep(0.59,1.16,travel)*(1.0-smoothstep(4.62,5.21,travel));
         if(rho>0.002){
-            float nearD=vapor(q+sun*0.101,wind,true);
-            float midD=vapor(q+sun*0.298,wind,true);
-            float farD=vapor(q+sun*0.725,wind,true);
-            float highD=vapor(q+vec3(0.0,0.28,0.0),wind,true);
+            float nearD=vapor(q+sun*0.101,pulsePhase,true);
+            float midD=vapor(q+sun*0.298,pulsePhase,true);
+            float farD=vapor(q+sun*0.725,pulsePhase,true);
+            float highD=vapor(q+vec3(0.0,0.28,0.0),pulsePhase,true);
             float thick=7.57*(0.033*rho+0.127*nearD+0.30*midD+0.472*farD);
             float horizonLight=1.0-0.56*smoothstep(0.13,0.87,highD);
             float direct=exp(-thick);
@@ -229,7 +234,7 @@ sky+=(0.22+0.56*smoothstep(-0.05,0.19,arcSign*(ray.y-sun.y)+0.36*(ray.x-sun.x)))
             trans*=1.0-loss;
         }
         if(j%5==1 && rho<0.04){
-            float shade=vapor(q+sun*0.764,wind,true);
+            float shade=vapor(q+sun*0.764,pulsePhase,true);
             float beam=exp(-3.59*shade)*pow(mu,8.0);
             scatter+=sunColor*(0.067*stepLen*beam*trans*lighting);
         }

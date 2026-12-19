@@ -182,13 +182,13 @@ float tileField(vec3 point, float t) {
     vec3 b = fract(point) - vec3(0.5);
     b.y = max(b.y, point.y + 0.5);
     float gap = 0.021 + 0.116 * shape;
-    float lift = (0.012 + 0.063 * shape) * travelAmount() * sin(2.7 * point.x + 3.1 * point.z - 3.0 * t);
+    float lift = (0.012 + 0.063 * shape) * travelAmount() * sin(2.7 * point.x + 3.1 * point.z - 3.0 * t + 1.43 * sin(t + 1.58 * point.y));
     return (min(kelvin(a), kelvin(b)) + gap + lift) * 0.83;
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.16 * sin(2.0 * t));
+    float sway = travelAmount() * (0.78 + 0.22 * cos(t + 0.34 * sin(2.0 * t)));
     vec2 film = rot(p, 0.067 * swing);
     vec3 ro = vec3(1.81 * swing, 2.18 + 0.41 * sway, 2.76 + 0.79 * sway);
     vec3 forward = vec3(-ro.x - 0.34, -ro.y + 0.34, -ro.z);

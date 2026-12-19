@@ -78,7 +78,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -173,9 +173,9 @@ void main() {
         float wisp = crest(cos(39.0 * a + 11.0 * f - t));
         col += pigment(0.728 + 0.213 + 0.131 * sin(z)) * (0.097 + wisp * 0.438) * bell(4.2 * f);
     }
-    float swing = 0.61 * sin(t + 1.3);
+    float swing = 0.38 + 0.216 * sin(t + 1.3);
     float beat = sin(3.0 * t + 0.54 * 0.24);
-    vec3 hub = vec3(0.37 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.24 * cos(t));
+    vec3 hub = vec3(0.19 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.16 + 0.08 * cos(3.0 * t));
     vec3 o = turn(eye - hub, swing, 0.33 * sin(2.0 * t));
     vec3 d = turn(ray, swing, 0.33 * sin(2.0 * t));
     float roll = 0.25 * sin(t - 0.19);
@@ -187,8 +187,8 @@ void main() {
         // The hinge turns through depth. Resolve the far wing against the thorax.
         for (int i = 0; i < 3; i++) {
             float k = float(i);
-            float hinge = 0.21 + 0.83 * beat + 0.17 * k * cos(3.0 * t);
-            float fan = 0.324 - 0.36 * k + 0.08 * beat;
+            float hinge = 0.21 + 0.69 * beat + 0.24 * k * cos(3.0 * t - 0.82 * k + 0.54 * sin(t));
+            float fan = 0.324 - 0.36 * k + 0.08 * beat + 0.069 * sin(2.0 * t - 1.7 * k);
             vec3 span = vec3(s * cos(hinge), 0.0, sin(hinge));
             vec3 up = vec3(0.0, 1.0, 0.0);
             vec3 axis = span * cos(fan) + up * sin(fan);

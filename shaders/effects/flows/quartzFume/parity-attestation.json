@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/quartzFume",
-  "sourceHash": "ca8322afbd5f89ddffa9866d88c0d494354f55a5e1d7f651fde453cd816071b7",
+  "sourceHash": "a918fd83b82d828034bb01302774ae7cebd5ea438c6124ace85a4ca21af5ac80",
   "caseHash": "ec9d9e4b346703fc9a1175edecbbe535f9dc9b29545f147e81b1dadf52a7935a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4082,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3475
+      "uniqueColors": 3466
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4082,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3475
+      "uniqueColors": 3466
     }
   },
   "execution": {

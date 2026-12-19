@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/blueFire",
-  "sourceHash": "f7a47d556d714da9c1adff66219d276ba2602d0741f0cc7082e3fe40ad2f094a",
+  "sourceHash": "746dabb6279b0d626fdd7b97d513df0195207272a514271560bd5c24018b6a03",
   "caseHash": "d888b00864ea057f3b5007224fbe9a28bcc0a34ffb94d3f185ce2aaeb41c48f2",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3992
+      "uniqueColors": 3978
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3992
+      "uniqueColors": 3978
     }
   },
   "execution": {

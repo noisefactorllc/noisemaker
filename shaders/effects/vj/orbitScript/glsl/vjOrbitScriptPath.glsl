@@ -34,8 +34,8 @@ vec2 rot(vec2 v, float a) {
 }
 
 vec3 pathPoint(float a, float t) {
-    float sweep = 1.124 + 0.121 * cos(3.0 * t);
-    vec3 q = vec3(sweep * sin(3.0 * a + 2.0 * t), (0.51 + 0.18 * 0.138) * sin(4.0 * a + 0.41 * sin(3.0 * t)), 0.47 * cos(5.0 * a - 0.24 * 1.4 + 3.0 * t));
+    float sweep = 1.124 + 0.164 * cos(3.0 * t - 2.0 * a + sin(t + a));
+    vec3 q = vec3(sweep * sin(3.0 * a + 2.0 * t), (0.51 + 0.18 * 0.138) * sin(4.0 * a + 0.73 * sin(3.0 * t - a)), 0.47 * cos(5.0 * a - 0.24 * 1.4 + 3.0 * t));
     q = vec3(q.x, rot(q.yz, 0.358 + 0.412 * cos(3.0 * t)));
     if (rigChanged()) {
         vec3 projected = rigProject(q, 3.3);

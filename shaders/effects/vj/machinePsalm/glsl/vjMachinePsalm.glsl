@@ -75,7 +75,7 @@ vec3 field(vec3 atPoint, float t, float pixel) {
     vec2 point = rot(atPoint.xy, (0.24 + 0.24 * 0.24) * sin(TAU * z / 8.0));
     vec2 a = abs(point);
     float bank = smoothstep(-0.12, 0.12, a.x - a.y);
-    float cycle = cos(TAU * z / 4.0 + 3.0 * t) * (2.0 * bank - 1.0);
+    float cycle = cos(TAU * z / 4.0 + 3.0 * t + 1.14 * sin(t - TAU * z / 8.0)) * (2.0 * bank - 1.0);
     float wall = 1.15 - max(a.x, a.y) - 0.134 * 0.18;
     float u = min(a.x, a.y);
     // Test each scale only if its maximum extension can beat the current clearance.
@@ -117,9 +117,9 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 lurch = vec2(0.18 * cos(2.0 * t), 0.23 * sin(3.0 * t + 0.4));
+    vec2 lurch = vec2(0.112 + 0.068 * cos(2.0 * t), 0.04 + 0.112 * sin(3.0 * t + 0.4));
     vec3 origin = vec3(lurch, (16.0 * t + 1.22 * sin(4.0 * t)) / TAU);
-    vec2 view = rot(p, 0.38 * sin(2.0 * t) + 0.29 * 0.24) - 0.78 * lurch;
+    vec2 view = rot(p, 0.078 * sin(2.0 * t) + 0.29 * 0.24) - 0.78 * lurch;
     vec3 rd = normalize(vec3(view, 1.28));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 2.0);
@@ -167,7 +167,7 @@ void main() {
         float edge = width + pixel * 1.4;
         float border = bell((mark + 0.044) / edge) * width / edge;
         float port = bell((mark + 0.149) / edge) * width / edge;
-        float chase = ridge(cos(TAU * pos.z / 4.0 + 3.0 * t + TAU * lane * 0.5));
+        float chase = ridge(cos(TAU * pos.z / 4.0 + 3.0 * t + 1.14 * sin(t - TAU * pos.z / 8.0) + TAU * lane * 0.5));
         vec3 lamp = mix(pigment(-0.38), pigment(0.195), lane);
         vec3 plate = pigment(-0.042) * (0.13 + 0.56 * diffuse + 0.32 * sheen);
         vec3 surface = (plate + lamp * (0.21 * rim + 0.42 * diffuse)) * (0.21 + 0.88 * material);

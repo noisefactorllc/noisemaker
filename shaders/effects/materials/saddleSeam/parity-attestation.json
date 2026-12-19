@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/saddleSeam",
-  "sourceHash": "358be7c9da4817903bfca4a80bcc9b3e17e03aff3ad03b9e560cd724e4db601b",
+  "sourceHash": "c17c5ee30d11fd37b6af7e13226b2f1aa35f5f82f813c882ea5385cb3d2a6fc2",
   "caseHash": "86e3cd840a310483f2c41d86519fc92e7257edf6182008ba9d8790ef77b8b537",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2412
+      "uniqueColors": 2368
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2412
+      "uniqueColors": 2368
     }
   },
   "execution": {

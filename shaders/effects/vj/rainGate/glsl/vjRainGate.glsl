@@ -78,7 +78,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -106,7 +106,7 @@ vec2 vault(vec3 pos, float t) {
     vec2 q = rot(pos.xy, 0.097 * cos(t + 0.41 * k));
     float a = atan(q.y, q.x + 0.00001);
     float radius = length(q);
-    float profile = 1.837 + 0.146 * cos(16.0 * a + t) + 0.093 * sin(k - t);
+    float profile = 1.837 + 0.146 * cos(16.0 * a + t + 1.23 * sin(2.0 * t - 1.03 * k)) + 0.093 * sin(k - t);
     float contour = radius - profile;
     float race = abs(contour) - 0.132 - 0.064 * 0.18;
     float hoop = min(max(race, abs(z) - 0.156), length(vec2(race, abs(z) - 0.151)) - 0.036);
@@ -124,15 +124,18 @@ vec2 vault(vec3 pos, float t) {
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 ro = vec3(0.38 * sin(t + 0.24), 0.23 * cos(t), -1.32 + 0.461 * sin(t));
+    vec3 ro = vec3(0.089 + 0.081 * sin(2.0 * t), 0.23, -1.32 + 0.461 * sin(t));
     vec3 rd = normalize(vec3(rot(p, 0.0), 1.31));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
         rd = rigDirection(normalize(vec3(rd.xy * rigFov(), rd.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
     }
+    vec3 directEye = ro;
+    vec3 directRay = rd;
     float pool = 0.0;
     float splash = 0.0;
-    float water = (ro.y + 0.76) / max(0.00001, -rd.y);
+    float water = 99.0;
+    if (ro.y > -0.76 && rd.y < -0.00001) { water = (ro.y + 0.76) / -rd.y; }
     float z = 0.026;
     float mist = 0.0;
     float light = 0.0;
@@ -165,7 +168,10 @@ void main() {
             float resolved = 1.0 - smoothstep(0.021, 0.103, widthOnWater);
             splash = resolved * strength * bell(0.41 * frequency);
             vec2 slope = delta / max(0.01, r) * cos(frequency) * strength * resolved;
-            slope += 0.29 * sin(3.9 * q + vec2(2.0 * t, -t));
+            // Long swells refract both the gate and the falling sheets beyond it.
+            float swell = 2.0 * t + 2.41 * q.y + 0.81 * sin(3.1 * q.x - t);
+            slope += 0.34 * sin(3.9 * q + vec2(2.0 * t, -t));
+            slope += vec2(0.21 * cos(swell - 1.31 * q.x), 0.53 * sin(swell));
             vec2 tilt = slope * (0.086 + 0.143 * 0.18);
             float rise = max(0.001, -rd.y + tilt.y);
             rd = normalize(vec3(rd.x + tilt.x, rise, rd.z));
@@ -202,15 +208,37 @@ void main() {
     col += (pigment(0.841) + vec3(0.24)) * splash * (0.51 + 0.16);
     for (int j = 0; j < 3; j++) {
         float k = float(j) + 1.0;
-        float planeDepth = 0.64 + 1.51 * float(j);
-        vec2 drops = vec2(p.x * 16.0 * k + 0.19 * sin(t + p.y) + p.y * 1.72, p.y * 2.19 * k + (9.0 - k) * t / TAU);
-        float id = floor(drops.x + 0.5);
-        float stream = cell(drops.y + 0.24 * sin(9.34 * id) + 0.816 * sin(id * 3.72 - t));
-        float line = cell(drops.x + 0.018 * cos(17.0 * p.y + t));
-        float spread = max(0.03277, 21.0 * k / (resolution.y * zoom));
-        float mistLight = (0.03277 / spread) * bell(length(vec2(line / spread, 7.6 * stream)));
-        float visible = smoothstep(planeDepth - 0.16, planeDepth + 0.16, min(water, z));
-        col += pigment(0.519 + 0.123 * k) * (0.53 + 0.16) * visible * mistLight;
+        // Both ray segments advance along the same depth axis. Intersect a
+        // sheet on the reflected segment only after crossing the water.
+        float planeZ = -0.29 + 1.51 * float(j);
+        if (abs(directRay.z) < 0.0001) { continue; }
+        float planeDepth = (planeZ - directEye.z) / directRay.z;
+        vec3 rainPos = directEye + directRay * planeDepth;
+        float transmission = 1.0;
+        if (pool > 0.0 && planeDepth > water) {
+            if (abs(rd.z) < 0.0001) { continue; }
+            planeDepth = (planeZ - ro.z) / rd.z;
+            rainPos = ro + rd * planeDepth;
+            transmission = 0.64;
+        }
+        if (planeDepth < 0.001 || planeDepth >= z) { continue; }
+        float visible = smoothstep(0.001, 0.29, planeDepth) * smoothstep(0.0, 0.12, z - planeDepth);
+        float gust = sin(t - 1.72 * k + 1.53 * rainPos.y);
+        float lane = 10.6 * rainPos.x + 0.48 * gust + 0.71 * rainPos.y;
+        float id = floor(lane + 0.5);
+        float fall = 1.63 * rainPos.y + (9.0 - k) * t / TAU;
+        fall += 0.24 * sin(9.34 * id) + 0.61 * sin(id * 3.72 - t) + 0.18 * sin(2.0 * t - 1.14 * k + id);
+        float stream = fract(fall + 0.24) - 0.24;
+        float trail = smoothstep(-0.09, 0.041, stream) * (1.0 - smoothstep(0.14, 0.54, stream));
+        float line = lane - id;
+        float footprint = 16.2 * planeDepth * rigFov() / (resolution.y * zoom * abs(directRay.z));
+        float spread = max(0.058, footprint);
+        float streak = (0.058 / spread) * bell(line / spread) * (1.0 - smoothstep(0.29, 0.5, abs(line)));
+        float glint = 0.59 + 0.41 * cos(4.0 * t - 0.93 * id + 1.7 * k);
+        float head = bell(19.0 * stream) * (1.0 - smoothstep(0.09, 0.23, abs(stream)));
+        vec3 rain = pigment(0.519 + 0.123 * k) * (0.51 + 0.16 + glint) * trail;
+        rain += (vec3(0.37) + pigment(0.63 + 0.09 * k)) * (0.41 + glint) * head;
+        col += rain * (visible * streak * transmission);
     }
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

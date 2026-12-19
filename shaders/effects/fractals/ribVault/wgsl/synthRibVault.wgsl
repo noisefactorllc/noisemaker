@@ -55,7 +55,8 @@ const TAU: f32 = 6.28318530718;
 fn vaultDistance(point: vec3f, hinge: vec2f) -> vec2f {
     var axial: f32 = length(point.xy);
     if (axial < 0.58) { return vec2f(0.694 - axial, 1.0); }
-    var twist: f32 = point.z * (0.197 + 0.947 * (spiralPitch - 0.5)) + 0.146 * hinge.y;
+    var surge: f32 = motion * sin(hinge.x - 1.12 * point.z);
+    var twist: f32 = point.z * (0.197 + 0.947 * (spiralPitch - 0.5)) + 0.096 * surge;
     var sector: f32 = TAU / 7.0;
     var folded: vec2f = point.xy * cos(twist) + vec2f(-point.y, point.x) * sin(twist);
     folded.y = abs(folded.y);
@@ -67,10 +68,10 @@ fn vaultDistance(point: vec3f, hinge: vec2f) -> vec2f {
     folded -= 2.0 * max(0.0, dot(b3, folded)) * b3;
     var chord: f32 = folded.y / axial;
     var a: f32 = chord * (1.0 + chord * chord * (0.16666667 + 0.085 * chord * chord));
-    var z: f32 = point.z + 0.17 * hinge.x;
+    var z: f32 = point.z + 0.118 * surge;
     var arc: f32 = a * 1.14;
-    var swell: f32 = cos(4.2 * z + 0.5 * hinge.y);
-    var pillar: f32 = 1.217 - 0.109 * swell + 0.073 * sin(14.0 * a) * sin(14.0 * a);
+    var swell: f32 = cos(4.2 * z + 0.5 * surge);
+    var pillar: f32 = 1.217 - 0.109 * swell - 0.148 * surge + 0.073 * sin(14.0 * a) * sin(14.0 * a);
     var rim: f32 = length(vec2f(0.887 * arc, axial - pillar)) - (0.236 + 0.255 * (ribWidth - 0.5));
     var d: f32 = min(rim, 1.61 - axial - 0.158 * swell);
     var cell: vec2f = vec2f(arc / (1.14 * sector), 4.2 * z / TAU);
@@ -80,7 +81,7 @@ fn vaultDistance(point: vec3f, hinge: vec2f) -> vec2f {
         var u: vec2f = abs(fract(cell + vec2f(0.5)) - vec2f(0.5));
         var s: f32 = length((u - vec2f(0.218, 0.254)) * vec2f(1.0, 1.27));
         var ring: f32 = abs(s - 0.181);
-        var bay: f32 = (0.12 - s) * units;
+        var bay: f32 = (0.12 + 0.056 * surge - s) * units;
         var bevel: f32 = 0.074 * units;
         var high: f32 = 0.028 * units * (0.37 + detail);
         var blend: f32 = max(bevel - abs(bay - d), 0.0);
@@ -108,9 +109,10 @@ fn vaultNormal(p: vec3f, hinge: vec2f, e: f32) -> vec3f {
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec2f = motion * vec2f(cos(t), sin(t));
-    var eye: vec3f = vec3f(0.12 + 0.22 * wind.x, 0.28 * wind.y, -1.61 - 0.41 * wind.x);
-    var aim: vec3f = normalize(vec3f(-0.118 - 0.052 * wind.x, 0.067 - 0.153 * wind.y, 1.0));
+    var wind: vec2f = vec2f(t, motion * sin(t - 0.58));
+    var eye: vec3f = vec3f(0.274, 0.0, -1.897)
+        + vec3f(0.0,0.024,0.15) * (motion * (1.0-cos(t+0.35*sin(t))));
+    var aim: vec3f = normalize(vec3f(-0.1544, 0.067, 1.0));
     var right: vec3f = normalize(cross(vec3f(0.0, 1.0, 0.0), aim));
     var ray: vec3f = normalize(aim * 0.801 + right * p.x + cross(aim, right) * p.y);
     var lamp: vec3f = vec3f(-0.053, 0.037, 2.21 + 0.569 * wind.y);

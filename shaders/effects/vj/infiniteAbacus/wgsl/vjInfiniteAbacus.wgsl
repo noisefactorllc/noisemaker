@@ -74,7 +74,7 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var swing: f32 = mix(cos(3.0 * t), sin(3.0 * t), step(0.25, fract(sector * 2.0)));
     swing *= 1.0 - 2.0 * step(0.5, sector);
     var radius: f32 = 0.121 + 0.068 * 0.18f + 0.024 * swing;
-    var offset: f32 = local.x - 0.181 * swing;
+    var offset: f32 = local.x - 0.221 * swing * (0.78 + 0.22 * cos(t - layer.x * 1.47));
     var sq: vec3f = local * local;
     var yz: f32 = sq.y + sq.z;
     var rail: f32 = sqrt(min(yz, sq.x + min(sq.y, sq.z))) - 0.014;
@@ -102,9 +102,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var bob: vec2f = vec2f(0.186 * cos(3.0 * t), 0.21 * sin(2.0 * t));
+    var bob: vec2f = vec2f(0.12 + 0.066 * cos(3.0 * t), 0.073 * sin(2.0 * t));
     var origin: vec3f = vec3f(bob, (16.0 * t + 0.91 * sin(4.0 * t)) / TAU);
-    var turn: f32 = 0.43 * sin(2.0 * t) + 0.56 * 0.24f + t;
+    var turn: f32 = 0.14 * sin(2.0 * t) + 0.56 * 0.24f;
     var view: vec2f = rot(p, turn) + vec2f(0.19 * cos(t), 0.14 * sin(3.0 * t));
     var rd: vec3f = normalize(vec3f(view, 1.24));
     if (rigChanged()) {

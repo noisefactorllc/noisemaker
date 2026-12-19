@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/etchedVias",
-  "sourceHash": "dc425b230978d4b7aafb93f680ae850e1dbc05a5c2ba9a1cd00fe75495ae561d",
+  "sourceHash": "f1faa4f75a4a483b2b6dafa91db7f8351de1fa1bbefdb8b83ac2b21cd0fb00b9",
   "caseHash": "d82ca11c0d48399dd28643c14c2631964f5bacf4c84cc48f807b86ff64df1337",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2191
+      "uniqueColors": 2229
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2191
+      "uniqueColors": 2229
     }
   },
   "execution": {

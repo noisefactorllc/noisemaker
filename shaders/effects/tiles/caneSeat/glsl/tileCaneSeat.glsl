@@ -83,8 +83,8 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = p * 3.48 + travelAmount() * vec2(0.64 * sin(t), 0.48 * cos(t));
-    q += travelAmount() * 0.088 * sin(q.yx * 1.56 + vec2(t, -t));
+    vec2 q = p * 3.48 + travelAmount() * vec2(0.0, 0.48);
+    q += travelAmount() * vec2(0.172, 0.129) * sin(q.yx * vec2(1.16, 1.73) + vec2(2.0 * t, -t));
     float w = px() * 3.6;
     float width = 0.057 + shape * 0.052;
     vec3 col = vec3(0.074, 0.055, 0.034);
@@ -99,7 +99,7 @@ vec3 pattern(vec2 p, float t) {
         float d = abs(z) - width;
         float strand = hash21(ivec2(floor(vec2(floor(u.x + 0.5 - 0.5 * step(1.5, k)), k))));
         float grain = noise2(vec2(94.0 * z, u.y * 2.0));
-        float sheen = pulse(0.71 * u.y + strand + travelAmount() * 2.74 * sin(2.0 * t + k) + z * 16.0);
+        float sheen = pulse(0.71 * u.y + strand + travelAmount() * 2.74 * sin(2.0 * t - u.y + k + strand) + z * 16.0);
         vec3 fiber = mix(vec3(0.43, 0.195, 0.075), vec3(0.93, 0.67, 0.33), strand);
         fiber *= 0.61 + 0.33 * grain + 0.28 * sheen;
         fiber += vec3(0.92, 0.86, 0.56) * relief * bell((z + width * 0.34) * 102.0) * sheen;

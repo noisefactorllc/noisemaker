@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/afterTheGrid",
-  "sourceHash": "10a4788e1abdf07de9389138afe1bb19f6dbe5e61b22e6933b68fb35889b11c5",
+  "sourceHash": "80e2b57d378ca09c0ebd510051f377a7c9ac2095e0b9168ca7e473e2b92f8769",
   "caseHash": "5cb4f3e34ce2994f95ca11dd7641276d0b647577436e433141f02f8ffd854a74",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2909
+      "uniqueColors": 2906
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2909
+      "uniqueColors": 2906
     }
   },
   "execution": {

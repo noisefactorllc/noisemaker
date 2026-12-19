@@ -75,7 +75,7 @@ float travelAmount() {
 
 vec3 pattern(vec2 p, float t) {
     vec2 q = p * vec2(3.1, 2.48);
-    float wave = 0.42 * travelAmount() * cos(t + 0.74 * q.x);
+    float wave = 0.42 * travelAmount() * cos(t + 0.74 * q.x + 0.61 * sin(q.x - 2.0 * t));
     q.x += 0.21 * travelAmount() * sin(t + 0.38 * q.y);
     q.y += wave;
     float slope = 0.12 + 0.57 * shape;
@@ -89,7 +89,7 @@ vec3 pattern(vec2 p, float t) {
     float d = min(0.5 - abs(xx), min(eave, 1.0 - eave));
     vec3 dye = mix(vec3(0.028, 0.189, 0.201), vec3(0.11, 0.61, 0.64), hash21(ivec2(floor(id))));
     vec3 paper = mix(vec3(0.81, 0.33, 0.18), vec3(1.0, 0.84, 0.46), hash21(ivec2(floor(id + vec2(29.0)))));
-    vec3 roof = paper * (0.72 + 0.31 * sign(xx) * sin(t) + 0.15 * beat);
+    vec3 roof = paper * (0.72 + 0.31 * sign(xx) * sin(t - id.y * 1.32 + 0.46 * id.x) + 0.15 * beat);
     dye *= 1.0 - 0.97 * relief * bell(6.9 * (fold + 0.06));
     vec3 col = mix(dye, roof, smoothstep(-0.012, 0.01, fold));
     float windowD = abs(yy + slope * abs(xx) - 0.23) - 0.041;

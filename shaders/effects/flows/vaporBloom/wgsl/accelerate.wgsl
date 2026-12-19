@@ -60,7 +60,7 @@ fn sourceAt(q: vec3f, side: f32, t: f32) -> f32 {
     var y: f32 = dot(d, axis);
     var across: vec3f = normalize(vec3f(axis.y, -axis.x, 0.0));
     var r: vec2f = vec2f(dot(d, across), dot(d, cross(axis, across))) / (0.019 + 0.037 * width);
-    var twist: f32 = side * (2.0 * t + 25.0 * y);
+    var twist: f32 = side * (25.0 * y + 1.19 * sin(2.0 * t - 12.7 * y));
     var offset: vec2f = vec2f(cos(twist), sin(twist));
     var core: vec2f = r - 0.69 * offset;
     var curl: vec2f = r + 1.09 * offset;

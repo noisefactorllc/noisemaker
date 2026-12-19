@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/brassEyelets",
-  "sourceHash": "c6c4ef08f875d4e7140facc16e67523776a46d5f7275cfd8cf12f5bd73836634",
+  "sourceHash": "fdac371b6411b53bb2b703c434a0686af7be9ad4bcdc3893a75ba6ad350e8320",
   "caseHash": "a3bca01981e78cfa4b24e5f146c2747ebc307856d706d23148ed06db4398d112",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2479
+      "uniqueColors": 2453
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2479
+      "uniqueColors": 2453
     }
   },
   "execution": {

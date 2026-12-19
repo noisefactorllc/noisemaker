@@ -83,7 +83,7 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
 float abVolume(vec3 pos,float angleV){
     vec3 f = pos;
@@ -98,13 +98,14 @@ float abVolume(vec3 pos,float angleV){
     }
     return pattern;
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.01204,0.00012,0.01204);
     vec3 B = vec3(0.13968,0.00064,0.01204);
     vec3 C = vec3(0.66489,0.01716,0.02185);
     vec3 D = vec3(0.99268,0.22557,0.00564);
     vec3 E = vec3(1.00000,0.92792,0.58251);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (2.77*p.y+0.47*sin(p.x*5.0))*0.615;
+    vec2 l = vec2(0.4*cos(2.0*t-1.17*p.y),0.83*sin(t-1.9*p.y));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -118,8 +119,8 @@ vec4 scene(vec2 p,float t){
         for(int j=0;j<16;j++){
             float section = (float(j)+0.5)/16.0;
             vec3 pos = vec3(q*(0.88+0.27*section),section*1.08000-0.71);
-            pos += vec3(0.18*l,0.26*sin(t+2.3*section));
-            float valueV = abVolume(pos*3.76000,t);
+            pos += vec3(0.11*l*(1.0-section),0.23*sin(t-3.61*section));
+            float valueV = abVolume(pos*3.76000,t-2.6*section);
             float extinction = smoothstep(-0.04000-0.11,-0.04000+0.41*soft,valueV);
             float weightV = (1.0-exp(-extinction*0.44000))*trans;
             vec3 albedo = abShade(0.44+0.38*valueV+0.35*section,B,C,D);
@@ -137,7 +138,7 @@ vec4 scene(vec2 p,float t){
         float weight = 1.0;
         for(int j=0;j<3;j++){
             float k = float(j);
-            u += (0.97000*gain)*vec2(cos(u.y+t+0.61*k),sin(u.x-t+1.4*k));
+            u += (0.97000*gain)*vec2(cos(u.y+t+0.61*k),sin(u.x-2.0*t+1.4*k));
             float focusV = cos(u.x+0.8*cos(u.y+t))+cos(u.y-0.57*sin(u.x-t));
             float strand = abVelvet(focusV,0.17*soft);
             waves += weight*abShade(0.5+0.5*cos(k+u.y*0.34),C,C,E)*(0.35*exp(-abs(focusV))+strand*detail);

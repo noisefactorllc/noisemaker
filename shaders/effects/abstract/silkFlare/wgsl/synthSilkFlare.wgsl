@@ -23,8 +23,8 @@ const TAU: f32 = 6.28318530718;
 // Evaluate a pair of phase gradients as a stack of stretched sheets.
 // Each layer bends the next one before its highlights are integrated.
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var pulse: vec2f = vec2f(cos(t), sin(t)) * motion;
-    var origin: vec2f = vec2f(0.37 * pulse.y, -0.241 * pulse.x);
+    var pulse: vec2f = vec2f(sin(t-2.2*p.x), 0.58*cos(2.0*t+1.2*p.y)) * motion;
+    var origin: vec2f = vec2f(0.061 * pulse.y, -0.038 * pulse.x);
     var q: vec2f = vec2f(0.88 * p.x + 0.475 * p.y, 0.88 * p.y - 0.475 * p.x) + origin;
     var night: vec3f = vec3f(0.0059, 0.0016, 0.021);
     var color: vec3f = night;
@@ -35,7 +35,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     for (var i: i32 = 0; i < 21; i++) {
         var z: f32 = f32(i) * 0.05;
         var sheet: vec2f = q * (1.1 + 0.63 * z);
-        var twist: f32 = 3.7 * z + pulse.x * 0.93;
+        var twist: f32 = 3.7 * z + motion * (0.74 * sin(t - 4.2 * z - 2.1 * sheet.x) + 0.19 * sin(2.0 * t + 6.3 * z));
         sheet.y += 0.22 * sin(2.41 * sheet.x + twist) + 0.118 * pulse.y;
         sheet.x -= 0.091 * cos(5.04 * sheet.y + 4.0 * z - pulse.y * 1.77);
         sheet += 0.16 * vec2f(bridge.y, -bridge.x);

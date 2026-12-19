@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/sporeLabyrinth",
-  "sourceHash": "ad361832a3462fb510a53a9e081f1abb5683b40eb1f2d265a838d35fd390856d",
+  "sourceHash": "f10601b6436f3ad773c796c2a685cb5268f9916c6d42bfe20201e2d95510b56e",
   "caseHash": "071df4c0dedbf2226bc293e669ee5d69febac7d67b2d84f5ffdcb59e00f434c5",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2749
+      "uniqueColors": 2818
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2749
+      "uniqueColors": 2818
     }
   },
   "execution": {

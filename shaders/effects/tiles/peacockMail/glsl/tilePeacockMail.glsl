@@ -75,14 +75,14 @@ float travelAmount() {
 
 vec3 pattern(vec2 p, float t) {
     vec2 q = rot(p, 0.16) * vec2(2.6, 2.04);
-    q += vec2(0.27 * cos(q.y * 1.26) + travelAmount() * 0.31 * sin(q.y + t), travelAmount() * 0.23 * cos(t));
+    q += vec2(0.27 * cos(q.y * 1.26) + travelAmount() * 0.31 * sin(q.y + t), travelAmount() * 0.19 * cos(2.0 * t + 0.96 * q.x));
     float w = px() * 2.6;
     vec3 col = vec3(0.013, 0.054, 0.069);
     for (int i = 0; i < 2; i++) {
         float row = floor(q.y) - 1.0 + float(i);
         float cx = q.x + row * 0.5;
         float seed = hash21(ivec2(floor(vec2(floor(cx), row))));
-        float swish = sin(1.33 * floor(cx) + 0.45 * row + 2.0 * t + seed);
+        float swish = sin(1.33 * floor(cx) + 0.45 * row + 2.0 * t + seed + 1.26 * sin(t - 0.57 * row));
         vec2 u = vec2(cell(cx - 0.5), q.y - row - 0.69);
         float x = u.x + 0.11 * travelAmount() * swish * u.y;
         float shaft = u.y - abs(x) * (0.42 + 0.55 * u.y) - 1.31 * x * x;

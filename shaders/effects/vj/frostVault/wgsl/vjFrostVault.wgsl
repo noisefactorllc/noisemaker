@@ -63,7 +63,7 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var z: f32 = atPoint.z + 0.48 * bank;
     var x: f32 = atPoint.x + 0.36 * bank + 0.12 * sin(TAU * z / 8.0);
     var grid: vec2f = abs(vec2f(cell(1.39 * x), cell(z)));
-    var depth: f32 = 0.758 + 0.164 * cos(3.41 * x + TAU * z / 4.0) - 0.238 * 0.18f;
+    var depth: f32 = 0.758 + 0.164 * cos(3.41 * x + TAU * z / 4.0 + 2.0 * t + 0.79 * sin(t - 2.38 * x)) - 0.238 * 0.18f;
     var facet: f32 = max(grid.x, grid.y) + 0.48 * min(grid.x, grid.y);
     var cone: f32 = 1.54 * facet + depth - abs(atPoint.y);
     // Shorter split points between the large crystals break up the silhouettes.
@@ -88,9 +88,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var sway: vec2f = vec2f((0.46 + 0.18 * 0.24f) * sin(2.0 * t), 0.18 * sin(3.0 * t));
+    var sway: vec2f = vec2f((0.18 + 0.18 * 0.24f) * sin(2.0 * t), 0.18 * sin(3.0 * t));
     var origin: vec3f = vec3f(sway, (16.0 * t + 2.01 * sin(2.0 * t)) / TAU);
-    var bank: f32 = 0.22 * cos(2.0 * t);
+    var bank: f32 = 0.16 + 0.06 * cos(2.0 * t);
     var view: vec2f = p * cos(bank) + vec2f(-p.y, p.x) * sin(bank) - 0.42 * sway;
     var rd: vec3f = normalize(vec3f(view, 1.24));
     if (rigChanged()) {

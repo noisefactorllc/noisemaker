@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/vaporExchange",
-  "sourceHash": "2e6a829b2e7c5259bdbc5230e0142839664e1b4e11f1a9485a09af5dbf5421e8",
+  "sourceHash": "d32c6fe948c73d8cfe491088c18cba8cc44b9cde1c4581c359d53a6dbe777fcc",
   "caseHash": "a35e95875492115f0b70f2a651f84e7436a6963e80d368605cdcb5bc089fe1d4",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3551
+      "uniqueColors": 3444
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3551
+      "uniqueColors": 3444
     }
   },
   "execution": {

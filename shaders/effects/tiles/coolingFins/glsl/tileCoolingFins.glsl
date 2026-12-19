@@ -84,15 +84,15 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, -0.29) * vec2(1.75, 1.46) + travelAmount() * vec2(0.133 * sin(t), 0.096 * cos(t));
+    vec2 q = rot(p, -0.29) * vec2(1.75, 1.46) + travelAmount() * vec2(0.0, 0.096);
     vec2 id = floor(q);
     float odd = fract(0.5 * (id.x + id.y)) * 2.0;
     vec2 v = mix(fract(q), fract(q).yx, odd) - vec2(0.5);
     float w = px() * 1.61;
     float border = box2(v, vec2(0.459)) - 0.009;
-    float wave = sin(id.x * 1.3 + id.y * 2.11 + 2.0 * t + v.y * 3.7);
-    float gap = 0.205 + 0.37 * shape + travelAmount() * 0.201 * wave;
-    float strip = fract(v.y * 7.0 + 0.5 - 0.137 * travelAmount() * wave);
+    float wave = sin(id.x * 1.3 + id.y * 2.11 + 2.0 * t + v.y * 3.7 + 1.32 * sin(t - 2.47 * id.x));
+    float gap = clamp(0.26 + 0.35 * shape + travelAmount() * 0.32 * wave, 0.04, 0.88);
+    float strip = fract(v.y * 7.0 + 0.5 - 0.38 * travelAmount() * wave);
     float z = (strip - gap) / (1.0 - gap);
     vec3 copper = mix(vec3(0.81, 0.36, 0.15), vec3(0.14, 0.49, 0.45), noise2(q * 2.41));
     copper *= 0.55 + 0.33 * noise2(q * 67.0) + 0.21 * sin(v.x * 6.1);

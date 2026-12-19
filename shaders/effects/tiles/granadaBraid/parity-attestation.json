@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/granadaBraid",
-  "sourceHash": "e9d36d2b45a9a911f092a171775efb20e01a75af7d6961b1bc3a1bb2a2ba75da",
+  "sourceHash": "48620713c7639b0d811ed3d1f5634ba72db8c71805da8e1cbbd7f7e87a9bd5fe",
   "caseHash": "949a6c6846ebbf9326135fb8c170594523c464e3bce42a2fbbbbd27d309e1d96",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2787
+      "uniqueColors": 2852
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2787
+      "uniqueColors": 2852
     }
   },
   "execution": {

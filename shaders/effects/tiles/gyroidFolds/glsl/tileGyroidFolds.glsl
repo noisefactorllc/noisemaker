@@ -158,7 +158,7 @@ vec3 glassSky(vec3 d, float t, float h) {
 }
 
 vec3 sparks(vec2 p, float t, float h) {
-    vec2 cellP = p + vec2(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    vec2 cellP = p + vec2(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     vec2 id = floor(cellP);
     float z = hash21(ivec2(floor(id + vec2(7.1, 31.3))));
     vec2 seed = vec2(hash21(ivec2(floor(id))), hash21(ivec2(floor(id + vec2(6.0, 27.0)))));
@@ -177,15 +177,15 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 }
 
 float tileField(vec3 point, float t) {
-    vec3 q = 3.28 * point + vec3(t, -t, 0.0);
+    vec3 q = 3.28 * point + vec3(t, -t, 0.43 * sin(1.49 * point.x - 1.74 * point.y + 2.0 * t));
     float g = dot(sin(q), cos(q.zxy));
-    float d = (abs(g) - 0.078 - 0.31 * shape) * 0.149;
+    float d = (abs(g) - 0.078 - 0.31 * shape) * 0.132;
     return max(d, 1.091 - length(point));
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.27 * sin(t + 0.33 * sin(3.0 * t)));
+    float sway = travelAmount() * (0.51 + 0.49 * cos(2.0 * t));
     vec2 film = rot(p, 0.51 * swing);
     vec3 ro = vec3(0.18 * swing, -0.11 * sway, 0.047);
     vec3 forward = vec3(0.32 * swing, 0.22 * sway, -1.0);
@@ -254,7 +254,7 @@ vec3 pattern(vec2 p, float t) {
         vec3 base = lacquer(tone);
         vec3 lit = vec3(0.0);
         float gloss = 0.69;
-        vec3 q = 3.28 * pos + vec3(t, -t, 0.0);
+        vec3 q = 3.28 * pos + vec3(t, -t, 0.43 * sin(1.49 * pos.x - 1.74 * pos.y + 2.0 * t));
         float phaseV = dot(cos(q), sin(q.zxy));
         float artery = stripe(phaseV * 2.74 + 0.12 * sin(4.0 * pos.x) + 2.0 * t / TAU, 0.117);
         float ridgeV = crest(sin(6.7 * phaseV - 3.0 * t));

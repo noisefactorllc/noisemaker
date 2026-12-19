@@ -29,7 +29,7 @@ fn rotateFrame(p: vec2f, a: f32) -> vec2f {
 
 // The two nozzles inject on opposite sides of the shear layer.
 fn nozzle(side: f32, t: f32) -> vec2f {
-    return side * vec2f(0.305 + 0.113 * cos(2.0 * t + side), 0.086 + 0.109 * sin(2.0 * t + 0.82 * side));
+    return side * vec2f(0.305 + 0.071 * sin(t - 0.73 * side), 0.086 + 0.109 * sin(2.0 * t + 0.82 * side));
 }
 
 fn jetAxis(side: f32, t: f32) -> vec2f {

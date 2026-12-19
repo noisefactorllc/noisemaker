@@ -78,7 +78,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -159,7 +159,7 @@ void main() {
         rayEye = rigOrigin(rayEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.37);
         ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
     }
-    float turnAngle = 0.555 * sin(t);
+    float turnAngle = 0.21 * sin(t);
     vec3 o = turn(rayEye, turnAngle, -0.13 + 0.18 * cos(t));
     vec3 d = turn(ray, turnAngle, -0.13 + 0.18 * cos(t));
     // Split the shafts through moving water above the open shell.
@@ -175,7 +175,7 @@ void main() {
         for (int i = 0; i < 31; i++) {
             float k = float(i) - 15.0;
             float a = 0.087 * k;
-            float fan = 0.636 * cos(a) + 0.084 * sin(2.0 * t + a);
+            float fan = 0.636 * cos(a) + 0.139 * sin(2.0 * t - 2.61 * a + 0.71 * cos(t - 3.7 * a));
             vec3 axis = vec3(sin(a) * cos(fan), cos(a) * cos(fan), sin(fan));
             vec3 side = vec3(cos(a), -sin(a), 0.0);
             float size = 1.092 - 0.00217 * k * k + 0.077 * 0.18;
@@ -188,13 +188,13 @@ void main() {
         for (int i = 0; i < 24; i++) {
             float k = float(i) - 11.5;
             float a = k * 0.111;
-            float rise = 0.24 + 0.17 * sin(t + a);
+            float rise = 0.24 + 0.21 * sin(t + 2.11 * a + 0.63 * sin(2.0 * t - 4.7 * a));
             vec3 axis = vec3(sin(a) * cos(rise), sin(rise), -cos(a) * cos(rise));
             vec3 side = vec3(cos(a), 0.0, sin(a));
             hit = jewel(hit, o, d, 0.63 * axis, axis, side, vec3(0.68, 0.124, 0.087), 0.781 + 0.12 * cos(7.0 * a + t), t);
         }
     }
-    vec3 centre = vec3(0.46 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * 0.24);
+    vec3 centre = vec3(0.177 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * 0.24);
     vec4 pearl = bead(hit, o, d, centre, vec3(0.447 + 0.1 * 0.18), 0.918, t);
     vec3 col = hit.rgb;
     if (hit.w < 99.0) {

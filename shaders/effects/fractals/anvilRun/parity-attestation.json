@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/anvilRun",
-  "sourceHash": "ff903318b3effe278f49b9b4d2f2879cd859f22e525dbd8d73f5904a6c85fee1",
+  "sourceHash": "d64bfaf1e615854e4c13170b2d485cea6abc1e4926508325e1987a7edf8d5abc",
   "caseHash": "ce9aa15618d2cf41d1a7a20c956577242c26b26e4ccf8a54e014e4f49693bfbd",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3605
+      "uniqueColors": 3515
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3605
+      "uniqueColors": 3515
     }
   },
   "execution": {

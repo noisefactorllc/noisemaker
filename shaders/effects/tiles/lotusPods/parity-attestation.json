@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/lotusPods",
-  "sourceHash": "0635ef6e96a30a6bebc1128e5f9ded70383ea993508d492d335e590515b732ab",
+  "sourceHash": "ec5a86646dcdc045a64ba4a5e54d5bbcc0d62db6471a9c765bb78c062c0b766c",
   "caseHash": "b3228e0f2b6f4f73a006d31816e7015d3f6b1d6cafa9bc6d2a0c2af7a231e3e6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3667
+      "uniqueColors": 3659
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3667
+      "uniqueColors": 3659
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/cityOfSteps",
-  "sourceHash": "379cce69a25773228cc9f1d6403480a99dd640a0b335a64fd9125494b57f891d",
+  "sourceHash": "2fb525c9aab35fe158ca59cace64625da0235547a7e0dba2a8cb0e0f9635363d",
   "caseHash": "f899b3288e8188024c00783e5b289de5e7fc0e1dc4cbc2d98a584d6e2f0e97e0",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3810
+      "uniqueColors": 3789
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3810
+      "uniqueColors": 3787
     }
   },
   "execution": {
@@ -29,9 +29,63 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 0,
-    "meanDiff": 0,
-    "mismatchCount": 0,
-    "mismatchPercent": 0
+    "maxDiff": 1,
+    "meanDiff": 0.0003662109375,
+    "mismatchCount": 6,
+    "mismatchPercent": 0.03662109375
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "d66b574b36672ba350c09bb17932ca860157e8ed3380ad23da98bc456eed5701",
+    "differences": [
+      {
+        "x": 39,
+        "y": 0,
+        "channel": 0,
+        "webgl2": 191,
+        "webgpu": 192,
+        "difference": 1
+      },
+      {
+        "x": 50,
+        "y": 1,
+        "channel": 2,
+        "webgl2": 124,
+        "webgpu": 125,
+        "difference": 1
+      },
+      {
+        "x": 49,
+        "y": 11,
+        "channel": 0,
+        "webgl2": 184,
+        "webgpu": 183,
+        "difference": 1
+      },
+      {
+        "x": 55,
+        "y": 11,
+        "channel": 1,
+        "webgl2": 132,
+        "webgpu": 133,
+        "difference": 1
+      },
+      {
+        "x": 55,
+        "y": 11,
+        "channel": 2,
+        "webgl2": 106,
+        "webgpu": 107,
+        "difference": 1
+      },
+      {
+        "x": 47,
+        "y": 31,
+        "channel": 2,
+        "webgl2": 91,
+        "webgpu": 92,
+        "difference": 1
+      }
+    ]
   }
 }

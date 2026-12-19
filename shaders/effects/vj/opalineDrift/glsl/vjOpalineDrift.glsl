@@ -74,7 +74,7 @@ float cascade(vec3 point, float t) {
 }
 
 vec3 drift(vec3 d, float t, float tint) {
-    vec3 v = 2.7 * d + vec3(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    vec3 v = 2.7 * d + vec3(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     float a = cascade(v, t);
     float b = cascade(v * 1.86 + a, -t);
     float dust = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -107,7 +107,7 @@ void main() {
         rayEye = rigOrigin(rayEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.03);
         ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
     }
-    float yaw = 0.67 * sin(t) + 0.241 * cos(3.0 * t + 0.24);
+    float yaw = 0.22 * sin(t) + 0.16 + 0.081 * cos(3.0 * t + 0.24);
     vec3 o = turn(rayEye, yaw, 0.32 + 0.321 * sin(2.0 * t));
     vec3 d = turn(ray, yaw, 0.32 + 0.321 * sin(2.0 * t));
     vec3 col = drift(ray * vec3(1.8, 0.68, 1.17), t, 0.067) * 0.238;
@@ -172,9 +172,9 @@ void main() {
         }
         if (q.y < 0.0) {
             float y = q.y;
-            vec2 trail = q.xz + y * vec2(0.267 * cos(4.2 * y + t), 0.232 * sin(4.7 * y + t));
+            vec2 trail = q.xz + y * vec2(0.267 * cos(4.2 * y + t), 0.232 * sin(4.7 * y + 2.0 * t + 0.86 * cos(t - 2.61 * y)));
             float az = atan(trail.y, trail.x + 0.00001);
-            float arm = length(trail) - (wave + 0.21 * sin(3.1 * y + 2.0 * t)) * exp(0.69 * y);
+            float arm = length(trail) - (wave + 0.21 * sin(3.1 * y + 2.0 * t + 0.93 * sin(t - 3.73 * y))) * exp(0.69 * y);
             float vein = 0.153 * sin(6.0 * az + 4.71 * y - t) * smoothstep(0.016, 0.142, length(trail));
             float silk = bell(581.0 * (arm * arm + vein * vein));
             tails = 0.37 * silk * (1.0 - smoothstep(-0.16, 0.0, y)) * smoothstep(-1.87, -1.24, y);

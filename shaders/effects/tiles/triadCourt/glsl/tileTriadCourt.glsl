@@ -96,12 +96,12 @@ float plane6(vec2 p) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 x = 2.37 * p + 0.27 * travelAmount() * vec2(cos(t), sin(t));
+    vec2 x = 2.37 * p + travelAmount() * vec2(0.27, 0.0);
     vec2 q = lattice6(x);
     vec2 id = x - q;
     float d = plane6(rot(q, PI / 6.0)) - 0.433012702;
-    float rim = 0.192 + 0.13 * shape + 0.067 * travelAmount() * cos(t + 1.2 * id.y - 1.7 * id.x);
-    vec2 drift = vec2(cos(t), sin(t)) * travelAmount();
+    float rim = 0.192 + 0.13 * shape + 0.092 * travelAmount() * cos(t + 1.2 * id.y - 1.7 * id.x + 0.83 * sin(2.0 * t + id.x));
+    vec2 drift = vec2(cos(t - id.y), sin(2.0 * t - id.x)) * travelAmount();
     float w = px() * 2.2;
     float basin = d + 0.433012702 - rim;
     float castEdge = plane6(rot(q + 0.164 * drift, PI / 6.0)) - rim;

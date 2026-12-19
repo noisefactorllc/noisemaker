@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/dancingPylons",
-  "sourceHash": "52194d076ed4820c7522b54b9e3d99df8046e23d8094aba535da436962b92636",
+  "sourceHash": "6dacb169d7bfde6c234db5f16c5e5a3b7c33520624d51fa411ba34a5bfb003c3",
   "caseHash": "ae0e54115bc377a07e9bf3396389b4ffba9b06c70cacd50e80d8cdd1556ad865",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2768
+      "uniqueColors": 2827
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2768
+      "uniqueColors": 2827
     }
   },
   "execution": {

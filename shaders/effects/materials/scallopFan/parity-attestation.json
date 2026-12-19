@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/scallopFan",
-  "sourceHash": "544c9e9523163bec3c0b612af5c94b60ca72858ec5c2efbdc6632b13bb5791a0",
+  "sourceHash": "4f3b2e384013f2871e842444958a0b8a2ccc57be8528fcef518c6df1e59553b4",
   "caseHash": "04c52ab0ffcbab61094fdea1e98957cc00a3b4e58f2527042c046fc4ab1792dc",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4070
+      "uniqueColors": 4073
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4070
+      "uniqueColors": 4073
     }
   },
   "execution": {

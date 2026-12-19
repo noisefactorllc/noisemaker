@@ -74,13 +74,14 @@ vec4 abOver(vec4 under,vec3 tint,float alpha,float z){
     float w = clamp(alpha,0.0,1.0);
     return mix(under,vec4(tint,z),w);
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00120,0.00938,0.02986);
     vec3 B = vec3(0.01024,0.06892,0.12259);
     vec3 C = vec3(0.02571,0.33022,0.32586);
     vec3 D = vec3(0.67097,0.13100,0.02844);
     vec3 E = vec3(1.00000,0.67097,0.24807);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (1.7*p.x-1.43*p.y+0.41*sin(4.6*p.x+2.4*p.y))*0.890;
+    vec2 l = vec2(0.58*sin(t-0.93*p.y),0.61*cos(2.0*t+1.2*p.x-1.3*p.y));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -91,7 +92,7 @@ vec4 scene(vec2 p,float t){
         float amountV = 0.13000*gain;
         for(int k=0;k<2;k++){
             float stepV = float(k);
-            u += amountV*vec2(sin(3.1*u.y+t+stepV),cos(2.6*u.x-t+0.7*stepV));
+            u += amountV*vec2(sin(3.1*u.y+t+stepV),0.63*cos(2.6*u.x-2.0*t+0.7*stepV));
             u = abRotate(u,0.53);
             amountV *= 0.71;
         }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/potterWheel",
-  "sourceHash": "37b2e98be0d566baa4500f0fff342fa505a25bf28da28873e47a73572e58e2d5",
+  "sourceHash": "05e7cb956937d0d5ed1dcda6e8321cbac6caa1a2a867edadcda1eaeead3e9470",
   "caseHash": "f75bc28089bdfc8aca8fea0488dfe55054e13e453432a48f9511cbd33c5d9b9c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3178
+      "uniqueColors": 3195
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3178
+      "uniqueColors": 3195
     }
   },
   "execution": {

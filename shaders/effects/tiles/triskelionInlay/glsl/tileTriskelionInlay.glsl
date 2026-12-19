@@ -91,7 +91,7 @@ vec3 pattern(vec2 p, float t) {
     float a = angleOf(q);
     float rim = 0.5 - hexRadius(q);
     float order = TAU * 2.0 * id.x / 3.0;
-    float twist = 2.0 * t + order;
+    float twist = 2.0 * t + order + 1.42 * sin(t - 2.36 * id.y + 4.23 * r);
     float depth = max(0.0, 1.0 - 2.0 * r);
     float offset = depth * (1.81 + 3.24 * shape + 1.79 * travelAmount() * sin(twist));
     float theta = (a + offset + order) * 3.0 / TAU;

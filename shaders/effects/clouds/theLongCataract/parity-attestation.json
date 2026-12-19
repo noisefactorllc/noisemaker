@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/theLongCataract",
-  "sourceHash": "6694ebc807a5be0adc40a4bd8dd1b0a7cadc51be8f0271ce9ea28f35552a7af7",
+  "sourceHash": "4cd6b1fdb874376ea59a28b9244640b7ffbec4d5671de8d14630176e71c10565",
   "caseHash": "5295bbde72f992d22f508c8aac44b22b0ab9e7b7a20da62573fe33a72f3b0898",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1953
+      "uniqueColors": 1989
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1953
+      "uniqueColors": 1989
     }
   },
   "execution": {

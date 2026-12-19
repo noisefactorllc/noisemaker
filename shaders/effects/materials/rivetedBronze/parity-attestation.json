@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/rivetedBronze",
-  "sourceHash": "2fcbe6eedb7004aa9ece1217d871b92ea6294cfd1b42b44f3ac0891f85d20ad1",
+  "sourceHash": "d339cd122f1516d941b09f857c697e4bad0e5ea0adb371e79b9e21b8ff16a289",
   "caseHash": "faceb35d577ce0f346b95e6c57bf84e172b7aa0056229140f4982f12f0386f3f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3584
+      "uniqueColors": 3629
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3584
+      "uniqueColors": 3629
     }
   },
   "execution": {

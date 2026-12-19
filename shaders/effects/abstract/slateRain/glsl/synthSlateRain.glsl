@@ -78,7 +78,7 @@ float abFog(vec2 p,float a){
     float total = 0.0;
     for(int j=0;j<5;j++){
         float k = float(j);
-        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -104,17 +104,18 @@ float abDust(vec2 p,float a,float softness){
     vec2 cell = floor(p);
     vec2 u = fract(p)-vec2(0.5);
     float id = abHash(ivec2(cell));
-    vec2 offset = 0.186*vec2(cos(a+id*17.3),sin(a+id*15.1));
-    float sizeV = softness*(0.04+0.11*id);
+    vec2 offset = vec2(0.063*sin(a+id*17.3),0.16*cos(a+0.38*cell.x+id));
+    float sizeV = softness*(0.04+0.11*id)*(0.81+0.38*sin(2.0*a+0.42*cell.y+6.3*id));
     return abPulse((u-offset)/sizeV)*smoothstep(0.48,0.96,id);
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.01112,0.02571,0.06071);
     vec3 B = vec3(0.05679,0.09642,0.17695);
     vec3 C = vec3(0.13676,0.26363,0.47367);
     vec3 D = vec3(0.30867,0.57115,0.45316);
     vec3 E = vec3(0.85154,0.72682,0.65884);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (-2.12*p.y+0.69*sin(2.63*p.x+1.7*p.y))*0.835;
+    vec2 l = vec2(0.62*cos(t+1.17*p.y),0.37*sin(2.0*t-1.52*p.x));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -136,12 +137,12 @@ vec4 scene(vec2 p,float t){
         ink = abOver(ink,dye,.51,0.47+0.14*sin(signal));
     }
     {
-        float smoke = abFog(q*1.47000+0.63000*vec2(sin(t),cos(t)),t);
+        float smoke = abFog(q*1.47000+vec2(0.36*sin(t+2.1*q.y),0.21*cos(2.0*t-1.3*q.x)),t);
         float amountV = smoothstep(0.22,0.82,smoke)*0.86000*(1.0);
         ink = abOver(ink,D,amountV,0.55000);
     }
     {
-        float motes = abDust(q*38.00000+0.34*l,t,soft)*(1.0);
+        float motes = abDust(q*38.00000,t,soft)*(1.0);
         ink = abGlow(ink,E,motes*0.90000*detail,0.26000);
     }
     float luminanceV = 0.56+0.77*lighting;

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/wovenCubes",
-  "sourceHash": "b6add4b244ab298d535f4086786941d99a8126fc35e07587981e3d136324a453",
+  "sourceHash": "e89aca601d0f46aa72e4cd0224fedc80a62fb247d63ac70e2298292418aac7b4",
   "caseHash": "45327a1a6f4dbc928f5624ed1c7b447428e9f71e494e992a239fc3826cad9cf6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2639
+      "uniqueColors": 2717
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2639
+      "uniqueColors": 2717
     }
   },
   "execution": {

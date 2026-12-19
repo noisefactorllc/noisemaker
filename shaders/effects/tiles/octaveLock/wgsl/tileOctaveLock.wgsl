@@ -93,8 +93,8 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     col += vec3f(1.0, 0.59, 0.147) * (bell((r - aperture) * 128.0) + bell(136.0 * (d + 0.031)));
     col += vec3f(0.91, 0.71, 0.41) * bell(171.0 * (r - 0.423)) * pulse(32.0 * a);
     var part: vec2f = rot(fract(x) - vec2f(0.5), -0.78539816);
-    var pin: vec2f = rot(part, -t);
-    var key: f32 = box2(pin, vec2f(0.097 + 0.012 * travelAmount() * sin(2.0 * t)));
+    var pin: vec2f = rot(part, -t + 1.03 * k);
+    var key: f32 = box2(pin, vec2f(0.097 + 0.022 * travelAmount() * sin(2.0 * t - 2.65 * k)));
     var copper: vec3f = vec3f(0.87, 0.49, 0.19) * (0.74 + relief * pin.x * 2.7);
     copper *= 0.29 + 0.71 * aa(key, width);
     copper += vec3f(0.51, 0.49, 0.27) * bell(166.0 * key);

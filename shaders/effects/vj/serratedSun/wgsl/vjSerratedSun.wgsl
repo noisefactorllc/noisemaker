@@ -159,11 +159,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     var advance: f32 = (8.0 * t + 0.79 * sin(3.0 * t)) / TAU;
-    var eye: vec2f = p - vec2f(0.21 * cos(2.0 * t), 0.11 * sin(3.0 * t));
+    var eye: vec2f = p - vec2f(0.151 + 0.059 * cos(2.0 * t), 0.037 * sin(3.0 * t));
     var r: f32 = length(eye);
     var a: f32 = angleOf(eye);
     var eclipse: f32 = 0.117 + 0.025 * cos(3.0 * t) + 0.022 * 0.18f;
-    var corona: f32 = 0.58 + 0.42 * cos(17.0 * a + 2.0 * t + 1.2 * sin(7.0 * a - t));
+    var corona: f32 = 0.58 + 0.42 * cos(17.0 * a + 2.0 * t + 1.87 * sin(7.0 * a - t + 0.69 * cos(3.0 * t + 2.0 * a)));
     col = pigment(-0.094) * (0.092 + (0.84 + corona) * bell(4.7 * r));
     var gearEye: vec3f = vec3f(0.0);
     var gearRay: vec3f = normalize(vec3f(eye, 2.61));
@@ -193,7 +193,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var ray: f32 = angleOf(q);
         var az: f32 = floor(12.0*ray/TAU+0.5)*TAU/12.0;
         var rake: f32 = az+side*(0.24+0.13*sin(3.0*t+7.0*z));
-        var tilt: f32 = 0.42*sin(2.0*t+6.0*z);
+        var tilt: f32 = 0.32*sin(2.0*t+6.0*z+1.25*cos(t-5.8*z));
         var axis: vec3f = vec3f(cos(rake)*cos(tilt),sin(rake)*cos(tilt),sin(tilt));
         var flank: vec3f = vec3f(-sin(rake),cos(rake),0.0);
         var anchor: vec3f = center+vec3f(0.736*cos(az),0.736*sin(az),0.0);
@@ -249,7 +249,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += neon(r - eclipse, 0.004 + 0.003 * 0.16f, 0.028) * corona;
 
     var solar: vec2f = vec2f(cos(a), sin(a));
-    var plumes: f32 = vaporAt(solar * (3.6 + r * 1.46) + vec2f(sin(t), cos(t)));
+    var plumes: f32 = vaporAt(solar * (3.6 + r * 1.46) + vec2f(sin(t - 4.18 * r), cos(2.0 * t + 3.91 * solar.x)));
     var arcs: f32 = bell(86.0 * (r - eclipse - 0.108 * plumes));
     col += (pigment(-0.06) + vec3f(0.42)) * arcs * plumes * (1.2 + 0.18f);
     col *= 0.59 + plumes;

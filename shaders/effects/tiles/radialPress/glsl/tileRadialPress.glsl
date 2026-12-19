@@ -72,12 +72,12 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 x = 1.14 * p + 0.23 * travelAmount() * vec2(cos(t), sin(t));
-    float radius = max(length(x), px());
+    vec2 x = 1.14 * p + travelAmount() * vec2(0.23, 0.0);
+    float radius = max(length(x), px()) * exp(0.14 * travelAmount() * sin(t - 2.13 * log(max(length(x), px()))));
     float u = 3.12 * log(radius);
     float row = floor(u);
     float side = cos(PI * row);
-    vec2 tilePos = vec2(28.0 * angleOf(x) / TAU + 4.0 * side * t / TAU + 0.71 * row + travelAmount() * 1.18 * sin(t + row), u);
+    vec2 tilePos = vec2(28.0 * angleOf(x) / TAU + 1.24 * side * sin(2.0 * t - 0.52 * row) + 0.71 * row + travelAmount() * 1.18 * sin(t + row), u);
     vec2 q = fract(tilePos) - vec2(0.5);
     float key = 0.255 + 0.15 * shape;
     float d = box2(q, vec2(key, 0.421)) - 0.038;

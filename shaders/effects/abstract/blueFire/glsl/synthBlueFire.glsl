@@ -79,15 +79,15 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00042,0.00234,0.02706);
     vec3 B = vec3(0.00703,0.03430,0.27962);
     vec3 C = vec3(0.06272,0.17369,0.74590);
     vec3 D = vec3(0.08678,0.77170,0.68936);
     vec3 E = vec3(0.89979,0.99268,0.61719);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (1.36*p.x+0.56*sin(4.3*p.y))*0.615;
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -105,7 +105,7 @@ vec4 scene(vec2 p,float t){
         float weight = 1.0;
         for(int j=0;j<5;j++){
             float k = float(j);
-            u += (1.35000*gain)*vec2(cos(u.y+t+0.61*k),sin(u.x-t+1.4*k));
+            u += (1.35000*gain)*vec2(cos(u.y+t+0.61*k),sin(u.x-2.0*t+1.4*k));
             float focusV = cos(u.x+0.8*cos(u.y+t))+cos(u.y-0.57*sin(u.x-t));
             float strand = abVelvet(focusV,0.17*soft);
             waves += weight*abShade(0.5+0.5*cos(k+u.y*0.34),C,D,E)*(0.35*exp(-abs(focusV))+strand*detail);

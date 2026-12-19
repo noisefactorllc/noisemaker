@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/nightScuds",
-  "sourceHash": "6c4ccdd3843d7a68b0b9b9caaccec5630ad3ad21e6733e03a9b9d2e810c0ceb3",
+  "sourceHash": "65f9cf8347e301dac878dcbbd381d4b35b5a3bb4bf3161291edc60352db73f75",
   "caseHash": "b909ef7c8fd8bc1a0819fa5bb35099d0214fea9ea22cfb878f6ddd660d7a0005",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2151
+      "uniqueColors": 2248
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2151
+      "uniqueColors": 2248
     }
   },
   "execution": {

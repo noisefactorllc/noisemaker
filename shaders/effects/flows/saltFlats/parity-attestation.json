@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/saltFlats",
-  "sourceHash": "9bdd159855c81f01c897eb2498f5e59ce24e87310b1de08619e8bd22f1f3bd5b",
+  "sourceHash": "bde6eed7d1ff1e9cfef3e9bde4cac856dc7ca7c33311813b8b8e9877135b0087",
   "caseHash": "b0288872df41e86c680d69a46069d85cb368d92ae7fc290f570e754f2bd09027",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4086,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3504
+      "uniqueColors": 3511
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4086,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3504
+      "uniqueColors": 3511
     }
   },
   "execution": {

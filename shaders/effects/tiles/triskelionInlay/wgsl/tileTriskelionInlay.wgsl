@@ -86,7 +86,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var a: f32 = angleOf(q);
     var rim: f32 = 0.5 - hexRadius(q);
     var order: f32 = TAU * 2.0 * id.x / 3.0;
-    var twist: f32 = 2.0 * t + order;
+    var twist: f32 = 2.0 * t + order + 1.42 * sin(t - 2.36 * id.y + 4.23 * r);
     var depth: f32 = max(0.0, 1.0 - 2.0 * r);
     var offset: f32 = depth * (1.81 + 3.24 * shape + 1.79 * travelAmount() * sin(twist));
     var theta: f32 = (a + offset + order) * 3.0 / TAU;

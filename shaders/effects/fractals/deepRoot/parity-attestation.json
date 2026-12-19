@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/deepRoot",
-  "sourceHash": "e2e2dbedb48f142ec4184b37fd58c0dcde1005c2c381bb8f5a4a07b7719091a9",
+  "sourceHash": "bf3917f3c7d0173232175bf4249d1e8e064cf861092a1bbebc0cb4f5a6507f8c",
   "caseHash": "7a4b92ab8e144a4434f27a7ce56504ad9bad968ff0accfae8dbfe6d1adb992b1",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3034
+      "uniqueColors": 3017
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3034
+      "uniqueColors": 3017
     }
   },
   "execution": {

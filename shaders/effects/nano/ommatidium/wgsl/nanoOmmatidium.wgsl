@@ -70,7 +70,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var r: f32 = length(v);
     var dome: f32 = sqrt(max(0.0, 1.0 - r * r * 0.294));
     var u: vec2f = rot(v, 0.24) * 3.86 / (0.545 + 0.47 * sqrt(0.063 + dome * dome));
-    u += 0.323 * drive * vec2f(cos(t), sin(t));
+    u += 0.137 * drive * vec2f(cos(t), sin(2.0 * t - 0.59));
     var grid: vec2f = vec2f(1.0, 1.73205);
     var a: vec2f = fract(u / grid + vec2f(0.5)) * grid - grid * 0.5;
     var b: vec2f = fract(u / grid) * grid - grid * 0.5;
@@ -82,7 +82,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var lens: f32 = sqrt(max(0.0, 1.0 - 4.0 * hex * hex));
     var ring: f32 = bell((hex - 0.457) / min(0.065, 0.016 + px() * 1.6));
     var pores: f32 = mix(0.25, pulse(45.0 * w.y) * pulse(42.0 * w.x), smoothstep(0.07, 0.61, dome));
-    var z: f32 = 0.203 + 0.266 * dome + (0.083 + 0.18 * shape) * lens + 0.032 * ring + 0.025 * scale + 0.008 * pores;
+    var z: f32 = 0.203 + 0.266 * dome + (0.083 + 0.18 * shape + 0.067 * drive * sin(t)) * lens + 0.032 * ring + 0.025 * scale + 0.008 * pores;
     var hair: vec2f = a - vec2f(0.0, 0.564);
     var bristle: f32 = seg(hair, vec2f(0.0), vec2f(0.191 + 0.044 * drive * sin(t + v.y), -0.429));
     var shaft: f32 = bell(bristle * (11.1 + 16.0 * abs(hair.y)));
@@ -98,11 +98,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 1.29;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 5.832) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 3.68 * length(p - vec2f(0.31, -0.17));
+    var localPhase: f32 = t - arrival + 0.28 * sin(2.0 * t - 0.71 * arrival);
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

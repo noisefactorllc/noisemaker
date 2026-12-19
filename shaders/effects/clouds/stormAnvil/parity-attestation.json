@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/stormAnvil",
-  "sourceHash": "991d6f220b73ff62059a70fcd67ea4167ffb95e118e78a366d6c6a8a6c909740",
+  "sourceHash": "b022ac586f2b360f072c96d8d356ef99378cf018b00dd0e7161a2a2867334419",
   "caseHash": "1f95422a012a52917b046291aba0d3a7400a93ba04f3bd8c8bdcfaaf385b63fe",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2963
+      "uniqueColors": 2955
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2963
+      "uniqueColors": 2955
     }
   },
   "execution": {

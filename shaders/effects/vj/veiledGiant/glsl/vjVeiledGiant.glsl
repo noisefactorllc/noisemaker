@@ -169,7 +169,7 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-    vec2 moon = p - vec2(-0.228 + 0.354 * sin(t), 0.17 + 0.119 * cos(2.0 * t));
+    vec2 moon = p - vec2(-0.228 + 0.106 * sin(t), 0.17 + 0.119 * cos(2.0 * t));
     float r = length(moon);
     float radius = 0.613 + 0.066 * 0.18;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
@@ -186,7 +186,7 @@ void main() {
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
     vec2 stratus = vec2(1.43 * windPos.x + 0.32 * windPos.y, 9.2 * windPos.y + 0.52 * sin(2.5 * windPos.x + t));
-    float vapour = relief(stratus + vec2(0.32 * sin(t), 0.52 * cos(t)));
+    float vapour = relief(stratus + vec2(0.32 * sin(t + 0.36 * stratus.y), 0.52 * cos(2.0 * t - 0.27 * stratus.x)));
     float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
     float billows = 0.72 * vapour + 0.28 * wisps;
     float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -207,7 +207,7 @@ void main() {
     float band = 17.0 * latitude + 1.21 * sin(7.4 * latitude + 0.38 * sin(cloud));
     float lit = smoothstep(-0.06, 0.631, q.x + 0.346 * limb);
     // Curl the cloud belts into the eye of a long-lived anticyclone.
-    vec2 vortex = vec2(sin(longitude + t) * 0.72, 2.11 * (latitude - 0.148));
+    vec2 vortex = vec2(sin(longitude + t + 0.87 * sin(2.0 * t - latitude * 4.77)) * 0.72, 2.11 * (latitude - 0.148));
     float vortexR = length(vortex);
     vec2 cloudUV = rot(vortex, 3.27 * bell(4.13 * vortexR));
     float stormField = relief(cloudUV * vec2(6.2, 17.1));
@@ -225,7 +225,7 @@ void main() {
     float cover = 1.0 - disc * smoothstep(-0.04, 0.04, q.y);
     float umbra = bell(21.0 * (q.y + 0.116 + 0.18 * limb));
     col *= 1.0 - 0.71 * disc * umbra;
-    float glacier = grit(rot(ellipse, 2.0 * t) * 26.9);
+    float glacier = grit(rot(ellipse, 0.12 * sin(t + 2.83 * length(ellipse))) * 26.9);
     float ice = bell(7.81 * orbit) * (0.35 + 0.58 * cos(70.0 * orbit)) * (0.42 + glacier);
     col += sunlit * cover * max(0.0, ice) * (0.57 + 0.67 * debris);
     col += debris * cover * enamel(orbit, 0.137, 0.114, 3.0 * path - 5.0 * t);
@@ -239,7 +239,7 @@ void main() {
     float nearestStone = 90.0;
     for (int i = 0; i < 14; i++) {
         float j = float(i);
-        float arc = 3.0*t+j*TAU/14.0;
+        float arc = j*TAU/14.0+0.63*sin(t-j*TAU/14.0)+0.18*sin(3.0*t+j*TAU/7.0);
         float wobble = sin(2.31*j+3.0*t);
         float spin = 3.14*j-3.0*t;
         vec3 axis = vec3(cos(spin),0.0,sin(spin));
@@ -257,7 +257,7 @@ void main() {
     // Sulphur pools separate the terraces. Reflections break against the cooling crust.
     float coast = p.y + 0.651 - 0.033 * sin(3.17 * p.x + t) - 0.073 * wisps;
     float poolDepth = 1.0 / (0.29 + max(-coast, 0.0));
-    vec2 sulphur = vec2(3.57 * p.x * poolDepth + 0.81 * cos(t), 5.73 * poolDepth + 0.49 * sin(t));
+    vec2 sulphur = vec2(3.57 * p.x * poolDepth + 0.81 * cos(t - 1.39 * poolDepth), 5.73 * poolDepth + 0.49 * sin(2.0 * t + 1.97 * p.x));
     float lava = relief(sulphur);
     float cooling = relief(sulphur * vec2(2.71, 1.73) + vec2(lava * 2.7));
     float split = bell(21.11 * (0.71 * lava + 0.29 * cooling - 0.51));
@@ -270,7 +270,7 @@ void main() {
     col += sunlit * bell(39.1 * coast) * (0.156 + 0.56 * lava);
 
     vec3 bankRay = normalize(vec3(abs(p.x),p.y+0.376,1.41));
-    vec3 bankOrigin = vec3(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    vec3 bankOrigin = vec3(sign(p.x)*0.11*sin(2.0*t),0.06,0.33+0.18*cos(t));
     float bankSide = sign(p.x);
     if (rigChanged()) {
         bankSide = 2.0 * step(0.0, p.x) - 1.0;

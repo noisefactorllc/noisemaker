@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/damascusWave",
-  "sourceHash": "ffee0babc933d283007a539917e368b5b8723ccecbd9d08ffffefab9703e6cf2",
+  "sourceHash": "15a1d038da74d1276a9d8b20b3e66b0d85d826db3cb409c7fd60baebe2987003",
   "caseHash": "d5aa4f2989d7545a5b0e2225f463832a5f1735f2950b071e91ba6fb0121fc7a8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2187
+      "uniqueColors": 2195
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2187
+      "uniqueColors": 2195
     }
   },
   "execution": {

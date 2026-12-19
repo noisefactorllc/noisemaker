@@ -89,7 +89,7 @@ float plane6(vec2 p) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 x = rot(p, PI * 0.5) * 1.61 + travelAmount() * vec2(0.31 * cos(t), 0.22 * sin(t));
+    vec2 x = rot(p, PI * 0.5) * 1.61 + travelAmount() * vec2(0.31, 0.0);
     vec2 q = lattice6(x);
     vec2 ctr = x - q;
     q = rot(q, -PI / 6.0);
@@ -97,13 +97,13 @@ vec3 pattern(vec2 p, float t) {
     vec2 local = rot(q, -turn * TAU / 3.0);
     vec2 st = vec2(0.866025404 * local.x + 0.5 * local.y, 0.866025404 * local.x - 0.5 * local.y) * 2.0 - vec2(0.5);
     float key = pulse(1.84 * ctr.y + 3.1 * ctr.x - t);
-    float flip = 0.25 * (1.0 + cos(2.0 * t - 1.86 * ctr.y));
-    float halfSide = 0.209 + 0.134 * shape;
+    float flip = 0.25 * (1.0 + cos(2.0 * t - 1.86 * ctr.y + 1.21 * sin(t - 2.17 * ctr.x)));
+    float halfSide = 0.211 + 0.117 * shape + 0.139 * travelAmount() * (0.61 - 2.0 * flip);
     float d = box2(st, vec2(halfSide));
     float edge = box2(st, vec2(0.494));
     vec3 wall = mix(vec3(0.14, 0.18, 0.39), vec3(0.37, 0.21, 0.63), step(0.1, turn));
     if (abs(turn) < 0.1) { wall = vec3(0.88, 0.67, 0.96); }
-    float height = 0.26 * travelAmount() * (key - 0.5);
+    float height = 0.29 * travelAmount() * (key - 0.5);
     float roof = box2(st - vec2(height), vec2(halfSide * (0.86 - travelAmount() * flip)));
     vec3 panel = mix(vec3(0.03, 0.57, 0.76), vec3(1.0, 0.39, 0.35), key);
     panel *= 0.37 + 0.47 * step(0.0, st.x - st.y + height) + 0.15 * turn;

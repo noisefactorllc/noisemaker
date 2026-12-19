@@ -1,0 +1,59 @@
+{
+    "schemaVersion": 1,
+    "effect": "fractals/theLineBetween",
+    "decision": "Preserve the authored rendering. Accept only the recorded WebGL2 and WebGPU byte pairs for this case.",
+    "cause": "The two backend captures differ by one code value at the listed RGB samples. The alpha channel is identical.",
+    "cases": [
+        {
+            "case": {
+                "schemaVersion": 1,
+                "surface": "o0",
+                "resolution": [
+                    64,
+                    64
+                ],
+                "epsilon": 0,
+                "requireColorVariation": true,
+                "effects": [
+                    "fractals/theLineBetween"
+                ],
+                "dsl": "search fractals\n\ntheLineBetween().write(o0)\nrender(o0)"
+            },
+            "channels": [
+                {
+                    "x": 62,
+                    "y": 8,
+                    "channel": 2,
+                    "webgl2": 193,
+                    "webgpu": 194,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 49,
+                    "y": 12,
+                    "channel": 1,
+                    "webgl2": 201,
+                    "webgpu": 200,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 14,
+                    "y": 26,
+                    "channel": 2,
+                    "webgl2": 217,
+                    "webgpu": 218,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 2,
+                    "y": 42,
+                    "channel": 1,
+                    "webgl2": 198,
+                    "webgpu": 199,
+                    "maxDiff": 1
+                }
+            ]
+        }
+    ],
+    "review": "Side-by-side comparison of the captured frames showed no visible difference in composition, orientation or color."
+}

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/goldfield",
-  "sourceHash": "6e7d159df2bbbe254bed549e585a15c4db726f5dadd846dd67463dbe597821fe",
+  "sourceHash": "dc3a7d507a90afa6806170d50862529fe51adbe65ac361db4d37e6d6b654d5d1",
   "caseHash": "e32fbfdc76191ae785ab0e00d2947ae139ee7a78bdd2e1fc99ebe6c48c845f82",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2592
+      "uniqueColors": 2697
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2592
+      "uniqueColors": 2697
     }
   },
   "execution": {

@@ -166,7 +166,7 @@ vec3 glassSky(vec3 d, float t, float h) {
 }
 
 vec3 sparks(vec2 p, float t, float h) {
-    vec2 cellP = p + vec2(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    vec2 cellP = p + vec2(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     vec2 id = floor(cellP);
     float z = hash21(ivec2(floor(id + vec2(7.1, 31.3))));
     vec2 seed = vec2(hash21(ivec2(floor(id))), hash21(ivec2(floor(id + vec2(6.0, 27.0)))));
@@ -192,13 +192,13 @@ float tileField(vec3 point, float t) {
     float tube = min(a, min(b, c));
     vec3 joints = abs(repeatBox(point));
     float k = min(joints.x, min(joints.y, joints.z));
-    float pipe = tube - (0.065 + 0.153 * shape);
+    float pipe = tube - (0.065 + 0.153 * shape + 0.025 * sin(PI * point.z + 2.0 * t + 2.73 * point.x - 1.51 * point.y));
     return min(pipe, max(pipe - 0.018, k - 0.051));
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.19 * sin(2.0 * t));
+    float sway = travelAmount() * (0.81 + 0.19 * cos(2.0 * t));
     vec2 film = rot(p, -0.38 + 0.53 * swing);
     vec3 ro = vec3(0.065 * swing, 0.066 * sway, -4.0 * t / TAU);
     vec3 forward = vec3(0.32 + 0.46 * sway, 0.28 * swing, -1.0);

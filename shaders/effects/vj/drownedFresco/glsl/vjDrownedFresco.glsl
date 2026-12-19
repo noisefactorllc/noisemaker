@@ -54,14 +54,14 @@ void main() {
     // Surface ripples refract the submerged tilework at different depths.
     float yaw = 0.37 * sin(t);
     float pitch = 0.32 + 0.17 * cos(2.0 * t);
-    vec2 eye = vec2(0.37 * sin(t),0.29 * cos(2.0 * t));
+    vec2 eye = vec2(0.1 * sin(t),0.21 + 0.08 * cos(2.0 * t));
     vec2 water = p;
     float wave = 0.141 + 0.064 * 0.24;
     for (int i = 0; i < 5; i++) {
         float f = float(i) + 1.0;
-        float clock = 2.0 * t + 0.623 * f;
+        float clock = 2.0 * t + 0.623 * f + 0.87 * sin(t - 1.51 * f);
         vec2 origin = vec2(0.42 * cos(clock), 0.297 * sin(clock + t));
-        float lens = sin((3.4 + f * 2.1) * length(water - origin) - 3.0 * t);
+        float lens = sin((3.4 + f * 2.1) * length(water - origin) - 3.0 * t + 1.31 * sin(3.1 * water.x - t + f));
         water += wave * vec2(cos(2.3 * f * water.y + clock), lens);
         wave *= 0.61;
     }

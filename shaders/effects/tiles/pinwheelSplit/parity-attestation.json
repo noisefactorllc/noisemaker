@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/pinwheelSplit",
-  "sourceHash": "efe865c296d6ae8825fcef4e62cd5617303ea82fbd26f31f8cbefcaac17c70e6",
+  "sourceHash": "43a10330e364ebfe09a0f4f86a04f9dd08088aa0eb150e04120a38efd7921339",
   "caseHash": "42a0174a8d8d1a65a26b82eb7b3baed3de2d5fa52d99b4385720d78c15c400f1",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3960
+      "uniqueColors": 3962
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3960
+      "uniqueColors": 3962
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/twillShift",
-  "sourceHash": "c40e7ff2bc85d942d4e57593d899ac218c6f8f3405f07452fc72346e967164bc",
+  "sourceHash": "095ff65a458ba762668eee4995142839cf443d4954f70ee07e76e5e9e3fa5103",
   "caseHash": "bae0fd8835945fb8efd3d605831ac62405b2102f9e028003bd1a079095200c77",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1750
+      "uniqueColors": 1721
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1750
+      "uniqueColors": 1721
     }
   },
   "execution": {

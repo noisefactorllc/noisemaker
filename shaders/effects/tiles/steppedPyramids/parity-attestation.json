@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/steppedPyramids",
-  "sourceHash": "79a30927fd7893346a971ca669b07caacdb73c9bdffc18dcd68b8e318e0018bb",
+  "sourceHash": "6196cfeb34ab9c11c9aa2189f0e65c80c91ab8348e442e47c5398fc080927646",
   "caseHash": "4f8fc65b312a2cf47965f5711599b174bf3d9f02c96d3494f5e82fb51cb756aa",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3458
+      "uniqueColors": 3434
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3458
+      "uniqueColors": 3434
     }
   },
   "execution": {

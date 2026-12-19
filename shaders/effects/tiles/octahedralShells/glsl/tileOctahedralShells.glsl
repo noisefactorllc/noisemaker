@@ -162,7 +162,7 @@ vec3 glassSky(vec3 d, float t, float h) {
 }
 
 vec3 sparks(vec2 p, float t, float h) {
-    vec2 cellP = p + vec2(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    vec2 cellP = p + vec2(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     vec2 id = floor(cellP);
     float z = hash21(ivec2(floor(id + vec2(7.1, 31.3))));
     vec2 seed = vec2(hash21(ivec2(floor(id))), hash21(ivec2(floor(id + vec2(6.0, 27.0)))));
@@ -183,15 +183,15 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 float tileField(vec3 point, float t) {
     vec3 q = repeatBox(point);
     vec3 a = abs(q);
-    float d = (dot(a, vec3(1.0)) - 0.419) * 0.57735026919;
+    float d = (dot(a, vec3(1.0)) - 0.419 - 0.068 * sin(t + TAU * point.z / 4.0 - 1.98 * point.y)) * 0.57735026919;
     float shell = max(abs(d) - 0.021, min(a.x, min(a.y, a.z)) - 0.019 - 0.104 * shape);
-    float ruby = length(q) - 0.092 - 0.034 * sin(TAU * point.z + 4.0 * t);
+    float ruby = length(q) - 0.092 - 0.041 * sin(TAU * point.z + 4.0 * t + 2.47 * point.x);
     return min(min(shell, ruby), point.y + 1.32);
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.21 * sin(2.0 * t));
+    float sway = travelAmount() * (0.74 + 0.26 * cos(t));
     vec2 film = rot(p, 0.38 * swing);
     vec3 ro = vec3(0.5 + 0.108 * swing, 0.5 + 0.11 * sway, 0.31 - 4.0 * t / TAU);
     vec3 forward = vec3(0.257 * sway, -0.24 + 0.17 * swing, -1.0);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/amberPitch",
-  "sourceHash": "1a1a5315acfc39e150afbafab60c7b27e4a12727e6dbdf993b095e08c39063c3",
+  "sourceHash": "edfafa8d7199b05e60fa0cc85ae6f6b784aea986967852737294b99298828379",
   "caseHash": "3c1fa6234c954d67a76fc5ae024a7828f30e201655639c766d1614aeb7a8e372",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3030
+      "uniqueColors": 2912
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3030
+      "uniqueColors": 2912
     }
   },
   "execution": {

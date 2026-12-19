@@ -77,8 +77,8 @@ float shellBand(vec2 centre, vec2 focus, float size) {
 
 vec3 pattern(vec2 p, float t) {
     vec2 grid = rot(p, PI * 0.25) * 2.459;
-    vec2 focus = 0.61 * travelAmount() * vec2(sin(t), cos(t));
-    float size = 2.439 + travelAmount() * (0.731 * sin(t + 0.83) + 0.193 * sin(2.0 * t));
+    vec2 focus = travelAmount() * vec2(0.31 * sin(2.0 * t), 0.15 + 0.46 * cos(t));
+    float size = 2.439 + travelAmount() * (0.93 * sin(t + 0.83 + 0.39 * cos(2.0 * t)) + 0.27 * sin(3.0 * t));
     // Each end of a shared edge samples the annulus at its own lattice vertex.
     vec2 root = floor(grid + vec2(0.5, 0.0));
     float lower = shellBand(root, focus, size);

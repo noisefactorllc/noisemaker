@@ -24,8 +24,7 @@ out vec4 fragColor;
 uniform mat4 viewMatrix;
 uniform float viewTanHalfFov;
 
-// Apply the program view relative to the animated shot. Leave its original
-// camera and lens arithmetic intact when the program view is at rest.
+// Apply the program view relative to the opening shot.
 bool rigChanged() {
     return any(notEqual(viewMatrix[3].xyz, vec3(0.0, 0.0, -5.0))) ||
         any(notEqual(viewMatrix[0].xyz, vec3(1.0, 0.0, 0.0))) ||
@@ -67,7 +66,7 @@ vec2 petal(vec2 a, float count, float turn) {
     return vec2(cos(phi),sin(phi))*length(a);
 }
 
-vec3 land(vec3 w, vec2 b) {
+vec3 land(vec3 w, float t) {
     float x = w.x;
     float y = w.y;
     float z = w.z;
@@ -77,11 +76,14 @@ vec3 land(vec3 w, vec2 b) {
 
     vec2 a = petal(w.xz,7.0,0.193*y);
     float dome = length(vec3(x,0.744*y,z))-3.36-0.781*s;
-    float canopy = abs(dome)-0.412;
-    float stamen = length(vec2(a.x-2.431+0.141*y,a.y))-0.234;
+    float arrival = t+0.5*PI-(0.92*y+0.41*z-0.322*x);
+    float carrier = sin(arrival);
+    float pollen = motion*(1.31*smoothstep(0.37,0.995,carrier)-0.31);
+    float canopy = abs(dome)-0.412-0.212*pollen;
+    float stamen = length(vec2(a.x-2.431+0.141*y+0.239*pollen,a.y))-0.234;
     float mass = soft(canopy,stamen,0.419);
     mass = max(mass,-max(1.67-y,length(w.xz)-1.491));
-    q = vec3(x+0.12*b.x,y,z+0.091*b.y);
+    q = vec3(x,y-0.15*pollen,z);
 
     float d = mass;
     float sc = 2.24800;
@@ -108,10 +110,10 @@ vec3 land(vec3 w, vec2 b) {
     return vec3(d,trap,stoneId);
 }
 
-vec3 fpGradient(vec3 w, vec2 b, float e) {
+vec3 fpGradient(vec3 w, float t, float e) {
     vec2 k = vec2(1.0,-1.0);
-    vec3 g = k.xyy*land(w+k.xyy*e,b).x+k.yyx*land(w+k.yyx*e,b).x;
-    g += k.yxy*land(w+k.yxy*e,b).x+k.xxx*land(w+k.xxx*e,b).x;
+    vec3 g = k.xyy*land(w+k.xyy*e,t).x+k.yyx*land(w+k.yyx*e,t).x;
+    g += k.yxy*land(w+k.yxy*e,t).x+k.xxx*land(w+k.xxx*e,t).x;
     return normalize(g+vec3(0.00000001,0.0,0.0));
 }
 
@@ -141,14 +143,11 @@ vec3 firmament(vec3 ray, vec3 sun, vec2 b) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 b = vec2(cos(t),sin(t))*motion;
-    vec2 pulse = vec2(2.0*b.x*b.y,b.x*b.x-b.y*b.y);
-    vec3 deltaEye = vec3(-0.67200, 0.38400, 0.81100)*b.y+vec3(0.51307, 0.23427, 0.40992)*b.x;
-    deltaEye.y += 0.08400*pulse.x;
+    vec3 deltaEye = vec3(0.51307, 0.23427, 0.40992)*motion;
     vec3 eye = vec3(0.43400, -0.86300, -1.27100) + deltaEye;
-    vec3 aim = vec3(-0.91000, 3.71400, 1.96100)+deltaEye*0.09774+vec3(0.211*b.x,0.117*pulse.y,-0.136*b.y);
+    vec3 aim = vec3(-0.91000, 3.71400, 1.96100)+deltaEye*0.09774+vec3(0.211*motion,0.117*motion*motion,0.0);
     vec3 forward = normalize(aim-eye);
-    vec3 upSeed = vec3(0.00000+0.03800*b.x,1.0,0.013*b.y);
+    vec3 upSeed = vec3(0.00000+0.03800*motion,1.0,0.0);
     vec3 sideways = normalize(cross(upSeed,forward));
     vec3 upright = cross(forward,sideways);
     vec3 ray = normalize(forward*0.83300+p.x*sideways+p.y*upright);
@@ -157,8 +156,9 @@ vec4 scene(vec2 p, float t) {
         vec3 rigAxial = forward * dot(ray, forward);
         ray = rigDirection(normalize(rigAxial + (ray - rigAxial) * rigFov()), sideways, upright, forward);
     }
-    vec3 sun = normalize(vec3(0.38100, 0.95300, 0.37600)+vec3(0.61945, 0.11000, -0.14478)*b.y*0.303+vec3(0.0,0.14*b.x,0.0));
-    vec3 lamp = vec3(-0.46200, 3.49000, 0.87400)+vec3(0.524*b.x,0.371*b.y+0.182*pulse.x,0.208*b.x)*1.25722;
+    vec2 b = vec2(cos(t),smoothstep(0.27,0.985,sin(2.0*t-0.64))-0.21)*motion;
+    vec3 sun = normalize(vec3(0.38100, 0.95300, 0.37600)+vec3(0.61945, 0.11000, -0.14478)*b.y*0.303+vec3(0.0,0.091,0.0));
+    vec3 lamp = vec3(-0.46200, 3.49000, 0.87400)+vec3(0.524*b.x,0.181*b.x,0.208*b.x)*1.25722;
     float dist = 0.018;
     float eps = 0.001;
     float farD = 31.93878;
@@ -166,7 +166,7 @@ vec4 scene(vec2 p, float t) {
     float path = 0.0;
     float litFog = 0.0;
     float cloudDepth = 0.0;
-    float lightGain = (0.29+1.571*lighting)*0.85600;
+    float lightGain = (0.29+1.571*lighting)*(1.0+0.43*b.y)*0.85600;
     vec3 w = eye;
     vec3 h = vec3(0.0);
     bool found = false;
@@ -176,7 +176,7 @@ vec4 scene(vec2 p, float t) {
     float glints = 0.0;
     for (int j=0; j<112; j++) {
         w = eye+ray*dist;
-        h = land(w,b);
+        h = land(w,t);
         eps = max(0.00118,px*(dist+path));
         if (h.x < eps) {
 
@@ -209,19 +209,19 @@ vec4 scene(vec2 p, float t) {
     float directionK = clamp(dot(sun,ray),0.0,1.0);
     vec3 distant = vec3(0.16408, 0.35763, 0.27181)*0.22600*(0.524+0.239*ray.y)+vec3(0.68662, 0.77613, 0.19716)*1.36000*(0.032+0.265*pow(directionK,5.0));
     if (found || (lastStep < 3.1*eps && travel < farD)) {
-        vec3 n = fpGradient(w,b,eps*0.761);
+        vec3 n = fpGradient(w,t,eps*0.761);
         if(dot(n,ray)>0.0) { n = -n; }
         float a = max(0.029,eps*4.0);
-        float oc1 = clamp(land(w+n*a,b).x/a,0.0,1.0);
-        float oc2 = clamp(land(w+n*(0.173+0.773*a),b).x/(0.173+0.773*a),0.0,1.0);
-        float oc3 = clamp(land(w+n*0.671,b).x/0.671,0.0,1.0);
+        float oc1 = clamp(land(w+n*a,t).x/a,0.0,1.0);
+        float oc2 = clamp(land(w+n*(0.173+0.773*a),t).x/(0.173+0.773*a),0.0,1.0);
+        float oc3 = clamp(land(w+n*0.671,t).x/0.671,0.0,1.0);
         float cavity = 0.072+0.226*oc1+0.339*oc2+0.363*oc3;
         float direct = max(dot(n,sun),0.0);
         float shadow = 1.0;
         if (direct > 0.01) {
             float reach = max(0.041,eps*4.6);
             for (int k=0; k<10; k++) {
-                float obstruction = land(w+n*(eps*2.26)+sun*reach,b).x;
+                float obstruction = land(w+n*(eps*2.26)+sun*reach,t).x;
                 shadow = min(shadow,clamp(4.31*obstruction/reach,0.0,1.0));
                 if (shadow<0.017 || reach>5.7) { break; }
                 reach += clamp(obstruction,0.041,1.096);

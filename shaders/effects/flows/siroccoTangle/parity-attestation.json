@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/siroccoTangle",
-  "sourceHash": "33cf5a858db16e7bf761f4ec5f727efbc3eee6a502cd88f33b800362b741db80",
+  "sourceHash": "874fda712d1dd01dd99ed06b78f411b1233946854c3ca7a5073bcf10f9b6aa7c",
   "caseHash": "f4dc6ee01e6ea1470e39a40cf9286872cd3150e22d241253c438d294057cce4b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4082,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3330
+      "uniqueColors": 3324
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4082,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3330
+      "uniqueColors": 3324
     }
   },
   "execution": {

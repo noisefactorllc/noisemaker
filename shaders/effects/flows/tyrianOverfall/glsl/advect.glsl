@@ -89,7 +89,10 @@ vec3 curlWaves(vec3 q,float t) {
     return 0.53*a+0.44*b;
 }
 vec3 forceAt(vec3 p,float t,float key){
-    vec3 desired=coupling*wind(p,t,key)+jitter*curlWaves(p,t);
+    float front = 2.0*t - (-15.0*p.y+4.5*p.x+3.2*p.z);
+    float surge = 0.64*cos(front)+0.36*sin(3.0*t+8.8*p.z+11.1*p.x);
+    vec3 desired= coupling*((1.0+0.46*surge)*wind(p,t,key) + surge*vec3(0.064,-0.09,0.29*p.z))
+        + jitter*curlWaves(p,t);
     return (1.0+0.19*key)*desired;
 }
 vec3 inkRamp(float h){

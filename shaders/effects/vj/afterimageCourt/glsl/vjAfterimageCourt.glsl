@@ -72,13 +72,13 @@ void main() {
 
     // A staggered stair runs along the walls. Paired ghost edges trail each landing.
     float advance = (14.0 * t + 1.54 * sin(3.0 * t)) / TAU;
-    vec2 pivot = vec2(0.21 * sin(2.0 * t), 0.152 * cos(2.0 * t));
+    vec2 pivot = vec2(0.074 * sin(2.0 * t), 0.092 + 0.06 * cos(t));
     vec2 eye = p - pivot;
     float lamp = bell(6.1 * eye.x) * bell(8.7 * eye.y);
     col = pigment(0.345) * (0.062 + 0.51 * lamp);
     col += (pigment(0.194) + vec3(0.13)) * bell(31.0 * eye.x) * bell(6.2 * eye.y);
     // Project a staggered bank of inset galleries down the sides of the shaft.
-    vec2 shaft = rot(eye, 0.44 * sin(2.0 * t));
+    vec2 shaft = rot(eye, 0.09 * sin(2.0 * t));
     float distanceToSide = max(0.051, max(abs(shaft.x), 1.55 * abs(shaft.y)));
     float along = mix(shaft.x, shaft.y, step(1.55 * abs(shaft.y), abs(shaft.x))) / distanceToSide;
     vec2 stories = vec2(along * 12.6, -log(distanceToSide) * 5.93 + advance);
@@ -93,15 +93,15 @@ void main() {
         float z = (6.0 - float(i) + fract(-advance)) / 7.0;
         float gate = smoothstep(0.0, 0.133, z) * (1.0 - smoothstep(0.792, 1.0, z));
         float hinge = cos(0.5 * TAU * (7.0 * z + advance));
-        float turn = 0.44 * sin(2.0 * t + 4.0 * z) + (0.63 + 0.6 * 0.24) * z;
+        float turn = 0.23 * sin(2.0 * t + 4.0 * z) + (0.63 + 0.6 * 0.24) * z;
         vec2 stair = vec2(0.33 * sin(3.0 * t - 8.0 * z), 0.19 * cos(2.0 * t + 7.0 * z));
         vec2 view = rot(eye,turn);
         vec2 tilt = vec2(0.36 * sin(1.03 + t + z * 5.4),0.17 * cos(2.0 * t - z * 4.8));
         float denom = max(0.48,1.0 + dot(tilt,view));
         vec2 q = view * exp(4.52 * z - 1.51) / denom - stair;
         vec2 rear = q + (view + tilt) * 0.246 / denom;
-        float rise = 0.5 + 0.5 * sin(3.0 * t - 12.0 * z);
-        vec2 size = vec2(1.02 + 0.118 * hinge, 0.618 + 0.095 * rise + 0.096 * 0.18);
+        float rise = 0.5 + 0.5 * sin(3.0 * t - 12.0 * z + 1.17 * sin(t + 7.1 * z));
+        vec2 size = vec2(1.02 + 0.119 * hinge + 0.13 * rise, 0.618 + 0.095 * rise + 0.096 * 0.18);
         float d = box(q, size) - 0.021;
         float lit = 3.4 * q.x + 3.0 * q.y - 3.0 * t;
         float tint = 0.254 + 0.19 * hinge;
@@ -132,7 +132,7 @@ void main() {
         frame += neon(tread, 0.008, 0.141) * (1.0 - smoothstep(0.74, 0.91, abs(q.x))) * (0.35 + 0.16);
         vec2 sleeve = abs(q) - size;
         float ledge = max(abs(sleeve.x - 0.112) - 0.044, abs(q.y) - 0.46);
-        float louver = cos(49.0 * q.y - 3.0 * t * hinge);
+        float louver = cos(49.0 * q.y - 3.0 * t * hinge - 1.62 * sin(t - 13.0 * z));
         float cut = max(ledge, 0.049 * louver);
         frame += pigment(tint) * (0.14 + 0.57 * chase) * (1.0 - smoothstep(-0.003, 0.008, cut));
         frame += neon(cut, 0.005, tint - 0.137) * (0.17 + 0.32 * chase);

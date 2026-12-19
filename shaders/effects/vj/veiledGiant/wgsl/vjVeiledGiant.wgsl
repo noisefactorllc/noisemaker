@@ -166,7 +166,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
-    var moon: vec2f = p - vec2f(-0.228 + 0.354 * sin(t), 0.17 + 0.119 * cos(2.0 * t));
+    var moon: vec2f = p - vec2f(-0.228 + 0.106 * sin(t), 0.17 + 0.119 * cos(2.0 * t));
     var r: f32 = length(moon);
     var radius: f32 = 0.613 + 0.066 * 0.18f;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
@@ -183,7 +183,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
     var stratus: vec2f = vec2f(1.43 * windPos.x + 0.32 * windPos.y, 9.2 * windPos.y + 0.52 * sin(2.5 * windPos.x + t));
-    var vapour: f32 = relief(stratus + vec2f(0.32 * sin(t), 0.52 * cos(t)));
+    var vapour: f32 = relief(stratus + vec2f(0.32 * sin(t + 0.36 * stratus.y), 0.52 * cos(2.0 * t - 0.27 * stratus.x)));
     var wisps: f32 = relief(stratus * vec2f(3.76, 3.18) + vec2f(vapour, 3.9 * vapour));
     var billows: f32 = 0.72 * vapour + 0.28 * wisps;
     var threadLight: f32 = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -204,7 +204,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var band: f32 = 17.0 * latitude + 1.21 * sin(7.4 * latitude + 0.38 * sin(cloud));
     var lit: f32 = smoothstep(-0.06, 0.631, q.x + 0.346 * limb);
     // Curl the cloud belts into the eye of a long-lived anticyclone.
-    var vortex: vec2f = vec2f(sin(longitude + t) * 0.72, 2.11 * (latitude - 0.148));
+    var vortex: vec2f = vec2f(sin(longitude + t + 0.87 * sin(2.0 * t - latitude * 4.77)) * 0.72, 2.11 * (latitude - 0.148));
     var vortexR: f32 = length(vortex);
     var cloudUV: vec2f = rot(vortex, 3.27 * bell(4.13 * vortexR));
     var stormField: f32 = relief(cloudUV * vec2f(6.2, 17.1));
@@ -222,7 +222,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var cover: f32 = 1.0 - disc * smoothstep(-0.04, 0.04, q.y);
     var umbra: f32 = bell(21.0 * (q.y + 0.116 + 0.18 * limb));
     col *= 1.0 - 0.71 * disc * umbra;
-    var glacier: f32 = grit(rot(ellipse, 2.0 * t) * 26.9);
+    var glacier: f32 = grit(rot(ellipse, 0.12 * sin(t + 2.83 * length(ellipse))) * 26.9);
     var ice: f32 = bell(7.81 * orbit) * (0.35 + 0.58 * cos(70.0 * orbit)) * (0.42 + glacier);
     col += sunlit * cover * max(0.0, ice) * (0.57 + 0.67 * debris);
     col += debris * cover * enamel(orbit, 0.137, 0.114, 3.0 * path - 5.0 * t);
@@ -236,7 +236,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var nearestStone: f32 = 90.0;
     for (var i: i32 = 0; i < 14; i++) {
         var j: f32 = f32(i);
-        var arc: f32 = 3.0*t+j*TAU/14.0;
+        var arc: f32 = j*TAU/14.0+0.63*sin(t-j*TAU/14.0)+0.18*sin(3.0*t+j*TAU/7.0);
         var wobble: f32 = sin(2.31*j+3.0*t);
         var spin: f32 = 3.14*j-3.0*t;
         var axis: vec3f = vec3f(cos(spin),0.0,sin(spin));
@@ -254,7 +254,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Sulphur pools separate the terraces. Reflections break against the cooling crust.
     var coast: f32 = p.y + 0.651 - 0.033 * sin(3.17 * p.x + t) - 0.073 * wisps;
     var poolDepth: f32 = 1.0 / (0.29 + max(-coast, 0.0));
-    var sulphur: vec2f = vec2f(3.57 * p.x * poolDepth + 0.81 * cos(t), 5.73 * poolDepth + 0.49 * sin(t));
+    var sulphur: vec2f = vec2f(3.57 * p.x * poolDepth + 0.81 * cos(t - 1.39 * poolDepth), 5.73 * poolDepth + 0.49 * sin(2.0 * t + 1.97 * p.x));
     var lava: f32 = relief(sulphur);
     var cooling: f32 = relief(sulphur * vec2f(2.71, 1.73) + vec2f(lava * 2.7));
     var split: f32 = bell(21.11 * (0.71 * lava + 0.29 * cooling - 0.51));
@@ -267,7 +267,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += sunlit * bell(39.1 * coast) * (0.156 + 0.56 * lava);
 
     var bankRay: vec3f = normalize(vec3f(abs(p.x),p.y+0.376,1.41));
-    var bankOrigin: vec3f = vec3f(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    var bankOrigin: vec3f = vec3f(sign(p.x)*0.11*sin(2.0*t),0.06,0.33+0.18*cos(t));
     var bankSide: f32 = sign(p.x);
     if (rigChanged()) {
         bankSide = 2.0 * step(0.0, p.x) - 1.0;

@@ -1,0 +1,43 @@
+{
+    "schemaVersion": 1,
+    "effect": "fractals/needleTunnel",
+    "decision": "Preserve the authored rendering. Accept only the recorded WebGL2 and WebGPU byte pairs for this case.",
+    "cause": "The two backend captures differ by one code value at the listed RGB samples. The alpha channel is identical.",
+    "cases": [
+        {
+            "case": {
+                "schemaVersion": 1,
+                "surface": "o0",
+                "resolution": [
+                    64,
+                    64
+                ],
+                "epsilon": 0,
+                "requireColorVariation": true,
+                "effects": [
+                    "fractals/needleTunnel"
+                ],
+                "dsl": "search fractals\n\nneedleTunnel().write(o0)\nrender(o0)"
+            },
+            "channels": [
+                {
+                    "x": 31,
+                    "y": 22,
+                    "channel": 1,
+                    "webgl2": 120,
+                    "webgpu": 119,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 62,
+                    "y": 55,
+                    "channel": 1,
+                    "webgl2": 169,
+                    "webgpu": 170,
+                    "maxDiff": 1
+                }
+            ]
+        }
+    ],
+    "review": "Side-by-side comparison of the captured frames showed no visible difference in composition, orientation or color."
+}

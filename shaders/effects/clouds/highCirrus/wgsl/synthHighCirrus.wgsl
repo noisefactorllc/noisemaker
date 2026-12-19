@@ -98,10 +98,11 @@ fn cloudFold(q: vec3f, wind: vec3f) -> vec3f {
     return cloudTurn(q * 2.147 + wind * 3.1) + vec3f(3.21, 0.56, 4.39);
 }
 
-fn cloudMedium(q: vec3f, wind: vec3f) -> f32 {
+fn cloudMedium(q: vec3f, wind: vec3f, t: f32) -> f32 {
     var cap: f32 = cloudCeiling(q);
     if (cap < -0.62) { return 0.0; }
-    var lump: vec3f = cloudTurn(q * 3.35 + wind);
+    var gust: f32 = motion * sin(t - 3.1 * q.x - 1.63 * q.z + 0.52 * q.y);
+    var lump: vec3f = cloudTurn(q * 3.35 + wind + vec3f(0.71 * gust * smoothstep(-0.3, 0.9, q.y), 0.29 * gust, 0.0));
     var fold: vec3f = cloudFold(lump, wind);
     var base: f32 = cap + 0.746 * cloudNoise(lump) + 0.352 * cloudNoise(fold) - 0.589;
     if (base < -0.207) { return 0.0; }
@@ -115,10 +116,11 @@ fn cloudMedium(q: vec3f, wind: vec3f) -> f32 {
     return smoothstep(-0.057, 0.29, base);
 }
 
-fn cloudShade(q: vec3f, wind: vec3f) -> f32 {
+fn cloudShade(q: vec3f, wind: vec3f, t: f32) -> f32 {
     var cap: f32 = cloudCeiling(q);
     if (cap < -0.52) { return 0.0; }
-    var lump: vec3f = cloudTurn(q * 3.35 + wind);
+    var gust: f32 = motion * sin(t - 3.1 * q.x - 1.63 * q.z + 0.52 * q.y);
+    var lump: vec3f = cloudTurn(q * 3.35 + wind + vec3f(0.71 * gust * smoothstep(-0.3, 0.9, q.y), 0.29 * gust, 0.0));
     var base: f32 = cap + 0.746 * cloudNoise(lump) + 0.352 * cloudNoise(cloudFold(lump, wind)) - 0.596;
     return smoothstep(-0.16, 0.39, base);
 }
@@ -136,10 +138,10 @@ fn cloudSky(ray: vec3f, sun: vec3f, wind: vec3f) -> vec3f {
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec3f = motion * vec3f(0.466 * cos(t), 0.184 * sin(t), 0.38 * sin(t));
-    var sun: vec3f = normalize(vec3f(-0.392 + 0.992 * (sunPosition - 0.5) + wind.z * 0.18, 0.193 + 0.159 * lighting, 1.0));
+    var wind: vec3f = motion * vec3f(0.36 * sin(t + 0.61 * sin(t)), 0.129 * sin(2.0 * t + 1.17), 0.12 * sin(3.0 * t - 0.36));
+    var sun: vec3f = normalize(vec3f(-0.392 + 0.992 * (sunPosition - 0.5), 0.193 + 0.159 * lighting, 1.0));
     var ray: vec3f = normalize(vec3f(p.x, p.y + 0.026 * p.x - 0.031, 1.154));
-    var origin: vec3f = vec3f(0.016, 0.0, 0.0) - 0.64 * wind;
+    var origin: vec3f = vec3f(0.016, 0.0, 0.0);
     if (rigChanged()) {
         var rigRight: vec3f = vec3f(1.0, 0.0, 0.0);
         var rigUp: vec3f = vec3f(0.0, 1.0, 0.0);
@@ -161,12 +163,12 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     for (var i: i32 = 0; i < 71; i++) {
         if (travel >= 4.771 || trans < 0.006) { break; }
         var q: vec3f = origin + ray * travel;
-        var rho: f32 = cloudMedium(q, wind);
+        var rho: f32 = cloudMedium(q, wind, t);
         if (rho > 0.002) {
             // Beer attenuation from the sample toward the incident light.
-            var nearPath: f32 = cloudShade(q + sun * 0.098, wind);
-            var midPath: f32 = cloudShade(q + sun * 0.302, wind);
-            var farPath: f32 = cloudShade(q + sun * 0.72, wind);
+            var nearPath: f32 = cloudShade(q + sun * 0.098, wind, t);
+            var midPath: f32 = cloudShade(q + sun * 0.302, wind, t);
+            var farPath: f32 = cloudShade(q + sun * 0.72, wind, t);
             var optical: f32 = 7.46 * (0.034 * rho + 0.139 * nearPath + 0.309 * midPath + 0.44 * farPath);
             var sunlight: f32 = exp(-optical);
             var diffuse: f32 = exp(-optical * 0.352);

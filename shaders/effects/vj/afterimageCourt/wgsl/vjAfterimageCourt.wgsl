@@ -69,13 +69,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // A staggered stair runs along the walls. Paired ghost edges trail each landing.
     var advance: f32 = (14.0 * t + 1.54 * sin(3.0 * t)) / TAU;
-    var pivot: vec2f = vec2f(0.21 * sin(2.0 * t), 0.152 * cos(2.0 * t));
+    var pivot: vec2f = vec2f(0.074 * sin(2.0 * t), 0.092 + 0.06 * cos(t));
     var eye: vec2f = p - pivot;
     var lamp: f32 = bell(6.1 * eye.x) * bell(8.7 * eye.y);
     col = pigment(0.345) * (0.062 + 0.51 * lamp);
     col += (pigment(0.194) + vec3f(0.13)) * bell(31.0 * eye.x) * bell(6.2 * eye.y);
     // Project a staggered bank of inset galleries down the sides of the shaft.
-    var shaft: vec2f = rot(eye, 0.44 * sin(2.0 * t));
+    var shaft: vec2f = rot(eye, 0.09 * sin(2.0 * t));
     var distanceToSide: f32 = max(0.051, max(abs(shaft.x), 1.55 * abs(shaft.y)));
     var along: f32 = mix(shaft.x, shaft.y, step(1.55 * abs(shaft.y), abs(shaft.x))) / distanceToSide;
     var stories: vec2f = vec2f(along * 12.6, -log(distanceToSide) * 5.93 + advance);
@@ -90,15 +90,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.133, z) * (1.0 - smoothstep(0.792, 1.0, z));
         var hinge: f32 = cos(0.5 * TAU * (7.0 * z + advance));
-        var turn: f32 = 0.44 * sin(2.0 * t + 4.0 * z) + (0.63 + 0.6 * 0.24f) * z;
+        var turn: f32 = 0.23 * sin(2.0 * t + 4.0 * z) + (0.63 + 0.6 * 0.24f) * z;
         var stair: vec2f = vec2f(0.33 * sin(3.0 * t - 8.0 * z), 0.19 * cos(2.0 * t + 7.0 * z));
         var view: vec2f = rot(eye,turn);
         var tilt: vec2f = vec2f(0.36 * sin(1.03 + t + z * 5.4),0.17 * cos(2.0 * t - z * 4.8));
         var denom: f32 = max(0.48,1.0 + dot(tilt,view));
         var q: vec2f = view * exp(4.52 * z - 1.51) / denom - stair;
         var rear: vec2f = q + (view + tilt) * 0.246 / denom;
-        var rise: f32 = 0.5 + 0.5 * sin(3.0 * t - 12.0 * z);
-        var size: vec2f = vec2f(1.02 + 0.118 * hinge, 0.618 + 0.095 * rise + 0.096 * 0.18f);
+        var rise: f32 = 0.5 + 0.5 * sin(3.0 * t - 12.0 * z + 1.17 * sin(t + 7.1 * z));
+        var size: vec2f = vec2f(1.02 + 0.119 * hinge + 0.13 * rise, 0.618 + 0.095 * rise + 0.096 * 0.18f);
         var d: f32 = box(q, size) - 0.021;
         var lit: f32 = 3.4 * q.x + 3.0 * q.y - 3.0 * t;
         var tint: f32 = 0.254 + 0.19 * hinge;
@@ -129,7 +129,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         frame += neon(tread, 0.008, 0.141) * (1.0 - smoothstep(0.74, 0.91, abs(q.x))) * (0.35 + 0.16f);
         var sleeve: vec2f = abs(q) - size;
         var ledge: f32 = max(abs(sleeve.x - 0.112) - 0.044, abs(q.y) - 0.46);
-        var louver: f32 = cos(49.0 * q.y - 3.0 * t * hinge);
+        var louver: f32 = cos(49.0 * q.y - 3.0 * t * hinge - 1.62 * sin(t - 13.0 * z));
         var cut: f32 = max(ledge, 0.049 * louver);
         frame += pigment(tint) * (0.14 + 0.57 * chase) * (1.0 - smoothstep(-0.003, 0.008, cut));
         frame += neon(cut, 0.005, tint - 0.137) * (0.17 + 0.32 * chase);

@@ -77,12 +77,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var drift: f32 = 0.068 * sin(2.6 * p.x - 2.0 * t) + 0.024 * sin(8.3 * p.x + 3.0 * t);
+    var drift: f32 = 0.091 * sin(2.6 * p.x - 2.0 * t + 0.87 * cos(t - 4.31 * p.x)) + 0.024 * sin(8.3 * p.x + 3.0 * t);
     var bar: f32 = 1.74 * p.y - 4.0 * t / TAU + drift;
     var lane: f32 = floor(bar);
     var roll: f32 = bell(5.7 * cell(bar + 0.5));
     var q: vec2f = p;
-    q.x += (0.23 + 0.18f * 0.43) * sin(TAU * lane * 0.3 + 3.2 * t) * roll;
+    q.x += (0.23 + 0.18f * 0.43) * sin(TAU * lane * 0.25 + 3.0 * t + 1.19 * sin(t - 3.71 * p.x)) * roll;
     q.y += 0.24f * 0.12 * sin(p.x * 6.0 - t) * roll;
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
@@ -107,7 +107,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.58) * (0.17 + 0.36 * scan) * roll * bell(11.0 * (boundary - 0.098));
 
     var tape: f32 = abs(boundary) - 0.137;
-    var dust: f32 = densityAt(vec2f(37.0 * p.x + 3.0 * sin(t), 28.0 * p.y + cos(t)));
+    var dust: f32 = densityAt(vec2f(37.0 * p.x + 3.0 * sin(t - 3.7 * p.y), 28.0 * p.y + cos(3.0 * t + 3.41 * p.x)));
     var skip: f32 = smoothstep(0.31, 0.72, dust);
     var shift: f32 = bell(39.0 * tape) * skip;
     col *= 1.0 - ghostWeight * shift * 0.64;

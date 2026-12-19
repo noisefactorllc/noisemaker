@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/fingerTrails",
-  "sourceHash": "c7cca40396861b939ffab15d3b48c5ed69356bfd302312c218cc357bf62daf47",
+  "sourceHash": "d0365fc01d327bd67bee15f566fd2ed9009ffe0fdab5bca8163c55c3ef54d70f",
   "caseHash": "491d5cbdf02863ae00315e25838ca835191a1d6d247e9b74ca80582438cc41ef",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3296
+      "uniqueColors": 3117
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3296
+      "uniqueColors": 3117
     }
   },
   "execution": {

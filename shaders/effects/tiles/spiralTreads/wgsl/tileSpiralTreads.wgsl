@@ -167,7 +167,7 @@ fn tileSample(point: vec3f, t: f32) -> vec2f {
     var r: f32 = length(point.xz);
     var row: f32 = floor(point.y * 4.0 + 0.5);
     var y: f32 = point.y - row * 0.25;
-    var q: vec2f = rot(point.xz, row * TAU / 12.0 + t);
+    var q: vec2f = rot(point.xz, row * TAU / 12.0 + 0.31 * sin(2.0 * t - row * TAU / 6.0));
     var bore: f32 = abs(r - 1.146) - (0.197 + 0.391 * shape);
     var tread: f32 = max(max(bore, abs(y) - 0.073), 0.8660254 * abs(q.y) - 0.5 * abs(q.x));
     var stepBound: f32 = max(0.046, 0.125 - abs(y));
@@ -182,9 +182,9 @@ fn tileField(point: vec3f, t: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
-    var film: vec2f = rot(p, -t + 0.29 * swing);
+    var swing: f32 = travelAmount() * (0.21 * sin(2.0 * t));
+    var sway: f32 = travelAmount() * (0.74 + 0.26 * cos(t));
+    var film: vec2f = rot(p, 0.29 * swing);
     var ro: vec3f = vec3f(0.18 * sway, -3.0 * t / TAU, 0.22 * swing);
     var forward: vec3f = vec3f(0.13 + 0.091 * swing, -1.0, -0.13);
     var rd: vec3f = lensRay(film, 1.18, forward);
@@ -270,7 +270,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         var bead: f32 = bell(92.0 * (radius - 0.981 + 0.391 * shape));
         lit += vec3f(1.0, 0.52, 0.166) * (0.19 + 1.71 * glint) * (bead + 0.72 * smoothstep(1.65, 1.73, radius));
         // Align the engraved fan with the rotating tread, including the riser.
-        var arc: f32 = angleOf(pos.xz) + t + floor(4.0 * pos.y + 0.5) * TAU / 12.0;
+        var arc: f32 = angleOf(pos.xz) + 0.31 * sin(2.0 * t - floor(4.0 * pos.y + 0.5) * TAU / 6.0) + floor(4.0 * pos.y + 0.5) * TAU / 12.0;
         var socket: f32 = length(vec2f(cell(arc * 12.0 / TAU), 5.7 * (radius - 1.146)));
         var enamel: f32 = aa(socket - 0.136, 2.1 * footprint);
         var studs: f32 = bell(41.0 * (socket - 0.154));

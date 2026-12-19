@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/saddleStack",
-  "sourceHash": "77499919acc67ae5b6defaf153ab226c030a86ca470f406519d6014c190afc84",
+  "sourceHash": "e01946ab8dd4f7208bfa73bfc6ec2fc2bc11605d1a490d4328cfdd6a3c044eab",
   "caseHash": "2646543ab1d82ec79fbf4f09d9f26f780bb0e7f5f87ca9bda3003047a97fbc3e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3134
+      "uniqueColors": 3052
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3134
+      "uniqueColors": 3052
     }
   },
   "execution": {

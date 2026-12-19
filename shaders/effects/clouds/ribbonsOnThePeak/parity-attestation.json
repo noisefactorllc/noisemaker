@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/ribbonsOnThePeak",
-  "sourceHash": "11624dc185a42f2e77470b876cbfa5518aad1807648b0fe21f42d13ba682bee4",
+  "sourceHash": "618226bde71b879289d8d363cddae54783a54db4ec60f8ef2993c96986978924",
   "caseHash": "1863967043681c679e454e826086cb05c99a3767d5a287e7933c44008d639fcf",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2902
+      "uniqueColors": 2870
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2902
+      "uniqueColors": 2870
     }
   },
   "execution": {

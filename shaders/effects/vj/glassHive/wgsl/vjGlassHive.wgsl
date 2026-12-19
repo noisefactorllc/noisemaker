@@ -136,15 +136,15 @@ fn gallery(uv: vec2f, t: f32, tint: f32, corners: f32) -> vec3f {
 }
 
 fn sculpture(pos: vec3f, t: f32) -> vec2f {
-    var q: vec2f = fold(rot(pos.xy, t + 0.147 * sin(3.0 * t)), 6.0);
-    var warp: f32 = 0.139 * cos(2.0 * t) + 0.11 * 0.18f;
+    var q: vec2f = fold(rot(pos.xy, 0.201 * sin(t) + 0.158 * sin(3.0 * t)), 6.0);
+    var warp: f32 = 0.169 * cos(2.0 * t - 1.81 * pos.z) + 0.11 * 0.18f;
     var crown: f32 = q.x + abs(pos.z) * (0.431 + warp) - 0.691;
     crown = max(crown, abs(pos.z) - 0.559);
     var core: f32 = max(q.x - 0.262, abs(pos.z) - 0.776);
     var cellUV: vec2f = q - vec2f(0.493, 0.0);
     var well: f32 = max(cellUV.y, dot(abs(cellUV), vec2f(0.8660254,0.5)));
     var frame: f32 = max(crown, 0.144 + 0.051 * 0.24f - well);
-    var rail: f32 = length(vec2f(q.x - 0.73 - 0.13 * sin(2.0 * t), pos.z)) - 0.061;
+    var rail: f32 = length(vec2f(q.x - 0.73 - 0.13 * sin(2.0 * t + 1.83 * pos.y), pos.z)) - 0.061;
     return vec2f(min(core, min(frame,rail)),min(q.x, well));
 }
 
@@ -162,7 +162,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var edge: f32 = abs(farCell.y) / (farCell.x + 0.01);
     col += pigment(0.51) * (0.06 + 0.78 * bell(12.0 * tier)) * (0.12 + ridge(cos(11.0 * edge))) * smoothstep(0.38, 1.06, farCell.x);
 
-    var q: vec2f = rot(p * (1.12 + 0.27 * cos(2.0 * t)), 0.46 * sin(t)) + 0.32 * vec2f(sin(t), cos(t));
+    var q: vec2f = rot(p * (1.12 + 0.27 * cos(2.0 * t)), 0.46 * sin(t)) + vec2f(0.077 * sin(t), 0.23 + 0.09 * cos(2.0 * t));
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 7; i++) {
         var k: f32 = f32(i);
@@ -191,7 +191,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += gallery(rot(hallWindow, 0.35), t, 0.052, 6.0) * transmission;
     col *= 0.66;
 
-    var yaw: f32 = 0.78 * cos(t);
+    var yaw: f32 = 0.47 + 0.31 * cos(t);
     var pitch: f32 = 0.49 * sin(2.0 * t);
     var eye: vec3f = vec3f(0.0, 0.0, 3.27);
     var ray: vec3f = normalize(vec3f(p, -2.83));
@@ -237,7 +237,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var strip: f32 = bell(13.8 * (mirror.x + 0.31 * mirror.y + 0.19 * cos(t)));
         var specular: f32 = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
         var diffuse: f32 = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
-        var q: vec2f = fold(rot(hit.xy,t + 0.147 * sin(3.0 * t)),6.0);
+        var q: vec2f = fold(rot(hit.xy,0.201 * sin(t) + 0.158 * sin(3.0 * t)),6.0);
         var a: f32 = angleOf(hit.xy);
         var line: f32 = bell(12.14 * cell(7.0 * hit.z + 1.26 * q.x));
         var ridgeLight: f32 = bell(113.0 * (q.y - 0.58 * q.x));

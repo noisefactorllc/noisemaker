@@ -60,20 +60,21 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    p -= vec2(0.49 * sin(t), 0.24 * cos(2.0 * t));
+    p -= vec2(0.066 * sin(t), 0.18 + 0.06 * cos(2.0 * t));
 
     // Mirror at the source edges before shading in straight color.
     float r = max(0.003, length(p));
     float u = log(r) * 0.671 - 2.0 * t / TAU;
-    float a = angleOf(p) + u * TAU + (0.24 + 0.3) * sin(2.46 * log(r) + t);
+    float a = angleOf(p) + log(r) * 0.671 * TAU + 0.42 * sin(u * TAU) + (0.24 + 0.3) * sin(2.46 * log(r) + t);
     float incline = 0.517 + 0.247 * cos(2.0 * t);
-    vec2 axis = vec2(cos(t), sin(t));
+    float slope = 0.33 * sin(t + 1.84 * log(r));
+    vec2 axis = vec2(cos(slope), sin(slope));
     float height = dot(p, axis);
     float depth = max(0.19, 1.0 + 0.47 * incline * height);
     vec2 bank = (p + axis * height * (1.0 / cos(incline) - 1.0)) / depth;
     float sweep = angleOf(bank);
     float coil = 0.671 * log(0.006 + length(bank)) - 2.0 * t / TAU - sweep / TAU;
-    float roll = 0.981 * sin(3.0 * sweep - 2.0 * t + 0.27 * sin(5.0 * sweep));
+    float roll = 0.981 * sin(3.0 * sweep - 2.0 * t + 0.67 * sin(5.0 * sweep + t));
     float strand = cell(coil);
     float crossSection = strand / (0.271 * cos(roll));
     float normalZ = sqrt(max(0.0, 1.0 - crossSection * crossSection));

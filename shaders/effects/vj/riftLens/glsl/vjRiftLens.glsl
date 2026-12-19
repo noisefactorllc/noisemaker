@@ -63,12 +63,17 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    vec2 center = vec2(0.92 * cos(t), 0.39 * sin(2.0 * t));
+    vec2 center = vec2(0.17 * cos(t + 0.46 * sin(2.0 * t)), 0.031 * sin(2.0 * t));
     vec2 v = p - center;
     float r = length(v);
-    float radius = 0.62 + 0.21 * cos(3.0 * t) + 0.31 * 0.18;
+    // Carry the same wave through the lens, bezel and reflected arc.
+    float bearing = angleOf(v);
+    float swell = 0.113 * cos(3.0 * bearing + 0.71 * sin(2.0 * t)) * sin(t + 0.72 * sin(2.0 * t - 2.0 * bearing));
+    swell += 0.066 * sin(5.0 * bearing + 0.42 * cos(t)) * cos(2.0 * t);
+    swell *= smoothstep(0.06, 0.32, r);
+    float radius = 0.585 + 0.058 * cos(3.0 * t) + 0.31 * 0.18 + swell;
     float mask = 1.0 - smoothstep(radius - 0.146, radius, r);
-    vec2 q = center + rot(v, mask * (1.4 + 1.12 * sin(2.0 * t) + 1.57 * 0.24)) * (1.0 + 0.7 * mask * cos(5.0 * r + 2.0 * t));
+    vec2 q = center + rot(v, mask * (1.4 + 1.12 * sin(2.0 * t - 3.13 * r + 1.89 * swell) + 1.57 * 0.24)) * (1.0 + 0.7 * mask * cos(5.0 * r + 2.0 * t + 0.89 * sin(t - 3.27 * v.x)));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -82,7 +87,7 @@ void main() {
     col += pigment(tint) * ink * (0.11 + 0.43 * 0.16);
     col += pigment(0.237) * 0.14 * mask;
     col += neon(boundary, 0.011 + 0.007 * 0.16, 0.052) + neon(boundary + 0.057, 0.006, 0.24);
-    float glint = angleOf(v) - t;
+    float glint = bearing + 0.18 * sin(t - 2.0 * bearing);
     col += vec3(1.11 * ridge(cos(glint)) * bell((boundary + 0.086) * 39.0));
 
     float facet = 0.62 + 0.38 * cos(16.0 * glint + 2.0 * t);

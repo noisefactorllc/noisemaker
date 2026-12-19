@@ -76,8 +76,8 @@ vec3 braidCord(vec3 tint, float s, float w, float v, float t) {
 vec3 pattern(vec2 p, float t) {
     float w = px() * 1.298;
     vec2 g = rot(p, 0.78539816) * 1.298;
-    float stretch = 0.207 + 0.109 * travelAmount() * sin(2.0 * t);
-    float reach = 0.118 * travelAmount() * sin(t * 2.0 + 1.03);
+    float stretch = 0.207 + 0.109 * travelAmount() * sin(2.0 * t + 1.81 * g.x + 0.69 * g.y);
+    float reach = 0.118 * travelAmount() * sin(t - 0.87 * g.x + 1.33 * g.y + 1.03);
     float x = g.x + reach * cos(TAU * g.y);
     float y = g.y + reach * sin(TAU * x);
     float warp = cell(x - stretch * sin(TAU * y));

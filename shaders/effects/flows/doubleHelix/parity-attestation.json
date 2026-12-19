@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/doubleHelix",
-  "sourceHash": "28501ceed52297dc973ddc549347c884e80ef2659812bf99d026e55321d64443",
+  "sourceHash": "9ba3817911376267dc4c1b9eb6806f733a61949f95fe71859c81d28fda755508",
   "caseHash": "f06bd50544c74137615feecda9e5c0b6a19550b27aa84cfda901fea6cb866f81",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4086,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3360
+      "uniqueColors": 3351
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4086,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3360
+      "uniqueColors": 3351
     }
   },
   "execution": {

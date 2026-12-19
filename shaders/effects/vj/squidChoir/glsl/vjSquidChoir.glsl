@@ -186,7 +186,7 @@ void main() {
     vec2 driftUV = waterUV + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
     float depthUV = max(0.15, 1.47 - waterUV.y);
     float beamUV = (waterUV.x + 1.13 + 0.28 * cos(t)) / depthUV;
-    float mist = relief(3.7 * driftUV + 0.47 * vec2(cos(t), sin(t)));
+    float mist = relief(3.7 * driftUV + 0.47 * vec2(cos(t - 2.03 * driftUV.y), sin(2.0 * t + 1.51 * driftUV.x)));
     float shaftField = relief(vec2(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
     float lensLight = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
     vec2 surface = vec2(4.1 * beamUV + 0.46 * cos(t), 7.24 / depthUV + 0.57 * sin(2.0 * t));
@@ -239,7 +239,7 @@ void main() {
     for (int j = 0; j < 2; j++) {
         float layer = float(j);
         float z = 2.56+1.66*layer;
-        float drift = 0.43*sin(t+layer);
+        float drift = 0.19*sin(t+1.41*layer);
         float stepX = 1.06-0.27*layer;
         float across = p.x * z / 2.83 - drift;
         if (rigChanged()) {
@@ -252,10 +252,10 @@ void main() {
         for (int neighbour = -neighbours; neighbour <= neighbours; neighbour++) {
             float id = nearestId + float(neighbour);
             if (abs(across - id * stepX) > span) { continue; }
-            float beat = 4.0*t+id*2.14+1.6*layer;
+            float beat = 4.0*t+id*2.14+1.6*layer+1.11*sin(t-1.57*id);
             float kick = pulse(beat);
-            float spin = t+0.65*id;
-            vec3 pos = vec3(id*stepX+drift,0.16+0.39*sin(2.0*t+id)+0.118*kick,z+0.137*cos(spin));
+            float spin = 0.65*id+0.58*sin(t+layer-1.27*id)+0.31*sin(beat);
+            vec3 pos = vec3(id*stepX+drift,0.16+0.39*sin(2.0*t+id-0.91*layer+0.41*sin(t-id))+0.118*kick,z+0.137*cos(spin));
             if (rigChanged()) { pos -= rayEye; }
             vec3 rayGap = cross(pos, rd);
             if (dot(rayGap, rayGap) > 0.95) { continue; }

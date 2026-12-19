@@ -88,12 +88,12 @@ vec4 specimen(vec2 p, float t, float drive) {
         vec2 w = (q - rot(vec2(1.45, 0.83), drive * 0.21 * cos(t)) * (1.0 - k)) / (0.69 + 0.171 * k);
         float dome = sqrt(max(0.0, 1.0 - dot(w, w)));
         vec2 uv = w / (1.0 + dome * 0.79);
-        uv += vec2(sin(13.0 * uv.y), sin(8.0 * uv.x)) * 0.009 + vec2(cos(t), sin(t)) * drive * (0.048 - 0.042 * k);
+        uv += vec2(sin(13.0 * uv.y), sin(8.0 * uv.x)) * 0.009 + vec2(cos(2.0 * t + 0.7), sin(t)) * drive * (0.048 - 0.042 * k);
         vec2 b = uv * 7.3;
         vec2 grid = vec2(1.0, 1.73205);
         vec2 f = fract(b / grid + vec2(0.5)) * grid - grid * 0.5;
         vec2 g = fract(b / grid) * grid - grid * 0.5;
-        float hole = min(length(f), length(g)) - (0.24 + 0.17 * shape);
+        float hole = min(length(f), length(g)) - (0.24 + 0.17 * shape + 0.073 * drive * sin(2.0 * t - 3.3 * k));
         float soften = min(0.19, 0.032 + px() * (8.0 - 5.2 * dome));
         float cage = smoothstep(-soften, soften, hole) * smoothstep(0.018, 0.233, dome);
         float level = 0.22 + 0.19 * k + dome * 0.293 + 0.046 * bell(9.0 * (hole - 0.085));
@@ -128,11 +128,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 0.3225;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 2.592) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 1.42 * length(p + vec2(0.38, 0.16));
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

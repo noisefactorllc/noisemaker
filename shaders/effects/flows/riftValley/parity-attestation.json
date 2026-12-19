@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/riftValley",
-  "sourceHash": "eff9cca5a007df5e2acd5472f30c9cc3b7244047e556e2daf843ad7f4fa939f4",
+  "sourceHash": "11531791bc4273ae9ebde10a3bad9b00578a6ba59f3148a16c174157e9757f80",
   "caseHash": "4ee1cef1d68be685d82396a26e26e118663e27d5b66a69b19e9ee46b9de28632",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3303
+      "uniqueColors": 3300
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3303
+      "uniqueColors": 3300
     }
   },
   "execution": {

@@ -91,7 +91,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var crossUV: vec2f = wrap2(grid - vec2f(0.5));
     var w: f32 = px() * 1.119;
     var id: vec2f = floor(grid + vec2f(0.5));
-    var turn: f32 = 2.0 * t + PI * (id.x + id.y);
+    var turn: f32 = 2.0 * t + PI * (id.x + id.y) + 0.97 * sin(t - 1.88 * length(id));
     var swell: f32 = 0.031 * travelAmount() * sin(turn);
     var size: f32 = 0.278 + 0.041 * shape + swell;
     var a: f32 = angleOf(q);
@@ -105,7 +105,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var white: vec3f = vec3f(0.918, 0.835, 0.693);
     var copper: vec3f = vec3f(0.859, 0.434, 0.161);
     var ra: f32 = length(crossUV);
-    var scroll: f32 = ra - 0.181 - 0.067 * cos(4.0 * angleOf(crossUV) + 2.93 * travelAmount() * sin(2.0 * t));
+    var scroll: f32 = ra - 0.181 - 0.067 * cos(4.0 * angleOf(crossUV) + 2.93 * travelAmount() * sin(2.0 * t + 1.53 * length(grid - crossUV) - 5.2 * ra));
     var glaze: vec3f = mix(teal, cobalt, 0.42 * pulse(31.7 * ra));
     glaze = mix(glaze, white, aa(abs(scroll) - 0.014, w));
     glaze = mix(glaze, cobalt, aa(abs(scroll + 0.046) - 0.016, w));

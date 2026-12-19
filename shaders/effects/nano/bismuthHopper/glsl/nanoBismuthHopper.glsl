@@ -91,7 +91,7 @@ vec4 specimen(vec2 p, float t, float drive) {
         q /= scl;
         q += vec2(0.023 * grit, 0.026 * pulse(12.0 * q.x + 1.73 * grit) * grit);
         float r = box2(q, vec2(0.973, 0.881 + 0.158 * sin(j))) + 0.95;
-        float steps = (1.0 - r) * (4.1 + 7.87 * shape) - 0.19 * q.x * q.y + 0.431 * rise;
+        float steps = (1.0 - r) * (4.1 + 7.87 * shape) - 0.19 * q.x * q.y + 0.431 * rise + 0.31 * drive * sin(t - r * 5.4 + j);
         float ledge = fract(steps);
         ledge -= smoothstep(1.0 - clamp(px() * 12.0, 0.029, 0.26), 1.0, ledge);
         float ridged = 0.055 * (ledge - 0.51) + 0.036 * bell(9.0 * (ledge - 0.79));
@@ -113,11 +113,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 5.289;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 1.728) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 2.43 * max(abs(p.x), abs(p.y));
+    float localPhase = t - arrival + 0.28 * sin(2.0 * t - 0.71 * arrival);
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/curlyMaple",
-  "sourceHash": "66f0e1194017bcf191811e86915ea373dc5ccce2c9c3d96ecd14991d1d8fd790",
+  "sourceHash": "cec75158702216862c54ec436807d9e5fc1dc95b4ccbffc658b549248945da96",
   "caseHash": "71c6eacc44d4004d6caa32150eab64b0e24a2f15d2583c1da966f35f9aa309b1",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3721
+      "uniqueColors": 3711
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3721
+      "uniqueColors": 3711
     }
   },
   "execution": {

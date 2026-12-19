@@ -64,10 +64,10 @@ fn streaks(q: vec2f, wind: vec2f, footprint: f32) -> f32 {
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var tide: vec2f = motion * vec2f(cos(t), sin(t));
-    var eddy: vec2f = motion * vec2f(cos(2.0 * t), sin(2.0 * t));
+    var tide: vec2f = motion * vec2f(sin(t-2.3*p.y), 0.62*sin(2.0*t+2.6*p.x));
+    var eddy: vec2f = motion * vec2f(cos(2.0*t+3.7*p.y-1.4*p.x), sin(t+2.1*p.x+1.2*sin(2.9*p.y)));
     var pixels: f32 = 5.17 / fullResolution.y;
-    var uv: vec2f = 1.02 * p + 0.173 * tide.yx;
+    var uv: vec2f = 1.02 * p + 0.077 * tide.yx;
     var mapQ: vec2f = currentMap(uv, tide);
     var warp: f32 = streaks(mapQ, tide * 0.32, pixels);
     var q: vec2f = mapQ + vec2f(-0.14, 0.28) * warp;

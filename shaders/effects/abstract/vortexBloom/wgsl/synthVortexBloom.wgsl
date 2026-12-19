@@ -76,21 +76,22 @@ fn abDust(p: vec2f, a: f32, softness: f32) -> f32 {
     var cell: vec2f = floor(p);
     var u: vec2f = fract(p)-vec2f(0.5);
     var id: f32 = abHash(vec2i(cell));
-    var offset: vec2f = 0.186*vec2f(cos(a+id*17.3),sin(a+id*15.1));
-    var sizeV: f32 = softness*(0.04+0.11*id);
+    var offset: vec2f = vec2f(0.063*sin(a+id*17.3),0.16*cos(a+0.38*cell.x+id));
+    var sizeV: f32 = softness*(0.04+0.11*id)*(0.81+0.38*sin(2.0*a+0.42*cell.y+6.3*id));
     return abPulse((u-offset)/sizeV)*smoothstep(0.48,0.96,id);
 }
 fn abSwirl(p: vec2f, a: f32, power: f32) -> vec2f {
     var m: f32 = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.00064,0.00383,0.03131);
     var B: vec3f = vec3f(0.00000,0.02571,0.25580);
     var C: vec3f = vec3f(0.01300,0.22557,0.67097);
     var D: vec3f = vec3f(0.03131,0.85835,0.43805);
     var E: vec3f = vec3f(0.85154,1.00000,0.83798);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (1.47*length(p)+1.13*p.x)*1.000;
+    var l: vec2f = vec2f(0.61*sin(t+0.94*p.y),0.46*sin(2.0*t+1.48*p.x));
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -101,9 +102,9 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var sumLight: vec3f = vec3f(0.0);
         for(var j: i32 =0;j<34;j++){
             var k: f32 = f32(j)/33.00000-0.5;
-            var axisV: vec2f = abRotate(q,k*5.96000+0.17*sin(4.92*k+t));
-            var h: f32 = axisV.y+0.076*gain*sin(5.3*axisV.x-3.91*k+t);
-            var strength: f32 = abVelvet(h,0.02900*soft*(0.47+0.73*abs(axisV.x)));
+            var axisV: vec2f = abRotate(q,k*5.96000+0.13*sin(4.92*k+t-3.1*length(q)));
+            var h: f32 = axisV.y+0.074*gain*sin(5.3*axisV.x-3.91*k-t)*(0.63+0.42*sin(t+4.11*k));
+            var strength: f32 = abVelvet(h,0.02900*soft*(0.47+0.73*abs(axisV.x)+0.19*cos(2.0*t-6.1*axisV.x+2.18*k)));
             sumLight += abShade(0.5+k,C,B,D)*strength*smoothstep(-0.31,0.53,axisV.x);
         }
         ink = abGlow(ink,sumLight,0.63000,0.40000);
@@ -114,7 +115,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         ink = abGlow(ink,E,energy,0.38000);
     }
     {
-        var motes: f32 = abDust(q*23.00000+0.34*l,t,soft)*(1.0);
+        var motes: f32 = abDust(q*23.00000,t,soft)*(1.0);
         ink = abGlow(ink,D,motes*0.72000*detail,0.26000);
     }
     var luminanceV: f32 = 0.56+0.77*lighting;

@@ -80,7 +80,7 @@ float travelAmount() {
 
 vec3 pattern(vec2 p, float t) {
     vec2 q = rot(p, -0.21) * vec2(5.8, 3.5);
-    q += vec2(0.18 * sin(q.y * 1.8 + 0.84 * travelAmount() * sin(t)) + 0.38 * travelAmount() * cos(t), 0.37 * travelAmount() * sin(t));
+    q += vec2(0.18 * sin(q.y * 1.8 + 0.84 * travelAmount() * sin(t)) + 0.28 * travelAmount() * cos(1.26 * q.y - t), 0.17 * travelAmount() * sin(2.0 * t - 0.68 * q.x));
     float w = 4.8 * px();
     vec3 col = vec3(0.026, 0.021, 0.08);
     for (int i = 0; i < 2; i++) {

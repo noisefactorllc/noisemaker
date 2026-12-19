@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/synapticWell",
-  "sourceHash": "c424789ccdf2cb1cad1e2cfac6dcdf6baec2eaa2560b3c202c3c0dcf4bfc4790",
+  "sourceHash": "1f082e278fc46eb93227a963a6e1837ddd2777ba7090d724275d168e87338cf5",
   "caseHash": "aa24aed26d16693f70a457f688a2bc159c10b8d31a4211038fd03e5c33c0f018",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3821
+      "uniqueColors": 3428
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3821
+      "uniqueColors": 3428
     }
   },
   "execution": {

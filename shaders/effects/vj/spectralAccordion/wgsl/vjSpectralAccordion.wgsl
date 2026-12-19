@@ -54,8 +54,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var foldX: f32 = cell(2.22 * p.x + 0.39 * sin(2.3 * p.y + 2.0 * t) - 3.0 * t / TAU);
-    var tilt: f32 = sin(3.1 * p.x + 1.54 * p.y + 3.0 * t);
+    var foldX: f32 = cell(2.22 * p.x + 0.39 * sin(2.3 * p.y + 2.0 * t) - (3.0 * t + 1.47 * sin(t - 2.71 * p.x)) / TAU);
+    var tilt: f32 = sin(3.1 * p.x + 1.54 * p.y + 3.0 * t + 1.72 * foldX);
     var q: vec2f = p + vec2f((abs(foldX) - 0.25) * (0.34 + 0.41 * 0.18f), (0.15 + 0.24f * 0.29) * tilt);
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;

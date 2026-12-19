@@ -78,7 +78,7 @@ vec3 field(vec3 atPoint, float t) {
     float pillar = min(shaft, min(drum, cornice));
     float beam = max(abs(v.y) - 0.134, 1.26 - height);
     // Staggered ribs support a clerestory above the moving rows of columns.
-    float arch = length(vec2(atPoint.x * 0.86, max(0.0, atPoint.y - 0.438))) - 0.823;
+    float arch = length(vec2(atPoint.x * 0.86, max(0.0, atPoint.y - 0.438 - 0.129 * sin(t - TAU * atPoint.z / 11.0)))) - 0.823;
     float archRib = max(abs(arch) - 0.041, abs(v.y) - 0.066);
     beam = min(beam, max(archRib, 0.618 - atPoint.y));
     float floorGap = 1.37 - height;
@@ -93,9 +93,9 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Glide off-axis so the rows occlude one another on alternating sides.
-    vec2 sway = vec2((0.34 + 0.24 * 0.1) * sin(2.0 * t), 0.41 * cos(3.0 * t) - 0.13);
+    vec2 sway = vec2((0.34 + 0.24 * 0.1) * sin(2.0 * t), 0.12 * cos(3.0 * t) + 0.16);
     vec3 origin = vec3(sway, (22.0 * t + 2.2 * sin(2.0 * t)) / TAU);
-    float roll = 0.22 * cos(2.0 * t);
+    float roll = 0.14 + 0.08 * cos(2.0 * t);
     vec2 view = p * cos(roll) + vec2(-p.y, p.x) * sin(roll) - 0.42 * sway;
     vec3 rd = normalize(vec3(view, 1.23));
     if (rigChanged()) {
@@ -174,7 +174,7 @@ void main() {
         surface += (pigment(-0.389) + vec3(0.17)) * channel * (1.0 - material) * (0.46 + 0.54 * lamp);
         vec2 vault = vec2(pos.x, cell(pos.z - 0.5));
         // The moving caustic is inset in the ribs and follows the arch.
-        float curve = length(vec2(0.86 * pos.x, max(0.0, pos.y - 0.438)));
+        float curve = length(vec2(0.86 * pos.x, max(0.0, pos.y - 0.438 - 0.129 * sin(t - TAU * pos.z / 11.0))));
         float rib = bell(94.0 * (curve - 0.759)) * smoothstep(0.59, 0.73, pos.y);
         rib *= 1.0 - smoothstep(0.066, 0.094, abs(cell(pos.z)));
         float chase = ridge(cos(6.8 * pos.x + TAU * pos.z - 3.0 * t));

@@ -74,7 +74,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -166,7 +166,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         eye = rigOrigin(eye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.31);
         ray = rigDirection(normalize(vec3f(ray.xy * rigFov(), ray.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     }
-    var hub: vec3f = vec3f(0.37 * sin(t), 0.18 * sin(2.0 * t + 0.4), 0.24 * cos(t));
+    var hub: vec3f = vec3f(0.14 * sin(3.0 * t), 0.11 * sin(2.0 * t + 0.4), 0.24 * cos(t));
     var surround: f32 = smoothstep(0.37, 1.81, length(cross(eye - hub, ray)));
     var col: vec3f = drift(ray, t, 0.376) * (0.29 + 0.37 * surround);
     for (var j: i32 = 0; j < 14; j++) {
@@ -181,7 +181,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var wisp: f32 = mix(0.15625, crest(cos(filaments)), contrast);
         col += pigment(0.376 + 0.213 + 0.131 * sin(z)) * (0.031 + 0.17 * wisp) * (0.13 + 0.87 * surround) * bell(4.2 * f);
     }
-    var swing: f32 = 0.83 * sin(t - 1.37);
+    var swing: f32 = -0.46 + 0.36 * sin(t - 1.37);
     var beat: f32 = cos(2.0 * t + 0.83 * sin(t));
     var o: vec3f = turn(eye - hub, swing, 0.33 * sin(2.0 * t));
     var d: vec3f = turn(ray, swing, 0.33 * sin(2.0 * t));
@@ -209,10 +209,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             // Three pairs of legs fold under the armour.
             for (var leg: i32 = 0; leg < 3; leg++) {
                 var k: f32 = f32(leg);
-                var a: f32 = 1.061 - 0.977 * k + 0.27 * cos(2.0 * t + k);
+                var a: f32 = 1.061 - 0.977 * k + 0.27 * cos(2.0 * t + 3.14159 * k + 1.5708 * s);
                 var axis: vec3f = normalize(vec3f(s * cos(a), sin(a), 0.35));
                 var root: vec3f = segment(1.0 + 2.0 * k, t) + vec3f(0.046 * s, 0.0, 0.067);
-                var toe: vec3f = normalize(vec3f(s * 0.91, sin(a) - 0.71, 0.18 * sin(t + k)));
+                var toe: vec3f = normalize(vec3f(s * 0.91, sin(a) - 0.71, 0.18 * sin(2.0 * t + 3.14159 * k + 1.5708 * s)));
                 var knee: vec3f = root + axis * 0.78;
                 hit = jewel(hit, o, d, root + axis * 0.39, axis, normalize(cross(axis, vec3f(0.0, 0.0, 1.0))), vec3f(0.42, 0.056, 0.061), 0.316, t, 0.0);
                 hit = jewel(hit, o, d, knee + toe * 0.22, toe, normalize(cross(toe, vec3f(0.0, 0.0, 1.0))), vec3f(0.256, 0.038, 0.03), 0.13, t, 0.0);

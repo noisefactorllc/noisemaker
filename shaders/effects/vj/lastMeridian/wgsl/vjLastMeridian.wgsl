@@ -115,7 +115,7 @@ fn bedAt(q: vec2f) -> f32 {
 }
 
 fn terrain(sky: vec3f, p: vec2f, t: f32, lamp: vec3f, flash: f32) -> vec3f {
-    var ro: vec3f = vec3f(0.47 * cos(t), 1.41 + 0.109 * sin(t), 0.96 * sin(t));
+    var ro: vec3f = vec3f(0.33 + 0.14 * cos(2.0 * t), 1.41 + 0.068 * sin(3.0 * t), 0.46 * sin(t));
     var ray: vec3f = normalize(vec3f(p.x, p.y - 0.138, 1.38));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
@@ -165,7 +165,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
-    var moon: vec2f = p - vec2f(0.317 * sin(t), 0.213 + 0.113 * cos(2.0 * t));
+    var moon: vec2f = p - vec2f(0.121 * sin(t), 0.213 + 0.113 * cos(2.0 * t));
     var r: f32 = length(moon);
     var radius: f32 = 0.51 + 0.066 * 0.18f;
     var a: f32 = angleOf(moon);
@@ -183,7 +183,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
     var stratus: vec2f = vec2f(2.1 * windPos.x + 0.71 * windPos.y, 5.2 * windPos.y + 0.97 * sin(3.9 * windPos.x + t));
-    var vapour: f32 = relief(stratus + vec2f(0.71 * sin(t), 0.97 * cos(t)));
+    var vapour: f32 = relief(stratus + vec2f(0.71 * sin(t + 0.36 * stratus.y), 0.97 * cos(2.0 * t - 0.27 * stratus.x)));
     var wisps: f32 = relief(stratus * vec2f(3.76, 3.18) + vec2f(vapour, 3.9 * vapour));
     var billows: f32 = 0.72 * vapour + 0.28 * wisps;
     var threadLight: f32 = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -197,7 +197,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // A hot prominence sweeps around the cool rim as the shadow crosses it.
     var ring: f32 = r - radius;
     var flare: f32 = ridge(cos(a - 3.0 * t - 1.8 * 0.24f));
-    var storm: f32 = 11.0 * a + 28.0 * ring - 7.0 * t + 1.68 * sin(4.0 * a + 2.0 * t);
+    var storm: f32 = 11.0 * a + 28.0 * ring - 7.0 * t + 1.68 * sin(4.0 * a + 2.0 * t + 0.69 * cos(t - 8.0 * ring));
     var corona: f32 = ridge(sin(53.0 * a + 2.0 * sin(storm) + 4.0 * t));
     var plume: f32 = ring - (0.021 + 0.093 * pulse(storm)) * (0.45 + flare + 0.21 * 0.24f);
     col += pigment(0.044) * (0.43 + 1.17 * corona + 0.44 * sin(storm)) * exp(-abs(ring) * (6.4 - 2.0 * 0.24f));
@@ -206,7 +206,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var bodyXY: vec2f = moon / radius;
     var bodyZ: f32 = sqrt(max(0.0, 1.0 - dot(bodyXY, bodyXY)));
     var n: vec3f = vec3f(bodyXY, bodyZ);
-    var meridian: vec2f = rot(n.xz, t);
+    var meridian: vec2f = rot(n.xz, 0.42 * sin(t - 3.6 * n.y) + 0.149 * cos(2.0 * t + 7.61 * n.y));
     var swirls: f32 = relief(vec2f(2.1 * meridian.x + meridian.y, 7.2 * n.y + 0.8 * meridian.y));
     var limb: f32 = pow(max(0.0, 1.0 - bodyZ), 2.2);
     var sheen: f32 = max(0.0, dot(n, normalize(vec3f(cos(3.0 * t), sin(3.0 * t), -0.56))));

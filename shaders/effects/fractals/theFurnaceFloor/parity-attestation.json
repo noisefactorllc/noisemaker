@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/theFurnaceFloor",
-  "sourceHash": "3be5f90eb12e50d5d7a1cf95dd49ee05171f30972137c964f3d74f46d40c7703",
+  "sourceHash": "3f629636302bad7ba4564234b30f9ada70e7ab497ca252685826239f0efbc71c",
   "caseHash": "3fb4c0895767796f7d933c4f775487551133c241660555d49d809524c909daa4",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3728
+      "uniqueColors": 3767
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3728
+      "uniqueColors": 3767
     }
   },
   "execution": {
@@ -29,9 +29,23 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 0,
-    "meanDiff": 0,
-    "mismatchCount": 0,
-    "mismatchPercent": 0
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "a301a1132a327ad58dd471d28cc7747864767ae0791bc6fb268d2c34db580a75",
+    "differences": [
+      {
+        "x": 3,
+        "y": 50,
+        "channel": 1,
+        "webgl2": 70,
+        "webgpu": 71,
+        "difference": 1
+      }
+    ]
   }
 }

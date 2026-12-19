@@ -74,7 +74,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -156,7 +156,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         rayEye = rigOrigin(rayEye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.37);
         ray = rigDirection(normalize(vec3f(ray.xy * rigFov(), ray.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     }
-    var turnAngle: f32 = 0.555 * sin(t);
+    var turnAngle: f32 = 0.21 * sin(t);
     var o: vec3f = turn(rayEye, turnAngle, -0.13 + 0.18 * cos(t));
     var d: vec3f = turn(ray, turnAngle, -0.13 + 0.18 * cos(t));
     // Split the shafts through moving water above the open shell.
@@ -172,7 +172,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         for (var i: i32 = 0; i < 31; i++) {
             var k: f32 = f32(i) - 15.0;
             var a: f32 = 0.087 * k;
-            var fan: f32 = 0.636 * cos(a) + 0.084 * sin(2.0 * t + a);
+            var fan: f32 = 0.636 * cos(a) + 0.139 * sin(2.0 * t - 2.61 * a + 0.71 * cos(t - 3.7 * a));
             var axis: vec3f = vec3f(sin(a) * cos(fan), cos(a) * cos(fan), sin(fan));
             var side: vec3f = vec3f(cos(a), -sin(a), 0.0);
             var size: f32 = 1.092 - 0.00217 * k * k + 0.077 * 0.18f;
@@ -185,13 +185,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         for (var i: i32 = 0; i < 24; i++) {
             var k: f32 = f32(i) - 11.5;
             var a: f32 = k * 0.111;
-            var rise: f32 = 0.24 + 0.17 * sin(t + a);
+            var rise: f32 = 0.24 + 0.21 * sin(t + 2.11 * a + 0.63 * sin(2.0 * t - 4.7 * a));
             var axis: vec3f = vec3f(sin(a) * cos(rise), sin(rise), -cos(a) * cos(rise));
             var side: vec3f = vec3f(cos(a), 0.0, sin(a));
             hit = jewel(hit, o, d, 0.63 * axis, axis, side, vec3f(0.68, 0.124, 0.087), 0.781 + 0.12 * cos(7.0 * a + t), t);
         }
     }
-    var centre: vec3f = vec3f(0.46 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * 0.24f);
+    var centre: vec3f = vec3f(0.177 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * 0.24f);
     var pearl: vec4f = bead(hit, o, d, centre, vec3f(0.447 + 0.1 * 0.18f), 0.918, t);
     var col: vec3f = hit.rgb;
     if (hit.w < 99.0) {

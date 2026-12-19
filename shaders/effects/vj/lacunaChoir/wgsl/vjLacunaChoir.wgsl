@@ -115,7 +115,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var windowUV: vec2f = p;
 
     // Travel around the shared throat as the lobes open and close.
-    p -= vec2f(0.41 * sin(2.0 * t), 0.26 * cos(t));
+    p -= vec2f(0.072 * sin(2.0 * t), 0.17 + 0.09 * cos(t));
     var throat: f32 = length(p);
     var ray: f32 = angleOf(p) + 0.31 * sin(t + 2.0 * throat);
     col += pigment(0.42) * bell(4.2 * throat) * (0.24 + 1.36 * ridge(cos(16.0 * ray - 3.0 * t)));
@@ -126,15 +126,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var gate: f32 = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
         var u: f32 = TAU * z;
         var bank: f32 = 0.79 * sin(u + t) + 0.218 * cos(2.0 * t);
-        var axis: vec2f = vec2f(cos(u + 2.0 * t), sin(u + 2.0 * t));
+        var axis: vec2f = vec2f(cos(u + 0.57 * sin(2.0 * t - u)), sin(u + 0.57 * sin(2.0 * t - u)));
         var lateral: f32 = dot(p, axis);
         var projection: f32 = 1.0 + 0.31 * lateral * sin(bank);
         var depth: f32 = exp(4.3 * z - 1.7) / max(projection, 0.28);
         var hit: vec2f = p * depth;
         var q: vec2f = hit + axis * dot(hit, axis) * (1.0 / cos(bank) - 1.0);
-        q = rot(q, 0.68 * sin(u + t) - t + 0.18 * sin(3.0 * t));
+        q = rot(q, 0.54 * sin(u + t) + 0.18 * sin(3.0 * t - 1.31 * u));
         gate *= smoothstep(0.28, 0.53, projection);
-        var separation: f32 = 0.58 + 0.24f * 0.19 + 0.24 * cos(u - 2.0 * t);
+        var separation: f32 = 0.58 + 0.24f * 0.19 + 0.34 * cos(u - 2.0 * t + 1.07 * sin(t + 2.41 * u));
         q.x = abs(q.x) - separation;
         var d: f32 = length(q * vec2f(1.25, 0.84)) - 0.71;
         d += 0.09 * cos(5.0 * angleOf(q) + t + u);

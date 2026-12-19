@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/theLastArchive",
-  "sourceHash": "4e0df656fa97f4e557693249ee1d5f90cec2abca1b45777a030c515748ec5bc2",
+  "sourceHash": "8c6fff5b13bb05fd5f3f9399f6d4e77e1a3c89a45e13c43fb6602548fe975fb7",
   "caseHash": "8074edf6c8ab9e066d0190dc6905313683ad36040b5a0ff4a324e013a957ad3c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3638
+      "uniqueColors": 3517
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3638
+      "uniqueColors": 3517
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/amberRoom",
-  "sourceHash": "23c66fe339c1b44bc5a7c9a21e83c7c86c0097aa20f9496b68ef28da010ee828",
+  "sourceHash": "ac59121a4dae9fbfeeb2fadc7e82e4afa2ee68b443ef251a589046ce32a44aaf",
   "caseHash": "89f45be50b411d22fab016379a89b770ac58bb49a466e6903ec241d408e4c2ac",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3274
+      "uniqueColors": 3048
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3274
+      "uniqueColors": 3048
     }
   },
   "execution": {

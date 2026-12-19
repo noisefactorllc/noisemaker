@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/irisComb",
-  "sourceHash": "fd391d6b8b0e51f24503512c1ed41177c526b447cde6eb35c62f8d47dcbd838f",
+  "sourceHash": "e8b6cb22f61cd508c5c430a4f7b4e2d0521eb64cb77cdab8b60a50939f69251d",
   "caseHash": "34e5667090af5b7c9e179fa64838ed18a67034e1018fc596deb88791656b9344",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4078
+      "uniqueColors": 4073
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4078
+      "uniqueColors": 4073
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/pyriteFramboid",
-  "sourceHash": "786a888b2df785f472f553c483a5b4f5d51bf764bfa6db9229eeb3f983cfc9d7",
+  "sourceHash": "c2257c0383dd3a3c5dbfcc21cd10410513ad34843ba5b2f0234f29f1ddc6cc57",
   "caseHash": "e042b8dc4030db85bb583302f29f1710b847c61e8735c469cd6b043718a12026",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2929
+      "uniqueColors": 2736
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2929
+      "uniqueColors": 2736
     }
   },
   "execution": {

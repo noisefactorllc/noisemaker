@@ -112,7 +112,7 @@ vec3 pattern(vec2 p, float t) {
     float sector = floor(6.0 * a / TAU + 0.5);
     vec2 v = rot(q, -sector * PI / 3.0);
     vec2 b = abs(v);
-    float lean = 0.131 * travelAmount() * sin(2.0 * t + sector * PI + (g.x - q.x) * TAU / 3.0);
+    float lean = 0.131 * travelAmount() * sin(2.0 * t + sector * PI + (g.x - q.x) * TAU / 3.0 + 0.94 * sin(1.81 * (g.y - q.y) - t));
     vec2 joint = vec2(0.333 + lean, 0.0);
     float spine = seg(b, vec2(0.0), vec2(0.5, 0.288675));
     float limb = seg(b, joint, vec2(0.5, 0.288675));
@@ -122,7 +122,7 @@ vec3 pattern(vec2 p, float t) {
     float grain = noise2(v * vec2(12.1, 129.1));
     float fleck = noise2(q * vec2(211.0, 83.3));
     float sun = pulse(PI * g.x + 3.6275987 * g.y + 2.0 * t);
-    vec3 paper = mix(vec3(0.746, 0.537, 0.334), vec3(1.0, 0.899, 0.651), 0.47 * pulse(6.0 * a + 1.62 * travelAmount() * sin(t)) + 0.53 * sun);
+    vec3 paper = mix(vec3(0.746, 0.537, 0.334), vec3(1.0, 0.899, 0.651), 0.47 * pulse(6.0 * a + 1.62 * travelAmount() * sin(t - 1.68 * g.y + 7.2 * r)) + 0.53 * sun);
     paper += vec3(0.087, 0.104, 0.089) * (fleck - 0.5);
     paper *= 1.0 - relief * 0.61 * bell(cut * 44.0);
     vec3 tint = vec3(0.119, 0.398, 0.349);

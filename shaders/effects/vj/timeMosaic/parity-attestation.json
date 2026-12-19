@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/timeMosaic",
-  "sourceHash": "a5cc0c2618bab959aebd4e69bd08923056568b2255b1f6c7c821aacf98b63dc2",
+  "sourceHash": "846088a01bb902826c74372ddf4a2fbcb3c86e8051a6909a7a80ff7ab40afbab",
   "caseHash": "40f259c385a333e4f8f93c8736c21981ee0029b783017b70388e266c2047723c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3811
+      "uniqueColors": 4039
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3811
+      "uniqueColors": 4039
     }
   },
   "execution": {

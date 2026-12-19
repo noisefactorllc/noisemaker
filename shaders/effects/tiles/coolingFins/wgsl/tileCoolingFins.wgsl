@@ -79,15 +79,15 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, -0.29) * vec2f(1.75, 1.46) + travelAmount() * vec2f(0.133 * sin(t), 0.096 * cos(t));
+    var q: vec2f = rot(p, -0.29) * vec2f(1.75, 1.46) + travelAmount() * vec2f(0.0, 0.096);
     var id: vec2f = floor(q);
     var odd: f32 = fract(0.5 * (id.x + id.y)) * 2.0;
     var v: vec2f = mix(fract(q), fract(q).yx, odd) - vec2f(0.5);
     var w: f32 = px() * 1.61;
     var border: f32 = box2(v, vec2f(0.459)) - 0.009;
-    var wave: f32 = sin(id.x * 1.3 + id.y * 2.11 + 2.0 * t + v.y * 3.7);
-    var gap: f32 = 0.205 + 0.37 * shape + travelAmount() * 0.201 * wave;
-    var strip: f32 = fract(v.y * 7.0 + 0.5 - 0.137 * travelAmount() * wave);
+    var wave: f32 = sin(id.x * 1.3 + id.y * 2.11 + 2.0 * t + v.y * 3.7 + 1.32 * sin(t - 2.47 * id.x));
+    var gap: f32 = clamp(0.26 + 0.35 * shape + travelAmount() * 0.32 * wave, 0.04, 0.88);
+    var strip: f32 = fract(v.y * 7.0 + 0.5 - 0.38 * travelAmount() * wave);
     var z: f32 = (strip - gap) / (1.0 - gap);
     var copper: vec3f = mix(vec3f(0.81, 0.36, 0.15), vec3f(0.14, 0.49, 0.45), noise2(q * 2.41));
     copper *= 0.55 + 0.33 * noise2(q * 67.0) + 0.21 * sin(v.x * 6.1);

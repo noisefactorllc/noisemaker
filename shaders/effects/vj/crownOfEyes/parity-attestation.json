@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/crownOfEyes",
-  "sourceHash": "fd355218b12ce6ee8b06d1535287c391266b298b6382fd72956a286b2cda735f",
+  "sourceHash": "1149613f77e9e35bdb203c9a7878230f8b66159ebcda2b7e787f2af1cebc4e13",
   "caseHash": "74bac9592186869bc6978ded00c8ea62413246943d9d3d9772b029323ffb45ba",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4048
+      "uniqueColors": 4051
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4048
+      "uniqueColors": 4051
     }
   },
   "execution": {

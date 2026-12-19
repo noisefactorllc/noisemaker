@@ -70,7 +70,8 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var a: f32 = 0.821 * travelAmount() * cos(t) * abs(cos(t));
+    var press: f32 = cos(t - 0.93 * p.x + 0.51 * sin(2.0 * t + 1.19 * p.y));
+    var a: f32 = 0.821 * travelAmount() * press * abs(press);
     var lengthSide: f32 = 1.0 / (cos(a) + abs(sin(a)));
     var x: vec2f = 2.72 * p * lengthSide;
     var id: vec2f = floor(x + vec2f(0.5));
@@ -78,7 +79,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var gap: f32 = length(wrap2(x - vec2f(0.5)));
     col += vec3f(0.073, 0.22, 0.36) * bell(39.0 * (gap - 0.214));
     var socket: vec2f = wrap2(x - vec2f(0.5));
-    var link: f32 = box2(rot(socket, 0.5 * t), vec2f(0.117, 0.078));
+    var link: f32 = box2(rot(socket, 0.5 * t + 0.74 * press), vec2f(0.117, 0.078));
     col += vec3f(0.72, 0.4, 0.16) * aa(link - 0.026, px() * 2.2);
     col *= 0.35 + 0.65 * smoothstep(0.056, 0.09, gap);
     var w: f32 = px() * 2.1;

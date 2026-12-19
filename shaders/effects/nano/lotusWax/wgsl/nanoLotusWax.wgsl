@@ -66,7 +66,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
         var rng: f32 = hash21(latticeCell(id));
         var origin: vec2f = id + vec2f(rng, hash21(latticeCell(id + vec2f(31.0)))) * 0.75 + vec2f(0.125);
         var q: vec2f = rot(u - origin, rng * 3.6 + 0.27 * drive * sin(t + 8.0 * rng));
-        var len: f32 = 0.191 + 0.359 * rng;
+        var len: f32 = 0.191 + 0.359 * rng + 0.13 * drive * cos(t - TAU * rng);
         var rad: f32 = 0.162 + 0.162 * rng;
         var d: f32 = seg(q, vec2f(0.0, -0.086), vec2f(0.0, len));
         var ring: f32 = length((q - vec2f(0.0, len)) * vec2f(1.0, 1.36)) / rad;
@@ -91,11 +91,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 0.0645;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 3.672) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 3.93 * p.y + 1.82 * noise2(1.6 * p);
+    var localPhase: f32 = t - arrival + 0.63 * sin(t - arrival + 0.9);
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

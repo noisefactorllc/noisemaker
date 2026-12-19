@@ -103,7 +103,7 @@ fn bedAt(q: vec2f) -> f32 {
 }
 
 fn terrain(sky: vec3f, p: vec2f, t: f32, lamp: vec3f, flash: f32) -> vec3f {
-    var ro: vec3f = vec3f(0.48 * sin(t), 1.48 + 0.12 * cos(t), 0.673 * cos(t));
+    var ro: vec3f = vec3f(0.13 * sin(2.0 * t), 1.56 + 0.04 * cos(3.0 * t), 0.467 + 0.206 * cos(t));
     var ray: vec3f = normalize(vec3f(p.x, p.y - 0.138, 1.38));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
@@ -176,7 +176,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var driftUV: vec2f = waterUV + vec2f(0.21 * sin(t), -0.073 * cos(2.0 * t));
     var depthUV: f32 = max(0.15, 1.47 - waterUV.y);
     var beamUV: f32 = (waterUV.x - 0.79 + 0.28 * cos(t)) / depthUV;
-    var mist: f32 = relief(3.7 * driftUV + 0.47 * vec2f(cos(t), sin(t)));
+    var mist: f32 = relief(3.7 * driftUV + 0.47 * vec2f(cos(t - 2.03 * driftUV.y), sin(2.0 * t + 1.51 * driftUV.x)));
     var shaftField: f32 = relief(vec2f(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
     var lensLight: f32 = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
     var surface: vec2f = vec2f(4.1 * beamUV + 0.46 * cos(t), 7.24 / depthUV + 0.57 * sin(2.0 * t));
@@ -191,7 +191,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var stroke: f32 = 3.0 * t + 0.66 * sin(3.0 * t);
     var surge: f32 = pulse(stroke);
     var tilt: f32 = 0.471 * cos(t) + 0.17 * sin(3.0 * t);
-    var centre: vec2f = vec2f(0.489 * sin(t) - 0.106 * cos(3.0 * t), 0.091 + 0.113 * sin(stroke));
+    var centre: vec2f = vec2f(0.179 * sin(t) - 0.106 * cos(3.0 * t), 0.091 + 0.113 * sin(stroke));
     var lens: vec2f = rot(p - centre, -0.29 * cos(t));
     var span: f32 = 0.537 + 0.171 * surge + 0.113 * 0.18f;
     var crest: f32 = 0.574 - 0.236 * surge;
@@ -207,13 +207,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var closest: f32 = -2.0;
     var tentacles: vec3f = vec3f(0.0);
     for (var i: i32 = 0; i < 19; i++) {
-        var a: f32 = TAU * f32(i) / 19.0 + t;
+        var a: f32 = TAU * f32(i) / 19.0 + 0.21 * sin(2.0 * t);
         var height: f32 = (span * sin(a) * sin(tilt) - lens.y) / cos(tilt);
         var lengthArm: f32 = 0.831 + 0.241 * sin(3.0 * a - 2.0 * t);
         var reach: f32 = height / lengthArm;
-        var wave: f32 = 8.0 * height - 5.0 * t + a;
+        var wave: f32 = 8.0 * height - 5.0 * t + a + 1.81 * sin(stroke - 4.07 * height + 2.0 * a);
         var roll: f32 = a + (0.71 + 0.41 * 0.24f) * height * sin(wave);
-        var drift: f32 = height * (0.224 * cos(4.1 * height - 2.0 * t) + 0.189 * 0.24f);
+        var drift: f32 = height * (0.224 * cos(4.1 * height - 2.0 * t + 0.69 * sin(wave)) + 0.189 * 0.24f);
         var x: f32 = drift + span * (1.0 - 0.611 * reach) * cos(roll);
         var z: f32 = span * sin(roll) - height * sin(tilt);
         var radial: f32 = lens.x - x;

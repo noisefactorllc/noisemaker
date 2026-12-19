@@ -104,9 +104,9 @@ fn hareIsland(anchor: vec2f, focus: vec2f, spread: vec2f, lean: f32) -> f32 {
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var plane: vec2f = 2.463 * p;
     var w: f32 = 2.463 * px();
-    var focus: vec2f = travelAmount() * vec2f(0.943 * sin(t), 0.436 * cos(t));
+    var focus: vec2f = travelAmount() * vec2f(0.78 * sin(t + 0.37 * sin(2.0 * t)), 0.18 + 0.256 * cos(2.0 * t));
     var breath: f32 = travelAmount() * cos(2.0 * t - 0.271);
-    var spread: vec2f = vec2f(2.387 + 0.267 * breath, 1.389 - 0.107 * breath);
+    var spread: vec2f = vec2f(2.387 + 0.516 * breath, 1.389 - 0.311 * breath);
     var lean: f32 = 0.254 * travelAmount() * sin(2.0 * t + 0.213);
     var base: vec2f = hexCell(plane);
     var origin: vec2f = plane - base;
@@ -136,7 +136,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var wreath: f32 = blossom * (1.0 - smoothstep(0.563, 0.765, stage));
     var tips: f32 = smoothstep(0.423, 0.907, stage);
     var mask: f32 = smoothstep(0.66, 0.931, stage);
-    var cycle: f32 = 2.0 * t + TAU * (id.x + id.y / 1.73205081) / 3.0;
+    var cycle: f32 = 2.0 * t + TAU * (id.x + id.y / 1.73205081) / 3.0 - 1.13 * length(id - focus);
     var radius: f32 = length(q);
     var twist: f32 = knot * (1.0 - 0.86 * mask);
     var spin: f32 = (PI / 6.0) * (1.0 - knot) + (0.894 + 0.753 * travelAmount() * sin(cycle)) * twist * (1.0 - smoothstep(0.136, 0.507, radius));

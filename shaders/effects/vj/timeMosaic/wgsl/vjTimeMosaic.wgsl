@@ -59,9 +59,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    var id: vec2f = floor((p + vec2f(0.24 * sin(t + p.y), 0.14 * cos(2.0 * t))) * 1.89);
-    var v: vec2f = fract((p + vec2f(0.24 * sin(t + p.y), 0.14 * cos(2.0 * t))) * 1.89) - vec2f(0.5);
-    var roll: f32 = (0.73 * 0.24f + 1.06) * cos(3.0 * t + id.x + id.y * 0.86);
+    var id: vec2f = floor((p + vec2f(0.161 * sin(t + 2.36 * p.y), 0.124 * cos(2.0 * t - 2.31 * p.x))) * 1.89);
+    var v: vec2f = fract((p + vec2f(0.161 * sin(t + 2.36 * p.y), 0.124 * cos(2.0 * t - 2.31 * p.x))) * 1.89) - vec2f(0.5);
+    var roll: f32 = (0.73 * 0.24f + 1.06) * cos(3.0 * t + id.x + id.y * 0.86 + 0.97 * sin(t - 1.71 * length(id)));
     var q: vec2f = (id + vec2f(0.5)) / 1.89 + rot(v, roll) * (0.44 + 0.17 * 0.18f);
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;

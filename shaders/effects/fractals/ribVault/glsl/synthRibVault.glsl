@@ -60,7 +60,8 @@ const float TAU = 6.28318530718;
 vec2 vaultDistance(vec3 point, vec2 hinge) {
     float axial = length(point.xy);
     if (axial < 0.58) { return vec2(0.694 - axial, 1.0); }
-    float twist = point.z * (0.197 + 0.947 * (spiralPitch - 0.5)) + 0.146 * hinge.y;
+    float surge = motion * sin(hinge.x - 1.12 * point.z);
+    float twist = point.z * (0.197 + 0.947 * (spiralPitch - 0.5)) + 0.096 * surge;
     float sector = TAU / 7.0;
     vec2 folded = point.xy * cos(twist) + vec2(-point.y, point.x) * sin(twist);
     folded.y = abs(folded.y);
@@ -72,10 +73,10 @@ vec2 vaultDistance(vec3 point, vec2 hinge) {
     folded -= 2.0 * max(0.0, dot(b3, folded)) * b3;
     float chord = folded.y / axial;
     float a = chord * (1.0 + chord * chord * (0.16666667 + 0.085 * chord * chord));
-    float z = point.z + 0.17 * hinge.x;
+    float z = point.z + 0.118 * surge;
     float arc = a * 1.14;
-    float swell = cos(4.2 * z + 0.5 * hinge.y);
-    float pillar = 1.217 - 0.109 * swell + 0.073 * sin(14.0 * a) * sin(14.0 * a);
+    float swell = cos(4.2 * z + 0.5 * surge);
+    float pillar = 1.217 - 0.109 * swell - 0.148 * surge + 0.073 * sin(14.0 * a) * sin(14.0 * a);
     float rim = length(vec2(0.887 * arc, axial - pillar)) - (0.236 + 0.255 * (ribWidth - 0.5));
     float d = min(rim, 1.61 - axial - 0.158 * swell);
     vec2 cell = vec2(arc / (1.14 * sector), 4.2 * z / TAU);
@@ -85,7 +86,7 @@ vec2 vaultDistance(vec3 point, vec2 hinge) {
         vec2 u = abs(fract(cell + vec2(0.5)) - vec2(0.5));
         float s = length((u - vec2(0.218, 0.254)) * vec2(1.0, 1.27));
         float ring = abs(s - 0.181);
-        float bay = (0.12 - s) * units;
+        float bay = (0.12 + 0.056 * surge - s) * units;
         float bevel = 0.074 * units;
         float high = 0.028 * units * (0.37 + detail);
         float blend = max(bevel - abs(bay - d), 0.0);
@@ -113,9 +114,10 @@ vec3 vaultNormal(vec3 p, vec2 hinge, float e) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 wind = motion * vec2(cos(t), sin(t));
-    vec3 eye = vec3(0.12 + 0.22 * wind.x, 0.28 * wind.y, -1.61 - 0.41 * wind.x);
-    vec3 aim = normalize(vec3(-0.118 - 0.052 * wind.x, 0.067 - 0.153 * wind.y, 1.0));
+    vec2 wind = vec2(t, motion * sin(t - 0.58));
+    vec3 eye = vec3(0.274, 0.0, -1.897)
+        + vec3(0.0,0.024,0.15) * (motion * (1.0-cos(t+0.35*sin(t))));
+    vec3 aim = normalize(vec3(-0.1544, 0.067, 1.0));
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), aim));
     vec3 ray = normalize(aim * 0.801 + right * p.x + cross(aim, right) * p.y);
     vec3 lamp = vec3(-0.053, 0.037, 2.21 + 0.569 * wind.y);

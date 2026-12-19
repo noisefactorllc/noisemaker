@@ -78,7 +78,7 @@ float abFog(vec2 p,float a){
     float total = 0.0;
     for(int j=0;j<5;j++){
         float k = float(j);
-        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-a+k));
+        f += 0.66*vec2(cos(f.y+a+k),sin(f.x-2.0*a+k+0.36*sin(a-k)));
         total += strength*abNoise(f+vec2(4.51,1.59));
         strength *= 0.51;
         f = abRotate(f*2.07,0.82);
@@ -104,21 +104,22 @@ float abDust(vec2 p,float a,float softness){
     vec2 cell = floor(p);
     vec2 u = fract(p)-vec2(0.5);
     float id = abHash(ivec2(cell));
-    vec2 offset = 0.186*vec2(cos(a+id*17.3),sin(a+id*15.1));
-    float sizeV = softness*(0.04+0.11*id);
+    vec2 offset = vec2(0.063*sin(a+id*17.3),0.16*cos(a+0.38*cell.x+id));
+    float sizeV = softness*(0.04+0.11*id)*(0.81+0.38*sin(2.0*a+0.42*cell.y+6.3*id));
     return abPulse((u-offset)/sizeV)*smoothstep(0.48,0.96,id);
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00778,0.00280,0.02844);
     vec3 B = vec3(0.06475,0.02986,0.11984);
     vec3 C = vec3(0.33462,0.14561,0.50522);
     vec3 D = vec3(0.81116,0.47886,0.70174);
     vec3 E = vec3(0.97087,0.90679,0.65281);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (-1.53*p.y+1.22*sin(2.0*p.x))*0.560;
+    vec2 l = vec2(0.41*sin(2.0*t+1.36*p.y),0.52*sin(t+0.82*p.x+1.64*p.y));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -130,10 +131,10 @@ vec4 scene(vec2 p,float t){
         float accum = 0.0;
         for(int j=0;j<22;j++){
             float k = float(j);
-            float a = k*2.39996+t;
+            float a = k*2.39996;
             float radiusV = 0.73000*sqrt((k+0.3)/22.00000);
-            vec2 offsetV = radiusV*vec2(cos(a),sin(a+0.72*cos(t+k)));
-            vec2 rel = abRotate(q-offsetV,k+t+0.32*sin(k+t))/(0.21000*soft*(0.87+0.28*cos(k*1.66)));
+            vec2 offsetV = radiusV*vec2(cos(a),sin(a))*(1.0+0.24*sin(t-6.5*radiusV+1.2*sin(a)));
+            vec2 rel = abRotate(q-offsetV,k+0.32*sin(k+t-4.0*radiusV))/(0.21000*soft*(0.87+0.28*cos(k*1.66)+0.17*cos(2.0*t-6.5*radiusV)));
             float amount = max(0.0,abPulse(rel*vec2(.41,1.71))*.62);
             trails += abShade(0.5+0.5*sin(k+0.9*cos(t+k)),B,C,D)*amount;
             accum += amount;
@@ -141,12 +142,12 @@ vec4 scene(vec2 p,float t){
         ink = abOver(ink,trails/max(accum,0.001),1.0-exp(-accum),0.61-0.23*min(1.0,accum));
     }
     {
-        float smoke = abFog(q*2.74000+0.63000*vec2(sin(t),cos(t)),t);
+        float smoke = abFog(q*2.74000+vec2(0.36*sin(t+2.1*q.y),0.21*cos(2.0*t-1.3*q.x)),t);
         float amountV = smoothstep(0.22,0.82,smoke)*0.58000*(1.0);
         ink = abOver(ink,B,amountV,0.55000);
     }
     {
-        float motes = abDust(q*33.00000+0.34*l,t,soft)*(1.0);
+        float motes = abDust(q*33.00000,t,soft)*(1.0);
         ink = abGlow(ink,E,motes*1.21000*detail,0.26000);
     }
     float luminanceV = 0.56+0.77*lighting;

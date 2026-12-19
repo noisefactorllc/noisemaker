@@ -26,10 +26,10 @@ fn rigProject(point: vec3f, focusDistance: f32) -> vec3f {
 const TAU: f32 = 6.28318530718;
 
 fn pathPoint(a: f32, t: f32) -> vec3f {
-    var bow: f32 = 5.0 * a + 3.0 * t + 0.48 * sin(2.0 * a - t);
+    var bow: f32 = 5.0 * a + 3.0 * t + 1.18 * sin(2.0 * a - t + 0.7 * cos(3.0 * a + 2.0 * t));
     var x: f32 = 1.19 * cos(a) + (0.28 + 0.114 * 0.24f) * cos(bow);
     var y: f32 = 0.34 * sin(a + 0.51 * sin(2.0 * t)) + (0.29 + 0.114 * 0.18f) * sin(bow);
-    var z: f32 = 0.58 * cos(3.0 * a - 2.0 * t) + 0.26 * sin(bow);
+    var z: f32 = 0.58 * cos(3.0 * a - 2.0 * t) + 0.26 * sin(bow - 1.6 * y);
     if (rigChanged()) {
         var projected: vec3f = rigProject(vec3f(x, y, z), 1.0 / 0.114);
         return vec3f(projected.xy * (1.0 + 0.114 * projected.z) / rigFov(), projected.z);

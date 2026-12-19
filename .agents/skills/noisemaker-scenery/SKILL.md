@@ -45,7 +45,13 @@ render(o0)
 
 Give `defaultProgram` the whole program, including `search`, output and render. Keep user surfaces in the DSL. Use private intermediate textures in the definition. Reserve engine uniform names. Match WGSL alignment, explicit uniform layout and input binding order to the definition.
 
-Make all time terms periodic. Use phase `2π * fract(time)`, integer harmonics and different phase offsets. Orbit through noise with `(cos(phase), sin(phase))`. For one-way drift, travel a whole spatial period and wrap the integer IDs used in the hash as well as the coordinate. Match pose, velocity, lighting, focus, random identities and wakes through the seam. Compare frames just either side of it. A reset to the first frame alone can hide a jump. Trace phase through nested expressions. If `a = spatial + phase`, then `sin(2.6*a)` has a fractional time multiplier. Keep the spatial frequency and write `sin(2.6*(a-phase) + 3.0*phase)` to close the temporal cycle.
+Start with a fixed camera. Decide what moves, what stays anchored and how the action travels. A breeze bends stalks from root to tip. Light reaches the folds behind a ridge in succession. A whole scene moving around an ellipse gives none of those cues. Use an orbit only when it explains the subject.
+
+For a stateless loop evaluate a periodic function at `time - delay`. Measure delay in cycles along the branch, across neighbouring tiles, through the volume or by iteration depth. Choose an actual response such as opening, compression, growth or erosion. Let the moving geometry drive contact, shadows, normals and reflections. Give a wake or secondary response its own lag. Compare related effects side by side. Change the underlying action when camera motion, speed or palette accounts for the differences.
+
+Use integer harmonics of normalized time. For evolving noise, keep the spatial sample anchored and put `cos(a), sin(a)` in the extra noise coordinates, with `a = 2π * (time - delay)`. Translating every UV by that vector makes the field slide in a circle. A periodically changing lattice can stretch along one axis and contract along the other. Verify the pattern, decoration and cell identities agree at the seam. See [spatial delay](https://bleuje.com/tutorial2/), [noise propagation](https://bleuje.com/tutorial3/) and [modular flow](https://archive.bridgesmathart.org/2026/bridges2026-533.pdf).
+
+For one-way drift, travel a whole spatial period and wrap the integer IDs used in the hash as well as the coordinate. Match pose, velocity, lighting, focus, random identities and wakes through the seam. Compare frames just either side of it. A reset to the first frame alone can hide a jump. Trace phase through nested expressions. If `a = spatial + phase`, then `sin(2.6*a)` has a fractional time multiplier. Keep the spatial frequency and write `sin(2.6*(a-phase) + 3.0*phase)` to close the temporal cycle.
 
 ## Spend work where it shows
 

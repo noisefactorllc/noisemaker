@@ -66,7 +66,7 @@ float sourceAt(vec3 q, float side, float t) {
     float y = dot(d, axis);
     vec3 across = normalize(vec3(axis.y, -axis.x, 0.0));
     vec2 r = vec2(dot(d, across), dot(d, cross(axis, across))) / (0.019 + 0.037 * width);
-    float twist = side * (2.0 * t + 25.0 * y);
+    float twist = side * (25.0 * y + 1.19 * sin(2.0 * t - 12.7 * y));
     vec2 offset = vec2(cos(twist), sin(twist));
     vec2 core = r - 0.69 * offset;
     vec2 curl = r + 1.09 * offset;

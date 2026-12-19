@@ -58,10 +58,10 @@ vec3 fleeceProfile(vec2 q, vec2 wind) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 wind = vec2(cos(t), sin(t)) * motion;
+    vec2 wind = motion * vec2(sin(t + 0.41 * sin(t)), 0.71 * sin(2.0 * t - 0.46));
     float scaleF = 3.48;
     vec2 q = scaleF * vec2(0.9 * p.x + 0.43589 * p.y, -0.43589 * p.x + 0.9 * p.y);
-    q += vec2(0.28 * wind.y, 0.185 * wind.x + 0.138);
+    q.y += 0.138;
     vec2 u = fleeceWarp(q, wind);
     vec3 profile = fleeceProfile(q, wind);
     float pixel = scaleF / fullResolution.y;
@@ -114,7 +114,7 @@ vec4 scene(vec2 p, float t) {
         vec2 cell = fract(lattice) - vec2(0.5);
         float h0 = spindleHash(ivec2(id + vec2(3.0, 67.0)));
         float h1 = spindleHash(ivec2(id + vec2(53.0, 12.0)));
-        float phaseF = TAU * h1 + wind.x * (0.23 + loose) + 6.72 * cell.x;
+        float phaseF = TAU * h1 + motion * sin(t - 2.8 * u.x + 0.39 * coat) * (0.23 + loose) + 6.72 * cell.x;
         float hook = (0.15 + 0.272 * (fiberCurl - 0.5)) * sin(phaseF) + (h0 - 0.5) * (0.24 + 0.36 * cell.x);
         float distanceF = (cell.y - hook) / spacing;
         float span = 1.0 - smoothstep(0.247 + 0.13 * h1, 0.496, abs(cell.x));

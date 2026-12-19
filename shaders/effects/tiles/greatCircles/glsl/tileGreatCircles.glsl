@@ -173,20 +173,21 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 
 float tileField(vec3 point, float t) {
     vec3 q = repeatBox(point);
-    vec3 v = vec3(rot(q.xy, 0.81 * sin(2.0 * t) + t), q.z);
-    vec3 u = vec3(v.x, rot(v.yz, t + 0.28 * sin(t * 3.0)));
+    float latch = t + dot(floor(point + vec3(0.5)), vec3(1.29, 2.47, TAU / 3.0));
+    vec3 v = vec3(rot(q.xy, 1.13 * sin(latch) + 0.37 * sin(2.0 * latch)), q.z);
+    vec3 u = vec3(v.x, rot(v.yz, 1.31 * cos(2.0 * latch - 0.47 * sin(t))));
     vec3 a = abs(u);
     float ring = min(a.x, min(a.y, a.z));
     float r = length(u);
     float shell = max(abs(r - 0.397) - 0.027, ring - 0.018 - 0.056 * shape);
-    float bead = r - 0.146 - 0.043 * cos(4.0 * t);
+    float bead = r - 0.146 - 0.049 * cos(2.0 * latch - t);
     float join = max(abs(r - 0.397) - 0.043, middlePlane(a) - 0.026 - 0.059 * shape);
     return min(min(shell, bead), join);
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.21 * sin(2.0 * t));
+    float sway = travelAmount() * (0.74 + 0.26 * cos(t));
     vec2 film = rot(p, 0.33 * sway);
     vec3 ro = vec3(0.5 + 0.154 * swing, 0.5 + 0.147 * sway, -3.0 * t / TAU);
     vec3 forward = vec3(0.369 + 0.233 * swing, 0.261 * sway, -1.0);

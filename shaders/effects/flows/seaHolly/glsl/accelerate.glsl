@@ -35,10 +35,11 @@ vec3 feed(vec2 p, float s, float t, float breadth) {
     float y = p.y;
     float a = atan(y,x + 0.000001);
     float r = length(p);
-    float d = r-0.216-0.103*cos(7.0*a+s*t+1.4*s);
+    float d = r-0.216-0.103*cos(7.0*a+1.4*s)*(0.68+0.32*sin(t-2.3*cos(a)));
     float h = d / (breadth * (0.0065 + 0.045 * width));
     float gate = 1.0 - smoothstep(0.36,0.476,r);
-    float pulse = 0.62 + 0.38 * sin(5.0000 * t + 16.0000 * x + 16.0 * y + s);
+    float arrival = 2.0*t - (16.1*r-9.2*y) + 1.21*s;
+    float pulse = 0.57 + 0.31*sin(arrival) - 0.12*cos(2.0*arrival+0.65*s);
     float intensity = gate * exp(-h*h) * pulse;
     vec2 direction = -2.86*p+vec2(y,-x)*2.46;
     return vec3(direction * intensity, intensity);
@@ -56,7 +57,7 @@ vec2 current(vec2 q, float t) {
     vec2 drift = eddy(q - left, 0.247, 1.3) + eddy(q - right, 0.227, 1.45);
     drift += eddy(q + vec2(0.31 + 0.12 * sin(t), 0.19), 0.137, -0.87);
     drift += eddy(q - vec2(0.27 + 0.09 * cos(2.0 * t), 0.22), 0.127, -1.07);
-    vec2 slip = q + vec2(0.17 * cos(t), 0.12 * sin(t));
+    vec2 slip = q + vec2(0.082 * sin(t - 9.7 * q.y), 0.061 * cos(2.0 * t + 11.1 * q.x));
     drift += 0.074 * vec2(sin(27.0 * slip.y + 2.0 * t), cos(22.0 * slip.x - t));
     // Paired vortices shepherd each new ribbon into the older wake.
     drift += eddy(q - vec2(0.103 * sin(2.0 * t), 0.256 * cos(t)), 0.066, -1.07);

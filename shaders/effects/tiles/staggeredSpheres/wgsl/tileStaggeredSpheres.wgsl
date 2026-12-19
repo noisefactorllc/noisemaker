@@ -99,7 +99,7 @@ fn travelAmount() -> f32 {
 }
 
 fn packedSphere(id: vec2f, tier: f32, t: f32) -> vec4f {
-    var wave: f32 = 2.0 * t + 1.431 * id.x - 1.073 * id.y;
+    var wave: f32 = 2.0 * t + 1.431 * id.x - 1.073 * id.y + 1.46 * cos(t - 1.08 * length(id));
     var radius: f32 = 0.446 + 0.016 * cos(wave);
     var height: f32 = 0.231 * travelAmount() * sin(wave) + 0.054 * cos(t + 2.3 * id.y);
     if (tier == 1.0) {
@@ -123,8 +123,8 @@ fn sphereDye(id: vec2f, tier: f32, t: f32) -> vec3f {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.13 * sin(t));
+    var sway: f32 = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     var panel: vec2f = rot(p, 0.59 + 0.252 * swing);
     var tilt: vec2f = vec2f(0.181 + 0.226 * sway, -0.259 + 0.151 * swing);
     var view: vec3f = normalize(vec3f(tilt, 1.0));
@@ -143,7 +143,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
         origin = centerEye + rigFov() * (filmX * dot(origin, right) + filmY * dot(origin, up));
         view = rigView;
     }
-    var drift: vec2f = vec2f(0.74 * swing, 0.53 * sway + 0.242 * travelAmount() * sin(2.0 * t));
+    var drift: vec2f = vec2f(0.74 * swing, 0.53 * sway + 0.046 * travelAmount() * sin(2.0 * t));
     var baseXY: vec2f = origin.xy - origin.z * tilt + drift;
     var w: f32 = max(0.00015, px() * 1.52);
     var ball: vec4f = vec4f(0.0);

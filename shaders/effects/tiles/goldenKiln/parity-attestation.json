@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/goldenKiln",
-  "sourceHash": "83c5ad13c68763afc553b0e1d64385adb225a87309ed5f83576436e9aa15003c",
+  "sourceHash": "2fb505609019354b05d642e53ee892ca85e5dd77ea9a48515be032340fa79d56",
   "caseHash": "307af4568d62559b60e1c20b6e4f69413ea5b43676a71685bff0a25a3eb5829a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3289
+      "uniqueColors": 3298
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3289
+      "uniqueColors": 3298
     }
   },
   "execution": {

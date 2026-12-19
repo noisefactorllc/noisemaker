@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/carvedRosette",
-  "sourceHash": "ccd87c2fed23d624d286591d9abf22bf9b02fa7c664caed33662507c60400ef4",
+  "sourceHash": "f5dd7c18e4494d2d43ea4edabbbdff56f884e3af76ad31294521651b39f5fe0f",
   "caseHash": "51bf269584a3600f1a38f6b2be01c47ec14cf1c722d52cfa120fe87175232a9d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3281
+      "uniqueColors": 3164
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3281
+      "uniqueColors": 3164
     }
   },
   "execution": {

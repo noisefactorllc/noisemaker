@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/electretCoils",
-  "sourceHash": "41ebc0b8c589041731d0a1efbc9c71ae413e5dd8bafea238fcea9e15b618e666",
+  "sourceHash": "ef5f5ae5c1e7f383d45815bbd74a5b2f8409e389038f346642886a5e4642a453",
   "caseHash": "4e276739afb19a989c72c70b36c89809c53b0cf88bd786965734b2ec4e8ef5d6",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2024
+      "uniqueColors": 1978
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2024
+      "uniqueColors": 1978
     }
   },
   "execution": {

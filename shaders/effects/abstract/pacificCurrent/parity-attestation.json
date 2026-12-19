@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/pacificCurrent",
-  "sourceHash": "c23df8dbc276cbc9572dfb2c9525a90433d188d9377eb3c510ab16ae8c70d5bb",
+  "sourceHash": "8b86b6e2363fe541efd7cb31149ac1de6b8bb6a358b2e0361c7d90a36a307455",
   "caseHash": "3a275e31cbcc10b624e2caf374643f7db69ecb2b4edc399a22b7ddcd816b7e0f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1877
+      "uniqueColors": 1769
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1877
+      "uniqueColors": 1769
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/liquidPearl",
-  "sourceHash": "efa22f6257278ba72ba91e0be7abda6153995abce8c5adec8c8c99c3cc440e36",
+  "sourceHash": "371cd648f4c1561acb562eb0cf7617e43d960740b06482c08179012b25010b16",
   "caseHash": "9504943cb6ebd1841d51c07c3cf7816262d2838b895fcf669a3336da550e425a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4070
+      "uniqueColors": 4068
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4070
+      "uniqueColors": 4068
     }
   },
   "execution": {

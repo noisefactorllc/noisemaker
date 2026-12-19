@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/pulseGrid",
-  "sourceHash": "2fa7857aaf702983685c518ac365202bc491275f2d0dcdbda3f10251afb9562c",
+  "sourceHash": "54c128b000d9d91c37b8014be4bfdc42e538f6485c54a0f9783cf8e6e8828fd6",
   "caseHash": "3178012d84b048ab9dd4e4c77f14fcfdce73b3ab1fd6fffce4440f45b21f9606",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3515
+      "uniqueColors": 3455
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3515
+      "uniqueColors": 3455
     }
   },
   "execution": {

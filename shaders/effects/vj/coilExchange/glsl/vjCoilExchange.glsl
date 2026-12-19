@@ -78,10 +78,10 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 0.227 * sin(3.0 * t) + 0.11 * cos(2.0 * t)), point.z);
+    vec3 q = vec3(rot(point.xy, 0.108 * sin(3.0 * t) + 0.11 * cos(2.0 * t)), point.z);
     q = vec3(rot(q.xz, 0.41 * sin(2.0 * t)), q.y);
-    float arch = 0.14 * sin(2.6 * q.x + 3.0 * t);
-    vec2 spine = q.yz - vec2(0.068 * cos(3.0 * t + q.x), arch);
+    float arch = 0.21 * sin(2.6 * q.x + 3.0 * t + 0.63 * sin(t - 2.71 * q.x));
+    vec2 spine = q.yz - vec2(0.092 * cos(3.0 * t + 2.63 * q.x - 1.16 * sin(t + q.x)), arch);
     float along = clamp(q.x, -1.19, 1.19);
     float turn = along * (4.0 + 0.73 * sin(3.0 * t)) + 4.0 * t + 0.24 * 1.71;
     vec2 s = rot(spine, turn);
@@ -153,7 +153,7 @@ vec3 basin(vec2 uv, float t, float tint, float horizon, float spires) {
     if (rigChanged()) { airUV = rigLayerUV(uv, 1.0, 24.0) + vec2(0.14 * path, -horizon); }
     vec2 lamp = airUV - vec2(0.77 + 0.34 * sin(t), 0.41 + 0.09 * cos(2.0 * t));
     float ray = length(lamp);
-    float wisps = vaporAt(airUV * vec2(1.81, 8.14) + vec2(0.32 * cos(t), 0.24 * sin(t)));
+    float wisps = vaporAt(airUV * vec2(1.81, 8.14) + vec2(0.32 * cos(t - 1.27 * airUV.y), 0.24 * sin(2.0 * t + 1.93 * airUV.x)));
     float sun = 1.0 - smoothstep(0.146, 0.155, ray);
     vec3 glowColor = pigment(tint + 0.33) + vec3(0.23, 0.12, 0.09);
     vec3 air = pigment(tint) * (0.028 + 0.52 * bell(2.76 * airUV.y) * (0.38 + wisps));
@@ -319,7 +319,7 @@ void main() {
         ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0));
     }
     // Clip against the coil envelope in its rotated cross-section.
-    float tilt = 0.227 * sin(3.0 * t) + 0.11 * cos(2.0 * t);
+    float tilt = 0.108 * sin(3.0 * t) + 0.11 * cos(2.0 * t);
     float swivel = 0.41 * sin(2.0 * t);
     vec2 slope = rot(ray.xy, tilt);
     vec2 axisRay = vec2(rot(vec2(slope.x, ray.z), swivel).y, slope.y);
@@ -388,7 +388,7 @@ void main() {
         col = 0.52 * col + 0.79 * basin(windowUV, t, 0.43, -0.34, 0.7);
         vec2 gridUV = vista + vec2(0.08 * cos(t), 0.81);
         float corona = 0.52 + 0.41 * sin(t * 4.0);
-        float lightning = abs(gridUV.y - 0.84 + 0.33 * sin(1.8 * gridUV.x + t) + 0.14 * sin(8.0 * gridUV.x + 3.0 * t) + 0.29 * vaporAt(9.0 * gridUV + vec2(cos(t), sin(t))));
+        float lightning = abs(gridUV.y - 0.84 + 0.33 * sin(1.8 * gridUV.x + t) + 0.14 * sin(8.0 * gridUV.x + 3.0 * t) + 0.29 * vaporAt(9.0 * gridUV + vec2(cos(2.0 * t + gridUV.y), sin(t - 4.73 * gridUV.x))));
         col += pigment(-0.13) * (0.09 + 0.32 * corona) * bell(2.0 * (gridUV.y - 0.8));
         col += (pigment(-0.11) + vec3(0.26)) * corona * (2.16 * bell(177.0 * lightning) + 0.77 * bell(14.0 * lightning));
         float slack = 1.31 * 1.31 - gridUV.x * gridUV.x;
@@ -459,10 +459,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / 1.07, windowUV.y), 3.11 + 0.144 * sin(4.0 * t), 2.9) * vec2(1.07, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.07, windowUV.y), 3.11 + 0.144 * sin(4.0 * t), 4.35) * vec2(1.07, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

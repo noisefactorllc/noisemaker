@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/wettingFront",
-  "sourceHash": "f883acfc275f526815b839441451ba6cce706fb87a73dd258bc558cc838387cf",
+  "sourceHash": "0110f195e579ad5077a4229aac4a1fad02c4fba7a1da902a61bd8b345f31d7c2",
   "caseHash": "0a8381a282cdce8c57f2fcf658686a08928ab98e49ec37aed23b76a970230c4a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2426
+      "uniqueColors": 2490
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2426
+      "uniqueColors": 2490
     }
   },
   "execution": {

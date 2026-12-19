@@ -86,7 +86,7 @@ float terrain(vec2 v, float t) {
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 ro = vec3(0.74 * sin(t), 1.06 + 0.23 * sin(2.0 * t), -3.2 + 1.41 * cos(t));
+    vec3 ro = vec3(0.12 * sin(3.0 * t), 1.06 + 0.11 * sin(2.0 * t), -2.21 + 0.42 * cos(t));
     vec3 rd = normalize(vec3(p.x, p.y - 0.239, 1.39));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -124,8 +124,8 @@ void main() {
         float light = max(0.0, dot(n, sun));
         float spark = crest(dot(r, sun));
         float grit = cascade(pos * 4.6, t);
-        vec2 flow = q * vec2(2.37, 1.72) + vec2(sin(t), cos(t)) * (0.58 + 0.24);
-        flow += 0.37 * sin(flow.yx * 2.32 + t + grit * 0.38);
+        vec2 flow = q * vec2(2.37, 1.72) + vec2(sin(t - 0.91 * q.y), cos(2.0 * t + 0.76 * q.x)) * (0.58 + 0.24);
+        flow += 0.37 * sin(flow.yx * 2.32 + t + grit * 0.38 + 0.81 * sin(1.89 * grit - 2.0 * t));
         float gap = abs(sin(flow.x) * cos(flow.y) + 0.318 * sin(3.69 * flow.y + t));
         float crack = bell((11.7 - 5.3 * 0.18) * gap);
         float heat = (0.113 + 2.22 * crack) * exp(-max(pos.y + 0.18, 0.0) * 2.76);

@@ -104,8 +104,8 @@ vec4 peenedSheet(vec2 q, vec2 wind) {
     slope *= -1.0 - 0.63 * rim * bevel * bevel;
     vec2 ax = vec2(0.54, -0.93);
     vec2 ay = vec2(1.19, 0.65);
-    float flute = dot(q, ax) + 0.74 * wind.x;
-    float hollow = dot(q, ay) + 0.61 * wind.y;
+    float flute = dot(q, ax) + 1.81 * wind.x;
+    float hollow = dot(q, ay) + 1.22 * wind.y;
     float z = 0.171 - impression.x + 0.015 * bevel + 0.192 * sin(flute) + 0.106 * cos(hollow);
     slope += 0.192 * cos(flute) * ax - 0.106 * sin(hollow) * ay;
     return vec4(z, slope, impression.x);
@@ -181,13 +181,13 @@ SheetView sheetView(vec3 eye, vec3 ray, vec3 up, float distanceToSheet) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 wind = motion * vec2(cos(t), sin(t));
+    vec2 wind = motion * vec2(sin(t - 0.49 * cos(t)), 0.72 * sin(2.0 * t - 0.93));
     float scale = 5.71;
-    float sn = 0.302 + 0.064 * wind.x;
+    float sn = 0.302;
     float cs = sqrt(1.0 - sn * sn);
     vec3 eye = scale * 1.88 * vec3(0.0, -sn, cs);
     vec3 ray = scale * vec3(p.x, cs * p.y, sn * p.y) - eye;
-    vec2 drift = vec2(0.39 * wind.y, 0.24 * wind.x) + vec2(1.72, -2.25);
+    vec2 drift = vec2(1.72, -2.25);
     float distanceToSheet = scale * 1.88;
     vec3 forward = vec3(0.0, sn, -cs);
     if (rigChanged()) {

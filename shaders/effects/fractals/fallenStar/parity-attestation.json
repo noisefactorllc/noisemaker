@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/fallenStar",
-  "sourceHash": "eae6a2b51423cf4db01677002355a56d1e397c2d6dd28d573833ec239d2007f4",
+  "sourceHash": "157aa0e239a86be5c3e928d06478aeef5859bdf56692bead930424614ea2992c",
   "caseHash": "690a2e9c0c08fef1dbf8d77992e779d76a62d8f7ba1603b18fd952d6b8ca0ad4",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3981
+      "uniqueColors": 3969
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3981
+      "uniqueColors": 3969
     }
   },
   "execution": {
@@ -29,9 +29,63 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 0,
-    "meanDiff": 0,
-    "mismatchCount": 0,
-    "mismatchPercent": 0
+    "maxDiff": 1,
+    "meanDiff": 0.0003662109375,
+    "mismatchCount": 6,
+    "mismatchPercent": 0.03662109375
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "ae5282e974a14750d8c951663ccc8e7e745351079e654eaf9f0c48717fa43a09",
+    "differences": [
+      {
+        "x": 14,
+        "y": 0,
+        "channel": 0,
+        "webgl2": 172,
+        "webgpu": 173,
+        "difference": 1
+      },
+      {
+        "x": 5,
+        "y": 12,
+        "channel": 0,
+        "webgl2": 159,
+        "webgpu": 160,
+        "difference": 1
+      },
+      {
+        "x": 5,
+        "y": 20,
+        "channel": 2,
+        "webgl2": 199,
+        "webgpu": 200,
+        "difference": 1
+      },
+      {
+        "x": 57,
+        "y": 20,
+        "channel": 0,
+        "webgl2": 169,
+        "webgpu": 168,
+        "difference": 1
+      },
+      {
+        "x": 53,
+        "y": 33,
+        "channel": 2,
+        "webgl2": 92,
+        "webgpu": 91,
+        "difference": 1
+      },
+      {
+        "x": 18,
+        "y": 37,
+        "channel": 1,
+        "webgl2": 92,
+        "webgpu": 91,
+        "difference": 1
+      }
+    ]
   }
 }

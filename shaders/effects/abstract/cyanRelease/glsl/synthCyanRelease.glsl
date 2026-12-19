@@ -94,15 +94,16 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00042,0.00703,0.04066);
     vec3 B = vec3(0.00632,0.05299,0.24046);
     vec3 C = vec3(0.01300,0.10914,0.38472);
     vec3 D = vec3(0.00064,0.47367,0.66489);
     vec3 E = vec3(0.65884,0.93501,0.97811);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (2.1*length(p-vec2(0.17,-0.16))+0.61*sin(4.2*p.x))*0.615 + 1.36*(abNoise(2.15*p+vec2(3.7,1.2))-0.5);
+    vec2 l = vec2(0.43*cos(2.0*t-1.8*p.y),0.62*sin(t+0.9*p.x));
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -113,7 +114,7 @@ vec4 scene(vec2 p,float t){
         float amountV = 0.20000*gain;
         for(int k=0;k<3;k++){
             float stepV = float(k);
-            u += amountV*vec2(sin(3.1*u.y+t+stepV),cos(2.6*u.x-t+0.7*stepV));
+            u += amountV*vec2(sin(3.1*u.y+t+stepV),0.63*cos(2.6*u.x-2.0*t+0.7*stepV));
             u = abRotate(u,0.53);
             amountV *= 0.71;
         }

@@ -141,7 +141,7 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 
 // Intersect a tilted circular rail in its own moving frame.
 fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, count: f32) -> vec3f {
-    var roll: vec2f = rot(p, 0.41 * sin(t) + 0.15);
+    var roll: vec2f = rot(p, 0.14 * sin(t) + 0.15);
     var o: vec3f = vec3f(0.0,rot(vec2f(0.0,3.8),tilt));
     var r: vec3f = normalize(vec3f(roll.x,rot(vec2f(roll.y,-3.8),tilt)));
     if (rigChanged()) {
@@ -248,7 +248,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.106) * (0.084 + 0.87 * flare) * bell(28.0 * (p.y + 0.08 * p.x));
     // The sun is cradled in a rotating solar furnace.
     var day: vec3f = pigment(-0.071) * (0.59 + 0.67 * bell(1.1 * vista.y));
-    var cloud: f32 = vaporAt(vec2f(1.88 * vista.x + cos(t), 7.0 * vista.y + sin(t)));
+    var cloud: f32 = vaporAt(vec2f(1.88 * vista.x + cos(t + 1.14 * vista.y), 7.0 * vista.y + sin(2.0 * t - 1.67 * vista.x)));
     day += pigment(0.064) * (0.68 + 1.06 * cloud) * bell(1.48 * length(vista - drift));
     // The hot lining is fixed to the cylindrical wall around the moving cage.
     var furnaceRay: vec3f = normalize(vec3f(vista-0.44*drift,-1.46));
@@ -362,10 +362,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 3.3, 2.9); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 3.3, 4.35); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

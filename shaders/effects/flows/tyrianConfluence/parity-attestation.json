@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/tyrianConfluence",
-  "sourceHash": "add05d8636efd3b504409e07d495b2a5460e0debfbbb6f118f4d430a9ba92e74",
+  "sourceHash": "be75797c145a12875f187fc0f8dfcc9c9a2d59885b188ad1eb46b95674e5b370",
   "caseHash": "da761afb2487bdf6b52020fc1304032c8382a08aaf688124d569ac898be214e3",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3458
+      "uniqueColors": 3450
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3458
+      "uniqueColors": 3450
     }
   },
   "execution": {

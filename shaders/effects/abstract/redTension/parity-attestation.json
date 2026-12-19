@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/redTension",
-  "sourceHash": "cce27397b6281e419d7a16f94618f61aa944f0a08b9c4d71798261a983d54a30",
+  "sourceHash": "31996779f3e0bdf5944e155f003504ef1a9e57bb8b4e5183d7fd1aff4da852bd",
   "caseHash": "f8640330202d73d13d32f8f2e0a76dff9e9daf26d0d13d1052c2159737294b8c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1262
+      "uniqueColors": 1301
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1262
+      "uniqueColors": 1301
     }
   },
   "execution": {

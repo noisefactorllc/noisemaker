@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/hexagonalWells",
-  "sourceHash": "62e37fbbb45641332a3436a4780653911848ae63a0d23ce48dcbe5deadc0d8ef",
+  "sourceHash": "e0858b220641ce8422cb3b63332a7ebefeea054dc6fd3f7fb6d61ed7e95fd49c",
   "caseHash": "6a80edaf4c26d1dfa1cea4f1de1cf18e2b9fbcf8d1124278839fcdc3d78ad30b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4071
+      "uniqueColors": 4069
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4071
+      "uniqueColors": 4069
     }
   },
   "execution": {

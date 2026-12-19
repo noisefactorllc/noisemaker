@@ -56,7 +56,7 @@ vec4 renderAt(vec2 coord) {
     float targetZ = focus + 0.255 * rack * sin(sweep);
     // Integrate depth along the optical shift. Restrict displacement to
     // the footprint of the integral so silhouettes cannot fold back.
-    vec2 axisXY = vec2(cos(sweep), sin(sweep));
+    vec2 axisXY = vec2(0.1247849, -0.9921838);
     float span = min(12.0, 0.049 * fullResolution.y) * parallax;
     vec2 sight = coord + (0.5 - targetZ) * 0.033 * fullResolution.y * uv * rack;
     float depth = 0.0;

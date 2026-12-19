@@ -131,7 +131,7 @@ vec2 sculpture(vec3 pos, float t) {
     shell = min(shell, brow * 0.269);
     float crest = max(abs(q.y + 0.03) - 0.59, length(vec2(q.x, q.z - 0.493 + 0.41 * q.y * q.y)) - 0.111);
     shell = min(shell, 0.82 * crest);
-    float hinge = 0.178 * beat + 0.098 * sin(2.0 * t);
+    float hinge = 0.178 * beat + 0.124 * sin(2.0 * t - 1.16 * q.y + 0.77 * sin(t - q.y));
     vec2 axis = rot(q.xy - vec2(0.58, 0.37), -hinge) - vec2(0.217, 0.549);
     float arc = length(axis) - 0.531;
     float radius = max(0.025, 0.159 - 0.137 * (axis.x + 0.173));
@@ -177,7 +177,7 @@ void main() {
     vec3 vault = indigo * (0.073 + 0.312 * soot + 0.293 * fume * patina);
     vault += bronze * (0.17 * fume + 0.21 * beam) * (soot + patina * 0.39);
     col = (0.74 + 0.61 * patina) * col + vault * descent;
-    float yaw = 0.61 * sin(t) + 0.14 * sin(3.0 * t);
+    float yaw = 0.29 * sin(t) + 0.074 * sin(3.0 * t);
     float pitch = 0.147 * cos(2.0 * t) - 0.049;
     vec3 eye = vec3(0.0, 0.0, 3.27);
     vec3 ray = normalize(vec3(p, -2.798));
@@ -244,7 +244,7 @@ void main() {
         if (result.y == 3.0) {
             vec2 iris = hit.xy - vec2(sign(hit.x) * 0.311 + 0.057 * sin(t + 1.37 * 0.24), 0.065 + 0.039 * cos(2.0 * t));
             float pupil = length(iris * vec2(1.82, 0.89));
-            float blink = 0.84 + 0.111 * cos(4.0 * t);
+            float blink = 0.951 - 0.37 * smoothstep(0.36, 1.0, -cos(4.0 * t + 1.23 * sin(t)));
             internal = pigment(0.33) * smoothstep(0.028, 0.052, pupil) * blink * (1.36 + 0.16);
             internal += vec3(2.41 * bell(116.0 * (pupil - 0.071)));
         }

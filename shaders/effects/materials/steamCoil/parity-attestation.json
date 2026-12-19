@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/steamCoil",
-  "sourceHash": "49a1d4d506b33372985958111ca41854e16a67c1446ab4ad25798b53f7b6b381",
+  "sourceHash": "d3c04fdeab076c25059a9982eeeb9a0162c9ce825efc23dffa0d8166dc962952",
   "caseHash": "87c11ebebcc2e4e60ff1168708d8283fdb4c26b40844768d39fb008bf6e2b238",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3877
+      "uniqueColors": 3774
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3877
+      "uniqueColors": 3774
     }
   },
   "execution": {

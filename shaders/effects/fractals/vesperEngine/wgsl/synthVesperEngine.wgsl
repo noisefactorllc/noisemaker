@@ -19,8 +19,7 @@ fn nmHighlight(light: vec3f) -> vec3f {
 @group(0) @binding(10) var<uniform> viewMatrix: mat4x4f;
 @group(0) @binding(11) var<uniform> viewTanHalfFov: f32;
 
-// Apply the program view relative to the animated shot. Leave its original
-// camera and lens arithmetic intact when the program view is at rest.
+// Apply the program view relative to the opening shot.
 fn rigChanged() -> bool {
     return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
         any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
@@ -67,7 +66,7 @@ fn petal(a: vec2f, count: f32, turn: f32) -> vec2f {
     return vec2f(cos(phi),sin(phi))*length(a);
 }
 
-fn land(w: vec3f, b: vec2f) -> vec3f {
+fn land(w: vec3f, t: f32) -> vec3f {
     var x: f32 = w.x;
     var y: f32 = w.y;
     var z: f32 = w.z;
@@ -76,9 +75,12 @@ fn land(w: vec3f, b: vec2f) -> vec3f {
     var q: vec3f = w;
 
     var frameP: vec2f = vec2f(x+0.115*y,y-0.77);
-    var teeth: vec2f = petal(frameP,16.0,0.911+0.317*b.x);
+    var arrival: f32 = t-(1.19*abs(frameP.x)+0.54*frameP.y-0.39*z);
+    var carrier: f32 = sin(arrival);
+    var escapement: f32 = motion*(2.0*smoothstep(-0.58,0.58,carrier)-1.0);
+    var teeth: vec2f = petal(frameP,16.0,0.911+0.215*escapement);
     var outerD: f32 = rect(vec2f(length(frameP)-3.217,z),vec2f(0.697+0.367*s,0.641));
-    var mass: f32 = min(outerD,box(vec3f(teeth.x-2.76,teeth.y,z),vec3f(0.691,0.224,0.783)));
+    var mass: f32 = min(outerD,box(vec3f(teeth.x-2.76+0.291*escapement,teeth.y,z),vec3f(0.691,0.224,0.783)));
     mass = min(mass,rect(vec2f(abs(x)-3.492,z),vec2f(0.749,1.172)));
     baseD = max(y+1.131,abs(z-0.67)-0.813);
     q = vec3f(teeth.x,z,teeth.y);
@@ -110,10 +112,10 @@ fn land(w: vec3f, b: vec2f) -> vec3f {
     return vec3f(d,trap,stoneId);
 }
 
-fn fpGradient(w: vec3f, b: vec2f, e: f32) -> vec3f {
+fn fpGradient(w: vec3f, t: f32, e: f32) -> vec3f {
     var k: vec2f = vec2f(1.0,-1.0);
-    var g: vec3f = k.xyy*land(w+k.xyy*e,b).x+k.yyx*land(w+k.yyx*e,b).x;
-    g += k.yxy*land(w+k.yxy*e,b).x+k.xxx*land(w+k.xxx*e,b).x;
+    var g: vec3f = k.xyy*land(w+k.xyy*e,t).x+k.yyx*land(w+k.yyx*e,t).x;
+    g += k.yxy*land(w+k.yxy*e,t).x+k.xxx*land(w+k.xxx*e,t).x;
     return normalize(g+vec3f(0.00000001,0.0,0.0));
 }
 
@@ -144,14 +146,11 @@ fn firmament(ray: vec3f, sun: vec3f, b: vec2f) -> vec3f {
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var b: vec2f = vec2f(cos(t),sin(t))*motion;
-    var pulse: vec2f = vec2f(2.0*b.x*b.y,b.x*b.x-b.y*b.y);
-    var deltaEye: vec3f = vec3f(0.87700, 0.37900, 0.61900)*b.y+vec3f(0.39067, -0.03835, -0.53497)*b.x;
-    deltaEye.y += 0.08400*pulse.x;
+    var deltaEye: vec3f = vec3f(0.39067, -0.03835, -0.53497)*motion;
     var eye: vec3f = vec3f(-1.73300, -1.13000, -4.44000) + deltaEye;
-    var aim: vec3f = vec3f(0.41900, 1.53300, 0.88700)+deltaEye*0.41764+vec3f(0.211*b.x,0.117*pulse.y,-0.136*b.y);
+    var aim: vec3f = vec3f(0.41900, 1.53300, 0.88700)+deltaEye*0.41764+vec3f(0.211*motion,0.117*motion*motion,0.0);
     var forward: vec3f = normalize(aim-eye);
-    var upSeed: vec3f = vec3f(0.00000+0.03800*b.x,1.0,0.013*b.y);
+    var upSeed: vec3f = vec3f(0.00000+0.03800*motion,1.0,0.0);
     var sideways: vec3f = normalize(cross(upSeed,forward));
     var upright: vec3f = cross(forward,sideways);
     var ray: vec3f = normalize(forward*0.95600+p.x*sideways+p.y*upright);
@@ -160,8 +159,9 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var rigAxial: vec3f = forward * dot(ray, forward);
         ray = rigDirection(normalize(rigAxial + (ray - rigAxial) * rigFov()), sideways, upright, forward);
     }
-    var sun: vec3f = normalize(vec3f(0.59600, 0.41300, 0.63000)+vec3f(0.26845, 0.11000, -0.22648)*b.y*0.303+vec3f(0.0,0.14*b.x,0.0));
-    var lamp: vec3f = vec3f(0.31100, 1.24200, 3.62100)+vec3f(0.524*b.x,0.371*b.y+0.182*pulse.x,0.208*b.x)*1.28460;
+    var b: vec2f = vec2f(cos(t),smoothstep(-0.41,0.64,sin(t-0.46))-0.5)*motion;
+    var sun: vec3f = normalize(vec3f(0.59600, 0.41300, 0.63000)+vec3f(0.26845, 0.11000, -0.22648)*b.y*0.303+vec3f(0.0,0.091,0.0));
+    var lamp: vec3f = vec3f(0.31100, 1.24200, 3.62100)+vec3f(0.524*b.x,0.181*b.x,0.208*b.x)*1.28460;
     var dist: f32 = 0.018;
     var eps: f32 = 0.001;
     var farD: f32 = 43.00000;
@@ -169,7 +169,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     var path: f32 = 0.0;
     var litFog: f32 = 0.0;
     var cloudDepth: f32 = 0.0;
-    var lightGain: f32 = (0.29+1.571*lighting)*1.00000;
+    var lightGain: f32 = (0.29+1.571*lighting)*(1.0+0.43*b.y)*1.00000;
     var w: vec3f = eye;
     var h: vec3f = vec3f(0.0);
     var found: bool = false;
@@ -179,7 +179,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     var glints: f32 = 0.0;
     for (var j: i32 =0; j<112; j++) {
         w = eye+ray*dist;
-        h = land(w,b);
+        h = land(w,t);
         eps = max(0.00118,px*(dist+path));
         if (h.x < eps) {
 
@@ -205,19 +205,19 @@ fn scene(p: vec2f, t: f32) -> vec4f {
     var directionK: f32 = clamp(dot(sun,ray),0.0,1.0);
     var distant: vec3f = vec3f(0.39027, 0.30059, 0.42425)*0.45300*(0.524+0.239*ray.y)+vec3f(1.00000, 0.73714, 0.38553)*1.44000*(0.032+0.265*pow(directionK,5.0));
     if (found || (lastStep < 3.1*eps && travel < farD)) {
-        var n: vec3f = fpGradient(w,b,eps*0.761);
+        var n: vec3f = fpGradient(w,t,eps*0.761);
         if(dot(n,ray)>0.0) { n = -n; }
         var a: f32 = max(0.029,eps*4.0);
-        var oc1: f32 = clamp(land(w+n*a,b).x/a,0.0,1.0);
-        var oc2: f32 = clamp(land(w+n*(0.173+0.773*a),b).x/(0.173+0.773*a),0.0,1.0);
-        var oc3: f32 = clamp(land(w+n*0.671,b).x/0.671,0.0,1.0);
+        var oc1: f32 = clamp(land(w+n*a,t).x/a,0.0,1.0);
+        var oc2: f32 = clamp(land(w+n*(0.173+0.773*a),t).x/(0.173+0.773*a),0.0,1.0);
+        var oc3: f32 = clamp(land(w+n*0.671,t).x/0.671,0.0,1.0);
         var cavity: f32 = 0.072+0.226*oc1+0.339*oc2+0.363*oc3;
         var direct: f32 = max(dot(n,sun),0.0);
         var shadow: f32 = 1.0;
         if (direct > 0.01) {
             var reach: f32 = max(0.041,eps*4.6);
             for (var k: i32 =0; k<10; k++) {
-                var obstruction: f32 = land(w+n*(eps*2.26)+sun*reach,b).x;
+                var obstruction: f32 = land(w+n*(eps*2.26)+sun*reach,t).x;
                 shadow = min(shadow,clamp(4.31*obstruction/reach,0.0,1.0));
                 if (shadow<0.017 || reach>5.7) { break; }
                 reach += clamp(obstruction,0.041,1.096);

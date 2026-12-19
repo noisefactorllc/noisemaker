@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/stomata",
-  "sourceHash": "94304042d204f0c0d89ad512e8b047ba3a5681816e8add5745f8d5d3a8c633d5",
+  "sourceHash": "57ded485b38b984a8110e8e686a9bfb98617be2f37532a6dcbdae73f86d05d40",
   "caseHash": "caee2c308bff1f7f46331f744bba22ad15b728aa5176923ef5b70d0b1e1a1b9a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3494
+      "uniqueColors": 3487
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3494
+      "uniqueColors": 3487
     }
   },
   "execution": {

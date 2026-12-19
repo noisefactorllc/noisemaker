@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/fogInIndigo",
-  "sourceHash": "0439de67a2d474d45735042d7f53d7dda2c62443c32536b486f1ca9e0580e100",
+  "sourceHash": "3cf08c053b7135ba27f68a6140f0972954d4278564909ae5da150c2cbe9e9a0c",
   "caseHash": "45167d49e5dec0095fa264294ab4b595ac99a95d5d351f07208d804566099eb2",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3104
+      "uniqueColors": 3197
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3104
+      "uniqueColors": 3197
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/truchetPipes",
-  "sourceHash": "96b61a8997393f3742145b95d90808f20e1aacf62e79b8dfaf1dd1e4353887ed",
+  "sourceHash": "aaac9fadda1435ec9c2f33c9316599401804f586d1fe486056d065d4ea529fd2",
   "caseHash": "cce9507864db4b5d0af37f2464e7c325a2dedd673f1d38ee7c49f5183d90f8ff",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3899
+      "uniqueColors": 3898
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3899
+      "uniqueColors": 3898
     }
   },
   "execution": {

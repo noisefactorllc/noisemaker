@@ -70,7 +70,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, PI * 0.25) * 5.16 + travelAmount() * vec2(0.4 * sin(t), 0.33 * cos(t));
+    vec2 q = rot(p, PI * 0.25) * 5.16 + travelAmount() * vec2(0.0, 0.33);
     vec2 u = fract(q);
     float stepId = floor(fract((floor(q.x) + floor(q.y)) / 8.0) * 8.0);
     float crossways = step(4.0, stepId);
@@ -79,7 +79,8 @@ vec3 pattern(vec2 p, float t) {
     float seed = hash21(ivec2(floor(id)));
     vec2 f = abs(v - vec2(2.0, 0.5)) - vec2(2.0, 0.5);
     float d = -max(f.x, f.y);
-    float w = 0.013 + 0.12 * shape;
+    float planeTilt = sin(2.0 * t - dot(id, vec2(0.81, -0.47)) + 1.18 * seed);
+    float w = 0.013 + 0.12 * shape + 0.029 * travelAmount() * (1.0 + planeTilt);
     vec2 wood = v * vec2(0.46, 4.0) + vec2(64.0 * seed);
     float knot = length((v - vec2(0.36 + seed * 2.92, 0.39)) * vec2(0.49, 1.71));
     float swirl = noise2(wood) + 0.34 * noise2(wood * 3.4) + 0.63 * bell(3.8 * knot);
@@ -88,10 +89,10 @@ vec3 pattern(vec2 p, float t) {
     col *= (0.67 + 0.15 * grain + 0.17 * swirl) * (1.0 - 0.16 * crossways);
     col *= 1.0 - 0.61 * bell(knot * 9.0) * smoothstep(0.41, 0.65, seed);
     col += vec3(0.71, 0.44, 0.20) * 0.16 * bell((knot - 0.237) * 38.0) * seed;
-    float reflection = pulse(0.54 * q.x - 0.33 * q.y + travelAmount() * (2.26 * sin(t) + 0.63 * cos(t * 2.0)) + crossways);
+    float reflection = pulse(0.54 * q.x - 0.33 * q.y + travelAmount() * (1.94 * sin(t + crossways * 1.31) + 1.42 * planeTilt) + crossways);
     col += vec3(0.98, 0.84, 0.67) * relief * 0.34 * reflection * reflection * (0.75 + 0.35 * pulse(2.42 * q.x + q.y));
     float lift = mix(sign(v.y - 0.5), sign(v.x - 2.0), step(f.y, f.x));
-    col *= 0.22 + 0.78 * smoothstep(0.0, 0.034, d) + relief * lift * 0.62 * bell((d - w * 0.5) / w * 2.3);
+    col *= 0.22 + 0.78 * smoothstep(0.0, 0.034, d) + relief * lift * (0.58 + 0.31 * planeTilt) * bell((d - w * 0.5) / w * 2.3);
     return col;
 }
 

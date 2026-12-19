@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/gougeMarks",
-  "sourceHash": "05a8adb545dd68b6a7bd0ca4e9e055f806c1c10e84d4f84d9281ba4e8cbb1104",
+  "sourceHash": "a1764f9a1567fd5f3510c7e8d0a9ed49447fee1b4b9f21611cc520a936b09c4d",
   "caseHash": "550c20c50e0a9808d5f24222ce23168ed282d0e89b787fe77b713045db316cb8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3347
+      "uniqueColors": 3283
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3347
+      "uniqueColors": 3283
     }
   },
   "execution": {

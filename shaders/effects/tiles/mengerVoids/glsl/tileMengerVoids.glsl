@@ -175,21 +175,27 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
     return normalize(u * p.x + cross(u, w) * p.y + lens * w);
 }
 
+vec3 apertures(vec3 point, float t) {
+    float inset = 0.134 + 0.091 * shape;
+    float breathing = TAU * 0.51 * point.z / 3.0 - t + 1.26 * point.y;
+    return vec3(inset) + vec3(0.034 * sin(breathing), 0.049 * cos(2.0 * breathing), 0.063 * sin(3.0 * breathing));
+}
+
 float tileField(vec3 point, float t) {
     vec3 q = repeatBox(point * 0.51);
-    float inset = 0.134 + 0.091 * shape;
-    float a = inset - middlePlane(abs(q));
+    vec3 inset = apertures(point, t);
+    float a = inset.x - middlePlane(abs(q));
     vec3 u = repeatBox(q * 3.0);
-    float b = (inset - middlePlane(abs(u))) / 3.0;
+    float b = (inset.y - middlePlane(abs(u))) / 3.0;
     vec3 v = repeatBox(q * 9.0);
-    float c = (inset - middlePlane(abs(v))) / 9.0;
-    return max(a, max(b, c)) / 0.51;
+    float c = (inset.z - middlePlane(abs(v))) / 9.0;
+    return max(a, max(b, c)) / 0.57;
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
-    vec2 film = rot(p, -t + 0.141 * sway);
+    float swing = travelAmount() * (0.19 * sin(2.0 * t));
+    float sway = travelAmount() * (0.81 + 0.19 * cos(2.0 * t));
+    vec2 film = rot(p, 0.141 * sway);
     vec3 ro = vec3(0.142 * swing, 0.12 * sway, -3.0 * t / (0.51 * TAU));
     vec3 forward = vec3(0.18 * sway, 0.22 * swing, -1.0);
     vec3 rd = lensRay(film, 1.16, forward);
@@ -260,16 +266,16 @@ vec3 pattern(vec2 p, float t) {
         vec3 q = repeatBox(pos * 0.51);
         vec3 u = repeatBox(q * 3.0);
         vec3 v = repeatBox(q * 9.0);
-        float inset = 0.134 + 0.091 * shape;
-        float large = bell(81.0 * (middlePlane(abs(q)) - inset));
-        float small = bell(41.0 * (middlePlane(abs(v)) - inset));
+        vec3 inset = apertures(pos, t);
+        float large = bell(81.0 * (middlePlane(abs(q)) - inset.x));
+        float small = bell(41.0 * (middlePlane(abs(v)) - inset.z));
         float pulseLight = pulse(TAU * pos.z * 0.51 + 5.0 * t);
-        float lip = bell(103.0 * (middlePlane(abs(q)) - inset - 0.023));
+        float lip = bell(103.0 * (middlePlane(abs(q)) - inset.x - 0.023));
         float bolt = smoothstep(0.34, 0.39, middlePlane(abs(u)));
         base = mix(vec3(0.071, 0.053, 0.124), vec3(0.26, 0.047, 0.031), large) + vec3(0.137 * small);
         lit = vec3(1.0, 0.031, 0.041) * small * (0.111 + 1.32 * pulseLight) * bolt;
         lit += vec3(0.9, 0.24, 0.05) * large * (0.036 + 0.091 * pulseLight);
-        float seam = bell(48.0 * (middlePlane(abs(u)) - inset - 0.039));
+        float seam = bell(48.0 * (middlePlane(abs(u)) - inset.y - 0.039));
         lit += vec3(0.054, 0.36, 0.57) * seam * (1.0 - large) * (0.28 + pulseLight);
         base *= 1.0 - 0.31 * stripe(21.0 * dot(abs(q), vec3(1.0)), 0.113);
         base += vec3(0.71, 0.241, 0.147) * lip;

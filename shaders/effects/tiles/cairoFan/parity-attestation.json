@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/cairoFan",
-  "sourceHash": "04440a86f066060c090e40f57b9bf13d7d753c6a4b9861a515d8cbce54fe39df",
+  "sourceHash": "cd918acd7b7a095b0d607ff1db45c10bdfa6b4c24c97ae4becfc48d2e96456e0",
   "caseHash": "52e36109fdea2c30a4685121a521f6c979d5c846a84b35253db8500d54473602",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3751
+      "uniqueColors": 3745
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3751
+      "uniqueColors": 3745
     }
   },
   "execution": {

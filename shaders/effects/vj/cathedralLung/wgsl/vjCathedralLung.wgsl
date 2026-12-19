@@ -89,7 +89,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Slip beneath the hanging vaults. The aisle moves with the foot of each pier.
     var advance: f32 = (10.0 * t + 1.4 * sin(3.0 * t)) / TAU;
-    var drift: vec2f = vec2f(0.156 * sin(2.0 * t), 0.091 * sin(3.0 * t) + 0.066);
+    var drift: vec2f = vec2f(0.062 * sin(2.0 * t), 0.046 * sin(3.0 * t) + 0.066);
     var eye: vec2f = rot(p - drift, 0.081 * cos(2.0 * t));
     var aisle: f32 = bell(2.9 * eye.x) * bell(13.0 * eye.y);
     col = pigment(0.083) * (0.038 + 0.74 * aisle);
@@ -97,7 +97,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var i: i32 = 0; i < 7; i++) {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.79, 1.0, z));
-        var hinge: f32 = 1.0 + 0.089 * sin(3.0 * t - 7.0 * z) + 0.125 * 0.18f;
+        var hinge: f32 = 1.0 + 0.151 * sin(2.0 * t - 7.0 * z + 0.91 * sin(t + 12.41 * z)) + 0.125 * 0.18f;
         var ray: vec2f = rot(eye, (0.107 + 0.221 * 0.24f) * sin(2.0 * t + 5.7 * z));
         var pitch: vec2f = vec2f(0.24 * sin(t + z * 4.1),0.13 * cos(2.0 * t - z * 4.7));
         var denom: f32 = max(0.54,1.0 + dot(pitch,ray));

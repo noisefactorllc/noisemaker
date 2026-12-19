@@ -83,12 +83,12 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
         var w: vec2f = (q - rot(vec2f(1.45, 0.83), drive * 0.21 * cos(t)) * (1.0 - k)) / (0.69 + 0.171 * k);
         var dome: f32 = sqrt(max(0.0, 1.0 - dot(w, w)));
         var uv: vec2f = w / (1.0 + dome * 0.79);
-        uv += vec2f(sin(13.0 * uv.y), sin(8.0 * uv.x)) * 0.009 + vec2f(cos(t), sin(t)) * drive * (0.048 - 0.042 * k);
+        uv += vec2f(sin(13.0 * uv.y), sin(8.0 * uv.x)) * 0.009 + vec2f(cos(2.0 * t + 0.7), sin(t)) * drive * (0.048 - 0.042 * k);
         var b: vec2f = uv * 7.3;
         var grid: vec2f = vec2f(1.0, 1.73205);
         var f: vec2f = fract(b / grid + vec2f(0.5)) * grid - grid * 0.5;
         var g: vec2f = fract(b / grid) * grid - grid * 0.5;
-        var hole: f32 = min(length(f), length(g)) - (0.24 + 0.17 * shape);
+        var hole: f32 = min(length(f), length(g)) - (0.24 + 0.17 * shape + 0.073 * drive * sin(2.0 * t - 3.3 * k));
         var soften: f32 = min(0.19, 0.032 + px() * (8.0 - 5.2 * dome));
         var cage: f32 = smoothstep(-soften, soften, hole) * smoothstep(0.018, 0.233, dome);
         var level: f32 = 0.22 + 0.19 * k + dome * 0.293 + 0.046 * bell(9.0 * (hole - 0.085));
@@ -123,11 +123,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 0.3225;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 2.592) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 1.42 * length(p + vec2f(0.38, 0.16));
+    var localPhase: f32 = t - arrival;
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

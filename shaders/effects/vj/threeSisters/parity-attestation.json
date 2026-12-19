@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/threeSisters",
-  "sourceHash": "a53520b3c34ef6490f42113428309cb9004c0c78714e9e6ff8d108d39974559f",
+  "sourceHash": "934397d8a21372ff9e6c23f6121ba790b6764737dcae55a4fcbb1707a4475edc",
   "caseHash": "642580f1d5e4b10b5ce37501d20e4b3aaf6db4b72a26fcee542d56fab35b9f61",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3766
+      "uniqueColors": 3791
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3766
+      "uniqueColors": 3791
     }
   },
   "execution": {

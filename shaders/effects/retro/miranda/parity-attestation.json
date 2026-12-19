@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/miranda",
-  "sourceHash": "dabb3265e87f73bfcfa4c3fbae6814c8ef500f93356ea9598b380ed85b0badec",
+  "sourceHash": "d70f3ed4ebc80ea1d918b66eb0cb70c0d3af374ca99007b0fcfbcd465d5071ba",
   "caseHash": "52a3fed5fecd49e9b2cb27e0422fd0fa52936e629dc6d38f195e0e4d8b8b8aaa",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3203
+      "uniqueColors": 3184
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3203
+      "uniqueColors": 3184
     }
   },
   "execution": {

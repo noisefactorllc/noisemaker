@@ -129,7 +129,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
-    var moon: vec2f = p - vec2f(0.25 * sin(t), 0.32 + 0.09 * cos(t));
+    var moon: vec2f = p - vec2f(0.073 * sin(t), 0.32 + 0.09 * cos(2.0 * t));
     var r: f32 = length(moon);
     var a: f32 = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
@@ -146,7 +146,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
     var stratus: vec2f = vec2f(1.3 * windPos.x - 0.57 * windPos.y, 6.4 * windPos.y + 0.43 * sin(2.8 * windPos.x + t));
-    var vapour: f32 = relief(stratus + vec2f(-0.57 * sin(t), 0.43 * cos(t)));
+    var vapour: f32 = relief(stratus + vec2f(-0.57 * sin(t + 0.36 * stratus.y), 0.43 * cos(2.0 * t - 0.27 * stratus.x)));
     var wisps: f32 = relief(stratus * vec2f(3.76, 3.18) + vec2f(vapour, 3.9 * vapour));
     var billows: f32 = 0.72 * vapour + 0.28 * wisps;
     var threadLight: f32 = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -188,13 +188,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.222) * 0.67 * bell(h * 27.0);
 
     // Repeating blocks in world space. Advance by one city length per loop.
-    var traverse: f32 = 16.0*t/TAU;
+    var traverse: f32 = 16.0*(t+0.21*sin(2.0*t))/TAU;
     var rd: vec3f = normalize(vec3f(abs(side),-h,1.4));
     var nearest: f32 = 90.0;
     var localHit: vec3f = vec3f(0.0);
     var extent: vec3f = vec3f(0.0);
     var seedHit: f32 = 0.0;
-    var origin: vec3f = vec3f(0.32*sin(t)*sign(side),0.08*sin(3.0*t),fract(traverse));
+    var origin: vec3f = vec3f(0.121*sin(t)*sign(side),0.08*sin(3.0*t),fract(traverse));
     var bankSide: f32 = sign(side);
     if (rigChanged()) {
         bankSide = 2.0 * step(0.0, side) - 1.0;
@@ -211,7 +211,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var id: f32 = 16.0*fract((j+floor(traverse))/16.0);
         var u: f32 = 0.5+0.5*sin(2.13*id+0.94*bankSide);
         var v: f32 = 0.5+0.5*cos(5.71*id+0.42*bankSide);
-        var height: f32 = (1.81+3.66*u+0.61*0.24f);
+        var height: f32 = (1.81+3.66*u+0.61*0.24f+0.57*sin(2.0*t-id*TAU/8.0+0.93*sin(t-id*TAU/16.0)));
         var dims: vec3f = vec3f(0.53+0.72*v,height*0.5,0.41+0.07*u);
         var block: vec3f = vec3f(1.62+0.63*v+dims.x,height*0.5-0.97,j+0.51);
         var building: vec4f = plankHit(origin-block,rd,dims);

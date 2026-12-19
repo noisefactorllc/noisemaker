@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/milledBrass",
-  "sourceHash": "acb831bd46ad97d49d9f4bca5fe365eb9d8ca0b0d9c6ced809f125ff1532f7bc",
+  "sourceHash": "d0b5d398bcb0dd1430922d56c36d7d85fa4c39eac4194da059a43ff777acdd27",
   "caseHash": "4ba95c8d35ca584fea4ed69c3f473aeff9e7e12270ac83da825ffc833b4b88e8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3877
+      "uniqueColors": 3796
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3877
+      "uniqueColors": 3796
     }
   },
   "execution": {

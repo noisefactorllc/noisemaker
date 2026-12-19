@@ -183,7 +183,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
     var stratus: vec2f = vec2f(3.2 * windPos.x - 0.86 * windPos.y, 3.1 * windPos.y + 0.23 * sin(6.1 * windPos.x + t));
-    var vapour: f32 = relief(stratus + vec2f(-0.86 * sin(t), 0.23 * cos(t)));
+    var vapour: f32 = relief(stratus + vec2f(-0.86 * sin(t + 0.36 * stratus.y), 0.23 * cos(2.0 * t - 0.27 * stratus.x)));
     var wisps: f32 = relief(stratus * vec2f(3.76, 3.18) + vec2f(vapour, 3.9 * vapour));
     var billows: f32 = 0.72 * vapour + 0.28 * wisps;
     var threadLight: f32 = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -197,10 +197,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // The moons eclipse one another at conjunction. Smaller orbits pass behind.
     for (var k: i32 = 0; k < 3; k++) {
         var s: f32 = f32(k);
-        var turn: f32 = 2.0 * t + 0.61 + 3.14159 * s;
+        var turn: f32 = 2.0 * t + 0.61 + 3.14159 * s + 0.64 * sin(t);
         var mainBody: f32 = smoothstep(1.0, 2.0, s);
         var depth: f32 = 0.87 + 0.192 * cos(turn);
-        var orbit: vec2f = vec2f((1.096 + 0.244 * 0.24f) * sin(turn), 0.241 * cos(turn) + 0.124 * sin(turn));
+        var orbit: vec2f = vec2f((1.096 + 0.244 * 0.24f) * sin(turn), 0.241 * cos(turn) * cos(2.0 * t) + 0.124 * sin(turn) + 0.21 * sin(3.0 * t));
         var q: vec2f = moon - orbit * (1.0 - mainBody);
         var size: f32 = radius * mix(0.613 * depth, 1.118 + 0.11 * sin(3.0 * t), mainBody);
         var d: f32 = length(q) - size;
@@ -232,7 +232,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     floorLight += pigment(-0.164) * ridge(cos(2.44 * z + 7.0 * t)) * bell(2.71 * x);
     var distant: f32 = 1.0 - smoothstep(0.21, 0.64, fwidth(z));
     floorLight *= (0.13 + 0.87 * distant) * smoothstep(0.0, 0.127, h);
-    var floorPos: vec2f = vec2f(x * 3.41 + 0.38 * sin(t), z * 8.17 + 1.36 * cos(t));
+    var floorPos: vec2f = vec2f(x * 3.41 + 0.38 * sin(2.0 * t - z), z * 8.17 + 1.36 * cos(t - x));
     var wet: f32 = relief(floorPos);
     var glassEdge: f32 = bell(17.81 * (grid - 0.076));
     var mirrored: vec3f = mix(coldSky, sunlit, (0.5 + 0.5 * cos(3.17 * x - 2.0 * t)));
@@ -262,7 +262,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var nearestStone: f32 = 90.0;
     for (var i: i32 = 0; i < 14; i++) {
         var j: f32 = f32(i);
-        var arc: f32 = 2.0*t+j*TAU/14.0;
+        var arc: f32 = j*TAU/14.0+0.52*sin(2.0*t-j*TAU/7.0);
         var wobble: f32 = sin(2.31*j+3.0*t);
         var spin: f32 = 3.14*j-3.0*t;
         var axis: vec3f = vec3f(cos(spin),0.0,sin(spin));
@@ -278,7 +278,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         }
     }
     var bankRay: vec3f = normalize(vec3f(abs(p.x),-h,1.41));
-    var bankOrigin: vec3f = vec3f(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    var bankOrigin: vec3f = vec3f(sign(p.x)*0.067*sin(3.0*t),0.06,0.41+0.1*cos(2.0*t));
     var bankSide: f32 = sign(p.x);
     if (rigChanged()) {
         bankSide = 2.0 * step(0.0, p.x) - 1.0;
@@ -299,7 +299,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var u: f32 = 0.5+0.5*sin(4.31*j+2.4*bankSide);
         var v: f32 = 0.5+0.5*cos(j*1.86+u*1.98);
         var az: f32 = j*0.71+0.21*cos(t);
-        var lean: f32 = 0.15+0.13*cos(4.0*t+j)+0.13*0.24f;
+        var lean: f32 = 0.15+0.13*cos(4.0*t+j+1.13*sin(t-0.78*j))+0.13*0.24f;
         var sizeY: f32 = 0.521+0.847*v+0.25*0.24f;
         var halfSize: vec3f = vec3f(0.078+0.089*u,sizeY,0.171);
         var anchor: vec3f = vec3f(2.18-0.47*u+0.033*j,-1.11+sizeY*0.84,1.32+0.316*j);

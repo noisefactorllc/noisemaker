@@ -70,8 +70,8 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     for (var i: i32 = 0; i < 9; i++) {
         var id: vec2f = n + vec2f(f32(i % 3) - 1.0, f32(i / 3) - 1.0);
         var key: f32 = hash21(vec2i(floor(8.0 * fract(id / 8.0) + vec2f(0.01))));
-        var h: f32 = pulse(45.3 * key + t);
-        var u: vec2f = id + vec2f(0.5) + 0.198 * vec2f(cos(key * 17.0 + t), sin(key * 23.0 - 2.0 * t)) * travelAmount();
+        var h: f32 = pulse(5.3 * key + t - TAU * (id.x - id.y) / 8.0);
+        var u: vec2f = id + vec2f(0.5) + 0.198 * vec2f(cos(key * 3.7 + t - TAU * id.y / 8.0), sin(key * 2.3 - 2.0 * t + TAU * id.x / 4.0)) * travelAmount();
         var d: f32 = dot(x - u, x - u) - (0.064 + 0.22 * shape) * h;
         edge = min(edge, max(best, d));
         if (d < best) {

@@ -53,10 +53,10 @@ fn fleeceProfile(q: vec2f, wind: vec2f) -> vec3f {
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec2f = vec2f(cos(t), sin(t)) * motion;
+    var wind: vec2f = motion * vec2f(sin(t + 0.41 * sin(t)), 0.71 * sin(2.0 * t - 0.46));
     var scaleF: f32 = 3.48;
     var q: vec2f = scaleF * vec2f(0.9 * p.x + 0.43589 * p.y, -0.43589 * p.x + 0.9 * p.y);
-    q += vec2f(0.28 * wind.y, 0.185 * wind.x + 0.138);
+    q.y += 0.138;
     var u: vec2f = fleeceWarp(q, wind);
     var profile: vec3f = fleeceProfile(q, wind);
     var pixel: f32 = scaleF / fullResolution.y;
@@ -109,7 +109,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var cell: vec2f = fract(lattice) - vec2f(0.5);
         var h0: f32 = spindleHash(vec2i(id + vec2f(3.0, 67.0)));
         var h1: f32 = spindleHash(vec2i(id + vec2f(53.0, 12.0)));
-        var phaseF: f32 = TAU * h1 + wind.x * (0.23 + loose) + 6.72 * cell.x;
+        var phaseF: f32 = TAU * h1 + motion * sin(t - 2.8 * u.x + 0.39 * coat) * (0.23 + loose) + 6.72 * cell.x;
         var hook: f32 = (0.15 + 0.272 * (fiberCurl - 0.5)) * sin(phaseF) + (h0 - 0.5) * (0.24 + 0.36 * cell.x);
         var distanceF: f32 = (cell.y - hook) / spacing;
         var span: f32 = 1.0 - smoothstep(0.247 + 0.13 * h1, 0.496, abs(cell.x));

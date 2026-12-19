@@ -28,10 +28,10 @@ const TAU: f32 = 6.28318530718;
 fn pathPoint(a: f32, t: f32, side: f32) -> vec3f {
     var s: f32 = a / TAU;
     var x: f32 = (2.14 + 0.37 * 0.18f + 0.23 * cos(3.0 * t)) * (s - 0.5);
-    var bow: f32 = 0.18 * sin(5.1 * s - 4.0 * t);
+    var bow: f32 = 0.23 * sin(8.3 * s - 4.0 * t + 1.21 * cos(t + 3.16 * s)) * sin(0.5 * a);
     var y: f32 = mix(-0.476 - 0.1 * sin(s * 3.14) + bow, 0.19 + 0.4 * s - bow, side);
     var twist: f32 = 2.0 * side - 1.0;
-    var q: vec3f = vec3f(x + twist * 0.176 * sin(3.28 * s - 3.0 * t), y, 0.41 * cos(3.56 * s + 3.0 * t + 0.24f) * twist);
+    var q: vec3f = vec3f(x + twist * 0.176 * sin(3.28 * s - 3.0 * t), y, 0.41 * cos(3.56 * s + 3.0 * t + 0.24f + 3.7 * bow) * twist);
     if (rigChanged()) {
         var projected: vec3f = rigProject(q, 3.3);
         var magnification: f32 = 3.3 / max(0.05, 3.3 - projected.z);

@@ -175,7 +175,7 @@ vec3 lensRay(vec2 p, float lens, vec3 forward) {
 vec2 tileSample(vec3 point, float t) {
     vec2 q = wrap2(point.xz);
     vec2 id = point.xz - q;
-    float wave = 0.31 * sin(1.83 * id.x + 1.37 * id.y - 4.0 * t);
+    float wave = 0.31 * (2.0 * smoothstep(-0.53, 0.91, sin(1.83 * id.x + 1.37 * id.y - 3.0 * t + 1.18 * sin(t - 1.43 * id.y))) - 1.0);
     float hole = length(q) - 0.153 - 0.238 * shape;
     float panel = max(max(max(abs(q.x), abs(q.y)) - 0.438, point.y - 0.018), -hole);
     float cap = max(hole + 0.072, point.y - wave - 0.141);
@@ -190,8 +190,8 @@ float tileField(vec3 point, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.17 * sin(t));
+    float sway = travelAmount() * (0.93 + 0.07 * cos(2.0 * t));
     vec2 film = rot(p, 0.36 + 0.33 * sway);
     vec3 ro = vec3(0.6 + 1.41 * swing, 1.79 + 0.53 * sway, 1.83 + 1.42 * sway);
     vec3 forward = vec3(-0.18 + 0.32 * swing, -0.88 + 0.34 * sway, -1.0);

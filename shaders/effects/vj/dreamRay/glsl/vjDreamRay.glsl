@@ -105,7 +105,7 @@ void main() {
     vec2 driftUV = p + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
     float depthUV = max(0.15, 1.47 - p.y);
     float beamUV = (p.x - 0.36 + 0.28 * cos(t)) / depthUV;
-    float mist = relief(3.7 * driftUV + 0.47 * vec2(cos(t), sin(t)));
+    float mist = relief(3.7 * driftUV + 0.47 * vec2(cos(t + 1.16 * p.y), sin(2.0 * t - 1.43 * p.x)));
     float shaftField = relief(vec2(6.3 * beamUV, 9.87 + 0.89 * sin(t)));
     float lensLight = smoothstep(0.472, 0.97, shaftField + 0.25 * mist) * bell(0.63 * beamUV);
     vec2 surface = vec2(4.1 * beamUV + 0.46 * cos(t), 7.24 / depthUV + 0.57 * sin(2.0 * t));
@@ -118,9 +118,9 @@ void main() {
 
     // View from above. Project travelling sand ripples through the refracted light.
     float seafloorZ = 1.47 / max(0.64,0.97 - p.y);
-    vec2 bottom = vec2(p.x * seafloorZ + 0.21 * cos(t),seafloorZ + 0.21 * sin(t));
+    vec2 bottom = vec2(p.x * seafloorZ + 0.21,seafloorZ + 0.092 * sin(2.0 * t));
     float trench = length(vec2(bottom.x + 0.46 * sin(3.01 * bottom.y - t), 0.46 * bottom.y));
-    float swell = 8.1 * bottom.y + 2.0 * sin(1.73 * bottom.x + t) + 4.0 * t;
+    float swell = 8.1 * bottom.y + 2.0 * sin(1.73 * bottom.x + t + 1.24 * cos(1.63 * bottom.y - 2.0 * t)) + 4.0 * t;
     vec2 sandUV = vec2(cos(swell), sin(swell)) + vec2(bottom.x * 2.16, 0.34 * sin(3.77 * p.x));
     float gritSand = relief(sandUV);
     float sand = bell(2.87 * (p.y + 0.633 - 0.21 * mist));
@@ -227,7 +227,7 @@ void main() {
     col = mix(eye,col,smoothstep(0.93,1.06,iris));
 
     // Close sea fans sway across the drifting edge of the reef.
-    float fanUV = p.x * (0.89 - 0.191 * p.y) + 0.29 * sin(t) + 0.078 * sin(p.y * 6.6 - 2.0 * t);
+    float fanUV = p.x * (0.89 - 0.191 * p.y) + 0.137 * sin(t - 2.31 * p.y) + 0.078 * sin(p.y * 6.6 - 2.0 * t);
     float fanEdge = smoothstep(0.81, 1.86, abs(p.x));
     for (int fanIndex = 0; fanIndex < 2; fanIndex++) {
         float zFan = float(fanIndex);
@@ -235,7 +235,7 @@ void main() {
         float fanSeed = sin(29.83 * floor(fanGrid + 0.5) + 3.14 * zFan);
         float fanHeight = (p.y + 1.18) / (0.27 + fanEdge * (0.72 + 0.36 * fanSeed) + 0.124 * fanSeed + 0.094 * zFan);
         float u = cell(fanGrid);
-        float torsion = 1.19 * sin(4.61 * fanHeight + fanSeed + t * 2.0);
+        float torsion = 1.19 * sin(4.61 * fanHeight + fanSeed + t * 2.0 + 0.92 * sin(t - 4.13 * fanHeight + fanSeed));
         float blade = u / max(0.037,0.31 * cos(torsion) * (1.0 - fanHeight * fanHeight));
         float bladeZ = sqrt(max(0.0,1.0 - blade * blade));
         float glint = bell(7.8 * (blade - 0.47 * sin(torsion) * bladeZ));

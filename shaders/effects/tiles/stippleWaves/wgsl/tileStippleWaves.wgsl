@@ -74,10 +74,10 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, 0.55) * vec2f(6.31, 5.44) + travelAmount() * vec2f(0.92 * sin(t), 0.71 * cos(t));
+    var q: vec2f = rot(p, 0.55) * vec2f(6.31, 5.44) + travelAmount() * vec2f(0.0, 0.71);
     q += vec2f(0.41 * sin(q.y * 0.49 + travelAmount() * 0.76 * sin(t)), 0.81 * cos(0.59 * q.x + travelAmount() * 0.81 * cos(2.0 * t)));
     var id: vec2f = floor(q);
-    var wave: f32 = sin(0.83 * id.x + 0.39 * id.y + travelAmount() * 3.42 * sin(t));
+    var wave: f32 = sin(0.83 * id.x + 0.39 * id.y + travelAmount() * (2.0 * sin(t - 0.41 * id.y) + 1.17 * sin(2.0 * t + 0.93 * id.x)));
     var radius: f32 = (0.272 + 0.173 * shape) * (0.78 + 0.196 * wave);
     var u: vec2f = fract(q) - vec2f(0.5);
     var d: f32 = length(u) - radius;

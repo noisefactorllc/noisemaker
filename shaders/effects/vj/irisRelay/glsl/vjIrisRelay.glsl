@@ -71,12 +71,12 @@ void main() {
 
     // Mirror at the source edges before shading in straight color.
     float tilt = 0.71 * sin(t);
-    vec2 turn = rot(p, 0.31 * cos(t));
+    vec2 turn = rot(p, 0.21 + 0.1 * cos(t));
     float projection = max(0.34, 1.0 + 0.31 * turn.y * sin(tilt));
     vec2 disk = vec2(turn.x, turn.y / cos(tilt)) / projection;
     float r = length(disk);
     float ring = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * 0.18;
-    vec2 rotateUV = rot(disk, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + 0.24);
+    vec2 rotateUV = rot(disk, 0.48 * sin(2.0 * t + r * 2.1 + 0.93 * cos(t - 3.46 * r)) + 0.24);
     float blade = cell(angleOf(rotateUV) * 9.0 / TAU);
     float curl = blade * 1.82;
     float bevel = sqrt(max(0.0, 1.0 - curl * curl));

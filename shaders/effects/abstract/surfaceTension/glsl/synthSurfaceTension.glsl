@@ -78,13 +78,13 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
     float intensity = max(0.0,amount);
     return vec4(under.rgb+tint*intensity,mix(under.w,z,1.0-exp(-intensity)));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00632,0.03131,0.08915);
     vec3 B = vec3(0.00025,0.16092,0.22925);
     vec3 C = vec3(0.00564,0.45825,0.48932);
     vec3 D = vec3(0.78475,0.29191,0.13387);
     vec3 E = vec3(1.00000,0.77822,0.42812);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (1.36*p.x+0.56*sin(4.3*p.y))*0.945;
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -101,7 +101,7 @@ vec4 scene(vec2 p,float t){
         float weight = 1.0;
         for(int j=0;j<5;j++){
             float k = float(j);
-            u += (1.81000*gain)*vec2(cos(u.y+t+0.61*k),sin(u.x-t+1.4*k));
+            u += (1.81000*gain)*vec2(cos(u.y+t+0.61*k),sin(u.x-2.0*t+1.4*k));
             float focusV = cos(u.x+0.8*cos(u.y+t))+cos(u.y-0.57*sin(u.x-t));
             float strand = abVelvet(focusV,0.17*soft);
             waves += weight*abShade(0.5+0.5*cos(k+u.y*0.34),E,B,C)*(0.35*exp(-abs(focusV))+strand*detail);

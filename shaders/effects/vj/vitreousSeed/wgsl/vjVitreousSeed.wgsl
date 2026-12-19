@@ -77,7 +77,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // The bloom keeps unfolding from the embryo. Each whorl turns as it opens.
     var eye: vec2f = vec2f(0.17 * sin(2.0 * t), 0.098 * sin(3.0 * t + 0.7));
-    var lens: vec2f = rot(p - eye, 0.36 * sin(t));
+    var lens: vec2f = rot(p - eye, 0.11 * sin(t));
     lens = vec2f(lens.x, lens.y * (1.05 + 0.13 * cos(2.0 * t)));
     var r: f32 = length(lens);
     var iris: f32 = angleOf(lens);
@@ -87,8 +87,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var i: i32 = 0; i < 8; i++) {
         var z: f32 = (7.0 - f32(i) + fract(-advance)) / 8.0;
         var gate: f32 = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.83, 1.0, z));
-        var opening: f32 = pulse(8.0 * z + 3.0 * t);
-        var curl: f32 = 2.5 * z - t + 0.27 * sin(3.0 * t + 6.0 * z) + 0.31 * 0.24f;
+        var opening: f32 = pulse(8.0 * z + 3.0 * t + 1.37 * sin(t - 5.39 * z));
+        var curl: f32 = 2.5 * z + 0.47 * sin(2.0 * t + 6.0 * z) + 0.31 * 0.24f;
         var u: vec2f = rot(lens, curl) * exp(3.81 * z - 1.28);
         var twist: f32 = (0.56 * opening - 0.26 + 0.29 * 0.24f) * length(u);
         var q: vec2f = fold(rot(u, twist), 9.0);
@@ -146,7 +146,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += (pigment(0.19) + vec3f(0.32)) * 1.78 * bell(2.2 * seed);
     col += vec3f(2.0 * bell(length(lens - vec2f(-0.018, 0.023)) * 93.0));
 
-    var fleck: vec2f = lens * 38.0 + vec2f(2.0 * sin(t), 2.0 * cos(t));
+    var fleck: vec2f = lens * 38.0 + vec2f(1.39 * sin(t - 2.59 * lens.y), 2.0 * cos(2.0 * t + 0.78 * lens.x));
     var silkDust: f32 = seedAt(floor(fleck));
     col += (pigment(0.165) + vec3f(0.41)) * silkDust * silkDust * bell(11.0 * length(fract(fleck) - vec2f(0.5))) * (0.23 + 0.16f);
 

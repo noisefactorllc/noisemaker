@@ -86,7 +86,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, -0.25) * vec2(1.21, 1.57) + travelAmount() * vec2(0.36 * sin(t), 0.48 * cos(t));
+    vec2 q = rot(p, -0.25) * vec2(1.21, 1.57) + travelAmount() * vec2(0.0, 0.48);
     q += vec2(0.093 * sin(2.83 * q.y + travelAmount() * 0.48 * cos(t)), 0.15 * q.x + 0.049 * travelAmount() * sin(2.01 * q.x + t));
     vec2 id = floor(q);
     vec2 f = fract(q);
@@ -101,7 +101,7 @@ vec3 pattern(vec2 p, float t) {
     float w = 0.003 + shape * 0.026;
     float brine = hash21(ivec2(floor(sub)));
     float film = fbm(q * 9.7);
-    float gloss = pulse(1.8 * q.x + 3.2 * q.y + 0.55 * film + travelAmount() * 3.63 * sin(t));
+    float gloss = pulse(1.8 * q.x + 3.2 * q.y + 0.55 * film + travelAmount() * 3.63 * sin(t - 0.91 * q.y + 0.72 * noise2(1.48 * q + vec2(cos(2.0 * t), sin(2.0 * t)))));
     vec3 salt = mix(vec3(0.19, 0.046, 0.097), vec3(0.97, 0.47, 0.41), smoothstep(0.07, 0.46, brine));
     salt = mix(salt, vec3(0.84, 0.65, 0.23), smoothstep(0.46, 0.551, brine));
     salt = mix(salt, vec3(0.034, 0.53, 0.51), smoothstep(0.58, 0.72, brine));

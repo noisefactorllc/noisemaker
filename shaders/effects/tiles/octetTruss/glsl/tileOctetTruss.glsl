@@ -174,7 +174,7 @@ vec3 sunset(vec3 d, float t, float h) {
 }
 
 vec3 sparks(vec2 p, float t, float h) {
-    vec2 cellP = p + vec2(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    vec2 cellP = p + vec2(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     vec2 id = floor(cellP);
     float z = hash21(ivec2(floor(id + vec2(7.1, 31.3))));
     vec2 seed = vec2(hash21(ivec2(floor(id))), hash21(ivec2(floor(id + vec2(6.0, 27.0)))));
@@ -198,14 +198,15 @@ float tileField(vec3 point, float t) {
     float diff = max(q.x, max(q.y, q.z)) - middlePlane(q);
     float wire = sqrt(0.5 * diff * diff + smallest * smallest);
     float beam = wire - 0.019 - 0.048 * shape;
-    float joint = length(q) - 0.121 - 0.083 * shape;
+    float expansion = 0.043 * sin(PI * point.z + 4.0 * t + 2.0 * point.x);
+    float joint = length(q) - 0.121 - 0.083 * shape - expansion;
     float sleeve = max(beam - 0.014, abs(joint - 0.071) - 0.033);
-    return min(min(beam, joint), sleeve);
+    return 0.87 * min(min(beam, joint), sleeve);
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.23 * sin(t + 0.49 * sin(2.0 * t)));
+    float sway = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     vec2 film = rot(p, 0.74 * swing);
     vec3 ro = vec3(0.18 + 0.041 * sway, 0.48 + 0.075 * swing, 1.22 - 6.0 * t / TAU);
     vec3 forward = vec3(0.36 * swing, 0.073 + 0.22 * sway, -1.0);
@@ -279,7 +280,7 @@ vec3 pattern(vec2 p, float t) {
         float bearings = aa(radius - 0.136 - 0.083 * shape, 0.007);
         float thermal = crest(cos(PI * pos.z + 4.0 * t + 2.0 * pos.x));
         float thread = stripe(radius * 10.0, 0.093) * detail;
-        float sleeve = aa(abs(radius - 0.192 - 0.083 * shape) - 0.033, epsilon);
+        float sleeve = aa(abs(radius - 0.192 - 0.083 * shape - 0.043 * sin(PI * pos.z + 4.0 * t + 2.0 * pos.x)) - 0.033, epsilon);
         base = mix(vec3(0.053, 0.094, 0.127) * (0.61 + thread), vec3(0.94, 0.55, 0.129), bearings);
         base = mix(base, vec3(0.71, 0.33, 0.086), sleeve);
         gloss = 0.52 + 0.68 * bearings + 0.34 * sleeve;

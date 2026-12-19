@@ -70,7 +70,7 @@ fn cascade(point: vec3f, t: f32) -> f32 {
 }
 
 fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
-    var v: vec3f = 2.7 * d + vec3f(0.45 * sin(t), 0.28 * cos(t), 0.48 * sin(2.0 * t));
+    var v: vec3f = 2.7 * d + vec3f(0.19 * sin(2.0 * t + 1.56 * d.y), 0.28, 0.57 * sin(t - 1.83 * d.x));
     var a: f32 = cascade(v, t);
     var b: f32 = cascade(v * 1.86 + a, -t);
     var dust: f32 = bell(5.71 * (d.y + 0.53 * a - 0.27 * b));
@@ -104,7 +104,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         rayEye = rigOrigin(rayEye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.03);
         ray = rigDirection(normalize(vec3f(ray.xy * rigFov(), ray.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     }
-    var yaw: f32 = 0.67 * sin(t) + 0.241 * cos(3.0 * t + 0.24f);
+    var yaw: f32 = 0.22 * sin(t) + 0.16 + 0.081 * cos(3.0 * t + 0.24f);
     var o: vec3f = turn(rayEye, yaw, 0.32 + 0.321 * sin(2.0 * t));
     var d: vec3f = turn(ray, yaw, 0.32 + 0.321 * sin(2.0 * t));
     var col: vec3f = drift(ray * vec3f(1.8, 0.68, 1.17), t, 0.067) * 0.238;
@@ -169,9 +169,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         }
         if (q.y < 0.0) {
             var y: f32 = q.y;
-            var trail: vec2f = q.xz + y * vec2f(0.267 * cos(4.2 * y + t), 0.232 * sin(4.7 * y + t));
+            var trail: vec2f = q.xz + y * vec2f(0.267 * cos(4.2 * y + t), 0.232 * sin(4.7 * y + 2.0 * t + 0.86 * cos(t - 2.61 * y)));
             var az: f32 = atan2(trail.y, trail.x + 0.00001);
-            var arm: f32 = length(trail) - (wave + 0.21 * sin(3.1 * y + 2.0 * t)) * exp(0.69 * y);
+            var arm: f32 = length(trail) - (wave + 0.21 * sin(3.1 * y + 2.0 * t + 0.93 * sin(t - 3.73 * y))) * exp(0.69 * y);
             var vein: f32 = 0.153 * sin(6.0 * az + 4.71 * y - t) * smoothstep(0.016, 0.142, length(trail));
             var silk: f32 = bell(581.0 * (arm * arm + vein * vein));
             tails = 0.37 * silk * (1.0 - smoothstep(-0.16, 0.0, y)) * smoothstep(-1.87, -1.24, y);

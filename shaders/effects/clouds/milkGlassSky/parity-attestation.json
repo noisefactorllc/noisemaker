@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/milkGlassSky",
-  "sourceHash": "32e2f784ad5a70d02f1ac75191db7e00d86e2854a040a47a8794bcf460295cee",
+  "sourceHash": "4cbca6c6ec1b7c8444753415282729d18e9040020a6a840c23bf54c1eb6c49be",
   "caseHash": "6fedf3adba8b46ae1ce2b3691c07ea1648ec712f864065353125a8e3ecea4618",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2598
+      "uniqueColors": 2670
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2598
+      "uniqueColors": 2670
     }
   },
   "execution": {

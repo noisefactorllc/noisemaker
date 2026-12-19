@@ -67,13 +67,13 @@ float cycle() {
 // Height toward the detector, reflectance, material mix and grain.
 vec4 specimen(vec2 p, float t, float drive) {
     vec2 q = rot(p, 0.31) + vec2(-0.2, 0.15);
-    vec2 drift = vec2(sin(t), cos(t)) * drive;
+    vec2 drift = vec2(sin(t), 0.53 * cos(2.0 * t - 0.63)) * drive;
     float patina = fbm(q * 7.3);
     float pits = fbm(q * 28.0);
     vec2 u = q + vec2(noise2(q * 1.8), noise2(q * 2.0 + vec2(0.76))) * 0.13;
     float z = 1.0;
     float mat = 0.0;
-    float extent = 0.47 + 0.8 * shape;
+    float extent = 0.47 + 0.8 * shape + 0.14 * drive * sin(t + 3.4 * patina);
     for (int i = 0; i < 34; i++) {
         vec3 x = vec3(u * 6.6 + (z - 0.6) * drift * 0.57, z * 4.8);
         x += 0.64 * sin(x.zxy * 0.72 + vec3(drift, 0.0));
@@ -94,11 +94,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 4.902;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 3.456) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 2.27 * p.x + 1.49 * p.y;
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

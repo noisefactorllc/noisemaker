@@ -74,15 +74,15 @@ fn abGlow(under: vec4f, tint: vec3f, amount: f32, z: f32) -> vec4f {
 }
 fn abSwirl(p: vec2f, a: f32, power: f32) -> vec2f {
     var m: f32 = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.01300,0.00042,0.01204);
     var B: vec3f = vec3f(0.24425,0.01300,0.05679);
     var C: vec3f = vec3f(0.50522,0.03430,0.13968);
     var D: vec3f = vec3f(0.95645,0.22925,0.17045);
     var E: vec3f = vec3f(1.00000,0.59973,0.29606);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (2.21*p.y+0.55*p.x*p.x)*0.835;
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);

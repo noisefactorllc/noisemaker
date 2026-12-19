@@ -64,13 +64,13 @@ float travelAmount() {
 
 vec3 pattern(vec2 p, float t) {
     vec2 warpGrid = rot(p, 0.785398163) * 3.41;
-    vec2 st = warpGrid + vec2(2.0, -2.0) * (t / TAU);
+    vec2 st = warpGrid + vec2(2.0, -2.0) * ((t + 0.35 * sin(2.0 * t)) / TAU);
     st += 0.49 * travelAmount() * vec2(sin(0.81 * warpGrid.y + 2.0 * t), cos(0.92 * warpGrid.x - t));
     vec2 q = wrap2(st);
     float width = 0.162 + 0.19 * shape;
     float w = 3.13 * px();
     float high = step(0.0, cos(PI * (floor(st.x + 0.5) + floor(st.y + 0.5))));
-    float roll = 1.41 * travelAmount() * cos(2.0 * t);
+    float roll = 1.41 * travelAmount() * cos(2.0 * t - 1.26 * warpGrid.x + 0.76 * warpGrid.y);
     vec2 yarn = q + 0.031 * sin(TAU * st.yx + vec2(roll, -roll));
     vec2 d = abs(yarn) - vec2(width);
     vec2 h = sqrt(max(vec2(0.0), vec2(1.0) - yarn * yarn / (width * width)));

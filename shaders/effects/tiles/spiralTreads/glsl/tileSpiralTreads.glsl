@@ -172,7 +172,7 @@ vec2 tileSample(vec3 point, float t) {
     float r = length(point.xz);
     float row = floor(point.y * 4.0 + 0.5);
     float y = point.y - row * 0.25;
-    vec2 q = rot(point.xz, row * TAU / 12.0 + t);
+    vec2 q = rot(point.xz, row * TAU / 12.0 + 0.31 * sin(2.0 * t - row * TAU / 6.0));
     float bore = abs(r - 1.146) - (0.197 + 0.391 * shape);
     float tread = max(max(bore, abs(y) - 0.073), 0.8660254 * abs(q.y) - 0.5 * abs(q.x));
     float stepBound = max(0.046, 0.125 - abs(y));
@@ -187,9 +187,9 @@ float tileField(vec3 point, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
-    vec2 film = rot(p, -t + 0.29 * swing);
+    float swing = travelAmount() * (0.21 * sin(2.0 * t));
+    float sway = travelAmount() * (0.74 + 0.26 * cos(t));
+    vec2 film = rot(p, 0.29 * swing);
     vec3 ro = vec3(0.18 * sway, -3.0 * t / TAU, 0.22 * swing);
     vec3 forward = vec3(0.13 + 0.091 * swing, -1.0, -0.13);
     vec3 rd = lensRay(film, 1.18, forward);
@@ -275,7 +275,7 @@ vec3 pattern(vec2 p, float t) {
         float bead = bell(92.0 * (radius - 0.981 + 0.391 * shape));
         lit += vec3(1.0, 0.52, 0.166) * (0.19 + 1.71 * glint) * (bead + 0.72 * smoothstep(1.65, 1.73, radius));
         // Align the engraved fan with the rotating tread, including the riser.
-        float arc = angleOf(pos.xz) + t + floor(4.0 * pos.y + 0.5) * TAU / 12.0;
+        float arc = angleOf(pos.xz) + 0.31 * sin(2.0 * t - floor(4.0 * pos.y + 0.5) * TAU / 6.0) + floor(4.0 * pos.y + 0.5) * TAU / 12.0;
         float socket = length(vec2(cell(arc * 12.0 / TAU), 5.7 * (radius - 1.146)));
         float enamel = aa(socket - 0.136, 2.1 * footprint);
         float studs = bell(41.0 * (socket - 0.154));

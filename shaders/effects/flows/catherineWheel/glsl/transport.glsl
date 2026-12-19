@@ -37,10 +37,11 @@ vec3 feed(vec2 p, float s, float t, float breadth) {
     float y = p.y;
     float a = atan(y,x + 0.000001);
     float r = length(p);
-    float d = 0.22*sin(2.5*a+6.0*r+t+0.81*s);
+    float d = 0.22*sin(2.5*a+6.0*r+1.1*sin(t-11.0*r)+0.81*s);
     float h = d / (breadth * (0.0065 + 0.045 * width));
     float gate = 1.0 - smoothstep(0.36,0.476,r);
-    float pulse = 0.62 + 0.38 * sin(4.0000 * t + 10.0000 * x + 16.0 * y + s);
+    float arrival = 3.0*t - (24.0*r+3.1*s*y) + 1.21*s;
+    float pulse = 0.57 + 0.31*sin(arrival) - 0.12*cos(2.0*arrival+0.65*s);
     float intensity = gate * exp(-h*h) * pulse;
     vec2 direction = vec2(-y,x)*3.7 + 0.36*s*p;
     return vec3(direction * intensity, intensity);

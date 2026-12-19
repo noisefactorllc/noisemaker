@@ -126,9 +126,10 @@ fn substrate(q: vec2f) -> vec3f {
 fn profile(q: vec2f, t: f32) -> vec3f {
     var x: f32 = q.x;
     var y: f32 = q.y;
-    var u: f32 = motion*sin(t);
-    var v: f32 = motion*cos(t);
-    var f: f32 = 4.16*y+0.428*gNoise(q*vec2f(1.91,4.13))+0.063*gNoise(q*12.2);
+    var arrival: f32 = 2.12*x+7.63*y;
+    var localPhase: f32 = t - arrival;
+    var u: f32 = motion * sin(localPhase);
+    var f: f32 = 4.16*y+0.428*gNoise(q*vec2f(1.91,4.13))+0.063*gNoise(q*12.2)+0.147*u;
     var slip: f32 = fract(f);
     var ledge: f32 = smoothstep(0.127,0.863,slip);
     var chalk: f32 = crest(slip-0.959,0.034+0.012*u);
@@ -168,12 +169,12 @@ fn sheetView(eye: vec3f, ray: vec3f, up: vec3f, distanceToSheet: f32) -> SheetVi
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wind: vec2f = motion*vec2f(cos(t),sin(t));
+    var wind: vec2f = motion * vec2f(0.28 * cos(2.0 * t - 0.57), 0.41 * sin(t));
     var lens: f32 = (0.69 + 0.62*spread)/sheetFront(1.0-0.14800*p.y, 0.2);
-    var heading: f32 = 0.54105+0.036*wind.x;
-    var plane: vec2f = twistXY(p*lens,heading)+0.036*wind;
+    var heading: f32 = 0.54105;
+    var plane: vec2f = twistXY(p*lens,heading);
     var thickness: f32 = 0.22600*(0.43+1.11*form);
-    var slant: vec2f = twistXY(vec2f(0.19+0.11*wind.x,-0.381+0.118*wind.y),heading);
+    var slant: vec2f = twistXY(vec2f(0.19,-0.381),heading);
     var focusShift: f32 = 0.0;
     if (rigChanged()) {
         // Calibrate the tilted sheet to its authored projection p / (1 - tilt * p.y).
@@ -188,7 +189,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var camera: SheetView = sheetView(eye, ray, up, distanceToSheet);
         var along: f32 = camera.eye.z / -camera.ray.z;
         var hit: vec2f = camera.eye.xy + along * camera.ray.xy;
-        plane = twistXY(hit, heading) + 0.036 * wind;
+        plane = twistXY(hit, heading);
 
         // Keep the painted relief bias and add the incidence change at the same hit.
         var oldSlope: vec2f = (eye.xy - hit) / eye.z;

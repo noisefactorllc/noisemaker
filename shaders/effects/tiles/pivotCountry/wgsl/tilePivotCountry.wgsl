@@ -99,7 +99,7 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var fieldGrid: vec2f = rot(p, 0.17) * 2.21 + travelAmount() * vec2f(0.39 * cos(t), 0.35 * sin(t));
+    var fieldGrid: vec2f = rot(p, 0.17) * 2.21 + travelAmount() * vec2f(0.39, 0.0);
     var block: vec2f = floor(fieldGrid);
     var n: f32 = 1.0 + step(0.38, hash21(vec2i(floor(block))));
     var q: vec2f = fract(fieldGrid) * n;
@@ -108,9 +108,9 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var seed: f32 = hash21(vec2i(floor(id)));
     var key: f32 = hash21(vec2i(floor(id + vec2f(9.0))));
     var r: f32 = length(u);
-    var radius: f32 = 0.269 + 0.191 * shape + 0.066 * (key - 0.5);
-    var a: f32 = angleOf(u) + TAU * seed + travelAmount() * 2.93 * sin(2.0 * t + key * TAU);
-    var rows: f32 = pulse(92.0 * r);
+    var radius: f32 = (0.269 + 0.191 * shape + 0.066 * (key - 0.5)) * (1.0 - 0.63 * travelAmount() * pulse(t - 1.2 * block.x - 1.1 * id.y + seed));
+    var a: f32 = angleOf(u) + TAU * seed + travelAmount() * 2.23 * sin(2.0 * t + key * TAU - 4.57 * length(u) + 0.92 * sin(t + 1.6 * block.x));
+    var rows: f32 = pulse(92.0 * r - 6.1 * radius);
     var w: f32 = px() * 2.21 * n;
     var dirt: f32 = 0.5 - max(abs(u.x), abs(u.y));
     var crop: f32 = hash21(vec2i(floor((q + block * 2.0) * vec2f(1.0, 2.0))));
@@ -125,7 +125,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     green += vec3f(0.84, 0.93, 0.68) * relief * bell(arm * 123.0) * 0.63;
     var col: vec3f = mix(field, green, aa(r - radius, w) * smoothstep(0.13, 0.17, key));
     col = mix(col, vec3f(0.74, 0.59, 0.37), aa(dirt - 0.009, w));
-    var cloud: f32 = fbm(fieldGrid * 0.69 + travelAmount() * vec2f(cos(t), sin(t)));
+    var cloud: f32 = fbm(fieldGrid * 0.69 + travelAmount() * vec2f(0.41 * sin(t - 1.2 * fieldGrid.y), 0.23 * cos(2.0 * t - 0.72 * fieldGrid.x)));
     return col * (1.0 - 0.41 * relief * smoothstep(0.47, 0.68, cloud));
 }
 

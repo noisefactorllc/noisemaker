@@ -73,7 +73,7 @@ fn abCloud(p: vec2f) -> f32 {
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 fn abCurl(p: vec2f, a: f32) -> vec2f {
-    var flow: vec2f = vec2f(cos(a),sin(a));
+    var flow: vec2f = vec2f(0.88*sin(a-1.4*length(p)),0.52*sin(2.0*a+1.7*p.x));
     var x: f32 = abCloud(p+flow*0.54+vec2f(11.4,3.7));
     var y: f32 = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2f(y-0.5,0.5-x);
@@ -97,13 +97,13 @@ fn abGlow(under: vec4f, tint: vec3f, amount: f32, z: f32) -> vec4f {
     var intensity: f32 = max(0.0,amount);
     return vec4f(under.rgb+tint*intensity,mix(under.w,z,1.0-exp(-intensity)));
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.02844,0.00120,0.01607);
     var B: vec3f = vec3f(0.16725,0.00564,0.06682);
     var C: vec3f = vec3f(0.62896,0.03902,0.12817);
     var D: vec3f = vec3f(0.87896,0.28778,0.05873);
     var E: vec3f = vec3f(1.00000,0.89282,0.44810);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (3.35*length(p)+0.53*sin(3.9*p.y-1.7*p.x))*0.725;
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -114,9 +114,9 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var valueV: f32 = 0.0;
         for(var j: i32 =0;j<4;j++){
             var k: f32 = f32(j);
-            var v: vec2f = q-vec2f(0.42*cos(k*1.64+t),0.49*sin(k*2.87-t));
+            var v: vec2f = q-vec2f(0.42*cos(k*1.64),0.49*sin(k*2.87));
             var r: f32 = sqrt(dot(v,v)+0.002);
-            valueV += sin(r*23.71000-2.0*t+k)*exp(-r*1.43);
+            valueV += sin(r*23.71000-2.0*t+k)*exp(-r*1.43)*(0.57+0.43*cos(t-k*1.74-4.2*r));
         }
         ink = abOver(ink,abShade(0.48+valueV*0.33,A,B,D),abVelvet(length(q)-0.53,0.41),0.49+0.12*sin(valueV));
     }
@@ -126,9 +126,9 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var valueV: f32 = 0.0;
         for(var j: i32 =0;j<3;j++){
             var k: f32 = f32(j);
-            var v: vec2f = q-vec2f(0.42*cos(k*1.64+t),0.49*sin(k*2.87-t));
+            var v: vec2f = q-vec2f(0.42*cos(k*1.64),0.49*sin(k*2.87));
             var r: f32 = sqrt(dot(v,v)+0.002);
-            valueV += sin(r*13.52000-2.0*t+k)*exp(-r*1.43);
+            valueV += sin(r*13.52000-2.0*t+k)*exp(-r*1.43)*(0.57+0.43*cos(t-k*1.74-4.2*r));
         }
         ink = abOver(ink,abShade(0.48+valueV*0.33,B,C,D),abPulse(q*1.96),0.49+0.12*sin(valueV));
     }

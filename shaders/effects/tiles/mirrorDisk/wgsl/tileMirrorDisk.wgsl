@@ -70,12 +70,12 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var uv: vec2f = wrap2(v) * 2.0;
     var r: f32 = length(uv);
     // A disk automorphism moves the focal point while keeping the rim fixed.
-    var focus: vec2f = travelAmount() * vec2f(0.576 * cos(t), 0.464 * sin(t));
+    var focus: vec2f = travelAmount() * vec2f(0.576 * cos(t - 1.47 * floor(v.x + 0.5)), 0.249 * sin(2.0 * t + 1.77 * floor(v.y + 0.5)));
     var num: vec2f = uv - focus;
     var den: vec2f = vec2f(1.0 - dot(focus, uv), focus.y * uv.x - focus.x * uv.y);
     var scale: f32 = 1.0 / dot(den, den);
     var shifted: vec2f = scale * vec2f(dot(num, den), num.y * den.x - num.x * den.y);
-    var q: vec2f = rot(shifted, t * 0.25 + 0.27 * travelAmount() * sin(t));
+    var q: vec2f = rot(shifted, 0.42 * travelAmount() * sin(t - 0.69 * sin(2.0 * t)));
     var stretch: f32 = (1.0 - dot(focus, focus)) * scale;
     var radius: f32 = min(0.999, length(shifted));
     var distanceToFocus: f32 = log((1.0 + radius) / (1.0 - radius));

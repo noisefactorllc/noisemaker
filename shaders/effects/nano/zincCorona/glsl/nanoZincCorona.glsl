@@ -87,7 +87,7 @@ vec4 specimen(vec2 p, float t, float drive) {
         v += vec2(0.194 - 0.41 * r, 0.311 * cos(n * 2.805) + 0.041 * sway);
         float reach = (2.47 - f * 1.56) * (0.548 + 0.54 * r + 0.193 * sway);
         float x = v.x / reach;
-        float width = (0.079 + shape * 0.151) * (0.72 + 0.572 * r);
+        float width = (0.079 + shape * 0.151 + 0.043 * drive * sin(t + 3.9 * r)) * (0.72 + 0.572 * r);
         float rib = abs(v.y) + 0.011 * dust;
         float heel = smoothstep(-0.39, 0.26, x);
         float bevel = min((0.874 + 0.19 * x) * (0.26 + 0.74 * heel), (1.0 - x) * (1.33 + r * 2.42));
@@ -111,11 +111,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 4.3215;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 2.592) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 1.92 * length(p + vec2(0.13, 0.0));
+    float localPhase = t - arrival + 0.63 * sin(t - arrival + 0.9);
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

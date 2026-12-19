@@ -82,8 +82,8 @@ float travelAmount() {
 vec3 pattern(vec2 p, float t) {
     vec2 g = p * 1.218;
     float w = px() * 1.218;
-    float beat = 2.0 * t;
-    vec2 shift = vec2(cos(beat), sin(beat)) * 0.217 * travelAmount();
+    float beat = 2.0 * t - 2.4 * length(g) + 0.48 * sin(t + 2.18 * g.x);
+    vec2 shift = vec2(cos(beat), 0.58 * sin(beat * 2.0 - 1.6 * g.y)) * 0.217 * travelAmount();
     vec2 q = abs(wrap2(g));
     vec2 f = vec2(max(q.x, q.y), min(q.x, q.y));
     vec2 corner = vec2(0.5) - f.yx;

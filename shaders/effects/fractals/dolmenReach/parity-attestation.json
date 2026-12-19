@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/dolmenReach",
-  "sourceHash": "75bf547dcb3c1dda506b3dcb35c3623d939438d140a699aa87307c613a02f50d",
+  "sourceHash": "49a861c1ee3e59e0dabe0d08b85e8f1c2da551bca912ac3d41f15f236652f815",
   "caseHash": "ddd77630a4d3eb7e73c7002cd69c2efa773257b7a7dbf885b5ca9a127dba7675",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2582
+      "uniqueColors": 2617
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2582
+      "uniqueColors": 2617
     }
   },
   "execution": {

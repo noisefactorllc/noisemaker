@@ -87,7 +87,7 @@ vec3 pattern(vec2 p, float t) {
     vec2 q = hexCell(g);
     vec2 id = g - q;
     float w = px() * 1.277;
-    float phi = 2.0 * t - 2.0943951 * (id.x + id.y / 1.7320508);
+    float phi = 2.0 * t - 2.0943951 * (id.x + id.y / 1.7320508) + 1.38 * sin(t - length(id) * 1.35);
     float r = length(q);
     float a = angleOf(q);
     float gate = hexRadius(q);

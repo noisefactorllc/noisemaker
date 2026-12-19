@@ -97,7 +97,7 @@ const rim = array<vec2f, 10>(
 );
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var uv: vec2f = p + 0.66 * travelAmount() * vec2f(sin(t), cos(t));
+    var uv: vec2f = p + travelAmount() * vec2f(0.0, 0.66);
     var sector: f32 = floor(angleOf(uv) * 10.0 / TAU + 0.5);
     var a: vec2f = vec2f(0.0);
     let corner = (i32(sector) + 10) % 10;
@@ -151,15 +151,16 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var e: vec2f = normalize(a - center);
     var q: vec2f = abs(vec2f(dot(e, d), dot(vec2f(-e.y, e.x), d))) / vec2f(length(a - center), length(b - center));
     var edge: f32 = (1.0 - q.x - q.y) * length(b - center) * length(a - center) / length(a - b);
-    var axis: f32 = dot(e, vec2f(cos(t), sin(t)));
+    var firing: f32 = t - 4.2 * length(center) + 0.81 * sin(2.0 * t - 2.57 * center.x);
+    var axis: f32 = dot(e, vec2f(cos(firing), sin(firing)));
     var id: f32 = 0.5 + 0.5 * sin(31.0 * center.x + 14.0 * center.y);
     var glaze: vec3f = mix(vec3f(0.026, 0.061, 0.139), vec3f(0.045, 0.53, 0.6), id);
     if (thin) { glaze = mix(vec3f(0.49, 0.097, 0.026), vec3f(0.99, 0.64, 0.19), id); }
-    var stroke: f32 = 0.0011 + shape * 0.0052;
-    var vein: f32 = abs(length(vec2f(q.x - 0.82, q.y * 0.74)) - 0.47);
+    var stroke: f32 = 0.0011 + shape * 0.0052 + 0.0034 * travelAmount() * pulse(2.0 * firing);
+    var vein: f32 = abs(length(vec2f(q.x - 0.82 - 0.19 * sin(firing - 2.1 * q.y), q.y * 0.74)) - 0.47);
     var braid: f32 = min(abs(edge - 0.024), 0.167 * vein);
     var glint: f32 = pulse(t + 3.0 * uv.x + uv.y + 2.0 * id);
-    var polish: f32 = bell(19.0 * (dot(uv - center, vec2f(cos(t), sin(t))) + 0.094 * sin(3.0 * t + id * 6.0)));
+    var polish: f32 = bell(19.0 * (dot(uv - center, vec2f(cos(firing), sin(firing))) + 0.094 * sin(3.0 * t + id * 6.0)));
     var imperfection: f32 = noise2(uv * 92.0);
     var enamel: vec3f = glaze * (0.63 + 0.19 * imperfection + 0.29 * axis * axis + relief * (0.28 * glint + 0.47 * polish));
     enamel *= 1.0 - relief * 0.82 * bell(72.0 * (edge - 0.007));

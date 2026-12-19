@@ -70,7 +70,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 v = 2.73 * p + vec2(0.62 * cos(t), 0.47 * sin(t)) * travelAmount();
+    vec2 v = 2.73 * p + vec2(0.62, 0.0) * travelAmount();
     vec2 n = floor(v);
     vec2 q = fract(v);
     if (hash21(ivec2(floor(n))) < 0.5) { q.x = 1.0 - q.x; }
@@ -81,11 +81,11 @@ vec3 pattern(vec2 p, float t) {
     float phi = atan(corner.y, corner.x + 0.000001);
     float order = 1.0 - 2.0 * fract(0.5 * (n.y + n.x)) * 2.0;
     float arc = phi * order;
-    float width = 0.11 + 0.083 * shape;
+    float width = 0.11 + 0.083 * shape + 0.046 * travelAmount() * sin(2.0 * t - 2.81 * v.x + 1.43 * v.y);
     float rim = gap - width;
     float w = px() * 2.29;
     float gloss = pulse(2.0 * t + 1.67 * v.x + 1.3 * v.y);
-    float tide = pulse(16.0 * arc + 3.0 * t);
+    float tide = pulse(16.0 * arc + 3.0 * t + 1.07 * sin(t + 1.28 * v.x + 1.74 * v.y));
     float zip = pulse(40.0 * arc - 4.0 * t);
     vec3 floorColor = vec3(0.029, 0.058, 0.119) + vec3(0.13, 0.11, 0.16) * bell(151.0 * (gap - width - 0.036));
     vec3 enamel = mix(vec3(0.018, 0.42, 0.45), vec3(0.039, 0.91, 0.76), tide);

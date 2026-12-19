@@ -98,10 +98,10 @@ float hexRad(vec2 v) {
 
 vec3 pattern(vec2 p, float t) {
     vec2 q = rot(p, 0.75) * vec2(2.85, 1.65);
-    q += 0.086 * sin(q.yx * 4.6 + vec2(0.3, 0.1)) + travelAmount() * vec2(0.31 * sin(t), 0.34 * cos(t));
+    q += 0.086 * sin(q.yx * 4.6 + vec2(0.3, 0.1)) + travelAmount() * vec2(0.0, 0.34);
     vec4 h = honey(q);
     float seed = hash21(ivec2(floor(h.zw)));
-    float flow = sin(1.12 * h.w - 0.52 * h.z + 2.0 * t);
+    float flow = sin(1.12 * h.w - 0.52 * h.z + 2.0 * t + 1.45 * sin(t - 1.17 * length(h.zw)));
     vec2 u = rot(h.xy, 0.44 * (seed - 0.5) + travelAmount() * 0.094 * flow);
     float w = 2.4 * px();
     float vein = 0.5 - hexRad(h.xy);

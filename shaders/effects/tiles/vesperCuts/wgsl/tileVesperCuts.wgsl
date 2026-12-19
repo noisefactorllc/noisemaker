@@ -69,9 +69,9 @@ fn vesperBand(column: f32, spread: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var localPoint: vec2f = rot(p, 0.049 + 0.067 * travelAmount() * sin(2.0 * t));
-    var bend: f32 = 0.391 + 0.098 * travelAmount() * sin(t);
-    var centre: f32 = -0.182 + 0.131 * travelAmount() * cos(t);
+    var localPoint: vec2f = rot(p, 0.049);
+    var bend: f32 = 0.391 + 0.173 * travelAmount() * sin(t - 0.58 * localPoint.y);
+    var centre: f32 = -0.182 + 0.173 * travelAmount() * cos(2.0 * t + 1.21 * localPoint.y);
     var hyperX: f32 = 0.569 * (localPoint.x - centre) + sinh(bend);
     var hyperY: f32 = sinh(0.81 * localPoint.y);
     var hyperZ: f32 = sqrt(1.0 + hyperX * hyperX + hyperY * hyperY);

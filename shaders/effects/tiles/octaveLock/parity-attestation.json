@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/octaveLock",
-  "sourceHash": "e2250c200be2d84a6ed50440107e2640022d17ed5c69c64a431162a997c1fb11",
+  "sourceHash": "489efeb758b6d12470a2efc31541a3b22835ebd2d7cce36d25c13b8722e54315",
   "caseHash": "a82ec3c89c8c68f147ba7638b002ac96b08265b7daf136a0ce7e87532ace101e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1689
+      "uniqueColors": 1880
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1689
+      "uniqueColors": 1880
     }
   },
   "execution": {

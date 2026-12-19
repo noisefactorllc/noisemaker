@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/moltenSquall",
-  "sourceHash": "ef91af98ab969a8362bb0f33d50f9f0ade660b018abe6fc6372b7d6a0827eff3",
+  "sourceHash": "f845f78318a109b050950b794e64364250bfdc048fd3960cc3855a740a621a53",
   "caseHash": "c4da8c4fd054dc91dc51a2a6cd6898bc1c6f9c61568db1f91b5428e9e8e9ba7e",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3382
+      "uniqueColors": 3376
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4081,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3382
+      "uniqueColors": 3376
     }
   },
   "execution": {

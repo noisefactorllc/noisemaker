@@ -78,7 +78,7 @@ float abCloud(vec2 p){
     return abNoise(p)*0.537+abNoise(u)*0.267+abNoise(v)*0.131+abNoise(v*2.11)*0.065;
 }
 vec2 abCurl(vec2 p,float a){
-    vec2 flow = vec2(cos(a),sin(a));
+    vec2 flow = vec2(0.52*sin(2.0*a+2.3*p.y)+0.28*cos(a-1.1*p.x),0.66*cos(a+1.2*p.x));
     float x = abCloud(p+flow*0.54+vec2(11.4,3.7));
     float y = abCloud(abRotate(p,1.81)-flow*0.46);
     return vec2(y-0.5,0.5-x);
@@ -101,15 +101,15 @@ vec4 abGlow(vec4 under,vec3 tint,float amount,float z){
 }
 vec2 abSwirl(vec2 p,float a,float power){
     float m = dot(p,p);
-    return abRotate(p,power/(1.0+m*4.21)+0.23*sin(a+m*2.41));
+    return abRotate(p,(power+0.34*sin(a-5.8*m+1.6*p.y))/(1.0+m*4.21));
 }
-vec4 scene(vec2 p,float t){
+vec4 scene(vec2 p,float cyclePhase){
     vec3 A = vec3(0.00042,0.01300,0.03131);
     vec3 B = vec3(0.00090,0.07986,0.19028);
     vec3 C = vec3(0.00856,0.42319,0.43307);
     vec3 D = vec3(0.70174,0.33022,0.05679);
     vec3 E = vec3(1.00000,0.84474,0.49460);
-    vec2 l = vec2(cos(t),sin(t));
+    float t = cyclePhase - (1.36*p.x+0.56*sin(4.3*p.y))*0.890;
     float gain = 0.54+0.92*form;
     float soft = 0.58+0.84*spread;
     vec2 q = p*(0.82+0.36*form);
@@ -131,7 +131,7 @@ vec4 scene(vec2 p,float t){
         float weight = 1.0;
         for(int j=0;j<5;j++){
             float k = float(j);
-            u += (0.94000*gain)*vec2(cos(u.y+t+0.61*k),sin(u.x-t+1.4*k));
+            u += (0.94000*gain)*vec2(cos(u.y+t+0.61*k),sin(u.x-2.0*t+1.4*k));
             float focusV = cos(u.x+0.8*cos(u.y+t))+cos(u.y-0.57*sin(u.x-t));
             float strand = abVelvet(focusV,0.17*soft);
             waves += weight*abShade(0.5+0.5*cos(k+u.y*0.34),D,D,E)*(0.35*exp(-abs(focusV))+strand*detail);

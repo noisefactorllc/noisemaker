@@ -135,8 +135,8 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 vec3 nebula(vec2 uv, float t, float tint, vec2 starUV) {
-    vec2 lane = rot(uv, 0.33 + 0.19 * cos(t)) + vec2(0.13 * sin(t), 0.06 * cos(t));
-    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(t), sin(t)) * 0.47);
+    vec2 lane = rot(uv, 0.52) + vec2(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     float strand = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     float gas = vaporAt(lane * vec2(4.7, 8.1) + vec2(3.0 * folds, strand));
     float rim = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -144,7 +144,7 @@ vec3 nebula(vec2 uv, float t, float tint, vec2 starUV) {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(starUV + vec2(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(starUV + vec2(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -170,7 +170,7 @@ vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
 
 // Intersect a tilted circular rail in its own moving frame.
 vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, float count) {
-    vec2 roll = rot(p, 0.41 * sin(t) + 0.15);
+    vec2 roll = rot(p, 0.17 * sin(t) + 0.15);
     vec3 o = vec3(0.0,rot(vec2(0.0,3.8),tilt));
     vec3 r = normalize(vec3(roll.x,rot(vec2(roll.y,-3.8),tilt)));
     if (rigChanged()) {
@@ -237,7 +237,7 @@ void main() {
         col += neon(stitch, 0.011, 0.17 + 0.36 * h) * (0.11 + 0.49 * smoothstep(0.0, 0.2, -latitudeArc.y));
     }
     // Atlas markings move across an orrery with a dark side and a visible terminator.
-    float ocean = vaporAt(3.3 * p + vec2(1.8 * layer + cos(t), 0.66 * sin(t)));
+    float ocean = vaporAt(3.3 * p + vec2(1.8 * layer + cos(t - 1.23 * layer), 0.66 * sin(2.0 * t + 0.67 * layer + 1.23 * p.x)));
     float land = smoothstep(0.48, 0.54, ocean);
     float night = smoothstep(-0.42, 0.21, -p.x + 0.3 * p.y - 0.36 * layer);
     vec2 lightsUV = 31.0 * (p + vec2(0.076 * layer, 0.044 * cos(t)));
@@ -340,10 +340,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 3.3, 2.9); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 3.3, 4.35); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

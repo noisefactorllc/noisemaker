@@ -88,14 +88,14 @@ float hexRad(vec2 v) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 dome = p + travelAmount() * vec2(0.22 * sin(t), 0.184 * cos(2.0 * t));
+    vec2 dome = p + travelAmount() * vec2(0.0, 0.184);
     float curvature = dot(dome, dome);
-    vec2 q = p * (3.61 + 0.93 * curvature / (1.0 + 0.114 * curvature)) + travelAmount() * vec2(0.48 * sin(t), 0.65 * cos(t));
+    vec2 q = p * (3.61 + 0.93 * curvature / (1.0 + 0.114 * curvature)) + travelAmount() * vec2(0.0, 0.65) + p * (0.14 * travelAmount() * sin(t * 2.0 - 4.31 * length(dome)));
     vec4 h = honey(q);
     float d = hexRad(h.xy);
     float r = length(h.xy);
     float seed = hash21(ivec2(floor(h.zw)));
-    vec2 eye = p + travelAmount() * vec2(0.89 * cos(t), 0.64 * sin(2.0 * t));
+    vec2 eye = p + travelAmount() * vec2(0.89 * cos(t - 1.19 * p.y), 0.54 * sin(2.0 * t - 3.13 * length(dome)));
     float tint = pulse(length(eye) * 2.37 + seed * 0.81);
     vec2 glint = eye * 0.18 + h.xy;
     float sheen = bell(16.0 * (glint.x - 0.36 * glint.y)) * bell(4.9 * glint.y);

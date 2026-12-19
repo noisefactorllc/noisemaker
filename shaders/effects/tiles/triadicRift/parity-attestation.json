@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/triadicRift",
-  "sourceHash": "f5414583458726c5e2712c4ff517a09fee83811622a3baeb5ff3776e427cd913",
+  "sourceHash": "2c22a31250415b8a0b573999731bb0016ca508252daf24362c91f2feee068fd0",
   "caseHash": "309e2851b394b1a6082335e84658a73ed8825d9f8485d030acd68df43cb636a5",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3160
+      "uniqueColors": 3838
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3160
+      "uniqueColors": 3838
     }
   },
   "execution": {

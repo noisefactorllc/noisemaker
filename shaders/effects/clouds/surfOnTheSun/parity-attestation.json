@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/surfOnTheSun",
-  "sourceHash": "bea8bfbc9f2f100a09823522e14a1e5a98a876a18187452379127785757eae3d",
+  "sourceHash": "96a366fe9f776ce0830b145a813d347d30afa84e67bb7386ad55f53e05e56af1",
   "caseHash": "998d165069d06e85e02ebdd9a636436ce76bd0457719e56590d31e17a28bf772",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2987
+      "uniqueColors": 2908
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2987
+      "uniqueColors": 2908
     }
   },
   "execution": {

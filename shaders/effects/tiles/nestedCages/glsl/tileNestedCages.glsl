@@ -184,11 +184,11 @@ vec2 tileSample(vec3 point, float t) {
     vec3 q = repeatBox(point);
     q.z = clamp(q.z, point.z, point.z + 1.0);
     vec3 id = floor(point + vec3(0.5));
-    float spin = t + 0.47 * sin(t * 3.0 + dot(id.xy, vec2(2.7, 1.8)));
+    float spin = 1.12 * sin(t + dot(id.xy, vec2(2.7, 1.8))) + 0.23 * sin(3.0 * t + id.z);
     vec3 u = vec3(rot(q.xy, spin), q.z);
-    vec3 v = vec3(u.x, rot(u.yz, 2.0 * t + 0.37 * id.x));
+    vec3 v = vec3(u.x, rot(u.yz, 1.21 * sin(2.0 * t + 0.37 * id.x + spin)));
     float cage = boxFrame(q, vec3(0.411), 0.023 + 0.039 * shape);
-    float turn = boxFrame(v, vec3(0.202), 0.025 + 0.034 * shape);
+    float turn = boxFrame(v, vec3(0.187 + 0.032 * cos(t + spin - id.y)), 0.025 + 0.034 * shape);
     float layer = max(point.z - 0.476, -1.476 - point.z);
     float seam = max(layer, max(0.079, 0.5 - max(max(abs(q.x), abs(q.y)), abs(q.z))));
     float surface = min(cage, turn);
@@ -200,8 +200,8 @@ float tileField(vec3 point, float t) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.13 * sin(t));
+    float sway = travelAmount() * (0.86 + 0.14 * cos(2.0 * t));
     vec2 film = rot(p, -0.22 + 0.26 * sway);
     vec3 ro = vec3(1.53 * swing, 1.11 * sway, 2.21 + 0.59 * sway);
     vec3 forward = vec3(0.13 - 0.29 * swing, -0.23 * sway, -1.0);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/bronzeSpatter",
-  "sourceHash": "92daa992f551689c3eeb18369469da956fd7616704c060c208a05d59a5f8bd84",
+  "sourceHash": "f6a04a04e464e47d5d14aea79aa88068d7f694434065540ba2312fe1a5fc6937",
   "caseHash": "a06b58e243a0a86b9ec0256243b7e34f6d8a7b8c26f056d9b8fd92d319e8415b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3643
+      "uniqueColors": 3430
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3643
+      "uniqueColors": 3430
     }
   },
   "execution": {

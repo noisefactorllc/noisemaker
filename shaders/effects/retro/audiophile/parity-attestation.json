@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/audiophile",
-  "sourceHash": "961293d0f9fc50ce23604e7db5897e2271b2e7e91f8a824b1d24aee91d588edf",
+  "sourceHash": "19732e88124cb6e35297c637eb74d85b2b5afbdaa7a981f3366f65ec644138cf",
   "caseHash": "9776cd66c53ae9becc73b70743eeb68d109f84ca08edc9422a624e7f6687be95",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2064
+      "uniqueColors": 2085
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2064
+      "uniqueColors": 2085
     }
   },
   "execution": {

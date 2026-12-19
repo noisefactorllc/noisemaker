@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/brassUndertow",
-  "sourceHash": "cf0960e65efd651f079e204ba5e32be90fe94bc5ce09e580afd54048a10c4249",
+  "sourceHash": "a0cb508ddad1edcda9edce58d0040a645aa31c4f51a8af98e7cacbeb0639076f",
   "caseHash": "b67054b8e04af922a6c069009e65373d7b53fea0f4d16b2add9dfff3bd724992",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2989
+      "uniqueColors": 3036
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2989
+      "uniqueColors": 3036
     }
   },
   "execution": {

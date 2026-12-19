@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/goldLeaf",
-  "sourceHash": "0a3137f990027f999c2f4e200377cd53228813a5272331f4a52fc522a945c136",
+  "sourceHash": "db1e1e4b3326a955a40d5bff703387fb9ab97e38b7d3af375ccdcb43a240c7c8",
   "caseHash": "cf4dcf2c61d354a96a5c74389c0d7bb1899760f1ddf64c4e1d83a83a6d7f99e5",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3576
+      "uniqueColors": 3557
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3576
+      "uniqueColors": 3557
     }
   },
   "execution": {

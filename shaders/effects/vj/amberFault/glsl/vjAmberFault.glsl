@@ -49,7 +49,7 @@ void main() {
 
     // Amber strata shear above the slower, dark bed of the fissure.
     float shear = 0.18 * sin(2.0 * t);
-    vec2 eye = vec2(p.x, p.y + shear * p.x - 0.152 * sin(2.46 * p.x - 2.0 * t));
+    vec2 eye = vec2(p.x, p.y + shear * p.x - 0.152 * sin(2.46 * p.x - 2.0 * t + 0.77 * cos(t + 5.62 * p.x)));
     float vein = 0.04 * sin(7.2 * eye.x + 2.0 * t) + 0.017 * cos(16.0 * eye.x - 3.0 * t);
     float y = eye.y - vein;
     float side = 2.0 * smoothstep(-0.04, 0.04, y) - 1.0;
@@ -85,7 +85,7 @@ void main() {
     }
 
     // Unproject each membrane onto its own banked spar. The rear pair lags the forewings.
-    vec2 center = vec2(0.29 * cos(t),0.061 + 0.18 * sin(2.0 * t));
+    vec2 center = vec2(0.17 + 0.12 * cos(t),0.061 + 0.089 * sin(2.0 * t));
     vec2 local = (p - center) * (0.94 + 0.19 * sin(t - 0.48));
     float roll = 0.391 * cos(2.0 * t) + 0.21 * 0.24;
     vec2 bug = local * cos(roll) + vec2(-local.y, local.x) * sin(roll);
@@ -128,7 +128,7 @@ void main() {
     }
     // The abdomen flexes from the thorax. The eye facets take the same light as the wings.
     float v = bug.y / cos(pitch);
-    float u = bug.x + 0.23 * v * v * sin(3.0 * t - 6.0 * v);
+    float u = bug.x + 0.23 * v * v * sin(3.0 * t - 6.0 * v + 0.71 * sin(t + 4.1 * v));
     float bestZ = -1.0;
     vec3 lacquer = vec3(0.0);
     float body = 1.0;

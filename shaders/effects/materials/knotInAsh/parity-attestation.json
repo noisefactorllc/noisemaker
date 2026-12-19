@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/knotInAsh",
-  "sourceHash": "6dadc365ef3d522ee83c2611dcb61f42a1135336f75cfbc708d9b204b04f6d44",
+  "sourceHash": "9599a5cc7693f3f88abf806e0c7815645f5dacf94c4a224c538fae2dfa708f5d",
   "caseHash": "f99998c93c7525ece4e01ac9420b64fd64d5fdd39373642ae5372a2ef2788bda",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3146
+      "uniqueColors": 3166
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3146
+      "uniqueColors": 3166
     }
   },
   "execution": {

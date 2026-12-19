@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/milkGlass",
-  "sourceHash": "c501845f82e71059f6b4dc368ec5494aee13b6dddd27225c0d92ae5439b47018",
+  "sourceHash": "4f6b06b38d30689a6367f043e5a4cc58b35a8fa03da921aeee39b4a8eb345090",
   "caseHash": "cc489c797b0f5a0f6cdbf9fbc5c6537e1222a605fd27f5bcc135a41bfe817f35",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2290
+      "uniqueColors": 2597
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2290
+      "uniqueColors": 2597
     }
   },
   "execution": {

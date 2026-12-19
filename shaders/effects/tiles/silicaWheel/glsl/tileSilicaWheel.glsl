@@ -105,10 +105,10 @@ float hexRad(vec2 v) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, 0.24) * 2.16 + travelAmount() * vec2(0.62 * sin(t), 0.28 * cos(2.0 * t));
+    vec2 q = rot(p, 0.24) * 2.16 + travelAmount() * vec2(0.0, 0.28);
     vec4 h = honey(q);
     float seed = hash21(ivec2(floor(h.zw)));
-    float wave = sin(t * 2.0 + h.z * 0.78 + h.w * 1.2);
+    float wave = sin(t * 2.0 + h.z * 0.78 + h.w * 1.2 + 1.09 * cos(t - 1.35 * h.w + seed * 4.0));
     vec2 u = rot(h.xy, seed * 2.4 + travelAmount() * (wave * 0.24 + sin(t + seed * 4.0) * 0.46));
     float w = px() * 1.8;
     float r = length(u);
@@ -119,7 +119,7 @@ vec3 pattern(vec2 p, float t) {
     float poreRing = floor((r - lens) * 25.0);
     float theta = a * spokes * (3.0 + max(0.0, poreRing)) / TAU;
     vec2 pore = vec2(cell(theta + 0.5 * poreRing), cell((r - lens) * 25.0 - 0.5));
-    float hole = aa(length(pore) - 0.323, w * 24.0);
+    float hole = aa(length(pore) - 0.314 - 0.117 * travelAmount() * sin(t - 0.96 * poreRing + wave), w * 24.0);
     float spoke = bell(sin(rib) * 13.0);
     float halo = bell((r - 0.46) * 80.0);
     float shore = aa(r - 0.457, w);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/squidChoir",
-  "sourceHash": "d8d7880deaa9af73433e6c583ac23cc8c2f80bb695c0e59a83b8568de0ad1b8f",
+  "sourceHash": "3706808263642f7df9ebb3302cf385c237b3d353417bb8834d8aa130fd06aa07",
   "caseHash": "50cf46342fe35702ebe1a51e67c1ebd2aee1bfc1f3737ec4a353482ba251991f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3647
+      "uniqueColors": 3646
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3647
+      "uniqueColors": 3646
     }
   },
   "execution": {

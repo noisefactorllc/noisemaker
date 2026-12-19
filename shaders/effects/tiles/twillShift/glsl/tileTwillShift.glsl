@@ -68,7 +68,7 @@ float travelAmount() {
 vec3 pattern(vec2 p, float t) {
     vec2 v = rot(p, -0.26) * 12.0;
     float fold = sin(v.x * 0.23 + v.y * 0.15 + t);
-    vec2 x = v + travelAmount() * vec2(2.4 * fold + 1.41 * cos(t), 1.37 * sin(t) + 0.91 * sin(2.0 * t + v.y * 0.29));
+    vec2 x = v + travelAmount() * vec2(2.4 * fold + 1.41 * cos(2.0 * t - 0.33 * v.y), 1.37 * sin(t - 0.27 * v.x) + 0.91 * sin(2.0 * t + v.y * 0.29));
     vec2 i = floor(x);
     float course = fract((i.x - i.y) * 0.25);
     float over = step(0.5, course);

@@ -140,15 +140,15 @@ vec3 gallery(vec2 uv, float t, float tint, float corners) {
 }
 
 vec2 sculpture(vec3 pos, float t) {
-    vec2 q = fold(rot(pos.xy, t + 0.147 * sin(3.0 * t)), 6.0);
-    float warp = 0.139 * cos(2.0 * t) + 0.11 * 0.18;
+    vec2 q = fold(rot(pos.xy, 0.201 * sin(t) + 0.158 * sin(3.0 * t)), 6.0);
+    float warp = 0.169 * cos(2.0 * t - 1.81 * pos.z) + 0.11 * 0.18;
     float crown = q.x + abs(pos.z) * (0.431 + warp) - 0.691;
     crown = max(crown, abs(pos.z) - 0.559);
     float core = max(q.x - 0.262, abs(pos.z) - 0.776);
     vec2 cellUV = q - vec2(0.493, 0.0);
     float well = max(cellUV.y, dot(abs(cellUV), vec2(0.8660254,0.5)));
     float frame = max(crown, 0.144 + 0.051 * 0.24 - well);
-    float rail = length(vec2(q.x - 0.73 - 0.13 * sin(2.0 * t), pos.z)) - 0.061;
+    float rail = length(vec2(q.x - 0.73 - 0.13 * sin(2.0 * t + 1.83 * pos.y), pos.z)) - 0.061;
     return vec2(min(core, min(frame,rail)),min(q.x, well));
 }
 
@@ -165,7 +165,7 @@ void main() {
     float edge = abs(farCell.y) / (farCell.x + 0.01);
     col += pigment(0.51) * (0.06 + 0.78 * bell(12.0 * tier)) * (0.12 + ridge(cos(11.0 * edge))) * smoothstep(0.38, 1.06, farCell.x);
 
-    vec2 q = rot(p * (1.12 + 0.27 * cos(2.0 * t)), 0.46 * sin(t)) + 0.32 * vec2(sin(t), cos(t));
+    vec2 q = rot(p * (1.12 + 0.27 * cos(2.0 * t)), 0.46 * sin(t)) + vec2(0.077 * sin(t), 0.23 + 0.09 * cos(2.0 * t));
     float weight = 1.0;
     for (int i = 0; i < 7; i++) {
         float k = float(i);
@@ -194,7 +194,7 @@ void main() {
     col += gallery(rot(hallWindow, 0.35), t, 0.052, 6.0) * transmission;
     col *= 0.66;
 
-    float yaw = 0.78 * cos(t);
+    float yaw = 0.47 + 0.31 * cos(t);
     float pitch = 0.49 * sin(2.0 * t);
     vec3 eye = vec3(0.0, 0.0, 3.27);
     vec3 ray = normalize(vec3(p, -2.83));
@@ -240,7 +240,7 @@ void main() {
         float strip = bell(13.8 * (mirror.x + 0.31 * mirror.y + 0.19 * cos(t)));
         float specular = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
         float diffuse = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
-        vec2 q = fold(rot(hit.xy,t + 0.147 * sin(3.0 * t)),6.0);
+        vec2 q = fold(rot(hit.xy,0.201 * sin(t) + 0.158 * sin(3.0 * t)),6.0);
         float a = angleOf(hit.xy);
         float line = bell(12.14 * cell(7.0 * hit.z + 1.26 * q.x));
         float ridgeLight = bell(113.0 * (q.y - 0.58 * q.x));

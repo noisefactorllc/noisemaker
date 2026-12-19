@@ -72,8 +72,8 @@ fn shellBand(centre: vec2f, focus: vec2f, size: f32) -> f32 {
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var grid: vec2f = rot(p, PI * 0.25) * 2.459;
-    var focus: vec2f = 0.61 * travelAmount() * vec2f(sin(t), cos(t));
-    var size: f32 = 2.439 + travelAmount() * (0.731 * sin(t + 0.83) + 0.193 * sin(2.0 * t));
+    var focus: vec2f = travelAmount() * vec2f(0.31 * sin(2.0 * t), 0.15 + 0.46 * cos(t));
+    var size: f32 = 2.439 + travelAmount() * (0.93 * sin(t + 0.83 + 0.39 * cos(2.0 * t)) + 0.27 * sin(3.0 * t));
     // Each end of a shared edge samples the annulus at its own lattice vertex.
     var root: vec2f = floor(grid + vec2f(0.5, 0.0));
     var lower: f32 = shellBand(root, focus, size);

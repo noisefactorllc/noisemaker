@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/mercuryNeck",
-  "sourceHash": "68b41a3895a40b2748702d8d99544e436f5a75f4051bbff720daa531be482995",
+  "sourceHash": "da6fcf2e6eaf695b83dd7d14a9e046f3536bb25d7b0036d73a7fba7b5134d096",
   "caseHash": "4886a4495893bf679a8708d8a49bf2f7e434ff342f6c27bd6d40d494cc815cb9",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1358
+      "uniqueColors": 1389
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1358
+      "uniqueColors": 1389
     }
   },
   "execution": {

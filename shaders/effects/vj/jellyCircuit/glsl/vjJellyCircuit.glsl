@@ -156,8 +156,8 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 vec3 nebula(vec2 uv, float t, float tint, vec2 starUV) {
-    vec2 lane = rot(uv, 0.33 + 0.19 * cos(t)) + vec2(0.13 * sin(t), 0.06 * cos(t));
-    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(t), sin(t)) * 0.47);
+    vec2 lane = rot(uv, 0.52) + vec2(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     float strand = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     float gas = vaporAt(lane * vec2(4.7, 8.1) + vec2(3.0 * folds, strand));
     float rim = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -165,7 +165,7 @@ vec3 nebula(vec2 uv, float t, float tint, vec2 starUV) {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(starUV + vec2(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(starUV + vec2(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -178,8 +178,8 @@ void main() {
     vec3 col = vec3(0.0);
     vec2 windowUV = p;
 
-    vec2 lens = p - vec2((0.69 + 0.18 * 0.24) * cos(t), 0.26 * sin(2.0 * t));
-    vec2 q = rot(lens, t + 0.21 * sin(2.0 * t)) * (0.78 + 0.13 * cos(3.0 * t));
+    vec2 lens = p - vec2((0.31 + 0.18 * 0.24) * cos(t), 0.087 * sin(2.0 * t));
+    vec2 q = rot(lens, 0.21 * sin(2.0 * t - 2.41 * length(lens))) * (0.78 + 0.13 * cos(3.0 * t));
     float weight = 1.0;
     for (int i = 0; i < 9; i++) {
         float k = float(i);
@@ -208,12 +208,12 @@ void main() {
     float opacity = 0.0;
     for (int i = 0; i < 27; i++) {
         float k = float(i);
-        float orbit = k * 2.399963 + t;
+        float orbit = k * 2.399963 + 0.77 * sin(t - 0.87 * k);
         float radial = 0.27 * sqrt(k);
         float incline = 0.63 * sin(2.0 * t + 0.47 * radial);
         vec2 limb = rot(vec2(radial * sin(orbit), 0.42 * cos(k * 1.31 + 2.0 * t)),incline);
         vec3 centre = vec3(radial * cos(orbit), limb.x, 2.839 + limb.y);
-        float size = 0.134 + 0.166 * (0.5 + 0.5 * cos(k * 3.91 + 2.0 * t)) + 0.063 * 0.18;
+        float size = 0.134 + 0.166 * (0.5 + 0.5 * cos(k * 3.91 + 2.0 * t + 0.88 * cos(t - k))) + 0.063 * 0.18;
         if (i == 0) { size = 0.384 + 0.124 * 0.18; }
         if (rigChanged()) { centre -= rayEye; }
         float along = dot(centre,ray);
@@ -227,9 +227,12 @@ void main() {
             float rim = 1.0 - h / size;
             float tint = 0.133 + 0.27 * sin(0.871 * k + t);
             float spark = ridge(dot(mirror, normalize(vec3(-0.39,0.43,-0.71))));
-            float filament = bell(18.7 * (n.y + 0.11 * sin(7.0 * n.x + 2.37 * n.z - 3.0 * t)));
+            float current = 3.0 * t - 0.85 * k + 2.1 * limb.y;
+            float filament = bell(18.7 * (n.y + 0.11 * sin(7.0 * n.x + 2.37 * n.z - current)));
+            float arc = mirror.x + 0.36 * mirror.y + 0.41 * mirror.z - 0.29 * sin(2.41 * mirror.y - current);
+            float ribbon = bell(12.1 * arc) * (0.26 + 0.74 * smoothstep(0.06, 0.69, -mirror.z));
             vec3 glass = pigment(tint) * (0.091 + 1.319 * rim * rim + 0.519 * filament);
-            glass += (pigment(tint + 0.231) + vec3(0.34)) * (1.49 * spark + 0.971 * bell(19.0 * mirror.x));
+            glass += (pigment(tint + 0.231) + vec3(0.34)) * (1.49 * spark + 0.971 * ribbon);
             glass *= smoothstep(0.0, 0.038, h);
             if (along - h < best) {
                 col += foremost * 0.263;
@@ -254,10 +257,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 2.831, 2.9); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.831, 4.35); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

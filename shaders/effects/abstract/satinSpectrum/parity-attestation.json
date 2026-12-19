@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/satinSpectrum",
-  "sourceHash": "f9f49cda2a2bfd4ded47c40226b21354c0cd12a0a8d22e11a84bb7198d2f7a76",
+  "sourceHash": "bab93f1b6fb97646894ee07d7be160bf89ee8dd882d00687514e7d0a08194774",
   "caseHash": "5a5729f2dc75652dd9b1a131f7179ecc89496ba05ff1224646c342c25ba18fb3",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3619
+      "uniqueColors": 3718
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3619
+      "uniqueColors": 3718
     }
   },
   "execution": {

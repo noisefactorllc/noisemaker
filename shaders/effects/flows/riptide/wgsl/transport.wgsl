@@ -35,7 +35,8 @@ fn feed(p: vec2f, s: f32, t: f32, breadth: f32) -> vec3f {
     var d: f32 = length(vec2f(0.163*(fract(x/0.163+0.25*s)-0.5),y-0.16*s-0.045*sin(18.0*x+t)))-0.034;
     var h: f32 = d / (breadth * (0.0065 + 0.045 * width));
     var gate: f32 = 1.0 - smoothstep(0.36,0.476,r);
-    var pulse: f32 = 0.62 + 0.38 * sin(2.0000 * t + 13.0000 * x + 16.0 * y + s);
+    let arrival = 3.0*t - (16.1*x-7.0*y*s) + 1.21*s;
+    let pulse = 0.57 + 0.31*sin(arrival) - 0.12*cos(2.0*arrival+0.65*s);
     var intensity: f32 = gate * exp(-h*h) * pulse;
     var direction: vec2f = vec2f(0.72*cos(x*19.0+t),-s);
     return vec3f(direction * intensity, intensity);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothSquall",
-  "sourceHash": "5951edac5b8156e5bdc197d330d4177553288c5a3e640b619ac2c5e7f62d2f53",
+  "sourceHash": "5d4828fe4e2e7833510101a826fdcaaa9b6668f607cb78cde735edb94698a9cd",
   "caseHash": "03cd8d62fb3f846c3ac9523c7ba3e04fee1150bb27ad41f90fa3c7b1b0683fca",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4082,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3472
+      "uniqueColors": 3469
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4082,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3472
+      "uniqueColors": 3469
     }
   },
   "execution": {

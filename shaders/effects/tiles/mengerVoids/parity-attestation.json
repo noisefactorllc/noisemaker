@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/mengerVoids",
-  "sourceHash": "7b0ee67f5b5ae2b227255c0eb288af01cb58726037e400e6583882538be06e8b",
+  "sourceHash": "4f14feea1984d8971b37362164eda9caf6b9fddd1e98e10d6783c48dea8ad010",
   "caseHash": "3587f9ea628c6a7e39fb7185e3d5c883b057590ce1e1e114d1f3be70640a9e15",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3903
+      "uniqueColors": 3773
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3903
+      "uniqueColors": 3773
     }
   },
   "execution": {

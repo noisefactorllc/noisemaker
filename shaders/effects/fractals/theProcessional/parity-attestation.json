@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/theProcessional",
-  "sourceHash": "edd61ec8cd25e40d0779de17a87417a564223268d4fee745ec5f3046ef78250a",
+  "sourceHash": "e3f91da36f48c38dd2f805415a63faa88841e80078fe2997f4a33b710cba7186",
   "caseHash": "3db279df0731249aadd2eab732e31ae06d03809f79e40832667729a382d36b23",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3423
+      "uniqueColors": 3436
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3423
+      "uniqueColors": 3436
     }
   },
   "execution": {

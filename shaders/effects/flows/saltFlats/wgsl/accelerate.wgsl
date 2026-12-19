@@ -33,7 +33,8 @@ fn feed(p: vec2f, s: f32, t: f32, breadth: f32) -> vec3f {
     var d: f32 = 0.13*(cos(16.0*x+t)+cos(18.0*y-t)-s*0.62);
     var h: f32 = d / (breadth * (0.0065 + 0.045 * width));
     var gate: f32 = 1.0 - smoothstep(0.36,0.476,r);
-    var pulse: f32 = 0.62 + 0.38 * sin(6.0000 * t + 22.0000 * x + 16.0 * y + s);
+    let arrival = t - (3.7*cos(13.0*x+11.0*y)+6.4*s*y) + 1.21*s;
+    let pulse = 0.57 + 0.31*sin(arrival) - 0.12*cos(2.0*arrival+0.65*s);
     var intensity: f32 = gate * exp(-h*h) * pulse;
     var direction: vec2f = vec2f(s*sin(18.0*y-t),-s*sin(16.0*x+t));
     return vec3f(direction * intensity, intensity);
@@ -51,7 +52,7 @@ fn current(q: vec2f, t: f32) -> vec2f {
     var drift: vec2f = eddy(q - left, 0.247, 1.3) + eddy(q - right, 0.227, 1.45);
     drift += eddy(q + vec2f(0.31 + 0.12 * sin(t), 0.19), 0.137, -0.87);
     drift += eddy(q - vec2f(0.27 + 0.09 * cos(2.0 * t), 0.22), 0.127, -1.07);
-    var slip: vec2f = q + vec2f(0.17 * cos(t), 0.12 * sin(t));
+    var slip: vec2f = q + vec2f(0.082 * sin(t - 9.7 * q.y), 0.061 * cos(2.0 * t + 11.1 * q.x));
     drift += 0.074 * vec2f(sin(27.0 * slip.y + 2.0 * t), cos(22.0 * slip.x - t));
     // Paired vortices shepherd each new ribbon into the older wake.
     drift += eddy(q - vec2f(0.103 * sin(2.0 * t), 0.256 * cos(t)), 0.066, -1.07);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/pivotSquares",
-  "sourceHash": "12745794d5f40f8b129fed08fb119dfde50fe3a62590999cb0f2e8c33d383f1d",
+  "sourceHash": "1847defabaa85621c612bfe48f2508dac80f0f9dbae5b916735455950fb48ea5",
   "caseHash": "4506c9824249e3f0ba69594604dfde30943c918cdf9c0748b359cc5e93196df3",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2469
+      "uniqueColors": 2971
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2469
+      "uniqueColors": 2971
     }
   },
   "execution": {

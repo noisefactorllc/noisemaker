@@ -61,15 +61,21 @@ vec4 cloudHash(uvec4 key) {
     return vec4((x ^ (x >> uvec4(16u))) & uvec4(65535u)) * (1.0 / 65535.0);
 }
 
-float cloudNoise(vec3 q) {
+float cloudNoiseZ(vec3 q, uint maskZ) {
     uvec3 id = uvec3(ivec3(floor(q)));
-    uint base = id.x * 1597334677u + id.y * 3812015801u + id.z * 2798796415u;
-    uvec4 plane = uvec4(base, base + 1597334677u, base + 3812015801u, base + 1114383182u);
-    vec3 w = fract(q);
-    w = w * w * (vec3(3.0) - 2.0 * w);
-    vec4 z = mix(cloudHash(plane), cloudHash(plane + uvec4(2798796415u)), w.z);
-    vec2 y = mix(z.xy, z.zw, w.y);
-    return mix(y.x, y.y, w.x);
+    uint key = id.x * 1597334677u + id.y * 3812015801u;
+    uvec4 plane = uvec4(key, key + 1597334677u, key + 3812015801u, key + 1114383182u);
+    uint z0 = (id.z & maskZ) * 2798796415u;
+    uint z1 = ((id.z + 1u) & maskZ) * 2798796415u;
+    vec3 f = fract(q);
+    vec3 w = f * f * (vec3(3.0) - 2.0 * f);
+    vec4 a = mix(cloudHash(plane + uvec4(z0)), cloudHash(plane + uvec4(z1)), w.z);
+    vec2 b = mix(a.xy, a.zw, w.y);
+    return mix(b.x, b.y, w.x);
+}
+
+float cloudNoise(vec3 q) {
+    return cloudNoiseZ(q, 0xffffffffu);
 }
 
 // Orthonormal rotation between octaves breaks up the lattice axes.
@@ -156,8 +162,13 @@ float climate(vec3 p,vec3 wind) {
     float b=wind.z;
     return max(skirt(p,0.76,2.26,0.47,3.31,-0.207),min(0.47-length(vec2(x+0.24,z-3.16)),0.39-y));
 }
-float vapor(vec3 p,vec3 wind,bool coarse) {
-    vec3 q=p+vec3(0.122*wind.x+0.033*wind.z,0.046*wind.z,0.031*wind.y);
+float vapor(vec3 p,float pulsePhase,bool coarse) {
+    vec2 drift = p.xz - vec2(0.47, 3.31);
+    float rad = length(drift);
+    float pinch = sin(pulsePhase - 4.258 * rad + 2.47 * p.y);
+    float lee = cos(2.0 * pulsePhase + 1.027 * p.x + 1.93 * p.z);
+    vec3 wind = motion * vec3(0.31 * lee, 0.22 * pinch, 0.29 * pinch + 0.073 * lee);
+    vec3 q = p + vec3(0.17 * wind.x, 0.38 * wind.y, 0.26 * wind.z);
     float d=climate(q,wind)+0.585*(form-0.5);
     if (d < -0.57) {return 0.0;}
 
@@ -172,15 +183,16 @@ float vapor(vec3 p,vec3 wind,bool coarse) {
     return smoothstep(-0.074,0.271,b);
 }
 vec4 scene(vec2 p,float t) {
-    vec3 wind=motion*vec3(0.66*cos(t+4.42800),0.177*sin(t*2.0+4.42800),0.46*sin(t+4.42800));
-    vec3 sun=normalize(vec3(-0.23000+0.936*(spread-0.5)+0.16*wind.z,0.33579+0.12*wind.y,1.0));
-    vec3 eye=vec3(0.18000,-0.41000,0.0)-wind*0.42;
-    float rollAngle=0.11900+0.044*wind.x;
+    float pulsePhase = t + 4.42800;
+    vec3 wind = motion * vec3(0.36 * sin(pulsePhase), 0.14 * sin(2.0 * pulsePhase - 0.72), 0.26 * sin(pulsePhase - 0.59 * cos(pulsePhase)));
+    vec3 sun=normalize(vec3(-0.23000+0.936*(spread-0.5),0.33579,1.0));
+    vec3 eye=vec3(0.18000,-0.41000,0.0);
+    float rollAngle=0.11900;
     vec2 viewP=cos(rollAngle)*p+sin(rollAngle)*vec2(-p.y,p.x);
     if (rigChanged()) {
         viewP *= rigFov();
     }
-    vec3 ray=normalize(vec3(viewP.x+0.058*wind.z,viewP.y+0.19000+0.041*wind.x,1.17000));
+    vec3 ray=normalize(vec3(viewP.x,viewP.y+0.19000,1.17000));
     if (rigChanged()) {
         vec3 rigRight = vec3(cos(rollAngle), sin(rollAngle), 0.0);
         vec3 rigUp = vec3(-sin(rollAngle), cos(rollAngle), 0.0);
@@ -198,7 +210,7 @@ vec4 scene(vec2 p,float t) {
     float stream=smoothstep(0.51,0.921,0.76*highLayer+0.24*highRipple);
     sky=mix(sky,sunColor*0.62+0.61*sky,0.49*stream);
 
-    float rain=cloudNoise(vec3(ray.x*112.0+ray.y*8.4,ray.y*2.0+5.7*wind.x,2.57+wind.y));
+    float rain=cloudNoiseZ(vec3(ray.x*112.0+ray.y*8.4, 2.57+wind.y, ray.y*3.1+4.0*(pulsePhase/TAU)), 3u);
 float shaft=cloudNoise(vec3(ray.x*12.0+ray.y*1.43,0.194*ray.y+wind.x,wind.z*0.52));
 sky*=0.58+0.16*rain+0.35*shaft;
 sky+=sunColor*(0.14*rain*shaft);
@@ -211,12 +223,12 @@ sky+=sunColor*(0.14*rain*shaft);
     for(int j=0;j<82;j++){
         if (travel>=5.21||trans<0.007){break;}
         vec3 q=eye+travel*ray;
-        float rho=vapor(q,wind,false)*smoothstep(0.59,1.16,travel)*(1.0-smoothstep(4.62,5.21,travel));
+        float rho=vapor(q,pulsePhase,false)*smoothstep(0.59,1.16,travel)*(1.0-smoothstep(4.62,5.21,travel));
         if(rho>0.002){
-            float nearD=vapor(q+sun*0.101,wind,true);
-            float midD=vapor(q+sun*0.298,wind,true);
-            float farD=vapor(q+sun*0.725,wind,true);
-            float highD=vapor(q+vec3(0.0,0.28,0.0),wind,true);
+            float nearD=vapor(q+sun*0.101,pulsePhase,true);
+            float midD=vapor(q+sun*0.298,pulsePhase,true);
+            float farD=vapor(q+sun*0.725,pulsePhase,true);
+            float highD=vapor(q+vec3(0.0,0.28,0.0),pulsePhase,true);
             float thick=7.57*(0.033*rho+0.127*nearD+0.30*midD+0.472*farD);
             float horizonLight=1.0-0.56*smoothstep(0.13,0.87,highD);
             float direct=exp(-thick);
@@ -231,7 +243,7 @@ sky+=sunColor*(0.14*rain*shaft);
             trans*=1.0-loss;
         }
         if(j%5==1 && rho<0.04){
-            float shade=vapor(q+sun*0.764,wind,true);
+            float shade=vapor(q+sun*0.764,pulsePhase,true);
             float beam=exp(-3.59*shade)*pow(mu,8.0);
             scatter+=sunColor*(0.067*stepLen*beam*trans*lighting);
         }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/dayBlind",
-  "sourceHash": "c3178a20772669d704b51ab7e7ea75b465a13bda39effa9b2d2a3baa4fb4497f",
+  "sourceHash": "6541eab739b7834edac36d3d57689f081f3b4ea7649d8e9462621f0664aaf3f3",
   "caseHash": "80d1bdc477fd71fe587ed8009383f8585d0d85c7c43c7cf72fe7b57fad1acd9f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3273
+      "uniqueColors": 3290
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3273
+      "uniqueColors": 3290
     }
   },
   "execution": {

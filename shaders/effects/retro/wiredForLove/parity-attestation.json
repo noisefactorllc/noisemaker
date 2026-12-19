@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/wiredForLove",
-  "sourceHash": "a2ee511ae9880b71e4cf12c8e4a03c3bc40c8f52d6e4f9a16426fe5b330ee9fa",
+  "sourceHash": "11a242e9cada9cd5c84a4c00619b4fd5fbb7e76b92084dfb1958c5271270a480",
   "caseHash": "4a19fd9f560d2d737538967319a4a0608b8497c6014b5e84ed48c9fcc0882d10",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1890
+      "uniqueColors": 1868
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1890
+      "uniqueColors": 1868
     }
   },
   "execution": {

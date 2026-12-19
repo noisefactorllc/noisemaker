@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/skivedLayers",
-  "sourceHash": "6763a8ce65d50da3601f3c4cc7e959f9faac59329c841b1c27c96cda966c507c",
+  "sourceHash": "cf979d4dc0ddf76742095a72f5973fa5bb2dd1ff083f087914d45f8de34ffa88",
   "caseHash": "8a88e8b5809e6166bb92fadec4c47180b5d41492c18cdbd213e1437cd60bdec8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2689
+      "uniqueColors": 2800
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2689
+      "uniqueColors": 2800
     }
   },
   "execution": {
@@ -36,14 +36,14 @@
   },
   "near": {
     "status": "near",
-    "policyHash": "cc158086437ea48f00b9d8b6ab9f0e77e460ad3842e31064e4420d10b8f707c1",
+    "policyHash": "579bb55887a69581cae18c027d9ed202b0854222cc6f651a868ff0c9d60f1f13",
     "differences": [
       {
-        "x": 27,
-        "y": 50,
+        "x": 42,
+        "y": 41,
         "channel": 1,
-        "webgl2": 108,
-        "webgpu": 109,
+        "webgl2": 16,
+        "webgpu": 15,
         "difference": 1
       }
     ]

@@ -110,7 +110,7 @@ void main() {
     vec2 windowUV = p;
 
     // The two foci trade the camera as the lemniscate pinches in two.
-    p -= vec2(0.68 * sin(t), 0.34 * sin(2.0 * t));
+    p -= vec2(0.19 * sin(t), 0.089 * sin(2.0 * t));
     p = rot(p, 0.21 * cos(3.0 * t));
     p *= 0.82 + 0.16 * sin(2.0 * t);
 
@@ -119,8 +119,8 @@ void main() {
         float z = (5.0 - float(i) + fract(-7.0 * t / TAU)) / 6.0;
         float gate = smoothstep(0.0, 0.16, z) * (1.0 - smoothstep(0.76, 1.0, z));
         float u = TAU * z;
-        float bank = 0.79 * sin(u + t) + 0.218 * cos(2.0 * t);
-        vec2 axis = vec2(cos(u + 2.0 * t), sin(u + 2.0 * t));
+        float bank = 0.69 * sin(u + t + 0.67 * cos(3.0 * u - 2.0 * t)) + 0.218 * cos(2.0 * t);
+        vec2 axis = vec2(cos(u + 0.61 * sin(t)), sin(u + 0.61 * sin(t)));
         float lateral = dot(p, axis);
         float projection = 1.0 + 0.31 * lateral * sin(bank);
         float depth = exp(4.3 * z - 1.7) / max(projection, 0.28);
@@ -129,7 +129,7 @@ void main() {
         q = rot(q, 0.89 * sin(2.0 * t - u) + 0.34 * 0.24 * sin(2.0 * u));
         gate *= smoothstep(0.28, 0.53, projection);
         q.y *= 1.42;
-        float d = length(vec2(q.x * q.x - q.y * q.y - 0.56 - 0.22 * sin(u + 3.0 * t), 2.0 * q.x * q.y)) - 0.648 - 0.052 * cos(u + t);
+        float d = length(vec2(q.x * q.x - q.y * q.y - 0.56 - 0.27 * sin(u + 3.0 * t + 1.03 * cos(3.0 * u - t)), 2.0 * q.x * q.y)) - 0.648 - 0.052 * cos(u + t);
         d /= max(0.64, 2.0 * length(q));
         float light = 4.0 * q.x + 3.0 * q.y + 2.0 * u - 4.0 * t;
         vec3 glass = enamel(d, 0.041 + 0.039 * 0.18, 0.52 * z + 0.083 * sin(light), light);

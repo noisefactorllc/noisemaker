@@ -165,13 +165,13 @@ float honeyEdge(vec2 p) {
 
 vec3 deepSea(vec3 d, float t, float h) {
     vec2 uv = vec2(d.x + d.y * 0.49, d.y);
-    float ray = fbm(uv * vec2(8.61, 1.06) + vec2(cos(t), sin(t)));
+    float ray = fbm(uv * vec2(8.61, 1.06) + vec2(0.61 * sin(t - 1.83 * uv.y), 0.34 * cos(2.0 * t - 3.25 * uv.x)));
     float fall = smoothstep(-0.63, 0.83, d.y);
     return lacquer(h + 0.1) * (0.043 + 0.13 * ray) + lacquer(h) * (0.11 + 1.81 * ray * ray) * fall;
 }
 
 vec3 sparks(vec2 p, float t, float h) {
-    vec2 cellP = p + vec2(sin(t) * 0.57, 0.36 * cos(2.0 * t));
+    vec2 cellP = p + vec2(0.22 * sin(t - 0.74 * p.y), 0.27 * cos(2.0 * t - 0.31 * p.x));
     vec2 id = floor(cellP);
     float z = hash21(ivec2(floor(id + vec2(7.1, 31.3))));
     vec2 seed = vec2(hash21(ivec2(floor(id))), hash21(ivec2(floor(id + vec2(6.0, 27.0)))));
@@ -196,13 +196,13 @@ float tileField(vec3 point, float t) {
     vec2 id = point.xz - q;
     float h = 0.27 * sin(1.82 * id.x + 3.0 * t) + 0.23 * sin(1.49 * id.y + t);
     float wall = max(well, point.y + 0.24 - h);
-    float drop = length(vec3(q, point.y - h + 0.167 - 0.31 * sin(2.0 * t + id.x))) - 0.173;
+    float drop = length(vec3(q, point.y - h + 0.167 - 0.31 * sin(2.0 * t + id.x + 1.13 * cos(t - 1.69 * id.y)))) - 0.173;
     return min(min(wall, drop), point.y + 1.14);
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.17 * sin(t));
+    float sway = travelAmount() * (0.93 + 0.07 * cos(2.0 * t));
     vec2 film = rot(p, 0.29 * sway);
     vec3 ro = vec3(0.47 + 1.29 * swing, 1.51 + 0.32 * sway, 1.5 * sway);
     vec3 forward = vec3(0.071 - 0.35 * swing, -1.18, -0.86 - 0.27 * sway);
@@ -282,7 +282,7 @@ vec3 pattern(vec2 p, float t) {
         float horizontal = stripe(pos.y * 6.0 + t / TAU, 0.097);
         vec2 center = pos.xz - q;
         float lift = 0.27 * sin(1.82 * center.x + 3.0 * t) + 0.23 * sin(1.49 * center.y + t);
-        float focus = pos.y - lift + 0.167 - 0.31 * sin(2.0 * t + center.x);
+        float focus = pos.y - lift + 0.167 - 0.31 * sin(2.0 * t + center.x + 1.13 * cos(t - 1.69 * center.y));
         float caustic = bell(9.0 * focus);
         float rings = stripe(length(q) * 18.0 + 3.0 * t / TAU, 0.117);
         base = mix(vec3(1.0, 0.31, 0.061), vec3(0.037, 0.156, 0.196), cap);

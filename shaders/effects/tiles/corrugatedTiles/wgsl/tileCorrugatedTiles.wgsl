@@ -164,7 +164,7 @@ fn lensRay(p: vec2f, lens: f32, forward: vec3f) -> vec3f {
 
 fn tileField(point: vec3f, t: f32) -> f32 {
     var z: f32 = cell(point.z * 0.75);
-    var wave: f32 = (0.37 + 0.79 * shape) * abs(z);
+    var wave: f32 = (0.37 + 0.79 * shape + 0.119 * sin(TAU * point.z / 4.0 - t)) * abs(z);
     var height: f32 = abs(point.y) - 1.08 - wave;
     var roof: f32 = max(-height, abs(point.x) - 1.52);
     var wall: f32 = 1.46 - abs(point.x) + wave;
@@ -175,11 +175,11 @@ fn tileField(point: vec3f, t: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var swing: f32 = travelAmount() * sin(t);
-    var sway: f32 = travelAmount() * cos(t);
+    var swing: f32 = travelAmount() * (0.19 * sin(2.0 * t));
+    var sway: f32 = travelAmount() * (0.81 + 0.19 * cos(2.0 * t));
     var film: vec2f = rot(p, 0.168 * sway);
     var ro: vec3f = vec3f(0.71 * swing, 0.24 * sway, -8.0 * t / TAU);
-    var forward: vec3f = vec3f(-0.36 * swing, 0.18 * sin(2.0 * t), -1.0);
+    var forward: vec3f = vec3f(-0.36 * swing, 0.051 * sin(2.0 * t), -1.0);
     var rd: vec3f = lensRay(film, 1.18, forward);
     var focalLength: f32 = 1.18;
     if (rigChanged()) {

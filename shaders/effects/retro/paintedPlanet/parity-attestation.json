@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/paintedPlanet",
-  "sourceHash": "ead4ef3c12a3b8a352cb25c8d3d193f652212d5b636b0fe440b59382ea8f5138",
+  "sourceHash": "e0b402d88af884a6610843def72a82f35131e1a2d25b5dc4d46b534ab524a2b2",
   "caseHash": "69141980e0449510d0a614f6a59da91587bcbb4d19ee611d6ff892a98568c103",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3058
+      "uniqueColors": 3024
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3058
+      "uniqueColors": 3024
     }
   },
   "execution": {

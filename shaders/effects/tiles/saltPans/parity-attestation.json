@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/saltPans",
-  "sourceHash": "1d12617dac7b4efe0ba99c352ccd5b81dbe1333fb468a0828533f54e1317bae4",
+  "sourceHash": "876d4fd69ad4cb849ae0ae6317899ca43e990fddaaee070c6e62ef13419b17f9",
   "caseHash": "c30302a2700576cb98ddd4408b2ce651c215273422fef73536859d28506f9c96",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3163
+      "uniqueColors": 3205
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3163
+      "uniqueColors": 3205
     }
   },
   "execution": {

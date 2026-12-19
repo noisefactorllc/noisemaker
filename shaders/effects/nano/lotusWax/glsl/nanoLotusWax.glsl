@@ -71,7 +71,7 @@ vec4 specimen(vec2 p, float t, float drive) {
         float rng = hash21(latticeCell(id));
         vec2 origin = id + vec2(rng, hash21(latticeCell(id + vec2(31.0)))) * 0.75 + vec2(0.125);
         vec2 q = rot(u - origin, rng * 3.6 + 0.27 * drive * sin(t + 8.0 * rng));
-        float len = 0.191 + 0.359 * rng;
+        float len = 0.191 + 0.359 * rng + 0.13 * drive * cos(t - TAU * rng);
         float rad = 0.162 + 0.162 * rng;
         float d = seg(q, vec2(0.0, -0.086), vec2(0.0, len));
         float ring = length((q - vec2(0.0, len)) * vec2(1.0, 1.36)) / rad;
@@ -96,11 +96,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 0.0645;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 3.672) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 3.93 * p.y + 1.82 * noise2(1.6 * p);
+    float localPhase = t - arrival + 0.63 * sin(t - arrival + 0.9);
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/dewlineJunction",
-  "sourceHash": "3a06210447ae5dbb89063b32f453800cfa126064896ae53270fbf7eabf716e30",
+  "sourceHash": "12878106d01173fe4900b4f881383c9e28fc629d66984c1dd6dd3e2cc854bb57",
   "caseHash": "7ec93fec809edc98d7fb2b481762e4dc38ff97d5b920030c1f912d67be1fe83a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2070
+      "uniqueColors": 2008
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2070
+      "uniqueColors": 2008
     }
   },
   "execution": {

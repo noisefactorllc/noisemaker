@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fountainPen",
-  "sourceHash": "3b8287a2ede8452e229b36496e8279dae6fedc30076d47c6eff25966ff2db05b",
+  "sourceHash": "cfff23bc10e5ce1c86c7fd95efa92260a4a040898a79bbcd85aa5637db92158b",
   "caseHash": "a789b5066613dcb2c182b2e8d307e28f19272669e1a7884c1188ce405e304451",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4083,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3315
+      "uniqueColors": 3335
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4083,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3315
+      "uniqueColors": 3335
     }
   },
   "execution": {

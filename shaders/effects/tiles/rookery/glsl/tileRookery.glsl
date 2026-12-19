@@ -113,8 +113,8 @@ float wingCut(float x, float shoulder, float phase, float bend) {
 
 vec3 pattern(vec2 p, float t) {
     float w = 2.21 * px();
-    vec2 pos = vec2(2.62, 3.79) * p + vec2(0.34 * travelAmount() * cos(t), 0.65 * travelAmount() * sin(t));
-    float tide = 1.63 * travelAmount() * cos(t);
+    vec2 pos = vec2(2.62, 3.79) * p + vec2(0.34 * travelAmount(), 0.0);
+    float tide = 1.63 * travelAmount() * cos(t + 0.67 * sin(1.18 * pos.y - 2.0 * t));
     float left = floor(pos.x);
     float stage = mix(flockStage(left, tide), flockStage(left + 1.0, tide), fract(pos.x));
     float beat = 2.0 * t + 1.73 * pos.x;

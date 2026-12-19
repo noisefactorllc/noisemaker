@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/gildedEdge",
-  "sourceHash": "fe641628ce27c24c9f3142fa887da801c5db31cebc073d2e5114aec2739ed46a",
+  "sourceHash": "db3f60b10929b4fe35b008305c94d36d6c397eef55ba126a6fa51fe3ba1aad72",
   "caseHash": "da96f695942acb86e7072fd6a89ea688e6abacbc63ba93bafe60b6330f02618b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2672
+      "uniqueColors": 2709
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2672
+      "uniqueColors": 2709
     }
   },
   "execution": {

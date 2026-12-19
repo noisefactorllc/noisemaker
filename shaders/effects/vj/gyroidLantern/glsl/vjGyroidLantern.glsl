@@ -78,11 +78,11 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 2.0 * t + 0.73 * 0.24), point.z);
+    vec3 q = vec3(rot(point.xy, 0.18 * sin(2.0 * t) + 0.73 * 0.24), point.z);
     q = vec3(q.x, rot(q.yz, 0.84 * cos(3.0 * t) + 0.28));
-    vec3 w = q * (5.05 + 0.81 * sin(4.0 * t)) + vec3(t, -2.0 * t, 2.0 * t);
+    vec3 w = q * (5.05 + 0.81 * sin(4.0 * t)) + vec3(t, -2.0 * t, 2.0 * t + 0.84 * sin(t + 1.36 * q.y));
     float pore = dot(sin(w), cos(w.yzx));
-    float d = max(length(q) - 0.89, (abs(pore) - 0.39 + 0.19 * 0.18 + 0.086 * sin(5.0 * t)) / 11.6) - 0.012;
+    float d = max(length(q) - 0.89, (abs(pore) - 0.39 + 0.19 * 0.18 + 0.127 * sin(3.0 * t - 3.73 * q.z + 1.6 * q.x)) / 11.6) - 0.012;
     float stripe = q.y + 0.33 * q.x + 0.19 * sin(w.z + w.y);
     return vec2(d, stripe);
 }
@@ -139,7 +139,7 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 }
 
 vec3 fissures(vec3 sky, vec2 uv, float t, float tint) {
-    vec3 eye = vec3(0.79 * sin(t), 0.137 * cos(2.0 * t), -0.35 * cos(t));
+    vec3 eye = vec3(0.26 * sin(2.0 * t), 0.137 * cos(2.0 * t), -0.21 - 0.14 * cos(t));
     vec3 rd = vec3(rot(uv, 0.31 * cos(t)), 1.7);
     if (rigChanged()) {
         eye = rigOrigin(eye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -269,7 +269,7 @@ void main() {
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
     // A glowing membrane in the hollow beneath the reef.
     vec2 cavity = rot(vista, 0.14 * sin(t));
-    float shaft = vaporAt(cavity * vec2(3.94, 0.93) + vec2(0.66 * cos(t), 0.56 * sin(t)));
+    float shaft = vaporAt(cavity * vec2(3.94, 0.93) + vec2(0.66 * cos(t + 1.31 * cavity.y), 0.56 * sin(2.0 * t - 1.71 * cavity.x)));
     float shoal = smoothstep(-0.51, 1.12, cavity.y - 0.18 * cavity.x);
     vec3 seaGlow = pigment(0.011) * (0.14 + 1.77 * shaft * shaft) * shoal;
     seaGlow += pigment(0.18) * 0.48 * bell(2.1 * cavity.y);
@@ -333,10 +333,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / 1.38, windowUV.y), 3.15 + 0.33 * sin(3.0 * t + 0.7), 2.9) * vec2(1.38, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.38, windowUV.y), 3.15 + 0.33 * sin(3.0 * t + 0.7), 4.35) * vec2(1.38, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;
 
     // Carry linear light and coverage separately until the final resolve.

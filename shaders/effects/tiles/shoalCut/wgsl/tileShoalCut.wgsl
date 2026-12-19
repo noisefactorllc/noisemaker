@@ -87,9 +87,9 @@ fn shoalHeight(u: f32, stage: f32) -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var water: vec2f = p * vec2f(2.92, 3.372) + 0.32 * travelAmount() * vec2f(cos(t), sin(t));
+    var water: vec2f = p * vec2f(2.92, 3.372) + travelAmount() * vec2f(0.32, 0.0);
     var w: f32 = 2.27 * px();
-    var tide: f32 = 1.94 * travelAmount() * sin(t);
+    var tide: f32 = 1.94 * travelAmount() * sin(t + 0.43 * sin(2.0 * t - 0.93 * water.y));
     var left: f32 = floor(2.0 * water.x) * 0.5;
     var stage: f32 = mix(shoalBand(left, tide), shoalBand(left + 0.5, tide), fract(2.0 * water.x));
     var fluid: f32 = smoothstep(0.21, 0.98, stage);

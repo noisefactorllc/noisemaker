@@ -80,7 +80,7 @@ void main() {
 
     // The bloom keeps unfolding from the embryo. Each whorl turns as it opens.
     vec2 eye = vec2(0.17 * sin(2.0 * t), 0.098 * sin(3.0 * t + 0.7));
-    vec2 lens = rot(p - eye, 0.36 * sin(t));
+    vec2 lens = rot(p - eye, 0.11 * sin(t));
     lens = vec2(lens.x, lens.y * (1.05 + 0.13 * cos(2.0 * t)));
     float r = length(lens);
     float iris = angleOf(lens);
@@ -90,8 +90,8 @@ void main() {
     for (int i = 0; i < 8; i++) {
         float z = (7.0 - float(i) + fract(-advance)) / 8.0;
         float gate = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.83, 1.0, z));
-        float opening = pulse(8.0 * z + 3.0 * t);
-        float curl = 2.5 * z - t + 0.27 * sin(3.0 * t + 6.0 * z) + 0.31 * 0.24;
+        float opening = pulse(8.0 * z + 3.0 * t + 1.37 * sin(t - 5.39 * z));
+        float curl = 2.5 * z + 0.47 * sin(2.0 * t + 6.0 * z) + 0.31 * 0.24;
         vec2 u = rot(lens, curl) * exp(3.81 * z - 1.28);
         float twist = (0.56 * opening - 0.26 + 0.29 * 0.24) * length(u);
         vec2 q = fold(rot(u, twist), 9.0);
@@ -149,7 +149,7 @@ void main() {
     col += (pigment(0.19) + vec3(0.32)) * 1.78 * bell(2.2 * seed);
     col += vec3(2.0 * bell(length(lens - vec2(-0.018, 0.023)) * 93.0));
 
-    vec2 fleck = lens * 38.0 + vec2(2.0 * sin(t), 2.0 * cos(t));
+    vec2 fleck = lens * 38.0 + vec2(1.39 * sin(t - 2.59 * lens.y), 2.0 * cos(2.0 * t + 0.78 * lens.x));
     float silkDust = seedAt(floor(fleck));
     col += (pigment(0.165) + vec3(0.41)) * silkDust * silkDust * bell(11.0 * length(fract(fleck) - vec2(0.5))) * (0.23 + 0.16);
 

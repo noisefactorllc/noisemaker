@@ -101,16 +101,16 @@ float hexRad(vec2 v) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, 0.18) * 1.54 + travelAmount() * vec2(0.36 * sin(t), 0.26 * cos(t));
+    vec2 q = rot(p, 0.18) * 1.54 + travelAmount() * vec2(0.0, 0.26);
     vec4 h = honey(q);
     float seed = hash21(ivec2(floor(h.zw)));
-    float bob = travelAmount() * sin(2.0 * t + 4.0 * seed + h.z);
+    float bob = travelAmount() * sin(2.0 * t + 4.0 * seed + h.z + 1.48 * sin(t + h.w - h.z));
     vec2 u = rot(h.xy, seed * 5.0 + 0.61 * bob);
     float r = length(u) * (1.0 + 0.038 * cos(7.0 * angleOf(u)) + 0.041 * bob);
     vec4 f = honey(u * (5.41 + 0.15 * bob));
     float bean = hash21(ivec2(floor(f.zw + 4.0 * h.zw)));
     float hole = length(f.xy);
-    float cap = 0.096 + 0.184 * shape + 0.054 * bean + 0.025 * travelAmount() * cos(t * 3.0 + bean * 6.0);
+    float cap = 0.096 + 0.184 * shape + 0.054 * bean + 0.025 * travelAmount() * cos(t * 3.0 + bean * 6.0 - 1.66 * bob);
     float spokes = pulse(12.0 * angleOf(u) + 0.18 * noise2(u * 41.0));
     float raised = smoothstep(0.29, 0.446, r);
     vec3 col = mix(vec3(0.75, 0.81, 0.26), vec3(0.14, 0.33, 0.105), raised);

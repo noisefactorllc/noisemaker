@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/pistonGrid",
-  "sourceHash": "cc155c4fd677e8a9e2ff7f95b8b66b3d26eeae8d0cf9f82d7c78a1c3a9d1f71b",
+  "sourceHash": "678c86eaf8fabc264d07229879bba36c8f5c00077c601a0697339682ec1c9a4d",
   "caseHash": "57732db95751b9d33cbc365b69e0fca6bea686fc906dc6d3a780ee6da12f1680",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3640
+      "uniqueColors": 3688
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3640
+      "uniqueColors": 3688
     }
   },
   "execution": {

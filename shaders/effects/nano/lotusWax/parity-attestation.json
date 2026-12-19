@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/lotusWax",
-  "sourceHash": "7ae178e2f02a5adf748e24f7ffe4fdf9a0725a6e4716b397084463da35919886",
+  "sourceHash": "b4283e9348256c84778a7449450db96cf7acd3c3ece64a4339aacce71780fbc2",
   "caseHash": "d723123db41f81946ea65d91045e6c1cd25f7faeb1af2db047c7e00551779a5c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2456
+      "uniqueColors": 2460
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2456
+      "uniqueColors": 2460
     }
   },
   "execution": {

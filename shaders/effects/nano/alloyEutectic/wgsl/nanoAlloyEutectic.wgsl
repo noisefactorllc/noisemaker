@@ -61,7 +61,7 @@ fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var l: f32 = 0.0;
     var m: f32 = 0.0;
     // Approximate the pixel footprint with a Gaussian of equal variance.
-    let pitch = 2.0 * (1.0 - 0.080 * drive * cos(t)) / (zoom * fullResolution.y);
+    let pitch = 2.0 / (zoom * fullResolution.y);
     let frequency = 36.0 + 83.0 * shape;
     let span = frequency * pitch;
     let contrast = exp(-(span * span) / 24.0);
@@ -90,11 +90,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 4.1925;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.752) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 3.4 * p.y + 1.6 * noise2(p * 2.0);
+    var localPhase: f32 = t - arrival;
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

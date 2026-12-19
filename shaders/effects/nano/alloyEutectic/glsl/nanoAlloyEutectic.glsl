@@ -66,7 +66,7 @@ vec4 specimen(vec2 p, float t, float drive) {
     float l = 0.0;
     float m = 0.0;
     // Approximate the pixel footprint with a Gaussian of equal variance.
-    float pitch = 2.0 * (1.0 - 0.080 * drive * cos(t)) / (zoom * fullResolution.y);
+    float pitch = 2.0 / (zoom * fullResolution.y);
     float frequency = 36.0 + 83.0 * shape;
     float span = frequency * pitch;
     float contrast = exp(-(span * span) / 24.0);
@@ -95,11 +95,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 4.1925;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.752) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 3.4 * p.y + 1.6 * noise2(p * 2.0);
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

@@ -74,9 +74,9 @@ float vesperBand(float column, float spread) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 localPoint = rot(p, 0.049 + 0.067 * travelAmount() * sin(2.0 * t));
-    float bend = 0.391 + 0.098 * travelAmount() * sin(t);
-    float centre = -0.182 + 0.131 * travelAmount() * cos(t);
+    vec2 localPoint = rot(p, 0.049);
+    float bend = 0.391 + 0.173 * travelAmount() * sin(t - 0.58 * localPoint.y);
+    float centre = -0.182 + 0.173 * travelAmount() * cos(2.0 * t + 1.21 * localPoint.y);
     float hyperX = 0.569 * (localPoint.x - centre) + sinh(bend);
     float hyperY = sinh(0.81 * localPoint.y);
     float hyperZ = sqrt(1.0 + hyperX * hyperX + hyperY * hyperY);

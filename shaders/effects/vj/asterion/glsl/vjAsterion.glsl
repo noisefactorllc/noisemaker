@@ -114,8 +114,8 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 vec3 nebula(vec2 uv, float t, float tint) {
-    vec2 lane = rot(uv, 0.33 + 0.19 * cos(t)) + vec2(0.13 * sin(t), 0.06 * cos(t));
-    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(t), sin(t)) * 0.47);
+    vec2 lane = rot(uv, 0.52) + vec2(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    float folds = vaporAt(lane * vec2(1.6, 2.7) + vec2(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     float strand = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     float gas = vaporAt(lane * vec2(4.7, 8.1) + vec2(3.0 * folds, strand));
     float rim = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -123,7 +123,7 @@ vec3 nebula(vec2 uv, float t, float tint) {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(uv + vec2(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(uv + vec2(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -150,11 +150,11 @@ void main() {
     vec3 col = vec3(0.0);
     vec2 windowUV = p;
 
-    vec2 q = rot(p, t + length(p) * (0.58 * 0.24 + 0.62 + 0.65 * sin(2.0 * t)));
+    vec2 q = rot(p, 0.18 * sin(t) + length(p) * (0.58 * 0.24 + 0.62 + 0.65 * sin(2.0 * t)));
     float weight = 1.0;
     for (int i = 0; i < 8; i++) {
         float k = float(i);
-        q = fold(q, 5.0) * 1.71 - vec2(1.04 + 0.18 * 0.18, 0.21 + 0.14 * sin(2.0 * t - k));
+        q = fold(q, 5.0) * 1.71 - vec2(1.04 + 0.18 * 0.18, 0.21 + 0.164 * sin(2.0 * t - k + 0.96 * cos(t + 1.21 * k)));
         q = abs(q);
         float d = min(abs(q.y - 0.31), abs(length(q - vec2(0.2, 0.0)) - 0.28));
         float s = q.x + q.y + t;
@@ -169,7 +169,7 @@ void main() {
     }
     float tilt = 0.623 * sin(t + 0.23);
     float denom = max(0.48,cos(tilt) + 0.37 * p.x * sin(tilt));
-    float spin = -t + 0.12 * sin(2.0 * t);
+    float spin = 0.31 * sin(t) + 0.12 * sin(2.0 * t);
     vec2 forward = vec2(p.x, p.y * cos(tilt)) / denom;
     vec2 back = 1.19 * forward + vec2(0.26 * sin(tilt) / denom,0.0);
     vec2 star = fold(rot(forward,spin),5.0);
@@ -204,7 +204,7 @@ void main() {
     col += pigment(0.28) * bell(96.0 * inner) * (0.53 + 0.16);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
-    vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = windowUV + vec2(0.16 * sin(2.0 * t - 1.37 * windowUV.y), 0.21 + 0.05 * cos(t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);

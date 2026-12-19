@@ -78,13 +78,13 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, t + 0.24 * 0.83), point.z);
+    vec3 q = vec3(rot(point.xy, 0.24 * 0.83 + 0.19 * sin(2.0 * t)), point.z);
     q = vec3(q.x, rot(q.yz, 0.69 * cos(2.0 * t) + 0.38));
-    vec3 swirl = vec3(rot(q.xy, 3.0 * t + 1.42 * 0.24), q.z);
-    swirl = vec3(swirl.x, rot(swirl.yz, t + 0.25));
-    vec3 iris = vec3(rot(q.xy, -2.0 * t), q.z);
-    iris = vec3(iris.x, rot(iris.yz, 4.0 * t));
-    float swell = 0.047 * sin(5.0 * t);
+    vec3 swirl = vec3(rot(q.xy, 1.17 * sin(t) + 1.42 * 0.24), q.z);
+    swirl = vec3(swirl.x, rot(swirl.yz, 1.37 * sin(2.0 * t + 0.37 * sin(t)) + 0.25));
+    vec3 iris = vec3(rot(q.xy, -1.21 * sin(t + 0.5 * sin(2.0 * t))), q.z);
+    iris = vec3(iris.x, rot(iris.yz, 1.37 * sin(3.0 * t)));
+    float swell = 0.061 * sin(4.0 * t - dot(q, vec3(1.92, -1.71, 0.61)));
     float a = length(vec2(length(q.xy) - 0.84, q.z)) - 0.076;
     float b = length(vec2(length(swirl.yz) - 0.595 - swell, swirl.x)) - 0.08;
     float c = length(vec2(length(iris.zx) - 0.319 + swell, iris.y)) - 0.064;
@@ -218,7 +218,7 @@ void main() {
     col += pigment(0.06) * (0.023 + 0.29 * glow) * bell(closest * 15.0) * smoothstep(0.0, 0.24, entry);
     vec2 stormWindow = vista;
     if (rigChanged()) { stormWindow = rigLayerUV(vista, 2.96 + 0.25 * sin(3.0 * t), 18.0); }
-    float mist = vaporAt(2.36*stormWindow+vec2(0.97*cos(t),1.18*sin(t)));
+    float mist = vaporAt(2.36*stormWindow+vec2(0.97*cos(t-1.91*stormWindow.y),1.18*sin(2.0*t+1.61*stormWindow.x)));
     float flash = ridge(cos(6.0*t));
     float lightning = bell(113.0*(stormWindow.x+0.81+0.64*mist-0.19*stormWindow.y));
     vec3 tideSky = pigment(0.169)*(0.091+0.72*flash)*mist+vec3((0.32+5.4*flash)*lightning);
@@ -227,7 +227,7 @@ void main() {
     if (elev<-0.01) {
         vec2 v = vec2(vista.x,1.57);
         float d = -0.64/elev;
-        vec2 hull = vec2(0.32*sin(t),0.57*cos(t));
+        vec2 hull = vec2(0.19*sin(2.0*t),0.57*cos(t));
         for (int j = 0; j < 4; j++) {
             float h = stormWake(v*d+hull,t)*smoothstep(0.06,0.47,-elev);
             d = mix(d,(h-0.64)/elev,0.71);
@@ -302,10 +302,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / 1.38, windowUV.y), 2.96 + 0.25 * sin(3.0 * t), 2.9) * vec2(1.38, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.38, windowUV.y), 2.96 + 0.25 * sin(3.0 * t), 4.35) * vec2(1.38, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

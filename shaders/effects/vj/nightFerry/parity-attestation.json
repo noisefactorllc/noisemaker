@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/nightFerry",
-  "sourceHash": "4b1a8319849bf147460f9fb3831fd069650ebc0477ec93015beb6f8753694ac3",
+  "sourceHash": "afb707cfcd1eca650be12e15d6edb370a4229b7905b7307434edd5c695c5f917",
   "caseHash": "970192ab830423999ca54ce7be13bd3fb56b1123f0242b1c0509909ff9996370",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4036
+      "uniqueColors": 4038
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4036
+      "uniqueColors": 4038
     }
   },
   "execution": {

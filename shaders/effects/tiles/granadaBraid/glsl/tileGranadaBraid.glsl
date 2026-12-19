@@ -74,16 +74,16 @@ vec3 pattern(vec2 p, float t) {
     float w = px() * 1.419;
     vec2 base = 1.419 * p;
     float sway = 0.042 * travelAmount();
-    vec2 g = base + sway * vec2(cos(PI * base.y + 2.0 * t), sin(PI * base.x + 2.0 * t));
+    vec2 g = base + sway * vec2(cos(PI * base.y + t), sin(PI * base.x + 2.0 * t));
     vec2 q = wrap2(g);
     vec2 corner = wrap2(g - vec2(0.5));
     vec2 v = abs(q);
     float a = angleOf(q);
     float r = length(q);
-    float rise = 0.047 * travelAmount() * sin(2.0 * t);
+    float rise = 0.047 * travelAmount() * sin(2.0 * t - 1.07 * base.x + 1.78 * base.y);
     float b = 0.022 + 0.038 * shape;
     // Reserve the full width of the braid before folding across a cell.
-    float draw = (0.348 - b) - 0.023 * (1.0 + travelAmount() * cos(2.0 * t));
+    float draw = (0.348 - b) - 0.023 * (1.0 + travelAmount() * cos(2.0 * t + 2.11 * base.y));
     float outer = max(v.x, v.y) - 0.336 - rise;
     float inner = (v.x + v.y) * 0.70710678 - draw;
     float top = step(0.0, sin(4.0 * a));

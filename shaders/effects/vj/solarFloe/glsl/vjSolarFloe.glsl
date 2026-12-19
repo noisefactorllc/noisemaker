@@ -159,7 +159,7 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-    vec2 moon = p - vec2(0.471 * sin(t), 0.29 + 0.162 * cos(2.0 * t));
+    vec2 moon = p - vec2(0.143 * sin(t), 0.29 + 0.162 * cos(2.0 * t));
     float r = length(moon);
     float radius = 0.41 + 0.066 * 0.18;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
@@ -183,8 +183,9 @@ void main() {
         sight = rigDirection(normalize(vec3(sight.xy * rigFov(), sight.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
     }
     float pitch = 0.31*sin(2.0*t)+0.19*0.24;
-    vec3 axis = vec3(cos(t),0.0,sin(t));
-    vec3 flank = vec3(-sin(t)*sin(pitch),cos(pitch),cos(t)*sin(pitch));
+    float tilt = 0.43 * sin(t) + 0.141 * sin(3.0 * t);
+    vec3 axis = vec3(cos(tilt),0.0,sin(tilt));
+    vec3 flank = vec3(-sin(tilt)*sin(pitch),cos(pitch),cos(tilt)*sin(pitch));
     vec4 starHit = ovalHit(sight,vec3(0.0,0.0,3.0) - skyEye,axis,flank,vec3(radius));
     if (starHit.w<90.0) {
         vec3 n = ovalNormal(starHit.xyz,axis,flank,vec3(radius));
@@ -197,7 +198,7 @@ void main() {
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
     vec2 stratus = vec2(1.8 * windPos.x + 0.42 * windPos.y, 14.1 * windPos.y + 0.12 * sin(4.3 * windPos.x + t));
-    float vapour = relief(stratus + vec2(0.42 * sin(t), 0.12 * cos(t)));
+    float vapour = relief(stratus + vec2(0.42 * sin(t + 0.36 * stratus.y), 0.12 * cos(2.0 * t - 0.27 * stratus.x)));
     float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
     float billows = 0.72 * vapour + 0.28 * wisps;
     float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -210,7 +211,7 @@ void main() {
     float h = -tide;
     float z = 1.0 / (0.21 + max(0.0, h));
     float seaX = p.x * z;
-    float wave = (0.014 + 0.014 * 0.16) * sin(16.0 * seaX + 6.0 * z + 4.0 * t) + 0.041 * sin(5.0 * seaX + z - 4.0 * t);
+    float wave = (0.014 + 0.014 * 0.16) * sin(16.0 * seaX + 6.0 * z + 4.0 * t) + 0.041 * sin(5.0 * seaX + z - 4.0 * t + 1.17 * sin(t - 2.91 * seaX + 3.06 * z));
     wave += 0.031 * sin(18.0 * z + 7.0 * t + 0.81 * sin(13.0 * seaX + 2.0 * t));
     float ripple = cell((z + wave) * 3.77 + 8.0 * t / TAU);
     float mask = bell((moon.x + wave) * (2.1 + 0.51 * z));
@@ -220,7 +221,7 @@ void main() {
     float reflected = length(vec2(moon.x + 3.1 * wave, imageY)) - radius;
     float stripe = cell(8.5 * imageY - 4.0 * t / TAU);
     sea += (0.26 + 1.18 * pulse(TAU * stripe)) * pigment(0.34 * imageY + 0.064) * (1.0 - smoothstep(-0.096, 0.12, reflected));
-    vec2 rippled = vec2(p.x * z, z * 2.51) + vec2(0.24 * cos(t), 0.72 * sin(t));
+    vec2 rippled = vec2(p.x * z, z * 2.51) + vec2(0.24 * cos(t - 1.86 * z), 0.72 * sin(2.0 * t - 1.93 * p.x));
     float surface = relief(rippled * vec2(5.8, 9.1) + vec2(wave * 4.93));
     float foam = bell(17.21 * (surface - 0.621)) * bell(3.83 * ripple);
     sea *= 0.37 + 1.13 * surface;
@@ -230,7 +231,7 @@ void main() {
     col += neon(h, 0.002, 0.1) * 0.48;
 
     vec3 bankRay = normalize(vec3(abs(p.x),tide,1.41));
-    vec3 bankOrigin = vec3(sign(p.x)*0.31*sin(t),0.06*cos(2.0*t),0.51*cos(t));
+    vec3 bankOrigin = vec3(sign(p.x)*0.079*sin(2.0*t),0.06,0.36+0.15*cos(t));
     float bankSide = sign(p.x);
     if (rigChanged()) {
         bankSide = 2.0 * step(0.0, p.x) - 1.0;
@@ -251,7 +252,7 @@ void main() {
         float u = 0.5+0.5*sin(4.31*j+2.4*bankSide);
         float v = 0.5+0.5*cos(j*1.86+u*1.98);
         float az = j*0.71+0.21*cos(t);
-        float lean = -0.32+0.69*v+0.15*sin(2.0*t+j);
+        float lean = -0.32+0.69*v+0.15*sin(2.0*t+j+1.11*sin(t-1.63*j));
         float sizeY = 0.24+0.75*u;
         vec3 halfSize = vec3(0.193+0.26*v,sizeY,0.341);
         vec3 anchor = vec3(1.49+0.76*v+0.014*j,-0.89+sizeY*0.88+0.05*sin(2.0*t+j),1.04+0.299*j);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/saffronFleet",
-  "sourceHash": "4b047b08cb477afefc038a6c741c95afe8f7ee45f5b75ab9345baef8caf6f7da",
+  "sourceHash": "29556717ec87318f288fb3bf619d0284761fbf85c3529f3780e30f4ccd26e8be",
   "caseHash": "b93e9d3ebaff1b8db3d092803247baca06d8eb97a9b1a035adade5515578d9f2",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2662
+      "uniqueColors": 2830
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2662
+      "uniqueColors": 2830
     }
   },
   "execution": {

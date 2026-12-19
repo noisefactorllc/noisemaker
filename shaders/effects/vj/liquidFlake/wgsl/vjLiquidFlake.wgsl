@@ -158,8 +158,8 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 fn nebula(uv: vec2f, t: f32, tint: f32, starUV: vec2f) -> vec3f {
-    var lane: vec2f = rot(uv, 0.33 + 0.19 * cos(t)) + vec2f(0.13 * sin(t), 0.06 * cos(t));
-    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(t), sin(t)) * 0.47);
+    var lane: vec2f = rot(uv, 0.52) + vec2f(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     var strand: f32 = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     var gas: f32 = vaporAt(lane * vec2f(4.7, 8.1) + vec2f(3.0 * folds, strand));
     var rim: f32 = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -167,7 +167,7 @@ fn nebula(uv: vec2f, t: f32, tint: f32, starUV: vec2f) -> vec3f {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(starUV + vec2f(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(starUV + vec2f(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -179,10 +179,10 @@ fn meltFront(pos: vec3f, q: vec2f, t: f32) -> f32 {
 }
 
 fn sculpture(pos: vec3f, t: f32) -> vec2f {
-    var q: vec2f = fold(rot(pos.xy, t + 0.269 * sin(2.0 * t)), 6.0);
+    var q: vec2f = fold(rot(pos.xy, 0.193 * sin(2.0 * t)), 6.0);
     var lift: f32 = 0.151 * sin(2.0 * t + 6.7 * q.x);
     var stem: f32 = max(abs(q.x - 0.519) - 0.521, max(q.y, abs(pos.z - lift)) - 0.059);
-    var reach: f32 = 0.31 + 0.137 * sin(3.0 * t) + 0.091 * 0.18f;
+    var reach: f32 = 0.31 + 0.137 * sin(3.0 * t - 1.94 * pos.x + 1.37 * pos.y) + 0.091 * 0.18f;
     var arm: f32 = segment(q, vec2f(0.351,0.0),vec2f(0.612,0.796 * reach));
     var branch: f32 = segment(q, vec2f(0.622,0.0),vec2f(0.881,reach));
     var twig: f32 = segment(q, vec2f(0.479,0.131),vec2f(0.649,0.102));
@@ -205,7 +205,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var r: f32 = length(p);
     p *= 0.89 + 0.19 * sin(2.0 * t - r);
 
-    var q: vec2f = fold(rot(p, t / 3.0 + 0.28 * sin(2.0 * t)), 6.0) - vec2f(0.73 + 0.3 * sin(2.0 * t), 0.16);
+    var q: vec2f = fold(rot(p, 0.28 * sin(2.0 * t - 1.58 * r)), 6.0) - vec2f(0.73 + 0.3 * sin(2.0 * t), 0.16);
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 8; i++) {
         var k: f32 = f32(i);
@@ -225,8 +225,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var reveal: f32 = smoothstep(0.19, 0.97, 0.18f);
     var mask: f32 = bell(1.371 * length(p)) * (1.0 - reveal);
     col *= (1.0 + 0.66 * 0.18f) * (1.0 - (0.29 + 0.39 * 0.16f) * mask);
-    var yaw: f32 = 0.867 * sin(t);
-    var pitch: f32 = 0.68 * cos(2.0 * t);
+    var yaw: f32 = 0.29 * sin(t);
+    var pitch: f32 = 0.38 + 0.3 * cos(2.0 * t);
     var eye: vec3f = vec3f(0.0, 0.0, 3.27);
     var ray: vec3f = normalize(vec3f(p, -2.84));
     if (rigChanged()) {
@@ -271,7 +271,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var strip: f32 = bell(13.8 * (mirror.x + 0.31 * mirror.y + 0.19 * cos(t)));
         var specular: f32 = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
         var diffuse: f32 = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
-        var q: vec2f = fold(rot(hit.xy, t + 0.269 * sin(2.0 * t)), 6.0);
+        var q: vec2f = fold(rot(hit.xy, 0.193 * sin(2.0 * t)), 6.0);
         var flash: f32 = ridge(cos(24.6 * q.x - 4.0 * t - 9.4 * hit.z));
         var grain: f32 = bell(9.0 * cell(7.1 * q.x - 4.12 * q.y + 2.34 * hit.z));
         var ice: vec3f = pigment(0.201 + q.x * 0.24) * (0.23 + 0.56 * diffuse + grain * 0.431);
@@ -296,10 +296,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if (rigChanged()) { nearWindow = rigLayerUV(windowUV, 2.84, 2.9); }
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.84, 4.35); }
-    var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = nearWindow + vec2f(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.86;
 
     // Carry linear light and coverage separately until the final resolve.

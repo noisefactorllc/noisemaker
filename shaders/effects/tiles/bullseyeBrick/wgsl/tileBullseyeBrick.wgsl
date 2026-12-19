@@ -49,14 +49,15 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = p * vec2f(2.08, 3.13) + travelAmount() * vec2f(0.23 * sin(t), 0.17 * cos(t));
+    var q: vec2f = p * vec2f(2.08, 3.13) + travelAmount() * vec2f(0.0, 0.17);
     q += vec2f(0.5 * floor(q.y), 0.0);
     var u: vec2f = fract(q) - vec2f(0.5);
     var d: f32 = 0.5 - max(abs(u.x), abs(u.y));
     var r: f32 = length(u * vec2f(1.44, 1.0));
-    var ring: f32 = pulse(59.0 * r + 0.25 * sin(u.y * 23.0));
+    var arrival: f32 = 2.0 * t - dot(floor(q), vec2f(1.33, 0.71));
+    var ring: f32 = pulse(59.0 * r - 3.0 * arrival + 0.25 * sin(u.y * 23.0));
     var lens: vec2f = u * (0.39 * shape / (0.043 + r * r) + 0.109 * ring - 0.74 * bell(d * 21.0));
-    var ray: vec2f = p * 2.71 + lens + travelAmount() * vec2f(1.61 * sin(t), 0.77 * cos(t));
+    var ray: vec2f = p * 2.71 + lens + travelAmount() * vec2f(1.11 * sin(arrival - 7.0 * r), 0.77 * cos(3.0 * t - 3.8 * p.x));
     var ribbon: f32 = pulse(2.44 * ray.x - 2.83 * ray.y);
     var crossing: f32 = pulse(1.98 * ray.x + 2.12 * ray.y);
     var col: vec3f = mix(vec3f(0.024, 0.13, 0.18), vec3f(0.081, 0.61, 0.69), crossing);

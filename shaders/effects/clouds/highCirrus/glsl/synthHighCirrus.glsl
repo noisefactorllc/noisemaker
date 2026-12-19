@@ -103,10 +103,11 @@ vec3 cloudFold(vec3 q, vec3 wind) {
     return cloudTurn(q * 2.147 + wind * 3.1) + vec3(3.21, 0.56, 4.39);
 }
 
-float cloudMedium(vec3 q, vec3 wind) {
+float cloudMedium(vec3 q, vec3 wind, float t) {
     float cap = cloudCeiling(q);
     if (cap < -0.62) { return 0.0; }
-    vec3 lump = cloudTurn(q * 3.35 + wind);
+    float gust = motion * sin(t - 3.1 * q.x - 1.63 * q.z + 0.52 * q.y);
+    vec3 lump = cloudTurn(q * 3.35 + wind + vec3(0.71 * gust * smoothstep(-0.3, 0.9, q.y), 0.29 * gust, 0.0));
     vec3 fold = cloudFold(lump, wind);
     float base = cap + 0.746 * cloudNoise(lump) + 0.352 * cloudNoise(fold) - 0.589;
     if (base < -0.207) { return 0.0; }
@@ -120,10 +121,11 @@ float cloudMedium(vec3 q, vec3 wind) {
     return smoothstep(-0.057, 0.29, base);
 }
 
-float cloudShade(vec3 q, vec3 wind) {
+float cloudShade(vec3 q, vec3 wind, float t) {
     float cap = cloudCeiling(q);
     if (cap < -0.52) { return 0.0; }
-    vec3 lump = cloudTurn(q * 3.35 + wind);
+    float gust = motion * sin(t - 3.1 * q.x - 1.63 * q.z + 0.52 * q.y);
+    vec3 lump = cloudTurn(q * 3.35 + wind + vec3(0.71 * gust * smoothstep(-0.3, 0.9, q.y), 0.29 * gust, 0.0));
     float base = cap + 0.746 * cloudNoise(lump) + 0.352 * cloudNoise(cloudFold(lump, wind)) - 0.596;
     return smoothstep(-0.16, 0.39, base);
 }
@@ -141,10 +143,10 @@ vec3 cloudSky(vec3 ray, vec3 sun, vec3 wind) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec3 wind = motion * vec3(0.466 * cos(t), 0.184 * sin(t), 0.38 * sin(t));
-    vec3 sun = normalize(vec3(-0.392 + 0.992 * (sunPosition - 0.5) + wind.z * 0.18, 0.193 + 0.159 * lighting, 1.0));
+    vec3 wind = motion * vec3(0.36 * sin(t + 0.61 * sin(t)), 0.129 * sin(2.0 * t + 1.17), 0.12 * sin(3.0 * t - 0.36));
+    vec3 sun = normalize(vec3(-0.392 + 0.992 * (sunPosition - 0.5), 0.193 + 0.159 * lighting, 1.0));
     vec3 ray = normalize(vec3(p.x, p.y + 0.026 * p.x - 0.031, 1.154));
-    vec3 origin = vec3(0.016, 0.0, 0.0) - 0.64 * wind;
+    vec3 origin = vec3(0.016, 0.0, 0.0);
     if (rigChanged()) {
         vec3 rigRight = vec3(1.0, 0.0, 0.0);
         vec3 rigUp = vec3(0.0, 1.0, 0.0);
@@ -166,12 +168,12 @@ vec4 scene(vec2 p, float t) {
     for (int i = 0; i < 71; i++) {
         if (travel >= 4.771 || trans < 0.006) { break; }
         vec3 q = origin + ray * travel;
-        float rho = cloudMedium(q, wind);
+        float rho = cloudMedium(q, wind, t);
         if (rho > 0.002) {
             // Beer attenuation from the sample toward the incident light.
-            float nearPath = cloudShade(q + sun * 0.098, wind);
-            float midPath = cloudShade(q + sun * 0.302, wind);
-            float farPath = cloudShade(q + sun * 0.72, wind);
+            float nearPath = cloudShade(q + sun * 0.098, wind, t);
+            float midPath = cloudShade(q + sun * 0.302, wind, t);
+            float farPath = cloudShade(q + sun * 0.72, wind, t);
             float optical = 7.46 * (0.034 * rho + 0.139 * nearPath + 0.309 * midPath + 0.44 * farPath);
             float sunlight = exp(-optical);
             float diffuse = exp(-optical * 0.352);

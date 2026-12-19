@@ -78,7 +78,7 @@ vec3 field(vec3 atPoint, float t) {
     float swing = mix(cos(3.0 * t), sin(3.0 * t), step(0.25, fract(sector * 2.0)));
     swing *= 1.0 - 2.0 * step(0.5, sector);
     float radius = 0.121 + 0.068 * 0.18 + 0.024 * swing;
-    float offset = local.x - 0.181 * swing;
+    float offset = local.x - 0.221 * swing * (0.78 + 0.22 * cos(t - layer.x * 1.47));
     vec3 sq = local * local;
     float yz = sq.y + sq.z;
     float rail = sqrt(min(yz, sq.x + min(sq.y, sq.z))) - 0.014;
@@ -105,9 +105,9 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 bob = vec2(0.186 * cos(3.0 * t), 0.21 * sin(2.0 * t));
+    vec2 bob = vec2(0.12 + 0.066 * cos(3.0 * t), 0.073 * sin(2.0 * t));
     vec3 origin = vec3(bob, (16.0 * t + 0.91 * sin(4.0 * t)) / TAU);
-    float turn = 0.43 * sin(2.0 * t) + 0.56 * 0.24 + t;
+    float turn = 0.14 * sin(2.0 * t) + 0.56 * 0.24;
     vec2 view = rot(p, turn) + vec2(0.19 * cos(t), 0.14 * sin(3.0 * t));
     vec3 rd = normalize(vec3(view, 1.24));
     if (rigChanged()) {

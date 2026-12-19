@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/irisStack",
-  "sourceHash": "c49dea11174b4c7250cb3c9b344faeafedafbd7b5dd4269f9ff5756e0346a9ca",
+  "sourceHash": "177efb1c15e276e9fe1747efdb04136cb96abdef4f5d059b34f42310ff519ee6",
   "caseHash": "d7cb51c4bbb214464c7e0a928c1039de848ec3791d85a98a6bc4025bea46a45f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2560
+      "uniqueColors": 2396
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2560
+      "uniqueColors": 2396
     }
   },
   "execution": {

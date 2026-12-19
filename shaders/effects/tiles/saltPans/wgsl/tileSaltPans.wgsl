@@ -81,7 +81,7 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, -0.25) * vec2f(1.21, 1.57) + travelAmount() * vec2f(0.36 * sin(t), 0.48 * cos(t));
+    var q: vec2f = rot(p, -0.25) * vec2f(1.21, 1.57) + travelAmount() * vec2f(0.0, 0.48);
     q += vec2f(0.093 * sin(2.83 * q.y + travelAmount() * 0.48 * cos(t)), 0.15 * q.x + 0.049 * travelAmount() * sin(2.01 * q.x + t));
     var id: vec2f = floor(q);
     var f: vec2f = fract(q);
@@ -96,7 +96,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var w: f32 = 0.003 + shape * 0.026;
     var brine: f32 = hash21(vec2i(floor(sub)));
     var film: f32 = fbm(q * 9.7);
-    var gloss: f32 = pulse(1.8 * q.x + 3.2 * q.y + 0.55 * film + travelAmount() * 3.63 * sin(t));
+    var gloss: f32 = pulse(1.8 * q.x + 3.2 * q.y + 0.55 * film + travelAmount() * 3.63 * sin(t - 0.91 * q.y + 0.72 * noise2(1.48 * q + vec2f(cos(2.0 * t), sin(2.0 * t)))));
     var salt: vec3f = mix(vec3f(0.19, 0.046, 0.097), vec3f(0.97, 0.47, 0.41), smoothstep(0.07, 0.46, brine));
     salt = mix(salt, vec3f(0.84, 0.65, 0.23), smoothstep(0.46, 0.551, brine));
     salt = mix(salt, vec3f(0.034, 0.53, 0.51), smoothstep(0.58, 0.72, brine));

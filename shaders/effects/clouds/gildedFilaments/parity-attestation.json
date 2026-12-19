@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/gildedFilaments",
-  "sourceHash": "a2585df09e5c383e0a6bde8b3299251d80558fc3e5483ae2c2a66edc99498005",
+  "sourceHash": "af913c6755b2dba0978944854cc6623bed8641d66106a051bdb27caca09d89cc",
   "caseHash": "a3a01bb26dd60d72f74c9b1aaeb6c2a25c5fc1287874ec9c563e1fef7054e271",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2594
+      "uniqueColors": 2655
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2594
+      "uniqueColors": 2655
     }
   },
   "execution": {

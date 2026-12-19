@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/crocusFurrows",
-  "sourceHash": "0336d73f8c6071db49be553e97b1c3419a53c84202daa915e8dffa8158dd9607",
+  "sourceHash": "3ae6027fb3fe279b95262eba2ec6394ae3cbd87a2df12008a67c36de116c3bdd",
   "caseHash": "ff53934ffa1880a86ebc87c918e302b78df069bcdb054c95096431b12731bf13",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2351
+      "uniqueColors": 2383
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2351
+      "uniqueColors": 2383
     }
   },
   "execution": {

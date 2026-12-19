@@ -110,7 +110,7 @@ vec3 spawnSite(vec3 r,float t) {
     float s=sign(r.z-0.5);
     float k=fract(2.0*r.z)-0.5;
     float w=(0.016+0.10*width);
-    float x=s*(0.305+0.113*cos(2.0*t+s));
+    float x=s*(0.305+0.071*sin(t-0.73*s));
     float y=s*(0.086+0.109*sin(2.0*t+0.82*s));
     vec2 ribbon=spin(vec2(-s*(0.395*r.x),h*w+0.091*sin(8.0*r.x+5.3*k+t)),0.12+0.39*sin(3.0*t-0.9*s));
     vec3 pt=vec3(vec2(x,y)+ribbon-vec2(0.0,0.037),k*0.143+0.116*cos(a+4.9*h));return vec3(spin(pt.xy,rotation * PI / 180.0),pt.z);

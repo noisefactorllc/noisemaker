@@ -92,9 +92,9 @@ float shoalHeight(float u, float stage) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 water = p * vec2(2.92, 3.372) + 0.32 * travelAmount() * vec2(cos(t), sin(t));
+    vec2 water = p * vec2(2.92, 3.372) + travelAmount() * vec2(0.32, 0.0);
     float w = 2.27 * px();
-    float tide = 1.94 * travelAmount() * sin(t);
+    float tide = 1.94 * travelAmount() * sin(t + 0.43 * sin(2.0 * t - 0.93 * water.y));
     float left = floor(2.0 * water.x) * 0.5;
     float stage = mix(shoalBand(left, tide), shoalBand(left + 0.5, tide), fract(2.0 * water.x));
     float fluid = smoothstep(0.21, 0.98, stage);

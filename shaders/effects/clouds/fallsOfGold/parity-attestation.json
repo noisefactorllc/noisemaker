@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/fallsOfGold",
-  "sourceHash": "af79ca6c5e037a8ad8b23aeb0b23b20283151001961afef6c3b3b8a59a013413",
+  "sourceHash": "898c58e16d1ab5182431afbbb0563dce91a9ca7ecdf38655fd95b1452650bbf2",
   "caseHash": "466e4d7961a6de2e9bee8317ef93a41546f14be9ea4926f2024a5ae6d076fb75",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2670
+      "uniqueColors": 2632
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2670
+      "uniqueColors": 2632
     }
   },
   "execution": {

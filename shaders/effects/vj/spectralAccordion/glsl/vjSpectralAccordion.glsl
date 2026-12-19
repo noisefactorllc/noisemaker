@@ -55,8 +55,8 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    float foldX = cell(2.22 * p.x + 0.39 * sin(2.3 * p.y + 2.0 * t) - 3.0 * t / TAU);
-    float tilt = sin(3.1 * p.x + 1.54 * p.y + 3.0 * t);
+    float foldX = cell(2.22 * p.x + 0.39 * sin(2.3 * p.y + 2.0 * t) - (3.0 * t + 1.47 * sin(t - 2.71 * p.x)) / TAU);
+    float tilt = sin(3.1 * p.x + 1.54 * p.y + 3.0 * t + 1.72 * foldX);
     vec2 q = p + vec2((abs(foldX) - 0.25) * (0.34 + 0.41 * 0.18), (0.15 + 0.24 * 0.29) * tilt);
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;

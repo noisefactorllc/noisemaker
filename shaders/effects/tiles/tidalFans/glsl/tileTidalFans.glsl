@@ -82,7 +82,7 @@ vec3 pattern(vec2 p, float t) {
     for (int i = 0; i < 3; i++) {
         float j = row + 2.0 - float(i);
         float k = floor(g.x - 0.5 * j + 0.5);
-        float rhythm = 2.0 * t + j * PI * 0.5 + k * PI;
+        float rhythm = 2.0 * t + j * PI * 0.5 + k * PI + 0.96 * sin(t - 2.12 * j + 1.67 * k);
         vec2 q = vec2(cell(g.x - 0.5 * j), y - j * pitch);
         float r = length(q * vec2(1.0, 0.857));
         float d = r - 0.497;

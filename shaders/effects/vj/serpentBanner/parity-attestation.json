@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/serpentBanner",
-  "sourceHash": "69e8af206e0e8e5eae00089d3d8824cb7bb7b56ef5d5b1e4effbcab29ca75077",
+  "sourceHash": "f9b74fb482c915c8e028d6035f15723e35816805d31fc84792ee2a6aa1b13214",
   "caseHash": "6530a8334db341d420436c460d3c60007b60ccb45226e935429bd7ae5d812ce7",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3570
+      "uniqueColors": 3574
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3570
+      "uniqueColors": 3574
     }
   },
   "execution": {

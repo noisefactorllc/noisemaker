@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/vanishingCity",
-  "sourceHash": "1259b8dd2ee70b8174909521ea5999b0dbfa98481119cbc81a80ee9977968876",
+  "sourceHash": "dc03f0beb2a4002f1e7092bd6a5229c9af4467d4f2e712a2ae22b6bef96b0b48",
   "caseHash": "23b20249d884ad88f326457437d071949133c7c5f26d8bad0a222bcc183d75cb",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3996
+      "uniqueColors": 3990
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3996
+      "uniqueColors": 3990
     }
   },
   "execution": {

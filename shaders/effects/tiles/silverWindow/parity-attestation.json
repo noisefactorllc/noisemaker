@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/silverWindow",
-  "sourceHash": "bac6d105e5ffe016fcfdc029d5c996bdc3b27384fd8ab09b2e624c16687f01e9",
+  "sourceHash": "9adf6a0228e9f6c475d625ceb8809f7a947ad551b9c98f093d2428638c5a00df",
   "caseHash": "0fabfaa3119bb56745fb3f5c9afa9436c1a65da2e93a3bc9e5c620342cefc22c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3256
+      "uniqueColors": 3285
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3256
+      "uniqueColors": 3285
     }
   },
   "execution": {

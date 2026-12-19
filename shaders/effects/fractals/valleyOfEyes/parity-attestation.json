@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/valleyOfEyes",
-  "sourceHash": "d720d432ab13b6bd247a7a5b38c0ad2bf660736c9eaee3bab76d7f402cc2d38e",
+  "sourceHash": "92fd7be739784da4513eae3cb7f4f2d420bbf481a8a7e70d4534183422138b5c",
   "caseHash": "6bb3183afe957aec9fb172767bed8cb433049fd4850fa450a899d40a0a3db396",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3374
+      "uniqueColors": 3380
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3374
+      "uniqueColors": 3380
     }
   },
   "execution": {

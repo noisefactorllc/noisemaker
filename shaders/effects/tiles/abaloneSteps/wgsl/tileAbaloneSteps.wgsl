@@ -77,14 +77,14 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, -0.38) * 2.7 + travelAmount() * vec2f(0.33 * sin(t), 0.48 * cos(t));
-    var fold: f32 = q.y + 0.31 * fbm(q * 1.6) + 0.46 * sin(q.x + 0.32 * q.y + travelAmount() * sin(t + 0.35 * q.y)) + 0.091 * sin(5.4 * q.x + 1.8 * q.y);
+    var q: vec2f = rot(p, -0.38) * 2.7 + travelAmount() * vec2f(0.0, 0.48);
+    var fold: f32 = q.y + 0.31 * fbm(q * 1.6) + 0.46 * sin(q.x + 0.32 * q.y + travelAmount() * sin(t - 1.48 * q.x + 0.68 * q.y + 0.74 * sin(1.81 * q.y - 2.0 * t))) + 0.091 * sin(5.4 * q.x + 1.8 * q.y);
     var level: f32 = fold * (3.8 - 2.6 * shape);
     var k: f32 = floor(level);
     var v: f32 = fract(level);
     var chip: f32 = noise2(vec2f(q.x * 2.0, k));
     var flake: f32 = pulse(q.x * 6.3 + fold * 2.1 + chip * 5.7);
-    var flash: f32 = travelAmount() * (1.83 * sin(t * 2.0 + q.x * 0.6) + 0.86 * cos(t + q.y * 0.74)) + 0.45 * q.y;
+    var flash: f32 = travelAmount() * (1.83 * sin(t * 2.0 - 0.77 * k + chip * 1.9 + q.x * 0.6) + 0.86 * cos(t + q.y * 0.74)) + 0.45 * q.y;
     var tint: f32 = 4.9 * chip + 0.42 * v + 0.44 * q.x + flash + 0.26 * noise2(q * 15.0);
     var col: vec3f = vec3f(0.60, 0.64, 0.67) + vec3f(0.29, 0.22, 0.19) * cos(vec3f(0.2, 2.8, 4.04) + vec3f(tint));
     var jade: f32 = smoothstep(0.21, 0.62, noise2(q * 0.75));

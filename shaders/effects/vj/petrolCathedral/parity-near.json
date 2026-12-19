@@ -21,35 +21,11 @@
             },
             "channels": [
                 {
-                    "x": 1,
-                    "y": 16,
-                    "channel": 1,
-                    "webgl2": 15,
-                    "webgpu": 16,
-                    "maxDiff": 1
-                },
-                {
-                    "x": 35,
-                    "y": 24,
-                    "channel": 1,
-                    "webgl2": 64,
-                    "webgpu": 63,
-                    "maxDiff": 1
-                },
-                {
-                    "x": 13,
-                    "y": 27,
+                    "x": 51,
+                    "y": 12,
                     "channel": 0,
-                    "webgl2": 93,
-                    "webgpu": 94,
-                    "maxDiff": 1
-                },
-                {
-                    "x": 20,
-                    "y": 34,
-                    "channel": 0,
-                    "webgl2": 91,
-                    "webgpu": 90,
+                    "webgl2": 56,
+                    "webgpu": 57,
                     "maxDiff": 1
                 }
             ]

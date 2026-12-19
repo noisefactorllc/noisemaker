@@ -85,14 +85,16 @@ float drFbm(vec2 p) {
 
 // Three monoliths share the same folded stone. Shear sends the side
 // formations deeper into the valley so they silhouette against the mist.
-float drStone(vec3 p, float hinge) {
+float drStone(vec3 p, float t) {
+    float pressure = motion * sin(t - 0.672 * p.x + 0.928 * p.y);
+    float hinge = 0.451 + 0.566 * (stoneFold - 0.5) + 0.098 * pressure;
     float side = max(0.0, abs(p.x) - 3.62);
     float x = abs(abs(p.x + 0.34 + 0.19 * (p.y - 1.7)) - 4.81) - 4.81;
     x = abs(x);
     float y = p.y - 2.15 - 0.114 * side;
     float z = p.z - 0.46 - 0.16 * p.x - 0.51 * side;
     float block = max(max(0.423 * y - 0.977, x * 0.308 - 1.0), abs(z) * 0.52 - 0.935);
-    float arch = 0.533 + 0.437 * (archSpan - 0.5) - max(0.392 * x, 0.239 * x + 0.45 * y);
+    float arch = 0.533 + 0.437 * (archSpan - 0.5) + 0.122 * pressure - max(0.392 * x, 0.239 * x + 0.45 * y);
     float d = max(block, arch);
     if (d > 0.145) { return d * 1.29; }
 
@@ -107,7 +109,7 @@ float drStone(vec3 p, float hinge) {
         float big = max(hi, r.z);
         float mid = min(hi, max(lo, r.z));
         float small = min(lo, r.z);
-        float twist = hinge + float(i) * (detail - 0.46) * 0.114;
+        float twist = hinge + 0.026 * pressure * float(i) + float(i) * (detail - 0.46) * 0.114;
         q.x = 2.682 * big + twist * mid - 1.73;
         q.y = 2.682 * mid - twist * big - 1.59;
         q.z = 1.01 - abs(small * 2.72 - 1.01);
@@ -119,13 +121,13 @@ float drStone(vec3 p, float hinge) {
     return d * 1.31;
 }
 
-vec3 drNormal(vec3 pos, float e, float hinge) {
+vec3 drNormal(vec3 pos, float e, float t) {
     vec3 d1 = vec3(e, -e, -e);
     vec3 d2 = vec3(-e, -e, e);
     vec3 d3 = vec3(-e, e, -e);
     vec3 d4 = vec3(e);
-    vec3 g = d1 * drStone(pos + d1, hinge) + d2 * drStone(pos + d2, hinge);
-    g += d3 * drStone(pos + d3, hinge) + d4 * drStone(pos + d4, hinge);
+    vec3 g = d1 * drStone(pos + d1, t) + d2 * drStone(pos + d2, t);
+    g += d3 * drStone(pos + d3, t) + d4 * drStone(pos + d4, t);
     return g * (1.0 / sqrt(max(1.0e-18, dot(g, g))));
 }
 
@@ -146,10 +148,10 @@ vec3 drSky(vec3 ray, vec3 sun, vec2 drift) {
 }
 
 vec4 scene(vec2 p, float t) {
-    vec2 drift = motion * vec2(sin(t), cos(t));
-    float hinge = 0.451 + 0.566 * (stoneFold - 0.5) + 0.053 * drift.y;
-    vec3 eye = vec3(0.28 + 0.94 * drift.x, 1.41 + 0.29 * drift.y, -9.48 + 0.816 * drift.y);
-    vec3 forward = normalize(vec3(-0.24 - 0.71 * drift.x, 0.649 - 0.21 * drift.y, 9.64));
+    vec2 drift = motion * vec2(sin(2.0 * t - 0.47), cos(t));
+    vec3 eye = vec3(0.28, 1.613, -8.9088)
+        + vec3(0.46,0.0,0.0) * (motion * (sin(t-0.21*sin(t))));
+    vec3 forward = normalize(vec3(-0.24, 0.502, 9.64));
     vec3 right = normalize(vec3(forward.z, 0.0, -forward.x));
     vec3 up = cross(forward, right);
     vec3 ray = normalize(1.034 * forward + p.x * right + p.y * up);
@@ -161,7 +163,7 @@ vec4 scene(vec2 p, float t) {
         ray = rigDirection(normalize(rigAxial + (ray - rigAxial) * rigFov()), right, up, forward);
         rigSkip = max(0.018, rigSkip - length(eye - rigOriginal));
     }
-    vec3 sun = normalize(vec3(-0.043 - 0.029 * drift.x, 0.064 + 0.022 * drift.y, 1.0));
+    vec3 sun = normalize(vec3(-0.043, 0.064 + 0.022 * drift.y, 1.0));
     vec3 lightDir = normalize(vec3(-0.59 + 0.23 * drift.x, 0.59 + 0.08 * drift.y, 0.57));
     float px = 1.0 / max(fullResolution.y, 1.0);
     float floorT = eye.y / max(0.0001, -ray.y);
@@ -178,7 +180,7 @@ vec4 scene(vec2 p, float t) {
     float dust = 0.0;
     for (int i = 0; i < 75; i++) {
         if (dist >= limit) { break; }
-        float sd = drStone(eye + ray * dist, hinge);
+        float sd = drStone(eye + ray * dist, t);
         eps = max(0.00085, min(0.00118, 0.243 * px) * dist);
         if (sd < eps) {
             hit = 1.0;
@@ -193,12 +195,12 @@ vec4 scene(vec2 p, float t) {
     float halo = 1.0 / (1.0 + 33.0 * (1.0 - bearing));
     if (hit > 0.5) {
         vec3 pos = eye + dist * ray;
-        vec3 n = drNormal(pos, max(0.0014, eps * 0.81), hinge);
-        float relief = drStone(pos + n * 0.163, hinge) * 4.76;
-        relief += drStone(pos + n * 0.451, hinge) * 1.259;
+        vec3 n = drNormal(pos, max(0.0014, eps * 0.81), t);
+        float relief = drStone(pos + n * 0.163, t) * 4.76;
+        relief += drStone(pos + n * 0.451, t) * 1.259;
         float ao = clamp(relief, 0.036, 1.0);
-        float shade = clamp(drStone(pos + lightDir * 0.267, hinge) * 7.35, 0.0, 1.0);
-        shade *= clamp(drStone(pos + lightDir * 1.17, hinge) * 3.19, 0.0, 1.0);
+        float shade = clamp(drStone(pos + lightDir * 0.267, t) * 7.35, 0.0, 1.0);
+        shade *= clamp(drStone(pos + lightDir * 1.17, t) * 3.19, 0.0, 1.0);
         float diffuse = max(0.0, dot(n, lightDir));
         float glint = 1.0 - clamp(dot(n, -ray), 0.0, 1.0);
         vec2 vein = vec2(pos.x + 0.57 * pos.z, pos.y + 0.38 * pos.z);
@@ -220,7 +222,7 @@ vec4 scene(vec2 p, float t) {
         vec3 bed = eye + floorT * ray;
         vec2 uv = bed.xz;
         float channel = abs(uv.x + 0.42 * sin(uv.y * 0.87) + 0.84);
-        float ripple = drFbm(uv * vec2(3.87, 31.0) + 0.81 * drift);
+        float ripple = drFbm(uv * vec2(3.87, 31.0) + vec2(0.21 * motion * sin(t - 1.11 * uv.y), 0.84 * motion * cos(2.0 * t + 1.79 * uv.x)));
         float silt = drFbm(uv * vec2(1.74, 2.14));
         float dry = smoothstep(0.45, 1.74, channel + 0.94 * (silt - 0.49));
         float wet = 1.0 - dry;

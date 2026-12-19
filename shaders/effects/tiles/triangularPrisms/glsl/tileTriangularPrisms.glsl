@@ -175,14 +175,14 @@ float tileField(vec3 point, float t) {
     vec3 u = vec3(point.x - 0.57735027 * point.z, 1.15470054 * point.z, point.x + 0.57735027 * point.z);
     vec3 v = abs(repeatBox(u));
     float seam = 0.8660254 * min(v.x, min(v.y, v.z));
-    float top = 0.31 * sin(2.16 * point.x - 3.0 * t) + 0.269 * cos(2.97 * point.z + t);
+    float top = 0.31 * sin(2.16 * point.x - 3.0 * t + 0.94 * cos(t - 1.73 * point.z)) + 0.269 * cos(2.97 * point.z + t);
     float d = max(0.031 + 0.079 * shape - seam, (point.y - top) * 0.62);
     return min(d, point.y + 0.94);
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.17 * sin(t));
+    float sway = travelAmount() * (0.93 + 0.07 * cos(2.0 * t));
     vec2 film = rot(p, 0.26 * swing);
     vec3 ro = vec3(1.63 * swing, 1.78 + 0.45 * sway, 2.84 + 0.61 * sway);
     vec3 forward = vec3(-ro.x * 0.92, -1.24 + 0.23 * swing, -ro.z);

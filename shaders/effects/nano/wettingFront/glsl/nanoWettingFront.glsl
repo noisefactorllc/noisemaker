@@ -67,7 +67,7 @@ float cycle() {
 vec4 specimen(vec2 p, float t, float drive) {
     vec2 q = rot(p, -0.89);
     float dust = fbm(17.2 * q);
-    vec2 drift = drive * vec2(cos(t), sin(t));
+    vec2 drift = drive * vec2(cos(t), 0.74 * sin(2.0 * t - 0.5));
     float r = q.x + 0.31 * sin(3.2 * q.y + drift.y) + 0.54 * (noise2(q * 1.81 + drift * 0.42) - 0.5);
     float d = r + 0.21 * drift.x + 0.11 * noise2(q * 8.42);
     float width = 0.074 + 0.57 * shape;
@@ -91,11 +91,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 5.547;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 4.968) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 2.4 * p.y + 0.84 * p.x;
+    float localPhase = t - arrival + 0.28 * sin(2.0 * t - 0.71 * arrival);
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/horsetailCoil",
-  "sourceHash": "c19e8f264408a334e6c92dc4c812c1fc6be225609562809fcf74c58dfa37aaf8",
+  "sourceHash": "8fd021fc19cfd9d3d5e4e33dda9060ed2c5c4fe058cefe5edb7dd224b20b95ed",
   "caseHash": "695ae3cf62bd28e4fbd6e07481e7a3ae35846d3ef64328e73059ff21c093b688",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2075
+      "uniqueColors": 2144
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2075
+      "uniqueColors": 2144
     }
   },
   "execution": {

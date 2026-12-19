@@ -85,9 +85,9 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var board: vec2f = floor(g + vec2f(0.5));
     var joint: vec2f = board + 0.5 * sign(q);
     var wave: vec2f = vec2f(1.31 * joint.x + 0.79 * board.y, 0.92 * board.x - 1.37 * joint.y);
-    var beat: vec2f = vec2f(t, -t) + wave;
-    var depth: vec2f = vec2f(0.114 + 0.078 * shape) + 0.064 * travelAmount() * sin(beat);
-    var seat: vec2f = 0.108 * travelAmount() * cos(beat + 0.38 * sin(beat * 2.0));
+    var beat: vec2f = vec2f(t, -2.0 * t) + wave + 0.77 * sin(2.0 * wave - vec2f(2.0 * t, t));
+    var depth: vec2f = vec2f(0.152 + 0.083 * shape) + 0.123 * travelAmount() * sin(beat);
+    var seat: vec2f = 0.15 * travelAmount() * cos(beat + 0.38 * sin(beat * 2.0));
     var side: vec2f = 0.5 * vec2f(1.0) - abs(q);
     var offset: vec2f = abs(q.yx - seat);
     var bevel: vec2f = offset - vec2f(0.071) - 0.47 * side;

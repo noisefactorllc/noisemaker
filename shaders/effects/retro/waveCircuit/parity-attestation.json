@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/waveCircuit",
-  "sourceHash": "ce884017b87d5cb1a00450347ceadc2bc22450509432a9bd378d089e0f786a36",
+  "sourceHash": "4dd47d9414e4f20e5a21bea9624bf57a34df3c87324c1dd7ab77041e0217625f",
   "caseHash": "395ad551e3d0f907428dd4c2285f8db54cde5dfffe7afcebd5e81b09f49e178a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3132
+      "uniqueColors": 3146
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3132
+      "uniqueColors": 3146
     }
   },
   "execution": {

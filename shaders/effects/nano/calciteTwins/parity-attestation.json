@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/calciteTwins",
-  "sourceHash": "67c5d62f2ac4fc5fa8209b8e3a71eeb8376b9a1dded30c48982bf308b45c6cc1",
+  "sourceHash": "51d7bef237a9652665f672f29d577d4412c4fd48c2e3b5a9edc5d20dd063939d",
   "caseHash": "6adbb6f95d1e80bac959d2520c1250592345e5f48b80156f1ed3f230ea5e3489",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2767
+      "uniqueColors": 2824
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2767
+      "uniqueColors": 2824
     }
   },
   "execution": {

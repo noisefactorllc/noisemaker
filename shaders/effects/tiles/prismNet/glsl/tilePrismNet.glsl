@@ -67,7 +67,7 @@ float triHeight(vec2 i, float t) {
 vec3 pattern(vec2 p, float t) {
     vec2 v = p * 3.11;
     vec2 grid = vec2(v.x - 0.577350269 * v.y, v.y * 1.15470054);
-    grid += 0.263 * travelAmount() * vec2(sin(v.y * 2.08 + t), cos(v.x * 2.11 - t));
+    grid += 0.263 * travelAmount() * vec2(sin(v.y * 2.08 + t + 0.61 * sin(2.0 * t - v.y)), cos(v.x * 1.73 - 2.0 * t));
     vec2 n = floor(grid);
     vec2 q = fract(grid);
     float flip = step(1.0, q.x + q.y);
@@ -79,7 +79,7 @@ vec3 pattern(vec2 p, float t) {
     float z = dot(vec3(1.0 - q.x - q.y, q.x, q.y), height);
     vec2 slope = (height.yz - vec2(height.x)) * (1.0 - 2.0 * flip) * (0.32 + 2.6 * relief);
     vec3 normal = normalize(vec3(-slope.x, 0.577350269 * slope.x - 1.15470054 * slope.y, 1.0));
-    vec3 sun = normalize(vec3(cos(t), sin(t), 0.77));
+    vec3 sun = normalize(vec3(0.8 + 0.4 * cos(t), 0.74 * sin(2.0 * t), 0.77));
     float lambert = max(0.0, dot(normal, sun));
     float spec = pow(max(0.0, dot(normal, normalize(sun + vec3(0.0, 0.0, 1.0)))), 23.0);
     vec3 dye = mix(vec3(0.139, 0.079, 0.39), vec3(1.0, 0.33, 0.084), z);

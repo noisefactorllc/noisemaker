@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/chevronFolds",
-  "sourceHash": "98bc39c90cf42becb59ed41d5dc2d97f6e5a9cd4c0fea27e674276c68e87b126",
+  "sourceHash": "58a37649da16ec4c5783aa658c16a6920d1222b45cbbf80254e60d5865cf39cf",
   "caseHash": "34ba7fe268a37fa26eb8fdae1ccfa8b8ef95b55be1aa9bb49394e505bd1877f5",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2761
+      "uniqueColors": 2871
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2761
+      "uniqueColors": 2871
     }
   },
   "execution": {

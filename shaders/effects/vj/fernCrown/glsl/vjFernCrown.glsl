@@ -149,18 +149,21 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 }
 
 vec2 sculpture(vec3 pos, float t) {
-    vec2 local = rot(pos.xy, -t + 0.371 * pos.z);
+    vec2 local = rot(pos.xy, 0.11 * sin(t) + 0.371 * pos.z);
     vec2 q = fold(local, 9.0);
-    float petal = 0.416 * sin(2.0 * t) + 0.331 * 0.18;
+    float petal = 0.57 * sin(2.0 * t - 1.71 * pos.x + 1.52 * pos.y) + 0.331 * 0.18;
     vec2 arch = rot(vec2(q.x - 0.537, pos.z - 0.081), petal);
     float lift = 0.619 * arch.x * arch.x;
     vec3 leaf = vec3(arch.x, 2.94 * q.y, 5.72 * (arch.y - lift));
-    float front = 0.171 * (length(leaf) - 0.462 - 0.041 * 0.24);
+    float reach = 0.462 + 0.041 * 0.24;
+    float front = 0.171 * (length(leaf) - reach);
     vec2 rear = fold(rot(local, 0.331 + 0.134 * cos(t)), 9.0);
-    vec2 bend = rot(vec2(rear.x - 0.684, pos.z + 0.173), -0.31 + 0.239 * cos(2.0 * t));
+    vec2 bend = rot(vec2(rear.x - 0.684, pos.z + 0.173), -0.31 + 0.32 * cos(2.0 * t - 1.43 * pos.x + 1.28 * pos.y));
     float wing = 0.193 * (length(vec3(bend.x, rear.y * 3.24, bend.y * 4.81)) - 0.519);
     float core = length(pos) - 0.211 - 0.059 * 0.18;
-    float tip = length(vec3(q.x - 0.919, q.y, pos.z - 0.32 - 0.16 * cos(3.0 * t))) - 0.059;
+    // Place the bead just inside the end of the curved blade.
+    float bud = reach - 0.017;
+    float tip = 0.64 * (length(vec3(arch.x - bud, q.y, arch.y - 0.619 * bud * bud)) - 0.068);
     float bloom = min(front, wing);
     float tier = step(wing, front);
     if (min(core, tip) < bloom) { tier = 2.0; }
@@ -176,16 +179,16 @@ void main() {
     vec2 weatherUV = windowUV;
     if (rigChanged()) { weatherUV = rigLayerUV(p, 2.81, 9.0) * vec2(1.41, 1.0); }
 
-    p *= 0.82 + 0.19 * cos(2.0 * t);
-    p -= vec2(0.21 * sin(t), 0.13 * cos(t));
+    p *= 1.176 + 0.031 * cos(2.0 * t);
+    p.x -= 0.067 * sin(2.0 * t);
 
-    float mist = vaporAt(weatherUV * vec2(3.31, 1.41) + vec2(sin(t), 0.57 * cos(t)));
+    float mist = vaporAt(weatherUV * vec2(3.31, 1.41) + vec2(sin(t + 1.2 * weatherUV.y), 0.57 * cos(2.0 * t - 2.1 * weatherUV.x)));
     vec2 zoomUV = rot(weatherUV, 0.51 * cos(t)) * (1.14 + 0.24 * cos(2.0 * t));
     float ripple = sin(8.1 * length(zoomUV) + 1.21 * mist - 3.0 * t);
     col = pigment(0.12 + 0.28 * mist) * (0.071 + 0.24 * ripple * ripple) * mist;
     col += pigment(0.318) * (0.24 + glow) * bell(2.36 * length(p));
 
-    float yaw = 0.66 * sin(t);
+    float yaw = 0.29 * sin(t);
     float pitch = 0.482 * cos(2.0 * t);
     vec3 eye = vec3(0.0, 0.0, 3.27);
     vec3 ray = normalize(vec3(p, -2.81));
@@ -232,7 +235,7 @@ void main() {
         float specular = (2.61 * shine * shine + 0.54 * strip) * (0.18 + 0.82 * occlusion);
         float diffuse = 0.11 + 1.17 * max(0.0, dot(n, lamp)) * occlusion;
         float r = length(hit.xy);
-        vec2 q = rot(hit.xy, -t + 0.371 * hit.z);
+        vec2 q = rot(hit.xy, 0.11 * sin(t) + 0.371 * hit.z);
         vec2 leaf = fold(rot(q, (0.331 + 0.134 * cos(t)) * result.y), 9.0);
         float spine = bell(96.1 * leaf.y);
         float ribs = bell(5.11 * sin(39.71 * leaf.x - 31.3 * leaf.y + 2.17 * hit.z));
@@ -255,10 +258,10 @@ void main() {
     if (rigChanged()) { nearWindow = rigLayerUV(vec2(windowUV.x / 1.41, windowUV.y), 2.81, 2.9) * vec2(1.41, 1.0); }
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.41, windowUV.y), 2.81, 4.35) * vec2(1.41, 1.0); }
-    vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
+    vec2 flowUV = nearWindow + vec2(0.23 * sin(t - 1.71 * nearWindow.y), 0.19 + 0.07 * cos(2.0 * t));
     float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
-    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
+    col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.0, 0.26), -0.61), 10.0, t, -0.09, 0.012);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

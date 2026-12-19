@@ -185,12 +185,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var tint: f32 = 0.053*side;
         for (var k: i32 = 0; k < 16; k++) {
             var f: f32 = f32(k+1)/16.0;
-            var a: f32 = 12.1*f-4.0*t;
+            var a: f32 = 12.1*f-4.0*t+1.01*sin(5.61*f-t+side);
             var spread: f32 = smoothstep(0.53,0.94,f);
             var lateral: f32 = mix(0.347*sin(a),0.61+(0.206+0.24f*0.156)*sin(cycle+2.7*f),spread);
-            var deep: f32 = mix(0.46*cos(a),0.59*cos(2.0*t+0.91*f),spread);
+            var deep: f32 = mix(0.46*cos(a),0.59*cos(2.0*t+0.91*f+0.54*sin(a)),spread);
             last = neck;
-            neck = vec3f(side*lateral+0.16*sin(6.0*f+t),-1.42+1.86*f+0.097*f*sin(cycle),3.23+side*deep);
+            neck = vec3f(side*lateral+0.16*sin(6.0*f+t),-1.42+1.86*f+0.123*f*sin(cycle-3.1*f+0.76*cos(t+side)),3.23+side*deep);
             if (rigChanged()) { neck -= rayEye; }
             var girth: f32 = 0.059+f*0.068+0.024*0.18f;
             var h: vec4f = spineHit(rd,last,neck,girth);

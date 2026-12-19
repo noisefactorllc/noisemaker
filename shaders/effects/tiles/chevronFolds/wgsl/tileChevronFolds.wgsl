@@ -70,7 +70,7 @@ fn travelAmount() -> f32 {
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
     var q: vec2f = p * vec2f(3.1, 2.48);
-    var wave: f32 = 0.42 * travelAmount() * cos(t + 0.74 * q.x);
+    var wave: f32 = 0.42 * travelAmount() * cos(t + 0.74 * q.x + 0.61 * sin(q.x - 2.0 * t));
     q.x += 0.21 * travelAmount() * sin(t + 0.38 * q.y);
     q.y += wave;
     var slope: f32 = 0.12 + 0.57 * shape;
@@ -84,7 +84,7 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var d: f32 = min(0.5 - abs(xx), min(eave, 1.0 - eave));
     var dye: vec3f = mix(vec3f(0.028, 0.189, 0.201), vec3f(0.11, 0.61, 0.64), hash21(vec2i(floor(id))));
     var paper: vec3f = mix(vec3f(0.81, 0.33, 0.18), vec3f(1.0, 0.84, 0.46), hash21(vec2i(floor(id + vec2f(29.0)))));
-    var roof: vec3f = paper * (0.72 + 0.31 * sign(xx) * sin(t) + 0.15 * beat);
+    var roof: vec3f = paper * (0.72 + 0.31 * sign(xx) * sin(t - id.y * 1.32 + 0.46 * id.x) + 0.15 * beat);
     dye *= 1.0 - 0.97 * relief * bell(6.9 * (fold + 0.06));
     var col: vec3f = mix(dye, roof, smoothstep(-0.012, 0.01, fold));
     var windowD: f32 = abs(yy + slope * abs(xx) - 0.23) - 0.041;

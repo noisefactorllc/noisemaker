@@ -88,7 +88,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, 0.52) * 2.68 + travelAmount() * vec2(0.39 * sin(t), 0.33 * cos(t));
+    vec2 q = rot(p, 0.52) * 2.68 + travelAmount() * vec2(0.0, 0.33);
     vec2 u = fract(q) - vec2(0.5);
     vec2 edge = vec2(0.5) - abs(u);
     float lane = 0.041 + shape * 0.119;
@@ -98,7 +98,7 @@ vec3 pattern(vec2 p, float t) {
     vec2 f = fract(lot) - vec2(0.5);
     float seed = hash21(ivec2(floor(cellId)));
     float b = box2(f, vec2(0.37, 0.407));
-    float shine = pulse(q.y * 1.08 + q.x * 2.16 + seed * 4.3 + travelAmount() * 2.64 * sin(t));
+    float shine = pulse(q.y * 1.08 + q.x * 2.16 + seed * 4.3 + travelAmount() * 2.64 * sin(t + 0.77 * q.x + 0.41 * q.y));
     vec3 roof = mix(vec3(0.029, 0.054, 0.128), vec3(0.23, 0.50, 0.72), seed * shine);
     roof += vec3(0.68, 0.51, 0.36) * bell((b + 0.047) * 25.0) * shine * relief;
     roof *= 0.31 + 0.69 * aa(b, px() * 9.0);
@@ -108,7 +108,7 @@ vec3 pattern(vec2 p, float t) {
         vec2 v = mix(q, q.yx, float(i));
         float rail = cell(v.y);
         float key = hash21(ivec2(floor(vec2(floor(v.y + 0.5), float(i)))));
-        float shift = v.x * 0.41 + key + travelAmount() * (0.72 * sin(t + key * TAU) + 0.14 * sin(t * 3.0 + key));
+        float shift = v.x * 0.41 + key + travelAmount() * (0.72 * sin(t + key * TAU - 1.21 * q.y) + 0.14 * sin(t * 3.0 + key));
         vec3 signalLight = mix(vec3(0.94, 0.34, 0.088), vec3(0.047, 0.69, 1.0), float(i));
         float tail = aa(abs(cell(shift)) - 0.138, 0.012);
         float pulseBar = bell(rail * 69.0) * tail * (0.65 + 0.39 * pulse(shift * TAU * 12.0));

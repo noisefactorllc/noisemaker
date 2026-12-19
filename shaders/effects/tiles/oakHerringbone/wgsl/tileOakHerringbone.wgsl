@@ -65,7 +65,7 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var q: vec2f = rot(p, PI * 0.25) * 5.16 + travelAmount() * vec2f(0.4 * sin(t), 0.33 * cos(t));
+    var q: vec2f = rot(p, PI * 0.25) * 5.16 + travelAmount() * vec2f(0.0, 0.33);
     var u: vec2f = fract(q);
     var stepId: f32 = floor(fract((floor(q.x) + floor(q.y)) / 8.0) * 8.0);
     var crossways: f32 = step(4.0, stepId);
@@ -74,7 +74,8 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var seed: f32 = hash21(vec2i(floor(id)));
     var f: vec2f = abs(v - vec2f(2.0, 0.5)) - vec2f(2.0, 0.5);
     var d: f32 = -max(f.x, f.y);
-    var w: f32 = 0.013 + 0.12 * shape;
+    var planeTilt: f32 = sin(2.0 * t - dot(id, vec2f(0.81, -0.47)) + 1.18 * seed);
+    var w: f32 = 0.013 + 0.12 * shape + 0.029 * travelAmount() * (1.0 + planeTilt);
     var wood: vec2f = v * vec2f(0.46, 4.0) + vec2f(64.0 * seed);
     var knot: f32 = length((v - vec2f(0.36 + seed * 2.92, 0.39)) * vec2f(0.49, 1.71));
     var swirl: f32 = noise2(wood) + 0.34 * noise2(wood * 3.4) + 0.63 * bell(3.8 * knot);
@@ -83,10 +84,10 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     col *= (0.67 + 0.15 * grain + 0.17 * swirl) * (1.0 - 0.16 * crossways);
     col *= 1.0 - 0.61 * bell(knot * 9.0) * smoothstep(0.41, 0.65, seed);
     col += vec3f(0.71, 0.44, 0.20) * 0.16 * bell((knot - 0.237) * 38.0) * seed;
-    var reflection: f32 = pulse(0.54 * q.x - 0.33 * q.y + travelAmount() * (2.26 * sin(t) + 0.63 * cos(t * 2.0)) + crossways);
+    var reflection: f32 = pulse(0.54 * q.x - 0.33 * q.y + travelAmount() * (1.94 * sin(t + crossways * 1.31) + 1.42 * planeTilt) + crossways);
     col += vec3f(0.98, 0.84, 0.67) * relief * 0.34 * reflection * reflection * (0.75 + 0.35 * pulse(2.42 * q.x + q.y));
     var lift: f32 = mix(sign(v.y - 0.5), sign(v.x - 2.0), step(f.y, f.x));
-    col *= 0.22 + 0.78 * smoothstep(0.0, 0.034, d) + relief * lift * 0.62 * bell((d - w * 0.5) / w * 2.3);
+    col *= 0.22 + 0.78 * smoothstep(0.0, 0.034, d) + relief * lift * (0.58 + 0.31 * planeTilt) * bell((d - w * 0.5) / w * 2.3);
     return col;
 }
 

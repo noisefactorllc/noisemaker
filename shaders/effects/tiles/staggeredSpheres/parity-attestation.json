@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/staggeredSpheres",
-  "sourceHash": "b7891dbfac29c5b8f099a4d0df9666a823771a4664619f8ac979afce871e16ed",
+  "sourceHash": "7d298e8f3c25b83bd8d73c74fab5e8bdc7216f88f4278d01ec15f5772eabacd9",
   "caseHash": "1838da5babf0c0f1b9e510e44f3f760ce6597b6825d336e819e965dc33621d5d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3757
+      "uniqueColors": 3731
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3757
+      "uniqueColors": 3731
     }
   },
   "execution": {

@@ -19,8 +19,7 @@ fn nmHighlight(light: vec3f) -> vec3f {
 @group(0) @binding(10) var<uniform> viewMatrix: mat4x4f;
 @group(0) @binding(11) var<uniform> viewTanHalfFov: f32;
 
-// Apply the program view relative to the animated shot. Leave its original
-// camera and lens arithmetic intact when the program view is at rest.
+// Apply the program view relative to the opening shot.
 fn rigChanged() -> bool {
     return any(viewMatrix[3].xyz != vec3f(0.0, 0.0, -5.0)) ||
         any(viewMatrix[0].xyz != vec3f(1.0, 0.0, 0.0)) ||
@@ -61,18 +60,20 @@ fn plazaTorus(p: vec3f, axis: vec3f, r: f32, w: f32, mat: f32) -> vec2f {
 fn plazaSurface(point: vec3f, wave: vec2f) -> vec2f {
     var q: vec3f = point - vec3f(-0.36, 2.274 + 0.143 * wave.y, 3.02);
     var hit: vec2f = vec2f(length(q) - 0.783, 1.0);
-    var band: vec2f = plazaTorus(q, normalize(vec3f(0.431 + 2.47 * (orbitTilt - 0.5) + 0.42 * wave.x, 1.0, 0.513 + 0.42 * wave.y)), 1.189, 0.128, 2.0);
+    var band: vec2f = plazaTorus(q, normalize(vec3f(0.431 + 2.47 * (orbitTilt - 0.5) + 0.42 * wave.x, 1.0, 0.513 + 0.42 * wave.y)), 1.189 + 0.106 * wave.x, 0.128, 2.0);
     if (band.x < hit.x) { hit = band; }
-    var outer: vec2f = plazaTorus(q, normalize(vec3f(-0.917, 0.323 + 0.718 * wave.y, 0.573 + 0.681 * wave.x)), 1.674, 0.205, 3.0);
+    var outer: vec2f = plazaTorus(q, normalize(vec3f(-0.917, 0.323 + 0.718 * wave.y, 0.573 + 0.681 * wave.x)), 1.674 + 0.091 * wave.x, 0.205 + 0.036 * wave.y, 3.0);
     if (outer.x < hit.x) { hit = outer; }
-    var orbit: vec2f = plazaTorus(q, normalize(vec3f(0.389 + 0.48 * wave.y, -0.233, 1.0)), 2.217, 0.044, 2.0);
+    var orbit: vec2f = plazaTorus(q, normalize(vec3f(0.389 + 0.48 * wave.y, -0.233, 1.0)), 2.217 + 0.136 * wave.y, 0.044, 2.0);
     if (orbit.x < hit.x) { hit = orbit; }
     // Receding staggered aisles share the vanishing point.
     var row: vec3f = vec3f(abs(point.x) - 4.68, point.y, 0.0);
     row.z = min(point.z - 3.0, 0.0) + 3.3 * (fract((max(point.z - 3.0, 0.0) / 3.3) + 0.5) - 0.5);
-    var column: f32 = max(length(row.xz) - 0.568, point.y - 2.736);
+    var distanceAlong: f32 = 0.442 * (point.z - row.z) + 0.17 * point.x;
+    var rise: f32 = 0.66 * (wave.x * sin(distanceAlong) + wave.y * cos(distanceAlong));
+    var column: f32 = max(length(row.xz) - 0.568, point.y - 2.736 - rise);
     if (column < hit.x) { hit = vec2f(column, 4.0); }
-    var planet: f32 = length(row - vec3f(0.0, 3.53, 0.0)) - 0.723;
+    var planet: f32 = length(row - vec3f(0.0, 3.53 + rise, 0.0)) - 0.723;
     if (planet < hit.x) { hit = vec2f(planet, 3.0); }
     return hit;
 }
@@ -89,8 +90,8 @@ fn plazaSky(d: vec3f, sun: vec3f) -> vec3f {
 }
 
 fn scene(p: vec2f, t: f32) -> vec4f {
-    var wave: vec2f = motion * vec2f(cos(t), sin(t));
-    var eye: vec3f = vec3f(2.29 * wave.x, 1.704 + 0.99 * wave.y, -4.71 - 0.82 * wave.y);
+    var wave: vec2f = motion * vec2f(cos(t - 0.34 * sin(t)), sin(2.0 * t - 0.72));
+    var eye: vec3f = vec3f(2.29 * motion, 1.704, -4.71);
     var front: vec3f = normalize(vec3f(0.0, 1.708, 3.013) - eye);
     var right: vec3f = normalize(cross(vec3f(0.0, 1.0, 0.0), front));
     var rd: vec3f = normalize(front * 1.29 + right * p.x + cross(front, right) * p.y);

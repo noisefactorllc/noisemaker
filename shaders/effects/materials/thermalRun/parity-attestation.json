@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/thermalRun",
-  "sourceHash": "a9a1b13a9742d8444c45b4e8e94687473e17284edcff08ab63eb18232d31f163",
+  "sourceHash": "efdf90abc2dc831f6a0cf6c041e63c6dbb08f9f547ffe2fcc1e5efc7b68fa4f1",
   "caseHash": "ecbe130bf1f9d4a857dbe4b7d099f7dea3a99e89b9ed32655984e04c7f2af87f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3093
+      "uniqueColors": 2971
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3093
+      "uniqueColors": 2971
     }
   },
   "execution": {

@@ -62,13 +62,13 @@ fn cycle() -> f32 {
 // Height toward the detector, reflectance, material mix and grain.
 fn specimen(p: vec2f, t: f32, drive: f32) -> vec4f {
     var q: vec2f = rot(p, 0.31) + vec2f(-0.2, 0.15);
-    var drift: vec2f = vec2f(sin(t), cos(t)) * drive;
+    var drift: vec2f = vec2f(sin(t), 0.53 * cos(2.0 * t - 0.63)) * drive;
     var patina: f32 = fbm(q * 7.3);
     var pits: f32 = fbm(q * 28.0);
     var u: vec2f = q + vec2f(noise2(q * 1.8), noise2(q * 2.0 + vec2f(0.76))) * 0.13;
     var z: f32 = 1.0;
     var mat: f32 = 0.0;
-    var extent: f32 = 0.47 + 0.8 * shape;
+    var extent: f32 = 0.47 + 0.8 * shape + 0.14 * drive * sin(t + 3.4 * patina);
     for (var i: i32 = 0; i < 34; i++) {
         var x: vec3f = vec3f(u * 6.6 + (z - 0.6) * drift * 0.57, z * 4.8);
         x += 0.64 * sin(x.zxy * 0.72 + vec3f(drift, 0.0));
@@ -89,11 +89,10 @@ fn renderAt(coord: vec2f) -> vec4f {
     if (motion == 0.0) { drive = 0.75; }
     var uv: vec2f = (2.0 * coord - fullResolution) / fullResolution.y;
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
-    var track: f32 = t + 4.902;
-    var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 3.456) * drive;
-    var surface: vec4f = specimen(p, t, drive);
+    var p: vec2f = rot(q, -rotation * PI / 180.0) / zoom;
+    var arrival: f32 = 2.27 * p.x + 1.49 * p.y;
+    var localPhase: f32 = t - arrival;
+    var surface: vec4f = specimen(p, localPhase, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;
     var grain2: f32 = noise2(p * 187.0) - 0.5;
     var rough: f32 = surface.w * (grain + 0.52 * grain2);

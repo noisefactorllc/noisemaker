@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/dreamRay",
-  "sourceHash": "dafbb5e7db509a9a9a4ce9b8d0122b5f085ad87847ea95cbe6500d22649691a0",
+  "sourceHash": "6e4af53bef1cbb225ccdcd4c72ad061884b71401c91c9024f4f67930dc275447",
   "caseHash": "eddb5df02107c86822abde3bbbad0b9ac8ef6dc96485be3cdac89029f859f3d8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3599
+      "uniqueColors": 3603
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3599
+      "uniqueColors": 3603
     }
   },
   "execution": {

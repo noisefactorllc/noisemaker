@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/saffronAndMilk",
-  "sourceHash": "39615c9dcdc125606d22d320b4827531b7584f733bcd404df176797296f5c8eb",
+  "sourceHash": "04da069f1435cb771be21c9cb43561aa4bdef4f0878a89981de2f6d6c1009997",
   "caseHash": "4d885b58670391f878d78d7bf9df826b0a9e7e19bf5198056c0539c9ab7aba34",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3364
+      "uniqueColors": 2763
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3364
+      "uniqueColors": 2763
     }
   },
   "execution": {

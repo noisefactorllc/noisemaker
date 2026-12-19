@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/dovetailDance",
-  "sourceHash": "f6644b5894424e3e587e4939746087568b87fab38cd65bc8dcc78a81d330a095",
+  "sourceHash": "c7ba2f628d1dae077fab4d0cc16fbbf68a01592a07e5c2175211c7dcbe32397e",
   "caseHash": "e239ddb8a692ad53ad3f16808221b3c853e801268a5a6318f4f1496447f6995b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1634
+      "uniqueColors": 1657
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1634
+      "uniqueColors": 1657
     }
   },
   "execution": {

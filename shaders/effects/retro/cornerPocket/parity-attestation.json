@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/cornerPocket",
-  "sourceHash": "9eb889df080bb4c23ab718a71029e6718bc77c9ee5616a943b6e4f898c5f064c",
+  "sourceHash": "299409b31fba2f9bba0548f5664f10b85c568411d92271b23f6ec9fbc59064a3",
   "caseHash": "78a3236454374805cb7884abc3771a0a352f9d44a279f4a6268bbd72a194606c",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2966
+      "uniqueColors": 3009
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2966
+      "uniqueColors": 3009
     }
   },
   "execution": {

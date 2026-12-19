@@ -101,13 +101,13 @@ float hexRad(vec2 v) {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, 0.25) * vec2(3.37, 4.76) + travelAmount() * vec2(0.29 * sin(t), 0.32 * cos(t));
+    vec2 q = rot(p, 0.25) * vec2(3.37, 4.76) + travelAmount() * vec2(0.0, 0.32);
     q += 0.136 * vec2(noise2(q * 1.7), noise2(q * 1.5 + vec2(9.0)));
     vec4 h = honey(q);
     float k = hash21(ivec2(floor(h.zw)));
     float d = 0.5 - hexRad(h.xy);
     float grit = fbm(q * 12.0);
-    float tide = 0.45 * sin(0.92 * q.y + 0.3 * q.x + travelAmount() * 2.74 * cos(t)) + 0.22 * travelAmount() * cos(q.x + 3.0 * t);
+    float tide = 0.45 * sin(0.92 * q.y + 0.3 * q.x + travelAmount() * 2.74 * cos(t - 0.73 * q.x + 0.43 * sin(2.0 * t + 1.59 * q.y))) + 0.22 * travelAmount() * cos(q.x + 3.0 * t);
     float height = 0.84 * k + 0.33 * grit + min(d * 3.7, 0.16) - 0.31 - shape + tide;
     vec3 stone = mix(vec3(0.064, 0.088, 0.126), vec3(0.59, 0.46, 0.35), 0.48 * k + grit * 0.47);
     stone *= 0.29 + 0.79 * smoothstep(0.005, 0.113, d) + 0.15 * noise2(q * 41.0);

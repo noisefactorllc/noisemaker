@@ -74,7 +74,7 @@ vec4 specimen(vec2 p, float t, float drive) {
     q *= 0.71;
     float n = noise2(q * 2.5);
     q += vec2(0.09 * n, 0.07 * noise2(q * 2.7));
-    float ripple = fbm(q * 7.0 + 0.07 * drive * vec2(cos(t), sin(t)));
+    float ripple = fbm(q * 7.0 + 0.07 * drive * vec2(cos(3.0 * t - 9.0 * q.y), 0.7 * sin(t + q.x * 8.0)));
     float h = 0.21 + 0.055 * n + 0.043 * ripple;
     float peak = 0.0;
     float gleam = 0.0;
@@ -112,11 +112,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 0.258;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 0.432) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 4.71 * length(p + vec2(0.3, 0.04));
+    float localPhase = t - arrival;
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

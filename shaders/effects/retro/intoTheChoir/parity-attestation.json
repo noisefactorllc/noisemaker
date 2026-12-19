@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/intoTheChoir",
-  "sourceHash": "783877581b2a875c2cee9cf6f3813034da1c11781ddd6e5041e3aec9b2d4f419",
+  "sourceHash": "2f020942eda5b19373d61a61e92fce3476935052a91cdabc8d1524ead7d918e5",
   "caseHash": "6065ba07c153832c5395c082b844d99c981f7e61c929a41a29f53045051acb5b",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1910
+      "uniqueColors": 2004
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1910
+      "uniqueColors": 2004
     }
   },
   "execution": {

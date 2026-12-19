@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/meltPool",
-  "sourceHash": "65cab6428c9b02cef77b9d3afd01f7b05b0cf5f69282aee4c36950a1adcdf190",
+  "sourceHash": "6ce3d2a5daa75942f36af2024ac8cfe6066b120e7b22be2d10c6b022b53749ca",
   "caseHash": "1affeeb4a768e03f5ceb117d955448e847d8d97460b35a81f3b134b4e661d0c8",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3276
+      "uniqueColors": 3304
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3276
+      "uniqueColors": 3304
     }
   },
   "execution": {

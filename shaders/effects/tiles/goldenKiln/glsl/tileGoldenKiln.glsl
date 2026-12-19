@@ -102,7 +102,7 @@ const vec2 rim[10] = vec2[10](
 );
 
 vec3 pattern(vec2 p, float t) {
-    vec2 uv = p + 0.66 * travelAmount() * vec2(sin(t), cos(t));
+    vec2 uv = p + travelAmount() * vec2(0.0, 0.66);
     float sector = floor(angleOf(uv) * 10.0 / TAU + 0.5);
     vec2 a = vec2(0.0);
     int corner = (int(sector) + 10) % 10;
@@ -156,15 +156,16 @@ vec3 pattern(vec2 p, float t) {
     vec2 e = normalize(a - center);
     vec2 q = abs(vec2(dot(e, d), dot(vec2(-e.y, e.x), d))) / vec2(length(a - center), length(b - center));
     float edge = (1.0 - q.x - q.y) * length(b - center) * length(a - center) / length(a - b);
-    float axis = dot(e, vec2(cos(t), sin(t)));
+    float firing = t - 4.2 * length(center) + 0.81 * sin(2.0 * t - 2.57 * center.x);
+    float axis = dot(e, vec2(cos(firing), sin(firing)));
     float id = 0.5 + 0.5 * sin(31.0 * center.x + 14.0 * center.y);
     vec3 glaze = mix(vec3(0.026, 0.061, 0.139), vec3(0.045, 0.53, 0.6), id);
     if (thin) { glaze = mix(vec3(0.49, 0.097, 0.026), vec3(0.99, 0.64, 0.19), id); }
-    float stroke = 0.0011 + shape * 0.0052;
-    float vein = abs(length(vec2(q.x - 0.82, q.y * 0.74)) - 0.47);
+    float stroke = 0.0011 + shape * 0.0052 + 0.0034 * travelAmount() * pulse(2.0 * firing);
+    float vein = abs(length(vec2(q.x - 0.82 - 0.19 * sin(firing - 2.1 * q.y), q.y * 0.74)) - 0.47);
     float braid = min(abs(edge - 0.024), 0.167 * vein);
     float glint = pulse(t + 3.0 * uv.x + uv.y + 2.0 * id);
-    float polish = bell(19.0 * (dot(uv - center, vec2(cos(t), sin(t))) + 0.094 * sin(3.0 * t + id * 6.0)));
+    float polish = bell(19.0 * (dot(uv - center, vec2(cos(firing), sin(firing))) + 0.094 * sin(3.0 * t + id * 6.0)));
     float imperfection = noise2(uv * 92.0);
     vec3 enamel = glaze * (0.63 + 0.19 * imperfection + 0.29 * axis * axis + relief * (0.28 * glint + 0.47 * polish));
     enamel *= 1.0 - relief * 0.82 * bell(72.0 * (edge - 0.007));

@@ -30,10 +30,10 @@ vec3 rigProject(vec3 point, float focusDistance) {
 const float TAU = 6.28318530718;
 
 vec3 pathPoint(float a, float t) {
-    float bow = 5.0 * a + 3.0 * t + 0.48 * sin(2.0 * a - t);
+    float bow = 5.0 * a + 3.0 * t + 1.18 * sin(2.0 * a - t + 0.7 * cos(3.0 * a + 2.0 * t));
     float x = 1.19 * cos(a) + (0.28 + 0.114 * 0.24) * cos(bow);
     float y = 0.34 * sin(a + 0.51 * sin(2.0 * t)) + (0.29 + 0.114 * 0.18) * sin(bow);
-    float z = 0.58 * cos(3.0 * a - 2.0 * t) + 0.26 * sin(bow);
+    float z = 0.58 * cos(3.0 * a - 2.0 * t) + 0.26 * sin(bow - 1.6 * y);
     if (rigChanged()) {
         vec3 projected = rigProject(vec3(x, y, z), 1.0 / 0.114);
         return vec3(projected.xy * (1.0 + 0.114 * projected.z) / rigFov(), projected.z);

@@ -68,13 +68,13 @@ fn abGlow(under: vec4f, tint: vec3f, amount: f32, z: f32) -> vec4f {
     var intensity: f32 = max(0.0,amount);
     return vec4f(under.rgb+tint*intensity,mix(under.w,z,1.0-exp(-intensity)));
 }
-fn scene(p: vec2f, t: f32) -> vec4f {
+fn scene(p: vec2f, cyclePhase: f32) -> vec4f {
     var A: vec3f = vec3f(0.00564,0.00632,0.01607);
     var B: vec3f = vec3f(0.06892,0.00632,0.05113);
     var C: vec3f = vec3f(0.53772,0.02986,0.05873);
     var D: vec3f = vec3f(0.94214,0.13387,0.02986);
     var E: vec3f = vec3f(1.00000,0.65884,0.49989);
-    var l: vec2f = vec2f(cos(t),sin(t));
+    let t = cyclePhase - (2.21*p.y+0.55*p.x*p.x)*1.000;
     var gain: f32 = 0.54+0.92*form;
     var soft: f32 = 0.58+0.84*spread;
     var q: vec2f = p*(0.82+0.36*form);
@@ -85,7 +85,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
         var amountV: f32 = 0.14000*gain;
         for(var k: i32 =0;k<3;k++){
             var stepV: f32 = f32(k);
-            u += amountV*vec2f(sin(3.1*u.y+t+stepV),cos(2.6*u.x-t+0.7*stepV));
+            u += amountV*vec2f(sin(3.1*u.y+t+stepV),0.63*cos(2.6*u.x-2.0*t+0.7*stepV));
             u = abRotate(u,0.53);
             amountV *= 0.71;
         }

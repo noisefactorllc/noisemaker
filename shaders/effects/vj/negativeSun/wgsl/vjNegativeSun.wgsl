@@ -101,8 +101,8 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 
 // Fold a glowing dust lane back into shadow before adding the nearer stars.
 fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
-    var lane: vec2f = rot(uv, 0.33 + 0.19 * cos(t)) + vec2f(0.13 * sin(t), 0.06 * cos(t));
-    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(t), sin(t)) * 0.47);
+    var lane: vec2f = rot(uv, 0.52) + vec2f(0.11 * sin(t - 1.73 * uv.y), 0.06);
+    var folds: f32 = vaporAt(lane * vec2f(1.6, 2.7) + vec2f(cos(2.0 * t - 1.71 * lane.y), sin(t + 1.13 * lane.x)) * 0.47);
     var strand: f32 = lane.y + 1.31 * (folds - 0.48) - 0.21 * sin(2.5 * lane.x + t);
     var gas: f32 = vaporAt(lane * vec2f(4.7, 8.1) + vec2f(3.0 * folds, strand));
     var rim: f32 = bell(8.1 * strand) * smoothstep(0.27, 0.83, gas);
@@ -110,7 +110,7 @@ fn nebula(uv: vec2f, t: f32, tint: f32) -> vec3f {
     light += pigment(tint - 0.28) * bell(14.0 * (strand + 0.12)) * (0.18 + gas * gas);
     light += pinlights(lane, 27.0, t, tint, 0.0) * (0.81 - 0.6 * gas);
     light *= 0.16 + 0.84 * smoothstep(0.18, 0.55, gas);
-    light += pinlights(uv + vec2f(0.34 * cos(t), 0.12 * sin(t)), 8.0, t, tint + 0.31, 0.007);
+    light += pinlights(uv + vec2f(0.34, 0.0), 8.0, t, tint + 0.31, 0.007);
     return light;
 }
 
@@ -128,7 +128,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 9; i++) {
         var k: f32 = f32(i);
-        q = rot(q / max(0.19, dot(q, q)), t + 0.64 * 0.24f);
+        q = rot(q / max(0.19, dot(q, q)), 0.42 * sin(t) + 0.64 * 0.24f);
         q.x = abs(q.x) - 0.77 - 0.25 * 0.18f;
         var d: f32 = max(abs(q.x) - 0.29, abs(q.y) - 0.51);
         var s: f32 = q.x + q.y + 0.5 * k;
@@ -155,7 +155,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += nebula(rot(windowUV, 2.82), t, 0.46) * transmission;
 
     // Defocus increases as the nearest motes sweep across the focal plane.
-    var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));
+    var flowUV: vec2f = windowUV + vec2f(0.16 * sin(2.0 * t - 1.37 * windowUV.y), 0.21 + 0.05 * cos(t));
     var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
@@ -163,7 +163,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Reconstruct the surface normal before the front half of the ring.
     var uv: vec2f = p / (length(p) - sun);
     var n: vec3f = vec3f(uv, sqrt(max(0.0, 1.0 - dot(uv, uv))));
-    var world: vec2f = rot(n.xz, t);
+    var world: vec2f = rot(n.xz, 0.41 * sin(t + 2.11 * n.y));
     var density: f32 = vaporAt(4.27 * vec2f(world.x, n.y) + world.y);
     var rim: f32 = 1.0 - n.z;
     var sunrise: f32 = ridge(dot(n, normalize(vec3f(cos(t), 0.52, -0.19))));
@@ -173,12 +173,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Intersect the tilted sheet on opposite sides of the eclipse.
     var radius: f32 = length(p) - sun;
-    var orbit: vec2f = rot(p, 0.32 + 0.41 * sin(t));
+    var orbit: vec2f = rot(p, 0.32 + 0.13 * sin(t));
     orbit.y *= 2.72 + 0.81 * cos(2.0 * t);
     var radial: f32 = length(orbit);
     var azimuth: f32 = angleOf(orbit);
-    var filament: f32 = sin(35.0 * radial + 4.0 * azimuth - 5.0 * t) + 0.41 * cos(94.0 * radial - 7.0 * azimuth + 8.0 * t);
-    var dust: f32 = vaporAt(rot(orbit, -2.0 * t) * 4.0);
+    var filament: f32 = sin(35.0 * radial + 4.0 * azimuth - 5.0 * t + 1.39 * sin(t - 6.73 * radial + 3.0 * azimuth)) + 0.41 * cos(94.0 * radial - 7.0 * azimuth + 8.0 * t);
+    var dust: f32 = vaporAt(rot(orbit, 0.41 * sin(2.0 * t - 3.17 * length(orbit))) * 4.0);
     var plume: f32 = 0.27 + dust * dust * (3.7 + 2.12 * filament);
     var lane: f32 = radial - 1.49 * radius;
     var heat: f32 = ridge(cos(azimuth + 1.1 * sin(t)));

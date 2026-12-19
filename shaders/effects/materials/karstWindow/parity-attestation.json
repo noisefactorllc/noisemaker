@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/karstWindow",
-  "sourceHash": "7ba9facf10c1354b93e2247d95f89f28bc7cfa512d5047c749febf26c8cb705e",
+  "sourceHash": "33ad77abf11a523a0c73ec1a2b54734d8ce32cf3b0da9c648b7adb98d394f439",
   "caseHash": "e24fcdb0abb65b2712608498cf69dbf31813fb08f0a43e81748c66afedf6df74",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2490
+      "uniqueColors": 2341
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2490
+      "uniqueColors": 2341
     }
   },
   "execution": {

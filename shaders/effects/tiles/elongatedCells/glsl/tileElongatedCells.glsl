@@ -186,12 +186,12 @@ float tileField(vec3 point, float t) {
     vec3 q = vec3(point.x, point.y * 0.534, point.z);
     vec3 v = fccPoint(vec3(q.xy, min(q.z, 1.0)));
     v.z += max(0.0, q.z - 1.0);
-    return rhombus(v) + 0.043 + 0.214 * shape;
+    return (rhombus(v) + 0.043 + 0.214 * shape + 0.038 * sin(2.71 * q.y - 1.82 * q.x + t + 0.87 * cos(2.0 * t + q.z))) * 0.88;
 }
 
 vec3 pattern(vec2 p, float t) {
-    float swing = travelAmount() * sin(t);
-    float sway = travelAmount() * cos(t);
+    float swing = travelAmount() * (0.16 * sin(2.0 * t));
+    float sway = travelAmount() * (0.78 + 0.22 * cos(t + 0.34 * sin(2.0 * t)));
     vec2 film = rot(p, 0.31 + 0.24 * swing);
     vec3 ro = vec3(1.83 * swing, 1.43 * sway, 5.49 + 0.64 * sway);
     vec3 forward = vec3(0.147 - 0.183 * swing, -0.081 - 0.223 * sway, -1.0);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/girdleRings",
-  "sourceHash": "69121d29c27f6269ca0700666241d94e24f917e57daf53005566d8a0a88f11b6",
+  "sourceHash": "4ffa3f2589e50c79c43a5fe44e01d1b366f028c32830d8d2845bf5871851c24a",
   "caseHash": "47297a7eb3418ce640f5fae0c22b9e6e623efd1e7740c89dfc87d35dbddb303a",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2476
+      "uniqueColors": 2412
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2476
+      "uniqueColors": 2412
     }
   },
   "execution": {

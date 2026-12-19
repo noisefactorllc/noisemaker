@@ -111,7 +111,7 @@ fn spawnSite(r: vec3f, t: f32) -> vec3f {
     var s: f32 =sign(r.z-0.5);
     var k: f32 =fract(2.0*r.z)-0.5;
     var w: f32 =(0.016+0.10*u.width);
-    var d: f32 =0.03+0.345*sqrt(r.y);var phi: f32 =0.4*(floor(5.0*r.x)*3.14159265-6.0*d-t-0.81*s)+w*k;var pt: vec3f =vec3f(d*vec2f(cos(phi),sin(phi)),(d-0.22)*s+0.079*cos(4.0*phi));return vec3f(spin(pt.xy,u.rotation * PI / 180.0),pt.z);
+    var d: f32 =0.03+0.345*sqrt(r.y);var phi: f32 =0.4*(floor(5.0*r.x)*3.14159265-6.0*d-1.1*sin(t-11.0*d)-0.81*s)+w*k;var pt: vec3f =vec3f(d*vec2f(cos(phi),sin(phi)),(d-0.22)*s+0.079*cos(4.0*phi));return vec3f(spin(pt.xy,u.rotation * PI / 180.0),pt.z);
 }
 fn wind(p: vec3f, t: f32, key: f32) -> vec3f {
     var v: vec3f =velocityAt(p);

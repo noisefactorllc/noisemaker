@@ -54,14 +54,15 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = p * vec2(2.08, 3.13) + travelAmount() * vec2(0.23 * sin(t), 0.17 * cos(t));
+    vec2 q = p * vec2(2.08, 3.13) + travelAmount() * vec2(0.0, 0.17);
     q += vec2(0.5 * floor(q.y), 0.0);
     vec2 u = fract(q) - vec2(0.5);
     float d = 0.5 - max(abs(u.x), abs(u.y));
     float r = length(u * vec2(1.44, 1.0));
-    float ring = pulse(59.0 * r + 0.25 * sin(u.y * 23.0));
+    float arrival = 2.0 * t - dot(floor(q), vec2(1.33, 0.71));
+    float ring = pulse(59.0 * r - 3.0 * arrival + 0.25 * sin(u.y * 23.0));
     vec2 lens = u * (0.39 * shape / (0.043 + r * r) + 0.109 * ring - 0.74 * bell(d * 21.0));
-    vec2 ray = p * 2.71 + lens + travelAmount() * vec2(1.61 * sin(t), 0.77 * cos(t));
+    vec2 ray = p * 2.71 + lens + travelAmount() * vec2(1.11 * sin(arrival - 7.0 * r), 0.77 * cos(3.0 * t - 3.8 * p.x));
     float ribbon = pulse(2.44 * ray.x - 2.83 * ray.y);
     float crossing = pulse(1.98 * ray.x + 2.12 * ray.y);
     vec3 col = mix(vec3(0.024, 0.13, 0.18), vec3(0.081, 0.61, 0.69), crossing);

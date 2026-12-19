@@ -74,7 +74,7 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var pillar: f32 = min(shaft, min(drum, cornice));
     var beam: f32 = max(abs(v.y) - 0.134, 1.26 - height);
     // Staggered ribs support a clerestory above the moving rows of columns.
-    var arch: f32 = length(vec2f(atPoint.x * 0.86, max(0.0, atPoint.y - 0.438))) - 0.823;
+    var arch: f32 = length(vec2f(atPoint.x * 0.86, max(0.0, atPoint.y - 0.438 - 0.129 * sin(t - TAU * atPoint.z / 11.0)))) - 0.823;
     var archRib: f32 = max(abs(arch) - 0.041, abs(v.y) - 0.066);
     beam = min(beam, max(archRib, 0.618 - atPoint.y));
     var floorGap: f32 = 1.37 - height;
@@ -90,9 +90,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Glide off-axis so the rows occlude one another on alternating sides.
-    var sway: vec2f = vec2f((0.34 + 0.24f * 0.1) * sin(2.0 * t), 0.41 * cos(3.0 * t) - 0.13);
+    var sway: vec2f = vec2f((0.34 + 0.24f * 0.1) * sin(2.0 * t), 0.12 * cos(3.0 * t) + 0.16);
     var origin: vec3f = vec3f(sway, (22.0 * t + 2.2 * sin(2.0 * t)) / TAU);
-    var roll: f32 = 0.22 * cos(2.0 * t);
+    var roll: f32 = 0.14 + 0.08 * cos(2.0 * t);
     var view: vec2f = p * cos(roll) + vec2f(-p.y, p.x) * sin(roll) - 0.42 * sway;
     var rd: vec3f = normalize(vec3f(view, 1.23));
     if (rigChanged()) {
@@ -171,7 +171,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         surface += (pigment(-0.389) + vec3f(0.17)) * channel * (1.0 - material) * (0.46 + 0.54 * lamp);
         var vault: vec2f = vec2f(pos.x, cell(pos.z - 0.5));
         // The moving caustic is inset in the ribs and follows the arch.
-        var curve: f32 = length(vec2f(0.86 * pos.x, max(0.0, pos.y - 0.438)));
+        var curve: f32 = length(vec2f(0.86 * pos.x, max(0.0, pos.y - 0.438 - 0.129 * sin(t - TAU * pos.z / 11.0))));
         var rib: f32 = bell(94.0 * (curve - 0.759)) * smoothstep(0.59, 0.73, pos.y);
         rib *= 1.0 - smoothstep(0.066, 0.094, abs(cell(pos.z)));
         var chase: f32 = ridge(cos(6.8 * pos.x + TAU * pos.z - 3.0 * t));

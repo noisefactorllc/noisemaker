@@ -70,14 +70,14 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, t + 0.24 * 0.67), point.z);
+    vec3 q = vec3(rot(point.xy, 0.39 * sin(t) + 0.24 * 0.67), point.z);
     q = vec3(q.x, rot(q.yz, 0.73 * cos(3.0 * t) + 0.53));
     vec3 a = abs(q);
     if (a.y > a.x) { a = a.yxz; }
     if (a.z > a.y) { a = a.xzy; }
     if (a.y > a.x) { a = a.yxz; }
-    float bloom = 0.5 + 0.5 * sin(4.0 * t);
-    vec3 v = abs(a - vec3(0.53 + 0.19 * bloom, 0.26 + 0.105 * sin(3.0 * t), 0.137 + 0.08 * cos(5.0 * t)));
+    float bloom = 0.5 + 0.5 * sin(3.0 * t - 1.41 * q.y + 0.91 * sin(t + q.z));
+    vec3 v = abs(a - vec3(0.53 + 0.19 * bloom, 0.26 + 0.105 * sin(3.0 * t - 2.38 * q.z), 0.137 + 0.08 * cos(5.0 * t)));
     float petal = (v.x + v.y + v.z - 0.285 + 0.128 * bloom - 0.088 * 0.18) * 0.57735 - 0.029;
     float seed = (a.x + a.y + a.z - 0.44) * 0.57735 - 0.01;
     float d = min(petal, seed);
@@ -114,7 +114,7 @@ vec3 tessellate(vec3 sky, vec2 uv, float t, float tint, float lamp) {
 }
 
 vec3 fissures(vec3 sky, vec2 uv, float t, float tint) {
-    vec3 eye = vec3(0.79 * sin(t), 0.137 * cos(2.0 * t), -0.35 * cos(t));
+    vec3 eye = vec3(0.19 * sin(2.0 * t), 0.137 * cos(3.0 * t), -0.26 - 0.09 * cos(t));
     vec3 rd = vec3(rot(uv, 0.16 * sin(t)), 1.7);
     if (rigChanged()) {
         eye = rigOrigin(eye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);

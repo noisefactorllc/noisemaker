@@ -86,7 +86,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 q = rot(p, -0.17) * vec2(4.6, 2.53) + travelAmount() * vec2(0.42 * cos(t), 0.39 * sin(t));
+    vec2 q = rot(p, -0.17) * vec2(4.6, 2.53) + travelAmount() * vec2(0.42 + 0.16 * sin(t - 2.99 * p.y), 0.0);
     float c = abs(cell(q.x));
     float width = 0.112 + 0.231 * shape;
     float arch = smoothstep(0.0, width, c);
@@ -104,7 +104,7 @@ vec3 pattern(vec2 p, float t) {
     tileColor *= (0.74 + 0.46 * fbm(q * 15.0)) * light;
     tileColor *= 1.0 - relief * 0.41 * bell((v - 0.936 + 0.024 * arch) * 23.0);
     tileColor += vec3(0.86, 0.65, 0.39) * relief * (0.52 * bell((v - 0.057) * 61.0) + 0.51 * bell((cell(q.x) - 0.099 * sun) * 34.0));
-    float sheen = pulse(1.41 * q.x + 0.61 * q.y + travelAmount() * 2.94 * cos(2.0 * t));
+    float sheen = pulse(1.41 * q.x + 0.61 * q.y + travelAmount() * 2.94 * cos(2.0 * t - 0.52 * q.x + 1.07 * sin(t + 0.71 * q.y)));
     tileColor += vec3(0.96, 0.76, 0.47) * relief * sheen * bell((c - width * 0.65) * 18.0) * 0.29;
     return tileColor * (0.45 + 0.55 * smoothstep(0.0, 0.043, v));
 }

@@ -75,7 +75,7 @@ vec4 specimen(vec2 p, float t, float drive) {
     float r = length(v);
     float dome = sqrt(max(0.0, 1.0 - r * r * 0.294));
     vec2 u = rot(v, 0.24) * 3.86 / (0.545 + 0.47 * sqrt(0.063 + dome * dome));
-    u += 0.323 * drive * vec2(cos(t), sin(t));
+    u += 0.137 * drive * vec2(cos(t), sin(2.0 * t - 0.59));
     vec2 grid = vec2(1.0, 1.73205);
     vec2 a = fract(u / grid + vec2(0.5)) * grid - grid * 0.5;
     vec2 b = fract(u / grid) * grid - grid * 0.5;
@@ -87,7 +87,7 @@ vec4 specimen(vec2 p, float t, float drive) {
     float lens = sqrt(max(0.0, 1.0 - 4.0 * hex * hex));
     float ring = bell((hex - 0.457) / min(0.065, 0.016 + px() * 1.6));
     float pores = mix(0.25, pulse(45.0 * w.y) * pulse(42.0 * w.x), smoothstep(0.07, 0.61, dome));
-    float z = 0.203 + 0.266 * dome + (0.083 + 0.18 * shape) * lens + 0.032 * ring + 0.025 * scale + 0.008 * pores;
+    float z = 0.203 + 0.266 * dome + (0.083 + 0.18 * shape + 0.067 * drive * sin(t)) * lens + 0.032 * ring + 0.025 * scale + 0.008 * pores;
     vec2 hair = a - vec2(0.0, 0.564);
     float bristle = seg(hair, vec2(0.0), vec2(0.191 + 0.044 * drive * sin(t + v.y), -0.429));
     float shaft = bell(bristle * (11.1 + 16.0 * abs(hair.y)));
@@ -103,11 +103,10 @@ vec4 renderAt(vec2 coord) {
     if (motion == 0.0) { drive = 0.75; }
     vec2 uv = (2.0 * coord - fullResolution) / fullResolution.y;
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
-    float track = t + 1.29;
-    vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
-    p += rot(orbit, 5.832) * drive;
-    vec4 surface = specimen(p, t, drive);
+    vec2 p = rot(q, -rotation * PI / 180.0) / zoom;
+    float arrival = 3.68 * length(p - vec2(0.31, -0.17));
+    float localPhase = t - arrival + 0.28 * sin(2.0 * t - 0.71 * arrival);
+    vec4 surface = specimen(p, localPhase, drive);
     float grain = noise2(p * 87.0) - 0.5;
     float grain2 = noise2(p * 187.0) - 0.5;
     float rough = surface.w * (grain + 0.52 * grain2);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/ribbonAurora",
-  "sourceHash": "2df88a0c12a1aa334dfaaefa3779df0ca7928fd1dea896d6a984969713a76092",
+  "sourceHash": "39c2ce58226335bee3e58d1a110dbcf9c0d58c525561b505e8d6e0a065ef934a",
   "caseHash": "9f7c80860f56e7de920c97dc0f5ec20b0fb0cbd73d0be8ccbd852f3f264853fb",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4001
+      "uniqueColors": 4019
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4001
+      "uniqueColors": 4019
     }
   },
   "execution": {

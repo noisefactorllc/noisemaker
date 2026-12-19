@@ -97,7 +97,7 @@ void main() {
 
     // Alternate the tumblers. A moving reflected stripe joins each throat to its dial.
     float advance = (12.0 * t + 1.2 * sin(4.0 * t)) / TAU;
-    vec2 pivot = vec2(0.181 * cos(2.0 * t), 0.13 * sin(3.0 * t));
+    vec2 pivot = vec2(0.132 + 0.049 * cos(2.0 * t), 0.04 * sin(3.0 * t));
     vec2 eye = p - pivot;
     col = pigment(0.142) * (0.018 + 0.31 * bell(length(eye) * 4.4));
     col += vec3(1.48, 0.68, 0.26) * bell(34.0 * length(eye));
@@ -105,7 +105,7 @@ void main() {
         float z = (6.0 - float(i) + fract(-advance)) / 7.0;
         float gate = smoothstep(0.0, 0.135, z) * (1.0 - smoothstep(0.8, 1.0, z));
         float side = cos(0.5 * TAU * (7.0 * z + advance));
-        float turn = t + 4.2 * z + (0.27 + 0.16 * 0.24) * sin(3.0 * t + 6.0 * z);
+        float turn = 0.32 * sin(t - 3.8 * z) + 4.2 * z + (0.27 + 0.16 * 0.24) * sin(3.0 * t + 6.0 * z);
         vec2 plane = rot(eye, turn + 0.37 * side) * exp(4.47 * z - 1.61);
         vec2 q = plane + vec2(0.095 * sin(2.0 * t + 7.0 * z), 0.087 * side);
         float hinge = 0.5 + 0.5 * sin(4.0 * t + 9.0 * z + side);
@@ -133,7 +133,7 @@ void main() {
         body += neon(length(bolt), 0.027, -0.426) * (0.56 + 1.4 * hinge);
         float toothBand = abs(roundCap - 0.232) - 0.04;
         float teethMask = smoothstep(-0.28, -0.139, q.y);
-        float gears = abs(cell(12.0 * a / TAU + 0.39 * side * sin(2.0 * t)));
+        float gears = abs(cell(12.0 * a / TAU + 0.39 * side * sin(2.0 * t + 7.6 * z)));
         float cut = max(toothBand, (gears - 0.334) * 0.374);
         body += pigment(-0.071) * teethMask * (1.0 - smoothstep(-0.011, 0.003, cut)) * (0.21 + foil);
         body += neon(cut, 0.004, 0.13) * teethMask * (0.17 + 0.74 * chase);

@@ -75,7 +75,7 @@ float travelAmount() {
 }
 
 vec3 pattern(vec2 p, float t) {
-    vec2 x = 5.37 * p + travelAmount() * vec2(sin(t), 1.41 * cos(t));
+    vec2 x = 5.37 * p + travelAmount() * vec2(0.42 * sin(2.0 * t - 4.13 * p.y), 1.41 + 0.74 * sin(t + 2.55 * p.x));
     vec2 n = floor(x * 0.723606798);
     vec2 lo = n + 0.618033989 * floor(0.618033989 * n);
     vec2 next = n + vec2(1.0);
@@ -88,7 +88,7 @@ vec3 pattern(vec2 p, float t) {
     vec2 span = hi - lo;
     vec2 q = (x - lo) / span - vec2(0.5);
     float id = hash21(ivec2(floor(n)));
-    float lift = pulse(t * 2.0 + n.x * 1.94 + n.y * 0.63);
+    float lift = pulse(t * 2.0 + n.x * 1.94 + n.y * 0.63 + 0.94 * cos(t - 1.618 * n.x));
     vec2 center = q * span;
     center.y += 0.139 * travelAmount() * (lift - 0.5);
     vec2 extent = span * 0.5 - vec2(0.079 + 0.066 * shape);

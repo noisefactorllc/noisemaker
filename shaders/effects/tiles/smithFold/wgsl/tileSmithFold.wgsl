@@ -69,7 +69,9 @@ fn travelAmount() -> f32 {
 }
 
 fn pattern(p: vec2f, t: f32) -> vec3f {
-    var v: vec2f = rot(p, 0.785398163 + travelAmount() * 0.087 * cos(t)) * 3.13 + 0.48 * travelAmount() * vec2f(cos(t), sin(t));
+    var v: vec2f = rot(p, 0.785398163 + travelAmount() * 0.087) * 3.13 + vec2f(0.48 * travelAmount(), 0.0);
+    v.y += 0.21 * travelAmount() * sin(t) * v.x;
+    v.x -= 0.14 * travelAmount() * sin(2.0 * t) * v.y;
     var n: vec2f = floor(v);
     var q: vec2f = fract(v) - vec2f(0.5);
     var key: f32 = floor(4.0 * hash21(vec2i(floor(n))));

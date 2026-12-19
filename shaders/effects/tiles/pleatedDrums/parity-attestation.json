@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/pleatedDrums",
-  "sourceHash": "29c49ed6d3c6bfde626a12de7c7209e89882a6d9918c28451a80b04934fdcd50",
+  "sourceHash": "41265ebde3067643b07af55fe1436594fbf6270575f2168ca7120c14a8908f6c",
   "caseHash": "9f60b784a5b9cfc8ab4ee91ad9314aac3c7f1d5956b290506624f45087ace3d9",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4007
+      "uniqueColors": 4011
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4007
+      "uniqueColors": 4011
     }
   },
   "execution": {

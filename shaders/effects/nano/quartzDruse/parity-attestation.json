@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/quartzDruse",
-  "sourceHash": "f02752880ec460d4453468b763bc58f10e5f7886ed95a69f05a4f90f072bcb88",
+  "sourceHash": "6746b42e9f0c19e57320c27622fa9e9cb4e29e9f253ed701a746110482dd3ba2",
   "caseHash": "621057617098de54963c60e317dcb89837313e5acd384bc3ed4abdeb8285e482",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3313
+      "uniqueColors": 3274
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3313
+      "uniqueColors": 3274
     }
   },
   "execution": {

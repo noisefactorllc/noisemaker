@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/platinumSteps",
-  "sourceHash": "f3dea9583df8fd2e7a103e72a4b9b3a9b8510b4ffc5234e6eac12974ecaafcef",
+  "sourceHash": "e65802d30b165cdb3eca55161a1246bbf1f76090361bbc28b1c9f572897a693f",
   "caseHash": "4dd06658bf4bf4f8c3b197cba2c6cb210000c88588b0f46016d67f9ec3277e41",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3005
+      "uniqueColors": 3100
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3005
+      "uniqueColors": 3100
     }
   },
   "execution": {

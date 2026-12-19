@@ -78,12 +78,12 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Mirror at the source edges before shading in straight color.
-    float drift = 0.068 * sin(2.6 * p.x - 2.0 * t) + 0.024 * sin(8.3 * p.x + 3.0 * t);
+    float drift = 0.091 * sin(2.6 * p.x - 2.0 * t + 0.87 * cos(t - 4.31 * p.x)) + 0.024 * sin(8.3 * p.x + 3.0 * t);
     float bar = 1.74 * p.y - 4.0 * t / TAU + drift;
     float lane = floor(bar);
     float roll = bell(5.7 * cell(bar + 0.5));
     vec2 q = p;
-    q.x += (0.23 + 0.18 * 0.43) * sin(TAU * lane * 0.3 + 3.2 * t) * roll;
+    q.x += (0.23 + 0.18 * 0.43) * sin(TAU * lane * 0.25 + 3.0 * t + 1.19 * sin(t - 3.71 * p.x)) * roll;
     q.y += 0.24 * 0.12 * sin(p.x * 6.0 - t) * roll;
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
@@ -108,7 +108,7 @@ void main() {
     col += pigment(0.58) * (0.17 + 0.36 * scan) * roll * bell(11.0 * (boundary - 0.098));
 
     float tape = abs(boundary) - 0.137;
-    float dust = densityAt(vec2(37.0 * p.x + 3.0 * sin(t), 28.0 * p.y + cos(t)));
+    float dust = densityAt(vec2(37.0 * p.x + 3.0 * sin(t - 3.7 * p.y), 28.0 * p.y + cos(3.0 * t + 3.41 * p.x)));
     float skip = smoothstep(0.31, 0.72, dust);
     float shift = bell(39.0 * tape) * skip;
     col *= 1.0 - ghostWeight * shift * 0.64;

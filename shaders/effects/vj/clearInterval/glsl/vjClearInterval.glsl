@@ -112,7 +112,7 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-    vec2 moon = p - vec2(0.5 * sin(t), 0.054 + 0.071 * cos(3.0 * t));
+    vec2 moon = p - vec2(0.124 * sin(t), 0.054 + 0.071 * cos(3.0 * t));
     float r = length(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     vec2 skyWindow = p;
@@ -140,7 +140,7 @@ void main() {
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
     vec2 stratus = vec2(3.16 * windPos.x - 0.56 * windPos.y, 8.2 * windPos.y + 0.49 * sin(3.3 * windPos.x + t));
-    float vapour = relief(stratus + vec2(-0.56 * sin(t), 0.49 * cos(t)));
+    float vapour = relief(stratus + vec2(-0.56 * sin(t + 2.81 * p.y), 0.49 * cos(2.0 * t - 2.03 * p.x)));
     float wisps = relief(stratus * vec2(3.76, 3.18) + vec2(vapour, 3.9 * vapour));
     float billows = 0.72 * vapour + 0.28 * wisps;
     float threadLight = bell(16.1 * (billows - 0.553)) * smoothstep(0.314, 0.75, vapour);
@@ -208,7 +208,7 @@ void main() {
     col += pigment(-0.07) * 0.97 * bell(split * 28.0) * bell(1.61 * p.x);
     col += vec3(0.86 * bell(19.0 * h) * bell(x * 2.8));
     sea += pigment(0.035) * 0.91 * bell((x + 1.4 * wave) * 14.0) * bell(h * 1.8);
-    vec2 rippled = vec2(p.x * z, z * 2.51) + vec2(0.24 * cos(t), 0.72 * sin(t));
+    vec2 rippled = vec2(p.x * z, z * 2.51) + vec2(0.24 * cos(2.0 * t - z), 0.72 * sin(t + 1.53 * p.x));
     float surface = relief(rippled * vec2(5.8, 9.1) + vec2(wave * 4.93));
     float foam = bell(17.21 * (surface - 0.621)) * bell(3.83 * ripple);
     sea *= 0.37 + 1.13 * surface;
@@ -220,9 +220,9 @@ void main() {
     // Curved wave fronts gather into foam toward the viewer.
     float nearWater = smoothstep(0.03, 0.53, h);
     vec2 wake = vec2(p.x * z, z + 0.21 * wave);
-    float spray = relief(wake * vec2(5.7, 17.1) + vec2(0.38 * sin(t), 0.32 * cos(t)));
-    float ring = length(wake - vec2(0.76 * sin(t), 2.37));
-    float swell = cos(31.3 * ring + 3.73 * surface + spray * 3.41 - 6.0 * t);
+    float spray = relief(wake * vec2(5.7, 17.1) + vec2(0.38 * sin(t - 2.43 * wake.y), 0.32 * cos(2.0 * t + 4.23 * wake.x)));
+    float ring = length(wake - vec2(0.19 * sin(t), 2.37));
+    float swell = cos(31.3 * ring + 3.73 * surface + spray * 3.41 - 6.0 * t + 1.53 * sin(2.0 * t - 11.32 * ring));
     float breaking = bell(9.17 * (spray + 0.19 * swell - 0.641));
     vec3 foamLight = mix(coldSky, sunlit, mask);
     col += nearWater * foamLight * (0.059 + 0.67 * mask + 0.23 * 0.16) * breaking * (0.36 + 0.61 * surface);
