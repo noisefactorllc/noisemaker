@@ -13,9 +13,9 @@
 //   node shaders/tests/gauntlet.mjs --csv out.csv              # write per-program rows to CSV
 
 import { chromium } from 'playwright'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -43,33 +43,94 @@ const SKIP = new Set([
     'synth/roll',        // needs midi input
 ])
 
-function arg(name, def = null) {
-    const i = process.argv.indexOf(`--${name}`)
-    if (i < 0) return def
-    return process.argv[i + 1] ?? true
+const VALID_BACKENDS = new Set(['glsl', 'wgsl'])
+const RESERVED_COMPILE_KEYS = new Set(['kind', 'programId', '__proto__', 'constructor', 'prototype'])
+
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return resolve(argv1) === fileURLToPath(import.meta.url)
+    }
 }
-function flag(name) {
-    return process.argv.includes(`--${name}`)
+
+export function parseGauntletArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseGauntletArgs requires an argument array')
+    }
+    for (const item of argv) {
+        if (typeof item !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
+    let backendArg = 'glsl'
+    let limit = 0
+    let filter = null
+    let csvPath = null
+    let verbose = false
+    const seen = new Set()
+    const readValue = (flagName, idx) => {
+        if (seen.has(flagName)) {
+            throw new Error(`Duplicate flag: ${flagName}`)
+        }
+        seen.add(flagName)
+        const val = argv[idx + 1]
+        if (typeof val !== 'string' || !val.trim() || (val.startsWith('-') && !(flagName === '--limit' && /^-\d/.test(val)))) {
+            throw new Error(`${flagName} requires a value`)
+        }
+        if (val.includes('\0')) {
+            throw new Error(`${flagName} value must not contain NUL bytes`)
+        }
+        return val
+    }
+    for (let i = 0; i < argv.length; i++) {
+        const token = argv[i]
+        if (token === '--backend') {
+            backendArg = readValue('--backend', i++)
+        } else if (token === '--limit') {
+            const raw = readValue('--limit', i++)
+            if (!/^\d+$/.test(raw.trim())) {
+                throw new RangeError(`--limit must be a non-negative integer (got ${raw})`)
+            }
+            const parsed = Number(raw.trim())
+            if (!Number.isSafeInteger(parsed) || parsed < 0) {
+                throw new RangeError(`--limit must be a non-negative safe integer (got ${raw})`)
+            }
+            limit = parsed
+        } else if (token === '--filter') {
+            filter = readValue('--filter', i++)
+        } else if (token === '--csv') {
+            csvPath = readValue('--csv', i++)
+        } else if (token === '--verbose') {
+            verbose = true
+        } else {
+            throw new Error(`Unknown argument: ${token}`)
+        }
+    }
+    if (backendArg !== 'glsl' && backendArg !== 'wgsl' && backendArg !== 'both') {
+        throw new RangeError(`Invalid --backend value "${backendArg}": expected glsl, wgsl, or both`)
+    }
+    const backends = backendArg === 'both' ? ['glsl', 'wgsl'] : [backendArg]
+    return { backends, limit, filter, csvPath, verbose }
 }
 
-const backendArg = arg('backend', 'glsl')
-const limitArg = parseInt(arg('limit', '0'), 10)
-const filterArg = arg('filter', null)
-const csvPath = arg('csv', null)
-const verbose = flag('verbose')
-
-const backends = backendArg === 'both' ? ['glsl', 'wgsl'] : [backendArg]
-
-function loadEffects() {
+function loadEffects({ filter, limit }) {
     const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'))
     let ids = Object.keys(manifest).sort()
-    if (filterArg) ids = ids.filter(id => id.includes(filterArg))
+    if (filter) ids = ids.filter(id => id.includes(filter))
     ids = ids.filter(id => !SKIP.has(id))
-    if (limitArg > 0) ids = ids.slice(0, limitArg)
+    if (limit > 0) ids = ids.slice(0, limit)
     return ids
 }
 
-function urlForEffect(effectId, backend) {
+export function urlForEffect(effectId, backend) {
+    if (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0')) {
+        throw new TypeError('urlForEffect requires a non-empty effectId string without NUL bytes')
+    }
+    if (typeof backend !== 'string' || !VALID_BACKENDS.has(backend)) {
+        throw new RangeError(`Invalid backend "${String(backend)}": expected glsl or wgsl`)
+    }
     // Demo viewer expects '.' separator, not '/'
     const eff = effectId.replace('/', '.')
     return `${VIEWER_BASE}?backend=${backend}&effect=${encodeURIComponent(eff)}`
@@ -79,25 +140,53 @@ function urlForEffect(effectId, backend) {
 //   [compile-glsl node_0_noise__NOISE_TYPE_10] vs=0.2 fs=2.0 link=0.0 status=147.1ms total=149.3ms src=17907b
 //   [compile-wgsl-render node_0_noise] module=0.1ms info=27.3ms pipeline=0.0ms total=28.0ms src=18681b
 //   [compile-wgsl-compute node_0_xxx] module=... info=... pipeline=... total=... src=...
-function parseCompileLine(text) {
+export function parseCompileLine(text) {
+    if (typeof text !== 'string') {
+        throw new TypeError('parseCompileLine requires a string')
+    }
     const m = /^\[compile-(glsl|wgsl-render|wgsl-compute)\s+([^\]]+)\]\s+(.+)$/.exec(text)
     if (!m) return null
     const [, kind, programId, rest] = m
-    const fields = {}
+    const fields = Object.create(null)
     for (const part of rest.split(/\s+/)) {
         const eq = part.indexOf('=')
         if (eq < 0) continue
         const key = part.slice(0, eq)
+        if (!key || RESERVED_COMPILE_KEYS.has(key)) continue
         let val = part.slice(eq + 1)
-        if (val.endsWith('ms')) val = parseFloat(val.slice(0, -2))
-        else if (val.endsWith('b')) val = parseInt(val.slice(0, -1), 10)
-        else if (!Number.isNaN(parseFloat(val))) val = parseFloat(val)
+        if (val.endsWith('ms')) {
+            const numStr = val.slice(0, -2)
+            if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(numStr)) {
+                throw new RangeError(`Malformed millisecond field ${key}=${val}`)
+            }
+            const parsed = Number(numStr)
+            if (!Number.isFinite(parsed)) {
+                throw new RangeError(`Non-finite millisecond field ${key}=${val}`)
+            }
+            val = parsed
+        } else if (val.endsWith('b')) {
+            const numStr = val.slice(0, -1)
+            if (!/^\d+$/.test(numStr)) {
+                throw new RangeError(`Malformed byte field ${key}=${val}`)
+            }
+            const parsed = Number(numStr)
+            if (!Number.isSafeInteger(parsed)) {
+                throw new RangeError(`Invalid byte field ${key}=${val}`)
+            }
+            val = parsed
+        } else if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(val)) {
+            const parsed = Number(val)
+            if (!Number.isFinite(parsed)) {
+                throw new RangeError(`Non-finite numeric field ${key}=${val}`)
+            }
+            val = parsed
+        }
         fields[key] = val
     }
-    return { kind, programId, ...fields }
+    return { ...fields, kind, programId }
 }
 
-async function runGauntlet(backend, effects) {
+async function runGauntlet(backend, effects, verbose = false) {
     const userDataDir = mkdtempSync(join(tmpdir(), 'noisemaker-gauntlet-'))
     console.log(`\n=== gauntlet | backend=${backend} | effects=${effects.length} ===`)
     console.log(`userDataDir=${userDataDir}`)
@@ -269,17 +358,36 @@ function printHotspotReport(backend, results) {
     console.log(`  programs >1000ms=${slowOnes.length}, >500ms=${results.filter(r => r.worstProgramMs > 500).length}, >200ms=${results.filter(r => r.worstProgramMs > 200).length}`)
 }
 
-function writeCsv(path, results, backend) {
+export function writeCsv(filePath, results, backend) {
+    if (typeof filePath !== 'string' || !filePath.trim() || filePath.includes('\0')) {
+        throw new TypeError('writeCsv requires a non-empty path string without NUL bytes')
+    }
+    if (!Array.isArray(results)) {
+        throw new TypeError('writeCsv requires a results array')
+    }
+    if (typeof backend !== 'string' || !VALID_BACKENDS.has(backend)) {
+        throw new RangeError(`Invalid backend "${String(backend)}": expected glsl or wgsl`)
+    }
     const rows = ['backend,effect,status,pipeline_ms,worst_program_ms,sum_program_ms,program_count,error_count,compile_lines']
     for (const r of results) {
-        const compileLinesEscaped = r.compileLines.join(' || ').replace(/"/g, '""')
+        if (!r || typeof r !== 'object') {
+            throw new TypeError('writeCsv result entries must be objects')
+        }
+        for (const key of ['pipelineMs', 'worstProgramMs', 'sumProgramMs', 'programCount', 'errorCount']) {
+            if (typeof r[key] !== 'number' || !Number.isFinite(r[key])) {
+                throw new RangeError(`writeCsv requires finite numeric ${key} (got ${String(r[key])})`)
+            }
+        }
+        const compileLines = Array.isArray(r.compileLines) ? r.compileLines : []
+        const compileLinesEscaped = compileLines.join(' || ').replace(/"/g, '""')
         rows.push(`${backend},${r.effectId},${r.status},${r.pipelineMs},${r.worstProgramMs.toFixed(1)},${r.sumProgramMs.toFixed(1)},${r.programCount},${r.errorCount},"${compileLinesEscaped}"`)
     }
-    writeFileSync(path, rows.join('\n') + '\n', { flag: 'a' })
+    writeFileSync(filePath, rows.join('\n') + '\n', { flag: 'a' })
 }
 
 async function main() {
-    const effects = loadEffects()
+    const { backends, limit, filter, csvPath, verbose } = parseGauntletArgs(process.argv.slice(2))
+    const effects = loadEffects({ filter, limit })
     if (effects.length === 0) {
         console.error('No effects matched.')
         process.exit(1)
@@ -290,13 +398,15 @@ async function main() {
     }
 
     for (const backend of backends) {
-        const results = await runGauntlet(backend, effects)
+        const results = await runGauntlet(backend, effects, verbose)
         printHotspotReport(backend, results)
         if (csvPath) writeCsv(csvPath, results, backend)
     }
 }
 
-main().catch(e => {
-    console.error(e)
-    process.exit(1)
-})
+if (isDirectEntry()) {
+    main().catch(e => {
+        console.error(e)
+        process.exit(1)
+    })
+}

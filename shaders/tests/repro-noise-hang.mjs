@@ -10,29 +10,105 @@
 // Requires Chrome at C:\Program Files\Google\Chrome\Application\chrome.exe.
 
 import { chromium } from 'playwright'
-import { mkdtempSync, rmSync, existsSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const VIEWER_BASE = 'http://127.0.0.1:8001/demo/shaders/'
 const EFFECT = 'synth.noise'
 const PIPELINE_READY_TIMEOUT_MS = 90_000
-
-const args = process.argv.slice(2)
-const onlyBackend = args.includes('--backend') ? args[args.indexOf('--backend') + 1] : null
-const warm = args.includes('--warm')
-// --variants forces test of all numerically-distinct noise types via runtime DSL injection.
-// Lets us validate the per-variant recompile path AND that each variant compiles fast.
-const testVariants = args.includes('--variants')
 const NOISE_VARIANT_VALUES = [0, 1, 2, 3, 4, 5, 6, 10, 11]
+const VALID_BACKENDS = new Set(['glsl', 'wgsl'])
 
 const WARM_DIR = join(tmpdir(), 'noisemaker-repro-warm')
-if (warm && !existsSync(WARM_DIR)) mkdirSync(WARM_DIR, { recursive: true })
 
-async function runOnce(backend, label) {
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return resolve(argv1) === fileURLToPath(import.meta.url)
+    }
+}
+
+export function parseReproArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseReproArgs requires an argument array')
+    }
+    for (const item of argv) {
+        if (typeof item !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
+    let onlyBackend = null
+    let warm = false
+    let testVariants = false
+    const seen = new Set()
+    for (let i = 0; i < argv.length; i++) {
+        const token = argv[i]
+        if (token === '--backend') {
+            if (seen.has('--backend')) {
+                throw new Error('Duplicate flag: --backend')
+            }
+            seen.add('--backend')
+            const val = argv[++i]
+            if (typeof val !== 'string' || !val.trim() || val.startsWith('-')) {
+                throw new Error('--backend requires a value')
+            }
+            if (!VALID_BACKENDS.has(val)) {
+                throw new RangeError(`Invalid --backend value "${val}": expected glsl or wgsl`)
+            }
+            onlyBackend = val
+        } else if (token === '--warm') {
+            warm = true
+        } else if (token === '--variants') {
+            testVariants = true
+        } else {
+            throw new Error(`Unknown argument: ${token}`)
+        }
+    }
+    const backends = onlyBackend ? [onlyBackend] : ['glsl', 'wgsl']
+    return { backends, warm, testVariants }
+}
+
+export function buildReproUrl(backend) {
+    if (typeof backend !== 'string' || !VALID_BACKENDS.has(backend)) {
+        throw new RangeError(`Invalid backend "${String(backend)}": expected glsl or wgsl`)
+    }
+    return `${VIEWER_BASE}?backend=${backend}&effect=${EFFECT}`
+}
+
+export function summarizeCompileLines(lines) {
+    if (!Array.isArray(lines)) {
+        throw new TypeError('summarizeCompileLines requires an array of strings')
+    }
+    const parsed = []
+    for (const line of lines) {
+        if (typeof line !== 'string') {
+            throw new TypeError('summarizeCompileLines entries must be strings')
+        }
+        const match = /\btotal=([^\s]+?)(?:ms\b|$)/.exec(line)
+        let total = 0
+        if (match) {
+            const raw = match[1]
+            if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw)) {
+                throw new RangeError(`Malformed total value in compile line: ${line}`)
+            }
+            total = Number(raw)
+            if (!Number.isFinite(total)) {
+                throw new RangeError(`Non-finite total value in compile line: ${line}`)
+            }
+        }
+        parsed.push({ line, total })
+    }
+    return parsed.sort((a, b) => b.total - a.total).slice(0, 3)
+}
+
+async function runOnce(backend, label, { warm, testVariants }) {
     const userDataDir = warm ? WARM_DIR : mkdtempSync(join(tmpdir(), 'noisemaker-repro-'))
-    const url = `${VIEWER_BASE}?backend=${backend}&effect=${EFFECT}`
+    const url = buildReproUrl(backend)
     console.log(`\n=== ${label} | backend=${backend} | warm=${warm} ===`)
     console.log(`url=${url}`)
     console.log(`userDataDir=${userDataDir}`)
@@ -146,11 +222,12 @@ async function runOnce(backend, label) {
 }
 
 async function main() {
-    const backends = onlyBackend ? [onlyBackend] : ['glsl', 'wgsl']
+    const { backends, warm, testVariants } = parseReproArgs(process.argv.slice(2))
+    if (warm && !existsSync(WARM_DIR)) mkdirSync(WARM_DIR, { recursive: true })
     const results = []
 
     for (const backend of backends) {
-        const r = await runOnce(backend, `RUN ${backend}`)
+        const r = await runOnce(backend, `RUN ${backend}`, { warm, testVariants })
         results.push(r)
     }
 
@@ -160,15 +237,14 @@ async function main() {
         const timeout = r.timings.find(t => t.phase === 'TIMEOUT-OR-ERROR')
         const status = ready ? `ready=${ready.ms}ms` : (timeout ? `TIMEOUT@${timeout.ms}ms (${timeout.error})` : 'unknown')
         console.log(`${r.backend}: ${status} compileLines=${r.compileLines.length} errors=${r.errors.length}`)
-        const slowest = [...r.compileLines]
-            .map(l => ({ line: l, total: parseFloat((l.match(/total=([\d.]+)/) || [])[1] || 0) }))
-            .sort((a, b) => b.total - a.total)
-            .slice(0, 3)
+        const slowest = summarizeCompileLines(r.compileLines)
         for (const s of slowest) console.log(`  ${s.total}ms: ${s.line}`)
     }
 }
 
-main().catch(e => {
-    console.error(e)
-    process.exit(1)
-})
+if (isDirectEntry()) {
+    main().catch(e => {
+        console.error(e)
+        process.exit(1)
+    })
+}
