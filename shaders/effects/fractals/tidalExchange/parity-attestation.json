@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/tidalExchange",
-  "sourceHash": "85b03dcb1eeda796d3378752d541b5c39401cdc2ca5b6fa62dcd397b77304b29",
+  "sourceHash": "4169cac816ab0ac93aae376930a73e115a642f3ffaed6870b17bbc27a51dbb1f",
   "caseHash": "2705c931dabb5dbe612d7cd756806d13e55913b0418121c74ff0d21ebbb06775",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "render/meshLoader",
-  "sourceHash": "1cc9659f154f05270263e5233758b9b807703a66a735629a025faa9454d7499c",
+  "sourceHash": "bd1b8bcc0406cc3412b61be7329e173a1bc0d4fecdd2136c9dc0a3d2fbaf9981",
   "caseHash": "c23dfda6f5b83fd0aa70d2d7d27f8b2ff582bde294a099323f87240a2e2ba2ec",
   "resolution": [
     64,

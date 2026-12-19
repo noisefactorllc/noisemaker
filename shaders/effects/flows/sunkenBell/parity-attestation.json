@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/sunkenBell",
-  "sourceHash": "efc78331404019f7fe1d65eb8f9cbdf5084183caa16b8f8fabc324be624c01c6",
+  "sourceHash": "bb937c29bd5a9c8c9fe58877a84846f3f0e35f906d12dd0669791b80794ad233",
   "caseHash": "ce9502b7f0ac974a20eaddecdbbf4876493275992705b676f27ccd7e9593a4cb",
   "resolution": [
     64,
