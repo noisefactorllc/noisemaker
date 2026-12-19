@@ -208,7 +208,11 @@ export class WebGL2Backend extends Backend {
      * @param {'srgb'|'display-p3'} [options.colorOutput='srgb'] - The space the drawing buffer is in (configureWebGL2Canvas)
      * @param {{requested: string, env?: object}} [options.colorRequest] - The host's request, which a display change applies again
      */
-    constructor(context, canvas, { colorOutput = SRGB, colorRequest = null } = {}) {
+    constructor(context, canvas, options = {}) {
+        if (!context || typeof context !== 'object') {
+            throw new TypeError('WebGL2Backend requires a WebGL2 rendering context')
+        }
+        const { colorOutput = SRGB, colorRequest = null } = (options && typeof options === 'object') ? options : {}
         super(context)
         this.gl = context
         this.canvas = canvas || context.canvas || null
@@ -782,12 +786,15 @@ ${DISPLAY_P3_GLSL}
     }
 
     createTexture(id, spec) {
+        if (!spec || typeof spec !== 'object') {
+            throw new TypeError('createTexture requires a texture spec object')
+        }
         const gl = this.gl
         const glFormat = this.resolveFormat(spec.format)
         const mipLevels = spec.mipmaps ? mipLevelCount(spec.width, spec.height) : 1
         const texture = gl.createTexture()
         if (texture === null) {
-            throw new Error(`Failed to create texture ${id}`)
+            throw new Error(`Failed to create texture ${safeFormatString(id)}`)
         }
         let fbo = null
 
@@ -1123,11 +1130,14 @@ ${DISPLAY_P3_GLSL}
      * 3D textures are used for volumetric caching and lookup.
      */
     createTexture3D(id, spec) {
+        if (!spec || typeof spec !== 'object') {
+            throw new TypeError('createTexture3D requires a texture spec object')
+        }
         const gl = this.gl
         const glFormat = this.resolveFormat(spec.format)
         const texture = gl.createTexture()
         if (texture === null) {
-            throw new Error(`Failed to create 3D texture ${id}`)
+            throw new Error(`Failed to create 3D texture ${safeFormatString(id)}`)
         }
 
         try {

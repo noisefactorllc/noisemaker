@@ -2475,6 +2475,55 @@ test('compileProgram guards null spec and null createProgram, present guards nul
     assertAllReleased(live, doubleDeletes, 'GAP-280 compileProgram/present/uniform isolation')
 })
 
+test('GAP-661: WebGL2Backend validates constructor context, normalizes null options, and validates createTexture/3D specs', () => {
+    let threwNullContext = false
+    try {
+        new WebGL2Backend(null)
+    } catch (err) {
+        threwNullContext = err instanceof TypeError && /WebGL2 rendering context/.test(err.message)
+    }
+    assert(threwNullContext, 'WebGL2Backend(null) must throw descriptive TypeError')
+
+    const { gl } = createTrackingGL()
+    const backend = new WebGL2Backend(gl, null, null)
+    assertEqual(backend.colorOutput, 'srgb', 'null constructor options must default cleanly')
+
+    let threw2d = false
+    try {
+        backend.createTexture('t2d', null)
+    } catch (err) {
+        threw2d = err instanceof TypeError && /texture spec object/.test(err.message)
+    }
+    assert(threw2d, 'createTexture(id, null) must throw descriptive TypeError')
+
+    let threw3d = false
+    try {
+        backend.createTexture3D('t3d', null)
+    } catch (err) {
+        threw3d = err instanceof TypeError && /texture spec object/.test(err.message)
+    }
+    assert(threw3d, 'createTexture3D(id, null) must throw descriptive TypeError')
+
+    const nullAllocBackend = new WebGL2Backend({ RGBA8: 1, RGBA: 2, UNSIGNED_BYTE: 3, createTexture: () => null }, null, null)
+    let threwSym = false
+    try {
+        nullAllocBackend.createTexture(Symbol('tex'), { width: 4, height: 4, format: 'rgba8' })
+    } catch (err) {
+        threwSym = err instanceof Error && /Failed to create texture Symbol\(tex\)/.test(err.message)
+    }
+    assert(threwSym, 'createTexture allocation failure must format Symbol id safely')
+
+    let threwSym3d = false
+    try {
+        nullAllocBackend.createTexture3D(Symbol('tex3d'), { width: 4, height: 4, depth: 4, format: 'rgba8' })
+    } catch (err) {
+        threwSym3d = err instanceof Error && /Failed to create 3D texture Symbol\(tex3d\)/.test(err.message)
+    }
+    assert(threwSym3d, 'createTexture3D allocation failure must format Symbol id safely')
+
+    backend.destroy()
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

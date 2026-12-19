@@ -11,6 +11,7 @@ import { replaceEffect, listSteps, getCompatibleReplacements, predictReplacement
 import { bindingOf, pinParameter } from '../src/lang/seeding.js'
 import { unparse } from '../src/lang/unparser.js'
 import { expand } from '../src/runtime/expander.js'
+import { unregisterEffect } from '../src/runtime/registry.js'
 
 // Register test effects
 registerOp('synth.noise', {
@@ -1535,6 +1536,51 @@ test('GAP-374: replaceEffect on part updates declaration for single/multi uses, 
         assertTrue(res.error.includes('use(p, a:'), `error must identify use: ${res.error}`)
         assertTrue(res.error.includes("'a'"), `error must identify argument: ${res.error}`)
         assertEqual(unparse(initial), beforeDsl, 'original program must stay unchanged')
+    }
+})
+
+test('predictReplacement guards malformed specs, non-array passes, Symbol/null-proto metadata, and invalid bounds (GAP-661)', () => {
+    const nullProto = Object.create(null)
+
+    const pNonArray = predictReplacement('synth.noise', { args: 123 }, {}, null)
+    assertEqual(pNonArray.effect, 'synth.noise')
+
+    const pNullEntry = predictReplacement('synth.noise', { args: [null, { name: 'a', type: 'float', min: Symbol('min'), max: nullProto, choices: true }] }, { a: 1 }, null)
+    assertEqual(pNullEntry.ranges.length, 0)
+
+    const pOorNullProtoMax = predictReplacement('synth.noise', { args: [{ name: 'a', type: 'float', min: 5, max: nullProto }] }, { a: 1 }, null)
+    assertEqual(pOorNullProtoMax.ranges.length, 1)
+    assertTrue(pOorNullProtoMax.issues.some(i => i.dimension === 'ranges'))
+
+    registerEffect('test.gap661BadPass', {
+        namespace: Symbol('ns'),
+        name: 'gap661BadPass',
+        passes: 123,
+        globals: { x: null }
+    })
+    try {
+        const pBadPass = predictReplacement('test.gap661BadPass', { args: [] }, {}, { passes: 123 }, { manifest: 'not-an-object' })
+        assertEqual(pBadPass.backendSupport, undefined)
+        assertEqual(pBadPass.passes.passes.length, 0)
+        assertEqual(pBadPass.samplerTopology.changedFrom.passInputs.length, 0)
+    } finally {
+        unregisterEffect('test.gap661BadPass')
+    }
+
+    registerEffect('test.gap661NpProg', {
+        namespace: 'test',
+        name: 'gap661NpProg',
+        passes: [{ program: nullProto }],
+        globals: {}
+    })
+    try {
+        const pNpProg = predictReplacement('test.gap661NpProg', { args: [] }, {}, null, {
+            manifest: { 'test/gap661NpProg': { glsl: { main: 'combined' }, wgsl: { main: true } } }
+        })
+        assertEqual(pNpProg.backendSupport.webgl2, undefined)
+        assertEqual(pNpProg.backendSupport.webgpu, undefined)
+    } finally {
+        unregisterEffect('test.gap661NpProg')
     }
 })
 

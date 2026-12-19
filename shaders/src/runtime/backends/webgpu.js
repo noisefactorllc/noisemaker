@@ -513,11 +513,15 @@ export class WebGPUBackend extends Backend {
      * @param {{requested: string, configuration: GPUCanvasConfiguration, env?: object}} [options.colorRequest] -
      *   What the host asked for and the sRGB configuration, to reconfigure the canvas after a display change
      */
-    constructor(device, context, { canvasConfiguration = null, colorOutput = SRGB, colorRequest = null } = {}) {
+    constructor(device, context, options = {}) {
+        if (!device || typeof device !== 'object') {
+            throw new TypeError('WebGPUBackend requires a GPUDevice object')
+        }
+        const { canvasConfiguration = null, colorOutput = SRGB, colorRequest = null } = (options && typeof options === 'object') ? options : {}
         super(device)
         this.device = device
         this.context = context
-        this.queue = device.queue
+        this.queue = device.queue ?? null
         this.pipelines = new Map() // programId -> render or compute pipeline
         this.bindGroups = new Map() // passId -> bind group
         this.samplers = new Map() // config -> sampler
@@ -583,7 +587,12 @@ export class WebGPUBackend extends Backend {
         // Listen for uncaptured errors
         this._onUncapturedError = (event) => {
             const err = event && typeof event === 'object' ? event.error : undefined
-            const rawMessage = err && typeof err === 'object' ? err.message : undefined
+            let rawMessage
+            try {
+                rawMessage = err && typeof err === 'object' ? err.message : undefined
+            } catch {
+                rawMessage = undefined
+            }
             const detail = rawMessage ? safeErrorString(rawMessage) : safeErrorString(err)
             console.error('WebGPU uncaptured error:', detail)
             this.diagnostics.add({
@@ -593,7 +602,9 @@ export class WebGPUBackend extends Backend {
                 detail
             })
         }
-        this.device.addEventListener('uncapturederror', this._onUncapturedError)
+        if (typeof this.device.addEventListener === 'function') {
+            this.device.addEventListener('uncapturederror', this._onUncapturedError)
+        }
     }
 
     createFrameExportQueue(options = {}) {
@@ -724,6 +735,9 @@ export class WebGPUBackend extends Backend {
     }
 
     createTexture(id, spec) {
+        if (!spec || typeof spec !== 'object') {
+            throw new TypeError('createTexture requires a texture spec object')
+        }
         const format = this.resolveFormat(spec.format)
         // Include copySrc + copyDst in default usage so the texture can serve as
         // both the source and destination of copyTextureToTexture (used by the
@@ -800,6 +814,9 @@ export class WebGPUBackend extends Backend {
      * WebGPU has full 3D texture support including storage textures for compute shaders.
      */
     createTexture3D(id, spec) {
+        if (!spec || typeof spec !== 'object') {
+            throw new TypeError('createTexture3D requires a texture spec object')
+        }
         const format = this.resolveFormat(spec.format)
         // Include storage usage for compute shader write access. copyDst lets
         // the chain-handoff path target this texture without Dawn rejecting.

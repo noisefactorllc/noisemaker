@@ -307,10 +307,11 @@ function typeMatches(value, type) {
  */
 function collectAcceptedArgNames(spec, instance, aliases) {
     const accepted = new Set()
-    for (const def of (spec?.args || [])) {
-        if (def?.name) accepted.add(def.name)
+    const specArgs = Array.isArray(spec?.args) ? spec.args : []
+    for (const def of specArgs) {
+        if (def && typeof def === 'object' && typeof def.name === 'string' && def.name) accepted.add(def.name)
     }
-    if (instance?.globals) {
+    if (instance?.globals && typeof instance.globals === 'object') {
         for (const key of Object.keys(instance.globals)) accepted.add(key)
     }
     for (const name of Object.keys(aliases)) accepted.add(name)
@@ -336,22 +337,25 @@ function aliasMapFor(resolvedName) {
  * @returns {object|undefined} { webgl2, webgpu } booleans, or undefined when unknown
  */
 function predictBackendSupport(instance, resolvedName, manifest) {
-    if (!manifest || !instance || !instance.passes) return undefined
+    if (!manifest || typeof manifest !== 'object' || !instance || !Array.isArray(instance.passes)) return undefined
     const resolvedStr = typeof resolvedName === 'string' ? resolvedName : ''
-    const namespace = instance.namespace || resolvedStr.split('.')[0]
+    const namespace = typeof instance.namespace === 'string' && instance.namespace
+        ? instance.namespace
+        : resolvedStr.split('.')[0]
     const candidates = [instance.name, instance.func, resolvedStr.split('.').pop()]
     let entry = null
     for (const displayName of candidates) {
-        const manifestKey = displayName ? `${namespace}/${displayName}` : ''
-        if (displayName && Object.hasOwn(manifest, manifestKey) && manifest[manifestKey]) {
+        if (typeof displayName !== 'string' || !displayName) continue
+        const manifestKey = `${namespace}/${displayName}`
+        if (Object.hasOwn(manifest, manifestKey) && manifest[manifestKey] && typeof manifest[manifestKey] === 'object') {
             entry = manifest[manifestKey]
             break
         }
     }
     if (!entry) return { webgl2: false, webgpu: false }
-    const programs = instance.passes.map(p => p?.program).filter(Boolean)
+    const programs = instance.passes.map(p => p?.program).filter(p => typeof p === 'string' && p.length > 0)
     const cover = (table) => {
-        if (!table) return false
+        if (!table || typeof table !== 'object') return false
         if (programs.length === 0) return undefined
         const hits = programs.filter(p => Object.hasOwn(table, p)).length
         if (hits === 0) return false
@@ -366,11 +370,13 @@ function predictBackendSupport(instance, resolvedName, manifest) {
  * @returns {object|undefined} { internalTextures, passInputs } or undefined
  */
 function predictSamplerTopology(instance) {
-    if (!instance) return undefined
-    const internalTextures = instance.textures ? Object.keys(instance.textures) : []
+    if (!instance || typeof instance !== 'object') return undefined
+    const internalTextures = instance.textures && typeof instance.textures === 'object' ? Object.keys(instance.textures) : []
     const passInputs = []
-    for (const pass of (instance.passes || [])) {
-        for (const value of Object.values(pass?.inputs || {})) {
+    const passes = Array.isArray(instance.passes) ? instance.passes : []
+    for (const pass of passes) {
+        if (!pass?.inputs || typeof pass.inputs !== 'object') continue
+        for (const value of Object.values(pass.inputs)) {
             if (typeof value === 'string' && !passInputs.includes(value)) {
                 passInputs.push(value)
             }
@@ -385,12 +391,12 @@ function predictSamplerTopology(instance) {
  * @returns {object|undefined} { passes, outputs } or undefined
  */
 function predictPassesAndOutputs(instance) {
-    if (!instance) return undefined
-    const passes = (instance.passes || []).map(pass => ({
+    if (!instance || typeof instance !== 'object') return undefined
+    const passes = (Array.isArray(instance.passes) ? instance.passes : []).map(pass => ({
         name: pass?.name,
         program: pass?.program,
-        inputs: pass?.inputs ? { ...pass.inputs } : {},
-        outputs: pass?.outputs ? { ...pass.outputs } : {},
+        inputs: pass?.inputs && typeof pass.inputs === 'object' ? { ...pass.inputs } : {},
+        outputs: pass?.outputs && typeof pass.outputs === 'object' ? { ...pass.outputs } : {},
         drawBuffers: pass?.drawBuffers
     }))
     const outputs = {
@@ -456,10 +462,15 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         }
     }
     const knownDefs = new Map()
-    for (const def of (spec?.args || [])) knownDefs.set(def.name, def)
-    if (instance?.globals) {
+    const specArgs = Array.isArray(spec?.args) ? spec.args : []
+    for (const def of specArgs) {
+        if (def && typeof def === 'object' && typeof def.name === 'string') {
+            knownDefs.set(def.name, def)
+        }
+    }
+    if (instance?.globals && typeof instance.globals === 'object') {
         for (const [key, def] of Object.entries(instance.globals)) {
-            if (!knownDefs.has(key)) knownDefs.set(key, def)
+            if (def && typeof def === 'object' && !knownDefs.has(key)) knownDefs.set(key, def)
         }
     }
     for (const [key, def] of knownDefs) {
@@ -484,14 +495,14 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
             prediction.types.push({ arg: key, expected: declaredType, actual: typeof value })
         }
         if (typeof value === 'number' && Number.isFinite(value)) {
-            if (def.min !== undefined && value < def.min) {
+            if (typeof def.min === 'number' && Number.isFinite(def.min) && value < def.min) {
                 prediction.ranges.push({ arg: canonical, value, min: def.min, max: def.max })
             }
-            if (def.max !== undefined && value > def.max) {
+            if (typeof def.max === 'number' && Number.isFinite(def.max) && value > def.max) {
                 prediction.ranges.push({ arg: canonical, value, min: def.min, max: def.max })
             }
         }
-        if (def.choices && typeof value === 'number' && Number.isFinite(value)) {
+        if (def.choices && typeof def.choices === 'object' && !Array.isArray(def.choices) && typeof value === 'number' && Number.isFinite(value)) {
             const allowed = Object.values(def.choices)
             if (!allowed.includes(value)) {
                 prediction.ranges.push({ arg: canonical, value, choices: allowed })
@@ -511,7 +522,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
                 if (r.choices) {
                     return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} is not one of ${r.choices.map(formatValue).join(', ')}`
                 }
-                return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} outside range [${r.min}, ${r.max}]`
+                return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} outside range [${formatValue(r.min)}, ${formatValue(r.max)}]`
             }).join('; ')
         })
     }
@@ -659,27 +670,28 @@ function formatAstArgPreview(node) {
     if (!node || typeof node !== 'object') return formatValue(node)
     switch (node.type) {
         case 'Number':
-            return String(node.value)
+            return formatValue(node.value)
         case 'Boolean':
             return node.value ? 'true' : 'false'
         case 'String':
-            return JSON.stringify(node.value)
+            if (typeof node.value === 'string') return JSON.stringify(node.value)
+            return formatValue(node.value)
         case 'Ident':
-            return node.name
+            return formatValue(node.name)
         case 'Member':
-            return Array.isArray(node.path) ? node.path.join('.') : '[member]'
+            return Array.isArray(node.path) ? node.path.map(formatValue).join('.') : '[member]'
         case 'Color':
             return typeof node.hex === 'string' ? node.hex : (typeof node.value === 'string' ? node.value : '#color')
         case 'Call':
-            return `${node.name}(...)`
+            return `${formatValue(node.name)}(...)`
         case 'Random':
-            return `${node.fn}(...)`
+            return `${formatValue(node.fn)}(...)`
         case 'Unary':
-            return `${node.op || '-'}${formatAstArgPreview(node.arg)}`
+            return `${formatValue(node.op || '-')}${formatAstArgPreview(node.arg)}`
         case 'Binary':
-            return `${formatAstArgPreview(node.left)} ${node.op} ${formatAstArgPreview(node.right)}`
+            return `${formatAstArgPreview(node.left)} ${formatValue(node.op)} ${formatAstArgPreview(node.right)}`
         default:
-            return node.type || formatValue(node)
+            return typeof node.type === 'string' && node.type ? node.type : formatValue(node)
     }
 }
 
@@ -1292,7 +1304,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     }
 
     // Build canonicalized providedArgs and full finalArgs (defaults + providedArgs)
-    const specArgs = newSpec.args || []
+    const specArgs = Array.isArray(newSpec.args) ? newSpec.args : []
     const aliases = aliasMapFor(resolvedNewName)
     const providedArgs = (newArgs && typeof newArgs === 'object') ? newArgs : {}
     const roundArgValue = (value) => {

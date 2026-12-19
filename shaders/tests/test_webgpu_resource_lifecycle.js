@@ -1269,6 +1269,44 @@ test('WGSL type/uniform lookups isolate Object.prototype, packUniformsWithLayout
     backend.destroy()
 })
 
+test('GAP-661: WebGPUBackend validates constructor device, normalizes null options, guards uncaptured error getter, and validates texture specs', () => {
+    let threwNullDevice = false
+    try {
+        new WebGPUBackend(null, null)
+    } catch (err) {
+        threwNullDevice = err instanceof TypeError && /GPUDevice object/.test(err.message)
+    }
+    assert(threwNullDevice, 'WebGPUBackend(null) must throw descriptive TypeError')
+
+    // Device without addEventListener + null options must construct cleanly
+    const minimalDevice = { queue: {} }
+    const backend = new WebGPUBackend(minimalDevice, null, null)
+    assertEqual(backend.colorOutput, 'srgb', 'null constructor options must default cleanly')
+
+    let threw2d = false
+    try {
+        backend.createTexture('t2d', null)
+    } catch (err) {
+        threw2d = err instanceof TypeError && /texture spec object/.test(err.message)
+    }
+    assert(threw2d, 'createTexture(id, null) must throw descriptive TypeError')
+
+    let threw3d = false
+    try {
+        backend.createTexture3D('t3d', null)
+    } catch (err) {
+        threw3d = err instanceof TypeError && /texture spec object/.test(err.message)
+    }
+    assert(threw3d, 'createTexture3D(id, null) must throw descriptive TypeError')
+
+    const toxicErr = {}
+    Object.defineProperty(toxicErr, 'message', { get() { throw new Error('boom') } })
+    backend._onUncapturedError({ error: toxicErr })
+    assert(backend.diagnostics.records.length >= 1, '_onUncapturedError must record diagnostic even when err.message getter throws')
+
+    backend.destroy()
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
