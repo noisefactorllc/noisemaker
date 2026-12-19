@@ -1,6 +1,11 @@
 // shaders/src/rendering/volume-renderer.js
 import { mat4 } from '../scene/math.js'
-import { SCENE_GBUFFER_PASS_ID, invertOrIdentity } from './mesh-renderer.js'
+import {
+  SCENE_GBUFFER_PASS_ID,
+  formatDiagnosticText,
+  invertOrIdentity,
+  isFiniteClipPlane
+} from './mesh-renderer.js'
 
 /**
  * Shared stand-ins for "this node has no material" / "no pbr block".
@@ -68,7 +73,13 @@ function isMatrix16(value) {
 }
 
 function finiteVector(value, length, fallback) {
-  if (!Array.isArray(value) || value.length !== length) return fallback
+  const isNumericList = Array.isArray(value) || (
+    ArrayBuffer.isView(value) &&
+    !(value instanceof DataView) &&
+    !(value instanceof BigInt64Array) &&
+    !(value instanceof BigUint64Array)
+  )
+  if (!isNumericList || value.length !== length) return fallback
   for (let i = 0; i < length; i++) {
     if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) return fallback
   }
@@ -78,20 +89,6 @@ function finiteVector(value, length, fallback) {
 function boundedNumber(value, fallback, min, max) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
   return Math.min(max, Math.max(min, value))
-}
-
-function formatSurfaceId(surface) {
-  if (typeof surface === 'string') return surface
-  if (typeof surface === 'symbol') return surface.toString()
-  try {
-    return String(surface)
-  } catch {
-    try {
-      return Object.prototype.toString.call(surface)
-    } catch {
-      return '[Unformattable]'
-    }
-  }
 }
 
 /**
@@ -175,7 +172,7 @@ export class VolumeRenderer {
       // this resolves with no extra plumbing. The content is this frame's when
       // a chain before the scene wrote it, and the previous frame's otherwise,
       // as for surface(oN) materials and environment(oN).
-      u_volumeAtlas: `global_${formatSurfaceId(node.surface)}`
+      u_volumeAtlas: `global_${formatDiagnosticText(node.surface)}`
     }
     const uniforms = {
       u_modelMatrix: null,
@@ -280,9 +277,31 @@ export class VolumeRenderer {
     if (!camera || typeof camera.getViewMatrix !== 'function' || typeof camera.getProjectionMatrix !== 'function') {
       throw new TypeError('VolumeRenderer.buildVolumePasses requires a camera with getViewMatrix() and getProjectionMatrix()')
     }
+    if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0 ||
+        typeof height !== 'number' || !Number.isFinite(height) || height <= 0) {
+      throw new RangeError(
+        `VolumeRenderer.buildVolumePasses requires positive finite width and height, got ${formatDiagnosticText(width)}x${formatDiagnosticText(height)}`
+      )
+    }
+
+    let clipPlane = DEFAULT_CLIP_PLANE
+    let clipEnabled = 0
+    if (safeOpts.clipPlane !== undefined && safeOpts.clipPlane !== null) {
+      if (!isFiniteClipPlane(safeOpts.clipPlane)) {
+        throw new TypeError('VolumeRenderer.buildVolumePasses opts.clipPlane must be a 4-element finite numeric vector')
+      }
+      clipPlane = safeOpts.clipPlane
+      clipEnabled = 1
+    }
 
     const handle = this.meshRenderer.getGeometry('box', BOX_PARAMS)
     if (!handle) return passes
+    if (typeof handle !== 'object' ||
+        typeof handle.meshId !== 'string' || handle.meshId.length === 0 ||
+        typeof handle.vertexCount !== 'number' || !Number.isSafeInteger(handle.vertexCount) || handle.vertexCount < 1 ||
+        typeof handle.texWidth !== 'number' || !Number.isSafeInteger(handle.texWidth) || handle.texWidth < 1) {
+      throw new TypeError('VolumeRenderer.buildVolumePasses requires a valid box geometry handle')
+    }
 
     const aspect = width / height
     const rawView = camera.getViewMatrix()
@@ -295,11 +314,9 @@ export class VolumeRenderer {
     }
     const viewMatrix = mat4.copy(variant.viewMatrix, rawView)
     const projMatrix = mat4.copy(variant.projMatrix, rawProj)
-    const cameraPos = camera._position || DEFAULT_CAMERA_POSITION
+    const cameraPos = finiteVector(camera._position, 3, DEFAULT_CAMERA_POSITION)
     const firstClear = safeOpts.firstClear === true
     const outputs = safeOpts.outputs ?? DEFAULT_OUTPUTS
-    const clipPlane = safeOpts.clipPlane ?? DEFAULT_CLIP_PLANE
-    const clipEnabled = safeOpts.clipPlane ? 1 : 0
 
     for (let i = 0; i < volumeNodes.length; i++) {
       const node = volumeNodes[i]
@@ -308,7 +325,7 @@ export class VolumeRenderer {
       if (!isMatrix16(modelMatrix)) continue
 
       const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
-        typeof node.materialId === 'number'
+        (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
       const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
         ? materials[node.materialId]
         : undefined
@@ -325,7 +342,7 @@ export class VolumeRenderer {
 
       if (state.surface !== node.surface) {
         state.surface = node.surface
-        inputs.u_volumeAtlas = `global_${formatSurfaceId(node.surface)}`
+        inputs.u_volumeAtlas = `global_${formatDiagnosticText(node.surface)}`
       }
 
       // World -> local carries the ray into the box's own [-1,1] space. A

@@ -154,7 +154,7 @@ function subpixel(value) {
  * @param {string} kind - 'volume' or 'mesh', for the diagnostic
  * @returns {boolean} Whether the inverse was well-defined
  */
-function formatDiagnosticText(value) {
+export function formatDiagnosticText(value) {
   if (typeof value === 'string') return value
   if (typeof value === 'symbol') return value.toString()
   try {
@@ -219,7 +219,7 @@ function boundedNumber(value, fallback, min, max) {
   return Math.min(max, Math.max(min, value))
 }
 
-function isFiniteClipPlane(value) {
+export function isFiniteClipPlane(value) {
   const isNumericList = Array.isArray(value) || (
     ArrayBuffer.isView(value) &&
     !(value instanceof DataView) &&
