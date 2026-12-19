@@ -96,13 +96,17 @@ export function bindingOf(compiled, stepIndex, param) {
 // The top-level `let` of a name that a plan reads: the last one declared
 // before the plan. Only random lets have a source.
 function letFor(compiled, name, planIndex) {
+    if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return null
     let found = null
-    const vars = Array.isArray(compiled?.vars) ? compiled.vars : []
-    for (const v of vars) {
-        if (!v || typeof v !== 'object') continue
-        if (v.name === name && (v.planIndex ?? 0) <= planIndex) found = v
+    const rawVars = ownProp(compiled, 'vars')
+    const vars = Array.isArray(rawVars) ? rawVars : []
+    for (let i = 0; i < vars.length; i++) {
+        if (!Object.hasOwn(vars, i)) continue
+        const v = vars[i]
+        if (!v || typeof v !== 'object' || Array.isArray(v)) continue
+        if (ownProp(v, 'name') === name && (ownProp(v, 'planIndex') ?? 0) <= planIndex) found = v
     }
-    return found && compiled?.letSources instanceof Map && compiled.letSources.has(found) ? found : null
+    return found && compiled.letSources instanceof Map && compiled.letSources.has(found) ? found : null
 }
 
 // The random `let` binding visible to `step` (or to an enclosing let's `scope`),
@@ -171,8 +175,9 @@ function containsNode(root, target, seen = new Set()) {
     if (seen.has(root)) return false
     seen.add(root)
     if (Array.isArray(root)) {
-        for (const item of root) {
-            if (containsNode(item, target, seen)) return true
+        for (let i = 0; i < root.length; i++) {
+            if (!Object.hasOwn(root, i)) continue
+            if (containsNode(root[i], target, seen)) return true
         }
         return false
     }
@@ -187,22 +192,31 @@ function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
     if (!Array.isArray(plans) || seen.has(plans)) return
     seen.add(plans)
     for (let i = 0; i < plans.length; i++) {
+        if (!Object.hasOwn(plans, i)) continue
         const plan = plans[i]
-        if (!plan || typeof plan !== 'object' || seen.has(plan)) continue
+        if (!plan || typeof plan !== 'object' || Array.isArray(plan) || seen.has(plan)) continue
         seen.add(plan)
         const idx = planIndex === null ? i : planIndex
-        if (Array.isArray(plan.chain)) {
-            for (const step of plan.chain) {
-                if (step && typeof step === 'object') visit(step, idx)
+        const chain = ownProp(plan, 'chain')
+        if (Array.isArray(chain)) {
+            for (let j = 0; j < chain.length; j++) {
+                if (!Object.hasOwn(chain, j)) continue
+                const step = chain[j]
+                if (step && typeof step === 'object' && !Array.isArray(step)) visit(step, idx)
             }
         }
-        if (plan.then) visitPlanSteps(plan.then, idx, visit, seen)
-        if (Array.isArray(plan.elif)) {
-            for (const branch of plan.elif) {
-                if (branch && typeof branch === 'object') visitPlanSteps(branch.then, idx, visit, seen)
+        const thenPlans = ownProp(plan, 'then')
+        if (thenPlans) visitPlanSteps(thenPlans, idx, visit, seen)
+        const elifPlans = ownProp(plan, 'elif')
+        if (Array.isArray(elifPlans)) {
+            for (let j = 0; j < elifPlans.length; j++) {
+                if (!Object.hasOwn(elifPlans, j)) continue
+                const branch = elifPlans[j]
+                if (branch && typeof branch === 'object' && !Array.isArray(branch)) visitPlanSteps(ownProp(branch, 'then'), idx, visit, seen)
             }
         }
-        if (plan.else) visitPlanSteps(plan.else, idx, visit, seen)
+        const elsePlans = ownProp(plan, 'else')
+        if (elsePlans) visitPlanSteps(elsePlans, idx, visit, seen)
     }
 }
 
@@ -210,7 +224,9 @@ function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
     if (!node || typeof node !== 'object' || seen.has(node)) return
     seen.add(node)
     if (Array.isArray(node)) {
-        for (const item of node) collectReferencedPartNames(item, partNames, out, seen)
+        for (let i = 0; i < node.length; i++) {
+            if (Object.hasOwn(node, i)) collectReferencedPartNames(node[i], partNames, out, seen)
+        }
         return
     }
     if (node.type === 'Ident' && partNames.has(node.name)) {
@@ -227,7 +243,9 @@ function collectUseCounts(node, partNames, counts, seen = new Set()) {
     if (!node || typeof node !== 'object' || seen.has(node)) return
     seen.add(node)
     if (Array.isArray(node)) {
-        for (const item of node) collectUseCounts(item, partNames, counts, seen)
+        for (let i = 0; i < node.length; i++) {
+            if (Object.hasOwn(node, i)) collectUseCounts(node[i], partNames, counts, seen)
+        }
         return
     }
     if (node.type === 'PartDecl') return
@@ -246,9 +264,12 @@ function collectUseCounts(node, partNames, counts, seen = new Set()) {
  * The PartDecl in `compiled.parts` that contains `target`, or null.
  */
 export function owningPart(compiled, target) {
-    if (!target || !Array.isArray(compiled?.parts) || !compiled.parts.length) return null
-    for (const part of compiled.parts) {
-        if (!part || typeof part !== 'object') continue
+    const parts = ownProp(compiled, 'parts')
+    if (!target || !Array.isArray(parts) || !parts.length) return null
+    for (let i = 0; i < parts.length; i++) {
+        if (!Object.hasOwn(parts, i)) continue
+        const part = parts[i]
+        if (!part || typeof part !== 'object' || Array.isArray(part)) continue
         if (containsNode(part, target)) return part
     }
     return null

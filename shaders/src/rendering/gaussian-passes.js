@@ -81,7 +81,7 @@ export function createGaussianGL(backend) {
     if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
         throw new TypeError('createGaussianGL requires a backend object')
     }
-    if (!backend.gl || typeof backend.gl !== 'object') {
+    if (!backend.gl || typeof backend.gl !== 'object' || Array.isArray(backend.gl)) {
         throw new TypeError('createGaussianGL requires backend.gl')
     }
     if (typeof backend.compileShader !== 'function') {
@@ -196,10 +196,10 @@ export function createGaussianGPU(backend) {
     if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
         throw new TypeError('createGaussianGPU requires a backend object')
     }
-    if (!backend.device || typeof backend.device !== 'object') {
+    if (!backend.device || typeof backend.device !== 'object' || Array.isArray(backend.device)) {
         throw new TypeError('createGaussianGPU requires backend.device')
     }
-    if (!backend.queue || typeof backend.queue !== 'object') {
+    if (!backend.queue || typeof backend.queue !== 'object' || Array.isArray(backend.queue)) {
         throw new TypeError('createGaussianGPU requires backend.queue')
     }
     const { device, queue } = backend

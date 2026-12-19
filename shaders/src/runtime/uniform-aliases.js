@@ -44,7 +44,9 @@ export function writeUniformAliases(pass, paramName, uniformName, value, options
             const currentValue = Object.hasOwn(uniforms, shaderName) ? uniforms[shaderName] : undefined
             if (shouldSkip(currentValue)) continue
         }
-        uniforms[shaderName] = Array.isArray(value) ? value.slice() : value
+        uniforms[shaderName] = Array.isArray(value)
+            ? Array.from({ length: value.length }, (_, i) => (Object.hasOwn(value, i) ? value[i] : undefined))
+            : value
         wrote = true
     }
     return wrote
