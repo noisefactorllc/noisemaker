@@ -59,7 +59,7 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
     switch (descriptorType) {
         case 'Midi':
             {
-                const aggregateState = (externalState && typeof externalState === 'object' && Object.hasOwn(externalState, 'midi'))
+                const aggregateState = (externalState && typeof externalState === 'object' && !Array.isArray(externalState) && Object.hasOwn(externalState, 'midi'))
                     ? (externalState.midi ?? null)
                     : null
                 const selectedState = (aggregateState && typeof aggregateState.getPortState === 'function')
@@ -70,7 +70,7 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
             break
         case 'Audio':
             {
-                const audioState = (externalState && typeof externalState === 'object' && Object.hasOwn(externalState, 'audio'))
+                const audioState = (externalState && typeof externalState === 'object' && !Array.isArray(externalState) && Object.hasOwn(externalState, 'audio'))
                     ? (externalState.audio ?? null)
                     : null
                 percentage = evaluateAudio(binding.descriptor, audioState)
@@ -117,6 +117,7 @@ function hoistScalar(bindings, target, channel, range, meta, now) {
 function hoistVector(bindings, target, channel, arr, range, meta, now) {
     if (!target || typeof target !== 'object' || !Array.isArray(arr)) return
     for (let i = 0; i < arr.length; i++) {
+        if (!Object.hasOwn(arr, i)) continue
         if (!isHoistableBinding(arr[i])) continue
         const binding = {
             target,
@@ -141,7 +142,7 @@ function hoistVector(bindings, target, channel, arr, range, meta, now) {
  */
 export function collectBindings(tree) {
     const bindings = []
-    if (!tree || typeof tree !== 'object') return bindings
+    if (!tree || typeof tree !== 'object' || Array.isArray(tree)) return bindings
     const now = Date.now()
     const visited = new Set()
 
@@ -154,6 +155,7 @@ export function collectBindings(tree) {
             const arr = Object.hasOwn(node, arrKey) ? node[arrKey] : null
             if (!Array.isArray(arr)) continue
             for (let i = 0; i < arr.length; i++) {
+                if (!Object.hasOwn(arr, i)) continue
                 if (isHoistableBinding(arr[i])) {
                     const binding = {
                         target: node,
@@ -189,7 +191,12 @@ export function collectBindings(tree) {
             }, now)
         }
         const children = Object.hasOwn(node, 'children') ? node.children : null
-        if (children && typeof children === 'object' && typeof children[Symbol.iterator] === 'function') {
+        if (Array.isArray(children)) {
+            for (let i = 0; i < children.length; i++) {
+                if (!Object.hasOwn(children, i)) continue
+                scanNode(children[i])
+            }
+        } else if (children && typeof children === 'object' && typeof children[Symbol.iterator] === 'function') {
             for (const child of children) scanNode(child)
         }
     }
@@ -197,34 +204,40 @@ export function collectBindings(tree) {
 
     // Lights: intensity (existing [0,1]), pos ([-100,100]), dir ([-1,1]), color ([0,1])
     const lights = Object.hasOwn(tree, 'lights') ? tree.lights : null
-    if (lights && typeof lights === 'object' && typeof lights[Symbol.iterator] === 'function') {
-        let lightIdx = 0
-        for (const light of lights) {
-            const scope = `light[${lightIdx++}]`
-            if (!light || typeof light !== 'object') continue
-            hoistScalar(bindings, light, 'intensity', null, {
-                kind: 'scalar',
-                scope,
-                field: 'intensity',
-                min: 0
-            }, now)
-            hoistVector(bindings, light, 'position', Object.hasOwn(light, '_position') ? light._position : null, SCENE_BINDING_RANGES.light.pos, {
-                kind: 'light-vector',
-                scope,
-                field: 'pos'
-            }, now)
-            hoistVector(bindings, light, 'direction', Object.hasOwn(light, 'direction') ? light.direction : null, SCENE_BINDING_RANGES.light.dir, {
-                kind: 'light-vector',
-                scope,
-                field: 'dir'
-            }, now)
-            hoistVector(bindings, light, 'color', Object.hasOwn(light, 'color') ? light.color : null, SCENE_BINDING_RANGES.light.color, {
-                kind: 'light-vector',
-                scope,
-                field: 'color',
-                nonNegative: true
-            }, now)
+    const scanLight = (light, lightIdx) => {
+        const scope = `light[${lightIdx}]`
+        if (!light || typeof light !== 'object') return
+        hoistScalar(bindings, light, 'intensity', null, {
+            kind: 'scalar',
+            scope,
+            field: 'intensity',
+            min: 0
+        }, now)
+        hoistVector(bindings, light, 'position', Object.hasOwn(light, '_position') ? light._position : null, SCENE_BINDING_RANGES.light.pos, {
+            kind: 'light-vector',
+            scope,
+            field: 'pos'
+        }, now)
+        hoistVector(bindings, light, 'direction', Object.hasOwn(light, 'direction') ? light.direction : null, SCENE_BINDING_RANGES.light.dir, {
+            kind: 'light-vector',
+            scope,
+            field: 'dir'
+        }, now)
+        hoistVector(bindings, light, 'color', Object.hasOwn(light, 'color') ? light.color : null, SCENE_BINDING_RANGES.light.color, {
+            kind: 'light-vector',
+            scope,
+            field: 'color',
+            nonNegative: true
+        }, now)
+    }
+    if (Array.isArray(lights)) {
+        for (let i = 0; i < lights.length; i++) {
+            if (!Object.hasOwn(lights, i)) continue
+            scanLight(lights[i], i)
         }
+    } else if (lights && typeof lights === 'object' && typeof lights[Symbol.iterator] === 'function') {
+        let lightIdx = 0
+        for (const light of lights) scanLight(light, lightIdx++)
     }
 
     // Materials: baseColor (solid.color / surface.tint), uvScale, uvOffset, pbr.metallic/roughness, emission
@@ -385,12 +398,20 @@ export function evaluateBindings(bindings, normalizedTime, externalState = null)
     // MIDI uniform, but a frame is a single instant and sharing it keeps every
     // trigger falloff in a scene consistent with itself.
     const now = Date.now()
-    const list = Array.isArray(bindings)
-        ? bindings
-        : (typeof bindings[Symbol.iterator] === 'function' ? [...bindings] : null)
+    let list = null
+    if (Array.isArray(bindings)) {
+        list = []
+        for (let i = 0; i < bindings.length; i++) {
+            if (Object.hasOwn(bindings, i)) list.push(bindings[i])
+        }
+    } else if (typeof bindings[Symbol.iterator] === 'function') {
+        list = [...bindings]
+    }
     if (!list) return
     const cache = new Map()
-    for (let i = 0; i < list.length; i++) applyBinding(list[i], normalizedTime, externalState, now, cache)
+    for (let i = 0; i < list.length; i++) {
+        applyBinding(list[i], normalizedTime, externalState, now, cache)
+    }
     validateEvaluatedSceneBindings(null, list)
 }
 

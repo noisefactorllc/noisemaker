@@ -176,8 +176,9 @@ function assertPointIdLimbTuple(tuple, label) {
     if (!isNumericArrayOrTypedArray(tuple) || tuple.length < 4) {
         throw new TypeError(`comparePointIdLimbs ${label} must be a 4-element Array or numeric TypedArray`)
     }
+    const isArray = Array.isArray(tuple)
     for (let i = 0; i < 4; i++) {
-        const value = tuple[i]
+        const value = isArray ? (Object.hasOwn(tuple, i) ? tuple[i] : undefined) : tuple[i]
         if (typeof value !== 'number' || !Number.isFinite(value)) {
             throw new RangeError(`comparePointIdLimbs ${label}[${i}] must be a finite number, got ${formatValue(value)}`)
         }
@@ -302,7 +303,7 @@ export function decodeLegacyPremulRgba8ToLinear(r8, g8, b8, a8) {
 }
 
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 /**
@@ -311,7 +312,7 @@ function ownProp(obj, key) {
  */
 export class PointIdAllocator {
     constructor(options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const initialObjectId = ownProp(opts, 'initialObjectId') === undefined ? 0 : ownProp(opts, 'initialObjectId')
         const initialBirthId = ownProp(opts, 'initialBirthId') === undefined ? 0 : ownProp(opts, 'initialBirthId')
         if (!Number.isSafeInteger(initialObjectId) || initialObjectId < 0 || initialObjectId > MAX_POINT_OBJECT_ID + 1) {
@@ -453,7 +454,7 @@ export function assertGaussianRenderable(resource) {
  * missing inputs, and Gaussian operators applied to ordinary points.
  */
 export function validatePointOperator(operator, resourceAttributes, options = {}) {
-    if (!operator || typeof operator !== 'object') {
+    if (!operator || typeof operator !== 'object' || Array.isArray(operator)) {
         throw new PointOperatorContractError('Point operator must be an object')
     }
     if (typeof operator.name !== 'string' || operator.name.trim().length === 0) {
@@ -467,8 +468,13 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
 
     const toNameArray = (value, field) => {
         if (value === undefined) return []
-        if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || item.length === 0)) {
+        if (!Array.isArray(value)) {
             throw new PointOperatorContractError(`Operator "${operator.name}" field "${field}" must be a string array`)
+        }
+        for (let i = 0; i < value.length; i++) {
+            if (!Object.hasOwn(value, i) || typeof value[i] !== 'string' || value[i].length === 0) {
+                throw new PointOperatorContractError(`Operator "${operator.name}" field "${field}" must be a string array`)
+            }
         }
         return value
     }
@@ -480,25 +486,43 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     if (!Array.isArray(createsRaw)) {
         throw new PointOperatorContractError(`Operator "${operator.name}" field "creates" must be an array`)
     }
-    const creates = createsRaw.map((entry) => {
-        if (typeof entry === 'string') {
-            return { name: entry, format: 'rgba32f' }
+    const creates = []
+    for (let i = 0; i < createsRaw.length; i++) {
+        if (!Object.hasOwn(createsRaw, i)) {
+            throw new PointOperatorContractError(`Operator "${operator.name}" has invalid creates entry`)
         }
-        if (!entry || typeof entry !== 'object' || typeof entry.name !== 'string' || entry.name.length === 0) {
+        const entry = createsRaw[i]
+        if (typeof entry === 'string') {
+            creates.push({ name: entry, format: 'rgba32f' })
+            continue
+        }
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry) || typeof entry.name !== 'string' || entry.name.length === 0) {
             throw new PointOperatorContractError(`Operator "${operator.name}" has invalid creates entry`)
         }
         assertRgbaPointFormat(entry.format, `operator "${operator.name}" creates.${entry.name}`)
-        return { name: entry.name, format: entry.format, defaultValue: entry.defaultValue }
-    })
-
-    const preserves = operator.preserves === undefined ? 'all-untouched' : operator.preserves
-    if (preserves !== 'all-untouched' && (!Array.isArray(preserves) || preserves.some(item => typeof item !== 'string' || item.length === 0))) {
-        throw new PointOperatorContractError(
-            `Operator "${operator.name}" field "preserves" must be 'all-untouched' or a string array`
-        )
+        creates.push({ name: entry.name, format: entry.format, defaultValue: entry.defaultValue })
     }
 
-    const existingNames = new Set(Object.keys(resourceAttributes || {}))
+    const preserves = operator.preserves === undefined ? 'all-untouched' : operator.preserves
+    if (preserves !== 'all-untouched') {
+        if (!Array.isArray(preserves)) {
+            throw new PointOperatorContractError(
+                `Operator "${operator.name}" field "preserves" must be 'all-untouched' or a string array`
+            )
+        }
+        for (let i = 0; i < preserves.length; i++) {
+            if (!Object.hasOwn(preserves, i) || typeof preserves[i] !== 'string' || preserves[i].length === 0) {
+                throw new PointOperatorContractError(
+                    `Operator "${operator.name}" field "preserves" must be 'all-untouched' or a string array`
+                )
+            }
+        }
+    }
+
+    const attrsMap = resourceAttributes && typeof resourceAttributes === 'object' && !Array.isArray(resourceAttributes)
+        ? resourceAttributes
+        : {}
+    const existingNames = new Set(Object.keys(attrsMap))
     const dropSet = new Set(drops)
     const writeSet = new Set(writes)
     const createNames = new Set()
@@ -513,7 +537,7 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
         createNames.add(item.name)
     }
 
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const kind = Object.hasOwn(opts, 'kind') ? opts.kind : undefined
     if (operator.requiresGaussian === true) {
         if (kind !== 'gaussians' || !existingNames.has('scale') || !existingNames.has('rotation')) {
@@ -632,9 +656,10 @@ function normalizeMat4(mat) {
     if ((!(mat instanceof Float32Array) && !Array.isArray(mat)) || mat.length !== 16) {
         throw new TypeError('localTransform must be a 16-element finite mat4')
     }
+    const isArray = Array.isArray(mat)
     const out = new Float32Array(16)
     for (let i = 0; i < 16; i++) {
-        const value = mat[i]
+        const value = isArray ? (Object.hasOwn(mat, i) ? mat[i] : undefined) : mat[i]
         if (typeof value !== 'number' || !Number.isFinite(value)) {
             throw new RangeError(`localTransform[${i}] must be a finite number, got ${formatValue(value)}`)
         }
@@ -650,7 +675,9 @@ function normalizeDefaultTuple(defaultValue, format, label) {
     if (!Array.isArray(defaultValue) || defaultValue.length !== 4) {
         throw new TypeError(`${label} defaultValue must be a 4-element numeric tuple`)
     }
-    return defaultValue.map((value, idx) => {
+    const out = new Array(4)
+    for (let idx = 0; idx < 4; idx++) {
+        const value = Object.hasOwn(defaultValue, idx) ? defaultValue[idx] : undefined
         if (typeof value !== 'number' || !Number.isFinite(value)) {
             throw new RangeError(`${label} defaultValue[${idx}] must be finite`)
         }
@@ -659,19 +686,26 @@ function normalizeDefaultTuple(defaultValue, format, label) {
                 throw new RangeError(`${label} rgba8 defaultValue[${idx}] must be an integer in [0, 255]`)
             }
         }
-        return value
-    })
+        out[idx] = value
+    }
+    return out
 }
 
 // Copy before the first readback so callers cannot change a validated tuple
 // while the batch is waiting for the GPU.
 function snapshotSlotTuple(tuple, format, label) {
-    if (!(Array.isArray(tuple) || ArrayBuffer.isView(tuple)) || tuple.length !== 4) {
+    if (!isNumericArrayOrTypedArray(tuple) || tuple.length !== 4) {
         throw new TypeError(`${label} must be a 4-element numeric tuple`)
     }
-    const values = [tuple[0], tuple[1], tuple[2], tuple[3]]
+    const isArray = Array.isArray(tuple)
+    const values = [
+        isArray ? (Object.hasOwn(tuple, 0) ? tuple[0] : undefined) : tuple[0],
+        isArray ? (Object.hasOwn(tuple, 1) ? tuple[1] : undefined) : tuple[1],
+        isArray ? (Object.hasOwn(tuple, 2) ? tuple[2] : undefined) : tuple[2],
+        isArray ? (Object.hasOwn(tuple, 3) ? tuple[3] : undefined) : tuple[3],
+    ]
     for (const value of values) {
-        if (!Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
+        if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
             throw new RangeError(`${label} must contain finite float32 values`)
         }
         if (format === 'rgba8' && (!Number.isInteger(value) || value < 0 || value > 255)) {
@@ -780,11 +814,10 @@ function isLoadedPortablePackage(value) {
 }
 
 function loadAndDecodePointLayoutPackage(packageInput, options = {}) {
-    const {
-        backendProfile,
-        expectedPointLayout = null,
-        requireMatchingDimensions = false,
-    } = options
+    const backendProfile = ownProp(options, 'backendProfile')
+    const rawExpectedPointLayout = ownProp(options, 'expectedPointLayout')
+    const expectedPointLayout = rawExpectedPointLayout === undefined ? null : rawExpectedPointLayout
+    const requireMatchingDimensions = ownProp(options, 'requireMatchingDimensions') === true
 
     let loaded
     if (isLoadedPortablePackage(packageInput)) {

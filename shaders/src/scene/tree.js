@@ -42,6 +42,10 @@ function ownProp(obj, key) {
   return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function cloneOwnArray(arr) {
+  return Array.from({ length: arr.length }, (_, idx) => (Object.hasOwn(arr, idx) ? arr[idx] : undefined))
+}
+
 function isDenseVector3(v) {
   if (!isVectorLike(v) || v.length !== 3) return false
   const isArray = Array.isArray(v)
@@ -144,7 +148,7 @@ export class SceneTree {
       const clonedSettings = {}
       for (const [k, v] of Object.entries(irSettings)) {
         if (isUnsafeKey(k)) continue
-        clonedSettings[k] = Array.isArray(v) ? [...v] : v
+        clonedSettings[k] = Array.isArray(v) ? cloneOwnArray(v) : v
       }
       tree.settings = clonedSettings
     } else {
@@ -166,9 +170,9 @@ export class SceneTree {
         const pbr = ownProp(mat, 'pbr')
         clonedMaterials[k] = {
           ...safeMat,
-          ...(Array.isArray(baseColor) && { baseColor: [...baseColor] }),
-          ...(Array.isArray(uvScale) && { uvScale: [...uvScale] }),
-          ...(Array.isArray(uvOffset) && { uvOffset: [...uvOffset] }),
+          ...(Array.isArray(baseColor) && { baseColor: cloneOwnArray(baseColor) }),
+          ...(Array.isArray(uvScale) && { uvScale: cloneOwnArray(uvScale) }),
+          ...(Array.isArray(uvOffset) && { uvOffset: cloneOwnArray(uvOffset) }),
           ...(isPlainRecord(pbr) && { pbr: cloneSafeShallowObject(pbr) })
         }
       }

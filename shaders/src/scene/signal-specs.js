@@ -12,5 +12,5 @@ export const MATH_ARITY = Object.freeze({
 })
 
 export function isSignalCall(name) {
-    return Object.hasOwn(MATH_ARITY, name) || Object.hasOwn(SIGNAL_PARAMETERS, name)
+    return typeof name === 'string' && (Object.hasOwn(MATH_ARITY, name) || Object.hasOwn(SIGNAL_PARAMETERS, name))
 }

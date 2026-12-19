@@ -35,12 +35,29 @@ function isNumericArray(value) {
   )
 }
 
+function copyFloat32FromArray(input) {
+  const out = new Float32Array(input.length)
+  for (let i = 0; i < input.length; i++) {
+    out[i] = Object.hasOwn(input, i) ? input[i] : Number.NaN
+  }
+  return out
+}
+
+function copyUint32FromArray(input) {
+  const out = new Uint32Array(input.length)
+  for (let i = 0; i < input.length; i++) {
+    out[i] = Object.hasOwn(input, i) ? input[i] : 0
+  }
+  return out
+}
+
 function toFloat32Attribute(input, label) {
   if (input === undefined || input === null) return new Float32Array(0)
   if (!isNumericArray(input)) {
     throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
   }
-  return input instanceof Float32Array ? input : new Float32Array(input)
+  if (input instanceof Float32Array) return input
+  return Array.isArray(input) ? copyFloat32FromArray(input) : new Float32Array(input)
 }
 
 function toUint32Attribute(input, label) {
@@ -48,7 +65,8 @@ function toUint32Attribute(input, label) {
   if (!isNumericArray(input)) {
     throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
   }
-  return input instanceof Uint32Array ? input : new Uint32Array(input)
+  if (input instanceof Uint32Array) return input
+  return Array.isArray(input) ? copyUint32FromArray(input) : new Uint32Array(input)
 }
 
 function padFloat32Attribute(input, expectedLength, label) {
@@ -57,7 +75,9 @@ function padFloat32Attribute(input, expectedLength, label) {
     throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
   }
   if (!input.length) return new Float32Array(expectedLength)
-  const src = input instanceof Float32Array ? input : new Float32Array(input)
+  const src = input instanceof Float32Array
+    ? input
+    : (Array.isArray(input) ? copyFloat32FromArray(input) : new Float32Array(input))
   if (src.length >= expectedLength) return src
   const padded = new Float32Array(expectedLength)
   padded.set(src)
