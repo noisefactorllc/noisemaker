@@ -131,6 +131,10 @@ function finiteChannel(raw, fallback) {
     return Number.isFinite(n) ? n : fallback
 }
 
+function isVectorSequence(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
 function parseHexRgb(hex, requireHash = false) {
     if (typeof hex !== 'string') return null
     const trimmed = hex.trim()
@@ -1472,7 +1476,7 @@ export class UIController {
      */
     _hexToRgb(hex) {
         // If already an array or TypedArray, sanitize to 3 finite RGB channels
-        if (Array.isArray(hex) || (ArrayBuffer.isView(hex) && !(hex instanceof DataView))) {
+        if (isVectorSequence(hex)) {
             return [
                 finiteChannel(hex[0], 1),
                 finiteChannel(hex[1], 1),
@@ -4032,7 +4036,7 @@ render(o1)`
         button.dataset.buttonType = spec.ui?.buttonLabel || 'reset'
 
         button.addEventListener('click', (e) => {
-            e.stopPropagation()
+            e?.stopPropagation?.()
 
             const pipeline = this._renderer?.pipeline
             if (!pipeline) {
@@ -4047,9 +4051,9 @@ render(o1)`
             }
 
             // Also set on pass.uniforms for passes that have the uniform
-            if (pipeline.graph && pipeline.graph.passes) {
+            if (pipeline.graph && Array.isArray(pipeline.graph.passes)) {
                 for (const pass of pipeline.graph.passes) {
-                    if (pass.uniforms) {
+                    if (pass && pass.uniforms) {
                         pass.uniforms[uniformName] = true
                     }
                 }
@@ -4059,9 +4063,9 @@ render(o1)`
                 if (pipeline.globalUniforms && typeof pipeline.globalUniforms === 'object') {
                     pipeline.globalUniforms[uniformName] = false
                 }
-                if (pipeline.graph && pipeline.graph.passes) {
+                if (pipeline.graph && Array.isArray(pipeline.graph.passes)) {
                     for (const pass of pipeline.graph.passes) {
-                        if (pass.uniforms) {
+                        if (pass && pass.uniforms) {
                             pass.uniforms[uniformName] = false
                         }
                     }
@@ -4361,7 +4365,7 @@ render(o1)`
 
         // Convert hex string to array if needed
         let colorArray
-        if (Array.isArray(value)) {
+        if (isVectorSequence(value)) {
             colorArray = isVec4
                 ? [finiteChannel(value[0], 0), finiteChannel(value[1], 0), finiteChannel(value[2], 0), finiteChannel(value[3], 1)]
                 : [finiteChannel(value[0], 0), finiteChannel(value[1], 0), finiteChannel(value[2], 0)]
@@ -4381,10 +4385,11 @@ render(o1)`
 
         colorInput.addEventListener('input', () => {
             const colorVal = handle.getValue()
+            if (!isVectorSequence(colorVal)) return
             if (isVec4) {
                 // For vec4, preserve alpha or default to 1
                 const currentVal = this._programState.getValue(effectKey, key)
-                const a = (Array.isArray(currentVal) && currentVal.length >= 4 && typeof currentVal[3] === 'number')
+                const a = (isVectorSequence(currentVal) && currentVal.length >= 4 && typeof currentVal[3] === 'number' && Number.isFinite(currentVal[3]))
                     ? currentVal[3]
                     : 1
                 this._programState.setValue(effectKey, key, [colorVal[0], colorVal[1], colorVal[2], a])
@@ -4403,7 +4408,7 @@ render(o1)`
      * @private
      */
     _createVector2dControl(container, key, value, effectKey, spec) {
-        const val = Array.isArray(value)
+        const val = isVectorSequence(value)
             ? [finiteChannel(value[0], 0), finiteChannel(value[1], 0)]
             : [0, 0]
 
@@ -4428,7 +4433,7 @@ render(o1)`
      * @private
      */
     _createVector3dControl(container, key, value, effectKey, spec) {
-        const val = Array.isArray(value)
+        const val = isVectorSequence(value)
             ? [finiteChannel(value[0], 0), finiteChannel(value[1], 0), finiteChannel(value[2], 0)]
             : [0, 0, 0]
 
@@ -4679,7 +4684,7 @@ render(o1)`
         colorInput.type = 'color'
 
         const toHexColor = (val, fallback = '#ffffff') => {
-            if (Array.isArray(val)) {
+            if (isVectorSequence(val)) {
                 const toHex = (n) => Math.max(0, Math.min(255, Math.round(finiteChannel(n, 0) * 255))).toString(16).padStart(2, '0')
                 return `#${toHex(val[0])}${toHex(val[1])}${toHex(val[2])}`
             }
@@ -4915,8 +4920,8 @@ render(o1)`
         if (a === b) return true
         if (a === null || a === undefined || b === null || b === undefined) return false
 
-        // Handle arrays (vec2/vec3/vec4 or lists of strings/values)
-        if (Array.isArray(a) && Array.isArray(b)) {
+        // Handle arrays and TypedArrays (vec2/vec3/vec4 or lists of strings/values)
+        if (isVectorSequence(a) && isVectorSequence(b)) {
             if (a.length !== b.length) return false
             const pairs = seen || new WeakMap()
             let matched = pairs.get(a)
@@ -4926,7 +4931,10 @@ render(o1)`
                 pairs.set(a, matched)
             }
             matched.add(b)
-            return a.every((v, i) => this._valuesEqual(v, b[i], pairs))
+            for (let i = 0; i < a.length; i++) {
+                if (!this._valuesEqual(a[i], b[i], pairs)) return false
+            }
+            return true
         }
 
         // Handle numbers with tolerance
@@ -4965,13 +4973,15 @@ render(o1)`
         // Number: must be non-zero
         if (typeof value === 'number') return value !== 0
 
-        // Array (vec3/vec4): check if any component differs from neutral 0.5
-        if (Array.isArray(value)) {
+        // Array or TypedArray (vec3/vec4): check if any component differs from neutral 0.5
+        if (isVectorSequence(value)) {
             // For color wheels, neutral is [0.5, 0.5, 0.5] or [0.5, 0.5, 0.5, 1]
-            return value.some((v, i) => {
-                if (i === 3) return false // Alpha doesn't count
-                return typeof v === 'number' && Number.isFinite(v) && Math.abs(v - 0.5) > 0.01
-            })
+            for (let i = 0; i < value.length; i++) {
+                if (i === 3) continue // Alpha doesn't count
+                const v = value[i]
+                if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v - 0.5) > 0.01) return true
+            }
+            return false
         }
 
         // String: non-empty
@@ -5062,21 +5072,30 @@ render(o1)`
             const code = safeProp(err, 'code')
             const diagnostics = safeProp(err, 'diagnostics')
             if (code === 'ERR_COMPILATION_FAILED' && Array.isArray(diagnostics)) {
-                return diagnostics
-                    .filter(d => d && typeof d === 'object' && safeProp(d, 'severity') === 'error')
-                    .map(d => {
-                        const rawMsg = safeProp(d, 'message')
-                        let msg = typeof rawMsg === 'string' && rawMsg ? rawMsg : 'Unknown error'
-                        const location = safeProp(d, 'location')
-                        if (location && typeof location === 'object') {
-                            const line = safeProp(location, 'line')
-                            const col = safeProp(location, 'column')
-                            const fmt = (v) => v == null ? String(v) : safeString(v)
-                            msg += ` (line ${fmt(line)}, col ${fmt(col)})`
-                        }
-                        return msg
-                    })
-                    .join('; ') || 'Unknown compilation error'
+                const messages = []
+                let len = 0
+                try { len = diagnostics.length >>> 0 } catch { len = 0 }
+                for (let i = 0; i < len; i++) {
+                    let d
+                    try {
+                        if (!(i in diagnostics)) continue
+                        d = diagnostics[i]
+                    } catch {
+                        continue
+                    }
+                    if (!d || typeof d !== 'object' || safeProp(d, 'severity') !== 'error') continue
+                    const rawMsg = safeProp(d, 'message')
+                    let msg = typeof rawMsg === 'string' && rawMsg ? rawMsg : 'Unknown error'
+                    const location = safeProp(d, 'location')
+                    if (location && typeof location === 'object') {
+                        const line = safeProp(location, 'line')
+                        const col = safeProp(location, 'column')
+                        const fmt = (v) => v == null ? String(v) : safeString(v)
+                        msg += ` (line ${fmt(line)}, col ${fmt(col)})`
+                    }
+                    messages.push(msg)
+                }
+                return messages.join('; ') || 'Unknown compilation error'
             }
             const message = safeProp(err, 'message')
             if (typeof message === 'string' && message) return message

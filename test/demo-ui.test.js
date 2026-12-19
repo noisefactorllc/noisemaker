@@ -1808,3 +1808,90 @@ test('UIController supports TypedArray colors in _hexToRgb and guards _renderTex
     else delete globalThis.document
   }
 })
+
+test('GAP-647: UIController preserves TypedArrays across color/vector/hex controls and enabledBy helpers and guards throwing diagnostics and button pass lists', () => {
+  const captured = []
+  let colorInputHandler = null
+  let colorReturnVal = null
+  let buttonClickHandler = null
+  const setCalls = []
+
+  const fakeFactory = {
+    createColorPicker(opts) {
+      captured.push(['color', opts.value])
+      return {
+        element: { addEventListener(t, fn) { if (t === 'input') colorInputHandler = fn } },
+        getValue: () => colorReturnVal,
+        setValue() {},
+      }
+    },
+    createVector2dPicker(opts) {
+      captured.push(['vec2', opts.value])
+      return { element: { addEventListener() {} }, getValue: () => [0, 0], setValue() {} }
+    },
+    createVector3dPicker(opts) {
+      captured.push(['vec3', opts.value])
+      return { element: { addEventListener() {} }, getValue: () => [0, 0, 0], setValue() {} }
+    },
+    createButton() {
+      return {
+        element: {
+          dataset: {},
+          addEventListener(t, fn) { if (t === 'click') buttonClickHandler = fn },
+        },
+      }
+    },
+  }
+
+  const ui = new UIController({ enums: {}, pipeline: { globalUniforms: {}, graph: { passes: [null, { uniforms: {} }] } } }, { controlFactory: fakeFactory })
+  ui._programState.setValue = (ek, k, v) => setCalls.push([ek, k, v])
+  ui._programState.getValue = () => new Float32Array([0.1, 0.2, 0.3, 0.5])
+
+  // TypedArray equality and enabledBy neutral checks
+  assert.equal(ui._valuesEqual(new Float32Array([0.5, 0.25, 0]), [0.5, 0.25, 0]), true)
+  assert.equal(ui._valuesEqual(new Float32Array([0.5, 0.25, 0]), new Float32Array([0.5, 0.25, 0])), true)
+  assert.equal(ui._isControlEnabled(new Float32Array([0.5, 0.5, 0.5])), false)
+  assert.equal(ui._isControlEnabled(new Float32Array([0.5, 0.5, 0.5, 1])), false)
+  assert.equal(ui._isControlEnabled(new Float32Array([0.8, 0.5, 0.5])), true)
+
+  // TypedArrays preserved in color, vec2, vec3, and hex color controls
+  const container = { appendChild() {} }
+  ui._createColorControl(container, 'col', new Float32Array([0.2, 0.4, 0.6, 0.8]), 'step_0', { type: 'vec4' })
+  ui._createVector2dControl(container, 'v2', new Float32Array([0.25, 0.75]), 'step_0', {})
+  ui._createVector3dControl(container, 'v3', new Float32Array([1, 2, 3]), 'step_0', {})
+  assert.ok(Math.abs(captured[0][1][0] - 0.2) < 1e-5 && Math.abs(captured[0][1][3] - 0.8) < 1e-5)
+  assert.deepEqual(captured[1][1], [0.25, 0.75])
+  assert.deepEqual(captured[2][1], [1, 2, 3])
+
+  // Color input handler guards null getValue() and preserves TypedArray alpha
+  colorReturnVal = null
+  assert.doesNotThrow(() => colorInputHandler())
+  assert.equal(setCalls.length, 0)
+  colorReturnVal = [0.9, 0.8, 0.7]
+  colorInputHandler()
+  assert.deepEqual(setCalls[0], ['step_0', 'col', [0.9, 0.8, 0.7, 0.5]])
+
+  // _createHexColorControl supports TypedArray RGB
+  const prevDoc = globalThis.document
+  globalThis.document = {
+    createElement: () => ({ style: {}, value: '', addEventListener() {} }),
+  }
+  try {
+    const hexContainer = { appendChild() {} }
+    ui._createHexColorControl(hexContainer, 'hc', {}, new Float32Array([1, 0, 0.5]), 'step_0')
+    assert.equal(hexContainer._controlHandle.getValue(), '#ff0080')
+  } finally {
+    if (prevDoc !== undefined) globalThis.document = prevDoc
+    else delete globalThis.document
+  }
+
+  // _createButtonControl tolerates null click event and null pass entries
+  ui._createButtonControl(container, 'trigger', { uniform: 'uTrig' })
+  assert.doesNotThrow(() => buttonClickHandler(null))
+
+  // formatCompilationError tolerates throwing diagnostic array element getter
+  const badDiags = []
+  Object.defineProperty(badDiags, 0, { enumerable: true, get() { throw new Error('diag elem boom') } })
+  badDiags[1] = { severity: 'error', message: 'second err' }
+  assert.equal(ui.formatCompilationError({ code: 'ERR_COMPILATION_FAILED', diagnostics: badDiags }), 'second err')
+})
