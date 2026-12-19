@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/saltFlats",
-  "sourceHash": "b4c81d8af113b5a1ca59473b3037727f49644367b9fd5fa3d71e97679ad06814",
+  "sourceHash": "a8a8ade799e2dc3428334711da349789376217a0a39a60918308b1e45b21720a",
   "caseHash": "b0288872df41e86c680d69a46069d85cb368d92ae7fc290f570e754f2bd09027",
   "resolution": [
     64,
