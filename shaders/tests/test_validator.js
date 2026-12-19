@@ -1731,3 +1731,33 @@ test('validator preserves own __proto__ keys in randomSources and argSources (GA
     assert.equal(Object.getPrototypeOf(as), Object.prototype)
     assert.equal(Object.getOwnPropertyDescriptor(as, '__proto__').value, 'array')
 })
+
+test('validator preserves own __proto__ keys in step.args and inheritedSeeds (GAP-739)', 'search synth', () => {
+    registerOp('synth.gap739Val', {
+        name: 'gap739Val',
+        args: [{ name: '__proto__', type: 'float', default: 1 }, { name: 'x', type: 'float', default: 0 }]
+    })
+    registerOp('synth.gap739Seed', {
+        name: 'gap739Seed',
+        args: [{ name: '__proto__', type: 'int', min: 1, max: 10, default: 1, inheritsSeed: true }]
+    })
+    registerStarterOps(['synth.gap739Val', 'synth.gap739Seed'])
+
+    const compiled = compile('search synth\ngap739Val(__proto__: 2, x: 3).write(o0)')
+    assert.equal(compiled.diagnostics.length, 0, JSON.stringify(compiled.diagnostics))
+    const stepArgs = compiled.plans[0].chain[0].args
+    assert.equal(Object.hasOwn(stepArgs, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(stepArgs), Object.prototype)
+    assert.equal(Object.getOwnPropertyDescriptor(stepArgs, '__proto__').value, 2)
+    assert.equal(stepArgs.x, 3)
+
+    const seeded = compile('search synth\nseed 7\ngap739Seed().write(o0)')
+    assert.equal(seeded.diagnostics.length, 0, JSON.stringify(seeded.diagnostics))
+    const seededStep = seeded.plans[0].chain[0]
+    assert.equal(Object.hasOwn(seededStep.args, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(seededStep.args), Object.prototype)
+    assert.ok(seededStep.inheritedSeeds, 'expected inheritedSeeds on seeded step')
+    assert.equal(Object.hasOwn(seededStep.inheritedSeeds, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(seededStep.inheritedSeeds), Object.prototype)
+    assert.equal(Object.getOwnPropertyDescriptor(seededStep.inheritedSeeds, '__proto__').value, true)
+})

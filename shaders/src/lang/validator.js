@@ -2781,7 +2781,7 @@ export function validate(ast, options = {}) {
                     const def = binding.def
                     // A splatted colour supplies this slot.
                     if (binding.splat !== undefined) {
-                        args[def.name] = binding.splat
+                        defineOwnProp(args, def.name, binding.splat)
                         continue
                     }
                     let node = substitute(binding.node)
@@ -2793,7 +2793,7 @@ export function validate(ast, options = {}) {
                     if (kw && Object.hasOwn(kw, def.name) && kw[def.name] !== undefined) seen.add(def.name)
                     if (node?.type === 'Chain' && node.chain.some(entry => entry.type !== 'Call')) {
                         pushDiag('S001', node.chain[0], `Chain for argument '${def.name}' in ${call.name}() may contain only effect calls`)
-                        args[argKey] = null
+                        defineOwnProp(args, argKey, null)
                         continue
                     }
                     const isSeedParam = def.name === 'seed' || def.inheritsSeed === true
@@ -2848,12 +2848,12 @@ export function validate(ast, options = {}) {
                             }
                         }
                         if (hasNonFinite) {
-                            args[argKey] = Array.isArray(def.default)
+                            defineOwnProp(args, argKey, Array.isArray(def.default)
                                 ? def.default.slice()
-                                : (def.type === 'vec3' ? [0, 0, 0] : def.type === 'vec4' ? [0, 0, 0, 1] : def.default)
+                                : (def.type === 'vec3' ? [0, 0, 0] : def.type === 'vec4' ? [0, 0, 0, 1] : def.default))
                             continue
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                         argSources = argSources || {}
                         defineOwnProp(argSources, argKey, 'array')
                         continue
@@ -2861,7 +2861,7 @@ export function validate(ast, options = {}) {
                     if (def.type === 'surface') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for surface parameter '${def.name}'`)
-                            args[argKey] = def.default ? toSurface({ type: 'Ident', name: def.default }) : null
+                            defineOwnProp(args, argKey, def.default ? toSurface({ type: 'Ident', name: def.default }) : null)
                             continue
                         }
                         let surf = null
@@ -2934,7 +2934,7 @@ export function validate(ast, options = {}) {
                     }
                         if (!surf) {
                             if (invalidStarterChain) {
-                                args[argKey] = surf
+                                defineOwnProp(args, argKey, surf)
                                 continue
                             }
                             if (!alreadyDiagnosed) {
@@ -2961,7 +2961,7 @@ export function validate(ast, options = {}) {
                             // written inline on save unless the program draws.
                             if (!hasEffectExpressionArgument(node)) Object.defineProperty(surf, 'sourceLetPlain', { value: true })
                         }
-                        args[argKey] = surf
+                        defineOwnProp(args, argKey, surf)
                     } else if (node && node.type === 'Call' && node.args?.length === (node.name === 'vec3' ? 3 : 4) &&
                         def.type === 'color' && !node.kwargs && (node.name === 'vec3' || node.name === 'vec4')) {
                         // Color constructors preserve the supplied components,
@@ -2980,13 +2980,13 @@ export function validate(ast, options = {}) {
                             pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
                             return 0
                         })
-                        args[argKey] = hasNonFinite
+                        defineOwnProp(args, argKey, hasNonFinite
                             ? (Array.isArray(def.default) ? def.default.slice() : def.default)
-                            : components
+                            : components)
                     } else if (def.type === 'color') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for color parameter '${def.name}'`)
-                            args[argKey] = def.default
+                            defineOwnProp(args, argKey, def.default)
                             continue
                         }
                         let value
@@ -3001,11 +3001,11 @@ export function validate(ast, options = {}) {
                             }
                             value = def.default
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                     } else if (def.type === 'vec2') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for vec2 parameter '${def.name}'`)
-                            args[argKey] = Array.isArray(def.default) ? def.default.slice() : [0, 0]
+                            defineOwnProp(args, argKey, Array.isArray(def.default) ? def.default.slice() : [0, 0])
                             continue
                         }
                         let value
@@ -3036,11 +3036,11 @@ export function validate(ast, options = {}) {
                             }
                             value = Array.isArray(def.default) ? def.default.slice() : [0, 0]
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                     } else if (def.type === 'vec3') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for vec3 parameter '${def.name}'`)
-                            args[argKey] = def.default ? def.default.slice() : [0,0,0]
+                            defineOwnProp(args, argKey, def.default ? def.default.slice() : [0,0,0])
                             continue
                         }
                         let value
@@ -3081,11 +3081,11 @@ export function validate(ast, options = {}) {
                             }
                             value = def.default ? def.default.slice() : [0,0,0]
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                     } else if (def.type === 'vec4') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for vec4 parameter '${def.name}'`)
-                            args[argKey] = def.default ? def.default.slice() : [0,0,0,1]
+                            defineOwnProp(args, argKey, def.default ? def.default.slice() : [0,0,0,1])
                             continue
                         }
                         let value
@@ -3119,11 +3119,11 @@ export function validate(ast, options = {}) {
                             }
                             value = def.default ? def.default.slice() : [0,0,0,1]
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                     } else if (def.type === 'boolean') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for boolean parameter '${def.name}'`)
-                            args[argKey] = def.default !== undefined ? !!def.default : false
+                            defineOwnProp(args, argKey, def.default !== undefined ? !!def.default : false)
                             continue
                         }
                         let value
@@ -3151,11 +3151,11 @@ export function validate(ast, options = {}) {
                             }
                             value = def.default !== undefined ? !!def.default : false
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                     } else if (def.type === 'member') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for member/enum parameter '${def.name}'`)
-                            args[argKey] = def.default
+                            defineOwnProp(args, argKey, def.default)
                             continue
                         }
                         const prefix = normalizeMemberPath(def.enumPath || def.enum)
@@ -3165,7 +3165,7 @@ export function validate(ast, options = {}) {
                         if (node && node.type === 'Member') {
                             const member = bareMemberName(node, def)
                             if (member !== undefined) {
-                                args[argKey] = choiceValue(parameterChoices(def), member)
+                                defineOwnProp(args, argKey, choiceValue(parameterChoices(def), member))
                                 continue
                             }
                             path = normalizeMemberPath(node.path)
@@ -3175,18 +3175,18 @@ export function validate(ast, options = {}) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${node.value}, requires a finite number)`)
                                 invalidMemberNode = true
                             } else {
-                                args[argKey] = node.value
+                                defineOwnProp(args, argKey, node.value)
                                 continue
                             }
                         } else if (node && node.type === 'Boolean') {
-                            args[argKey] = node.value ? 1 : 0
+                            defineOwnProp(args, argKey, node.value ? 1 : 0)
                             continue
                         } else if (node?.type === 'Ident' && isOwnChoice(def, node.name)) {
-                            args[argKey] = choiceValue(parameterChoices(def), node.name)
+                            defineOwnProp(args, argKey, choiceValue(parameterChoices(def), node.name))
                             continue
                         } else if (node && node.type === 'Ident' && stateValues.has(node.name)) {
                             const key = node.name
-                            args[argKey] = {fn: (state) => state[key]}
+                            defineOwnProp(args, argKey, {fn: (state) => state[key]})
                             continue
                         } else if (node && node.type === 'Ident') {
                             path = [node.name]
@@ -3233,7 +3233,7 @@ export function validate(ast, options = {}) {
                                 resolved = 0
                             }
                         }
-                        args[argKey] = resolved
+                        defineOwnProp(args, argKey, resolved)
                         if (node && node.type === 'Member' && resolvedFromInput && path) {
                             node.path = path.slice()
                         }
@@ -3241,7 +3241,7 @@ export function validate(ast, options = {}) {
                         // Volume reference parameter (vol0-vol7 or "none")
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for volume parameter '${def.name}'`)
-                            args[argKey] = def.default ? { kind: 'vol', name: def.default } : null
+                            defineOwnProp(args, argKey, def.default ? { kind: 'vol', name: def.default } : null)
                             continue
                         }
                         let value = null
@@ -3283,12 +3283,12 @@ export function validate(ast, options = {}) {
                         } else if (def.default) {
                             value = { kind: 'vol', name: def.default }
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                     } else if (def.type === 'geometry') {
                         // Geometry reference parameter (geo0-geo7 or "none")
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for geometry parameter '${def.name}'`)
-                            args[argKey] = def.default ? { kind: 'geo', name: def.default } : null
+                            defineOwnProp(args, argKey, def.default ? { kind: 'geo', name: def.default } : null)
                             continue
                         }
                         let value = null
@@ -3330,7 +3330,7 @@ export function validate(ast, options = {}) {
                         } else if (def.default) {
                             value = { kind: 'geo', name: def.default }
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                     } else if (def.type === 'string') {
                         // STRICT STRING PARAMETER VALIDATION
                         // Extract func name from opName (e.g., "filter.text" -> "text")
@@ -3339,7 +3339,7 @@ export function validate(ast, options = {}) {
 
                         if (!ALLOWED_STRING_PARAMS.has(allowlistKey)) {
                             pushDiag('S001', node || original, `String parameter '${def.name}' on effect '${funcName}' is NOT in the allowed string params list. String params are strictly controlled - use enums or choices instead.`)
-                            args[argKey] = def.default
+                            defineOwnProp(args, argKey, def.default)
                             continue
                         }
 
@@ -3360,12 +3360,12 @@ export function validate(ast, options = {}) {
                         } else {
                             value = def.default
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                     } else {
                         // Numeric types - REJECT String nodes
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for numeric parameter '${def.name}' - strings are only valid for type: "string" parameters`)
-                            args[argKey] = def.default
+                            defineOwnProp(args, argKey, def.default)
                             continue
                         }
                         let value
@@ -3483,7 +3483,7 @@ export function validate(ast, options = {}) {
                             }
                             value = numericDefault()
                         }
-                        args[argKey] = value
+                        defineOwnProp(args, argKey, value)
                     }
                 }
 
@@ -3502,9 +3502,9 @@ export function validate(ast, options = {}) {
                         ? joinKey(elementKey, paramKey(def.name), 'inherit')
                         : joinKey(...keyScope, elementKey, paramKey(def.name), 'inherit')
                     draws = true
-                    args[def.name] = randIntFrom(drawU32(callSeed, key), Math.ceil(def.min), Math.floor(def.max))
+                    defineOwnProp(args, def.name, randIntFrom(drawU32(callSeed, key), Math.ceil(def.min), Math.floor(def.max)))
                     inheritedSeeds = inheritedSeeds || {}
-                    inheritedSeeds[def.name] = true
+                    defineOwnProp(inheritedSeeds, def.name, true)
                 }
 
                 // The element id (`_id:` meta-argument)
