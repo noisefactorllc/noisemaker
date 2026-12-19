@@ -1797,3 +1797,22 @@ test('capabilities registry and setCapabilityUse guard Symbol/null-prototype key
     assert.throws(() => setCapabilityUse({}, { dependencies: [], resources: 123 }), TypeError)
     assert.equal(capabilityUseOf(Symbol('eff')), null)
 })
+
+test('portable capability registry, descriptor, and option schema reject unsafe integers', async () => {
+    const { normalizeCapabilityDescriptor, checkCapabilityDeclarations } = await import('../src/portable/descriptor.js')
+    const { createCapabilityRegistry } = await import('../src/portable/capabilities.js')
+    const big = Number.MAX_SAFE_INTEGER + 1
+
+    const descRes = normalizeCapabilityDescriptor({ id: 'nf/test', version: big })
+    assert.equal(descRes.descriptor, null)
+    assert.ok(descRes.diagnostics.some(d => d.code === 'invalid-value' && d.path === 'version'))
+
+    const validDesc = normalizeCapabilityDescriptor({ id: 'nf/test', version: 1, options: { n: { type: 'integer' } } }).descriptor
+    const declRes = checkCapabilityDeclarations({ capabilities: [{ id: 'nf/test', version: 1, options: { n: big } }] }, [validDesc])
+    assert.ok(declRes.diagnostics.some(d => d.code === 'invalid-option' && /options\.n/.test(d.path)))
+
+    const reg = createCapabilityRegistry()
+    assert.throws(() => reg.register({ id: 'nf/test', version: big, descriptor: { id: 'nf/test', version: big }, create: () => ({}) }))
+    assert.equal(reg.get('nf/test', big), null)
+    assert.equal(reg.get('nf/test', big + 1), null)
+})

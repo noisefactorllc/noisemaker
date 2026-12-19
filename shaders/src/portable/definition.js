@@ -363,7 +363,7 @@ function checkCapabilities(capabilities, declared, diagnostics) {
         }
         if (entry.version === undefined) {
             diagnostics.push(diagnostic('missing-field', `${path}.version`, `${path}.version is required: the capability's contract version`))
-        } else if (!Number.isInteger(entry.version) || entry.version < 1) {
+        } else if (!Number.isSafeInteger(entry.version) || entry.version < 1) {
             diagnostics.push(diagnostic('invalid-value', `${path}.version`, `${path}.version must be a positive integer`))
         }
         if (entry.options !== undefined && !isRecord(entry.options)) {

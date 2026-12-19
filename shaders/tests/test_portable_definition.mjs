@@ -135,3 +135,17 @@ test('normalizePortableDefinition and toPortablePackage handle BigInt, cyclic, S
         )
     }
 })
+
+test('normalizePortableDefinition rejects unsafe integer capability versions', () => {
+    const res = normalizePortableDefinition({
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        func: 'unsafeCapVersion',
+        namespace: 'user',
+        passes: { main: { program: 'main', outputs: { fragColor: 'outputTex' } } },
+        capabilities: [{ id: 'nf/test', version: Number.MAX_SAFE_INTEGER + 1 }],
+    })
+    assert.equal(res.profile, 'v2')
+    assert.equal(res.definition, null)
+    assert.ok(res.diagnostics.some(d => d.code === 'invalid-value' && d.path === 'capabilities.0.version'))
+})

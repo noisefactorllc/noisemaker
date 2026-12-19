@@ -60,7 +60,7 @@ function formatValue(value) {
 }
 
 function keyOf(id, version) {
-    if (typeof id !== 'string' || typeof version !== 'number' || !Number.isInteger(version)) return null
+    if (typeof id !== 'string' || typeof version !== 'number' || !Number.isSafeInteger(version)) return null
     return `${id}@${version}`
 }
 

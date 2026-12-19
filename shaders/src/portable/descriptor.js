@@ -265,7 +265,7 @@ function unknownFields(value, known, path, diagnostics, of) {
 
 function typeMatches(value, type) {
     switch (type) {
-    case 'integer': return Number.isInteger(value)
+    case 'integer': return Number.isSafeInteger(value)
     case 'number': return typeof value === 'number' && Number.isFinite(value)
     case 'string': return typeof value === 'string'
     case 'boolean': return typeof value === 'boolean'
@@ -336,7 +336,7 @@ function checkIdentity(raw, diagnostics) {
     if (typeof raw.id !== 'string' || !CAPABILITY_ID.test(raw.id)) {
         diagnostics.push(diagnostic('invalid-value', 'id', 'id must be <owner>/<name>, in lower case letters, digits and hyphens'))
     }
-    if (!Number.isInteger(raw.version) || raw.version < 1) {
+    if (!Number.isSafeInteger(raw.version) || raw.version < 1) {
         diagnostics.push(diagnostic('invalid-value', 'version', 'version must be a positive integer, the contract version'))
     }
 }
