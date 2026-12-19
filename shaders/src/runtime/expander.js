@@ -50,7 +50,7 @@ const CONTROL_FLOW_KEYWORDS = Object.assign(Object.create(null), {
 })
 
 function isTextureArg(arg) {
-    return arg !== null && typeof arg === 'object' && TEXTURE_ARG_KINDS.has(arg.kind)
+    return arg !== null && typeof arg === 'object' && TEXTURE_ARG_KINDS.has(ownProp(arg, 'kind'))
 }
 
 /**
@@ -1099,13 +1099,18 @@ export function expand(compilationResult, options = {}) {
 
             const resolveSurfaceArg = (arg) => {
                 if (arg == null) return null
-                if (arg.kind === 'temp') return textureMap.get(`node_${arg.index}_out`) ?? null
-                if (arg.kind === 'pipeline' && (arg.name === 'inputTex' || arg.name === 'inputColor')) {
-                    return currentInput || arg.name
+                const kind = ownProp(arg, 'kind')
+                if (kind === 'temp') {
+                    const index = ownProp(arg, 'index')
+                    return index === undefined ? null : (textureMap.get(`node_${index}_out`) ?? null)
                 }
-                if (arg.kind === 'output' || arg.kind === 'source' || arg.kind === 'vol' ||
-                    arg.kind === 'geo' || arg.kind === 'xyz' || arg.kind === 'vel' || arg.kind === 'rgba' || arg.kind === 'mesh') {
-                    return arg.name === 'none' ? null : `global_${arg.name}`
+                const name = ownProp(arg, 'name')
+                if (kind === 'pipeline' && (name === 'inputTex' || name === 'inputColor')) {
+                    return currentInput || name
+                }
+                if (kind === 'output' || kind === 'source' || kind === 'vol' ||
+                    kind === 'geo' || kind === 'xyz' || kind === 'vel' || kind === 'rgba' || kind === 'mesh') {
+                    return typeof name === 'string' && name !== 'none' ? `global_${name}` : null
                 }
                 if (typeof arg === 'string') {
                     return arg === 'none' ? null : resolveGlobalSurfaceRef(arg)
@@ -1386,10 +1391,10 @@ export function expand(compilationResult, options = {}) {
                 const arg = step.args[paramName]
                 const defVal = globalDef?.default
                 if (defVal === 'none') {
-                    return !(arg === 'none' || arg?.name === 'none')
+                    return !(arg === 'none' || ownProp(arg, 'name') === 'none')
                 }
                 if (defVal === 'inputTex' || defVal === 'inputColor') {
-                    return !(arg === defVal || (arg?.kind === 'pipeline' && arg?.name === defVal))
+                    return !(arg === defVal || (ownProp(arg, 'kind') === 'pipeline' && ownProp(arg, 'name') === defVal))
                 }
                 return true
             }
@@ -1479,10 +1484,15 @@ export function expand(compilationResult, options = {}) {
                         const globalDef = ownProp(effectDef.globals, argName)
                         if (globalDef?.colorModeUniform) {
                             // Set colorMode: 0 if surface is 'none' (or a skipped starter arg), 1 otherwise
+                            const argKind = ownProp(arg, 'kind')
+                            const argRefName = ownProp(arg, 'name')
                             const isNone = !inlineBoundInputs.has(argName) && (
                                 arg === 'none' ||
-                                arg?.name === 'none' ||
-                                (arg?.kind === 'temp' && textureMap.get(`node_${arg.index}_out`) == null)
+                                argRefName === 'none' ||
+                                (argKind === 'temp' && textureMap.get(`node_${ownProp(arg, 'index')}_out`) == null) ||
+                                ((argKind === 'output' || argKind === 'source' || argKind === 'vol' ||
+                                  argKind === 'geo' || argKind === 'xyz' || argKind === 'vel' || argKind === 'rgba' || argKind === 'mesh') &&
+                                 typeof argRefName !== 'string')
                             )
                             const activeVal = isNone ? 0 : 1
                             stepColorModeUniforms[globalDef.colorModeUniform] = activeVal
@@ -1927,14 +1937,16 @@ export function expand(compilationResult, options = {}) {
                                 continue
                             }
 
-                            if (arg.kind === 'temp') {
-                                const resolvedTemp = textureMap.get(`node_${arg.index}_out`)
+                            const argKind = ownProp(arg, 'kind')
+                            const argName = ownProp(arg, 'name')
+                            if (argKind === 'temp') {
+                                const resolvedTemp = textureMap.get(`node_${ownProp(arg, 'index')}_out`)
                                 pass.inputs[uniformName] = resolvedTemp !== undefined ? resolvedTemp : 'none'
-                            } else if (arg.kind === 'pipeline' && (arg.name === 'inputTex' || arg.name === 'inputColor')) {
-                                pass.inputs[uniformName] = currentInput || arg.name
-                            } else if (arg.kind === 'output' || arg.kind === 'source' || arg.kind === 'vol' ||
-                                       arg.kind === 'geo' || arg.kind === 'xyz' || arg.kind === 'vel' || arg.kind === 'rgba' || arg.kind === 'mesh') {
-                                pass.inputs[uniformName] = arg.name === 'none' ? 'none' : `global_${arg.name}`
+                            } else if (argKind === 'pipeline' && (argName === 'inputTex' || argName === 'inputColor')) {
+                                pass.inputs[uniformName] = currentInput || argName
+                            } else if (argKind === 'output' || argKind === 'source' || argKind === 'vol' ||
+                                       argKind === 'geo' || argKind === 'xyz' || argKind === 'vel' || argKind === 'rgba' || argKind === 'mesh') {
+                                pass.inputs[uniformName] = typeof argName === 'string' && argName !== 'none' ? `global_${argName}` : 'none'
                             } else if (typeof arg === 'string') {
                                 // "none" binds to blank/default texture
                                 pass.inputs[uniformName] = resolveGlobalSurfaceRef(arg)

@@ -1033,3 +1033,64 @@ await testAsync('GAP-718: expand guards compileTimeDefines key lookup and string
         unregisterEffect('test.defProbe718')
     }
 })
+
+await testAsync('GAP-761: expand requires own kind, name, and index on surface arguments', async () => {
+    const { expand } = await import('../src/runtime/expander.js')
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerEffect('test.texArgProbe761', {
+        func: 'texArgProbe761',
+        namespace: 'test',
+        globals: {
+            tex: { type: 'surface', default: 'none', colorModeUniform: 'hasTex' },
+            hasTex: { type: 'int', default: 0, uniform: 'hasTex' },
+        },
+        passes: [{ program: 'p', inputs: { tex: 'tex' }, outputs: { fragColor: 'outputTex' } }],
+        shaders: { p: { glsl: 'void main(){}' } },
+    })
+    const runWithTex = (tex) => expand({
+        plans: [{
+            chain: [{ temp: 0, op: 'test.texArgProbe761', args: { tex } }],
+            write: { kind: 'output', name: 'o0' },
+        }],
+    }).passes[0]
+    try {
+        const inhSource = runWithTex(Object.create({ kind: 'source', name: 'o0' }))
+        if (inhSource.inputs?.tex !== undefined || inhSource.uniforms?.hasTex !== 0) {
+            throw new Error(`Inherited source descriptor leaked: inputs=${JSON.stringify(inhSource.inputs)} uniforms=${JSON.stringify(inhSource.uniforms)}`)
+        }
+        const inhPipeline = runWithTex(Object.create({ kind: 'pipeline', name: 'inputTex' }))
+        if (inhPipeline.inputs?.tex !== undefined || inhPipeline.uniforms?.hasTex !== 0) {
+            throw new Error(`Inherited pipeline descriptor leaked: inputs=${JSON.stringify(inhPipeline.inputs)} uniforms=${JSON.stringify(inhPipeline.uniforms)}`)
+        }
+        const inhTemp = runWithTex(Object.create({ kind: 'temp', index: 0 }))
+        if (inhTemp.inputs?.tex !== undefined || inhTemp.uniforms?.hasTex !== 0) {
+            throw new Error(`Inherited temp descriptor leaked: inputs=${JSON.stringify(inhTemp.inputs)} uniforms=${JSON.stringify(inhTemp.uniforms)}`)
+        }
+        const inhName = runWithTex(Object.assign(Object.create({ name: 'o0' }), { kind: 'source' }))
+        if (inhName.inputs?.tex === 'global_o0' || inhName.uniforms?.hasTex !== 0) {
+            throw new Error(`Inherited name leaked: inputs=${JSON.stringify(inhName.inputs)} uniforms=${JSON.stringify(inhName.uniforms)}`)
+        }
+        const ownSource = runWithTex({ kind: 'source', name: 'o0' })
+        if (ownSource.inputs?.tex !== 'global_o0' || ownSource.uniforms?.hasTex !== 1) {
+            throw new Error(`Own source descriptor broken: inputs=${JSON.stringify(ownSource.inputs)} uniforms=${JSON.stringify(ownSource.uniforms)}`)
+        }
+        const ownPipeline = runWithTex({ kind: 'pipeline', name: 'inputTex' })
+        if (ownPipeline.inputs?.tex !== 'inputTex' || ownPipeline.uniforms?.hasTex !== 1) {
+            throw new Error(`Own pipeline descriptor broken: inputs=${JSON.stringify(ownPipeline.inputs)} uniforms=${JSON.stringify(ownPipeline.uniforms)}`)
+        }
+        const ownTempWithInhIndex = expand({
+            plans: [{
+                chain: [
+                    { temp: 0, op: 'test.texArgProbe761', args: {} },
+                    { temp: 1, op: 'test.texArgProbe761', args: { tex: Object.assign(Object.create({ index: 0 }), { kind: 'temp' }) } },
+                ],
+                write: { kind: 'output', name: 'o0' },
+            }],
+        }).passes[1]
+        if (ownTempWithInhIndex.inputs?.tex !== 'none' || ownTempWithInhIndex.uniforms?.hasTex !== 0) {
+            throw new Error(`Inherited temp index leaked: inputs=${JSON.stringify(ownTempWithInhIndex.inputs)} uniforms=${JSON.stringify(ownTempWithInhIndex.uniforms)}`)
+        }
+    } finally {
+        unregisterEffect('test.texArgProbe761')
+    }
+})
