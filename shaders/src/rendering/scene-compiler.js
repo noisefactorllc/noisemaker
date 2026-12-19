@@ -21,6 +21,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { REPLICATE_CURVES, REPLICATE_MODES, REPLICATE_VECTORS, createReplicationPlan } from '../scene/replicate.js'
 import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
 import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
+import { MAX_PRIMITIVE_COUNTS } from '../geometry/primitives.js'
 
 /** Texture the scene renderer presents into. */
 export const SCENE_COLOR_TEXTURE = 'scene_color'
@@ -192,12 +193,12 @@ const MESH_PARAM_SPEC = {
     tube: { kind: 'number', min: 1e-6, label: 'greater than zero' },
     width: { kind: 'number', min: 1e-6, label: 'greater than zero' },
     height: { kind: 'number', min: 1e-6, label: 'greater than zero' },
-    segments: { kind: 'int', min: 3, max: 512, label: 'an integer between 3 and 512' },
-    rings: { kind: 'int', min: 2, max: 256, label: 'an integer between 2 and 256' },
-    subdivisions: { kind: 'int', min: 0, max: 6, label: 'an integer between 0 and 6' },
-    segX: { kind: 'int', min: 1, max: 512, label: 'an integer between 1 and 512' },
-    segY: { kind: 'int', min: 1, max: 512, label: 'an integer between 1 and 512' },
-    tubeSegments: { kind: 'int', min: 3, max: 512, label: 'an integer between 3 and 512' },
+    segments: { kind: 'int', min: 3, max: MAX_PRIMITIVE_COUNTS.segments, label: `an integer between 3 and ${MAX_PRIMITIVE_COUNTS.segments}` },
+    rings: { kind: 'int', min: 2, max: MAX_PRIMITIVE_COUNTS.rings, label: `an integer between 2 and ${MAX_PRIMITIVE_COUNTS.rings}` },
+    subdivisions: { kind: 'int', min: 0, max: MAX_PRIMITIVE_COUNTS.subdivisions, label: `an integer between 0 and ${MAX_PRIMITIVE_COUNTS.subdivisions}` },
+    segX: { kind: 'int', min: 1, max: MAX_PRIMITIVE_COUNTS.segX, label: `an integer between 1 and ${MAX_PRIMITIVE_COUNTS.segX}` },
+    segY: { kind: 'int', min: 1, max: MAX_PRIMITIVE_COUNTS.segY, label: `an integer between 1 and ${MAX_PRIMITIVE_COUNTS.segY}` },
+    tubeSegments: { kind: 'int', min: 3, max: MAX_PRIMITIVE_COUNTS.tubeSegments, label: `an integer between 3 and ${MAX_PRIMITIVE_COUNTS.tubeSegments}` },
     size: { kind: 'vec3', label: 'a vec3 of finite numbers' }
 }
 

@@ -1,5 +1,18 @@
 import { Geometry } from './geometry.js'
 
+/**
+ * Shared upper tessellation bounds for primitive builders and scene compilation.
+ * Prevents unbounded vertex allocation on direct API calls and DSL programs alike.
+ */
+export const MAX_PRIMITIVE_COUNTS = Object.freeze({
+  segments: 512,
+  tubeSegments: 512,
+  rings: 256,
+  subdivisions: 6,
+  segX: 512,
+  segY: 512
+})
+
 // The renderer and the pre-upload instance budget consume the same
 // de-indexed vertex count, including the seam-split icosphere.
 export function createMeshGeometry(meshType, meshParams) {
@@ -14,7 +27,15 @@ export function createMeshGeometry(meshType, meshParams) {
     case 'capsule': geo = createCapsule(meshParams); break
     case 'icosphere': geo = createIcosphere(meshParams, true); break
     case 'grid': geo = createGrid(meshParams); break
-    case 'loaded': geo = meshParams; break
+    case 'loaded':
+      if (!meshParams || typeof meshParams !== 'object' || Array.isArray(meshParams)) {
+        throw new TypeError('Loaded mesh requires a resolved geometry descriptor object')
+      }
+      if (typeof meshParams.vertexCount !== 'number' || !Number.isSafeInteger(meshParams.vertexCount) || meshParams.vertexCount < 1) {
+        throw new RangeError('Loaded mesh requires a positive safe integer vertexCount')
+      }
+      geo = meshParams
+      break
     default: return null
   }
   const vertexCount = meshType === 'loaded' ? geo.vertexCount : geo.indices.length
@@ -44,13 +65,13 @@ function finiteDimension(value, fallback) {
   return (typeof value === 'number' && Number.isFinite(value)) ? value : fallback
 }
 
-function clampedCount(n, min, fallback) {
+function clampedCount(n, min, fallback, max = Number.POSITIVE_INFINITY) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return fallback
-  return Math.max(min, Math.floor(n))
+  return Math.min(max, Math.max(min, Math.floor(n)))
 }
 
-function segmentCount(n, fallback = 32) {
-  return clampedCount(n, 3, fallback)
+function segmentCount(n, fallback = 32, max = MAX_PRIMITIVE_COUNTS.segments) {
+  return clampedCount(n, 3, fallback, max)
 }
 
 /**
@@ -336,7 +357,7 @@ export function createTorus(options = {}) {
   const radius = finiteDimension(radiusIn, 1)
   const tube = finiteDimension(tubeIn, 0.4)
   const segments = segmentCount(segmentsIn, 32)
-  const tubeSegments = segmentCount(tubeSegmentsIn, 16)
+  const tubeSegments = segmentCount(tubeSegmentsIn, 16, MAX_PRIMITIVE_COUNTS.tubeSegments)
   const positions = []
   const normals = []
   const uvs = []
@@ -399,8 +420,8 @@ export function createTorus(options = {}) {
 /** XY grid with the winding and UVs of a plane rotated +90 degrees about X. */
 export function createGrid(options = {}) {
   const { width = 1, height = 1, segX = 1, segY = 1 } = normalizeOptions(options)
-  const cols = clampedCount(segX, 1, 1)
-  const rows = clampedCount(segY, 1, 1)
+  const cols = clampedCount(segX, 1, 1, MAX_PRIMITIVE_COUNTS.segX)
+  const rows = clampedCount(segY, 1, 1, MAX_PRIMITIVE_COUNTS.segY)
   const w = finiteDimension(width, 1)
   const h = finiteDimension(height, 1)
   const positions = []
@@ -531,7 +552,7 @@ export function createCapsule(options = {}) {
   const segments = segmentCount(segmentsIn, 32)
   // One ring per hemisphere is the minimum: fewer leaves no latitude band at
   // all, and row/rings divides by zero.
-  const rings = clampedCount(ringsIn, 1, 8)
+  const rings = clampedCount(ringsIn, 1, 8, MAX_PRIMITIVE_COUNTS.rings)
   const positions = []
   const normals = []
   const uvs = []
@@ -603,7 +624,7 @@ export function createIcosphere(options = {}, splitSeam = false) {
   const { radius: radiusIn = 1, subdivisions: subdivisionsIn = 2 } = normalizeOptions(options)
   const radius = finiteDimension(radiusIn, 1)
   // Zero is the bare icosahedron; fractional levels do not exist.
-  const subdivisions = clampedCount(subdivisionsIn, 0, 2)
+  const subdivisions = clampedCount(subdivisionsIn, 0, 2, MAX_PRIMITIVE_COUNTS.subdivisions)
   const t = (1 + Math.sqrt(5)) / 2
 
   const normalize = (v) => {
