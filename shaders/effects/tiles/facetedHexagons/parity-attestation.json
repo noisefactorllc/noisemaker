@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/facetedHexagons",
-  "sourceHash": "d9d446b68c31cb5dc23a0d227f52c937e82d29ff8f2acdc9c5a2c3fe02c3923a",
+  "sourceHash": "ab3d4225ff03290124151af1d725ec940d1a31bd8c8ebf030250785954da4726",
   "caseHash": "120e8ab59cce54d7affaf4bfc4e1e8c4ad56bd62c2b9744e25d0c97ce58c8818",
   "resolution": [
     64,
