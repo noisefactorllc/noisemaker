@@ -90,6 +90,46 @@
                     "to": true
                 }
             }
+        },
+        {
+            "effectId": "points/dla",
+            "commit": "ccc9835ca3baaa332d267b8f9b16092f3d5ff036",
+            "reason": "Replace grid initialization and copying with preparation, reach tracking and synchronous lattice walks.",
+            "removed": {
+                "glsl": {
+                    "copyGrid": "combined",
+                    "initGrid": "combined"
+                },
+                "wgsl": {
+                    "copyGrid": 1,
+                    "initGrid": 1
+                }
+            },
+            "added": {
+                "glsl": {
+                    "prepare": "combined",
+                    "reach": "combined",
+                    "walk": "combined"
+                },
+                "wgsl": {
+                    "prepare": 1,
+                    "reach": 1,
+                    "walk": 1
+                }
+            }
+        },
+        {
+            "effectId": "points/flock",
+            "commit": "6a2e022cd555d4d5c505712b483202aa0ad6a41f",
+            "reason": "Describe flocking in both a plane and a volume.",
+            "removed": {},
+            "added": {},
+            "fields": {
+                "description": {
+                    "from": "2D \"Boids\" flocking agent simulation",
+                    "to": "Boids flocking in a plane or volume"
+                }
+            }
         }
     ]
 }

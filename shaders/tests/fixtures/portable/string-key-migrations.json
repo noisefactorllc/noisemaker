@@ -372,10 +372,11 @@
     },
     {
       "effectId": "render/pointsEmit",
-      "commit": "0ab401278d538f173213f04f6156dff8956e4879",
-      "reason": "Add emitter-level heightTex and diffuseTex surface inputs to render/pointsEmit.",
+      "commit": "6a2e022cd555d4d5c505712b483202aa0ad6a41f",
+      "reason": "Add emission depth alongside the diffuseTex and heightTex surface inputs introduced in 0ab401278d538f173213f04f6156dff8956e4879.",
       "removed": [],
       "added": [
+        "render/pointsEmit.depth",
         "render/pointsEmit.diffuseTex",
         "render/pointsEmit.heightTex"
       ]
@@ -426,6 +427,18 @@
         "synth/noise.colorMode.srgb",
         "synth/noise.hueRange",
         "synth/noise.hueRotation"
+      ]
+    },
+    {
+      "effectId": "points/dla",
+      "commit": "ccc9835ca3baaa332d267b8f9b16092f3d5ff036",
+      "reason": "Expose image blend, walker density, iterations per tick and cell spacing for lattice aggregation.",
+      "removed": [],
+      "added": [
+        "points/dla.alpha",
+        "points/dla.density",
+        "points/dla.iterations",
+        "points/dla.padding"
       ]
     }
   ]
