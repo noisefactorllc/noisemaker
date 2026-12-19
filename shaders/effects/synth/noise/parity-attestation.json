@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/noise",
-  "sourceHash": "d961f6bf5db63530372c3ac4230b0cf6cf4760c2eebae52ffac4f80310082762",
+  "sourceHash": "b62ec344ca543da14b333b1983dd2ca6e7539d29439872c11ede5d2dcaa342db",
   "caseHash": "89ef1fca5c7430f18247cf0d4ffff29c917cd1eb43087c5cd0217593b87006ba",
   "resolution": [
     64,
