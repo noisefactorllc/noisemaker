@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/halftone",
-  "sourceHash": "150a86a7cd34917349b68117ff8c2deaf150d87b0df40007ae8ac560b54436fe",
+  "sourceHash": "93ceff5f67bb65511d30d147ca93314f0c584542cc9356585f3f9f15ecfd2175",
   "caseHash": "42614c0a2a8437c7ca75a4cd25eb572be3b340ca5079b1878010e3ae3b343ca8",
   "resolution": [
     64,
