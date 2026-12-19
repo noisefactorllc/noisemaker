@@ -840,3 +840,36 @@ test('GAP-637: validateEffectDefinition returns error strings instead of throwin
     const toxicErrs = validate(throwingToxic)
     assert.ok(toxicErrs.length > 0 && typeof toxicErrs[0] === 'string')
 })
+
+test('validate rejects unsafe integer layout and pass fields', () => {
+    const big = Number.MAX_SAFE_INTEGER + 1
+    const passErrs = validate({
+        name: 'UnsafePass',
+        func: 'unsafePass',
+        namespace: 'user',
+        passes: [{ name: 'main', program: 'main', type: 'render', inputs: {}, outputs: { fragColor: 'outputTex' }, drawBuffers: big, count: big, repeat: big, workgroups: [big] }],
+    })
+    assert.ok(passErrs.some(e => e.includes('"drawBuffers"')))
+    assert.ok(passErrs.some(e => e.includes('"count"')))
+    assert.ok(passErrs.some(e => e.includes('"repeat"')))
+    assert.ok(passErrs.some(e => e.includes('"workgroups"')))
+
+    const slotErrs = validate({
+        name: 'UnsafeSlot',
+        func: 'unsafeSlot',
+        namespace: 'user',
+        passes: [{ name: 'main', program: 'main', type: 'render', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+        uniformLayout: { u: { slot: big, components: 'x' } },
+    })
+    assert.ok(slotErrs.some(e => e.includes('"slot"')))
+
+    const byteErrs = validate({
+        name: 'UnsafeByte',
+        func: 'unsafeByte',
+        namespace: 'user',
+        passes: [{ name: 'main', program: 'main', type: 'render', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+        uniformLayout: { type: 'byte', layout: [{ name: 'u', offset: big, size: big, type: 'f32' }] },
+    })
+    assert.ok(byteErrs.some(e => e.includes('"offset"')))
+    assert.ok(byteErrs.some(e => e.includes('"size"')))
+})

@@ -258,18 +258,18 @@ function validateUniformLayout(layout, errors, label) {
             if (typeof entry.name !== 'string' || !entry.name) {
                 errors.push(`${entryLabel}: missing "name" string`)
             }
-            if (!Number.isInteger(entry.offset) || entry.offset < 0) {
+            if (!Number.isSafeInteger(entry.offset) || entry.offset < 0) {
                 errors.push(`${entryLabel}: "offset" must be a non-negative integer`)
             }
-            if (!Number.isInteger(entry.size) || entry.size <= 0) {
+            if (!Number.isSafeInteger(entry.size) || entry.size <= 0) {
                 errors.push(`${entryLabel}: "size" must be a positive integer`)
             }
             if (typeof entry.type !== 'string' || !entry.type) {
                 errors.push(`${entryLabel}: missing "type" string`)
             }
             if (typeof entry.name === 'string' && entry.name &&
-                Number.isInteger(entry.offset) && entry.offset >= 0 &&
-                Number.isInteger(entry.size) && entry.size > 0) {
+                Number.isSafeInteger(entry.offset) && entry.offset >= 0 &&
+                Number.isSafeInteger(entry.size) && entry.size > 0) {
                 byteEntries.push(entry)
             }
         }
@@ -284,7 +284,7 @@ function validateUniformLayout(layout, errors, label) {
             continue
         }
         validateLayoutEntry({ name, ...spec }, errors, entryLabel)
-        if (Number.isInteger(spec.slot)) {
+        if (Number.isSafeInteger(spec.slot)) {
             entries.push({ name, slot: spec.slot, components: spec.components })
         }
     }
@@ -308,7 +308,7 @@ function validateLayoutEntry(entry, errors, label) {
     if (typeof entry.name !== 'string' || !entry.name) {
         errors.push(`${label}: missing "name" string`)
     }
-    if (!Number.isInteger(entry.slot) || entry.slot < 0) {
+    if (!Number.isSafeInteger(entry.slot) || entry.slot < 0) {
         errors.push(`${label}: "slot" must be a non-negative integer`)
     }
     if (typeof entry.components !== 'string' || !/^[xyzw]{1,4}$/.test(entry.components)) {
@@ -346,10 +346,10 @@ function checkByteLayoutConflicts(entries, errors, label) {
 function checkLayoutConflicts(entries, errors, label) {
     for (let i = 0; i < entries.length; i++) {
         const a = entries[i]
-        if (!isObj(a) || !Number.isInteger(a.slot) || typeof a.components !== 'string') continue
+        if (!isObj(a) || !Number.isSafeInteger(a.slot) || typeof a.components !== 'string') continue
         for (let j = i + 1; j < entries.length; j++) {
             const b = entries[j]
-            if (!isObj(b) || !Number.isInteger(b.slot) || typeof b.components !== 'string') continue
+            if (!isObj(b) || !Number.isSafeInteger(b.slot) || typeof b.components !== 'string') continue
             if (typeof a.name === 'string' && a.name && a.name === b.name) {
                 errors.push(`${label}: duplicate layout entries '${formatDiagnosticValue(a.name)}' (slot ${a.slot} '${a.components}' and slot ${b.slot} '${b.components}')`)
                 continue
@@ -955,7 +955,7 @@ function validatePass(source, pass, index, errors, context) {
         errors.push(`${label}: unknown drawMode '${formatDiagnosticValue(pass.drawMode)}'`)
     }
     if (pass.drawBuffers !== undefined &&
-        (!Number.isInteger(pass.drawBuffers) || pass.drawBuffers < 1)) {
+        (!Number.isSafeInteger(pass.drawBuffers) || pass.drawBuffers < 1)) {
         errors.push(`${label}: "drawBuffers" must be a positive integer`)
     }
     if (pass.count !== undefined) {
@@ -963,7 +963,7 @@ function validatePass(source, pass, index, errors, context) {
             if (!['auto', 'screen', 'input'].includes(pass.count)) {
                 errors.push(`${label}: unknown count '${pass.count}'`)
             }
-        } else if (!Number.isInteger(pass.count) || pass.count < 1) {
+        } else if (!Number.isSafeInteger(pass.count) || pass.count < 1) {
             errors.push(`${label}: "count" must be a positive integer, 'auto', 'screen', or 'input'`)
         }
     }
@@ -979,7 +979,7 @@ function validatePass(source, pass, index, errors, context) {
             if (!pass.repeat) {
                 errors.push(`${label}: "repeat" string must name a uniform`)
             }
-        } else if (!Number.isInteger(pass.repeat) || pass.repeat < 1) {
+        } else if (!Number.isSafeInteger(pass.repeat) || pass.repeat < 1) {
             errors.push(`${label}: "repeat" must be a positive integer or a uniform name string`)
         }
     }
@@ -1006,7 +1006,7 @@ function validatePass(source, pass, index, errors, context) {
     }
     if (pass.workgroups !== undefined) {
         if (!Array.isArray(pass.workgroups) || pass.workgroups.length < 1 || pass.workgroups.length > 3 ||
-            !pass.workgroups.every(v => (Number.isInteger(v) && v >= 1) || (typeof v === 'string' && v))) {
+            !pass.workgroups.every(v => (Number.isSafeInteger(v) && v >= 1) || (typeof v === 'string' && v))) {
             // A dispatch of zero, negative or fractional workgroups runs nothing.
             errors.push(`${label}: "workgroups" must be an array of 1-3 positive integers or uniform names`)
         }
