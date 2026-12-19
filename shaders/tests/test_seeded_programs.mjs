@@ -226,4 +226,64 @@ if (process.argv.includes('--record')) {
         assert.equal(typeof keyFromThrow, 'string')
         assert.ok(keyFromThrow.includes('[Unserializable]'))
     })
+
+    test('GAP-727: compiledRecompileKey preserves own __proto__ properties in decisions, AST, and automation objects', () => {
+        const withOwnProto = (protoVal) => {
+            const obj = {}
+            Object.defineProperty(obj, '__proto__', {
+                value: protoVal,
+                enumerable: true,
+                configurable: true,
+                writable: true,
+            })
+            return obj
+        }
+
+        const keyWithProto = compiledRecompileKey({ compileDecisions: [withOwnProto({ a: 1 })] })
+        const keyEmpty = compiledRecompileKey({ compileDecisions: [{}] })
+        assert.notEqual(keyWithProto, keyEmpty)
+        assert.ok(keyWithProto.includes('"__proto__":{"a":1}'))
+
+        const keyThrowingProto = compiledRecompileKey({
+            compileDecisions: [Object.defineProperty({}, '__proto__', {
+                enumerable: true,
+                get() { throw new Error('proto getter boom') }
+            })]
+        })
+        assert.ok(keyThrowingProto.includes('"__proto__":"[Unserializable]"'))
+
+        const sceneProtoKey = compiledRecompileKey({
+            plans: [{
+                chain: [{
+                    op: '_scene.scene',
+                    builtin: false,
+                    args: { _ast: withOwnProto({ tag: 'sceneProto' }) },
+                }]
+            }]
+        })
+        const sceneEmptyKey = compiledRecompileKey({
+            plans: [{
+                chain: [{
+                    op: '_scene.scene',
+                    builtin: false,
+                    args: { _ast: {} },
+                }]
+            }]
+        })
+        assert.notEqual(sceneProtoKey, sceneEmptyKey)
+        assert.ok(sceneProtoKey.includes('"__proto__":{"tag":"sceneProto"}'))
+
+        const autoProto = withOwnProto({ tag: 'autoProto' })
+        autoProto.type = 'Oscillator'
+        const autoKey = compiledRecompileKey({
+            plans: [{
+                chain: [{
+                    op: 'filter.blur',
+                    builtin: false,
+                    args: { x: autoProto },
+                }]
+            }]
+        })
+        assert.ok(autoKey.includes('"__proto__":{"tag":"autoProto"}'))
+    })
 }

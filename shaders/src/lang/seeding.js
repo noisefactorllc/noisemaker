@@ -21,6 +21,15 @@ function formatValue(value) {
     }
 }
 
+function defineOwnDataProp(obj, key, value) {
+    Object.defineProperty(obj, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
 function ownProp(obj, key) {
     if (obj == null || (typeof key !== 'string' && typeof key !== 'symbol')) return undefined
     return Object.hasOwn(obj, key) ? obj[key] : undefined
@@ -416,7 +425,7 @@ function normalizeAstValue(node, active = new Set()) {
         const out = {}
         for (const key of Object.keys(node).sort()) {
             if (key === 'loc' || key === '_origin' || key === '_draw' || key === '_varRef') continue
-            out[key] = normalizeAstValue(node[key], active)
+            defineOwnDataProp(out, key, normalizeAstValue(node[key], active))
         }
         return out
     } finally {
@@ -433,9 +442,9 @@ function normalizeAutomation(value, active = new Set()) {
         const out = {}
         for (const key of Object.keys(value).sort()) {
             if (key === '_varRef' || key === 'loc' || key === '_origin' || key === '_draw') continue
-            out[key] = key === '_ast'
+            defineOwnDataProp(out, key, key === '_ast'
                 ? normalizeAstValue(value._ast, active)
-                : normalizeAutomation(value[key], active)
+                : normalizeAutomation(value[key], active))
         }
         return out
     } finally {
@@ -585,10 +594,10 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
             try {
                 prop = target[key]
             } catch {
-                out[key] = '[Unserializable]'
+                defineOwnDataProp(out, key, '[Unserializable]')
                 continue
             }
-            out[key] = sanitizeForKey(prop, active, toJsonDepth)
+            defineOwnDataProp(out, key, sanitizeForKey(prop, active, toJsonDepth))
         }
         return out
     } finally {
