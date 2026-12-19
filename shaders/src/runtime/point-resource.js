@@ -1143,7 +1143,7 @@ fn vsMain(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
 function runWebGL2UnfilteredPass(backend, fragmentSource, inputEntries, dstTextureId, label) {
     const gl = backend.gl
     const dstTex = backend.textures.get(dstTextureId)
-    if (!dstTex) throw new Error(`${label}: destination texture "${dstTextureId}" not found`)
+    if (!dstTex) throw new Error(`${label}: destination texture "${formatValue(dstTextureId)}" not found`)
 
     const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM)
     const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING)
@@ -1262,7 +1262,7 @@ async function runWebGPUUnfilteredPass(backend, wgslSource, inputEntries, dstTex
     }
     const device = backend.device
     const dstTex = backend.textures.get(dstTextureId)
-    if (!dstTex) throw new Error(`${label}: destination texture "${dstTextureId}" not found`)
+    if (!dstTex) throw new Error(`${label}: destination texture "${formatValue(dstTextureId)}" not found`)
 
     const hasScopes = typeof device.pushErrorScope === 'function' && typeof device.popErrorScope === 'function'
     if (hasScopes) device.pushErrorScope('validation')
@@ -1344,13 +1344,13 @@ async function runPointColorToLinearGpuPass(backend, srcTextureId, dstTextureId,
     const srcTex = backend?.textures?.get?.(srcTextureId)
     const dstTex = backend?.textures?.get?.(dstTextureId)
     if (!srcTex || !dstTex) {
-        throw new Error(`runLegacyRgba8ToLinearGpuPass: missing texture (src=${srcTextureId}, dst=${dstTextureId})`)
+        throw new Error(`runLegacyRgba8ToLinearGpuPass: missing texture (src=${formatValue(srcTextureId)}, dst=${formatValue(dstTextureId)})`)
     }
     if (pointTransferFormat(srcTex) !== format) {
-        throw new TypeError(`runLegacyRgba8ToLinearGpuPass: source "${srcTextureId}" must be ${format}`)
+        throw new TypeError(`runLegacyRgba8ToLinearGpuPass: source "${formatValue(srcTextureId)}" must be ${format}`)
     }
     if (normalizeRgbaTextureFormat(dstTex.format || dstTex.gpuFormat) !== 'rgba32f') {
-        throw new TypeError(`runLegacyRgba8ToLinearGpuPass: destination "${dstTextureId}" must be rgba32f`)
+        throw new TypeError(`runLegacyRgba8ToLinearGpuPass: destination "${formatValue(dstTextureId)}" must be rgba32f`)
     }
     if (srcTex.width !== dstTex.width || srcTex.height !== dstTex.height) {
         throw new RangeError('runLegacyRgba8ToLinearGpuPass: source and destination dimensions must match')
@@ -1405,7 +1405,7 @@ export async function runUnfilteredRgba32fCopyGpuPass(backend, srcTextureId, dst
     const srcTex = backend?.textures?.get?.(srcTextureId)
     const dstTex = backend?.textures?.get?.(dstTextureId)
     if (!srcTex || !dstTex) {
-        throw new Error(`runUnfilteredRgba32fCopyGpuPass: missing texture (src=${srcTextureId}, dst=${dstTextureId})`)
+        throw new Error(`runUnfilteredRgba32fCopyGpuPass: missing texture (src=${formatValue(srcTextureId)}, dst=${formatValue(dstTextureId)})`)
     }
     if (normalizeRgbaTextureFormat(srcTex.format || srcTex.gpuFormat) !== 'rgba32f' ||
         normalizeRgbaTextureFormat(dstTex.format || dstTex.gpuFormat) !== 'rgba32f') {
@@ -1456,7 +1456,7 @@ export async function runPointIdCompareGpuPass(backend, idTexA, idTexB, dstTextu
     const texB = backend?.textures?.get?.(idTexB)
     const dstTex = backend?.textures?.get?.(dstTextureId)
     if (!texA || !texB || !dstTex) {
-        throw new Error(`runPointIdCompareGpuPass: missing texture (a=${idTexA}, b=${idTexB}, dst=${dstTextureId})`)
+        throw new Error(`runPointIdCompareGpuPass: missing texture (a=${formatValue(idTexA)}, b=${formatValue(idTexB)}, dst=${formatValue(dstTextureId)})`)
     }
     for (const [label, tex] of [['a', texA], ['b', texB], ['dst', dstTex]]) {
         if (normalizeRgbaTextureFormat(tex.format || tex.gpuFormat) !== 'rgba32f') {

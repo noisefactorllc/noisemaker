@@ -13,6 +13,8 @@ import {
     decodePointIdLimbs,
     encodePointIdLimbs,
     readRawRgbaTexture,
+    runLegacyRgba8ToLinearGpuPass,
+    runPointIdCompareGpuPass,
     runUnfilteredRgba32fCopyGpuPass,
     validatePointOperator,
     writeRawRgbaTexture,
@@ -260,5 +262,62 @@ test('runUnfilteredRgba32fCopyGpuPass rejects null WebGL2 shader, program, VAO, 
         await assert.rejects(() => runUnfilteredRgba32fCopyGpuPass(backend, 'src', 'dst'), pattern)
         assert.deepEqual(deleted, expected.deleted, `cleanup mismatch when ${failAt} creation fails`)
         assert.equal(boundFbo, null, 'finally must restore previous framebuffer binding')
+    }
+})
+
+test('point-resource GPU pass helpers format Symbol, null-prototype, and throwing texture IDs safely', async () => {
+    const toxic = [Symbol('tex'), Object.create(null), { toString() { throw new Error('boom') } }]
+    const empty = { name: 'webgl2', gl: {}, textures: new Map() }
+    const emptyGpu = { name: 'webgpu', device: {}, queue: {}, textures: new Map() }
+
+    for (const bad of toxic) {
+        await assert.rejects(
+            () => runLegacyRgba8ToLinearGpuPass(empty, bad, 'dst'),
+            /runLegacyRgba8ToLinearGpuPass: missing texture /
+        )
+        await assert.rejects(
+            () => runLegacyRgba8ToLinearGpuPass({ name: 'webgl2', gl: {}, textures: new Map([[bad, { width: 1, height: 1, format: 'rgba32f' }], ['dst', { width: 1, height: 1, format: 'rgba32f' }]]) }, bad, 'dst'),
+            /runLegacyRgba8ToLinearGpuPass: source ".*" must be rgba8/
+        )
+        await assert.rejects(
+            () => runLegacyRgba8ToLinearGpuPass({ name: 'webgl2', gl: {}, textures: new Map([['src', { width: 1, height: 1, format: 'rgba8' }], [bad, { width: 1, height: 1, format: 'rgba8' }]]) }, 'src', bad),
+            /runLegacyRgba8ToLinearGpuPass: destination ".*" must be rgba32f/
+        )
+        await assert.rejects(
+            () => runUnfilteredRgba32fCopyGpuPass(empty, bad, 'dst'),
+            /runUnfilteredRgba32fCopyGpuPass: missing texture /
+        )
+        await assert.rejects(
+            () => runPointIdCompareGpuPass(empty, bad, 'b', 'dst'),
+            /runPointIdCompareGpuPass: missing texture /
+        )
+        let seenGl = false
+        await assert.rejects(
+            () => runUnfilteredRgba32fCopyGpuPass({
+                ...empty,
+                textures: {
+                    get: (id) => {
+                        if (id === 'src') return { width: 1, height: 1, format: 'rgba32f' }
+                        if (!seenGl) { seenGl = true; return { width: 1, height: 1, format: 'rgba32f' } }
+                        return undefined
+                    },
+                },
+            }, 'src', bad),
+            /unfilteredRgba32fCopy: destination texture ".*" not found/
+        )
+        let seenGpu = false
+        await assert.rejects(
+            () => runUnfilteredRgba32fCopyGpuPass({
+                ...emptyGpu,
+                textures: {
+                    get: (id) => {
+                        if (id === 'src') return { width: 1, height: 1, format: 'rgba32f' }
+                        if (!seenGpu) { seenGpu = true; return { width: 1, height: 1, format: 'rgba32f' } }
+                        return undefined
+                    },
+                },
+            }, 'src', bad),
+            /unfilteredRgba32fCopy: destination texture ".*" not found/
+        )
     }
 })
