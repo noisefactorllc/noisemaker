@@ -15,6 +15,7 @@ import { evaluateOscillator, evaluateMidi, evaluateAudio } from '../runtime/pipe
 import { isAnimationDescriptor } from '../rendering/scene-compiler.js'
 import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from './binding-specs.js'
 import { REPLICATE_VECTORS } from './replicate.js'
+import { evaluateSignal, isSceneSignal } from './signals.js'
 
 const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale']
 const ROTATION_RANGE = Object.freeze({ min: 0, max: 360 })
@@ -43,7 +44,15 @@ function formatNodeScope(id) {
  * the pipeline honours for an effect uniform with no MidiState/AudioState set.
  * There is no path here that yields NaN.
  */
-function bindingValue(binding, normalizedTime, externalState, nowMs) {
+function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
+    if (isSceneSignal(binding.descriptor)) {
+        try {
+            return evaluateSignal(binding.descriptor, normalizedTime, cache)
+        } catch (error) {
+            error.message = `${binding.scope}.${binding.field}: ${error.message}`
+            throw error
+        }
+    }
     let percentage
     switch (binding.descriptor.type) {
         case 'Midi':
@@ -309,32 +318,32 @@ export function collectBindings(tree) {
     return bindings
 }
 
-function applyBinding(b, normalizedTime, externalState, now) {
+function applyBinding(b, normalizedTime, externalState, now, cache) {
     if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object' || !b.descriptor || typeof b.descriptor !== 'object') {
         return
     }
     if (b.kind === 'transform' || (b.kind === undefined && typeof b.channel === 'string' && TRANSFORM_CHANNELS.includes(b.channel))) {
         const arr = b.target[`_${b.channel}`]
         if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
-        arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
+        arr[b.index] = bindingValue(b, normalizedTime, externalState, now, cache)
         if (typeof b.target._markDirty === 'function') b.target._markDirty()
         return
     }
     if (b.kind === 'light-vector') {
         const arr = b.channel === 'position' ? b.target._position : b.target[b.channel]
         if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
-        arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
+        arr[b.index] = bindingValue(b, normalizedTime, externalState, now, cache)
         if (b.channel === 'position' && typeof b.target._markDirty === 'function') b.target._markDirty()
         return
     }
     if (b.kind === 'vector' || b.channel === 'color') {
         const arr = b.target[b.channel]
         if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
-        arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
+        arr[b.index] = bindingValue(b, normalizedTime, externalState, now, cache)
         return
     }
     if (typeof b.channel !== 'string' || !b.channel || UNSAFE_CHANNEL_KEYS.has(b.channel)) return
-    b.target[b.channel] = bindingValue(b, normalizedTime, externalState, now)
+    b.target[b.channel] = bindingValue(b, normalizedTime, externalState, now, cache)
 }
 
 /**
@@ -358,7 +367,8 @@ export function evaluateBindings(bindings, normalizedTime, externalState = null)
         ? bindings
         : (typeof bindings[Symbol.iterator] === 'function' ? [...bindings] : null)
     if (!list) return
-    for (let i = 0; i < list.length; i++) applyBinding(list[i], normalizedTime, externalState, now)
+    const cache = new Map()
+    for (let i = 0; i < list.length; i++) applyBinding(list[i], normalizedTime, externalState, now, cache)
     validateEvaluatedSceneBindings(null, list)
 }
 

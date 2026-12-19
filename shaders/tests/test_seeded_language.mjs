@@ -906,13 +906,13 @@ test('resolveRandom validates binary ops, resolves vector kwargs, and guards loo
         ),
         RandomCallError
     )
-    assert.throws(
-        () => resolveRandom(
-            { type: 'Binary', op: '%', left: { type: 'Number', value: 7 }, right: { type: 'Number', value: 3 } },
-            ctx
-        ),
-        RandomCallError
-    )
+    const binary = (op, left, right) => resolveRandom({
+        type: 'Binary', op, left: { type: 'Number', value: left }, right: { type: 'Number', value: right }
+    }, ctx)
+    assert.equal(binary('%', 7, 3).value, 1)
+    assert.equal(binary('%', -5, 3).value, -2)
+    assert.throws(() => binary('%', 7, 0), RandomCallError)
+    assert.throws(() => binary('^', 7, 3), RandomCallError)
 
     const vecKw = {
         type: 'Call',

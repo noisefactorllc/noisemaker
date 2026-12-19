@@ -53,6 +53,24 @@
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-bindings"
     }
   },
+  "scene.signals": {
+    "title": "Scene signals",
+    "does": "Scene expressions use normalized loop time, arithmetic, map and seeded simplex noise in the units of the receiving field.",
+    "limits": "Only bindable scene fields accept live expressions. Noise seeds must be constant unsigned integers.",
+    "page": {
+      "label": "shader-scene-signals",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-signals"
+    }
+  },
+  "scene.colors": {
+    "title": "Scene colors",
+    "does": "`hsl()` and `colorMix()` build linear RGB scene colors from static or animated inputs.",
+    "limits": "Scene colors have no alpha channel.",
+    "page": {
+      "label": "shader-scene-colors",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-colors"
+    }
+  },
   "scene.volume": {
     "title": "Volume nodes",
     "does": "`volume()` places a density volume in the scene graph. Its positional argument is one of the pipeline's eight volume surfaces, so a 3D program that fills an atlas with `write3d()` becomes a node beside the meshes rather than a separate fullscreen marcher with its own camera and lights.",

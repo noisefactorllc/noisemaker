@@ -356,6 +356,7 @@ export function lex(src) {
         if (ch === '-') { add('MINUS', '-', startLine, startCol, i + 1); i++; col++; continue }
         if (ch === '*') { add('STAR', '*', startLine, startCol, i + 1); i++; col++; continue }
         if (ch === '/') { add('SLASH', '/', startLine, startCol, i + 1); i++; col++; continue }
+        if (ch === '%') { add('PERCENT', '%', startLine, startCol, i + 1); i++; col++; continue }
 
         // Triple-quoted strings (multi-line) - must check before single quotes
         if (ch === '"' && src[i + 1] === '"' && src[i + 2] === '"') {

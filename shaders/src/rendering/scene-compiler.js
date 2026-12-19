@@ -18,6 +18,8 @@ import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { CAMERA_FIELDS } from '../scene/camera-contract.js'
 import { sceneCameras } from '../scene/hierarchy.js'
+import { compileSignal, isSceneSignal } from '../scene/signals.js'
+import { isSignalCall } from '../scene/signal-specs.js'
 import { REPLICATE_CURVES, REPLICATE_MODES, REPLICATE_VECTORS, createReplicationPlan } from '../scene/replicate.js'
 import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
 import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
@@ -296,6 +298,7 @@ const DESCRIPTOR_DISCRIMINANT = Object.freeze(Object.assign(Object.create(null),
  * @returns {boolean}
  */
 export function isAnimationDescriptor(value) {
+    if (isSceneSignal(value)) return true
     if (value === null || typeof value !== 'object') return false
     if (typeof value.type !== 'string') return false
     if (value.type === 'Midi' && Number.isFinite(value.zone)) return true
@@ -437,6 +440,11 @@ function canonicalAudio(node) {
 function litValue(node, anchor) {
     if (node == null) return undefined
     const here = located(node, anchor)
+    if (node.type === 'Binary' || node.type === 'Unary' || (node.type === 'Number' && !Number.isFinite(node.value)) ||
+        (node.type === 'Ident' && node.name === 'time') ||
+        (node.type === 'Call' && isSignalCall(node.name))) {
+        return compileSignal(node, litValue, here)
+    }
     switch (node.type) {
         case 'Number':
         case 'String':
@@ -458,6 +466,7 @@ function litValue(node, anchor) {
             for (const [key, val] of Object.entries(node.properties)) {
                 out[key] = litValue(val, here)
             }
+            if (out.type === 'SceneSignal') throw sceneError('Use a native scene expression', here)
             const impostor = Object.hasOwn(out, 'type') && typeof out.type === 'string' && Object.hasOwn(DESCRIPTOR_FUNCTION, out.type)
                 ? DESCRIPTOR_FUNCTION[out.type]
                 : undefined

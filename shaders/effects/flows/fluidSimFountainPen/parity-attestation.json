@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimFountainPen",
-  "sourceHash": "e112812daa756cfd4bf818a381ba72f09feb1f5a0b97e80b3b110bb67af1140a",
+  "sourceHash": "4df64cb99c1f93002ce758accc27c12616eaa6939a14acb4119c9a640469f586",
   "caseHash": "86a718a69c4267e57d5e89693fd2eb2242a913f1aeac0d64db84da034cdf74b8",
   "resolution": [
     64,

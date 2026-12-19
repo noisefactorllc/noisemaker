@@ -4697,7 +4697,7 @@ function bracePairs(tokens) {
 
 const OPENERS = new Set(['LBRACKET', 'LBRACE', 'LPAREN'])
 const CLOSERS = new Set(['RBRACKET', 'RBRACE', 'RPAREN'])
-const OPERATORS = new Set(['PLUS', 'MINUS', 'STAR', 'SLASH'])
+const OPERATORS = new Set(['PLUS', 'MINUS', 'STAR', 'SLASH', 'PERCENT'])
 
 // The last token of the value that starts at token `i`, as the parser reads a
 // let's value: operands joined by + - * and /. In a part's body, a `.` that

@@ -24,6 +24,8 @@ export const FEATURE_DETAILS = Object.freeze({
     'scene.fog': feature('experimental', false),
     'scene.hierarchy2': feature('experimental', false),
     'scene.bindings2': feature('experimental', false),
+    'scene.signals': feature('experimental', false),
+    'scene.colors': feature('experimental', false),
     'scene.instancing': feature('experimental', false),
     'scene.geometry2': feature('experimental', false),
     'scene.volume': feature('experimental', true),
@@ -66,13 +68,19 @@ export const SURFACE = Object.freeze({
         osc: 'scene',
         midi: 'scene.inputs',
         audio: 'scene.inputs',
-        vec2: 'scene.bindings2'
+        vec2: 'scene.bindings2',
+        map: 'scene.signals',
+        snoise: 'scene.signals',
+        hsl: 'scene.colors',
+        colorMix: 'scene.colors'
     }),
 
     // Productions of the grammar in docs/shaders/language.rst, by name.
     grammar: Object.freeze({
         SceneCall: 'scene',
         ReplicateCall: 'scene.instancing',
+        SceneSignal: 'scene.signals',
+        SceneColor: 'scene.colors',
         FogCall: 'scene.fog',
         SceneProjection: 'scene.hierarchy2',
         GroupView: 'scene.hierarchy2',
@@ -134,11 +142,16 @@ export const SURFACE = Object.freeze({
         'scene/bindings.js': 'scene',
         'scene/camera.js': 'scene',
         'scene/clock.js': 'scene',
+        'scene/colors.js': 'scene.colors',
         'scene/fog.js': 'scene.fog',
         'scene/hierarchy.js': 'scene.hierarchy2',
         'scene/light.js': 'scene',
         'scene/mesh-node.js': 'scene',
         'scene/replicate.js': 'scene.instancing',
+        'scene/signals.js': 'scene.signals',
+        'scene/signal-noise.js': 'scene.signals',
+        'scene/signal-shaders.js': 'scene.signals',
+        'scene/signal-specs.js': 'scene.signals',
         'scene/node.js': 'scene',
         'scene/tree.js': 'scene',
         'scene/volume-node.js': 'scene.volume'

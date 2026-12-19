@@ -41,6 +41,7 @@ import { stdEnums } from '../lang/std_enums.js'
 import { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInputManager } from '../runtime/external-input.js'
 import { expandPalette } from '../runtime/palette-expansion.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
+import { evaluateSignal, isSceneSignal } from '../scene/signals.js'
 import { ProgramCamera, CAMERA_FIELDS, programCameraState, validateProgramCamera,
     commitProgramCamera, programCameraWrites, clearProgramCameraWrites } from '../scene/camera-contract.js'
 import { ViewContext } from './view-context.js'
@@ -1936,20 +1937,32 @@ export class CanvasRenderer {
             if (!hostWritten.has(name)) candidate[name] = value
         }
         const pipeline = this._pipeline
-        if (pipeline) {
+        const refuse = message => {
+            const refusal = new RangeError(`The program camera at time ${normalizedTime} is refused: ${message}`)
+            refusal.code = 'ERR_CAMERA_REFUSED'
+            refusal.time = normalizedTime
+            return refusal
+        }
+        if (pipeline && programCamera.bound.length) {
+            const cache = new Map()
+            const resolve = v => isSceneSignal(v) ? evaluateSignal(v, normalizedTime, cache) : v
             for (const name of programCamera.bound) {
                 if (hostWritten.has(name)) continue
                 const [min, max] = CAMERA_FIELDS[name].range
-                candidate[name] = pipeline.resolveUniformValue(programCamera.fields[name], normalizedTime, { min, max })
+                const field = programCamera.fields[name]
+                let value
+                try {
+                    value = Array.isArray(field) ? field.map(resolve) : resolve(field)
+                } catch (error) {
+                    return refuse(`${name}: ${error.message}`)
+                }
+                candidate[name] = pipeline.resolveUniformValue(value, normalizedTime, { min, max })
             }
         }
         try {
             validateProgramCamera({ ...state, ...candidate })
         } catch (error) {
-            const refusal = new RangeError(`The program camera at time ${normalizedTime} is refused: ${error.message}`)
-            refusal.code = 'ERR_CAMERA_REFUSED'
-            refusal.time = normalizedTime
-            return refusal
+            return refuse(error.message)
         }
         commitProgramCamera(this._camera, candidate)
         this._cameraLiteralPending = null

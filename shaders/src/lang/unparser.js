@@ -6,6 +6,7 @@
  */
 
 import { isBareName } from './descriptorEnums.js'
+import { SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { bareMemberName, enumArguments, parameterChoices, choiceValue } from './enumPaths.js'
 import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
@@ -113,11 +114,13 @@ const REPLICATE_KEY_RANK = new Map(['copies', 'origin', 'translation', 'rotation
 const FOG_CANONICAL_KEYS = Object.freeze(['mode', 'distance', 'color', 'near', 'far', 'density'])
 const FOG_KEY_RANK = new Map(FOG_CANONICAL_KEYS.map((k, i) => [k, i]))
 const CAMERA_KEY_RANK = new Map(['projection', 'height', 'fov', 'near', 'far', 'pos', 'target', 'up'].map((key, i) => [key, i]))
+const SIGNAL_KEY_RANK = new Map(Object.entries(SIGNAL_PARAMETERS)
+    .map(([name, keys]) => [name, new Map(keys.map((key, i) => [key, i]))]))
 function canonicalSceneKeywords(callName, kwargs) {
     const entries = Object.entries(kwargs ?? {})
     const ranks = callName === 'fog' ? FOG_KEY_RANK
         : callName === 'replicate' ? REPLICATE_KEY_RANK
-        : callName === 'camera' && kwargs?.projection ? CAMERA_KEY_RANK : null
+        : callName === 'camera' && kwargs?.projection ? CAMERA_KEY_RANK : SIGNAL_KEY_RANK.get(callName)
     if (!ranks || entries.length <= 1) return entries
     return entries.sort(([a], [b]) => (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity))
 }
@@ -299,6 +302,9 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                 }
                 return `${name}(${fields.map(([key, value]) => `${key}: ${fieldText(value, null)}`).join(', ')})`
             }
+            case 'Binary':
+            case 'Unary':
+                return formatLetExpr(node, {}, undefined, child => formatSceneAst(child, null, searchOrder, active))
             case 'Member':
                 return Array.isArray(node.path) ? node.path.map(safeSceneToken).join('.') : ''
             case 'Ident':
@@ -1085,7 +1091,7 @@ function programDraws(compiled) {
  * @param {object} options - Unparse options
  * @returns {string} DSL source for the expression
  */
-function formatLetExpr(expr, options = {}, spec) {
+function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLetExpr(node, options)) {
     if (!expr) return 'null'
     if (expr._varRef) return expr._varRef
 
@@ -1101,9 +1107,9 @@ function formatLetExpr(expr, options = {}, spec) {
             return `${expr.fn}(${parts.join(', ')})`
         }
         case 'Binary': {
-            const precedence = { '+': 1, '-': 1, '*': 2, '/': 2 }
+            const precedence = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2 }
             const side = (node, right) => {
-                const text = formatLetExpr(node, options)
+                const text = formatChild(node)
                 if (node?.type !== 'Binary' || node._varRef) return text
                 const inner = precedence[node.op]
                 const outer = precedence[expr.op]
@@ -1115,7 +1121,7 @@ function formatLetExpr(expr, options = {}, spec) {
             return `${side(expr.left, false)} ${expr.op} ${side(expr.right, true)}`
         }
         case 'Unary': {
-            const text = formatLetExpr(expr.arg, options)
+            const text = formatChild(expr.arg)
             return expr.arg?.type === 'Binary' && !expr.arg._varRef ? `-(${text})` : `-${text}`
         }
         case 'Color':

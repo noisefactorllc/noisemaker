@@ -917,6 +917,56 @@ the expanded scene binding table below. What remains strictly literal:
 ``reflectionProbe``, ``reflectionProbeSize``, ``light()`` ``falloff``/``angle``/``penumbra``,
 mesh shape parameters, and enum/string settings.
 
+.. _shader-scene-signals:
+
+Scene signals
+~~~~~~~~~~~~~
+
+.. stability:begin scene.signals
+
+.. stability:end scene.signals
+
+Write expressions in the units of the receiving field. For example,
+``pos: [map(time, to: [-2, 2]), 0, 0]`` moves a mesh from left to right.
+``time`` is the normalized loop phase. All views of a sample share that
+phase. Constant expressions fold when the scene compiles.
+
+``map(x, from: [0, 1], to: [0, 1], clamp: true)`` accepts reversed intervals.
+Set ``clamp: false`` to extrapolate. A zero-width input interval, division or
+remainder by zero, or a non-finite result raises an error at the expression.
+
+``sin``, ``cos`` and ``tan`` take radians. Transform rotations use degrees.
+``abs``, ``sqrt``, ``floor``, ``ceil``, ``round`` and ``fract`` take one scalar.
+``min``, ``max`` and ``pow`` take two. For a closed path use whole cycles,
+for example ``sin(2 * Math.PI * time)``.
+
+``snoise(x, y: 0, z: 0, seed: 0)`` returns simplex noise in ``[-1, 1]``.
+Its seed must be a constant unsigned 32-bit integer. A circular path such
+as ``snoise(cos(2 * Math.PI * time), y: sin(2 * Math.PI * time))``
+returns to the starting sample. A linear time input need not loop.
+
+.. _shader-scene-colors:
+
+Scene colors
+~~~~~~~~~~~~
+
+.. stability:begin scene.colors
+
+.. stability:end scene.colors
+
+``hsl(h: 0, s: 1, l: 0.5)`` returns linear RGB. Hue wraps in turns.
+Saturation and lightness clamp to the unit interval.
+
+``colorMix(a, b, amount: 0.5, space: "linear")`` takes linear RGB vectors
+or sRGB hex colors such as ``#f80`` and ``#336699``. The amount clamps to
+the unit interval. Choose ``"linear"``, ``"srgb"`` or ``"hsl"`` for the
+interpolation. HSL follows the shortest hue arc, takes the positive
+direction for a half-turn tie and borrows the chromatic endpoint's hue
+when its partner is gray. For HSL mixing, the shared sRGB interval
+starts at zero and ends at one. Extend it to include every channel of
+both colors before normalizing them. After mixing, restore that interval
+and decode to linear RGB. This preserves HDR values without clipping.
+
 .. _shader-scene-bindings:
 
 Expanded scene bindings

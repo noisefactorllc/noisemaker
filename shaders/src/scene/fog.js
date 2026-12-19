@@ -46,7 +46,7 @@ function isAnimationDescriptor(value) {
     return Boolean(
         value &&
         typeof value === 'object' &&
-        (value.type === 'Oscillator' || value.type === 'Midi' || value.type === 'Audio')
+        (value.type === 'Oscillator' || value.type === 'Midi' || value.type === 'Audio' || value.type === 'SceneSignal')
     )
 }
 

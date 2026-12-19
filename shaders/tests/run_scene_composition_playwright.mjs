@@ -130,6 +130,8 @@ await withSceneBrowser(async ({ browser, port }) => {
             .sort()
         for (const req of [
             'fog-bound.dsl', 'fog-exp.dsl', 'fog-exp2.dsl', 'fog-linear.dsl',
+            'signals-expression.dsl', 'signals-map.dsl', 'signals-snoise.dsl', 'signals-periodic.dsl',
+            'colors-hsl.dsl', 'colors-mix.dsl',
             'camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl',
             'geometry-grid.dsl', 'geometry-primitives2.dsl', 'geometry-loaded-gltf.dsl',
             'geometry-loaded-obj.dsl', 'geometry-instanced-loaded.dsl',
@@ -239,6 +241,7 @@ render(o0)` })
 
             const results = {}
             let realizedBackend = null
+            let signalVectors
 
             const { loadSceneTriangles, instanceGeometry } = await import('/shaders/tests/helpers/scene-geometry.mjs')
             for (const fix of fixtures) {
@@ -249,6 +252,10 @@ render(o0)` })
                 }
 
                 if (fix === fixtures[0]) await loadSceneTriangles(renderer)
+                if (fix.name === 'signals-snoise.dsl') {
+                    const { verifySignalVectors } = await import('/shaders/tests/helpers/scene-signal-gpu.mjs')
+                    signalVectors = await verifySignalVectors(renderer.pipeline.backend)
+                }
                 // The volume atlas used by the scene comes from the preceding frame.
                 if (fix.volume || fix.geometryProbe) await renderer.render(0)
                 let ordinary
@@ -306,7 +313,7 @@ render(o0)` })
                     width: frame0.width,
                     height: frame0.height,
                     data: frame0.data,
-                    ...(fix.geometryProbe && { mid: frameMid.data }),
+                    ...((fix.geometryProbe || /^(signals|colors)-/.test(fix.name)) && { mid: frameMid.data }),
                     repeatDiff: maxDiffArrays(frame0.data, repeat0.data),
                     seekBackDiff: maxDiffArrays(frame0.data, seekBack0.data),
                     midDiff: maxDiffArrays(frame0.data, frameMid.data),
@@ -314,6 +321,40 @@ render(o0)` })
                     offAxisPixel: sampleAt(frame0, Math.floor(width * 0.85), cy),
                     farLeftPixel: sampleAt(frame0, Math.floor(width * 0.22), cy),
                     bgPixel: sampleAt(frame0, 8, 8)
+                }
+                if (fix.name === 'colors-mix.dsl') {
+                    const samples = []
+                    for (const phase of [0, 0.5, 1]) {
+                        await renderer.render(phase)
+                        const image = await readPresented()
+                        if (phase === 0.5) results[fix.name].hdr = image.data
+                        for (const [id, x] of [['red-fold', -1.75], ['red-live', -1.25], ['bright-fold', 1.25], ['bright-live', 1.75]]) {
+                            const tree = renderer.sceneTree
+                            const color = tree.materials[tree.getById(id).materialId].baseColor
+                            const pixel = sampleAt(image, Math.floor(cx + x * width / 4), cy)
+                            samples.push({ id, phase, color: [...color], pixel })
+                        }
+                    }
+                    results[fix.name].hdrSamples = samples
+                }
+                if (fix.name === 'signals-periodic.dsl') {
+                    const sample = async t => {
+                        await renderer.render(t)
+                        return (await readPresented()).data
+                    }
+                    const edge = await sample(1)
+                    const before = await sample(1 - 1 / 600)
+                    const after = await sample(1 / 600)
+                    const duration = renderer.loopDuration
+                    renderer.setLoopDuration(duration * 2)
+                    const replay = await sample(0.25)
+                    renderer.setLoopDuration(duration)
+                    results[fix.name].seam = {
+                        maxDelta: maxDiffArrays(frame0.data, edge),
+                        before: maxDiffArrays(before, edge),
+                        after: maxDiffArrays(after, frame0.data),
+                        durationDelta: maxDiffArrays(frameMid.data, replay)
+                    }
                 }
                 if (fix.name === 'orthographic-mirror') {
                     const read = target => renderer.sceneRenderer.backend.readPixels(target)
@@ -748,6 +789,7 @@ render(o0)`
                 markers,
                 realizedBackend,
                 gpuErrors,
+                signalVectors,
                 results,
                 synthetic,
                 probe: { probeFogBg, probeNoFogBg, probeFogSphere, probeNoFogSphere },
@@ -775,6 +817,42 @@ render(o0)`
                     `${label}[${i}]: expected ${expected[i]} (±${tol}), got ${actual[i]} (actual=${JSON.stringify(actual)}, expected=${JSON.stringify(expected)})`
                 )
             }
+        }
+
+        assert.ok(runResult.signalVectors.vectors >= 32 && runResult.signalVectors.maxError <= 1e-6)
+        for (const name of fixtureNames.filter(name => /^(signals|colors)-/.test(name))) {
+            const sample = runResult.results[name]
+            assert.equal(sample.repeatDiff, 0, name + ' repeat')
+            assert.equal(sample.seekBackDiff, 0, name + ' seek')
+            assert.ok(sample.midDiff > 2, name + ' must move or change color')
+        }
+        const seam = runResult.results['signals-periodic.dsl'].seam
+        assert.ok(seam.maxDelta <= 2, 'unwrapped phase 1 must close')
+        assert.ok(seam.before > 0 && seam.after > 0, 'motion on each side of the seam')
+        assert.equal(seam.durationDelta, 0, 'duration must not alter a stateless phase')
+        const center = (WIDTH * (HEIGHT / 2) + WIDTH / 2) * 4
+        for (const [fixture, expected] of [
+            ['colors-hsl.dsl', [0.21404114, 1, 0]],
+            ['colors-mix.dsl', [0.050876088, 0.050876088, 0.050876088]]
+        ]) {
+            const pixel = runResult.results[fixture].mid.slice(center, center + 3)
+            assertRgbNear(pixel, expected.map(v => expectedTonemappedByte(v)), 2, fixture)
+        }
+
+        const hdrColors = {
+            red: [[2, 1, 1], [0.7531698680821839, 0.07037913455866344, 0.07037913455866344], [0, 0, 0]],
+            bright: [[2.537155239391517, 0.21404114048223255, 0.21404114048223255],
+                [1.6659398809545145, 0.5225215539683925, 0.5225215539683925], [1, 1, 1]]
+        }
+        const hdrSamples = runResult.results['colors-mix.dsl'].hdrSamples
+        assert.equal(hdrSamples.length, 12)
+        for (const { id, phase, color, pixel } of hdrSamples) {
+            const [name, kind] = id.split('-')
+            const expected = hdrColors[name][kind === 'fold' ? 1 : phase * 2]
+            const label = id + ' at ' + phase
+            if (kind === 'live' && phase !== 0.5) assert.deepEqual(color, expected, label)
+            else assertRgbNear(color, expected, 1e-12, label)
+            assertRgbNear(pixel, expected.map(v => expectedTonemappedByte(v)), 2, label)
         }
 
         // 1. P1-4 fog analytic & fixture checks
@@ -1034,7 +1112,8 @@ render(o0)`
         const paritySummary = {}
         const allRefImages = [
             ...fixtures.map(fix => [fix.name, runResult.results[fix.name], fix.dsl]),
-            ...fixtures.filter(fix => fix.geometryProbe).map(fix => {
+            ['colors-mix-hdr', { width: WIDTH, height: HEIGHT, data: runResult.results['colors-mix.dsl'].hdr }, ''],
+            ...fixtures.filter(fix => fix.geometryProbe || /^(signals|colors)-/.test(fix.name)).map(fix => {
                 const { width, height, mid } = runResult.results[fix.name]
                 return [fix.name + '-mid', { width, height, data: mid }, fix.dsl]
             }),
@@ -1069,6 +1148,9 @@ render(o0)`
             backend: runResult.realizedBackend,
             fixtures: fixtureNames,
             mixedCameraOffsets: runResult.markers,
+            signalVectors: runResult.signalVectors,
+            signalSeam: seam,
+            hdrSamples,
             syntheticPassed: true,
             probeUnfoggedPassed: true,
             probeMirrorPixel: runResult.probe.probeFogSphere,

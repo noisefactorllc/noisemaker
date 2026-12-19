@@ -224,6 +224,17 @@ function topLevelDiagnostic(name) {
 }
 
 function sceneValueCompiles(name) {
+    if (['map', 'snoise', 'hsl', 'colorMix'].includes(name)) {
+        const color = name === 'hsl' || name === 'colorMix'
+        const call = { map: 'map(time)', snoise: 'snoise(time)', hsl: 'hsl(h: time)', colorMix: 'colorMix(#fff, #000, amount: time)' }[name]
+        const field = color ? 'background: ' + call : 'exposure: 1 + ' + call
+        try {
+            compileGraph(`search synth\nscene(${field}, mesh("sphere")).write(o0)\nrender(o0)`)
+            return true
+        } catch {
+            return false
+        }
+    }
     if (name === 'vec2') {
         try {
             compileGraph('search synth\nscene(camera(fov: 60), mesh("plane").material(surface(o0, uvOffset: vec2(osc(type: oscKind.sine), 0)))).write(o0)\nrender(o0)')

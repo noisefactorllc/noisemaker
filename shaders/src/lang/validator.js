@@ -1784,6 +1784,10 @@ export function validate(ast, options = {}) {
     }
 
     function declareVar(v) {
+        if (sceneProgram && v.name === 'time') {
+            pushDiag('S001', v, "Scene phase 'time' cannot be assigned")
+            return
+        }
         letKeys.delete(v)
         recordLetCalls(v.expr)
         const outerScope = new Map(symbolLets)

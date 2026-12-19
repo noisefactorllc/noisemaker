@@ -49,7 +49,7 @@ Grammar
    Arg            ::= Kwarg | Expr
    Kwarg          ::= Ident ':' Expr
    Expr           ::= Term ( ( '+' | '-' ) Term )*
-   Term           ::= Unary ( ( '*' | '/' ) Unary )*
+   Term           ::= Unary ( ( '*' | '/' | '%' ) Unary )*
    Unary          ::= ( '+' | '-' )* Primary
    Primary        ::= Number | 'Math.PI' | String | Boolean | Color | Array | Func | Ident | Member
                     | RandomCall | Chain | Object | SurfaceRef | '(' Expr ')'
@@ -59,6 +59,8 @@ Grammar
    Member         ::= Ident ( '.' Segment )+
    SceneCall      ::= 'scene' '(' SceneArg ( ',' SceneArg )* ')'  (experimental)
    SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | FogCall | NodeChain
+   SceneSignal    ::= 'time' | ( 'map' | 'snoise' | 'sin' | 'cos' | 'tan' | 'abs' | 'min' | 'max' | 'pow' | 'sqrt' | 'floor' | 'ceil' | 'round' | 'fract' ) '(' ArgList ')'  (experimental)
+   SceneColor     ::= 'hsl' '(' ArgList? ')' | 'colorMix' '(' ArgList ')'  (experimental)
    CameraCall     ::= 'camera' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'
    SceneProjection ::= 'projection' ':' ( '"perspective"' | '"orthographic"' )  (experimental)
    GroupCall      ::= 'group' '(' ( GroupArg ( ',' GroupArg )* ','? )? ')'
@@ -801,6 +803,12 @@ Arguments inside ``scene()`` are preserved as AST and handed to the scene
 compiler rather than validated against the effect registry, which is why terms
 like ``reflector()`` need no registration and why scene errors surface as
 ``SyntaxError`` with a line and column rather than as validator diagnostics.
+
+In a bindable scene field, use a :ref:`scalar expression <shader-scene-signals>`
+directly. The read-only name ``time`` gives the normalized loop phase.
+Multiplication, real division and truncating remainder have equal precedence
+and associate to the left. For example, ``1 / 4`` gives ``0.25``, and ``-5 % 3``
+gives ``-2``. Use :ref:`shader-scene-colors` for RGB expressions.
 
 Transform components, light intensity and the camera's keywords accept the
 same three automation descriptors as effect uniforms in place of numbers:

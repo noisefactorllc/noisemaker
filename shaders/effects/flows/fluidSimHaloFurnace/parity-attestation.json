@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimHaloFurnace",
-  "sourceHash": "14cfd298d77b88e61ac5786e2098dc3f32619524178222dc950e9077627c5139",
+  "sourceHash": "1fef7c0c64e7c996d4c0d64958f7e59dc6bc5b85f71ed6151cae2dda18e03931",
   "caseHash": "59b4094f1785bb535af43adf303c83be070b47fab4b9e950aede94fbcbe66b2c",
   "resolution": [
     64,

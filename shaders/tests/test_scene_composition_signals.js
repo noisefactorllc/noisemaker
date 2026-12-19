@@ -7,12 +7,19 @@
  * evaluation on `FogNode`.
  */
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { describe, test } from 'node:test'
+import { cornerHash, latticeOffset, snoise } from '../src/scene/signal-noise.js'
+import { colorMix } from '../src/scene/colors.js'
+import { referenceNoise, SIGNAL_GOLDENS } from './helpers/scene-signal-reference.mjs'
+import { seamFrameTime } from '../../scripts/lib/loop-seam.mjs'
+import { SimulationClock } from '../src/runtime/simulation-clock.js'
 
 import { compile } from '../src/lang/index.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
-import { compileScene } from '../src/rendering/scene-compiler.js'
+import { compileProgramCamera, compileScene } from '../src/rendering/scene-compiler.js'
+import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
@@ -175,6 +182,251 @@ function buildBoundScene(src) {
     const bindings = collectBindings(tree)
     return { compiled, ir, tree, bindings }
 }
+
+for (const [operation, folded, live, midpoint, quarter] of [
+    ['map', 'map(0.5, from: [0, 1], to: [0, 2])', 'map(time, from: [0, 1], to: [0, 2])', 1, 0.5],
+    ['remainder', '-5 % 3', '(-6 + time * 2) % 3', -2, -2.5]
+]) {
+    for (const [mode, expression] of [['folded', folded], ['live', live]]) {
+        test(`scene signal Check 1: ${mode} ${operation} evaluates in real units`, () => {
+            const { tree, bindings } = buildBoundScene(`search synth
+migration 10
+scene(light(type: "point", pos: [${expression}, 2, 3]), mesh("sphere")).write(o0)
+render(o0)`)
+            assert.equal(bindings.length, mode === 'live' ? 1 : 0)
+            evaluateBindings(bindings, 0.5)
+            assert.equal(tree.lights[0].position[0], midpoint)
+            evaluateBindings(bindings, 0.25)
+            assert.equal(tree.lights[0].position[0], mode === 'live' ? quarter : midpoint)
+        })
+    }
+}
+
+describe('native signals in scene fields', () => {
+    const scene = fields => buildBoundScene(`search synth\nscene(${fields}, mesh("sphere")).write(o0)`)
+    const scalar = (expr, t) => {
+        const { tree, bindings } = scene(`light(type: "point", pos: [${expr}, 1, 2])`)
+        evaluateBindings(bindings, t)
+        return tree.lights[0].position[0]
+    }
+    test('closed and live arithmetic use real division and truncating remainder', () => {
+        for (const [expr, value] of [
+            ['1 / 4', 0.25], ['1 + 5 % 3 * 2', 5], ['-5 % -3', -2],
+            ['map(2)', 1], ['map(2, from: [2, 0], to: [4, -1])', 4],
+            ['map(-1, to: [1, 3], clamp: false)', -1],
+            ['sin(Math.PI / 2) - cos(0) + tan(0)', 0], ['abs(-1.5)', 1.5],
+            ['min(3, max(1, 2))', 2], ['pow(2, 3) + sqrt(4)', 10],
+            ['floor(0.9) + ceil(0.1) + round(0.5) + fract(-1.25)', 2.75]
+        ]) {
+            approx(scalar(expr, 0), value)
+            approx(scalar(`time + (${expr})`, 0.25), value + 0.25)
+        }
+        approx(scalar('time / 4', 1), 0.25)
+        approx(scalar('map(time, from: [1, 0], to: [-1, 1])', 0.25), 0.5)
+        approx(scalar('sin(time) + pow(time, 2) + sqrt(time)', 0.25), Math.sin(0.25) + 0.5625)
+    })
+
+    test('a bad sample reports signal, field and scope before upload and does not poison a seek', () => {
+        for (const expr of ['1 / (time - 0.5)', '1 % (time - 0.5)', 'map(time, from: [0.5, time])']) {
+            const { tree, bindings } = scene(`light(type: "point", pos: [${expr}, 1, 1])`)
+            assert.ok(Object.isFrozen(bindings[0].descriptor) && Object.isFrozen(bindings[0].descriptor.args))
+            const initial = tree.lights[0].position[0]
+            assert.throws(() => evaluateBindings(bindings, 0.5), e =>
+                e.code === 'ERR_SCENE_SIGNAL_RANGE' && /light\[0\]\.pos: .*at line 2 col/.test(e.message))
+            evaluateBindings(bindings, 0)
+            assert.equal(tree.lights[0].position[0], initial)
+        }
+    })
+
+    test('camera signals coexist with normalized descriptors and preserve the last valid camera on refusal', () => {
+        const { compiled } = scene('camera(pos: [map(time, to: [-1, 1]), osc(type: saw, min: 1 / 4), 5], fov: 50 + 1 / (time - 0.5))')
+        const renderer = new CanvasRenderer()
+        renderer._pipeline = Object.create(Pipeline.prototype)
+        renderer._commitProgramCamera(compileProgramCamera(compiled))
+        assert.equal(renderer._preflightCamera(0.25), null)
+        assert.equal(renderer.camera.fov, 46)
+        assert.deepEqual(renderer.camera.pos, [-0.5, -12.5, 5])
+        const before = renderer.camera.toJSON()
+        const refusal = renderer._preflightCamera(0.5)
+        assert.equal(refusal.code, 'ERR_CAMERA_REFUSED')
+        assert.match(refusal.message, /fov.*non-finite/)
+        assert.deepEqual(renderer.camera.toJSON(), before)
+        assert.equal(renderer._preflightCamera(0.75), null)
+        assert.equal(renderer.camera.fov, 54)
+    })
+
+    test('camera descriptor resolver errors still propagate unchanged', () => {
+        const { compiled } = scene('camera(fov: osc(type: saw))')
+        const renderer = new CanvasRenderer()
+        const failure = new Error('descriptor resolution failed')
+        renderer._pipeline = { resolveUniformValue: () => { throw failure } }
+        assert.throws(() => renderer._commitProgramCamera(compileProgramCamera(compiled)), err => err === failure)
+    })
+
+    test('HSL turns and colorMix transfer to linear RGB once', () => {
+        function rgb(expr, phase = 0) {
+            const { tree, bindings } = scene('background: ' + expr)
+            evaluateBindings(bindings, phase)
+            return tree.settings.background
+        }
+        const near = (v, expected) => v.forEach((c, i) => approx(c, expected[i]))
+        near(rgb('hsl()'), [1, 0, 0])
+        near(rgb('hsl(h: time - 1, s: 2)', 1 / 3), [0, 1, 0])
+        near(rgb('hsl(l: 2)'), [1, 1, 1])
+        near(rgb('hsl(s: -1)'), Array(3).fill(0.21404114048223255))
+        near(rgb('colorMix(#000, #fff)'), [0.5, 0.5, 0.5])
+        for (const space of ['srgb', 'hsl']) {
+            near(rgb(`colorMix(#000, #fff, space: "${space}", amount: time)`, 0.5), Array(3).fill(0.21404114048223255))
+        }
+        near(rgb('colorMix(#f00, #0ff, space: "hsl")'), [0.21404114048223255, 1, 0])
+        near(rgb('colorMix(#0ff, #f00, space: "hsl")'), [0.21404114048223255, 0, 1])
+        near(rgb('colorMix(hsl(h: 0.95), hsl(h: 0.05), space: "hsl")'), [1, 0, 0])
+        near(rgb('colorMix([0.21404114, 0.21404114, 0.21404114], #00f, space: "hsl")'),
+            [0.050876088, 0.050876088, 0.522521554])
+        near(rgb('colorMix([4, 2, 0], #fff, amount: -1)'), [4, 2, 0])
+        near(rgb('colorMix(#fff, #808080, amount: 2)'), Array(3).fill(0.2158605))
+        near(rgb('colorMix([4, 2, 0], #fff, amount: time)', 0.5), [2.5, 1.5, 0.5])
+    })
+
+    test('in-range HSL retains the exact ordinary midpoint values', () => {
+        for (const [a, b, expected] of [
+            [[0, 0, 0], [1, 1, 1], Array(3).fill(0.21404114048223244)],
+            [[1, 0, 0], [0, 1, 1], [0.21404114048223244, 1, 0]],
+            [[0, 1, 1], [1, 0, 0], [0.21404114048223244, 0, 1]],
+            [[1, 0, 0.0732389558784058], [1, 0.07323895587840537, 0], [1, 0, 6.874445972911186e-17]],
+            [Array(3).fill(0.21404114), [0, 0, 1], [0.050876088119412584, 0.050876088119412584, 0.522521553359666]],
+            [[0.13, 0.56, 0.25], [0.9, 0.002, 0.44], [0.0373907442590982, 0.08645030820900687, 0.7137792699044813]]
+        ]) assert.deepEqual(colorMix(a, b, 0.5, 'hsl'), expected)
+    })
+
+    test('HDR endpoints in HSL retain the chromatic hue and produce finite, reversible colors', () => {
+        for (const [a, b, expected] of [
+            [[2, 1, 1], [0, 0, 0], [0.7531698680821839, 0.07037913455866344, 0.07037913455866344]],
+            [[2.537155239391517, 0.21404114048223255, 0.21404114048223255], [1, 1, 1],
+                [1.6659398809545145, 0.5225215539683925, 0.5225215539683925]]
+        ]) {
+            const mix = (x, y, t) => `colorMix([${x}], [${y}], amount: ${t}, space: "hsl")`
+            const live = scene('background: ' + mix(a, b, 'time'))
+            const at = phase => {
+                evaluateBindings(live.bindings, phase)
+                return [...live.tree.settings.background]
+            }
+            assert.deepEqual(at(0), a)
+            assert.deepEqual(at(1), b)
+            const midpoint = at(0.5)
+            midpoint.forEach((v, i) => approx(v, expected[i], 1e-12))
+            assert.ok(midpoint.every(Number.isFinite))
+            assert.ok(midpoint[0] > midpoint[1] && midpoint[1] === midpoint[2])
+            assert.deepEqual(scene('background: ' + mix(a, b, 0.5)).tree.settings.background, midpoint)
+            assert.deepEqual(scene('background: ' + mix(b, a, 0.5)).tree.settings.background, midpoint)
+        }
+    })
+
+    test('simplex agrees with independent vectors, including seed zero and adjacent uint32 seeds', () => {
+        assert.deepEqual(latticeOffset(0), [46, 18, 214])
+        assert.equal(cornerHash(latticeOffset(0), [0, 0, 0]), 57)
+        assert.deepEqual(latticeOffset(4294967294), [280, 61, 261])
+        assert.deepEqual(latticeOffset(4294967295), [40, 67, 284])
+        assert.ok(SIGNAL_GOLDENS.length >= 32)
+        for (const [x, y, z, seed, expected, pin] of SIGNAL_GOLDENS) {
+            assert.equal(referenceNoise(x, y, z, seed), expected)
+            const v = snoise(x, y, z, seed)
+            approx(v, expected)
+            assert.equal(Math.round((v + 1) * 127.5), pin)
+        }
+        assert.equal(scalar('snoise(time)', 0.3), scalar('snoise(0.3, seed: 0)', 0))
+        for (const seed of [0, 4294967294, 4294967295]) {
+            const { tree, bindings } = scene(`light(type: "point", pos: [snoise(time, seed: ${seed}), 0, 0])`)
+            const samples = new Set()
+            for (const t of [0.125, 0.0625, 0.75, 0.125]) {
+                evaluateBindings(bindings, t)
+                const v = tree.lights[0].position[0]
+                assert.equal(v, referenceNoise(t, 0, 0, seed))
+                samples.add(v)
+            }
+            assert.equal(samples.size, 3)
+        }
+    })
+
+    test('unwrapped periodic endpoints, one-sided slopes, excursion and seek history', () => {
+        const dsl = fs.readFileSync(new URL('./fixtures/scene-composition/signals-periodic.dsl', import.meta.url), 'utf8')
+        const { tree, bindings } = buildBoundScene(dsl)
+        const sample = phase => {
+            evaluateBindings(bindings, phase)
+            return [...tree.getById('wave').position, tree.getById('wave').scale[0], tree.getById('orbit').position[1]]
+        }
+        const start = sample(seamFrameTime(0, 600, 0))
+        const end = sample(seamFrameTime(600, 600, 0))
+        start.forEach((v, i) => approx(end[i], v))
+        const quarter = sample(0.25)
+        approx(quarter[1], -1.2)
+        approx(quarter[3], 1.4)
+        assert.notEqual(quarter[4], start[4])
+        for (const phase of [0.5, 0.875, 0.75, 0, 1]) assert.equal(sample(phase)[2], 0)
+        assert.deepEqual(sample(0.25), quarter)
+        const slope = -1.2 * 2 * Math.PI
+        for (const t of [0, 1]) for (const sign of [-1, 1]) {
+            const error = h => Math.abs((sample(t + sign * h)[1] - sample(t)[1]) / (sign * h) - slope)
+            assert.ok(error(1 / 1200) < 0.26 * error(1 / 600))
+        }
+    })
+
+    test('motion controls distinguish a closed path from a freeze, a wrapped ramp and open noise', () => {
+        const check = expr => {
+            const { tree, bindings } = scene(`light(type: "point", pos: [${expr}, 0, 0])`)
+            const x = t => {
+                evaluateBindings(bindings, t)
+                return tree.lights[0].position[0]
+            }
+            assert.ok(Math.abs(x(0) - x(1)) < 1e-6, 'open path')
+            assert.ok(Math.abs(x(0.25) - x(0)) > 0.01, 'frozen')
+            assert.ok(Math.abs(x(1 - 1 / 600) - x(1)) < 0.05, 'discontinuous')
+        }
+        check('sin(-2 * Math.PI * time)')
+        check('snoise(0.25 + cos(2 * Math.PI * time), y: 0.5 + sin(2 * Math.PI * time), seed: 17)')
+        assert.throws(() => check('0 * time'), /frozen/)
+        assert.throws(() => check('fract(time)'), /discontinuous/)
+        assert.throws(() => check('snoise(time)'), /open path/)
+    })
+
+    test('the same periodic driver replays equal tick histories without resetting state at a wrap or seek', () => {
+        const { tree, bindings } = scene('light(type: "point", pos: [cos(2 * Math.PI * time), 0, 0])')
+        const clock = new SimulationClock(10)
+        let state = 0
+        const advance = t => {
+            const tick = clock.advance(t, { stopped: true })
+            for (const step of tick.steps) {
+                evaluateBindings(bindings, clock.stepTime(step))
+                state += tree.lights[0].position[0]
+            }
+            return tick
+        }
+        const history = () => {
+            advance(598 / 600)
+            advance(599 / 600)
+            assert.deepEqual(advance(0).steps, [600])
+            return state
+        }
+        const first = history()
+        assert.ok(first > 2.99)
+        clock.seek(0.25)
+        assert.deepEqual(advance(0.25).steps, [])
+        assert.equal(state, first)
+        assert.equal(advance(0.5).discontinuity, true)
+        const paused = state
+        assert.deepEqual(advance(0.5).steps, [])
+        assert.equal(state, paused)
+        clock.markEdit()
+        const edit = advance(0.5)
+        assert.equal(edit.edit, true)
+        assert.deepEqual(edit.steps, [301])
+        assert.equal(clock.lastStep, 300)
+        approx(state, paused + Math.cos(2 * Math.PI * 301 / 600))
+        clock.reset()
+        state = 0
+        assert.equal(history(), first)
+    })
+})
 
 describe('scene.bindings2 scene binding expansion signal contract', () => {
     test('every scene.bindings2 bindable field maps normalized 0, 0.5, and 1 linearly onto its exact real-unit range', () => {

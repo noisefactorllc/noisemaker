@@ -249,13 +249,14 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
                     case '+': value = left + right; break
                     case '-': value = left - right; break
                     case '*': value = left * right; break
+                    case '%':
                     case '/':
                         if (right === 0) {
-                            const err = new RandomCallError(node, 'division by zero')
+                            const err = new RandomCallError(node, node.op === '%' ? 'remainder by zero' : 'division by zero')
                             err.nonFinite = true
                             throw err
                         }
-                        value = left / right
+                        value = node.op === '%' ? left % right : left / right
                         break
                     default:
                         throw new RandomCallError(node, `unsupported operator '${opLabel}'`)

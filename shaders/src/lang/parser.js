@@ -36,7 +36,7 @@
  * ArgList        ::= ( Expr | Kwarg ) ( ',' ( Expr | Kwarg ) )* ','?
  * Kwarg          ::= Ident ':' Expr
  * Expr           ::= Term ( ( '+' | '-' ) Term )*      // Operands must be numbers (P001)
- * Term           ::= Unary ( ( '*' | '/' ) Unary )*
+ * Term           ::= Unary ( ( '*' | '/' | '%' ) Unary )*
  * Unary          ::= ( '+' | '-' )* Primary
  * Primary        ::= Number | 'Math.PI' | String | Boolean | Color | Array | Func | Ident | Member
  *                  | RandomCall | Chain | SurfaceRef | '(' Expr ')'   // A Chain here has no write (P005)
@@ -79,6 +79,7 @@
  * @returns {object} AST
  */
 import { stdEnums } from './std_enums.js'
+import { isSignalCall } from '../scene/signal-specs.js'
 import { isValidNamespace, VALID_NAMESPACES } from '../runtime/tags.js'
 import diagnostics, { diagnosticLocation, rememberSourceLocation } from './diagnostics.js'
 
@@ -235,7 +236,10 @@ export function parse(tokens, options = {}) {
     // Random constructs. Their names are contextual: only a call of one of
     // these names in a value is a random construct.
     const RANDOM_FUNCTIONS = new Set(['rand', 'randInt', 'pick', 'chance', 'randColor', 'choices'])
-    const isDeferred = (node) => node && (node.type === 'Random' || node.type === 'Binary' || node.type === 'Unary')
+    let sceneExprDepth = 0
+    const isDeferred = (node) => node && (node.type === 'Random' || node.type === 'Binary' || node.type === 'Unary' ||
+        (sceneExprDepth > 0 && (['Call', 'Ident', 'Member'].includes(node.type) ||
+            (node.type === 'Number' && !Number.isFinite(node.value)))))
 
     const exprStartTokens = new Set([
         'PLUS', 'MINUS', 'NUMBER', 'HEX', 'FUNC', 'STRING',
@@ -1626,6 +1630,7 @@ export function parse(tokens, options = {}) {
         let keyword = false
         let positional = false
         const allowMixed = true
+        if (nameToken.lexeme === 'scene') sceneExprDepth++
         // The comments not yet given to an argument (keepComments).
         let pending = collectComments()
         if (peek().type !== 'RPAREN') {
@@ -1637,6 +1642,10 @@ export function parse(tokens, options = {}) {
                         throw parserError('P007', `Cannot mix positional and keyword arguments at line ${t.line} col ${t.col}`, t)
                     }
                     keyword = true
+                    if (sceneExprDepth && isSignalCall(nameToken.lexeme) && Object.hasOwn(kwargs, peek().lexeme)) {
+                        const t = peek()
+                        throw parserError('P003', `Duplicate ${nameToken.lexeme}() argument '${t.lexeme}' at line ${t.line} col ${t.col}`, t)
+                    }
                     parseKwarg(kwargs, pending)
                 } else {
                     if (keyword && !allowMixed) {
@@ -1658,6 +1667,7 @@ export function parse(tokens, options = {}) {
             }
         }
         expect('RPAREN', "Expect ')'")
+        if (nameToken.lexeme === 'scene') sceneExprDepth--
         // Record where the call was written. Scene nodes are handed to the
         // scene compiler as raw AST and it reports errors from `loc`; without
         // this every scene diagnostic reads "line 0 col 0".
@@ -1810,16 +1820,16 @@ export function parse(tokens, options = {}) {
 
     function parseMultiplicative() {
         let node = parseUnary()
-        while (peek().type === 'STAR' || peek().type === 'SLASH') {
-            const op = advance().type
+        while (peek().type === 'STAR' || peek().type === 'SLASH' || peek().type === 'PERCENT') {
+            const op = advance().lexeme
             const right = parseUnary()
             if (isDeferred(node) || isDeferred(right)) {
-                node = {type: 'Binary', op: op === 'STAR' ? '*' : '/', left: node, right, loc: node.loc}
+                node = {type: 'Binary', op, left: node, right, loc: node.loc}
                 continue
             }
             const l = toNumber(node)
             const r = toNumber(right)
-            node = {type: 'Number', value: op === 'STAR' ? l * r : l / r, loc: node.loc}
+            node = {type: 'Number', value: op === '*' ? l * r : op === '%' ? l % r : l / r, loc: node.loc}
         }
         return node
     }
@@ -1865,7 +1875,8 @@ export function parse(tokens, options = {}) {
                     b = parseInt(hex.slice(4, 6), 16)
                     a = parseInt(hex.slice(6, 8), 16) / 255
                 }
-                return {type: 'Color', value: [r / 255, g / 255, b / 255, a], loc: locOf(token)}
+                return {type: 'Color', value: [r / 255, g / 255, b / 255, a], loc: locOf(token),
+                    ...(sceneExprDepth && hex.length === 8 ? { hasAlpha: true } : {})}
             }
             case 'LBRACKET': {
                 // Array literal — comma-separated arg expressions, used as
@@ -1958,6 +1969,7 @@ export function parse(tokens, options = {}) {
                     path.push(next.lexeme)
                 }
                 const ident = path.length > 1 ? {type: 'Member', path} : {type: 'Ident', name: path[0]}
+                if (sceneExprDepth && ident.name === 'time') ident.loc = locOf(token)
                 // Private source position for structured diagnostics; the
                 // public AST shape is unchanged.
                 const first = token.position

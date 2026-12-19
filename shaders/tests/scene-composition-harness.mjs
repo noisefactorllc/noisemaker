@@ -13,7 +13,8 @@ export const REPO_ROOT = resolve(__dirname, '../..')
 
 // Rejections are exercised by the language tests and surface check.
 export function isRenderableFixture(name) {
-    return name.endsWith('.dsl') && !name.includes('-invalid') && name !== 'replicate-volume-error.dsl'
+    return name.endsWith('.dsl') && !name.includes('-invalid') &&
+        name !== 'replicate-volume-error.dsl' && name !== 'signals-errors.dsl'
 }
 
 // The two polished faces catch a directional highlight at equal angles.

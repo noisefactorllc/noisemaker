@@ -42,6 +42,34 @@ const UNIVERSAL_KITS = Object.freeze([
 ])
 
 const FEATURE_SPECS = Object.freeze({
+    signals: {
+        stabilityId: 'scene.signals',
+        sceneCalls: [],
+        sceneValues: ['map', 'snoise'],
+        grammar: ['SceneSignal'],
+        nodeTypes: [],
+        modules: ['scene/signals.js', 'scene/signal-noise.js', 'scene/signal-shaders.js', 'scene/signal-specs.js'],
+        fixtures: ['signals-map.dsl', 'signals-expression.dsl', 'signals-snoise.dsl', 'signals-periodic.dsl', 'signals-errors.dsl'],
+        portAdaptations: [
+            'Preserve native arithmetic, real division, truncating remainder, map ranges and normalized time in scene fields.',
+            'Match the seed hash, wrapped lattice permutation and float32 simplex evaluation for snoise.'
+        ],
+        kitAdaptations: ['Evaluate real-unit signals at the same phase for every exported tile and cubemap face.']
+    },
+    colors: {
+        stabilityId: 'scene.colors',
+        sceneCalls: [],
+        sceneValues: ['hsl', 'colorMix'],
+        grammar: ['SceneColor'],
+        nodeTypes: [],
+        modules: ['scene/colors.js'],
+        fixtures: ['colors-hsl.dsl', 'colors-mix.dsl'],
+        portAdaptations: [
+            'Use turns, positive half-turn ties and chromatic hue for gray endpoints. Return linear RGB.',
+            'For HSL blends, extend the unit sRGB interval to include both endpoints, normalize together and restore the interval after mixing.'
+        ],
+        kitAdaptations: ['Preserve linear, sRGB and HSL mixing spaces and apply the scene output transform once.']
+    },
     hierarchy2: {
         stabilityId: 'scene.hierarchy2',
         sceneCalls: [],
@@ -268,8 +296,9 @@ export function runSceneCompositionSurfaceCheck(args) {
                 errors.push(`Fixture ${fixture} failed validation: ${JSON.stringify(compiled.diagnostics)}`)
                 continue
             }
-            if (fixture === 'replicate-volume-error.dsl') {
-                const expected = 'replicate()/iterate() does not support volume() in Phase 1'
+            if (fixture === 'replicate-volume-error.dsl' || fixture === 'signals-errors.dsl') {
+                const expected = fixture === 'signals-errors.dsl' ? 'map() from range has zero width'
+                    : 'replicate()/iterate() does not support volume() in Phase 1'
                 let diagnostic
                 try { compileScene(compiled) } catch (error) { diagnostic = error.message }
                 if (!diagnostic?.includes(expected)) errors.push(`Fixture ${fixture} expected ${expected}, got ${diagnostic}`)

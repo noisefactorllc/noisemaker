@@ -74,6 +74,28 @@ Current limits: ``reflectionProbe``, ``reflectionProbeSize``, ``light.falloff``,
 
 See :ref:`Expanded scene bindings <shader-scene-bindings>`.
 
+Scene signals
+-------------
+
+``scene.signals``
+
+Scene expressions use normalized loop time, arithmetic, map and seeded simplex noise in the units of the receiving field.
+
+Current limits: Only bindable scene fields accept live expressions. Noise seeds must be constant unsigned integers.
+
+See :ref:`Scene signals <shader-scene-signals>`.
+
+Scene colors
+------------
+
+``scene.colors``
+
+``hsl()`` and ``colorMix()`` build linear RGB scene colors from static or animated inputs.
+
+Current limits: Scene colors have no alpha channel.
+
+See :ref:`Scene colors <shader-scene-colors>`.
+
 Scene instancing
 ----------------
 

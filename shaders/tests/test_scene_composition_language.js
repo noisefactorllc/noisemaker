@@ -67,6 +67,67 @@ function hierarchyRoundTrip(source) {
     return { scene, text, camera: compileProgramCamera(program) }
 }
 
+describe('native scene signal and color syntax', () => {
+    const names = ['signals-map', 'signals-expression', 'signals-snoise', 'signals-periodic',
+        'signals-errors', 'colors-hsl', 'colors-mix']
+    for (const name of names) {
+        test(name + ' preserves typed fields and authored expressions', () => {
+            const source = fs.readFileSync(path.join(FIXTURES_DIR, name + '.dsl'), 'utf8')
+            if (name === 'signals-errors') {
+                expectSceneError(source, /map\(\) from range has zero width at line 11 col 21/, name)
+                return
+            }
+            const { text } = hierarchyRoundTrip(source)
+            assert.match(text, /\btime\b/)
+        })
+    }
+
+    test('precedence, right grouping and keyword order survive a scene edit', () => {
+        const { text } = hierarchyRoundTrip(`search synth
+scene(
+  // Keep the expression on the scene field.
+  background: colorMix(hsl(l: 0.5, h: time, s: 1), #00f, space: "linear", amount: time),
+  exposure: map(time, to: [0, 2], from: [0, 1]),
+  mesh("box", pos: [-(time + 1), 5 % (2 * time + 3), time / (time / 2 + 1)])
+).write(o0)
+render(o0)`)
+        assert.ok(text.includes('// Keep the expression on the scene field.'))
+        assert.ok(text.includes('hsl(h: time, s: 1, l: 0.5)'))
+        assert.ok(text.includes('amount: time, space: "linear"'))
+        assert.ok(text.includes('map(time, from: [0, 1], to: [0, 2])'))
+        assert.ok(text.includes('[-(time + 1), 5 % (2 * time + 3), time / (time / 2 + 1)]'))
+    })
+
+    test('a repeated signal keyword cannot silently replace the first expression', () => {
+        assert.throws(() => compile('search synth\nscene(exposure: map(time, to: [0, 2], to: [0, 3]), mesh("box")).write(o0)'),
+            /Duplicate map\(\) argument 'to'.*line 2 col 39/)
+    })
+
+    test('invalid signals fail at the authored location', () => {
+        for (const [expr, reason] of [
+            ['1 / 0', /non-finite/], ['time % 0', /non-finite/], ['sqrt(-1)', /non-finite/],
+            ['map(time, from: [0])', /vec2/], ['map(time, clamp: 0)', /boolean/],
+            ['map(time, x: 2)', /Duplicate/], ['map(time, clmp: true)', /Unknown/],
+            ['snoise(time, seed: time)', /static uint32/], ['snoise(time, seed: 0.5)', /static uint32/],
+            ['snoise(time, seed: -1)', /static uint32/], ['snoise(time, seed: 4294967296)', /static uint32/],
+            ['colorMix(#fff, #000, space: "xyz")', /space/], ['colorMix(#fff, [0, 1])', /vec3/],
+            ['hsl(h: [0, 1])', /scalar/], ['sin(time, 1)', /positional/]
+        ]) {
+            const { diagnostics, ...program } = compile(`search synth\nscene(exposure: ${expr}, mesh("box")).write(o0)`)
+            assert.deepEqual(diagnostics, [])
+            assert.throws(() => compileScene(program), e => {
+                assert.match(e.message, reason, expr)
+                assert.match(e.message, /at line 2 col [1-9]/, expr)
+                return true
+            })
+        }
+        expectSceneError('search synth\nlet time = 0.2\nscene(exposure: time, mesh("box")).write(o0)',
+            /cannot be assigned/, 'read-only phase')
+        expectSceneError('search synth\nscene(light(type: "point", falloff: time), mesh("box")).write(o0)',
+            /falloff/, 'static-only field')
+    })
+})
+
 describe('scene.geometry2 syntax and canonical defaults', () => {
     for (const [child, type, params] of [
         ['group(mesh("cone"))', 'cone', { radius: 1, height: 2, segments: 32 }],
