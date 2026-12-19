@@ -2141,7 +2141,8 @@ scene(
   }
 }
 
-// GAP-637: describePositional tolerates Member nodes without array path and Symbol/null-prototype fields
+// GAP-637: describePositional tolerates Member nodes without array path and Symbol/null-prototype fields,
+// and compileScene/walkNode guard non-array args and Symbol child names
 {
   const nullProto = Object.create(null)
   for (const arg of [
@@ -2155,6 +2156,33 @@ scene(
       error => error instanceof SyntaxError
     )
   }
+
+  const emptyScene = compileScene({
+    plans: [{ chain: [{ op: '_scene.scene', args: { _ast: { type: 'Call', name: 'scene', args: 123, kwargs: null } } }] }]
+  })
+  assert.ok(emptyScene && emptyScene.camera, 'non-array sceneAst.args degrades to empty scene')
+
+  const badGroup = compileScene({
+    plans: [{
+      chain: [{
+        op: '_scene.scene',
+        args: { _ast: { type: 'Call', name: 'scene', args: [{ type: 'Call', name: 'group', args: 123, kwargs: {} }], kwargs: {} } }
+      }]
+    }]
+  })
+  assert.strictEqual(badGroup.nodes.length, 1, 'non-array group() args degrades cleanly')
+
+  assert.throws(
+    () => compileScene({
+      plans: [{
+        chain: [{
+          op: '_scene.scene',
+          args: { _ast: { type: 'Call', name: 'scene', args: [{ type: 'Call', name: Symbol('bad'), args: [], kwargs: {} }], kwargs: {} } }
+        }]
+      }]
+    }),
+    error => error instanceof SyntaxError && /Symbol\(bad\)/.test(error.message)
+  )
 }
 
 console.log('Scene compiler tests passed')

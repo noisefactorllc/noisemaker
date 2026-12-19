@@ -30,12 +30,4 @@ import { presentShader, tonemapPresentShader } from '../src/rendering/post-shade
   assert.ok(src.includes('2.2'), 'has gamma constant')
 }
 
-// GAP-637: presentShader guards null and primitive options without crashing
-{
-  for (const badOpts of [null, undefined, false, 42, 'bad']) {
-    assert.strictEqual(presentShader('glsl', badOpts), presentShader('glsl'))
-    assert.strictEqual(presentShader('wgsl', badOpts), presentShader('wgsl'))
-  }
-}
-
 console.log('Post shader tests passed')

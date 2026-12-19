@@ -1246,7 +1246,7 @@ function walkNode(
         // with none at all the type read as undefined and the author was told
         // "Unknown mesh type 'undefined'", naming a type they never wrote
         // instead of the argument they left out.
-        const meshArgs = head.args ?? []
+        const meshArgs = Array.isArray(head.args) ? head.args : []
         if (meshArgs.length !== 1) {
             throw sceneError(
                 'mesh() takes one positional argument, the mesh type',
@@ -1329,7 +1329,8 @@ function walkNode(
     nodes.push(node)
 
     if (head.name === 'group' || head.name === 'replicate') {
-        for (const grandchild of head.args ?? []) {
+        const groupArgs = Array.isArray(head.args) ? head.args : []
+        for (const grandchild of groupArgs) {
             const childIndex = walkNode(
                 grandchild,
                 index,
@@ -1397,7 +1398,10 @@ export function compileScene(compilationResult) {
     checkLiteralLimit(sceneAst)
 
     const settings = {}
-    for (const [key, val] of Object.entries(sceneAst.kwargs ?? {})) {
+    const sceneKwargs = sceneAst.kwargs && typeof sceneAst.kwargs === 'object' && !Array.isArray(sceneAst.kwargs)
+        ? sceneAst.kwargs
+        : {}
+    for (const [key, val] of Object.entries(sceneKwargs)) {
         if (!SCENE_SETTING_KEYS.has(key)) {
             throw sceneError(
                 `Unknown keyword '${key}' for scene()${expected(SCENE_SETTING_KEYS)}`,
@@ -1454,7 +1458,8 @@ export function compileScene(compilationResult) {
     }
     const reflectorState = { seen: false }
 
-    for (const child of sceneAst.args ?? []) {
+    const sceneArgs = Array.isArray(sceneAst.args) ? sceneAst.args : []
+    for (const child of sceneArgs) {
         const resolved = asCallChain(child)
         // Children are calls; settings are keywords. A bare positional is
         // neither — most often a setting whose name the author left off — and
@@ -1514,7 +1519,7 @@ export function compileScene(compilationResult) {
                 break
             default:
                 throw sceneError(
-                    `Unknown scene child '${resolved.head.name}' (allowed: ${SCENE_CHILDREN.join(', ')})`,
+                    `Unknown scene child '${formatValueSafely(resolved.head.name)}' (allowed: ${SCENE_CHILDREN.join(', ')})`,
                     resolved.head
                 )
         }
