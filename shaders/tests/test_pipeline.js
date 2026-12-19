@@ -2972,4 +2972,34 @@ test('Pipeline - isRuntimeIntegerFunction requires own type and fn properties (G
     }
 })
 
+test('Pipeline - automation dispatch ignores prototype-inherited _ast.type (GAP-762)', () => {
+    const p = new Pipeline({ passes: [] }, new MockBackend())
+    p.externalState = {
+        midi: { velocity: 0.9, gate: 1, key: 60, cc: {}, getChannel: () => ({ key: 60, velocity: 0.9, gate: 1, cc: {} }) },
+        audio: { low: 0.25, mid: 0.5, high: 0.75, getDeviceChannelState: () => ({ low: 0.25, mid: 0.5, high: 0.75 }) },
+    }
+    const plainMidi = p.resolveUniformValue({ type: 'Midi', channel: 1, mode: 0, min: 0, max: 1 }, 0, { min: 0, max: 1 })
+    const midiWithInhOscAst = p.resolveUniformValue(
+        Object.assign(Object.create({ _ast: { type: 'Oscillator' } }), { type: 'Midi', channel: 1, mode: 0, min: 0, max: 1, oscType: 0, speed: 0, offset: 0.25 }),
+        0,
+        { min: 0, max: 1 },
+    )
+    if (midiWithInhOscAst !== plainMidi) {
+        throw new Error(`Expected Midi with inherited _ast.type=Oscillator to evaluate as Midi (${plainMidi}), got ${midiWithInhOscAst}`)
+    }
+    const plainAudio = p.resolveUniformValue({ type: 'Audio', band: 2, min: 0, max: 1 }, 0, { min: 0, max: 1 })
+    const audioWithInhMidiAst = p.resolveUniformValue(
+        Object.assign(Object.create({ _ast: { type: 'Midi' } }), { type: 'Audio', band: 2, min: 0, max: 1, channel: 1, mode: 0 }),
+        0,
+        { min: 0, max: 1 },
+    )
+    if (audioWithInhMidiAst !== plainAudio) {
+        throw new Error(`Expected Audio with inherited _ast.type=Midi to evaluate as Audio (${plainAudio}), got ${audioWithInhMidiAst}`)
+    }
+    const ownOsc = p.resolveUniformValue({ type: 'Oscillator', oscType: 0, min: 0, max: 1, speed: 0, offset: 0.25 }, 0, { min: 0, max: 1 })
+    if (Math.abs(ownOsc - 0.5) > 1e-12) {
+        throw new Error(`Expected own Oscillator at offset 0.25 to be 0.5, got ${ownOsc}`)
+    }
+})
+
 runTests()

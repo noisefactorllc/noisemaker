@@ -385,7 +385,10 @@ function resolveAutomationField(value, normalizedTime, range, externalState, dep
 }
 
 function hasDynamicAutomationFields(config) {
-    const fields = config.type === 'Midi' || config._ast?.type === 'Midi'
+    const ownType = Object.hasOwn(config, 'type') ? config.type : undefined
+    const ownAst = Object.hasOwn(config, '_ast') && config._ast && typeof config._ast === 'object' ? config._ast : null
+    const ownAstType = ownAst && Object.hasOwn(ownAst, 'type') ? ownAst.type : undefined
+    const fields = ownType === 'Midi' || ownAstType === 'Midi'
         ? ['min', 'max', 'sensitivity']
         : ['min', 'max']
     return fields.some(field => isAutomationValue(config[field]))
@@ -431,12 +434,15 @@ function integrateSimpleOscillator(config, normalizedTime) {
 }
 
 function integrateAutomation(config, normalizedTime, range, externalState, depth, stack, context) {
+    const ownType = Object.hasOwn(config, 'type') ? config.type : undefined
+    const ownAst = Object.hasOwn(config, '_ast') && config._ast && typeof config._ast === 'object' ? config._ast : null
+    const ownAstType = ownAst && Object.hasOwn(ownAst, 'type') ? ownAst.type : undefined
     let integral
-    if ((config.type === 'Oscillator' || config._ast?.type === 'Oscillator') &&
+    if ((ownType === 'Oscillator' || ownAstType === 'Oscillator') &&
         canIntegrateOscillatorExactly(config)) {
         integral = integrateSimpleOscillator(config, normalizedTime)
-    } else if ((config.type === 'Midi' || config.type === 'Audio' ||
-        config._ast?.type === 'Midi' || config._ast?.type === 'Audio') &&
+    } else if ((ownType === 'Midi' || ownType === 'Audio' ||
+        ownAstType === 'Midi' || ownAstType === 'Audio') &&
         !hasDynamicAutomationFields(config)) {
         // External inputs expose the current snapshot rather than a history.
         // Treat that snapshot as constant across the requested interval.
@@ -471,9 +477,12 @@ function evaluateAutomation(config, normalizedTime, range, externalState, depth 
     stack.add(config)
     let value
     try {
-        if (config.type === 'Oscillator' || config._ast?.type === 'Oscillator') {
+        const ownType = Object.hasOwn(config, 'type') ? config.type : undefined
+        const ownAst = Object.hasOwn(config, '_ast') && config._ast && typeof config._ast === 'object' ? config._ast : null
+        const ownAstType = ownAst && Object.hasOwn(ownAst, 'type') ? ownAst.type : undefined
+        if (ownType === 'Oscillator' || ownAstType === 'Oscillator') {
             value = evaluateOscillator(config, normalizedTime, externalState, depth, stack, context)
-        } else if (config.type === 'Midi' || config._ast?.type === 'Midi') {
+        } else if (ownType === 'Midi' || ownAstType === 'Midi') {
             const midiState = externalState?.midi?.getPortState
                 ? externalState.midi.getPortState(config)
                 : externalState?.midi
