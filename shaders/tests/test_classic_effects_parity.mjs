@@ -58,6 +58,11 @@ const cases = [
         size,
         dsl: program(`effect: ${mode}, effectAmt: 7, scaleAmt: 85, rotation: -47, offsetX: 33, offsetY: 61, flip: rlDu`),
     }))),
+    ...[43, 113, -1, 15, 1].map((blendMode) => ({
+        id: `composite blendMode ${blendMode}`,
+        expectBlack: blendMode < 0 || blendMode > 15,
+        dsl: `search synth, mixer\nnoise(seed: 1, colorMode: hsv).write(o0)\nnoise(seed: 2, colorMode: hsv).composite(blendTex: o0, blendMode: ${blendMode}).write(o1)\nrender(o1)`,
+    })),
     // A first pass pushes the input above 1 and below 0.
     ...['cga', 'edge', 'litEdge', 'derivDivide'].flatMap((mode) => [100, -100].map((intensity) => ({
         id: `${mode} effectAmt 4 after intensity ${intensity}`,
@@ -93,7 +98,7 @@ async function openBackend(backend) {
                 const renderer = new CanvasRenderer({ canvas, width, height,
                     basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
                 await renderer.loadManifest()
-                await renderer.loadEffects(['synth/noise', 'classicNoisedeck/effects'])
+                await renderer.loadEffects(['synth/noise', 'classicNoisedeck/effects', 'mixer/composite'])
                 renderers.set(key, { canvas, renderer })
             }
             const { canvas, renderer } = renderers.get(key)
@@ -138,10 +143,15 @@ try {
     const webgl2 = await openBackend('webgl2')
     const webgpu = await openBackend('webgpu')
     for (const c of cases) {
-        const result = compare(await present(webgl2, c), await present(webgpu, c))
+        const reference = await present(webgl2, c)
+        const result = compare(reference, await present(webgpu, c))
         const summary = `${c.id}: ${result.mismatched}/${result.pixels} pixels differ, maxDiff ${result.maxDiff}`
-        if (result.mismatched > 0 || result.colors < 2) {
-            failures.push(result.colors < 2 ? `${c.id}: the WebGL2 frame is flat` : summary)
+        const invalidReference = c.expectBlack
+            ? reference.data.some((byte, i) => i % 4 !== 3 && byte !== 0)
+            : result.colors < 2
+        if (result.mismatched > 0 || invalidReference) {
+            const reason = c.expectBlack ? 'expected black RGB' : 'the WebGL2 frame is flat'
+            failures.push(invalidReference ? `${c.id}: ${reason}` : summary)
             console.log(`FAIL ${summary}`)
         } else {
             console.log(`PASS ${summary}`)
