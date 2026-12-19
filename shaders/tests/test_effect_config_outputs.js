@@ -131,6 +131,20 @@ test('points/attractor, made with new Effect({...}), carries outputXyz, outputVe
     assert.equal(attractor.outputRgba, 'global_rgba')
 })
 
+test('non-string categories fall back to general without losing controls', () => {
+    const globals = {
+        amount: { ui: { category: Object.create(null) } },
+        count: { ui: { category: Symbol('color') } },
+        mix: { ui: { category: 42 } },
+        gain: { ui: { category: '' } },
+        tint: { ui: { category: 'color' } }
+    }
+    const grouped = groupGlobalsByCategory(globals)
+    assert.deepEqual(grouped.general.map(([key]) => key), ['amount', 'count', 'mix', 'gain'])
+    assert.deepEqual(grouped.color, [['tint', globals.tint]])
+    assert.deepEqual(getCategories(globals), ['general', 'color'])
+})
+
 test('new Effect(null) constructs a default Effect instance without throwing', () => {
     const fromNull = new Effect(null)
     assert.ok(fromNull instanceof Effect)

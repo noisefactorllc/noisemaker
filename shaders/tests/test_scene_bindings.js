@@ -439,6 +439,18 @@ for (const selector of [
   assert.strictEqual(noMarkDirtyTarget._position[0], 0.25, 'target without _markDirty still updates without throwing')
   assert.strictEqual(validTarget._position[0], 0.25, 'valid binding after malformed entries still updates')
   assert.strictEqual(validTarget._dirty, true, 'valid binding marks target dirty')
+
+  const light = { intensity: { ...oscDesc } }
+  const mixed = collectBindings({ root: { children: 7 }, lights: new Set([null, light]) })
+  assert.strictEqual(mixed.length, 1)
+  assert.strictEqual(light.intensity, 0)
+  evaluateBindings(new Set(mixed), 0.5)
+  assert.strictEqual(light.intensity, 0.5)
+  assert.deepStrictEqual(collectBindings({ root: { _position: { length: 1 } }, lights: {} }), [])
+
+  const invalidRange = { target: validTarget, channel: 'position', index: 1, descriptor: oscDesc, range: {} }
+  evaluateBindings([invalidRange], 0.75)
+  assert.strictEqual(validTarget._position[1], 0.75)
 }
 
 // GAP-332: wide finite binding ranges never overflow max - min to NaN

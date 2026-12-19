@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/frostMigration",
-  "sourceHash": "9fcd88e6daceadce07d50a392dba7a92f68a8acf06544af8caf8e9c75226f3f4",
+  "sourceHash": "ec6717d57e80f2c79b1b972e10232b7f98568712de16f5b7625c86611adf6c24",
   "caseHash": "340b387bbc9de4aa9dbfec46dcb9ec62de3fb782fc0ce93498a675a9912f0613",
   "resolution": [
     64,

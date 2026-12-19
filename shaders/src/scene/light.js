@@ -1,30 +1,12 @@
 // shaders/src/scene/light.js
-import { SceneNode, isVectorLike } from './node.js'
+import { SceneNode, formatNodeId, isVectorLike } from './node.js'
 import { worldDirection, worldPoint } from './hierarchy.js'
-
-function formatType(value) {
-  if (typeof value === 'string') return value
-  if (typeof value === 'symbol') return value.toString()
-  if (typeof value === 'bigint') return `${value}n`
-  if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') {
-    return String(value)
-  }
-  try {
-    return String(value)
-  } catch {
-    try {
-      return Object.prototype.toString.call(value)
-    } catch {
-      return '[unprintable object]'
-    }
-  }
-}
 
 export class LightNode extends SceneNode {
   constructor(options = {}) {
     const { type = 'point', position, direction, color, intensity = 1, falloff, angle, penumbra } =
       options && typeof options === 'object' ? options : {}
-    super({ id: `light_${formatType(type)}`, position })
+    super({ id: `light_${formatNodeId(type)}`, position })
     this.lightType = type
     this.color = isVectorLike(color) && color.length >= 3 ? [color[0], color[1], color[2]] : [1, 1, 1]
     this.intensity = intensity

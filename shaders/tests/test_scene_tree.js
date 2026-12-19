@@ -867,4 +867,39 @@ scene(
   assert.deepStrictEqual(widePitch.rotation, unitPitch.rotation)
 }
 
+{
+  const hostile = Object.defineProperty(Object.create(null), Symbol.toStringTag, {
+    get() { throw new Error('invalid tag') }
+  })
+  const warnings = []
+  const realWarn = console.warn
+  console.warn = message => warnings.push(message)
+  try {
+    for (const [value, text] of [
+      [Symbol('spot'), 'Symbol(spot)'],
+      [Object.create(null), '[object Object]'],
+      [hostile, '[unprintable object]']
+    ]) {
+      const parent = new SceneNode({ position: [1, 2, 3] })
+      const camera = new CameraNode({ id: value })
+      parent.addChild(camera)
+      const before = warnings.length
+      const view = camera.getViewMatrix()
+      assert.strictEqual(view.length, 16)
+      assert.ok(view.every(Number.isFinite))
+      camera.getViewMatrix()
+      assert.strictEqual(warnings.length, before + 1)
+      assert.ok(warnings[before].includes(text))
+      assert.strictEqual(camera.id, value)
+
+      const light = new LightNode({ type: value })
+      assert.strictEqual(light.id, `light_${text}`)
+      assert.strictEqual(light.lightType, value)
+    }
+  } finally {
+    console.warn = realWarn
+  }
+  assert.strictEqual(new LightNode({ type: 'point' }).id, 'light_point')
+}
+
 console.log('Scene tree tests passed')

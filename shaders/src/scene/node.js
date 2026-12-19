@@ -10,6 +10,19 @@ export function hasId(id) {
   return id !== undefined && id !== null && id !== '' && !Number.isNaN(id)
 }
 
+export function formatNodeId(value) {
+  if (typeof value === 'bigint') return `${value}n`
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unprintable object]'
+    }
+  }
+}
+
 export function isVectorLike(v) {
   return Array.isArray(v) || (
     ArrayBuffer.isView(v) &&

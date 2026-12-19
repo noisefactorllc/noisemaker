@@ -184,7 +184,9 @@ function getArrayElement(list, index) {
 }
 
 function parseGLTFInternal(jsonChunk, bufferChunks) {
-  if (!jsonChunk || typeof jsonChunk !== 'object' || Array.isArray(jsonChunk)) {
+  const prototype = jsonChunk && Object.getPrototypeOf(jsonChunk)
+  if (!jsonChunk || typeof jsonChunk !== 'object' || Array.isArray(jsonChunk) ||
+      (prototype !== null && Object.getPrototypeOf(prototype) !== null)) {
     throw new TypeError('glTF JSON must be a non-null plain object')
   }
   const normalizedBuffers = bufferChunks.map((chunk, i) => normalizeBuffer(chunk, i))
@@ -324,7 +326,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     for (const mesh of jsonChunk.meshes) {
       if (!mesh || typeof mesh !== 'object' || !Array.isArray(mesh.primitives)) continue
       for (const primitive of mesh.primitives) {
-        if (!primitive || typeof primitive !== 'object') continue
+        if (!primitive || typeof primitive !== 'object' || Array.isArray(primitive)) continue
         const entry = {
           positions: null,
           normals: null,
