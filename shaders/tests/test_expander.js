@@ -1004,3 +1004,32 @@ await testAsync('GAP-635: swapGraph and compileGraphFor tolerate throwing error 
         console.error = origError
     }
 })
+
+await testAsync('GAP-718: expand guards compileTimeDefines key lookup and stringification', async () => {
+    const { expand } = await import('../src/runtime/expander.js')
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerEffect('test.defProbe718', {
+        func: 'defProbe718',
+        namespace: 'test',
+        globals: { mode: { type: 'int', default: 0, define: 'MODE' } },
+        passes: [{ program: 'p', outputs: { fragColor: 'outputTex' } }],
+        shaders: { p: { glsl: 'void main(){}' } }
+    })
+    try {
+        const inherited = Object.create({ value: 99 })
+        const rSym = expand({ plans: [{ chain: [{ temp: 0, op: 'test.defProbe718', args: { mode: Symbol('m') } }] }] })
+        const rNull = expand({ plans: [{ chain: [{ temp: 0, op: 'test.defProbe718', args: { mode: Object.create(null) } }] }] })
+        const rInh = expand({ plans: [{ chain: [{ temp: 0, op: 'test.defProbe718', args: { mode: inherited } }] }] })
+        if (!Object.keys(rSym.programs).some(k => k.includes('__MODE_Symbol(m)'))) {
+            throw new Error(`Expected Symbol define suffix, got ${Object.keys(rSym.programs).join(', ')}`)
+        }
+        if (!Object.keys(rNull.programs).some(k => k.includes('__MODE_[object Object]'))) {
+            throw new Error(`Expected null-proto define suffix, got ${Object.keys(rNull.programs).join(', ')}`)
+        }
+        if (Object.keys(rInh.programs).some(k => k.includes('__MODE_99'))) {
+            throw new Error(`Inherited .value must not leak into define suffix: ${Object.keys(rInh.programs).join(', ')}`)
+        }
+    } finally {
+        unregisterEffect('test.defProbe718')
+    }
+})

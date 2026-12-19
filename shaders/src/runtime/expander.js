@@ -1128,7 +1128,7 @@ export function expand(compilationResult, options = {}) {
             // the program cache key incorporates the value so each variant gets its own
             // compiled program. See synth/noise for the canonical example: changing
             // noiseType triggers a one-shot recompile of the new variant.
-            const compileTimeDefines = {}
+            const compileTimeDefines = Object.create(null)
             if (effectDef.globals) {
                 const sortedGlobalNames = Object.keys(effectDef.globals).sort()
                 for (const globalName of sortedGlobalNames) {
@@ -1137,7 +1137,7 @@ export function expand(compilationResult, options = {}) {
                     let value = def.default
                     if (step.args && Object.prototype.hasOwnProperty.call(step.args, globalName)) {
                         const argVal = step.args[globalName]
-                        value = (argVal !== null && typeof argVal === 'object' && 'value' in argVal) ? argVal.value : argVal
+                        value = (argVal !== null && typeof argVal === 'object' && Object.hasOwn(argVal, 'value')) ? argVal.value : argVal
                     }
                     if (def.type === 'member' && typeof value === 'string') {
                         const resolved = resolveEnum(value)
@@ -1151,7 +1151,7 @@ export function expand(compilationResult, options = {}) {
             // Build a deterministic suffix for the program cache key. Sorted entries so
             // the suffix is stable regardless of insertion order.
             const programDefineSuffix = Object.entries(compileTimeDefines)
-                .map(([k, v]) => `__${k}_${v}`)
+                .map(([k, v]) => `__${k}_${safeText(v)}`)
                 .join('')
 
             // Collect programs - check for per-step shader overrides first
