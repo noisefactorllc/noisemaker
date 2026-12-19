@@ -188,7 +188,7 @@ test('registerNamespace rejects ids that the lexer reads as surface references',
     const ids = ['s1', 'o1', 'o9', 'vol0', 'geo2', 'xyz3', 'vel4', 'rgba5', 'mesh6']
     for (const prefix of ['o', 's', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh']) {
         for (const digits of ['0', '7', '8', '12']) {
-            for (const suffix of ['', 'x', 'Tools', '9']) ids.push(`${prefix}${digits}${suffix}`)
+            for (const suffix of ['', '9']) ids.push(`${prefix}${digits}${suffix}`)
         }
     }
     for (const id of ids) {
@@ -200,6 +200,15 @@ test('registerNamespace rejects ids that the lexer reads as surface references',
         assertThrows(() => registerNamespace(id, { description: 'x' }), 'surface reference', id)
         assertEquals(VALID_NAMESPACES.includes(id), false, `${id} must not be in VALID_NAMESPACES`)
         assertEquals(isValidNamespace(id), false, `${id} must not be a valid namespace`)
+    }
+    for (const id of ['o0x', 'o8Tools', 's1Tools', 'vol0x', 'mesh0Tools']) {
+        assertEquals(lex(id)[0].type, 'IDENT', `${id} must lex as IDENT`)
+        registerNamespace(id, { description: 'x' })
+        try {
+            assertEquals(isValidNamespace(id), true, `${id} must be accepted as a namespace`)
+        } finally {
+            unregisterNamespace(id)
+        }
     }
 })
 

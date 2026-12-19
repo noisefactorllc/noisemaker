@@ -160,7 +160,7 @@ test('Portable func names that a search user program cannot call fail before reg
     const referenceTypes = ['OUTPUT_REF', 'SOURCE_REF', 'VOL_REF', 'GEO_REF', 'XYZ_REF', 'VEL_REF', 'RGBA_REF', 'MESH_REF']
     const surfaceReferences = ['s1', 'o1', 'o9', 'vol2', 'geo3', 'xyz1', 'vel1', 'rgba1', 'mesh1']
     for (const prefix of ['o', 's', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh']) {
-        for (const suffix of ['0', '7', '12', '3Fx']) surfaceReferences.push(`${prefix}${suffix}`)
+        for (const suffix of ['0', '7', '12']) surfaceReferences.push(`${prefix}${suffix}`)
     }
     for (const func of surfaceReferences) {
         // Output references above o7 fail with L004 before a token is made.
@@ -176,6 +176,11 @@ test('Portable func names that a search user program cannot call fail before reg
         assert.equal(isStarterOp(`user.${func}`), false, func)
         assert.equal(renderer.loadedEffects.size, 0, func)
     }
+    const prefixed = await renderer.registerPortableEffect(definition('o3Fx'))
+    assert.equal(getEffect('user.o3Fx'), prefixed.instance)
+    const prefixedCompiled = compile('search user\no3Fx().write(o0)\nrender(o0)')
+    assert.deepEqual(prefixedCompiled.diagnostics, [])
+    assert.equal(prefixedCompiled.plans[0].chain[0].op, 'user.o3Fx')
     const effect = await renderer.registerPortableEffect(definition('portableOk'))
     assert.equal(getEffect('user.portableOk'), effect.instance)
     const compiled = compile('search user\nportableOk().write(o0)\nrender(o0)')

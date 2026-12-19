@@ -86,6 +86,7 @@ export function lex(src) {
 
     const isDigit = c => c >= '0' && c <= '9'
     const isLetter = c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+    const isIdentTail = c => c !== undefined && (isLetter(c) || c === '_')
     const keywords = RESERVED_KEYWORDS
 
     while (i < src.length) {
@@ -132,82 +133,96 @@ export function lex(src) {
         if ((ch === 'o' || ch === 's') && isDigit(src[i + 1])) {
             let j = i + 1
             while (j < src.length && isDigit(src[j])) j++
-            const lexeme = src.slice(i, j)
-            const tokenType = ch === 'o' ? 'OUTPUT_REF' : 'SOURCE_REF'
-            const isMemberSegment = tokens[tokens.length - 1]?.type === 'DOT'
-            if (tokenType === 'OUTPUT_REF' && !isMemberSegment && !/^o[0-7]$/.test(lexeme)) {
-                fail('L004', `Output surface reference '${lexeme}' is out of range; expected o0-o7 at line ${startLine} col ${startCol}`, i, j)
+            if (!isIdentTail(src[j])) {
+                const lexeme = src.slice(i, j)
+                const tokenType = ch === 'o' ? 'OUTPUT_REF' : 'SOURCE_REF'
+                const isMemberSegment = tokens[tokens.length - 1]?.type === 'DOT'
+                if (tokenType === 'OUTPUT_REF' && !isMemberSegment && !/^o[0-7]$/.test(lexeme)) {
+                    fail('L004', `Output surface reference '${lexeme}' is out of range; expected o0-o7 at line ${startLine} col ${startCol}`, i, j)
+                }
+                add(tokenType, lexeme, startLine, startCol, j)
+                col += j - i
+                i = j
+                continue
             }
-            add(tokenType, lexeme, startLine, startCol, j)
-            col += j - i
-            i = j
-            continue
         }
 
         // volume reference (vol0-vol7)
         if (ch === 'v' && src[i + 1] === 'o' && src[i + 2] === 'l' && isDigit(src[i + 3])) {
             let j = i + 3
             while (j < src.length && isDigit(src[j])) j++
-            const lexeme = src.slice(i, j)
-            add('VOL_REF', lexeme, startLine, startCol, j)
-            col += j - i
-            i = j
-            continue
+            if (!isIdentTail(src[j])) {
+                const lexeme = src.slice(i, j)
+                add('VOL_REF', lexeme, startLine, startCol, j)
+                col += j - i
+                i = j
+                continue
+            }
         }
 
         // geometry reference (geo0-geo7)
         if (ch === 'g' && src[i + 1] === 'e' && src[i + 2] === 'o' && isDigit(src[i + 3])) {
             let j = i + 3
             while (j < src.length && isDigit(src[j])) j++
-            const lexeme = src.slice(i, j)
-            add('GEO_REF', lexeme, startLine, startCol, j)
-            col += j - i
-            i = j
-            continue
+            if (!isIdentTail(src[j])) {
+                const lexeme = src.slice(i, j)
+                add('GEO_REF', lexeme, startLine, startCol, j)
+                col += j - i
+                i = j
+                continue
+            }
         }
 
         // xyz reference (xyz0-xyz7) - agent position surfaces
         if (ch === 'x' && src[i + 1] === 'y' && src[i + 2] === 'z' && isDigit(src[i + 3])) {
             let j = i + 3
             while (j < src.length && isDigit(src[j])) j++
-            const lexeme = src.slice(i, j)
-            add('XYZ_REF', lexeme, startLine, startCol, j)
-            col += j - i
-            i = j
-            continue
+            if (!isIdentTail(src[j])) {
+                const lexeme = src.slice(i, j)
+                add('XYZ_REF', lexeme, startLine, startCol, j)
+                col += j - i
+                i = j
+                continue
+            }
         }
 
         // vel reference (vel0-vel7) - agent velocity surfaces
         if (ch === 'v' && src[i + 1] === 'e' && src[i + 2] === 'l' && isDigit(src[i + 3])) {
             let j = i + 3
             while (j < src.length && isDigit(src[j])) j++
-            const lexeme = src.slice(i, j)
-            add('VEL_REF', lexeme, startLine, startCol, j)
-            col += j - i
-            i = j
-            continue
+            if (!isIdentTail(src[j])) {
+                const lexeme = src.slice(i, j)
+                add('VEL_REF', lexeme, startLine, startCol, j)
+                col += j - i
+                i = j
+                continue
+            }
         }
 
         // rgba reference (rgba0-rgba7) - agent color surfaces
         if (ch === 'r' && src[i + 1] === 'g' && src[i + 2] === 'b' && src[i + 3] === 'a' && isDigit(src[i + 4])) {
             let j = i + 4
             while (j < src.length && isDigit(src[j])) j++
-            const lexeme = src.slice(i, j)
-            add('RGBA_REF', lexeme, startLine, startCol, j)
-            col += j - i
-            i = j
-            continue
+            if (!isIdentTail(src[j])) {
+                const lexeme = src.slice(i, j)
+                add('RGBA_REF', lexeme, startLine, startCol, j)
+                col += j - i
+                i = j
+                continue
+            }
         }
 
         // mesh reference (mesh0-mesh7) - mesh geometry surfaces
         if (ch === 'm' && src[i + 1] === 'e' && src[i + 2] === 's' && src[i + 3] === 'h' && isDigit(src[i + 4])) {
             let j = i + 4
             while (j < src.length && isDigit(src[j])) j++
-            const lexeme = src.slice(i, j)
-            add('MESH_REF', lexeme, startLine, startCol, j)
-            col += j - i
-            i = j
-            continue
+            if (!isIdentTail(src[j])) {
+                const lexeme = src.slice(i, j)
+                add('MESH_REF', lexeme, startLine, startCol, j)
+                col += j - i
+                i = j
+                continue
+            }
         }
 
         // html hex color literal

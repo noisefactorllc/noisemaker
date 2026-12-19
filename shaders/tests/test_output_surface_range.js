@@ -65,3 +65,36 @@ let many = foo.o99`)
         ]
     )
 })
+
+test('identifiers beginning with surface-reference prefixes lex and compile as single IDENT tokens', () => {
+    const names = [
+        'o0_mix',
+        's1_scale',
+        's2d',
+        'vol1_thresh',
+        'geo0_scale',
+        'xyz0_pos',
+        'vel0_damp',
+        'rgba0_tint',
+        'mesh0_rot',
+        'o8_val'
+    ]
+
+    for (const name of names) {
+        assert.deepEqual(
+            lex(`let ${name} = 1`).map(({ type, lexeme }) => ({ type, lexeme })),
+            [
+                { type: 'LET', lexeme: 'let' },
+                { type: 'IDENT', lexeme: name },
+                { type: 'EQUAL', lexeme: '=' },
+                { type: 'NUMBER', lexeme: '1' },
+                { type: 'EOF', lexeme: '' }
+            ],
+            `lex(${name})`
+        )
+
+        const compiled = compile(`search synth\nlet ${name} = 1\nrender(o0)`)
+        assert.deepEqual(compiled.diagnostics, [], `compile(${name}) diagnostics`)
+        assert.equal(compiled.vars[0].name, name, `compile(${name}) var name`)
+    }
+})

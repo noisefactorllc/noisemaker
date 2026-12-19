@@ -176,8 +176,8 @@ const _ID_PATTERN = /^[a-z][a-zA-Z0-9]*$/
 
 /**
  * True when the lexer reads `id` as one identifier token. The lexer reads a
- * name that starts with a surface reference (o0-o7, s1, vol0, geo2, xyz3,
- * vel4, rgba5, mesh6, ...) as a reference token, and `search` cannot name it.
+ * bare surface reference (o0-o7, s1, vol0, geo2, xyz3, vel4, rgba5, mesh6, ...)
+ * as a reference token, and `search` cannot name it.
  */
 function _lexesAsIdentifier(id) {
     let tokens
