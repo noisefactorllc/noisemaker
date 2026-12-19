@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/signalCairn",
-  "sourceHash": "b9a2afed62726fb6932f550ff5c5ce9391e4eff94e9c22ff1f5077e11d2a740d",
+  "sourceHash": "d178f493524ae0dd161f867864206ea1d2683ae20298df952919e837ef12be96",
   "caseHash": "73914d39cf444cd530ccd25d2afbd533b12705b5ff989eb672564ae705b2dd69",
   "resolution": [
     64,
