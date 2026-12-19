@@ -1442,13 +1442,14 @@ export class WebGPUBackend extends Backend {
         const hasUsageEnum = typeof GPUTextureUsage !== 'undefined'
         const missingCopySrc = hasUsageEnum && srcUsage !== 0 && (srcUsage & GPUTextureUsage.COPY_SRC) === 0
         const missingCopyDst = hasUsageEnum && dstUsage !== 0 && (dstUsage & GPUTextureUsage.COPY_DST) === 0
+        const incompatible = srcFormat !== dstFormat || missingCopySrc || missingCopyDst
 
         if (srcTex.is3D || dstTex.is3D) {
-            if (!srcTex.is3D || !dstTex.is3D ||
+            // The resample pass only accepts 2D textures.
+            if (!srcTex.is3D || !dstTex.is3D || incompatible ||
                 srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
-                srcTex.depth !== dstTex.depth || srcFormat !== dstFormat ||
-                !Number.isInteger(srcTex.depth) || srcTex.depth <= 0 ||
-                missingCopySrc || missingCopyDst) {
+                srcTex.depth !== dstTex.depth ||
+                !Number.isInteger(srcTex.depth) || srcTex.depth <= 0) {
                 console.warn(
                     `[copyTexture] Incompatible 3D texture copy: src=${srcId} (${srcTex.width}x${srcTex.height}x${srcTex.depth ?? 1} ${srcFormat}), ` +
                     `dst=${dstId} (${dstTex.width}x${dstTex.height}x${dstTex.depth ?? 1} ${dstFormat})`
@@ -1469,8 +1470,7 @@ export class WebGPUBackend extends Backend {
         // resample pass; copyTextureToTexture requires identical size/format
         // and COPY_SRC / COPY_DST usage flags.
         if (srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
-            srcTex.mipLevels > 1 || dstTex.mipLevels > 1 ||
-            srcFormat !== dstFormat || missingCopySrc || missingCopyDst) {
+            srcTex.mipLevels > 1 || dstTex.mipLevels > 1 || incompatible) {
             this.copyTextureScaled(srcId, dstId)
             return
         }
