@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimSaltFlats",
-  "sourceHash": "ab62175044a7c258e3e9b122ab96c2e377bf58f929d896531de14bb6437eda74",
+  "sourceHash": "ab952a980385faeedc49252dea1629add602fde2e9c84ad59db165704ad185d7",
   "caseHash": "15bac33813277588bd315af30c0ddfe01f5df9849dbaf41bcce047779716f765",
   "resolution": [
     64,

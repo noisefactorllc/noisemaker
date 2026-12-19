@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/abMeltingRefraction",
-  "sourceHash": "0245fe7f9ee7b692f8ef947256659625e161a845bdd49edde1373df8b34248b4",
+  "sourceHash": "c5a483b7b24f275b78ea0985ff22f492b2364311925f7bacab77954d49b1028c",
   "caseHash": "7470eb21a31a7c8775cb6853aca372ce1daa7f85d29424f4eaf4ed59ab3af2bf",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/tidalJet",
-  "sourceHash": "b8bf6742a5f629273858d1695a398c3d219e6f3f2e2eadbb7ef5efb67d2411c8",
+  "sourceHash": "997810ef6cbaa32b21088b9ee285cc53bd4b4d1d88c398615dd4dc34864d8f4b",
   "caseHash": "f7deb3b3efcdc9ee295781232c63cf484fc9e84b4f9919335480513cc0956677",
   "resolution": [
     64,
