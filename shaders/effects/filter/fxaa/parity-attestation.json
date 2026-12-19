@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/fxaa",
-  "sourceHash": "d9c24bebf6d7fd19b314dbeb376143c5a723e2159c233ad92ed3bf819fb2055f",
+  "sourceHash": "7603a691b146e8f0b9a121f8d656b4c71e0bcdccd4136799af01dbbc62b5d649",
   "caseHash": "57d8034cb8d574cf590d06886a9580c3ae9083cfccc5c5fec75c15c4e1fc9c31",
   "resolution": [
     64,

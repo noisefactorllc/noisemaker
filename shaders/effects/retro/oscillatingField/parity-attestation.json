@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "retro/oscillatingField",
-  "sourceHash": "7f801e5f921b45d80394568c8e8315a0c5ed8486f550bd47f9d1c907ba8457f3",
+  "sourceHash": "7f75a16733c80fb5e8591f7f8e7a795ecbe9e738b7ddff93df5ac47205c18513",
   "caseHash": "312f67b697a1cb966e56f68a98c30092c22c7db9f7cc170df0ce53ea986d689d",
   "resolution": [
     64,
