@@ -75,10 +75,15 @@ const MAX_SAMPLING_RADIUS_DEPTH = 16
 
 function isAutomationDescriptor(value) {
     if (!isRecord(value)) return false
-    const t = value.type
-    if (t === 'Oscillator' || t === 'Midi' || t === 'Audio') return true
-    const astType = value._ast?.type
-    return astType === 'Oscillator' || astType === 'Midi' || astType === 'Audio'
+    if (Object.hasOwn(value, 'type')) {
+        const t = value.type
+        if (t === 'Oscillator' || t === 'Midi' || t === 'Audio') return true
+    }
+    if (Object.hasOwn(value, '_ast') && isRecord(value._ast) && Object.hasOwn(value._ast, 'type')) {
+        const astType = value._ast.type
+        return astType === 'Oscillator' || astType === 'Midi' || astType === 'Audio'
+    }
+    return false
 }
 
 function resolveAutomationFieldBounds(field, fallback, depth, seen) {
@@ -97,8 +102,8 @@ function resolveAutomationNormalizedBounds(desc, depth = 0, seen = new Set()) {
     }
     seen.add(desc)
     try {
-        const [minLo, minHi] = resolveAutomationFieldBounds(desc.min, 0, depth, seen)
-        const [maxLo, maxHi] = resolveAutomationFieldBounds(desc.max, 1, depth, seen)
+        const [minLo, minHi] = resolveAutomationFieldBounds(Object.hasOwn(desc, 'min') ? desc.min : undefined, 0, depth, seen)
+        const [maxLo, maxHi] = resolveAutomationFieldBounds(Object.hasOwn(desc, 'max') ? desc.max : undefined, 1, depth, seen)
         return [
             Math.min(minLo, minHi, maxLo, maxHi),
             Math.max(minLo, minHi, maxLo, maxHi)
@@ -154,11 +159,13 @@ function resolveParamBounds(paramName, paramValues, globals) {
             }
             return [Math.min(nLo, nHi), Math.max(nLo, nHi)]
         }
-        if (isFiniteNumber(raw.value)) return [raw.value, raw.value]
-        if (isFiniteNumber(raw.min) && isFiniteNumber(raw.max)) {
+        if (Object.hasOwn(raw, 'value') && isFiniteNumber(raw.value)) return [raw.value, raw.value]
+        if (Object.hasOwn(raw, 'min') && Object.hasOwn(raw, 'max') && isFiniteNumber(raw.min) && isFiniteNumber(raw.max)) {
             return [Math.min(raw.min, raw.max), Math.max(raw.min, raw.max)]
         }
-        if (raw.type === 'OscConfig' || raw.type === 'MidiConfig' || raw.type === 'AudioConfig' || raw.kind === 'var') {
+        const ownType = Object.hasOwn(raw, 'type') ? raw.type : undefined
+        const ownKind = Object.hasOwn(raw, 'kind') ? raw.kind : undefined
+        if (ownType === 'OscConfig' || ownType === 'MidiConfig' || ownType === 'AudioConfig' || ownKind === 'var') {
             const min = isFiniteNumber(spec?.min) ? spec.min : (isFiniteNumber(spec?.default) ? spec.default : 0)
             const max = isFiniteNumber(spec?.max) ? spec.max : min
             return [Math.min(min, max), Math.max(min, max)]

@@ -1451,3 +1451,25 @@ test('inferEffectTilingRestrictions detects feedback_* inputs even when no pass 
     const diags = validateTilingDeclaration(def)
     assert.ok(diags.some(d => d.path === 'tiling' && /feedback_history/.test(d.message)), JSON.stringify(diags))
 })
+
+test('evaluateSamplingRadius ignores prototype-inherited descriptor and bound properties (GAP-752)', () => {
+    const globals = {
+        r: { type: 'float', min: 0, max: 10, default: 1 },
+    }
+    const spec = { param: 'r' }
+
+    assert.equal(evaluateSamplingRadius(spec, { r: Object.create({ type: 'Oscillator', min: 5, max: 10 }) }, { globals }), 1)
+    assert.equal(evaluateSamplingRadius(spec, { r: Object.create({ type: 'OscConfig' }) }, { globals }), 1)
+    assert.equal(evaluateSamplingRadius(spec, { r: Object.create({ value: 42 }) }, { globals }), 1)
+    assert.equal(evaluateSamplingRadius(spec, { r: Object.create({ min: 4, max: 9 }) }, { globals }), 1)
+    assert.equal(evaluateSamplingRadius(spec, { r: Object.create({ _ast: { type: 'Oscillator', min: 0.5, max: 1 } }) }, { globals }), 1)
+
+    const inheritedOscBounds = Object.assign(Object.create({ min: 5, max: 10 }), { type: 'Oscillator' })
+    assert.equal(evaluateSamplingRadius(spec, { r: inheritedOscBounds }, { globals }), 10)
+
+    // Own properties continue to resolve normally.
+    assert.equal(evaluateSamplingRadius(spec, { r: { type: 'Oscillator', min: 0.5, max: 1 } }, { globals }), 10)
+    assert.equal(evaluateSamplingRadius(spec, { r: { type: 'OscConfig' } }, { globals }), 10)
+    assert.equal(evaluateSamplingRadius(spec, { r: { value: 4 } }, { globals }), 4)
+    assert.equal(evaluateSamplingRadius(spec, { r: { min: 2, max: 6 } }, { globals }), 6)
+})
