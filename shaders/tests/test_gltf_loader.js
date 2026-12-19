@@ -726,4 +726,49 @@ function packGLB(gltf, binData) {
   }
 }
 
+// Unsafe integer rejection for accessor count, offsets, lengths, and byteStride
+{
+  const big = Number.MAX_SAFE_INTEGER + 1
+  const buf = new Uint8Array(16)
+  assert.throws(
+    () => parseGLTF({
+      accessors: [{ componentType: 5126, type: 'VEC3', count: big }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    }, []),
+    /glTF accessor 0 has invalid count/
+  )
+  assert.throws(
+    () => parseGLTF({
+      accessors: [{ componentType: 5126, type: 'VEC3', count: 1, bufferView: 0 }],
+      bufferViews: [{ buffer: 0, byteOffset: big, byteLength: 12 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    }, [buf]),
+    /glTF bufferView 0 has invalid byteOffset/
+  )
+  assert.throws(
+    () => parseGLTF({
+      accessors: [{ componentType: 5126, type: 'VEC3', count: 1, bufferView: 0 }],
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: big }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    }, [buf]),
+    /glTF bufferView 0 has invalid byteLength/
+  )
+  assert.throws(
+    () => parseGLTF({
+      accessors: [{ componentType: 5126, type: 'VEC3', count: 1, bufferView: 0, byteOffset: big }],
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 12 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    }, [buf]),
+    /glTF accessor 0 has invalid byteOffset/
+  )
+  assert.throws(
+    () => parseGLTF({
+      accessors: [{ componentType: 5126, type: 'VEC3', count: 1, bufferView: 0 }],
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 12, byteStride: big }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    }, [buf]),
+    /glTF bufferView 0 has invalid byteStride/
+  )
+}
+
 console.log('glTF loader tests passed')

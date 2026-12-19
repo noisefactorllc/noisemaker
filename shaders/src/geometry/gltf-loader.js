@@ -177,7 +177,7 @@ function formatGltfValue(value) {
 }
 
 function getArrayElement(list, index) {
-  if (!Array.isArray(list) || !Number.isInteger(index) || index < 0 || index >= list.length) {
+  if (!Array.isArray(list) || !Number.isSafeInteger(index) || index < 0 || index >= list.length) {
     return undefined
   }
   return list[index]
@@ -207,7 +207,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     if (!numComponents) {
       throw new Error(`Unknown accessor type: ${formatGltfValue(accessor.type)}`)
     }
-    if (!Number.isInteger(accessor.count) || accessor.count < 0) {
+    if (!Number.isSafeInteger(accessor.count) || accessor.count < 0 || accessor.count > Math.floor(Number.MAX_SAFE_INTEGER / numComponents)) {
       throw new Error(`glTF accessor ${formatGltfValue(accessorIndex)} has invalid count: ${formatGltfValue(accessor.count)}`)
     }
 
@@ -230,13 +230,13 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
 
     const viewOffset = bufferView.byteOffset ?? 0
     const viewLength = bufferView.byteLength
-    if (!Number.isInteger(viewOffset) || viewOffset < 0) {
+    if (!Number.isSafeInteger(viewOffset) || viewOffset < 0) {
       throw new Error(`glTF bufferView ${formatGltfValue(accessor.bufferView)} has invalid byteOffset: ${formatGltfValue(viewOffset)}`)
     }
-    if (!Number.isInteger(viewLength) || viewLength < 0) {
+    if (!Number.isSafeInteger(viewLength) || viewLength < 0) {
       throw new Error(`glTF bufferView ${formatGltfValue(accessor.bufferView)} has invalid byteLength: ${formatGltfValue(viewLength)}`)
     }
-    if (viewOffset + viewLength > binChunk.byteLength) {
+    if (viewOffset > binChunk.byteLength || viewLength > binChunk.byteLength - viewOffset) {
       throw new Error(
         `glTF bufferView ${formatGltfValue(accessor.bufferView)} exceeds buffer ${formatGltfValue(bufferIndex)} bounds ` +
         `(${viewOffset + viewLength} > ${binChunk.byteLength})`
@@ -244,14 +244,14 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     }
 
     const accOffset = accessor.byteOffset ?? 0
-    if (!Number.isInteger(accOffset) || accOffset < 0) {
+    if (!Number.isSafeInteger(accOffset) || accOffset < 0) {
       throw new Error(`glTF accessor ${formatGltfValue(accessorIndex)} has invalid byteOffset: ${formatGltfValue(accOffset)}`)
     }
 
     const count = accessor.count * numComponents
     const byteStride = bufferView.byteStride ?? 0
     const elementSize = TypedArrayCtor.BYTES_PER_ELEMENT * numComponents
-    if (byteStride !== 0 && (!Number.isInteger(byteStride) || byteStride < elementSize)) {
+    if (byteStride !== 0 && (!Number.isSafeInteger(byteStride) || byteStride < elementSize)) {
       throw new Error(`glTF bufferView ${formatGltfValue(accessor.bufferView)} has invalid byteStride: ${formatGltfValue(byteStride)}`)
     }
 
