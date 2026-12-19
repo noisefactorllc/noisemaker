@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/vortexBloom",
-  "sourceHash": "7426711ae779387cd125c47ceb214507b5a5abd8bdb231fda479093db00aae09",
+  "sourceHash": "f98540bf044f799974f2408ee2169dd52cb99426e1577c95dd3cefb82d84e642",
   "caseHash": "4aa29ab043b1877c028e14c02e38ba414f399bf44bc3e6514e7704cbc4e79b03",
   "resolution": [
     64,
