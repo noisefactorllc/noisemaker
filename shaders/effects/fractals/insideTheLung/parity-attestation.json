@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/insideTheLung",
-  "sourceHash": "83e7feef21fc65b649f7091490dde3d43e64659f5ebe7abf783612be7d64c64a",
+  "sourceHash": "c44611338656829ef8bd6ab2642701daf1c558b49e48bb8ddc2092c0086e72a4",
   "caseHash": "d88e51a0e96c792cbefecf70e4ffc6c47b9a87a312be443ec04ede2ca77c203d",
   "resolution": [
     64,
