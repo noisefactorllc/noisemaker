@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/hiveMind",
-  "sourceHash": "2ccd7f140b42d5893058a369b0cfb72f9df02e140f28e45da6d3ffd7e0d33cd9",
+  "sourceHash": "3aefbe150f022ee05dc99be875f990b1b113eb1799ecda87aff92844e615391f",
   "caseHash": "45fc529620887b50df4f9c6a9e61709f745b0d3fafd00063ab269bfcf615261d",
   "resolution": [
     64,
