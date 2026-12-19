@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/seaOfAtoms",
-  "sourceHash": "00178dd22c3cb5cef96d6b512fa6fd02e0b98a9c770573ba26d411498a461f02",
+  "sourceHash": "be03bdb68cdcfddd22407a6c8e3fe495ae1912b179bd59255c99991bf4feb908",
   "caseHash": "a4c5075eba80540eae7df861c2b7d5e1c1d10eb2d5162d015d94bdf9c5b00085",
   "resolution": [
     64,

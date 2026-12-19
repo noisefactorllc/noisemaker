@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/navierStokes",
-  "sourceHash": "dfb57a3e1f778568802bee5199c62158f67f78c60ef8b90f2d552244b2e11d0c",
+  "sourceHash": "75a18ce3af3bd99aba6a02261fc71142b3d0c31b388ee9990169050f1a61d78e",
   "caseHash": "3c4d315db962f8c0b2373cce250cc747ae032f74faf15061172cac41d453db2c",
   "resolution": [
     64,
