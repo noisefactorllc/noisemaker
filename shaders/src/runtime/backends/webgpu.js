@@ -4180,7 +4180,7 @@ export class WebGPUBackend extends Backend {
                     if (program.perBindingUniforms) {
                         const layout = this.getBindingStructLayout(program, binding.typeDecl)
                         if (layout) {
-                            const merged = {}
+                            const merged = Object.create(null)
                             if (state.globalUniforms) Object.assign(merged, state.globalUniforms)
                             if (pass.uniforms) Object.assign(merged, pass.uniforms)
                             const data = this.packBindingStruct(layout, merged)

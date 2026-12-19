@@ -952,3 +952,41 @@ fn main() {
         throw new Error(`expected ${JSON.stringify(expected)}, got ${JSON.stringify(parsed)}`)
     }
 })
+
+test('createBindGroup per-binding uniform merge preserves own __proto__ without prototype mutation (GAP-735)', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    let captured = null
+    backend.device = {
+        createBindGroup: (desc) => desc,
+        createBuffer: () => ({ destroy() {} })
+    }
+    backend.queue = { writeBuffer() {} }
+    backend.activeUniformBuffers = []
+    backend.getBufferFromPool = () => ({ destroy() {} })
+    backend.getBindingStructLayout = () => ({ structSize: 16, entries: [{ name: 'x', kind: 'f32', offset: 0 }] })
+    backend.packBindingStruct = (_layout, merged) => {
+        captured = merged
+        return new Uint8Array(16)
+    }
+
+    const globalProto = { leaked: true }
+    const globalUniforms = Object.defineProperty({ x: 1 }, '__proto__', { value: globalProto, writable: true, enumerable: true, configurable: true })
+    const passProto = { leakedPass: true }
+    const passUniforms = Object.defineProperty({}, '__proto__', { value: passProto, writable: true, enumerable: true, configurable: true })
+
+    backend.createBindGroup(
+        { name: 'p', uniforms: passUniforms },
+        { perBindingUniforms: true, bindings: [{ group: 0, binding: 0, name: 'u', type: 'uniform', typeDecl: 'SceneUniforms' }] },
+        { globalUniforms },
+        { getBindGroupLayout: () => ({}) }
+    )
+    if (!captured || Object.getPrototypeOf(captured) !== null) {
+        throw new Error('expected null-prototype merged uniform object')
+    }
+    if (!Object.hasOwn(captured, '__proto__') || captured.__proto__ !== passProto) {
+        throw new Error('expected own __proto__ data property to be preserved on merged uniform object')
+    }
+    if (captured.leaked || captured.leakedPass) {
+        throw new Error('expected no prototype leakage onto merged uniform object')
+    }
+})
