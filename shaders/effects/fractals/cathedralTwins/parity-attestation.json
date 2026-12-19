@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/cathedralTwins",
-  "sourceHash": "760deac478fe7ec6361730792027b6349d557ea49cb86ba8c8986993cfa41e75",
+  "sourceHash": "880dd2fb51cc10627481ecfa8639ed6ea7a515d1fcbf56cce818ddbb90ac0739",
   "caseHash": "0684d186a6d1eb763689092840bcc9c967aabffc151728a2e467836daff773c1",
   "resolution": [
     64,
