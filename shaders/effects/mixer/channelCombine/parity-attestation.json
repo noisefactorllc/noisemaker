@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "mixer/channelCombine",
-  "sourceHash": "8416e6007ce1513680c446bf6464b8328a5cc328432fb4638ddb8495b4e511ca",
+  "sourceHash": "a74e47ad4ebab1f118d2da5ccb7ff6bb3d1a525cfcc754c60d471463bd7731c5",
   "caseHash": "2de3b04a0c026acde68cca911a1f70bae1537cbd44a7af99666e74aa3c33370e",
   "resolution": [
     64,
