@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/stairwellToDawn",
-  "sourceHash": "05d76e435262fc145949d3db5102696cf340d94cbf805337c36a7f32ccd4d930",
+  "sourceHash": "d34ec8f40d3c1958eaa64b9e4650bec8084c4bd983cf69f11b53332a70f10e59",
   "caseHash": "c17f4736f1a41a2aeffef1ab44a5791931b318897164e080b0fc6cd0674c5ab3",
   "resolution": [
     64,
