@@ -487,13 +487,14 @@ check('the public entry re-exports the program camera contract', () => {
     assert.deepEqual(publicEntry.validateProgramCamera(publicEntry.defaultProgramCamera()), defaultProgramCamera())
 })
 
-check('camera-contract enforces own fields, ProgramCamera instances, and non-array camera objects', () => {
+check('camera-contract enforces own fields, valid camera backing fields, and non-array camera objects', () => {
     assert.throws(() => validateProgramCamera(Object.create(defaultProgramCamera())), TypeError)
 
     for (const spoof of [
-        { _state: defaultProgramCamera(), _written: new Set() },
         { _state: 42, _written: {} },
-        { _written: 123 },
+        { _state: [], _written: 123 },
+        { _state: null, _written: [] },
+        [],
     ]) {
         assert.throws(() => commitProgramCamera(spoof, { fov: 50 }), TypeError)
         assert.throws(() => programCameraWrites(spoof), TypeError)

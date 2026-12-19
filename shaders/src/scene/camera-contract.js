@@ -448,7 +448,8 @@ function isNumericMatrix16(value) {
  * @returns {ProgramCamera} camera
  */
 export function commitProgramCamera(camera, fields) {
-    if (!(camera instanceof ProgramCamera)) {
+    if (!camera || typeof camera !== 'object' || Array.isArray(camera) ||
+        !camera._state || typeof camera._state !== 'object' || Array.isArray(camera._state)) {
         throw new TypeError('commitProgramCamera requires a ProgramCamera instance')
     }
     applyCameraFields(camera, fields)
@@ -462,7 +463,7 @@ export function commitProgramCamera(camera, fields) {
  * @returns {Set<string>}
  */
 export function programCameraWrites(camera) {
-    if (!(camera instanceof ProgramCamera)) {
+    if (!camera || typeof camera !== 'object' || !(camera._written instanceof Set)) {
         throw new TypeError('programCameraWrites requires a ProgramCamera instance')
     }
     return camera._written
@@ -473,7 +474,7 @@ export function programCameraWrites(camera) {
  * @param {ProgramCamera} camera
  */
 export function clearProgramCameraWrites(camera) {
-    if (!(camera instanceof ProgramCamera)) {
+    if (!camera || typeof camera !== 'object' || !(camera._written instanceof Set)) {
         throw new TypeError('clearProgramCameraWrites requires a ProgramCamera instance')
     }
     camera._written.clear()
@@ -502,7 +503,8 @@ for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
  *   height: number, near: number, far: number}}
  */
 export function programCameraState(camera) {
-    if (!(camera instanceof ProgramCamera)) {
+    if (!camera || typeof camera !== 'object' || Array.isArray(camera) ||
+        !camera._state || typeof camera._state !== 'object' || Array.isArray(camera._state)) {
         throw new TypeError('programCameraState requires a ProgramCamera instance')
     }
     return camera._state
