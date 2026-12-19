@@ -40,6 +40,6 @@ print('OK')
         ['--time', 'nan'],
     ]) {
         const res = spawnSync('python3', [SCRIPT_PATH, ...badArgs], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 15000 })
-        assert.notEqual(res.status, 0, `expected non-zero exit for ${badArgs.join(' ')}`)
+        assert.equal(res.status, 2, `expected exit 2 from argparse for ${badArgs.join(' ')} (got ${res.status}): ${res.stderr}`)
     }
 })

@@ -292,7 +292,7 @@ const testEntries = [
   { file: 'shaders/tests/test_shader_harness_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_validate_webgpu_all_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_run_js_tests_runner_strict_guards.mjs', parity: false },
-  { file: 'shaders/tests/test_image_regression_py_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_image_regression_py_strict_guards.mjs', parity: true },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {
