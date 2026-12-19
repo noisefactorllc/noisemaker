@@ -19,6 +19,7 @@ import { stdEnums } from '../lang/std_enums.js'
 import { FEATURES } from '../stability.js'
 import { DISCRETE_INT_LIMIT, isValidDiscreteIntBound } from '../lang/discrete-int.js'
 import { validateTilingDeclaration } from '../portable/tiling-spec.js'
+import { PERCENT_PATTERN, parseDimensionPercent } from './dimension-percent.js'
 import {
     GLOBAL_TYPES, INPUT_TEXTURE_TYPES, UNSET_BEHAVIORS, UI_CONTROLS, UI_KEYS, ENABLED_BY_OPS, GLOBAL_SPEC_KEYS, PASS_KEYS,
     SAMPLER_TYPES, TEXTURE_SPEC_KEYS, TEXTURE_FILTERS, CONDITION_CONTAINER_KEYS,
@@ -51,8 +52,6 @@ const TOP_LEVEL_KEYS = new Set(TOP_LEVEL_KEY_LIST)
 const PIPELINE_INPUTS = new Set(PIPELINE_INPUT_LIST)
 
 const PIPELINE_OUTPUTS = new Set(PIPELINE_OUTPUT_LIST)
-
-const PERCENT_PATTERN = /^(?:\d+(?:\.\d+)?|\.\d+)$/
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
@@ -114,24 +113,6 @@ function resolveStdEnum(pathStr) {
         return { kind: 'table', node }
     }
     return null
-}
-
-/**
- * Parse a dimension percentage string (e.g. '50%', '.5%').
- * Returns a positive finite number (or 0 when `allowZero` is true),
- * or null if invalid, negative, zero (when `allowZero` is false), or non-finite.
- * @param {unknown} spec
- * @param {{ allowZero?: boolean }} [options]
- * @returns {number | null}
- */
-export function parseDimensionPercent(spec, options = {}) {
-    if (typeof spec !== 'string' || !spec.endsWith('%')) return null
-    const raw = spec.slice(0, -1)
-    if (!PERCENT_PATTERN.test(raw)) return null
-    const percent = Number(raw)
-    if (!isFiniteNumber(percent)) return null
-    const allowZero = options && typeof options === 'object' && options.allowZero === true
-    return allowZero ? (percent >= 0 ? percent : null) : (percent > 0 ? percent : null)
 }
 
 /**

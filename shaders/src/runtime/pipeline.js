@@ -22,7 +22,7 @@ import { coerceDiscreteInt } from '../lang/discrete-int.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
 import { PointResource, formatValue, parseCanonicalStepKey } from './point-resource.js'
 import { computeTextureBytes } from './gpu-memory-budget.js'
-import { parseDimensionPercent } from './effect-validator.js'
+import { parseDimensionPercent } from './dimension-percent.js'
 
 // A uniform scoped to one element by its `_id:` (expander elementStateKey()).
 const ELEMENT_SCOPED = new RegExp(`_id_${ELEMENT_IDENTITY}@[^@]+$`)
