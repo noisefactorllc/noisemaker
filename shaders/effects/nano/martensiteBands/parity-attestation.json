@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/martensiteBands",
-  "sourceHash": "018e6107edc2613a41844bdc4f050e317daf9d81dbc654f409eec024fc1a688d",
+  "sourceHash": "f886747f0185e31afc947e5764588afe639b40baedb94e9b95bd6fc3bc2f734b",
   "caseHash": "6b6c32d59c2d0fa200bbbce6cb35eec74d4a8bc87d432c483ee8fe8ef77d3000",
   "resolution": [
     64,
