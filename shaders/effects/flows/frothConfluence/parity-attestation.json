@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothConfluence",
-  "sourceHash": "cfcc90923df5c44e8610f7a654be4ab45f8bbeb8a0ac49e0188849290aeb74ac",
+  "sourceHash": "be136323f89fd6d2817e99b879581cafe11ba4fc017ff7a51952dfa981bec4c8",
   "caseHash": "863a36d16d5828127f8cd3b14afdd7a276be3f1b0980251bcc89b005c3d0771a",
   "resolution": [
     64,
