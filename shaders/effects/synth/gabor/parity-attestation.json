@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/gabor",
-  "sourceHash": "15c651136e3172107f5a449eea35b929734148645bcf6af06c9d755965890ff3",
+  "sourceHash": "0ffb6980130e214074935f4c99138b78301ce64028dcd94851a70db76ab772d0",
   "caseHash": "146440ed3e1fe21ac3346ab90858c3d404b48150f735a738a0f53d569f2d9d71",
   "resolution": [
     64,

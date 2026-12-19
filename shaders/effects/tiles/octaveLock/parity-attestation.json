@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/octaveLock",
-  "sourceHash": "9ead8dc57c2010f7410905d99b0426fb08ac922a8ea8c3ec8a71b1ccf2d9605b",
+  "sourceHash": "bd99b0ffaadae44d44192c4c8d6b8f88e919731a7c1f0a4b025caabcdf16d318",
   "caseHash": "a82ec3c89c8c68f147ba7638b002ac96b08265b7daf136a0ce7e87532ace101e",
   "resolution": [
     64,
