@@ -154,6 +154,16 @@ function carrySourceInfo(from, to) {
     return to
 }
 
+function defineOwnProp(obj, key, value) {
+    Object.defineProperty(obj, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
+    return value
+}
+
 function toBoolean(value) {
     return typeof value === 'number' ? value !== 0 : !!value
 }
@@ -994,11 +1004,7 @@ export function validate(ast, options = {}) {
                 for (const key of Object.keys(value)) {
                     const child = copy(value[key])
                     if (child !== undefined) {
-                        if (key === '__proto__') {
-                            Object.defineProperty(out, key, { value: child, enumerable: true, writable: true, configurable: true })
-                        } else {
-                            out[key] = child
-                        }
+                        defineOwnProp(out, key, child)
                     }
                 }
             }
@@ -1082,7 +1088,7 @@ export function validate(ast, options = {}) {
                 let mergedKw = val.kwargs ? {...val.kwargs} : undefined
                 if (call.kwargs) {
                     mergedKw = mergedKw || {}
-                    for (const [k, v] of Object.entries(call.kwargs)) mergedKw[k] = v
+                    for (const [k, v] of Object.entries(call.kwargs)) defineOwnProp(mergedKw, k, v)
                 }
                 const merged = {type:'Call', name: val.name, args: mergedArgs}
                 if (val.namespace) merged.namespace = val.namespace
@@ -1355,7 +1361,7 @@ export function validate(ast, options = {}) {
             Object.defineProperty(mapped, '_origin', { value: node._origin || node })
             if (node.kwargs) {
                 mapped.kwargs = {}
-                for (const [k, v] of Object.entries(node.kwargs)) mapped.kwargs[k] = substitute(v, resolving)
+                for (const [k, v] of Object.entries(node.kwargs)) defineOwnProp(mapped.kwargs, k, substitute(v, resolving))
             }
             return withLiteralSource(node, mapped)
         }
@@ -1383,7 +1389,7 @@ export function validate(ast, options = {}) {
                     kw = {}
                     const entries = Object.entries(call.kwargs)
                     if (entries.length > 0) binderName = entries[0][0]
-                    for (const [k, v] of entries) kw[k] = substitute(v, resolving)
+                    for (const [k, v] of entries) defineOwnProp(kw, k, substitute(v, resolving))
                 }
                 const alreadyBound = binderName !== null && sceneBinders.has(binderName)
                 if (binderName !== null && !alreadyBound) sceneBinders.add(binderName)
@@ -1396,7 +1402,7 @@ export function validate(ast, options = {}) {
                 mappedArgs = call.args.map(a => substitute(a, resolving))
                 if (call.kwargs) {
                     kw = {}
-                    for (const [k, v] of Object.entries(call.kwargs)) kw[k] = substitute(v, resolving)
+                    for (const [k, v] of Object.entries(call.kwargs)) defineOwnProp(kw, k, substitute(v, resolving))
                 }
             }
             const mappedCall = { type: 'Call', name: call.name, args: mappedArgs }
@@ -1487,7 +1493,7 @@ export function validate(ast, options = {}) {
                 }
                 const properties = {}
                 for (const [key, value] of Object.entries(node.properties || {})) {
-                    properties[key] = substitute(value)
+                    defineOwnProp(properties, key, substitute(value))
                 }
                 return withLiteralSource(node, {
                     ...node,
@@ -1570,7 +1576,7 @@ export function validate(ast, options = {}) {
             if (node.type === 'ArrayLiteral' && key === '_resolvedElements') continue
             const value = node.type === 'ArrayLiteral' && key === 'elements'
                 ? node._resolvedElements ?? node.elements : node[key]
-            mapped[key] = useResolvedElements(value, source)
+            defineOwnProp(mapped, key, useResolvedElements(value, source))
         }
         if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit) {
             mapped._sceneLiteralLimit = source ?? node.loc ?? {}
@@ -3743,7 +3749,7 @@ export function validate(ast, options = {}) {
         const resolved = substitute(clone(call))
         for (const [key, value] of Object.entries(resolved.kwargs ?? {})) {
             if (value?.type === 'ArrayLiteral') {
-                resolved.kwargs[key] = { ...value, elements: (value.elements ?? []).map(element => substitute(element)) }
+                defineOwnProp(resolved.kwargs, key, { ...value, elements: (value.elements ?? []).map(element => substitute(element)) })
             }
         }
         cameraDeclarations.push({ node: call, kind: 'statement' })

@@ -1666,3 +1666,38 @@ test('validate guards malformed AST containers, null statements/entries, and Sym
     const falseSeed = compile('search synth\nnoise(_seed: false).write(o0)\nrender(o0)')
     assert.ok(falseSeed.diagnostics.some(d => d.code === 'S012' && d.message.includes("'[Boolean]'") && d.identifier === '[Boolean]'))
 })
+
+test('validator preserves own __proto__ properties across keyword merges and AST rewrites (GAP-723)', 'search synth', () => {
+    const direct = compile('search synth\nnoise(__proto__: { x: 1 }).write(o0)')
+    assert.ok(direct.diagnostics.some(d => d.code === 'S001' && d.message.includes("Unknown argument '__proto__'")), JSON.stringify(direct.diagnostics))
+
+    const letCall = compile('search synth\nlet a = noise()\na(__proto__: { x: 1 }).write(o0)')
+    assert.ok(letCall.diagnostics.some(d => d.code === 'S001' && d.message.includes("Unknown argument '__proto__'")), JSON.stringify(letCall.diagnostics))
+
+    const letDef = compile('search synth\nlet a = noise(__proto__: { x: 1 })\na().write(o0)')
+    assert.ok(letDef.diagnostics.some(d => d.code === 'S001' && d.message.includes("Unknown argument '__proto__'")), JSON.stringify(letDef.diagnostics))
+
+    const letCallPrim = compile('search synth\nlet a = noise()\na(__proto__: 1).write(o0)')
+    assert.ok(letCallPrim.diagnostics.some(d => d.code === 'S001' && d.message.includes("Unknown argument '__proto__'")), JSON.stringify(letCallPrim.diagnostics))
+
+    const sceneCall = compile('search synth\nscene(foo(__proto__: { y: 1 })).write(o0)')
+    const callKwargs = sceneCall.plans[0].chain[0].args._ast.args[0].kwargs
+    assert.equal(Object.hasOwn(callKwargs, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(callKwargs), Object.prototype)
+
+    const sceneLetCall = compile('search synth\nlet a = noise()\nscene(a(__proto__: { y: 1 })).write(o0)')
+    const letCallKwargs = sceneLetCall.plans[0].chain[0].args._ast.args[0].kwargs
+    assert.equal(Object.hasOwn(letCallKwargs, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(letCallKwargs), Object.prototype)
+
+    const sceneObj = compile('search synth\nlet a = { __proto__: { polluted: 1 } }\nscene(a).write(o0)')
+    const objProps = sceneObj.plans[0].chain[0].args._ast.args[0].properties
+    assert.equal(Object.hasOwn(objProps, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(objProps), Object.prototype)
+    assert.equal(objProps.polluted, undefined)
+
+    const sceneRand = compile('search synth\nscene(pick(1, __proto__: { y: 1 })).write(o0)')
+    const randKwargs = sceneRand.plans[0].chain[0].args._ast.args[0].kwargs
+    assert.equal(Object.hasOwn(randKwargs, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(randKwargs), Object.prototype)
+})
