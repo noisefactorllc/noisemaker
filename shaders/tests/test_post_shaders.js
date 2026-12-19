@@ -36,4 +36,12 @@ import { presentShader, tonemapPresentShader } from '../src/rendering/post-shade
   assert.strictEqual(presentShader('wgsl', null), presentShader('wgsl'))
 }
 
+// GAP-807: inherited linearize option must be ignored
+{
+  assert.strictEqual(presentShader('glsl', Object.create({ linearize: true })), presentShader('glsl'))
+  assert.strictEqual(presentShader('wgsl', Object.create({ linearize: true })), presentShader('wgsl'))
+  assert.notStrictEqual(presentShader('wgsl', { linearize: true }), presentShader('wgsl'))
+  assert.strictEqual(presentShader('wgsl', Object.assign(Object.create({ linearize: true }), { linearize: undefined })), presentShader('wgsl'))
+}
+
 console.log('Post shader tests passed')
