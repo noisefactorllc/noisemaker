@@ -54,6 +54,10 @@ const PROPERTY_FLOAT_RE = /^property float ([^ ]+)$/
 const MAX_SAFE_VERTEX_COUNT = Math.floor(Number.MAX_SAFE_INTEGER / GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX)
 const MAX_OBJECT_ID = 0xFFFFFFFF
 
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export class GaussianPlyError extends Error {
     constructor(code, message) {
         super(message)
@@ -302,15 +306,15 @@ function validateBudgetLimit(value, name) {
  */
 export function decodeGaussianPly(input, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
-    const profile = opts.profile === undefined ? GAUSSIAN_PLY_PROFILE : opts.profile
+    const profile = ownProp(opts, 'profile') === undefined ? GAUSSIAN_PLY_PROFILE : ownProp(opts, 'profile')
     assertValidProfile(profile)
 
-    const objectId = opts.objectId ?? 0
+    const objectId = ownProp(opts, 'objectId') ?? 0
     if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
         throw new GaussianPlyError('invalid-object-id', `objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
     }
-    const inputBudgetBytes = validateBudgetLimit(opts.inputBudgetBytes, 'inputBudgetBytes')
-    const remainingGpuBudgetBytes = validateBudgetLimit(opts.remainingGpuBudgetBytes, 'remainingGpuBudgetBytes')
+    const inputBudgetBytes = validateBudgetLimit(ownProp(opts, 'inputBudgetBytes'), 'inputBudgetBytes')
+    const remainingGpuBudgetBytes = validateBudgetLimit(ownProp(opts, 'remainingGpuBudgetBytes'), 'remainingGpuBudgetBytes')
 
     const bytes = toUint8Array(input)
     const headerEnd = findHeaderEndAndValidateBytes(bytes)
@@ -451,16 +455,16 @@ export function encodeGaussianPly(rawVertices, options = {}) {
     }
     const opts = options && typeof options === 'object' ? options : {}
     let order
-    if (opts.propertyOrder !== undefined) {
+    if (ownProp(opts, 'propertyOrder') !== undefined) {
         if (
-            typeof opts.propertyOrder === 'string' ||
-            !opts.propertyOrder ||
-            typeof opts.propertyOrder[Symbol.iterator] !== 'function'
+            typeof ownProp(opts, 'propertyOrder') === 'string' ||
+            !ownProp(opts, 'propertyOrder') ||
+            typeof ownProp(opts, 'propertyOrder')[Symbol.iterator] !== 'function'
         ) {
             throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
         }
         order = []
-        for (const name of opts.propertyOrder) {
+        for (const name of ownProp(opts, 'propertyOrder')) {
             if (order.length >= GAUSSIAN_PLY_PROPERTIES.length) {
                 throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
             }
@@ -539,15 +543,15 @@ function createMulberry32(seed) {
  */
 export function generateProceduralGaussians(options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
-    const seed = opts.seed ?? 1
+    const seed = ownProp(opts, 'seed') ?? 1
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) {
         throw new RangeError(`generateProceduralGaussians seed must be an unsigned 32-bit integer, got ${describeValue(seed)}`)
     }
-    const count = opts.count ?? 8
+    const count = ownProp(opts, 'count') ?? 8
     if (!Number.isInteger(count) || count < 1 || count > MAX_SAFE_VERTEX_COUNT) {
         throw new RangeError(`generateProceduralGaussians count must be a positive safe integer, got ${describeValue(count)}`)
     }
-    const objectId = opts.objectId ?? 0
+    const objectId = ownProp(opts, 'objectId') ?? 0
     if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
         throw new RangeError(`generateProceduralGaussians objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
     }
@@ -610,9 +614,9 @@ export function computeGaussianStorageDimensions(count, options = {}) {
         throw new RangeError(`computeGaussianStorageDimensions requires a positive safe integer count, got ${describeValue(count)}`)
     }
     const opts = options && typeof options === 'object' ? options : {}
-    if (opts.width !== undefined || opts.height !== undefined) {
-        const width = opts.width
-        const height = opts.height
+    if (ownProp(opts, 'width') !== undefined || ownProp(opts, 'height') !== undefined) {
+        const width = ownProp(opts, 'width')
+        const height = ownProp(opts, 'height')
         if (
             !Number.isSafeInteger(width) || width < 1 ||
             !Number.isSafeInteger(height) || height < 1 ||
@@ -706,31 +710,31 @@ export async function createGaussianPointResource(backend, points, options = {})
         throw new GaussianPlyError('invalid-vertex-count', 'createGaussianPointResource requires at least one point')
     }
     const opts = options && typeof options === 'object' ? options : {}
-    const entries = pointsToSlotEntries(points, opts.customSlotValues)
-    const budget = opts.budget || new GpuMemoryBudget()
+    const entries = pointsToSlotEntries(points, ownProp(opts, 'customSlotValues'))
+    const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
     const { width, height } = computeGaussianStorageDimensions(points.length, opts)
-    const objectId = opts.objectId ?? points[0].objectId ?? 0
+    const objectId = ownProp(opts, 'objectId') ?? points[0].objectId ?? 0
     if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
         throw new GaussianPlyError('invalid-object-id', `objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
     }
-    const idAllocator = opts.idAllocator || new PointIdAllocator({
+    const idAllocator = ownProp(opts, 'idAllocator') || new PointIdAllocator({
         initialObjectId: objectId,
         initialBirthId: 0,
     })
 
     const resource = PointResource.createStandalone({
-        id: opts.id,
+        id: ownProp(opts, 'id'),
         backend,
         budget,
         idAllocator,
         objectId,
         width,
         height,
-        capacity: opts.capacity ?? points.length,
+        capacity: ownProp(opts, 'capacity') ?? points.length,
         kind: 'gaussians',
-        space: opts.space ?? 'world',
-        localTransform: opts.localTransform,
-        customAttributes: opts.customAttributes,
+        space: ownProp(opts, 'space') ?? 'world',
+        localTransform: ownProp(opts, 'localTransform'),
+        customAttributes: ownProp(opts, 'customAttributes'),
     })
     try {
         validateCustomSlotEntries(entries, resource.attributes)
@@ -759,17 +763,17 @@ function computeRemainingBudget(budget, explicitLimit) {
  */
 export async function loadGaussianPlyIntoPointResource(backend, bytes, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
-    const budget = opts.budget || new GpuMemoryBudget()
+    const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
     const decoded = decodeGaussianPly(bytes, {
-        profile: opts.profile,
-        inputBudgetBytes: opts.inputBudgetBytes,
-        remainingGpuBudgetBytes: computeRemainingBudget(budget, opts.remainingGpuBudgetBytes),
-        objectId: opts.objectId ?? 0,
+        profile: ownProp(opts, 'profile'),
+        inputBudgetBytes: ownProp(opts, 'inputBudgetBytes'),
+        remainingGpuBudgetBytes: computeRemainingBudget(budget, ownProp(opts, 'remainingGpuBudgetBytes')),
+        objectId: ownProp(opts, 'objectId') ?? 0,
     })
     const resource = await createGaussianPointResource(backend, decoded.points, {
         ...opts,
         budget,
-        objectId: opts.objectId ?? 0,
+        objectId: ownProp(opts, 'objectId') ?? 0,
     })
     return { resource, decoded }
 }
@@ -790,15 +794,15 @@ export async function replacePointResourceFromGaussianPly(resource, bytes, optio
     }
     const opts = options && typeof options === 'object' ? options : {}
     const budget = resource.budget
-    const objectId = opts.objectId ?? resource.objectId
+    const objectId = ownProp(opts, 'objectId') ?? resource.objectId
     const decoded = decodeGaussianPly(bytes, {
-        profile: opts.profile,
-        inputBudgetBytes: opts.inputBudgetBytes,
-        remainingGpuBudgetBytes: computeRemainingBudget(budget, opts.remainingGpuBudgetBytes),
+        profile: ownProp(opts, 'profile'),
+        inputBudgetBytes: ownProp(opts, 'inputBudgetBytes'),
+        remainingGpuBudgetBytes: computeRemainingBudget(budget, ownProp(opts, 'remainingGpuBudgetBytes')),
         objectId,
     })
     const { width, height } = computeGaussianStorageDimensions(decoded.count, opts)
-    const capacity = opts.capacity ?? decoded.count
+    const capacity = ownProp(opts, 'capacity') ?? decoded.count
     if (!Number.isSafeInteger(capacity) || capacity < decoded.count || capacity > width * height) {
         throw new GaussianPlyError('invalid-capacity', `replacement capacity ${describeValue(capacity)} must be in [${decoded.count}, ${width * height}]`)
     }
@@ -811,11 +815,11 @@ export async function replacePointResourceFromGaussianPly(resource, bytes, optio
 
     // Pre-build and pre-validate all slot entries before staging replacement
     // storage so caller errors never leave a resized empty resource.
-    const entries = pointsToSlotEntries(decoded.points, opts.customSlotValues)
+    const entries = pointsToSlotEntries(decoded.points, ownProp(opts, 'customSlotValues'))
     validateCustomSlotEntries(entries, resource.attributes)
 
     const needsResize = width !== resource.width || height !== resource.height || capacity !== resource.capacity
-    if (needsResize || opts.forceRestage !== false) {
+    if (needsResize || ownProp(opts, 'forceRestage') !== false) {
         await resource.stageReplaceOwnedAttributes({
             width,
             height,
@@ -917,7 +921,7 @@ export async function exportGaussianSourcePackage(resource, basePackageFiles, so
     const opts = options && typeof options === 'object' ? options : {}
     const baseLoaded = basePackageFiles && typeof basePackageFiles === 'object' && Object.hasOwn(basePackageFiles, 'files')
         ? basePackageFiles
-        : loadPortablePackage(basePackageFiles, { backend: opts.backendProfile ?? opts.backend })
+        : loadPortablePackage(basePackageFiles, { backend: ownProp(opts, 'backendProfile') ?? ownProp(opts, 'backend') })
     if (!baseLoaded.definition || !Array.isArray(baseLoaded.diagnostics) || baseLoaded.diagnostics.length > 0) {
         throw new GaussianPlyError('invalid-base-package', `base package failed to load: ${formatDiagnosticsSafe(baseLoaded.diagnostics)}`)
     }
@@ -978,7 +982,7 @@ export async function importGaussianSourcePackage(backend, packageInput, options
     const opts = options && typeof options === 'object' ? options : {}
     const loaded = packageInput && typeof packageInput === 'object' && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
         ? packageInput
-        : loadPortablePackage(packageInput, { backend: opts.backendProfile, requirePointPayloads: true })
+        : loadPortablePackage(packageInput, { backend: ownProp(opts, 'backendProfile'), requirePointPayloads: true })
     if (!loaded.definition || !Array.isArray(loaded.diagnostics) || loaded.diagnostics.length > 0) {
         throw new GaussianPlyError('invalid-package', `package failed to load: ${formatDiagnosticsSafe(loaded.diagnostics)}`)
     }
@@ -987,8 +991,8 @@ export async function importGaussianSourcePackage(backend, packageInput, options
     const resource = await PointResource.fromPortablePackage(loaded, {
         ...opts,
         backend,
-        localTransform: opts.localTransform ?? metadata.localTransform,
-        objectId: opts.objectId ?? metadata.objectId,
+        localTransform: ownProp(opts, 'localTransform') ?? metadata.localTransform,
+        objectId: ownProp(opts, 'objectId') ?? metadata.objectId,
     })
     return {
         resource,
@@ -1013,7 +1017,7 @@ export async function replacePointResourceFromGaussianSourcePackage(resource, pa
     const opts = options && typeof options === 'object' ? options : {}
     const loaded = packageInput && typeof packageInput === 'object' && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
         ? packageInput
-        : loadPortablePackage(packageInput, { backend: opts.backendProfile ?? opts.backend, requirePointPayloads: true })
+        : loadPortablePackage(packageInput, { backend: ownProp(opts, 'backendProfile') ?? ownProp(opts, 'backend'), requirePointPayloads: true })
     if (!loaded.definition || !Array.isArray(loaded.diagnostics) || loaded.diagnostics.length > 0) {
         throw new GaussianPlyError('invalid-package', `package failed to load: ${formatDiagnosticsSafe(loaded.diagnostics)}`)
     }

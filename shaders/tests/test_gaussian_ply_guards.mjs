@@ -206,3 +206,32 @@ test('gaussian point resource and package helpers validate point records, custom
         'missing-source-metadata'
     )
 })
+
+test('GAP-797: gaussian-ply.js option reads require own properties', () => {
+    const inherited = generateProceduralGaussians(Object.create({ seed: 99, count: 4, objectId: 7 }))
+    assert.equal(inherited.seed, 1)
+    assert.equal(inherited.count, 8)
+    assert.equal(inherited.points[0].objectId, 0)
+
+    const own = generateProceduralGaussians({ seed: 99, count: 4, objectId: 7 })
+    assert.equal(own.seed, 99)
+    assert.equal(own.count, 4)
+    assert.equal(own.points[0].objectId, 7)
+
+    const ownUndef = generateProceduralGaussians({ seed: undefined, count: undefined, objectId: undefined })
+    assert.equal(ownUndef.seed, 1)
+    assert.equal(ownUndef.count, 8)
+    assert.equal(ownUndef.points[0].objectId, 0)
+
+    // computeGaussianStorageDimensions ignores inherited width/height
+    assert.deepEqual(
+        computeGaussianStorageDimensions(4, Object.create({ width: 99, height: 99 })),
+        computeGaussianStorageDimensions(4)
+    )
+    // encodeGaussianPly ignores inherited propertyOrder
+    const v = [makeValidRawVertex()]
+    assert.deepEqual(
+        encodeGaussianPly(v, Object.create({ propertyOrder: ['invalid'] })),
+        encodeGaussianPly(v)
+    )
+})
