@@ -14,7 +14,8 @@
 import { readFileSync, readdirSync, existsSync, statSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { VALID_TAGS } from '../src/runtime/tags.js'
+import assert from 'node:assert/strict'
+import { VALID_TAGS, getTagDefinition } from '../src/runtime/tags.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const EFFECTS_DIR = join(__dirname, '..', 'effects')
@@ -53,6 +54,14 @@ function test(name, fn) {
         process.exit(1)
     }
 }
+
+test('tag lookup accepts declared string identifiers without coercing other values', () => {
+    const id = VALID_TAGS[0]
+    assert.ok(getTagDefinition(id))
+    for (const key of [Object.create(null), Symbol('tag'), { toString: () => id }, null, 1n, 'toString', '__proto__']) {
+        assert.equal(getTagDefinition(key), null)
+    }
+})
 
 const validSet = new Set(VALID_TAGS)
 const effectTags = collectEffectTags()

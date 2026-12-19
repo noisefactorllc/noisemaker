@@ -10,7 +10,7 @@ import { validate, registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerEffect } from '../src/runtime/registry.js'
 import { expand } from '../src/runtime/expander.js'
-import { Effect } from '../src/runtime/effect.js'
+import { Effect, getCategories, groupGlobalsByCategory } from '../src/runtime/effect.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import attractor from '../effects/points/attractor/definition.js'
 import pointsEmit from '../effects/render/pointsEmit/definition.js'
@@ -129,4 +129,18 @@ test('points/attractor, made with new Effect({...}), carries outputXyz, outputVe
     assert.equal(attractor.outputXyz, 'global_xyz')
     assert.equal(attractor.outputVel, 'global_vel')
     assert.equal(attractor.outputRgba, 'global_rgba')
+})
+
+test('non-string categories fall back to general without losing controls', () => {
+    const globals = {
+        amount: { ui: { category: Object.create(null) } },
+        count: { ui: { category: Symbol('color') } },
+        mix: { ui: { category: 42 } },
+        gain: { ui: { category: '' } },
+        tint: { ui: { category: 'color' } }
+    }
+    const grouped = groupGlobalsByCategory(globals)
+    assert.deepEqual(grouped.general.map(([key]) => key), ['amount', 'count', 'mix', 'gain'])
+    assert.deepEqual(grouped.color, [['tint', globals.tint]])
+    assert.deepEqual(getCategories(globals), ['general', 'color'])
 })
