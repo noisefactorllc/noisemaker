@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/carbonSoot",
-  "sourceHash": "e51062bf6cf6590db2a97de6993a456ac1f8faa231c6cc9a00804be0d866b951",
+  "sourceHash": "a8dc500f06f3ad7629e68822906035fc2696e31ff3a4d6106ae51487ff6ac138",
   "caseHash": "aab19914e92cc28690bf861a1cd26d2049944ebd82ddb8816895ddf67653e40b",
   "resolution": [
     64,

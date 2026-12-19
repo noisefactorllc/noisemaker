@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/sirenCoil",
-  "sourceHash": "5445d49bc8e503c0050f53a99e1cf08cceb1bfa162a00217c1ebe4b87f37dc54",
+  "sourceHash": "6f87d165fb3df40fa4d0e44416573e78a3ea044177b1d68138942dfcc908dccf",
   "caseHash": "01df5873d652d0857dcea07057938978d19765261311fae62a64ff6e227f9683",
   "resolution": [
     64,
