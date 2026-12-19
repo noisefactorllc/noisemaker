@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/curl",
-  "sourceHash": "84e3e07222d77c0925768eca8110ac2d090ebd0ac0933deff84899b35a8a5afa",
+  "sourceHash": "c7fc2c0fc89ee65a92584c64486aa9eaeb015923069c6d7f1ca110f1589f97dc",
   "caseHash": "e88cd708ba601a0b836f340ab8228f6b2c32136d21fc727d55083b6d86e9bf2c",
   "resolution": [
     64,
