@@ -914,3 +914,26 @@ test('createBindGroup positional texN fallback requires canonical non-negative i
         }
     }
 })
+
+test('parseShaderBindings skips unsafe group and binding indices while preserving leading-zero safe indices', () => {
+    const source = `
+@group(9007199254740993) @binding(0) var badGroup: texture_2d<f32>;
+@group(0) @binding(99999999999999999999) var badBinding: texture_2d<f32>;
+@group(00) @binding(01) var okLeadingZero: texture_2d<f32>;
+@group(0) @binding(2) var okNormal: texture_2d<f32>;
+fn main() {
+    _ = badGroup;
+    _ = badBinding;
+    _ = okLeadingZero;
+    _ = okNormal;
+}
+`
+    const parsed = parseBindings(source).map((b) => [b.name, b.group, b.binding])
+    const expected = [
+        ['okLeadingZero', 0, 1],
+        ['okNormal', 0, 2]
+    ]
+    if (JSON.stringify(parsed) !== JSON.stringify(expected)) {
+        throw new Error(`expected ${JSON.stringify(expected)}, got ${JSON.stringify(parsed)}`)
+    }
+})

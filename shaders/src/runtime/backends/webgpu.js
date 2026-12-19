@@ -3016,8 +3016,9 @@ export class WebGPUBackend extends Backend {
 
         let match
         while ((match = bindingRegex.exec(sourceNoComments)) !== null) {
-            const group = parseInt(match[1], 10)
-            const binding = parseInt(match[2], 10)
+            const group = Number(match[1])
+            const binding = Number(match[2])
+            if (!Number.isSafeInteger(group) || !Number.isSafeInteger(binding)) continue
             const storage = match[3] || '' // e.g., 'uniform', 'storage, read_write'
             const name = match[4]
             const typeDecl = match[5].trim()
