@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/halfHitch",
-  "sourceHash": "138dd325590274caa72d45d75b11b3bd0588a6cc1f8ee02aff3ad52dc3b6e4d6",
+  "sourceHash": "374ae4451654a9ab271c27c883c0e6f1b5f6a3ac3a128572aa93001fea42ba6c",
   "caseHash": "534244b426cadd40ff9f482c160bfae1552aa7be0f7f903eeacb425bb4fe5483",
   "resolution": [
     64,

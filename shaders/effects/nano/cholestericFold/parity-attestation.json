@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/cholestericFold",
-  "sourceHash": "433536cee18e014a4e5e5e4d897cbdc313956c4b050e5abe4f535df4fd1b5e90",
+  "sourceHash": "c5477846d30785af8b0f42680657ee24230bc251933cd95394a8ec6ab1a9d49b",
   "caseHash": "de0354c18b42705e631affff8060303998b20e8288bcc7407b3d10730a9279d9",
   "resolution": [
     64,

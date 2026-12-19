@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluorescentTangle",
-  "sourceHash": "41fa015307221a87fc2a8a5790c152c11ea31f32737d61b829c6f3c6b501d7e3",
+  "sourceHash": "03c28e03284527535a1d39f12897b74ece796bae3226c3a7f64844513794e509",
   "caseHash": "25e978e9eeeac4cbac7781efc3022052fbcabb9cd99ba4d1d9cbae7a706310cc",
   "resolution": [
     64,

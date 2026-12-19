@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluorescentSurge",
-  "sourceHash": "0b3ea13ae1b0dec54314a865d3f88f09348305ce055c4dd30abcdb3a88f9c0b9",
+  "sourceHash": "d1b7eb1672eead55265f2cc5ea10379d0213cf37b25309682547ea376b7aaaff",
   "caseHash": "9d3e4ce80507b6d89da1635ccd09914928fe4e6264637437b0b7d9ab0428ab06",
   "resolution": [
     64,
