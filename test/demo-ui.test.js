@@ -1895,3 +1895,210 @@ test('GAP-647: UIController preserves TypedArrays across color/vector/hex contro
   badDiags[1] = { severity: 'error', message: 'second err' }
   assert.equal(ui.formatCompilationError({ code: 'ERR_COMPILATION_FAILED', diagnostics: badDiags }), 'second err')
 })
+
+test('GAP-663: UIController guards undefined slider defaults, media/camera/mesh/text async races, prototype shader overrides, and condition/equality evaluators', async () => {
+  // 1. _createMeshInputSection updates meshId on rebuild, skips non-string/array builtinMeshes, and _loadBuiltinMesh guards non-string paths
+  {
+    const ui = Object.create(UIController.prototype)
+    ui._meshInputs = new Map([[0, { meshId: 'mesh0', loaded: false, vertexCount: 0 }]])
+    const loadedUrls = []
+    ui._renderer = {
+      loadOBJFromURL: async (url) => { loadedUrls.push(url); return { success: true, vertexCount: 3 } },
+    }
+    const sec = ui._createMeshInputSection(0, 'mesh1', { bad: null, good: 'share/meshes/cube.obj' })
+    assert.equal(ui._meshInputs.get(0).meshId, 'mesh1')
+    const shapeSelect = sec.querySelector('.mesh-shape-select')
+    assert.deepEqual(shapeSelect.children.map(o => o.value), ['', 'good'])
+    assert.equal(loadedUrls.length, 1)
+    assert.ok(loadedUrls[0].endsWith('/share/meshes/cube.obj'))
+    await ui._loadBuiltinMesh(0, Symbol('bad'), null)
+    assert.match(ui._meshInputs.get(0).statusEl.textContent, /invalid mesh path/)
+  }
+
+  // 2. _createSliderControl falls back to spec.min when value is undefined
+  {
+    const ui = Object.create(UIController.prototype)
+    ui._programState = { setValue() {} }
+    ui._controlFactory = defaultControlFactory
+    const container = new Element('div')
+    ui._createSliderControl(container, 'gain', { type: 'float', min: 5, max: 10 }, undefined, 'step_0')
+    assert.equal(container._controlHandle.getValue(), 5)
+  }
+
+  // 3. _createMemberControl ignores primitive enum leaf nodes and _createEnumIntControl ignores Symbol getValue()
+  {
+    const ui = Object.create(UIController.prototype)
+    ui._programState = { setValue() {}, getCompiled: () => null }
+    ui._renderer = { enums: { foo: { bar: 'primitive' }, g: { a: 1 } } }
+    ui._controlFactory = defaultControlFactory
+    const memberContainer = new Element('div')
+    ui._createMemberControl(memberContainer, 'm', { type: 'member', enum: 'foo.bar' }, 'x', 'step_0')
+    assert.equal(memberContainer.children.length, 0)
+
+    let changeHandler = null
+    ui._controlFactory = {
+      createSelect: () => ({
+        element: { addEventListener(t, fn) { if (t === 'change') changeHandler = fn } },
+        getValue: () => Symbol('s'),
+        setValue() {},
+      }),
+    }
+    const enumContainer = new Element('div')
+    ui._createEnumIntControl(enumContainer, 'm', { type: 'int', enum: 'g' }, 1, 'step_0')
+    assert.doesNotThrow(() => changeHandler())
+  }
+
+  // 4. _initTextCanvas tolerates missing document.body and _renderTextToCanvas tolerates Symbol _width
+  {
+    const ui = Object.create(UIController.prototype)
+    ui._renderer = { _pipeline: {}, _width: Symbol('w'), getMediaSteps: () => [] }
+    ui._programState = { getStepValues: () => ({}) }
+    ui._textInputs = new Map()
+    assert.doesNotThrow(() => ui._initTextCanvas(0, 'step_0', { externalTexture: 'textTex' }))
+    clearTimeout(ui._textInputs.get(0).renderTimer)
+    ui._textInputs.set(1, { canvas: { getContext: () => null } })
+    assert.doesNotThrow(() => ui._renderTextToCanvas(1))
+  }
+
+  // 5. _updateMediaTexture ignores stale async upload completions and non-finite dimensions
+  {
+    const ui = Object.create(UIController.prototype)
+    let resolveUpload
+    const setCalls = []
+    ui._renderer = {
+      _pipeline: {},
+      getMediaSteps: () => [],
+      updateTextureFromSource: () => new Promise(r => { resolveUpload = r }),
+    }
+    ui._programState = { setValue: (...args) => setCalls.push(args) }
+    ui._mediaInputs = new Map([[0, { source: {}, textureId: 't0' }]])
+    ui._updateMediaTexture(0)
+    ui._mediaInputs.clear()
+    resolveUpload({ width: 100, height: 100 })
+    await Promise.resolve()
+    assert.deepEqual(setCalls, [])
+
+    // Also ignores missing updateTextureFromSource without throwing
+    ui._renderer = { _pipeline: {}, getMediaSteps: () => [] }
+    ui._mediaInputs = new Map([[0, { source: {}, textureId: 't0' }]])
+    assert.doesNotThrow(() => ui._updateMediaTexture(0))
+  }
+
+  // 6. _loadDefaultMediaImage does not overwrite a user-chosen file/camera
+  {
+    const prevImage = globalThis.Image
+    let createdImg
+    globalThis.Image = class {
+      constructor() { createdImg = this }
+    }
+    try {
+      const ui = Object.create(UIController.prototype)
+      ui._renderer = { _pipeline: null }
+      ui._applyStepParams = () => {}
+      const userSource = { user: true }
+      const media = { source: null, imageEl: {}, statusEl: { textContent: 'user loaded' } }
+      ui._mediaInputs = new Map([[0, media]])
+      await ui._loadDefaultMediaImage(0)
+      media.source = userSource
+      media.objectUrl = 'blob:user-file'
+      createdImg.naturalWidth = 256
+      createdImg.naturalHeight = 256
+      createdImg.onload()
+      assert.equal(media.source, userSource)
+      assert.equal(media.statusEl.textContent, 'user loaded')
+    } finally {
+      if (prevImage === undefined) delete globalThis.Image
+      else globalThis.Image = prevImage
+    }
+  }
+
+  // 7. _populateCameraList ignores stale async resolutions after step teardown
+  {
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+    let resolveDevices
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        mediaDevices: {
+          async getUserMedia() { return { getTracks: () => [{ stop() {} }] } },
+          enumerateDevices() { return new Promise(r => { resolveDevices = r }) },
+        },
+      },
+    })
+    try {
+      const ui = Object.create(UIController.prototype)
+      const media = { statusEl: { textContent: 'init' } }
+      ui._mediaInputs = new Map([[0, media]])
+      let setChoicesCalls = 0
+      const pending = ui._populateCameraList(0, { setChoices() { setChoicesCalls++ } })
+      await Promise.resolve()
+      await Promise.resolve()
+      ui._mediaInputs.clear()
+      resolveDevices([{ kind: 'videoinput', deviceId: 'cam1', label: 'Cam 1' }])
+      await pending
+      assert.equal(setChoicesCalls, 0)
+      assert.equal(media.statusEl.textContent, 'init')
+    } finally {
+      if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav)
+      else delete globalThis.navigator
+    }
+  }
+
+  // 8. buildDslSource works on prototype-only UIController instances and guards non-string defaultProgram
+  {
+    const ui = Object.create(UIController.prototype)
+    ui._parameterValues = { scale: 2 }
+    const dsl = ui.buildDslSource({
+      namespace: 'synth',
+      instance: { func: 'noise', starter: true, globals: { scale: { type: 'float', default: 1 } } },
+    })
+    assert.ok(dsl.includes('noise('))
+    const dslNonStringDefault = ui.buildDslSource({
+      namespace: 'synth',
+      instance: { defaultProgram: 123, func: 'noise', starter: true, globals: {} },
+    })
+    assert.ok(dslNonStringDefault.includes('noise()'))
+  }
+
+  // 9. _applyShaderOverride rejects prototype-polluting stepIndex and primitive shader entries
+  {
+    const ui = Object.create(UIController.prototype)
+    ui._shaderOverrides = {}
+    ui._recompileWithShaderOverrides = () => {}
+    assert.doesNotThrow(() => ui._applyShaderOverride('__proto__', 'main', 'glsl', 'void main(){}', { shaders: { main: 'bad' } }))
+    assert.equal(Object.getPrototypeOf(ui._shaderOverrides), Object.prototype)
+    assert.doesNotThrow(() => ui._applyShaderOverride(0, 'main', 'glsl', 'void main(){}', { shaders: { main: 'bad' } }))
+    assert.equal(ui._shaderOverrides[0].main.glsl, 'void main(){}')
+  }
+
+  // 10. _createButtonControl tolerates missing dataset and rejects prototype-polluting uniform names
+  {
+    const ui = Object.create(UIController.prototype)
+    let clickHandler = null
+    const btn = { addEventListener(t, fn) { if (t === 'click') clickHandler = fn } }
+    ui._controlFactory = { createButton: () => ({ element: btn, getValue: () => false, setValue() {} }) }
+    const globalUniforms = {}
+    ui._renderer = { pipeline: { globalUniforms, graph: { passes: [{ uniforms: 'not-an-object' }] } } }
+    assert.doesNotThrow(() => ui._createButtonControl(new Element('div'), 'reset', { uniform: '__proto__', ui: { control: 'button' } }))
+    assert.doesNotThrow(() => clickHandler(null))
+    assert.equal(Object.getPrototypeOf(globalUniforms), Object.prototype)
+  }
+
+  // 11. _updateDependentControls, _evaluateCondition, and _valuesEqual guard null maps, inherited operators, and throwing getters/Proxies
+  {
+    const ui = Object.create(UIController.prototype)
+    ui._programState = { getAllStepValues: () => null }
+    ui._dependentControls = [{ element: new Element('div'), effectKey: 'step_0', enabledBy: 'x' }]
+    assert.doesNotThrow(() => ui._updateDependentControls())
+
+    const inheritedCond = Object.assign(Object.create({ eq: 999 }), { param: 'a' })
+    assert.equal(ui._evaluateCondition(inheritedCond, { a: 1 }), true)
+
+    const throwingCond = { param: 'a' }
+    Object.defineProperty(throwingCond, 'eq', { enumerable: true, get() { throw new Error('boom') } })
+    assert.equal(ui._evaluateCondition(throwingCond, { a: 1 }), true)
+
+    const throwingArr = new Proxy([1], { get(t, p) { if (p === '0') throw new Error('boom'); return t[p] } })
+    assert.equal(ui._valuesEqual(throwingArr, [1]), false)
+  }
+})

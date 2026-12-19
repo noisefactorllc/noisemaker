@@ -411,7 +411,7 @@ export class UIController {
             this._updateDslFromEffectParams()
             this._recompilePipeline()
         })
-        this._shaderOverrides = {} // Map: stepIndex -> { programName: { glsl?, wgsl?, fragment?, vertex? } }
+        this._shaderOverrides = Object.create(null) // Map: stepIndex -> { programName: { glsl?, wgsl?, fragment?, vertex? } }
         this._parsedDslStructure = []
         this._allEffects = []
 
@@ -576,16 +576,19 @@ export class UIController {
     _updateMediaTexture(stepIndex) {
         const media = this._mediaInputs.get(stepIndex)
         if (!media || !media.source || !this._renderer?._pipeline) return
+        if (typeof this._renderer.updateTextureFromSource !== 'function') return
 
         const texId = this._boundTextureId(stepIndex, media.externalTexture ?? 'imageTex') ?? media.textureId
         // Don't flip Y - the mediaInput shader handles UV flipping internally (st.y = 1.0 - st.y)
         const resultOrPromise = this._renderer.updateTextureFromSource(texId, media.source, { flipY: false })
 
         const applySize = (result) => {
-            if (result && result.width > 0 && result.height > 0) {
+            if (this._mediaInputs.get(stepIndex) !== media) return
+            if (result && Number.isFinite(result.width) && result.width > 0 &&
+                Number.isFinite(result.height) && result.height > 0) {
                 const effectKey = `step_${stepIndex}`
                 media.size = [result.width, result.height]
-                this._programState.setValue(effectKey, 'imageSize', media.size)
+                this._programState?.setValue?.(effectKey, 'imageSize', media.size)
             }
         }
 
@@ -610,6 +613,7 @@ export class UIController {
         section.className = 'media-input-section'
 
         // Initialize media state for this step
+        const externalTexture = effectDef?.externalTexture
         if (!this._mediaInputs.has(stepIndex)) {
             this._mediaInputs.set(stepIndex, {
                 source: null,
@@ -617,11 +621,11 @@ export class UIController {
                 videoEl: null,
                 imageEl: null,
                 textureId: textureId,
-                externalTexture: effectDef.externalTexture
+                externalTexture
             })
         } else {
             // The step's id may have changed with the program.
-            Object.assign(this._mediaInputs.get(stepIndex), { textureId, externalTexture: effectDef.externalTexture })
+            Object.assign(this._mediaInputs.get(stepIndex), { textureId, externalTexture })
         }
 
         // Source type selector (file vs camera)
@@ -808,10 +812,17 @@ export class UIController {
                 loaded: false,
                 vertexCount: 0
             })
+        } else {
+            this._meshInputs.get(stepIndex).meshId = meshId
         }
 
+        const hasBuiltinMeshes = Boolean(builtinMeshes && typeof builtinMeshes === 'object' && !Array.isArray(builtinMeshes))
+        const validBuiltinEntries = hasBuiltinMeshes
+            ? Object.entries(builtinMeshes).filter(([, relPath]) => typeof relPath === 'string' && relPath.length > 0)
+            : []
+
         // Built-in shape dropdown (if available)
-        if (builtinMeshes && typeof builtinMeshes === 'object') {
+        if (hasBuiltinMeshes) {
             const shapeGroup = document.createElement('div')
             shapeGroup.className = 'control-group'
 
@@ -828,7 +839,7 @@ export class UIController {
             noneOption.textContent = '(custom file)'
             select.appendChild(noneOption)
 
-            for (const name of Object.keys(builtinMeshes)) {
+            for (const [name] of validBuiltinEntries) {
                 const option = document.createElement('option')
                 option.value = name
                 option.textContent = name
@@ -837,7 +848,7 @@ export class UIController {
 
             select.addEventListener('change', () => {
                 const shapeName = select.value
-                if (shapeName && Object.hasOwn(builtinMeshes, shapeName) && builtinMeshes[shapeName]) {
+                if (shapeName && Object.hasOwn(builtinMeshes, shapeName) && typeof builtinMeshes[shapeName] === 'string' && builtinMeshes[shapeName]) {
                     this._loadBuiltinMesh(stepIndex, shapeName, builtinMeshes[shapeName])
                 }
             })
@@ -889,14 +900,11 @@ export class UIController {
         meshState.statusEl = statusSpan
 
         // Auto-load the first built-in shape (after statusEl is set up)
-        if (builtinMeshes && typeof builtinMeshes === 'object') {
-            const builtinNames = Object.keys(builtinMeshes)
-            if (builtinNames.length > 0) {
-                const defaultShape = builtinNames[0]
-                const select = section.querySelector('.mesh-shape-select')
-                if (select) select.value = defaultShape
-                this._loadBuiltinMesh(stepIndex, defaultShape, builtinMeshes[defaultShape])
-            }
+        if (validBuiltinEntries.length > 0) {
+            const [defaultShape, defaultPath] = validBuiltinEntries[0]
+            const select = section.querySelector('.mesh-shape-select')
+            if (select) select.value = defaultShape
+            this._loadBuiltinMesh(stepIndex, defaultShape, defaultPath)
         }
 
         return section
@@ -962,6 +970,9 @@ export class UIController {
         }
 
         try {
+            if (typeof relativePath !== 'string' || !relativePath) {
+                throw new Error('invalid mesh path')
+            }
             // Resolve relative to meshBasePath, else the renderer's basePath (e.g. "../../shaders" or bundled URL)
             const basePath = this._meshBasePath || this._renderer?._basePath || '../../shaders'
             const url = `${basePath}/${relativePath}`
@@ -975,7 +986,7 @@ export class UIController {
                 meshState.loaded = true
                 meshState.vertexCount = result.vertexCount
                 if (meshState.statusEl) {
-                    meshState.statusEl.textContent = `${shapeName}: ${result.vertexCount} vertices`
+                    meshState.statusEl.textContent = `${safeString(shapeName)}: ${result.vertexCount} vertices`
                 }
             } else if (meshState.statusEl) {
                 meshState.statusEl.textContent = `error: ${(result && result.error) || 'unknown'}`
@@ -1061,6 +1072,9 @@ export class UIController {
      */
     async _populateCameraList(stepIndex, selectHandle) {
         const media = this._mediaInputs.get(stepIndex)
+        const enumSeq = media ? ((media._cameraEnumSeq || 0) + 1) : 0
+        if (media) media._cameraEnumSeq = enumSeq
+        const isStale = () => Boolean(media && (this._mediaInputs.get(stepIndex) !== media || media._cameraEnumSeq !== enumSeq))
 
         try {
             if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
@@ -1070,12 +1084,14 @@ export class UIController {
             // This triggers the browser's permission prompt if not already granted
             const tempStream = await navigator.mediaDevices.getUserMedia({ video: true })
             // Stop the temp stream immediately - we just needed permission
-            tempStream?.getTracks?.().forEach(track => track.stop())
+            tempStream?.getTracks?.().forEach(track => track?.stop?.())
+            if (isStale()) return
 
             // Now enumerate devices - labels will be available after permission granted
             const devices = typeof navigator.mediaDevices.enumerateDevices === 'function'
                 ? await navigator.mediaDevices.enumerateDevices()
                 : []
+            if (isStale()) return
             const videoDevices = Array.isArray(devices) ? devices.filter(d => d && d.kind === 'videoinput') : []
 
             // Build choices array for the control factory
@@ -1096,6 +1112,7 @@ export class UIController {
                     : 'no cameras found'
             }
         } catch (err) {
+            if (isStale()) return
             console.error('Failed to access camera:', err)
             if (media?.statusEl) {
                 media.statusEl.textContent = `camera error: ${safeErrorMessage(err)}`
@@ -1272,7 +1289,7 @@ export class UIController {
             // Determine source type from UI state (which group is visible), not stream presence
             // This preserves camera selection even if camera was stopped
             let sourceType = 'file'
-            if (media.cameraGroup && media.cameraGroup.style.display !== 'none') {
+            if (media.cameraGroup?.style && media.cameraGroup.style.display !== 'none') {
                 sourceType = 'camera'
             }
 
@@ -1400,7 +1417,7 @@ export class UIController {
 
         const img = new Image()
         img.onload = () => {
-            if (this._mediaInputs.get(stepIndex) !== media) return
+            if (this._mediaInputs.get(stepIndex) !== media || media.source || media.objectUrl || media.stream) return
             media.source = img
             if (media.imageEl) {
                 media.imageEl.src = img.src
@@ -1413,7 +1430,7 @@ export class UIController {
             this._applyStepParams()
         }
         img.onerror = () => {
-            if (this._mediaInputs.get(stepIndex) !== media) return
+            if (this._mediaInputs.get(stepIndex) !== media || media.source || media.objectUrl || media.stream) return
             if (media.statusEl) {
                 media.statusEl.textContent = 'no media loaded'
             }
@@ -1434,12 +1451,15 @@ export class UIController {
      * @private
      */
     _initTextCanvas(stepIndex, effectKey, effectDef) {
-        const stepTextureId = this._boundTextureId(stepIndex, effectDef.externalTexture) ?? `${effectDef.externalTexture}_step_${stepIndex}`
+        const externalTexture = typeof effectDef?.externalTexture === 'string' && effectDef.externalTexture
+            ? effectDef.externalTexture
+            : 'textTex'
+        const stepTextureId = this._boundTextureId(stepIndex, externalTexture) ?? `${externalTexture}_step_${stepIndex}`
 
         // Create hidden canvas for text rendering
         const canvas = document.createElement('canvas')
-        canvas.style.display = 'none'
-        document.body.appendChild(canvas)
+        if (canvas.style) canvas.style.display = 'none'
+        document.body?.appendChild?.(canvas)
 
         // Get initial values from programState
         const params = this._programState.getStepValues(effectKey) || {}
@@ -1497,7 +1517,7 @@ export class UIController {
 
         const canvas = textState.canvas
         if (!canvas || typeof canvas.getContext !== 'function') return
-        const rawResolution = Number(this._renderer._width)
+        const rawResolution = finiteChannel(this._renderer._width, NaN)
         const resolution = Number.isFinite(rawResolution) && rawResolution > 0 ? Math.round(rawResolution) : 512
         canvas.width = resolution
         canvas.height = resolution
@@ -1855,6 +1875,13 @@ export class UIController {
         return unparseCall({ name: funcName, kwargs, args: [] })
     }
 
+    _formatBoundParamValue(value, spec) {
+        if (typeof this._boundFormatValue === 'function') {
+            return this._boundFormatValue(value, spec)
+        }
+        return formatValue(value, spec, { enums: this._resolveActiveEnums?.() || {} })
+    }
+
     /**
      * Build kwargs object from effect globals and parameter values
      * @param {object} globals - Effect globals spec
@@ -1880,8 +1907,8 @@ export class UIController {
 
             // Check against default value
             if (spec.default !== undefined) {
-                const formattedValue = this._boundFormatValue(value, spec)
-                const formattedDefault = this._boundFormatValue(spec.default, spec)
+                const formattedValue = this._formatBoundParamValue(value, spec)
+                const formattedDefault = this._formatBoundParamValue(spec.default, spec)
                 if (formattedValue === formattedDefault) continue
             }
 
@@ -1911,7 +1938,7 @@ export class UIController {
         }
 
         // Use effect's own default program if provided
-        if (effect.instance.defaultProgram) {
+        if (typeof effect.instance.defaultProgram === 'string' && effect.instance.defaultProgram) {
             return effect.instance.defaultProgram
         }
 
@@ -1981,7 +2008,7 @@ render(o1)`
             // Check if the effect defines viewMode (e.g., attractor defaults to 3D)
             const viewModeSpec = effect.instance.globals?.viewMode
             const viewModeDefault = viewModeSpec?.default
-            const pointsRenderArgs = viewModeDefault ? `viewMode: ${viewModeDefault}` : ''
+            const pointsRenderArgs = viewModeDefault ? `viewMode: ${safeString(viewModeDefault)}` : ''
             const pointsRenderCall = pointsRenderArgs ? `pointsRender(${pointsRenderArgs})` : 'pointsRender()'
             return `search points, synth, render\n\nperlin()\n  .pointsEmit()\n  .${effectCall}\n  .${pointsRenderCall}\n  .write(o0)\n\nrender(o0)`
         }
@@ -2007,15 +2034,17 @@ render(o1)`
                     if (!paramValues || !Object.hasOwn(paramValues, key)) continue
                     const value = paramValues[key]
                     if (value === undefined || value === null) continue
-                    if (key === 'volumeSize') consumerVolumeSize = value
+                    if (key === 'volumeSize' && ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string')) {
+                        consumerVolumeSize = value
+                    }
 
                     // Skip _skip: false
                     if (key === '_skip' && value === false) continue
 
                     // Check against default value
                     if (spec.default !== undefined) {
-                        const formattedValue = this._boundFormatValue(value, spec)
-                        const formattedDefault = this._boundFormatValue(spec.default, spec)
+                        const formattedValue = this._formatBoundParamValue(value, spec)
+                        const formattedDefault = this._formatBoundParamValue(spec.default, spec)
                         if (formattedValue === formattedDefault) continue
                     }
 
@@ -2055,15 +2084,17 @@ render(o1)`
                     if (!paramValues || !Object.hasOwn(paramValues, key)) continue
                     const value = paramValues[key]
                     if (value === undefined || value === null) continue
-                    if (key === 'volumeSize') consumerVolumeSize = value
+                    if (key === 'volumeSize' && ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string')) {
+                        consumerVolumeSize = value
+                    }
 
                     // Skip _skip: false
                     if (key === '_skip' && value === false) continue
 
                     // Check against default value
                     if (spec.default !== undefined) {
-                        const formattedValue = this._boundFormatValue(value, spec)
-                        const formattedDefault = this._boundFormatValue(spec.default, spec)
+                        const formattedValue = this._formatBoundParamValue(value, spec)
+                        const formattedDefault = this._formatBoundParamValue(spec.default, spec)
                         if (formattedValue === formattedDefault) continue
                     }
 
@@ -2131,8 +2162,8 @@ render(o1)`
 
                     // Check against default value
                     if (spec.default !== undefined) {
-                        const formattedValue = this._boundFormatValue(value, spec)
-                        const formattedDefault = this._boundFormatValue(spec.default, spec)
+                        const formattedValue = this._formatBoundParamValue(value, spec)
+                        const formattedDefault = this._formatBoundParamValue(spec.default, spec)
                         if (formattedValue === formattedDefault) continue
                     }
 
@@ -2157,15 +2188,17 @@ render(o1)`
                     if (!paramValues || !Object.hasOwn(paramValues, key)) continue
                     const value = paramValues[key]
                     if (value === undefined || value === null) continue
-                    if (key === 'volumeSize') consumerVolumeSize = value
+                    if (key === 'volumeSize' && ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string')) {
+                        consumerVolumeSize = value
+                    }
 
                     // Skip _skip: false
                     if (key === '_skip' && value === false) continue
 
                     // Check against default value
                     if (spec.default !== undefined) {
-                        const formattedValue = this._boundFormatValue(value, spec)
-                        const formattedDefault = this._boundFormatValue(spec.default, spec)
+                        const formattedValue = this._formatBoundParamValue(value, spec)
+                        const formattedDefault = this._formatBoundParamValue(spec.default, spec)
                         if (formattedValue === formattedDefault) continue
                     }
 
@@ -3715,7 +3748,7 @@ render(o1)`
             const programName = programHandle
                 ? programHandle.getValue()
                 : programNames[0]
-            const backend = this._renderer.backend
+            const backend = this._renderer?.backend
             const source = textarea.value
 
             this._applyShaderOverride(effectInfo.stepIndex, programName, backend, source, effectDef)
@@ -3742,12 +3775,14 @@ render(o1)`
         const textarea = container?.querySelector?.('textarea')
         if (!textarea) return
         const backend = this._renderer?.backend
+        const overrides = this._shaderOverrides && typeof this._shaderOverrides === 'object' ? this._shaderOverrides : null
+        const hasProgram = typeof programName === 'string' && programName.length > 0
 
         // Check if we have an override first
-        const stepOverrides = effectInfo && Object.hasOwn(this._shaderOverrides, effectInfo.stepIndex)
-            ? this._shaderOverrides[effectInfo.stepIndex]
+        const stepOverrides = overrides && effectInfo && Object.hasOwn(overrides, effectInfo.stepIndex)
+            ? overrides[effectInfo.stepIndex]
             : null
-        const override = stepOverrides && Object.hasOwn(stepOverrides, programName)
+        const override = hasProgram && stepOverrides && typeof stepOverrides === 'object' && Object.hasOwn(stepOverrides, programName)
             ? stepOverrides[programName]
             : null
         let source = ''
@@ -3766,7 +3801,7 @@ render(o1)`
         if (!source) {
             // Use original source from effect definition
             const defShaders = effectDef?.shaders
-            const shaders = defShaders && typeof defShaders === 'object' && Object.hasOwn(defShaders, programName)
+            const shaders = hasProgram && defShaders && typeof defShaders === 'object' && Object.hasOwn(defShaders, programName)
                 ? defShaders[programName]
                 : null
             if (shaders) {
@@ -3789,13 +3824,25 @@ render(o1)`
      */
     _applyShaderOverride(stepIndex, programName, backend, source, effectDef) {
         if (typeof programName !== 'string' || !programName) return
-        if (!Object.hasOwn(this._shaderOverrides, stepIndex) || !this._shaderOverrides[stepIndex]) {
-            this._shaderOverrides[stepIndex] = Object.create(null)
+        if (stepIndex === '__proto__' || stepIndex === 'constructor' || stepIndex === 'prototype') return
+        if (!this._shaderOverrides || typeof this._shaderOverrides !== 'object') {
+            this._shaderOverrides = Object.create(null)
+        }
+        if (!Object.hasOwn(this._shaderOverrides, stepIndex) || !this._shaderOverrides[stepIndex] || typeof this._shaderOverrides[stepIndex] !== 'object') {
+            Object.defineProperty(this._shaderOverrides, stepIndex, {
+                value: Object.create(null),
+                writable: true,
+                enumerable: true,
+                configurable: true
+            })
         }
 
         // Copy original shader structure and apply override
         const defShaders = effectDef?.shaders
-        const originalShaders = (defShaders && typeof defShaders === 'object' && Object.hasOwn(defShaders, programName) && defShaders[programName]) || {}
+        const rawOriginal = defShaders && typeof defShaders === 'object' && Object.hasOwn(defShaders, programName)
+            ? defShaders[programName]
+            : null
+        const originalShaders = rawOriginal && typeof rawOriginal === 'object' && !Array.isArray(rawOriginal) ? rawOriginal : {}
         const override = { ...originalShaders }
 
         if (backend === 'wgsl') {
@@ -3823,7 +3870,15 @@ render(o1)`
      * @private
      */
     _resetShaderOverride(stepIndex, programName) {
-        if (Object.hasOwn(this._shaderOverrides, stepIndex) && this._shaderOverrides[stepIndex]) {
+        if (
+            this._shaderOverrides &&
+            typeof this._shaderOverrides === 'object' &&
+            Object.hasOwn(this._shaderOverrides, stepIndex) &&
+            this._shaderOverrides[stepIndex] &&
+            typeof this._shaderOverrides[stepIndex] === 'object' &&
+            typeof programName === 'string' &&
+            programName
+        ) {
             delete this._shaderOverrides[stepIndex][programName]
             if (Object.keys(this._shaderOverrides[stepIndex]).length === 0) {
                 delete this._shaderOverrides[stepIndex]
@@ -4034,7 +4089,9 @@ render(o1)`
         })
 
         const button = handle.element
-        button.dataset.buttonType = spec.ui?.buttonLabel || 'reset'
+        if (button.dataset) {
+            button.dataset.buttonType = spec.ui?.buttonLabel || 'reset'
+        }
 
         button.addEventListener('click', (e) => {
             e?.stopPropagation?.()
@@ -4044,7 +4101,16 @@ render(o1)`
                 return
             }
 
-            const uniformName = spec.uniform || key
+            const uniformName = typeof spec.uniform === 'string' && spec.uniform ? spec.uniform : key
+            if (
+                typeof uniformName !== 'string' ||
+                !uniformName ||
+                uniformName === '__proto__' ||
+                uniformName === 'constructor' ||
+                uniformName === 'prototype'
+            ) {
+                return
+            }
 
             // Set directly on globalUniforms (source of truth for runtime overrides)
             if (pipeline.globalUniforms && typeof pipeline.globalUniforms === 'object') {
@@ -4054,7 +4120,7 @@ render(o1)`
             // Also set on pass.uniforms for passes that have the uniform
             if (pipeline.graph && Array.isArray(pipeline.graph.passes)) {
                 for (const pass of pipeline.graph.passes) {
-                    if (pass && pass.uniforms) {
+                    if (pass && pass.uniforms && typeof pass.uniforms === 'object') {
                         pass.uniforms[uniformName] = true
                     }
                 }
@@ -4066,7 +4132,7 @@ render(o1)`
                 }
                 if (pipeline.graph && Array.isArray(pipeline.graph.passes)) {
                     for (const pass of pipeline.graph.passes) {
-                        if (pass && pass.uniforms) {
+                        if (pass && pass.uniforms && typeof pass.uniforms === 'object') {
                             pass.uniforms[uniformName] = false
                         }
                     }
@@ -4159,6 +4225,12 @@ render(o1)`
             }
         }
 
+        const parseEnumInt = (raw) => {
+            if (typeof raw === 'number') return Number.isFinite(raw) ? Math.trunc(raw) : NaN
+            if (typeof raw === 'string') return parseInt(raw, 10)
+            return NaN
+        }
+
         if (node && typeof node === 'object') {
             // Build choices for the factory
             const choices = []
@@ -4176,7 +4248,7 @@ render(o1)`
             const select = handle.element
 
             select.addEventListener('change', () => {
-                const parsed = parseInt(handle.getValue(), 10)
+                const parsed = parseEnumInt(handle.getValue())
                 if (!Number.isFinite(parsed)) return
                 this._programState.setValue(effectKey, key, parsed)
                 this._onControlChange()
@@ -4196,7 +4268,7 @@ render(o1)`
             const slider = handle.element
 
             slider.addEventListener('change', () => {
-                const parsed = parseInt(handle.getValue(), 10)
+                const parsed = parseEnumInt(handle.getValue())
                 if (!Number.isFinite(parsed)) return
                 this._programState.setValue(effectKey, key, parsed)
                 this._onControlChange()
@@ -4231,7 +4303,7 @@ render(o1)`
                 }
             }
 
-            if (node) {
+            if (node && typeof node === 'object') {
                 // Build choices for the factory
                 const choices = []
                 const enumEntries = []
@@ -4316,7 +4388,7 @@ render(o1)`
         }
 
         const handle = this._controlFactory.createSlider({
-            value: value !== null ? value : (spec.min !== undefined ? spec.min : 0),
+            value: value != null ? value : (spec.min !== undefined ? spec.min : 0),
             min: spec.min !== undefined ? spec.min : 0,
             max: spec.max !== undefined ? spec.max : 100,
             step: spec.step !== undefined ? spec.step : (isInt ? 1 : 0.01),
@@ -4331,7 +4403,7 @@ render(o1)`
         let valueDisplayHandle = null
         if (!hasBuiltInDisplay) {
             valueDisplayHandle = this._controlFactory.createValueDisplay({
-                value: value !== null ? formatVal(value) : '',
+                value: value != null ? formatVal(value) : '',
                 className: 'control-value'
             })
             container.appendChild(valueDisplayHandle.element)
@@ -4761,19 +4833,22 @@ render(o1)`
         // getStepValues unwraps a let-variable binding to its sampled value,
         // which reads as a fixed number; the stored { _varRef } binding is what
         // tells a condition the parameter is automated.
-        const allValues = this._programState.getAllStepValues()
+        const allValues = this._programState?.getAllStepValues?.()
+        const hasAllValues = Boolean(allValues && typeof allValues === 'object')
         for (const dep of this._dependentControls) {
+            if (!dep || !dep.element) continue
             const { element, effectKey, enabledBy } = dep
-            const params = allValues[effectKey] || {}
+            const rawParams = hasAllValues && Object.hasOwn(allValues, effectKey) ? allValues[effectKey] : null
+            const params = rawParams && typeof rawParams === 'object' ? rawParams : {}
 
             const isEnabled = this._evaluateEnableCondition(enabledBy, params)
             element.inert = !isEnabled
-            element.setAttribute('aria-disabled', String(!isEnabled))
+            element.setAttribute?.('aria-disabled', String(!isEnabled))
 
             if (isEnabled) {
-                element.classList.remove('disabled')
+                element.classList?.remove?.('disabled')
             } else {
-                element.classList.add('disabled')
+                element.classList?.add?.('disabled')
             }
         }
     }
@@ -4835,27 +4910,27 @@ render(o1)`
         visited.add(condition)
         try {
             // Handle OR conditions
-            if (Array.isArray(condition.or)) {
+            if (Object.hasOwn(condition, 'or') && Array.isArray(condition.or)) {
                 const results = condition.or.map(c => this._evaluateCondition(c, params, visited))
                 if (results.includes(true)) return true
                 return results.includes(null) ? null : false
             }
 
             // Handle AND conditions (explicit)
-            if (Array.isArray(condition.and)) {
+            if (Object.hasOwn(condition, 'and') && Array.isArray(condition.and)) {
                 const results = condition.and.map(c => this._evaluateCondition(c, params, visited))
                 if (results.includes(false)) return false
                 return results.includes(null) ? null : true
             }
 
             // Handle NOT condition
-            if (condition.not !== undefined) {
+            if (Object.hasOwn(condition, 'not') && condition.not !== undefined) {
                 const result = this._evaluateCondition(condition.not, params, visited)
                 return result === null ? null : !result
             }
 
             // Standard condition object with param and operators
-            const paramName = condition.param
+            const paramName = Object.hasOwn(condition, 'param') ? condition.param : undefined
             if (typeof paramName !== 'string' || !paramName) {
                 return true // No param specified, default to enabled
             }
@@ -4865,7 +4940,7 @@ render(o1)`
 
             // If no operators specified, use legacy truthy check
             const operators = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'notIn']
-            const hasOperator = operators.some(op => condition[op] !== undefined)
+            const hasOperator = operators.some(op => Object.hasOwn(condition, op) && condition[op] !== undefined)
 
             if (!hasOperator) {
                 return this._isControlEnabled(value)
@@ -4874,39 +4949,41 @@ render(o1)`
             // Evaluate all operators (AND logic for multiple operators)
             let result = true
 
-            if (condition.eq !== undefined) {
+            if (Object.hasOwn(condition, 'eq') && condition.eq !== undefined) {
                 result = result && this._valuesEqual(value, condition.eq)
             }
 
-            if (condition.neq !== undefined) {
+            if (Object.hasOwn(condition, 'neq') && condition.neq !== undefined) {
                 result = result && !this._valuesEqual(value, condition.neq)
             }
 
-            if (condition.gt !== undefined) {
+            if (Object.hasOwn(condition, 'gt') && condition.gt !== undefined) {
                 result = result && (typeof value === 'number' && typeof condition.gt === 'number' && value > condition.gt)
             }
 
-            if (condition.gte !== undefined) {
+            if (Object.hasOwn(condition, 'gte') && condition.gte !== undefined) {
                 result = result && (typeof value === 'number' && typeof condition.gte === 'number' && value >= condition.gte)
             }
 
-            if (condition.lt !== undefined) {
+            if (Object.hasOwn(condition, 'lt') && condition.lt !== undefined) {
                 result = result && (typeof value === 'number' && typeof condition.lt === 'number' && value < condition.lt)
             }
 
-            if (condition.lte !== undefined) {
+            if (Object.hasOwn(condition, 'lte') && condition.lte !== undefined) {
                 result = result && (typeof value === 'number' && typeof condition.lte === 'number' && value <= condition.lte)
             }
 
-            if (condition.in !== undefined && Array.isArray(condition.in)) {
+            if (Object.hasOwn(condition, 'in') && condition.in !== undefined && Array.isArray(condition.in)) {
                 result = result && condition.in.some(v => this._valuesEqual(value, v))
             }
 
-            if (condition.notIn !== undefined && Array.isArray(condition.notIn)) {
+            if (Object.hasOwn(condition, 'notIn') && condition.notIn !== undefined && Array.isArray(condition.notIn)) {
                 result = result && !condition.notIn.some(v => this._valuesEqual(value, v))
             }
 
             return result
+        } catch {
+            return true
         } finally {
             visited.delete(condition)
         }
@@ -4923,19 +5000,23 @@ render(o1)`
 
         // Handle arrays and TypedArrays (vec2/vec3/vec4 or lists of strings/values)
         if (isVectorSequence(a) && isVectorSequence(b)) {
-            if (a.length !== b.length) return false
-            const pairs = seen || new WeakMap()
-            let matched = pairs.get(a)
-            if (matched && matched.has(b)) return true
-            if (!matched) {
-                matched = new WeakSet()
-                pairs.set(a, matched)
+            try {
+                if (a.length !== b.length) return false
+                const pairs = seen || new WeakMap()
+                let matched = pairs.get(a)
+                if (matched && matched.has(b)) return true
+                if (!matched) {
+                    matched = new WeakSet()
+                    pairs.set(a, matched)
+                }
+                matched.add(b)
+                for (let i = 0; i < a.length; i++) {
+                    if (!this._valuesEqual(a[i], b[i], pairs)) return false
+                }
+                return true
+            } catch {
+                return false
             }
-            matched.add(b)
-            for (let i = 0; i < a.length; i++) {
-                if (!this._valuesEqual(a[i], b[i], pairs)) return false
-            }
-            return true
         }
 
         // Handle numbers with tolerance
@@ -5014,7 +5095,7 @@ render(o1)`
      */
     initParameterValues(effect) {
         this._parameterValues = {}
-        this._shaderOverrides = {} // Clear shader overrides when switching effects
+        this._shaderOverrides = Object.create(null) // Clear shader overrides when switching effects
         const globals = effect && typeof effect === 'object' && effect.instance && typeof effect.instance === 'object'
             ? effect.instance.globals
             : null
@@ -5036,7 +5117,7 @@ render(o1)`
      * Clear all shader overrides
      */
     clearShaderOverrides() {
-        this._shaderOverrides = {}
+        this._shaderOverrides = Object.create(null)
         this._programState.clearRoutingOverrides()
     }
 
