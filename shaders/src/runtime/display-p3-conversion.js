@@ -198,7 +198,7 @@ function convertPremultipliedToDisplayP3(rawRgb, alpha, premultiply) {
 export function presentDisplayP3(rgba, options = {}) {
     assertColorVec(rgba, 4, 'presentDisplayP3')
     const [r, g, b, a] = rgba
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const rawClamp = Object.hasOwn(opts, 'clampToSrgb') ? opts.clampToSrgb : undefined
     const clampToSrgb = rawClamp === undefined ? true : rawClamp
     const alpha = clamp01(a)
@@ -351,7 +351,7 @@ fn nmPresentDisplayP3Extended(c: vec4<f32>) -> vec4<f32> {
 export function exportDisplayP3(rgba, options = {}) {
     assertColorVec(rgba, 4, 'exportDisplayP3')
     const [r, g, b, a] = rgba
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const rawClamp = Object.hasOwn(opts, 'clampToSrgb') ? opts.clampToSrgb : undefined
     const clampToSrgb = rawClamp === undefined ? true : rawClamp
     const rawAlphaMode = Object.hasOwn(opts, 'alphaMode') ? opts.alphaMode : undefined

@@ -48,7 +48,10 @@ export const programCameraProvider = Object.freeze({
                 for (const [name, length] of vectors) {
                     const value = uniforms && Object.hasOwn(uniforms, name) ? uniforms[name] : undefined
                     if (!isNumericVector(value) || value.length !== length) unavailable(name)
-                    for (let i = 0; i < length; i++) if (!Number.isFinite(value[i])) unavailable(name)
+                    const isArr = Array.isArray(value)
+                    for (let i = 0; i < length; i++) {
+                        if ((isArr && !Object.hasOwn(value, i)) || !Number.isFinite(value[i])) unavailable(name)
+                    }
                 }
                 for (const name of scalars) {
                     const value = uniforms && Object.hasOwn(uniforms, name) ? uniforms[name] : undefined

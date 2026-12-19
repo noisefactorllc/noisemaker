@@ -218,7 +218,11 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     if (!isRecord(context)) {
         throw new TypeError('drawWormOverlay requires a context object')
     }
-    const { updateTexture, width, height, params, isCancelled } = context
+    const updateTexture = ownProp(context, 'updateTexture')
+    const width = ownProp(context, 'width')
+    const height = ownProp(context, 'height')
+    const params = ownProp(context, 'params')
+    const isCancelled = ownProp(context, 'isCancelled')
     if (typeof updateTexture !== 'function') {
         throw new TypeError('drawWormOverlay requires context.updateTexture to be a function')
     }
@@ -230,31 +234,33 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     // the canvas size, and the trace and upload are unchanged.
     let drawWidth = width
     let drawHeight = height
-    if (context.fullResolution !== undefined && context.fullResolution !== null) {
-        if (typeof context.fullResolution !== 'object') {
-            throw new RangeError(`drawWormOverlay fullResolution must be a 2-element dimension pair, got ${formatValue(context.fullResolution)}`)
+    const fullResolution = ownProp(context, 'fullResolution')
+    if (fullResolution !== undefined && fullResolution !== null) {
+        if (typeof fullResolution !== 'object') {
+            throw new RangeError(`drawWormOverlay fullResolution must be a 2-element dimension pair, got ${formatValue(fullResolution)}`)
         }
         drawWidth = assertPositiveSafeInteger(
-            Object.hasOwn(context.fullResolution, 0) ? context.fullResolution[0] : undefined,
+            Object.hasOwn(fullResolution, 0) ? fullResolution[0] : undefined,
             'drawWidth'
         )
         drawHeight = assertPositiveSafeInteger(
-            Object.hasOwn(context.fullResolution, 1) ? context.fullResolution[1] : undefined,
+            Object.hasOwn(fullResolution, 1) ? fullResolution[1] : undefined,
             'drawHeight'
         )
     }
     let tileX = 0
     let tileY = 0
-    if (context.tileOffset !== undefined && context.tileOffset !== null) {
-        if (typeof context.tileOffset !== 'object') {
-            throw new RangeError(`drawWormOverlay tileOffset must be a 2-element offset pair, got ${formatValue(context.tileOffset)}`)
+    const tileOffset = ownProp(context, 'tileOffset')
+    if (tileOffset !== undefined && tileOffset !== null) {
+        if (typeof tileOffset !== 'object') {
+            throw new RangeError(`drawWormOverlay tileOffset must be a 2-element offset pair, got ${formatValue(tileOffset)}`)
         }
         tileX = assertNonNegativeSafeInteger(
-            Object.hasOwn(context.tileOffset, 0) ? context.tileOffset[0] : undefined,
+            Object.hasOwn(tileOffset, 0) ? tileOffset[0] : undefined,
             'tileOffset[0]'
         )
         tileY = assertNonNegativeSafeInteger(
-            Object.hasOwn(context.tileOffset, 1) ? context.tileOffset[1] : undefined,
+            Object.hasOwn(tileOffset, 1) ? tileOffset[1] : undefined,
             'tileOffset[1]'
         )
     }
@@ -270,7 +276,8 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     const density = typeof rawDensity === 'number' && Number.isFinite(rawDensity)
         ? rawDensity
         : ownProp(recipe, 'densityDefault')
-    const createCanvas = typeof host?.createCanvas === 'function' ? host.createCanvas : defaultCreateCanvas
+    const rawCreateCanvas = ownProp(host, 'createCanvas')
+    const createCanvas = typeof rawCreateCanvas === 'function' ? rawCreateCanvas : defaultCreateCanvas
     const cancelCheck = typeof isCancelled === 'function' ? isCancelled : () => false
 
     // The upload is the tile's window of the trace. The texture y axis runs
@@ -295,9 +302,11 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
 
     // The trace depends only on seed, density and image size, so a later tile
     // reuses it and uploads its window with no await.
+    const cacheRecord = isRecord(cache) ? cache : null
+    const cachedCanvas = cacheRecord ? ownProp(cacheRecord, 'canvas') : null
     const key = `${drawWidth}x${drawHeight}|${seed}|${density}`
-    if (tiled && cache?.key === key && cache.canvas) {
-        publish(cache.canvas)
+    if (tiled && cacheRecord && ownProp(cacheRecord, 'key') === key && cachedCanvas) {
+        publish(cachedCanvas)
         return
     }
 
@@ -348,9 +357,9 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
         })
     }
     if (cancelledSeen) return
-    if (cache) {
-        cache.key = key
-        cache.canvas = canvas
+    if (cacheRecord) {
+        cacheRecord.key = key
+        cacheRecord.canvas = canvas
     }
     // The tiled upload carries every layer; the one-pass trace uploaded at
     // its final progress step.

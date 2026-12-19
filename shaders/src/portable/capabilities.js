@@ -137,26 +137,27 @@ export function getPortableCapability(id, version) {
  */
 export function resolvePortableCapabilities(definition, registry = defaultCapabilityRegistry) {
     const activeRegistry = registry == null ? defaultCapabilityRegistry : registry
-    if (typeof activeRegistry !== 'object' || typeof activeRegistry.get !== 'function') {
+    if (!activeRegistry || typeof activeRegistry !== 'object' || Array.isArray(activeRegistry) || typeof activeRegistry.get !== 'function') {
         throw new TypeError('resolvePortableCapabilities requires a capability registry')
     }
-    const rawCapabilities = definition && typeof definition === 'object' && Object.hasOwn(definition, 'capabilities')
+    const rawCapabilities = definition && typeof definition === 'object' && !Array.isArray(definition) && Object.hasOwn(definition, 'capabilities')
         ? definition.capabilities
         : null
     const declarations = Array.isArray(rawCapabilities) ? rawCapabilities : []
     const resolved = []
     const diagnostics = []
-    declarations.forEach((declaration, index) => {
+    for (let index = 0; index < declarations.length; index++) {
+        const declaration = Object.hasOwn(declarations, index) ? declarations[index] : undefined
         if (!declaration || typeof declaration !== 'object' || Array.isArray(declaration)) {
             diagnostics.push(diagnostic('invalid-capability', `capabilities.${index}`, 'capability declaration must be an object'))
-            return
+            continue
         }
         const declId = Object.hasOwn(declaration, 'id') ? declaration.id : undefined
         const declVersion = Object.hasOwn(declaration, 'version') ? declaration.version : undefined
         const provider = activeRegistry.get(declId, declVersion)
         if (provider) {
             resolved.push({ declaration, provider })
-            return
+            continue
         }
         const versions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declId) : []
         diagnostics.push(versions.length > 0
@@ -164,7 +165,7 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
                 `${formatValue(declId)} is provided for version ${versions.join(', ')}, not ${formatValue(declVersion)}`)
             : diagnostic('missing-provider', `capabilities.${index}`,
                 `no provider is registered for capability ${formatValue(declId)} version ${formatValue(declVersion)}`))
-    })
+    }
     if (diagnostics.length === 0) {
         diagnostics.push(...checkCapabilityDeclarations(definition, resolved.map(entry => entry.provider.descriptor)).diagnostics)
     }
@@ -222,10 +223,13 @@ export function capabilityUseOf(effect) {
  * @returns {object}
  */
 export function providerContext(context, descriptor) {
-    if (!context || typeof context !== 'object') {
+    if (!context || typeof context !== 'object' || Array.isArray(context)) {
         throw new TypeError('providerContext requires an asyncInit context object')
     }
-    const orientation = descriptor && typeof descriptor === 'object' ? (descriptor.uploadOrientation ?? 'flipY') : 'flipY'
+    const orientation = descriptor && typeof descriptor === 'object' && !Array.isArray(descriptor) &&
+        Object.hasOwn(descriptor, 'uploadOrientation')
+        ? (descriptor.uploadOrientation ?? 'flipY')
+        : 'flipY'
     return {
         ...context,
         updateTexture: (name, source) => context.updateTexture(name, source, { orientation }),
@@ -249,7 +253,7 @@ export function dependencyGlobals(declaration, descriptor) {
     const roles = deps && Object.hasOwn(deps, 'parameters') && Array.isArray(deps.parameters) ? deps.parameters : []
     const bindings = ownRecordProp(declaration, 'bindings')
     const bound = ownRecordProp(bindings, 'parameters') ?? {}
-    return roles.filter(role => Object.hasOwn(bound, role)).map(role => bound[role])
+    return roles.filter(role => typeof role === 'string' && Object.hasOwn(bound, role)).map(role => bound[role])
 }
 
 /**
@@ -263,5 +267,5 @@ export function dependencyTextures(declaration, descriptor) {
     const roles = deps && Object.hasOwn(deps, 'resources') && Array.isArray(deps.resources) ? deps.resources : []
     const bindings = ownRecordProp(declaration, 'bindings')
     const bound = ownRecordProp(bindings, 'textures') ?? {}
-    return roles.filter(role => Object.hasOwn(bound, role)).map(role => bound[role])
+    return roles.filter(role => typeof role === 'string' && Object.hasOwn(bound, role)).map(role => bound[role])
 }
