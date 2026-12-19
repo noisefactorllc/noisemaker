@@ -29,6 +29,12 @@ import {
     validateDefineEntry
 } from './diagnostics.js'
 
+const MAX_SINGLE_UNIFORM_ARRAY_BYTES = 1024 * 1024
+
+function safeUniformFloat(value) {
+    return typeof value === 'symbol' || typeof value === 'bigint' ? 0 : value
+}
+
 /**
  * Full mip chain length for a 2D texture dimension pair.
  * @param {number} width
@@ -4222,12 +4228,12 @@ export class WebGPUBackend extends Backend {
                             const m = binding.typeDecl.match(/^array<\s*([^,>]+(?:<[^>]+>)?)\s*,\s*(\d+)\s*>/)
                             if (m) {
                                 const elemType = m[1].trim()
-                                const count = parseInt(m[2], 10)
                                 let stride = 16 // vec4 stride
                                 if (elemType === 'f32' || elemType === 'i32' || elemType === 'u32') stride = 4
                                 else if (elemType.startsWith('vec2')) stride = 8
                                 else if (elemType.startsWith('vec3') || elemType.startsWith('vec4')) stride = 16
-                                value = new Array((count * stride) / 4).fill(0)
+                                const count = this._safeUniformArrayCount(m[2], stride)
+                                value = count !== null ? new Array((count * stride) / 4).fill(0) : 0
                             } else {
                                 value = 0
                             }
@@ -4318,6 +4324,23 @@ export class WebGPUBackend extends Backend {
      * Create a buffer for a single uniform value.
      * Reuses pre-allocated typed arrays to minimize per-frame allocations.
      */
+    _safeUniformArrayCount(rawCount, stride) {
+        const count = Number(rawCount)
+        if (!Number.isSafeInteger(count) || count <= 0) return null
+        const byteSize = count * stride
+        if (!Number.isSafeInteger(byteSize)) return null
+        const limits = this.device?.limits
+        const maxUniform = Number.isFinite(limits?.maxUniformBufferBindingSize) && limits.maxUniformBufferBindingSize > 0
+            ? limits.maxUniformBufferBindingSize
+            : Number.POSITIVE_INFINITY
+        const maxBuf = Number.isFinite(limits?.maxBufferSize) && limits.maxBufferSize > 0
+            ? limits.maxBufferSize
+            : Number.POSITIVE_INFINITY
+        const limit = Math.min(maxUniform, maxBuf, MAX_SINGLE_UNIFORM_ARRAY_BYTES)
+        if (byteSize > limit) return null
+        return count
+    }
+
     createSingleUniformBuffer(value, typeDecl) {
         let data
         let byteLength
@@ -4348,29 +4371,29 @@ export class WebGPUBackend extends Backend {
             // Reuse pre-allocated float32 array for vectors
             const arr = this._singleUniformFloat32
             if (value.length === 2) {
-                arr[0] = value[0]
-                arr[1] = value[1]
+                arr[0] = safeUniformFloat(value[0])
+                arr[1] = safeUniformFloat(value[1])
                 byteLength = 8
             } else if (value.length === 3) {
-                arr[0] = value[0]
-                arr[1] = value[1]
-                arr[2] = value[2]
+                arr[0] = safeUniformFloat(value[0])
+                arr[1] = safeUniformFloat(value[1])
+                arr[2] = safeUniformFloat(value[2])
                 arr[3] = 0  // Pad vec3 to vec4
                 byteLength = 16
             } else if (value.length === 4) {
-                arr[0] = value[0]
-                arr[1] = value[1]
-                arr[2] = value[2]
-                arr[3] = value[3]
+                arr[0] = safeUniformFloat(value[0])
+                arr[1] = safeUniformFloat(value[1])
+                arr[2] = safeUniformFloat(value[2])
+                arr[3] = safeUniformFloat(value[3])
                 byteLength = 16
             } else if (value.length === 9) {
                 // mat3x3<f32>: 3 columns, each padded to vec4 (16 bytes) = 48 bytes total.
                 // Reuse the pre-allocated buffer to honor this function's no-per-frame-alloc contract.
                 const mat3buf = this._singleUniformMat3Float32
                 for (let col = 0; col < 3; col++) {
-                    mat3buf[col * 4 + 0] = value[col * 3 + 0]
-                    mat3buf[col * 4 + 1] = value[col * 3 + 1]
-                    mat3buf[col * 4 + 2] = value[col * 3 + 2]
+                    mat3buf[col * 4 + 0] = safeUniformFloat(value[col * 3 + 0])
+                    mat3buf[col * 4 + 1] = safeUniformFloat(value[col * 3 + 1])
+                    mat3buf[col * 4 + 2] = safeUniformFloat(value[col * 3 + 2])
                     mat3buf[col * 4 + 3] = 0  // column padding
                 }
                 data = mat3buf
@@ -4383,7 +4406,9 @@ export class WebGPUBackend extends Backend {
                 // expected minimum binding size.
                 if (typeof typeDecl === 'string' && /^array<\s*vec4/.test(typeDecl)) {
                     const m = typeDecl.match(/^array<[^,>]+(?:<[^>]+>)?\s*,\s*(\d+)\s*>/)
-                    const count = m ? parseInt(m[1], 10) : Math.ceil(value.length / 4)
+                    const rawCount = m ? m[1] : Math.ceil(value.length / 4)
+                    const count = this._safeUniformArrayCount(rawCount, 16)
+                    if (count === null) return null
                     // Build a flat buffer of count * 4 floats. Treat the input as a
                     // flat sequence — every 4 input values become one vec4 entry.
                     if (value instanceof Float32Array && value.length === count * 4) {
@@ -4392,12 +4417,12 @@ export class WebGPUBackend extends Backend {
                     } else {
                         const flat = new Float32Array(count * 4)
                         const copyLen = Math.min(value.length, flat.length)
-                        for (let i = 0; i < copyLen; i++) flat[i] = value[i]
+                        for (let i = 0; i < copyLen; i++) flat[i] = safeUniformFloat(value[i])
                         data = flat
                         byteLength = flat.byteLength
                     }
                 } else {
-                    data = value instanceof Float32Array ? value : new Float32Array(value)
+                    data = value instanceof Float32Array ? value : new Float32Array(Array.from(value, safeUniformFloat))
                     byteLength = data.byteLength
                 }
             }

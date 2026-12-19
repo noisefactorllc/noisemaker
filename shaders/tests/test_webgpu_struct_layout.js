@@ -407,5 +407,42 @@ test('unsafe WGSL array counts and byte sizes bail cleanly', () => {
     })
 })
 
+test('createSingleUniformBuffer and _safeUniformArrayCount guard oversized arrays and non-numeric elements', () => {
+    const b = backend()
+    b._singleUniformFloat32 = new Float32Array(4)
+    b._singleUniformInt32 = new Int32Array(4)
+    b._singleUniformMat3Float32 = new Float32Array(12)
+    let lastWrite = null
+    b.getBufferFromPool = () => ({})
+    b.device = { limits: { maxUniformBufferBindingSize: 65536, maxBufferSize: 65536 }, createBuffer: () => ({}) }
+    b.queue = {
+        writeBuffer(_buf, _off, backing, byteOffset, byteLength) {
+            lastWrite = { bytes: new Uint8Array(backing.slice(byteOffset, byteOffset + byteLength)), byteLength }
+        }
+    }
+
+    assert.strictEqual(b._safeUniformArrayCount('999999999999', 16), null)
+    assert.strictEqual(b._safeUniformArrayCount('0', 16), null)
+    assert.strictEqual(b._safeUniformArrayCount('5000', 16), null, 'exceeds maxUniformBufferBindingSize 65536')
+    assert.strictEqual(b._safeUniformArrayCount('32', 16), 32)
+
+    assert.strictEqual(b.createSingleUniformBuffer([1, 2, 3, 4, 5], 'array<vec4<f32>, 999999999999>'), null)
+    assert.strictEqual(b.createSingleUniformBuffer([1, 2, 3, 4, 5], 'array<vec4<f32>, 5000>'), null)
+
+    b.createSingleUniformBuffer([1, Symbol('x')], 'vec2<f32>')
+    assert.deepStrictEqual(Array.from(new Float32Array(lastWrite.bytes.buffer)), [1, 0])
+
+    b.createSingleUniformBuffer([1, 2n], 'vec2<f32>')
+    assert.deepStrictEqual(Array.from(new Float32Array(lastWrite.bytes.buffer)), [1, 0])
+
+    b.createSingleUniformBuffer([1, 2, 3, 4, Symbol('x')], 'array<vec4<f32>, 2>')
+    assert.strictEqual(lastWrite.byteLength, 32)
+    assert.deepStrictEqual(Array.from(new Float32Array(lastWrite.bytes.buffer)), [1, 2, 3, 4, 0, 0, 0, 0])
+
+    b.createSingleUniformBuffer([1, 2, 3, 4, 5, 6n], 'array<f32, 6>')
+    assert.strictEqual(lastWrite.byteLength, 24)
+    assert.deepStrictEqual(Array.from(new Float32Array(lastWrite.bytes.buffer)), [1, 2, 3, 4, 5, 0])
+})
+
 console.log(`\nWebGPU struct layout: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
