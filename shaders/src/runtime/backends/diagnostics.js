@@ -236,7 +236,9 @@ function safeToString(value) {
  * @param {'webgl2'|'webgpu'} backend
  * @param {{ checkInt32?: boolean }} [options]
  */
-export function validateDefineEntry(key, value, backend, { checkInt32 = false } = {}) {
+export function validateDefineEntry(key, value, backend, options) {
+    const opts = options && typeof options === 'object' ? options : {}
+    const checkInt32 = Object.hasOwn(opts, 'checkInt32') && opts.checkInt32 !== undefined ? opts.checkInt32 : false
     if (!DEFINE_NAME_RE.test(key)) {
         throw new ShaderDiagnostic({
             code: DIAGNOSTIC_CODES.COMPILE,

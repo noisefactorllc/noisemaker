@@ -30,7 +30,8 @@ import {
     parseDiagnosticText,
     parseGLSLInfoLog,
     parseWebGPUCompilationMessages,
-    toDiagnostic
+    toDiagnostic,
+    validateDefineEntry
 } from '../src/runtime/backends/diagnostics.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 
@@ -1067,4 +1068,19 @@ test('GAP-772: Backend byte-layout helpers require own properties', () => {
     const ownView = new DataView(ownBuf)
     backend._writeByteUniforms(ownView, { x: 1.5 }, [{ name: 'x', offset: 0, size: 4, type: 'f32' }])
     assert.equal(ownView.getFloat32(0, true), 1.5)
+})
+
+test('GAP-829: validateDefineEntry tolerates null options and requires own checkInt32', () => {
+    assert.doesNotThrow(() => validateDefineEntry('FOO', 2147483648, 'webgpu', null))
+    assert.doesNotThrow(() => validateDefineEntry('FOO', 2147483648, 'webgpu', undefined))
+    assert.doesNotThrow(() => validateDefineEntry('FOO', 2147483648, 'webgpu', Object.create({ checkInt32: true })))
+
+    Object.prototype.checkInt32 = true
+    try {
+        assert.doesNotThrow(() => validateDefineEntry('FOO', 2147483648, 'webgpu', {}))
+        assert.doesNotThrow(() => validateDefineEntry('FOO', 2147483648, 'webgpu', { checkInt32: undefined }))
+        assert.throws(() => validateDefineEntry('FOO', 2147483648, 'webgpu', { checkInt32: true }), ShaderDiagnostic)
+    } finally {
+        delete Object.prototype.checkInt32
+    }
 })
