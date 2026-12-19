@@ -661,3 +661,28 @@ console.log('Scene math tests passed')
   assert.throws(() => planeFromWorldMatrix(null, [], id), TypeError)
   assert.throws(() => planeFromWorldMatrix([], [], [1, 2, 3]), TypeError)
 }
+
+// reflectPointAcrossPlane, reflectDirectionAcrossPlane, and planeFromWorldMatrix validate arguments upfront
+{
+  const out3 = [0, 0, 0]
+  const v3 = [0, 1, 0]
+  const m16 = new Float32Array(16)
+  m16[0] = m16[5] = m16[10] = m16[15] = 1
+
+  for (const bad of [null, undefined, 42, [1, 2]]) {
+    assert.throws(() => reflectPointAcrossPlane(bad, v3, v3, v3), TypeError)
+    assert.throws(() => reflectPointAcrossPlane(out3, bad, v3, v3), TypeError)
+    assert.throws(() => reflectPointAcrossPlane(out3, v3, bad, v3), TypeError)
+    assert.throws(() => reflectPointAcrossPlane(out3, v3, v3, bad), TypeError)
+
+    assert.throws(() => reflectDirectionAcrossPlane(bad, v3, v3), TypeError)
+    assert.throws(() => reflectDirectionAcrossPlane(out3, bad, v3), TypeError)
+    assert.throws(() => reflectDirectionAcrossPlane(out3, v3, bad), TypeError)
+
+    assert.throws(() => planeFromWorldMatrix(bad, out3, m16), TypeError)
+    assert.throws(() => planeFromWorldMatrix(out3, bad, m16), TypeError)
+  }
+  for (const badMat of [null, undefined, 42, new Float32Array(15)]) {
+    assert.throws(() => planeFromWorldMatrix(out3, [0, 0, 0], badMat), TypeError)
+  }
+}

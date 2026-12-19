@@ -23,9 +23,13 @@ import {
     VERTEX_CLIP_GLSL,
     VERTEX_CLIP_WGSL,
     WORLD,
+    clearProgramCameraWrites,
+    commitProgramCamera,
     defaultProgramCamera,
     injectVertexClipGLSL,
     injectVertexClipWGSL,
+    programCameraState,
+    programCameraWrites,
     projectionMatrix,
     validateProgramCamera,
     viewMatrix
@@ -481,6 +485,33 @@ check('the public entry re-exports the program camera contract', () => {
     assert.equal(publicEntry.defaultProgramCamera, defaultProgramCamera, 'defaultProgramCamera is re-exported from shaders/src/index.js')
     assert.equal(publicEntry.validateProgramCamera, validateProgramCamera, 'validateProgramCamera is re-exported from shaders/src/index.js')
     assert.deepEqual(publicEntry.validateProgramCamera(publicEntry.defaultProgramCamera()), defaultProgramCamera())
+})
+
+check('camera-contract enforces own fields, ProgramCamera instances, and non-array camera objects', () => {
+    assert.throws(() => validateProgramCamera(Object.create(defaultProgramCamera())), TypeError)
+
+    for (const spoof of [
+        { _state: defaultProgramCamera(), _written: new Set() },
+        { _state: 42, _written: {} },
+        { _written: 123 },
+    ]) {
+        assert.throws(() => commitProgramCamera(spoof, { fov: 50 }), TypeError)
+        assert.throws(() => programCameraWrites(spoof), TypeError)
+        assert.throws(() => clearProgramCameraWrites(spoof), TypeError)
+        assert.throws(() => programCameraState(spoof), TypeError)
+    }
+
+    assert.throws(() => viewMatrix(new Float32Array(16), []), TypeError)
+    assert.throws(() => projectionMatrix(new Float32Array(16), [], { width: 100, height: 100 }), TypeError)
+
+    const cam = new ProgramCamera()
+    cam.fov = 55
+    assert.ok(programCameraWrites(cam).has('fov'))
+    assert.equal(programCameraState(cam).fov, 55)
+    commitProgramCamera(cam, { fov: 45 })
+    assert.equal(cam.fov, 45)
+    clearProgramCameraWrites(cam)
+    assert.equal(programCameraWrites(cam).size, 0)
 })
 
 console.log(`camera contract: ${checks} checks passed`)

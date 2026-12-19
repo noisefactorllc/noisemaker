@@ -414,3 +414,52 @@ test('GAP-635: SeededRNG and traceWorms handle Symbol and BigInt seeds and non-n
         colorFn: () => ({ r: 1, g: 1, b: 1, a: 1 })
     })
 })
+
+test('SeededRNG and traceWorms handle Symbol/null-prototype numeric inputs, cap flowField elements, and close both MessageChannel ports', async () => {
+    const nullProto = Object.create(null)
+    for (const bad of [Symbol('s'), nullProto]) {
+        const rng = new tracer.SeededRNG(bad)
+        assert.equal(Number.isInteger(rng.next()), true)
+        assert.equal(rng.int(bad, 5), 0)
+        assert.equal(rng.int(1, bad), 0)
+        assert.ok(Number.isFinite(rng.normal(bad, 1)))
+        assert.ok(Number.isFinite(rng.normal(0, bad)))
+    }
+
+    const noopCtx = { canvas: {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }
+    await assert.rejects(
+        () => tracer.traceWorms(noopCtx, {
+            width: 1e9, height: 1e9, seed: 1, density: 0, kink: 1, stride: 1, strideDeviation: 0,
+            duration: 1, behavior: 'obedient', flowFreq: 2, lineWidth: 1,
+            colorFn: () => ({ r: 1, g: 1, b: 1, a: 1 }),
+        }),
+        (err) => err instanceof RangeError && /flowField dimensions/.test(err.message)
+    )
+
+    let port1Closed = 0
+    let port2Closed = 0
+    const channelDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'MessageChannel')
+    class TrackingChannel {
+        constructor() {
+            this.port1 = { onmessage: null, close() { port1Closed++ } }
+            const port1 = this.port1
+            this.port2 = {
+                close() { port2Closed++ },
+                postMessage() { setImmediate(() => port1.onmessage?.({ data: null })) },
+            }
+        }
+    }
+    Object.defineProperty(globalThis, 'MessageChannel', { value: TrackingChannel, configurable: true, writable: true })
+    try {
+        await tracer.traceWorms(noopCtx, {
+            width: 8, height: 8, seed: Symbol('s'), density: 0.25, kink: 1, stride: 1, strideDeviation: 0,
+            duration: 1, behavior: 'obedient', flowFreq: 2, lineWidth: 1,
+            colorFn: () => ({ r: 1, g: 1, b: 1, a: 1 }),
+        })
+    } finally {
+        if (channelDescriptor) Object.defineProperty(globalThis, 'MessageChannel', channelDescriptor)
+        else delete globalThis.MessageChannel
+    }
+    assert.ok(port1Closed >= 1)
+    assert.equal(port2Closed, port1Closed)
+})

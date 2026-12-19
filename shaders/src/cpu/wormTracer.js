@@ -6,8 +6,19 @@
 
 const TAU = Math.PI * 2
 const MAX_FLOW_FREQ = 4096
+const MAX_FLOW_FIELD_ELEMENTS = 64 * 1024 * 1024
 const MAX_WORM_COUNT = 1000000
 const MAX_WORM_ITERATIONS = 1000000
+
+function safeNumber(value, fallback = 0) {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : fallback
+    if (typeof value === 'symbol' || typeof value === 'bigint' || value === null || value === undefined) return fallback
+    try {
+        return Number(value)
+    } catch {
+        return fallback
+    }
+}
 
 function formatValue(value) {
     if (typeof value === 'string') return value
@@ -43,7 +54,8 @@ function yieldToEventLoop() {
     return new Promise(resolve => {
         const channel = new globalThis.MessageChannel()
         channel.port1.onmessage = () => {
-            channel.port1.close()
+            channel.port1.close?.()
+            channel.port2.close?.()
             resolve()
         }
         channel.port2.postMessage(null)
@@ -55,8 +67,7 @@ function yieldToEventLoop() {
  */
 export class SeededRNG {
     constructor(seed) {
-        const safeSeed = typeof seed === 'number' && Number.isFinite(seed) ? seed : 0
-        this.state = ((safeSeed >>> 0) * 747796405 + 2891336453) >>> 0
+        this.state = ((safeNumber(seed, 0) >>> 0) * 747796405 + 2891336453) >>> 0
     }
     next() {
         this.state = (this.state * 747796405 + 2891336453) >>> 0
@@ -68,18 +79,21 @@ export class SeededRNG {
     }
     int(min, max) {
         const draw = this.next()
-        if (typeof min !== 'number' || typeof max !== 'number') return 0
-        const lo = Math.trunc(Math.min(min, max))
-        const hi = Math.trunc(Math.max(min, max))
+        const safeMin = safeNumber(min, NaN)
+        const safeMax = safeNumber(max, NaN)
+        const lo = Math.trunc(Math.min(safeMin, safeMax))
+        const hi = Math.trunc(Math.max(safeMin, safeMax))
         if (!Number.isFinite(lo) || !Number.isFinite(hi)) return 0
         const span = hi - lo + 1
         if (!Number.isFinite(span) || span <= 1) return lo
         return lo + (draw % span)
     }
     normal(mean = 0, std = 1) {
+        const safeMean = safeNumber(mean, 0)
+        const safeStd = safeNumber(std, 1)
         const u1 = Math.max(this.float(), 1e-10)
         const u2 = this.float()
-        return mean + std * Math.sqrt(-2 * Math.log(u1)) * Math.cos(TAU * u2)
+        return safeMean + safeStd * Math.sqrt(-2 * Math.log(u1)) * Math.cos(TAU * u2)
     }
 }
 
@@ -90,6 +104,10 @@ export class SeededRNG {
 function valueNoiseField(w, h, freq, rng) {
     const safeW = Number.isFinite(w) && w > 0 ? Math.max(1, Math.floor(w)) : 0
     const safeH = Number.isFinite(h) && h > 0 ? Math.max(1, Math.floor(h)) : 0
+    const fieldElements = safeW * safeH
+    if (!Number.isFinite(fieldElements) || fieldElements > MAX_FLOW_FIELD_ELEMENTS) {
+        throw new RangeError(`valueNoiseField: flowField dimensions ${safeW}x${safeH} exceed maximum safe element count ${MAX_FLOW_FIELD_ELEMENTS}`)
+    }
     const safeFreq = Number.isFinite(freq) && freq > 0 ? freq : 0
     if (safeFreq > MAX_FLOW_FREQ) {
         throw new RangeError(`valueNoiseField: flowFreq must be <= ${MAX_FLOW_FREQ} (got ${freq})`)
@@ -162,6 +180,10 @@ export async function traceWorms(ctx, opts) {
     const reportProgress = typeof onProgress === 'function' ? onProgress : null
     const fieldW = Math.max(1, Math.floor(width))
     const fieldH = Math.max(1, Math.floor(height))
+    const fieldElements = fieldW * fieldH
+    if (!Number.isFinite(fieldElements) || fieldElements > MAX_FLOW_FIELD_ELEMENTS) {
+        throw new RangeError(`traceWorms: flowField dimensions ${fieldW}x${fieldH} exceed maximum safe element count ${MAX_FLOW_FIELD_ELEMENTS}`)
+    }
     const safeFlowFreq = Number.isFinite(flowFreq) && flowFreq > 0 ? flowFreq : 0
     if (safeFlowFreq > MAX_FLOW_FREQ) {
         throw new RangeError(`traceWorms: flowFreq must be <= ${MAX_FLOW_FREQ} (got ${flowFreq})`)
@@ -194,7 +216,7 @@ export async function traceWorms(ctx, opts) {
         sliceStart = now()
     }
 
-    const safeSeed = typeof seed === 'number' && Number.isFinite(seed) ? seed : 0
+    const safeSeed = safeNumber(seed, 0)
     const rng = new SeededRNG(safeSeed)
     const strideScale = maxDim / 1024
 

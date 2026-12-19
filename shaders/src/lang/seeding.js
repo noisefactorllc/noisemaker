@@ -330,13 +330,14 @@ export function pinParameter(compiled, stepIndex, param) {
             throw new Error(`'${formatValue(param)}' draws in a part that is used more than once; pin it at the use instead`)
         }
         delete step.inheritedSeeds[param]
-        const authored = Array.isArray(step.authoredSeeds) ? step.authoredSeeds : []
-        const pinned = Array.isArray(step.pinnedSeeds) ? step.pinnedSeeds : []
-        step.authoredSeeds = [...authored, param]
+        step.authoredSeeds = [...(Array.isArray(step.authoredSeeds) ? step.authoredSeeds : []), param]
         // Pinned here, on this element: a save writes it where a let is called.
-        step.pinnedSeeds = [...pinned, param]
-        if (sourceCall) {
-            sourceCall.kwargs = { ...(sourceCall.kwargs || {}), [param]: { type: 'Number', value: ownProp(step.args, param) } }
+        step.pinnedSeeds = [...(Array.isArray(step.pinnedSeeds) ? step.pinnedSeeds : []), param]
+        if (sourceCall && typeof sourceCall === 'object') {
+            const existingKwargs = sourceCall.kwargs && typeof sourceCall.kwargs === 'object' && !Array.isArray(sourceCall.kwargs)
+                ? sourceCall.kwargs
+                : {}
+            sourceCall.kwargs = { ...existingKwargs, [param]: { type: 'Number', value: ownProp(step.args, param) } }
         }
         return true
     }
@@ -349,7 +350,7 @@ export function pinParameter(compiled, stepIndex, param) {
     // failed pin leaves the compiled program untouched.
     const updates = []
     for (const { written, drawn, origin } of pairs) {
-        if (written.kwargs?.seed !== undefined) continue
+        if (ownProp(written.kwargs, 'seed') !== undefined) continue
         if (drawn._draw === undefined) throw new Error(`'${formatValue(param)}' has a random call that has not drawn`)
         updates.push({ written, origin, seed: pinSeed(drawn._draw) })
     }
@@ -357,7 +358,11 @@ export function pinParameter(compiled, stepIndex, param) {
         // Written both where the compiled step keeps it and in the source
         // statement, which the unparser writes for parts and maybes.
         for (const node of new Set([written, origin])) {
-            node.kwargs = { ...(node.kwargs || {}), seed: { type: 'Number', value: seed } }
+            if (!node || typeof node !== 'object') continue
+            const existingKwargs = node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs)
+                ? node.kwargs
+                : {}
+            node.kwargs = { ...existingKwargs, seed: { type: 'Number', value: seed } }
         }
     }
     return true
@@ -383,7 +388,7 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
     for (const { written, origin } of pairs) {
         if (kept.has(origin)) continue
         for (const node of new Set([written, origin])) {
-            if (node.kwargs?.seed === undefined) continue
+            if (!node || typeof node !== 'object' || ownProp(node.kwargs, 'seed') === undefined) continue
             const rest = { ...node.kwargs }
             delete rest.seed
             if (Object.keys(rest).length) node.kwargs = rest

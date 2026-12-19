@@ -1169,3 +1169,33 @@ test('seeding validation formats Symbol/null-prototype inputs in RangeError and 
     const dagDecisionsKey = seeding.compiledRecompileKey({ compileDecisions: [shared, shared] })
     assert.doesNotMatch(dagDecisionsKey, /\[Circular\]/)
 })
+
+test('pinParameter and unpinParameter guard non-array seed lists, primitive sourceCall, and inherited kwargs.seed', async () => {
+    const seeding = await import('../src/lang/seeding.js')
+
+    const step1 = {
+        args: { seed: 7 },
+        inheritedSeeds: { seed: true },
+        authoredSeeds: 42,
+        pinnedSeeds: 'bad',
+        sourceCall: 42,
+    }
+    assert.equal(seeding.pinParameter({ plans: [{ chain: [step1] }] }, 0, 'seed'), true)
+    assert.deepEqual(step1.authoredSeeds, ['seed'])
+    assert.deepEqual(step1.pinnedSeeds, ['seed'])
+
+    const step2 = {
+        args: { seed: 9 },
+        inheritedSeeds: { seed: true },
+        sourceCall: { kwargs: ['not-a-map'] },
+    }
+    assert.equal(seeding.pinParameter({ plans: [{ chain: [step2] }] }, 0, 'seed'), true)
+    assert.deepEqual(step2.sourceCall.kwargs, { seed: { type: 'Number', value: 9 } })
+
+    const inheritedKwargs = Object.create({ seed: { type: 'Number', value: 123 } })
+    const randNode = { type: 'Random', fn: 'rand', kwargs: inheritedKwargs, _draw: 100 }
+    const compiled = { plans: [{ chain: [{ randomSources: { p: randNode }, args: {} }] }] }
+    assert.equal(seeding.unpinParameter(compiled, 0, 'p'), false)
+    assert.equal(seeding.pinParameter(compiled, 0, 'p'), true)
+    assert.equal(Object.hasOwn(randNode.kwargs, 'seed'), true)
+})
