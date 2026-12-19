@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/hexRelay",
-  "sourceHash": "d63c86ffacd993a2e98b07a69538d5c55b546a5dcb884974ffbba4fb9bbe8841",
+  "sourceHash": "81d5e5ff65bb34e70236f38c6ebf39b31956ac64ab8c0b5a59702e12bf7ce878",
   "caseHash": "0d64a53cd515779fb9a8aa7c5b26e5b47556b4b70bad8bcb5644afe407873860",
   "resolution": [
     64,
