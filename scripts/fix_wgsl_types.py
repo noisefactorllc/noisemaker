@@ -112,15 +112,15 @@ def parse_function_params(text: str) -> Tuple[Dict[int, Dict[str, str]], Dict[st
 
 
 def is_float_literal(token: str) -> bool:
-    return bool(re.match(r"[-+]?[0-9]*\.[0-9]+(?:[eE][-+]?[0-9]+)?f?", token))
+    return bool(re.fullmatch(r"[-+]?(?:[0-9]*\.[0-9]+|[0-9]+\.)(?:[eE][-+]?[0-9]+)?f?|[-+]?[0-9]+(?:[eE][-+]?[0-9]+f?|f)", token))
 
 
 def is_uint_literal(token: str) -> bool:
-    return bool(re.match(r"[-+]?[0-9]+u", token))
+    return bool(re.fullmatch(r"[0-9]+u", token))
 
 
 def is_int_literal(token: str) -> bool:
-    return bool(re.match(r"[-+]?[0-9]+", token)) and not is_uint_literal(token)
+    return bool(re.fullmatch(r"[-+]?[0-9]+i?", token))
 
 
 def guess_literal_type(token: str) -> Optional[str]:
@@ -138,9 +138,13 @@ def guess_literal_type(token: str) -> Optional[str]:
 
 def guess_type_from_call(name: str, args: List[str], env: TypeEnv) -> Optional[str]:
     if name in {'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'exp', 'exp2', 'log', 'log2', 'sqrt', 'rsqrt', 'pow', 'floor', 'ceil', 'fract', 'abs', 'sign', 'normalize', 'inverseSqrt', 'trunc', 'round'}:
+        if not args:
+            return 'f32'
         arg_type = infer_type(args[0], env)
         return arg_type or 'f32'
     if name in {'min', 'max', 'clamp', 'select', 'mix', 'lerp'}:
+        if not args:
+            return None
         arg_type = infer_type(args[0], env)
         return arg_type
     if name in {'dot', 'distance', 'length'}:
@@ -193,17 +197,29 @@ def split_args(arg_str: str) -> List[str]:
     return args
 
 
+def _has_enclosing_parens(expr: str) -> bool:
+    if not (expr.startswith('(') and expr.endswith(')')):
+        return False
+    depth = 0
+    for idx, ch in enumerate(expr):
+        if ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+            if depth < 0:
+                return False
+            if depth == 0 and idx < len(expr) - 1:
+                return False
+    return depth == 0
+
+
 def infer_type(expr: str, env: TypeEnv) -> Optional[str]:
     expr = expr.strip()
     if not expr:
         return None
     # Parentheses wrapping
-    while expr.startswith('(') and expr.endswith(')'):
-        inner = expr[1:-1].strip()
-        if inner.count('(') == inner.count(')'):
-            expr = inner
-        else:
-            break
+    while _has_enclosing_parens(expr):
+        expr = expr[1:-1].strip()
 
     literal_type = guess_literal_type(expr)
     if literal_type:
@@ -277,7 +293,7 @@ def infer_type(expr: str, env: TypeEnv) -> Optional[str]:
     if any(op in expr for op in [' && ', ' || ', ' == ', ' != ', ' >= ', ' <= ', ' > ', ' < ']):
         return 'bool'
 
-    if any(token.endswith('u') for token in re.findall(r'[A-Za-z0-9_]+', expr)):
+    if any(re.fullmatch(r'[0-9]+u', token) for token in re.findall(r'[A-Za-z0-9_]+', expr)):
         return 'u32'
 
     if re.search(r'\b(i32|u32)\b', expr):
