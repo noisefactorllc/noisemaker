@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/warmStatic",
-  "sourceHash": "36279f09945ec58a6194261692b91aa2fca84ff91e2c09b353f5aac3ca7153fb",
+  "sourceHash": "f024c68d753b4d7c6df84158d91fc2befbb88fbeaeb01054ac424b6caf02ef04",
   "caseHash": "b813928879b65d348c7baaf3171c02dad03eb802c0944982f0e9a9f725097325",
   "resolution": [
     64,
