@@ -104,13 +104,13 @@ export function choiceValue(table, name) {
 export function bareMemberName(node, spec) {
     if (!isPlainRecord(node) || ownProp(node, 'type') !== 'Member' || !Array.isArray(ownProp(node, 'path'))) return undefined
     const path = node.path
-    const name = path.at(-1)
+    const name = path.length > 0 && Object.hasOwn(path, path.length - 1) ? path[path.length - 1] : undefined
     const table = parameterChoices(spec)
     if (!isPlainRecord(table) || !isBareName(name)) return undefined
     const prefix = normalizeMemberPath(ownProp(spec, 'enum') || ownProp(spec, 'enumPath'))
     if (prefix && path.length === prefix.length + 1 && pathStartsWith(path, prefix) &&
         choiceValue(table, name) !== undefined) return name
-    if (path.length !== 2 || !Object.hasOwn(stdEnums, path[0])) return undefined
+    if (path.length !== 2 || !Object.hasOwn(path, 0) || !Object.hasOwn(stdEnums, path[0])) return undefined
     const value = choiceValue(stdEnums[path[0]], name)
     if (value === undefined) return undefined
     if (choiceValue(table, name) === value) return name
@@ -129,7 +129,9 @@ export function enumArguments(call, searchOrder, fallback) {
             if (slots.has(value)) return
             slots.set(value, spec)
             if (Array.isArray(value.args)) {
-                for (const arg of value.args) add(arg, spec)
+                for (let i = 0; i < value.args.length; i++) {
+                    if (Object.hasOwn(value.args, i)) add(value.args[i], spec)
+                }
             }
         } else if (value.type === 'Member' || value.type === 'Ident') {
             slots.set(value, spec)
@@ -141,7 +143,9 @@ export function enumArguments(call, searchOrder, fallback) {
         const order = Array.isArray(call.namespace?.searchOrder)
             ? call.namespace.searchOrder
             : (Array.isArray(searchOrder) ? searchOrder : [])
-        for (const ns of order) {
+        for (let i = 0; i < order.length; i++) {
+            if (!Object.hasOwn(order, i)) continue
+            const ns = order[i]
             if (typeof ns !== 'string' || !ns) continue
             const op = `${ns}.${call.name}`
             const opArgs = Object.hasOwn(ops, op) ? ops[op]?.args : undefined
@@ -163,7 +167,9 @@ export function enumArguments(call, searchOrder, fallback) {
                     if (!spec || typeof spec !== 'object') continue
                     if (index >= call.args.length) break
                     if (filled.has(spec.name) && !call.positionalsByIndex) continue
-                    add(call.args[index++], spec)
+                    const argVal = Object.hasOwn(call.args, index) ? call.args[index] : undefined
+                    index++
+                    add(argVal, spec)
                 }
             }
             break

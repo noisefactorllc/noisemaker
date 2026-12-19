@@ -120,8 +120,12 @@ function isInsideIteratedScope(node) {
     }
     for (const key of ['_position', '_rotation', '_scale']) {
         const arr = node?.[key]
-        if (Array.isArray(arr) && arr.some(hasBinderSignal)) {
-            return true
+        if (Array.isArray(arr)) {
+            for (let i = 0; i < arr.length; i++) {
+                if (Object.hasOwn(arr, i) && hasBinderSignal(arr[i])) {
+                    return true
+                }
+            }
         }
     }
     return false

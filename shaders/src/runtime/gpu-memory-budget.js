@@ -60,6 +60,13 @@ function toIdSet(value) {
     if (value == null || typeof value === 'string' || typeof value[Symbol.iterator] !== 'function') {
         return new Set()
     }
+    if (Array.isArray(value)) {
+        const set = new Set()
+        for (let i = 0; i < value.length; i++) {
+            if (Object.hasOwn(value, i)) set.add(value[i])
+        }
+        return set
+    }
     return new Set(value)
 }
 
@@ -379,30 +386,14 @@ export class GpuMemoryBudget {
         return this.releaseMany(toRelease)
     }
 
-    /**
-     * Execute a staged allocation or replacement while enforcing simultaneous
-     * old + new residency against limitBytes.
-     *
-     * Refusal throws GpuMemoryBudgetError BEFORE `allocate()` runs. Any error
-     * thrown inside `allocate()` invokes `rollback()` and removes the staged
-     * reservations so liveBytes and prior allocations remain unchanged.
-     *
-     * @param {Array<object>} plannedRecords - New allocations to stage
-     * @param {{
-     *   allocate: () => any,
-     *   commit?: (allocated: any) => any,
-     *   rollback?: (error: unknown) => void,
-     *   releaseIds?: string[],
-     *   context?: string
-     * }} callbacks
-     */
     _stageTransaction(plannedRecords, releaseSet, context) {
         const list = Array.isArray(plannedRecords) ? plannedRecords : [plannedRecords]
         const normalized = []
         const seenFinalIds = new Set()
         let additionalBytes = 0
 
-        for (const raw of list) {
+        for (let i = 0; i < list.length; i++) {
+            const raw = Object.hasOwn(list, i) ? list[i] : undefined
             const entry = normalizeAllocationRecord(raw)
             if (seenFinalIds.has(entry.id)) {
                 throw new Error(`Duplicate staged allocation id: ${entry.id}`)
@@ -460,6 +451,23 @@ export class GpuMemoryBudget {
         }
     }
 
+    /**
+     * Execute a staged allocation or replacement while enforcing simultaneous
+     * old + new residency against limitBytes.
+     *
+     * Refusal throws GpuMemoryBudgetError BEFORE `allocate()` runs. Any error
+     * thrown inside `allocate()` invokes `rollback()` and removes the staged
+     * reservations so liveBytes and prior allocations remain unchanged.
+     *
+     * @param {Array<object>} plannedRecords - New allocations to stage
+     * @param {{
+     *   allocate: () => any,
+     *   commit?: (allocated: any) => any,
+     *   rollback?: (error: unknown) => void,
+     *   releaseIds?: string[],
+     *   context?: string
+     * }} callbacks
+     */
     transaction(plannedRecords, callbacks) {
         const cb = callbacks && typeof callbacks === 'object' && !Array.isArray(callbacks) ? callbacks : null
         const allocate = cb ? ownProp(cb, 'allocate') : undefined
