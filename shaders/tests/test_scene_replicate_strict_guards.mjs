@@ -135,3 +135,42 @@ test('createReplicationPlan shares REPLICATE_MODES (lerp/step) and compiles repo
         assert.ok(expanded.size > 0, `${fixture} must expand at least one mesh`)
     }
 })
+
+test('createReplicationPlan formats unformattable iterate() fields, handles null loaded meshParams, and guards ir.materials with Object.hasOwn', () => {
+    const nullProto = Object.create(null)
+    assert.throws(
+        () => createReplicationPlan({
+            nodes: [
+                { type: 'iterate', binder: nullProto, count: 1 },
+                { type: 'mesh', parent: 0, meshType: 'box', meshParams: {}, transform: {} }
+            ]
+        }),
+        /iterate\(\) binder must be a non-empty string, got \[object Object\]/
+    )
+    assert.throws(
+        () => createReplicationPlan({
+            nodes: [
+                { type: 'iterate', binder: 'i', count: nullProto },
+                { type: 'mesh', parent: 0, meshType: 'box', meshParams: {}, transform: {} }
+            ]
+        }),
+        (err) => err instanceof RangeError && err.message.includes('iterate() count must be a positive safe integer, got [object Object]')
+    )
+    const loadedPlan = createReplicationPlan({
+        nodes: [
+            { type: 'iterate', binder: 'i', count: 1 },
+            { type: 'mesh', parent: 0, meshType: 'loaded', meshRef: 'meshA', meshParams: null, transform: {} }
+        ]
+    })
+    assert.equal(loadedPlan.budget.totalInstances, 1)
+
+    const protoMaterials = Object.create({ mat: { albedoSurface: 'leaked_surface' } })
+    const protoPlan = createReplicationPlan({
+        materials: protoMaterials,
+        nodes: [
+            { type: 'iterate', binder: 'i', count: 1 },
+            { type: 'mesh', parent: 0, meshType: 'box', material: 'mat', meshParams: {}, transform: {} }
+        ]
+    })
+    assert.equal(protoPlan.budget.totalInstances, 1)
+})

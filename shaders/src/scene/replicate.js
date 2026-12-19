@@ -160,10 +160,10 @@ function collectLeaves(ir, nodes, materials = null) {
           iter = part
         }
         if (typeof iter.binder !== 'string' || iter.binder.length === 0) {
-          throw new TypeError(`iterate() binder must be a non-empty string, got ${String(iter.binder)}`)
+          throw new TypeError(`iterate() binder must be a non-empty string, got ${formatValue(iter.binder)}`)
         }
         if (!Number.isSafeInteger(iter.count) || iter.count < 1) {
-          throw new RangeError(`iterate() count must be a positive safe integer, got ${String(iter.count)}`)
+          throw new RangeError(`iterate() count must be a positive safe integer, got ${formatValue(iter.count)}`)
         }
         multipliers.unshift(iter.count)
         chain.unshift({ iterate: { binder: iter.binder, count: iter.count } })
@@ -181,11 +181,14 @@ function collectLeaves(ir, nodes, materials = null) {
     if (!multipliers.length) return
     const mesh = nodes?.[index]
     const params = mesh?.meshParams ?? desc.meshParams
-    const geometry = desc.meshType === 'loaded' ? [params.meshId ?? desc.meshRef, params.generation] : params
+    const geometry = desc.meshType === 'loaded' ? [params?.meshId ?? desc.meshRef, params?.generation] : params
     const material = activeMaterials && typeof activeMaterials === 'object' && Object.hasOwn(activeMaterials, desc.material)
       ? activeMaterials[desc.material]
       : null
-    const surface = material?.albedoSurface ?? ir.materials?.[desc.material]?.albedoSurface
+    const irMaterial = ir.materials && typeof ir.materials === 'object' && Object.hasOwn(ir.materials, desc.material)
+      ? ir.materials[desc.material]
+      : null
+    const surface = material?.albedoSurface ?? irMaterial?.albedoSurface
     leaves.push({
       nodeId: desc.id, chain, mesh, multipliers,
       material, hasMaterialExpr: materialHasBinderSignal(material),
