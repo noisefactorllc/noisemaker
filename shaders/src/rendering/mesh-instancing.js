@@ -60,6 +60,19 @@ function formatValue(value) {
   }
 }
 
+function ownProp(obj, key) {
+  return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function isNumericVectorLike(value) {
+  return Array.isArray(value) || (
+    ArrayBuffer.isView(value) &&
+    !(value instanceof DataView) &&
+    !(value instanceof BigInt64Array) &&
+    !(value instanceof BigUint64Array)
+  )
+}
+
 function assertBudgetInteger(value, field, minValue) {
   if (!Number.isSafeInteger(value) || value < minValue) {
     throw new SceneInstancingError(
@@ -76,13 +89,19 @@ export class SceneInstancingError extends Error {
     super(message)
     this.name = 'SceneInstancingError'
     this.code = code
-    const info = details && typeof details === 'object' ? details : {}
-    if (info.field !== undefined) this.field = info.field
-    if (info.nodeId !== undefined) this.nodeId = info.nodeId
-    if (info.indexPath !== undefined) this.indexPath = info.indexPath
-    if (info.limit !== undefined) this.limit = info.limit
-    if (info.actual !== undefined) this.actual = info.actual
-    if (info.location !== undefined) this.location = info.location
+    const info = details && typeof details === 'object' && !Array.isArray(details) ? details : {}
+    const field = ownProp(info, 'field')
+    const nodeId = ownProp(info, 'nodeId')
+    const indexPath = ownProp(info, 'indexPath')
+    const limit = ownProp(info, 'limit')
+    const actual = ownProp(info, 'actual')
+    const location = ownProp(info, 'location')
+    if (field !== undefined) this.field = field
+    if (nodeId !== undefined) this.nodeId = nodeId
+    if (indexPath !== undefined) this.indexPath = indexPath
+    if (limit !== undefined) this.limit = limit
+    if (actual !== undefined) this.actual = actual
+    if (location !== undefined) this.location = location
   }
 }
 
@@ -156,7 +175,12 @@ export function flipCullMode(cullMode) {
  * @returns {number}
  */
 export function determinant3x3(m) {
-  if (!m || m.length < 16) return Number.NaN
+  if (!isNumericVectorLike(m) || m.length < 16) return Number.NaN
+  if (Array.isArray(m)) {
+    for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) {
+      if (!Object.hasOwn(m, i)) return Number.NaN
+    }
+  }
   return (
     m[0] * (m[5] * m[10] - m[6] * m[9]) -
     m[4] * (m[1] * m[10] - m[2] * m[9]) +
@@ -249,7 +273,8 @@ export function computeInstanceTextureLayout(requiredInstances, currentCapacity 
  * @param {number} [spec.maxInstanceBytes]
  */
 export function validateSceneInstancingBudget(spec) {
-  if (!spec || typeof spec !== 'object' || !Array.isArray(spec.leaves)) {
+  const leaves = ownProp(spec, 'leaves')
+  if (!Array.isArray(leaves)) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_BUDGET',
       'validateSceneInstancingBudget requires a { leaves } array',
@@ -257,14 +282,15 @@ export function validateSceneInstancingBudget(spec) {
     )
   }
 
-  const maxInstances = assertBudgetInteger(spec.maxInstances ?? MAX_INSTANCES_PER_SCENE, 'maxInstances', 0)
-  const maxNestingDepth = assertBudgetInteger(spec.maxNestingDepth ?? MAX_INSTANCE_NESTING_DEPTH, 'maxNestingDepth', 0)
-  const maxBatchKeys = assertBudgetInteger(spec.maxBatchKeys ?? MAX_INSTANCED_BATCH_KEYS, 'maxBatchKeys', 1)
-  const maxSubmittedVertices = assertBudgetInteger(spec.maxSubmittedVertices ?? DEFAULT_MAX_SUBMITTED_VERTICES, 'maxSubmittedVertices', 0)
-  if (spec.maxInstanceBytes !== undefined) {
-    assertBudgetInteger(spec.maxInstanceBytes, 'maxInstanceBytes', 0)
+  const maxInstances = assertBudgetInteger(ownProp(spec, 'maxInstances') ?? MAX_INSTANCES_PER_SCENE, 'maxInstances', 0)
+  const maxNestingDepth = assertBudgetInteger(ownProp(spec, 'maxNestingDepth') ?? MAX_INSTANCE_NESTING_DEPTH, 'maxNestingDepth', 0)
+  const maxBatchKeys = assertBudgetInteger(ownProp(spec, 'maxBatchKeys') ?? MAX_INSTANCED_BATCH_KEYS, 'maxBatchKeys', 1)
+  const maxSubmittedVertices = assertBudgetInteger(ownProp(spec, 'maxSubmittedVertices') ?? DEFAULT_MAX_SUBMITTED_VERTICES, 'maxSubmittedVertices', 0)
+  const maxInstanceBytes = ownProp(spec, 'maxInstanceBytes')
+  if (maxInstanceBytes !== undefined) {
+    assertBudgetInteger(maxInstanceBytes, 'maxInstanceBytes', 0)
   }
-  const viewCount = spec.viewCount ?? 1
+  const viewCount = ownProp(spec, 'viewCount') ?? 1
 
   if (!Number.isInteger(viewCount) || viewCount < 1) {
     throw new SceneInstancingError(
@@ -278,9 +304,9 @@ export function validateSceneInstancingBudget(spec) {
   let totalVerticesPerView = 0
   const batchKeys = new Set()
 
-  for (let i = 0; i < spec.leaves.length; i++) {
-    const leaf = spec.leaves[i]
-    if (!leaf || typeof leaf !== 'object') {
+  for (let i = 0; i < leaves.length; i++) {
+    const leaf = Object.hasOwn(leaves, i) ? leaves[i] : undefined
+    if (!leaf || typeof leaf !== 'object' || Array.isArray(leaf)) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_BUDGET',
         `Instancing budget leaf at index ${i} must be an object`,
@@ -288,50 +314,52 @@ export function validateSceneInstancingBudget(spec) {
       )
     }
 
-    const multipliers = Array.isArray(leaf.multipliers) ? leaf.multipliers : null
-    const nestingDepth = leaf.nestingDepth ?? (multipliers ? multipliers.length : 1)
+    const rawMultipliers = ownProp(leaf, 'multipliers')
+    const multipliers = Array.isArray(rawMultipliers) ? rawMultipliers : null
+    const leafNodeId = ownProp(leaf, 'nodeId')
+    const nestingDepth = ownProp(leaf, 'nestingDepth') ?? (multipliers ? multipliers.length : 1)
     if (!Number.isInteger(nestingDepth) || nestingDepth < 0) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_DEPTH',
-        `Invalid instance nesting depth ${formatValue(nestingDepth)} on node '${formatNodeId(leaf.nodeId)}'`,
-        { field: 'nestingDepth', nodeId: leaf.nodeId, actual: nestingDepth, limit: maxNestingDepth }
+        `Invalid instance nesting depth ${formatValue(nestingDepth)} on node '${formatNodeId(leafNodeId)}'`,
+        { field: 'nestingDepth', nodeId: leafNodeId, actual: nestingDepth, limit: maxNestingDepth }
       )
     }
     if (nestingDepth > maxNestingDepth) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_DEPTH',
-        `Instancing nesting depth ${nestingDepth} on node '${formatNodeId(leaf.nodeId)}' exceeds the maximum of ${maxNestingDepth}`,
-        { field: 'nestingDepth', nodeId: leaf.nodeId, actual: nestingDepth, limit: maxNestingDepth }
+        `Instancing nesting depth ${nestingDepth} on node '${formatNodeId(leafNodeId)}' exceeds the maximum of ${maxNestingDepth}`,
+        { field: 'nestingDepth', nodeId: leafNodeId, actual: nestingDepth, limit: maxNestingDepth }
       )
     }
 
     let leafCopies = 1
     if (multipliers) {
       for (let d = 0; d < multipliers.length; d++) {
-        const count = multipliers[d]
+        const count = Object.hasOwn(multipliers, d) ? multipliers[d] : undefined
         if (!Number.isInteger(count) || count < 0) {
           throw new SceneInstancingError(
             'ERR_SCENE_INSTANCE_BUDGET',
-            `Invalid copy count ${formatValue(count)} at nesting depth ${d + 1} on node '${formatNodeId(leaf.nodeId)}'`,
-            { field: 'copies', nodeId: leaf.nodeId, actual: count }
+            `Invalid copy count ${formatValue(count)} at nesting depth ${d + 1} on node '${formatNodeId(leafNodeId)}'`,
+            { field: 'copies', nodeId: leafNodeId, actual: count }
           )
         }
         leafCopies = checkedMultiply(leafCopies, count, 'nested instance count')
         if (leafCopies > maxInstances) {
           throw new SceneInstancingError(
             'ERR_SCENE_INSTANCE_LIMIT',
-            `Expanded instance count ${leafCopies} on node '${formatNodeId(leaf.nodeId)}' exceeds the scene limit of ${maxInstances}`,
-            { field: 'instanceCount', nodeId: leaf.nodeId, limit: maxInstances, actual: leafCopies }
+            `Expanded instance count ${leafCopies} on node '${formatNodeId(leafNodeId)}' exceeds the scene limit of ${maxInstances}`,
+            { field: 'instanceCount', nodeId: leafNodeId, limit: maxInstances, actual: leafCopies }
           )
         }
       }
     } else {
-      const copies = leaf.copies ?? 0
+      const copies = ownProp(leaf, 'copies') ?? 0
       if (!Number.isInteger(copies) || copies < 0) {
         throw new SceneInstancingError(
           'ERR_SCENE_INSTANCE_BUDGET',
-          `Invalid copy count ${formatValue(copies)} on node '${formatNodeId(leaf.nodeId)}'`,
-          { field: 'copies', nodeId: leaf.nodeId, actual: copies }
+          `Invalid copy count ${formatValue(copies)} on node '${formatNodeId(leafNodeId)}'`,
+          { field: 'copies', nodeId: leafNodeId, actual: copies }
         )
       }
       leafCopies = copies
@@ -342,27 +370,28 @@ export function validateSceneInstancingBudget(spec) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_LIMIT',
         `Scene instance count ${totalInstances} exceeds the maximum of ${maxInstances}`,
-        { field: 'instanceCount', nodeId: leaf.nodeId, limit: maxInstances, actual: totalInstances }
+        { field: 'instanceCount', nodeId: leafNodeId, limit: maxInstances, actual: totalInstances }
       )
     }
 
-    if (leafCopies > 0 && leaf.batchKey !== undefined) {
-      batchKeys.add(formatValue(leaf.batchKey))
+    const leafBatchKey = ownProp(leaf, 'batchKey')
+    if (leafCopies > 0 && leafBatchKey !== undefined) {
+      batchKeys.add(formatValue(leafBatchKey))
       if (batchKeys.size > maxBatchKeys) {
         throw new SceneInstancingError(
           'ERR_SCENE_INSTANCE_BATCH_KEYS',
           `Scene instanced batch key count ${batchKeys.size} exceeds the maximum of ${maxBatchKeys}`,
-          { field: 'batchKeys', nodeId: leaf.nodeId, limit: maxBatchKeys, actual: batchKeys.size }
+          { field: 'batchKeys', nodeId: leafNodeId, limit: maxBatchKeys, actual: batchKeys.size }
         )
       }
     }
 
-    const vertexCount = leaf.vertexCount ?? 0
+    const vertexCount = ownProp(leaf, 'vertexCount') ?? 0
     if (!Number.isInteger(vertexCount) || vertexCount < 0) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_BUDGET',
-        `Invalid de-indexed vertex count ${formatValue(vertexCount)} on node '${formatNodeId(leaf.nodeId)}'`,
-        { field: 'vertexCount', nodeId: leaf.nodeId, actual: vertexCount }
+        `Invalid de-indexed vertex count ${formatValue(vertexCount)} on node '${formatNodeId(leafNodeId)}'`,
+        { field: 'vertexCount', nodeId: leafNodeId, actual: vertexCount }
       )
     }
     const leafVertices = checkedMultiply(leafCopies, vertexCount, 'submitted vertex count')
@@ -382,11 +411,11 @@ export function validateSceneInstancingBudget(spec) {
     ? computeInstanceTextureLayout(totalInstances).byteLength
     : 0
 
-  if (spec.maxInstanceBytes !== undefined && requiredBytes > spec.maxInstanceBytes) {
+  if (maxInstanceBytes !== undefined && requiredBytes > maxInstanceBytes) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_BUDGET',
-      `Instance texture size ${requiredBytes} bytes exceeds budget ${spec.maxInstanceBytes} bytes`,
-      { field: 'instanceBytes', limit: spec.maxInstanceBytes, actual: requiredBytes }
+      `Instance texture size ${requiredBytes} bytes exceeds budget ${maxInstanceBytes} bytes`,
+      { field: 'instanceBytes', limit: maxInstanceBytes, actual: requiredBytes }
     )
   }
 
@@ -415,8 +444,9 @@ function readFiniteVec(value, length, fallback, field, nodeId, indexPath) {
       { field, nodeId, indexPath }
     )
   }
+  const isArr = Array.isArray(value)
   for (let i = 0; i < length; i++) {
-    const n = value[i]
+    const n = isArr && !Object.hasOwn(value, i) ? undefined : value[i]
     if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_RECORD',
@@ -457,8 +487,9 @@ function readScalars(value, nodeId, indexPath) {
     )
   }
   const out = [0, 0, 0, 0]
+  const isArr = Array.isArray(value)
   for (let i = 0; i < value.length; i++) {
-    const n = value[i]
+    const n = isArr && !Object.hasOwn(value, i) ? undefined : value[i]
     if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_RECORD',
@@ -474,15 +505,16 @@ function readScalars(value, nodeId, indexPath) {
 function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
   if (record.worldMatrix !== undefined && record.worldMatrix !== null) {
     const wm = record.worldMatrix
-    if ((!Array.isArray(wm) && !ArrayBuffer.isView(wm)) || wm.length !== 16) {
+    if (!isNumericVectorLike(wm) || wm.length !== 16) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_TRANSFORM',
         `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix must have 16 elements`,
         { field: 'worldMatrix', nodeId, indexPath }
       )
     }
+    const isArr = Array.isArray(wm)
     for (let i = 0; i < 16; i++) {
-      const v = wm[i]
+      const v = isArr && !Object.hasOwn(wm, i) ? undefined : wm[i]
       if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
         throw new SceneInstancingError(
           'ERR_SCENE_INSTANCE_TRANSFORM',
@@ -496,15 +528,16 @@ function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
   }
 
   // Validate parent node world matrix first.
-  if (!nodeWorldMatrix || nodeWorldMatrix.length !== 16) {
+  if (!isNumericVectorLike(nodeWorldMatrix) || nodeWorldMatrix.length !== 16) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
       `Node '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} returned an invalid world matrix`,
       { field: 'worldMatrix', nodeId, indexPath }
     )
   }
+  const isNodeArr = Array.isArray(nodeWorldMatrix)
   for (let i = 0; i < 16; i++) {
-    const v = nodeWorldMatrix[i]
+    const v = isNodeArr && !Object.hasOwn(nodeWorldMatrix, i) ? undefined : nodeWorldMatrix[i]
     if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_TRANSFORM',
@@ -539,24 +572,26 @@ function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
  * @returns {{ det3: number, negativeDeterminant: boolean }}
  */
 export function validateInstanceTransform(worldMatrix, normalMatrixOut, context = {}) {
-  const ctx = context && typeof context === 'object' ? context : {}
-  const { nodeId, indexPath } = ctx
-  if (!normalMatrixOut || typeof normalMatrixOut !== 'object' || normalMatrixOut.length < 16) {
+  const ctx = context && typeof context === 'object' && !Array.isArray(context) ? context : {}
+  const nodeId = ownProp(ctx, 'nodeId')
+  const indexPath = ownProp(ctx, 'indexPath')
+  if (!isNumericVectorLike(normalMatrixOut) || normalMatrixOut.length < 16) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
       `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} normalMatrixOut must have at least 16 elements`,
       { field: 'normalMatrix', nodeId, indexPath }
     )
   }
-  if (!worldMatrix || worldMatrix.length !== 16) {
+  if (!isNumericVectorLike(worldMatrix) || worldMatrix.length !== 16) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
       `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix must have 16 elements`,
       { field: 'worldMatrix', nodeId, indexPath }
     )
   }
+  const isArr = Array.isArray(worldMatrix)
   for (let i = 0; i < 16; i++) {
-    const v = worldMatrix[i]
+    const v = isArr && !Object.hasOwn(worldMatrix, i) ? undefined : worldMatrix[i]
     if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_TRANSFORM',
@@ -594,10 +629,6 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
   }
 
   return { det3, negativeDeterminant: det3 < 0 }
-}
-
-function ownProp(obj, key) {
-  return Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 /**

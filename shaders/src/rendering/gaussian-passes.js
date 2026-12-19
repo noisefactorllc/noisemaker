@@ -60,7 +60,7 @@ function assertPassIO(table, name, inputs, outputs, maxOutputs) {
         throw new TypeError(`Gaussian pass '${name}' requires an inputs array`)
     }
     for (let i = 0; i < inputs.length; i++) {
-        if (!inputs[i] || typeof inputs[i] !== 'object' || Array.isArray(inputs[i])) {
+        if (!Object.hasOwn(inputs, i) || !inputs[i] || typeof inputs[i] !== 'object' || Array.isArray(inputs[i])) {
             throw new TypeError(`Gaussian pass '${name}' input[${i}] must be a texture object`)
         }
     }
@@ -68,7 +68,7 @@ function assertPassIO(table, name, inputs, outputs, maxOutputs) {
         throw new RangeError(`Gaussian pass '${name}' requires a non-empty outputs array`)
     }
     for (let i = 0; i < outputs.length; i++) {
-        if (!outputs[i] || typeof outputs[i] !== 'object' || Array.isArray(outputs[i])) {
+        if (!Object.hasOwn(outputs, i) || !outputs[i] || typeof outputs[i] !== 'object' || Array.isArray(outputs[i])) {
             throw new TypeError(`Gaussian pass '${name}' output[${i}] must be a texture object`)
         }
     }

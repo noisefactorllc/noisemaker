@@ -135,6 +135,24 @@ function subpixel(value) {
   return Math.round(value * 256) / 256
 }
 
+export function formatDiagnosticText(value) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[Unformattable]'
+    }
+  }
+}
+
+function ownProp(obj, key) {
+  return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Invert `modelMatrix` into `out`, falling back to identity when it is singular.
  *
@@ -154,20 +172,6 @@ function subpixel(value) {
  * @param {string} kind - 'volume' or 'mesh', for the diagnostic
  * @returns {boolean} Whether the inverse was well-defined
  */
-export function formatDiagnosticText(value) {
-  if (typeof value === 'string') return value
-  if (typeof value === 'symbol') return value.toString()
-  try {
-    return String(value)
-  } catch {
-    try {
-      return Object.prototype.toString.call(value)
-    } catch {
-      return '[Unformattable]'
-    }
-  }
-}
-
 export function invertOrIdentity(out, modelMatrix, node, kind) {
   if (mat4.invert(out, modelMatrix)) return true
   mat4.identity(out)
@@ -209,7 +213,7 @@ function serializeMeshParams(value, seen = new WeakSet()) {
 function finiteVector(value, length, fallback) {
   if (!Array.isArray(value) || value.length !== length) return fallback
   for (let i = 0; i < length; i++) {
-    if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) return fallback
+    if (!Object.hasOwn(value, i) || typeof value[i] !== 'number' || !Number.isFinite(value[i])) return fallback
   }
   return value
 }
@@ -227,8 +231,9 @@ export function isFiniteClipPlane(value) {
     !(value instanceof BigUint64Array)
   )
   if (!isNumericList || value.length !== 4) return false
+  const isArr = Array.isArray(value)
   for (let i = 0; i < 4; i++) {
-    if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) return false
+    if ((isArr && !Object.hasOwn(value, i)) || typeof value[i] !== 'number' || !Number.isFinite(value[i])) return false
   }
   return true
 }
@@ -528,8 +533,8 @@ export class MeshRenderer {
    *   passes null and omits the input (the shader branch never samples it).
    */
   buildMeshPasses(meshNodes, materials, camera, width, height, opts = {}) {
-    const safeOpts = opts && typeof opts === 'object' ? opts : {}
-    const passId = safeOpts.passId ?? SCENE_GBUFFER_PASS_ID
+    const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+    const passId = ownProp(safeOpts, 'passId') ?? SCENE_GBUFFER_PASS_ID
     // Reused across frames. The caller consumes the list before asking for the
     // same variant again — each executePass runs synchronously inside the
     // frame's own loop — so refilling it in place is safe.
@@ -550,20 +555,24 @@ export class MeshRenderer {
       )
     }
 
-    const cullMode = normalizeCullMode(safeOpts.cullMode, 'back')
+    const cullMode = normalizeCullMode(ownProp(safeOpts, 'cullMode'), 'back')
+    const rawClipPlane = ownProp(safeOpts, 'clipPlane')
     let clipPlane = DEFAULT_CLIP_PLANE
     let clipEnabled = 0
-    if (safeOpts.clipPlane !== undefined && safeOpts.clipPlane !== null) {
-      if (!isFiniteClipPlane(safeOpts.clipPlane)) {
+    if (rawClipPlane !== undefined && rawClipPlane !== null) {
+      if (!isFiniteClipPlane(rawClipPlane)) {
         throw new TypeError('MeshRenderer.buildMeshPasses opts.clipPlane must be a 4-element finite numeric vector')
       }
-      clipPlane = safeOpts.clipPlane
+      clipPlane = rawClipPlane
       clipEnabled = 1
     }
 
     const aspect = width / height
-    const albedoFallback = safeOpts.albedoFallbackTexture ?? null
-    const outputs = safeOpts.outputs ?? DEFAULT_OUTPUTS
+    const albedoFallback = ownProp(safeOpts, 'albedoFallbackTexture') ?? null
+    const outputs = ownProp(safeOpts, 'outputs') ?? DEFAULT_OUTPUTS
+    const excludeNode = ownProp(safeOpts, 'excludeNode')
+    const viewCount = ownProp(safeOpts, 'viewCount') ?? 1
+    const maxSubmittedVertices = ownProp(safeOpts, 'maxSubmittedVertices')
     const viewMatrix = mat4.copy(variant.viewMatrix, camera.getViewMatrix())
     const projMatrix = mat4.copy(variant.projMatrix, camera.getProjectionMatrix(aspect))
 
@@ -571,7 +580,7 @@ export class MeshRenderer {
     let hasInstanced = false
     for (let i = 0; i < meshNodes.length; i++) {
       const node = meshNodes[i]
-      if (node && node !== safeOpts.excludeNode && Array.isArray(node.instances)) {
+      if (node && node !== excludeNode && Array.isArray(node.instances)) {
         hasInstanced = true
         break
       }
@@ -582,7 +591,7 @@ export class MeshRenderer {
       this.lastInstancingStats = null
       for (let i = 0; i < meshNodes.length; i++) {
         const node = meshNodes[i]
-        if (!node || node === safeOpts.excludeNode) continue
+        if (!node || node === excludeNode) continue
         const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
         if (!handle) continue
 
@@ -659,7 +668,7 @@ export class MeshRenderer {
 
     for (let i = 0; i < meshNodes.length; i++) {
       const node = meshNodes[i]
-      if (!node || node === safeOpts.excludeNode) continue
+      if (!node || node === excludeNode) continue
       if (Array.isArray(node.instances)) {
         if (node.instances.length === 0) continue
         const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
@@ -683,8 +692,8 @@ export class MeshRenderer {
       instancedPlan = planInstancedBatches(instancedEntries, {
         cullMode,
         clipEnabled,
-        viewCount: safeOpts.viewCount ?? 1,
-        maxSubmittedVertices: safeOpts.maxSubmittedVertices,
+        viewCount,
+        maxSubmittedVertices,
         currentCapacity: this._instanceCapacity,
         reusableBuffer: this._instanceBuffer,
         previousCount: this._lastInstanceCount,

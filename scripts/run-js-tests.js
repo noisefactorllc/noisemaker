@@ -319,6 +319,7 @@ const testEntries = [
   { file: 'shaders/tests/test_scene_replicate_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_gaussian_editor_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_gaussian_passes_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_rendering_mesh_volume_instancing_gaussian_guards.mjs', parity: false },
   { file: 'shaders/tests/test_mesh_renderer_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_gaussian_renderer_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_primitives_strict_guards.mjs', parity: false },

@@ -62,20 +62,27 @@ const VOLUME_ATLAS_SIZE = 64
 const VOLUME_MODES = Object.freeze(Object.assign(Object.create(null), { smooth: 0, voxel: 1 }))
 const DEFAULT_VOLUME_MODE = 0
 
+function ownProp(obj, key) {
+  return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isMatrix16(value) {
-  return value !== null &&
-    typeof value === 'object' &&
-    !(value instanceof DataView) &&
-    !(value instanceof BigInt64Array) &&
-    !(value instanceof BigUint64Array) &&
-    typeof value.length === 'number' &&
-    value.length >= 16
+  if (value === null || typeof value !== 'object') return false
+  if (ArrayBuffer.isView(value)) {
+    if (value instanceof DataView || value instanceof BigInt64Array || value instanceof BigUint64Array) return false
+    return typeof value.length === 'number' && value.length >= 16
+  }
+  if (!Array.isArray(value) || value.length < 16) return false
+  for (let i = 0; i < 16; i++) {
+    if (!Object.hasOwn(value, i)) return false
+  }
+  return true
 }
 
 function finiteVector(value, length, fallback) {
   if (!Array.isArray(value) || value.length !== length) return fallback
   for (let i = 0; i < length; i++) {
-    if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) return fallback
+    if (!Object.hasOwn(value, i) || typeof value[i] !== 'number' || !Number.isFinite(value[i])) return fallback
   }
   return value
 }
@@ -257,8 +264,8 @@ export class VolumeRenderer {
    *   mesh list came out empty.
    */
   buildVolumePasses(volumeNodes, materials, camera, width, height, opts = {}) {
-    const safeOpts = opts && typeof opts === 'object' ? opts : {}
-    const passId = safeOpts.passId ?? SCENE_GBUFFER_PASS_ID
+    const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+    const passId = ownProp(safeOpts, 'passId') ?? SCENE_GBUFFER_PASS_ID
     // Reused across frames; the caller consumes it before asking for the same
     // variant again. See MeshRenderer._variantState.
     const variant = this._variantState(passId)
@@ -278,13 +285,14 @@ export class VolumeRenderer {
       )
     }
 
+    const rawClipPlane = ownProp(safeOpts, 'clipPlane')
     let clipPlane = DEFAULT_CLIP_PLANE
     let clipEnabled = 0
-    if (safeOpts.clipPlane !== undefined && safeOpts.clipPlane !== null) {
-      if (!isFiniteClipPlane(safeOpts.clipPlane)) {
+    if (rawClipPlane !== undefined && rawClipPlane !== null) {
+      if (!isFiniteClipPlane(rawClipPlane)) {
         throw new TypeError('VolumeRenderer.buildVolumePasses opts.clipPlane must be a 4-element finite numeric vector')
       }
-      clipPlane = safeOpts.clipPlane
+      clipPlane = rawClipPlane
       clipEnabled = 1
     }
 
@@ -309,8 +317,8 @@ export class VolumeRenderer {
     const viewMatrix = mat4.copy(variant.viewMatrix, rawView)
     const projMatrix = mat4.copy(variant.projMatrix, rawProj)
     const cameraPos = finiteVector(camera._position, 3, DEFAULT_CAMERA_POSITION)
-    const firstClear = safeOpts.firstClear === true
-    const outputs = safeOpts.outputs ?? DEFAULT_OUTPUTS
+    const firstClear = ownProp(safeOpts, 'firstClear') === true
+    const outputs = ownProp(safeOpts, 'outputs') ?? DEFAULT_OUTPUTS
 
     for (let i = 0; i < volumeNodes.length; i++) {
       const node = volumeNodes[i]
