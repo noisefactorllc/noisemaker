@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/theGlassOrchard",
-  "sourceHash": "b11c336022c287bfb853b3fbba4111f9ad08526127d9759fc6e79425af9b3c52",
+  "sourceHash": "fc19be6354de1c8efd42c26b71090c973ee0cb36778cdf7376ad017bda3072db",
   "caseHash": "8a3e768e59762dafe252caffa3c9fcf49b3aebfecfb831d78ac454e04eb02589",
   "resolution": [
     64,
