@@ -2920,4 +2920,34 @@ test('Pipeline - getAudioInputRequirements ignores prototype-inherited Audio des
     }
 })
 
+test('Pipeline - resolveUniformValue ignores prototype-inherited automation properties (GAP-754)', () => {
+    const p = new Pipeline({ passes: [] }, new MockBackend())
+    p.externalState = {}
+    const spec = { min: 0, max: 10 }
+    for (const kind of ['Oscillator', 'Midi', 'Audio']) {
+        const inheritedType = Object.create({ type: kind, oscType: 0, min: 0.5, max: 1, speed: 1, offset: 0, seed: 1 })
+        const resType = p.resolveUniformValue(inheritedType, 0, spec)
+        if (resType !== inheritedType) {
+            throw new Error(`Expected inherited ${kind} type to pass through, got ${resType}`)
+        }
+        const inheritedAst = Object.create({ _ast: { type: kind, oscType: 0, min: 0.5, max: 1 } })
+        const resAst = p.resolveUniformValue(inheritedAst, 0, spec)
+        if (resAst !== inheritedAst) {
+            throw new Error(`Expected inherited ${kind} _ast to pass through, got ${resAst}`)
+        }
+        const ownTypeInheritedAst = Object.assign(Object.create({ _ast: { type: kind } }), { type: 'Other' })
+        if (p.resolveUniformValue(ownTypeInheritedAst, 0, spec) !== ownTypeInheritedAst) {
+            throw new Error(`Expected inherited ${kind} _ast with own Other type to pass through`)
+        }
+    }
+    const ownOsc = { type: 'Oscillator', oscType: 0, min: 0.5, max: 1, speed: 0, offset: 0, seed: 1 }
+    if (typeof p.resolveUniformValue(ownOsc, 0, spec) !== 'number') {
+        throw new Error('Expected own Oscillator descriptor to evaluate to a number')
+    }
+    const ownAstOsc = { _ast: { type: 'Oscillator', oscType: 0, min: 0.5, max: 1 }, oscType: 0, min: 0.5, max: 1, speed: 0, offset: 0, seed: 1 }
+    if (typeof p.resolveUniformValue(ownAstOsc, 0, spec) !== 'number') {
+        throw new Error('Expected own _ast Oscillator descriptor to evaluate to a number')
+    }
+})
+
 runTests()

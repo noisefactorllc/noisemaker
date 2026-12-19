@@ -290,9 +290,16 @@ function refreshPassFields(target, source, skip) {
 }
 
 function isAutomationValue(value) {
-    return value && typeof value === 'object' &&
-        (value.type === 'Oscillator' || value.type === 'Midi' || value.type === 'Audio' ||
-         value._ast?.type === 'Oscillator' || value._ast?.type === 'Midi' || value._ast?.type === 'Audio')
+    if (!value || typeof value !== 'object') return false
+    if (Object.hasOwn(value, 'type')) {
+        const t = value.type
+        if (t === 'Oscillator' || t === 'Midi' || t === 'Audio') return true
+    }
+    if (Object.hasOwn(value, '_ast') && value._ast && typeof value._ast === 'object' && Object.hasOwn(value._ast, 'type')) {
+        const astType = value._ast.type
+        return astType === 'Oscillator' || astType === 'Midi' || astType === 'Audio'
+    }
+    return false
 }
 
 export function isRuntimeIntegerFunction(value, spec, graph) {
