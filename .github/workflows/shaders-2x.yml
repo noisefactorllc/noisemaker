@@ -266,6 +266,9 @@ jobs:
     - name: Verify the Portable migration's pins on both GPU backends
       run: npm run test:shaders:portable:gpu
 
+    - name: Verify deep-tier W25 merge proofs and long GPU suites
+      run: npm run test:shaders:deep
+
   # Full 1.x shaders pragma parity corpus across both GPU backends. Runs on a
   # prerelease dispatch (the prerelease exit gate) with its own timeout, so
   # deep runs stay within the bounded GPU budget.
