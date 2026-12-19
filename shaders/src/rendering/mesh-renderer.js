@@ -5,6 +5,7 @@ import { mat4 } from '../scene/math.js'
 import {
   DEFAULT_INSTANCE_TEXTURE_ID,
   INSTANCED_MESH_PROGRAM,
+  normalizeCullMode,
   planInstancedBatches
 } from './mesh-instancing.js'
 
@@ -65,13 +66,23 @@ function setPlaneCoverage(state, node, camera, width, height) {
   const tile = camera.tile
   if (camera.projection !== 'orthographic' || node.meshType !== 'plane') return
 
+  const fullWidth = tile?.fullWidth ?? width
+  const fullHeight = tile?.fullHeight ?? height
+  const tileX = tile?.x ?? 0
+  const tileY = tile?.y ?? 0
+  if (typeof fullWidth !== 'number' || !Number.isFinite(fullWidth) || fullWidth <= 0 ||
+      typeof fullHeight !== 'number' || !Number.isFinite(fullHeight) || fullHeight <= 0 ||
+      typeof tileX !== 'number' || !Number.isFinite(tileX) ||
+      typeof tileY !== 'number' || !Number.isFinite(tileY) ||
+      typeof camera.orthoHeight !== 'number' || !Number.isFinite(camera.orthoHeight) || camera.orthoHeight <= 0) {
+    return
+  }
+
   const plane = state.plane ??= {
     matrix: mat4.create(), scale: [0, 0], offset: [0, 0],
     edges: [0, 0, 0, 0], bounds: [0, 0, 0, 0]
   }
   const m = mat4.multiply(plane.matrix, u.u_viewMatrix, u.u_modelMatrix)
-  const fullWidth = tile?.fullWidth ?? width
-  const fullHeight = tile?.fullHeight ?? height
   const pixels = fullHeight / camera.orthoHeight
   const halfX = (node.meshParams?.width ?? 1) * pixels * 0.5
   const halfZ = (node.meshParams?.height ?? 1) * pixels * 0.5
@@ -80,10 +91,11 @@ function setPlaneCoverage(state, node, camera, width, height) {
   const bx = subpixel(m[8] * halfZ), by = subpixel(m[9] * halfZ)
   const area = Math.abs(ax * by - ay * bx)
   if (!(area > 0) || !Number.isFinite(area)) return
-  const cx = subpixel(m[12] * pixels + fullWidth * 0.5) - (tile?.x ?? 0)
-  const cy = subpixel(m[13] * pixels + fullHeight * 0.5) - (tile?.y ?? 0)
+  const cx = subpixel(m[12] * pixels + fullWidth * 0.5) - tileX
+  const cy = subpixel(m[13] * pixels + fullHeight * 0.5) - tileY
   const rx = Math.abs(ax) + Math.abs(bx), ry = Math.abs(ay) + Math.abs(by)
-  if (cx + rx <= 0 || cx - rx >= width || cy + ry <= 0 || cy - ry >= height) return
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(rx) || !Number.isFinite(ry) ||
+      cx + rx <= 0 || cx - rx >= width || cy + ry <= 0 || cy - ry >= height) return
 
   // Orient each normal toward the right (up for horizontal edges in
   // the G-buffer's bottom-left pixel coordinates).
@@ -205,6 +217,20 @@ function finiteVector(value, length, fallback) {
 function boundedNumber(value, fallback, min, max) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
   return Math.min(max, Math.max(min, value))
+}
+
+function isFiniteClipPlane(value) {
+  const isNumericList = Array.isArray(value) || (
+    ArrayBuffer.isView(value) &&
+    !(value instanceof DataView) &&
+    !(value instanceof BigInt64Array) &&
+    !(value instanceof BigUint64Array)
+  )
+  if (!isNumericList || value.length !== 4) return false
+  for (let i = 0; i < 4; i++) {
+    if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) return false
+  }
+  return true
 }
 
 export class MeshRenderer {
@@ -404,7 +430,12 @@ export class MeshRenderer {
     if (typeof meshType !== 'string') return null
     const params = meshParams && typeof meshParams === 'object' ? meshParams : EMPTY_MESH_PARAMS
     if (meshType === 'loaded') {
-      if (typeof params.toPackedTextures !== 'function') throw new Error('Loaded mesh requires a resolved generation')
+      if (typeof params.toPackedTextures !== 'function' ||
+          typeof params.meshId !== 'string' || params.meshId.length === 0 ||
+          typeof params.generation !== 'number' || !Number.isSafeInteger(params.generation) || params.generation < 1 ||
+          typeof params.vertexCount !== 'number' || !Number.isSafeInteger(params.vertexCount) || params.vertexCount < 1) {
+        throw new Error('Loaded mesh requires a resolved generation')
+      }
       return { key: `loaded\0${params.meshId}\0${params.generation}`, params }
     }
     let paramsKey = this._geometryKeys.get(params)
@@ -471,7 +502,7 @@ export class MeshRenderer {
 
   _resolveMaterial(node, materials) {
     const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
-      typeof node.materialId === 'number'
+      (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
     const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
       ? materials[node.materialId]
       : undefined
@@ -512,14 +543,29 @@ export class MeshRenderer {
     if (!camera || typeof camera.getViewMatrix !== 'function' || typeof camera.getProjectionMatrix !== 'function') {
       throw new TypeError('MeshRenderer.buildMeshPasses requires a camera with getViewMatrix() and getProjectionMatrix()')
     }
+    if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0 ||
+        typeof height !== 'number' || !Number.isFinite(height) || height <= 0) {
+      throw new RangeError(
+        `MeshRenderer.buildMeshPasses requires positive finite width and height, got ${formatDiagnosticText(width)}x${formatDiagnosticText(height)}`
+      )
+    }
+
+    const cullMode = normalizeCullMode(safeOpts.cullMode, 'back')
+    let clipPlane = DEFAULT_CLIP_PLANE
+    let clipEnabled = 0
+    if (safeOpts.clipPlane !== undefined && safeOpts.clipPlane !== null) {
+      if (!isFiniteClipPlane(safeOpts.clipPlane)) {
+        throw new TypeError('MeshRenderer.buildMeshPasses opts.clipPlane must be a 4-element finite numeric vector')
+      }
+      clipPlane = safeOpts.clipPlane
+      clipEnabled = 1
+    }
 
     const aspect = width / height
     const albedoFallback = safeOpts.albedoFallbackTexture ?? null
     const outputs = safeOpts.outputs ?? DEFAULT_OUTPUTS
     const viewMatrix = mat4.copy(variant.viewMatrix, camera.getViewMatrix())
     const projMatrix = mat4.copy(variant.projMatrix, camera.getProjectionMatrix(aspect))
-    const clipPlane = safeOpts.clipPlane ?? DEFAULT_CLIP_PLANE
-    const clipEnabled = safeOpts.clipPlane ? 1 : 0
 
     // Fast path for non-instanced scenes: zero per-frame scratch allocations.
     let hasInstanced = false
@@ -540,9 +586,12 @@ export class MeshRenderer {
         const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
         if (!handle) continue
 
+        if (typeof node.getWorldMatrix !== 'function') {
+          throw new TypeError('MeshRenderer.buildMeshPasses requires each mesh node to have getWorldMatrix()')
+        }
         const modelMatrix = node.getWorldMatrix()
         const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
-          typeof node.materialId === 'number'
+          (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
         const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
           ? materials[node.materialId]
           : undefined
@@ -576,7 +625,7 @@ export class MeshRenderer {
         baseColorRgba[2] = baseColor[2]
         baseColorRgba[3] = 1.0
 
-        pass.cullMode = safeOpts.cullMode ?? 'back'
+        pass.cullMode = cullMode
         pass.count = handle.vertexCount
         pass.outputs = outputs
         pass.clear = passes.length === 0
@@ -632,7 +681,7 @@ export class MeshRenderer {
     let instancedPlan = null
     if (instancedEntries.length > 0) {
       instancedPlan = planInstancedBatches(instancedEntries, {
-        cullMode: safeOpts.cullMode ?? 'back',
+        cullMode,
         clipEnabled,
         viewCount: safeOpts.viewCount ?? 1,
         maxSubmittedVertices: safeOpts.maxSubmittedVertices,
@@ -650,6 +699,9 @@ export class MeshRenderer {
       const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
       if (!handle) continue
 
+      if (typeof node.getWorldMatrix !== 'function') {
+        throw new TypeError('MeshRenderer.buildMeshPasses requires each mesh node to have getWorldMatrix()')
+      }
       const modelMatrix = node.getWorldMatrix()
       const resolvedMat = this._resolveMaterial(node, materials)
 
@@ -681,7 +733,7 @@ export class MeshRenderer {
       baseColorRgba[2] = resolvedMat.baseColor[2]
       baseColorRgba[3] = 1.0
 
-      pass.cullMode = safeOpts.cullMode ?? 'back'
+      pass.cullMode = cullMode
       pass.count = handle.vertexCount
       pass.outputs = outputs
       pass.clear = passes.length === 0  // only first included mesh clears G-buffer
