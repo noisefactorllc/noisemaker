@@ -238,5 +238,37 @@ struct FragOut {
     assert.strictEqual(p2.length, 0, '2-output MRT shader with nested block comment must not build eager single-target pipeline')
 })
 
+await test('executeRenderPass and executeMRTRenderPass reject unsafe integer and toxic instanceCount and pass id safely', () => {
+    const tex = { view: {}, renderView: {}, width: 8, height: 8, format: 'rgba16float', gpuFormat: 'rgba16float' }
+    const { backend } = stubBackend()
+    backend.textures = new Map([['out0', tex], ['out1', tex]])
+    backend.parseGlobalName = () => null
+    backend.resolveFormat = (f) => f
+    backend.getDepthTexture = () => ({ createView() { return {} } })
+    backend.resolve3DRenderPipeline = () => ({})
+    backend.resolveMRTRenderPipeline = () => ({})
+    backend.commandEncoder = { beginRenderPass() { throw new Error('should not begin render pass') } }
+
+    const badValues = [Number.MAX_SAFE_INTEGER + 1, Symbol('i'), Object.create(null), { toString() { throw new Error('boom') } }]
+    for (const instanceCount of badValues) {
+        assert.throws(
+            () => backend.executeRenderPass({ id: 'p0', drawMode: 'triangles', instanceCount, outputs: { color: 'out0' } }, {}, {}),
+            (e) => e instanceof RangeError && /instanceCount must be a positive integer/.test(e.message)
+        )
+        assert.throws(
+            () => backend.executeMRTRenderPass({ id: 'p0', drawMode: 'triangles', instanceCount, outputs: { c0: 'out0', c1: 'out1' } }, {}, {}, ['c0', 'c1']),
+            (e) => e instanceof RangeError && /instanceCount must be a positive integer/.test(e.message)
+        )
+    }
+    assert.throws(
+        () => backend.executeRenderPass({ id: Object.create(null), drawMode: 'triangles', instanceCount: 0, outputs: { color: 'out0' } }, {}, {}),
+        (e) => e instanceof RangeError && /instanceCount must be a positive integer/.test(e.message)
+    )
+    assert.throws(
+        () => backend.executeMRTRenderPass({ id: Object.create(null), drawMode: 'triangles', instanceCount: 0, outputs: { c0: 'out0', c1: 'out1' } }, {}, {}, ['c0', 'c1']),
+        (e) => e instanceof RangeError && /instanceCount must be a positive integer/.test(e.message)
+    )
+})
+
 console.log(`\nWebGPU MRT pipeline: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

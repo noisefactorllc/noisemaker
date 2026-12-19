@@ -3284,9 +3284,9 @@ export class WebGPUBackend extends Backend {
 
         let triangleInstanceCount = 1
         if (pass.drawMode === 'triangles' && pass.instanceCount !== undefined) {
-            if (!Number.isInteger(pass.instanceCount) || pass.instanceCount < 1) {
+            if (!Number.isSafeInteger(pass.instanceCount) || pass.instanceCount < 1) {
                 throw new RangeError(
-                    `WebGPUBackend: pass '${pass.id}' instanceCount must be a positive integer, got ${pass.instanceCount}`
+                    `WebGPUBackend: pass '${safeErrorString(pass.id)}' instanceCount must be a positive integer, got ${safeErrorString(pass.instanceCount)}`
                 )
             }
             triangleInstanceCount = pass.instanceCount
@@ -3413,9 +3413,9 @@ export class WebGPUBackend extends Backend {
         }
         let mrtTriangleInstanceCount = 1
         if (isMRT3D && pass.instanceCount !== undefined) {
-            if (!Number.isInteger(pass.instanceCount) || pass.instanceCount < 1) {
+            if (!Number.isSafeInteger(pass.instanceCount) || pass.instanceCount < 1) {
                 throw new RangeError(
-                    `WebGPUBackend: pass '${pass.id}' instanceCount must be a positive integer, got ${pass.instanceCount}`
+                    `WebGPUBackend: pass '${safeErrorString(pass.id)}' instanceCount must be a positive integer, got ${safeErrorString(pass.instanceCount)}`
                 )
             }
             mrtTriangleInstanceCount = pass.instanceCount

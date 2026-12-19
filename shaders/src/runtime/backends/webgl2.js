@@ -2863,9 +2863,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
             // Validate instanced draw count before mutating GL state.
             let instanceCount = null
             if (effectivePass.instanceCount !== undefined) {
-                if (!Number.isInteger(effectivePass.instanceCount) || effectivePass.instanceCount < 1) {
+                if (!Number.isSafeInteger(effectivePass.instanceCount) || effectivePass.instanceCount < 1) {
                     throw new RangeError(
-                        `WebGL2Backend: pass '${effectivePass.id}' instanceCount must be a positive integer, got ${effectivePass.instanceCount}`
+                        `WebGL2Backend: pass '${safeFormatString(effectivePass.id)}' instanceCount must be a positive integer, got ${safeFormatString(effectivePass.instanceCount)}`
                     )
                 }
                 instanceCount = effectivePass.instanceCount

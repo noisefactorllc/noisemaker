@@ -212,6 +212,23 @@ test('a scene triangle pass keeps depth only when it sets clear to false', async
     }
 })
 
+test('executePass rejects unsafe integer and non-string instanceCount and formats pass id safely', async () => {
+    const { gl } = createRecordingGL()
+    const backend = new WebGL2Backend(gl, null)
+    await backend.compileProgram('prog0', { source: 'void main() {}' })
+    const badValues = [Number.MAX_SAFE_INTEGER + 1, Symbol('i'), Object.create(null), { toString() { throw new Error('boom') } }]
+    for (const instanceCount of badValues) {
+        assert.throws(
+            () => backend.executePass({ id: 'p0', program: 'prog0', drawMode: 'triangles', instanceCount, outputs: { color: 'screen' } }, EFFECT_STATE),
+            (e) => e instanceof RangeError && /instanceCount must be a positive integer/.test(e.message)
+        )
+    }
+    assert.throws(
+        () => backend.executePass({ id: Object.create(null), program: 'prog0', drawMode: 'triangles', instanceCount: 0, outputs: { color: 'screen' } }, EFFECT_STATE),
+        (e) => e instanceof RangeError && /instanceCount must be a positive integer/.test(e.message)
+    )
+})
+
 let failed = 0
 for (const { name, fn } of tests) {
     try {
