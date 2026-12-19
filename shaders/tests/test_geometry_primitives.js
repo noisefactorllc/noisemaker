@@ -386,15 +386,21 @@ function assertTextureWhole(geo, label, partOf = () => 'surface') {
   assertTextureUnmirrored(createPlane({}), 'plane')
   assertTextureUnmirrored(createCylinder({}), 'cylinder')
   assertTextureUnmirrored(createTorus({}), 'torus')
+  assertTextureUnmirrored(createCone({}), 'cone')
+  assertTextureUnmirrored(createCapsule({}), 'capsule')
   assertTextureUnmirrored(createSphere({ radius: 2, segments: 12 }), 'sphere-params')
   assertTextureUnmirrored(createBox({ size: [2, 0.5, 3] }), 'box-params')
   assertTextureUnmirrored(createCylinder({ radius: 2, height: 4, segments: 8 }), 'cylinder-params')
   assertTextureUnmirrored(createTorus({ radius: 3, tube: 0.2, segments: 8, tubeSegments: 6 }), 'torus-params')
+  assertTextureUnmirrored(createCone({ radius: 0.4, height: 1, segments: 8 }), 'cone-params')
+  assertTextureUnmirrored(createCapsule({ radius: 0.25, height: 1.1, segments: 12, rings: 4 }), 'capsule-params')
 
   assertTextureUpright(createSphere({}), 'sphere', { flatFaces: false })
   assertTextureUpright(createBox({}), 'box', { flatFaces: true })
   assertTextureUpright(createPlane({}), 'plane', { flatFaces: true })
   assertTextureUpright(createCylinder({}), 'cylinder', { flatFaces: true })
+  assertTextureUpright(createCone({}), 'cone', { flatFaces: true })
+  assertTextureUpright(createCapsule({}), 'capsule', { flatFaces: false })
 
   const lyingOrStanding = normal => (normal[1] > 0.5 ? 'top' : normal[1] < -0.5 ? 'bottom' : 'side')
   assertTextureWhole(createSphere({}), 'sphere')
@@ -404,6 +410,26 @@ function assertTextureWhole(geo, label, partOf = () => 'surface') {
   // axis, which the default segment count gives it: a multiple of four.
   assertTextureWhole(createCylinder({}), 'cylinder', lyingOrStanding)
   assertTextureWhole(createTorus({}), 'torus')
+  assertTextureWhole(createCapsule({}), 'capsule')
+
+  // Icosphere shares vertices across the spherical u-wrap seam; every non-seam
+  // triangle must still be upright and unmirrored.
+  for (const [ico, label] of [
+    [createIcosphere({}), 'icosphere'],
+    [createIcosphere({ radius: 0.5, subdivisions: 3 }), 'icosphere-params']
+  ]) {
+    const nonSeamIndices = []
+    for (let t = 0; t < ico.indices.length; t += 3) {
+      const [a, b, c] = [ico.indices[t], ico.indices[t + 1], ico.indices[t + 2]]
+      const uMin = Math.min(ico.uvs[a * 2], ico.uvs[b * 2], ico.uvs[c * 2])
+      const uMax = Math.max(ico.uvs[a * 2], ico.uvs[b * 2], ico.uvs[c * 2])
+      if (uMax - uMin < 0.5) nonSeamIndices.push(a, b, c)
+    }
+    assert.ok(nonSeamIndices.length > 0, `${label}: has non-seam triangles`)
+    const nonSeam = { positions: ico.positions, normals: ico.normals, uvs: ico.uvs, indices: nonSeamIndices }
+    assertTextureUnmirrored(nonSeam, `${label} non-seam`)
+    assertTextureUpright(nonSeam, `${label} non-seam`, { flatFaces: false })
+  }
 
   // A torus wraps the program around its tube, so only the wall that faces
   // away from the ring's axis is upright; the wall that faces the hole shows
