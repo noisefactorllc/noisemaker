@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/rimOfTheWorld",
-  "sourceHash": "6dde3ded04cf325180fb0afa8c0b4e79327b13afe715b5884e070f6dba2a8cfc",
+  "sourceHash": "bf84411899d45dc5381ae86cb2515a8952a3a5e7e689308235cb5674832e0168",
   "caseHash": "0419d8f376eb5839a2cbc8d3a6f73b7ec6296de3de331cdb69432f8cd9a62e96",
   "resolution": [
     64,
