@@ -1470,6 +1470,142 @@ await asyncTest('AudioInputManager disable clears default channels, devices, and
     })
 })
 
+await asyncTest('AudioInputManager keeps active selected captures open across _syncCaptures ticks and propagates smoothing', async () => {
+    const audioState = new AudioState()
+    const events = []
+    let selected = [{ id: 'dev-usb', name: null, channel: 1, needsRaw: false }]
+    const manager = new AudioInputManager({
+        setAudioState: () => audioState,
+        pipeline: {
+            getAudioInputRequirements: () => ({ needsLegacy: true, needsLegacyRaw: false, selected })
+        }
+    })
+    await withAudioManagerEnvironment({
+        enumerateDevices: async () => [
+            { kind: 'audioinput', deviceId: 'dev-default', label: 'Built-in Mic' },
+            { kind: 'audioinput', deviceId: 'dev-usb', label: 'USB Interface' }
+        ],
+        getUserMedia: async (constraints) => {
+            const exact = constraints?.audio?.deviceId?.exact
+            const id = exact || 'dev-default'
+            const label = id === 'dev-usb' ? 'USB Interface' : 'Built-in Mic'
+            events.push(`open:${id}`)
+            const track = {
+                label,
+                getSettings: () => ({ deviceId: id, channelCount: 2 }),
+                stop() { events.push(`stop:${id}`) }
+            }
+            return { getAudioTracks: () => [track], getTracks: () => [track] }
+        }
+    }, async () => {
+        assertEqual(await manager.enable(), true, 'manager should enable')
+        manager.smoothing = 0.25
+        assertEqual(manager._analyser.smoothingTimeConstant, 0.25, 'aggregate analyser smoothing should update')
+        for (const capture of manager._captures.values()) {
+            for (const ch of capture.channels) {
+                assertEqual(ch.analyser.smoothingTimeConstant, 0.25,
+                    `per-channel analyser on ${capture.deviceId} should update smoothing`)
+            }
+        }
+        assert(manager._captures.has('dev-usb'), 'selected capture should open on enable')
+        await manager._syncCaptures()
+        assert(manager._captures.has('dev-usb'), 'selected capture must stay open on 2nd sync tick')
+        assert(audioState.getDeviceChannelState({ id: 'dev-usb', channel: 1 }) !== null,
+            'device channel state must stay active on 2nd sync tick')
+        await manager._syncCaptures()
+        assert(manager._captures.has('dev-usb'), 'selected capture must stay open on 3rd sync tick')
+        assertEqual(events.join(','), 'open:dev-default,open:dev-usb',
+            'active capture must not be torn down and re-opened across ticks')
+
+        selected = []
+        await manager._syncCaptures()
+        assertEqual(manager._captures.has('dev-usb'), false,
+            'capture should tear down once no longer required')
+        assertEqual(events.join(','), 'open:dev-default,open:dev-usb,stop:dev-usb',
+            'unused capture should stop cleanly')
+        manager.disable()
+    })
+})
+
+await asyncTest('AudioInputManager propagates device inventory and blocks ambiguous names on the browser-selected capture', async () => {
+    const audioState = new AudioState()
+    const warnings = []
+    let selected = [
+        { id: null, name: 'USB Interface', channel: 1, needsRaw: false },
+        { id: 'dev-1', name: null, channel: 1, needsRaw: false }
+    ]
+    const manager = new AudioInputManager({
+        setAudioState: () => audioState,
+        pipeline: {
+            getAudioInputRequirements: () => ({ needsLegacy: true, needsLegacyRaw: false, selected })
+        }
+    })
+    await withAudioManagerEnvironment({
+        warnings,
+        enumerateDevices: async () => [
+            { kind: 'audioinput', deviceId: 'dev-1', label: 'USB Interface' },
+            { kind: 'audioinput', deviceId: 'dev-2', label: 'USB Interface' }
+        ],
+        getUserMedia: async () => {
+            const track = {
+                label: 'USB Interface',
+                getSettings: () => ({ deviceId: 'dev-1', channelCount: 2 }),
+                stop() {}
+            }
+            return { getAudioTracks: () => [track], getTracks: () => [track] }
+        }
+    }, async ({ rafCallbacks }) => {
+        assertEqual(await manager.enable(), true, 'manager should enable')
+        tick(rafCallbacks)
+        assert(warnings.some(msg => msg.includes('name matches multiple devices')),
+            `ambiguous name on browser-selected capture should warn, got: ${warnings.join(' | ')}`)
+        assertEqual(audioState.getDeviceChannelState({ name: 'USB Interface', channel: 1 }), null,
+            'ambiguous name-only selector must stay inert even when one matching device is captured')
+        assert(audioState.getDeviceChannelState({ id: 'dev-1', channel: 1 }) !== null,
+            'exact id selector must still resolve when devices share a name')
+
+        manager.disable()
+        assertEqual(audioState._deviceInventory, null, 'disable should clear device inventory')
+    })
+
+    // Unique browser-selected pseudo-device capture whose id is filtered out of enumeration stays usable.
+    const pseudoState = new AudioState()
+    const pseudoWarnings = []
+    const pseudoManager = new AudioInputManager({
+        setAudioState: () => pseudoState,
+        pipeline: {
+            getAudioInputRequirements: () => ({
+                needsLegacy: true,
+                needsLegacyRaw: false,
+                selected: [{ id: null, name: 'Default Virtual Mic', channel: 1, needsRaw: false }]
+            })
+        }
+    })
+    await withAudioManagerEnvironment({
+        warnings: pseudoWarnings,
+        enumerateDevices: async () => [
+            { kind: 'audioinput', deviceId: 'default', label: 'Default Virtual Mic' },
+            { kind: 'audioinput', deviceId: 'other-id', label: 'Other Mic' }
+        ],
+        getUserMedia: async () => {
+            const track = {
+                label: 'Default Virtual Mic',
+                getSettings: () => ({ deviceId: 'default', channelCount: 2 }),
+                stop() {}
+            }
+            return { getAudioTracks: () => [track], getTracks: () => [track] }
+        }
+    }, async ({ rafCallbacks }) => {
+        assertEqual(await pseudoManager.enable(), true, 'pseudo-device manager should enable')
+        tick(rafCallbacks)
+        assertEqual(pseudoWarnings.length, 0,
+            `unique browser-selected pseudo-device should not warn, got: ${pseudoWarnings.join(' | ')}`)
+        assert(pseudoState.getDeviceChannelState({ name: 'Default Virtual Mic', channel: 1 }) !== null,
+            'unique browser-selected pseudo-device should resolve by name')
+        pseudoManager.disable()
+    })
+})
+
 // ============================================================================
 // Summary
 // ============================================================================
