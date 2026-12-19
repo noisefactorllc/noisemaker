@@ -111,3 +111,50 @@ test('WebGPU copyTexture copies the full volume and rejects incompatible 3D targ
     assert.deepEqual(scaled, [])
     assert.equal(warning.mock.callCount(), 6)
 })
+
+function singleOutputFixture() {
+    const { backend, device } = fixture()
+    const passes = []
+    const formats = []
+    device.createRenderPipeline = descriptor => {
+        formats.push(descriptor.fragment.targets[0].format)
+        return {}
+    }
+    backend.getDepthTexture = () => ({ createView() { return {} } })
+    backend.createBindGroup = () => ({})
+    backend.commandEncoder = {
+        beginRenderPass(descriptor) {
+            passes.push(descriptor)
+            return { setPipeline() {}, setBindGroup() {}, setViewport() {}, draw() {}, end() {} }
+        }
+    }
+    const program = { module: {}, vertexModule: {}, pipelineCache: new Map() }
+    const target = { view: {}, width: 64, height: 64 }
+    backend.textures.set('target', target)
+    const draw = pass => backend.executeRenderPass({ outputs: { color: 'target' }, ...pass }, program, {})
+    return { draw, passes, formats, program, target }
+}
+
+test('single-output WebGPU meshes load accumulated depth only for clear false', () => {
+    const { draw, passes, formats, target } = singleOutputFixture()
+    target.format = 'rgba16f'
+    const mesh = { drawMode: 'triangles', count: 3 }
+    draw(mesh)
+    draw({ ...mesh, clear: true })
+    draw({ ...mesh, clear: false })
+    assert.deepEqual(passes.map(p => p.depthStencilAttachment.depthLoadOp), ['clear', 'clear', 'load'])
+    assert.deepEqual(formats, ['rgba16float'])
+})
+
+test('single-output WebGPU pipelines resolve target and program formats in order', () => {
+    const { draw, passes, formats, target, program } = singleOutputFixture()
+    draw({})
+    program.outputFormat = 'rg16f'
+    draw({})
+    target.format = 'rgba8'
+    draw({})
+    target.gpuFormat = 'bgra8unorm'
+    draw({})
+    assert.deepEqual(formats, ['rgba16float', 'rg16float', 'rgba8unorm', 'bgra8unorm'])
+    assert.ok(passes.every(p => !p.depthStencilAttachment))
+})
