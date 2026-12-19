@@ -15,11 +15,102 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PROJECT_ROOT = path.resolve(__dirname, '../..')
 const EFFECTS_DIR = path.join(PROJECT_ROOT, 'shaders', 'effects')
 
-process.env.SHADE_EFFECTS_DIR = EFFECTS_DIR
-process.env.SHADE_PROJECT_ROOT = PROJECT_ROOT
-process.env.SHADE_GLOBALS_PREFIX = '__noisemaker'
+function isRgbaBuffer(value) {
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
+}
 
-import { acquireServer } from '../../vendor/shade-mcp/harness/index.js'
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
+    }
+}
+
+export function summarizeReadbackData(data, width, height) {
+    if (!isRgbaBuffer(data)) {
+        throw new TypeError('summarizeReadbackData requires an array or typed-array RGBA buffer')
+    }
+    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+        throw new RangeError(`summarizeReadbackData requires positive safe-integer dimensions (got ${width}x${height})`)
+    }
+    const expectedLen = width * height * 4
+    if (data.length !== expectedLen) {
+        throw new RangeError(`summarizeReadbackData buffer length ${data.length} !== ${expectedLen}`)
+    }
+    const step = Math.max(1, Math.floor((width * height) / 4096))
+    let nonZero = 0
+    let nonTransparent = 0
+    const distinct = new Set()
+    let samples = 0
+    for (let i = 0; i < data.length; i += step * 4) {
+        const r = data[i]
+        const g = data[i + 1]
+        const b = data[i + 2]
+        const a = data[i + 3]
+        if (
+            typeof r !== 'number' || !Number.isFinite(r) ||
+            typeof g !== 'number' || !Number.isFinite(g) ||
+            typeof b !== 'number' || !Number.isFinite(b) ||
+            typeof a !== 'number' || !Number.isFinite(a)
+        ) {
+            throw new RangeError(`Non-finite RGBA sample at index ${i}`)
+        }
+        samples++
+        if (r | g | b) nonZero++
+        if (a) nonTransparent++
+        distinct.add(((r << 16) | (g << 8) | b) >>> 0)
+    }
+    return {
+        ok: true,
+        nonZeroFrac: nonZero / samples,
+        nonTransparentFrac: nonTransparent / samples,
+        distinct: distinct.size,
+    }
+}
+
+export function classifyValidationResult(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        throw new TypeError('classifyValidationResult requires a result object')
+    }
+    const { compileResult, readback, errors = [] } = input
+    const errorList = Array.isArray(errors) ? errors : []
+    const pageErr = errorList.some(e => e?.type === 'pageerror')
+    const wgslErr = errorList.some(e => {
+        const text = typeof e?.text === 'string' ? e.text : ''
+        return text.includes('compilation failed') ||
+            text.includes('reserved keyword') ||
+            (text.includes('uncaptured') && text.includes('WebGPU'))
+    })
+    const compileOk = compileResult?.status === 'ok'
+    const readbackMissing = compileOk && (!readback || readback.ok !== true || Boolean(readback.err))
+    const readbackNonFinite = compileOk && readback?.ok === true && (
+        typeof readback.nonZeroFrac !== 'number' || !Number.isFinite(readback.nonZeroFrac) ||
+        typeof readback.nonTransparentFrac !== 'number' || !Number.isFinite(readback.nonTransparentFrac)
+    )
+    const renderFailed = compileOk && readback?.ok === true && !readbackNonFinite &&
+        readback.nonZeroFrac < 0.001 && readback.nonTransparentFrac < 0.001
+    const failed = !compileOk || pageErr || wgslErr || readbackMissing || readbackNonFinite || renderFailed
+    return { failed, pageErr, wgslErr, readbackMissing, readbackNonFinite, renderFailed }
+}
+
+export function isIosurfaceRetryable(result) {
+    if (!result || !result.failed) return false
+    const errors = Array.isArray(result.errors) ? result.errors : []
+    const onlyIosurface = errors.length > 0 &&
+        errors.every(e =>
+            e?.type !== 'pageerror' &&
+            typeof e?.text === 'string' &&
+            (e.text.includes('IOSurface') || e.text.includes('Invalid CommandBuffer'))
+        )
+    return onlyIosurface || Boolean(result.readback?.err)
+}
 
 function listEffects() {
     const ids = []
@@ -37,6 +128,10 @@ function listEffects() {
 }
 
 async function main() {
+    process.env.SHADE_EFFECTS_DIR = EFFECTS_DIR
+    process.env.SHADE_PROJECT_ROOT = PROJECT_ROOT
+    process.env.SHADE_GLOBALS_PREFIX = '__noisemaker'
+    const { acquireServer } = await import('../../vendor/shade-mcp/harness/index.js')
     const baseUrl = await acquireServer(undefined, PROJECT_ROOT, EFFECTS_DIR)
     const args = [
         '--disable-gpu-sandbox',
@@ -174,14 +269,7 @@ async function main() {
         }
 
         const errors = consoleCapture.slice()
-        const wgslErr = errors.some(e =>
-            e.text.includes('compilation failed') ||
-            e.text.includes('reserved keyword') ||
-            (e.text.includes('uncaptured') && e.text.includes('WebGPU')))
-        const renderFailed = compileResult.status === 'ok' &&
-            readback.ok &&
-            readback.nonZeroFrac < 0.001 && readback.nonTransparentFrac < 0.001
-        const failed = compileResult.status !== 'ok' || wgslErr || renderFailed || !!readback.err
+        const { failed } = classifyValidationResult({ compileResult, readback, errors })
         return { id, compileResult, readback, errors, failed }
     }
 
@@ -192,15 +280,9 @@ async function main() {
         // switches — not a WGSL/runtime bug. Retry once after a short pause; if the
         // canvas-texture view stabilizes the effect passes on the retry. Real WGSL
         // bugs persist across retries.
-        if (result.failed) {
-            const onlyIosurface = result.errors.length > 0 &&
-                result.errors.every(e =>
-                    e.text.includes('IOSurface') ||
-                    e.text.includes('Invalid CommandBuffer'))
-            if (onlyIosurface || result.readback.err) {
-                await page.waitForTimeout(300)
-                result = await validateOne(id)
-            }
+        if (isIosurfaceRetryable(result)) {
+            await page.waitForTimeout(300)
+            result = await validateOne(id)
         }
         results.push(result)
     }
@@ -228,4 +310,6 @@ async function main() {
     process.exit(failed.length ? 1 : 0)
 }
 
-main().catch(e => { console.error(e); process.exit(2) })
+if (isDirectEntry()) {
+    main().catch(e => { console.error(e); process.exit(2) })
+}
