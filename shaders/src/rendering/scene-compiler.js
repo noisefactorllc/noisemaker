@@ -373,7 +373,7 @@ function descriptorNumber(node, name, fallback, descriptorNode) {
             return node.value
         }
         const fn = DESCRIPTOR_FUNCTION[descriptorNode.type]
-        throw sceneError(`${fn}() ${name} must be a finite number`, descriptorNode)
+        throw sceneError(`${fn}() ${name} must be a finite number`, located(node, descriptorNode))
     }
     if (node?.type === 'Boolean') return node.value ? 1 : 0
     const fn = DESCRIPTOR_FUNCTION[descriptorNode.type]

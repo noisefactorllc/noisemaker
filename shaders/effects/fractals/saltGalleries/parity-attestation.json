@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/saltGalleries",
-  "sourceHash": "bc620d36fa1879892f33db4449e70039cf64ddb1dceb4cdd64573528424b180d",
+  "sourceHash": "bcfca62084ee3fd14564c44467fec150c54453ffa6578b428431d02932de04c4",
   "caseHash": "a7774f8a6c70cfcc8003a5efd410661bcc752942ddb64c316f5deb91d413249c",
   "resolution": [
     64,

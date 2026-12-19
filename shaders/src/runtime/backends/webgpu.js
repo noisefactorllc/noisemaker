@@ -2714,15 +2714,22 @@ export class WebGPUBackend extends Backend {
      * @returns {Array<{name: string, offset: number, size: number, type: string}>|null}
      */
     parseWgslStructByteLayout(source) {
+        // Strip WGSL line and nested block comments while keeping 1-to-1 offsets
+        // so commented-out structs, fields, or array<...> mentions cannot skew
+        // layout offsets, while rawBody still preserves component annotations.
+        const cleanSource = this.stripWGSLComments(source)
+
         // Find struct definitions named Uniforms, Params, etc.
         const structRegex = /struct\s+(\w*(?:Params|Uniforms|Config|Settings))\s*\{([^}]+)\}/gi
-        const structMatch = structRegex.exec(source)
+        const structMatch = structRegex.exec(cleanSource)
 
         if (!structMatch) {
             return null
         }
 
-        const structBody = structMatch[2]
+        const cleanBody = structMatch[2]
+        const rawBodyStart = structMatch.index + structMatch[0].indexOf('{') + 1
+        const rawBody = source.slice(rawBodyStart, rawBodyStart + cleanBody.length)
 
         // Skip structs that have comment annotations with component names
         // These should be handled by parseNamedStructLayout which properly maps
@@ -2732,14 +2739,12 @@ export class WebGPUBackend extends Backend {
         // contain parentheses (e.g. "// (metric was here — now a compile-time define)")
         // don't false-trigger the slot-based parser, which would mispack a struct of
         // plain named fields and leave the shader reading garbage uniforms.
-        if (/\/\/\s*\(\s*\w+(?:\s*,\s*\w+)+\s*\)/.test(structBody)) {
+        if (/\/\/\s*\(\s*\w+(?:\s*,\s*\w+)+\s*\)/.test(rawBody)) {
             return null
         }
 
-        const cleanStructBody = this.stripWGSLComments(structBody)
-
         // Skip structs that contain array fields - they use different packing
-        if (/\barray\s*</.test(cleanStructBody)) {
+        if (/\barray\s*</.test(cleanBody)) {
             return null
         }
 
@@ -2747,7 +2752,7 @@ export class WebGPUBackend extends Backend {
         // Pattern: var<uniform> u: Uniforms; or var<uniform> params: SomeParams;
         const structName = structMatch[1]
         const bindingRegex = new RegExp(`var<uniform>\\s+(\\w+)\\s*:\\s*${structName}\\s*;`)
-        const bindingMatch = bindingRegex.exec(source)
+        const bindingMatch = bindingRegex.exec(cleanSource)
 
         if (!bindingMatch) {
             return null
@@ -2765,7 +2770,7 @@ export class WebGPUBackend extends Backend {
         let maxAlign = 4  // Track max alignment for struct size rounding
 
         let fieldMatch
-        while ((fieldMatch = fieldRegex.exec(cleanStructBody)) !== null) {
+        while ((fieldMatch = fieldRegex.exec(cleanBody)) !== null) {
             const fieldName = fieldMatch[1]
             const fieldType = fieldMatch[2].toLowerCase()
 
@@ -2798,7 +2803,7 @@ export class WebGPUBackend extends Backend {
         // Verify that the struct variable is used in shader code
         // Check for patterns like: u.fieldName
         const usageRegex = new RegExp(`${uniformVarName}\\.(\\w+)`)
-        if (!usageRegex.test(source)) {
+        if (!usageRegex.test(cleanSource)) {
             return null
         }
 

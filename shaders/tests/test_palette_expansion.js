@@ -65,7 +65,7 @@ test('returns null for out-of-range index', () => {
 })
 
 test('returns null for non-integer, non-finite, and non-numeric indices', () => {
-    for (const bad of [NaN, undefined, null, 1.5, 3.9, Infinity, -Infinity, '3', 'foo', true, {}]) {
+    for (const bad of [NaN, undefined, null, 1.5, 3.9, Infinity, -Infinity, '3', 'foo', true, {}, Symbol('x'), 1n]) {
         const result = expandPalette(bad)
         assertEqual(result, null, `expandPalette(${String(bad)})`)
     }

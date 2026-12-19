@@ -727,3 +727,147 @@ test('WebGPUBackend _layoutStructBody rejects prototype type names and packBindi
         )
     }
 })
+
+test('parseWgslStructByteLayout ignores line, block, and nested comments inside uniform structs', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    const cases = [
+        {
+            name: 'line comment with field syntax',
+            source: `
+struct Uniforms {
+    // legacy: f32 (removed)
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`
+        },
+        {
+            name: 'block and nested block comments with field syntax',
+            source: `
+struct Uniforms {
+    /* oldOffset: vec2f /* nested: vec4f } */ trailing: i32 */
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`
+        },
+        {
+            name: 'comment mentioning array<...>',
+            source: `
+struct Uniforms {
+    // previously array<vec4f, 4>
+    /* also array<f32, 8> */
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`
+        },
+        {
+            name: 'commented-out struct before real struct',
+            source: `
+// struct OldUniforms { stale: vec4f }
+struct Uniforms {
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`
+        }
+    ]
+
+    for (const { name, source } of cases) {
+        const layout = backend.parseWgslStructByteLayout(source)
+        if (!layout) {
+            throw new Error(`${name}: expected layout, got null`)
+        }
+        if (layout.length !== 1 || layout[0].name !== 'scale' || layout[0].offset !== 0 || layout[0].size !== 4 || layout.structSize !== 4) {
+            throw new Error(`${name}: unexpected layout ${JSON.stringify(layout)} (structSize=${layout.structSize})`)
+        }
+    }
+
+    // Component-annotation comments still hand off to parseNamedStructLayout.
+    const annotated = `
+struct Uniforms {
+    data: vec4f, // (width, height, time, seed)
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return u.data; }
+`
+    if (backend.parseWgslStructByteLayout(annotated) !== null) {
+        throw new Error('annotated component struct should still return null')
+    }
+})
+
+test('entry-point scanners match @compute attributes with lowercase f and nested parens', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    const source = `
+const buf_x: u32 = 8u;
+@group(0) @binding(0) var outTex: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(1) var nestedTex: texture_storage_2d<rgba8unorm, write>;
+@compute @workgroup_size(buf_x, 8)
+fn sim_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    textureStore(outTex, vec2i(id.xy), vec4f(1.0));
+}
+@compute @workgroup_size((buf_x), (4 + 4))
+fn nested_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    textureStore(nestedTex, vec2i(id.xy), vec4f(0.5));
+}
+`
+    const detected = backend.detectEntryPoints(source)
+    if (detected.compute !== 'sim_main') {
+        throw new Error(`expected compute entry point 'sim_main', got ${JSON.stringify(detected)}`)
+    }
+    const bindings = backend.parseShaderBindings(source)
+    const epBindings = backend.parseEntryPointBindings(source, bindings)
+    if (JSON.stringify([...(epBindings.get('sim_main') || [])]) !== '[0]') {
+        throw new Error(`expected sim_main bindings [0], got ${JSON.stringify([...(epBindings.get('sim_main') || [])])}`)
+    }
+    if (JSON.stringify([...(epBindings.get('nested_main') || [])]) !== '[1]') {
+        throw new Error(`expected nested_main bindings [1], got ${JSON.stringify([...(epBindings.get('nested_main') || [])])}`)
+    }
+})
+
+try {
+    console.log('Running test: compileComputeProgram strips comments and detects compute entry points with f and nested parens')
+    const backend = Object.create(WebGPUBackend.prototype)
+    const created = []
+    backend.programs = new Map()
+    backend.device = {
+        createShaderModule: () => ({
+            async getCompilationInfo() { return { messages: [] } }
+        }),
+        createComputePipeline: ({ compute }) => {
+            created.push(compute.entryPoint)
+            return { entryPoint: compute.entryPoint }
+        }
+    }
+    const source = `
+const buf_x: u32 = 8u;
+@group(0) @binding(0) var outTex: texture_storage_2d<rgba8unorm, write>;
+// @compute @workgroup_size(8) fn commented_main() {}
+/* @compute @workgroup_size(8) fn block_commented() {} */
+@compute @workgroup_size(buf_x, 8)
+fn sim_main() {
+    textureStore(outTex, vec2i(0, 0), vec4f(1.0));
+}
+@compute @workgroup_size((buf_x), (4 + 4))
+fn nested_main() {
+    textureStore(outTex, vec2i(1, 0), vec4f(1.0));
+}
+`
+    const program = await backend.compileComputeProgram('test_compute', source, {})
+    if (JSON.stringify(program.entryPoints) !== JSON.stringify(['sim_main', 'nested_main'])) {
+        throw new Error(`expected entryPoints ['sim_main', 'nested_main'], got ${JSON.stringify(program.entryPoints)}`)
+    }
+    if (program.entryPoint !== 'sim_main' || JSON.stringify(created) !== JSON.stringify(['sim_main'])) {
+        throw new Error(`expected default entryPoint 'sim_main', got ${program.entryPoint} (created=${JSON.stringify(created)})`)
+    }
+    console.log('PASS: compileComputeProgram strips comments and detects compute entry points with f and nested parens')
+} catch (error) {
+    console.error('FAIL: compileComputeProgram strips comments and detects compute entry points with f and nested parens')
+    console.error(error)
+    process.exit(1)
+}

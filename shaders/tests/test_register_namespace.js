@@ -206,7 +206,7 @@ test('registerNamespace rejects ids that the lexer reads as surface references',
 })
 
 test('registerNamespace accepts an identifier id that the search directive can name', () => {
-    for (const id of ['myTools', 'o0x']) {
+    for (const id of ['myTools', 'o0x', 'o8Tools', 's1Tools', 'vol0x', 'mesh0Tools']) {
         registerNamespace(id, { description: 'Tools' })
         try {
             const op = `${id}.probeGen`

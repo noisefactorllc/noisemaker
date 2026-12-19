@@ -1908,6 +1908,8 @@ scene(
     ['midi sensitivity 1/0', 'scene(camera(), mesh("box", pos: [midi(channel: 1, sensitivity: 1/0), 0, 0])).write(o0)', /midi\(\) sensitivity must be a finite number/],
     ['audio min 1/0', 'scene(camera(), mesh("box", pos: [audio(band: audioBand.low, min: 1/0), 0, 0])).write(o0)', /audio\(\) min must be a finite number/],
     ['audio max 0/0', 'scene(camera(), mesh("box", pos: [audio(band: audioBand.low, max: 0/0), 0, 0])).write(o0)', /audio\(\) max must be a finite number/],
+    ['mesh id 0/0', 'scene(camera(), mesh("box", id: 0/0)).write(o0)', /id must be a finite number/],
+    ['group id 1/0', 'scene(camera(), group(id: 1/0, mesh("box"))).write(o0)', /id must be a finite number/],
     ['mesh id 1/0', 'scene(camera(), mesh("box", id: 1/0)).write(o0)', /id must be a finite number/],
     ['group id 0/0', 'scene(camera(), group(id: 0/0, mesh("box"))).write(o0)', /id must be a finite number/]
   ]
@@ -1963,7 +1965,7 @@ scene(
           pos: {
             type: 'ArrayLiteral',
             elements: [
-              { type: 'Oscillator', oscType: { type: 'Number', value: 0 }, min: { type: 'Number', value: badValue } },
+              { type: 'Oscillator', oscType: { type: 'Number', value: 0 }, min: { type: 'Number', value: badValue, loc: { line: 3, col: 15 } } },
               { type: 'Number', value: 0 },
               { type: 'Number', value: 0 }
             ]
@@ -1974,7 +1976,7 @@ scene(
     }
     assert.throws(
       () => compileScene({ plans: [{ chain: [{ op: '_scene.scene', args: { _ast: descAst }, scene: true }] }] }),
-      err => err instanceof SyntaxError && /osc\(\) min must be a finite number/.test(err.message),
+      err => err instanceof SyntaxError && /osc\(\) min must be a finite number at line 3 col 15/.test(err.message),
       `direct AST descriptorPercentage must reject ${String(badValue)}`
     )
   }

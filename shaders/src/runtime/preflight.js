@@ -192,9 +192,8 @@ function definitionTextures(definition) {
         for (const [texId, spec] of textures2d) combined.set(texId, spec)
     }
     if (textures3d) {
-        for (const [texId, spec] of textures3d) {
-            if (!combined.has(texId)) combined.set(texId, spec)
-        }
+        // The expander registers textures3d last, overriding a matching 2D id.
+        for (const [texId, spec] of textures3d) combined.set(texId, spec)
     }
     return combined
 }

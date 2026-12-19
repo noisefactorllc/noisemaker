@@ -219,6 +219,17 @@ await test('dimensions past maxTextureSize are reported as clamps', () => {
     ])
 })
 
+await test('preflight uses the same textures3d override as the expander', () => {
+    const report = preflightEffect({
+        textures: { vol: { width: 8, height: 8 } },
+        textures3d: { vol: { width: 8, height: 8, depth: 8192 } },
+        passes: []
+    }, { maxTextureSize: 4096 })
+    assert.deepEqual(report.clamps, [
+        { texture: 'vol', field: 'depth', requested: 8192, limit: 4096 }
+    ])
+})
+
 await test('preflight never mutates the definition', () => {
     const definition = {
         passes: [{ program: 'p', outputs: { a: 't1', b: 't2' } }],

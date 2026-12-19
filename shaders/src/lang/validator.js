@@ -3363,6 +3363,10 @@ export function validate(ast, options = {}) {
                             continue
                         }
                         let value
+                        const numericDefault = () => {
+                            const key = def.defaultFrom
+                            return key && Object.hasOwn(args, key) && args[key] !== undefined ? args[key] : def.default
+                        }
                         const coerceIntArg = (raw) => {
                             const coerced = coerceDiscreteInt(raw, { min: def.min, max: def.max })
                             if (!coerced.ok) {
@@ -3387,7 +3391,7 @@ export function validate(ast, options = {}) {
                                 }
                             } else if (!Number.isFinite(raw)) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${raw}, requires a finite number)`)
-                                value = def.default
+                                value = numericDefault()
                                 if (node._varRef) {
                                     value = { _varRef: node._varRef, value }
                                 }
@@ -3471,18 +3475,7 @@ export function validate(ast, options = {}) {
                             } else if (node && node.type && node.type !== 'Ident') {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}()`)
                             }
-                            if (def.defaultFrom) {
-                                // Look up the referenced arg by its DSL name (def.name), NOT uniform name
-                                const ref = spec.args.find(d => d.name === def.defaultFrom)
-                                const refKey = ref ? ref.name : def.defaultFrom
-                                if (Object.hasOwn(args, refKey) && args[refKey] !== undefined) {
-                                    value = args[refKey]
-                                } else {
-                                    value = def.default
-                                }
-                            } else {
-                                value = def.default
-                            }
+                            value = numericDefault()
                         }
                         args[argKey] = value
                     }

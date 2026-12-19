@@ -512,6 +512,7 @@ console.log('Scene math tests passed')
     (out) => orthographicMatrix(out, 1e-320, 1, 0.1, 100),
     (out) => orthographicMatrix(out, 1e308, 10, 0.1, 100),
     (out) => tileOrthographicMatrix(out, 1e-320, 0.1, 100, goodTile),
+    (out) => tileFrustumMatrix(out, 60, 1e200, 2e200, goodTile),
     (out) => perspectiveMatrix(out, 60, 1, 1e200, 2e200),
     (out) => perspectiveMatrix(out, 60, 1e-320, 0.1, 100),
   ]) {

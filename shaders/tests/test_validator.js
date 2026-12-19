@@ -1165,6 +1165,7 @@ test('non-finite division results emit diagnostics and restore finite defaults a
         name: 'nonFiniteProbe',
         args: [
             { name: 'f', type: 'float', default: 1.5 },
+            { name: 'dependent', type: 'float', default: 3, defaultFrom: 'f' },
             { name: 'fb', type: 'float', default: 2.5, min: 0, max: 10 },
             { name: 'v3', type: 'vec3', default: [0.1, 0.2, 0.3] },
             { name: 'v4', type: 'vec4', default: [0.1, 0.2, 0.3, 1] },
@@ -1173,7 +1174,13 @@ test('non-finite division results emit diagnostics and restore finite defaults a
     })
     registerStarterOps(['synth.nonFiniteProbe'])
 
+    const ref = compile('search synth\nlet z = 1 / 0\nnonFiniteProbe(f: 4, dependent: z).write(o0)\nrender(o0)')
+    assert.deepEqual(ref.diagnostics.map(d => d.code), ['S002'])
+    assert.deepEqual(ref.plans[0].chain[0].args.dependent, { _varRef: 'z', value: 4 })
+
     const cases = [
+        ['nonFiniteProbe(f: 0, dependent: 1 / 0)', 'dependent', 0],
+        ['nonFiniteProbe(col: vec4(1 / 0, 0 / 0, 0, 1))', 'col', [0.25, 0.5, 0.75]],
         ['nonFiniteProbe(f: 1 / 0)', 'f', 1.5],
         ['nonFiniteProbe(f: -1 / 0)', 'f', 1.5],
         ['nonFiniteProbe(f: 0 / 0)', 'f', 1.5],

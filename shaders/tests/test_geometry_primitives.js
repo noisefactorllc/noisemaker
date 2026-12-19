@@ -412,34 +412,24 @@ function assertTextureWhole(geo, label, partOf = () => 'surface') {
   assertTextureWhole(createTorus({}), 'torus')
   assertTextureWhole(createCapsule({}), 'capsule')
 
-  // Icosphere shares vertices across the u wrap seam, so check all non-seam triangles.
-  const ico = createIcosphere({})
-  let icoNonSeam = 0
-  for (let t = 0; t < ico.indices.length; t += 3) {
-    const [a, b, c] = [ico.indices[t], ico.indices[t + 1], ico.indices[t + 2]]
-    const us = [ico.uvs[a * 2], ico.uvs[b * 2], ico.uvs[c * 2]]
-    if (Math.max(...us) - Math.min(...us) >= 0.5) continue
-    const P = i => [ico.positions[i * 3], ico.positions[i * 3 + 1], ico.positions[i * 3 + 2]]
-    const N = i => [ico.normals[i * 3], ico.normals[i * 3 + 1], ico.normals[i * 3 + 2]]
-    const sub = (x, y) => [x[0] - y[0], x[1] - y[1], x[2] - y[2]]
-    const cross = (x, y) => [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
-    const e1 = sub(P(b), P(a))
-    const e2 = sub(P(c), P(a))
-    const du1 = ico.uvs[b * 2] - ico.uvs[a * 2]
-    const dv1 = ico.uvs[b * 2 + 1] - ico.uvs[a * 2 + 1]
-    const du2 = ico.uvs[c * 2] - ico.uvs[a * 2]
-    const dv2 = ico.uvs[c * 2 + 1] - ico.uvs[a * 2 + 1]
-    const det = du1 * dv2 - du2 * dv1
-    if (Math.hypot(...cross(e1, e2)) < 1e-9 || Math.abs(det) < 1e-9) continue
-    const uAxis = e1.map((_, k) => (e1[k] * dv2 - e2[k] * dv1) / det)
-    const vAxis = e1.map((_, k) => (e2[k] * du1 - e1[k] * du2) / det)
-    const normal = [0, 1, 2].map(k => N(a)[k] + N(b)[k] + N(c)[k])
-    const out = cross(uAxis, vAxis)
-    assert.ok(out[0] * normal[0] + out[1] * normal[1] + out[2] * normal[2] > 0, `icosphere triangle ${t / 3} mirrored`)
-    assert.ok(vAxis[1] > 0, `icosphere triangle ${t / 3} upside down`)
-    icoNonSeam++
+  // Icosphere shares vertices across the spherical u-wrap seam; every non-seam
+  // triangle must still be upright and unmirrored.
+  for (const [ico, label] of [
+    [createIcosphere({}), 'icosphere'],
+    [createIcosphere({ radius: 0.5, subdivisions: 3 }), 'icosphere-params']
+  ]) {
+    const nonSeamIndices = []
+    for (let t = 0; t < ico.indices.length; t += 3) {
+      const [a, b, c] = [ico.indices[t], ico.indices[t + 1], ico.indices[t + 2]]
+      const uMin = Math.min(ico.uvs[a * 2], ico.uvs[b * 2], ico.uvs[c * 2])
+      const uMax = Math.max(ico.uvs[a * 2], ico.uvs[b * 2], ico.uvs[c * 2])
+      if (uMax - uMin < 0.5) nonSeamIndices.push(a, b, c)
+    }
+    assert.ok(nonSeamIndices.length > 0, `${label}: has non-seam triangles`)
+    const nonSeam = { positions: ico.positions, normals: ico.normals, uvs: ico.uvs, indices: nonSeamIndices }
+    assertTextureUnmirrored(nonSeam, `${label} non-seam`)
+    assertTextureUpright(nonSeam, `${label} non-seam`, { flatFaces: false })
   }
-  assert.ok(icoNonSeam > 0, 'icosphere must have non-seam triangles checked')
 
   // A torus wraps the program around its tube, so only the wall that faces
   // away from the ring's axis is upright; the wall that faces the hole shows

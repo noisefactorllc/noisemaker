@@ -791,6 +791,12 @@ test('vec2 parameters reject scalars, booleans, automation descriptors, strings,
     assert.notEqual(omittedA.value, defDefault, 'omitted vec2 default must not alias def.default');
     assert.notEqual(omittedA.value, omittedB.value, 'separate compiles must get distinct default copies');
 
+    omittedA.value[0] = 123;
+    assert.deepEqual(defDefault, [1024, 1024]);
+    const malformed = vectorArg('media(imageSize: vec2("x", 256))', 'synth.media', 'imageSize');
+    assert.deepEqual(malformed.codes, ['S002']);
+    assert.deepEqual(malformed.value, [0, 256]);
+
     for (const [input, expectedCode, expectedMessage] of [
         ['5', 'S002', /Argument out of range/],
         ['true', 'S002', /Argument out of range/],
@@ -799,6 +805,7 @@ test('vec2 parameters reject scalars, booleans, automation descriptors, strings,
         ['audio(band: low)', 'S002', /Argument out of range/],
         ['time', 'S002', /Argument out of range/],
         ['vec2(512, 256, bogus: 1)', 'S002', /Argument out of range/],
+        [`vec2(${'9'.repeat(310)}, 256)`, 'S002', /finite number/],
         ['vec2(1 / 0, 256)', 'S002', /requires a finite number/],
         ['vec2(512, 0 / 0)', 'S002', /requires a finite number/],
         ['vec3(1, 2, 3)', 'S002', /Argument out of range/],
