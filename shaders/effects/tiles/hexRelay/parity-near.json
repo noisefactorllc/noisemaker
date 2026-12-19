@@ -1,0 +1,51 @@
+{
+    "schemaVersion": 1,
+    "effect": "tiles/hexRelay",
+    "decision": "Preserve Hex Relay's staggered cell centers and accept only the listed backend bytes for this case. Keep the comparison epsilon at zero.",
+    "cause": "Rounding the reconstructed column to the half-column grid keeps a cell's seed constant. The remaining backend differences in the rendered colors are one byte level at the listed channels.",
+    "cases": [
+        {
+            "case": {
+                "schemaVersion": 1,
+                "surface": "o0",
+                "resolution": [
+                    64,
+                    64
+                ],
+                "epsilon": 0,
+                "requireColorVariation": true,
+                "effects": [
+                    "tiles/hexRelay"
+                ],
+                "dsl": "search tiles\n\nhexRelay().write(o0)\nrender(o0)"
+            },
+            "channels": [
+                {
+                    "x": 1,
+                    "y": 1,
+                    "channel": 2,
+                    "maxDiff": 1,
+                    "webgl2": 230,
+                    "webgpu": 229
+                },
+                {
+                    "x": 1,
+                    "y": 33,
+                    "channel": 0,
+                    "maxDiff": 1,
+                    "webgl2": 153,
+                    "webgpu": 154
+                },
+                {
+                    "x": 12,
+                    "y": 37,
+                    "channel": 2,
+                    "maxDiff": 1,
+                    "webgl2": 98,
+                    "webgpu": 99
+                }
+            ]
+        }
+    ],
+    "review": "Compare the WebGL2 and WebGPU captures side by side. The images must look the same, and every unlisted channel must match exactly."
+}

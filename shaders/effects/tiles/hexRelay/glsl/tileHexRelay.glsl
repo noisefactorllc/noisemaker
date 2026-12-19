@@ -94,6 +94,9 @@ vec3 pattern(vec2 p, float t) {
     vec2 v = p * 2.29 + 0.53 * travelAmount() * vec2(cos(t), sin(t));
     vec2 q = lattice6(v);
     vec2 center = v - q;
+    // Staggered columns lie on half-integers. Snap back to that grid
+    // so subtraction error cannot split a cell between different seeds.
+    center.x = round(center.x * 2.0) * 0.5;
     float seed = hash21(ivec2(floor(center * 3.0 + vec2(0.5))));
     vec2 h = rot(q, step(0.5, seed) * PI / 3.0 - PI / 6.0);
     float idx = floor(3.0 * angleOf(h) / TAU + 0.5);

@@ -89,6 +89,9 @@ fn pattern(p: vec2f, t: f32) -> vec3f {
     var v: vec2f = p * 2.29 + 0.53 * travelAmount() * vec2f(cos(t), sin(t));
     var q: vec2f = lattice6(v);
     var center: vec2f = v - q;
+    // Staggered columns lie on half-integers. Snap back to that grid
+    // so subtraction error cannot split a cell between different seeds.
+    center.x = round(center.x * 2.0) * 0.5;
     var seed: f32 = hash21(vec2i(floor(center * 3.0 + vec2f(0.5))));
     var h: vec2f = rot(q, step(0.5, seed) * PI / 3.0 - PI / 6.0);
     var idx: f32 = floor(3.0 * angleOf(h) / TAU + 0.5);
