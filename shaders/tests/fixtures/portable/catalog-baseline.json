@@ -11066,601 +11066,601 @@
     {
       "effectId": "vj/afterimageCourt",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/amberFault",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/asterion",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/axonCloud",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/binaryReef",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/blackIce",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/cardioidRelay",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/cathedralLung",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/causticCrown",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/chlorophyll",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/chromaticHarp",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/chrysalisPassage",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/clearInterval",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/coilExchange",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/crownOfEyes",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/crystalEngine",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/cubicOracle",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/deepSignal",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/deltaGate",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/departureBoard",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/doubleHorizon",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/dreamRay",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/dreamViaduct",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/drosteArcade",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/drownedFresco",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/endlessOssuary",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/endlessPrint",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/eventHorizon",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/fernCrown",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/foldingGem",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/frostVault",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/glassHive",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/glassRain",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/gordianCurrent",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/gyroidLantern",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/helixLadder",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/horizonBloom",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/hornedSentinel",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/infiniteAbacus",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/infinityEngine",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/ionNautilus",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/irisRelay",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/jadeThroat",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/jellyCircuit",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/jellyShepherd",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/lacunaChoir",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/lastMeridian",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/lightningAtlas",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/liquidFlake",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/liquidSplice",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/machinePsalm",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/magmaLace",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/magneticBloom",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/mercuryLock",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/mirrorMoth",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/motherOfPearl",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/negativeSun",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/nightFerry",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/opalineDrift",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/oracleBeetle",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/orbitScript",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/orreryFrieze",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/parallaxInk",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/peacockDial",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/petrolCathedral",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/plasmaScript",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/prismSwarm",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/prismaticLift",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/pulsarBraid",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/quasarMuzzle",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/rainGate",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/ribbonAurora",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/riftLens",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/rollerGhost",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/rootMemory",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/saffronStatic",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/sapphireAtrium",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/serpentBanner",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/serratedSun",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/silkVortex",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/solarFloe",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/solarWhisk",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/spectralAccordion",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/sphericalLoom",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/splitReliquary",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/sporeChoir",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/squidChoir",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/synapticWell",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/tessera",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/threeSisters",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/tidalCrucible",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/timeMosaic",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/trinaryRising",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/vanishingCity",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/veiledGiant",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/velvetAtom",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/venusComb",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/vitreousSeed",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/waterClock",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     },
     {
       "effectId": "vj/wovenDiamond",
       "change": "added",
-      "commit": "bbff5e8d3942605bd5cc856901a4234a8100883f",
+      "commit": "587f278a8465d14a393d5b7ec33ae616eec0aae4",
       "reason": "VJ default programs drive existing controls with audio automation. Dedicated audio parameters and the audio tag were removed."
     }
   ],
