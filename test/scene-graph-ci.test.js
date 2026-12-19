@@ -210,7 +210,7 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   const fast = gpuBundles.slice(gpuBundles.indexOf('    - name: Check presented-frame bundle evidence')).split(/\n {4}- /)[0]
   assert.doesNotMatch(fast, /^ {6}if:/m, 'the fast bundle evidence runs in deep and prerelease runs')
   assert.match(prerelease, /\[ "\$NAMED" != "\$GITHUB_SHA" \]/, 'the prerelease refuses a SHA other than the one the run checked out')
-  assert.match(prerelease, /refs\/heads\/2\.x \| cut -f1\)\n[\s\S]*\[ "\$head" != "\$GITHUB_SHA" \]/, 'the prerelease refuses a SHA that is not the head of 2.x')
+  assert.match(prerelease, /-f sha=\$\{\{ github\.sha \}\}/, 'the prerelease dispatches the tested commit')
   assert.match(prerelease, /-f line=prerelease/)
 })
 
@@ -294,7 +294,8 @@ const stubDir = t => {
   const tool = (name, body) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755) }
   // git: answers ls-remote for 2.x with the fixture head.
   tool('git', '[ "$1" = ls-remote ] && [ "$3" = refs/heads/2.x ] && { printf \'%s\\trefs/heads/2.x\\n\' "$STUB_HEAD"; exit 0; }\nexit 2')
-  // gh api: the runs as "id status title", as the decision's --jq program
+  // The compare endpoints return the requested behind_by count. The runs
+  // endpoint returns "id status title", as the decision's --jq program
   // prints them. A POST to the dispatches endpoint records the dispatch, lists
   // its run as queued and prints its workflow_run_id, unless the fixture's
   // STUB_RUN_ID is "none". A read of /actions/runs/<id> answers as GitHub does
@@ -306,6 +307,8 @@ const stubDir = t => {
     'echo "$*" >> "$STUB_DIR/calls"',
     '[ "$1" = api ] || exit 2',
     'case "$*" in',
+    '  "api repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...2.x --jq .behind_by") echo "${STUB_BRANCH_BEHIND-0}" ;;',
+    '  "api repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA --jq .behind_by") echo "${STUB_MAIN_BEHIND-0}"; exit "${STUB_COMPARE_EXIT:-0}" ;;',
     '  *"--method POST"*/actions/workflows/shaders-2x.yml/dispatches*)',
     '    [ "$STUB_DISPATCH" = fail ] && { echo "HTTP 422" >&2; exit 1; }',
     '    ref=; mode=; sha=',
@@ -341,6 +344,46 @@ const runDispatchScript = (t, script, { head, active = [], env = {}, dir = null 
   const calls = readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean).slice(before)
   return { ...result, why: `${result.stdout}${result.stderr}`, calls, dispatches: calls.filter(call => call.startsWith('dispatch ')) }
 }
+
+test('a prerelease requires the tested SHA to remain on 2.x and contain main', t => {
+  const job = jobBlock(workflow('shaders-2x'), 'prerelease')
+  assert.match(job, /permissions:\n +contents: read/)
+  assert.match(job, /GH_TOKEN: \$\{\{ github\.token \}\}/)
+  const script = stepScript(job, stepNames(job)[0])
+  assert.ok(script)
+  const sha = 'a'.repeat(40), newer = 'b'.repeat(40)
+  const run = (head, env = {}) => runDispatchScript(t, script, { head, env: { NAMED: sha, GITHUB_SHA: sha, ...env } })
+  const branch = `api repos/owner/repository/compare/${sha}...2.x --jq .behind_by`
+  const main = `api repos/owner/repository/compare/main...${sha} --jq .behind_by`
+
+  // An equal head and a later descendant are both zero commits behind the tested SHA.
+  for (const head of [newer, sha]) {
+    const allowed = run(head)
+    assert.equal(allowed.status, 0, allowed.why)
+    assert.deepEqual(allowed.calls, [branch, main])
+  }
+  const removed = run(newer, { STUB_BRANCH_BEHIND: '1' })
+  assert.equal(removed.status, 1, removed.why)
+  assert.match(removed.stdout, /::error::.*on 2\.x/)
+  assert.deepEqual(removed.calls, [branch])
+
+  const stale = run(sha, { STUB_MAIN_BEHIND: '1' })
+  assert.equal(stale.status, 1, stale.why)
+  assert.match(stale.stdout, /::error::.*contains main/)
+  assert.deepEqual(stale.calls, [branch, main])
+
+  const missing = run(sha, { STUB_MAIN_BEHIND: '' })
+  assert.equal(missing.status, 1, missing.why)
+  assert.match(missing.stdout, /::error::.*contains main/)
+
+  const failed = run(sha, { STUB_COMPARE_EXIT: '1' })
+  assert.equal(failed.status, 1, failed.why)
+  assert.match(failed.stdout, /::error::.*contains main/)
+
+  const mismatch = run(newer, { NAMED: newer })
+  assert.equal(mismatch.status, 1, mismatch.why)
+  assert.deepEqual(mismatch.calls, [])
+})
 
 test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in dispatch runs, and cancels no run', () => {
   const line = workflow('shaders-2x')
