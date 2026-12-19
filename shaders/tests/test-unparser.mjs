@@ -3,7 +3,7 @@
  * Run with: node --input-type=module shaders/tests/test-unparser.mjs
  */
 
-import { unparse, applyParameterUpdates, formatValue } from '../src/lang/unparser.js';
+import { unparse, applyParameterUpdates, formatValue, unparseCall } from '../src/lang/unparser.js';
 import assert from 'node:assert/strict';
 import { compile } from '../src/lang/index.js';
 import { ops, registerOp } from '../src/lang/ops.js';
@@ -1475,6 +1475,45 @@ test('formatOscillator, formatMidi, and formatAudio ignore prototype-inherited p
     assertEqual(formatValue({ type: 'Oscillator', oscType: 1, min: 0, max: 1, speed: 2, offset: 0 }), 'osc(type: tri, speed: 2)');
     assertEqual(formatValue({ type: 'Midi', channel: 1, mode: 0, min: 0, max: 1, sensitivity: 1 }), 'midi(channel: 1, mode: noteChange)');
     assertEqual(formatValue({ type: 'Audio', band: 2, min: 0, max: 1, channel: 1 }), 'audio(band: high, channel: 1)');
+});
+
+test('unparseCall and formatLetExpr ignore prototype-inherited _varRef and type (GAP-766)', () => {
+    assertEqual(
+        unparseCall({ type: 'Call', name: 'noise', args: [Object.create({ type: 'Ident', name: 'leaked' })] }, { letArguments: true }),
+        'noise([object Object])',
+    );
+    assertEqual(
+        unparseCall({ type: 'Call', name: 'noise', args: [Object.create({ _varRef: 'leakedVar' })] }, { letArguments: true }),
+        'noise([object Object])',
+    );
+    assertEqual(
+        unparseCall({ type: 'Call', name: 'noise', args: [Object.create({ type: 'Number', value: 42 })] }, { letArguments: true }),
+        'noise([object Object])',
+    );
+    assertEqual(
+        unparseCall({ type: 'Call', name: 'noise', args: [Object.create({ type: 'Boolean', value: true })] }, { letArguments: true }),
+        'noise([object Object])',
+    );
+    assertEqual(
+        unparseCall({ type: 'Call', name: 'vec3', args: [Object.create({ type: 'Oscillator', oscType: 0, min: 0, max: 1, speed: 1, offset: 0 }), { type: 'Number', value: 0 }, { type: 'Number', value: 1 }] }, { letArguments: true }),
+        'vec3([object Object], 0, 1)',
+    );
+    assertEqual(
+        unparseCall({ type: 'Call', name: 'noise', args: [{ type: 'Ident', name: 'ok' }] }, { letArguments: true }),
+        'noise(ok)',
+    );
+    assertEqual(
+        unparseCall({ type: 'Call', name: 'noise', args: [{ _varRef: 'v' }] }, { letArguments: true }),
+        'noise(v)',
+    );
+    assertEqual(
+        unparseCall({ type: 'Call', name: 'noise', args: [{ type: 'Number', value: 7 }] }, { letArguments: true }),
+        'noise(7)',
+    );
+    assertEqual(
+        unparseCall({ type: 'Call', name: 'noise', args: [{ type: 'Boolean', value: true }] }, { letArguments: true }),
+        'noise(true)',
+    );
 });
 
 // Summary

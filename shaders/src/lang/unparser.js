@@ -1089,18 +1089,20 @@ function unparseChain(chain, options = {}) {
 // An effect expression in a binding needs the AST writer for the whole chain,
 // including sibling arguments. Keep ordinary bindings on the host formatter.
 function isLetAstExpression(arg) {
-    return arg?.type === 'Call' || arg?.type === 'Chain' || arg?.type === 'Ident' ||
-        arg?.type === 'Random' || arg?.type === 'Binary' || arg?.type === 'Unary' ||
-        arg?.type === 'ArrayLiteral'
+    const type = arg && typeof arg === 'object' && Object.hasOwn(arg, 'type') ? arg.type : undefined
+    return type === 'Call' || type === 'Chain' || type === 'Ident' ||
+        type === 'Random' || type === 'Binary' || type === 'Unary' ||
+        type === 'ArrayLiteral'
 }
 
 function callHasLetAstExpression(call) {
-    return call?.type === 'Call' &&
+    return call && typeof call === 'object' && Object.hasOwn(call, 'type') && call.type === 'Call' &&
         (call.args?.some(isLetAstExpression) || Object.values(call.kwargs || {}).some(isLetAstExpression))
 }
 
 function formatLetBinding(expr, options) {
-    const calls = expr?.type === 'Chain' ? expr.chain : [expr]
+    const exprType = expr && typeof expr === 'object' && Object.hasOwn(expr, 'type') ? expr.type : undefined
+    const calls = exprType === 'Chain' ? expr.chain : [expr]
     const hasExpression = calls.some(callHasLetAstExpression)
     return formatLetExpr(expr, hasExpression ? { ...options, letArguments: true } : options)
 }
@@ -1120,12 +1122,13 @@ function programDraws(compiled) {
  */
 function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLetExpr(node, options)) {
     if (!expr) return 'null'
-    if (expr._varRef) return expr._varRef
+    if (typeof expr === 'object' && Object.hasOwn(expr, '_varRef') && expr._varRef) return expr._varRef
 
     // Helper: extract numeric value from an AST Number node
-    const numVal = (node) => (node && node.type === 'Number') ? node.value : undefined
+    const numVal = (node) => (node && typeof node === 'object' && Object.hasOwn(node, 'type') && node.type === 'Number') ? node.value : undefined
+    const exprType = typeof expr === 'object' && Object.hasOwn(expr, 'type') ? expr.type : undefined
 
-    switch (expr.type) {
+    switch (exprType) {
         case 'Random': {
             const parts = (expr.args || []).map(a => formatLetExpr(a, options, expr.fn === 'pick' ? spec : undefined))
             for (const [k, v] of Object.entries(expr.kwargs || {})) {
@@ -1272,7 +1275,10 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // (`min: [object Object]`). Numeric constructors keep the path
             // they had.
             if ((expr.name === 'vec2' || expr.name === 'vec3' || expr.name === 'vec4') && !expr.kwargs &&
-                (expr.args || []).some(arg => arg?.type === 'Oscillator' || arg?.type === 'Midi' || arg?.type === 'Audio')) {
+                (expr.args || []).some(arg => {
+                    const argType = arg && typeof arg === 'object' && Object.hasOwn(arg, 'type') ? arg.type : undefined
+                    return argType === 'Oscillator' || argType === 'Midi' || argType === 'Audio'
+                })) {
                 return `${expr.name}(${(expr.args || []).map(arg => formatLetExpr(arg, options)).join(', ')})`
             }
             const rendered = unparseCall(expr, callHasLetAstExpression(expr) ? { ...options, letArguments: true } : options)
