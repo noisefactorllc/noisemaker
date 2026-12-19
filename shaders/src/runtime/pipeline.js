@@ -678,7 +678,8 @@ export function evaluateMidi(config, midiState, currentTime, min = config?.min, 
 }
 
 function hasAudioSelectorIntent(config) {
-    const source = config._ast?.type === 'Audio' ? config._ast : config
+    const ownAst = Object.hasOwn(config, '_ast') && config._ast && typeof config._ast === 'object' ? config._ast : null
+    const source = ownAst && Object.hasOwn(ownAst, 'type') && ownAst.type === 'Audio' ? ownAst : config
     return config.name !== undefined || config.id !== undefined ||
         config.channel !== undefined ||
         source.name !== undefined || source.id !== undefined ||
@@ -686,7 +687,8 @@ function hasAudioSelectorIntent(config) {
 }
 
 function isValidAudioSelector(config) {
-    const source = config._ast?.type === 'Audio' ? config._ast : config
+    const ownAst = Object.hasOwn(config, '_ast') && config._ast && typeof config._ast === 'object' ? config._ast : null
+    const source = ownAst && Object.hasOwn(ownAst, 'type') && ownAst.type === 'Audio' ? ownAst : config
     if ((source.name !== undefined && config.name === undefined) ||
         (source.id !== undefined && config.id === undefined) ||
         (source.channel !== undefined && config.channel === undefined)) return false
@@ -1812,7 +1814,10 @@ export class Pipeline {
             if (!value || typeof value !== 'object' || visited.has(value)) return
             visited.add(value)
 
-            if (value.type === 'Audio' || value._ast?.type === 'Audio') {
+            const ownType = Object.hasOwn(value, 'type') ? value.type : undefined
+            const ownAst = Object.hasOwn(value, '_ast') && value._ast && typeof value._ast === 'object' ? value._ast : null
+            const ownAstType = ownAst && Object.hasOwn(ownAst, 'type') ? ownAst.type : undefined
+            if (ownType === 'Audio' || ownAstType === 'Audio') {
                 const hasSelectorIntent = hasAudioSelectorIntent(value)
                 const hasValidBand = value._invalid !== true &&
                     Number.isInteger(value.band) && value.band >= 0 && value.band <= 4

@@ -2891,4 +2891,33 @@ test('Pipeline - resolveUniformValue stays finite on wide finite ranges via lerp
     }
 })
 
+test('Pipeline - getAudioInputRequirements ignores prototype-inherited Audio descriptors (GAP-757)', () => {
+    const reqFor = (value) => {
+        const p = new Pipeline({ passes: [{ uniforms: { a: value } }] }, new MockBackend())
+        return p.getAudioInputRequirements()
+    }
+    for (const inherited of [
+        Object.create({ type: 'Audio', band: 1 }),
+        Object.create({ _ast: { type: 'Audio' }, band: 1 }),
+        Object.create({ type: 'Audio', band: 1, name: 'mic', channel: 1 }),
+    ]) {
+        const req = reqFor(inherited)
+        if (req.needsLegacy !== false || req.needsLegacyRaw !== false || req.selected.length !== 0) {
+            throw new Error(`Expected empty audio requirements for inherited Audio, got ${JSON.stringify(req)}`)
+        }
+    }
+    const ownLegacy = reqFor({ type: 'Audio', band: 1 })
+    if (ownLegacy.needsLegacy !== true) {
+        throw new Error(`Expected own legacy Audio to set needsLegacy=true, got ${JSON.stringify(ownLegacy)}`)
+    }
+    const ownSelector = reqFor({ type: 'Audio', band: 1, name: 'mic', channel: 1 })
+    if (ownSelector.selected.length !== 1 || ownSelector.selected[0].name !== 'mic') {
+        throw new Error(`Expected own Audio selector to register capture, got ${JSON.stringify(ownSelector)}`)
+    }
+    const inheritedSelectorAst = reqFor(Object.assign(Object.create({ _ast: { type: 'Audio', name: 'protoMic' } }), { type: 'Audio', band: 1 }))
+    if (inheritedSelectorAst.needsLegacy !== true || inheritedSelectorAst.selected.length !== 0) {
+        throw new Error(`Expected inherited _ast.name not to affect own legacy Audio, got ${JSON.stringify(inheritedSelectorAst)}`)
+    }
+})
+
 runTests()
