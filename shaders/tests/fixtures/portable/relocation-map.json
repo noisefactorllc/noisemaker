@@ -797,6 +797,10 @@
         },
         "shaders/tests/test_audit_waves_camera_strict_guards.mjs": {
             "role": "fixture"
+        },
+        "shaders/tests/test_tiling_linalg_colors_portable_pkg_guards.mjs": {
+            "role": "portable-package",
+            "note": "imports portable/definition.js and builds an in-memory definition.json fixture"
         }
     }
 }
