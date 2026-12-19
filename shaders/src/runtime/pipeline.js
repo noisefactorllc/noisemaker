@@ -1518,10 +1518,11 @@ export class Pipeline {
      * @returns {object} Params for asyncInit(context.params)
      */
     _compiledAsyncParams(pass, effectDef) {
-        const params = { ...this.globalUniforms }
+        const params = Object.assign(Object.create(null), this.globalUniforms)
         for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
             const uniform = spec.uniform || paramName
-            const value = pass.uniforms?.[uniform] ?? spec.default
+            const passVal = pass.uniforms && Object.hasOwn(pass.uniforms, uniform) ? pass.uniforms[uniform] : undefined
+            const value = passVal ?? spec.default
             if (value !== undefined) params[paramName] = value
         }
         return params
@@ -1679,9 +1680,13 @@ export class Pipeline {
         // An automated param (oscillator, MIDI, audio) is a config object, not
         // a number; an overlay drawn once cannot follow it, so it is drawn at
         // the param's default rather than from NaN.
-        const drawParams = params ? { ...params } : { ...this.globalUniforms }
+        const drawParams = params
+            ? Object.assign(Object.create(null), params)
+            : Object.assign(Object.create(null), this.globalUniforms)
         for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
-            if (isBoundValue(drawParams[paramName])) drawParams[paramName] = spec.default
+            if (Object.hasOwn(drawParams, paramName) && isBoundValue(drawParams[paramName])) {
+                drawParams[paramName] = spec.default
+            }
         }
 
         // Remember the scalar values this overlay is drawn from: a later
@@ -2670,9 +2675,12 @@ export class Pipeline {
             const effectDef = this._getEffect(pass.effectKey)
             const resources = capabilityUseOf(effectDef)?.resources
             if (!resources?.length) continue
-            const params = {}
+            const params = Object.create(null)
             for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
-                const value = pass.uniforms?.[spec.uniform || paramName] ?? this.globalUniforms[spec.uniform || paramName]
+                const uniform = spec.uniform || paramName
+                const passVal = pass.uniforms && Object.hasOwn(pass.uniforms, uniform) ? pass.uniforms[uniform] : undefined
+                const globalVal = this.globalUniforms && Object.hasOwn(this.globalUniforms, uniform) ? this.globalUniforms[uniform] : undefined
+                const value = passVal ?? globalVal
                 if (value !== undefined) params[paramName] = value
             }
             for (const name of resources) {

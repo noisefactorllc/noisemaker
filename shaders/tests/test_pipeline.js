@@ -1803,6 +1803,93 @@ test('Pipeline - plain-object lookups isolate Object.prototype keys', () => {
     }
 })
 
+test('Pipeline - async param helpers preserve own __proto__ and ignore prototype keys (GAP-749)', async () => {
+    const backend = new MockBackend()
+    const pipeline = new Pipeline({ passes: [], textures: new Map(), programs: {} }, backend)
+    const globals = Object.create(null)
+    globals.__proto__ = 42
+    pipeline.globalUniforms = globals
+
+    const effectGlobals = Object.create(null)
+    effectGlobals.__proto__ = { uniform: '__proto__', default: 7 }
+    effectGlobals.toString = { uniform: 'toString', default: 99 }
+    const effectDef = {
+        _configAsyncInit: true,
+        globals: effectGlobals,
+        asyncInit: async () => {}
+    }
+    const pass = { nodeId: 'n_gap749', effectKey: 'mock.gap749', uniforms: {} }
+    const compiled = pipeline._compiledAsyncParams(pass, effectDef)
+    if (Object.getPrototypeOf(compiled) !== null) {
+        throw new Error('Expected _compiledAsyncParams to return a null-prototype object')
+    }
+    if (!Object.hasOwn(compiled, '__proto__') || compiled['__proto__'] !== 7) {
+        throw new Error(`Expected _compiledAsyncParams own __proto__ === 7 (spec.default when absent from pass.uniforms), got ${String(compiled['__proto__'])}`)
+    }
+    if (compiled.toString !== 99) {
+        throw new Error(`Expected _compiledAsyncParams to ignore Object.prototype.toString and use default 99, got ${typeof compiled.toString}`)
+    }
+
+    const protoPass = { nodeId: 'n_gap749b', effectKey: 'mock.gap749', uniforms: Object.create(null) }
+    protoPass.uniforms.__proto__ = 42
+    const protoEffectGlobals = Object.create(null)
+    protoEffectGlobals.__proto__ = { uniform: '__proto__', default: 7 }
+    const compiledOwn = pipeline._compiledAsyncParams(protoPass, { globals: protoEffectGlobals })
+    if (!Object.hasOwn(compiledOwn, '__proto__') || compiledOwn['__proto__'] !== 42) {
+        throw new Error(`Expected _compiledAsyncParams pass own __proto__ === 42, got ${String(compiledOwn['__proto__'])}`)
+    }
+
+    // _compiledAsyncParams should also preserve own __proto__ from globalUniforms when not in effectDef.globals
+    const compiledGlobalOnly = pipeline._compiledAsyncParams({ nodeId: 'n_gap749c', effectKey: 'mock.gap749', uniforms: {} }, { globals: {} })
+    if (!Object.hasOwn(compiledGlobalOnly, '__proto__') || compiledGlobalOnly['__proto__'] !== 42) {
+        throw new Error(`Expected _compiledAsyncParams global own __proto__ === 42, got ${String(compiledGlobalOnly['__proto__'])}`)
+    }
+
+    // _startAsyncInit must overwrite bound automation config on __proto__ with spec.default
+    const boundParams = Object.create(null)
+    boundParams.__proto__ = { type: 'Oscillator', oscType: 0 }
+    let seenDrawParams = null
+    pipeline._startAsyncInit('n_gap749', {
+        globals: protoEffectGlobals,
+        asyncInit: async (ctx) => {
+            seenDrawParams = ctx.params
+        }
+    }, { params: boundParams })
+    await pipeline.whenAsyncInitsSettled()
+    if (!seenDrawParams || Object.getPrototypeOf(seenDrawParams) !== null) {
+        throw new Error('Expected _startAsyncInit drawParams to be a null-prototype object')
+    }
+    if (!Object.hasOwn(seenDrawParams, '__proto__') || seenDrawParams['__proto__'] !== 7) {
+        throw new Error(`Expected _startAsyncInit to reset bound __proto__ to default 7, got ${JSON.stringify(seenDrawParams['__proto__'])}`)
+    }
+
+    // _asyncResourceRecords must preserve own __proto__ and ignore prototype keys
+    const capEffect = {
+        _configAsyncInit: true,
+        globals: effectGlobals
+    }
+    setCapabilityUse(capEffect, { dependencies: [], resources: ['overlay'] })
+    pipeline.graph = {
+        passes: [{ nodeId: 'n_gap749', effectKey: 'mock.cap749', uniforms: {} }],
+        effectRegistry: new Map([['mock.cap749', capEffect]])
+    }
+    pipeline._getEffect = (key) => pipeline.graph.effectRegistry.get(key)
+    const records = pipeline._asyncResourceRecords()
+    if (records.length !== 1) {
+        throw new Error(`Expected 1 async resource record, got ${records.length}`)
+    }
+    const recParams = records[0].params
+    if (Object.getPrototypeOf(recParams) !== null) {
+        throw new Error('Expected _asyncResourceRecords params to be a null-prototype object')
+    }
+    if (!Object.hasOwn(recParams, '__proto__') || recParams['__proto__'] !== 42) {
+        throw new Error(`Expected _asyncResourceRecords own __proto__ === 42, got ${String(recParams['__proto__'])}`)
+    }
+    if (Object.hasOwn(recParams, 'toString')) {
+        throw new Error(`Expected _asyncResourceRecords not to leak Object.prototype.toString, got ${typeof recParams.toString}`)
+    }
+})
+
 test('Pipeline - resolveRepeatCount guards non-finite values and prototype keys', () => {
     const backend = new MockBackend()
     const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)
