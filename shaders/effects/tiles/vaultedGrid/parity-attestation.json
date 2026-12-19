@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/vaultedGrid",
-  "sourceHash": "e64806e3031b31ae421b683d6aed5d8de6069b6cb1f5208b109a6f07e1a630e9",
+  "sourceHash": "bcbc7d9b8950378d74b142f07e220c05eef6d50a657dc45f64583f39fd232809",
   "caseHash": "ddb415a74b1ac3b57ec9fbffe54ad301a6693ba7ddf40e45dbd80faa4b22b1c4",
   "resolution": [
     64,
