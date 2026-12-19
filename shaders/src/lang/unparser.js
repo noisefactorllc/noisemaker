@@ -1178,7 +1178,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // property values may be deferred or general DSL expressions
             // (Random, Binary, Unary, Func, Read, Read3D, etc.) that the
             // scene-only AST emitter does not handle.
-            const entries = Object.entries(expr.properties || {})
+            const entries = Object.entries(ownProp(expr, 'properties') || {})
                 .map(([key, value]) => `${key}: ${formatLetExpr(value, options)}`)
             return `{${entries.join(', ')}}`
         }
@@ -1190,12 +1190,14 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
         case 'RgbaRef':
         case 'VelRef':
         case 'XyzRef':
-            return expr.name
+            return ownProp(expr, 'name')
         case 'Oscillator': {
             // Raw AST Oscillator: sub-fields are AST nodes
-            const typeStr = expr.oscType?.type === 'Number'
-                ? indexedName(oscKindNames, expr.oscType.value, safeSceneToken(expr.oscType.value))
-                : expr.oscType ? formatLetExpr(expr.oscType, options, { enum: 'oscKind' }) : 'sine'
+            const oscType = ownProp(expr, 'oscType')
+            const oscTypeValue = ownProp(oscType, 'value')
+            const typeStr = ownProp(oscType, 'type') === 'Number'
+                ? indexedName(oscKindNames, oscTypeValue, safeSceneToken(oscTypeValue))
+                : oscType ? formatLetExpr(oscType, options, { enum: 'oscKind' }) : 'sine'
             const parts = [`type: ${typeStr}`]
             const pushIfNonDefault = (name, node, def) => {
                 if (!node) return
@@ -1203,19 +1205,24 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
                 if (v !== undefined && v === def) return
                 parts.push(`${name}: ${formatLetExpr(node, options)}`)
             }
-            pushIfNonDefault('min', expr.min, 0)
-            pushIfNonDefault('max', expr.max, 1)
-            pushIfNonDefault('speed', expr.speed, 1)
-            pushIfNonDefault('offset', expr.offset, 0)
-            pushIfNonDefault('seed', expr.seed, 1)
+            pushIfNonDefault('min', ownProp(expr, 'min'), 0)
+            pushIfNonDefault('max', ownProp(expr, 'max'), 1)
+            pushIfNonDefault('speed', ownProp(expr, 'speed'), 1)
+            pushIfNonDefault('offset', ownProp(expr, 'offset'), 0)
+            pushIfNonDefault('seed', ownProp(expr, 'seed'), 1)
             return `osc(${parts.join(', ')})`
         }
         case 'Midi': {
             // Raw AST Midi: sub-fields are AST nodes
             const parts = []
-            if (expr.channel) parts.push(`channel: ${formatLetExpr(expr.channel, options)}`)
-            if (expr.mode) {
-                const mode = formatLetExpr(expr.mode, options, { enum: 'midiMode' })
+            const channel = ownProp(expr, 'channel')
+            const modeNode = ownProp(expr, 'mode')
+            const zone = ownProp(expr, 'zone')
+            const nameNode = ownProp(expr, 'name')
+            const idNode = ownProp(expr, 'id')
+            if (channel) parts.push(`channel: ${formatLetExpr(channel, options)}`)
+            if (modeNode) {
+                const mode = formatLetExpr(modeNode, options, { enum: 'midiMode' })
                 if (mode !== 'velocity' && mode !== '4') parts.push(`mode: ${mode}`)
             }
             const pushMidiField = (name, node, def) => {
@@ -1224,29 +1231,32 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
                 if (v !== undefined && v === def) return
                 parts.push(`${name}: ${formatLetExpr(node, options)}`)
             }
-            pushMidiField('min', expr.min, 0)
-            pushMidiField('max', expr.max, 1)
-            pushMidiField('sensitivity', expr.sensitivity, 1)
-            pushMidiField('cc', expr.cc, undefined)
-            pushMidiField('nrpn', expr.nrpn, undefined)
-            if (expr.zone) parts.push(`zone: ${formatLetExpr(expr.zone, options, { enum: 'midiZone' })}`)
-            pushMidiField('members', expr.members, undefined)
+            pushMidiField('min', ownProp(expr, 'min'), 0)
+            pushMidiField('max', ownProp(expr, 'max'), 1)
+            pushMidiField('sensitivity', ownProp(expr, 'sensitivity'), 1)
+            pushMidiField('cc', ownProp(expr, 'cc'), undefined)
+            pushMidiField('nrpn', ownProp(expr, 'nrpn'), undefined)
+            if (zone) parts.push(`zone: ${formatLetExpr(zone, options, { enum: 'midiZone' })}`)
+            pushMidiField('members', ownProp(expr, 'members'), undefined)
             // MIDI identity accepts either DSL quote style. Normalize the
             // decoded value through JSON escaping so every result reparses.
-            if (expr.name?.type === 'String') {
-                parts.push(`name: ${JSON.stringify(decodeJsonStringLiteralContent(expr.name.value))}`)
+            if (ownProp(nameNode, 'type') === 'String') {
+                parts.push(`name: ${JSON.stringify(decodeJsonStringLiteralContent(ownProp(nameNode, 'value')))}`)
             }
-            if (expr.id?.type === 'String') {
-                parts.push(`id: ${JSON.stringify(decodeJsonStringLiteralContent(expr.id.value))}`)
+            if (ownProp(idNode, 'type') === 'String') {
+                parts.push(`id: ${JSON.stringify(decodeJsonStringLiteralContent(ownProp(idNode, 'value')))}`)
             }
             return `midi(${parts.join(', ')})`
         }
         case 'Audio': {
             // Raw AST Audio: sub-fields are AST nodes
-            const formatAudioField = (node) => node?.type === 'String'
-                ? JSON.stringify(decodeJsonStringLiteralContent(node.value))
+            const formatAudioField = (node) => ownProp(node, 'type') === 'String'
+                ? JSON.stringify(decodeJsonStringLiteralContent(ownProp(node, 'value')))
                 : formatLetExpr(node, options)
-            const bandStr = expr.band ? formatLetExpr(expr.band, options, { enum: 'audioBand' }) : 'low'
+            const band = ownProp(expr, 'band')
+            const nameNode = ownProp(expr, 'name')
+            const idNode = ownProp(expr, 'id')
+            const bandStr = band ? formatLetExpr(band, options, { enum: 'audioBand' }) : 'low'
             const parts = [`band: ${bandStr}`]
             const pushAudioField = (name, node, defaultValue) => {
                 if (!node) return
@@ -1254,14 +1264,14 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
                 if (numeric !== undefined && numeric === defaultValue) return
                 parts.push(`${name}: ${formatAudioField(node)}`)
             }
-            pushAudioField('min', expr.min, 0)
-            pushAudioField('max', expr.max, 1)
-            pushAudioField('channel', expr.channel, undefined)
-            if (expr.name?.type === 'String') {
-                parts.push(`name: ${formatAudioField(expr.name)}`)
+            pushAudioField('min', ownProp(expr, 'min'), 0)
+            pushAudioField('max', ownProp(expr, 'max'), 1)
+            pushAudioField('channel', ownProp(expr, 'channel'), undefined)
+            if (ownProp(nameNode, 'type') === 'String') {
+                parts.push(`name: ${formatAudioField(nameNode)}`)
             }
-            if (expr.id?.type === 'String') {
-                parts.push(`id: ${formatAudioField(expr.id)}`)
+            if (ownProp(idNode, 'type') === 'String') {
+                parts.push(`id: ${formatAudioField(idNode)}`)
             }
             return `audio(${parts.join(', ')})`
         }

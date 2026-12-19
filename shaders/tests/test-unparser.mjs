@@ -1516,6 +1516,124 @@ test('unparseCall and formatLetExpr ignore prototype-inherited _varRef and type 
     );
 });
 
+test('GAP-771: formatLetExpr requires own properties for Object, Ref, Oscillator, Midi, and Audio', () => {
+    const run = (ast) => unparseCall({ type: 'Call', name: 'noise', args: [ast] }, { letArguments: true });
+
+    // Inherited properties must be ignored
+    assertEqual(
+        run(Object.assign(Object.create({ properties: { x: { type: 'Number', value: 9 } } }), { type: 'Object' })),
+        'noise({})',
+    );
+    assertEqual(
+        run(Object.assign(Object.create({ name: 'vol9' }), { type: 'VolRef' })),
+        'noise()',
+    );
+    assertEqual(
+        run(Object.assign(Object.create({ oscType: { type: 'Number', value: 2 } }), { type: 'Oscillator' })),
+        'noise(osc(type: sine))',
+    );
+    assertEqual(
+        run(Object.assign(Object.create({
+            min: { type: 'Number', value: 0.25 },
+            max: { type: 'Number', value: 0.75 },
+            speed: { type: 'Number', value: 2 },
+            offset: { type: 'Number', value: 0.5 },
+            seed: { type: 'Number', value: 7 },
+        }), { type: 'Oscillator' })),
+        'noise(osc(type: sine))',
+    );
+    assertEqual(
+        run({ type: 'Oscillator', oscType: Object.assign(Object.create({ value: 2 }), { type: 'Number' }) }),
+        'noise(osc(type: undefined))',
+    );
+    assertEqual(
+        run(Object.assign(Object.create({
+            channel: { type: 'Number', value: 3 },
+            mode: { type: 'Number', value: 0 },
+            min: { type: 'Number', value: 0.2 },
+            max: { type: 'Number', value: 0.8 },
+            sensitivity: { type: 'Number', value: 2 },
+            cc: { type: 'Number', value: 74 },
+            nrpn: { type: 'Number', value: 12 },
+            zone: { type: 'Number', value: 1 },
+            members: { type: 'Number', value: 4 },
+            name: { type: 'String', value: 'keys' },
+            id: { type: 'String', value: 'p1' },
+        }), { type: 'Midi' })),
+        'noise(midi())',
+    );
+    assertEqual(
+        run({ type: 'Midi', name: Object.create({ type: 'String', value: 'keys' }), id: Object.create({ type: 'String', value: 'p1' }) }),
+        'noise(midi())',
+    );
+    assertEqual(
+        run(Object.assign(Object.create({
+            band: { type: 'Number', value: 2 },
+            min: { type: 'Number', value: 0.2 },
+            max: { type: 'Number', value: 0.8 },
+            channel: { type: 'Number', value: 2 },
+            name: { type: 'String', value: 'mic' },
+            id: { type: 'String', value: 'd1' },
+        }), { type: 'Audio' })),
+        'noise(audio(band: low))',
+    );
+    assertEqual(
+        run({ type: 'Audio', name: Object.create({ type: 'String', value: 'mic' }), id: Object.create({ type: 'String', value: 'd1' }) }),
+        'noise(audio(band: low))',
+    );
+
+    // Own properties continue to format unchanged
+    assertEqual(
+        run({ type: 'Object', properties: { x: { type: 'Number', value: 9 } } }),
+        'noise({x: 9})',
+    );
+    assertEqual(
+        run({ type: 'VolRef', name: 'vol9' }),
+        'noise(vol9)',
+    );
+    assertEqual(
+        run({
+            type: 'Oscillator',
+            oscType: { type: 'Number', value: 2 },
+            min: { type: 'Number', value: 0.25 },
+            max: { type: 'Number', value: 0.75 },
+            speed: { type: 'Number', value: 2 },
+            offset: { type: 'Number', value: 0.5 },
+            seed: { type: 'Number', value: 7 },
+        }),
+        'noise(osc(type: saw, min: 0.25, max: 0.75, speed: 2, offset: 0.5, seed: 7))',
+    );
+    assertEqual(
+        run({
+            type: 'Midi',
+            channel: { type: 'Number', value: 3 },
+            mode: { type: 'Number', value: 0 },
+            min: { type: 'Number', value: 0.2 },
+            max: { type: 'Number', value: 0.8 },
+            sensitivity: { type: 'Number', value: 2 },
+            cc: { type: 'Number', value: 74 },
+            nrpn: { type: 'Number', value: 12 },
+            zone: { type: 'Number', value: 1 },
+            members: { type: 'Number', value: 4 },
+            name: { type: 'String', value: 'keys' },
+            id: { type: 'String', value: 'p1' },
+        }),
+        'noise(midi(channel: 3, mode: 0, min: 0.2, max: 0.8, sensitivity: 2, cc: 74, nrpn: 12, zone: 1, members: 4, name: "keys", id: "p1"))',
+    );
+    assertEqual(
+        run({
+            type: 'Audio',
+            band: { type: 'Number', value: 2 },
+            min: { type: 'Number', value: 0.2 },
+            max: { type: 'Number', value: 0.8 },
+            channel: { type: 'Number', value: 2 },
+            name: { type: 'String', value: 'mic' },
+            id: { type: 'String', value: 'd1' },
+        }),
+        'noise(audio(band: 2, min: 0.2, max: 0.8, channel: 2, name: "mic", id: "d1"))',
+    );
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
