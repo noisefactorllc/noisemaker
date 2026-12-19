@@ -288,6 +288,82 @@ await test('Pipeline.preflight() without shader specs skips source judgments', (
     assert.equal(report.backends.webgpu.authorable, true)
 })
 
+await test('Pipeline.preflight() tracks earlier-pass MRT demotions on shared textures in lockstep with applyMrtFormatBudget()', () => {
+    const textures = new Map([
+        ['t1', { format: 'rgba32f' }],
+        ['t2', { format: 'rgba32f' }],
+        ['t3', { format: 'rgba8' }],
+        ['t4', { format: 'rgba32f' }]
+    ])
+    const graph = {
+        passes: [
+            { id: 'p1', name: 'p1', program: 'p1', outputs: { a: 't1', b: 't2', c: 't3' } },
+            { id: 'p2', name: 'p2', program: 'p2', outputs: { a: 't2', b: 't4', c: 't3' } }
+        ],
+        textures
+    }
+    const caps = { maxColorBytesPerSample: 32, maxTextureSize: 8192, maxDrawBuffers: 8 }
+    const pipeline = new Pipeline(graph, new StubBackend(caps))
+    const report = pipeline.preflight()
+
+    // preflight must not mutate graph.textures
+    assert.equal(graph.textures.get('t2').format, 'rgba32f', 'preflight leaves t2 untouched')
+    assert.equal(graph.textures.get('t4').format, 'rgba32f', 'preflight leaves t4 untouched')
+    assert.deepEqual(report.formatChanges, [{
+        texture: 't2',
+        pass: 'p1',
+        from: 'rgba32f',
+        to: 'rgba16f',
+        budget: 32
+    }], 'only t2 is predicted to demote; p2 fits once t2 is rgba16f')
+
+    pipeline.applyMrtFormatBudget()
+    assert.equal(graph.textures.get('t1').format, 'rgba32f', 'runtime keeps t1')
+    assert.equal(graph.textures.get('t2').format, 'rgba16f', 'runtime demotes t2')
+    assert.equal(graph.textures.get('t3').format, 'rgba8', 'runtime keeps t3')
+    assert.equal(graph.textures.get('t4').format, 'rgba32f', 'runtime keeps t4')
+})
+
+await test('preflightEffect() analyzes object-map passes and textures3d dimensions', () => {
+    const definition = {
+        textures: {
+            a: { width: 8, height: 8, format: 'rgba32f' },
+            b: { width: 8, height: 8, format: 'rgba32f' },
+            c: { width: 8, height: 8, format: 'rgba8' }
+        },
+        textures3d: {
+            vol: { width: 8192, height: 8192, depth: 8192, format: 'rgba16f' }
+        },
+        passes: {
+            emit: { program: 'main', inputs: {}, outputs: { pos: 'a', vel: 'b', col: 'c' } }
+        },
+        shaders: {
+            main: { wgsl: '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }' }
+        }
+    }
+    const snapshot = JSON.stringify(definition)
+    const report = preflightEffect(definition, { maxColorBytesPerSample: 32, maxDrawBuffers: 2, maxTextureSize: 4096 })
+
+    assert.equal(JSON.stringify(definition), snapshot, 'definition unchanged')
+    assert.equal(report.backends.webgl2.authorable, false, 'webgl2 not authorable')
+    assert.ok(report.backends.webgl2.reasons.some(r => r.includes('no GLSL source') && r.includes('emit')), 'reports missing GLSL on pass emit')
+    assert.ok(report.backends.webgl2.reasons.some(r => r.includes('3 color attachments')), 'reports maxDrawBuffers on webgl2')
+    assert.equal(report.backends.webgpu.authorable, false, 'webgpu exceeds maxDrawBuffers')
+    assert.ok(report.backends.webgpu.reasons.some(r => r.includes('3 color attachments')), 'reports maxDrawBuffers on webgpu')
+    assert.deepEqual(report.formatChanges, [{
+        texture: 'b',
+        pass: 'emit',
+        from: 'rgba32f',
+        to: 'rgba16f',
+        budget: 32
+    }], 'predicts rgba32f demotion for object-map pass')
+    assert.deepEqual(report.clamps, [
+        { texture: 'vol', field: 'width', requested: 8192, limit: 4096 },
+        { texture: 'vol', field: 'height', requested: 8192, limit: 4096 },
+        { texture: 'vol', field: 'depth', requested: 8192, limit: 4096 }
+    ], 'reports textures3d maxTextureSize clamps')
+})
+
 // ---------------------------------------------------------------------------
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -89,16 +89,25 @@ function isGLSLBucket(bucket) {
 function definitionPasses(definition) {
     if (!definition || typeof definition !== 'object') return []
     if (Array.isArray(definition.passes)) return definition.passes
+    if (definition.passes && typeof definition.passes === 'object') {
+        return Object.entries(definition.passes).map(([name, pass]) =>
+            pass && typeof pass === 'object' ? { name, ...pass } : pass
+        )
+    }
     return []
 }
 
 function definitionTextures(definition) {
     if (!definition || typeof definition !== 'object') return null
-    if (definition.textures instanceof Map) return definition.textures
-    if (definition.textures && typeof definition.textures === 'object') {
-        return new Map(Object.entries(definition.textures))
+    const result = new Map()
+    for (const source of [definition.textures, definition.textures3d]) {
+        if (source instanceof Map) {
+            for (const [k, v] of source) result.set(k, v)
+        } else if (source && typeof source === 'object') {
+            for (const [k, v] of Object.entries(source)) result.set(k, v)
+        }
     }
-    return null
+    return result.size > 0 ? result : null
 }
 
 /**
@@ -130,6 +139,14 @@ export function preflightEffect(definition, capabilities, shaders) {
     const budget = caps.maxColorBytesPerSample
     const maxDrawBuffers = caps.maxDrawBuffers
     const maxTextureSize = caps.maxTextureSize
+    const effectiveFormats = new Map()
+    if (textures) {
+        for (const [texId, spec] of textures) {
+            if (spec && typeof spec === 'object') {
+                effectiveFormats.set(texId, spec.format)
+            }
+        }
+    }
 
     for (const pass of passes) {
         const program = pass && pass.program
@@ -156,23 +173,26 @@ export function preflightEffect(definition, capabilities, shaders) {
 
         // Predict the applyMrtFormatBudget() demotion for this pass.
         if (budget && outputCount > 1) {
-            const entries = Object.values(pass.outputs).map((texId) => ({
-                texId,
-                spec: textures ? textures.get(texId) : undefined
-            }))
-            let total = entries.reduce((sum, entry) => sum + mrtFormatBytes(entry.spec && entry.spec.format), 0)
+            const entries = Object.values(pass.outputs).map((texId) => {
+                const spec = textures ? textures.get(texId) : undefined
+                const format = effectiveFormats.has(texId) ? effectiveFormats.get(texId) : (spec && spec.format)
+                return { texId, spec, format }
+            })
+            let total = entries.reduce((sum, entry) => sum + mrtFormatBytes(entry.format), 0)
             if (total > budget) {
                 for (let i = entries.length - 1; i >= 0 && total > budget; i--) {
-                    const spec = entries[i].spec
+                    const { texId, spec } = entries[i]
                     if (!spec) continue
-                    if (spec.format === 'rgba32f' || spec.format === 'rgba32float') {
+                    const currentFormat = effectiveFormats.has(texId) ? effectiveFormats.get(texId) : spec.format
+                    if (currentFormat === 'rgba32f' || currentFormat === 'rgba32float') {
                         formatChanges.push({
-                            texture: entries[i].texId,
+                            texture: texId,
                             pass: pass.name || pass.id || program,
-                            from: spec.format,
+                            from: currentFormat,
                             to: 'rgba16f',
                             budget
                         })
+                        effectiveFormats.set(texId, 'rgba16f')
                         total -= 8
                     }
                 }
