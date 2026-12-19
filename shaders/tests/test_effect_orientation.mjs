@@ -115,7 +115,7 @@ function litCentroid(png) {
 
 // The authored image with its pixels taken from (sx(x), sy(y)), rows top first.
 function remapped(png, sx, sy) {
-    const out = { data: new Uint8Array(png.data.length) }
+    const out = { width: png.width, height: png.height, data: new Uint8Array(png.data.length) }
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
         const from = (sy(y) * size + sx(x)) * 4
         out.data.set(png.data.subarray(from, from + 4), (y * size + x) * 4)
