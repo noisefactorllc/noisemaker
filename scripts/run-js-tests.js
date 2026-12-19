@@ -219,6 +219,7 @@ const testEntries = [
   { file: 'shaders/tests/test_effect_config_outputs.js', parity: false },
   { file: 'shaders/tests/test_integration.js', parity: false },
   { file: 'shaders/tests/test_resources.js', parity: false },
+  { file: 'shaders/tests/test_dimension_percent.mjs', parity: false },
   { file: 'shaders/tests/test_phase2_integration.js', parity: false },
   { file: 'shaders/tests/test_expander_palette.js', parity: false },
   { file: 'shaders/tests/test_palette_expansion.js', parity: false },

@@ -14,6 +14,6 @@ export function parseDimensionPercent(spec, options = {}) {
     if (!PERCENT_PATTERN.test(raw)) return null
     const percent = Number(raw)
     if (typeof percent !== 'number' || !Number.isFinite(percent)) return null
-    const allowZero = options && typeof options === 'object' && options.allowZero === true
+    const allowZero = options && typeof options === 'object' && Object.hasOwn(options, 'allowZero') && options.allowZero === true
     return allowZero ? (percent >= 0 ? percent : null) : (percent > 0 ? percent : null)
 }
