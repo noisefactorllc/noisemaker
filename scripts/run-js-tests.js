@@ -291,11 +291,23 @@ const testEntries = [
   { file: 'shaders/tests/test_gauntlet_repro_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_shader_harness_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_validate_webgpu_all_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_run_js_tests_runner_strict_guards.mjs', parity: false },
 ]
 
-const skipParity = process.argv.includes('--skip-parity')
-const skipDocs = process.argv.includes('--skip-docs')
-const forwardedArgs = process.argv.filter((arg) => arg !== '--skip-parity' && arg !== '--skip-docs')
+export function parseRunnerFlags(argv = process.argv.slice(2)) {
+  if (!Array.isArray(argv)) {
+    throw new TypeError('parseRunnerFlags requires an argument array')
+  }
+  for (const arg of argv) {
+    if (typeof arg !== 'string') {
+      throw new TypeError('CLI arguments must be strings')
+    }
+  }
+  const skipParity = argv.includes('--skip-parity')
+  const skipDocs = argv.includes('--skip-docs')
+  const forwardedArgs = argv.filter((arg) => arg !== '--skip-parity' && arg !== '--skip-docs')
+  return { skipParity, skipDocs, forwardedArgs }
+}
 
 /**
  * Operator rule: when NM_CHANGED_FILES lists the candidate's changed paths
@@ -310,9 +322,7 @@ const forwardedArgs = process.argv.filter((arg) => arg !== '--skip-parity' && ar
  * so behavior without that variable never changes. A selection that matches
  * no module fails the run instead of passing with zero coverage.
  */
-const changedPaths = parseChangedPaths(process.env.NM_CHANGED_FILES)
-
-function parseChangedPaths(value) {
+export function parseChangedPaths(value) {
   if (value === undefined) {
     return null
   }
@@ -323,15 +333,41 @@ function parseChangedPaths(value) {
     .filter(Boolean)
 }
 
-function shardSpec() {
-  const count = Number.parseInt(process.env.NM_SHARD_COUNT ?? '', 10)
-  const index = Number.parseInt(process.env.NM_SHARD_INDEX ?? '', 10)
-
-  if (!Number.isInteger(count) || count < 1 || !Number.isInteger(index) || index < 0 || index >= count) {
+export function shardSpec(env = process.env) {
+  if (!env || typeof env !== 'object') {
+    throw new TypeError('shardSpec requires an environment object')
+  }
+  const rawCount = env.NM_SHARD_COUNT
+  const rawIndex = env.NM_SHARD_INDEX
+  const hasCount = rawCount !== undefined && rawCount !== ''
+  const hasIndex = rawIndex !== undefined && rawIndex !== ''
+  if (!hasCount && !hasIndex) {
     return null
+  }
+  if (!hasCount || !hasIndex) {
+    throw new RangeError('NM_SHARD_COUNT and NM_SHARD_INDEX must both be set when sharding')
+  }
+  const countStr = String(rawCount).trim()
+  const indexStr = String(rawIndex).trim()
+  if (!/^\d+$/.test(countStr) || !/^\d+$/.test(indexStr)) {
+    throw new RangeError(`Invalid shard specification: NM_SHARD_COUNT=${rawCount}, NM_SHARD_INDEX=${rawIndex}`)
+  }
+  const count = Number(countStr)
+  const index = Number(indexStr)
+  if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(index) || index < 0 || index >= count) {
+    throw new RangeError(`Out-of-range shard specification: NM_SHARD_COUNT=${rawCount}, NM_SHARD_INDEX=${rawIndex}`)
   }
 
   return { count, index }
+}
+
+export function isDirectEntry(argv1 = process.argv[1]) {
+  if (!argv1) return false
+  try {
+    return fs.realpathSync(argv1) === fs.realpathSync(__filename)
+  } catch {
+    return path.resolve(argv1) === __filename
+  }
 }
 
 function changedPathKeys(changedPath) {
@@ -358,51 +394,60 @@ function entryExercises(entry, keys) {
   return keys.some((key) => content.includes(key))
 }
 
-let entries = testEntries
+function main() {
+  const { skipParity, skipDocs, forwardedArgs } = parseRunnerFlags(process.argv.slice(2))
+  const changedPaths = parseChangedPaths(process.env.NM_CHANGED_FILES)
 
-if (changedPaths !== null) {
-  const runnerPath = path.relative(repoRoot, __filename).split(path.sep).join('/')
+  let entries = testEntries
 
-  if (changedPaths.includes(runnerPath)) {
-    entries = testEntries
-  } else {
-    const keys = changedPaths.flatMap((changedPath) => changedPathKeys(changedPath))
+  if (changedPaths !== null) {
+    const runnerPath = path.relative(repoRoot, __filename).split(path.sep).join('/')
 
-    entries = testEntries.filter((entry) => entryExercises(entry, keys))
+    if (changedPaths.includes(runnerPath)) {
+      entries = testEntries
+    } else {
+      const keys = changedPaths.flatMap((changedPath) => changedPathKeys(changedPath))
+
+      entries = testEntries.filter((entry) => entryExercises(entry, keys))
+    }
+
+    const shard = shardSpec(process.env)
+
+    if (shard) {
+      entries = entries.filter((entry) => testEntries.indexOf(entry) % shard.count === shard.index)
+    }
+
+    const shardNote = shard ? `, shard ${shard.index}/${shard.count}` : ''
+    console.log(`NM_CHANGED_FILES: ${entries.length} of ${testEntries.length} test modules${shardNote}`)
+
+    // Zero selected modules would run nothing and exit 0, so a change could
+    // receive no coverage and still pass. Fail instead: the caller then fixes
+    // the paths or the module mapping. The operator rule requires every changed
+    // path's tests to run; an empty selection cannot honor it.
+    if (entries.length === 0) {
+      console.error(`NM_CHANGED_FILES: no test module exercises the changed paths; fix the paths or the module list in ${runnerPath}`)
+      process.exit(1)
+    }
   }
 
-  const shard = shardSpec()
+  for (const entry of entries) {
+    if ((skipParity && entry.parity) || (skipDocs && entry.docs)) {
+      continue
+    }
 
-  if (shard) {
-    entries = entries.filter((entry) => testEntries.indexOf(entry) % shard.count === shard.index)
-  }
+    const resolved = path.resolve(repoRoot, entry.file)
+    const runArgs = [resolved, ...forwardedArgs]
+    const result = spawnSync('node', runArgs, {
+      cwd: repoRoot,
+      stdio: 'inherit'
+    })
 
-  const shardNote = shard ? `, shard ${shard.index}/${shard.count}` : ''
-  console.log(`NM_CHANGED_FILES: ${entries.length} of ${testEntries.length} test modules${shardNote}`)
-
-  // Zero selected modules would run nothing and exit 0, so a change could
-  // receive no coverage and still pass. Fail instead: the caller then fixes
-  // the paths or the module mapping. The operator rule requires every changed
-  // path's tests to run; an empty selection cannot honor it.
-  if (entries.length === 0) {
-    console.error(`NM_CHANGED_FILES: no test module exercises the changed paths; fix the paths or the module list in ${runnerPath}`)
-    process.exit(1)
+    if (result.status !== 0) {
+      process.exit(result.status ?? 1)
+    }
   }
 }
 
-for (const entry of entries) {
-  if ((skipParity && entry.parity) || (skipDocs && entry.docs)) {
-    continue
-  }
-
-  const resolved = path.resolve(repoRoot, entry.file)
-  const runArgs = [resolved, ...forwardedArgs]
-  const result = spawnSync('node', runArgs, {
-    cwd: repoRoot,
-    stdio: 'inherit'
-  })
-
-  if (result.status !== 0) {
-    process.exit(result.status ?? 1)
-  }
+if (isDirectEntry()) {
+  main()
 }
