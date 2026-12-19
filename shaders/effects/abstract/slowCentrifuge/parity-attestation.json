@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/slowCentrifuge",
-  "sourceHash": "d254270531aaa8b4ee658b22db0e242c79051eecc0f9fe632befd3d905df049c",
+  "sourceHash": "daa7603b999d5d6ce1aeadc3117c039dee56f3b3a988c912dfac985a5e490e8a",
   "caseHash": "02246d61817fd29d17e2432c476de545a66ed86a72bfbc4e7a200eb24756aed1",
   "resolution": [
     64,

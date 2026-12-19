@@ -1447,6 +1447,7 @@ export class WebGPUBackend extends Backend {
             if (!srcTex.is3D || !dstTex.is3D ||
                 srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
                 srcTex.depth !== dstTex.depth || srcFormat !== dstFormat ||
+                !Number.isInteger(srcTex.depth) || srcTex.depth <= 0 ||
                 missingCopySrc || missingCopyDst) {
                 console.warn(
                     `[copyTexture] Incompatible 3D texture copy: src=${srcId} (${srcTex.width}x${srcTex.height}x${srcTex.depth ?? 1} ${srcFormat}), ` +
