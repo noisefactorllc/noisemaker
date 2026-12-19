@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/filamentTangle",
-  "sourceHash": "9f845d23f100e6aaf9a90763b8d174eeb39ce3a9ee41b1fcb5a3dd69f4f0e048",
+  "sourceHash": "374bf96c5cae08a3d8d37cfe22031b9395a00ee82df90026f45b221d7c8e675a",
   "caseHash": "0d3cc029862dd4fc02e46a69e0c2a593ac288aaba60c229dcec2f38b51cfb356",
   "resolution": [
     64,

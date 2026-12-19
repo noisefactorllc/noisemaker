@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/dolmenReach",
-  "sourceHash": "b28c0f7a92c51f98f2517678f661a3c9cfe89497c24729f31037bc0da4de323a",
+  "sourceHash": "18c4e418fb6d5a169fa25d7c179c870f58c88d70e38df299126f619dfaafac76",
   "caseHash": "ddd77630a4d3eb7e73c7002cd69c2efa773257b7a7dbf885b5ca9a127dba7675",
   "resolution": [
     64,
