@@ -1419,6 +1419,33 @@ test('GAP-815: updateTextureFromSource requires own flipY and context2d option p
     }
 })
 
+test('GAP-825: WebGPUBackend.destroy requires own skipTextures option property', () => {
+    const make = () => {
+        const { device } = createTrackingDevice()
+        const b = new WebGPUBackend(device, null)
+        let destroyed = 0
+        b.textures.set('t1', {})
+        b.destroyTexture = (id) => { destroyed++; b.textures.delete(id) }
+        return { b, getDestroyed: () => destroyed }
+    }
+
+    const inh = make()
+    inh.b.destroy(Object.create({ skipTextures: true }))
+    assertEqual(inh.getDestroyed(), 1, 'inherited skipTextures must be ignored')
+
+    const shadowed = make()
+    shadowed.b.destroy(Object.assign(Object.create({ skipTextures: true }), { skipTextures: undefined }))
+    assertEqual(shadowed.getDestroyed(), 1, 'own undefined skipTextures must shadow prototype')
+
+    const own = make()
+    own.b.destroy({ skipTextures: true })
+    assertEqual(own.getDestroyed(), 0, 'own skipTextures: true must skip texture destruction')
+
+    const nil = make()
+    nil.b.destroy(null)
+    assertEqual(nil.getDestroyed(), 1, 'null options must destroy textures')
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

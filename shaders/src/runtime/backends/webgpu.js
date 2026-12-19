@@ -5397,7 +5397,9 @@ export class WebGPUBackend extends Backend {
         }
         this._onUncapturedError = null
 
-        if (!options?.skipTextures) {
+        const opts = options && typeof options === 'object' ? options : null
+        const skipTextures = opts && Object.hasOwn(opts, 'skipTextures') ? opts.skipTextures : false
+        if (!skipTextures) {
             for (const id of Array.from(this.textures.keys())) {
                 this.destroyTexture(id)
             }
