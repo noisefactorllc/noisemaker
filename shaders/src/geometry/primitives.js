@@ -31,7 +31,7 @@ export function createMeshGeometry(meshType, meshParams) {
       if (!meshParams || typeof meshParams !== 'object' || Array.isArray(meshParams)) {
         throw new TypeError('Loaded mesh requires a resolved geometry descriptor object')
       }
-      if (typeof meshParams.vertexCount !== 'number' || !Number.isSafeInteger(meshParams.vertexCount) || meshParams.vertexCount < 1) {
+      if (!Object.hasOwn(meshParams, 'vertexCount') || typeof meshParams.vertexCount !== 'number' || !Number.isSafeInteger(meshParams.vertexCount) || meshParams.vertexCount < 1) {
         throw new RangeError('Loaded mesh requires a positive safe integer vertexCount')
       }
       geo = meshParams
@@ -52,15 +52,6 @@ export function createMeshGeometry(meshType, meshParams) {
 // around its tube, so it is upright on the wall that faces away from the
 // ring's axis and half-turned on the wall that faces the hole.
 
-/**
- * Clamp a segment count to a whole number of at least three.
- *
- * Three is the smallest closed cross-section — the same floor the scene
- * compiler enforces on `segments`/`tubeSegments` — and anything below it
- * divides by zero and fills the buffers with NaN.
- * @param {number} n
- * @returns {number}
- */
 function finiteDimension(value, fallback) {
   return (typeof value === 'number' && Number.isFinite(value)) ? value : fallback
 }
@@ -70,6 +61,23 @@ function clampedCount(n, min, fallback, max = Number.POSITIVE_INFINITY) {
   return Math.min(max, Math.max(min, Math.floor(n)))
 }
 
+function ownOption(options, key, fallback = undefined) {
+  if (!options || typeof options !== 'object' || Array.isArray(options) || !Object.hasOwn(options, key)) {
+    return fallback
+  }
+  const value = options[key]
+  return value === undefined ? fallback : value
+}
+
+/**
+ * Clamp a segment count to a whole number of at least three.
+ *
+ * Three is the smallest closed cross-section — the same floor the scene
+ * compiler enforces on `segments`/`tubeSegments` — and anything below it
+ * divides by zero and fills the buffers with NaN.
+ * @param {number} n
+ * @returns {number}
+ */
 function segmentCount(n, fallback = 32, max = MAX_PRIMITIVE_COUNTS.segments) {
   return clampedCount(n, 3, fallback, max)
 }
@@ -82,12 +90,9 @@ function segmentCount(n, fallback = 32, max = MAX_PRIMITIVE_COUNTS.segments) {
  *   latitude), clamped to a whole number of at least 3
  * @returns {Geometry}
  */
-function normalizeOptions(options) {
-  return options && typeof options === 'object' ? options : {}
-}
-
 export function createSphere(options = {}) {
-  const { radius: radiusIn = 1, segments = 32 } = normalizeOptions(options)
+  const radiusIn = ownOption(options, 'radius', 1)
+  const segments = ownOption(options, 'segments', 32)
   const radius = finiteDimension(radiusIn, 1)
   const widthSegments = segmentCount(segments, 32)
   const heightSegments = Math.max(2, Math.floor(widthSegments / 2))
@@ -145,10 +150,10 @@ export function createSphere(options = {}) {
  * @returns {Geometry}
  */
 export function createBox(options = {}) {
-  const { size = [1, 1, 1] } = normalizeOptions(options)
-  const sx = finiteDimension(Array.isArray(size) ? size[0] : undefined, 1)
-  const sy = finiteDimension(Array.isArray(size) ? size[1] : undefined, 1)
-  const sz = finiteDimension(Array.isArray(size) ? size[2] : undefined, 1)
+  const size = ownOption(options, 'size', [1, 1, 1])
+  const sx = finiteDimension(Array.isArray(size) && Object.hasOwn(size, 0) ? size[0] : undefined, 1)
+  const sy = finiteDimension(Array.isArray(size) && Object.hasOwn(size, 1) ? size[1] : undefined, 1)
+  const sz = finiteDimension(Array.isArray(size) && Object.hasOwn(size, 2) ? size[2] : undefined, 1)
   const [w, h, d] = [sx / 2, sy / 2, sz / 2]
 
   // Each face: 4 unique vertices (for correct normals), 2 triangles
@@ -207,7 +212,8 @@ export function createBox(options = {}) {
  * @returns {Geometry}
  */
 export function createPlane(options = {}) {
-  const { width: widthIn = 1, height: heightIn = 1 } = normalizeOptions(options)
+  const widthIn = ownOption(options, 'width', 1)
+  const heightIn = ownOption(options, 'height', 1)
   const width = finiteDimension(widthIn, 1)
   const height = finiteDimension(heightIn, 1)
   const hw = width / 2
@@ -252,7 +258,9 @@ export function createPlane(options = {}) {
  * @returns {Geometry}
  */
 export function createCylinder(options = {}) {
-  const { radius: radiusIn = 1, height: heightIn = 2, segments: segmentsIn = 32 } = normalizeOptions(options)
+  const radiusIn = ownOption(options, 'radius', 1)
+  const heightIn = ownOption(options, 'height', 2)
+  const segmentsIn = ownOption(options, 'segments', 32)
   const radius = finiteDimension(radiusIn, 1)
   const height = finiteDimension(heightIn, 2)
   const segments = segmentCount(segmentsIn, 32)
@@ -348,12 +356,10 @@ export function createCylinder(options = {}) {
  * @returns {Geometry}
  */
 export function createTorus(options = {}) {
-  const {
-    radius: radiusIn = 1,
-    tube: tubeIn = 0.4,
-    segments: segmentsIn = 32,
-    tubeSegments: tubeSegmentsIn = 16
-  } = normalizeOptions(options)
+  const radiusIn = ownOption(options, 'radius', 1)
+  const tubeIn = ownOption(options, 'tube', 0.4)
+  const segmentsIn = ownOption(options, 'segments', 32)
+  const tubeSegmentsIn = ownOption(options, 'tubeSegments', 16)
   const radius = finiteDimension(radiusIn, 1)
   const tube = finiteDimension(tubeIn, 0.4)
   const segments = segmentCount(segmentsIn, 32)
@@ -419,7 +425,10 @@ export function createTorus(options = {}) {
 
 /** XY grid with the winding and UVs of a plane rotated +90 degrees about X. */
 export function createGrid(options = {}) {
-  const { width = 1, height = 1, segX = 1, segY = 1 } = normalizeOptions(options)
+  const width = ownOption(options, 'width', 1)
+  const height = ownOption(options, 'height', 1)
+  const segX = ownOption(options, 'segX', 1)
+  const segY = ownOption(options, 'segY', 1)
   const cols = clampedCount(segX, 1, 1, MAX_PRIMITIVE_COUNTS.segX)
   const rows = clampedCount(segY, 1, 1, MAX_PRIMITIVE_COUNTS.segY)
   const w = finiteDimension(width, 1)
@@ -454,7 +463,9 @@ export function createGrid(options = {}) {
  * @returns {Geometry}
  */
 export function createCone(options = {}) {
-  const { radius: radiusIn = 1, height: heightIn = 2, segments: segmentsIn = 32 } = normalizeOptions(options)
+  const radiusIn = ownOption(options, 'radius', 1)
+  const heightIn = ownOption(options, 'height', 2)
+  const segmentsIn = ownOption(options, 'segments', 32)
   const radius = finiteDimension(radiusIn, 1)
   const height = finiteDimension(heightIn, 2)
   const segments = segmentCount(segmentsIn, 32)
@@ -541,12 +552,10 @@ export function createCone(options = {}) {
  * @returns {Geometry}
  */
 export function createCapsule(options = {}) {
-  const {
-    radius: radiusIn = 0.5,
-    height: heightIn = 2,
-    segments: segmentsIn = 32,
-    rings: ringsIn = 8
-  } = normalizeOptions(options)
+  const radiusIn = ownOption(options, 'radius', 0.5)
+  const heightIn = ownOption(options, 'height', 2)
+  const segmentsIn = ownOption(options, 'segments', 32)
+  const ringsIn = ownOption(options, 'rings', 8)
   const radius = finiteDimension(radiusIn, 0.5)
   const height = finiteDimension(heightIn, 2)
   const segments = segmentCount(segmentsIn, 32)
@@ -621,7 +630,8 @@ export function createCapsule(options = {}) {
  * @returns {Geometry}
  */
 export function createIcosphere(options = {}, splitSeam = false) {
-  const { radius: radiusIn = 1, subdivisions: subdivisionsIn = 2 } = normalizeOptions(options)
+  const radiusIn = ownOption(options, 'radius', 1)
+  const subdivisionsIn = ownOption(options, 'subdivisions', 2)
   const radius = finiteDimension(radiusIn, 1)
   // Zero is the bare icosahedron; fractional levels do not exist.
   const subdivisions = clampedCount(subdivisionsIn, 0, 2, MAX_PRIMITIVE_COUNTS.subdivisions)

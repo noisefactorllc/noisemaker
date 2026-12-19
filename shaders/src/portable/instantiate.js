@@ -43,6 +43,10 @@ function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function formatValue(value) {
     if (typeof value === 'string') return value
     if (typeof value === 'symbol') return value.toString()
@@ -128,12 +132,15 @@ function checkLifecycle(lifecycle, provider, index) {
  * @returns {Effect}
  */
 export function instantiatePortableEffect(packageData, options = {}) {
-    const { registrationContext, capabilities = defaultCapabilityRegistry, host = {} } = (options && typeof options === 'object') ? options : {}
-    const { definition, shaders } = (packageData && typeof packageData === 'object') ? packageData : {}
+    const registrationContext = ownProp(options, 'registrationContext')
+    const capabilities = ownProp(options, 'capabilities') ?? defaultCapabilityRegistry
+    const host = ownProp(options, 'host') ?? {}
+    const definition = ownProp(packageData, 'definition')
+    const shaders = ownProp(packageData, 'shaders')
     if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) {
         throw refuse([{ code: 'not-an-object', path: '', message: 'a package definition is an object' }])
     }
-    const namespace = definition.namespace ?? 'user'
+    const namespace = ownProp(definition, 'namespace') ?? 'user'
     if (namespace !== 'user' && registrationContext !== CATALOG_CONTEXT) {
         throw refuse([{ code: 'reserved-namespace', path: 'namespace', message: `namespace ${formatValue(namespace)} is the engine's; a package registers in user` }])
     }

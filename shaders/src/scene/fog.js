@@ -61,11 +61,6 @@ function cloneScalarOrDescriptor(value, fallback) {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
-/**
- * Scene fog node constructed from compiled scene IR.
- * Supports static numeric values as well as live animation descriptors that
- * `scene/bindings.js` hoists and updates in place each frame.
- */
 function isNumericVectorLike(v) {
     return Array.isArray(v) || (
         ArrayBuffer.isView(v) &&
@@ -88,6 +83,15 @@ function ownProp(obj, key) {
     return Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function readOwnVectorElement(vec, index) {
+    return ArrayBuffer.isView(vec) || Object.hasOwn(vec, index) ? vec[index] : undefined
+}
+
+/**
+ * Scene fog node constructed from compiled scene IR.
+ * Supports static numeric values as well as live animation descriptors that
+ * `scene/bindings.js` hoists and updates in place each frame.
+ */
 export class FogNode {
     constructor(options = {}) {
         const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
@@ -104,9 +108,9 @@ export class FogNode {
             ? color
             : FOG_DEFAULTS.color
         this.color = [
-            cloneColorComponent(rawColor[0], FOG_DEFAULTS.color[0]),
-            cloneColorComponent(rawColor[1], FOG_DEFAULTS.color[1]),
-            cloneColorComponent(rawColor[2], FOG_DEFAULTS.color[2])
+            cloneColorComponent(readOwnVectorElement(rawColor, 0), FOG_DEFAULTS.color[0]),
+            cloneColorComponent(readOwnVectorElement(rawColor, 1), FOG_DEFAULTS.color[1]),
+            cloneColorComponent(readOwnVectorElement(rawColor, 2), FOG_DEFAULTS.color[2])
         ]
         this.near = cloneScalarOrDescriptor(ownProp(opts, 'near'), FOG_DEFAULTS.near)
         this.far = cloneScalarOrDescriptor(ownProp(opts, 'far'), FOG_DEFAULTS.far)
@@ -116,6 +120,9 @@ export class FogNode {
 
 function readRgbComponent(color, index, fallback) {
     if (!color || typeof color !== 'object' || typeof color.length !== 'number' || color.length <= index) {
+        return fallback
+    }
+    if (!ArrayBuffer.isView(color) && !Object.hasOwn(color, index)) {
         return fallback
     }
     const value = color[index]
@@ -132,6 +139,9 @@ function readRgbComponent(color, index, fallback) {
  */
 export function computeFogDistance(viewPos, distanceMode = 'radial') {
     if (!viewPos || typeof viewPos !== 'object' || typeof viewPos.length !== 'number' || viewPos.length < 3) return 0
+    if (!ArrayBuffer.isView(viewPos) && (!Object.hasOwn(viewPos, 0) || !Object.hasOwn(viewPos, 1) || !Object.hasOwn(viewPos, 2))) {
+        return 0
+    }
     const vx = toFiniteComponent(viewPos[0])
     const vy = toFiniteComponent(viewPos[1])
     const vz = toFiniteComponent(viewPos[2])
@@ -139,6 +149,28 @@ export function computeFogDistance(viewPos, distanceMode = 'radial') {
     if (distanceMode === 'plane') return Math.max(-vz, 0)
     if (distanceMode === 'planeAbs') return Math.abs(vz)
     return Math.hypot(vx, vy, vz)
+}
+
+function normalizeFogParams(params) {
+    return params && typeof params === 'object' && !Array.isArray(params) ? params : {}
+}
+
+function linearFogWeight(d, params) {
+    if (!Number.isFinite(d)) return 0
+    const safeParams = normalizeFogParams(params)
+    const rawNear = ownProp(safeParams, 'near')
+    const rawFar = ownProp(safeParams, 'far')
+    const near = typeof rawNear === 'number' && Number.isFinite(rawNear) ? rawNear : FOG_DEFAULTS.near
+    const far = typeof rawFar === 'number' && Number.isFinite(rawFar) ? rawFar : FOG_DEFAULTS.far
+    if (!(far > near)) return 0
+    if (d <= near) return 0
+    if (d >= far) return 1
+    const denom = far - near
+    if (Number.isFinite(denom)) {
+        return Math.max(0, Math.min(1, (d - near) / denom))
+    }
+    const halfSpan = far * 0.5 - near * 0.5
+    return Math.max(0, Math.min(1, (d * 0.5 - near * 0.5) / halfSpan))
 }
 
 /**
@@ -152,33 +184,21 @@ export function computeFogDistance(viewPos, distanceMode = 'radial') {
  * @param {number} [params.density=0.01]
  * @returns {number}
  */
-function linearFogWeight(d, params) {
-    if (!Number.isFinite(d)) return 0
-    const near = Number.isFinite(params?.near) ? params.near : FOG_DEFAULTS.near
-    const far = Number.isFinite(params?.far) ? params.far : FOG_DEFAULTS.far
-    if (!(far > near)) return 0
-    if (d <= near) return 0
-    if (d >= far) return 1
-    const denom = far - near
-    if (Number.isFinite(denom)) {
-        return Math.max(0, Math.min(1, (d - near) / denom))
-    }
-    const halfSpan = far * 0.5 - near * 0.5
-    return Math.max(0, Math.min(1, (d * 0.5 - near * 0.5) / halfSpan))
-}
-
 export function computeFogWeight(d, params = {}) {
+    const safeParams = normalizeFogParams(params)
+    const rawMode = ownProp(safeParams, 'mode')
     if (!Number.isFinite(d) || d <= 0) {
-        if (params?.mode === 'linear') {
-            return linearFogWeight(d, params)
+        if (rawMode === 'linear') {
+            return linearFogWeight(d, safeParams)
         }
         return 0
     }
-    const mode = params?.mode ?? FOG_DEFAULTS.mode
+    const mode = rawMode ?? FOG_DEFAULTS.mode
     if (mode === 'linear') {
-        return linearFogWeight(d, params)
+        return linearFogWeight(d, safeParams)
     }
-    const density = Number.isFinite(params?.density) && params.density > 0 ? params.density : 0
+    const rawDensity = ownProp(safeParams, 'density')
+    const density = typeof rawDensity === 'number' && Number.isFinite(rawDensity) && rawDensity > 0 ? rawDensity : 0
     if (mode === 'exp') {
         return Math.max(0, Math.min(1, 1 - Math.exp(-density * d)))
     }
