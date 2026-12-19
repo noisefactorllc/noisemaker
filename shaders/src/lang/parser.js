@@ -110,7 +110,7 @@ export function parse(tokens, options = {}) {
     // Opt-in strict subchain-argument validation. Default parsing
     // acceptance is unchanged; strict mode rejects unknown keys, duplicate
     // keys, and missing separators with stable diagnostic codes.
-    const strictSubchainArguments = opts.subchainArguments === 'strict'
+    const strictSubchainArguments = ownProp(opts, 'subchainArguments') === 'strict'
 
     // Track the search order for the program (set by search directive - REQUIRED)
     let programSearchOrder = null

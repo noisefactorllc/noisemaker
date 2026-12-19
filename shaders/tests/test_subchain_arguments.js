@@ -250,3 +250,12 @@ test('subchain reports carry no location when tokens lack all position data', ()
     assert.equal(report.code, 'P008')
     assert.equal(Object.hasOwn(report, 'location'), false)
 })
+
+test('GAP-819: parse requires own subchainArguments option property', () => {
+    const src = 'search synth\nnoise().subchain(nme: "typo").write(o0)\nrender(o0)'
+    const tokens = lex(src)
+    assert.throws(() => parse(tokens, {}), /Expect '\{' to start subchain body/)
+    assert.throws(() => parse(tokens, Object.create({ subchainArguments: 'strict' })), /Expect '\{' to start subchain body/)
+    assert.throws(() => parse(tokens, Object.assign(Object.create({ subchainArguments: 'strict' }), { subchainArguments: undefined })), /Expect '\{' to start subchain body/)
+    assert.throws(() => parse(tokens, { subchainArguments: 'strict' }), /Unknown subchain argument 'nme'/)
+})
