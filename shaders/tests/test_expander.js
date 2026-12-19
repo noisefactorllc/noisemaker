@@ -1252,3 +1252,36 @@ await testAsync('GAP-770: expand requires own kind, type, and name in _read, _re
         unregisterEffect('test.readWrite770')
     }
 })
+
+test('GAP-820: expand requires own shaderOverrides option property', 'search synth\nsolid().write(o0)\nrender(o0)', async () => {
+    const { registerEffect, unregisterEffect } = await import('../src/runtime/registry.js')
+    registerEffect('test.override820', {
+        shaders: { main: { glsl: 'base-glsl', wgsl: 'base-wgsl' } },
+        passes: [{ program: 'main', outputs: { color: 'outputTex' } }],
+    })
+    try {
+        const compiled = {
+            plans: [{
+                chain: [{ op: 'test.override820', temp: 0, args: {} }],
+                write: { kind: 'Surface', name: 'o0' },
+            }],
+            render: { kind: 'Surface', name: 'o0' },
+            diagnostics: [],
+        }
+        const overrides = { 0: { main: { glsl: 'override-glsl', wgsl: 'override-wgsl' } } }
+        const inh = expand(compiled, Object.create({ shaderOverrides: overrides }))
+        const shadowed = expand(compiled, Object.assign(Object.create({ shaderOverrides: overrides }), { shaderOverrides: undefined }))
+        const own = expand(compiled, { shaderOverrides: overrides })
+        if (inh.programs.node_0_main.wgsl !== 'base-wgsl') {
+            throw new Error(`Inherited shaderOverrides applied: ${inh.programs.node_0_main.wgsl}`)
+        }
+        if (shadowed.programs.node_0_main.wgsl !== 'base-wgsl') {
+            throw new Error(`Shadowed shaderOverrides applied: ${shadowed.programs.node_0_main.wgsl}`)
+        }
+        if (own.programs.node_0_main.wgsl !== 'override-wgsl') {
+            throw new Error(`Own shaderOverrides ignored: ${own.programs.node_0_main.wgsl}`)
+        }
+    } finally {
+        unregisterEffect('test.override820')
+    }
+})

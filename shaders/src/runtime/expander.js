@@ -404,7 +404,7 @@ export function elementIdentity(step) {
 
 export function expand(compilationResult, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
-    const shaderOverrides = opts.shaderOverrides || {}
+    const shaderOverrides = ownProp(opts, 'shaderOverrides') || {}
     const passes = []
     const errors = []
     const programs = {}
