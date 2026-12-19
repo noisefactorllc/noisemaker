@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/stomata",
-  "sourceHash": "81e144b42d6d8c5cccce105fba3639f9030d0655563db64a9bdc0cd44de63e7b",
+  "sourceHash": "fd3ae0a66757a46cebc010c6e975eab1024d3fb516cd8b6923b394a375bbdb6f",
   "caseHash": "caee2c308bff1f7f46331f744bba22ad15b728aa5176923ef5b70d0b1e1a1b9a",
   "resolution": [
     64,
