@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/brightOvershoot",
-  "sourceHash": "71fde696819adbea2c7bdad068abe496c391c48f101bd9045621654624ae2d1e",
+  "sourceHash": "548f711989ae78f3d476f57b39d7d1bd3b9dd357e462e7a3c9db8b7fe48822ee",
   "caseHash": "8beef788021db0fd08343903865a2a536e98f0046f8ea2f00afcd0d21b9dcc26",
   "resolution": [
     64,
