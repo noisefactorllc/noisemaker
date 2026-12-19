@@ -400,5 +400,31 @@ describe('uniform layout packing', () => {
             assert.equal(badSlots.byteLength, 16)
             assert.deepEqual(badSlots, new Uint8Array(16))
         })
+
+        test(backend.getName() + ' guards _byteLayoutSize and _writeByteUniforms against unsafe offsets, OOB writes, and non-numeric elements', () => {
+            assert.equal(backend._byteLayoutSize(Object.assign([], { structSize: 1e308 })), 16)
+            assert.equal(backend._byteLayoutSize(Object.assign([], { structSize: -32 })), 16)
+            assert.equal(backend._byteLayoutSize([{ offset: Number.MAX_SAFE_INTEGER, size: 16 }]), 16)
+            assert.equal(backend._byteLayoutSize([{ offset: 0.5, size: 4 }]), 16)
+            assert.equal(backend._byteLayoutSize([{ offset: -10, size: 4 }]), 16)
+
+            const buf = new ArrayBuffer(16)
+            const view = new DataView(buf)
+            backend._writeByteUniforms(view, {
+                frac: 1,
+                oob: 2,
+                negSize: 3,
+                mixed: [4, Symbol('s'), 6n, 7],
+            }, [
+                { name: 'frac', offset: 0.5, size: 4, type: 'f32' },
+                { name: 'oob', offset: 14, size: 4, type: 'f32' },
+                { name: 'negSize', offset: 0, size: -4, type: 'f32' },
+                { name: 'mixed', offset: 0, size: 16, type: 'vec4<f32>' },
+            ])
+            assert.equal(view.getFloat32(0, true), 4)
+            assert.equal(view.getFloat32(4, true), 0)
+            assert.equal(view.getFloat32(8, true), 0)
+            assert.equal(view.getFloat32(12, true), 7)
+        })
     }
 })

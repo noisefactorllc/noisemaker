@@ -10,6 +10,11 @@ const SIGNED_UNIFORM = /^(?:int|i32|ivec[234]|vec[234](?:i|<i32>))$/
 const UNSIGNED_UNIFORM = /^(?:uint|u32|uvec[234]|vec[234](?:u|<u32>))$/
 const PACKED_COMPONENT_OFFSET = Object.freeze({ x: 0, y: 4, z: 8, w: 12 })
 const MAX_PACKED_UNIFORM_SLOT = Math.floor(Number.MAX_SAFE_INTEGER / 16) - 1
+const MAX_BYTE_LAYOUT_SIZE = Math.floor(Number.MAX_SAFE_INTEGER / 16) * 16
+
+function isNonNegativeSafeInt(value) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
 
 export class Backend {
     constructor(context) {
@@ -59,11 +64,17 @@ export class Backend {
     }
 
     _byteLayoutSize(entries, structSize = 0) {
-        let size = entries.structSize || structSize
+        if (!Array.isArray(entries)) return 16
+        const explicitSize = entries.structSize || structSize
+        let size = isNonNegativeSafeInt(explicitSize) && explicitSize > 0 && explicitSize <= MAX_BYTE_LAYOUT_SIZE
+            ? explicitSize
+            : 0
         if (!size) {
             for (const entry of entries) {
-                if (!Number.isFinite(entry?.offset) || !Number.isFinite(entry.size)) continue
-                size = Math.max(size, entry.offset + entry.size)
+                if (!isNonNegativeSafeInt(entry?.offset) || !isNonNegativeSafeInt(entry?.size)) continue
+                const end = entry.offset + entry.size
+                if (!Number.isSafeInteger(end) || end > MAX_BYTE_LAYOUT_SIZE) continue
+                size = Math.max(size, end)
             }
         }
         return Math.max(16, Math.ceil(size / 16) * 16)
@@ -71,7 +82,7 @@ export class Backend {
 
     _writeByteUniforms(view, uniforms, entries) {
         for (const entry of entries) {
-            if (!Number.isFinite(entry?.offset) || entry.offset < 0 || !Number.isFinite(entry.size)) continue
+            if (!isNonNegativeSafeInt(entry?.offset) || !isNonNegativeSafeInt(entry?.size)) continue
             const { name, offset, size, type } = entry
             const value = this._resolveUniformAlias(name, uniforms, BYTE_LAYOUT_ALIASES)
             const vector = this._isUniformArray(value)
@@ -90,7 +101,10 @@ export class Backend {
 
             for (let i = 0; i < count; i++) {
                 const at = offset + (padColumns ? i + Math.floor(i / 3) : i) * 4
-                const component = Number(vector ? value[i] : value)
+                if (!Number.isSafeInteger(at) || at < 0 || at + 4 > view.byteLength) continue
+                const raw = vector ? value[i] : value
+                if (typeof raw !== 'number' && typeof raw !== 'boolean') continue
+                const component = Number(raw)
                 if (signed) view.setInt32(at, Math.round(component), true)
                 else if (unsigned) view.setUint32(at, Math.round(component), true)
                 else view.setFloat32(at, component, true)
