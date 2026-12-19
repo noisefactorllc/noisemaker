@@ -125,6 +125,11 @@ export class ShaderDiagnostic extends Error {
  * @param {string} log
  * @returns {DiagnosticMessage[]}
  */
+function parseSafeNonNegativeInt(digits) {
+    const value = Number(digits)
+    return Number.isSafeInteger(value) && value >= 0 ? value : undefined
+}
+
 export function parseGLSLInfoLog(log) {
     if (typeof log !== 'string' || log.length === 0) return []
 
@@ -135,7 +140,7 @@ export function parseGLSLInfoLog(log) {
         if (match) {
             messages.push({
                 severity: match[1].toLowerCase(),
-                line: parseInt(match[2], 10),
+                line: parseSafeNonNegativeInt(match[2]),
                 column: undefined,
                 message: match[3]
             })
@@ -188,8 +193,11 @@ export function parseDiagnosticText(text) {
 
     const bindingMatch = /binding index (\d+) not present/.exec(text)
     if (bindingMatch) {
-        parsed.stage = 'bind'
-        parsed.bindingIndex = parseInt(bindingMatch[1], 10)
+        const bindingIndex = parseSafeNonNegativeInt(bindingMatch[1])
+        if (bindingIndex !== undefined) {
+            parsed.stage = 'bind'
+            parsed.bindingIndex = bindingIndex
+        }
     }
 
     parsed.messages = parseGLSLInfoLog(text)

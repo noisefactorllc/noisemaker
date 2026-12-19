@@ -25,6 +25,7 @@ import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import {
     DiagnosticCollector,
     ShaderDiagnostic,
+    parseDiagnosticText,
     parseGLSLInfoLog,
     parseWebGPUCompilationMessages,
     toDiagnostic
@@ -947,4 +948,32 @@ test('toDiagnostic handles throwing err.message getter without throwing', () => 
     const diag2 = toDiagnostic(toxicAll, { backend: 'webgpu', stage: 'link' })
     assert.ok(diag2 instanceof ShaderDiagnostic)
     assert.equal(diag2.detail, '[Unformattable error]')
+})
+
+test('parseGLSLInfoLog and parseDiagnosticText reject unsafe and overflowing integers (GAP-700)', () => {
+    const overflow = '9'.repeat(400)
+
+    const glslOverflow = parseGLSLInfoLog(`ERROR: 0:${overflow}: boom`)
+    assert.equal(glslOverflow.length, 1)
+    assert.equal(glslOverflow[0].severity, 'error')
+    assert.equal(glslOverflow[0].line, undefined)
+
+    const glslUnsafe = parseGLSLInfoLog('ERROR: 0:9007199254740993: boom')
+    assert.equal(glslUnsafe.length, 1)
+    assert.equal(glslUnsafe[0].line, undefined)
+
+    const glslValid = parseGLSLInfoLog('WARNING: 0:42: check precision')
+    assert.equal(glslValid[0].line, 42)
+
+    const bindOverflow = parseDiagnosticText(`binding index ${overflow} not present`)
+    assert.equal(bindOverflow.stage, undefined)
+    assert.equal(bindOverflow.bindingIndex, undefined)
+
+    const bindUnsafe = parseDiagnosticText('binding index 9007199254740993 not present')
+    assert.equal(bindUnsafe.stage, undefined)
+    assert.equal(bindUnsafe.bindingIndex, undefined)
+
+    const bindValid = parseDiagnosticText('binding index 7 not present')
+    assert.equal(bindValid.stage, 'bind')
+    assert.equal(bindValid.bindingIndex, 7)
 })
