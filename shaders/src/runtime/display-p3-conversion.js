@@ -47,6 +47,20 @@ const OFFSET = 0.055
 const SCALE = 1.055
 const GAMMA = 2.4
 
+function formatDiagnosticValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 /**
  * Decode the sRGB transfer function, extended to negative and over-range
  * values by its odd mirror: decode(-v) is -decode(v).
@@ -54,6 +68,9 @@ const GAMMA = 2.4
  * @returns {number}
  */
 export function decodeSrgb(value) {
+    if (typeof value !== 'number') {
+        throw new TypeError('decodeSrgb requires a numeric value')
+    }
     const magnitude = Math.abs(value)
     const linear = magnitude <= DECODE_EDGE ? magnitude / LINEAR_SLOPE : ((magnitude + OFFSET) / SCALE) ** GAMMA
     return Math.sign(value) * linear
@@ -65,6 +82,9 @@ export function decodeSrgb(value) {
  * @returns {number}
  */
 export function encodeSrgb(value) {
+    if (typeof value !== 'number') {
+        throw new TypeError('encodeSrgb requires a numeric value')
+    }
     const magnitude = Math.abs(value)
     const encoded = magnitude <= ENCODE_EDGE ? magnitude * LINEAR_SLOPE : SCALE * magnitude ** (1 / GAMMA) - OFFSET
     return Math.sign(value) * encoded
@@ -108,8 +128,19 @@ const clamp01 = v => Math.min(1, Math.max(0, v))
 const OVERFLOW_SCALE_THRESHOLD = 1e100
 
 function assertColorVec(vec, minLen, fnName) {
-    if (!vec || typeof vec !== 'object' || vec instanceof DataView || !(vec.length >= minLen)) {
+    const isNumericList = Array.isArray(vec) || (
+        ArrayBuffer.isView(vec) &&
+        !(vec instanceof DataView) &&
+        !(vec instanceof BigInt64Array) &&
+        !(vec instanceof BigUint64Array)
+    )
+    if (!isNumericList || !(vec.length >= minLen)) {
         throw new TypeError(`${fnName} requires a ${minLen}-element color array`)
+    }
+    for (let i = 0; i < minLen; i++) {
+        if (typeof vec[i] !== 'number') {
+            throw new TypeError(`${fnName} requires numeric color channels`)
+        }
     }
 }
 
@@ -449,7 +480,11 @@ fn nmDisplayP3ToSrgb(p3: vec3<f32>) -> vec3<f32> {
 export function decodesInDisplayP3(source, context2d) {
     if (typeof VideoFrame === 'function' && source instanceof VideoFrame) return false
     if (context2d && context2d.canvas === source) {
-        return context2d.getContextAttributes?.().colorSpace === 'display-p3'
+        try {
+            return context2d.getContextAttributes?.()?.colorSpace === 'display-p3'
+        } catch {
+            return false
+        }
     }
     return true
 }
@@ -457,6 +492,8 @@ export function decodesInDisplayP3(source, context2d) {
 /** Decode a still image before a GPU upload can reinterpret or clip its colors. */
 export function decodePhotoRgba8(source, width, height, colorSpace) {
     if (typeof HTMLImageElement !== 'function' || !(source instanceof HTMLImageElement)) return null
+    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) return null
+    if (typeof source.ownerDocument?.createElement !== 'function') return null
     const canvas = source.ownerDocument.createElement('canvas')
     canvas.width = width
     canvas.height = height
@@ -472,8 +509,10 @@ export function rgba8UploadBytes(pixels, width, height, flipY) {
     if (!ArrayBuffer.isView(pixels)) {
         throw new TypeError('rgba8UploadBytes requires an ArrayBufferView')
     }
-    if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
-        throw new RangeError(`rgba8UploadBytes requires positive integer dimensions (got ${width}x${height})`)
+    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+        throw new RangeError(
+            `rgba8UploadBytes requires positive integer dimensions (got ${formatDiagnosticValue(width)}x${formatDiagnosticValue(height)})`
+        )
     }
     const rowBytes = width * 4
     const requiredBytes = rowBytes * height
