@@ -301,14 +301,14 @@ export function decodeLegacyPremulRgba8ToLinear(r8, g8, b8, a8) {
     return [toLinear(r8), toLinear(g8), toLinear(b8), alpha]
 }
 
-/**
- * Monotonic, non-reusing allocator for 32-bit objectIds and 48-bit per-object birthIds.
- * Preflights full batch capacity before advancing any counter.
- */
 function ownProp(obj, key) {
     return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+/**
+ * Monotonic, non-reusing allocator for 32-bit objectIds and 48-bit per-object birthIds.
+ * Preflights full batch capacity before advancing any counter.
+ */
 export class PointIdAllocator {
     constructor(options = {}) {
         const opts = options && typeof options === 'object' ? options : {}

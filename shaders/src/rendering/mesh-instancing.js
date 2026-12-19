@@ -596,6 +596,10 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
   return { det3, negativeDeterminant: det3 < 0 }
 }
 
+function ownProp(obj, key) {
+  return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Validate, group, and pack instanced mesh entries into one flat RGBA32F
  * texture buffer and a list of draw slices split at MAX_INSTANCES_PER_DRAW.
@@ -610,10 +614,6 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
  * @param {Array<{ node: object, handle: object, material: object, instances: object[] }>} entries
  * @param {object} [options]
  */
-function ownProp(obj, key) {
-  return Object.hasOwn(obj, key) ? obj[key] : undefined
-}
-
 export function planInstancedBatches(entries, options = {}) {
   if (!Array.isArray(entries)) {
     throw new SceneInstancingError(

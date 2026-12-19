@@ -117,15 +117,15 @@ export function bytesPerPixelForFormat(format) {
     return TEXTURE_FORMAT_BYTES_PER_PIXEL[format]
 }
 
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Compute exact padded bytes for a 2D or 3D GPU texture allocation.
  * @param {{ width: number, height: number, format: string, depth?: number, mipmaps?: boolean, rowAlignment?: number }} spec
  * @returns {number}
  */
-function ownProp(obj, key) {
-    return Object.hasOwn(obj, key) ? obj[key] : undefined
-}
-
 export function computeTextureBytes(spec) {
     if (!spec || typeof spec !== 'object') {
         throw new TypeError('computeTextureBytes requires a texture spec object')

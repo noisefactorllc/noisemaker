@@ -519,6 +519,10 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
     return { layout, diagnostics: [] }
 }
 
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Validate binary payload assets declared by a normalized `pointAttributeLayout`.
  *
@@ -527,10 +531,6 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
  * @param {{ requireAllPayloads?: boolean, basePath?: string }} [options]
  * @returns {Array<{code: string, path: string, message: string}>}
  */
-function ownProp(obj, key) {
-    return Object.hasOwn(obj, key) ? obj[key] : undefined
-}
-
 export function validatePackagePointAttributePayloads(layout, assets, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
     const requireAllPayloads = ownProp(opts, 'requireAllPayloads') === true

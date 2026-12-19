@@ -88,6 +88,10 @@ export const P3_CANVAS_FORMAT = 'rgba16float'
 const COPY_SRC = 0x01
 const RENDER_ATTACHMENT = 0x10
 
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Configure a WebGPU canvas for a requested color output, and report what is
  * in effect.
@@ -104,10 +108,6 @@ const RENDER_ATTACHMENT = 0x10
  * @param {object} [options.env=globalThis] - Provides matchMedia
  * @returns {{colorOutput: 'srgb'|'display-p3', configuration: GPUCanvasConfiguration}}
  */
-function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
-}
-
 export function configureWebGPUCanvas(context, configuration, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
     const rawRequested = ownProp(opts, 'requested')
