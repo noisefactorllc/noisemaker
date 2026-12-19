@@ -1658,20 +1658,29 @@ function walkNode(
     return index
 }
 
+const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'mesh', 'volume', 'group', 'replicate', 'iterate']
+
 /**
  * Compile a validated program into scene IR.
  * @param {object} compilationResult - Output of compile() from lang/index.js
  * @returns {object|null} Scene IR, or null when the program has no scene()
  */
-const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'mesh', 'volume', 'group', 'replicate', 'iterate']
-
 export function compileScene(compilationResult) {
+    if (!compilationResult || typeof compilationResult !== 'object' || Array.isArray(compilationResult)) {
+        return null
+    }
     const sceneSteps = []
-    const plans = Array.isArray(compilationResult?.plans) ? compilationResult.plans : []
-    for (const plan of plans) {
-        if (!plan || !Array.isArray(plan.chain)) continue
-        for (const step of plan.chain) {
-            if (step && step.op === '_scene.scene') {
+    const plans = Object.hasOwn(compilationResult, 'plans') && Array.isArray(compilationResult.plans)
+        ? compilationResult.plans
+        : []
+    for (let p = 0; p < plans.length; p++) {
+        if (!Object.hasOwn(plans, p)) continue
+        const plan = plans[p]
+        if (!plan || typeof plan !== 'object' || Array.isArray(plan) || !Array.isArray(plan.chain)) continue
+        for (let s = 0; s < plan.chain.length; s++) {
+            if (!Object.hasOwn(plan.chain, s)) continue
+            const step = plan.chain[s]
+            if (step && typeof step === 'object' && !Array.isArray(step) && step.op === '_scene.scene') {
                 sceneSteps.push(step)
             }
         }
@@ -1708,11 +1717,17 @@ export function compileScene(compilationResult) {
     }
     checkLiteralLimit(sceneAst)
 
-    const partsMap = new Map(
-        Array.isArray(compilationResult?.parts)
-            ? compilationResult.parts.filter(p => p && typeof p.name === 'string').map(p => [p.name, p])
-            : []
-    )
+    const partsMap = new Map()
+    const rawParts = Object.hasOwn(compilationResult, 'parts') && Array.isArray(compilationResult.parts)
+        ? compilationResult.parts
+        : []
+    for (let i = 0; i < rawParts.length; i++) {
+        if (!Object.hasOwn(rawParts, i)) continue
+        const p = rawParts[i]
+        if (p && typeof p === 'object' && !Array.isArray(p) && typeof p.name === 'string') {
+            partsMap.set(p.name, p)
+        }
+    }
     const evalCtx = {
         declaredBinders: collectDeclaredBinders(sceneAst),
         scopeBinders: EMPTY_SET,
@@ -1747,9 +1762,15 @@ export function compileScene(compilationResult) {
         const reflectionProbe = settings.reflectionProbe
         const reflectionProbeNode = located(sceneAst.kwargs?.reflectionProbe, sceneAst)
         if (reflectionProbe !== undefined) {
-            const validProbe = Array.isArray(reflectionProbe) &&
-                reflectionProbe.length === 3 &&
-                reflectionProbe.every(value => typeof value === 'number' && Number.isFinite(value))
+            let validProbe = Array.isArray(reflectionProbe) && reflectionProbe.length === 3
+            if (validProbe) {
+                for (let i = 0; i < 3; i++) {
+                    if (!Object.hasOwn(reflectionProbe, i) || typeof reflectionProbe[i] !== 'number' || !Number.isFinite(reflectionProbe[i])) {
+                        validProbe = false
+                        break
+                    }
+                }
+            }
             if (!validProbe) {
                 throw sceneError('reflectionProbe must be a finite vec3', reflectionProbeNode)
             }
@@ -1782,7 +1803,9 @@ export function compileScene(compilationResult) {
         const reflectorState = { seen: false }
 
         const sceneArgs = Array.isArray(sceneAst.args) ? sceneAst.args : []
-        for (const child of sceneArgs) {
+        for (let argIdx = 0; argIdx < sceneArgs.length; argIdx++) {
+            if (!Object.hasOwn(sceneArgs, argIdx)) continue
+            const child = sceneArgs[argIdx]
             const resolved = asCallChain(child)
             // Children are calls; settings are keywords. A bare positional is
             // neither — most often a setting whose name the author left off — and

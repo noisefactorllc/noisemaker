@@ -62,7 +62,12 @@ function isTextureArg(arg) {
 function vec3UniformRange(def) {
     const components = (bound) => {
         if (Number.isFinite(bound)) return [bound, bound, bound]
-        if (Array.isArray(bound) && bound.length === 3 && bound.every(Number.isFinite)) return bound.slice()
+        if (Array.isArray(bound) && bound.length === 3 &&
+            Object.hasOwn(bound, 0) && Number.isFinite(bound[0]) &&
+            Object.hasOwn(bound, 1) && Number.isFinite(bound[1]) &&
+            Object.hasOwn(bound, 2) && Number.isFinite(bound[2])) {
+            return [bound[0], bound[1], bound[2]]
+        }
         return null
     }
     const min = components(def.min)
@@ -396,14 +401,20 @@ export const ELEMENT_IDENTITY = "[A-Za-z][A-Za-z0-9_]*'*(?:/[A-Za-z][A-Za-z0-9_]
  * @returns {string}
  */
 export function elementIdentity(step) {
-    if (!step || typeof step !== 'object' || !step.args || typeof step.args !== 'object' || typeof step.args._id !== 'string') {
+    const stepObj = step && typeof step === 'object' && !Array.isArray(step) ? step : null
+    const argsObj = stepObj && Object.hasOwn(stepObj, 'args') && stepObj.args && typeof stepObj.args === 'object' && !Array.isArray(stepObj.args)
+        ? stepObj.args
+        : null
+    const id = argsObj && Object.hasOwn(argsObj, '_id') ? argsObj._id : undefined
+    if (typeof id !== 'string') {
         throw new TypeError('elementIdentity requires a step object with a string args._id')
     }
-    return typeof step.idScope === 'string' && step.idScope ? `${step.idScope}/${step.args._id}` : step.args._id
+    const idScope = Object.hasOwn(stepObj, 'idScope') ? stepObj.idScope : undefined
+    return typeof idScope === 'string' && idScope ? `${idScope}/${id}` : id
 }
 
 export function expand(compilationResult, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const shaderOverrides = ownProp(opts, 'shaderOverrides') || {}
     const passes = []
     const errors = []
@@ -428,7 +439,7 @@ export function expand(compilationResult, options = {}) {
     const mediaStepIds = new Set()
     let lastWrittenSurface = null // Track the last surface written to
 
-    if (!compilationResult || typeof compilationResult !== 'object') {
+    if (!compilationResult || typeof compilationResult !== 'object' || Array.isArray(compilationResult)) {
         errors.push({ message: 'Invalid compilation result: expected an object' })
         return {
             passes,
@@ -477,12 +488,17 @@ export function expand(compilationResult, options = {}) {
             src.chain[0]?.type === 'Use' && !src.write && !src.write3d
     }
     const flattenPlans = (list, out = [], seen = new Set()) => {
-        for (const entry of list) {
+        if (!Array.isArray(list)) return out
+        for (let i = 0; i < list.length; i++) {
+            if (!Object.hasOwn(list, i)) continue
+            const entry = list[i]
             if (isResolvedStatementBlock(entry)) {
                 if (seen.has(entry)) continue
                 seen.add(entry)
                 if (entry.cond && Array.isArray(entry.then)) {
-                    for (const child of entry.then) {
+                    for (let j = 0; j < entry.then.length; j++) {
+                        if (!Object.hasOwn(entry.then, j)) continue
+                        const child = entry.then[j]
                         if (child && typeof child === 'object' && child.type === 'VarAssign') continue
                         flattenPlans([child], out, seen)
                     }

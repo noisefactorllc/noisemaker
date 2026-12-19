@@ -351,6 +351,7 @@ const testEntries = [
   { file: 'shaders/tests/test_coloroutput_extinput_enums_validator_index_guards.mjs', parity: false },
   { file: 'shaders/tests/test_math_mesh_migration_marcher_signals_guards.mjs', parity: false },
   { file: 'shaders/tests/test_tiling_linalg_colors_portable_pkg_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_parser_pointview_scenecompiler_expander_viewctx_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

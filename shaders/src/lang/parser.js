@@ -95,7 +95,7 @@ function defineOwnProp(obj, key, value) {
 
 function ownProp(obj, key) {
     return (typeof key === 'string' || typeof key === 'number') &&
-        obj && typeof obj === 'object' && Object.hasOwn(obj, key)
+        obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key)
         ? obj[key]
         : undefined
 }
@@ -103,7 +103,7 @@ function ownProp(obj, key) {
 const SYNTHETIC_EOF = Object.freeze({ type: 'EOF', lexeme: '', line: 1, col: 1 })
 
 export function parse(tokens, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     let current = 0
     // A newline before a dot ends a part's let only at its outermost depth.
     let partLetDepth = null
@@ -159,16 +159,20 @@ export function parse(tokens, options = {}) {
         throw parserError('P001', 'Expected token array', null)
     }
     for (let i = 0; i < tokens.length; i++) {
+        if (!Object.hasOwn(tokens, i)) {
+            throw parserError('P001', `Invalid token at index ${i}`, null)
+        }
         const tok = tokens[i]
-        const validLexeme = tok && typeof tok === 'object' && (
+        const isTokObj = tok && typeof tok === 'object' && !Array.isArray(tok)
+        const validLexeme = isTokObj && (
             tok.type === 'EOF'
                 ? (tok.lexeme === undefined || typeof tok.lexeme === 'string')
                 : typeof tok.lexeme === 'string'
         )
-        const validLoc = tok && typeof tok === 'object' &&
+        const validLoc = isTokObj &&
             (tok.line === undefined || typeof tok.line === 'number') &&
             (tok.col === undefined || typeof tok.col === 'number')
-        if (!tok || typeof tok !== 'object' || typeof tok.type !== 'string' || !validLexeme || !validLoc) {
+        if (!isTokObj || typeof tok.type !== 'string' || !validLexeme || !validLoc) {
             throw parserError('P001', `Invalid token at index ${i}`, null)
         }
     }

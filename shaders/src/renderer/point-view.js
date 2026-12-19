@@ -54,7 +54,16 @@ function billboardStep(pipeline, resource, step) {
 function planTargets(frame, resource, step, width, height, owner) {
     const { graph } = frame
     const state = graph.stepStateKeys[step].state
-    const source = graph.passes.filter(pass => pass.stepIndex === step && pass.effectFunc === 'pointsBillboardRender')
+    const source = []
+    if (Array.isArray(graph.passes)) {
+        for (let i = 0; i < graph.passes.length; i++) {
+            if (!Object.hasOwn(graph.passes, i)) continue
+            const pass = graph.passes[i]
+            if (isPlainOptionsObject(pass) && pass.stepIndex === step && pass.effectFunc === 'pointsBillboardRender') {
+                source.push(pass)
+            }
+        }
+    }
     const trail = state.global_billboard_trail
     const output = source.at(-1)?.outputs?.fragColor
     const prefix = `pointCamera${++nextView}`
@@ -100,7 +109,15 @@ export function unchargedBytes(pipeline, budget) {
         throw new TypeError('unchargedBytes requires a budget with entries()')
     }
     const { textures, handleMap } = measurePipelineBytes(pipeline)
-    const charged = new Set(budget.entries().map(record => record.handle).filter(Boolean))
+    const rawEntries = budget.entries()
+    const charged = new Set()
+    if (Array.isArray(rawEntries)) {
+        for (let i = 0; i < rawEntries.length; i++) {
+            if (!Object.hasOwn(rawEntries, i)) continue
+            const record = rawEntries[i]
+            if (isPlainOptionsObject(record) && record.handle) charged.add(record.handle)
+        }
+    }
     return textures.reduce((sum, record) => sum + (charged.has(handleMap.get(record.id)) ? 0 : record.bytes), 0)
 }
 
@@ -162,9 +179,13 @@ export function createPointView(pipeline, resource, options = {}) {
     }
 
     function destroy(targets) {
-        for (const { id } of targets?.records ?? []) {
+        const records = Array.isArray(targets?.records) ? targets.records : []
+        for (let i = 0; i < records.length; i++) {
+            if (!Object.hasOwn(records, i)) continue
+            const record = records[i]
+            if (!isPlainOptionsObject(record)) continue
             try {
-                backend.destroyTexture(id)
+                backend.destroyTexture(record.id)
             } catch {
                 // Best-effort cleanup during rollback or disposal.
             }

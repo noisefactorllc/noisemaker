@@ -350,9 +350,10 @@ export class ViewContext {
      */
     worldToView(out, point) {
         const m = this.viewMatrix
-        const x = point[0]
-        const y = point[1]
-        const z = point[2]
+        const isArr = Array.isArray(point)
+        const x = !isArr || Object.hasOwn(point, 0) ? point[0] : undefined
+        const y = !isArr || Object.hasOwn(point, 1) ? point[1] : undefined
+        const z = !isArr || Object.hasOwn(point, 2) ? point[2] : undefined
         out[0] = m[0] * x + m[4] * y + m[8] * z + m[12]
         out[1] = m[1] * x + m[5] * y + m[9] * z + m[13]
         out[2] = m[2] * x + m[6] * y + m[10] * z + m[14]
@@ -373,9 +374,10 @@ export class ViewContext {
         const rawProjection = Object.hasOwn(opts, 'projection') ? opts.projection : undefined
         const projection = rawProjection === undefined ? 'perspective' : rawProjection
         const m = this.matrices(backend, projection).projection
-        const x = point[0]
-        const y = point[1]
-        const z = point[2]
+        const isArr = Array.isArray(point)
+        const x = !isArr || Object.hasOwn(point, 0) ? point[0] : undefined
+        const y = !isArr || Object.hasOwn(point, 1) ? point[1] : undefined
+        const z = !isArr || Object.hasOwn(point, 2) ? point[2] : undefined
         for (let row = 0; row < 4; row++) {
             out[row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row]
         }

@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { parse } from '../src/lang/parser.js'
+import { unchargedBytes } from '../src/renderer/point-view.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
+import { elementIdentity, expand } from '../src/runtime/expander.js'
+import { ViewContext } from '../src/renderer/view-context.js'
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+function withArrayPrototypePollution(entries, fn) {
+    const previous = new Map()
+    for (const [key, value] of Object.entries(entries)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(Array.prototype, key))
+        Object.defineProperty(Array.prototype, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+    try {
+        return fn()
+    } finally {
+        for (const [key, desc] of previous) {
+            if (desc) {
+                Object.defineProperty(Array.prototype, key, desc)
+            } else {
+                delete Array.prototype[key]
+            }
+        }
+    }
+}
+
+test('parser rejects sparse token holes under Array.prototype pollution and rejects Array tokens', () => {
+    const eof = { type: 'EOF', lexeme: '', line: 1, col: 1 }
+    const sparseTokens = new Array(2)
+    sparseTokens[1] = eof
+    withArrayPrototypePollution({ 0: { type: 'IDENT', lexeme: 'search', line: 1, col: 1 } }, () => {
+        assert.throws(
+            () => parse(sparseTokens),
+            (err) => err instanceof SyntaxError && /Invalid token at index 0/.test(err.message)
+        )
+    })
+
+    const arrayToken = Object.assign([], eof)
+    assert.throws(
+        () => parse([arrayToken]),
+        (err) => err instanceof SyntaxError && /Invalid token at index 0/.test(err.message)
+    )
+})
+
+test('point-view unchargedBytes skips sparse/null/Array entries under Array.prototype pollution', () => {
+    const h0 = Symbol('handle0')
+    const pipeline = {
+        backend: {
+            textures: new Map([
+                ['tex0', { width: 4, height: 4, format: 'rgba8unorm', handle: h0 }],
+            ]),
+        },
+    }
+
+    const sparseBudget = {
+        entries() {
+            return new Array(1)
+        },
+    }
+    withArrayPrototypePollution({ 0: { handle: h0 } }, () => {
+        assert.equal(unchargedBytes(pipeline, sparseBudget), 64)
+    })
+
+    const nullRecordBudget = {
+        entries() {
+            return [null, Object.assign([], { handle: h0 })]
+        },
+    }
+    assert.equal(unchargedBytes(pipeline, nullRecordBudget), 64)
+})
+
+test('scene-compiler reattaches compileScene JSDoc, rejects Array compilationResult, and skips sparse plans/args', () => {
+    const source = fs.readFileSync(
+        path.join(REPO_ROOT, 'shaders/src/rendering/scene-compiler.js'),
+        'utf8'
+    )
+    assert.match(
+        source,
+        /Scene IR, or null when the program has no scene\(\)\n \*\/\nexport function compileScene\(/
+    )
+
+    const arrayResult = Object.assign([], {
+        plans: [{ chain: [{ op: '_scene.scene', args: {} }] }],
+    })
+    assert.equal(compileScene(arrayResult), null)
+
+    withArrayPrototypePollution({ 0: { chain: [{ op: '_scene.scene', args: {} }] } }, () => {
+        const sparsePlans = new Array(1)
+        assert.equal(compileScene({ plans: sparsePlans }), null)
+    })
+
+    const sparseSceneArgs = new Array(1)
+    const compiled = {
+        plans: [{
+            chain: [{
+                op: '_scene.scene',
+                args: {
+                    _ast: { type: 'Call', name: 'scene', args: sparseSceneArgs, kwargs: {} },
+                },
+            }],
+        }],
+    }
+    withArrayPrototypePollution({ 0: { type: 'Number', value: 42 } }, () => {
+        const ir = compileScene(compiled)
+        assert.equal(ir !== null && typeof ir === 'object', true)
+        assert.deepEqual(ir.nodes, [])
+    })
+})
+
+test('expander elementIdentity and expand reject Array/inherited inputs and skip sparse plans under Array.prototype pollution', () => {
+    assert.throws(
+        () => elementIdentity(Object.assign([], { args: { _id: 'e1' } })),
+        TypeError
+    )
+    assert.throws(
+        () => elementIdentity(Object.create({ args: { _id: 'e1' } })),
+        TypeError
+    )
+    assert.throws(
+        () => elementIdentity({ args: Object.create({ _id: 'e1' }) }),
+        TypeError
+    )
+    assert.equal(elementIdentity({ args: { _id: 'e1' }, idScope: 'p0' }), 'p0/e1')
+
+    const arrayCompiled = Object.assign([], { plans: [] })
+    const expandedArr = expand(arrayCompiled)
+    assert.equal(expandedArr.errors.length, 1)
+    assert.match(expandedArr.errors[0].message, /Invalid compilation result/)
+
+    withArrayPrototypePollution({ 0: { type: 'Break' } }, () => {
+        const sparsePlans = new Array(1)
+        const expandedSparse = expand({ plans: sparsePlans, render: 'o0' })
+        assert.deepEqual(expandedSparse.errors, [])
+    })
+})
+
+test('ViewContext worldToView and viewToClip ignore Array.prototype entries on sparse point arrays', () => {
+    const view = new ViewContext().latch(64, 64)
+    const sparsePoint = new Array(3)
+    sparsePoint[1] = 0
+    sparsePoint[2] = 0
+
+    withArrayPrototypePollution({ 0: 5 }, () => {
+        const viewOut = view.worldToView([0, 0, 0], sparsePoint)
+        assert.equal(Number.isNaN(viewOut[0]), true)
+
+        const clipOut = view.viewToClip([0, 0, 0, 0], sparsePoint)
+        assert.equal(Number.isNaN(clipOut[0]), true)
+    })
+
+    const denseView = view.worldToView([0, 0, 0], [1, 2, 3])
+    assert.equal(Number.isFinite(denseView[0]), true)
+    const typedView = view.worldToView([0, 0, 0], new Float32Array([1, 2, 3]))
+    assert.equal(Number.isFinite(typedView[0]), true)
+})
