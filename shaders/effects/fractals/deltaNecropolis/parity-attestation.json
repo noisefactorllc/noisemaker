@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/deltaNecropolis",
-  "sourceHash": "b9ccd2ae3826afcec64038caf9f1a8d0ef6a1c799fe55f64e9c82e10066b3fa4",
+  "sourceHash": "617debe03bad1647addc0690222edfbe0cc8e603b264686d9b7292bdaaafdcc8",
   "caseHash": "b0489a0c4a46e7436eec9647186deb16e73024fe7c875e2bc96fd50d90658966",
   "resolution": [
     64,

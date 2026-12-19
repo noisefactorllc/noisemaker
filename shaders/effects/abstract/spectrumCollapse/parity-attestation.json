@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/spectrumCollapse",
-  "sourceHash": "3a6d459b5b4cd13a3572ebcb92d290562f80a5d9c922bc546a12586439ee4c4a",
+  "sourceHash": "81f36cc888889b469d69f4943e5cb4eb35e5e1a840c4ceae95bd2803311f9bc7",
   "caseHash": "331c232ddfe4c04b298f6dc67b6649ade07920911f5c678fa7b52a81dcd997cd",
   "resolution": [
     64,
