@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/endlessLens",
-  "sourceHash": "3f246a91ba44ec831613c022a29fca08433b039cb192b820eed2945de57b4f33",
+  "sourceHash": "89d8190d1adc9c5158cdba37df885fda475d133594bb671f36861651a011ba2e",
   "caseHash": "df758c902c8e97669c8cb8aa53062656f9ed196ac81d1db7beb6e2b196b1753c",
   "resolution": [
     64,

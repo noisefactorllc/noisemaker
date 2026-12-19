@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/pivotCountry",
-  "sourceHash": "9ef3cdb5d0721dd5e52bf79cd0b5d16e1eb344626a19a66af31b2a01a05fadb9",
+  "sourceHash": "9dd8ce05c78510bd8505ddec7145a568ee4b741df28a8643dc5804b7c3852967",
   "caseHash": "91487a7c23992d420b4b2ecfa8a8fa5f8e61c37eb0e182a2ca7ccf9117af345e",
   "resolution": [
     64,
