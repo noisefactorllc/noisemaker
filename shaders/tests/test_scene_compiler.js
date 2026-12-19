@@ -1879,4 +1879,50 @@ scene(
     'exactly one positional still compiles')
 }
 
+// Non-finite division-by-zero values in animation descriptors and node IDs are rejected.
+{
+  const cases = [
+    ['osc min 1/0', 'scene(camera(), mesh("box", pos: [osc(min: 1/0), 0, 0])).write(o0)', /osc\(\) min must be a finite number/],
+    ['osc max 0/0', 'scene(camera(), mesh("box", pos: [osc(max: 0/0), 0, 0])).write(o0)', /osc\(\) max must be a finite number/],
+    ['osc speed 1/0', 'scene(camera(), mesh("box", pos: [osc(speed: 1/0), 0, 0])).write(o0)', /osc\(\) speed must be a finite number/],
+    ['osc offset 0/0', 'scene(camera(), mesh("box", pos: [osc(offset: 0/0), 0, 0])).write(o0)', /osc\(\) offset must be a finite number/],
+    ['osc seed 1/0', 'scene(camera(), mesh("box", pos: [osc(seed: 1/0), 0, 0])).write(o0)', /osc\(\) seed must be a finite number/],
+    ['midi min 1/0', 'scene(camera(), mesh("box", pos: [midi(channel: 1, min: 1/0), 0, 0])).write(o0)', /midi\(\) min must be a finite number/],
+    ['midi max 0/0', 'scene(camera(), mesh("box", pos: [midi(channel: 1, max: 0/0), 0, 0])).write(o0)', /midi\(\) max must be a finite number/],
+    ['midi sensitivity 1/0', 'scene(camera(), mesh("box", pos: [midi(channel: 1, sensitivity: 1/0), 0, 0])).write(o0)', /midi\(\) sensitivity must be a finite number/],
+    ['audio min 1/0', 'scene(camera(), mesh("box", pos: [audio(band: audioBand.low, min: 1/0), 0, 0])).write(o0)', /audio\(\) min must be a finite number/],
+    ['audio max 0/0', 'scene(camera(), mesh("box", pos: [audio(band: audioBand.low, max: 0/0), 0, 0])).write(o0)', /audio\(\) max must be a finite number/],
+    ['mesh id 1/0', 'scene(camera(), mesh("box", id: 1/0)).write(o0)', /id must be a finite number/],
+    ['mesh id 0/0', 'scene(camera(), mesh("box", id: 0/0)).write(o0)', /id must be a finite number/],
+    ['group id 1/0', 'scene(camera(), group(id: 1/0, mesh("box"))).write(o0)', /id must be a finite number/]
+  ]
+  for (const [label, program, pattern] of cases) {
+    assert.throws(
+      () => irFor(`search synth\n${program}`),
+      err => err instanceof SyntaxError && pattern.test(err.message),
+      `${label}: expected SyntaxError matching ${pattern}`
+    )
+  }
+
+  // Direct non-finite Number AST values (NaN, Infinity, -Infinity, null) are also rejected.
+  for (const bad of [NaN, Infinity, -Infinity, null]) {
+    const compiled = compile('search synth\nscene(camera(), mesh("box", pos: [osc(min: 0.2), 0, 0])).write(o0)')
+    const meshCall = compiled.plans[0].chain[0].args._ast.args[1]
+    meshCall.kwargs.pos.elements[0].min = { type: 'Number', value: bad }
+    assert.throws(
+      () => compileScene(compiled),
+      err => err instanceof SyntaxError && /osc\(\) min must be a finite number/.test(err.message),
+      `direct osc min ${String(bad)}`
+    )
+
+    const compiledId = compile('search synth\nscene(camera(), mesh("box", id: 1)).write(o0)')
+    compiledId.plans[0].chain[0].args._ast.args[1].kwargs.id = { type: 'Number', value: bad }
+    assert.throws(
+      () => compileScene(compiledId),
+      err => err instanceof SyntaxError && /id must be a finite number/.test(err.message),
+      `direct id ${String(bad)}`
+    )
+  }
+}
+
 console.log('Scene compiler tests passed')
