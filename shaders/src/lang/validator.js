@@ -88,11 +88,13 @@ export function registerValidatorHook(name, hook) {
 
 export function registerStarterOps(names = []) {
     if (!Array.isArray(names)) { return }
-    names.forEach((name) => {
+    for (let i = 0; i < names.length; i++) {
+        if (!Object.hasOwn(names, i)) continue
+        const name = names[i]
         if (typeof name === 'string' && name) {
             STARTER_OPS.add(name)
         }
-    })
+    }
 }
 
 export function isStarterOp(name) {
@@ -222,7 +224,7 @@ export function validate(ast, options = {}) {
         Object.defineProperty(result, 'planOrder', { value: [], enumerable: false })
         return result
     }
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const diagnosticsList = []
     // An element whose op a migration entry renamed or merged draws under the
     // op's first name, and an input under its own first name, so a migrated

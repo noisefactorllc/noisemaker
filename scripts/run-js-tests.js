@@ -348,6 +348,7 @@ const testEntries = [
   { file: 'shaders/tests/test_point_bindings_geometry_tree_signalspecs_guards.mjs', parity: false },
   { file: 'shaders/tests/test_effect_frame_export_backend_guards.mjs', parity: false },
   { file: 'shaders/tests/test_diagnostics_cube_portable_compiler_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_coloroutput_extinput_enums_validator_index_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

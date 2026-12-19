@@ -27,13 +27,16 @@ function formatErrorValue(value) {
 function stopStreamTracks(stream) {
     const tracks = typeof stream?.getTracks === 'function' ? stream.getTracks() : null
     if (Array.isArray(tracks)) {
-        for (const track of tracks) track?.stop?.()
+        for (let i = 0; i < tracks.length; i++) {
+            if (!Object.hasOwn(tracks, i)) continue
+            tracks[i]?.stop?.()
+        }
     }
 }
 
 function firstAudioTrack(stream) {
     const tracks = typeof stream?.getAudioTracks === 'function' ? stream.getAudioTracks() : null
-    return Array.isArray(tracks) ? (tracks[0] ?? null) : null
+    return Array.isArray(tracks) && Object.hasOwn(tracks, 0) ? (tracks[0] ?? null) : null
 }
 
 function sampleBand(fftData, indices) {

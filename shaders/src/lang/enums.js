@@ -58,7 +58,7 @@ function deepClone(obj, seen = new WeakMap()) {
     const arr = []
     seen.set(obj, arr)
     for (let i = 0; i < obj.length; i++) {
-      arr.push(deepClone(obj[i], seen))
+      arr.push(Object.hasOwn(obj, i) ? deepClone(obj[i], seen) : undefined)
     }
     return arr
   }
@@ -121,8 +121,8 @@ export function createIsolatedEnumStore(baseTree = null) {
 
 /** Merge choices into an isolated enum store without mutating global stdEnums. */
 export function mergeIntoIsolatedEnumStore(store, source) {
-  if (!isPlainRecord(store) || !isPlainRecord(store.mutable) || Object.isFrozen(store.mutable)) return null
-  if (!isPlainRecord(source)) return store.frozen
+  if (!isPlainRecord(store) || !Object.hasOwn(store, 'mutable') || !isPlainRecord(store.mutable) || Object.isFrozen(store.mutable)) return null
+  if (!isPlainRecord(source)) return Object.hasOwn(store, 'frozen') ? store.frozen : null
   deepMerge(store.mutable, source)
   store.frozen = deepFreezeEnumTree(deepClone(store.mutable))
   return store.frozen
@@ -130,7 +130,8 @@ export function mergeIntoIsolatedEnumStore(store, source) {
 
 /** Synchronously activate an isolated enum store for the duration of `fn()`. */
 export function withEnumsStore(store, fn) {
-  if (!isPlainRecord(store) || !isPlainRecord(store.mutable) || !isPlainRecord(store.frozen)) {
+  if (!isPlainRecord(store) || !Object.hasOwn(store, 'mutable') || !isPlainRecord(store.mutable) ||
+      !Object.hasOwn(store, 'frozen') || !isPlainRecord(store.frozen)) {
     throw new TypeError('withEnumsStore requires an enum store with mutable and frozen objects')
   }
   if (typeof fn !== 'function') {
