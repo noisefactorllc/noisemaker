@@ -103,6 +103,17 @@ function computeParamDimension(value, multiplier, exponent) {
  * @param {string} name
  * @returns {boolean}
  */
+function passOutputIds(pass) {
+    const ids = []
+    for (const map of [pass?.outputs, pass?.storageTextures]) {
+        if (!map || typeof map !== 'object' || Array.isArray(map)) continue
+        for (const value of Object.values(map)) {
+            if (typeof value === 'string') ids.push(value)
+        }
+    }
+    return ids
+}
+
 function isStateSurfaceName(name) {
     // Exact matches
     if (name === 'xyz' || name === 'vel' || name === 'rgba' || name === 'trail') {
@@ -2214,15 +2225,11 @@ export class Pipeline {
                         }
                     }
                 }
-                if (pass.outputs || pass.storageTextures) {
-                    // WebGL2's compute fallback uses storageTextures only when
-                    // the pass has no explicit outputs.
-                    for (const texId of Object.values(pass.outputs || pass.storageTextures)) {
-                        const globalName = this.parseGlobalName(texId)
-                        if (globalName && !meshTexturePattern.test(globalName)) {
-                            surfaceNames.add(globalName)
-                            writtenSurfaces.add(globalName)
-                        }
+                for (const texId of passOutputIds(pass)) {
+                    const globalName = this.parseGlobalName(texId)
+                    if (globalName && !meshTexturePattern.test(globalName)) {
+                        surfaceNames.add(globalName)
+                        writtenSurfaces.add(globalName)
                     }
                 }
             }
@@ -2423,7 +2430,7 @@ export class Pipeline {
         const scoped = { ...uniforms, ...(pass.uniforms || {}) }
         const width = this.resolveDimension(widthSpec, this.width, scoped)
         const height = this.resolveDimension(heightSpec, this.height, scoped)
-        const outputs = Object.values(pass.outputs || pass.storageTextures || {})
+        const outputs = passOutputIds(pass)
         return outputs.length > 0 && outputs.every(id => {
             const spec = this.graph?.textures?.get?.(id)
             if (!spec) return false
@@ -2456,7 +2463,7 @@ export class Pipeline {
         const definite = []
         const uniforms = this.collectDefaultUniforms()
         for (const pass of passes) {
-            const outputs = [...new Set(Object.values(pass.outputs || pass.storageTextures || {})
+            const outputs = [...new Set(passOutputIds(pass)
                 .map(id => this.simulationTextureKey(id)).filter(Boolean))]
             const inputs = new Set(Object.values(pass.inputs || {}).map(id => this.simulationTextureKey(id)).filter(Boolean))
             const partialViewport = pass.viewport && !pass.clear && !this.viewportCoversOutputs(pass, uniforms)
@@ -2525,7 +2532,7 @@ export class Pipeline {
         const heldTextures = new Set()
         const clearKeys = new Set(stateKeys)
         for (const i of stepPasses) {
-            for (const id of Object.values(passes[i].outputs || passes[i].storageTextures || {})) {
+            for (const id of passOutputIds(passes[i])) {
                 const key = this.simulationTextureKey(id)
                 if (!key) continue
                 clearKeys.add(key)
@@ -2554,7 +2561,7 @@ export class Pipeline {
         const stepSurfaces = new Set()
         const drawSurfaces = new Set()
         for (let i = 0; i < passes.length; i++) {
-            for (const id of Object.values(passes[i].outputs || passes[i].storageTextures || {})) {
+            for (const id of passOutputIds(passes[i])) {
                 const name = typeof id === 'string' ? this.parseGlobalName(id) : null
                 if (name && !stateKeys.has(`global:${name}`)) (stepPasses.has(i) ? stepSurfaces : drawSurfaces).add(name)
             }
@@ -4425,7 +4432,7 @@ export class Pipeline {
             }
         }
         if (writtenSurfaces && count > 0) {
-            for (const id of Object.values(pass.outputs || pass.storageTextures || {})) {
+            for (const id of passOutputIds(pass)) {
                 const name = this.parseGlobalName(id)
                 if (name) writtenSurfaces.add(name)
             }
@@ -5183,11 +5190,7 @@ export class Pipeline {
      * @param {Object} pass - The pass that just executed
      */
     adoptIterationBindings(pass) {
-        const outputs = pass.outputs || pass.storageTextures
-        if (!outputs) return
-
-        for (const outputName of Object.values(outputs)) {
-            if (typeof outputName !== 'string') continue
+        for (const outputName of passOutputIds(pass)) {
 
             // Only affects global surfaces (not feedback surfaces)
             const globalName = this.parseGlobalName(outputName)
@@ -5376,11 +5379,7 @@ export class Pipeline {
      * subsequent passes will read from that write buffer, and write to the other buffer.
      */
     updateFrameSurfaceBindings(pass, state) {
-        const outputs = pass.outputs || pass.storageTextures
-        if (!outputs) return
-
-        for (const outputName of Object.values(outputs)) {
-            if (typeof outputName !== 'string') continue
+        for (const outputName of passOutputIds(pass)) {
 
             // Handle global surface writes (both global_ and globalName patterns)
             const surfaceName = this.parseGlobalName(outputName)

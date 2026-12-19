@@ -2709,4 +2709,38 @@ test('Pipeline - resolveDimension rejects malformed, zero, negative, and non-fin
     }
 })
 
+test('Pipeline - analyzeSimulation and viewportCoversOutputs inspect both outputs and storageTextures (GAP-730)', () => {
+    const passesCases = [
+        { id: 'p0', outputs: {}, storageTextures: { out: 'sim_buf' }, inputs: { prev: 'sim_buf' } },
+        { id: 'p0', outputs: { color: 'o0' }, storageTextures: { out: 'sim_buf' }, inputs: { prev: 'sim_buf' } },
+    ]
+    for (const pass of passesCases) {
+        const p = new Pipeline({ passes: [pass], textures: new Map() }, new MockBackend())
+        const sim = p.analyzeSimulation()
+        if (!sim.stepPasses.has(0)) throw new Error('Expected pass 0 in stepPasses')
+        if (!sim.heldTextures.has('sim_buf')) throw new Error('Expected sim_buf in heldTextures')
+        if (!sim.clearKeys.has('sim_buf')) throw new Error('Expected sim_buf in clearKeys')
+    }
+
+    const textures = new Map([
+        ['o0', { width: 64, height: 64 }],
+        ['sim_buf', { width: 32, height: 32 }],
+    ])
+    const vpPipe = new Pipeline({ passes: [], textures }, new MockBackend())
+    vpPipe.width = 64
+    vpPipe.height = 64
+    const pass = {
+        outputs: { color: 'o0' },
+        storageTextures: { out: 'sim_buf' },
+        viewport: { width: 64, height: 64 },
+    }
+    if (vpPipe.viewportCoversOutputs(pass, {}) !== false) {
+        throw new Error('Expected viewportCoversOutputs to return false when storageTextures target has different size')
+    }
+    textures.set('sim_buf', { width: 64, height: 64 })
+    if (vpPipe.viewportCoversOutputs(pass, {}) !== true) {
+        throw new Error('Expected viewportCoversOutputs to return true when all outputs and storageTextures match viewport')
+    }
+})
+
 runTests()
