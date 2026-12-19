@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/floatingHours",
-  "sourceHash": "3f10e82874a41903cc6f020617c73324605b1d7c596789f0674fc74a732a0c93",
+  "sourceHash": "8b212c3cd48754d9080cc804d08400165de4c82da86d022b9df6b1b9fa21a821",
   "caseHash": "e8717a73d04670c9b93b6ef24a1fee01f7d924c84d3cd72db569d194736da8c1",
   "resolution": [
     64,

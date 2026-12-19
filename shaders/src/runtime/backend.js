@@ -5,6 +5,10 @@
 
 /* eslint-disable no-unused-vars */
 
+const BYTE_LAYOUT_ALIASES = { includeChannelCount: true }
+const SIGNED_UNIFORM = /^(?:int|i32|ivec[234]|vec[234](?:i|<i32>))$/
+const UNSIGNED_UNIFORM = /^(?:uint|u32|uvec[234]|vec[234](?:u|<u32>))$/
+
 export class Backend {
     constructor(context) {
         this.context = context
@@ -26,6 +30,54 @@ export class Backend {
             maxTextureSize: 4096,
             maxColorBytesPerSample: 64,
             maxStateSize: 2048  // Default max particle state texture size
+        }
+    }
+
+    _isByteLayout(layout) {
+        return !Array.isArray(layout) && layout?.type === 'byte' && Array.isArray(layout.layout)
+    }
+
+    _isUniformArray(value) {
+        return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    }
+
+    _byteLayoutSize(entries, structSize = 0) {
+        let size = entries.structSize || structSize
+        if (!size) {
+            for (const entry of entries) {
+                if (!Number.isFinite(entry?.offset) || !Number.isFinite(entry.size)) continue
+                size = Math.max(size, entry.offset + entry.size)
+            }
+        }
+        return Math.max(16, Math.ceil(size / 16) * 16)
+    }
+
+    _writeByteUniforms(view, uniforms, entries) {
+        for (const entry of entries) {
+            if (!Number.isFinite(entry?.offset) || entry.offset < 0 || !Number.isFinite(entry.size)) continue
+            const { name, offset, size, type } = entry
+            const value = this._resolveUniformAlias(name, uniforms, BYTE_LAYOUT_ALIASES)
+            const vector = this._isUniformArray(value)
+            if (!vector && typeof value !== 'number' && typeof value !== 'boolean') continue
+
+            const capacity = Math.floor(size / 4)
+            const width = /^(?:[iu]?vec)([234])(?:[fiu]|<[fiu]32>)?$/.exec(type)
+            const components = Number.isInteger(entry.components) && entry.components > 0
+                ? entry.components
+                : width ? Number(width[1]) : capacity
+            const count = Math.min(components, capacity, vector ? value.length : 1)
+            const padColumns = vector && value.length <= 9 && capacity >= 12 &&
+                (type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f' || type === 'mat3x3<f32>')
+            const signed = SIGNED_UNIFORM.test(type)
+            const unsigned = UNSIGNED_UNIFORM.test(type)
+
+            for (let i = 0; i < count; i++) {
+                const at = offset + (padColumns ? i + Math.floor(i / 3) : i) * 4
+                const component = Number(vector ? value[i] : value)
+                if (signed) view.setInt32(at, Math.round(component), true)
+                else if (unsigned) view.setUint32(at, Math.round(component), true)
+                else view.setFloat32(at, component, true)
+            }
         }
     }
 

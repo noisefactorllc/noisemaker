@@ -4951,7 +4951,7 @@ export class WebGPUBackend extends Backend {
             return new Uint8Array(16)
         }
         // Check for byte-based layout format
-        if (!Array.isArray(layout) && layout.type === 'byte' && Array.isArray(layout.layout)) {
+        if (this._isByteLayout(layout)) {
             return this.packUniformsWithByteLayout(uniforms, layout.layout)
         }
 
@@ -5008,7 +5008,7 @@ export class WebGPUBackend extends Backend {
                 const startComp = entry.components[0]
                 const offset = slotOffset + componentOffset[startComp]
 
-                if (Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))) {
+                if (this._isUniformArray(value)) {
                     for (let i = 0; i < Math.min(value.length, 2); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -5020,7 +5020,7 @@ export class WebGPUBackend extends Backend {
                 const startComp = entry.components[0]
                 const offset = slotOffset + componentOffset[startComp]
 
-                if (Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))) {
+                if (this._isUniformArray(value)) {
                     for (let i = 0; i < Math.min(value.length, 3); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -5031,7 +5031,7 @@ export class WebGPUBackend extends Backend {
                 // Four components (xyzw)
                 const offset = slotOffset
 
-                if (Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))) {
+                if (this._isUniformArray(value)) {
                     for (let i = 0; i < Math.min(value.length, 4); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -5056,108 +5056,8 @@ export class WebGPUBackend extends Backend {
         if (!Array.isArray(layout)) {
             return new Uint8Array(16)
         }
-        // Use structSize if available, otherwise calculate from entries
-        let totalSize = layout.structSize || 0
-        if (!totalSize) {
-            for (const entry of layout) {
-                if (!entry || typeof entry !== 'object') continue
-                if (!Number.isFinite(entry.offset) || !Number.isFinite(entry.size)) continue
-                totalSize = Math.max(totalSize, entry.offset + entry.size)
-            }
-        }
-
-        // Round up to 16-byte alignment for uniform buffer
-        const bufferSize = Math.ceil(totalSize / 16) * 16
-        const buffer = new ArrayBuffer(Math.max(bufferSize, 16))
-        const view = new DataView(buffer)
-
-        for (const entry of layout) {
-            if (!entry || typeof entry !== 'object') continue
-            const value = this._resolveUniformAlias(entry.name, uniforms, { includeChannelCount: true })
-            if (value === undefined || value === null) {
-                continue
-            }
-
-            const { offset, type } = entry
-            if (!Number.isFinite(offset) || offset < 0) continue
-            const isMat3 = type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f' || type === 'mat3x3<f32>'
-            const components = Number.isInteger(entry.components) && entry.components > 0
-                ? entry.components
-                : (type === 'vec2' || type === 'vec2f' || type === 'vec2i' || type === 'vec2u' || type === 'ivec2' || type === 'uvec2'
-                    ? 2
-                    : type === 'vec3' || type === 'vec3f' || type === 'vec3i' || type === 'vec3u' || type === 'ivec3' || type === 'uvec3'
-                        ? 3
-                        : type === 'vec4' || type === 'vec4f' || type === 'vec4i' || type === 'vec4u' || type === 'ivec4' || type === 'uvec4' || type === 'mat2' || type === 'mat2x2' || type === 'mat2x2f'
-                            ? 4
-                            : isMat3
-                                ? 12
-                                : type === 'mat4' || type === 'mat4x4' || type === 'mat4x4f' || type === 'mat4x4<f32>'
-                                    ? 16
-                                    : Math.max(1, Math.floor((entry.size || 4) / 4)))
-            const isInt = type === 'int' || type === 'i32' || type === 'ivec2' || type === 'ivec3' || type === 'ivec4' || type === 'vec2i' || type === 'vec3i' || type === 'vec4i'
-            const isUint = type === 'uint' || type === 'u32' || type === 'uvec2' || type === 'uvec3' || type === 'uvec4' || type === 'vec2u' || type === 'vec3u' || type === 'vec4u'
-            const isArrayLike = Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
-
-            if (components === 1) {
-                // Scalar value
-                if (typeof value === 'boolean') {
-                    if (isInt) {
-                        view.setInt32(offset, value ? 1 : 0, true)
-                    } else if (isUint) {
-                        view.setUint32(offset, value ? 1 : 0, true)
-                    } else {
-                        view.setFloat32(offset, value ? 1.0 : 0.0, true)
-                    }
-                } else if (typeof value === 'number') {
-                    if (isInt) {
-                        view.setInt32(offset, Math.round(value), true)
-                    } else if (isUint) {
-                        view.setUint32(offset, Math.round(value), true)
-                    } else {
-                        view.setFloat32(offset, value, true)
-                    }
-                }
-            } else if (isMat3 && isArrayLike && value.length <= 9) {
-                // mat3x3<f32>: 3 vec3 columns, each padded to 16-byte stride (48 bytes)
-                for (let col = 0; col < 3; col++) {
-                    for (let row = 0; row < 3; row++) {
-                        const idx = col * 3 + row
-                        if (idx >= value.length) break
-                        view.setFloat32(offset + col * 16 + row * 4, value[idx], true)
-                    }
-                }
-            } else if (isArrayLike) {
-                // Vector or matrix value (Array or TypedArray)
-                for (let i = 0; i < Math.min(value.length, components); i++) {
-                    const compOffset = offset + i * 4
-                    if (isInt) {
-                        view.setInt32(compOffset, Math.round(value[i]), true)
-                    } else if (isUint) {
-                        view.setUint32(compOffset, Math.round(value[i]), true)
-                    } else {
-                        view.setFloat32(compOffset, value[i], true)
-                    }
-                }
-            } else if (typeof value === 'boolean') {
-                if (isInt) {
-                    view.setInt32(offset, value ? 1 : 0, true)
-                } else if (isUint) {
-                    view.setUint32(offset, value ? 1 : 0, true)
-                } else {
-                    view.setFloat32(offset, value ? 1.0 : 0.0, true)
-                }
-            } else if (typeof value === 'number') {
-                // Scalar assigned to vector - fill first component
-                if (isInt) {
-                    view.setInt32(offset, Math.round(value), true)
-                } else if (isUint) {
-                    view.setUint32(offset, Math.round(value), true)
-                } else {
-                    view.setFloat32(offset, value, true)
-                }
-            }
-        }
-
+        const buffer = new ArrayBuffer(this._byteLayoutSize(layout))
+        this._writeByteUniforms(new DataView(buffer), uniforms, layout)
         return new Uint8Array(buffer)
     }
 
