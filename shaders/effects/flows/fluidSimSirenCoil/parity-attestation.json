@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimSirenCoil",
-  "sourceHash": "6ea1b74877a54d1db43dfeec22470daa4edce39355910f969d081b104fcd070c",
+  "sourceHash": "aa4d753e7286d2b1c232f48c17223819bddb315a3703e805d1561cef3e353c6f",
   "caseHash": "8ba71d5013ac61d98633f2d3f6468e4c928e3f2b677fc83b4af1e7b9a40e524a",
   "resolution": [
     64,
