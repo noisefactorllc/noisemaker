@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/tinWhiskers",
-  "sourceHash": "279153d2a486f2a3076d248c08065597d02e1429e683af64a8154ab9bbb26d96",
+  "sourceHash": "ced3fb8fe87ed378058d1e35a31fbe55cd9462f086f7601b60303e77f75cf2a1",
   "caseHash": "012043266f008fab146007ad5f5047cc2313fec037efc48d6d398ad25da06549",
   "resolution": [
     64,
