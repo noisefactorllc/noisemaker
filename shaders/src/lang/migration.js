@@ -204,7 +204,7 @@ function formatDiagnosticValue(value) {
 export function migrate(source, options = {}) {
     if (typeof source !== 'string') throw new TypeError('migrate() takes the program text')
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
-    const rawEntries = opts.entries ?? MIGRATION_ENTRIES
+    const rawEntries = Object.hasOwn(opts, 'entries') ? (opts.entries ?? MIGRATION_ENTRIES) : MIGRATION_ENTRIES
     if (!Array.isArray(rawEntries)) throw new TypeError('migrate() options.entries must be an array')
     const entries = rawEntries.filter(e => e !== null && typeof e === 'object')
     const current = revisionOf(entries.filter(e => typeof e.revision === 'number' && Number.isSafeInteger(e.revision) && e.revision >= 0))

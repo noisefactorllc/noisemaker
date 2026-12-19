@@ -2198,3 +2198,12 @@ test('revision 12 compiles saved calls against the current tile and VJ definitio
     const vj = compile('let n = afterimageCourt(.8, .5)\nn(.1, .2, .3, .85, .3, .2)')
     assert.deepEqual(vj, { zoom: .8, phase: .5, hue: .85, glow: .3, bgAlpha: .2 })
 })
+
+test('GAP-818: migrate requires own entries option property', () => {
+    const src = 'search synth\nnoise().write(o0)\nrender(o0)'
+    const base = migrate(src)
+    assert.deepEqual(migrate(src, Object.create({ entries: 'bad' })), base)
+    assert.deepEqual(migrate(src, Object.assign(Object.create({ entries: 'bad' }), { entries: undefined })), base)
+    const custom = migrate(src, { entries: [] })
+    assert.equal(custom.revision.to, 0)
+})
