@@ -61,11 +61,15 @@ function safeSceneToken(value) {
  * @returns {string} DSL representation of the oscillator
  */
 function formatOscillator(osc) {
-    if (osc.oscType?.type) return formatLetExpr(osc)
-    if (osc._ast?.type === 'Oscillator') {
-        return formatLetExpr(osc._ast)
+    const ownOscType = Object.hasOwn(osc, 'oscType') ? osc.oscType : undefined
+    if (ownOscType && typeof ownOscType === 'object' && Object.hasOwn(ownOscType, 'type') && ownOscType.type) {
+        return formatLetExpr(osc)
     }
-    const typeName = indexedName(oscKindNames, osc.oscType, 'sine')
+    const ownAst = Object.hasOwn(osc, '_ast') && osc._ast && typeof osc._ast === 'object' ? osc._ast : null
+    if (ownAst && Object.hasOwn(ownAst, 'type') && ownAst.type === 'Oscillator') {
+        return formatLetExpr(ownAst)
+    }
+    const typeName = indexedName(oscKindNames, ownOscType, 'sine')
     const parts = [`type: ${typeName}`]
 
     // Only include non-default values
@@ -81,7 +85,7 @@ function formatOscillator(osc) {
     if (osc.offset !== 0) {
         parts.push(`offset: ${formatNumberText(osc.offset)}`)
     }
-    if (osc.seed !== 1 && (osc.oscType === 5 || osc.oscType === 6)) {  // Only the noise kinds read the seed
+    if (osc.seed !== 1 && (ownOscType === 5 || ownOscType === 6)) {  // Only the noise kinds read the seed
         parts.push(`seed: ${formatNumberText(osc.seed)}`)
     }
 
@@ -377,14 +381,17 @@ function formatColorLiteral(components) {
 }
 
 function formatMidi(midi) {
-    if ((midi.channel && typeof midi.channel === 'object') ||
-        (midi.zone && typeof midi.zone === 'object')) return formatLetExpr(midi)
-    if (midi._ast?.type === 'Midi') {
-        return formatLetExpr(midi._ast)
+    const ownChannel = Object.hasOwn(midi, 'channel') ? midi.channel : undefined
+    const ownZone = Object.hasOwn(midi, 'zone') ? midi.zone : undefined
+    if ((ownChannel && typeof ownChannel === 'object') ||
+        (ownZone && typeof ownZone === 'object')) return formatLetExpr(midi)
+    const ownAst = Object.hasOwn(midi, '_ast') && midi._ast && typeof midi._ast === 'object' ? midi._ast : null
+    if (ownAst && Object.hasOwn(ownAst, 'type') && ownAst.type === 'Midi') {
+        return formatLetExpr(ownAst)
     }
-    const parts = midi.zone !== undefined
-        ? [`zone: ${midi.zone === 0 ? 'lower' : 'upper'}`]
-        : [`channel: ${midi.channel}`]
+    const parts = ownZone !== undefined
+        ? [`zone: ${ownZone === 0 ? 'lower' : 'upper'}`]
+        : [`channel: ${ownChannel}`]
     if (midi.members !== undefined) parts.push(`members: ${midi.members}`)
 
     // Only include non-default values
@@ -419,11 +426,13 @@ function formatMidi(midi) {
  * @returns {string} DSL representation of the audio() call
  */
 function formatAudio(audio) {
-    if (audio.band && typeof audio.band === 'object') return formatLetExpr(audio)
-    if (audio._ast?.type === 'Audio') {
-        return formatLetExpr(audio._ast)
+    const ownBand = Object.hasOwn(audio, 'band') ? audio.band : undefined
+    if (ownBand && typeof ownBand === 'object') return formatLetExpr(audio)
+    const ownAst = Object.hasOwn(audio, '_ast') && audio._ast && typeof audio._ast === 'object' ? audio._ast : null
+    if (ownAst && Object.hasOwn(ownAst, 'type') && ownAst.type === 'Audio') {
+        return formatLetExpr(ownAst)
     }
-    const bandName = indexedName(audioBandNames, audio.band, 'low')
+    const bandName = indexedName(audioBandNames, ownBand, 'low')
     const parts = [`band: ${bandName}`]
 
     // Only include non-default values

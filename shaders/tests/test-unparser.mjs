@@ -1453,6 +1453,30 @@ test('formatValue ignores prototype-inherited _varRef, _ast Ident/Func, AST refs
     assertEqual(formatValue({ kind: 'output', name: 'o2' }, { type: 'surface' }), 'read(o2)');
 });
 
+test('formatOscillator, formatMidi, and formatAudio ignore prototype-inherited properties (GAP-763)', () => {
+    const inhOsc = Object.assign(
+        Object.create({ oscType: { type: 'Ident', name: 'x' }, _ast: { type: 'Oscillator', callee: 'osc', args: [] } }),
+        { type: 'Oscillator', min: 0, max: 1, speed: 1, offset: 0 },
+    );
+    assertEqual(formatValue(inhOsc), 'osc(type: sine)');
+
+    const inhMidi = Object.assign(
+        Object.create({ channel: { type: 'Ident', name: 'c' }, zone: 0, _ast: { type: 'Midi', callee: 'midi', args: [] } }),
+        { type: 'Midi', mode: 0, min: 0, max: 1, sensitivity: 1 },
+    );
+    assertEqual(formatValue(inhMidi), 'midi(channel: undefined, mode: noteChange)');
+
+    const inhAudio = Object.assign(
+        Object.create({ band: { type: 'Ident', name: 'b' }, _ast: { type: 'Audio', callee: 'audio', args: [] } }),
+        { type: 'Audio', min: 0, max: 1 },
+    );
+    assertEqual(formatValue(inhAudio), 'audio(band: low)');
+
+    assertEqual(formatValue({ type: 'Oscillator', oscType: 1, min: 0, max: 1, speed: 2, offset: 0 }), 'osc(type: tri, speed: 2)');
+    assertEqual(formatValue({ type: 'Midi', channel: 1, mode: 0, min: 0, max: 1, sensitivity: 1 }), 'midi(channel: 1, mode: noteChange)');
+    assertEqual(formatValue({ type: 'Audio', band: 2, min: 0, max: 1, channel: 1 }), 'audio(band: high, channel: 1)');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
