@@ -435,6 +435,12 @@ test('createSingleUniformBuffer and _safeUniformArrayCount guard oversized array
     b.createSingleUniformBuffer([1, 2n], 'vec2<f32>')
     assert.deepStrictEqual(Array.from(new Float32Array(lastWrite.bytes.buffer)), [1, 0])
 
+    b.createSingleUniformBuffer([1, 'a', undefined, 4], 'vec4<f32>')
+    assert.deepStrictEqual(Array.from(new Float32Array(lastWrite.bytes.buffer)), [1, 0, 0, 4])
+
+    b.createSingleUniformBuffer([1, true, false, null], 'vec4<f32>')
+    assert.deepStrictEqual(Array.from(new Float32Array(lastWrite.bytes.buffer)), [1, 1, 0, 0])
+
     b.createSingleUniformBuffer([1, 2, 3, 4, Symbol('x')], 'array<vec4<f32>, 2>')
     assert.strictEqual(lastWrite.byteLength, 32)
     assert.deepStrictEqual(Array.from(new Float32Array(lastWrite.bytes.buffer)), [1, 2, 3, 4, 0, 0, 0, 0])

@@ -32,7 +32,7 @@ import {
 const MAX_SINGLE_UNIFORM_ARRAY_BYTES = 1024 * 1024
 
 function safeUniformFloat(value) {
-    return typeof value === 'symbol' || typeof value === 'bigint' ? 0 : value
+    return typeof value === 'number' || typeof value === 'boolean' ? Number(value) : 0
 }
 
 /**
