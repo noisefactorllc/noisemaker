@@ -331,3 +331,76 @@ fn writeVolume() { ${statement} }
         }
     }
 })
+
+test('parseWgslStructByteLayout ignores line, block, and nested comments inside uniform structs', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    const cases = [
+        {
+            name: 'line comment with field syntax',
+            source: `
+struct Uniforms {
+    // legacy: f32 (removed)
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`
+        },
+        {
+            name: 'block and nested block comments with field syntax',
+            source: `
+struct Uniforms {
+    /* oldOffset: vec2f /* nested: vec4f } */ trailing: i32 */
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`
+        },
+        {
+            name: 'comment mentioning array<...>',
+            source: `
+struct Uniforms {
+    // previously array<vec4f, 4>
+    /* also array<f32, 8> */
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`
+        },
+        {
+            name: 'commented-out struct before real struct',
+            source: `
+// struct OldUniforms { stale: vec4f }
+struct Uniforms {
+    scale: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(u.scale); }
+`
+        }
+    ]
+
+    for (const { name, source } of cases) {
+        const layout = backend.parseWgslStructByteLayout(source)
+        if (!layout) {
+            throw new Error(`${name}: expected layout, got null`)
+        }
+        if (layout.length !== 1 || layout[0].name !== 'scale' || layout[0].offset !== 0 || layout[0].size !== 4 || layout.structSize !== 4) {
+            throw new Error(`${name}: unexpected layout ${JSON.stringify(layout)} (structSize=${layout.structSize})`)
+        }
+    }
+
+    // Component-annotation comments still hand off to parseNamedStructLayout.
+    const annotated = `
+struct Uniforms {
+    data: vec4f, // (width, height, time, seed)
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@fragment fn fs_main() -> @location(0) vec4f { return u.data; }
+`
+    if (backend.parseWgslStructByteLayout(annotated) !== null) {
+        throw new Error('annotated component struct should still return null')
+    }
+})
