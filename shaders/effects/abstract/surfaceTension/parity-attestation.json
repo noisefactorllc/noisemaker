@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/surfaceTension",
-  "sourceHash": "6e43f8feded967be3ead24f086467938316c03f99fb25988baf8f99ed258b059",
+  "sourceHash": "67de1151f5fb4a94af68e9c83c330b3eb3d1ae8b58c20c00e33723984039fb4e",
   "caseHash": "84a393b1e3a7cb3b60584405eac032c95c62ccea131a94fb5b4923af462eb69f",
   "resolution": [
     64,

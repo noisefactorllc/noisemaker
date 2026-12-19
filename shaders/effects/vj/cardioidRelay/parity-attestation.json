@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/cardioidRelay",
-  "sourceHash": "5d2022c8374165dd6ef9b34eb4854f6cac5c8df74a8b3f7e6e2b0fb6b7ad6506",
+  "sourceHash": "4e0c08eacd2db33acdf7b81ae62fd36959015e3b306488c379311bedff087e0d",
   "caseHash": "b17ee14a4eb60514b46f963a152ccfe7e263e0250eac54034f01288950c32ebc",
   "resolution": [
     64,
