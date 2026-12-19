@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/galenaRift",
-  "sourceHash": "adb300e6acbf8a194f77ce9c7e0b54c8569e1fc9db7179a7e90bcb09dd59bae1",
+  "sourceHash": "fccd8361576bb66b78c0f8334c3aadaa101b015d337104e25625586dc78c985a",
   "caseHash": "c46414a35343ca86997a2dfd72064c7640e20c9ea175fdbc5b8dc06c9231bf94",
   "resolution": [
     64,
