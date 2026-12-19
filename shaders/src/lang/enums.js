@@ -106,7 +106,7 @@ export async function mergeIntoEnums(source, mergeEnumsFn) {
       // Use deep merge to properly handle nested namespace paths
       deepMerge(mutableEnums, source)
   }
-  rebuildFrozenEnums(merger)
+  rebuildFrozenEnums(mergeEnumsFn)
   return frozenEnums
 }
 

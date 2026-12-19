@@ -251,7 +251,7 @@ function canonical(value, active = new Map(), symbols = new Map()) {
         const json = JSON.stringify(value)
         return json !== undefined ? json : `<${typeof value}>`
     } catch {
-        return `<Unserializable:${formatLabel(value)}>`
+        return `<Unserializable:${formatValue(value)}>`
     }
 }
 
