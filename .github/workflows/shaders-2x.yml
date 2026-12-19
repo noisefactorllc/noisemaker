@@ -266,9 +266,6 @@ jobs:
     - name: Verify the Portable migration's pins on both GPU backends
       run: npm run test:shaders:portable:gpu
 
-    - name: Verify deep-tier W25 merge proofs and long GPU suites
-      run: npm run test:shaders:deep
-
   # Full 1.x shaders pragma parity corpus across both GPU backends. Runs on a
   # prerelease dispatch (the prerelease exit gate) with its own timeout, so
   # deep runs stay within the bounded GPU budget.
@@ -304,6 +301,42 @@ jobs:
 
     - name: Verify full 1.x shaders pragma parity corpus on both GPU backends
       run: npm run test:shaders:pragma:gpu
+
+  # W25 merge proofs and GPU tests measured over 60s. Runs on a prerelease
+  # dispatch (the prerelease exit gate) with its own timeout on the Linux GPU
+  # runner, keeping the deep gpu job within its 75-minute budget.
+  gpu-prerelease-deep:
+    name: Deep W25 merge proofs and long GPU suites
+    needs: named-sha
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
+    runs-on:
+      group: noisemaker-linux-gpu
+      labels: [noisemaker-linux-gpu]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      NOISEMAKER_TEST_GPU: nvidia
+
+    steps:
+    - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      with:
+        ref: ${{ inputs.sha }}
+        persist-credentials: false
+
+    - name: Set up Node.js
+      uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      with:
+        node-version: '22'
+
+    - name: Install dependencies
+      run: npm ci --ignore-scripts --no-bin-links
+
+    - name: Install Playwright browsers
+      run: node node_modules/playwright/cli.js install chromium
+
+    - name: Verify deep-tier W25 merge proofs and long GPU suites
+      run: npm run test:shaders:deep
 
   gpu-linux:
     name: Linux GPU tests
