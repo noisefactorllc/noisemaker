@@ -427,6 +427,12 @@ test('SeededRNG and traceWorms handle Symbol/null-prototype numeric inputs, cap 
     }
 
     const noopCtx = { canvas: {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }
+    // Documented print-export maximum (16384x16384) passes the flowField element guard.
+    await tracer.traceWorms(noopCtx, {
+        width: 16384, height: 16384, seed: 1, density: 0, kink: 1, stride: 1, strideDeviation: 0,
+        duration: 0, behavior: 'obedient', flowFreq: 2, lineWidth: 1,
+        colorFn: () => ({ r: 1, g: 1, b: 1, a: 1 }),
+    })
     await assert.rejects(
         () => tracer.traceWorms(noopCtx, {
             width: 1e9, height: 1e9, seed: 1, density: 0, kink: 1, stride: 1, strideDeviation: 0,
