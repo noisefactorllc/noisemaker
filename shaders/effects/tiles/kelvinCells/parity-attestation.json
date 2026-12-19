@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/kelvinCells",
-  "sourceHash": "b60533fe0a3cd45366e991d51e279aaf7a7f263d0efb063d684c3168fde8f89c",
+  "sourceHash": "ee193e9909dd7358303af05cbbdd792e9248361952a426fa58f89878366ddbe5",
   "caseHash": "4db580884d7e0214843262b0bd8c3bb6fdcf5e5981740fc8a1d74733d6904d10",
   "resolution": [
     64,
