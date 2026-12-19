@@ -1135,3 +1135,120 @@ await testAsync('GAP-765: expand requires own kind and name in _write, inlineWri
         unregisterEffect('test.inlineW765')
     }
 })
+
+await testAsync('GAP-770: expand requires own kind, type, and name in _read, _read3d, and _write3d', async () => {
+    const { expand } = await import('../src/runtime/expander.js')
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerEffect('test.readWrite770', {
+        func: 'readWrite770',
+        namespace: 'test',
+        globals: {},
+        passes: [{
+            program: 'p',
+            inputs: { inputTex: 'inputTex', inputTex3d: 'inputTex3d', inputGeo: 'inputGeo' },
+            outputs: { fragColor: 'outputTex' },
+        }],
+        shaders: { p: { glsl: 'void main(){}' } },
+    })
+    const runRead = (tex) => expand({
+        plans: [{
+            chain: [
+                { temp: 0, builtin: true, op: '_read', args: { tex } },
+                { temp: 1, op: 'test.readWrite770', args: {}, from: 0 },
+            ],
+            write: { kind: 'output', name: 'o0' },
+        }],
+    }).passes[0]
+    const runRead3d = (args) => expand({
+        plans: [{
+            chain: [
+                { temp: 0, builtin: true, op: '_read3d', args },
+                { temp: 1, op: 'test.readWrite770', args: {} },
+            ],
+            write: { kind: 'output', name: 'o0' },
+        }],
+    }).passes[0]
+    const runWrite3d = (args) => expand({
+        plans: [{
+            chain: [
+                { temp: 0, builtin: true, op: '_read3d', args: { tex3d: { kind: 'vol', name: 'vol0' }, geo: { kind: 'geo', name: 'geo0' } } },
+                { temp: 1, builtin: true, op: '_write3d', args },
+            ],
+            write: { kind: 'output', name: 'o0' },
+        }],
+    }).passes
+    try {
+        for (const badTex of [
+            Object.create({ kind: 'output', name: 'o1' }),
+            Object.assign(Object.create({ kind: 'output' }), { name: 'o1' }),
+            Object.assign(Object.create({ name: 'o1' }), { kind: 'output' }),
+            { kind: 'output', name: '' },
+            { kind: 'output', name: 123 },
+        ]) {
+            const p = runRead(badTex)
+            if (p.inputs?.inputTex !== 'inputTex') {
+                throw new Error(`Invalid _read target leaked: ${JSON.stringify(p.inputs)}`)
+            }
+        }
+        const ownRead = runRead({ kind: 'output', name: 'o1' })
+        if (ownRead.inputs?.inputTex !== 'global_o1') {
+            throw new Error(`Own _read target broken: ${JSON.stringify(ownRead.inputs)}`)
+        }
+
+        const inhRead3d = runRead3d({
+            tex3d: Object.create({ kind: 'vol', name: 'vol1' }),
+            geo: Object.create({ type: 'GeoRef', name: 'geo1' }),
+        })
+        if (inhRead3d.inputs?.inputTex3d !== 'inputTex3d' || inhRead3d.inputs?.inputGeo !== 'inputGeo') {
+            throw new Error(`Inherited _read3d targets leaked: ${JSON.stringify(inhRead3d.inputs)}`)
+        }
+        const inhRead3dKind = runRead3d({
+            tex3d: Object.assign(Object.create({ kind: 'vol' }), { name: 'vol1' }),
+            geo: Object.assign(Object.create({ type: 'GeoRef' }), { name: 'geo1' }),
+        })
+        if (inhRead3dKind.inputs?.inputTex3d !== 'vol1' || inhRead3dKind.inputs?.inputGeo !== 'geo1') {
+            throw new Error(`Inherited _read3d kind/type leaked global prefix: ${JSON.stringify(inhRead3dKind.inputs)}`)
+        }
+        const emptyRead3d = runRead3d({ tex3d: { kind: 'vol', name: '' }, geo: { kind: 'geo', name: 42 } })
+        if (emptyRead3d.inputs?.inputTex3d !== 'inputTex3d' || emptyRead3d.inputs?.inputGeo !== 'inputGeo') {
+            throw new Error(`Empty/non-string _read3d targets leaked: ${JSON.stringify(emptyRead3d.inputs)}`)
+        }
+        const ownRead3d = runRead3d({
+            tex3d: { kind: 'vol', name: 'vol1' },
+            geo: { type: 'GeoRef', name: 'geo1' },
+        })
+        if (ownRead3d.inputs?.inputTex3d !== 'global_vol1' || ownRead3d.inputs?.inputGeo !== 'global_geo1') {
+            throw new Error(`Own _read3d targets broken: ${JSON.stringify(ownRead3d.inputs)}`)
+        }
+        const strRead3d = runRead3d({ tex3d: 'plainVol', geo: 'plainGeo' })
+        if (strRead3d.inputs?.inputTex3d !== 'plainVol' || strRead3d.inputs?.inputGeo !== 'plainGeo') {
+            throw new Error(`String _read3d targets broken: ${JSON.stringify(strRead3d.inputs)}`)
+        }
+
+        const inhWrite3d = runWrite3d({
+            tex3d: Object.create({ name: 'vol1' }),
+            geo: Object.create({ name: 'geo1' }),
+        })
+        if (inhWrite3d.length !== 0) {
+            throw new Error(`Inherited _write3d targets emitted blits: ${JSON.stringify(inhWrite3d)}`)
+        }
+        const emptyWrite3d = runWrite3d({ tex3d: {}, geo: { name: '' } })
+        if (emptyWrite3d.length !== 0) {
+            throw new Error(`Empty _write3d targets emitted blits: ${JSON.stringify(emptyWrite3d)}`)
+        }
+        const numWrite3d = runWrite3d({ tex3d: { name: 123 }, geo: { name: 'none' } })
+        if (numWrite3d.length !== 0) {
+            throw new Error(`Non-string/none _write3d targets emitted blits: ${JSON.stringify(numWrite3d)}`)
+        }
+        const ownWrite3d = runWrite3d({
+            tex3d: { kind: 'vol', name: 'vol1' },
+            geo: { kind: 'geo', name: 'geo1' },
+        })
+        if (!ownWrite3d.some(p => p.id === 'node_1_write3d_vol_blit' && p.outputs?.color === 'global_vol1')
+            || !ownWrite3d.some(p => p.id === 'node_1_write3d_geo_blit' && p.outputs?.color === 'global_geo1')) {
+            throw new Error(`Own _write3d targets broken: ${JSON.stringify(ownWrite3d)}`)
+        }
+    } finally {
+        unregisterEffect('test.readWrite770')
+    }
+})

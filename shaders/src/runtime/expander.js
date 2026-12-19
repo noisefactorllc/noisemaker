@@ -619,8 +619,10 @@ export function expand(compilationResult, options = {}) {
                     continue
                 }
                 const tex = step.args?.tex
-                if (tex && READ_SURFACE_KINDS.has(tex.kind) && tex.name && tex.name !== 'none') {
-                    currentInput = `global_${tex.name}`  // e.g., 'global_o0', 'global_xyz0', 'global_mesh0'
+                const texKind = ownProp(tex, 'kind')
+                const texName = ownProp(tex, 'name')
+                if (tex && READ_SURFACE_KINDS.has(texKind) && typeof texName === 'string' && texName.length > 0 && texName !== 'none') {
+                    currentInput = `global_${texName}`  // e.g., 'global_o0', 'global_xyz0', 'global_mesh0'
                 }
                 // Register the read output so subsequent steps can find it via step.from
                 const nodeId = `node_${step.temp}`
@@ -642,10 +644,10 @@ export function expand(compilationResult, options = {}) {
                 const tex3d = step.args?.tex3d
                 const geo = step.args?.geo
                 if (tex3d) {
-                    const tex3dName = typeof tex3d === 'string' ? tex3d : tex3d.name
-                    if (tex3dName && tex3dName !== 'none') {
+                    const tex3dName = typeof tex3d === 'string' ? tex3d : ownProp(tex3d, 'name')
+                    if (typeof tex3dName === 'string' && tex3dName.length > 0 && tex3dName !== 'none') {
                         // Handle VolRef (vol0-vol7) or plain name
-                        if (tex3d.kind === 'vol' || tex3d.type === 'VolRef') {
+                        if (ownProp(tex3d, 'kind') === 'vol' || ownProp(tex3d, 'type') === 'VolRef') {
                             currentInput3d = `global_${tex3dName}`  // e.g., 'global_vol0'
                         } else {
                             currentInput3d = tex3dName
@@ -653,10 +655,10 @@ export function expand(compilationResult, options = {}) {
                     }
                 }
                 if (geo) {
-                    const geoName = typeof geo === 'string' ? geo : geo.name
-                    if (geoName && geoName !== 'none') {
+                    const geoName = typeof geo === 'string' ? geo : ownProp(geo, 'name')
+                    if (typeof geoName === 'string' && geoName.length > 0 && geoName !== 'none') {
                         // Handle GeoRef (geo0-geo7) or plain name
-                        if (geo.kind === 'geo' || geo.type === 'GeoRef') {
+                        if (ownProp(geo, 'kind') === 'geo' || ownProp(geo, 'type') === 'GeoRef') {
                             currentInputGeo = `global_${geoName}`  // e.g., 'global_geo0'
                         } else {
                             currentInputGeo = geoName
@@ -737,9 +739,10 @@ export function expand(compilationResult, options = {}) {
                 const geo = step.args?.geo
                 const nodeId = `node_${step.temp}`
 
-                // Blit 3D volume to target global surface (skip if "none")
-                if (tex3d && tex3d.name !== 'none' && currentInput3d) {
-                    const targetVol = `global_${tex3d.name}`
+                // Blit 3D volume to target global surface (skip if missing/non-string or "none")
+                const tex3dName = ownProp(tex3d, 'name')
+                if (typeof tex3dName === 'string' && tex3dName.length > 0 && tex3dName !== 'none' && currentInput3d) {
+                    const targetVol = `global_${tex3dName}`
                     exportedTextures.set(targetVol, currentInput3d)
                     if (textureSpecs[currentInput3d]) {
                         textureSpecs[targetVol] = { ...textureSpecs[currentInput3d] }
@@ -766,9 +769,10 @@ export function expand(compilationResult, options = {}) {
                     }
                 }
 
-                // Blit geometry buffer to target global surface (skip if "none")
-                if (geo && geo.name !== 'none' && currentInputGeo) {
-                    const targetGeo = `global_${geo.name}`
+                // Blit geometry buffer to target global surface (skip if missing/non-string or "none")
+                const geoName = ownProp(geo, 'name')
+                if (typeof geoName === 'string' && geoName.length > 0 && geoName !== 'none' && currentInputGeo) {
+                    const targetGeo = `global_${geoName}`
                     exportedTextures.set(targetGeo, currentInputGeo)
                     if (textureSpecs[currentInputGeo]) {
                         textureSpecs[targetGeo] = { ...textureSpecs[currentInputGeo] }
