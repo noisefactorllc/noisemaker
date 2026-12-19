@@ -338,3 +338,31 @@ test('GAP-798: point-resource.js opts reads require own properties', () => {
     assert.equal(ownUndef._defaultInitialBirthId, 0)
     assert.equal(ownUndef.allocateObjectId(), 0)
 })
+
+test('GAP-810: PointResource.dispose requires own backendLost option property', () => {
+    const mk = () => {
+        let destroyed = 0
+        const pr = Object.create(PointResource.prototype)
+        pr._disposed = false
+        pr._views = new Set()
+        pr._attributes = new Map([['pos', { owned: true, textureId: 't1' }]])
+        pr._backend = { destroyTexture() { destroyed++ } }
+        pr._budget = { releaseOwner() {} }
+        pr._budgetOwnerKey = 'owner'
+        pr._ownedAllocationIds = new Set()
+        pr._ownedBytes = 0
+        return { pr, getDestroyed: () => destroyed }
+    }
+
+    const inh = mk()
+    inh.pr.dispose(Object.create({ backendLost: true }))
+    assert.equal(inh.getDestroyed(), 1)
+
+    const own = mk()
+    own.pr.dispose({ backendLost: true })
+    assert.equal(own.getDestroyed(), 0)
+
+    const shadowed = mk()
+    shadowed.pr.dispose(Object.assign(Object.create({ backendLost: true }), { backendLost: undefined }))
+    assert.equal(shadowed.getDestroyed(), 1)
+})

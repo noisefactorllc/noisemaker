@@ -4084,7 +4084,7 @@ export class PointResource {
     dispose(options = {}) {
         if (this._disposed) return
         this._disposed = true
-        const backendLost = Boolean(options && typeof options === 'object' && options.backendLost)
+        const backendLost = Boolean(options && typeof options === 'object' && Object.hasOwn(options, 'backendLost') && options.backendLost)
         for (const view of Array.from(this._views)) {
             try {
                 view.dispose({ backendLost })
