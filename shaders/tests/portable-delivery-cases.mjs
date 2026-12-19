@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { treeEffectIds } from '../../scripts/audit-portable-migration.mjs'
+import { isAncestor, treeEffectIds } from '../../scripts/audit-portable-migration.mjs'
 
 const EFFECT_ID_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
 
@@ -70,6 +70,85 @@ export function collectionAdditions(root, commit, differences) {
     return added
 }
 
+// Read committed definitions together so a collection move does not need a
+// separate Git process per effect. Blob IDs compare exact bytes even when
+// the program filenames change. Preserve language, stage and multiplicity.
+function collectionMembers(root, rev, ids) {
+    if (!ids.length) return []
+    for (const id of ids) assert.match(id, EFFECT_ID_RE)
+    const git = (args, input) => execFileSync('git', args, { cwd: root, input, maxBuffer: 64 * 1024 * 1024 })
+    const members = new Map(ids.map(id => [id, { id, shaders: [] }]))
+    const tree = git(['ls-tree', '-rz', rev, '--', 'shaders/effects']).toString()
+    for (const entry of tree.split('\0')) {
+        const match = entry.match(/^(\d+) (\w+) (\w+)\tshaders\/effects\/([^/]+\/[^/]+)\/(glsl|wgsl)\/(.+)$/s)
+        if (!match || !members.has(match[4])) continue
+        const [, mode, type, blob, id, language, filename] = match
+        assert.ok(type === 'blob' && mode.startsWith('100'), `${id}: expected a regular shader file`)
+        members.get(id).shaders.push(language + path.extname(filename) + ':' + blob)
+    }
+    const files = ids.map(id => `${rev}:shaders/effects/${id}/definition.json\n`).join('')
+    const definitions = git(['cat-file', '--batch'], files)
+    let offset = 0
+    for (const member of members.values()) {
+        const end = definitions.indexOf(10, offset)
+        const header = definitions.toString('utf8', offset, end).match(/^[0-9a-f]+ blob (\d+)$/)
+        assert.ok(header, `${member.id}: missing collection definition at ${rev}`)
+        offset = end + 1
+        const size = Number(header[1])
+        const definition = JSON.parse(definitions.toString('utf8', offset, offset + size))
+        offset += size + 1
+        assert.equal(definition.namespace + '/' + definition.func, member.id, 'collection definition ID mismatch')
+        member.name = definition.name
+    }
+    return [...members.values()]
+}
+
+/** Only introductions may change identity. Unchanged IDs retain their original provenance. */
+export function renamedCollectionIds(introduced, removed, added) {
+    assert.ok(removed.length && removed.length === added.length, 'expected only collection renames')
+    const byTitle = members => {
+        const titles = new Map()
+        for (const member of members) {
+            const { id, name, shaders } = member
+            assert.ok(typeof name === 'string' && name.trim(), `${id}: missing collection title`)
+            assert.ok(shaders.length, `${id}: missing collection shaders`)
+            const key = id.split('/')[0] + '/' + name
+            assert.ok(!titles.has(key), `${key}: ambiguous collection title`)
+            titles.set(key, member)
+        }
+        return titles
+    }
+    const before = byTitle(removed)
+    const after = byTitle(added)
+    const renamed = new Map()
+    for (const [key, old] of before) {
+        const current = after.get(key)
+        assert.ok(current, `${old.id}: no replacement with the same namespace and title`)
+        assert.ok(introduced.includes(old.id), `${old.id}: removed effect is not a collection addition`)
+        assert.deepEqual([...current.shaders].sort(), [...old.shaders].sort(), `${old.id}: renamed shader contents changed`)
+        renamed.set(old.id, current.id)
+    }
+    return introduced.map(id => renamed.get(id) ?? id).sort()
+}
+
+function liveCollectionIds(root, policy, introduced) {
+    if (!Object.hasOwn(policy, 'collectionRenameCommit')) return introduced
+    const commit = policy.collectionRenameCommit
+    assert.match(commit, /^[0-9a-f]{40}$/, 'collectionRenameCommit must be a full commit ID')
+    assert.equal(execFileSync('git', ['cat-file', '-t', commit], { cwd: root, encoding: 'utf8' }).trim(),
+        'commit', 'collectionRenameCommit must identify a commit')
+    assert.ok(isAncestor(root, commit, 'HEAD'), 'collectionRenameCommit is not an ancestor of HEAD')
+    const parent = commit + '^'
+    for (const addition of policy.collectionCommits) {
+        assert.ok(isAncestor(root, addition, parent), 'collectionRenameCommit must follow collection additions')
+    }
+    const before = new Set(treeEffectIds(root, parent))
+    const after = new Set(treeEffectIds(root, commit))
+    const removed = [...before].filter(id => !after.has(id))
+    const added = [...after].filter(id => !before.has(id))
+    return renamedCollectionIds(introduced, collectionMembers(root, parent, removed), collectionMembers(root, commit, added))
+}
+
 /** Historical programs are read from their immutable source, never reverse-migrated. */
 export function prepareDeliveryCases(root, cases) {
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
@@ -104,8 +183,9 @@ export function prepareDeliveryCases(root, cases) {
     const retiredIds = [...(policy.retiredReferenceIds ?? [])].sort()
     // Only recorded additions in new namespaces can lack a counterpart.
     // Keep the one-to-one move check for the entire shared catalog.
-    const introducedIds = policy.collectionCommits.flatMap(commit =>
+    const originalIds = policy.collectionCommits.flatMap(commit =>
         collectionAdditions(root, commit, baseline.explainedDifferences)).sort()
+    const introducedIds = liveCollectionIds(root, policy, originalIds)
     assert.equal(new Set(introducedIds).size, introducedIds.length, 'duplicate catalog additions')
     assert.deepEqual(Object.keys(cases).sort(), baseline.effectIds, 'delivery cases differ from the catalog')
     for (const id of introducedIds) {

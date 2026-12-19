@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { collectionAdditions, pairMovedIds, prepareDeliveryCases } from './portable-delivery-cases.mjs'
+import { collectionAdditions, pairMovedIds, prepareDeliveryCases, renamedCollectionIds } from './portable-delivery-cases.mjs'
 import * as coverage from './portable-presented-frames.mjs'
 
 const ids = ['filter/example', 'synth/example']
@@ -97,6 +97,41 @@ test('the delivery matrix rejects invented, missing, duplicated or misclassified
             [...others, { ...first, commit: '0'.repeat(40) }],
         ]) assert.throws(() => collectionAdditions(root, commit, bad), /recorded additions/)
     }
+})
+
+test('delivery rejects an invalid collection rename even when the current cases already match', t => {
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    const policyPath = fileURLToPath(new URL('./fixtures/portable/delivery-migrations.json', import.meta.url))
+    const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'))
+    const { cases } = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8'))
+    const read = fs.readFileSync
+    t.mock.method(fs, 'readFileSync', (file, ...args) =>
+        file === policyPath ? JSON.stringify(policy) : read(file, ...args))
+    policy.collectionRenameCommit = 'HEAD'
+    assert.throws(() => prepareDeliveryCases(root, cases), /collectionRenameCommit/)
+})
+
+test('collection renames preserve exactly one title and shader set in each namespace', () => {
+    const tile = { id: 'tiles/original', name: 'Example', shaders: ['glsl.glsl:a', 'wgsl.wgsl:b'] }
+    const cloud = { ...tile, id: 'clouds/original' }
+    const next = { ...tile, id: 'tiles/renamed', shaders: [...tile.shaders].reverse() }
+    const sky = { ...cloud, id: 'clouds/renamed' }
+    const ids = [cloud.id, 'tiles/kept', tile.id]
+    assert.deepEqual(renamedCollectionIds(ids, [cloud, tile], [next, sky]), [sky.id, 'tiles/kept', next.id])
+    assert.deepEqual(ids, [cloud.id, 'tiles/kept', tile.id])
+    for (const [removed, added, reason] of [
+        [[], [], /expected only collection renames/],
+        [[tile], [next, sky], /expected only collection renames/],
+        [[tile, cloud], [next], /expected only collection renames/],
+        [[tile], [sky], /same namespace and title/],
+        [[tile], [{ ...next, name: 'example' }], /same namespace and title/],
+        [[tile, { ...tile, id: 'tiles/kept' }], [next, sky], /ambiguous/],
+        [[tile, cloud], [next, { ...next, id: 'tiles/other' }], /ambiguous/],
+        [[{ ...tile, id: 'tiles/unknown' }], [next], /not a collection addition/],
+        [[tile], [{ ...next, shaders: [] }], /missing collection shaders/],
+        [[tile], [{ ...next, shaders: ['glsl.glsl:a', 'wgsl.wgsl:c'] }], /shader contents changed/],
+        [[tile], [{ ...next, shaders: [...tile.shaders, tile.shaders[0]] }], /shader contents changed/],
+    ]) assert.throws(() => renamedCollectionIds(ids, removed, added), reason)
 })
 
 test('moved effects pair one to one with the 1.x ID of the same effect', () => {
