@@ -4817,17 +4817,30 @@ export class WebGPUBackend extends Backend {
      * Reuses pre-allocated buffer when possible to minimize per-frame allocations.
      */
     packUniforms(uniforms) {
-        // Calculate required size (rough estimate)
+        const alignTo = (currentOffset, alignment) => {
+            return Math.ceil(currentOffset / alignment) * alignment
+        }
+
+        // Calculate exact required size including std140 alignment padding
         let estimatedSize = 0
         for (const key in uniforms) {
+            if (!Object.hasOwn(uniforms, key)) continue
             const value = uniforms[key]
-            if (value === undefined) continue
-            if (typeof value === 'number') {
-                estimatedSize += 4
+            if (value === undefined || value === null) continue
+            if (typeof value === 'boolean' || typeof value === 'number') {
+                estimatedSize = alignTo(estimatedSize, 4) + 4
             } else if (Array.isArray(value)) {
-                estimatedSize += value.length * 4 + 12 // Add padding for alignment
-            } else if (typeof value === 'boolean') {
-                estimatedSize += 4
+                if (value.length === 2) {
+                    estimatedSize = alignTo(estimatedSize, 8) + 8
+                } else if (value.length === 3 || value.length === 4) {
+                    estimatedSize = alignTo(estimatedSize, 16) + 16
+                } else if (value.length === 9) {
+                    estimatedSize = alignTo(estimatedSize, 16) + 48
+                } else if (value.length === 16) {
+                    estimatedSize = alignTo(estimatedSize, 16) + 64
+                } else {
+                    estimatedSize = alignTo(estimatedSize, 4) + value.length * 4
+                }
             }
         }
 
@@ -4851,11 +4864,8 @@ export class WebGPUBackend extends Backend {
 
         let offset = 0
 
-        const alignTo = (currentOffset, alignment) => {
-            return Math.ceil(currentOffset / alignment) * alignment
-        }
-
         for (const name in uniforms) {
+            if (!Object.hasOwn(uniforms, name)) continue
             const value = uniforms[name]
             if (value === undefined || value === null) continue
 

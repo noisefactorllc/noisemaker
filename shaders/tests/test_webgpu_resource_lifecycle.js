@@ -1328,6 +1328,38 @@ test('GAP-661: WebGPUBackend validates constructor device, normalizes null optio
     backend.destroy()
 })
 
+test('packUniforms sizes aligned float+mat3 and float+vec3 pairs without overflow and skips inherited properties', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    backend._uniformBufferData = new ArrayBuffer(256)
+    backend._uniformDataView = new DataView(backend._uniformBufferData)
+    backend._uniformBufferSize = 256
+
+    const matUniforms = Object.create({ inheritedFloat: 999 })
+    for (let i = 0; i < 8; i++) {
+        matUniforms[`f${i}`] = i + 1
+        matUniforms[`m${i}`] = [1, 0, 0, 0, 1, 0, 0, 0, i + 2]
+    }
+    const packedMat = backend.packUniforms(matUniforms)
+    const matView = new DataView(packedMat.buffer, packedMat.byteOffset, packedMat.byteLength)
+    assertEqual(packedMat.byteLength, 512, '8 aligned float+mat3 pairs require 512 bytes (inheritedFloat skipped)')
+    assertEqual(matView.getInt32(0, true), 1, 'first own int must pack at offset 0')
+    assertEqual(matView.getFloat32(16, true), 1, 'first mat3 col0.x must align to offset 16')
+    assertEqual(matView.getFloat32(56, true), 2, 'first mat3 col2.z must pack at offset 56')
+    assertEqual(matView.getFloat32(7 * 64 + 56, true), 9, 'last mat3 col2.z must pack at offset 504')
+
+    const vec3Uniforms = Object.create({ inheritedVec: [7, 8, 9] })
+    for (let i = 0; i < 20; i++) {
+        vec3Uniforms[`f${i}`] = i + 1
+        vec3Uniforms[`v${i}`] = [i + 10, i + 20, i + 30]
+    }
+    const packedVec = backend.packUniforms(vec3Uniforms)
+    const vecView = new DataView(packedVec.buffer, packedVec.byteOffset, packedVec.byteLength)
+    assertEqual(packedVec.byteLength, 640, '20 aligned float+vec3 pairs require 640 bytes (inheritedVec skipped)')
+    assertEqual(vecView.getInt32(0, true), 1, 'first vec3 pair int must pack at offset 0')
+    assertEqual(vecView.getFloat32(16, true), 10, 'first vec3.x must align to offset 16')
+    assertEqual(vecView.getFloat32(19 * 32 + 24, true), 49, 'last vec3.z must pack at offset 632')
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
