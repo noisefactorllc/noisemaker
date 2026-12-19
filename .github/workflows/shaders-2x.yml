@@ -463,6 +463,7 @@ jobs:
     - name: Render the complete Portable catalog
       if: inputs.mode == 'prerelease'
       env:
+        NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
         NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
         NOISEMAKER_PORTABLE_REPORT_DIR: ${{ runner.temp }}/portable-evidence
       run: node --test --test-concurrency=1 shaders/tests/test_portable_full_catalog.mjs
@@ -470,6 +471,7 @@ jobs:
     - name: Qualify every supported Portable delivery pairing
       if: inputs.mode == 'prerelease'
       env:
+        NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
         NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
         NOISEMAKER_PORTABLE_REPORT_DIR: ${{ runner.temp }}/portable-evidence
       run: node --test --test-concurrency=1 shaders/tests/test_portable_delivery_matrix.mjs

@@ -360,6 +360,24 @@ const runDispatchScript = (t, script, { head, active = [], env = {}, dir = null 
   return { ...result, why: `${result.stdout}${result.stderr}`, calls, dispatches: calls.filter(call => call.startsWith('dispatch ')) }
 }
 
+test('Portable evidence checks the named checkout even when the dispatch head has advanced', async () => {
+  const steps = jobBlock(workflow('shaders-2x'), 'gpu-bundles').split(/\n {4}- /)
+  for (const suite of ['full_catalog', 'delivery_matrix']) {
+    const file = 'shaders/tests/test_portable_' + suite + '.mjs'
+    const step = steps.find(block => block.includes('run: node --test --test-concurrency=1 ' + file))
+    assert.match(step, /^ {8}NOISEMAKER_SOURCE_SHA: \$\{\{ inputs\.sha \}\}$/m, file)
+    const script = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+    assert.match(script, /const source = execFileSync\('git', \['rev-parse', 'HEAD'\].*\n +assertPresentedSource\(source\)/, file)
+  }
+  const { assertPresentedSource } = await import('../shaders/tests/portable-presented-catalog.mjs')
+  const named = 'a'.repeat(40), head = 'b'.repeat(40)
+  const dispatch = { NOISEMAKER_SOURCE_SHA: named, GITHUB_SHA: head }
+  assertPresentedSource(named, dispatch)
+  assert.throws(() => assertPresentedSource(head, dispatch), /same CI source/)
+  assertPresentedSource(head, { GITHUB_SHA: head })
+  assert.throws(() => assertPresentedSource(named, { GITHUB_SHA: head }), /same CI source/)
+})
+
 test('a prerelease accepts the tested commit behind the dispatch head and sends only that SHA', t => {
   const job = jobBlock(workflow('shaders-2x'), 'prerelease')
   const script = stepScript(job, stepNames(job)[0])

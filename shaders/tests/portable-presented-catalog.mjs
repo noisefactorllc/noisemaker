@@ -2,6 +2,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
+// A dispatch can test a commit behind the branch head recorded in GITHUB_SHA.
+export function assertPresentedSource(source, env = process.env) {
+    const expected = env.NOISEMAKER_SOURCE_SHA || env.GITHUB_SHA
+    if (expected) assert.equal(source, expected, 'The artifact and checkout must belong to the same CI source')
+}
+
 /** Fail before starting a browser if any loading mode would omit an identity. */
 export function preparePresentedCatalog(root) {
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {

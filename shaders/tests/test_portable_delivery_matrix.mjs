@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
-import { preparePresentedCatalog } from './portable-presented-catalog.mjs'
+import { assertPresentedSource, preparePresentedCatalog } from './portable-presented-catalog.mjs'
 import { fetchDeliveryReference, verifyMergedDeliveryReference } from './portable-delivery-reference.mjs'
 import {
     CATALOG_BACKENDS, DELIVERY_LINES, buildParticleDepositControl, particleDepositCaseIds,
@@ -30,7 +30,7 @@ test('each delivered catalog renders with both cores on both backends', { timeou
     const candidate = fs.realpathSync(process.env.NOISEMAKER_BUNDLES)
     const output = path.resolve(process.env.NOISEMAKER_PORTABLE_REPORT_DIR)
     const source = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
-    if (process.env.GITHUB_SHA) assert.equal(source, process.env.GITHUB_SHA, 'The artifact and checkout must belong to the same CI source')
+    assertPresentedSource(source)
     const report = { source, casePolicy: { ...policy, particleDepositCaseIds: depositIds, movedEffectIds: movedIds, retiredReferenceIds: retiredIds, introducedEffectIds: introducedIds }, expectedEffectIds: ids, deliveries: {}, observations: [], skipped: [], failed: [], started: new Date().toISOString() }
     fs.mkdirSync(output, { recursive: true })
     const save = () => fs.writeFileSync(path.join(output, 'delivery-matrix.json'), `${JSON.stringify(report, null, 2)}\n`)
