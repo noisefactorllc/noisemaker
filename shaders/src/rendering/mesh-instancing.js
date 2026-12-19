@@ -48,7 +48,7 @@ function formatIndexPath(indexPath) {
 function formatNodeId(nodeId) {
   if (nodeId === undefined || nodeId === null) return 'unnamed'
   if (typeof nodeId === 'string') return nodeId
-  return String(nodeId)
+  return formatValue(nodeId)
 }
 
 function formatValue(value) {
@@ -130,7 +130,7 @@ export function normalizeCullMode(cullMode, fallback = 'back') {
   if (!VALID_CULL_MODES.has(value)) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_RECORD',
-      `Invalid cullMode '${String(value)}'; expected 'back', 'front', or 'none'`,
+      `Invalid cullMode '${formatValue(value)}'; expected 'back', 'front', or 'none'`,
       { field: 'cullMode' }
     )
   }

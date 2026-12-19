@@ -5,6 +5,7 @@ import {
     checkedAdd,
     checkedMultiply,
     computeInstanceTextureLayout,
+    normalizeCullMode,
     validateSceneInstancingBudget,
     validateInstanceTransform,
     planInstancedBatches,
@@ -135,4 +136,19 @@ test('validateInstanceTransform and planInstancedBatches reject null/malformed c
         () => planInstancedBatches([makeEntry({ material: null })]),
         (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_RECORD'
     )
+})
+
+test('normalizeCullMode and formatNodeId safely format null-prototype and throwing values', () => {
+    const nullProto = Object.create(null)
+    const bad = { toString() { throw new Error('boom') } }
+    for (const value of [nullProto, bad, Symbol('x')]) {
+        assert.throws(
+            () => normalizeCullMode(value),
+            (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_RECORD'
+        )
+        assert.throws(
+            () => validateInstanceTransform([], new Float32Array(16), { nodeId: value }),
+            (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_TRANSFORM'
+        )
+    }
 })
