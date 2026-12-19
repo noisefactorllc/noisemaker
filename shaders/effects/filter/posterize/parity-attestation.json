@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/posterize",
-  "sourceHash": "aac3592bff71b32a40fb499a6961db3054c0e3e466a8692c517271ddde6594ba",
+  "sourceHash": "54a7f00428e12d92d6bcfd4912337dff4fc403a6c2ab84cbefeda3c9c14b4fe8",
   "caseHash": "1aa7497d54902b451196118344d3bcaa20caf5b89f9414099ada607b3e2ee9e7",
   "resolution": [
     64,

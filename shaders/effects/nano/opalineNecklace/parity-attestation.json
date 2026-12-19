@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/opalineNecklace",
-  "sourceHash": "576844e821401a4a249fa1c7045b869b9c24d642738c01985a36536aa5d085f9",
+  "sourceHash": "c6179d64bc60f4468f6193ad8fa28bc2560f13a26dcfaece85ae7169a80134bd",
   "caseHash": "583d6b03fabae97055ccf81e64ea46aa87039916019995d784b7da43ac071db2",
   "resolution": [
     64,
