@@ -73,13 +73,7 @@ function isMatrix16(value) {
 }
 
 function finiteVector(value, length, fallback) {
-  const isNumericList = Array.isArray(value) || (
-    ArrayBuffer.isView(value) &&
-    !(value instanceof DataView) &&
-    !(value instanceof BigInt64Array) &&
-    !(value instanceof BigUint64Array)
-  )
-  if (!isNumericList || value.length !== length) return fallback
+  if (!Array.isArray(value) || value.length !== length) return fallback
   for (let i = 0; i < length; i++) {
     if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) return fallback
   }
