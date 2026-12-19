@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/unsharpMask",
-  "sourceHash": "f1d94a1c3e1835a7fabf9bb0f6206b548a1d883189900be8151b687b26aecff5",
+  "sourceHash": "19368950b34e6f873febfcbec8b5667aeeca2fd18405c06626c8aa86b996ef4b",
   "caseHash": "fa3fbe680ccbda956c9a76ac76ee40fa6f12c0774328bba75cae33986c6d7359",
   "resolution": [
     64,

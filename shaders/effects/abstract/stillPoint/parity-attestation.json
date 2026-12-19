@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/stillPoint",
-  "sourceHash": "70c7c1eba1e5d3819b7423e6d68b9cd1d311658fd9af60baac0e4968b64226a1",
+  "sourceHash": "cd204e67a7cc3a81db0522086253e414cbc1f5094f7a9843ba82b860c22add8f",
   "caseHash": "07609e8f58ab8777073d96d9f80b7b3d3270fac7294a4e9eb4b7bf2558a69898",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothRace",
-  "sourceHash": "5d9166c8d10ad1db5b09266a040289091182c196ef8829158c7cd1e57b15c6cb",
+  "sourceHash": "851ec4c2f5439ff68c047faf3c9acd9c2dca7accc0a810c200633d100569140a",
   "caseHash": "fe1d86de2717787d0a1a79d560bf9d95b01455a3d7b9ada519445fc970f9dcc7",
   "resolution": [
     64,
