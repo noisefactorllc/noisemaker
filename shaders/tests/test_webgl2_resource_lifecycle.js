@@ -2564,6 +2564,68 @@ test('readPixels throws when createFramebuffer returns null', () => {
     assert(threwSym, 'readPixels null framebuffer error must format Symbol id safely')
 })
 
+test('webgl2 resource error messages format Symbol, null-prototype, and throwing IDs safely', async () => {
+    const nullAllocGL = {
+        RGBA8: 1, RGBA: 2, UNSIGNED_BYTE: 3,
+        VERTEX_SHADER: 0x8b31, FRAGMENT_SHADER: 0x8b30,
+        FRAMEBUFFER: 0x8d40, READ_FRAMEBUFFER: 0x8ca8, DRAW_FRAMEBUFFER: 0x8ca9,
+        TEXTURE_CUBE_MAP: 0x8513,
+        COMPILE_STATUS: 0x8b81,
+        createFramebuffer: () => null,
+        createTexture: () => null,
+        createProgram: () => null,
+        createShader: () => ({}),
+        shaderSource: () => {},
+        compileShader: () => {},
+        getShaderParameter: () => true,
+        deleteShader: () => {},
+        bindFramebuffer: () => {},
+        deleteFramebuffer: () => {}
+    }
+    const b = Object.create(WebGL2Backend.prototype)
+    b.gl = nullAllocGL
+    b.isContextLost = true
+    b.textures = new Map()
+    b.fbos = new Map()
+    b.mrtAttachments = new Map()
+    b.programs = new Map()
+    b.diagnostics = { add: () => {} }
+    b._warnedFormatFallbacks = new Set()
+    b.resolveFormat = () => ({ internalFormat: 1, format: 2, type: 3 })
+
+    const toxic = [
+        [Symbol('sym'), 'Symbol\\(sym\\)'],
+        [Object.create(null), '\\[object Object\\]'],
+        [{ toString() { throw new Error('boom') } }, '\\[object Object\\]']
+    ]
+
+    for (const [bad, pattern] of toxic) {
+        const re = new RegExp(pattern)
+        for (const [label, fn, prefix] of [
+            ['_buildFBO', () => b._buildFBO(bad, {}, 1, 1), /^Failed to create framebuffer for texture /],
+            ['createMRTFBO', () => b.createMRTFBO(bad, []), /^Failed to create MRT framebuffer for /],
+            ['createCubeTexture', () => b.createCubeTexture(bad, { size: 4, format: 'rgba8' }), /^Failed to create cube texture /],
+            ['readPixels missing', () => b.readPixels(bad), /^Texture .* not found$/],
+            ['clearTexture', () => { b.textures.set(bad, { handle: {}, width: 1, height: 1 }); b.clearTexture(bad) }, /^Failed to create framebuffer for clearTexture\(/],
+            ['copyTexture read', () => { b.textures.set(bad, { handle: {}, width: 1, height: 1 }); b.textures.set('ok', { handle: {}, width: 1, height: 1 }); b.copyTexture(bad, 'ok') }, /^Failed to create read framebuffer for copyTexture\(/],
+            ['copyTexture draw', () => { b.textures.set('ok', { handle: {}, width: 1, height: 1 }); b.fbos.set('ok', {}); b.textures.set(bad, { handle: {}, width: 1, height: 1 }); b.copyTexture('ok', bad) }, /^Failed to create draw framebuffer for copyTexture\(/],
+            ['compileProgram', () => b.compileProgram(bad, { fragment: 'void main() {}' }), /^Failed to create WebGL2 program '/]
+        ]) {
+            let caught = null
+            try {
+                await fn()
+            } catch (err) {
+                caught = err
+            }
+            assert(caught instanceof Error, `${label} must throw Error`)
+            assert(prefix.test(caught.message), `${label} threw unexpected message: ${caught.message}`)
+            assert(re.test(caught.message), `${label} must safely format toxic id, got: ${caught.message}`)
+        }
+        b.textures.clear()
+        b.fbos.clear()
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

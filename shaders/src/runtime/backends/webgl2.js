@@ -910,7 +910,7 @@ ${DISPLAY_P3_GLSL}
         const gl = this.gl
         const fbo = gl.createFramebuffer()
         if (fbo === null) {
-            throw new Error(`Failed to create framebuffer for texture ${id}`)
+            throw new Error(`Failed to create framebuffer for texture ${safeFormatString(id)}`)
         }
 
         try {
@@ -1068,7 +1068,7 @@ ${DISPLAY_P3_GLSL}
 
         const fbo = gl.createFramebuffer()
         if (fbo === null) {
-            throw new Error(`Failed to create MRT framebuffer for ${id}`)
+            throw new Error(`Failed to create MRT framebuffer for ${safeFormatString(id)}`)
         }
         try {
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -1210,7 +1210,7 @@ ${DISPLAY_P3_GLSL}
         const mipLevels = mipmaps ? mipLevelCount(size, size) : 1
         const handle = gl.createTexture()
         if (handle === null) {
-            throw new Error(`Failed to create cube texture ${id}`)
+            throw new Error(`Failed to create cube texture ${safeFormatString(id)}`)
         }
         let fbo = null
 
@@ -1250,7 +1250,7 @@ ${DISPLAY_P3_GLSL}
             if (usage.includes('render')) {
                 fbo = gl.createFramebuffer()
                 if (fbo === null) {
-                    throw new Error(`Failed to create framebuffer for cube texture ${id}`)
+                    throw new Error(`Failed to create framebuffer for cube texture ${safeFormatString(id)}`)
                 }
                 try {
                     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -1719,7 +1719,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
     readPixels(textureId) {
         const gl = this.gl
         const tex = this.textures.get(textureId)
-        if (!tex) throw new Error(`Texture ${textureId} not found`)
+        if (!tex) throw new Error(`Texture ${safeFormatString(textureId)} not found`)
         const { handle, width, height, glFormat } = tex
 
         const fbo = gl.createFramebuffer()
@@ -1883,7 +1883,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             if (!fbo) {
                 fbo = gl.createFramebuffer()
                 if (fbo === null) {
-                    throw new Error(`Failed to create framebuffer for clearTexture(${id})`)
+                    throw new Error(`Failed to create framebuffer for clearTexture(${safeFormatString(id)})`)
                 }
                 uncachedFbo = fbo
                 gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -1940,7 +1940,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if (!readFbo) {
             readFbo = gl.createFramebuffer()
             if (readFbo === null) {
-                throw new Error(`Failed to create read framebuffer for copyTexture(${srcId}, ${dstId})`)
+                throw new Error(`Failed to create read framebuffer for copyTexture(${safeFormatString(srcId)}, ${safeFormatString(dstId)})`)
             }
             temporaryReadFbo = !!readFbo
         }
@@ -1956,7 +1956,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             if (!drawFbo) {
                 drawFbo = gl.createFramebuffer()
                 if (drawFbo === null) {
-                    throw new Error(`Failed to create draw framebuffer for copyTexture(${srcId}, ${dstId})`)
+                    throw new Error(`Failed to create draw framebuffer for copyTexture(${safeFormatString(srcId)}, ${safeFormatString(dstId)})`)
                 }
                 uncachedDrawFbo = drawFbo
                 gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
@@ -2294,7 +2294,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             // Link program
             program = gl.createProgram()
             if (program === null) {
-                throw new Error(`Failed to create WebGL2 program '${id}'`)
+                throw new Error(`Failed to create WebGL2 program '${safeFormatString(id)}'`)
             }
             gl.attachShader(program, vertShader)
             gl.attachShader(program, fragShader)
