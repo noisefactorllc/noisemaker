@@ -162,6 +162,22 @@ render(o0)`
     }
 }
 
+// The rotated edges pass through sample centers. The control translates
+// the same plane by one eighth of a pixel without changing the camera.
+function planeFixture(name, x, side = 1.9039432764659772, angle = 66.80140948635182) {
+    return {
+        name,
+        dsl: `search synth
+migration 10
+scene(ambient: 0, ssao: 0, reflections: 0,
+  camera(projection: "orthographic", height: 4, near: 0.5, far: 20),
+  mesh("plane", width: ${side}, height: ${side}, pos: [${x}, -0.25, 0], rot: [90, 0, ${angle}])
+    .material(solid(color: [1, 0.25, 0]).emit(strength: 1))
+).write(o0)
+render(o0)`
+    }
+}
+
 async function main() {
     const args = parseRunnerArgs(process.argv.slice(2))
     await withSceneBrowser(async ({ browser, port }) => {
@@ -179,6 +195,11 @@ async function main() {
         }
 
         fixtures.push({ name: 'orthographic-mirror', dsl: ORTHO_MIRROR }, edgeFixture())
+        fixtures.push(
+            planeFixture('plane-control-0', 0),
+            planeFixture('plane-control-1', 0.00390625),
+            planeFixture('plane-horizontal-edges', 0, 1.90625, 0)
+        )
         const report = await page.evaluate(async ({ backend, fixtures }) => {
             const { CanvasRenderer, computeProgramOverlap } = await import('/shaders/src/index.js')
             const { CUBE_FACES, faceRight } = await import('/shaders/src/renderer/cubeCamera.js')
@@ -621,6 +642,8 @@ async function main() {
         for (const [name, s] of Object.entries(report.summary)) {
             if (s.faceDeltas !== undefined) {
                 assert.equal(s.tileFullMaxDelta, 0, name + ' full frame')
+                assert.equal(s.tileSeamMaxDelta, 0, name + ' seam')
+                assert.equal(s.tileInteriorMaxDelta, 0, name + ' interior')
                 assert.deepEqual(s.faceDeltas, Array(6).fill(0), name + ' independent perspective cameras')
                 assert.equal(s.rotatedOrderMaxDelta, 0, name + ' rotated capture order')
             }

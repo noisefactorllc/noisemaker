@@ -26,6 +26,7 @@ const DEFAULT_COLOR = Object.freeze([1, 1, 1])
 const DEFAULT_UV_SCALE = Object.freeze([1, 1])
 const DEFAULT_UV_OFFSET = Object.freeze([0, 0])
 const DEFAULT_CLIP_PLANE = Object.freeze([0, 0, 0, 0])
+const NO_PLANE_EDGES = Object.freeze([0, 0, 0, 0])
 const DEFAULT_OUTPUTS = Object.freeze({
   color0: 'scene_gbuf_albedo_metallic',
   color1: 'scene_gbuf_normal_roughness',
@@ -55,6 +56,75 @@ export const SCENE_GBUFFER_PASS_ID = 'scene_gbuf_pass'
 
 /** Nodes already reported as having a singular world transform. */
 const SINGULAR_WARNED = new WeakSet()
+
+// Clipping a sloping edge to a tile creates new endpoints. Rounding those
+// endpoints can move the edge across sample centers far from the tile seam.
+// Apply the same edge rule to the full view and every tile, including
+// uncut planes. Hardware tie-breaking varies across rasterizers.
+function setPlaneCoverage(state, node, camera, width, height) {
+  const u = state.uniforms
+  u.u_planeEdges = NO_PLANE_EDGES
+  u.u_planeBounds = NO_PLANE_EDGES
+  const tile = camera.tile
+  if (camera.projection !== 'orthographic' || node.meshType !== 'plane') return
+
+  const plane = state.plane ??= {
+    matrix: mat4.create(), scale: [0, 0], offset: [0, 0],
+    edges: [0, 0, 0, 0], bounds: [0, 0, 0, 0]
+  }
+  const m = mat4.multiply(plane.matrix, u.u_viewMatrix, u.u_modelMatrix)
+  const fullWidth = tile?.fullWidth ?? width
+  const fullHeight = tile?.fullHeight ?? height
+  const pixels = fullHeight / camera.orthoHeight
+  const halfX = (node.meshParams?.width ?? 1) * pixels * 0.5
+  const halfZ = (node.meshParams?.height ?? 1) * pixels * 0.5
+  // Use the same subpixel grid before subtracting any tile offset.
+  const ax = subpixel(m[0] * halfX), ay = subpixel(m[1] * halfX)
+  const bx = subpixel(m[8] * halfZ), by = subpixel(m[9] * halfZ)
+  const area = Math.abs(ax * by - ay * bx)
+  if (!(area > 0) || !Number.isFinite(area)) return
+  const cx = subpixel(m[12] * pixels + fullWidth * 0.5) - (tile?.x ?? 0)
+  const cy = subpixel(m[13] * pixels + fullHeight * 0.5) - (tile?.y ?? 0)
+  const rx = Math.abs(ax) + Math.abs(bx), ry = Math.abs(ay) + Math.abs(by)
+  if (cx + rx <= 0 || cx - rx >= width || cy + ry <= 0 || cy - ry >= height) return
+
+  // Orient each normal toward the right (up for horizontal edges in
+  // the G-buffer's bottom-left pixel coordinates).
+  // A half-open interval then assigns a shared edge to just one plane.
+  const a = ay < 0 || (ay === 0 && ax > 0) ? -1 : 1
+  const b = by < 0 || (by === 0 && bx > 0) ? -1 : 1
+  plane.edges[0] = a * ay
+  plane.edges[1] = -a * ax
+  plane.edges[2] = b * by
+  plane.edges[3] = -b * bx
+  plane.bounds[0] = cx
+  plane.bounds[1] = cy
+  plane.bounds[2] = area
+  u.u_planeEdges = plane.edges
+  u.u_planeBounds = plane.bounds
+
+  // Extend each edge by half a pixel in its normal direction. Extrapolate
+  // the UVs with the geometry to preserve the original material mapping.
+  const sx = 1 + 0.5 * Math.hypot(bx, by) / area
+  const sz = 1 + 0.5 * Math.hypot(ax, ay) / area
+  mat4.copy(m, u.u_modelMatrix)
+  for (let i = 0; i < 3; i++) {
+    m[i] *= sx
+    m[8 + i] *= sz
+  }
+  plane.scale[0] = u.u_uvScale[0] * sx
+  plane.scale[1] = u.u_uvScale[1] * sz
+  for (let i = 0; i < 2; i++) {
+    plane.offset[i] = u.u_uvOffset[i] + 0.5 * (u.u_uvScale[i] - plane.scale[i])
+  }
+  u.u_modelMatrix = m
+  u.u_uvScale = plane.scale
+  u.u_uvOffset = plane.offset
+}
+
+function subpixel(value) {
+  return Math.round(value * 256) / 256
+}
 
 /**
  * Invert `modelMatrix` into `out`, falling back to identity when it is singular.
@@ -526,6 +596,7 @@ export class MeshRenderer {
         uniforms.u_clipPlane = clipPlane
         uniforms.u_clipEnabled = clipEnabled
         uniforms.u_meshTexWidth = handle.texWidth
+        setPlaneCoverage(state, node, camera, width, height)
 
         passes.push(pass)
       }
@@ -630,6 +701,7 @@ export class MeshRenderer {
       uniforms.u_clipPlane = clipPlane
       uniforms.u_clipEnabled = clipEnabled
       uniforms.u_meshTexWidth = handle.texWidth
+      setPlaneCoverage(state, node, camera, width, height)
 
       passes.push(pass)
     }

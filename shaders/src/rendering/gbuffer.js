@@ -211,6 +211,8 @@ ${SCENE_SURFACE_GLSL}
 uniform int u_hasAlbedoTexture;
 uniform vec4 u_clipPlane;
 uniform int u_clipEnabled;
+uniform vec4 u_planeEdges;
+uniform vec4 u_planeBounds;
 
 in vec3 v_worldPos;
 in vec3 v_worldNormal;
@@ -222,6 +224,11 @@ layout(location = 2) out vec4 gPositionEmission;
 layout(location = 3) out float gDepth;
 
 void main() {
+  if (u_planeBounds.z > 0.0) {
+    vec2 p = gl_FragCoord.xy - u_planeBounds.xy;
+    vec2 d = vec2(dot(p, u_planeEdges.xy), dot(p, u_planeEdges.zw));
+    if (min(d.x, d.y) < -u_planeBounds.z || max(d.x, d.y) >= u_planeBounds.z) discard;
+  }
   if (u_clipEnabled == 1 && dot(vec4(v_worldPos, 1.0), u_clipPlane) < 0.0001) {
     discard;
   }
@@ -1241,6 +1248,8 @@ function meshFragmentWGSL() {
   u_clipPlane: vec4f,
   u_clipEnabled: i32,
   u_extendedColor: f32,
+  u_planeEdges: vec4f,
+  u_planeBounds: vec4f,
 }
 ${SCENE_SURFACE_WGSL}
 
@@ -1268,6 +1277,11 @@ struct GBufferOutput {
 
 @fragment
 fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBufferOutput {
+  if (material.u_planeBounds.z > 0.0) {
+    let p = fragCoord.xy - material.u_planeBounds.xy;
+    let d = vec2f(dot(p, material.u_planeEdges.xy), dot(p, material.u_planeEdges.zw));
+    if (min(d.x, d.y) < -material.u_planeBounds.z || max(d.x, d.y) >= material.u_planeBounds.z) { discard; }
+  }
   if (material.u_clipEnabled == 1 && dot(vec4f(input.v_worldPos, 1.0), material.u_clipPlane) < 0.0001) {
     discard;
   }
