@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/faultSmoke",
-  "sourceHash": "58ac4b36d821a2dc57beb330e93b66a48bf537258722d14655aec8a2f7172b91",
+  "sourceHash": "dfb69d2f61f63af71650e48480a21dced7bfcd3cd541e214ea02ad66a0bd66e7",
   "caseHash": "02c80e7101ab590fb24811e0a2f1c7bc92d76254b1645bd3a3c83e5648302d6b",
   "resolution": [
     64,
