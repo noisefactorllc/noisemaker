@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/conchThroat",
-  "sourceHash": "335bb5514f4458ae2b3d7c3dfe7f8f36923879e17be7e41efb7fa6dc2ed46bb9",
+  "sourceHash": "16a78bef7af0d4282fd6f8e22ae9420b92dd044fd32ff14366449fbc2fcfacde",
   "caseHash": "a73848185e76f940a0b8bbb045edf9a34a5984786867e3779027cb47d9fb782b",
   "resolution": [
     64,
