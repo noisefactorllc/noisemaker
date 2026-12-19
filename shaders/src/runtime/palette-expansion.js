@@ -150,7 +150,7 @@ const PALETTES = [
  *   The uniform values, or null if the index is out of range (including <= 0).
  */
 export function expandPalette(index) {
-    if (index <= 0 || index > PALETTES.length) {
+    if (!Number.isInteger(index) || index <= 0 || index > PALETTES.length) {
         return null
     }
 
