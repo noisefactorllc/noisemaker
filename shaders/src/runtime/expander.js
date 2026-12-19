@@ -691,14 +691,15 @@ export function expand(compilationResult, options = {}) {
             if (step.builtin && step.op === '_write') {
                 const tex = step.args?.tex
                 if (tex && currentInput) {
-                    // Skip blit if target is "none" - just pass through
-                    if (tex.name !== 'none') {
-                        const targetSurface = `global_${tex.name}`
+                    const texName = ownProp(tex, 'name')
+                    // Skip blit if target is missing/non-string or "none" - just pass through
+                    if (typeof texName === 'string' && texName.length > 0 && texName !== 'none') {
+                        const targetSurface = `global_${texName}`
 
                         // Track last written surface and inline write target even when
                         // currentInput is already targetSurface (e.g. read(o0).write(o0))
-                        lastWrittenSurface = tex.name
-                        lastInlineWriteTarget = { kind: tex.kind, name: tex.name }
+                        lastWrittenSurface = texName
+                        lastInlineWriteTarget = { kind: ownProp(tex, 'kind'), name: texName }
 
                         // Only add blit if the current input is not already the target surface
                         if (currentInput !== targetSurface) {
@@ -1993,13 +1994,14 @@ export function expand(compilationResult, options = {}) {
                             const nextStep = plan.chain[plan.chain.indexOf(step) + 1]
                             const inlineWrite = isLastPass && nextStep?.builtin && nextStep.op === '_write'
                                 ? nextStep.args?.tex : null
-                            const planWriteName = plan.write ? (typeof plan.write === 'object' ? plan.write.name : plan.write) : null
-                            if (inlineWrite && inlineWrite.name !== 'none') {
-                                const prefix = inlineWrite.kind === 'feedback' ? 'feedback' : 'global'
-                                pass.storageTextures[binding] = `${prefix}_${inlineWrite.name}`
-                                lastWrittenSurface = inlineWrite.name
-                            } else if (isLastStep && isLastPass && planWriteName && planWriteName !== 'none') {
-                                const outKind = plan.write.kind || 'output'
+                            const inlineWriteName = ownProp(inlineWrite, 'name')
+                            const planWriteName = plan.write ? (typeof plan.write === 'object' ? ownProp(plan.write, 'name') : plan.write) : null
+                            if (typeof inlineWriteName === 'string' && inlineWriteName.length > 0 && inlineWriteName !== 'none') {
+                                const prefix = ownProp(inlineWrite, 'kind') === 'feedback' ? 'feedback' : 'global'
+                                pass.storageTextures[binding] = `${prefix}_${inlineWriteName}`
+                                lastWrittenSurface = inlineWriteName
+                            } else if (isLastStep && isLastPass && typeof planWriteName === 'string' && planWriteName.length > 0 && planWriteName !== 'none') {
+                                const outKind = (typeof plan.write === 'object' ? ownProp(plan.write, 'kind') : undefined) || 'output'
                                 const prefix = outKind === 'feedback' ? 'feedback' : 'global'
                                 pass.storageTextures[binding] = `${prefix}_${planWriteName}`
                                 lastWrittenSurface = planWriteName
@@ -2288,9 +2290,9 @@ export function expand(compilationResult, options = {}) {
 
         // Handle the final output of the chain (.write(o0))
         if (plan.write && currentInput) {
-            const outName = typeof plan.write === 'object' ? plan.write.name : plan.write
-            const outKind = typeof plan.write === 'object' ? (plan.write.kind || 'output') : 'output'
-            if (outName && outName !== 'none') {
+            const outName = typeof plan.write === 'object' ? ownProp(plan.write, 'name') : plan.write
+            const outKind = typeof plan.write === 'object' ? (ownProp(plan.write, 'kind') || 'output') : 'output'
+            if (typeof outName === 'string' && outName.length > 0 && outName !== 'none') {
                 // Track the last written surface
                 lastWrittenSurface = outName
 

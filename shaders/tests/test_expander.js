@@ -1094,3 +1094,44 @@ await testAsync('GAP-761: expand requires own kind, name, and index on surface a
         unregisterEffect('test.texArgProbe761')
     }
 })
+
+await testAsync('GAP-765: expand requires own kind and name in _write, inlineWrite, and plan.write', async () => {
+    const { expand } = await import('../src/runtime/expander.js')
+    const { unregisterEffect } = await import('../src/runtime/registry.js')
+    registerEffect('test.inlineW765', {
+        func: 'inlineW765',
+        namespace: 'test',
+        globals: {},
+        passes: [{ program: 'p', outputs: { fragColor: 'outputTex' } }],
+        shaders: { p: { glsl: 'void main(){}' } },
+    })
+    const runWithWrite = (tex) => expand({
+        plans: [{
+            chain: [
+                { temp: 0, op: 'test.inlineW765', args: {} },
+                { temp: 1, builtin: true, op: '_write', args: { tex } },
+            ],
+            write: { kind: 'output', name: 'o0' },
+        }],
+    }).passes
+    try {
+        const inhPasses = runWithWrite(Object.create({ kind: 'feedback', name: 'fb0' }))
+        if (inhPasses.some(p => p.outputs?.color === 'global_fb0')) {
+            throw new Error(`Inherited _write target leaked: ${JSON.stringify(inhPasses)}`)
+        }
+        const emptyPasses = runWithWrite({})
+        if (emptyPasses.some(p => p.outputs?.color === 'global_undefined')) {
+            throw new Error(`Empty _write target emitted global_undefined: ${JSON.stringify(emptyPasses)}`)
+        }
+        const ownPasses = runWithWrite({ kind: 'feedback', name: 'fb0' })
+        if (!ownPasses.some(p => p.id === 'node_1_write_blit' && p.outputs?.color === 'global_fb0')) {
+            throw new Error(`Own _write feedback target broken: ${JSON.stringify(ownPasses)}`)
+        }
+        const ownOutputPasses = runWithWrite({ kind: 'output', name: 'o0' })
+        if (ownOutputPasses.some(p => p.id === 'final_blit_o0')) {
+            throw new Error(`Own _write matching plan.write should skip final_blit_o0: ${JSON.stringify(ownOutputPasses)}`)
+        }
+    } finally {
+        unregisterEffect('test.inlineW765')
+    }
+})
