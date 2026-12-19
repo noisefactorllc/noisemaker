@@ -63,3 +63,23 @@ test('rgba8UploadBytes safely formats toxic dimension arguments and rejects unsa
         assert.throws(() => rgba8UploadBytes(pixels, 2, bad, false), RangeError)
     }
 })
+
+test('GAP-786: presentDisplayP3 and exportDisplayP3 ignore inherited prototype options', () => {
+    const defaultPresent = presentDisplayP3([1.5, 0, 0, 1])
+    const inheritedPresent = presentDisplayP3([1.5, 0, 0, 1], Object.create({ clampToSrgb: false }))
+    assert.deepEqual(inheritedPresent, defaultPresent)
+
+    const ownUnclampedPresent = presentDisplayP3([1.5, 0, 0, 1], { clampToSrgb: false })
+    assert.notDeepEqual(ownUnclampedPresent, defaultPresent)
+
+    const defaultExport = exportDisplayP3([0.5, 0, 0, 0.5])
+    const inheritedExport = exportDisplayP3(
+        [0.5, 0, 0, 0.5],
+        Object.create({ clampToSrgb: false, alphaMode: 'opaque' })
+    )
+    assert.deepEqual(inheritedExport, defaultExport)
+
+    const ownExport = exportDisplayP3([0.5, 0, 0, 0.5], { clampToSrgb: false, alphaMode: 'opaque' })
+    assert.equal(ownExport[3], 1)
+    assert.notDeepEqual(ownExport, defaultExport)
+})

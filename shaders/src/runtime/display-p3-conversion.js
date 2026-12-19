@@ -192,7 +192,9 @@ function convertPremultipliedToDisplayP3(rawRgb, alpha, premultiply) {
 export function presentDisplayP3(rgba, options = {}) {
     assertColorVec(rgba, 4, 'presentDisplayP3')
     const [r, g, b, a] = rgba
-    const { clampToSrgb = true } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawClamp = Object.hasOwn(opts, 'clampToSrgb') ? opts.clampToSrgb : undefined
+    const clampToSrgb = rawClamp === undefined ? true : rawClamp
     const alpha = clamp01(a)
     const first = clampToSrgb ? clamp01 : c => c
     const rawRgb = [first(r), first(g), first(b)]
@@ -343,7 +345,11 @@ fn nmPresentDisplayP3Extended(c: vec4<f32>) -> vec4<f32> {
 export function exportDisplayP3(rgba, options = {}) {
     assertColorVec(rgba, 4, 'exportDisplayP3')
     const [r, g, b, a] = rgba
-    const { clampToSrgb = true, alphaMode = 'straight' } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawClamp = Object.hasOwn(opts, 'clampToSrgb') ? opts.clampToSrgb : undefined
+    const clampToSrgb = rawClamp === undefined ? true : rawClamp
+    const rawAlphaMode = Object.hasOwn(opts, 'alphaMode') ? opts.alphaMode : undefined
+    const alphaMode = rawAlphaMode === undefined ? 'straight' : rawAlphaMode
     if (alphaMode !== 'straight' && alphaMode !== 'opaque' && alphaMode !== 'premultiplied') {
         throw new TypeError("Display P3 frame export alphaMode must be 'opaque', 'straight', or 'premultiplied'")
     }
