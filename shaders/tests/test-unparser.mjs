@@ -1673,6 +1673,25 @@ test('GAP-781: formatLetExpr requires own properties in remaining AST node cases
     assertEqual(run({ type: 'Func', src: '1 + 2' }), 'noise(() => 1 + 2)');
 });
 
+test('GAP-804: unparse and unparseCall require own option properties', () => {
+    const out = unparse({ searchNamespaces: ['synth'], plans: [] }, {}, Object.create({ visibleLets: 123, keepLetNames: true, enums: null }));
+    assertEqual(out, 'search synth\n');
+    const callOut = unparseCall(
+        { type: 'Call', name: 'noise', args: {}, kwargs: { scale: 2 }, leadingArgs: [] },
+        Object.create({ indent: 8, multilineKwargs: false, letArguments: true, specs: { scale: { type: 'float' } } })
+    );
+    assertEqual(callOut, 'noise(scale: 2)');
+    let thrown = false;
+    try {
+        unparse({ searchNamespaces: ['synth'], plans: [] }, {}, { visibleLets: 123 });
+    } catch {
+        thrown = true;
+    }
+    assertEqual(thrown, true);
+    const ownUndef = unparse({ searchNamespaces: ['synth'], plans: [] }, {}, Object.assign(Object.create({ visibleLets: 123 }), { visibleLets: undefined }));
+    assertEqual(ownUndef, 'search synth\n');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

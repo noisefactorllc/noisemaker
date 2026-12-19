@@ -966,10 +966,11 @@ function unparseCall(call, options = {}) {
     const callKwargs = ownProp(call, 'kwargs')
     const callArgs = ownProp(call, 'args')
     const parts = []
-    const specs = options.specs || {}
-    const slots = enumArguments(call, options.searchNamespaces)
-    const multilineKwargs = options.multilineKwargs !== false // default true
-    const baseIndent = Number.isFinite(options.indent) ? options.indent : 0
+    const specs = ownProp(options, 'specs') || {}
+    const slots = enumArguments(call, ownProp(options, 'searchNamespaces'))
+    const multilineKwargs = ownProp(options, 'multilineKwargs') !== false // default true
+    const rawIndent = ownProp(options, 'indent')
+    const baseIndent = Number.isFinite(rawIndent) ? rawIndent : 0
     const parentIndent = ' '.repeat(Math.max(0, baseIndent))
     const childIndent = ' '.repeat(Math.max(0, baseIndent + 2))
 
@@ -984,7 +985,7 @@ function unparseCall(call, options = {}) {
             const bare = bareMemberName(value, spec ?? slots.get(value))
             if (bare !== undefined) return bare
         }
-        if (options.letArguments && valueType) {
+        if (ownProp(options, 'letArguments') && valueType) {
             if (valueType === 'Color') return formatColorLiteral(valueData)
             return formatLetExpr(value, options, spec ?? slots.get(value))
         }
@@ -1017,7 +1018,7 @@ function unparseCall(call, options = {}) {
             // Skip _skip: false, unless it overrides a let that skips
             if (key === '_skip' && value === false && !call.writeSkipFalse) continue
 
-            const schema = ownProp(options.schemaSpecs, key)
+            const schema = ownProp(ownProp(options, 'schemaSpecs'), key)
             const spec = ownProp(specs, key) || (schema?.choices || schema?.enum || schema?.enumPath ? schema : null)
             const defaultSpec = spec || schema || null
             // Round-trip the source form for this key when the compiled
@@ -1302,7 +1303,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             const args = ownProp(expr, 'args')
             const kwargs = ownProp(expr, 'kwargs')
             if (name === 'scene') {
-                return formatSceneAst(expr, null, options.searchNamespaces)
+                return formatSceneAst(expr, null, ownProp(options, 'searchNamespaces'))
             }
             // A vector constructor with a bound component is a value, not an
             // effect call: its osc(), midi() and audio() arguments are parser
@@ -1357,13 +1358,13 @@ function formatSourceStatement(node, options = {}, indent = '') {
     }
     const expr = (value, spec) => {
         if (value?.type === '_RawDsl') return value.text
-        if (value?.type === 'Call' && value.name === 'scene' && !value._varRef) return formatSceneAst(value, indent, options.searchNamespaces)
+        if (value?.type === 'Call' && value.name === 'scene' && !value._varRef) return formatSceneAst(value, indent, ownProp(options, 'searchNamespaces'))
         if (value?.type === 'Call' && !value._varRef) return wrapFrom(value, callText(value))
         if (value?.type === 'Chain' && !value._varRef) return value.chain.map(el => element(el, indent)).join('.')
         return formatLetExpr(value, options, spec)
     }
     const callText = call => {
-        const slots = enumArguments(call, options.searchNamespaces)
+        const slots = enumArguments(call, ownProp(options, 'searchNamespaces'))
         const parts = (call.args || []).map(value => expr(value, slots.get(value)))
         for (const [k, v] of Object.entries(call.kwargs || {})) parts.push(`${k}: ${expr(v, slots.get(v))}`)
         return `${call.name}(${parts.join(', ')})`
@@ -1419,8 +1420,8 @@ function formatSourceStatement(node, options = {}, indent = '') {
             default: {
                 // A scene is written as the scene step is, one argument per
                 // line with the comments inside it.
-                if (el.name === 'scene') return formatSceneAst(el, lineIndent, options.searchNamespaces)
-                const edit = options.sourceCallEdits?.get(el)
+                if (el.name === 'scene') return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'))
+                const edit = ownProp(options, 'sourceCallEdits')?.get(el)
                 return wrapFrom(el, callText(edit ? { ...el, args: edit.args, kwargs: edit.kwargs } : el))
             }
         }
@@ -1520,7 +1521,7 @@ function buildSourceCallEdits(compiled, overrides, options) {
     }
 
     const editsByCall = new Map()
-    const getEffectDef = options.getEffectDef || null
+    const getEffectDef = ownProp(options, 'getEffectDef') || null
     const normalizeSurface = v => (v && typeof v === 'object' && v.kind && v.kind !== 'temp') ? v.name : v
 
     for (const [sourceCall, entries] of entriesByCall) {
@@ -1748,18 +1749,18 @@ export function unparse(compiled, overrides = {}, options = {}) {
     const rawOptions = (options && typeof options === 'object') ? options : {}
     overrides = safeOverrides
     // Ensure enum definitions are available for formatting
-    const visibleLets = new Set(rawOptions.visibleLets)
+    const visibleLets = new Set(ownProp(rawOptions, 'visibleLets'))
     // In a program that draws, an element from a let draws under the let's
     // key, so a save writes each use of a let by name: written inline, it
     // would draw as an element of the body.
-    const keepLetNames = rawOptions.keepLetNames ?? programDraws(compiled)
-    options = { ...rawOptions, enums: rawOptions.enums || stdEnums, visibleLets, keepLetNames, searchNamespaces: compiled.searchNamespaces }
+    const keepLetNames = ownProp(rawOptions, 'keepLetNames') ?? programDraws(compiled)
+    options = { ...rawOptions, enums: ownProp(rawOptions, 'enums') || stdEnums, visibleLets, keepLetNames, searchNamespaces: compiled.searchNamespaces }
     const sourceCallEdits = buildSourceCallEdits(compiled, overrides, options)
     if (sourceCallEdits.size > 0) {
         options = { ...options, sourceCallEdits }
     }
     const lines = []
-    const getEffectDef = options.getEffectDef || null
+    const getEffectDef = ownProp(options, 'getEffectDef') || null
     const searchNamespaces = compiled.searchNamespaces || []
 
     // Each directive is written after the comments that were written before
@@ -1771,7 +1772,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
     }
 
     // Add search directive if present (with two line breaks after)
-    if (searchNamespaces.length > 0 && !options.omitSearchDirective) {
+    if (searchNamespaces.length > 0 && !ownProp(options, 'omitSearchDirective')) {
         directive('search', `search ${searchNamespaces.join(', ')}`)
         // The shaders pragma comes right after search, before gamut (and migration/seed).
         if (compiled.shaders !== undefined) directive('shaders', `shaders ${compiled.shaders}`)
@@ -1905,7 +1906,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
         const tempLetNames = new Map()
         for (const { step, override } of stepsByTemp.values()) {
             for (const value of Object.values(step.args || {})) {
-                if (value?.kind === 'temp' && visibleLets.has(value.sourceLet) && (!value.sourceLetPlain || options.keepLetNames)) {
+                if (value?.kind === 'temp' && visibleLets.has(value.sourceLet) && (!value.sourceLetPlain || ownProp(options, 'keepLetNames'))) {
                     tempLetNames.set(value.index, value.sourceLet)
                 }
             }
@@ -2028,7 +2029,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
             }
             // Scene steps carry their original AST rather than validated args.
             if (step.scene && step.args?._ast) {
-                currentChain.push(makeChainElement(formatSceneAst(step.args._ast, '', options.searchNamespaces)))
+                currentChain.push(makeChainElement(formatSceneAst(step.args._ast, '', ownProp(options, 'searchNamespaces'))))
                 globalStepIndex++
                 continue
             }
@@ -2107,7 +2108,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
             }
             // A call of a let's name is written by that name. An `_id:` the
             // let holds stays in the let.
-            const asLetCall = step.letCall && step.op === step.letCallOp && options.keepLetNames && options.visibleLets?.has(step.letCall)
+            const asLetCall = step.letCall && step.op === step.letCallOp && ownProp(options, 'keepLetNames') && ownProp(options, 'visibleLets')?.has(step.letCall)
             if (asLetCall) callName = step.letCall
             // What a call of a let's name writes: the parameters written where
             // it is called, and a seed pinned on it. A seed written in the let
@@ -2169,7 +2170,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
                         call.kwargs[key] = value.name
                     } else if (value?.kind !== 'temp'
                         && sourceKwarg?.type === 'Ident'
-                        && options.visibleLets?.has(sourceKwarg.name)
+                        && ownProp(options, 'visibleLets')?.has(sourceKwarg.name)
                         && ownProp(step.sourceArgValues, key) === argValueKey(value)) {
                         call.kwargs[key] = { _varRef: sourceKwarg.name }
                     } else {
