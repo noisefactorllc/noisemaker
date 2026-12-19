@@ -446,6 +446,69 @@ async function discoverEffectsFromDisk() {
  * Run structure-only tests without launching a browser.
  * Uses filesystem to discover effects and runs on-disk checks.
  */
+export function classifyStructureResult(structureResult) {
+    if (!structureResult || typeof structureResult !== 'object' || Array.isArray(structureResult)) {
+        throw new TypeError('classifyStructureResult requires a structureResult object')
+    }
+    const issues = []
+    if (structureResult.missingDescription) {
+        issues.push('missing description')
+    }
+    if (structureResult.namingIssues?.length > 0) {
+        issues.push(`${structureResult.namingIssues.length} naming issue(s)`)
+    }
+    if (structureResult.unusedFiles?.length > 0) {
+        issues.push(`${structureResult.unusedFiles.length} unused file(s)`)
+    }
+    if (structureResult.leakedInternalUniforms?.length > 0) {
+        issues.push(`${structureResult.leakedInternalUniforms.length} leaked uniform(s)`)
+    }
+    if (structureResult.structuralParityIssues?.length > 0) {
+        issues.push(`${structureResult.structuralParityIssues.length} parity issue(s)`)
+    }
+    if (structureResult.nameCollisions?.length > 0) {
+        issues.push(`${structureResult.nameCollisions.length} name collision(s)`)
+    }
+    return issues
+}
+
+export function evaluateBenchmarkFps(fps, minFps = 30) {
+    if (typeof minFps !== 'number' || !Number.isFinite(minFps) || minFps <= 0) {
+        throw new RangeError('evaluateBenchmarkFps requires a positive finite minFps')
+    }
+    const failed = typeof fps !== 'number' || !Number.isFinite(fps) || fps < minFps
+    return { failed, fps }
+}
+
+export function classifyEffectResult(r, options = {}) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) {
+        throw new TypeError('classifyEffectResult requires a result object')
+    }
+    const runStructure = Boolean(options?.runStructure)
+    const reasons = []
+    if (r.compile !== 'ok') reasons.push(`compile: ${r.compile}`)
+    if (r.render !== 'ok') reasons.push(`render: ${r.render}`)
+    if (r.isMonochrome) reasons.push('monochrome output')
+    if (r.isEssentiallyBlank) reasons.push('blank output')
+    if (r.isAllTransparent) reasons.push('transparent output')
+    if (r.isLowVarietyFailed) reasons.push('low-variety output')
+    if (r.consoleErrors?.length > 0) reasons.push(`${r.consoleErrors.length} console error(s)`)
+    if (r.uniformsFailed) reasons.push('uniforms unresponsive')
+    if (r.passthroughFailed) reasons.push('passthrough (no-op)')
+    if (r.pixelParityFailed) reasons.push('GLSL/WGSL pixel mismatch')
+    if (r.benchmarkFailed) reasons.push('below target FPS')
+    if (r.visionFailed) reasons.push('vision check failed')
+    if (r.algEquivDivergent) reasons.push('GLSL/WGSL divergent')
+    if (runStructure) {
+        if (!r.structure || typeof r.structure !== 'object') {
+            reasons.push('missing structure result')
+        } else {
+            reasons.push(...classifyStructureResult(r.structure))
+        }
+    }
+    return { passed: reasons.length === 0, reasons }
+}
+
 async function runStructureOnlyMode(args) {
     console.log(`\n[STRUCTURE-ONLY MODE] No browser will be launched.`)
     console.log(`Backend: ${args.backend}\n`)
@@ -470,7 +533,7 @@ async function runStructureOnlyMode(args) {
 
     if (matchedEffects.length === 0) {
         console.log('No effects matched. Exiting.')
-        return
+        process.exit(1)
     }
 
     console.log(`Testing ${matchedEffects.length} effect(s):\n`)
@@ -487,25 +550,7 @@ async function runStructureOnlyMode(args) {
         const elapsed = Date.now() - t0
 
         // Determine pass/fail
-        const issues = []
-        if (structureResult.missingDescription) {
-            issues.push('missing description')
-        }
-        if (structureResult.namingIssues?.length > 0) {
-            issues.push(`${structureResult.namingIssues.length} naming issue(s)`)
-        }
-        if (structureResult.unusedFiles?.length > 0) {
-            issues.push(`${structureResult.unusedFiles.length} unused file(s)`)
-        }
-        if (structureResult.leakedInternalUniforms?.length > 0) {
-            issues.push(`${structureResult.leakedInternalUniforms.length} leaked uniform(s)`)
-        }
-        if (structureResult.structuralParityIssues?.length > 0) {
-            issues.push(`${structureResult.structuralParityIssues.length} parity issue(s)`)
-        }
-        if (structureResult.nameCollisions?.length > 0) {
-            issues.push(`${structureResult.nameCollisions.length} name collision(s)`)
-        }
+        const issues = classifyStructureResult(structureResult)
 
         const passed = issues.length === 0
         if (passed) {
@@ -950,7 +995,7 @@ async function testEffect(session, effectId, options) {
             timings.push(`benchmark:${Date.now() - t0}ms`)
             results.benchmark = benchResult.fps
             results.benchmarkStats = benchResult
-            if (benchResult.fps < 30) {
+            if (evaluateBenchmarkFps(benchResult.fps, 30).failed) {
                 results.benchmarkFailed = true
                 console.log(`  ❌ benchmark: ${benchResult.fps} fps sustained (below 30 fps target) [mean ${benchResult.meanFps}, max frame ${benchResult.maxFrameMs}ms]`)
             } else {
@@ -1145,7 +1190,7 @@ async function main() {
         if (matchedEffects.length === 0) {
             console.log('No effects matched. Exiting.')
             await session.teardown()
-            return
+            process.exit(1)
         }
 
         console.log(`\nTesting ${matchedEffects.length} effect(s):\n`)
@@ -1170,74 +1215,19 @@ async function main() {
         // =====================================================================
         // STRICT PASS/FAIL DETERMINATION
         // =====================================================================
-        const passed = results.filter(r => {
-            if (r.compile !== 'ok') return false
-            if (r.render !== 'ok') return false
-            if (r.isMonochrome) return false
-            if (r.isEssentiallyBlank) return false
-            if (r.isAllTransparent) return false
-            if (r.isLowVarietyFailed) return false
-            if (r.consoleErrors?.length > 0) return false
-            if (r.uniformsFailed) return false
-            if (r.passthroughFailed) return false
-            if (r.pixelParityFailed) return false
-            if (r.benchmarkFailed) return false
-            if (r.visionFailed) return false
-            if (r.algEquivDivergent) return false
-            if (args.runStructure && r.structure?.namingIssues?.length > 0) return false
-            if (args.runStructure && r.structure?.unusedFiles?.length > 0) return false
-            if (args.runStructure && r.structure?.leakedInternalUniforms?.length > 0) return false
-            if (args.runStructure && r.structure?.structuralParityIssues?.length > 0) return false
-            if (args.runStructure && r.structure?.nameCollisions?.length > 0) return false
-            return true
-        }).length
-
-        const failed = results.filter(r => {
-            if (r.compile !== 'ok') return true
-            if (r.render !== 'ok') return true
-            if (r.isMonochrome) return true
-            if (r.isEssentiallyBlank) return true
-            if (r.isAllTransparent) return true
-            if (r.isLowVarietyFailed) return true
-            if (r.consoleErrors?.length > 0) return true
-            if (r.uniformsFailed) return true
-            if (r.passthroughFailed) return true
-            if (r.pixelParityFailed) return true
-            if (r.benchmarkFailed) return true
-            if (r.visionFailed) return true
-            if (r.algEquivDivergent) return true
-            if (args.runStructure && r.structure?.namingIssues?.length > 0) return true
-            if (args.runStructure && r.structure?.unusedFiles?.length > 0) return true
-            if (args.runStructure && r.structure?.leakedInternalUniforms?.length > 0) return true
-            if (args.runStructure && r.structure?.structuralParityIssues?.length > 0) return true
-            return false
-        })
+        const classified = results.map(r => ({
+            result: r,
+            ...classifyEffectResult(r, { runStructure: args.runStructure }),
+        }))
+        const passed = classified.filter(entry => entry.passed).length
+        const failed = classified.filter(entry => !entry.passed)
 
         // Summary
         console.log(`\n=== Summary ===`)
         if (failed.length > 0) {
             console.log(`\n${'❌'.repeat(3)} FAILED: ${failed.length}/${results.length} effects ${'❌'.repeat(3)}`)
             console.log(``)
-            for (const r of failed) {
-                const reasons = []
-                if (r.compile !== 'ok') reasons.push(`compile: ${r.compile}`)
-                if (r.render !== 'ok') reasons.push(`render: ${r.render}`)
-                if (r.isMonochrome) reasons.push('monochrome output')
-                if (r.isEssentiallyBlank) reasons.push('blank output')
-                if (r.isAllTransparent) reasons.push('transparent output')
-                if (r.isLowVarietyFailed) reasons.push('low-variety output')
-                if (r.consoleErrors?.length > 0) reasons.push(`${r.consoleErrors.length} console error(s)`)
-                if (r.uniformsFailed) reasons.push('uniforms unresponsive')
-                if (r.passthroughFailed) reasons.push('passthrough (no-op)')
-                if (r.pixelParityFailed) reasons.push('GLSL/WGSL pixel mismatch')
-                if (r.benchmarkFailed) reasons.push('below target FPS')
-                if (r.visionFailed) reasons.push('vision check failed')
-                if (r.algEquivDivergent) reasons.push('GLSL/WGSL divergent')
-                if (args.runStructure && r.structure?.namingIssues?.length > 0) reasons.push(`${r.structure.namingIssues.length} naming issue(s)`)
-                if (args.runStructure && r.structure?.unusedFiles?.length > 0) reasons.push(`${r.structure.unusedFiles.length} unused file(s)`)
-                if (args.runStructure && r.structure?.leakedInternalUniforms?.length > 0) reasons.push(`${r.structure.leakedInternalUniforms.length} leaked uniform(s)`)
-                if (args.runStructure && r.structure?.structuralParityIssues?.length > 0) reasons.push(`${r.structure.structuralParityIssues.length} parity issue(s)`)
-                if (args.runStructure && r.structure?.nameCollisions?.length > 0) reasons.push(`${r.structure.nameCollisions.length} name collision(s)`)
+            for (const { result: r, reasons } of failed) {
                 console.log(`  ❌ ${r.effectId}: ${reasons.join(', ')}`)
             }
             console.log(``)
@@ -1266,7 +1256,7 @@ async function main() {
     }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
+export function isDirectEntry(argv1 = process.argv[1]) {
     if (!argv1) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(__filename)

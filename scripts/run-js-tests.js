@@ -289,6 +289,7 @@ const testEntries = [
   { file: 'shaders/tests/test_scene_playwright_diff_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_scene_exports_resources_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_gauntlet_repro_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_shader_harness_strict_guards.mjs', parity: false },
 ]
 
 const skipParity = process.argv.includes('--skip-parity')
