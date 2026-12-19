@@ -781,3 +781,13 @@ test('GAP-802: validatePackagePointAttributePayloads and checkPointAttributeLayo
     assert.equal(ownCompat.ok, false)
     assert.equal(ownCompat.diagnostics[0].path, 'customBase')
 })
+
+test('GAP-811: normalizePointAttributeLayout requires own basePath option property', () => {
+    const inh = Object.create({ basePath: 'evilBase' })
+    assert.equal(normalizePointAttributeLayout(null, inh).diagnostics[0].path, 'pointAttributeLayout')
+    assert.equal(
+        normalizePointAttributeLayout(null, Object.assign(Object.create({ basePath: 'evilBase' }), { basePath: undefined })).diagnostics[0].path,
+        'pointAttributeLayout'
+    )
+    assert.equal(normalizePointAttributeLayout(null, { basePath: 'customBase' }).diagnostics[0].path, 'customBase')
+})

@@ -225,8 +225,9 @@ export function expectedPointAttributePayloadBytes(width, height, format) {
  * @returns {{ layout: object|null, diagnostics: Array<{code: string, path: string, message: string}> }}
  */
 export function normalizePointAttributeLayout(rawLayout, options = {}) {
-    const basePath = (options && typeof options === 'object' && typeof options.basePath === 'string' && options.basePath.length > 0)
-        ? options.basePath
+    const rawBasePath = options && typeof options === 'object' ? ownProp(options, 'basePath') : undefined
+    const basePath = typeof rawBasePath === 'string' && rawBasePath.length > 0
+        ? rawBasePath
         : 'pointAttributeLayout'
     const diagnostics = []
 
