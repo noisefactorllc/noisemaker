@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/cityOfSteps",
-  "sourceHash": "3a87d430ff466745532ce5712f28132bfc533bfdcc5b627947926c84c2ab1a82",
+  "sourceHash": "af76def7edb36d81716c7d45788b5f623e2aa6706676ba784c25bc924097c0e2",
   "caseHash": "f899b3288e8188024c00783e5b289de5e7fc0e1dc4cbc2d98a584d6e2f0e97e0",
   "resolution": [
     64,

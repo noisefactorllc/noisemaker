@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/tetraColorArray",
-  "sourceHash": "bf0ed2e785a594150b926a628b69cfb40d1bde7cc60a2487e1642917e6c9a72c",
+  "sourceHash": "32f25dcdf15e8143cba56dc236941049ca0f623db956e351e96670572e7582e1",
   "caseHash": "48a396d4c821841602389d9d5a7590cab818fcf8c6c922242d2717c2e9d41285",
   "resolution": [
     64,

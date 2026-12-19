@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/magneticDomains",
-  "sourceHash": "545419b001f92616217048f273388c2bcc92369979a8d7b1851712070a575358",
+  "sourceHash": "47dfe209085d7e5a6aafcd834473e847ab2d54c2e86dbcf002dd89fcdf4b0c3b",
   "caseHash": "a52838c612933d691799350089745d8b89a672f84956712bb56ecbe674d23d2e",
   "resolution": [
     64,
