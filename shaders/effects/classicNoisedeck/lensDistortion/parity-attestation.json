@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "classicNoisedeck/lensDistortion",
-  "sourceHash": "8607caf349aa6f423168bfd2e3197f14bb78ec7d623e82422c2e24a5e00ff0ff",
+  "sourceHash": "163d2f4cc70a063414b402fad960b92b76ea4bdb39c8b1e0b751039e946c0fb7",
   "caseHash": "843c3fe83cb3fe86b1410c448a6297f205ca759a6df63db599432e5069183144",
   "resolution": [
     64,
