@@ -341,15 +341,29 @@ export function validate(ast, options = {}) {
         for (const step of plans[sceneAt].chain) if (step.op === '_scene.scene') visit(step.args?._ast)
     }
 
+    function formatIdentValue(value) {
+        if (typeof value === 'string') return value
+        if (typeof value === 'symbol') return value.toString()
+        try {
+            return String(value)
+        } catch {
+            try {
+                return Object.prototype.toString.call(value)
+            } catch {
+                return '[unformattable]'
+            }
+        }
+    }
+
     function extractIdentifierName(node) {
-        if (!node) return null
-        if (node.type === 'Ident') return node.name
-        if (node.type === 'Member' && Array.isArray(node.path)) return node.path.join('.')
-        if (node.type === 'Call') return node.name
-        if (node.type === 'Func' && node.src) return `{${node.src.slice(0, 30)}${node.src.length > 30 ? '...' : ''}}`
+        if (!node || typeof node !== 'object') return null
+        if (node.type === 'Ident') return node.name !== undefined && node.name !== null ? formatIdentValue(node.name) : null
+        if (node.type === 'Member' && Array.isArray(node.path)) return node.path.map(formatIdentValue).join('.')
+        if (node.type === 'Call') return node.name !== undefined && node.name !== null ? formatIdentValue(node.name) : null
+        if (node.type === 'Func' && typeof node.src === 'string' && node.src) return `{${node.src.slice(0, 30)}${node.src.length > 30 ? '...' : ''}}`
         // Fallback: try to extract any name-like property
-        if (node.name) return node.name
-        if (node.value) return String(node.value)
+        if (node.name !== undefined && node.name !== null && node.name !== '') return formatIdentValue(node.name)
+        if (node.value !== undefined && node.value !== null && node.value !== '') return formatIdentValue(node.value)
         // Debug: show what we got
         const type = typeof node.type === 'string' ? node.type : 'unknown'
         return `[${type || 'unknown'}]`
@@ -639,13 +653,15 @@ export function validate(ast, options = {}) {
 
     // Parts, by name. A part is expanded where it is used; its source stays.
     const partDecls = new Map()
-    for (const decl of ast.parts || []) {
-        if (partDecls.has(decl.name)) pushDiag('S012', decl, `part '${decl.name}' is declared twice`)
+    for (const decl of Array.isArray(ast.parts) ? ast.parts : []) {
+        if (!decl || typeof decl !== 'object') continue
+        if (partDecls.has(decl.name)) pushDiag('S012', decl, `part '${formatIdentValue(decl.name)}' is declared twice`)
         else partDecls.set(decl.name, decl)
-        for (const item of decl.body) {
+        for (const item of Array.isArray(decl.body) ? decl.body : []) {
+            if (!item || typeof item !== 'object') continue
             // `_` names are meta keywords on a use, so a part's lets cannot take them.
-            if (item.type === 'VarAssign' && item.name.startsWith('_')) {
-                pushDiag('S012', decl, `part '${decl.name}': a let name may not start with '_': '${item.name}'`)
+            if (item.type === 'VarAssign' && typeof item.name === 'string' && item.name.startsWith('_')) {
+                pushDiag('S012', decl, `part '${formatIdentValue(decl.name)}': a let name may not start with '_': '${item.name}'`)
             }
         }
     }
@@ -654,7 +670,8 @@ export function validate(ast, options = {}) {
     const partStack = []
 
     function topLevelLetNames(decl) {
-        return new Set(decl.body.filter(item => item.type === 'VarAssign').map(item => item.name))
+        const body = Array.isArray(decl?.body) ? decl.body : []
+        return new Set(body.filter(item => item && item.type === 'VarAssign').map(item => item.name))
     }
 
     // The part a `use` names: by name, or drawn by pick() at the use's key.
@@ -1139,7 +1156,7 @@ export function validate(ast, options = {}) {
         if (node.type === 'Call') {
             // Build namespaced name if namespace exists
             let name = node.name
-            if (node.namespace && node.namespace.resolved) {
+            if (typeof node.namespace?.resolved === 'string' && node.namespace.resolved && typeof node.name === 'string') {
                 name = `${node.namespace.resolved}.${node.name}`
             }
             return isStarterOp(name) ? {call: node, index: 0} : null
@@ -1149,7 +1166,7 @@ export function validate(ast, options = {}) {
                 const entry = node.chain[i]
                 if (entry && entry.type === 'Call') {
                     let name = entry.name
-                    if (entry.namespace && entry.namespace.resolved) {
+                    if (typeof entry.namespace?.resolved === 'string' && entry.namespace.resolved && typeof entry.name === 'string') {
                         name = `${entry.namespace.resolved}.${entry.name}`
                     }
                     if (isStarterOp(name)) {
@@ -1833,7 +1850,7 @@ export function validate(ast, options = {}) {
     // Top-level lets are declared in statement order (see the plan loop).
     // `pendingLets` holds the names of the lets that come after the current
     // statement.
-    const topLevelVars = Array.isArray(ast.vars) ? ast.vars : []
+    const topLevelVars = Array.isArray(ast.vars) ? ast.vars.filter(v => v && typeof v === 'object') : []
     function readsRandomLet(node) {
         if (!node || typeof node !== 'object') return false
         if (Array.isArray(node)) return node.some(readsRandomLet)
@@ -2187,6 +2204,10 @@ export function validate(ast, options = {}) {
         }
 
     function compileChainStatement(stmt) {
+        if (!Array.isArray(stmt?.chain)) {
+            pushDiag('S001', stmt, 'Chain statement must have a chain array')
+            return null
+        }
         const chain = []
         reportReadsBeforeLet(stmt.chain)
 
@@ -2210,11 +2231,13 @@ export function validate(ast, options = {}) {
         const states = []
 
         function processChain(calls, input, options = {}) {
+            if (!Array.isArray(calls)) return input
             const allowStarterless = options.allowStarterless === true
             const chainSplitOrigins = options.chainSplitOrigins || new Map()
             const subOptions = { ...options, chainSplitOrigins }
             let current = input
             for (const original of calls) {
+                if (!original || typeof original !== 'object') continue
                 if (original.type === 'MaybeTail') {
                     const maybeKey = nextOccurrence('maybe')
                     const taken = maybeDecision(original, maybeKey)
@@ -3635,7 +3658,8 @@ export function validate(ast, options = {}) {
         // A `let` inside a block applies to the rest of that block only, so a
         // block cannot change how statements outside it compile.
         const shadowed = new Map()
-        for (const s of body || []) {
+        for (const s of Array.isArray(body) ? body : []) {
+            if (!s || typeof s !== 'object') continue
             if (s.type === 'VarAssign') {
                 if (!shadowed.has(s.name)) {
                     shadowed.set(s.name, {
@@ -3705,6 +3729,7 @@ export function validate(ast, options = {}) {
     }
 
     function compileStmt(stmt) {
+        if (!stmt || typeof stmt !== 'object') return null
         if (isCameraStatement(stmt)) {
             // Statements inside a block, a branch or a part body reach here.
             pushDiag('S001', stmt.chain[0], 'camera() is a program statement: write it in the program body, not inside a block')
@@ -3734,7 +3759,8 @@ export function validate(ast, options = {}) {
             if (cond === false) compileDecisions.length = beforeThen
             const elif = []
             let branch = 0
-            for (const e of stmt.elif || []) {
+            for (const e of Array.isArray(stmt.elif) ? stmt.elif : []) {
+                if (!e || typeof e !== 'object') continue
                 branch++
                 reportReadsBeforeLet(e.condition)
                 const eCond = evalCondition(resolveCondition(e.condition, branch))
@@ -3786,7 +3812,7 @@ export function validate(ast, options = {}) {
             }
             return withSource({type: 'Branch', cond: evalCondition({type: 'Boolean', value: taken}), then: taken ? body : [], elif: [], else: []}, stmt)
         }
-        const isStandaloneUseStmt = (node) => node?.chain?.length === 1 && node.chain[0].type === 'Use' && !node.write && !node.write3d
+        const isStandaloneUseStmt = (node) => Array.isArray(node?.chain) && node.chain.length === 1 && node.chain[0]?.type === 'Use' && !node.write && !node.write3d
         if (isStandaloneUseStmt(stmt)) {
             const use = stmt.chain[0]
             const useKey = `use@${useKeyName(use)}`
@@ -3795,7 +3821,8 @@ export function validate(ast, options = {}) {
             const body = []
             if (decl) {
                 withPart(decl, use, useKey, declare => {
-                    for (const item of decl.body) {
+                    for (const item of Array.isArray(decl.body) ? decl.body : []) {
+                        if (!item || typeof item !== 'object') continue
                         if (item.type === 'VarAssign') {
                             declare(item)
                         } else if (item.type === 'MaybeStmt' || item.type === 'IfStmt' || item.write || item.write3d || isStandaloneUseStmt(item)) {
@@ -3819,13 +3846,15 @@ export function validate(ast, options = {}) {
     // Statements compile in order. Each one sees the lets written before it,
     // and the latest assignment of a name wins. Lets that come after the
     // last statement are still declared, so their own checks run.
-    const statements = ast.plans || []
-    namingBody = newNamingBody([ast.plans || [], ast.vars || []])
+    const statements = Array.isArray(ast.plans) ? ast.plans : []
+    namingBody = newNamingBody([statements, topLevelVars])
     // The parser keeps a program's camera(…) statements beside its plans, as
     // it keeps its lets. Each one is declared in statement order: after the
     // lets written before it and before those written after it, so a name it
     // reads takes the value it has where the camera is written.
-    const programCameraStatements = ast.cameraStatements || []
+    const programCameraStatements = Array.isArray(ast.cameraStatements)
+        ? ast.cameraStatements.filter(s => s && typeof s === 'object')
+        : []
     let nextCamera = 0
     function declareCamerasBefore(planIndex) {
         while (nextCamera < programCameraStatements.length &&

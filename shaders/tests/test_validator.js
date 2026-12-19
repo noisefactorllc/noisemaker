@@ -1616,3 +1616,43 @@ test('read() and read3d() resolve let bindings, diagnose single-arg read3d() sta
     const randParamVol = compile('search synth\ngap170(seedVol: read3d(pick(vol0, vol1))).write(o0)\nrender(o0)')
     assert.ok(randParamVol.diagnostics.some(d => d.code === 'S013'), `expected S013 for random param read3d vol: ${JSON.stringify(randParamVol.diagnostics)}`)
 })
+
+test('validate guards malformed AST containers, null statements/entries, and Symbol/null-proto identifier fields (GAP-662)', 'search synth', () => {
+    const ns = { searchOrder: ['synth'] }
+    const np = Object.create(null)
+
+    assert.deepEqual(validate({ namespace: ns, plans: [null] }).plans, [])
+    assert.deepEqual(validate({ namespace: ns, plans: [], vars: [null] }).plans, [])
+    assert.deepEqual(validate({ namespace: ns, plans: [], parts: 123 }).plans, [])
+    assert.deepEqual(validate({ namespace: ns, plans: [], parts: [null] }).plans, [])
+    assert.deepEqual(validate({ namespace: ns, plans: [], parts: [{ name: 'p', body: 123 }] }).plans, [])
+    assert.deepEqual(validate({ namespace: ns, plans: [], parts: [{ name: 'p', body: [null] }] }).plans, [])
+    assert.deepEqual(validate({ namespace: ns, plans: [], cameraStatements: [null] }).plans, [])
+
+    const badChainNull = validate({ namespace: ns, plans: [{ chain: [null] }] })
+    assert.ok(badChainNull.diagnostics.some(d => d.code === 'S001'))
+
+    const badChainMissing = validate({ namespace: ns, plans: [{ type: 'UnknownNode' }] })
+    assert.ok(badChainMissing.diagnostics.some(d => d.code === 'S001'))
+
+    const symCall = validate({ namespace: ns, plans: [{ chain: [{ type: 'Call', name: Symbol('x'), args: [], kwargs: {} }] }] })
+    assert.ok(symCall.diagnostics.some(d => d.code === 'S001' && d.identifier === 'Symbol(x)'))
+
+    const npCall = validate({ namespace: ns, plans: [{ chain: [{ type: 'Call', name: np, args: [], kwargs: {} }] }] })
+    assert.ok(npCall.diagnostics.some(d => d.code === 'S001' && typeof d.identifier === 'string'))
+
+    const badFunc = validate({ namespace: ns, plans: [{ chain: [{ type: 'Func', src: 123 }] }] })
+    assert.ok(badFunc.diagnostics.some(d => d.code === 'S001'))
+
+    const badIf = validate({
+        namespace: ns,
+        plans: [{ type: 'IfStmt', condition: { type: 'Boolean', value: false }, then: 123, elif: [null], else: 123 }]
+    })
+    assert.equal(badIf.plans.length, 1)
+
+    const badMaybe = validate({
+        namespace: ns,
+        plans: [{ type: 'MaybeStmt', prob: { type: 'Number', value: 1 }, body: 123 }]
+    })
+    assert.equal(badMaybe.plans.length, 1)
+})
