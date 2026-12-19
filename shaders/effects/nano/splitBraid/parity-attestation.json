@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/splitBraid",
-  "sourceHash": "6cc15e7bb5b5ee3a852c2c878df0d9b21f0efa09731a9a672847f246f48379d1",
+  "sourceHash": "c1afb77c165de9f1f8972d4b0b449d65df4f37bdd8f61226cf2add460ba8c95e",
   "caseHash": "6cd94ff62a4ee223524ae6aea8613d9d779506614989f7ed222b4f5572af508b",
   "resolution": [
     64,
