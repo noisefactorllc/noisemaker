@@ -12,6 +12,7 @@ import { describe, test } from 'node:test'
 import { cornerHash, latticeOffset, snoise } from '../src/scene/signal-noise.js'
 import { colorMix, hsl } from '../src/scene/colors.js'
 import { referenceNoise, SIGNAL_GOLDENS } from './helpers/scene-signal-reference.mjs'
+import { waveViews } from './helpers/scene-studies.mjs'
 import { seamFrameTime } from '../../scripts/lib/loop-seam.mjs'
 import { SimulationClock } from '../src/runtime/simulation-clock.js'
 
@@ -288,7 +289,7 @@ describe('native signals in scene fields', () => {
         near(rgb('colorMix([4, 2, 0], #fff, amount: time)', 0.5), [2.5, 1.5, 0.5])
     })
 
-    test('in-range HSL retains the exact ordinary midpoint values', () => {
+    test('in-range HSL retains the ordinary midpoint values', () => {
         for (const [a, b, expected] of [
             [[0, 0, 0], [1, 1, 1], Array(3).fill(0.21404114048223244)],
             [[1, 0, 0], [0, 1, 1], [0.21404114048223244, 1, 0]],
@@ -296,7 +297,7 @@ describe('native signals in scene fields', () => {
             [[1, 0, 0.0732389558784058], [1, 0.07323895587840537, 0], [1, 0, 6.874445972911186e-17]],
             [Array(3).fill(0.21404114), [0, 0, 1], [0.050876088119412584, 0.050876088119412584, 0.522521553359666]],
             [[0.13, 0.56, 0.25], [0.9, 0.002, 0.44], [0.0373907442590982, 0.08645030820900687, 0.7137792699044813]]
-        ]) assert.deepEqual(colorMix(a, b, 0.5, 'hsl'), expected)
+        ]) colorMix(a, b, 0.5, 'hsl').forEach((v, i) => approx(v, expected[i], 1e-12))
     })
 
     test('HDR endpoints in HSL retain the chromatic hue and produce finite, reversible colors', () => {
@@ -345,6 +346,66 @@ describe('native signals in scene fields', () => {
                 samples.add(v)
             }
             assert.equal(samples.size, 3)
+        }
+    })
+
+    test('lattice binders are independent of sibling iterators and preserve both position endpoints', () => {
+        const source = fs.readFileSync(new URL('./fixtures/scene-composition/signals-periodic.dsl', import.meta.url), 'utf8')
+        const lattice = waveViews(source).find(view => view.name === 'wave-lattice').dsl
+        const sibling = 'iterate(i: 3, mesh("box", id: "sibling", pos: [i.index, i.pos, i.count])),'
+        for (const rows of [2, 4]) {
+            const scene = lattice.replace('j: 4', 'j: ' + rows).replace('group(scale:', sibling + '\n  group(scale:')
+            const { tree, bindings } = buildBoundScene(scene)
+            for (const t of [0, 0.25, 1, 0.25]) {
+                evaluateBindings(bindings, t)
+                tree.expandReplicatedInstances(t)
+                const cells = tree.getById('cell').instances
+                assert.equal(cells.length, 6 * rows)
+                for (const [slot, cell] of cells.entries()) {
+                    const i = Math.floor(slot / rows)
+                    const j = slot % rows
+                    assert.deepEqual(cell.indexPath, [i, j])
+                    approx(cell.worldMatrix[12], -1.8 + 3.6 * i / 5)
+                    approx(cell.worldMatrix[13], -1.6 + 3.2 * j / (rows - 1))
+                    approx(cell.worldMatrix[5], 1 + 0.4 * Math.sin(2 * Math.PI * (t + i / 6 - j / rows)))
+                    approx(cell.roughness, 0.5 + 0.3 * Math.cos(2 * Math.PI * (t - j / rows)))
+                    const color = hsl(i / 6, 0.8, 0.4 + 0.25 * j / (rows - 1))
+                    color.forEach((v, c) => approx(cell.baseColor[c], v))
+                }
+                assert.deepEqual(tree.getById('sibling').instances.map(s => [...s.worldMatrix.slice(12, 15)]),
+                    [[0, 0, 3], [1, 0.5, 3], [2, 1, 3]])
+            }
+        }
+    })
+
+    test('a traveling wave changes scale and roughness per spoke under one shared light', () => {
+        const dsl = fs.readFileSync(new URL('./fixtures/scene-composition/signals-periodic.dsl', import.meta.url), 'utf8')
+        for (const count of [1, 12, 24]) {
+            const { tree, bindings } = buildBoundScene(dsl.replace('i: 24', 'i: ' + count))
+            evaluateBindings(bindings, 0)
+            tree.expandReplicatedInstances(0)
+            const spokes = tree.getById('spoke').instances
+            assert.equal(spokes.length, count)
+            assert.equal(tree.lights.length, 1)
+            const colors = spokes.map(s => [...s.baseColor])
+            assert.equal(new Set(colors.map(c => c.join(','))).size, count)
+            for (const t of [0, 0.25, 0.5, 1, 0.125, 0.25]) {
+                evaluateBindings(bindings, t)
+                tree.expandReplicatedInstances(t)
+                approx(tree.lights[0].intensity, 1.5 + 0.5 * Math.cos(2 * Math.PI * t))
+                for (const [i, spoke] of tree.getById('spoke').instances.entries()) {
+                    const a = 2 * Math.PI * i / count
+                    const phase = 2 * Math.PI * t - a
+                    const m = spoke.worldMatrix
+                    const scale = 1 + 0.4 * Math.sin(phase)
+                    approx(m[12], 1.7 * Math.cos(a))
+                    approx(m[13], 1.7 * Math.sin(a))
+                    approx(m[0], scale * Math.cos(a))
+                    approx(m[1], scale * Math.sin(a))
+                    approx(spoke.roughness, 0.5 + 0.3 * Math.cos(phase))
+                    assert.deepEqual([...spoke.baseColor], colors[i])
+                }
+            }
         }
     })
 

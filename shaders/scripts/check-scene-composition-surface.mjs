@@ -15,13 +15,14 @@ import { createReplicationPlan } from '../src/scene/replicate.js'
 import { compile } from '../src/lang/index.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
+import { readEffectDefinition } from '../../scripts/lib/portable-catalog.mjs'
 
-registerOp('synth3d.noise3d', { name: 'noise3d', args: [] })
-registerOp('synth.gradient', { name: 'gradient', args: [] })
-registerStarterOps(['noise3d', 'synth3d.noise3d', 'gradient', 'synth.gradient'])
+import { registerStudyOps } from '../tests/helpers/scene-studies.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '../..')
+registerStudyOps(registerOp, registerStarterOps, id =>
+    readEffectDefinition(path.join(ROOT, 'shaders/effects', id)).definition)
 const FIXTURES_DIR = path.join(ROOT, 'shaders/tests/fixtures/scene-composition')
 
 const MAINTAINED_PORTS = Object.freeze([
@@ -77,7 +78,7 @@ const FEATURE_SPECS = Object.freeze({
         grammar: ['SceneProjection', 'GroupView'],
         nodeTypes: [],
         modules: ['scene/hierarchy.js'],
-        fixtures: ['camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl'],
+        fixtures: ['camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl', 'camera-relief.dsl'],
         portAdaptations: [
             'Keep camera fields local. Resolve one camera recursively and apply the group matrix to points and its inverse transpose to directions.',
             'Project orthographic geometry, parallel volume rays, lighting, fog and reflections with the scene view. Retain perspective cube faces.'
@@ -177,7 +178,7 @@ const FEATURE_SPECS = Object.freeze({
         grammar: ['IterateCall', 'IterateBinder'],
         nodeTypes: ['iterate'],
         modules: ['scene/replicate.js', 'rendering/mesh-instancing.js'],
-        fixtures: ['iterate-grid.dsl', 'iterate-nested.dsl', 'iterate-material.dsl'],
+        fixtures: ['iterate-grid.dsl', 'iterate-nested.dsl', 'iterate-material.dsl', 'iterate-print.dsl'],
         invalidFixtures: ['iterate-scope-errors.dsl'],
         portAdaptations: [
             'Scene compiler / DSL: support `iterate(binder: count, ...children)` with compile-time integer count 1..65535 and lexical binder properties `binder.index` (0..count-1), `binder.pos` (index / max(count - 1, 1)), and `binder.count` (count); diagnose unknown, escaped, shadowed, and assigned binders with source positions.',
@@ -341,7 +342,9 @@ export function runSceneCompositionSurfaceCheck(args) {
                 const groupedLights = ir.lights.filter(light => light.parent != null).length
                 if ((fixture === 'camera-ortho.dsl' && ir.camera.projection !== 'orthographic') ||
                     (fixture === 'camera-parented.dsl' && ir.camera.parent == null) ||
-                    (fixture === 'light-parented.dsl' && !groupedLights)) {
+                    (fixture === 'light-parented.dsl' && !groupedLights) ||
+                    (fixture === 'camera-relief.dsl' && (!groupedLights || !ir.fog ||
+                        !ir.nodes.some(n => n.type === 'volume') || !ir.nodes.some(n => n.type === 'mesh')))) {
                     errors.push(`Fixture ${fixture} lost its scene hierarchy`)
                 }
                 fixtureResults.push({ fixture, projection: ir.camera.projection ?? 'perspective',

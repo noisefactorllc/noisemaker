@@ -195,6 +195,16 @@ async function main() {
             })
         }
 
+        // Keep the authored surface on the full-frame path. Isolate tile
+        // projection with the same geometry, density field, light rig and fog.
+        const relief = fixtures.find(f => f.name === 'camera-relief.dsl')
+        const print = fixtures.find(f => f.name === 'iterate-print.dsl')
+        fixtures.push({ name: 'print-solid', dsl: print.dsl
+            .replace(/^cell\(.*$/m, '')
+            .replaceAll('surface(o2, tint:', 'solid(color:') })
+        fixtures.push({ name: 'relief-solid', dsl: relief.dsl
+            .replace('gradient().write(o1)', '')
+            .replace('surface(o1, uvScale: [5, 5])', 'solid(color: [0.3, 0.7, 0.5])') })
         fixtures.push({ name: 'orthographic-mirror', dsl: ORTHO_MIRROR }, edgeFixture())
         fixtures.push(
             planeFixture('plane-control-0', 0),
@@ -317,6 +327,9 @@ async function main() {
                 renderer.resize(size, size)
                 const sr = renderer.sceneRenderer
                 let rotatedOrderMaxDelta = 0
+                // Match Pipeline.renderCubemap's priming render after resize.
+                // The scene reads the preceding surface and density atlas.
+                if (/\b(?:surface|volume)\(/.test(fix.dsl)) await renderer.pipeline.renderPaced(time)
                 sr.beginCubemapExport()
                 try {
                     for (const fi of [3, 4, 5, 0, 1, 2]) {
@@ -339,6 +352,7 @@ async function main() {
                     await renderer.compile(rest.replace('scene(', 'scene(' + eye + ','))
                     renderer.stop()
                     if (renderer.pipeline.backend.getName().toLowerCase() !== backend) throw new Error('Reference fallback')
+                    if (/\b(?:surface|volume)\(/.test(fix.dsl)) await renderer.render(time)
                     await renderer.render(time)
                     const surface = renderer.pipeline.surfaces.get('o0')
                     const ref = await renderer.pipeline.backend.readPixels(surface.read)
@@ -431,6 +445,7 @@ async function main() {
                 //    as tileable (scenes reading 2D surface(oN) or environment(oN)
                 //    fail closed with canTile: false per GAP-146).
                 const tiling = computeProgramOverlap(fix.dsl)
+                if (['camera-relief.dsl', 'relief-solid', 'iterate-print.dsl'].includes(fix.name)) await renderer.render(0.25)
                 let tiled
                 if (tiling.canTile) {
                     tiled = await runTiledComparison(0.25)
@@ -481,7 +496,8 @@ async function main() {
                 if (fix.name === 'geometry-loaded-obj.dsl') {
                     await replaceDuringExport(renderer, fix.dsl, prepare, faces1)
                 }
-                const isHierarchyFixture = !fix.name.startsWith('fog-') && !fix.name.startsWith('bindings-') && !fix.name.startsWith('instancing-') && !fix.name.startsWith('iterate-')
+                const isHierarchyFixture = fix.name === 'iterate-print.dsl' ||
+                    !/^(fog|bindings|instancing|iterate)-/.test(fix.name)
                 const refs = isHierarchyFixture ? await checkHierarchyCubemapRefs(fix, 0.25, faces1) : {}
                 if (renderer.pipeline.backend.gl?.getError()) throw new Error('GL error after ' + fix.name)
                 const hasActiveScreenSpace = SCREEN_SPACE_ACTIVE_FIXTURES.has(fix.name)
@@ -643,9 +659,13 @@ async function main() {
         }
         for (const [name, s] of Object.entries(report.summary)) {
             if (s.faceDeltas !== undefined) {
-                assert.equal(s.tileFullMaxDelta, 0, name + ' full frame')
-                assert.equal(s.tileSeamMaxDelta, 0, name + ' seam')
-                assert.equal(s.tileInteriorMaxDelta, 0, name + ' interior')
+                if (!s.canTile && ['camera-relief.dsl', 'iterate-print.dsl'].includes(name)) {
+                    assert.ok(s.tileBlockers.some(reason => reason.includes('surface(')), name + ' reads a surface texture')
+                } else {
+                    assert.equal(s.tileFullMaxDelta, 0, name + ' full frame')
+                    assert.equal(s.tileSeamMaxDelta, 0, name + ' seam')
+                    assert.equal(s.tileInteriorMaxDelta, 0, name + ' interior')
+                }
                 assert.deepEqual(s.faceDeltas, Array(6).fill(0), name + ' independent perspective cameras')
                 assert.equal(s.rotatedOrderMaxDelta, 0, name + ' rotated capture order')
             }

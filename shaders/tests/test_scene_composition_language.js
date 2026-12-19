@@ -26,12 +26,12 @@ import { FEATURES, SURFACE } from '../src/stability.js'
 import { groupGlobalsByCategory } from '../src/runtime/effect.js'
 import { readEffectDefinition } from '../../scripts/lib/portable-catalog.mjs'
 
-registerOp('synth3d.noise3d', { name: 'noise3d', args: [] })
-registerOp('synth.gradient', { name: 'gradient', args: [] })
-registerStarterOps(['noise3d', 'synth3d.noise3d', 'gradient', 'synth.gradient'])
+import { registerStudyOps } from './helpers/scene-studies.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '../..')
+registerStudyOps(registerOp, registerStarterOps, id =>
+    readEffectDefinition(path.join(REPO_ROOT, 'shaders/effects', id)).definition)
 const FIXTURES_DIR = path.join(__dirname, 'fixtures', 'scene-composition')
 
 function compileSceneDsl(source) {
@@ -67,6 +67,73 @@ function hierarchyRoundTrip(source) {
     return { scene, text, camera: compileProgramCamera(program) }
 }
 
+test('the printed row includes both ends and the ring closes without duplicating a center', () => {
+    const source = fs.readFileSync(path.join(FIXTURES_DIR, 'iterate-print.dsl'), 'utf8')
+    const { scene, text } = hierarchyRoundTrip(source)
+    assert.match(text, /iterate\(\s*row: 5,/)
+    assert.match(text, /iterate\(\s*ring: 9,/)
+    assert.ok(text.includes('// Keep both ends of the open row.'))
+    const tree = SceneTree.fromIR(scene)
+    tree.expandReplicatedInstances()
+    const row = tree.getById('line-print').instances
+    const ring = tree.getById('ring-print').instances
+    assert.equal(row.length, 5)
+    assert.equal(ring.length, 9)
+    for (const [i, copy] of row.entries()) {
+        assert.equal(copy.worldMatrix[12], -1.5 + 0.75 * i)
+        assert.deepEqual(copy.indexPath, [i])
+    }
+    for (const [i, copy] of ring.entries()) {
+        const angle = 2 * Math.PI * i / ring.length
+        const m = copy.worldMatrix
+        assert.deepEqual(copy.indexPath, [i])
+        assert.ok(Math.abs(m[12] - Math.cos(angle)) < 1e-6)
+        assert.ok(Math.abs(m[13] - 0.45 - Math.sin(angle)) < 1e-6)
+        const next = ring[(i + 1) % ring.length].worldMatrix
+        const gap = Math.hypot(m[12] - next[12], m[13] - next[13])
+        assert.ok(Math.abs(gap - 2 * Math.sin(Math.PI / ring.length)) < 1e-6)
+    }
+})
+
+test('camera relief preserves the light rig, striped foreground, density and fog across edits', () => {
+    const source = fs.readFileSync(path.join(FIXTURES_DIR, 'camera-relief.dsl'), 'utf8')
+    const { scene, text } = hierarchyRoundTrip(source)
+    assert.match(text, /\/\/ The foreground covers part of the relief\./)
+    assert.equal(scene.nodes.find(node => node.id === 'relief').mode, 'smooth')
+    const tree = SceneTree.fromIR(scene)
+    const bindings = collectBindings(tree)
+    evaluateBindings(bindings, 0)
+    const density = tree.fog.density
+    evaluateBindings(bindings, 0.25)
+    assert.notEqual(tree.fog.density, density)
+    assert.ok(tree.getById('stripes'))
+    assert.ok(tree.lights[0].group)
+})
+
+test('camera relief checks winner masks before applying the ceiling for each visible surface', async () => {
+    const { compareRelief, reliefMask } = await import('./helpers/scene-studies.mjs')
+    const depth = Uint8Array.of(0, 0, 0, 255, 120, 120, 120, 255, 140, 140, 140, 255)
+    const materials = Uint8Array.of(0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 128)
+    assert.deepEqual([...reliefMask(depth, materials)], [0, 1, 2])
+    const ref = { mask: [0, 1, 2], data: Array(12).fill(0) }
+    const image = (bg, mesh, volume) => ({
+        mask: [...ref.mask], data: [bg, 0, 0, 0, 0, mesh, 0, 0, 0, 0, volume, 0]
+    })
+    assert.equal(compareRelief(ref, image(6, 6, 8), 'smooth').maxDelta, 8)
+    assert.equal(compareRelief(ref, image(6, 6, 7), 'voxel').maxDelta, 7)
+    assert.throws(() => compareRelief(ref, image(6, 7, 0), 'smooth'), /mesh/)
+    assert.throws(() => compareRelief(ref, image(7, 0, 0), 'voxel'), /background/)
+    assert.throws(() => compareRelief(ref, image(0, 0, 8), 'voxel'), /voxel/)
+    assert.throws(() => compareRelief(ref, image(0, 0, 9), 'smooth'), /smooth/)
+    for (const mask of [undefined, [], [1, 0, 2], [0, 2, 1]]) {
+        assert.throws(() => compareRelief(ref, { ...image(255, 255, 255), mask }, 'smooth'), /mask/)
+    }
+    for (const mask of [[0, 0, 2], [0, 1, 1], [1, 1, 2]]) {
+        const empty = { ...ref, mask }
+        assert.throws(() => compareRelief(empty, empty, 'smooth'), /empty/)
+    }
+})
+
 describe('native scene signal and color syntax', () => {
     const names = ['signals-map', 'signals-expression', 'signals-snoise', 'signals-periodic',
         'signals-errors', 'colors-hsl', 'colors-mix']
@@ -79,6 +146,10 @@ describe('native scene signal and color syntax', () => {
             }
             const { text } = hierarchyRoundTrip(source)
             assert.match(text, /\btime\b/)
+            if (name === 'signals-periodic') {
+                assert.ok(text.includes('// A closed ring has no repeated last spoke.'))
+                assert.match(text, /id: "spoke"/)
+            }
         })
     }
 
@@ -1048,7 +1119,8 @@ render(o0)`)
         const expectedValid = [
             ['iterate-grid.dsl', 1, 20, ['grid_cell']],
             ['iterate-nested.dsl', 1, 30, ['ring_node']],
-            ['iterate-material.dsl', 3, 15, ['inherited_box', 'override_sphere', 'textured_tile']]
+            ['iterate-material.dsl', 3, 15, ['inherited_box', 'override_sphere', 'textured_tile']],
+            ['iterate-print.dsl', 2, 14, ['line-print', 'ring-print']]
         ]
         const found = fs.readdirSync(FIXTURES_DIR)
             .filter(name => name.startsWith('iterate-') && name.endsWith('.dsl'))
@@ -1057,6 +1129,7 @@ render(o0)`)
             'iterate-grid.dsl',
             'iterate-material.dsl',
             'iterate-nested.dsl',
+            'iterate-print.dsl',
             'iterate-scope-errors.dsl'
         ])
 

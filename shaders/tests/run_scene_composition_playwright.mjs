@@ -18,6 +18,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { geometryViews } from './helpers/scene-geometry.mjs'
+import { compareRelief, printViews, reliefViews, waveViews } from './helpers/scene-studies.mjs'
 
 import {
     REPO_ROOT,
@@ -119,6 +120,110 @@ export function isDirectEntry(argv1 = process.argv[1]) {
     }
 }
 
+function verifyPrintStudy(results) {
+    const original = results['iterate-print.dsl']
+    const explicit = results['print-explicit']
+    const grazing = results['print-grazing']
+    const palette = results['print-palette']
+    const sphere = results['print-sphere']
+    const fine = results['print-fine']
+    const turned = results['print-turned']
+    const same = (a, b, label) => assert.equal(diffRgba(a, b).maxDelta, 0, label)
+    same(original.depth, explicit.depth, 'printed instances match individual geometry')
+    same(original.data, explicit.data, 'the same marks on individually drawn meshes')
+    assert.equal(original.stats.instanceCount, 14)
+    assert.equal(original.timing.vertices, explicit.timing.vertices)
+    assert.equal(original.timing.draws, 1)
+    assert.equal(explicit.timing.draws, 14)
+    assert.equal(palette.stats.batchKeyCount, original.stats.batchKeyCount)
+    assert.equal(palette.stats.drawCount, original.stats.drawCount, 'palette keeps batches')
+    assert.equal(palette.stats.instanceCount, original.stats.instanceCount)
+    same(original.depth, palette.depth, 'palette keeps placement')
+    same(original.albedo, grazing.albedo, 'lighting leaves the surface print fixed')
+    assert.ok(diffRgba(original.albedo, palette.albedo).diffPixels > 0, 'palette changes ink')
+    assert.ok(diffRgba(original.linear, grazing.linear).diffPixels > 0, 'grazing light changes linear radiance')
+    assert.ok(diffRgba(original.depth, sphere.depth).diffPixels > 0, 'curved relief')
+    const seam = results['print-meridian-90']
+    const opposite = results['print-meridian--90']
+    for (const key of ['depth', 'albedo']) {
+        const delta = diffRgba(seam[key], opposite[key])
+        assert.ok(delta.maxDelta <= 2, 'printed sphere ' + key + ' across seam, delta ' + delta.maxDelta)
+    }
+    // Compare equal local coordinates on every front face of the open row.
+    // Pixel centers on the turned box map to the opposite pixel center.
+    const index = (x, y) => 4 * (WIDTH * y + x)
+    let tone = 0
+    let fineTone = 0
+    let count = 0
+    let changed = 0
+    for (let y = -12; y < 12; y++) {
+        for (let x = -12; x < 12; x++) {
+            const p = index(32 + x, 220 + y)
+            const q = index(31 - x, 219 - y)
+            assert.ok(original.depth[p] > 0 && turned.depth[q] > 0)
+            const ink = original.albedo[p]
+            assert.ok(Math.abs(ink - turned.albedo[q]) <= 1, 'rotated marking identity')
+            if (ink !== turned.albedo[p]) changed++
+            for (let i = 1; i < 5; i++) {
+                assert.ok(Math.abs(ink - original.albedo[p + i * 48 * 4]) <= 1, 'row marking identity')
+            }
+            tone += ink
+            fineTone += fine.albedo[p]
+            count++
+        }
+    }
+    assert.ok(changed > 0, 'asymmetric marks move with the box')
+    const mean = tone / count
+    const subpixelMean = fineTone / count
+    assert.ok(mean > 0 && mean < 255 && subpixelMean > 0 && subpixelMean < 255)
+    assert.ok(Math.abs(mean - subpixelMean) <= RGBA8_PARITY_CEILING, 'subpixel print retains mean tone')
+    return { mean, subpixelMean, delta: Math.abs(mean - subpixelMean), changed,
+        seamDelta: diffRgba(seam.albedo, opposite.albedo).maxDelta }
+}
+
+function verifyWaveStudy(results) {
+    const ring = results['signals-periodic.dsl']
+    const sparse = results['wave-sparse']
+    const lattice = results['wave-lattice']
+    assert.equal(ring.stats.instanceCount, 24)
+    assert.equal(sparse.stats.instanceCount, 12)
+    assert.equal(lattice.stats.instanceCount, 24)
+    const occluded = results['wave-occluded']
+    assert.equal(occluded.stats.instanceCount, ring.stats.instanceCount)
+    assert.equal(occluded.stats.submittedVertices, ring.stats.submittedVertices)
+    // Count the original spoke pixels won by the foreground box. Empty
+    // background and the central controls do not contribute to coverage.
+    let spokes = 0
+    let covered = 0
+    for (let p = 3; p < ring.albedo.length; p += 4) {
+        if (Math.abs(ring.albedo[p] - 63.75) > 1) continue
+        spokes++
+        if (occluded.albedo[p] === 255) covered++
+    }
+    assert.ok(covered > spokes / 2 && covered < spokes, 'occluded spoke pixels ' + covered + '/' + spokes)
+    for (const key of ['data', 'mid']) {
+        for (const [a, b] of [['single', 'ordinary'], ['base', 'zero']]) {
+            const delta = diffRgba(results['wave-' + a][key], results['wave-' + b][key])
+            assert.equal(delta.maxDelta, 0, a + ' vs ' + b + ' at ' + key)
+        }
+    }
+    const uniform = results['wave-uniform']
+    assert.equal(diffRgba(ring.depth, uniform.depth).maxDelta, 0, 'material keeps the ring fixed')
+    assert.equal(diffRgba(ring.albedo, uniform.albedo).maxDelta, 0, 'roughness preserves hue')
+    assert.ok(diffRgba(ring.quarterNormal, uniform.quarterNormal).diffPixels > 0)
+    assert.ok(diffRgba(ring.depth, sparse.depth).diffPixels > 0)
+    assert.ok(diffRgba(ring.depth, lattice.depth).diffPixels > 0)
+    assert.ok(diffRgba(results['wave-noise'].depth, results['wave-base'].depth).diffPixels > 0)
+    // Probe the outer tips, away from the inner controls and side edges.
+    const hit = (depth, x, y) => depth[4 * (Math.floor(HEIGHT * (0.5 - y / 5)) * WIDTH + Math.floor(WIDTH * (0.5 + x / 5)))] > 0
+    for (const [depth, dx, dy] of [[ring.quarterDepth, 1, 0], [ring.halfDepth, 0, 1]]) {
+        assert.ok(hit(depth, 2.2 * dx, 2.2 * dy), 'wave maximum points right then up')
+        assert.ok(!hit(depth, -2 * dx, -2 * dy), 'opposite spoke shortens')
+        assert.ok(hit(depth, -1.7 * dx, -1.7 * dy), 'opposite center stays fixed')
+    }
+    return { covered, spokes }
+}
+
 async function runPlaywrightSceneComposition() {
 const args = parseRunnerArgs(process.argv.slice(2))
 
@@ -132,13 +237,13 @@ await withSceneBrowser(async ({ browser, port }) => {
             'fog-bound.dsl', 'fog-exp.dsl', 'fog-exp2.dsl', 'fog-linear.dsl',
             'signals-expression.dsl', 'signals-map.dsl', 'signals-snoise.dsl', 'signals-periodic.dsl',
             'colors-hsl.dsl', 'colors-mix.dsl',
-            'camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl',
+            'camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl', 'camera-relief.dsl',
             'geometry-grid.dsl', 'geometry-primitives2.dsl', 'geometry-loaded-gltf.dsl',
             'geometry-loaded-obj.dsl', 'geometry-instanced-loaded.dsl',
             'bindings-fog.dsl', 'bindings-light.dsl', 'bindings-material.dsl', 'bindings-volume-scene.dsl',
             'instancing-basic.dsl', 'replicate-line.dsl', 'replicate-ring.dsl',
             'replicate-nested.dsl', 'replicate-limits.dsl',
-            'iterate-grid.dsl', 'iterate-nested.dsl', 'iterate-material.dsl'
+            'iterate-grid.dsl', 'iterate-nested.dsl', 'iterate-material.dsl', 'iterate-print.dsl'
         ]) {
             assert.ok(fixtureNames.includes(req), `missing required fixture ${req}`)
         }
@@ -151,6 +256,14 @@ await withSceneBrowser(async ({ browser, port }) => {
             })
         }
 
+        const relief = fixtures.find(f => f.name === 'camera-relief.dsl')
+        relief.relief = 'smooth'
+        fixtures.push(...reliefViews(relief.dsl))
+        const print = fixtures.find(f => f.name === 'iterate-print.dsl')
+        const wave = fixtures.find(f => f.name === 'signals-periodic.dsl')
+        print.print = true
+        wave.wave = true
+        fixtures.push(...printViews(print.dsl), ...waveViews(wave.dsl))
         fixtures.push({ name: 'orthographic-mirror', dsl: ORTHO_MIRROR })
         fixtures.push(...geometryViews())
         // Identical volumes at different depths. A perspective ray would
@@ -245,7 +358,9 @@ render(o0)` })
             let signalVectors
 
             const { loadSceneTriangles, instanceGeometry } = await import('/shaders/tests/helpers/scene-geometry.mjs')
+            const { sampleStudy, reliefMask } = await import('/shaders/tests/helpers/scene-studies.mjs')
             for (const fix of fixtures) {
+                const start = performance.now()
                 await compileAndPrepare(fix.dsl)
                 realizedBackend = renderer.pipeline.backend.getName().toLowerCase()
                 if (realizedBackend !== backend) {
@@ -258,7 +373,7 @@ render(o0)` })
                     signalVectors = await verifySignalVectors(renderer.pipeline.backend)
                 }
                 // The volume atlas used by the scene comes from the preceding frame.
-                if (fix.volume || fix.geometryProbe) await renderer.render(0)
+                if (fix.volume || fix.geometryProbe || fix.relief || fix.print) await renderer.render(0)
                 let ordinary
                 let instances = 0
                 if (fix.name.startsWith('geometry-')) {
@@ -270,6 +385,7 @@ render(o0)` })
                 }
                 await renderer.render(0)
                 const frame0 = await readPresented()
+                const firstFrameMs = performance.now() - start
                 if (ordinary && maxDiffArrays(ordinary.data, frame0.data)) {
                     throw new Error(fix.name + ' instanced pixels differ from separate meshes')
                 }
@@ -308,13 +424,13 @@ render(o0)` })
                 const cx = Math.floor(width / 2)
                 const cy = Math.floor(height / 2)
                 results[fix.name] = {
-                    ...((fix.name.startsWith('replicate-') || fix.name.startsWith('iterate-')) && {
+                    ...((fix.name.startsWith('replicate-') || fix.name.startsWith('iterate-') || fix.print || fix.wave) && {
                         stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
                     }),
                     width: frame0.width,
                     height: frame0.height,
                     data: frame0.data,
-                    ...((fix.geometryProbe || /^(signals|colors)-/.test(fix.name)) && { mid: frameMid.data }),
+                    ...((fix.geometryProbe || fix.wave || /^(signals|colors)-/.test(fix.name)) && { mid: frameMid.data }),
                     repeatDiff: maxDiffArrays(frame0.data, repeat0.data),
                     seekBackDiff: maxDiffArrays(frame0.data, seekBack0.data),
                     midDiff: maxDiffArrays(frame0.data, frameMid.data),
@@ -322,6 +438,36 @@ render(o0)` })
                     offAxisPixel: sampleAt(frame0, Math.floor(width * 0.85), cy),
                     farLeftPixel: sampleAt(frame0, Math.floor(width * 0.22), cy),
                     bgPixel: sampleAt(frame0, 8, 8)
+                }
+                if (fix.print || fix.wave) {
+                    const result = results[fix.name]
+                    const read = async id => new Uint8Array((await renderer.sceneRenderer.backend.readPixels(id)).data)
+                    result.albedo = await read('scene_gbuf_albedo_metallic')
+                    result.depth = await read('scene_gbuf_depth')
+                    if (fix.print) result.linear = await read('scene_lit_color')
+                    if (fix.wave) {
+                        await renderer.render(0.25)
+                        result.quarterDepth = await read('scene_gbuf_depth')
+                        result.quarterNormal = await read('scene_gbuf_normal_roughness')
+                        await renderer.render(0.5)
+                        result.halfDepth = await read('scene_gbuf_depth')
+                        await renderer.render(0)
+                    }
+                    if (['iterate-print.dsl', 'print-explicit', 'signals-periodic.dsl', 'wave-lattice', 'wave-occluded'].includes(fix.name)) {
+                        result.timing = await sampleStudy(renderer, readPresented, firstFrameMs)
+                    }
+                }
+                if (fix.relief) {
+                    const read = async id => new Uint8Array((await renderer.sceneRenderer.backend.readPixels(id)).data)
+                    const depth = await read('scene_gbuf_depth')
+                    const albedo = await read('scene_gbuf_albedo_metallic')
+                    const result = results[fix.name]
+                    result.mask = reliefMask(depth, albedo)
+                    result.mode = fix.relief
+                    result.buffers = {
+                        depth, albedo, normal: await read('scene_gbuf_normal_roughness'),
+                        linear: await read('scene_lit_color')
+                    }
                 }
                 if (fix.name === 'colors-mix.dsl') {
                     const samples = []
@@ -338,7 +484,7 @@ render(o0)` })
                     }
                     results[fix.name].hdrSamples = samples
                 }
-                if (fix.name === 'signals-periodic.dsl') {
+                if (['signals-periodic.dsl', 'wave-noise', 'wave-lattice'].includes(fix.name)) {
                     const sample = async t => {
                         await renderer.render(t)
                         return (await readPresented()).data
@@ -724,6 +870,7 @@ render(o0)`
             await renderer.render(0)
             instancing['instancing-count-16384'] = {
                 image: await readPresented(),
+                timing: await sampleStudy(renderer, readPresented, null),
                 stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
             }
 
@@ -736,6 +883,7 @@ render(o0)`
             await renderer.render(0)
             instancing['instancing-split-16385'] = {
                 image: await readPresented(),
+                timing: await sampleStudy(renderer, readPresented, null),
                 stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
             }
 
@@ -831,6 +979,12 @@ render(o0)`
         assert.ok(seam.maxDelta <= 2, 'unwrapped phase 1 must close')
         assert.ok(seam.before > 0 && seam.after > 0, 'motion on each side of the seam')
         assert.equal(seam.durationDelta, 0, 'duration must not alter a stateless phase')
+        for (const name of ['wave-noise', 'wave-lattice']) {
+            const cycle = runResult.results[name].seam
+            assert.ok(cycle.maxDelta <= 2, name + ' reaches its starting phase')
+            assert.equal(cycle.durationDelta, 0, name + ' is independent of duration')
+            assert.ok(cycle.before > 0 && cycle.after > 0, name + ' moves on both sides')
+        }
         const center = (WIDTH * (HEIGHT / 2) + WIDTH / 2) * 4
         for (const [fixture, expected] of [
             ['colors-hsl.dsl', [0.21404114, 1, 0]],
@@ -1141,6 +1295,58 @@ render(o0)`
             }
         }
 
+        const printTone = verifyPrintStudy(runResult.results)
+        const waveCoverage = verifyWaveStudy(runResult.results)
+        const primary = runResult.results['camera-relief.dsl']
+        const { depth, albedo, normal, linear } = primary.buffers
+        assert.ok(primary.midDiff > 2, 'the orbit and fog must change the image')
+        const stripes = new Set()
+        const mirroredLight = runResult.results['relief-mirror'].buffers.linear
+        let brighterLeft = 0
+        let brighterRight = 0
+        let flatDepth
+        const reliefDepths = new Set()
+        for (let p = 0; p < primary.mask.length; p++) {
+            const i = 4 * p
+            if (primary.mask[p] === 1) {
+                flatDepth ??= depth[i]
+                assert.equal(depth[i], flatDepth, 'equal depth across the stripe plane')
+                assert.ok(Math.abs(normal[i + 3] - 96) <= 1, 'mesh roughness')
+                assert.ok(normal[i + 2] >= 254, 'foreground faces camera')
+                stripes.add(albedo[i])
+            } else if (primary.mask[p] === 2) {
+                assert.ok(depth[i] > 0)
+                reliefDepths.add(depth[i])
+                // The reflected light has positive x. Compare opposite-facing
+                // density normals, away from the flat foreground and silhouette.
+                if (normal[i + 2] > 192) {
+                    if (normal[i] < 95 && linear[i] > mirroredLight[i]) brighterLeft++
+                    if (normal[i] > 160 && linear[i] < mirroredLight[i]) brighterRight++
+                }
+                assert.ok(Math.abs(normal[i + 3] - 159) <= 1, 'volume roughness')
+            }
+        }
+        assert.ok(stripes.size > 4 && reliefDepths.size > 1, 'striped foreground and asymmetric depth')
+        assert.ok(brighterLeft && brighterRight, 'mirroring the light moves the highlight between opposing normals')
+        // At this view the density box covers [-0.25, 1.75] in x, behind
+        // the plane through x=0.205. Check the depth winner in that overlap.
+        const at = (view, x, y) => view.mask[Math.floor((2 - y) * HEIGHT / 4) * WIDTH + Math.floor((2 + x) * WIDTH / 4)]
+        assert.equal(at(primary, 0, 0), 1, 'foreground wins the overlap')
+        assert.equal(at(primary, 1.9, 0), 0, 'beyond the volume')
+        assert.equal(at(runResult.results['relief-edge'], 1.9, 0), 2, 'volume reaches the edge')
+        for (const name of ['relief-clear', 'relief-orbit', 'relief-mirror']) {
+            const other = runResult.results[name]
+            for (const field of ['depth', 'normal', 'albedo']) {
+                assert.ok(other.buffers[field].every((v, i) => v === primary.buffers[field][i]), name + ' changed ' + field)
+            }
+            assert.ok(linear.some((v, i) => v !== other.buffers.linear[i]), name + ' must change linear light')
+            assert.ok(primary.data.every((v, i) => primary.mask[i >> 2] || v === other.data[i]), name + ' changed background')
+        }
+        for (const name of ['relief-edge', 'relief-perspective']) {
+            assert.ok(runResult.results[name].mask.some((v, i) => v !== primary.mask[i]), name + ' silhouette')
+        }
+        assert.ok(runResult.results['relief-voxel'].buffers.normal.some((v, i) => v !== normal[i]), 'voxel normals')
+
         // 3. WebGL2 reference save / WebGPU cross-backend parity per §2.3
         //    (6 for mesh and background; 8 for smooth volume, 7 for voxel volume)
         const SMOOTH_VOLUME_PARITY_CEILING = 8
@@ -1150,7 +1356,7 @@ render(o0)`
         const allRefImages = [
             ...fixtures.map(fix => [fix.name, runResult.results[fix.name], fix.dsl]),
             ['colors-mix-hdr', { width: WIDTH, height: HEIGHT, data: runResult.results['colors-mix.dsl'].hdr }, ''],
-            ...fixtures.filter(fix => fix.geometryProbe || /^(signals|colors)-/.test(fix.name)).map(fix => {
+            ...fixtures.filter(fix => fix.geometryProbe || fix.wave || /^(signals|colors)-/.test(fix.name)).map(fix => {
                 const { width, height, mid } = runResult.results[fix.name]
                 return [fix.name + '-mid', { width, height, data: mid }, fix.dsl]
             }),
@@ -1158,6 +1364,27 @@ render(o0)`
         ]
         for (const [name, cur, dsl] of allRefImages) {
             const refPath = path.join(REF_DIR, `${name}.png`)
+            if (cur.mode) {
+                const maskPath = path.join(REF_DIR, name + '.mask')
+                const reference = args.backend === 'webgl2'
+                if (reference) await fs.writeFile(maskPath, cur.mask)
+                const mask = reference ? cur.mask : await fs.readFile(maskPath)
+                for (const [field, data] of Object.entries({ color: cur.data, ...cur.buffers })) {
+                    const key = field === 'color' ? name : name + '-' + field
+                    const file = path.join(REF_DIR, key + '.png')
+                    if (reference) await writePng(file, cur.width, cur.height, data)
+                    const ref = reference ? cur : PNG.sync.read(await fs.readFile(file))
+                    assert.equal(ref.width, cur.width)
+                    assert.equal(ref.height, cur.height)
+                    try {
+                        paritySummary[key] = compareRelief({ mask, data: reference ? data : ref.data },
+                            { mask: cur.mask, data }, cur.mode)
+                    } catch (error) {
+                        throw new Error(key + ': ' + error.message)
+                    }
+                }
+                continue
+            }
             if (args.backend === 'webgl2') {
                 await writePng(refPath, cur.width, cur.height, cur.data)
                 paritySummary[name] = { role: 'webgl2-reference', saved: true }
@@ -1187,6 +1414,10 @@ render(o0)`
             mixedCameraOffsets: runResult.markers,
             signalVectors: runResult.signalVectors,
             signalSeam: seam,
+            printTone,
+            waveCoverage,
+            studySamples: Object.fromEntries(Object.entries({ ...runResult.results, ...inst }).filter(([, v]) => v.timing)
+                .map(([name, { timing, stats }]) => [name, { ...timing, ...stats }])),
             hdrSamples,
             syntheticPassed: true,
             probeUnfoggedPassed: true,
