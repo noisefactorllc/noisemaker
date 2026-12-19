@@ -608,7 +608,7 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
 
 export function compiledRecompileKey(compiled, options = {}) {
     if (!compiled || typeof compiled !== 'object') return null
-    const getEffect = (options && typeof options === 'object') ? options.getEffect : undefined
+    const getEffect = (options && typeof options === 'object') ? ownProp(options, 'getEffect') : undefined
     return JSON.stringify(sanitizeForKey({
         decisions: compiled.compileDecisions ?? [],
         render: compiled.render ?? null,

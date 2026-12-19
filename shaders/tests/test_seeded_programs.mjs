@@ -301,4 +301,27 @@ if (process.argv.includes('--record')) {
         assert.equal(keyFor(Object.assign(Object.create({ steps: [{ op: 'foo', args: {} }] }), { type: 'subchain' })), emptyKey)
         assert.notEqual(keyFor({ type: 'subchain', steps: [{ op: 'foo', args: {} }] }), emptyKey)
     })
+
+    test('GAP-808: compiledRecompileKey requires own getEffect option', () => {
+        let inheritedCalled = false
+        compiledRecompileKey(
+            { plans: [{ chain: [{ op: 'blur', args: {} }] }] },
+            Object.create({ getEffect: () => { inheritedCalled = true; return null } })
+        )
+        assert.equal(inheritedCalled, false)
+
+        let ownCalled = false
+        compiledRecompileKey(
+            { plans: [{ chain: [{ op: 'blur', args: {} }] }] },
+            { getEffect: () => { ownCalled = true; return null } }
+        )
+        assert.equal(ownCalled, true)
+
+        let ownUndefCalled = false
+        compiledRecompileKey(
+            { plans: [{ chain: [{ op: 'blur', args: {} }] }] },
+            Object.assign(Object.create({ getEffect: () => { ownUndefCalled = true; return null } }), { getEffect: undefined })
+        )
+        assert.equal(ownUndefCalled, false)
+    })
 }
