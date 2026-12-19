@@ -879,3 +879,51 @@ test('a let that holds a call written in the mixed form keeps that binding',
     'search synth\nlet n = slotprobe(first: 3, 7)\nnoise().n(8).write(o0)', (result) => {
         expectSlots(result, [3, 7, 8])
     })
+
+// Non-finite division-by-zero results must emit a diagnostic and fall back to
+// finite defaults rather than leaking Infinity or NaN into step.args.
+const finiteProbeDefaultV2 = [0, 0]
+const finiteProbeDefaultV3 = [0, 0, 0]
+const finiteProbeDefaultV4 = [0, 0, 0, 1]
+const finiteProbeDefaultCol = [1, 1, 1]
+registerOp('synth.finiteprobe', {
+    name: 'finiteprobe',
+    args: [
+        { name: 'f', type: 'float', default: 1 },
+        { name: 'fb', type: 'float', default: 1, min: 0, max: 10 },
+        { name: 'i', type: 'int', default: 1, min: 0, max: 10 },
+        { name: 'v2', type: 'vec2', default: finiteProbeDefaultV2 },
+        { name: 'v3', type: 'vec3', default: finiteProbeDefaultV3 },
+        { name: 'v4', type: 'vec4', default: finiteProbeDefaultV4 },
+        { name: 'col', type: 'color', default: finiteProbeDefaultCol }
+    ]
+})
+registerStarterOps(['synth.finiteprobe'])
+
+for (const [label, callExpr, key, expected, defaultArr] of [
+    ['unbounded float 1/0', 'finiteprobe(f: 1 / 0)', 'f', 1, null],
+    ['unbounded float -1/0', 'finiteprobe(f: -1 / 0)', 'f', 1, null],
+    ['unbounded float 0/0', 'finiteprobe(f: 0 / 0)', 'f', 1, null],
+    ['bounded float 0/0', 'finiteprobe(fb: 0 / 0)', 'fb', 1, null],
+    ['bounded float 1/0', 'finiteprobe(fb: 1 / 0)', 'fb', 1, null],
+    ['int 1/0', 'finiteprobe(i: 1 / 0)', 'i', 1, null],
+    ['int 0/0', 'finiteprobe(i: 0 / 0)', 'i', 1, null],
+    ['vec2 non-finite', 'finiteprobe(v2: vec2(1 / 0, 0 / 0))', 'v2', [0, 0], finiteProbeDefaultV2],
+    ['vec3 non-finite', 'finiteprobe(v3: vec3(1 / 0, 0 / 0, 1))', 'v3', [0, 0, 0], finiteProbeDefaultV3],
+    ['vec4 non-finite', 'finiteprobe(v4: vec4(1 / 0, 0 / 0, 1, 1))', 'v4', [0, 0, 0, 1], finiteProbeDefaultV4],
+    ['color array literal non-finite', 'finiteprobe(col: [1 / 0, 0 / 0, 0])', 'col', [1, 1, 1], finiteProbeDefaultCol],
+    ['color vec3 constructor non-finite', 'finiteprobe(col: vec3(1 / 0, 0 / 0, 0))', 'col', [1, 1, 1], finiteProbeDefaultCol],
+    ['color vec4 constructor non-finite', 'finiteprobe(col: vec4(1 / 0, 0 / 0, 0, 1))', 'col', [1, 1, 1], finiteProbeDefaultCol]
+]) {
+    test(`rejects non-finite division result for ${label}`, `search synth\n${callExpr}.write(o0)\nrender(o0)`, (result) => {
+        const diags = result.diagnostics
+        assert.ok(diags.length >= 1, `Expected diagnostic for ${label}, got none`)
+        assert.ok(diags.every(d => d.code === 'S002'), `Expected S002 diagnostics, got ${JSON.stringify(diags)}`)
+        assert.ok(diags.every(d => !d.message.includes('clamped to NaN')), `Unexpected clamped-to-NaN message: ${JSON.stringify(diags)}`)
+        const val = result.plans[0].chain[0].args[key]
+        assert.deepStrictEqual(val, expected, `Expected default for ${label}, got ${JSON.stringify(val)}`)
+        if (defaultArr) {
+            assert.notStrictEqual(val, defaultArr, `Expected copied default array for ${label}`)
+        }
+    })
+}

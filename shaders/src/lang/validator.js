@@ -111,6 +111,11 @@ export function clamp(value, min, max) {
     return value
 }
 
+function copyDefault(value, fallback) {
+    if (Array.isArray(value)) return value.slice()
+    return value !== undefined ? value : fallback
+}
+
 function toBoolean(value) {
     return typeof value === 'number' ? value !== 0 : !!value
 }
@@ -1373,17 +1378,27 @@ export function validate(ast) {
                     // to `[…]` instead of any other form.
                     if (node && node.type === 'ArrayLiteral') {
                         const value = []
+                        let nonFinite = false
                         for (const el of node.elements) {
                             if (el.type === 'Number') {
-                                value.push(el.value)
+                                if (!Number.isFinite(el.value)) {
+                                    pushDiag('S002', el, `Array element must be a finite number for '${def.name}' in ${call.name}() (got ${el.value})`)
+                                    nonFinite = true
+                                } else {
+                                    value.push(el.value)
+                                }
                             } else {
                                 pushDiag('S002', el, `Array element must be a number for '${def.name}' in ${call.name}()`)
                                 value.push(0)
                             }
                         }
-                        args[argKey] = value
-                        argSources = argSources || {}
-                        argSources[argKey] = 'array'
+                        if (nonFinite) {
+                            args[argKey] = copyDefault(def.default, [])
+                        } else {
+                            args[argKey] = value
+                            argSources = argSources || {}
+                            argSources[argKey] = 'array'
+                        }
                         continue
                     }
                     if (def.type === 'surface') {
@@ -1446,11 +1461,20 @@ export function validate(ast) {
                         // Color constructors preserve the supplied components,
                         // independently of the parameter's default length.
                         // Invalid constructor arity takes the branches below.
-                        args[argKey] = node.args.map(arg => {
-                            if (arg.type === 'Number') return arg.value
+                        let nonFinite = false
+                        const value = node.args.map(arg => {
+                            if (arg.type === 'Number') {
+                                if (!Number.isFinite(arg.value)) {
+                                    pushDiag('S002', arg, `Argument for '${def.name}' in ${call.name}() requires a finite number (got ${arg.value})`)
+                                    nonFinite = true
+                                    return 0
+                                }
+                                return arg.value
+                            }
                             pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
                             return 0
                         })
+                        args[argKey] = nonFinite ? copyDefault(def.default, value) : value
                     } else if (def.type === 'color') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for color parameter '${def.name}'`)
@@ -1477,13 +1501,22 @@ export function validate(ast) {
                         let value
                         if (node && node.type === 'Call' && node.name === 'vec3' && node.args && node.args.length === 3) {
                             value = []
+                            let nonFinite = false
                             for (const arg of node.args) {
                                 if (arg.type === 'Number') {
-                                    value.push(arg.value)
+                                    if (!Number.isFinite(arg.value)) {
+                                        pushDiag('S002', arg, `Argument for '${def.name}' in ${call.name}() requires a finite number (got ${arg.value})`)
+                                        nonFinite = true
+                                    } else {
+                                        value.push(arg.value)
+                                    }
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
                                     value.push(0)
                                 }
+                            }
+                            if (nonFinite) {
+                                value = def.default ? def.default.slice() : [0,0,0]
                             }
                         } else if (node && node.type === 'Color') {
                             value = node.value.slice(0, 3)
@@ -1503,13 +1536,22 @@ export function validate(ast) {
                         let value
                         if (node && node.type === 'Call' && node.name === 'vec4' && node.args && node.args.length === 4) {
                             value = []
+                            let nonFinite = false
                             for (const arg of node.args) {
                                 if (arg.type === 'Number') {
-                                    value.push(arg.value)
+                                    if (!Number.isFinite(arg.value)) {
+                                        pushDiag('S002', arg, `Argument for '${def.name}' in ${call.name}() requires a finite number (got ${arg.value})`)
+                                        nonFinite = true
+                                    } else {
+                                        value.push(arg.value)
+                                    }
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
                                     value.push(0)
                                 }
+                            }
+                            if (nonFinite) {
+                                value = def.default ? def.default.slice() : [0,0,0,1]
                             }
                         } else if (node && node.type === 'Color') {
                             // Color nodes already have 4 components [r, g, b, a]
@@ -1713,14 +1755,25 @@ export function validate(ast) {
                         let value
                         if (node && (node.type === 'Number' || node.type === 'Boolean')) {
                             value = node.type === 'Boolean' ? (node.value ? 1 : 0) : node.value
-                            const clamped = clamp(value, def.min, def.max)
-                            if (clamped !== value) {
-                                pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${value}, clamped to ${clamped})`)
-                            }
-                            value = clamped
-                            // Preserve variable reference marker for unparser round-trip
-                            if (node._varRef) {
-                                value = { _varRef: node._varRef, value }
+                            if (!Number.isFinite(value)) {
+                                pushDiag('S002', node, `Argument for '${def.name}' in ${call.name}() requires a finite number (got ${value})`)
+                                if (def.defaultFrom) {
+                                    const ref = spec.args.find(d => d.name === def.defaultFrom)
+                                    const refKey = ref ? ref.name : def.defaultFrom
+                                    value = args[refKey] !== undefined ? args[refKey] : def.default
+                                } else {
+                                    value = def.default
+                                }
+                            } else {
+                                const clamped = clamp(value, def.min, def.max)
+                                if (clamped !== value) {
+                                    pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${value}, clamped to ${clamped})`)
+                                }
+                                value = clamped
+                                // Preserve variable reference marker for unparser round-trip
+                                if (node._varRef) {
+                                    value = { _varRef: node._varRef, value }
+                                }
                             }
                         } else if (node && node.type === 'Func') {
                             try {
