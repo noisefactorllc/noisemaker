@@ -697,7 +697,7 @@ export function toPortablePackage(declaration) {
             }
             pkg.passes = {}
             for (let index = 0; index < declaration.passes.length; index++) {
-                const entry = declaration.passes[index]
+                const entry = Object.hasOwn(declaration.passes, index) ? declaration.passes[index] : undefined
                 if (!isRecord(entry)) {
                     throw new TypeError(`toPortablePackage pass at index ${index} must be an object`)
                 }

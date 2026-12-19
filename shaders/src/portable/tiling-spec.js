@@ -322,7 +322,13 @@ export function validateTilingDeclaration(def) {
 
 function normalizePassesArray(def) {
     const rawPasses = ownProp(def, 'passes')
-    if (Array.isArray(rawPasses)) return rawPasses
+    if (Array.isArray(rawPasses)) {
+        const out = []
+        for (let i = 0; i < rawPasses.length; i++) {
+            if (Object.hasOwn(rawPasses, i)) out.push(rawPasses[i])
+        }
+        return out
+    }
     if (isRecord(rawPasses)) {
         const out = []
         for (const [name, pass] of Object.entries(rawPasses)) {

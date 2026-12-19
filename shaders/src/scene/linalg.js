@@ -150,8 +150,14 @@ export const mat4 = {
   },
   getRotation(out, m) {
     assertNumericBuffer(out, 4, 'mat4.getRotation', 'out')
+    const isArrayM = Array.isArray(m)
     if (
       !isNumericBuffer(m, 16) ||
+      (isArrayM && (
+        !Object.hasOwn(m, 0) || !Object.hasOwn(m, 1) || !Object.hasOwn(m, 2) ||
+        !Object.hasOwn(m, 4) || !Object.hasOwn(m, 5) || !Object.hasOwn(m, 6) ||
+        !Object.hasOwn(m, 8) || !Object.hasOwn(m, 9) || !Object.hasOwn(m, 10)
+      )) ||
       typeof m[0] !== 'number' || typeof m[1] !== 'number' || typeof m[2] !== 'number' ||
       typeof m[4] !== 'number' || typeof m[5] !== 'number' || typeof m[6] !== 'number' ||
       typeof m[8] !== 'number' || typeof m[9] !== 'number' || typeof m[10] !== 'number'

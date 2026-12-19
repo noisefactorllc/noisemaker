@@ -27,13 +27,25 @@ function rgbHsl([r, g, b]) {
     return [turn(h / 6), d / (1 - Math.abs(2 * l - 1)), l]
 }
 
+function ownChannels(color, maxLen = color.length) {
+    const len = Math.min(color.length, maxLen)
+    const isArray = Array.isArray(color)
+    const out = new Array(len)
+    for (let i = 0; i < len; i++) {
+        out[i] = (!isArray || Object.hasOwn(color, i)) ? color[i] : undefined
+    }
+    return out
+}
+
 export function colorMix(a, b, amount, space) {
-    if (amount <= 0) return [...a]
-    if (amount >= 1) return [...b]
+    const ca = ownChannels(a)
+    const cb = ownChannels(b)
+    if (amount <= 0) return ca
+    if (amount >= 1) return cb
     const mix = (x, y) => (1 - amount) * x + amount * y
-    if (space === 'linear') return a.map((x, i) => mix(x, b[i]))
-    const x = a.map(encodeSrgb)
-    const y = b.map(encodeSrgb)
+    if (space === 'linear') return ca.map((x, i) => mix(x, cb[i]))
+    const x = ca.map(encodeSrgb)
+    const y = cb.map(encodeSrgb)
     if (space === 'srgb') return x.map((v, i) => decodeSrgb(mix(v, y[i])))
     // HSL saturation assumes lightness in the unit interval. Keep a common
     // black and white point for both colors without clipping HDR channels.
@@ -49,5 +61,5 @@ export function colorMix(a, b, amount, space) {
 }
 
 export function hexRgb(components) {
-    return components.slice(0, 3).map(decodeSrgb)
+    return ownChannels(components, 3).map(decodeSrgb)
 }

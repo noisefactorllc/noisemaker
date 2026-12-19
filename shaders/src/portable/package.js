@@ -331,7 +331,11 @@ export function loadPortablePackage(files, options = {}) {
     // A declaration with no descriptor here passes the structural check only,
     // and the result says so. A legacy package declares none, and the
     // descriptors given are still read.
-    const descriptorList = [...given, ...carried.map(entry => entry.descriptor)]
+    const descriptorList = []
+    for (let i = 0; i < given.length; i++) {
+        descriptorList.push(Object.hasOwn(given, i) ? given[i] : undefined)
+    }
+    for (const entry of carried) descriptorList.push(entry.descriptor)
     const pathOf = index => (index < given.length ? `capabilityDescriptors.${index}` : carried[index - given.length].path)
     const checked = checkCapabilityDeclarations(normalized.profile === 'v2' ? normalized.definition : null, descriptorList, pathOf)
     if (checked.diagnostics.length > 0) return failed(checked.diagnostics, normalized.profile)
