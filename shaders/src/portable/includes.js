@@ -24,6 +24,14 @@ function diagnostic(code, path, message) {
     return { code, path, message }
 }
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function normalizePath(value) {
     if (typeof value !== 'string' || value.length === 0) return null
     // eslint-disable-next-line no-control-regex
@@ -159,8 +167,7 @@ export function validateDeclaredIncludes(includes, diagnostics) {
  */
 function scanPhysicalLines(source, options = {}) {
     if (typeof source !== 'string') return []
-    const opts = options && typeof options === 'object' ? options : {}
-    const rawNested = Object.hasOwn(opts, 'nestedBlockComments') ? opts.nestedBlockComments : undefined
+    const rawNested = ownProp(options, 'nestedBlockComments')
     const nestedBlockComments = rawNested === undefined ? false : rawNested
     const lines = []
     let pos = 0
@@ -232,8 +239,7 @@ function scanPhysicalLines(source, options = {}) {
  * `#version`/`enable`/`requires` directives inside included files).
  */
 export function scanIncludeDirectives(source, language, stagePath, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
-    const rawIsIncluded = Object.hasOwn(opts, 'isIncluded') ? opts.isIncluded : undefined
+    const rawIsIncluded = ownProp(options, 'isIncluded')
     const isIncluded = rawIsIncluded === undefined ? false : rawIsIncluded
     if (typeof source !== 'string') {
         return { lines: [], directives: [], diagnostics: [] }
@@ -312,16 +318,22 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
  * Recursively expand `#include "shared/..."` directives for one authored stage.
  */
 export function resolveStageIncludes(options = {}) {
-    const {
-        stagePath = '',
-        source = '',
-        language = '',
-        declaredIncludes = [],
-        fileMap = new Map(),
-    } = options && typeof options === 'object' ? options : {}
+    const rawStagePath = ownProp(options, 'stagePath')
+    const stagePath = rawStagePath === undefined ? '' : rawStagePath
+    const rawSource = ownProp(options, 'source')
+    const source = rawSource === undefined ? '' : rawSource
+    const rawLanguage = ownProp(options, 'language')
+    const language = rawLanguage === undefined ? '' : rawLanguage
+    const rawDeclaredIncludes = ownProp(options, 'declaredIncludes')
+    const declaredIncludes = rawDeclaredIncludes === undefined ? [] : rawDeclaredIncludes
+    const rawFileMap = ownProp(options, 'fileMap')
+    const fileMap = rawFileMap === undefined ? new Map() : rawFileMap
     const declaredList = Array.isArray(declaredIncludes) ? declaredIncludes : []
     const files = fileMap instanceof Map ? fileMap : new Map()
-    const declaredSet = new Set(declaredList)
+    const declaredSet = new Set()
+    for (let i = 0; i < declaredList.length; i++) {
+        if (Object.hasOwn(declaredList, i)) declaredSet.add(declaredList[i])
+    }
     const includedInStage = new Set()
     const diagnostics = []
 
@@ -404,13 +416,19 @@ export function resolveStageIncludes(options = {}) {
  * reachability of every declared dependency.
  */
 export function resolvePackageIncludes(options = {}) {
-    const {
-        stageEntries = [],
-        declaredIncludes = [],
-        fileMap = new Map(),
-    } = options && typeof options === 'object' ? options : {}
+    const rawStageEntries = ownProp(options, 'stageEntries')
+    const stageEntries = rawStageEntries === undefined ? [] : rawStageEntries
+    const rawDeclaredIncludes = ownProp(options, 'declaredIncludes')
+    const declaredIncludes = rawDeclaredIncludes === undefined ? [] : rawDeclaredIncludes
+    const rawFileMap = ownProp(options, 'fileMap')
+    const fileMap = rawFileMap === undefined ? new Map() : rawFileMap
     const entries = Array.isArray(stageEntries) ? stageEntries : []
-    const declaredList = Array.isArray(declaredIncludes) ? declaredIncludes : []
+    const declaredList = []
+    if (Array.isArray(declaredIncludes)) {
+        for (let i = 0; i < declaredIncludes.length; i++) {
+            if (Object.hasOwn(declaredIncludes, i)) declaredList.push(declaredIncludes[i])
+        }
+    }
     const files = fileMap instanceof Map ? fileMap : new Map()
     const diagnostics = []
     const declaredSet = new Set(declaredList)
@@ -441,18 +459,23 @@ export function resolvePackageIncludes(options = {}) {
     }
 
     // 3. Expand every authored stage across all languages.
-    for (const entry of entries) {
-        if (!entry || typeof entry !== 'object') continue
+    for (let i = 0; i < entries.length; i++) {
+        if (!Object.hasOwn(entries, i)) continue
+        const entry = entries[i]
+        if (!isRecord(entry)) continue
+        const stagePath = ownProp(entry, 'stagePath')
+        const source = ownProp(entry, 'source')
+        const language = ownProp(entry, 'language')
         const res = resolveStageIncludes({
-            stagePath: entry.stagePath,
-            source: entry.source,
-            language: entry.language,
+            stagePath,
+            source,
+            language,
             declaredIncludes: declaredList,
             fileMap: files,
         })
         diagnostics.push(...res.diagnostics)
-        expandedByStagePath.set(entry.stagePath, res.expanded)
-        reachableByStagePath.set(entry.stagePath, res.reachable)
+        expandedByStagePath.set(stagePath, res.expanded)
+        reachableByStagePath.set(stagePath, res.reachable)
         for (const dep of res.reachable) reachedAny.add(dep)
     }
 
@@ -567,12 +590,14 @@ function u64be(length) {
  * where frame(x) = u64be(x.byteLength) || x.
  */
 export function computeStageIncludeDigest(options = {}) {
-    const {
-        stagePath = '',
-        sourceBytes = new Uint8Array(0),
-        reachableIncludes = [],
-        fileMap = new Map(),
-    } = options && typeof options === 'object' ? options : {}
+    const rawStagePath = ownProp(options, 'stagePath')
+    const stagePath = rawStagePath === undefined ? '' : rawStagePath
+    const rawSourceBytes = ownProp(options, 'sourceBytes')
+    const sourceBytes = rawSourceBytes === undefined ? new Uint8Array(0) : rawSourceBytes
+    const rawReachable = ownProp(options, 'reachableIncludes')
+    const reachableIncludes = rawReachable === undefined ? [] : rawReachable
+    const rawFileMap = ownProp(options, 'fileMap')
+    const fileMap = rawFileMap === undefined ? new Map() : rawFileMap
     const files = fileMap instanceof Map ? fileMap : new Map()
     const deps = Array.isArray(reachableIncludes) ? reachableIncludes : []
     const chunks = [ENCODER.encode(INCLUDE_DIGEST_DOMAIN)]
@@ -581,7 +606,11 @@ export function computeStageIncludeDigest(options = {}) {
     chunks.push(u64be(stagePathBytes.byteLength), stagePathBytes)
     chunks.push(u64be(stageRaw.byteLength), stageRaw)
 
-    const sortedDeps = [...new Set(deps)].sort(compareUtf8Bytes)
+    const uniqueDeps = new Set()
+    for (let i = 0; i < deps.length; i++) {
+        if (Object.hasOwn(deps, i)) uniqueDeps.add(deps[i])
+    }
+    const sortedDeps = [...uniqueDeps].sort(compareUtf8Bytes)
     for (const depPath of sortedDeps) {
         const depPathBytes = encodeUtf8(depPath)
         const depRaw = encodeUtf8(files.get(depPath) ?? new Uint8Array(0))

@@ -315,6 +315,7 @@ const testEntries = [
   { file: 'shaders/tests/test_point_view_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_view_hierarchy_bindings_guards.mjs', parity: false },
   { file: 'shaders/tests/test_portable_providers_tiling_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_portable_worm_descriptor_includes_package_guards.mjs', parity: false },
   { file: 'shaders/tests/test_runtime_renderer_own_property_guards.mjs', parity: false },
   { file: 'shaders/tests/test_volume_renderer_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_point_resource_strict_guards.mjs', parity: false },

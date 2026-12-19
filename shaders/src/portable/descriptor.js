@@ -228,7 +228,11 @@ function canonical(value, active = new Map(), symbols = new Map()) {
         if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
-            return `[${value.map(item => canonical(item, active, symbols)).join(',')}]`
+            const parts = []
+            for (let i = 0; i < value.length; i++) {
+                parts.push(Object.hasOwn(value, i) ? canonical(value[i], active, symbols) : '<hole>')
+            }
+            return `[${parts.join(',')}]`
         } finally {
             active.delete(value)
         }
@@ -504,22 +508,27 @@ export function normalizeCapabilityDescriptors(list, pathOf = 'capabilityDescrip
         return { descriptors, diagnostics: [diagnostic('invalid-value', typeof pathOf === 'string' ? pathOf : '', 'capability descriptors are a list')] }
     }
     const sources = []
-    list.forEach((raw, index) => {
+    for (let index = 0; index < list.length; index++) {
         const path = at(index)
+        if (!Object.hasOwn(list, index)) {
+            diagnostics.push(diagnostic('invalid-value', path, `${path}: a capability descriptor is an object`))
+            continue
+        }
+        const raw = list[index]
         const result = normalizeCapabilityDescriptor(raw)
         for (const entry of result.diagnostics) diagnostics.push({ ...entry, path: entry.path ? join(path, entry.path) : path })
-        if (!result.descriptor) return
+        if (!result.descriptor) continue
         const other = descriptors.findIndex(entry => entry.id === result.descriptor.id && entry.version === result.descriptor.version)
         if (other >= 0) {
             if (!sameDescriptor(descriptors[other], result.descriptor)) {
                 diagnostics.push(diagnostic('conflicting-descriptor', path,
                     `${path}: ${result.descriptor.id} version ${result.descriptor.version} differs from its descriptor at ${sources[other]}`))
             }
-            return
+            continue
         }
         descriptors.push(result.descriptor)
         sources.push(path)
-    })
+    }
     return { descriptors, diagnostics }
 }
 
@@ -545,7 +554,10 @@ function checkOptionValue(value, schema, path, diagnostics, active = new Set()) 
         }
         active.add(value)
         try {
-            value.forEach((item, index) => checkOptionValue(item, schema.items, `${path}.${index}`, diagnostics, active))
+            for (let index = 0; index < value.length; index++) {
+                const item = Object.hasOwn(value, index) ? value[index] : undefined
+                checkOptionValue(item, schema.items, `${path}.${index}`, diagnostics, active)
+            }
         } finally {
             active.delete(value)
         }
@@ -629,11 +641,16 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
     const ownGlobals = isRecord(definition) && Object.hasOwn(definition, 'globals')
         ? definition.globals
         : undefined
-    declarations.forEach((declaration, index) => {
+    for (let index = 0; index < declarations.length; index++) {
         const path = `capabilities.${index}`
+        if (!Object.hasOwn(declarations, index)) {
+            diagnostics.push(diagnostic('invalid-value', path, `${path} must be a capability declaration object`))
+            continue
+        }
+        const declaration = declarations[index]
         if (!isRecord(declaration)) {
             diagnostics.push(diagnostic('invalid-value', path, `${path} must be a capability declaration object`))
-            return
+            continue
         }
         const declId = Object.hasOwn(declaration, 'id') ? declaration.id : undefined
         const declVersion = Object.hasOwn(declaration, 'version') ? declaration.version : undefined
@@ -646,13 +663,13 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
             } else {
                 unresolved.push({ id: declId, version: declVersion })
             }
-            return
+            continue
         }
         const declOptions = Object.hasOwn(declaration, 'options') && isRecord(declaration.options)
             ? declaration.options
             : {}
         checkOptionObject(declOptions, match.options ?? {}, `${path}.options`, diagnostics)
         checkBindings(declaration, match, ownGlobals, path, diagnostics)
-    })
+    }
     return { diagnostics, complete: diagnostics.length === 0 && unresolved.length === 0, unresolved, descriptors: read.descriptors }
 }

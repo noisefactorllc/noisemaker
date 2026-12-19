@@ -675,6 +675,9 @@
         "shaders/tests/test_portable_providers_tiling_guards.mjs": {
             "role": "engine-module"
         },
+        "shaders/tests/test_portable_worm_descriptor_includes_package_guards.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_portable_async_capture.mjs": {
             "role": "text-reader",
             "note": "delays the real generated overlay initializer in a served test fixture to require capture after asynchronous completion"

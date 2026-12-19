@@ -55,6 +55,14 @@ function diagnostic(code, path, message) {
     return { code, path, message }
 }
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 // Names a Windows disk cannot hold as a file: reserved devices, with or
 // without an extension.
 const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)/i
@@ -151,8 +159,7 @@ function formatPath(value) {
  * @returns {{files: Map<string, Uint8Array>|null, diagnostics: Array}}
  */
 export function readFileMap(files, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
-    const rawCopy = Object.hasOwn(opts, 'copy') ? opts.copy : undefined
+    const rawCopy = ownProp(options, 'copy')
     const copy = rawCopy === undefined ? true : rawCopy
     const entries = files instanceof Map
         ? [...files]
@@ -220,13 +227,15 @@ function complete(language, stages) {
  *   diagnostics: Array<{code: string, path: string, message: string}>}}
  */
 export function loadPortablePackage(files, options = {}) {
-    const {
-        backend,
-        capabilityDescriptors = [],
-        expectedPointLayout = null,
-        requirePointPayloads = false,
-        requireMatchingPointDimensions = false,
-    } = options && typeof options === 'object' ? options : {}
+    const backend = ownProp(options, 'backend')
+    const rawCapabilityDescriptors = ownProp(options, 'capabilityDescriptors')
+    const capabilityDescriptors = rawCapabilityDescriptors === undefined ? [] : rawCapabilityDescriptors
+    const rawExpectedPointLayout = ownProp(options, 'expectedPointLayout')
+    const expectedPointLayout = rawExpectedPointLayout === undefined ? null : rawExpectedPointLayout
+    const rawRequirePointPayloads = ownProp(options, 'requirePointPayloads')
+    const requirePointPayloads = rawRequirePointPayloads === undefined ? false : rawRequirePointPayloads
+    const rawRequireMatchingPointDimensions = ownProp(options, 'requireMatchingPointDimensions')
+    const requireMatchingPointDimensions = rawRequireMatchingPointDimensions === undefined ? false : rawRequireMatchingPointDimensions
     const failed = (diagnostics, profile = null) => ({
         profile, definition: null, shaders: null, assets: null, help: null, files: null,
         capabilities: null, capabilityDescriptors: null, pointAttributeLayout: null, diagnostics,
@@ -479,9 +488,10 @@ function readDescriptorFile(path, bytes, diagnostics) {
  * @returns {Map<string, Uint8Array>}
  */
 export function packageFiles(loaded) {
-    if (!(loaded?.files instanceof Map)) throw new TypeError('packageFiles takes a loaded package')
+    const files = ownProp(loaded, 'files')
+    if (!(files instanceof Map)) throw new TypeError('packageFiles takes a loaded package')
     const out = new Map()
-    for (const [path, bytes] of loaded.files) {
+    for (const [path, bytes] of files) {
         if (typeof path !== 'string' || !(bytes instanceof Uint8Array)) {
             throw new TypeError('packageFiles expects a Map of string paths to Uint8Array bytes')
         }

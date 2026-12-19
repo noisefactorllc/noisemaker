@@ -121,29 +121,45 @@ export const WORM_OVERLAY_DESCRIPTOR = Object.freeze({
     uploadOrientation: 'flipY',
 })
 
-function evaluate({ base, modulus, divide = 1 }, layerSeed) {
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function evaluate(spec, layerSeed) {
+    const base = ownProp(spec, 'base')
+    const modulus = ownProp(spec, 'modulus')
+    const rawDivide = ownProp(spec, 'divide')
+    const divide = rawDivide === undefined ? 1 : rawDivide
     if (modulus === undefined) return base
     const remainder = ((layerSeed % modulus) + modulus) % modulus
     return base + remainder / divide
 }
 
 function behaviorOf(behavior, layerSeed) {
-    if (behavior.name !== undefined) return behavior.name
-    return (layerSeed % 2) === 0 ? behavior.even : behavior.odd
+    const name = ownProp(behavior, 'name')
+    if (name !== undefined) return name
+    return (layerSeed % 2) === 0 ? ownProp(behavior, 'even') : ownProp(behavior, 'odd')
 }
 
 function colorFnOf(color) {
-    if (color.random) {
-        const { scale, offset } = color.random
+    const random = ownProp(color, 'random')
+    const alpha = ownProp(color, 'alpha')
+    if (random) {
+        const scale = ownProp(random, 'scale')
+        const offset = ownProp(random, 'offset')
         return (rng) => ({
             r: Math.floor(rng.float() * scale + offset),
             g: Math.floor(rng.float() * scale + offset),
             b: Math.floor(rng.float() * scale + offset),
-            a: color.alpha
+            a: alpha
         })
     }
-    const [r, g, b] = color.rgb
-    return () => ({ r, g, b, a: color.alpha })
+    const [r, g, b] = ownProp(color, 'rgb')
+    return () => ({ r, g, b, a: alpha })
 }
 
 /**
@@ -159,15 +175,6 @@ function defaultCreateCanvas(width, height) {
     return canvas
 }
 
-/**
- * Draw an overlay from a recipe, in an asyncInit context.
- * @param {object} recipe - The recipe option
- * @param {{seed: string, density?: string}} parameters - The parameter bindings: role to global name
- * @param {string} texture - The bound overlay texture's name
- * @param {object} context - The asyncInit context: { updateTexture, width, height, params, isCancelled }
- * @param {{createCanvas?: Function}} [host] - Host services
- * @param {{key: string|null, canvas: object|null}} [cache] - The full trace, kept for the next tile
- */
 function formatValue(value) {
     if (typeof value === 'symbol') return value.toString()
     try {
@@ -195,11 +202,20 @@ function assertNonNegativeSafeInteger(value, label) {
     return value
 }
 
+/**
+ * Draw an overlay from a recipe, in an asyncInit context.
+ * @param {object} recipe - The recipe option
+ * @param {{seed: string, density?: string}} parameters - The parameter bindings: role to global name
+ * @param {string} texture - The bound overlay texture's name
+ * @param {object} context - The asyncInit context: { updateTexture, width, height, params, isCancelled }
+ * @param {{createCanvas?: Function}} [host] - Host services
+ * @param {{key: string|null, canvas: object|null}} [cache] - The full trace, kept for the next tile
+ */
 export async function drawWormOverlay(recipe, parameters, texture, context, host = {}, cache = null) {
-    if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) {
+    if (!isRecord(recipe)) {
         throw new TypeError('drawWormOverlay requires a recipe object')
     }
-    if (!context || typeof context !== 'object') {
+    if (!isRecord(context)) {
         throw new TypeError('drawWormOverlay requires a context object')
     }
     const { updateTexture, width, height, params, isCancelled } = context
@@ -218,8 +234,14 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
         if (typeof context.fullResolution !== 'object') {
             throw new RangeError(`drawWormOverlay fullResolution must be a 2-element dimension pair, got ${formatValue(context.fullResolution)}`)
         }
-        drawWidth = assertPositiveSafeInteger(context.fullResolution[0], 'drawWidth')
-        drawHeight = assertPositiveSafeInteger(context.fullResolution[1], 'drawHeight')
+        drawWidth = assertPositiveSafeInteger(
+            Object.hasOwn(context.fullResolution, 0) ? context.fullResolution[0] : undefined,
+            'drawWidth'
+        )
+        drawHeight = assertPositiveSafeInteger(
+            Object.hasOwn(context.fullResolution, 1) ? context.fullResolution[1] : undefined,
+            'drawHeight'
+        )
     }
     let tileX = 0
     let tileY = 0
@@ -227,21 +249,27 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
         if (typeof context.tileOffset !== 'object') {
             throw new RangeError(`drawWormOverlay tileOffset must be a 2-element offset pair, got ${formatValue(context.tileOffset)}`)
         }
-        tileX = assertNonNegativeSafeInteger(context.tileOffset[0], 'tileOffset[0]')
-        tileY = assertNonNegativeSafeInteger(context.tileOffset[1], 'tileOffset[1]')
+        tileX = assertNonNegativeSafeInteger(
+            Object.hasOwn(context.tileOffset, 0) ? context.tileOffset[0] : undefined,
+            'tileOffset[0]'
+        )
+        tileY = assertNonNegativeSafeInteger(
+            Object.hasOwn(context.tileOffset, 1) ? context.tileOffset[1] : undefined,
+            'tileOffset[1]'
+        )
     }
     const tiled = drawWidth !== width || drawHeight !== height ||
         tileX !== 0 || tileY !== 0
-    const safeParameters = parameters && typeof parameters === 'object' ? parameters : {}
-    const safeParams = params && typeof params === 'object' ? params : {}
-    const seedKey = safeParameters.seed
+    const safeParameters = isRecord(parameters) ? parameters : {}
+    const safeParams = isRecord(params) ? params : {}
+    const seedKey = ownProp(safeParameters, 'seed')
     const rawSeed = typeof seedKey === 'string' && Object.hasOwn(safeParams, seedKey) ? safeParams[seedKey] : undefined
     const seed = (typeof rawSeed === 'number' && Number.isFinite(rawSeed) ? rawSeed : undefined) || 1
-    const densityKey = safeParameters.density
+    const densityKey = ownProp(safeParameters, 'density')
     const rawDensity = typeof densityKey === 'string' && Object.hasOwn(safeParams, densityKey) ? safeParams[densityKey] : undefined
     const density = typeof rawDensity === 'number' && Number.isFinite(rawDensity)
         ? rawDensity
-        : recipe.densityDefault
+        : ownProp(recipe, 'densityDefault')
     const createCanvas = typeof host?.createCanvas === 'function' ? host.createCanvas : defaultCreateCanvas
     const cancelCheck = typeof isCancelled === 'function' ? isCancelled : () => false
 
@@ -297,8 +325,9 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
         return stop
     }
 
+    const checkEachLayer = Boolean(ownProp(recipe, 'checkEachLayer'))
     for (let layer = 0; layer < recipe.layers; layer++) {
-        if (recipe.checkEachLayer && cancelCheck()) return
+        if (checkEachLayer && cancelCheck()) return
 
         const layerSeed = seed * recipe.layerSeed.multiply + layer * recipe.layerSeed.step + recipe.layerSeed.offset
 
@@ -335,103 +364,128 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
  * @param {object} recipe
  */
 export function checkWormOverlayRecipe(recipe) {
-    if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) {
+    if (!isRecord(recipe)) {
         throw new Error('the worm overlay recipe is refused: recipe must be an object')
     }
     const problems = []
-    if (!Number.isSafeInteger(recipe.layers) || recipe.layers < 1) {
+    const layers = ownProp(recipe, 'layers')
+    if (!Number.isSafeInteger(layers) || layers < 1) {
         problems.push('layers must be a positive integer')
     }
     for (const key of ['densityDefault', 'stride', 'strideDeviation']) {
-        if (typeof recipe[key] !== 'number' || !Number.isFinite(recipe[key])) {
+        const value = ownProp(recipe, key)
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
             problems.push(`${key} must be a finite number`)
         }
     }
-    const { layerSeed, density, color, behavior } = recipe
-    if (!layerSeed || typeof layerSeed !== 'object' || Array.isArray(layerSeed)) {
+    const layerSeed = ownProp(recipe, 'layerSeed')
+    const density = ownProp(recipe, 'density')
+    const color = ownProp(recipe, 'color')
+    const behavior = ownProp(recipe, 'behavior')
+    if (!isRecord(layerSeed)) {
         problems.push('layerSeed must be an object')
     } else {
         for (const key of ['multiply', 'step', 'offset']) {
-            if (typeof layerSeed[key] !== 'number' || !Number.isFinite(layerSeed[key])) {
+            const value = ownProp(layerSeed, key)
+            if (typeof value !== 'number' || !Number.isFinite(value)) {
                 problems.push(`layerSeed.${key} must be a finite number`)
             }
         }
     }
-    if (!density || typeof density !== 'object' || Array.isArray(density)) {
+    if (!isRecord(density)) {
         problems.push('density must be an object')
     } else {
         for (const key of ['base', 'scale']) {
-            if (typeof density[key] !== 'number' || !Number.isFinite(density[key])) {
+            const value = ownProp(density, key)
+            if (typeof value !== 'number' || !Number.isFinite(value)) {
                 problems.push(`density.${key} must be a finite number`)
             }
         }
     }
-    if (!color || typeof color !== 'object' || Array.isArray(color)) {
+    if (!isRecord(color)) {
         problems.push('color must be an object')
     } else {
-        const hasRandom = color.random !== undefined
-        const hasRgb = color.rgb !== undefined
+        const colorRandom = ownProp(color, 'random')
+        const colorRgb = ownProp(color, 'rgb')
+        const colorAlpha = ownProp(color, 'alpha')
+        const hasRandom = colorRandom !== undefined
+        const hasRgb = colorRgb !== undefined
         if (hasRandom === hasRgb) problems.push('color gives one of random and rgb')
         if (hasRandom) {
-            if (!color.random || typeof color.random !== 'object' || Array.isArray(color.random)) {
+            if (!isRecord(colorRandom)) {
                 problems.push('color.random must be an object')
             } else {
                 for (const key of ['scale', 'offset']) {
-                    if (typeof color.random[key] !== 'number' || !Number.isFinite(color.random[key])) {
+                    const value = ownProp(colorRandom, key)
+                    if (typeof value !== 'number' || !Number.isFinite(value)) {
                         problems.push(`color.random.${key} must be a finite number`)
                     }
                 }
             }
         }
-        if (hasRgb && (!Array.isArray(color.rgb) || color.rgb.length !== 3 || !color.rgb.every(c => typeof c === 'number' && Number.isFinite(c)))) {
+        const validRgb = Array.isArray(colorRgb) &&
+            colorRgb.length === 3 &&
+            Object.hasOwn(colorRgb, 0) && typeof colorRgb[0] === 'number' && Number.isFinite(colorRgb[0]) &&
+            Object.hasOwn(colorRgb, 1) && typeof colorRgb[1] === 'number' && Number.isFinite(colorRgb[1]) &&
+            Object.hasOwn(colorRgb, 2) && typeof colorRgb[2] === 'number' && Number.isFinite(colorRgb[2])
+        if (hasRgb && !validRgb) {
             problems.push('color.rgb holds three finite numbers for red, green and blue')
         }
-        if (typeof color.alpha !== 'number' || !Number.isFinite(color.alpha) || color.alpha < 0 || color.alpha > 1) {
+        if (typeof colorAlpha !== 'number' || !Number.isFinite(colorAlpha) || colorAlpha < 0 || colorAlpha > 1) {
             problems.push('color.alpha must be a finite number between 0 and 1')
         }
     }
-    if (!behavior || typeof behavior !== 'object' || Array.isArray(behavior)) {
+    if (!isRecord(behavior)) {
         problems.push('behavior must be an object')
     } else {
-        if (behavior.name === undefined && (behavior.even === undefined || behavior.odd === undefined)) {
+        const name = ownProp(behavior, 'name')
+        const even = ownProp(behavior, 'even')
+        const odd = ownProp(behavior, 'odd')
+        if (name === undefined && (even === undefined || odd === undefined)) {
             problems.push('behavior gives a name, or both even and odd')
         }
-        if (behavior.name !== undefined && (behavior.even !== undefined || behavior.odd !== undefined)) {
+        if (name !== undefined && (even !== undefined || odd !== undefined)) {
             problems.push('behavior gives a name or even and odd, not both')
         }
-        if (behavior.name !== undefined && !BEHAVIORS.includes(behavior.name)) {
+        if (name !== undefined && !BEHAVIORS.includes(name)) {
             problems.push(`behavior.name must be one of ${BEHAVIORS.join(', ')}`)
         }
-        if (behavior.even !== undefined && !BEHAVIORS.includes(behavior.even)) {
+        if (even !== undefined && !BEHAVIORS.includes(even)) {
             problems.push(`behavior.even must be one of ${BEHAVIORS.join(', ')}`)
         }
-        if (behavior.odd !== undefined && !BEHAVIORS.includes(behavior.odd)) {
+        if (odd !== undefined && !BEHAVIORS.includes(odd)) {
             problems.push(`behavior.odd must be one of ${BEHAVIORS.join(', ')}`)
         }
     }
     for (const field of ['kink', 'duration', 'flowFreq']) {
-        const spec = recipe[field]
-        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+        const spec = ownProp(recipe, field)
+        if (!isRecord(spec)) {
             problems.push(`${field} must be an object`)
         } else {
-            if (typeof spec.base !== 'number' || !Number.isFinite(spec.base)) {
+            const base = ownProp(spec, 'base')
+            const modulus = ownProp(spec, 'modulus')
+            const divide = ownProp(spec, 'divide')
+            if (typeof base !== 'number' || !Number.isFinite(base)) {
                 problems.push(`${field}.base must be a finite number`)
             }
-            if (spec.modulus !== undefined && (!Number.isSafeInteger(spec.modulus) || spec.modulus < 1)) {
+            if (modulus !== undefined && (!Number.isSafeInteger(modulus) || modulus < 1)) {
                 problems.push(`${field}.modulus must be a positive integer`)
             }
-            if (spec.divide !== undefined && (typeof spec.divide !== 'number' || !Number.isFinite(spec.divide) || spec.divide <= 0)) {
+            if (divide !== undefined && (typeof divide !== 'number' || !Number.isFinite(divide) || divide <= 0)) {
                 problems.push(`${field}.divide must be a positive finite number`)
             }
         }
     }
-    if (!recipe.lineWidth || typeof recipe.lineWidth !== 'object' || Array.isArray(recipe.lineWidth)) {
+    const lineWidth = ownProp(recipe, 'lineWidth')
+    if (!isRecord(lineWidth)) {
         problems.push('lineWidth must be an object')
     } else {
-        if (typeof recipe.lineWidth.minimum !== 'number' || !Number.isFinite(recipe.lineWidth.minimum)) {
+        const minimum = ownProp(lineWidth, 'minimum')
+        const divide = ownProp(lineWidth, 'divide')
+        if (typeof minimum !== 'number' || !Number.isFinite(minimum)) {
             problems.push('lineWidth.minimum must be a finite number')
         }
-        if (typeof recipe.lineWidth.divide !== 'number' || !Number.isFinite(recipe.lineWidth.divide) || recipe.lineWidth.divide <= 0) {
+        if (typeof divide !== 'number' || !Number.isFinite(divide) || divide <= 0) {
             problems.push('lineWidth.divide must be a positive finite number')
         }
     }
@@ -444,24 +498,28 @@ export function checkWormOverlayRecipe(recipe) {
  * @param {{options: {recipe: object}, bindings: object, host: object}} input
  */
 export function createWormOverlay(input) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    if (!isRecord(input)) {
         throw new Error('the worm overlay provider requires an input object')
     }
-    const { options, bindings, host = {} } = input
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    const options = ownProp(input, 'options')
+    const bindings = ownProp(input, 'bindings')
+    const rawHost = ownProp(input, 'host')
+    if (!isRecord(options)) {
         throw new Error('the worm overlay provider requires an options object')
     }
-    const { recipe } = options
+    const recipe = ownProp(options, 'recipe')
     checkWormOverlayRecipe(recipe)
-    if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) {
+    if (!isRecord(bindings)) {
         throw new Error('the worm overlay provider requires a bindings object')
     }
-    const parameters = bindings.parameters && typeof bindings.parameters === 'object' ? bindings.parameters : {}
-    const texture = bindings.textures?.overlay
+    const rawParameters = ownProp(bindings, 'parameters')
+    const parameters = isRecord(rawParameters) ? rawParameters : {}
+    const textures = ownProp(bindings, 'textures')
+    const texture = ownProp(textures, 'overlay')
     if (typeof texture !== 'string' || !texture) {
         throw new Error('the worm overlay provider requires a bindings.textures.overlay name')
     }
-    const safeHost = host && typeof host === 'object' ? host : {}
+    const safeHost = isRecord(rawHost) ? rawHost : {}
     // One full-resolution trace serves every tile of the current seed,
     // density and image size.
     const cache = { key: null, canvas: null }

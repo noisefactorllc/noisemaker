@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+    WORM_OVERLAY_RECIPES,
+    checkWormOverlayRecipe,
+    createWormOverlay,
+    drawWormOverlay,
+} from '../src/portable/providers/worm-overlay.js'
+import {
+    checkCapabilityDeclarations,
+    normalizeCapabilityDescriptors,
+    sameDescriptor,
+} from '../src/portable/descriptor.js'
+import {
+    computeStageIncludeDigest,
+    resolvePackageIncludes,
+    resolveStageIncludes,
+} from '../src/portable/includes.js'
+import {
+    loadPortablePackage,
+    packageFiles,
+} from '../src/portable/package.js'
+
+function createFakeHost() {
+    return {
+        createCanvas() {
+            return {
+                getContext() {
+                    return {
+                        clearRect() {},
+                        beginPath() {},
+                        moveTo() {},
+                        lineTo() {},
+                        stroke() {},
+                        drawImage() {},
+                    }
+                },
+            }
+        },
+    }
+}
+
+test('worm-overlay requires own properties on recipes, provider inputs, and parameters, and rejects sparse color.rgb', async () => {
+    assert.throws(
+        () => checkWormOverlayRecipe(Object.create(WORM_OVERLAY_RECIPES.scratches)),
+        /worm overlay recipe is refused/
+    )
+
+    const sparseRgb = new Array(3)
+    assert.throws(
+        () => checkWormOverlayRecipe({
+            ...WORM_OVERLAY_RECIPES.scratches,
+            color: { rgb: sparseRgb, alpha: 1 },
+        }),
+        /color\.rgb holds three finite numbers/
+    )
+
+    assert.throws(
+        () => createWormOverlay(Object.create({
+            options: { recipe: WORM_OVERLAY_RECIPES.scratches },
+            bindings: { parameters: { seed: 'seed' }, textures: { overlay: 'ov' } },
+        })),
+        /requires an options object/
+    )
+
+    assert.throws(
+        () => createWormOverlay({
+            options: { recipe: WORM_OVERLAY_RECIPES.scratches },
+            bindings: { parameters: {}, textures: Object.create({ overlay: 'ov' }) },
+        }),
+        /requires a bindings\.textures\.overlay name/
+    )
+
+    const cache = { key: null, canvas: null }
+    await drawWormOverlay(
+        WORM_OVERLAY_RECIPES.strayHair,
+        Object.create({ seed: 'seed', density: 'density' }),
+        'overlayTex',
+        {
+            updateTexture() {},
+            width: 8,
+            height: 8,
+            params: { seed: 42, density: 0.9 },
+        },
+        createFakeHost(),
+        cache
+    )
+    assert.equal(cache.key, `8x8|1|${WORM_OVERLAY_RECIPES.strayHair.densityDefault}`)
+})
+
+test('descriptor validation reports sparse holes in descriptor lists, capability arrays, and array option values', () => {
+    const descriptor = {
+        id: 'acme/demo',
+        version: 1,
+        options: {
+            weights: {
+                type: 'array',
+                items: { type: 'number' },
+            },
+        },
+    }
+
+    const sparseDescriptors = [descriptor]
+    sparseDescriptors.length = 2
+    const descResult = normalizeCapabilityDescriptors(sparseDescriptors)
+    assert.equal(descResult.diagnostics.length, 1)
+    assert.equal(descResult.diagnostics[0].code, 'invalid-value')
+    assert.equal(descResult.diagnostics[0].path, 'capabilityDescriptors.1')
+
+    const sparseCapabilities = []
+    sparseCapabilities.length = 2
+    const capResult = checkCapabilityDeclarations({ capabilities: sparseCapabilities }, [descriptor])
+    assert.equal(capResult.complete, false)
+    assert.deepEqual(
+        capResult.diagnostics.map((d) => [d.code, d.path]),
+        [['invalid-value', 'capabilities.0'], ['invalid-value', 'capabilities.1']]
+    )
+
+    const sparseWeights = [1]
+    sparseWeights.length = 2
+    const optResult = checkCapabilityDeclarations(
+        {
+            capabilities: [{ id: 'acme/demo', version: 1, options: { weights: sparseWeights } }],
+        },
+        [descriptor]
+    )
+    assert.equal(optResult.complete, false)
+    assert.equal(optResult.diagnostics.length, 1)
+    assert.equal(optResult.diagnostics[0].code, 'invalid-option')
+    assert.equal(optResult.diagnostics[0].path, 'capabilities.0.options.weights.1')
+
+    assert.equal(sameDescriptor(sparseWeights, [1, undefined]), false)
+})
+
+test('includes helpers require own option and stage-entry properties and ignore sparse holes in digest deps', () => {
+    const inheritedStage = resolveStageIncludes(Object.create({
+        stagePath: 'glsl/a.glsl',
+        source: '#include "shared/missing.glsl"\n',
+        language: 'glsl',
+        declaredIncludes: [],
+        fileMap: new Map(),
+    }))
+    assert.deepEqual(inheritedStage, { expanded: '', reachable: [], diagnostics: [] })
+
+    const inheritedPkg = resolvePackageIncludes(Object.create({
+        declaredIncludes: ['shared/missing.glsl'],
+        stageEntries: [],
+        fileMap: new Map(),
+    }))
+    assert.deepEqual(inheritedPkg.diagnostics, [])
+
+    const inheritedEntryPkg = resolvePackageIncludes({
+        stageEntries: [Object.create({
+            stagePath: 'glsl/a.glsl',
+            source: '#include "shared/missing.glsl"\n',
+            language: 'glsl',
+        })],
+        declaredIncludes: [],
+        fileMap: new Map(),
+    })
+    assert.deepEqual(inheritedEntryPkg.diagnostics, [])
+
+    const inheritedDigest = computeStageIncludeDigest(Object.create({
+        stagePath: 'glsl/a.glsl',
+        sourceBytes: 'void main() {}',
+    }))
+    assert.equal(inheritedDigest, computeStageIncludeDigest({}))
+
+    const sparseDeps = ['shared/a.glsl']
+    sparseDeps.length = 2
+    const fileMap = new Map([['shared/a.glsl', 'float a() { return 1.0; }']])
+    const sparseDigest = computeStageIncludeDigest({
+        stagePath: 'glsl/a.glsl',
+        sourceBytes: 'void main() {}',
+        reachableIncludes: sparseDeps,
+        fileMap,
+    })
+    const denseDigest = computeStageIncludeDigest({
+        stagePath: 'glsl/a.glsl',
+        sourceBytes: 'void main() {}',
+        reachableIncludes: ['shared/a.glsl'],
+        fileMap,
+    })
+    assert.equal(sparseDigest, denseDigest)
+})
+
+test('package loader and packageFiles require own option and loaded-package properties', () => {
+    const files = new Map([
+        ['definition.json', JSON.stringify({
+            name: 'OwnPropDemo',
+            func: 'ownPropDemo',
+            namespace: 'synth',
+            tags: ['synth'],
+            globals: {},
+            passes: [{ name: 'main', program: 'main', outputs: { fragColor: 'outputTex' } }],
+        })],
+        ['glsl/main.glsl', '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){ fragColor = vec4(1.0); }\n'],
+    ])
+
+    const inheritedBackend = loadPortablePackage(files, Object.create({ backend: 'webgpu' }))
+    assert.deepEqual(inheritedBackend.diagnostics, [])
+    assert.ok(inheritedBackend.definition)
+
+    const inheritedDescriptors = loadPortablePackage(files, Object.create({ capabilityDescriptors: 'bad' }))
+    assert.deepEqual(inheritedDescriptors.diagnostics, [])
+    assert.ok(inheritedDescriptors.definition)
+
+    assert.throws(
+        () => packageFiles(Object.create({ files: inheritedBackend.files })),
+        TypeError
+    )
+})
