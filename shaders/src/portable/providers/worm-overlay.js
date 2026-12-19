@@ -176,13 +176,20 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
         throw new TypeError('drawWormOverlay requires a context object')
     }
     const { updateTexture, width, height, params, isCancelled } = context
+    if (typeof updateTexture !== 'function') {
+        throw new TypeError('drawWormOverlay requires context.updateTexture to be a function')
+    }
     // Worms depend on the whole image, so a tile traces the full image and
     // uploads its own window. Without a tile region the full resolution is
     // the canvas size, and the trace and upload are unchanged.
-    const fullResolution = context.fullResolution ?? [width, height]
+    const fullResolution = context.fullResolution && typeof context.fullResolution === 'object'
+        ? context.fullResolution
+        : [width, height]
     const drawWidth = fullResolution[0] ?? width
     const drawHeight = fullResolution[1] ?? height
-    const tileOffset = context.tileOffset ?? [0, 0]
+    const tileOffset = context.tileOffset && typeof context.tileOffset === 'object'
+        ? context.tileOffset
+        : [0, 0]
     const tiled = drawWidth !== width || drawHeight !== height ||
         tileOffset[0] !== 0 || tileOffset[1] !== 0
     const safeParameters = parameters && typeof parameters === 'object' ? parameters : {}
@@ -195,7 +202,7 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     const density = typeof rawDensity === 'number' && Number.isFinite(rawDensity)
         ? rawDensity
         : recipe.densityDefault
-    const createCanvas = host?.createCanvas ?? defaultCreateCanvas
+    const createCanvas = typeof host?.createCanvas === 'function' ? host.createCanvas : defaultCreateCanvas
     const cancelCheck = typeof isCancelled === 'function' ? isCancelled : () => false
 
     // The upload is the tile's window of the trace. The texture y axis runs
@@ -206,7 +213,12 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
             return
         }
         const output = createCanvas(width, height)
-        const outCtx = output.getContext('2d', { willReadFrequently: true })
+        const outCtx = output && typeof output.getContext === 'function'
+            ? output.getContext('2d', { willReadFrequently: true })
+            : null
+        if (!outCtx) {
+            throw new Error('drawWormOverlay: unable to acquire 2d canvas context for tile output')
+        }
         outCtx.drawImage(source,
             tileOffset[0], drawHeight - height - tileOffset[1], width, height,
             0, 0, width, height)
@@ -222,7 +234,12 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     }
 
     const canvas = createCanvas(drawWidth, drawHeight)
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    const ctx = canvas && typeof canvas.getContext === 'function'
+        ? canvas.getContext('2d', { willReadFrequently: true })
+        : null
+    if (!ctx) {
+        throw new Error('drawWormOverlay: unable to acquire 2d canvas context')
+    }
     ctx.clearRect(0, 0, drawWidth, drawHeight)
     // One pass uploads the cleared canvas before the first worm, as the
     // inline overlays do. Tiled output uploads nothing until the trace is

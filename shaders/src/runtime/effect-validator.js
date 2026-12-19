@@ -1151,6 +1151,18 @@ function validatePass(source, pass, index, errors, context) {
     }
 }
 
+function formatThrownError(error) {
+    if (error !== null && (typeof error === 'object' || typeof error === 'function')) {
+        try {
+            const message = error.message
+            if (message !== undefined && message !== null) return formatDiagnosticValue(message)
+        } catch {
+            // Fall through to formatting the thrown value directly.
+        }
+    }
+    return formatDiagnosticValue(error)
+}
+
 export function validateEffectDefinition(def) {
     const errors = []
 
@@ -1167,6 +1179,16 @@ export function validateEffectDefinition(def) {
         errors.push(`Effect definition must be a plain object or Effect instance, not ${typeof def}`)
         return errors
     }
+
+    try {
+        return validateEffectDefinitionBody(def, errors)
+    } catch (error) {
+        errors.push(`Effect definition could not be read: ${formatThrownError(error)}`)
+        return errors
+    }
+}
+
+function validateEffectDefinitionBody(def, errors) {
 
     // Effect instances and subclass constructors carry legitimate extra state
     // (runtime caches, counters, prototype methods, loaded shaders), so

@@ -251,6 +251,9 @@ function assertValidEdition(edition, caller) {
  */
 export function withLegacyEdition(edition, fn, options = {}) {
     assertValidEdition(edition, 'withLegacyEdition')
+    if (typeof fn !== 'function') {
+        throw new TypeError('withLegacyEdition: fn must be a function')
+    }
     const { userEffects = null } = options && typeof options === 'object' ? options : {}
     const addedUserKeys = []
     const addedUserOps = []
@@ -443,7 +446,7 @@ export function registerLegacyEffectInEdition(edition, effect) {
         const opSpec = { name: func, args }
         registerOp(`${namespace}.${func}`, opSpec)
 
-        if (instance.paramAliases && Object.keys(instance.paramAliases).length > 0) {
+        if (instance.paramAliases && typeof instance.paramAliases === 'object' && !Array.isArray(instance.paramAliases) && Object.keys(instance.paramAliases).length > 0) {
             registerParamAliases(`${namespace}.${func}`, instance.paramAliases)
         }
         if (instance.hidden && instance.deprecatedBy) {

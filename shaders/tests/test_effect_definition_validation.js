@@ -805,3 +805,27 @@ test('validateEffectDefinition accepts implicit feedback_* inputs, rejects bare 
     assert.deepEqual(subErrs, [])
     assert.equal(getterCalls, 0)
 })
+
+test('GAP-637: validateEffectDefinition returns error strings instead of throwing on throwing getters or Proxy traps', () => {
+    const throwingName = { get name() { throw new Error('boom name') } }
+    const nameErrs = validate(throwingName)
+    assert.ok(nameErrs.length > 0 && nameErrs.some(e => e.includes('boom name')))
+
+    const throwingProxy = new Proxy({}, { ownKeys() { throw new Error('boom proxy') } })
+    const proxyErrs = validate(throwingProxy)
+    assert.ok(proxyErrs.length > 0 && proxyErrs.some(e => e.includes('boom proxy')))
+
+    const throwingGlobal = {
+        name: 'Broken',
+        passes: [{ program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+        globals: { get a() { throw new Error('boom global') } },
+    }
+    const globalErrs = validate(throwingGlobal)
+    assert.ok(globalErrs.length > 0 && globalErrs.some(e => e.includes('boom global')))
+
+    const toxicError = {}
+    Object.defineProperty(toxicError, 'message', { get() { throw new Error('nested') } })
+    const throwingToxic = { get name() { throw toxicError } }
+    const toxicErrs = validate(throwingToxic)
+    assert.ok(toxicErrs.length > 0 && typeof toxicErrs[0] === 'string')
+})

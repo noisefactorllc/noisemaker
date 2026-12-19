@@ -57,6 +57,16 @@ const VOLUME_ATLAS_SIZE = 64
 const VOLUME_MODES = Object.freeze(Object.assign(Object.create(null), { smooth: 0, voxel: 1 }))
 const DEFAULT_VOLUME_MODE = 0
 
+function isMatrix16(value) {
+  return value !== null &&
+    typeof value === 'object' &&
+    !(value instanceof DataView) &&
+    !(value instanceof BigInt64Array) &&
+    !(value instanceof BigUint64Array) &&
+    typeof value.length === 'number' &&
+    value.length >= 16
+}
+
 function finiteVector(value, length, fallback) {
   if (!Array.isArray(value) || value.length !== length) return fallback
   for (let i = 0; i < length; i++) {
@@ -275,8 +285,16 @@ export class VolumeRenderer {
     if (!handle) return passes
 
     const aspect = width / height
-    const viewMatrix = mat4.copy(variant.viewMatrix, camera.getViewMatrix())
-    const projMatrix = mat4.copy(variant.projMatrix, camera.getProjectionMatrix(aspect))
+    const rawView = camera.getViewMatrix()
+    if (!isMatrix16(rawView)) {
+      throw new TypeError('VolumeRenderer.buildVolumePasses: camera.getViewMatrix() must return a 16-element matrix')
+    }
+    const rawProj = camera.getProjectionMatrix(aspect)
+    if (!isMatrix16(rawProj)) {
+      throw new TypeError('VolumeRenderer.buildVolumePasses: camera.getProjectionMatrix() must return a 16-element matrix')
+    }
+    const viewMatrix = mat4.copy(variant.viewMatrix, rawView)
+    const projMatrix = mat4.copy(variant.projMatrix, rawProj)
     const cameraPos = camera._position || DEFAULT_CAMERA_POSITION
     const firstClear = safeOpts.firstClear === true
     const outputs = safeOpts.outputs ?? DEFAULT_OUTPUTS
@@ -285,8 +303,9 @@ export class VolumeRenderer {
 
     for (let i = 0; i < volumeNodes.length; i++) {
       const node = volumeNodes[i]
-      if (!node) continue
+      if (!node || typeof node !== 'object' || typeof node.getWorldMatrix !== 'function') continue
       const modelMatrix = node.getWorldMatrix()
+      if (!isMatrix16(modelMatrix)) continue
 
       const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
         typeof node.materialId === 'number'
@@ -295,7 +314,7 @@ export class VolumeRenderer {
         : undefined
       const materialRecord = rawMaterial && typeof rawMaterial === 'object' ? rawMaterial : undefined
       const mat = materialRecord || EMPTY_MATERIAL
-      const pbr = mat.pbr || EMPTY_PBR
+      const pbr = mat.pbr && typeof mat.pbr === 'object' ? mat.pbr : EMPTY_PBR
       const baseColor = finiteVector(mat.baseColor, 3, DEFAULT_COLOR)
       const metallic = boundedNumber(pbr.metallic, 0, 0, 1)
       const roughness = boundedNumber(pbr.roughness, 1, 0.045, 1)

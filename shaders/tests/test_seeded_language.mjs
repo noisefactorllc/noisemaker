@@ -1197,3 +1197,21 @@ test('resolveRandom guards null seed kwargs, non-array args/elements, non-functi
     assert.equal(resolvedFrozen.type, 'Number')
     assert.equal(resolvedFrozen.value, randFrom(drawU32(7, 'guards')))
 })
+
+test('GAP-637: argValueKey handles throwing toJSON, getters, array accessors, and Proxy ownKeys deterministically', () => {
+    const throwingToJson = { toJSON() { throw new Error('boom') } }
+    assert.equal(typeof argValueKey(throwingToJson), 'string')
+
+    const throwingGetter = { ok: 1 }
+    Object.defineProperty(throwingGetter, 'bad', { enumerable: true, get() { throw new Error('boom') } })
+    const key = argValueKey(throwingGetter)
+    assert.equal(typeof key, 'string')
+    assert.ok(key.includes('"ok":1'))
+
+    const throwingArr = [1]
+    Object.defineProperty(throwingArr, 1, { enumerable: true, get() { throw new Error('boom') } })
+    assert.equal(typeof argValueKey(throwingArr), 'string')
+
+    const throwingProxy = new Proxy({}, { ownKeys() { throw new Error('boom') } })
+    assert.equal(typeof argValueKey(throwingProxy), 'string')
+})

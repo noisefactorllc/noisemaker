@@ -1002,5 +1002,27 @@ test('withLegacyEdition classifies Portable v2 pipeline inputs as non-starters, 
     assert.equal(ed.starterOps.has('user.blur'), false)
 })
 
+test('GAP-637: withLegacyEdition validates fn before mutating edition and registerLegacyEffectInEdition ignores non-object paramAliases', async () => {
+    const { createLegacyEdition, withLegacyEdition, registerLegacyEffectInEdition } = await import('../src/runtime/shaders-pragma.js')
+    const ed = createLegacyEdition('1', 'cdn')
+    const userEffects = new Map([['user/probe', { namespace: 'user', name: 'probe', instance: { func: 'probe' } }]])
+
+    for (const badFn of [null, undefined, 123, {}]) {
+        assert.throws(
+            () => withLegacyEdition(ed, badFn, { userEffects }),
+            (err) => err instanceof TypeError && err.message.includes('withLegacyEdition'),
+        )
+    }
+    assert.equal(ed.effects.size, 0, 'edition.effects remains untouched when fn is invalid')
+    assert.equal(Object.keys(ed.ops).length, 0, 'edition.ops remains untouched when fn is invalid')
+
+    assert.doesNotThrow(() => registerLegacyEffectInEdition(ed, {
+        namespace: 'synth',
+        name: 'aliasProbe',
+        instance: { func: 'aliasProbe', paramAliases: 'abc' },
+    }))
+    assert.equal(Object.keys(ed.paramAliases).length, 0, 'string paramAliases is not registered')
+})
+
 // Keep import referenced even if no test adds a global effect directly.
 assert.equal(typeof registerEffect, 'function')

@@ -2141,4 +2141,20 @@ scene(
   }
 }
 
+// GAP-637: describePositional tolerates Member nodes without array path and Symbol/null-prototype fields
+{
+  const nullProto = Object.create(null)
+  for (const arg of [
+    { type: 'Member' },
+    { type: 'Member', path: [Symbol('seg'), nullProto] },
+    { type: 'String', value: Symbol('s') },
+    { type: 'Call', name: nullProto },
+  ]) {
+    assert.throws(
+      () => compileProgramCameraCall({ args: [arg], kwargs: {} }),
+      error => error instanceof SyntaxError
+    )
+  }
+}
+
 console.log('Scene compiler tests passed')

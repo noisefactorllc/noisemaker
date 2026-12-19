@@ -87,20 +87,20 @@ function describePositional(node) {
     if (node === null || node === undefined) return 'nothing'
     switch (node.type) {
         case 'Number':
-        case 'Boolean': return String(node.value)
-        case 'String': return `"${node.value}"`
+        case 'Boolean': return formatValueSafely(node.value)
+        case 'String': return `"${formatValueSafely(node.value)}"`
         case 'ArrayLiteral': return '[...]'
         case 'Object': return '{...}'
-        case 'Call': return `${node.name}()`
-        case 'Chain': return `${node.chain?.[0]?.name ?? 'a'}() chain`
+        case 'Call': return `${formatValueSafely(node.name)}()`
+        case 'Chain': return `${formatValueSafely(node.chain?.[0]?.name ?? 'a')}() chain`
         case 'Read': return 'read()'
         case 'Func': return 'a function'
         case 'Oscillator': return 'osc()'
         case 'Midi': return 'midi()'
         case 'Audio': return 'audio()'
-        case 'Member': return node.path.join('.')
+        case 'Member': return Array.isArray(node.path) ? node.path.map(formatValueSafely).join('.') : 'member'
         case 'Color': return 'a hex colour'
-        default: return node.name ?? node.type
+        default: return formatValueSafely(node.name ?? node.type)
     }
 }
 

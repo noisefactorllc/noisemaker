@@ -3478,4 +3478,32 @@ function recordingBackend() {
   assert.strictEqual(mrResilient._geometryCache.size, 0, 'MeshRenderer.dispose clears geometry cache')
 }
 
+// GAP-637: VolumeRenderer.buildVolumePasses guards malformed volume nodes and invalid camera/node matrices
+{
+  const stubMeshRenderer = { getGeometry: () => ({ meshId: 'box_m', vertexCount: 36, texWidth: 4 }) }
+  const vr = new VolumeRenderer(stubMeshRenderer)
+  const goodCam = { getViewMatrix: () => new Float32Array(16), getProjectionMatrix: () => new Float32Array(16) }
+
+  // Malformed nodes without getWorldMatrix or returning non-matrix are skipped safely
+  const skipped = vr.buildVolumePasses(
+    [{}, { getWorldMatrix: () => null }, { getWorldMatrix: () => new Float32Array(4) }],
+    {},
+    goodCam,
+    64,
+    64
+  )
+  assert.strictEqual(skipped.length, 0)
+
+  // Invalid camera view/projection matrices throw explicit TypeError
+  const validNode = new VolumeNode({ surface: 'vol0' })
+  assert.throws(
+    () => vr.buildVolumePasses([validNode], {}, { getViewMatrix: () => null, getProjectionMatrix: () => new Float32Array(16) }, 64, 64),
+    (err) => err instanceof TypeError && err.message.includes('getViewMatrix')
+  )
+  assert.throws(
+    () => vr.buildVolumePasses([validNode], {}, { getViewMatrix: () => new Float32Array(16), getProjectionMatrix: () => new BigInt64Array(16) }, 64, 64),
+    (err) => err instanceof TypeError && err.message.includes('getProjectionMatrix')
+  )
+}
+
 console.log('Scene renderer tests passed')

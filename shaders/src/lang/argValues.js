@@ -15,18 +15,36 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
         active.set(raw, active.size)
         try {
             let v = raw
-            if (typeof raw.toJSON === 'function') {
+            let toJsonFn
+            try {
+                toJsonFn = raw.toJSON
+            } catch {
+                return JSON.stringify('\u0000error:toJSON')
+            }
+            if (typeof toJsonFn === 'function') {
                 if (toJsonDepth >= MAX_TO_JSON_DEPTH) {
                     return JSON.stringify('\u0000circular:toJSON')
                 }
-                v = raw.toJSON(key)
+                try {
+                    v = toJsonFn.call(raw, key)
+                } catch {
+                    return JSON.stringify('\u0000error:toJSON')
+                }
                 if (v !== raw) return serializeArgValue(v, key, active, toJsonDepth + 1)
             }
             if (Array.isArray(v)) {
-                const items = v.map((item, index) => {
+                const items = new Array(v.length)
+                for (let index = 0; index < v.length; index++) {
+                    let item
+                    try {
+                        item = v[index]
+                    } catch {
+                        items[index] = JSON.stringify('\u0000error:getter')
+                        continue
+                    }
                     const encoded = serializeArgValue(item, String(index), active, toJsonDepth)
-                    return encoded === undefined ? 'null' : encoded
-                })
+                    items[index] = encoded === undefined ? 'null' : encoded
+                }
                 return `[${items.join(',')}]`
             }
             if (v instanceof Map) {
@@ -44,9 +62,22 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 })
                 return `{${JSON.stringify('\u0000set')}:[${items.join(',')}]}`
             }
+            let keys
+            try {
+                keys = Object.keys(v).sort()
+            } catch {
+                return JSON.stringify('\u0000error:keys')
+            }
             const parts = []
-            for (const k of Object.keys(v).sort()) {
-                const encoded = serializeArgValue(v[k], k, active, toJsonDepth)
+            for (const k of keys) {
+                let propVal
+                try {
+                    propVal = v[k]
+                } catch {
+                    parts.push(`${JSON.stringify(k)}:${JSON.stringify('\u0000error:getter')}`)
+                    continue
+                }
+                const encoded = serializeArgValue(propVal, k, active, toJsonDepth)
                 if (encoded !== undefined) parts.push(`${JSON.stringify(k)}:${encoded}`)
             }
             return `{${parts.join(',')}}`

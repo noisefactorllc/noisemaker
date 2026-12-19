@@ -1718,3 +1718,43 @@ test('capability registry and resolver handle Symbol and null-prototype IDs/vers
     assert.equal(mismatchRes.diagnostics[0].code, 'incompatible-provider')
     assert.match(mismatchRes.diagnostics[0].message, /Symbol\(ver\)/)
 })
+
+test('GAP-637: drawWormOverlay validates updateTexture and acquired 2D canvas contexts before drawing', async () => {
+    const { drawWormOverlay, WORM_OVERLAY_RECIPES } = await import('../src/portable/providers/worm-overlay.js')
+    const recipe = WORM_OVERLAY_RECIPES.fibers
+    let canvasCreated = 0
+
+    await assert.rejects(
+        () => drawWormOverlay(
+            recipe,
+            { seed: 'seed' },
+            'overlayTex',
+            { updateTexture: null, width: 8, height: 8, params: {} },
+            { createCanvas: () => { canvasCreated++; return { getContext: () => ({ clearRect() {} }) } } },
+        ),
+        (err) => err instanceof TypeError && err.message.includes('updateTexture'),
+    )
+    assert.equal(canvasCreated, 0, 'must reject non-function updateTexture before allocating a canvas')
+
+    await assert.rejects(
+        () => drawWormOverlay(
+            recipe,
+            { seed: 'seed' },
+            'overlayTex',
+            { updateTexture() {}, width: 8, height: 8, params: {} },
+            { createCanvas: () => null },
+        ),
+        /2d canvas context/,
+    )
+
+    await assert.rejects(
+        () => drawWormOverlay(
+            recipe,
+            { seed: 'seed' },
+            'overlayTex',
+            { updateTexture() {}, width: 8, height: 8, params: {} },
+            { createCanvas: () => ({ getContext: () => null }) },
+        ),
+        /2d canvas context/,
+    )
+})
