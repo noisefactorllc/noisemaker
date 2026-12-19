@@ -841,11 +841,25 @@ export class WebGPUBackend extends Backend {
             return
         }
 
-        // Dimension-changing copies (persistent textures recreated at a new
-        // size) need a resample pass; copyTextureToTexture requires identical
-        // dimensions.
-        if (srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
-            srcTex.mipLevels > 1 || dstTex.mipLevels > 1) {
+        const srcFormat = srcTex.gpuFormat || this.resolveFormat(srcTex.format || 'rgba16float')
+        const dstFormat = dstTex.gpuFormat || this.resolveFormat(dstTex.format || 'rgba16float')
+        // Uploaded textures may only carry usage flags on the GPUTexture.
+        const srcUsage = srcTex.usage ?? srcTex.handle?.usage ?? 0
+        const dstUsage = dstTex.usage ?? dstTex.handle?.usage ?? 0
+        const hasUsageEnum = typeof GPUTextureUsage !== 'undefined'
+        const missingCopySrc = hasUsageEnum && srcUsage !== 0 && (srcUsage & GPUTextureUsage.COPY_SRC) === 0
+        const missingCopyDst = hasUsageEnum && dstUsage !== 0 && (dstUsage & GPUTextureUsage.COPY_DST) === 0
+        const incompatible = srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
+            srcFormat !== dstFormat || missingCopySrc || missingCopyDst
+
+        if (srcTex.is3D || dstTex.is3D) {
+            // The resample pass only accepts 2D textures.
+            if (!srcTex.is3D || !dstTex.is3D || incompatible || srcTex.depth !== dstTex.depth ||
+                !Number.isInteger(srcTex.depth) || srcTex.depth <= 0) {
+                console.warn(`[copyTexture] Incompatible 3D texture copy: src=${srcId}, dst=${dstId}`)
+                return
+            }
+        } else if (incompatible || srcTex.mipLevels > 1 || dstTex.mipLevels > 1) {
             this.copyTextureScaled(srcId, dstId)
             return
         }
@@ -856,7 +870,7 @@ export class WebGPUBackend extends Backend {
         commandEncoder.copyTextureToTexture(
             { texture: srcTex.handle },
             { texture: dstTex.handle },
-            [srcTex.width, srcTex.height, 1]
+            [srcTex.width, srcTex.height, srcTex.is3D ? srcTex.depth : 1]
         )
 
         // Submit immediately
