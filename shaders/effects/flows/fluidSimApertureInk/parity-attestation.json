@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimApertureInk",
-  "sourceHash": "467f6227cdd3690f17a7fc2ecd47ed816e85b0546016d7b9832ddcc771975622",
+  "sourceHash": "0e630d268c8fd51056fecb393f3adc09fac9c22910b77dc78b428d9fd4f6eaa8",
   "caseHash": "3ce8caa3de29b3fed95542bbb800603fa1cbb292b5a9703337cbde6f53b2713c",
   "resolution": [
     64,

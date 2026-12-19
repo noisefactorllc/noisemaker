@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimFaultSmoke",
-  "sourceHash": "71f618c2d72e210f061aa1db6a986e16defd43fa30da06e05cde57cf5f5ad797",
+  "sourceHash": "32e2784600805f27e3a167e22fafefc88aa7eb6b027fa5abfa79f06f904ab5fb",
   "caseHash": "cd5963a8a6dddfe75216d1ad3ace9eb6451b79cc5c3c29d09303f70106247f20",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/frayedFrontier",
-  "sourceHash": "49126fe30ea5ab57442cffcba611b09af97b9889161f76e2a6264fc8a6837637",
+  "sourceHash": "cc0314eb496edda192d814979aee006305de45f22ce7d1e70cf5575aa1e95db1",
   "caseHash": "f82335fba42e38f37468f67b08fc02ebccf8eb8ad87e20ef118f8491d52ba795",
   "resolution": [
     64,
