@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -91,7 +88,7 @@ vec3 drift(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = crest(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -131,7 +128,7 @@ vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 acros
     float lamp = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     float sparks = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     vec3 metal = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16) * groove + 0.87 * lamp);
     metal += vec3(0.91, 0.88, 1.0) * (0.558 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     return vec4(metal, depth);
 }
@@ -139,7 +136,7 @@ vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 acros
 float wave(vec2 q, float t) {
     float a = sin(2.6 * q.x + 4.8 * q.y - 3.0 * t + sin(2.36 * q.x + t));
     float b = cos(1.4 * q.y - 1.3 * q.x + t + 0.4 * sin(4.1 * q.y + t));
-    return (0.13 + 0.11 * bass) * b + 0.062 * a + 0.019 * sin(16.0 * q.y + 4.3 * q.x - 6.0 * t + a);
+    return (0.13 + 0.11 * 0.18) * b + 0.062 * a + 0.019 * sin(16.0 * q.y + 4.3 * q.x - 6.0 * t + a);
 }
 
 vec3 glint(vec3 d, float t) {
@@ -179,7 +176,7 @@ void main() {
         bounceRay = reflect(rd, normalize(mix(vec3(0.0, 1.0, 0.0), n, 0.23)));
         vec3 refl = reflect(rd, n);
         vec3 deep = glint(refl, t) + 0.36 * drift(refl, t, 0.156);
-        deep += pigment(0.488) * crest(cos(17.4 * q.x + 4.31 * q.y + 5.83 * n.z - t)) * (0.31 + treble);
+        deep += pigment(0.488) * crest(cos(17.4 * q.x + 4.31 * q.y + 5.83 * n.z - t)) * (0.31 + 0.16);
         col = mix(col, deep, smoothstep(0.0, 0.13, -rd.y));
         limit = a;
     }
@@ -187,7 +184,7 @@ void main() {
     vec4 hit = vec4(col, limit);
     vec4 reflection = vec4(col, 100.0);
     // A ray that clears the highest crest before reaching the nearest
-    // segment cannot see the braid, even at maximum bass.
+    // segment cannot see the braid.
     float nearZ = 2.71 - 3.99 - 0.36 - ro.z;
     bool direct = (!rigChanged() || rd.z > 0.001) && ro.y + (rd.y / rd.z) * nearZ < 2.33 && limit * rd.z > nearZ;
     bool bounced = limit < 13.0 && bounceRay.y > 0.0;
@@ -195,11 +192,11 @@ void main() {
         if (!direct && !bounced) { break; }
         float k = float(i);
         float a = k * TAU / 40.0 + t;
-        float b = 3.0 * a + t + 0.53 * mid;
+        float b = 3.0 * a + t + 0.53 * 0.24;
         vec3 centre = vec3(3.22 * sin(a), 1.17 + 0.79 * cos(b), 2.71 + 3.99 * cos(a));
         vec3 axis = normalize(vec3(3.22 * cos(a), -2.37 * sin(b), -3.99 * sin(a)));
         vec3 side = normalize(cross(axis, vec3(0.0, 1.0, 0.0)));
-        float r = 0.174 + 0.071 * sin(2.0 * b) + 0.086 * bass;
+        float r = 0.174 + 0.071 * sin(2.0 * b) + 0.086 * 0.18;
         vec3 radii = vec3(0.36, r, 1.13 * r);
         float tint = 0.142 + 0.147 * cos(b);
         if (direct) { hit = jewel(hit, ro, rd, centre, axis, side, radii, tint, t); }

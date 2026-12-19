@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -90,14 +87,14 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, 2.0 * t + 0.83 * mid), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 2.0 * t + 0.83 * 0.24f), point.z);
     q = vec3f(q.x, rot(q.yz, 0.27 + 0.89 * sin(3.0 * t)));
     var s: vec2f = fold(q.xy, 13.0);
     var spiral: f32 = dot(q.xy, vec2f(cos(5.0 * t), sin(5.0 * t)));
     var crest: f32 = 2.0 * spiral * spiral - dot(q.xy, q.xy);
-    var globe: f32 = length(vec3f(s - vec2f(0.76 + 0.09 * crest, 0.0), q.z - 0.24 * spiral)) - 0.121 - 0.043 * bass - 0.068 * spiral;
+    var globe: f32 = length(vec3f(s - vec2f(0.76 + 0.09 * crest, 0.0), q.z - 0.24 * spiral)) - 0.121 - 0.043 * 0.18f - 0.068 * spiral;
     var tube: f32 = length(vec2f(length(q.xy) - 0.55 - 0.046 * sin(4.0 * t), q.z + 0.11 * crest)) - 0.048;
-    var pearl: f32 = length(q) - 0.26 - 0.09 * bass - 0.056 * sin(5.0 * t);
+    var pearl: f32 = length(q) - 0.26 - 0.09 * 0.18f - 0.056 * sin(5.0 * t);
     var d: f32 = min(globe * 0.86, min(tube, pearl));
     var stripe: f32 = q.z - 0.76 * q.y + 0.42 * q.x;
     return vec2f(d, stripe);
@@ -296,11 +293,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         var specular: f32 = ridge(max(dot(v, key), 0.0));
         var cut: f32 = cell(3.4 * hit.y + 4.0 * t / TAU);
-        var line: f32 = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        var line: f32 = bell(cut / (0.019 + 0.048 * 0.16f + 3.4 * pixel));
         var shade: f32 = smoothstep(-0.97, 0.64, pos.z);
         var tint: f32 = 0.074 * hit.y + 0.032 * s + 0.34 * (1.0 - smoothstep(0.44, 0.52, radius));
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16f) * line);
         col += vec3f(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         var fresnel: f32 = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -336,7 +333,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.97 + 0.36 * sin(3.0 * t), 4.35); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

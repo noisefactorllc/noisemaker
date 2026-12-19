@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -153,11 +150,11 @@ void main() {
     vec3 col = vec3(0.0);
     vec2 windowUV = p;
 
-    vec2 q = rot(p, t + length(p) * (0.58 * mid + 0.62 + 0.65 * sin(2.0 * t)));
+    vec2 q = rot(p, t + length(p) * (0.58 * 0.24 + 0.62 + 0.65 * sin(2.0 * t)));
     float weight = 1.0;
     for (int i = 0; i < 8; i++) {
         float k = float(i);
-        q = fold(q, 5.0) * 1.71 - vec2(1.04 + 0.18 * bass, 0.21 + 0.14 * sin(2.0 * t - k));
+        q = fold(q, 5.0) * 1.71 - vec2(1.04 + 0.18 * 0.18, 0.21 + 0.14 * sin(2.0 * t - k));
         q = abs(q);
         float d = min(abs(q.y - 0.31), abs(length(q - vec2(0.2, 0.0)) - 0.28));
         float s = q.x + q.y + t;
@@ -165,7 +162,7 @@ void main() {
         float spark = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16) * neon(d, 0.012 + 0.011 * 0.16, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * pigment(tint - 0.08) * bell(18.0 * d) * 0.21;
         weight *= 0.64 * (0.38 + 0.62 * smoothstep(0.03, 0.12, d));
@@ -177,7 +174,7 @@ void main() {
     vec2 back = 1.19 * forward + vec2(0.26 * sin(tilt) / denom,0.0);
     vec2 star = fold(rot(forward,spin),5.0);
     vec2 rear = fold(rot(back,spin),5.0);
-    float hole = star.x + 1.79 * star.y - 0.59 - 0.163 * cos(3.0 * t) - 0.14 * bass;
+    float hole = star.x + 1.79 * star.y - 0.59 - 0.163 * cos(3.0 * t) - 0.14 * 0.18;
     col *= smoothstep(0.0, 0.098, hole);
     col += enamel(hole, 0.037, 0.47, 8.0 * star.x + t);
 
@@ -204,11 +201,11 @@ void main() {
     col = mix(col,rim,1.0 - smoothstep(-0.008,0.016,side));
     float scale = length(p) - inner;
     col = mix(pearlLight(p / scale,0.17,t), col,smoothstep(-0.006,0.007,inner));
-    col += pigment(0.28) * bell(96.0 * inner) * (0.53 + treble);
+    col += pigment(0.28) * bell(96.0 * inner) * (0.53 + 0.16);
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 flowUV = windowUV + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
 

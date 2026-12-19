@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -173,7 +170,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var mote: vec2f = fract(dust) - vec2f(0.5) - 0.26 * sin(vec2f(scatter, 2.3 * scatter));
     var sparks: f32 = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
     col = pigment(0.847) * (0.125 + 0.14 * shaft) * bell(1.6 * (waterUV.y - 0.76));
-    col += pigment(0.054) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * treble) * sparks);
+    col += pigment(0.054) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * 0.16f) * sparks);
 
     // Sun shafts spread from a moving lens on the surface of the water.
     var driftUV: vec2f = waterUV + vec2f(0.21 * sin(t), -0.073 * cos(2.0 * t));
@@ -196,7 +193,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tilt: f32 = 0.471 * cos(t) + 0.17 * sin(3.0 * t);
     var centre: vec2f = vec2f(0.489 * sin(t) - 0.106 * cos(3.0 * t), 0.091 + 0.113 * sin(stroke));
     var lens: vec2f = rot(p - centre, -0.29 * cos(t));
-    var span: f32 = 0.537 + 0.171 * surge + 0.113 * bass;
+    var span: f32 = 0.537 + 0.171 * surge + 0.113 * 0.18f;
     var crest: f32 = 0.574 - 0.236 * surge;
     var radii: vec3f = vec3f(span, crest, span);
     var rayBell: vec3f = vec3f(0.0, sin(tilt), cos(tilt));
@@ -215,8 +212,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var lengthArm: f32 = 0.831 + 0.241 * sin(3.0 * a - 2.0 * t);
         var reach: f32 = height / lengthArm;
         var wave: f32 = 8.0 * height - 5.0 * t + a;
-        var roll: f32 = a + (0.71 + 0.41 * mid) * height * sin(wave);
-        var drift: f32 = height * (0.224 * cos(4.1 * height - 2.0 * t) + 0.189 * mid);
+        var roll: f32 = a + (0.71 + 0.41 * 0.24f) * height * sin(wave);
+        var drift: f32 = height * (0.224 * cos(4.1 * height - 2.0 * t) + 0.189 * 0.24f);
         var x: f32 = drift + span * (1.0 - 0.611 * reach) * cos(roll);
         var z: f32 = span * sin(roll) - height * sin(tilt);
         var radial: f32 = lens.x - x;
@@ -225,7 +222,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var gate: f32 = smoothstep(-0.082, 0.0, height) * (1.0 - smoothstep(0.69, 1.0, reach));
         var pulseArm: f32 = ridge(cos(wave * 2.0 + a));
         var fiber: vec3f = pigment(0.231 + 0.18 * sin(a)) * (0.281 + 1.041 * roundZ + 0.379 * z);
-        fiber += vec3f(0.74 + treble) * pulseArm * roundZ;
+        fiber += vec3f(0.74 + 0.16f) * pulseArm * roundZ;
         if (z > closest && roundZ * gate > 0.12) {
             closest = z;
             tentacles *= 0.41;

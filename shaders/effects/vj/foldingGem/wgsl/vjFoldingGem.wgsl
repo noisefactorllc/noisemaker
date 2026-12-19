@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -69,7 +66,7 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, t + mid * 0.67), point.z);
+    var q: vec3f = vec3f(rot(point.xy, t + 0.24f * 0.67), point.z);
     q = vec3f(q.x, rot(q.yz, 0.73 * cos(3.0 * t) + 0.53));
     var a: vec3f = abs(q);
     if (a.y > a.x) { a = a.yxz; }
@@ -77,7 +74,7 @@ fn field(point: vec3f, t: f32) -> vec2f {
     if (a.y > a.x) { a = a.yxz; }
     var bloom: f32 = 0.5 + 0.5 * sin(4.0 * t);
     var v: vec3f = abs(a - vec3f(0.53 + 0.19 * bloom, 0.26 + 0.105 * sin(3.0 * t), 0.137 + 0.08 * cos(5.0 * t)));
-    var petal: f32 = (v.x + v.y + v.z - 0.285 + 0.128 * bloom - 0.088 * bass) * 0.57735 - 0.029;
+    var petal: f32 = (v.x + v.y + v.z - 0.285 + 0.128 * bloom - 0.088 * 0.18f) * 0.57735 - 0.029;
     var seed: f32 = (a.x + a.y + a.z - 0.44) * 0.57735 - 0.01;
     var d: f32 = min(petal, seed);
     var stripe: f32 = a.x - 2.0 * a.z + 0.43 * v.y;
@@ -166,7 +163,7 @@ fn fissures(sky: vec3f, uv: vec2f, t: f32, tint: f32) -> vec3f {
                 var inclusions: f32 = bell(14.0 * cell(3.91 * pos.z + 3.471 * pos.x + 1.937 * pos.y));
                 var base: vec3f = pigment(tint + 0.17 * n.y + 0.19 * seed);
                 var crystal: vec3f = base * (0.087 + 0.28 * inclusions + 0.51 * amber);
-                crystal += (vec3f(0.28) + pigment(tint + 0.32)) * (0.27 + 1.37 * amber + treble) * seam;
+                crystal += (vec3f(0.28) + pigment(tint + 0.32)) * (0.27 + 1.37 * amber + 0.16f) * seam;
                 result = mix(crystal, sky, min(0.74, 0.149 * layer + 0.07));
             }
         }
@@ -265,11 +262,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         var specular: f32 = ridge(max(dot(v, key), 0.0));
         var cut: f32 = cell(1.8 * hit.y - 3.0 * t / TAU);
-        var line: f32 = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        var line: f32 = bell(cut / (0.019 + 0.048 * 0.16f + 3.4 * pixel));
         var shade: f32 = smoothstep(-0.97, 0.64, pos.z);
         var tint: f32 = 0.075 * s + 0.127 * n.y - 0.17 * abs(n.x) + 0.083 * sin(4.0 * t);
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16f) * line);
         col += vec3f(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         var fresnel: f32 = 0.05 + 0.95 * rim * rim * rim * rim;

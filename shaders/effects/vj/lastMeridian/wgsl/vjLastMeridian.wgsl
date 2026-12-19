@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -156,7 +153,7 @@ fn terrain(sky: vec3f, p: vec2f, t: f32, lamp: vec3f, flash: f32) -> vec3f {
     var fissure: f32 = bell(17.0 * cell(8.1 * hit.y + 0.18 * grain + 0.31 * sin(3.1 * hit.x)));
     var aurora: f32 = ridge(cos(2.1 * hit.x + 1.11 * hit.z + 3.0 * t));
     var rock: vec3f = pigment(0.114) * (0.023 + 0.181 * rim + 0.44 * key * grain);
-    rock += pigment(0.577) * (0.024 + flash + aurora) * (0.34 + treble) * fissure;
+    rock += pigment(0.577) * (0.024 + flash + aurora) * (0.34 + 0.16f) * fissure;
     rock += vec3f(0.23, 0.46, 0.89) * hot * hot * shade;
     var fog: f32 = 1.0 - exp(-0.093 * d);
     var mist: vec3f = 0.31 * sky + pigment(0.12) * (0.147 + 0.193 * flash);
@@ -170,7 +167,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
     var moon: vec2f = p - vec2f(0.317 * sin(t), 0.213 + 0.113 * cos(2.0 * t));
     var r: f32 = length(moon);
-    var radius: f32 = 0.51 + 0.066 * bass;
+    var radius: f32 = 0.51 + 0.066 * 0.18f;
     var a: f32 = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     var skyWindow: vec2f = p;
@@ -181,7 +178,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
     var flicker: f32 = 19.0 * fract((seed.x + seed.y) * seed.y);
     var star: f32 = length(fract(stars) - vec2f(0.5) - 0.36 * sin(vec2f(flicker, 3.1 * flicker)));
-    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16f));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -199,11 +196,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // A hot prominence sweeps around the cool rim as the shadow crosses it.
     var ring: f32 = r - radius;
-    var flare: f32 = ridge(cos(a - 3.0 * t - 1.8 * mid));
+    var flare: f32 = ridge(cos(a - 3.0 * t - 1.8 * 0.24f));
     var storm: f32 = 11.0 * a + 28.0 * ring - 7.0 * t + 1.68 * sin(4.0 * a + 2.0 * t);
     var corona: f32 = ridge(sin(53.0 * a + 2.0 * sin(storm) + 4.0 * t));
-    var plume: f32 = ring - (0.021 + 0.093 * pulse(storm)) * (0.45 + flare + 0.21 * mid);
-    col += pigment(0.044) * (0.43 + 1.17 * corona + 0.44 * sin(storm)) * exp(-abs(ring) * (6.4 - 2.0 * mid));
+    var plume: f32 = ring - (0.021 + 0.093 * pulse(storm)) * (0.45 + flare + 0.21 * 0.24f);
+    col += pigment(0.044) * (0.43 + 1.17 * corona + 0.44 * sin(storm)) * exp(-abs(ring) * (6.4 - 2.0 * 0.24f));
     col += pigment(0.522) * (0.21 + 2.31 * flare) * bell(34.0 * plume);
     col += vec3f(4.6 * flare * bell(37.0 * ring));
     var bodyXY: vec2f = moon / radius;

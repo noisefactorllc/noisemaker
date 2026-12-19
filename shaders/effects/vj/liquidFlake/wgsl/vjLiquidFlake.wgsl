@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -176,7 +173,7 @@ fn nebula(uv: vec2f, t: f32, tint: f32, starUV: vec2f) -> vec3f {
 
 // Use the same advancing melt front for clipping and the bead of liquid light.
 fn meltFront(pos: vec3f, q: vec2f, t: f32) -> f32 {
-    var edge: f32 = 1.39 - 1.53 * smoothstep(0.0, 1.0, bass);
+    var edge: f32 = 1.39 - 1.53 * smoothstep(0.0, 1.0, 0.18f);
     var front: f32 = length(pos) - edge + 0.049 * sin(23.0 * q.x + 9.0 * pos.z - 3.0 * t);
     return front + 0.034 * cos(17.0 * q.y + 4.0 * t);
 }
@@ -185,13 +182,13 @@ fn sculpture(pos: vec3f, t: f32) -> vec2f {
     var q: vec2f = fold(rot(pos.xy, t + 0.269 * sin(2.0 * t)), 6.0);
     var lift: f32 = 0.151 * sin(2.0 * t + 6.7 * q.x);
     var stem: f32 = max(abs(q.x - 0.519) - 0.521, max(q.y, abs(pos.z - lift)) - 0.059);
-    var reach: f32 = 0.31 + 0.137 * sin(3.0 * t) + 0.091 * bass;
+    var reach: f32 = 0.31 + 0.137 * sin(3.0 * t) + 0.091 * 0.18f;
     var arm: f32 = segment(q, vec2f(0.351,0.0),vec2f(0.612,0.796 * reach));
     var branch: f32 = segment(q, vec2f(0.622,0.0),vec2f(0.881,reach));
     var twig: f32 = segment(q, vec2f(0.479,0.131),vec2f(0.649,0.102));
     var skirt: f32 = min(arm, min(branch,twig));
-    var frost: f32 = max(skirt - 0.041 - 0.019 * mid, abs(pos.z - 0.47 * lift + 0.37 * q.y) - 0.062);
-    var seed: f32 = length(vec3f(q.x - 0.891 - 0.118 * cos(3.0 * t) - 0.124 * bass, q.y, pos.z - lift)) - 0.113 - 0.054 * bass;
+    var frost: f32 = max(skirt - 0.041 - 0.019 * 0.24f, abs(pos.z - 0.47 * lift + 0.37 * q.y) - 0.062);
+    var seed: f32 = length(vec3f(q.x - 0.891 - 0.118 * cos(3.0 * t) - 0.124 * 0.18f, q.y, pos.z - lift)) - 0.113 - 0.054 * 0.18f;
     var core: f32 = max(q.x, abs(pos.z)) - 0.161;
     var frame: f32 = min(core, min(stem,frost));
     var front: f32 = meltFront(pos, q, t);
@@ -212,7 +209,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 8; i++) {
         var k: f32 = f32(i);
-        q = abs(q) / max(0.2 + 0.09 * bass, dot(q, q)) - vec2f(1.22, 0.54 + 0.19 * mid);
+        q = abs(q) / max(0.2 + 0.09 * 0.18f, dot(q, q)) - vec2f(1.22, 0.54 + 0.19 * 0.24f);
         q = rot(q, 0.18 * cos(2.0 * t + k));
         var d: f32 = length(abs(q) - vec2f(0.32)) - 0.26;
         var s: f32 = q.y + 0.5 * q.x;
@@ -220,14 +217,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16f) * neon(d, 0.012 + 0.011 * 0.16f, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * pigment(tint) * bell(9.0 * d) * 0.12;
         weight *= 0.74;
     }
-    var reveal: f32 = smoothstep(0.19, 0.97, bass);
+    var reveal: f32 = smoothstep(0.19, 0.97, 0.18f);
     var mask: f32 = bell(1.371 * length(p)) * (1.0 - reveal);
-    col *= (1.0 + 0.66 * bass) * (1.0 - (0.29 + 0.39 * treble) * mask);
+    col *= (1.0 + 0.66 * 0.18f) * (1.0 - (0.29 + 0.39 * 0.16f) * mask);
     var yaw: f32 = 0.867 * sin(t);
     var pitch: f32 = 0.68 * cos(2.0 * t);
     var eye: vec3f = vec3f(0.0, 0.0, 3.27);
@@ -258,7 +255,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         aura += bell(21.1 * result.x) * stride;
         depth += stride;
     }
-    col += pigment(0.139) * (0.48 + glow) * aura * (1.0 - bass);
+    col += pigment(0.139) * (0.48 + glow) * aura * (1.0 - 0.18f);
     if (depth < farDepth && result.x < 1.43 * w) {
         var hit: vec3f = eye + ray * depth;
         var e: vec2f = vec2f(1.0, -1.0) * max(0.0018, w);
@@ -280,10 +277,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var ice: vec3f = pigment(0.201 + q.x * 0.24) * (0.23 + 0.56 * diffuse + grain * 0.431);
         var polished: vec3f = ice + vec3f(specular) + pigment(0.011) * (0.17 + 1.28 * rim);
         polished += col * 0.213;
-        var internal: vec3f = pigment(0.281) * (0.21 + 0.62 * treble + flash) * (0.29 + 0.866 * grain);
+        var internal: vec3f = pigment(0.281) * (0.21 + 0.62 * 0.16f + flash) * (0.29 + 0.866 * grain);
         internal += pigment(0.071) * result.y * (0.173 + flash + 0.336 * rim);
         var meniscus: f32 = bell(53.0 * meltFront(hit, q, t));
-        internal += (pigment(0.927) + vec3f(0.19)) * meniscus * (0.71 + 0.73 * treble + flash);
+        internal += (pigment(0.927) + vec3f(0.19)) * meniscus * (0.71 + 0.73 * 0.16f + flash);
         col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
     }
 
@@ -300,7 +297,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.84, 4.35); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.86;

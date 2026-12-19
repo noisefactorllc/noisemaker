@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/mirrorMoth",
-  "sourceHash": "a1e32e8477416dfc4d6101a7a084809ea5030eec1c96b0c90596ecb4d46d6a6b",
-  "caseHash": "557d74b552ae353e6b4a20b3aa5d6f9b1777aa0a6912c42f245e4467f960370b",
+  "sourceHash": "cc29cf6a1e6b5e7b87409ef3d9c144c474d2635bfcf99ec0277d1d9678b38f09",
+  "caseHash": "4b555d67f79241fa8fec5521c13bec428317cafa7b224ab255e565e52f6e9375",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4078
+      "uniqueColors": 4065
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4078
+      "uniqueColors": 4065
     }
   },
   "execution": {

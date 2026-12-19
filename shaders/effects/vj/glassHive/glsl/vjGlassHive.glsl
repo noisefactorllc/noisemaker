@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -144,13 +141,13 @@ vec3 gallery(vec2 uv, float t, float tint, float corners) {
 
 vec2 sculpture(vec3 pos, float t) {
     vec2 q = fold(rot(pos.xy, t + 0.147 * sin(3.0 * t)), 6.0);
-    float warp = 0.139 * cos(2.0 * t) + 0.11 * bass;
+    float warp = 0.139 * cos(2.0 * t) + 0.11 * 0.18;
     float crown = q.x + abs(pos.z) * (0.431 + warp) - 0.691;
     crown = max(crown, abs(pos.z) - 0.559);
     float core = max(q.x - 0.262, abs(pos.z) - 0.776);
     vec2 cellUV = q - vec2(0.493, 0.0);
     float well = max(cellUV.y, dot(abs(cellUV), vec2(0.8660254,0.5)));
-    float frame = max(crown, 0.144 + 0.051 * mid - well);
+    float frame = max(crown, 0.144 + 0.051 * 0.24 - well);
     float rail = length(vec2(q.x - 0.73 - 0.13 * sin(2.0 * t), pos.z)) - 0.061;
     return vec2(min(core, min(frame,rail)),min(q.x, well));
 }
@@ -172,8 +169,8 @@ void main() {
     float weight = 1.0;
     for (int i = 0; i < 7; i++) {
         float k = float(i);
-        q = (1.7 + 0.18 * sin(2.0 * t - k)) * fold(q, 6.0) - vec2(1.0 + 0.13 * bass, 0.26);
-        q = rot(q, 0.3 + 0.16 * mid + 0.42 * sin(2.0 * t - 0.5 * k));
+        q = (1.7 + 0.18 * sin(2.0 * t - k)) * fold(q, 6.0) - vec2(1.0 + 0.13 * 0.18, 0.26);
+        q = rot(q, 0.3 + 0.16 * 0.24 + 0.42 * sin(2.0 * t - 0.5 * k));
         vec2 v = abs(q);
         float d = max(v.y, dot(v, vec2(0.8660254, 0.5))) - 0.41;
         float s = angleOf(q);
@@ -181,7 +178,7 @@ void main() {
         float spark = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.026 + 0.021 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16) * neon(d, 0.026 + 0.021 * 0.16, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.16 + 0.63 * spark);
         col += weight * pigment(tint) * (1.0 - smoothstep(-0.025, 0.0, d)) * (0.09 + 0.22 * pulse(4.0 * q.x - t));
         float bezel = bell(47.0 * (d + 0.061));
@@ -252,7 +249,7 @@ void main() {
         float caustic = ridge(cos(6.0 * a - 4.0 * t + 11.1 * hit.z));
         vec3 polished = mix(0.526 * col,glass,0.39) + specular * (pigment(tone + 0.24) + vec3(0.33));
         polished += pigment(0.291) * rim * 0.74;
-        vec3 internal = pigment(0.113 + 0.12 * hit.z) * (0.17 + caustic + treble) * (0.13 + ridgeLight + 0.31 * line);
+        vec3 internal = pigment(0.113 + 0.12 * hit.z) * (0.17 + caustic + 0.16) * (0.13 + ridgeLight + 0.31 * line);
         internal += pigment(0.391) * bell(81.0 * (result.y - 0.171)) * (0.23 + 0.77 * caustic);
         col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
     }

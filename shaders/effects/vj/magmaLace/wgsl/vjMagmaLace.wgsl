@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -79,7 +76,7 @@ fn terrain(v: vec2f, t: f32) -> f32 {
         s *= 0.499;
     }
     var bank: f32 = smoothstep(0.12, 3.49, abs(v.x - 0.86 * sin(v.y * 0.61 + 0.43 * sin(t))));
-    return 0.49 * h + (2.37 + 0.36 * bass) * bank * h * h - 0.46;
+    return 0.49 * h + (2.37 + 0.36 * 0.18f) * bank * h * h - 0.46;
 }
 
 @fragment
@@ -101,7 +98,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var err: f32 = 1.0;
     var previous: f32 = z;
     // Bound the crest by the sum of the terrain amplitudes and its square.
-    var ceiling: f32 = 0.49 * 1.007 + (2.37 + 0.36 * bass) * 1.015 - 0.46;
+    var ceiling: f32 = 0.49 * 1.007 + (2.37 + 0.36 * 0.18f) * 1.015 - 0.46;
     for (var i: i32 = 0; i < 69; i++) {
         var pos: vec3f = ro + z * rd;
         if (z > 32.0 || pos.y > ceiling) { break; }
@@ -124,14 +121,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var light: f32 = max(0.0, dot(n, sun));
         var spark: f32 = crest(dot(r, sun));
         var grit: f32 = cascade(pos * 4.6, t);
-        var flow: vec2f = q * vec2f(2.37, 1.72) + vec2f(sin(t), cos(t)) * (0.58 + mid);
+        var flow: vec2f = q * vec2f(2.37, 1.72) + vec2f(sin(t), cos(t)) * (0.58 + 0.24f);
         flow += 0.37 * sin(flow.yx * 2.32 + t + grit * 0.38);
         var gap: f32 = abs(sin(flow.x) * cos(flow.y) + 0.318 * sin(3.69 * flow.y + t));
-        var crack: f32 = bell((11.7 - 5.3 * bass) * gap);
+        var crack: f32 = bell((11.7 - 5.3 * 0.18f) * gap);
         var heat: f32 = (0.113 + 2.22 * crack) * exp(-max(pos.y + 0.18, 0.0) * 2.76);
         var surface: vec3f = pigment(0.679 + 0.06 * grit) * (0.049 + 0.113 * light + 0.15 * spark);
         surface += pigment(0.048 + 0.034 * grit) * (heat + light * 0.38 + 0.18 * spark);
-        surface += vec3f(1.0, 0.61, 0.13) * heat * heat * (0.41 + 0.51 * treble);
+        surface += vec3f(1.0, 0.61, 0.13) * heat * heat * (0.41 + 0.51 * 0.16f);
         col = mix(col, surface, exp(-0.039 * z));
     }
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/fernCrown",
-  "sourceHash": "953457cad53ebc08f3ef385aa90b6e12412ac473862421b62403b5aa7586c5f9",
-  "caseHash": "e00f3dc698e6734b4795ac9909420dd035c1aebbb68382d8057e9ff69aa82b04",
+  "sourceHash": "d72906caba074fdcb87484f348a2aa2b05eff1dd42f1383592c1c64490d50f24",
+  "caseHash": "d34466c03b086d3ab441d868a4358f3ac4e291695af44e9e1b79ad58044041df",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4021
+      "uniqueColors": 4010
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4021
+      "uniqueColors": 4010
     }
   },
   "execution": {

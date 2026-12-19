@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/sporeChoir",
-  "sourceHash": "7c75253a35462ee3e7d7711b36cd8103496fc5ed00ca4450c544877c7443140a",
-  "caseHash": "2689c54d3c454f6ed0df1a5ee7a8e6bba081e3700eaa31675fbca4a7cc55b93c",
+  "sourceHash": "42acc5b71c66871d7bf7dfe0433fd9dd0ce71a6ab9af373e9c496e3237824e04",
+  "caseHash": "652833b6ff17ea3732946691276ecc604571be46ab94b56a0eb3e436d403c8b5",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3746
+      "uniqueColors": 3742
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3746
+      "uniqueColors": 3742
     }
   },
   "execution": {

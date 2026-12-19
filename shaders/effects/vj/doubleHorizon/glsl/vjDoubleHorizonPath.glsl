@@ -3,8 +3,6 @@ precision highp float;
 
 uniform float time;
 uniform float phase;
-uniform float bass;
-uniform float mid;
 out vec4 fragColor;
 uniform mat4 viewMatrix;
 uniform float viewTanHalfFov;
@@ -37,9 +35,9 @@ vec2 rot(vec2 v, float a) {
 
 vec3 pathPoint(float a, float t) {
     float height = (0.166 + 0.082 * sin(4.0 * t)) * sin(6.0 * a - 4.0 * t);
-    height += (0.26 + 0.211 * bass) * cos(a + 0.644 * sin(3.0 * t));
-    vec3 q = vec3(1.32 * sin(a), height, 0.467 * cos(a * 3.0 + 3.0 * t + mid));
-    q = vec3(q.x, rot(q.yz, 0.33 * cos(2.0 * t) + mid * 0.5));
+    height += (0.26 + 0.211 * 0.18) * cos(a + 0.644 * sin(3.0 * t));
+    vec3 q = vec3(1.32 * sin(a), height, 0.467 * cos(a * 3.0 + 3.0 * t + 0.24));
+    q = vec3(q.x, rot(q.yz, 0.33 * cos(2.0 * t) + 0.24 * 0.5));
     if (rigChanged()) {
         vec3 projected = rigProject(q, 3.3);
         float magnification = 3.3 / max(0.05, 3.3 - projected.z);

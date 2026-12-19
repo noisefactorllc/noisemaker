@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -89,14 +86,14 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, mid * 1.02 + 0.54 * cos(3.0 * t) + 0.13), point.z);
+    vec3 q = vec3(rot(point.xy, 0.24 * 1.02 + 0.54 * cos(3.0 * t) + 0.13), point.z);
     q = vec3(q.x, rot(q.yz, 0.74 * cos(2.0 * t) + 0.18));
     float flex = q.y * 5.0 - 4.0 * t;
     float sweep = 0.176 + 0.114 * sin(3.0 * t);
     vec2 platter = q.xz - sweep * vec2(cos(flex), 0.61 * sin(flex));
     float shelf = cell(q.y * 7.0) / 7.0;
     float disc = length(vec3(platter, q.y)) - 0.85;
-    float d = max(disc * 0.56, abs(shelf) - 0.012 - 0.018 * bass) - 0.014;
+    float d = max(disc * 0.56, abs(shelf) - 0.012 - 0.018 * 0.18) - 0.014;
     float stripe = q.y + length(platter) + 0.045 * sin(5.0 * angleOf(platter) - 4.0 * t);
     return vec2(d, stripe);
 }
@@ -145,7 +142,7 @@ vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, fl
     }
     float depth = -o.z/min(-0.16,r.z);
     vec3 hit = o+r*depth;
-    float width = 0.082+0.021*bass;
+    float width = 0.082+0.021*0.18;
     for (int i = 0; i < 3; i++) {
         vec2 axis = hit.xy/max(length(hit.xy),0.00001);
         depth = dot(vec3(axis*radius,0.0)-o,r);
@@ -282,7 +279,7 @@ void main() {
     float pressure = 0.5+0.5*cos(8.4*wall.y+3.0*t+sin(arc*5.0));
     vec3 stage = pigment(-0.181+0.104*bay)*(0.061+0.27*rib+0.24*sheen)*curtain;
     stage += pigment(0.087)*(0.13+0.71*pressure)*bell(43.0*seamGap);
-    stage += pigment(0.16)*bell(13.0*(wall.y-1.44+0.21*sheen))*(0.25+0.63*treble);
+    stage += pigment(0.16)*bell(13.0*(wall.y-1.44+0.21*sheen))*(0.25+0.63*0.16);
     stage = gimbal(stage,vista+vec2(0.0,-0.93),-t,0.91+0.094*sin(t),0.91,0.172,42.0);
     col = tessellate(stage, vista + vec2(0.0, 0.43), t, -0.126, drift.x) + col * 0.36;
     vec3 haze = col;
@@ -304,11 +301,11 @@ void main() {
         float sheen = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(2.4 * hit.y + 4.0 * t / TAU);
-        float line = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        float line = bell(cut / (0.019 + 0.048 * 0.16 + 3.4 * pixel));
         float shade = smoothstep(-0.97, 0.64, pos.z);
         float tint = 0.114 * pos.y + 0.093 * sin(6.0 * hit.y + 3.0 * t) - 0.072 * s;
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16) * line);
         col += vec3(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         float fresnel = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -322,7 +319,7 @@ void main() {
         float grooves = bell(8.0 * cell(15.0 * hit.y));
         float azimuth = angleOf(pos.xy);
         float glint = ridge(cos(3.0 * azimuth + 5.0 * t));
-        col += pigment(0.14) * (0.6 + 1.61 * treble) * (0.28 + glint) * (0.41 + grooves);
+        col += pigment(0.14) * (0.6 + 1.61 * 0.16) * (0.28 + glint) * (0.41 + grooves);
         col += vec3(0.62 * glint * grooves);
         // A second reflection sweeps through the concentric press marks.
         float stepLight = cell(7.8 * hit.y - 0.11 * s);
@@ -354,7 +351,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.14, windowUV.y), 2.94 + 0.19 * sin(4.0 * t), 4.35) * vec2(-1.14, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

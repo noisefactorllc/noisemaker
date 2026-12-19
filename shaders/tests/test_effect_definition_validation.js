@@ -615,6 +615,17 @@ test('dynamic definition corpus: every tracked effect validates with explicit de
         executed += 1
         try {
             const errors = validateEffectDefinition(def)
+            for (const [name, param] of Object.entries(def.globals ?? {})) {
+                if (/^(bass|mid|treble|audioLevel|audioBand)$/i.test(name) || param.ui?.category?.toLowerCase() === 'audio') {
+                    errors.push(`${name}: use audio() on an existing parameter instead of an audio control`)
+                }
+            }
+            if (def.namespace === 'vj' && !/\baudio\s*\(/.test(def.defaultProgram)) {
+                errors.push('VJ default programs must automate existing parameters with audio()')
+            }
+            if (def.namespace === 'vj' && def.tags?.includes('audio')) {
+                errors.push('the audio tag is reserved for visualizers of the audio input')
+            }
             const sizes = [
                 ...Object.values(def.textures ?? {}),
                 ...Object.values(def.textures3d ?? {}),

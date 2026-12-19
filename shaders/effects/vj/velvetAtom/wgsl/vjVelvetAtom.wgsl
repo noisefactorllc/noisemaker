@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -77,11 +74,11 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, 0.85 * sin(3.0 * t) + mid * 0.98), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.85 * sin(3.0 * t) + 0.24f * 0.98), point.z);
     q = vec3f(q.x, rot(q.yz, 2.0 * t + 0.21));
     var a: vec3f = sin(q * 6.0 + vec3f(3.0 * t, -2.0 * t, 4.0 * t));
     var tide: f32 = 0.062 * cos(5.0 * t);
-    var core: f32 = (length(q) - 0.52 - 0.086 * bass + tide + 0.144 * a.x * a.y * a.z) * 0.54;
+    var core: f32 = (length(q) - 0.52 - 0.086 * 0.18f + tide + 0.144 * a.x * a.y * a.z) * 0.54;
     var cage: f32 = abs(length(q) - 0.91 - 0.048 * sin(3.0 * t)) - 0.033;
     var shell: f32 = max(cage, (abs(a.x + a.y + a.z) - 0.31 - 0.103 * cos(4.0 * t)) * 0.093);
     var d: f32 = min(core, shell);
@@ -278,11 +275,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         var specular: f32 = ridge(max(dot(v, key), 0.0));
         var cut: f32 = cell(1.31 * hit.y + 3.0 * t / TAU);
-        var line: f32 = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        var line: f32 = bell(cut / (0.019 + 0.048 * 0.16f + 3.4 * pixel));
         var shade: f32 = smoothstep(-0.97, 0.64, pos.z);
         var tint: f32 = 0.46 * smoothstep(0.8, 0.86, radius) - 0.051 * s + 0.054 * sin(2.0 * t);
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16f) * line);
         col += vec3f(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         var fresnel: f32 = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -295,7 +292,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += 1.350 * (0.47 + 1.9 * fresnel) * (skylight + pigment(tint + 0.125) * (2.81 * stripFlash + 0.25 * sheen));
         var shell: f32 = smoothstep(0.8, 0.86, radius);
         var mercury: f32 = ridge(cos(9.6 * s + 3.0 * t));
-        col += pigment(-0.15) * (1.0 - shell) * (0.5 + 1.35 * mercury) * (0.53 + treble);
+        col += pigment(-0.15) * (1.0 - shell) * (0.5 + 1.35 * mercury) * (0.53 + 0.16f);
         col += pigment(0.52) * shell * (0.5 + 1.79 * rim * rim + 0.75 * line);
         col += vec3f(0.87 * mercury * sheen);
         var inner: vec3f = pos + 0.27 * refract(ray, n, 0.67);
@@ -319,7 +316,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 3.02 + 0.22 * sin(4.0 * t), 4.35); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

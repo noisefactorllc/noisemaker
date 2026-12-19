@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -74,16 +71,16 @@ vec3 field(vec3 atPoint, float t) {
     vec2 q = atPoint.xy - offset;
     float a = angleOf(q);
     float r = length(q);
-    float curl = 7.0 * a + z / 3.0 + (0.74 + 0.88 * mid) * sin(z / 6.0 + t);
+    float curl = 7.0 * a + z / 3.0 + (0.74 + 0.88 * 0.24) * sin(z / 6.0 + t);
     float ridgeWave = cos(curl);
     float pulseWave = cos(z + 0.72 * ridgeWave);
     float constrict = 0.09 * cos(z / 2.0 - 2.0 * t);
-    float lumen = 0.95 - 0.145 * bass + 0.127 * ridgeWave + 0.062 * pulseWave + constrict;
+    float lumen = 0.95 - 0.145 * 0.18 + 0.127 * ridgeWave + 0.062 * pulseWave + constrict;
     float d = (lumen - r) * 0.41;
     // Seed chambers form in the furrows between the turning flutes.
     vec2 pocket = vec2(cell(curl / TAU - 0.5) * 0.68, cell(atPoint.z + 0.034 * ridgeWave));
-    float chamber = length(vec3(pocket, r - 0.731 + 0.108 * bass)) - 0.107;
-    float halo = length(vec2(length(pocket) - 0.153, r - 0.746 + 0.106 * bass)) - 0.021;
+    float chamber = length(vec3(pocket, r - 0.731 + 0.108 * 0.18)) - 0.107;
+    float halo = length(vec2(length(pocket) - 0.153, r - 0.746 + 0.106 * 0.18)) - 0.021;
     d = min(d, min(chamber, halo) * 0.61);
     float mark = 0.53 * ridgeWave + 0.146 * sin(z - curl) + 0.19 * pulseWave;
     return vec3(d, mark, 0.5 + 0.5 * ridgeWave);
@@ -138,7 +135,7 @@ void main() {
         float sheen = bell(6.7 * (reflection.y - 0.51));
         float mark = hit.y;
         float material = hit.z;
-        float width = 0.023 + 0.019 * treble;
+        float width = 0.023 + 0.019 * 0.16;
         float span = width + 1.16 * pixel / max(facing, 0.24);
         float seam = bell(cell(mark * 1.82 + 0.21) / span) * width / span;
         float grain = ridge(cos(mark * 61.0 + 3.0 * sin(18.0 * mark)));
@@ -166,7 +163,7 @@ void main() {
         float axial = TAU * pos.z;
         vec2 stalk = pos.xy - vec2(0.244 * cos(axial / 6.0), 0.194 * sin(axial / 6.0));
         float angle = angleOf(stalk);
-        float trace = 7.0 * angle + axial / 3.0 + (0.74 + 0.88 * mid) * sin(axial / 6.0 + t);
+        float trace = 7.0 * angle + axial / 3.0 + (0.74 + 0.88 * 0.24) * sin(axial / 6.0 + t);
         vec2 chamber = vec2(cell(trace / TAU - 0.5) * 0.68, cell(pos.z + 0.034 * cos(trace)));
         float radius = length(chamber);
         float seamLight = bell(83.0 * (radius - 0.151));
@@ -181,7 +178,7 @@ void main() {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    vec3 dustTint = (pigment(-0.134) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    vec3 dustTint = (pigment(-0.134) + vec3(0.42)) * (0.68 + 1.46 * 0.16);
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         if (rigChanged() && rd.z < 0.001) { break; }

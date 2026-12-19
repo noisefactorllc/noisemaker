@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -161,7 +158,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
     var moon: vec2f = p - vec2f(0.471 * sin(t), 0.29 + 0.162 * cos(2.0 * t));
     var r: f32 = length(moon);
-    var radius: f32 = 0.41 + 0.066 * bass;
+    var radius: f32 = 0.41 + 0.066 * 0.18f;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     var skyWindow: vec2f = p;
     if (rigChanged()) { skyWindow = rigLayerUV(p, 3.0, 52.0); }
@@ -171,9 +168,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
     var flicker: f32 = 19.0 * fract((seed.x + seed.y) * seed.y);
     var star: f32 = length(fract(stars) - vec2f(0.5) - 0.36 * sin(vec2f(flicker, 3.1 * flicker)));
-    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16f));
 
-    var tide: f32 = p.y + 0.17 - 0.06 * bass;
+    var tide: f32 = p.y + 0.17 - 0.06 * 0.18f;
     var cirrus: f32 = sin(9.0 * tide + 2.0 * p.x + t) + 0.47 * sin(13.0 * p.x + 8.0 * tide - 3.0 * t);
     col += pigment(0.129) * (0.64 + 0.28 * cirrus) * bell(4.1 * (r - radius));
     var sight: vec3f = normalize(vec3f(moon,3.0));
@@ -182,14 +179,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         skyEye = rigOrigin(skyEye, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.0);
         sight = rigDirection(normalize(vec3f(sight.xy * rigFov(), sight.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     }
-    var pitch: f32 = 0.31*sin(2.0*t)+0.19*mid;
+    var pitch: f32 = 0.31*sin(2.0*t)+0.19*0.24f;
     var axis: vec3f = vec3f(cos(t),0.0,sin(t));
     var flank: vec3f = vec3f(-sin(t)*sin(pitch),cos(pitch),cos(t)*sin(pitch));
     var starHit: vec4f = ovalHit(sight,vec3f(0.0,0.0,3.0) - skyEye,axis,flank,vec3f(radius));
     if (starHit.w<90.0) {
         var n: vec3f = ovalNormal(starHit.xyz,axis,flank,vec3f(radius));
         var layer: f32 = abs(cell(3.44*starHit.y-4.0*t/TAU+0.092*starHit.z));
-        var fuse: f32 = 1.0-smoothstep(0.31-0.11*mid,0.412,layer);
+        var fuse: f32 = 1.0-smoothstep(0.31-0.11*0.24f,0.412,layer);
         var tint: vec3f = pigment(0.17*starHit.y+0.081);
         col = glazeSurface(tint,n,sight,normalize(vec3f(0.64,0.47,-0.39)),starHit.x)*fuse;
         col += tint*(0.18+0.78*fuse)+vec3f(0.94,0.52,0.11)*bell(19.0*(layer-0.31));
@@ -210,13 +207,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var h: f32 = -tide;
     var z: f32 = 1.0 / (0.21 + max(0.0, h));
     var seaX: f32 = p.x * z;
-    var wave: f32 = (0.014 + 0.014 * treble) * sin(16.0 * seaX + 6.0 * z + 4.0 * t) + 0.041 * sin(5.0 * seaX + z - 4.0 * t);
+    var wave: f32 = (0.014 + 0.014 * 0.16f) * sin(16.0 * seaX + 6.0 * z + 4.0 * t) + 0.041 * sin(5.0 * seaX + z - 4.0 * t);
     wave += 0.031 * sin(18.0 * z + 7.0 * t + 0.81 * sin(13.0 * seaX + 2.0 * t));
     var ripple: f32 = cell((z + wave) * 3.77 + 8.0 * t / TAU);
     var mask: f32 = bell((moon.x + wave) * (2.1 + 0.51 * z));
-    var sea: vec3f = (0.047 + mask * 0.89) * neon(ripple, 0.048 + 0.017 * treble, 0.054 * sin(z + t));
+    var sea: vec3f = (0.047 + mask * 0.89) * neon(ripple, 0.048 + 0.017 * 0.16f, 0.054 * sin(z + t));
     sea += pigment(-0.23) * (0.09 + 0.28 * pulse(12.0 * z + 7.0 * t)) * bell(h * 2.0);
-    var imageY: f32 = h * 1.16 + wave - 0.46 + 0.06 * bass - 0.162 * cos(2.0 * t);
+    var imageY: f32 = h * 1.16 + wave - 0.46 + 0.06 * 0.18f - 0.162 * cos(2.0 * t);
     var reflected: f32 = length(vec2f(moon.x + 3.1 * wave, imageY)) - radius;
     var stripe: f32 = cell(8.5 * imageY - 4.0 * t / TAU);
     sea += (0.26 + 1.18 * pulse(TAU * stripe)) * pigment(0.34 * imageY + 0.064) * (1.0 - smoothstep(-0.096, 0.12, reflected));
@@ -282,7 +279,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var flake: f32 = smoothstep(0.34,0.67,rock+0.42*normalHit.y);
         var block: vec3f = coldSky*(0.32+0.63*rock+0.87*nDotL);
         block += sunlit*(0.12+1.87*rimGlow+1.46*flake*nDotL)+vec3f(0.51)*chip;
-        block += pigment(0.571)*(0.28+treble)*bell(11.0*(world.y+0.58));
+        block += pigment(0.571)*(0.28+0.16f)*bell(11.0*(world.y+0.58));
         col = mix(block*shade,0.56*sunlit+0.32*coldSky,0.67*smoothstep(2.1,7.41,nearest));
     }
 

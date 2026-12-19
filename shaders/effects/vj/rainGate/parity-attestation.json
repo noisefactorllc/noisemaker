@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/rainGate",
-  "sourceHash": "59d4cdc7c05071e0be11c656b91917d8ede700a5cc04bc298912a7e1fd3ba79e",
-  "caseHash": "d2f0b2353af8ec3c6ef81fccbadea369080f4a9fad61ff9362179e4460b6ba69",
+  "sourceHash": "73197491cfe7149814e68a797a7ac4e5df3c13d023f68cc105fafbd66f557f2d",
+  "caseHash": "ebf361e1637a7d09f8644c2c268491585f9ab87803c85aa13515febb84625597",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4011
+      "uniqueColors": 4000
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4011
+      "uniqueColors": 4000
     }
   },
   "execution": {

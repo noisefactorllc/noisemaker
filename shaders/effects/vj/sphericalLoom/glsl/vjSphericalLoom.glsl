@@ -6,9 +6,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
@@ -185,7 +182,7 @@ vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, fl
     }
     float depth = -o.z/min(-0.16,r.z);
     vec3 hit = o+r*depth;
-    float width = 0.082+0.021*bass;
+    float width = 0.082+0.021*0.18;
     for (int i = 0; i < 3; i++) {
         vec2 axis = hit.xy/max(length(hit.xy),0.00001);
         depth = dot(vec3(axis*radius,0.0)-o,r);
@@ -234,7 +231,7 @@ void main() {
     col += pigment(0.093) * (0.141 + 0.35 * bell(4.94 * weft)) * gate;
     col += pigment(-0.119) * (0.71 + 0.34 * glow) * bell(17.0 * globe);
     for (int j = 0; j < 5; j++) {
-        float h = (float(j) - 2.0) * (0.229 + 0.065 * bass + 0.055 * sin(4.0 * t));
+        float h = (float(j) - 2.0) * (0.229 + 0.065 * 0.18 + 0.055 * sin(4.0 * t));
         vec2 latitudeArc = vec2(p.x, (p.y - h) * (3.43 + 1.09 * sin(3.0 * t)));
         float stitch = length(latitudeArc) - sqrt(0.673 - h * h);
         col += neon(stitch, 0.011, 0.17 + 0.36 * h) * (0.11 + 0.49 * smoothstep(0.0, 0.2, -latitudeArc.y));
@@ -280,7 +277,7 @@ void main() {
                 vec2 offset = p - samplePos.xy;
                 float d = length(offset);
                 float f = (float(i - 1) + along) / 108.0;
-                float width = 1.25 * (0.036 + 0.014 * bass) * (1.0 + 0.36 * samplePos.z);
+                float width = 1.25 * (0.036 + 0.014 * 0.18) * (1.0 + 0.36 * samplePos.z);
                 if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                 float gap = d - width;
                 float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -311,7 +308,7 @@ void main() {
         float grain = ridge(cos(TAU * flow * 27.0 + 4.0 * t - front));
         float edge = bell((radial - 0.9) / max(aa, 0.086));
         vec3 tube = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-        tube += pigment(tint + 0.19) * (0.47 + 1.4 * treble) * pulseLight;
+        tube += pigment(tint + 0.19) * (0.47 + 1.4 * 0.16) * pulseLight;
         tube += vec3(1.38 * specular * specular + 0.74 * pulseLight * front);
         tube += pigment(0.546) * (0.42 + 1.87 * grain) * (0.27 + front);
         tube += vec3(0.49 * pulseLight * grain);
@@ -336,7 +333,7 @@ void main() {
 
     // The lower meridian passes in front of the globe.
     vec2 meridian = rot(vista-drift,0.19*cos(t));
-    vec3 rail = gimbal(col,meridian,2.0*t,0.86+0.14*mid,1.02,-0.227,24.0);
+    vec3 rail = gimbal(col,meridian,2.0*t,0.86+0.14*0.24,1.02,-0.227,24.0);
     col = mix(col,rail,smoothstep(-0.054,0.084,-meridian.y));
     // Defocus increases as the nearest motes sweep across the focal plane.
     vec2 nearWindow = windowUV;
@@ -344,7 +341,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 3.3, 4.35); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;

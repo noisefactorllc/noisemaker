@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -180,7 +177,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var mote: vec2f = fract(dust) - vec2f(0.5) - 0.26 * sin(vec2f(scatter, 2.3 * scatter));
     var sparks: f32 = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
     col = pigment(0.935) * (0.14 + 0.14 * shaft) * bell(1.6 * (waterUV.y - 0.76));
-    col += pigment(0.138) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * treble) * sparks);
+    col += pigment(0.138) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * 0.16f) * sparks);
 
     // Sun shafts spread from a moving lens on the surface of the water.
     var driftUV: vec2f = waterUV + vec2f(0.21 * sin(t), -0.073 * cos(2.0 * t));
@@ -231,7 +228,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 var openTop: f32 = max(0.0,dot(axis,coral.xyz));
                 var skin: vec3f = pigment(0.852+0.04*seed)*(0.275+0.171*ridgeLine);
                 col = glazeSurface(skin,coral.xyz,rd,key,seed)*(1.0-0.83*openTop);
-                col += sunlight*bell(17.0*(openTop-0.56))*(0.62+treble);
+                col += sunlight*bell(17.0*(openTop-0.56))*(0.62+0.16f);
                 col *= 0.29+0.33*seed;
             }
         }
@@ -263,7 +260,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var finAxis: vec3f = normalize(cross(axis,vec3f(sin(spin)*0.67,0.0,1.0)));
             var muzzle: vec3f = cross(axis,finAxis);
             var tint: f32 = 0.094+0.092*cos(id);
-            var radii: vec3f = vec3f(0.303+0.062*kick,0.177-0.039*kick+0.036*bass,0.161);
+            var radii: vec3f = vec3f(0.303+0.062*kick,0.177-0.039*kick+0.036*0.18f,0.161);
             var mantle: vec4f = ovalHit(rd,pos,axis,finAxis,radii);
             var fog: f32 = 1.0-0.63*layer;
             if (mantle.w<nearest) {
@@ -285,8 +282,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 var strand: f32 = bell(48.0*(fold-0.013))*bell(5.1*lateral);
                 var twinkle: f32 = pulse(9.0*meridian-beat);
                 var pearls: f32 = bell(4.8*sin(28.0*lateral))*bell(33.0*(fold+0.053));
-                var gleam: vec3f = (sunlight+vec3f(0.21))*(strand+0.49*pearls)*(0.56+0.71*twinkle+0.27*treble);
-                var coat: vec3f = glazeSurface(skin,facet,rd,key,patches)+sunlight*fleck*(0.73+treble);
+                var gleam: vec3f = (sunlight+vec3f(0.21))*(strand+0.49*pearls)*(0.56+0.71*twinkle+0.27*0.16f);
+                var coat: vec3f = glazeSurface(skin,facet,rd,key,patches)+sunlight*fleck*(0.73+0.16f);
                 col = fog*(coat*(1.0-0.83*inset)+gleam*inset);
             }
             for (var k: i32 = 0; k < 2; k++) {
@@ -294,7 +291,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 var sail: vec3f = normalize(axis+side*(0.34+0.34*kick)*finAxis);
                 var edge: vec3f = cross(muzzle,sail);
                 var gill: vec3f = pos+side*0.162*finAxis+0.124*axis;
-                var size: vec3f = vec3f(0.183,0.054+0.036*bass,0.044);
+                var size: vec3f = vec3f(0.183,0.054+0.036*0.18f,0.044);
                 var wing: vec4f = ovalHit(rd,gill,sail,edge,size);
                 if (wing.w<nearest) {
                     nearest = wing.w;
@@ -319,7 +316,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                         var f: f32 = f32(m+1)*0.2;
                         var start: vec3f = end;
                         end = pos-axis*(0.18+0.615*f)+radial*(0.092+0.079*f*sin(4.1*f-beat+strand));
-                        end += finAxis*(0.097+0.055*mid)*f*sin(4.93*f-beat+0.81*sin(strand)+1.31*layer);
+                        end += finAxis*(0.097+0.055*0.24f)*f*sin(4.93*f-beat+0.81*sin(strand)+1.31*layer);
                         var arm: vec4f = spineHit(rd,start,end,0.021-0.012*f);
                         if (arm.w<nearest) {
                             nearest = arm.w;
@@ -327,7 +324,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                             var lengthwise: f32 = f - 0.2 * (1.0 - clamp(distanceAlong, 0.0, 1.0));
                             var glint: f32 = ridge(cos(lengthwise * 5.3 - beat + strand));
                             var armSkin: vec3f = pigment(tint + 0.036 * f32(k)) * (0.33 + 0.33 * glint);
-                            col = fog * (glazeSurface(armSkin, arm.xyz, rd, key, glint) + sunlight * glint * (0.38 + treble));
+                            col = fog * (glazeSurface(armSkin, arm.xyz, rd, key, glint) + sunlight * glint * (0.38 + 0.16f));
                             col *= smoothstep(-0.037, 0.31, lengthwise);
                         }
                     }

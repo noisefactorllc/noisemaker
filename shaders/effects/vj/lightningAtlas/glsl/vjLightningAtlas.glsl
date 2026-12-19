@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -210,26 +207,26 @@ void main() {
     for (int i = 0; i < 9; i++) {
         float k = float(i);
         q.x = abs(cell(0.49 * q.x)) * 2.0 - 0.44;
-        q.y = abs(q.y) - 0.21 - 0.13 * bass;
-        q = rot(q, (0.23 + mid * 0.32) * cos(t + k)) * 1.62;
+        q.y = abs(q.y) - 0.21 - 0.13 * 0.18;
+        q = rot(q, (0.23 + 0.24 * 0.32) * cos(t + k)) * 1.62;
         float d = q.y - 0.47 * abs(q.x) + 0.036 * sin(q.x * 32.0 + t);
         float s = k * 0.3 + q.x;
         float tint = k * 0.112 + 0.083 * cos(s);
         float spark = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.018 + 0.011 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16) * neon(d, 0.018 + 0.011 * 0.16, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
-        col += weight * neon(length(vec2(q.x, d)), 0.043, 0.15) * (0.62 + treble);
+        col += weight * neon(length(vec2(q.x, d)), 0.043, 0.15) * (0.62 + 0.16);
         weight *= 0.74;
     }
     float arc = p.y + 0.3 * sin(2.2 * p.x + 2.0 * t) + 0.13 * sin(4.0 * p.x - 3.0 * t);
-    col += neon(abs(arc) - 0.21 - 0.11 * bass - 0.031 * sin(21.0 * p.x + t), 0.009, 0.076);
+    col += neon(abs(arc) - 0.21 - 0.11 * 0.18 - 0.031 * sin(21.0 * p.x + t), 0.009, 0.076);
     col += pigment(0.0) * 0.26 * bell(2.8 * arc);
-    col += (treble + 0.31) * neon(arc - 0.013 * cos(48.0 * p.x - 9.0 * t), 0.004, 0.25) * ridge(cos(5.0 * p.x - 7.0 * t));
+    col += (0.16 + 0.31) * neon(arc - 0.013 * cos(48.0 * p.x - 9.0 * t), 0.004, 0.25) * ridge(cos(5.0 * p.x - 7.0 * t));
 
     float flash = ridge(cos(2.1 * p.x - 4.0 * t));
-    col *= 0.66 + (1.95 + bass) * flash;
+    col *= 0.66 + (1.95 + 0.18) * flash;
     col += pigment(0.52) * flash * bell(5.0 * arc);
 
     col *= 0.76;
@@ -244,7 +241,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.31, windowUV.y), 1.38, 4.35) * vec2(-1.31, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

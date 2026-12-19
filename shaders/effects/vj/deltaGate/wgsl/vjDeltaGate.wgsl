@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -239,20 +236,20 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 8; i++) {
         var k: f32 = f32(i);
-        q = fold(q, 3.0) * 1.91 - vec2f(0.94 + 0.12 * bass, 0.0);
-        q = rot(q, 0.21 * mid + 0.31 * sin(2.0 * t - 0.45 * k));
+        q = fold(q, 3.0) * 1.91 - vec2f(0.94 + 0.12 * 0.18f, 0.0);
+        q = rot(q, 0.21 * 0.24f + 0.31 * sin(2.0 * t - 0.45 * k));
         var d: f32 = fold(q, 3.0).x - 0.47;
         var s: f32 = q.x - 0.88 * q.y;
         var tint: f32 = k * 0.118 + 0.107 * cos(s);
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.69 + spark + 0.37 * treble) * neon(d, 0.017 + 0.012 * treble, tint);
+        col += weight * (0.69 + spark + 0.37 * 0.16f) * neon(d, 0.017 + 0.012 * 0.16f, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * neon(length(q), 0.035, tint + 0.23);
         weight *= 0.792 * (0.46 + 0.54 * smoothstep(0.009, 0.062, abs(d)));
     }
-    var throat: f32 = gate.x - 0.194 + 0.098 * sin(3.0 * t) - 0.045 * bass;
+    var throat: f32 = gate.x - 0.194 + 0.098 * sin(3.0 * t) - 0.045 * 0.18f;
     col *= smoothstep(0.0, 0.066, throat) * (1.0 - smoothstep(1.22, 1.52, length(gate)));
     col += enamel(throat, 0.046, 0.09, 4.0 * gate.y + t);
 
@@ -272,7 +269,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -1.2, windowUV.y), 1.0, 4.35) * vec2f(-1.2, 1.0); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;

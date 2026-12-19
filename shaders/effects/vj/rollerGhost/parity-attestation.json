@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/rollerGhost",
-  "sourceHash": "4ccddeecc13eadf976fa298a8bc597b89b758b6cf6fcce82b015c6c2aaf2b410",
-  "caseHash": "979be23d0737cda7e851b8ea3004de8d3c4bd75b2dadf3f3815c2e9d7ed3ba2d",
+  "sourceHash": "2cb32841c15e83efbdbd1a75101fcf11a76cc001ead22639ba54f258b9bcd66b",
+  "caseHash": "ec8d1ac8804a0d16ff42169224d6d4d87975cbadcbd90795b5210f92d110a3c1",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3981
+      "uniqueColors": 4006
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3981
+      "uniqueColors": 4006
     }
   },
   "execution": {

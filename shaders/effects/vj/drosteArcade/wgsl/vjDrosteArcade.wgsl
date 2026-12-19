@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -99,12 +96,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 12; i++) {
         var k: f32 = f32(i);
-        plane = rot(plane - vec2f(0.171 + bass * 0.081, 0.0), 0.4 + 0.14 * mid + 0.29 * cos(2.0 * t)) * 1.22;
+        plane = rot(plane - vec2f(0.171 + 0.18f * 0.081, 0.0), 0.4 + 0.14 * 0.24f + 0.29 * cos(2.0 * t)) * 1.22;
         var tilt: vec2f = vec2f(0.29 * sin(2.0 * t + 1.13 * k),0.22 * cos(t + 1.61 * k));
         var denom: f32 = max(0.52, 1.0 + dot(plane,tilt) * 0.56);
         var q: vec2f = plane / denom;
         var rear: vec2f = q + (plane * 0.51 + tilt) * 0.278 / denom;
-        var extent: vec2f = vec2f(1.07 + 0.16 * bass, 0.67);
+        var extent: vec2f = vec2f(1.07 + 0.16 * 0.18f, 0.67);
         var rim: f32 = box(q,extent) - 0.08;
         var deep: f32 = box(rear,extent) - 0.08;
         var reveal: f32 = max(min(rim,deep),-max(rim,deep)) - 0.056;
@@ -114,7 +111,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.008 + 0.007 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16f) * neon(d, 0.008 + 0.007 * 0.16f, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * enamel(d, 0.031, tint + 0.1, 3.0 * t + q.y) * 0.89;
         var side: f32 = mix(q.x,q.y,step(abs(q.y) - extent.y,abs(q.x) - extent.x));

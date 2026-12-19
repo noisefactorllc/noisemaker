@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -73,7 +70,7 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, t + mid * 0.67), point.z);
+    vec3 q = vec3(rot(point.xy, t + 0.24 * 0.67), point.z);
     q = vec3(q.x, rot(q.yz, 0.73 * cos(3.0 * t) + 0.53));
     vec3 a = abs(q);
     if (a.y > a.x) { a = a.yxz; }
@@ -81,7 +78,7 @@ vec2 field(vec3 point, float t) {
     if (a.y > a.x) { a = a.yxz; }
     float bloom = 0.5 + 0.5 * sin(4.0 * t);
     vec3 v = abs(a - vec3(0.53 + 0.19 * bloom, 0.26 + 0.105 * sin(3.0 * t), 0.137 + 0.08 * cos(5.0 * t)));
-    float petal = (v.x + v.y + v.z - 0.285 + 0.128 * bloom - 0.088 * bass) * 0.57735 - 0.029;
+    float petal = (v.x + v.y + v.z - 0.285 + 0.128 * bloom - 0.088 * 0.18) * 0.57735 - 0.029;
     float seed = (a.x + a.y + a.z - 0.44) * 0.57735 - 0.01;
     float d = min(petal, seed);
     float stripe = a.x - 2.0 * a.z + 0.43 * v.y;
@@ -170,7 +167,7 @@ vec3 fissures(vec3 sky, vec2 uv, float t, float tint) {
                 float inclusions = bell(14.0 * cell(3.91 * pos.z + 3.471 * pos.x + 1.937 * pos.y));
                 vec3 base = pigment(tint + 0.17 * n.y + 0.19 * seed);
                 vec3 crystal = base * (0.087 + 0.28 * inclusions + 0.51 * amber);
-                crystal += (vec3(0.28) + pigment(tint + 0.32)) * (0.27 + 1.37 * amber + treble) * seam;
+                crystal += (vec3(0.28) + pigment(tint + 0.32)) * (0.27 + 1.37 * amber + 0.16) * seam;
                 result = mix(crystal, sky, min(0.74, 0.149 * layer + 0.07));
             }
         }
@@ -268,11 +265,11 @@ void main() {
         float sheen = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(1.8 * hit.y - 3.0 * t / TAU);
-        float line = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        float line = bell(cut / (0.019 + 0.048 * 0.16 + 3.4 * pixel));
         float shade = smoothstep(-0.97, 0.64, pos.z);
         float tint = 0.075 * s + 0.127 * n.y - 0.17 * abs(n.x) + 0.083 * sin(4.0 * t);
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16) * line);
         col += vec3(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         float fresnel = 0.05 + 0.95 * rim * rim * rim * rim;

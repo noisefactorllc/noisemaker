@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -154,7 +151,7 @@ fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32)
         var flank: f32 = smoothstep(0.0, 0.026, reach - depthIn) * step(0.0, -u * slope);
         cover = max(cover, flank * (1.0 - smoothstep(-0.0027, 0.0027, hitY - h)));
         scene = mix(scene, stone + sky * (0.32 - 0.134 * row), cover);
-        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + treble);
+        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + 0.16f);
     }
     return scene;
 }
@@ -181,7 +178,7 @@ fn inlet(sky: vec3f, view: vec2f, t: f32, tint: f32, lamp: f32) -> vec3f {
     var energyR: f32 = ridge(cos(13.7 * distanceR - 6.0 * t - 1.36));
     var ripple: vec3f = pigment(-0.031) * energyL * bell(1.38 * distanceL);
     ripple += pigment(0.217) * energyR * bell(1.38 * distanceR);
-    surface += ripple * (0.59 + 1.13 * bass) * (0.53 + 1.71 * foil);
+    surface += ripple * (0.59 + 1.13 * 0.18f) * (0.53 + 1.71 * foil);
     surface += vec3f(0.67 * lampPath * caustic);
     return mix(sky, surface, smoothstep(0.0, 0.077, sea)) + pigment(tint) * 0.31 * bell(26.0 * view.y);
 }
@@ -238,7 +235,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 var offset: vec2f = p - samplePos.xy;
                 var d: f32 = length(offset);
                 var f: f32 = (f32(i - 1) + along) / 48.0;
-                var width: f32 = 1.26 * (0.056 + 0.015 * bass) * (1.0 + 0.31 * samplePos.z);
+                var width: f32 = 1.26 * (0.056 + 0.015 * 0.18f) * (1.0 + 0.31 * samplePos.z);
                 if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                 var gap: f32 = d - width;
                 var falloff: f32 = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -271,7 +268,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var grain: f32 = bell(6.0 * (radial - 0.46));
     var edge: f32 = bell((radial - 0.9) / max(aa, 0.086));
     var tube: vec3f = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-    tube += pigment(tint + 0.151) * (0.47 + 1.4 * treble) * pulseLight;
+    tube += pigment(tint + 0.151) * (0.47 + 1.4 * 0.16f) * pulseLight;
     tube += vec3f(1.38 * specular * specular + 0.74 * pulseLight * front);
     tube += pigment(tint + 0.11) * (0.36 + beat) * grain;
     tube += vec3f(0.65 * pulseLight * grain + 0.42 * beat * front);
@@ -300,7 +297,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / 1.07, windowUV.y), 3.3, 4.35) * vec2f(1.07, 1.0); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

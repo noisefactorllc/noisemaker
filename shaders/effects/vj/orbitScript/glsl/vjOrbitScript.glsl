@@ -6,9 +6,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
@@ -166,7 +163,7 @@ vec3 district(vec3 sky, vec2 view, float t, float tint) {
             float glowLine = 1.0 - smoothstep(0.217, 0.321, max(hole.x, hole.y));
             vec3 surface = pigment(tint + 0.482 + 0.1 * seed) * shade;
             surface += pigment(0.059 + 0.519 * lit) * glowLine * lit * lit * 1.51;
-            surface += pigment(0.92) * (0.39 + treble) * bell(31.0 * (v.y - 3.0));
+            surface += pigment(0.92) * (0.39 + 0.16) * bell(31.0 * (v.y - 3.0));
             return mix(sky, surface, exp(-0.041 * start));
         }
         vec2 exits = (id + step(vec2(0.0), d.xz) - ro.xz) * inv.xz;
@@ -230,7 +227,7 @@ void main() {
             vec2 offset = p - samplePos.xy;
             float d = length(offset);
             float f = (float(i - 1) + along) / 101.0;
-            float width = 1.19 * (0.072 + 0.017 * bass) * (1.0 + 0.39 * samplePos.z) * (0.136 + 0.86 * pulse(TAU * f - t));
+            float width = 1.19 * (0.072 + 0.017 * 0.18) * (1.0 + 0.39 * samplePos.z) * (0.136 + 0.86 * pulse(TAU * f - t));
             if (rigChanged()) { width = max(0.0001, width / rigFov()); }
             float gap = d - width;
             float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -261,7 +258,7 @@ void main() {
     float grain = bell(17.0 * (local.y + 0.25 * local.x + 0.36));
     float edge = bell((radial - 0.9) / max(aa, 0.086));
     vec3 tube = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-    tube += pigment(tint + 0.18) * (0.47 + 1.4 * treble) * pulseLight;
+    tube += pigment(tint + 0.18) * (0.47 + 1.4 * 0.16) * pulseLight;
     tube += vec3(1.38 * specular * specular + 0.74 * pulseLight * front);
     tube += pigment(0.313) * grain * (0.34 + 1.61 * pulseLight);
     tube += vec3(2.07 * ridge(pulseLight) * front);
@@ -290,7 +287,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.31, windowUV.y), 3.3, 4.35) * vec2(-1.31, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;

@@ -14,9 +14,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D inputTex;
@@ -66,11 +63,11 @@ void main() {
     // Mirror at the source edges before shading in straight color.
     float seam = p.x - 0.83 * sin(2.9 * p.y + 2.0 * t) - 0.45 * cos(t) - 0.17 * cos(7.0 * p.y - 3.0 * t);
     float amount = smoothstep(-0.05, 0.05, seam);
-    vec2 q = mix(p, vec2(-p.x, p.y) * (1.15 + 0.26 * cos(2.0 * t) + 0.41 * bass), amount);
-    q += (0.29 + mid * 0.28) * vec2(cos(7.0 * seam + t), sin(t)) * bell(6.0 * seam);
+    vec2 q = mix(p, vec2(-p.x, p.y) * (1.15 + 0.26 * cos(2.0 * t) + 0.41 * 0.18), amount);
+    q += (0.29 + 0.24 * 0.28) * vec2(cos(7.0 * seam + t), sin(t)) * bell(6.0 * seam);
     float curl = sin(18.0 * p.y + 4.0 * t + 2.1 * sin(7.0 * p.y - t));
     float veil = abs(seam) - 0.135 - 0.059 * curl;
-    q += vec2(curl, 0.71 * cos(t + 12.0 * p.y)) * bell(21.0 * veil) * (0.071 + 0.064 * mid);
+    q += vec2(curl, 0.71 * cos(t + 12.0 * p.y)) * bell(21.0 * veil) * (0.071 + 0.064 * 0.24);
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -81,10 +78,10 @@ void main() {
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16);
     col *= mix(vec3(1.24, 0.82, 0.66), vec3(0.57, 1.09, 1.27), amount);
     float hair = abs(seam) - 0.193 - 0.127 * sin(12.0 * q.y - t);
-    col += neon(hair, 0.006, 0.19) * (0.33 + 0.54 * treble);
+    col += neon(hair, 0.006, 0.19) * (0.33 + 0.54 * 0.16);
     col += enamel(boundary, 0.036, 0.016 + 0.463 * amount, t + 4.0 * p.y);
 
     float bead = ridge(cos(11.0 * p.y - 7.0 * t + sin(5.0 * p.y + t)));

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/sapphireAtrium",
-  "sourceHash": "052228f36bf459aa11763f3fdfec0638620d22ae7d97fe112f299e8a9df83f16",
-  "caseHash": "4e06f43da6e76a00b59f815eda0d6155c7e5e3079937febf423e122269ddc9c0",
+  "sourceHash": "86a3c8d5f6389d2848958bbf087dc3ef21cfef6ccb64fa3d697a28d3771272a0",
+  "caseHash": "3cc6233aca88c47b4ac6892795d41547ed0c48b5d13e59f1ccc10958012b65dc",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4048
+      "uniqueColors": 4058
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4048
+      "uniqueColors": 4058
     }
   },
   "execution": {

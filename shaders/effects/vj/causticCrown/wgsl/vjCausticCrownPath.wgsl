@@ -1,7 +1,5 @@
 @group(0) @binding(0) var<uniform> time: f32;
 @group(0) @binding(1) var<uniform> phase: f32;
-@group(0) @binding(2) var<uniform> bass: f32;
-@group(0) @binding(3) var<uniform> mid: f32;
 @group(0) @binding(4) var<uniform> viewMatrix: mat4x4f;
 @group(0) @binding(5) var<uniform> viewTanHalfFov: f32;
 
@@ -41,9 +39,9 @@ fn pathPoint(a: f32, t: f32, side: f32) -> vec3f {
     var crest: f32 = ridge(cos(7.0 * a - 4.0 * t));
     var arch: f32 = 0.5 + 0.5 * cos(3.0 * a + 3.0 * t);
     var r: f32 = mix(0.809 + 0.066 * sin(4.0 * t), 0.956 + 0.117 * crest, side);
-    var y: f32 = mix(-0.31 + 0.041 * arch, 0.047 + (0.29 + 0.193 * arch + 0.111 * bass) * crest, side);
+    var y: f32 = mix(-0.31 + 0.041 * arch, 0.047 + (0.29 + 0.193 * arch + 0.111 * 0.18f) * crest, side);
     var q: vec3f = vec3f(r * cos(a), y, r * sin(a) * 0.666);
-    q = vec3f(q.x, rot(q.yz, 0.14 + 0.58 * sin(2.0 * t) + 0.316 * mid));
+    q = vec3f(q.x, rot(q.yz, 0.14 + 0.58 * sin(2.0 * t) + 0.316 * 0.24f));
     if (rigChanged()) {
         var projected: vec3f = rigProject(q, 3.3);
         var magnification: f32 = 3.3 / max(0.05, 3.3 - projected.z);

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/causticCrown",
-  "sourceHash": "226c8a9c6fac4e472cae3946dd1a997f7ab391dea61ec1a08e76efe445604f03",
-  "caseHash": "f69b933feeed85845ea5bb13a25e09df7611094c28cefa9aa72d6eff5b5e675b",
+  "sourceHash": "cd1cbc025871cd837d4d86b6201fd4db8cb77fc9d44ae023c7d6c3ff94285f41",
+  "caseHash": "35d540325b424aca23f8ba508b3ee75e7d5b514623632f934a9b5f6f047cb1f6",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4069
+      "uniqueColors": 4056
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4069
+      "uniqueColors": 4056
     }
   },
   "execution": {

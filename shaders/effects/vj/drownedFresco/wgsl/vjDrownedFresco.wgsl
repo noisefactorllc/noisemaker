@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -56,7 +53,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var pitch: f32 = 0.32 + 0.17 * cos(2.0 * t);
     var eye: vec2f = vec2f(0.37 * sin(t),0.29 * cos(2.0 * t));
     var water: vec2f = p;
-    var wave: f32 = 0.141 + 0.064 * mid;
+    var wave: f32 = 0.141 + 0.064 * 0.24f;
     for (var i: i32 = 0; i < 5; i++) {
         var f: f32 = f32(i) + 1.0;
         var clock: f32 = 2.0 * t + 0.623 * f;
@@ -71,7 +68,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var q: vec2f = eye + sight * depth * (1.16 + 0.14 * cos(2.0 * t)) / vec2f(cos(yaw),cos(pitch));
     var cliff: f32 = sin(3.46 * q.x + 0.76 * sin(4.0 * q.y)) + 0.83 * cos(5.4 * q.y + 1.48 * cos(2.99 * q.x));
     var reef: f32 = 0.29 * cos(9.0 * q.x + 7.0 * q.y) + 0.11 * sin(24.0 * q.y - 4.1 * q.x);
-    var coast: f32 = cliff + reef + 0.294 * bass - 0.36;
+    var coast: f32 = cliff + reef + 0.294 * 0.18f - 0.36;
     var foam: f32 = pulse(4.66 * coast + 4.0 * t);
     var sand: f32 = smoothstep(-0.03, 0.006, coast);
     var shelf: f32 = smoothstep(-0.69, 0.08, coast);
@@ -135,7 +132,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var shaft: f32 = ridge(cos(6.7 * p.x + 1.6 * p.y + 0.51 * sin(p.y + 2.0 * t)));
     col += pigment(0.111) * (0.083 + 0.23 * shaft) * (1.0 - 0.66 * sand);
     col += neon(coast, 0.022, -0.182) * (0.16 + 0.33 * foam);
-    col += vec3f(0.44, 0.76, 0.82) * (0.26 + 0.41 * treble + 0.32 * shaft) * glint;
+    col += vec3f(0.44, 0.76, 0.82) * (0.26 + 0.41 * 0.16f + 0.32 * shaft) * glint;
     col += pigment(0.136) * bell(12.0 * cell(coast * 0.77 + t / TAU)) * 0.267 * (1.0 - sand);
 
     // Flecks in the foreground drift at a different speed from the surface.

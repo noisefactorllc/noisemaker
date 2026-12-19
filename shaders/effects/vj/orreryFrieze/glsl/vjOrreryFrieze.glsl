@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -95,7 +92,7 @@ vec3 drift(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = crest(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -135,7 +132,7 @@ vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 acros
     float lamp = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     float sparks = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     vec3 metal = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16) * groove + 0.87 * lamp);
     metal += vec3(0.91, 0.88, 1.0) * (0.388 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     return vec4(metal, depth);
 }
@@ -163,15 +160,15 @@ void main() {
         vec3 centre = vec3(k * 1.723, 0.348 * sin(wave), 0.713 * cos(wave));
         vec3 o = turn(ro - centre, 0.651 * sin(t + k), 0.517 * cos(wave));
         vec3 d = turn(ray, 0.651 * sin(t + k), 0.517 * cos(wave));
-        hit = bead(hit, o, d, vec3(0.0), vec3(0.326 + 0.137 * bass), 0.579 + 0.213 * k, t);
+        hit = bead(hit, o, d, vec3(0.0), vec3(0.326 + 0.137 * 0.18), 0.579 + 0.213 * k, t);
         for (int j = 0; j < 3; j++) {
             float f = float(j);
             float a = wave + f * 2.09;
-            vec3 eye = turn(o, 0.617 * f + 0.28 * cos(a + mid), 0.823 * sin(a));
-            vec3 dir = turn(d, 0.617 * f + 0.28 * cos(a + mid), 0.823 * sin(a));
+            vec3 eye = turn(o, 0.617 * f + 0.28 * cos(a + 0.24), 0.823 * sin(a));
+            vec3 dir = turn(d, 0.617 * f + 0.28 * cos(a + 0.24), 0.823 * sin(a));
             float radius = 0.57 + 0.243 * f;
             vec2 spin = rot(vec2(radius, 0.0), a * (f + 1.0));
-            hit = bead(hit, eye, dir, vec3(spin, 0.0), vec3(0.129 + 0.043 * treble), 0.158 + f * 0.166, t);
+            hit = bead(hit, eye, dir, vec3(spin, 0.0), vec3(0.129 + 0.043 * 0.16), 0.158 + f * 0.166, t);
             // Intersect each inclined brass track from both sides.
             if (abs(dir.z) < 0.003) { continue; }
             float z = -eye.z / dir.z;

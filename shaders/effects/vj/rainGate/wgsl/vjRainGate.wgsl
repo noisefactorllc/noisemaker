@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -91,7 +88,7 @@ fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
         var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
         var q: vec2f = fract(grid) - off;
         var sparkle: f32 = crest(cos(41.0 * seed - t));
-        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + 0.16f) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -107,7 +104,7 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
     var radius: f32 = length(q);
     var profile: f32 = 1.837 + 0.146 * cos(16.0 * a + t) + 0.093 * sin(k - t);
     var contour: f32 = radius - profile;
-    var race: f32 = abs(contour) - 0.132 - 0.064 * bass;
+    var race: f32 = abs(contour) - 0.132 - 0.064 * 0.18f;
     var hoop: f32 = min(max(race, abs(z) - 0.156), length(vec2f(race, abs(z) - 0.151)) - 0.036);
     var lip: f32 = length(vec2f(contour + 0.294, z + 0.133)) - 0.042;
     var joint: f32 = TAU * cell(a * 16.0 / TAU) / 16.0;
@@ -124,7 +121,7 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
 fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
-    var ro: vec3f = vec3f(0.38 * sin(t + mid), 0.23 * cos(t), -1.32 + 0.461 * sin(t));
+    var ro: vec3f = vec3f(0.38 * sin(t + 0.24f), 0.23 * cos(t), -1.32 + 0.461 * sin(t));
     var rd: vec3f = normalize(vec3f(rot(p, 0.0), 1.31));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
@@ -166,7 +163,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             splash = resolved * strength * bell(0.41 * frequency);
             var slope: vec2f = delta / max(0.01, r) * cos(frequency) * strength * resolved;
             slope += 0.29 * sin(3.9 * q + vec2f(2.0 * t, -t));
-            var tilt: vec2f = slope * (0.086 + 0.143 * bass);
+            var tilt: vec2f = slope * (0.086 + 0.143 * 0.18f);
             var rise: f32 = max(0.001, -rd.y + tilt.y);
             rd = normalize(vec3f(rd.x + tilt.x, rise, rd.z));
             ro = impact - water * rd;
@@ -193,13 +190,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var stamp: f32 = 1.0 - smoothstep(0.003, 0.021, s.y);
         var coat: vec3f = 0.32 * drift(refl, t, tint);
         coat += pigment(tint) * (0.19 + etch * 0.48 + 0.16 * n.y + 0.29 * rim);
-        coat += pigment(tint + 0.39) * (0.69 + fire + treble) * stamp;
+        coat += pigment(tint + 0.39) * (0.69 + fire + 0.16f) * stamp;
         coat += vec3f(crest(rim) * 0.36 + crest(cos(5.0 * refl.x + 3.0 * refl.z - t)) * 0.59);
         col = mix(col, coat, exp(-0.056 * z));
     }
     col += pigment(0.131 + 0.16) * mist * 0.163 + pigment(0.131 + 0.39) * light * (0.653 + glow);
     col *= 1.0 - 0.36 * pool;
-    col += (pigment(0.841) + vec3f(0.24)) * splash * (0.51 + treble);
+    col += (pigment(0.841) + vec3f(0.24)) * splash * (0.51 + 0.16f);
     for (var j: i32 = 0; j < 3; j++) {
         var k: f32 = f32(j) + 1.0;
         var planeDepth: f32 = 0.64 + 1.51 * f32(j);
@@ -210,7 +207,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var spread: f32 = max(0.03277, 21.0 * k / (resolution.y * zoom));
         var mistLight: f32 = (0.03277 / spread) * bell(length(vec2f(line / spread, 7.6 * stream)));
         var visible: f32 = smoothstep(planeDepth - 0.16, planeDepth + 0.16, min(water, z));
-        col += pigment(0.519 + 0.123 * k) * (0.53 + treble) * visible * mistLight;
+        col += pigment(0.519 + 0.123 * k) * (0.53 + 0.16f) * visible * mistLight;
     }
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

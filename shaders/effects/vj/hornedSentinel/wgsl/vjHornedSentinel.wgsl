@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -117,7 +114,7 @@ fn relief(p: vec2f) -> f32 {
 
 fn sculpture(pos: vec3f, t: f32) -> vec2f {
     var q: vec3f = vec3f(abs(pos.x), pos.yz);
-    var beat: f32 = 0.37 * sin(3.0 * t) + bass;
+    var beat: f32 = 0.37 * sin(3.0 * t) + 0.18f;
     var v: vec3f = q - vec3f(0.0, 0.017, 0.0);
     var shell: f32 = (length(v * vec3f(1.29, 1.46, 1.71)) - 1.0) * 0.573;
     var cheek: f32 = max(v.x + 0.37 * v.z - 0.747, -v.y + 0.72 * v.x - 0.708);
@@ -234,7 +231,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var curl: f32 = angleOf(q.xy - vec2f(0.797, 0.919));
             var groove: f32 = bell(5.27 * sin(17.0 * curl + 0.17 * grain));
             body = bronze * (0.176 + 0.73 * groove + 0.16 * grain);
-            internal = pigment(0.47) * groove * (0.29 + treble) * ridge(cos(3.0 * curl - 4.0 * t));
+            internal = pigment(0.47) * groove * (0.29 + 0.16f) * ridge(cos(3.0 * curl - 4.0 * t));
         }
         if (result.y == 2.0) {
             var plates: f32 = bell(7.0 * sin(31.0 * q.y + 4.9 * q.x + 2.3 * q.z));
@@ -242,10 +239,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             internal = indigo * (0.02 + plates * 0.131);
         }
         if (result.y == 3.0) {
-            var iris: vec2f = hit.xy - vec2f(sign(hit.x) * 0.311 + 0.057 * sin(t + 1.37 * mid), 0.065 + 0.039 * cos(2.0 * t));
+            var iris: vec2f = hit.xy - vec2f(sign(hit.x) * 0.311 + 0.057 * sin(t + 1.37 * 0.24f), 0.065 + 0.039 * cos(2.0 * t));
             var pupil: f32 = length(iris * vec2f(1.82, 0.89));
             var blink: f32 = 0.84 + 0.111 * cos(4.0 * t);
-            internal = pigment(0.33) * smoothstep(0.028, 0.052, pupil) * blink * (1.36 + treble);
+            internal = pigment(0.33) * smoothstep(0.028, 0.052, pupil) * blink * (1.36 + 0.16f);
             internal += vec3f(2.41 * bell(116.0 * (pupil - 0.071)));
         }
         var polished: vec3f = body * diffuse + (bronze + vec3f(0.329)) * specular + indigo * (0.36 + 0.48 * grain) * rim * rim;

@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -72,14 +69,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var z: f32 = 0.5 * k;
         var side: f32 = cos(0.5 * TAU * k);
         var sway: f32 = 2.0 * t + 0.98 * k;
-        var turn: f32 = 0.32 * sin(sway) + 0.31 * mid + 0.73 * (1.0 - z) * side;
+        var turn: f32 = 0.32 * sin(sway) + 0.31 * 0.24f + 0.73 * (1.0 - z) * side;
         var drift: vec2f = vec2f(0.14 * sin(sway), side * 0.82 * (1.0 - z));
         var view: vec2f = rot(p - drift,turn);
         var yaw: f32 = 0.29 * cos(sway + 1.2);
         var q: vec2f = view / max(0.55,1.0 + yaw * view.x);
         var x: f32 = q.x / (1.19 + 0.29 * z + 0.12 * sin(sway));
         var yAxis: f32 = q.y + 0.16 * sin(3.72 * x - 3.0 * t) + 0.082 * sin(5.0 * x + sway);
-        var width: f32 = 0.546 + 0.081 * cos(sway) + 0.098 * bass;
+        var width: f32 = 0.546 + 0.081 * cos(sway) + 0.098 * 0.18f;
         var gap: f32 = width * (1.0 - x * x) * (1.0 + 0.081 * sin(6.1 * x + sway));
         // Invert the projected arc of a leaf turning about the central rib.
         var tilt: f32 = 0.58 * sin(3.74 * x + sway) + 0.21 * side;
@@ -105,10 +102,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var link: f32 = 0.28 + 0.72 * pulse(5.2 * x - 4.0 * t - 5.1 * abs(y));
         var ray: f32 = bell(4.0 * (cord - 0.39 - 0.184 * sin(6.1 * x + sway)));
         var leaf: vec3f = pigment(0.063) * (0.15 + 0.29 * tissue + 0.29 * link);
-        leaf += pigment(-0.063) * ray * (0.19 + 0.79 * back + 0.25 * bass);
+        leaf += pigment(-0.063) * ray * (0.19 + 0.79 * back + 0.25 * 0.18f);
         leaf *= 0.66 + 0.19 * sin(7.3 * y) + 0.31 * back;
         leaf += pigment(-0.107) * (0.39 + 0.43 * link) * bell(15.0 * rib);
-        leaf += pigment(-0.076) * (0.066 + 0.32 * treble) * bell(9.0 * branch);
+        leaf += pigment(-0.076) * (0.066 + 0.32 * 0.16f) * bell(9.0 * branch);
         leaf += neon(y, 0.007, -0.129) * (0.19 + 0.38 * link);
         leaf *= 0.43 + 0.69 * normal.z + 0.33 * dot(normal,lamp);
         leaf += (pigment(-0.121) + vec3f(0.14)) * glintBlade * (0.3 + 0.61 * tissue);

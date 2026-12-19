@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -91,7 +88,7 @@ fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
         var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
         var q: vec2f = fract(grid) - off;
         var sparkle: f32 = crest(cos(41.0 * seed - t));
-        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + 0.16f) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -140,7 +137,7 @@ fn jewel(under: vec4f, origin: vec3f, ray: vec3f, centre: vec3f, axis: vec3f, ac
     var lamp: f32 = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     var sparks: f32 = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     var metal: vec3f = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16f) * groove + 0.87 * lamp);
     metal += vec3f(0.91, 0.88, 1.0) * (1.206 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     return vec4f(metal, depth);
 }
@@ -178,7 +175,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var fan: f32 = 0.636 * cos(a) + 0.084 * sin(2.0 * t + a);
             var axis: vec3f = vec3f(sin(a) * cos(fan), cos(a) * cos(fan), sin(fan));
             var side: vec3f = vec3f(cos(a), -sin(a), 0.0);
-            var size: f32 = 1.092 - 0.00217 * k * k + 0.077 * bass;
+            var size: f32 = 1.092 - 0.00217 * k * k + 0.077 * 0.18f;
             var centre: vec3f = axis * size + vec3f(0.0, 0.0, 0.33 * cos(2.0 * a));
             hit = jewel(hit, o, d, centre, axis, side, vec3f(size, 0.128, 0.106), 0.895 + 0.112 * cos(4.0 * a - t), t);
         }
@@ -194,16 +191,16 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             hit = jewel(hit, o, d, 0.63 * axis, axis, side, vec3f(0.68, 0.124, 0.087), 0.781 + 0.12 * cos(7.0 * a + t), t);
         }
     }
-    var centre: vec3f = vec3f(0.46 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * mid);
-    var pearl: vec4f = bead(hit, o, d, centre, vec3f(0.447 + 0.1 * bass), 0.918, t);
+    var centre: vec3f = vec3f(0.46 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * 0.24f);
+    var pearl: vec4f = bead(hit, o, d, centre, vec3f(0.447 + 0.1 * 0.18f), 0.918, t);
     var col: vec3f = hit.rgb;
     if (hit.w < 99.0) {
         var offset: vec3f = centre - (o + d * hit.w);
         var distanceSquared: f32 = dot(offset, offset);
-        var radius: f32 = 0.447 + 0.1 * bass;
+        var radius: f32 = 0.447 + 0.1 * 0.18f;
         var contact: f32 = clamp(radius * radius / max(0.001, distanceSquared), 0.0, 1.0);
         col *= 1.0 - 0.81 * contact;
-        col += pigment(0.138) * (0.17 + 0.34 * treble) * contact * (1.0 - contact);
+        col += pigment(0.138) * (0.17 + 0.34 * 0.16f) * contact * (1.0 - contact);
     }
     if (pearl.w < hit.w) {
         var n: vec3f = normalize(o + d * pearl.w - centre);

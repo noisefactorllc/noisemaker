@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -162,9 +159,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var nearest: f32 = 90.0;
     for (var j: i32 = 0; j < 3; j++) {
         var q: f32 = f32(j)*TAU/3.0;
-        var orbit: f32 = q+t+0.4*sin(2.0*t)+0.61*mid;
+        var orbit: f32 = q+t+0.4*sin(2.0*t)+0.61*0.24f;
         var beat: f32 = 6.0*t+q;
-        var reach: f32 = 0.41+0.343*divide+0.086*bass;
+        var reach: f32 = 0.41+0.343*divide+0.086*0.18f;
         var pos: vec3f = vec3f(reach*cos(orbit),0.81*reach*sin(orbit),3.12+0.64*sin(orbit)+0.096*cos(beat));
         if (rigChanged()) { pos -= rayEye; }
         var axis: vec3f = normalize(vec3f(-sin(orbit),0.81*cos(orbit),0.59*cos(orbit)));
@@ -172,7 +169,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var bank: f32 = 0.55*sin(3.0*t+q);
         var wingDir: vec3f = radialDir*cos(bank)+cross(axis,radialDir)*sin(bank);
         var face: vec3f = cross(axis,wingDir);
-        var shell: vec3f = vec3f(0.269,0.212+0.04*bass,0.205);
+        var shell: vec3f = vec3f(0.269,0.212+0.04*0.18f,0.205);
         var body: vec4f = ovalHit(rd,pos,axis,wingDir,shell);
         if (body.w<nearest) {
             nearest = body.w;
@@ -190,10 +187,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var slope: vec3f = axis+wingDir*sign(body.y)*(0.53+0.62*offset);
             var facet: vec3f = normalize(n-0.46*slope*recess*clamp(19.0*slit,-1.0,1.0));
             col = glazeSurface(surface,facet,rd,key,etch)*(1.0-0.89*recess);
-            col += indigo*bell(16.0*body.y)*(0.74+treble);
+            col += indigo*bell(16.0*body.y)*(0.74+0.16f);
             var gleam: f32 = bell(39.0*(slit-0.012))*bell(5.3*offset);
             var grain: f32 = 0.29+0.68*ridge(cos(11.0*offset-beat));
-            col += (indigo+vec3f(0.21))*gleam*recess*(0.69+grain+0.46*treble);
+            col += (indigo+vec3f(0.21))*gleam*recess*(0.69+grain+0.46*0.16f);
             col += bronze*recess*bell(49.0*(seam-0.126))*(0.11+0.41*etch);
         }
         for (var k: i32 = 0; k < 2; k++) {

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -98,7 +95,7 @@ void main() {
     vec2 moon = vec2(centerUV.x,centerUV.y * cos(yaw)) / denom;
     vec2 axial = (vec2(sin(yaw),0.0) + 0.41 * centerUV) / denom;
     float r = length(moon);
-    float radius = 0.27 + 0.066 * bass;
+    float radius = 0.27 + 0.066 * 0.18;
     float a = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     vec2 stars = rot(p, 0.12 * sin(t)) * 13.0;
@@ -107,7 +104,7 @@ void main() {
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -124,7 +121,7 @@ void main() {
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
 
     // The concourse roof and distant departure gantries move in parallax.
-    vec2 view = vec2(p.x,p.y + 0.243 - 0.142 * bass);
+    vec2 view = vec2(p.x,p.y + 0.243 - 0.142 * 0.18);
     for (int bay = 0; bay < 3; bay++) {
         float rank = float(bay);
         float dist = 1.71 - rank * 0.53;
@@ -176,16 +173,16 @@ void main() {
     float slot = floor(22.0 * displaced.x + 0.5);
     float y = 0.101 * sin(0.271 * slot - 6.0 * t) + 0.084 * cos(0.157 * slot + 4.0 * t);
     float drive = pulse(0.32 * slot - 5.0 * t + 1.49 * sin(0.64 * slot + 3.0 * t));
-    float height = 0.068 + (0.278 + 0.226 * mid) * drive;
+    float height = 0.068 + (0.278 + 0.226 * 0.24) * drive;
     float d = box(vec2(cell(displaced.x * 22.0) / 22.0, displaced.y - y), vec2(0.012, height));
     float tint = 0.181 * sin(0.118 * slot + 2.0 * t) + 0.36 * lens;
     float bands = cell((displaced.y - y) * 24.0 - 3.0 * t / TAU);
     float pillar = cell(displaced.x * 22.0) / 0.264;
     float drum = sqrt(max(0.0,1.0 - pillar * pillar));
     col += pigment(tint) * (0.47 + 0.86 * pulse(bands * TAU)) * (1.0 - smoothstep(-0.005,0.002,d)) * (0.18 + 0.77 * drum + 0.57 * bell(11.0 * (pillar - 0.47 * drum)));
-    col += neon(d, 0.003 + treble * 0.003, tint);
+    col += neon(d, 0.003 + 0.16 * 0.003, tint);
     col *= 0.261 + 0.739 * smoothstep(b - 0.04, b + 0.047, r);
-    col += pigment(0.193) * (0.61 + 0.8 * bass) * bell(12.0 * r);
+    col += pigment(0.193) * (0.61 + 0.8 * 0.18) * bell(12.0 * r);
     col += enamel(r - b, 0.024, 0.49, 5.0 * t + 4.0 * a);
     float glass = sqrt(max(0.0, 1.0 - r * r / (b * b)));
     float glint = 0.81 * bell(35.1 * (r - b + 0.066)) * ridge(cos(a - 2.14 + 0.44 * cos(2.0 * t)));
@@ -214,11 +211,11 @@ void main() {
     vec3 normal = normalize(vec3(moon / b + vec2(yaw,0.0),glass + 0.001));
     float highlight = ridge(dot(normal,vec3(-0.61,0.59,0.523)));
     col += vec3(1.79 * highlight * highlight) * lens;
-    float h = -p.y - 0.243 + 0.142 * bass;
+    float h = -p.y - 0.243 + 0.142 * 0.18;
     float z = 1.0 / (0.097 + max(0.0, h));
     float x = p.x * z + 0.36 * sin(3.0 * t);
     float groove = cell(0.92 * z + 7.0 * t / TAU);
-    vec3 road = neon(groove, 0.013 + 0.023 * treble, 0.22) * (0.3 + pulse(6.0 * x + 5.0 * t));
+    vec3 road = neon(groove, 0.013 + 0.023 * 0.16, 0.22) * (0.3 + pulse(6.0 * x + 5.0 * t));
     road += neon(abs(x) - 1.32, 0.032, 0.492);
     road += pigment(tint) * bell(6.31 * h) * (0.23 + 0.63 * drive);
     road += neon(abs(x) - 0.69, 0.016, 0.12) * (0.53 + 2.0 * ridge(cos(z * 3.6 + 8.0 * t)));
@@ -237,7 +234,7 @@ void main() {
     col += pigment(0.114) * 0.32 * bell(h * 25.0);
     // The near platform projects past the signal gantries.
     float rail = max(abs(p.x), 0.071);
-    float ledge = (p.y + 0.241 - 0.142 * bass) / rail + 0.44;
+    float ledge = (p.y + 0.241 - 0.142 * 0.18) / rail + 0.44;
     float railUV = 1.67 / rail + 6.0 * t / TAU;
     float platform = max(abs(ledge) - 0.061, 0.17 - rail);
     float post = max(abs(cell(railUV)) - 0.059, abs(ledge - 0.374) - 0.374);

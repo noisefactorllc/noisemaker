@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -146,7 +143,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var filigree: f32 = bell(11.0 * cell(run * 4.0 + 0.53 * cos(63.2 * arc)));
         var metal: vec3f = bronze * (0.039 + 0.61 * metalGlow + 0.17 * filigree) * (0.46 + patina);
         metal += indigo * bell(131.0 * (groove + 0.024)) * (0.48 + 0.55 * beam);
-        metal += bronze * (1.61 + treble) * bell(119.0 * length(vec2f(arc, run * 0.37))) * (0.16 + metalGlow);
+        metal += bronze * (1.61 + 0.16f) * bell(119.0 * length(vec2f(arc, run * 0.37))) * (0.16 + metalGlow);
         var crown: f32 = sqrt(max(0.0,1.0 - 201.0 * arc * arc));
         var shoulder: f32 = bell(12.0 * (11.0 * arc - crown * cos(theta - t)));
         metal *= 0.33 + 0.79 * crown;
@@ -154,10 +151,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col = mix(col, metal, (1.0 - smoothstep(-0.015, 0.001, panel)));
         col += bronze * bell(133.0 * panel) * (0.143 + 0.66 * metalGlow);
     }
-    var turn: f32 = 0.57 * mid + t + 0.143 * sin(3.0 * t);
+    var turn: f32 = 0.57 * 0.24f + t + 0.143 * sin(3.0 * t);
     var orbit: vec2f = rot(plate,turn);
-    var beat: f32 = -t + 0.68 * mid;
-    var breath: f32 = 0.049 * sin(4.0 * t) + 0.108 * bass;
+    var beat: f32 = -t + 0.68 * 0.24f;
+    var breath: f32 = 0.049 * sin(4.0 * t) + 0.108 * 0.18f;
     // Turns of the small gears run against the sweep of the long arms.
     var axle: vec2f = vec2f(1.237 + 0.13 * cos(3.0 * t), 0.0);
     var gearUV: vec2f = fold(rot(plate + 0.044 * axis,beat),6.0) - axle;
@@ -196,7 +193,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var lace: f32 = cell(4.0 * r + 0.36 * cos(texturePhase) + 0.21 * sin(t));
     var lit: f32 = pulse(9.0 * a + t + 3.0 * r);
     var skin: vec3f = pigment(0.09 * cos(texturePhase)) * (0.15 + 0.33 * lit);
-    skin += neon(lace, 0.028 + treble * 0.041, 0.17 + 0.16 * lit) * (0.26 + 0.53 * lit);
+    skin += neon(lace, 0.028 + 0.16f * 0.041, 0.17 + 0.16 * lit) * (0.26 + 0.53 * lit);
     var jewel: f32 = relief(23.2 * v);
     var rimLight: f32 = smoothstep(0.18, 0.93, jewel) * ridge(cos(3.0 * a - 2.0 * t + 8.3 * r));
     skin += bronze * (0.123 + 1.39 * rimLight) * (0.41 + jewel);
@@ -206,7 +203,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     skin += (bronze + vec3f(0.21)) * 1.86 * highlight * highlight;
     col *= smoothstep(-0.013, 0.0, shell);
     col += skin * (1.0 - smoothstep(-0.043, 0.0, shell));
-    col += enamel(shell, 0.014 + 0.013 * bass, 0.071, texturePhase);
+    col += enamel(shell, 0.014 + 0.013 * 0.18f, 0.071, texturePhase);
     var thorn: vec2f = fold(rot(plate,beat),24.0);
     var bud: f32 = length(thorn - vec2f(0.482 + 0.038 * sin(12.0 * outer + 5.0 * t), 0.0));
     col += neon(bud - 0.038, 0.005, 0.09);
@@ -224,7 +221,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var pupilCore: f32 = length(look * vec2f(1.46, 0.79));
     var striae: f32 = ridge(cos(27.0 * angleOf(look) + 13.7 * pupilCore + 2.0 * t));
     gem += bronze * (0.29 + 2.13 * striae) * bell(37.4 * (pupilCore - 0.113));
-    gem *= smoothstep(0.041 + 0.043 * bass, 0.091 + 0.043 * bass, pupilCore);
+    gem *= smoothstep(0.041 + 0.043 * 0.18f, 0.091 + 0.043 * 0.18f, pupilCore);
     gem += vec3f(2.46 * bell(44.6 * length(p - vec2f(-0.047, 0.083))));
     col += gem * (1.0 - smoothstep(0.961, 1.0, globeR));
     // Sliding lids occlude a turning cornea without stretching the pupil.
@@ -236,13 +233,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var eye: vec2f = lens - gaze * eyeZ;
     var iris: f32 = length(eye);
     var spoke: f32 = ridge(cos(19.0 * angleOf(eye) + 8.8 * eyeZ + t));
-    var pupil: f32 = 0.029 + 0.013 * cos(phasePod) + 0.025 * bass;
+    var pupil: f32 = 0.029 + 0.013 * cos(phasePod) + 0.025 * 0.18f;
     var lid: f32 = abs(lens.y) + 5.3 * lens.x * lens.x - 0.098 * blink;
     var openEye: f32 = max(lid,length(lens) - 0.117);
     var glint: f32 = ridge(dot(pupilNormal,lamp));
     var eyeLight: vec3f = pigment(0.37) * (0.18 + 1.31 * spoke) * smoothstep(pupil,pupil + 0.006,iris);
     eyeLight *= (0.43 + 0.78 * eyeZ) * (1.0 - 0.87 * bell(67.0 * lid));
-    eyeLight += neon(iris - 0.099,0.005,0.42) + neon(iris - pupil,0.004 + 0.004 * treble,0.21);
+    eyeLight += neon(iris - 0.099,0.005,0.42) + neon(iris - pupil,0.004 + 0.004 * 0.16f,0.21);
     eyeLight += vec3f(1.94 * glint * glint * glint);
     col = mix(eyeLight,col,smoothstep(-0.003,0.003,openEye));
     col += neon(lid,0.005,0.18) * bell(v.x * 7.3);

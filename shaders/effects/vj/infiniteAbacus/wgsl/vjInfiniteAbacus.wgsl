@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -76,7 +73,7 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var sector: f32 = fract(0.25 * (layer.y + layer.z));
     var swing: f32 = mix(cos(3.0 * t), sin(3.0 * t), step(0.25, fract(sector * 2.0)));
     swing *= 1.0 - 2.0 * step(0.5, sector);
-    var radius: f32 = 0.121 + 0.068 * bass + 0.024 * swing;
+    var radius: f32 = 0.121 + 0.068 * 0.18f + 0.024 * swing;
     var offset: f32 = local.x - 0.181 * swing;
     var sq: vec3f = local * local;
     var yz: f32 = sq.y + sq.z;
@@ -107,7 +104,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     var bob: vec2f = vec2f(0.186 * cos(3.0 * t), 0.21 * sin(2.0 * t));
     var origin: vec3f = vec3f(bob, (16.0 * t + 0.91 * sin(4.0 * t)) / TAU);
-    var turn: f32 = 0.43 * sin(2.0 * t) + 0.56 * mid + t;
+    var turn: f32 = 0.43 * sin(2.0 * t) + 0.56 * 0.24f + t;
     var view: vec2f = rot(p, turn) + vec2f(0.19 * cos(t), 0.14 * sin(3.0 * t));
     var rd: vec3f = normalize(vec3f(view, 1.24));
     if (rigChanged()) {
@@ -159,11 +156,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var trim: f32 = bell(14.0 * (reflection.y - 0.24 + 0.33 * reflection.x));
         var tracer: f32 = ridge(cos(TAU * (pos.x + pos.y + pos.z) - 4.0 * t));
         var metal: vec3f = pigment(0.19) * (0.31 + 0.54 * diffuse + specular);
-        metal += (pigment(-0.33) + vec3f(0.4)) * (0.47 + treble) * tracer;
+        metal += (pigment(-0.33) + vec3f(0.4)) * (0.47 + 0.16f) * tracer;
         var jewel: vec3f = pigment(tint) * (0.44 + 1.35 * diffuse + 0.57 * sheen);
         jewel += pigment(tint - 0.13) * (rim * 1.25 + 0.68 * trim);
         jewel += vec3f(0.78 * trim + 1.7 * specular * specular);
-        jewel += (pigment(0.25) + vec3f(0.46)) * (0.54 + treble) * seam;
+        jewel += (pigment(0.25) + vec3f(0.46)) * (0.54 + 0.16f) * seam;
         var surface: vec3f = mix(metal, jewel, material);
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
@@ -192,7 +189,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(0.26) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(0.26) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

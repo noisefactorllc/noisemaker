@@ -10,10 +10,9 @@ const capabilities = composeCatalogCapabilities({
     "name": "Prismatic Lift",
     "func": "prismaticLift",
     "namespace": "vj",
-    "description": "An elevator shaft stretches into a star of light rails. The mids spiral the cables, bass widens their housings.",
+    "description": "An elevator shaft stretches into a star of light rails.",
     "starter": true,
     "tags": [
-        "audio",
         "geometric"
     ],
     "globals": {
@@ -41,45 +40,6 @@ const capabilities = composeCatalogCapabilities({
                 "label": "loop phase",
                 "control": "slider",
                 "category": "view"
-            }
-        },
-        "bass": {
-            "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.18,
-            "uniform": "bass",
-            "ui": {
-                "label": "bass pressure",
-                "control": "slider",
-                "category": "audio"
-            }
-        },
-        "mid": {
-            "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.24,
-            "uniform": "mid",
-            "ui": {
-                "label": "midrange motion",
-                "control": "slider",
-                "category": "audio"
-            }
-        },
-        "treble": {
-            "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.16,
-            "uniform": "treble",
-            "ui": {
-                "label": "treble detail",
-                "control": "slider",
-                "category": "audio"
             }
         },
         "hue": {
@@ -184,7 +144,7 @@ const capabilities = composeCatalogCapabilities({
             "blend": false
         }
     ],
-    "defaultProgram": "search vj\n\nprismaticLift(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)",
+    "defaultProgram": "search vj\n\nprismaticLift(\n    zoom: audio(band: low, min: 0.30232558, max: 0.33023256),\n    phase: audio(band: mid, min: 0, max: 0.003),\n    glow: audio(band: high, min: 0.65, max: 1)\n).write(o0)\nrender(o0)",
     "loopLevel": "exact",
     "tiling": "none",
     "tilingReason": "The bloom and diffraction passes gather light from the entire frame.",

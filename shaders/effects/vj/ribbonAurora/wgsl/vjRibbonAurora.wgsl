@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -83,7 +80,7 @@ fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
         var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
         var q: vec2f = fract(grid) - off;
         var sparkle: f32 = crest(cos(41.0 * seed - t));
-        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + 0.16f) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -99,7 +96,7 @@ fn terrain(v: vec2f, t: f32) -> f32 {
         s *= 0.499;
     }
     var bank: f32 = smoothstep(0.12, 3.49, abs(v.x - 0.86 * sin(v.y * 0.61 + 0.43 * sin(t))));
-    return 0.11 * h + (2.84 + 0.48 * bass) * h * h * bank - 0.17;
+    return 0.11 * h + (2.84 + 0.48 * 0.18f) * h * h * bank - 0.17;
 }
 
 @fragment
@@ -121,18 +118,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var k: f32 = 1.38 + 0.4 * f32(j);
             var pos: vec3f = ro + rd * k;
             if (pos.y <= 1.46) { continue; }
-            var path: f32 = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * mid);
+            var path: f32 = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * 0.24f);
             var height: f32 = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t);
             var streak: f32 = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t);
             var veil: f32 = bell(2.27 * path) * smoothstep(-0.24, 0.113, height) * exp(-max(height, 0.0) * 0.67);
-            col += (pigment(0.071 + height * 0.113) + vec3f(0.047)) * veil * (0.51 + streak * (0.531 + treble));
+            col += (pigment(0.071 + height * 0.113) + vec3f(0.047)) * veil * (0.51 + streak * (0.531 + 0.16f));
         }
     }
     var z: f32 = 0.12;
     var err: f32 = 1.0;
     var previous: f32 = z;
     // Bound the crest by the sum of the terrain amplitudes and its square.
-    var ceiling: f32 = 0.11 * 1.007 + (2.84 + 0.48 * bass) * 1.015 - 0.17;
+    var ceiling: f32 = 0.11 * 1.007 + (2.84 + 0.48 * 0.18f) * 1.015 - 0.17;
     for (var i: i32 = 0; i < 69; i++) {
         var pos: vec3f = ro + z * rd;
         if (z > 32.0 || pos.y > ceiling) { break; }
@@ -159,7 +156,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var ice: f32 = crest(sin(q.x * 7.0 + 6.0 * q.y + 7.18 * grit));
         var surface: vec3f = pigment(0.28 + 0.051 * grit) * (0.19 + 0.47 * light + 0.213 * snow);
         surface += vec3f(0.58, 0.81, 0.97) * snow * (0.183 + 0.63 * light);
-        surface += pigment(0.111 + 0.119 * r.y) * (0.93 * spark + 0.29 * ice * (0.36 + treble)) * (1.0 - snow);
+        surface += pigment(0.111 + 0.119 * r.y) * (0.93 * spark + 0.29 * ice * (0.36 + 0.16f)) * (1.0 - snow);
         col = mix(col, surface, exp(-0.053 * z));
     }
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

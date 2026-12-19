@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -66,7 +63,7 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var z: f32 = atPoint.z + 0.48 * bank;
     var x: f32 = atPoint.x + 0.36 * bank + 0.12 * sin(TAU * z / 8.0);
     var grid: vec2f = abs(vec2f(cell(1.39 * x), cell(z)));
-    var depth: f32 = 0.758 + 0.164 * cos(3.41 * x + TAU * z / 4.0) - 0.238 * bass;
+    var depth: f32 = 0.758 + 0.164 * cos(3.41 * x + TAU * z / 4.0) - 0.238 * 0.18f;
     var facet: f32 = max(grid.x, grid.y) + 0.48 * min(grid.x, grid.y);
     var cone: f32 = 1.54 * facet + depth - abs(atPoint.y);
     // Shorter split points between the large crystals break up the silhouettes.
@@ -91,7 +88,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
 
-    var sway: vec2f = vec2f((0.46 + 0.18 * mid) * sin(2.0 * t), 0.18 * sin(3.0 * t));
+    var sway: vec2f = vec2f((0.46 + 0.18 * 0.24f) * sin(2.0 * t), 0.18 * sin(3.0 * t));
     var origin: vec3f = vec3f(sway, (16.0 * t + 2.01 * sin(2.0 * t)) / TAU);
     var bank: f32 = 0.22 * cos(2.0 * t);
     var view: vec2f = p * cos(bank) + vec2f(-p.y, p.x) * sin(bank) - 0.42 * sway;
@@ -145,7 +142,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         surface += pigment(0.05 + 0.21 * cut) * (0.29 + rim + 0.31 * sheen);
         surface += vec3f(0.31, 0.64, 0.69) * (0.41 * sheen + 0.96 * specular + 0.4 * fault);
         surface *= 0.26 + 0.77 * material;
-        surface += (vec3f(0.58) + quartz) * (0.58 + 1.7 * treble) * fault * glint;
+        surface += (vec3f(0.58) + quartz) * (0.58 + 1.7 * 0.16f) * fault * glint;
         surface += (vec3f(0.4) + pigment(-0.139)) * (1.0 - material) * ridge(aurora) * (0.34 + rim);
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
@@ -179,7 +176,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(-0.069) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(-0.069) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

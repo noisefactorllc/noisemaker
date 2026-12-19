@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -121,7 +118,7 @@ float relief(vec2 p) {
 
 vec2 sculpture(vec3 pos, float t) {
     vec3 q = vec3(abs(pos.x), pos.yz);
-    float beat = 0.37 * sin(3.0 * t) + bass;
+    float beat = 0.37 * sin(3.0 * t) + 0.18;
     vec3 v = q - vec3(0.0, 0.017, 0.0);
     float shell = (length(v * vec3(1.29, 1.46, 1.71)) - 1.0) * 0.573;
     float cheek = max(v.x + 0.37 * v.z - 0.747, -v.y + 0.72 * v.x - 0.708);
@@ -237,7 +234,7 @@ void main() {
             float curl = angleOf(q.xy - vec2(0.797, 0.919));
             float groove = bell(5.27 * sin(17.0 * curl + 0.17 * grain));
             body = bronze * (0.176 + 0.73 * groove + 0.16 * grain);
-            internal = pigment(0.47) * groove * (0.29 + treble) * ridge(cos(3.0 * curl - 4.0 * t));
+            internal = pigment(0.47) * groove * (0.29 + 0.16) * ridge(cos(3.0 * curl - 4.0 * t));
         }
         if (result.y == 2.0) {
             float plates = bell(7.0 * sin(31.0 * q.y + 4.9 * q.x + 2.3 * q.z));
@@ -245,10 +242,10 @@ void main() {
             internal = indigo * (0.02 + plates * 0.131);
         }
         if (result.y == 3.0) {
-            vec2 iris = hit.xy - vec2(sign(hit.x) * 0.311 + 0.057 * sin(t + 1.37 * mid), 0.065 + 0.039 * cos(2.0 * t));
+            vec2 iris = hit.xy - vec2(sign(hit.x) * 0.311 + 0.057 * sin(t + 1.37 * 0.24), 0.065 + 0.039 * cos(2.0 * t));
             float pupil = length(iris * vec2(1.82, 0.89));
             float blink = 0.84 + 0.111 * cos(4.0 * t);
-            internal = pigment(0.33) * smoothstep(0.028, 0.052, pupil) * blink * (1.36 + treble);
+            internal = pigment(0.33) * smoothstep(0.028, 0.052, pupil) * blink * (1.36 + 0.16);
             internal += vec3(2.41 * bell(116.0 * (pupil - 0.071)));
         }
         vec3 polished = body * diffuse + (bronze + vec3(0.329)) * specular + indigo * (0.36 + 0.48 * grain) * rim * rim;

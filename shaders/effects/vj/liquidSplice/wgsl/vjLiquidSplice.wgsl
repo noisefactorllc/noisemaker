@@ -11,9 +11,6 @@ fn nmP3Linear(c: vec3f) -> vec3f {
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -65,11 +62,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Mirror at the source edges before shading in straight color.
     var seam: f32 = p.x - 0.83 * sin(2.9 * p.y + 2.0 * t) - 0.45 * cos(t) - 0.17 * cos(7.0 * p.y - 3.0 * t);
     var amount: f32 = smoothstep(-0.05, 0.05, seam);
-    var q: vec2f = mix(p, vec2f(-p.x, p.y) * (1.15 + 0.26 * cos(2.0 * t) + 0.41 * bass), amount);
-    q += (0.29 + mid * 0.28) * vec2f(cos(7.0 * seam + t), sin(t)) * bell(6.0 * seam);
+    var q: vec2f = mix(p, vec2f(-p.x, p.y) * (1.15 + 0.26 * cos(2.0 * t) + 0.41 * 0.18f), amount);
+    q += (0.29 + 0.24f * 0.28) * vec2f(cos(7.0 * seam + t), sin(t)) * bell(6.0 * seam);
     var curl: f32 = sin(18.0 * p.y + 4.0 * t + 2.1 * sin(7.0 * p.y - t));
     var veil: f32 = abs(seam) - 0.135 - 0.059 * curl;
-    q += vec2f(curl, 0.71 * cos(t + 12.0 * p.y)) * bell(21.0 * veil) * (0.071 + 0.064 * mid);
+    q += vec2f(curl, 0.71 * cos(t + 12.0 * p.y)) * bell(21.0 * veil) * (0.071 + 0.064 * 0.24f);
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -80,10 +77,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tint: f32 = 0.169 * luma + 0.067 * sin(t);
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16f);
     col *= mix(vec3f(1.24, 0.82, 0.66), vec3f(0.57, 1.09, 1.27), amount);
     var hair: f32 = abs(seam) - 0.193 - 0.127 * sin(12.0 * q.y - t);
-    col += neon(hair, 0.006, 0.19) * (0.33 + 0.54 * treble);
+    col += neon(hair, 0.006, 0.19) * (0.33 + 0.54 * 0.16f);
     col += enamel(boundary, 0.036, 0.016 + 0.463 * amount, t + 4.0 * p.y);
 
     var bead: f32 = ridge(cos(11.0 * p.y - 7.0 * t + sin(5.0 * p.y + t)));

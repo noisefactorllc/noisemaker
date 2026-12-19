@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -91,7 +88,7 @@ fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
         var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
         var q: vec2f = fract(grid) - off;
         var sparkle: f32 = crest(cos(41.0 * seed - t));
-        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + 0.16f) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -134,7 +131,7 @@ fn jewel(under: vec4f, origin: vec3f, ray: vec3f, centre: vec3f, axis: vec3f, ac
     var lamp: f32 = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     var sparks: f32 = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     var metal: vec3f = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16f) * groove + 0.87 * lamp);
     metal += vec3f(0.91, 0.88, 1.0) * (0.922 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     if (marking > 0.0) {
         var eye: vec2f = vec2f(1.63 * (uv.x - 0.38), uv.y);
@@ -143,7 +140,7 @@ fn jewel(under: vec4f, origin: vec3f, ray: vec3f, centre: vec3f, axis: vec3f, ac
         var spokes: f32 = bell(12.0 * cell(11.0 * (uv.x + 0.34 * abs(uv.y)) + braid * 0.12));
         var corona: vec3f = pigment(tint + 0.31 + 0.17 * ring) * (0.41 + radials + 0.49 * groove);
         corona += pigment(tint - 0.16) * (bell(28.0 * (ring - 0.36)) + bell(48.0 * (ring - 0.55))) * 1.51;
-        metal += pigment(tint + 0.08) * spokes * (0.31 + 0.49 * treble);
+        metal += pigment(tint + 0.08) * spokes * (0.31 + 0.49 * 0.16f);
         metal = mix(metal, corona * smoothstep(0.09, 0.21, ring) + vec3f(0.92 * lamp), (1.0 - smoothstep(0.45, 0.64, ring)) * marking);
     }
     return vec4f(metal, depth);
@@ -199,8 +196,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             // The hinge turns through depth. Resolve the far wing against the thorax.
             for (var i: i32 = 0; i < 3; i++) {
                 var k: f32 = f32(i);
-                var hinge: f32 = 0.092 + 0.22 * k + 0.36 * sin(t + k) - 0.61 * bass;
-                var fan: f32 = -0.811 - 0.263 * k + 0.398 * beat + 0.39 * mid;
+                var hinge: f32 = 0.092 + 0.22 * k + 0.36 * sin(t + k) - 0.61 * 0.18f;
+                var fan: f32 = -0.811 - 0.263 * k + 0.398 * beat + 0.39 * 0.24f;
                 var span: vec3f = vec3f(s * cos(hinge), 0.0, sin(hinge));
                 var up: vec3f = vec3f(0.0, 1.0, 0.0);
                 var axis: vec3f = span * cos(fan) + up * sin(fan);
@@ -240,6 +237,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             hit = bead(hit, o, d, centre, vec3f(r, 0.146, r), 0.414 + 0.043 * sin(k + t), t);
         }
     }
-    col = hit.rgb + pigment(0.876) * (0.157 + 0.24 * bass) * bell(1.63 * length(p));
+    col = hit.rgb + pigment(0.876) * (0.157 + 0.24 * 0.18f) * bell(1.63 * length(p));
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);
 }

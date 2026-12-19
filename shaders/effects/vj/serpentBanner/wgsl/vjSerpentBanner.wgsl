@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -190,12 +187,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var f: f32 = f32(k+1)/16.0;
             var a: f32 = 12.1*f-4.0*t;
             var spread: f32 = smoothstep(0.53,0.94,f);
-            var lateral: f32 = mix(0.347*sin(a),0.61+(0.206+mid*0.156)*sin(cycle+2.7*f),spread);
+            var lateral: f32 = mix(0.347*sin(a),0.61+(0.206+0.24f*0.156)*sin(cycle+2.7*f),spread);
             var deep: f32 = mix(0.46*cos(a),0.59*cos(2.0*t+0.91*f),spread);
             last = neck;
             neck = vec3f(side*lateral+0.16*sin(6.0*f+t),-1.42+1.86*f+0.097*f*sin(cycle),3.23+side*deep);
             if (rigChanged()) { neck -= rayEye; }
-            var girth: f32 = 0.059+f*0.068+0.024*bass;
+            var girth: f32 = 0.059+f*0.068+0.024*0.18f;
             var h: vec4f = spineHit(rd,last,neck,girth);
             if (h.w<nearT) {
                 nearT = h.w;
@@ -205,13 +202,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 var scales: f32 = bell(13.0*(abs(cell(tileY))+0.54*abs(cell(6.0*longitude/TAU))-0.411));
                 var charge: f32 = ridge(cos(hit.y*12.1-5.0*t+side));
                 var jade: vec3f = pigment(tint+0.051*sin(longitude))*0.46+bronze*scales*0.79;
-                col = glazeSurface(jade,h.xyz,rd,key,charge)*0.69+indigo*charge*(0.24+treble);
+                col = glazeSurface(jade,h.xyz,rd,key,charge)*0.69+indigo*charge*(0.24+0.16f);
             }
         }
         var rise: vec3f = normalize(vec3f(0.31*cos(cycle),1.0,-0.31));
         var widthAxis: vec3f = normalize(cross(rise,vec3f(0.53*sin(cycle)+0.42*side,0.0,1.0)));
         var face: vec3f = cross(rise,widthAxis);
-        var radii: vec3f = vec3f(0.357,0.263+0.064*bass+0.038*cos(4.0*t),0.136);
+        var radii: vec3f = vec3f(0.357,0.263+0.064*0.18f+0.038*cos(4.0*t),0.136);
         var hood: vec4f = ovalHit(rd,neck,rise,widthAxis,radii);
         if (hood.w<nearT) {
             nearT = hood.w;
@@ -220,7 +217,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var lace: f32 = bell(22.0*(abs(hood.y)+0.39*abs(hood.x)-0.74));
             var skin: vec3f = pigment(tint)*(0.33+0.25*ribs)+bronze*(0.21+0.87*lace);
             col = glazeSurface(skin,n,rd,key,ribs);
-            col += indigo*bell(91.0*(abs(hood.y)-0.676))*treble;
+            col += indigo*bell(91.0*(abs(hood.y)-0.676))*0.16f;
         }
         var skull: vec3f = neck+rise*0.119+face*0.166;
         var size: vec3f = vec3f(0.198,0.161,0.212);
@@ -241,10 +238,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             col = glazeSurface(scales,facet,rd,key,gem)*(1.0-0.86*hollow);
             var incision: f32 = bell(44.0*(furrow+0.011))*bell(6.4*lateral);
             var iridescence: f32 = 0.26+0.51*ridge(cos(7.0*lateral-2.0*t+side));
-            col += (pigment(tint+0.038)+vec3f(0.17))*incision*hollow*(0.67+iridescence+0.42*treble);
+            col += (pigment(tint+0.038)+vec3f(0.17))*incision*hollow*(0.67+iridescence+0.42*0.16f);
             var jaw: f32 = head.x + 0.39 - 0.17 * head.z + 0.19 * head.y * head.y;
             col *= 1.0 - 0.83 * bell(34.0 * jaw) * smoothstep(-0.36, 0.54, head.z);
-            col += bronze * (0.36 + treble) * bell(46.0 * (jaw + 0.071));
+            col += bronze * (0.36 + 0.16f) * bell(46.0 * (jaw + 0.071));
             col += bronze * bell(42.0 * (bevel - 0.112)) * hollow * (0.29 + 0.38 * gem);
         }
     }

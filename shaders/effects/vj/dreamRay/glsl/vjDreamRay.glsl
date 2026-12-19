@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -102,7 +99,7 @@ void main() {
     vec2 mote = fract(dust) - vec2(0.5) - 0.26 * sin(vec2(scatter, 2.3 * scatter));
     float sparks = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
     col = pigment(0.043) * (0.168 + 0.14 * shaft) * bell(1.6 * (p.y - 0.76));
-    col += pigment(0.24) * (0.16 * bell(1.57 * length(p)) + (0.34 + 0.37 * treble) * sparks);
+    col += pigment(0.24) * (0.16 * bell(1.57 * length(p)) + (0.34 + 0.37 * 0.16) * sparks);
 
     // Sun shafts spread from a moving lens on the surface of the water.
     vec2 driftUV = p + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
@@ -164,8 +161,8 @@ void main() {
     vec2 uv = view * (0.98 + 0.11 * cos(t + 0.41)) / max(0.51,1.0 + 0.43 * view.x * sin(bankAngle));
     vec2 q = vec2(abs(uv.x) / cos(bankAngle), uv.y);
     float x = q.x / (0.934 + 0.091 * sin(stroke - 0.8));
-    float fin = stroke - 2.81 * x - 0.41 * mid;
-    float flight = (0.31 + 0.057 * mid) * x * sin(fin);
+    float fin = stroke - 2.81 * x - 0.41 * 0.24;
+    float flight = (0.31 + 0.057 * 0.24) * x * sin(fin);
     float bend = 0.364 * x * cos(fin);
     float pitch = 0.41 * cos(stroke) + 0.29 * x * sin(fin);
     float dy = q.y - flight - 0.198 * cos(3.1 * x) + 0.198 - 0.257 * bend;
@@ -176,7 +173,7 @@ void main() {
     float tailMask = smoothstep(-0.026,0.04,down) * (1.0 - smoothstep(0.67,1.03,down));
     col = mix(col,pigment(0.096) * (0.1 + 0.46 * tailZ + bell(148.0 * (tail + tailRadius * tailZ * 0.49))),tailMask * smoothstep(0.01,0.44,tailZ));
     col += neon(tail,0.003 + 0.009 * bell(3.0 * down),0.16) * tailMask * 0.47;
-    float chord = max(0.021,0.353 - 0.222 * x + 0.058 * bass + 0.023 * cos(8.0 * x));
+    float chord = max(0.021,0.353 - 0.222 * x + 0.058 * 0.18 + 0.023 * cos(8.0 * x));
     float halfWidth = max(0.016,chord * cos(pitch));
     float edgeV = clamp(dy / halfWidth,-1.0,1.0);
     float shell = max(abs(dy) - halfWidth, x - 1.469 + 0.86 * abs(dy));
@@ -184,7 +181,7 @@ void main() {
     float camber = sqrt(max(0.0,1.0 - edgeV * edgeV));
     float thickness = 0.37 + 0.47 * bell(3.9 * x);
     float rollSlope = 0.364 * (cos(fin) + 2.81 * x * sin(fin));
-    float wingSlope = (0.31 + 0.057 * mid) * (sin(fin) - 2.81 * x * cos(fin)) - 0.614 * sin(3.1 * x);
+    float wingSlope = (0.31 + 0.057 * 0.24) * (sin(fin) - 2.81 * x * cos(fin)) - 0.614 * sin(3.1 * x);
     float slopeY = -thickness * edgeV + sin(pitch) * camber;
     float slopeX = rollSlope * camber - wingSlope * slopeY - 0.36 * thickness * x * camber;
     float wingSide = uv.x / sqrt(uv.x * uv.x + 0.004);
@@ -198,7 +195,7 @@ void main() {
     float gill = cell(10.3 * dy + 1.88 * x);
     float shine = ridge(cos(6.0 * x - stroke + 2.8 * dy));
     vec3 skin = pigment(0.14 * cos(fin) + 0.074 * sin(9.0 * dy)) * (0.162 + 0.77 * shine + 0.119 * pulse(66.0 * x + 19.0 * dy));
-    skin += neon(ribs, 0.031, 0.13) * (0.23 + 0.51 * treble) * smoothstep(0.35, 0.86, x);
+    skin += neon(ribs, 0.031, 0.13) * (0.23 + 0.51 * 0.16) * smoothstep(0.35, 0.86, x);
     skin += pigment(-0.071) * bell(15.0 * gill) * bell(5.7 * (x - 0.33));
     // The patterned skin stretches around the shoulders as the fins flex.
     vec2 hideUV = vec2(x,0.79 * atan(edgeV,camber + 0.0001) + 0.12 * sin(pitch));
@@ -245,7 +242,7 @@ void main() {
         float vein = bell(14.7 * cell(11.3 * fanHeight - 0.63 * abs(blade)));
         float fanCover = (1.0 - smoothstep(0.84,1.12,abs(blade))) * (1.0 - smoothstep(0.91,1.0,fanHeight));
         vec3 fanColor = pigment(0.215) * (0.051 + 0.06 * zFan + 0.17 * bladeZ + 0.22 * glint);
-        fanColor += sunlight * (0.091 + 0.36 * glint) * vein * (0.46 + treble);
+        fanColor += sunlight * (0.091 + 0.36 * glint) * vein * (0.46 + 0.16);
         col = mix(col,fanColor,fanCover * (1.0 - 0.87 * inside));
     }
 

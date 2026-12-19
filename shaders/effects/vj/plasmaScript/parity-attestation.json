@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/plasmaScript",
-  "sourceHash": "86474fa010db36b6cd96aef6da688436499940a8a763ea09c2ae58e09d9f4615",
-  "caseHash": "982d3631eb4ee530798241f39e557b8a9d22611da56d16d414d78324d258057a",
+  "sourceHash": "3f6de5584c9dbe48821668cb526bc942f054aa15440757d2371692c13fed35f1",
+  "caseHash": "df90f732322d58f290d55fcb4052d625a5f550f4c25f3c110dcaa84072c210f2",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3779
+      "uniqueColors": 3792
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3779
+      "uniqueColors": 3792
     }
   },
   "execution": {

@@ -11,9 +11,6 @@ fn nmP3Linear(c: vec3f) -> vec3f {
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -66,7 +63,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var pane: vec2f = fract(grid) - vec2f(0.5);
     var side: f32 = 2.0 * step(0.0, pane.x + pane.y) - 1.0;
     var wave: f32 = sin(dot(floor(grid), vec2f(1.37, 2.71)) - 3.0 * t);
-    var q: vec2f = p + (0.23 + 0.42 * bass) * rot(pane, t + side * mid * 1.4);
+    var q: vec2f = p + (0.23 + 0.42 * 0.18f) * rot(pane, t + side * 0.24f * 1.4);
     q += side * vec2f(0.18, 0.117) * wave;
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
@@ -78,10 +75,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tint: f32 = 0.169 * luma + 0.067 * sin(t);
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.079 + 0.16 * treble);
+    col += pigment(tint) * ink * (0.079 + 0.16 * 0.16f);
     col *= 0.84 + 0.21 * side + 0.14 * wave;
     col += pigment(0.12 * side) * 0.126 * ridge(cos(8.0 * pane.x - t)) * pulse(wave * 3.0);
-    col += neon(boundary, 0.009 + 0.009 * treble, 0.175 * side + 0.15 * wave) * (0.172 + 0.82 * luma);
+    col += neon(boundary, 0.009 + 0.009 * 0.16f, 0.175 * side + 0.15 * wave) * (0.172 + 0.82 * luma);
 
     // A second virtual facet is visible through the bevel.
     var faceUV: vec2f = sourceUV + vec2f(wave, -side) * ratio * 0.083;
@@ -98,7 +95,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var rim: f32 = bell(134.0 * (facet - chamfer));
     var catchLight: f32 = bell(47.0 * (plane - diagonal)) * bell(6.1 * (plane - 0.041));
     col *= 0.29 + 0.71 * smoothstep(0.0, chamfer, facet);
-    col += (pigment(0.23 * side - 0.12 * wave) + vec3f(0.27)) * (rim + 2.5 * catchLight) * (0.064 + rake * (1.62 + treble));
+    col += (pigment(0.23 * side - 0.12 * wave) + vec3f(0.27)) * (rim + 2.5 * catchLight) * (0.064 + rake * (1.62 + 0.16f));
 
     // Carry linear light and coverage separately until the final resolve.
     if (nmExtendedColor) { return vec4f(clamp(col, vec3f(-128.0), vec3f(128.0)), sampleColor.a); }

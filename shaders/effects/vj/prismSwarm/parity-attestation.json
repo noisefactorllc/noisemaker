@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/prismSwarm",
-  "sourceHash": "9510f3c60148e14213e06c00b484a56bd46c9650435e309f06749fc89d7ba724",
-  "caseHash": "5915384e8462b1099e645647acad50722b37a9fefb508690b69881dcf3e96ca5",
+  "sourceHash": "5ab015bdcea46c7ea7085cd658cf3407ed36cb74c1ae2116d816a2d04a4c67c5",
+  "caseHash": "343faca4f09845d88328afcef72503630808011d8db7b7c6ba7db427555dfbf8",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4041
+      "uniqueColors": 4054
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4041
+      "uniqueColors": 4054
     }
   },
   "execution": {

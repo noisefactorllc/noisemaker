@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/coilExchange",
-  "sourceHash": "6cd4c16cd1e883dc79244c8f56573faf546dc7925e22164b51c534f92155831c",
-  "caseHash": "ff3a3e8d8feb3e4d1a830ba1b46fe55cf7b1cef028c95c6285482334692a7ccb",
+  "sourceHash": "a0b339b2f8eeb98875128df234f31de09998ce9f790ad23164fad2601084f5e9",
+  "caseHash": "d2a4faa4f57a1b7dfecf61d8962ea512edd26ac9a9f4c632918b89657c0c9de2",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3874
+      "uniqueColors": 3868
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3874
+      "uniqueColors": 3868
     }
   },
   "execution": {

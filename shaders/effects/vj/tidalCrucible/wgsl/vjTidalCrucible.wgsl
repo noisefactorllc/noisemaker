@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -77,9 +74,9 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, t + mid * 0.83), point.z);
+    var q: vec3f = vec3f(rot(point.xy, t + 0.24f * 0.83), point.z);
     q = vec3f(q.x, rot(q.yz, 0.69 * cos(2.0 * t) + 0.38));
-    var swirl: vec3f = vec3f(rot(q.xy, 3.0 * t + 1.42 * mid), q.z);
+    var swirl: vec3f = vec3f(rot(q.xy, 3.0 * t + 1.42 * 0.24f), q.z);
     swirl = vec3f(swirl.x, rot(swirl.yz, t + 0.25));
     var iris: vec3f = vec3f(rot(q.xy, -2.0 * t), q.z);
     iris = vec3f(iris.x, rot(iris.yz, 4.0 * t));
@@ -87,7 +84,7 @@ fn field(point: vec3f, t: f32) -> vec2f {
     var a: f32 = length(vec2f(length(q.xy) - 0.84, q.z)) - 0.076;
     var b: f32 = length(vec2f(length(swirl.yz) - 0.595 - swell, swirl.x)) - 0.08;
     var c: f32 = length(vec2f(length(iris.zx) - 0.319 + swell, iris.y)) - 0.064;
-    var d: f32 = min(min(a, b), c) - 0.037 * bass;
+    var d: f32 = min(min(a, b), c) - 0.037 * 0.18f;
     var stripe: f32 = q.x + q.y - q.z;
     return vec2f(d, stripe);
 }
@@ -145,7 +142,7 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 
 fn stormWake(q: vec2f, t: f32) -> f32 {
     var swell: f32 = sin(2.1*q.y+0.78*sin(2.0*q.x-2.0*t)+3.0*t);
-    return (0.082+0.048*bass)*swell+0.047*cos(3.4*q.x+3.71*q.y-4.0*t)+0.018*sin(8.7*q.x-7.1*q.y-6.0*t);
+    return (0.082+0.048*0.18f)*swell+0.047*cos(3.4*q.x+3.71*q.y-4.0*t)+0.018*sin(8.7*q.x-7.1*q.y-6.0*t);
 }
 
 @fragment
@@ -264,11 +261,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         var specular: f32 = ridge(max(dot(v, key), 0.0));
         var cut: f32 = cell(2.7 * hit.y - 5.0 * t / TAU);
-        var line: f32 = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        var line: f32 = bell(cut / (0.019 + 0.048 * 0.16f + 3.4 * pixel));
         var shade: f32 = smoothstep(-0.97, 0.64, pos.z);
         var tint: f32 = 0.05 * s - 0.42 * (1.0 - smoothstep(0.36, 0.75, radius));
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16f) * line);
         col += vec3f(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         var fresnel: f32 = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -281,7 +278,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += 1.380 * (0.47 + 1.9 * fresnel) * (skylight + pigment(tint + 0.125) * (2.81 * stripFlash + 0.25 * sheen));
         var copper: f32 = 1.0 - smoothstep(0.36, 0.75, radius);
         var scroll: f32 = ridge(cos(32.0 * hit.y + 7.0 * t));
-        col += pigment(0.64) * (0.31 + 0.88 * scroll) * copper * (1.0 + treble);
+        col += pigment(0.64) * (0.31 + 0.88 * scroll) * copper * (1.0 + 0.16f);
         col += vec3f(0.65 * bell(21.0 * (s - 0.36)) * (0.55 + diffuse));
         // Slotted bands mark the moving tangent planes.
         var notch: f32 = cell(7.18 * hit.y + 0.12 * v.y);
@@ -303,7 +300,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / 1.38, windowUV.y), 2.96 + 0.25 * sin(3.0 * t), 4.35) * vec2f(1.38, 1.0); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

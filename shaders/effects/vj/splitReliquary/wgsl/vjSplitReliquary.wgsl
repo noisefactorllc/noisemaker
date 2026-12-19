@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -77,9 +74,9 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, t + 0.49 * sin(4.0 * t) + mid), point.z);
+    var q: vec3f = vec3f(rot(point.xy, t + 0.49 * sin(4.0 * t) + 0.24f), point.z);
     q = vec3f(q.x, rot(q.yz, 2.0 * t + 0.47));
-    var lift: f32 = 0.105 * (1.0 + sin(4.0 * t)) + 0.09 * bass;
+    var lift: f32 = 0.105 * (1.0 + sin(4.0 * t)) + 0.09 * 0.18f;
     var a: vec3f = abs(q) - vec3f(lift);
     var shell: f32 = (a.x + a.y + a.z - 0.95) * 0.57735;
     var slot: f32 = 0.071 - min(min(a.x, a.y), a.z);
@@ -172,7 +169,7 @@ fn glassMotes(view: vec2f, t: f32, tint: f32) -> vec3f {
             var fresnel: f32 = (1.0-front)*(1.0-front);
             var glass: vec3f = pigment(tint+0.17*r+0.29*bent.y)*(0.12+1.78*fresnel+1.43*caustic);
             glass += vec3f(3.14*glint*glint+0.37*caustic);
-            result += glass*edge*(0.24+1.63*ridge(cos(orbit))+0.33*treble)*q*q;
+            result += glass*edge*(0.24+1.63*ridge(cos(orbit))+0.33*0.16f)*q*q;
         }
     }
     return result;
@@ -275,7 +272,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var stone: vec3f = pigment(0.162)*(0.109+0.19*granite+0.63*groove);
     stone *= 0.36+0.72*lamp+0.23*block;
     stone += pigment(0.229)*(sill*(0.13+0.72*lamp)+trim*(0.86+block));
-    stone += (pigment(-0.071)+vec3f(0.14))*(0.19+0.52*treble)*block*(1.0-face);
+    stone += (pigment(-0.071)+vec3f(0.14))*(0.19+0.52*0.16f)*block*(1.0-face);
     stone += pigment(0.097)*(0.38+0.93*lamp)*bell(71.0*(recess-0.238));
     var entryLight: f32 = bell(2.39*length(p));
     var ash: vec3f = pigment(0.17+0.051*cos(2.0*wallAngle))*(0.31+1.67*entryLight);
@@ -300,11 +297,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         var specular: f32 = ridge(max(dot(v, key), 0.0));
         var cut: f32 = cell(3.9 * hit.y - 3.0 * t / TAU);
-        var line: f32 = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        var line: f32 = bell(cut / (0.019 + 0.048 * 0.16f + 3.4 * pixel));
         var shade: f32 = smoothstep(-0.97, 0.64, pos.z);
         var tint: f32 = -0.094 + 0.087 * s - 0.074 * pos.x;
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16f) * line);
         col += vec3f(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         var fresnel: f32 = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -320,9 +317,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(0.217) * (0.43 + glow) * (2.9 * fire + 0.73 * sheen);
         col += pigment(0.165) * 0.92 * bell(58.0 * (abs(cut) - 0.158));
         // A recessed triangular channel carries short banks of pilot lights.
-        var plate: vec3f = vec3f(rot(pos.xy, t + 0.49 * sin(4.0 * t) + mid), pos.z);
+        var plate: vec3f = vec3f(rot(pos.xy, t + 0.49 * sin(4.0 * t) + 0.24f), pos.z);
         plate = abs(vec3f(plate.x, rot(plate.yz, 2.0 * t + 0.47)));
-        var margin: f32 = min(plate.x, min(plate.y, plate.z)) - 0.105 * (1.0 + sin(4.0 * t)) - 0.09 * bass;
+        var margin: f32 = min(plate.x, min(plate.y, plate.z)) - 0.105 * (1.0 + sin(4.0 * t)) - 0.09 * 0.18f;
         var trench: f32 = bell((margin - 0.128) / (0.014 + pixel));
         var recess: f32 = 1.0 - smoothstep(0.009, 0.019, abs(margin - 0.18));
         var studs: f32 = bell(cell(17.0 * hit.y) / (0.123 + 12.0 * pixel));
@@ -351,7 +348,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -0.81, windowUV.y), 2.65 - 0.26 * sin(4.0 * t), 4.35) * vec2f(-0.81, 1.0); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;

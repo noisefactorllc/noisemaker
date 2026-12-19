@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -75,14 +72,14 @@ vec3 pigment(float tint) {
 // Surface distance, inlay coordinate and material mask.
 vec3 field(vec3 atPoint, float t) {
     float z = TAU * atPoint.z / 16.0;
-    float turn = z + 0.43 * sin(3.0 * z - 2.0 * t) + 0.36 * mid;
+    float turn = z + 0.43 * sin(3.0 * z - 2.0 * t) + 0.36 * 0.24;
     vec2 shift = vec2(0.21 * cos(2.0 * z), 0.126 * sin(z));
     vec2 v = abs(rot(atPoint.xy - shift, turn));
     float hole = -box(v, vec2(0.784, 0.462)) + 0.117;
     float arcade = -box(v - vec2(1.294, 0.0), vec2(0.087, 0.493)) + 0.077;
     float skylight = -box(v - vec2(0.42, 0.922), vec2(0.245, 0.087)) + 0.063;
     float opening = max(hole, max(arcade, skylight));
-    float plane = abs(cell(atPoint.z)) - 0.072 - 0.044 * bass;
+    float plane = abs(cell(atPoint.z)) - 0.072 - 0.044 * 0.18;
     float plate = max(opening, plane);
     float d = min(plate, 1.75 - max(v.x, v.y)) - 0.021;
     // The floating panels ride on continuous shafts with cast circular bearing plates.
@@ -144,7 +141,7 @@ void main() {
         float sheen = bell(6.7 * (reflection.y - 0.51));
         float mark = hit.y;
         float material = hit.z;
-        float width = 0.009 + 0.008 * treble;
+        float width = 0.009 + 0.008 * 0.16;
         float span = width + pixel / max(facing, 0.28);
         float trim = bell((material + 0.06) / span) * width / span;
         float echo = bell((material + 0.125) / span) * width / span;
@@ -157,7 +154,7 @@ void main() {
         surface += pigment(-0.45) * (0.17 * bars + 1.4 * brush) * (0.35 + rim);
         surface += (pigment(0.176) + vec3(0.38)) * (0.68 * bevel + 1.29 * trim + 0.37 * echo) * (0.51 + 0.84 * stripe);
         surface += vec3(0.72 * specular + bevel * 0.56 * sheen);
-        surface += pigment(-0.434) * (0.78 + 1.63 * treble) * bevel * bars;
+        surface += pigment(-0.434) * (0.78 + 1.63 * 0.16) * bevel * bars;
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
         float bevelWidth = pixel / max(0.22, facing);
@@ -176,7 +173,7 @@ void main() {
         surface += (pigment(0.16) + vec3(0.59)) * slot * lamp * panelGate;
         float phaseZ = TAU * pos.z / 16.0;
         vec2 axisXY = pos.xy - vec2(0.21 * cos(2.0 * phaseZ), 0.126 * sin(phaseZ));
-        vec2 plane = abs(rot(axisXY, phaseZ + 0.43 * sin(3.0 * phaseZ - 2.0 * t) + 0.36 * mid));
+        vec2 plane = abs(rot(axisXY, phaseZ + 0.43 * sin(3.0 * phaseZ - 2.0 * t) + 0.36 * 0.24));
         float hub = length(plane - vec2(0.99, 0.709));
         float nut = 1.0 - smoothstep(0.145, 0.171, hub);
         float bearing = bell(97.0 * (hub - 0.116));
@@ -191,7 +188,7 @@ void main() {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    vec3 dustTint = (pigment(0.163) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    vec3 dustTint = (pigment(0.163) + vec3(0.42)) * (0.68 + 1.46 * 0.16);
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         if (rigChanged() && rd.z < 0.001) { break; }

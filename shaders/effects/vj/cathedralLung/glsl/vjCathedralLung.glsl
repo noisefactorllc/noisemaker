@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -103,8 +100,8 @@ void main() {
     for (int i = 0; i < 7; i++) {
         float z = (6.0 - float(i) + fract(-advance)) / 7.0;
         float gate = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.79, 1.0, z));
-        float hinge = 1.0 + 0.089 * sin(3.0 * t - 7.0 * z) + 0.125 * bass;
-        vec2 ray = rot(eye, (0.107 + 0.221 * mid) * sin(2.0 * t + 5.7 * z));
+        float hinge = 1.0 + 0.089 * sin(3.0 * t - 7.0 * z) + 0.125 * 0.18;
+        vec2 ray = rot(eye, (0.107 + 0.221 * 0.24) * sin(2.0 * t + 5.7 * z));
         vec2 pitch = vec2(0.24 * sin(t + z * 4.1),0.13 * cos(2.0 * t - z * 4.7));
         float denom = max(0.54,1.0 + dot(pitch,ray));
         vec2 plane = ray * exp(4.45 * z - 1.51) / denom;
@@ -128,7 +125,7 @@ void main() {
         vec3 marble = pigment(-0.387) * (0.11 + 0.37 * facing + 0.28 * shade) * (1.0 - 0.69 * depth) * (1.0 - 0.8 * grout);
         marble += pigment(0.078) * (0.49 + shade) * trim;
         frame += side * marble + pigment(0.078) * bell(13.0 * arch) * (0.31 + 1.1 * shade);
-        frame += neon(arch, 0.004 + 0.006 * treble, 0.16) * (0.41 + shade);
+        frame += neon(arch, 0.004 + 0.006 * 0.16, 0.16) * (0.41 + shade);
         float stud = length(vec2(arch, cell((q.y + 0.79 * q.x) * 9.0) * 0.131));
         frame += neon(stud, 0.011, -0.421) * shade;
         vec2 rosette = q - vec2(0.71, -spring - 0.122);
@@ -141,7 +138,7 @@ void main() {
         jewel += vec3(2.48 * ridge(dot(gemN,vec3(-0.464,0.577,0.67))));
         frame = mix(frame,jewel,glass);
         frame += neon(rose - 0.15, 0.006, -0.477) + neon(rose - 0.079 - 0.043 * spoke, 0.005, -0.113);
-        frame += (pigment(-0.447) + vec3(0.45)) * bell(rose * 36.0) * (1.49 + treble);
+        frame += (pigment(-0.447) + vec3(0.45)) * bell(rose * 36.0) * (1.49 + 0.16);
         // Inset lancets in the spandrels and divide the glass with crossing lead.
         vec2 pane = vec2(abs(q.x - 0.842), q.y - 0.227);
         float lancet = max(length(vec2(pane.x + 0.086, max(0.0, pane.y))) - 0.193, -pane.y - 0.193);
@@ -180,7 +177,7 @@ void main() {
             float profile = (length(speck)) / (radiusDust + blur);
             float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
             float twinkle = smoothstep(0.55, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-            col += (pigment(-0.46) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+            col += (pigment(-0.46) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16) * (1.0 - smoothstep(0.46, 0.76, z));
         }
     }
     col += pigment(-0.049) * bell(3.5 * eye.x) * bell(3.8 * eye.y) * 0.15;
@@ -195,7 +192,7 @@ void main() {
     float gilding = bell(42.0 * (max(edging.x, edging.y) - 0.42));
     float beam = bell(6.9 * tiles.x) * (0.29 + 0.29 * cos(14.0 * marble - 3.0 * t));
     vec3 glassFloor = pigment(-0.45) * (0.039 + 0.56 * reflection + 0.48 * gilding * blurFloor);
-    glassFloor += pigment(0.083) * (beam + 0.26 * marble + (0.09 + 0.2 * treble) * gilding * blurFloor);
+    glassFloor += pigment(0.083) * (beam + 0.26 * marble + (0.09 + 0.2 * 0.16) * gilding * blurFloor);
     float pavement = smoothstep(0.065, 0.28, -eye.y) * (1.0 - smoothstep(0.49, 0.82, abs(tiles.x)));
     col = mix(col, glassFloor * (0.52 + marble), 0.75 * pavement);
     float incense = vaporAt(eye * vec2(2.0, 1.4) + vec2(sin(t), 0.41 * cos(2.0 * t)));

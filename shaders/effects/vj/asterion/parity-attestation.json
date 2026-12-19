@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/asterion",
-  "sourceHash": "732d7989f05d7a719af0e5da084cd4473eb9ce8197f117c08fc79091a2ed37a7",
-  "caseHash": "d0394b6ea5856b5b807264c543f7154d360db1e76cedb184768c52d7d0b0312c",
+  "sourceHash": "d564bf05e6938cb039d9e1a5c2d46393b860304a94827dd3f5b743249b7fa418",
+  "caseHash": "988afdb096de54f83b115e6dc58d8e07b5e8267dab62368cdfff416fd78b83ed",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3819
+      "uniqueColors": 3789
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3819
+      "uniqueColors": 3789
     }
   },
   "execution": {

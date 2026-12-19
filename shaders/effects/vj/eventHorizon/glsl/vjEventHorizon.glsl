@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -85,10 +82,10 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, t + 0.31 * sin(2.0 * t) + mid * 0.48), point.z);
+    vec3 q = vec3(rot(point.xy, t + 0.31 * sin(2.0 * t) + 0.24 * 0.48), point.z);
     q = vec3(q.x, rot(q.yz, 1.04 * cos(2.0 * t) + 0.42));
     q.z -= 0.108 * cos(3.0 * angleOf(q.xy) - 4.0 * t);
-    float tube = length(vec2(length(q.xy) - 0.78, q.z * 1.8)) - 0.13 - bass * 0.12;
+    float tube = length(vec2(length(q.xy) - 0.78, q.z * 1.8)) - 0.13 - 0.18 * 0.12;
     float cut = 0.11 + 0.065 * sin(3.0 * t) - abs(q.x + q.y * 0.4);
     float d = min(max(tube * 0.48, cut), length(point) - 0.417);
     float stripe = 2.0 * q.z + length(q.xy) + 3.0 * angleOf(q.xy) / TAU;
@@ -243,7 +240,7 @@ void main() {
     float dust = vaporAt(3.1 * sky + vec2(2.0 * sin(t), 2.0 * cos(t))) * filaments;
     float disk = bell((ring - 0.96) * 2.8) * smoothstep(0.28, 0.66, ring);
     col += pigment(0.57 - 0.13 * clouds) * (0.07 + 0.64 * clouds + 0.42 * filaments) * disk;
-    col += pigment(0.04) * (0.16 * filaments + dust * (0.78 + 2.0 * treble)) * disk;
+    col += pigment(0.04) * (0.16 * filaments + dust * (0.78 + 2.0 * 0.16)) * disk;
     vec2 cloudWindow = windowUV;
     if (rigChanged()) { cloudWindow = rigLayerUV(windowUV, 2.96, 54.0); }
     vec2 starWindow = windowUV;
@@ -287,10 +284,10 @@ void main() {
         float sheen = bell(5.5 * (s - 0.44)) + 0.49 * bell(7.0 * (v.y + 0.36));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(hit.y * 2.0 - t / TAU);
-        float line = bell(cut / (0.038 + 0.048 * treble + pixel * 3.0));
+        float line = bell(cut / (0.038 + 0.048 * 0.16 + pixel * 3.0));
         float shade = smoothstep(-1.18, 0.66, pos.z);
         col = pigment(0.031 * sin(TAU * hit.y) + 0.061 * s) * (0.27 + 0.83 * diffuse + 1.85 * sheen);
-        col += pigment(0.51 + 0.1 * s) * (1.7 * rim * rim + (1.06 + treble) * line);
+        col += pigment(0.51 + 0.1 * s) * (1.7 * rim * rim + (1.06 + 0.16) * line);
         col += vec3(1.16 * specular * specular + 0.33 * sheen * sheen + 0.31 * line * line);
         if (radius < 0.45) { col = pigment(0.17) * (3.6 * rim * rim * rim + 0.01 * sheen) + vec3(0.47 * ridge(v.y) * diffuse); }
         col *= (0.2 + 0.88 * shade) * (0.32 + 0.9 * contact) * (0.8 + 0.56 * glow);
@@ -309,7 +306,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.96, 4.35); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/quasarMuzzle",
-  "sourceHash": "fa7cc775eea5127223d3de898363e4f0589a681f118c5ed03b3e81ae6214ac19",
-  "caseHash": "d0155b1d9d9f03c2e9890d443311b38aafdd696bd9cbfab452567d9e1790c71e",
+  "sourceHash": "a210e8e065dd2d7bd3e438a02b7f0badb2fdccec7a7d2446b53f02b345d07b54",
+  "caseHash": "a918146f2fb98e994d4c5a50966043f1517c7c8ae64f13934bfa7cf53a76270d",
   "resolution": [
     64,
     64
@@ -29,9 +29,23 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 0,
-    "meanDiff": 0,
-    "mismatchCount": 0,
-    "mismatchPercent": 0
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "7502590d149186bb48a3795a58d747599a9ab4f1941dcf64d5c95eebbb036643",
+    "differences": [
+      {
+        "x": 28,
+        "y": 41,
+        "channel": 0,
+        "webgl2": 123,
+        "webgpu": 124,
+        "difference": 1
+      }
+    ]
   }
 }

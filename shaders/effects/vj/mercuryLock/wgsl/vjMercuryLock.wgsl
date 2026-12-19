@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -105,11 +102,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.135, z) * (1.0 - smoothstep(0.8, 1.0, z));
         var side: f32 = cos(0.5 * TAU * (7.0 * z + advance));
-        var turn: f32 = t + 4.2 * z + (0.27 + 0.16 * mid) * sin(3.0 * t + 6.0 * z);
+        var turn: f32 = t + 4.2 * z + (0.27 + 0.16 * 0.24f) * sin(3.0 * t + 6.0 * z);
         var plane: vec2f = rot(eye, turn + 0.37 * side) * exp(4.47 * z - 1.61);
         var q: vec2f = plane + vec2f(0.095 * sin(2.0 * t + 7.0 * z), 0.087 * side);
         var hinge: f32 = 0.5 + 0.5 * sin(4.0 * t + 9.0 * z + side);
-        var gap: f32 = 0.157 + 0.114 * hinge + 0.115 * bass;
+        var gap: f32 = 0.157 + 0.114 * hinge + 0.115 * 0.18f;
         var dial: vec2f = q - vec2f(0.0, 0.194);
         var r: f32 = length(dial);
         var a: f32 = angleOf(dial);
@@ -126,7 +123,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var teeth: f32 = cell(32.0 * (a + 0.57 * sin(2.0 * t + side)) / TAU) * 0.138;
         var tick: f32 = box(vec2f(roundCap - 0.167, teeth), vec2f(0.043, 0.01));
         var chase: f32 = ridge(cos(3.0 * a - 5.0 * t * side));
-        body += neon(tick, 0.009, -0.388) * smoothstep(-0.45, -0.276, q.y) * (0.46 + chase + treble);
+        body += neon(tick, 0.009, -0.388) * smoothstep(-0.45, -0.276, q.y) * (0.46 + chase + 0.16f);
         var bolt: vec2f = vec2f(abs(q.x) - gap - 0.158, q.y + 0.788 + 0.143 * hinge);
         var pin: f32 = box(bolt, vec2f(0.057, 0.132)) - 0.017;
         body += enamel(pin, 0.021, -0.385, glint);
@@ -164,7 +161,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var profile: f32 = (length(speck)) / (radiusDust + blur);
             var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
             var twinkle: f32 = smoothstep(0.67, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-            col += (pigment(-0.05) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+            col += (pigment(-0.05) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16f) * (1.0 - smoothstep(0.46, 0.76, z));
         }
     }
 

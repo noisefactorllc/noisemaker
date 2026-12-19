@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -174,7 +171,7 @@ void main() {
     vec3 col = vec3(0.0);
     vec2 moon = p - vec2(0.19 * sin(t), 0.387 + 0.059 * cos(3.0 * t));
     float r = length(moon);
-    float radius = 0.31 + 0.066 * bass;
+    float radius = 0.31 + 0.066 * 0.18;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     vec2 skyWindow = p;
     if (rigChanged()) { skyWindow = rigLayerUV(p, 3.0, 52.0); }
@@ -184,7 +181,7 @@ void main() {
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -206,7 +203,7 @@ void main() {
         float turn = 2.0 * t + 0.61 + 3.14159 * s;
         float mainBody = smoothstep(1.0, 2.0, s);
         float depth = 0.87 + 0.192 * cos(turn);
-        vec2 orbit = vec2((1.096 + 0.244 * mid) * sin(turn), 0.241 * cos(turn) + 0.124 * sin(turn));
+        vec2 orbit = vec2((1.096 + 0.244 * 0.24) * sin(turn), 0.241 * cos(turn) + 0.124 * sin(turn));
         vec2 q = moon - orbit * (1.0 - mainBody);
         float size = radius * mix(0.613 * depth, 1.118 + 0.11 * sin(3.0 * t), mainBody);
         float d = length(q) - size;
@@ -229,11 +226,11 @@ void main() {
         col += pigment(tint) * 0.52 * bell(11.0 * d);
         col += vec3(1.28 * ridge(cos(2.0 * rim)) * bell(76.0 * d));
     }
-    float h = -p.y - 0.172 + 0.07 * bass;
+    float h = -p.y - 0.172 + 0.07 * 0.18;
     float z = 1.0 / (0.086 + max(0.0, h));
     float x = p.x * z + 0.66 * cos(1.32 * z + 4.0 * t);
     float grid = min(abs(cell(x * 0.88)), abs(cell(1.18 * z + 8.0 * t / TAU)));
-    vec3 floorLight = neon(grid, 0.017 + 0.014 * treble, 0.12 + 0.02 * z);
+    vec3 floorLight = neon(grid, 0.017 + 0.014 * 0.16, 0.12 + 0.02 * z);
     floorLight += neon(abs(x) - 1.64, 0.029, 0.25);
     floorLight += pigment(-0.164) * ridge(cos(2.44 * z + 7.0 * t)) * bell(2.71 * x);
     float distant = 1.0 - smoothstep(0.21, 0.64, fwidth(z));
@@ -305,8 +302,8 @@ void main() {
         float u = 0.5+0.5*sin(4.31*j+2.4*bankSide);
         float v = 0.5+0.5*cos(j*1.86+u*1.98);
         float az = j*0.71+0.21*cos(t);
-        float lean = 0.15+0.13*cos(4.0*t+j)+0.13*mid;
-        float sizeY = 0.521+0.847*v+0.25*mid;
+        float lean = 0.15+0.13*cos(4.0*t+j)+0.13*0.24;
+        float sizeY = 0.521+0.847*v+0.25*0.24;
         vec3 halfSize = vec3(0.078+0.089*u,sizeY,0.171);
         vec3 anchor = vec3(2.18-0.47*u+0.033*j,-1.11+sizeY*0.84,1.32+0.316*j);
         vec3 base = bankOrigin-anchor;
@@ -336,7 +333,7 @@ void main() {
         float laser = bell(7.0*sin(6.31*world.y+2.37*world.z-6.0*t));
         vec3 block = pigment(0.29*tintHit)*(0.17+0.54*nDotL+0.32*rock);
         block += sunlit*(0.36*nDotL+1.83*laser+0.71*chip)+coldSky*(1.92*rimGlow+0.31);
-        block += vec3(0.47+treble)*bell(19.0*(localHit.y-0.941));
+        block += vec3(0.47+0.16)*bell(19.0*(localHit.y-0.941));
         col = mix(block*shade,0.56*sunlit+0.32*coldSky,0.67*smoothstep(2.1,7.41,nearest));
     }
 

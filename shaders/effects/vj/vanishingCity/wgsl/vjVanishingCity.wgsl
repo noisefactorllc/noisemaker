@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -144,7 +141,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
     var flicker: f32 = 19.0 * fract((seed.x + seed.y) * seed.y);
     var star: f32 = length(fract(stars) - vec2f(0.5) - 0.36 * sin(vec2f(flicker, 3.1 * flicker)));
-    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16f));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -162,7 +159,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Fly toward the moving vanishing point.
     var street: f32 = 0.172 * cos(2.0 * t);
-    var h: f32 = -p.y - 0.16 + 0.061 * bass;
+    var h: f32 = -p.y - 0.16 + 0.061 * 0.18f;
     var z: f32 = 1.0 / (0.078 + max(0.0, h));
     var side: f32 = p.x - street;
     col += pigment(0.209) * (0.49 + 0.3 * sin(5.0 * p.x + 2.0 * t)) * bell(4.31 * h);
@@ -214,7 +211,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var id: f32 = 16.0*fract((j+floor(traverse))/16.0);
         var u: f32 = 0.5+0.5*sin(2.13*id+0.94*bankSide);
         var v: f32 = 0.5+0.5*cos(5.71*id+0.42*bankSide);
-        var height: f32 = (1.81+3.66*u+0.61*mid);
+        var height: f32 = (1.81+3.66*u+0.61*0.24f);
         var dims: vec3f = vec3f(0.53+0.72*v,height*0.5,0.41+0.07*u);
         var block: vec3f = vec3f(1.62+0.63*v+dims.x,height*0.5-0.97,j+0.51);
         var building: vec4f = plankHit(origin-block,rd,dims);
@@ -233,7 +230,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var panes: vec2f = uv*vec2f(8.0,12.0);
         var bars: vec2f = abs(fract(panes)-vec2f(0.5));
         var brick: f32 = max(bars.x,bars.y);
-        var lit: f32 = smoothstep(0.31-0.32*treble,0.72,grit(floor(panes)+vec2f(5.71*seedHit)));
+        var lit: f32 = smoothstep(0.31-0.32*0.16f,0.72,grit(floor(panes)+vec2f(5.71*seedHit)));
         var lines: f32 = 1.0-smoothstep(0.24,0.47,brick);
         var bevel: f32 = bell(44.0*(abs(localHit.y)-0.96))+bell(72.0*(abs(localHit.x)-abs(localHit.z)));
         var signLight: f32 = bell(15.0*(face.x+face.z+0.17))*pulse(8.0*pos.y-5.0*t);

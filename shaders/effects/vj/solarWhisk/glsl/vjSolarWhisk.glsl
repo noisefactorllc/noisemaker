@@ -6,9 +6,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
@@ -160,7 +157,7 @@ vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, fl
     }
     float depth = -o.z/min(-0.16,r.z);
     vec3 hit = o+r*depth;
-    float width = 0.082+0.021*bass;
+    float width = 0.082+0.021*0.18;
     for (int i = 0; i < 3; i++) {
         vec2 axis = hit.xy/max(length(hit.xy),0.00001);
         depth = dot(vec3(axis*radius,0.0)-o,r);
@@ -224,7 +221,7 @@ vec3 glassMotes(vec2 view, float t, float tint) {
             float fresnel = (1.0-front)*(1.0-front);
             vec3 glass = pigment(tint+0.17*r+0.29*bent.y)*(0.12+1.78*fresnel+1.43*caustic);
             glass += vec3(3.14*glint*glint+0.37*caustic);
-            result += glass*edge*(0.24+1.63*ridge(cos(orbit))+0.33*treble)*q*q;
+            result += glass*edge*(0.24+1.63*ridge(cos(orbit))+0.33*0.16)*q*q;
         }
     }
     return result;
@@ -277,7 +274,7 @@ void main() {
     float heat = densityAt(vec2(4.0*lining.z+sin(2.0*t),8.0*sin(3.0*bearing)));
     float vent = bell((shell-0.083)*49.0);
     vec3 crucible = pigment(-0.071)*(0.049+heat*0.27+0.17*vent);
-    crucible += pigment(0.019)*(0.53+treble)*bell(17.0*arc)*(0.24+1.63*heat);
+    crucible += pigment(0.019)*(0.53+0.16)*bell(17.0*arc)*(0.24+1.63*heat);
     crucible += vec3(1.0,0.64,0.35)*bell(55.0*rib)*heat*heat;
     day = mix(day,crucible,smoothstep(0.046,0.43,length(vista))*smoothstep(0.12,1.09,1.4-kilnRange*0.18));
     day = gimbal(day,p,t,0.52+0.22*sin(2.0*t),1.163,-0.047,31.0);
@@ -306,7 +303,7 @@ void main() {
                 vec2 offset = p - samplePos.xy;
                 float d = length(offset);
                 float f = (float(i - 1) + along) / 103.0;
-                float width = 1.53 * (0.032 + 0.018 * bass) * (1.0 + 0.49 * samplePos.z);
+                float width = 1.53 * (0.032 + 0.018 * 0.18) * (1.0 + 0.49 * samplePos.z);
                 if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                 float gap = d - width;
                 float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -337,7 +334,7 @@ void main() {
         float grain = ridge(cos(TAU * flow * 14.0 + 8.0 * t + front));
         float edge = bell((radial - 0.9) / max(aa, 0.086));
         vec3 tube = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-        tube += pigment(tint + 0.083) * (0.47 + 1.4 * treble) * pulseLight;
+        tube += pigment(tint + 0.083) * (0.47 + 1.4 * 0.16) * pulseLight;
         tube += vec3(1.38 * specular * specular + 0.74 * pulseLight * front);
         tube += pigment(-0.089) * (0.62 + 1.66 * grain) * (0.35 + flare);
         tube += vec3(0.94 * grain * front + 0.43 * pulseLight);
@@ -369,7 +366,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 3.3, 4.35); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;

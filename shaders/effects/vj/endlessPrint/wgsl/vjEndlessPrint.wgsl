@@ -11,9 +11,6 @@ fn nmP3Linear(c: vec3f) -> vec3f {
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -67,7 +64,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Mirror at the source edges before shading in straight color.
     var r: f32 = max(0.003, length(p));
     var u: f32 = log(r) * 0.671 - 2.0 * t / TAU;
-    var a: f32 = angleOf(p) + u * TAU + (mid + 0.3) * sin(2.46 * log(r) + t);
+    var a: f32 = angleOf(p) + u * TAU + (0.24f + 0.3) * sin(2.46 * log(r) + t);
     var incline: f32 = 0.517 + 0.247 * cos(2.0 * t);
     var axis: vec2f = vec2f(cos(t), sin(t));
     var height: f32 = dot(p, axis);
@@ -80,7 +77,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var crossSection: f32 = strand / (0.271 * cos(roll));
     var normalZ: f32 = sqrt(max(0.0, 1.0 - crossSection * crossSection));
     var offset: f32 = normalZ * (0.23 * sin(roll) + 0.156 * crossSection);
-    var q: vec2f = vec2f(cos(a + offset), sin(a + offset)) * (0.96 + bass * 0.53) * (0.57 + 0.43 * cos(TAU * u));
+    var q: vec2f = vec2f(cos(a + offset), sin(a + offset)) * (0.96 + 0.18f * 0.53) * (0.57 + 0.43 * cos(TAU * u));
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -91,10 +88,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tint: f32 = 0.169 * luma + 0.067 * sin(t);
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
-    var eye: f32 = r - 0.17 - 0.061 * sin(3.0 * t) - 0.048 * bass;
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16f);
+    var eye: f32 = r - 0.17 - 0.061 * sin(3.0 * t) - 0.048 * 0.18f;
     col *= 0.71 + 0.29 * cos(3.0 * log(r) + t);
-    col += neon(abs(boundary), 0.017 + 0.019 * treble, 0.21 * sin(a)) * (0.5 + luma);
+    col += neon(abs(boundary), 0.017 + 0.019 * 0.16f, 0.21 * sin(a)) * (0.5 + luma);
     col *= smoothstep(0.0, 0.124, eye);
     col += 0.61 * neon(eye, 0.009, 0.18);
 

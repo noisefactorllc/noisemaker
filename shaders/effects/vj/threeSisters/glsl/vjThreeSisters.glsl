@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -165,9 +162,9 @@ void main() {
     float nearest = 90.0;
     for (int j = 0; j < 3; j++) {
         float q = float(j)*TAU/3.0;
-        float orbit = q+t+0.4*sin(2.0*t)+0.61*mid;
+        float orbit = q+t+0.4*sin(2.0*t)+0.61*0.24;
         float beat = 6.0*t+q;
-        float reach = 0.41+0.343*divide+0.086*bass;
+        float reach = 0.41+0.343*divide+0.086*0.18;
         vec3 pos = vec3(reach*cos(orbit),0.81*reach*sin(orbit),3.12+0.64*sin(orbit)+0.096*cos(beat));
         if (rigChanged()) { pos -= rayEye; }
         vec3 axis = normalize(vec3(-sin(orbit),0.81*cos(orbit),0.59*cos(orbit)));
@@ -175,7 +172,7 @@ void main() {
         float bank = 0.55*sin(3.0*t+q);
         vec3 wingDir = radialDir*cos(bank)+cross(axis,radialDir)*sin(bank);
         vec3 face = cross(axis,wingDir);
-        vec3 shell = vec3(0.269,0.212+0.04*bass,0.205);
+        vec3 shell = vec3(0.269,0.212+0.04*0.18,0.205);
         vec4 body = ovalHit(rd,pos,axis,wingDir,shell);
         if (body.w<nearest) {
             nearest = body.w;
@@ -193,10 +190,10 @@ void main() {
             vec3 slope = axis+wingDir*sign(body.y)*(0.53+0.62*offset);
             vec3 facet = normalize(n-0.46*slope*recess*clamp(19.0*slit,-1.0,1.0));
             col = glazeSurface(surface,facet,rd,key,etch)*(1.0-0.89*recess);
-            col += indigo*bell(16.0*body.y)*(0.74+treble);
+            col += indigo*bell(16.0*body.y)*(0.74+0.16);
             float gleam = bell(39.0*(slit-0.012))*bell(5.3*offset);
             float grain = 0.29+0.68*ridge(cos(11.0*offset-beat));
-            col += (indigo+vec3(0.21))*gleam*recess*(0.69+grain+0.46*treble);
+            col += (indigo+vec3(0.21))*gleam*recess*(0.69+grain+0.46*0.16);
             col += bronze*recess*bell(49.0*(seam-0.126))*(0.11+0.41*etch);
         }
         for (int k = 0; k < 2; k++) {

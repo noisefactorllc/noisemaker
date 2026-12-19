@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -171,7 +168,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
     var moon: vec2f = p - vec2f(-0.228 + 0.354 * sin(t), 0.17 + 0.119 * cos(2.0 * t));
     var r: f32 = length(moon);
-    var radius: f32 = 0.613 + 0.066 * bass;
+    var radius: f32 = 0.613 + 0.066 * 0.18f;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     var skyWindow: vec2f = p;
     if (rigChanged()) { skyWindow = rigLayerUV(p, 3.0, 52.0); }
@@ -181,7 +178,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
     var flicker: f32 = 19.0 * fract((seed.x + seed.y) * seed.y);
     var star: f32 = length(fract(stars) - vec2f(0.5) - 0.36 * sin(vec2f(flicker, 3.1 * flicker)));
-    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16f));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -197,7 +194,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
 
-    var q: vec2f = rot(moon, 0.219 + 0.19 * mid + 0.115 * sin(2.0 * t));
+    var q: vec2f = rot(moon, 0.219 + 0.19 * 0.24f + 0.115 * sin(2.0 * t));
     var disc: f32 = 1.0 - smoothstep(-0.005, 0.0, r - radius);
     col *= 1.0 - disc;
     var limb: f32 = sqrt(max(0.0, 1.0 - r * r / (radius * radius)));
@@ -218,10 +215,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += neon(r - radius, 0.0062, 0.132) * (0.39 + lit);
     col += sunlit * disc * lit * ((0.26 + stormField) * vortices + 0.82 * bell((vortexR - 0.171) * 24.0));
     col += coldSky * disc * (0.18 + 0.41 * lit) * bell(15.47 * (vortices - 0.694));
-    var ellipse: vec2f = q * vec2f(1.0, 4.1 - mid + 0.91 * sin(2.0 * t));
+    var ellipse: vec2f = q * vec2f(1.0, 4.1 - 0.24f + 0.91 * sin(2.0 * t));
     var orbit: f32 = length(ellipse) - 1.228;
     var path: f32 = angleOf(ellipse);
-    var debris: f32 = 0.14 + 0.67 * pulse(71.0 * path - 19.0 * t + 4.0 * mid) + 0.42 * pulse(37.0 * path - 11.0 * t);
+    var debris: f32 = 0.14 + 0.67 * pulse(71.0 * path - 19.0 * t + 4.0 * 0.24f) + 0.42 * pulse(37.0 * path - 11.0 * t);
     var cover: f32 = 1.0 - disc * smoothstep(-0.04, 0.04, q.y);
     var umbra: f32 = bell(21.0 * (q.y + 0.116 + 0.18 * limb));
     col *= 1.0 - 0.71 * disc * umbra;
@@ -245,7 +242,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var axis: vec3f = vec3f(cos(spin),0.0,sin(spin));
         var flank: vec3f = vec3f(-sin(spin)*sin(arc),cos(arc),cos(spin)*sin(arc));
         var extent: vec3f = mix(vec3f(0.122),vec3f(0.033,0.042+0.011*wobble,0.043),step(0.51,j));
-        var place: vec3f = vec3f(1.471*cos(arc),1.471*sin(arc)/(4.1-mid+0.91*sin(2.0*t))+0.042*wobble,3.0+0.54*sin(arc));
+        var place: vec3f = vec3f(1.471*cos(arc),1.471*sin(arc)/(4.1-0.24f+0.91*sin(2.0*t))+0.042*wobble,3.0+0.54*sin(arc));
         var rock: vec4f = ovalHit(sight,place - skyEye,axis,flank,extent);
         if (rock.w<nearestStone && (place.z<3.0 || r>radius)) {
             nearestStone = rock.w;

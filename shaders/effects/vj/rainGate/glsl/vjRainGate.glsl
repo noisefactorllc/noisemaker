@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -95,7 +92,7 @@ vec3 drift(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = crest(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -111,7 +108,7 @@ vec2 vault(vec3 pos, float t) {
     float radius = length(q);
     float profile = 1.837 + 0.146 * cos(16.0 * a + t) + 0.093 * sin(k - t);
     float contour = radius - profile;
-    float race = abs(contour) - 0.132 - 0.064 * bass;
+    float race = abs(contour) - 0.132 - 0.064 * 0.18;
     float hoop = min(max(race, abs(z) - 0.156), length(vec2(race, abs(z) - 0.151)) - 0.036);
     float lip = length(vec2(contour + 0.294, z + 0.133)) - 0.042;
     float joint = TAU * cell(a * 16.0 / TAU) / 16.0;
@@ -127,7 +124,7 @@ vec2 vault(vec3 pos, float t) {
 void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
-    vec3 ro = vec3(0.38 * sin(t + mid), 0.23 * cos(t), -1.32 + 0.461 * sin(t));
+    vec3 ro = vec3(0.38 * sin(t + 0.24), 0.23 * cos(t), -1.32 + 0.461 * sin(t));
     vec3 rd = normalize(vec3(rot(p, 0.0), 1.31));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -169,7 +166,7 @@ void main() {
             splash = resolved * strength * bell(0.41 * frequency);
             vec2 slope = delta / max(0.01, r) * cos(frequency) * strength * resolved;
             slope += 0.29 * sin(3.9 * q + vec2(2.0 * t, -t));
-            vec2 tilt = slope * (0.086 + 0.143 * bass);
+            vec2 tilt = slope * (0.086 + 0.143 * 0.18);
             float rise = max(0.001, -rd.y + tilt.y);
             rd = normalize(vec3(rd.x + tilt.x, rise, rd.z));
             ro = impact - water * rd;
@@ -196,13 +193,13 @@ void main() {
         float stamp = 1.0 - smoothstep(0.003, 0.021, s.y);
         vec3 coat = 0.32 * drift(refl, t, tint);
         coat += pigment(tint) * (0.19 + etch * 0.48 + 0.16 * n.y + 0.29 * rim);
-        coat += pigment(tint + 0.39) * (0.69 + fire + treble) * stamp;
+        coat += pigment(tint + 0.39) * (0.69 + fire + 0.16) * stamp;
         coat += vec3(crest(rim) * 0.36 + crest(cos(5.0 * refl.x + 3.0 * refl.z - t)) * 0.59);
         col = mix(col, coat, exp(-0.056 * z));
     }
     col += pigment(0.131 + 0.16) * mist * 0.163 + pigment(0.131 + 0.39) * light * (0.653 + glow);
     col *= 1.0 - 0.36 * pool;
-    col += (pigment(0.841) + vec3(0.24)) * splash * (0.51 + treble);
+    col += (pigment(0.841) + vec3(0.24)) * splash * (0.51 + 0.16);
     for (int j = 0; j < 3; j++) {
         float k = float(j) + 1.0;
         float planeDepth = 0.64 + 1.51 * float(j);
@@ -213,7 +210,7 @@ void main() {
         float spread = max(0.03277, 21.0 * k / (resolution.y * zoom));
         float mistLight = (0.03277 / spread) * bell(length(vec2(line / spread, 7.6 * stream)));
         float visible = smoothstep(planeDepth - 0.16, planeDepth + 0.16, min(water, z));
-        col += pigment(0.519 + 0.123 * k) * (0.53 + treble) * visible * mistLight;
+        col += pigment(0.519 + 0.123 * k) * (0.53 + 0.16) * visible * mistLight;
     }
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);
 }

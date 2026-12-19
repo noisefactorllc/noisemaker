@@ -15,9 +15,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D inputTex;
@@ -59,8 +56,8 @@ void main() {
     float tone = dot(inkColor(original), vec3(0.2126, 0.7152, 0.0722));
     float offset = tone - 0.5;
     float plate = smoothstep(0.12, 0.18, offset) + smoothstep(-0.16, -0.1, offset) - 1.0;
-    vec2 drift = vec2(cos(2.0 * t + mid * 1.1), sin(2.0 * t + mid * 1.1));
-    vec2 q = p + drift * (0.22 + 0.26 * bass) * (0.68 * plate + 0.32 * offset);
+    vec2 drift = vec2(cos(2.0 * t + 0.24 * 1.1), sin(2.0 * t + 0.24 * 1.1));
+    vec2 q = p + drift * (0.22 + 0.26 * 0.18) * (0.68 * plate + 0.32 * offset);
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -71,12 +68,12 @@ void main() {
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16);
     float layer = smoothstep(0.25, 0.332, luma) + smoothstep(0.637, 0.724, luma);
     float shadow = max(0.0, dot(vec2(dFdx(tone), abs(dFdy(tone))) * (resolution.y / 270.0), drift));
     col = col * 0.57 + pigment(-0.21 + 0.318 * layer) * (0.083 + 0.49 * layer);
     col *= bell(13.0 * shadow);
-    col += (0.21 + 0.59 * treble) * neon(boundary, 0.014, 0.284);
+    col += (0.21 + 0.59 * 0.16) * neon(boundary, 0.014, 0.284);
 
     // The registration shadow moves with the light and stays within source alpha.
     vec2 delayUV = vec2(0.5) + (q - 0.074 * drift) * ratio * 0.5;
@@ -93,7 +90,7 @@ void main() {
     float darkInk = 1.0 - smoothstep(0.17, 0.59, luma);
     float registration = max(0.0, tone - delay) * support;
     col *= 1.0 - darkInk * (0.24 + 0.56 * halftone);
-    col += pigment(0.085) * registration * (0.14 + 1.19 * halftone) * (0.29 + 0.67 * treble);
+    col += pigment(0.085) * registration * (0.14 + 1.19 * halftone) * (0.29 + 0.67 * 0.16);
     col += pigment(0.19) * bell(56.0 * (boundary - 0.039)) * (0.066 + 0.27 * lines * lines);
 
     // Carry linear light and coverage separately until the final resolve.

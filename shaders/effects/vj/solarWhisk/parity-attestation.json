@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/solarWhisk",
-  "sourceHash": "79de58f9d9790531b4e19754cfa0e1956d161f19ac41293910deb2bde550d3ae",
-  "caseHash": "ec888e2733750bfaf52cc54b6546d3c12236b285e41cf3db21e702c01b038a89",
+  "sourceHash": "cd1bbfe5ca272a85efc899ddf5f0aa0823ac35edf253c9d383eaa49fa50cde80",
+  "caseHash": "1df2c715c0d5e1a0a4a3fe167d6168a1e036cb238579b587dee170c6e6066504",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3963
+      "uniqueColors": 3997
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3963
+      "uniqueColors": 3997
     }
   },
   "execution": {

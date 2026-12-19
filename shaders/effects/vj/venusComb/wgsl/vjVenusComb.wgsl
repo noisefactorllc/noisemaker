@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -85,14 +82,14 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, mid * 1.02 + 0.54 * cos(3.0 * t) + 0.13), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.24f * 1.02 + 0.54 * cos(3.0 * t) + 0.13), point.z);
     q = vec3f(q.x, rot(q.yz, 0.74 * cos(2.0 * t) + 0.18));
     var flex: f32 = q.y * 5.0 - 4.0 * t;
     var sweep: f32 = 0.176 + 0.114 * sin(3.0 * t);
     var platter: vec2f = q.xz - sweep * vec2f(cos(flex), 0.61 * sin(flex));
     var shelf: f32 = cell(q.y * 7.0) / 7.0;
     var disc: f32 = length(vec3f(platter, q.y)) - 0.85;
-    var d: f32 = max(disc * 0.56, abs(shelf) - 0.012 - 0.018 * bass) - 0.014;
+    var d: f32 = max(disc * 0.56, abs(shelf) - 0.012 - 0.018 * 0.18f) - 0.014;
     var stripe: f32 = q.y + length(platter) + 0.045 * sin(5.0 * angleOf(platter) - 4.0 * t);
     return vec2f(d, stripe);
 }
@@ -141,7 +138,7 @@ fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, coun
     }
     var depth: f32 = -o.z/min(-0.16,r.z);
     var hit: vec3f = o+r*depth;
-    var width: f32 = 0.082+0.021*bass;
+    var width: f32 = 0.082+0.021*0.18f;
     for (var i: i32 = 0; i < 3; i++) {
         var axis: vec2f = hit.xy/max(length(hit.xy),0.00001);
         depth = dot(vec3f(axis*radius,0.0)-o,r);
@@ -279,7 +276,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var pressure: f32 = 0.5+0.5*cos(8.4*wall.y+3.0*t+sin(arc*5.0));
     var stage: vec3f = pigment(-0.181+0.104*bay)*(0.061+0.27*rib+0.24*sheen)*curtain;
     stage += pigment(0.087)*(0.13+0.71*pressure)*bell(43.0*seamGap);
-    stage += pigment(0.16)*bell(13.0*(wall.y-1.44+0.21*sheen))*(0.25+0.63*treble);
+    stage += pigment(0.16)*bell(13.0*(wall.y-1.44+0.21*sheen))*(0.25+0.63*0.16f);
     stage = gimbal(stage,vista+vec2f(0.0,-0.93),-t,0.91+0.094*sin(t),0.91,0.172,42.0);
     col = tessellate(stage, vista + vec2f(0.0, 0.43), t, -0.126, drift.x) + col * 0.36;
     var haze: vec3f = col;
@@ -301,11 +298,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         var specular: f32 = ridge(max(dot(v, key), 0.0));
         var cut: f32 = cell(2.4 * hit.y + 4.0 * t / TAU);
-        var line: f32 = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        var line: f32 = bell(cut / (0.019 + 0.048 * 0.16f + 3.4 * pixel));
         var shade: f32 = smoothstep(-0.97, 0.64, pos.z);
         var tint: f32 = 0.114 * pos.y + 0.093 * sin(6.0 * hit.y + 3.0 * t) - 0.072 * s;
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16f) * line);
         col += vec3f(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         var fresnel: f32 = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -319,7 +316,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var grooves: f32 = bell(8.0 * cell(15.0 * hit.y));
         var azimuth: f32 = angleOf(pos.xy);
         var glint: f32 = ridge(cos(3.0 * azimuth + 5.0 * t));
-        col += pigment(0.14) * (0.6 + 1.61 * treble) * (0.28 + glint) * (0.41 + grooves);
+        col += pigment(0.14) * (0.6 + 1.61 * 0.16f) * (0.28 + glint) * (0.41 + grooves);
         col += vec3f(0.62 * glint * grooves);
         // A second reflection sweeps through the concentric press marks.
         var stepLight: f32 = cell(7.8 * hit.y - 0.11 * s);
@@ -351,7 +348,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -1.14, windowUV.y), 2.94 + 0.19 * sin(4.0 * t), 4.35) * vec2f(-1.14, 1.0); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

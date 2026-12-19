@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/endlessOssuary",
-  "sourceHash": "889a5cf47d3fa9e8fec22f6a6551914cb0d33ac9251bbb29f3f0b8eb74d341dd",
-  "caseHash": "119738710ea3322ffc97abbe1827491288121d6e4ea655d8d0e02af479360667",
+  "sourceHash": "7798c6c14fbc26d0578a0fa31e736a700ebf6f231cad768174d3d9c9b5bea87e",
+  "caseHash": "76d33c66b5239af6d7ceb56492332a6a5f23afe125ea2f498d9adcdb94eb66a4",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3875
+      "uniqueColors": 3888
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3875
+      "uniqueColors": 3888
     }
   },
   "execution": {

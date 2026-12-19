@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/trinaryRising",
-  "sourceHash": "52316e152bead5396cc8264d0804af34c3a302d60a3785376ac8ab717b9a668c",
-  "caseHash": "e6820111855b443a303500bfc89a6dac2541f0fb6cc0db31d334ed89eab649c4",
+  "sourceHash": "23cdfc967c7612ed6df37d3f42e40860979029a99d58a79355ab54ab4a16e2d3",
+  "caseHash": "7579584c3693aa1214a88ea2d02c80b5215f33d7699e30f5335ccfd8fbfbd170",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4006
+      "uniqueColors": 4009
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4006
+      "uniqueColors": 4009
     }
   },
   "execution": {

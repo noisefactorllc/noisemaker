@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/cubicOracle",
-  "sourceHash": "70ee091c12b1ccffcd3df93a115db9cfd8bfafe8d436c9e6704c625f9c9d9b94",
-  "caseHash": "3f05e735a5e16f8c4ba3c174e552f527cad5634b18603607b2a042337c53867e",
+  "sourceHash": "0944ab2a25323bddb7cbf6badf2a1a6d4e852cc744f9b33dca9293a49ed4d8b5",
+  "caseHash": "fe6aa3c67ab6a441bde0a61ec92b76b9429d173933c44f8d85e1b9b2bc30071a",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4010
+      "uniqueColors": 4007
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4010
+      "uniqueColors": 4007
     }
   },
   "execution": {

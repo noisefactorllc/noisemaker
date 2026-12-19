@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -140,7 +137,7 @@ vec3 gimbal(vec3 base, vec2 p, float t, float tilt, float radius, float tint, fl
     }
     float depth = -o.z/min(-0.16,r.z);
     vec3 hit = o+r*depth;
-    float width = 0.082+0.021*bass;
+    float width = 0.082+0.021*0.18;
     for (int i = 0; i < 3; i++) {
         vec2 axis = hit.xy/max(length(hit.xy),0.00001);
         depth = dot(vec3(axis*radius,0.0)-o,r);
@@ -178,7 +175,7 @@ void main() {
     vec2 v = eye - bob;
     float distanceToBob = length(v);
     float wave = 17.2 * distanceToBob - 5.0 * t;
-    float ripple = (0.077 + 0.039 * bass) * sin(wave) * bell(1.52 * distanceToBob);
+    float ripple = (0.077 + 0.039 * 0.18) * sin(wave) * bell(1.52 * distanceToBob);
     vec2 lens = eye + v * ripple;
     vec2 flow = lens + vec2(0.098 * cos(4.7 * lens.y + 2.0 * t), 0.105 * sin(4.8 * lens.x - 2.0 * t));
     float caustic = sin(4.1 * flow.x) + cos(4.3 * flow.y) + 0.48 * sin(flow.x * 8.0 - t);
@@ -191,8 +188,8 @@ void main() {
     for (int i = 0; i < 2; i++) {
         float side = 1.0 - 2.0 * float(i);
         vec2 q = flow - vec2(side * (0.49 + 0.167 * sin(2.0 * t)), 0.071 * side * cos(3.0 * t));
-        q = rot(q, 0.21 * sin(4.0 * length(q) - t)) + vec2(q.y * 0.144 * mid, 0.0);
-        float r = length(q) / (0.744 + 0.061 * bass);
+        q = rot(q, 0.21 * sin(4.0 * length(q) - t)) + vec2(q.y * 0.144 * 0.24, 0.0);
+        float r = length(q) / (0.744 + 0.061 * 0.18);
         float dome = sqrt(max(0.0, 1.0 - r * r));
         float mask = 1.0 - smoothstep(0.983, 1.016, r);
         float reflected = 2.0 * dome * (0.63 * q.x + side * 0.74 * q.y);
@@ -201,10 +198,10 @@ void main() {
         float tick = cell(16.0 * dot(q, vec2(sin(t), cos(t))));
         vec3 pool = pigment(0.128 + 0.075 * side + 0.068 * dome) * (0.21 + 0.34 * pulse(8.0 * r - 3.0 * t));
         pool += vec3(0.42, 0.74, 0.99) * (0.75 * highlight + 0.25 * bell(9.1 * rings));
-        pool += pigment(0.646) * bell(24.0 * (r - 0.91)) * bell(11.0 * tick) * (0.71 + treble);
+        pool += pigment(0.646) * bell(24.0 * (r - 0.91)) * bell(11.0 * tick) * (0.71 + 0.16);
         col = mix(col, 0.67 * col + 0.73 * pool, mask);
         col += neon(r - 1.0, 0.008, 0.037) * (0.37 + 0.32 * highlight);
-        col += neon(r - 0.687, 0.004, 0.694) * (0.26 + 0.27 * treble);
+        col += neon(r - 0.687, 0.004, 0.694) * (0.26 + 0.27 * 0.16);
     }
     col += pigment(0.091) * ridge(cos(wave)) * bell(2.3 * distanceToBob) * 0.69;
     vec3 rd = normalize(vec3(eye,3.0));
@@ -216,7 +213,7 @@ void main() {
     vec3 key = normalize(vec3(-0.43,0.51,-0.49));
     vec3 axis = vec3(cos(3.0*t),0.0,sin(3.0*t));
     vec3 flank = vec3(0.0,1.0,0.0);
-    vec3 extent = vec3(0.157,0.149+0.026*bass,0.165);
+    vec3 extent = vec3(0.157,0.149+0.026*0.18,0.165);
     vec3 beadPos = vec3(bob,3.0)*(0.94+0.16*sin(3.0*t));
     if (rigChanged()) { beadPos -= rayEye; }
     vec4 bead = ovalHit(rd,beadPos,axis,flank,extent);
@@ -224,7 +221,7 @@ void main() {
     if (bead.w<90.0) {
         vec3 n = ovalNormal(bead.xyz,axis,flank,extent);
         float fluting = bell(9.0*sin(7.0*bead.x+4.0*bead.z));
-        col = glazeSurface(brass,n,rd,key,fluting)+pigment(0.07)*fluting*(0.86+treble);
+        col = glazeSurface(brass,n,rd,key,fluting)+pigment(0.07)*fluting*(0.86+0.16);
     }
     // Flecks in the foreground drift at a different speed from the surface.
     for (int j = 0; j < 3; j++) {

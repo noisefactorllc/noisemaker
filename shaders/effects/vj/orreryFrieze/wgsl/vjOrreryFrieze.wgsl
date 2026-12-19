@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -91,7 +88,7 @@ fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
         var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
         var q: vec2f = fract(grid) - off;
         var sparkle: f32 = crest(cos(41.0 * seed - t));
-        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + 0.16f) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -131,7 +128,7 @@ fn jewel(under: vec4f, origin: vec3f, ray: vec3f, centre: vec3f, axis: vec3f, ac
     var lamp: f32 = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     var sparks: f32 = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     var metal: vec3f = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16f) * groove + 0.87 * lamp);
     metal += vec3f(0.91, 0.88, 1.0) * (0.388 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     return vec4f(metal, depth);
 }
@@ -160,15 +157,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var centre: vec3f = vec3f(k * 1.723, 0.348 * sin(wave), 0.713 * cos(wave));
         var o: vec3f = turn(ro - centre, 0.651 * sin(t + k), 0.517 * cos(wave));
         var d: vec3f = turn(ray, 0.651 * sin(t + k), 0.517 * cos(wave));
-        hit = bead(hit, o, d, vec3f(0.0), vec3f(0.326 + 0.137 * bass), 0.579 + 0.213 * k, t);
+        hit = bead(hit, o, d, vec3f(0.0), vec3f(0.326 + 0.137 * 0.18f), 0.579 + 0.213 * k, t);
         for (var j: i32 = 0; j < 3; j++) {
             var f: f32 = f32(j);
             var a: f32 = wave + f * 2.09;
-            var eye: vec3f = turn(o, 0.617 * f + 0.28 * cos(a + mid), 0.823 * sin(a));
-            var dir: vec3f = turn(d, 0.617 * f + 0.28 * cos(a + mid), 0.823 * sin(a));
+            var eye: vec3f = turn(o, 0.617 * f + 0.28 * cos(a + 0.24f), 0.823 * sin(a));
+            var dir: vec3f = turn(d, 0.617 * f + 0.28 * cos(a + 0.24f), 0.823 * sin(a));
             var radius: f32 = 0.57 + 0.243 * f;
             var spin: vec2f = rot(vec2f(radius, 0.0), a * (f + 1.0));
-            hit = bead(hit, eye, dir, vec3f(spin, 0.0), vec3f(0.129 + 0.043 * treble), 0.158 + f * 0.166, t);
+            hit = bead(hit, eye, dir, vec3f(spin, 0.0), vec3f(0.129 + 0.043 * 0.16f), 0.158 + f * 0.166, t);
             // Intersect each inclined brass track from both sides.
             if (abs(dir.z) < 0.003) { continue; }
             var z: f32 = -eye.z / dir.z;

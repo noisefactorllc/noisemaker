@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -82,9 +79,9 @@ fn field(point: vec3f, t: f32) -> vec2f {
     var arch: f32 = 0.14 * sin(2.6 * q.x + 3.0 * t);
     var spine: vec2f = q.yz - vec2f(0.068 * cos(3.0 * t + q.x), arch);
     var along: f32 = clamp(q.x, -1.19, 1.19);
-    var turn: f32 = along * (4.0 + 0.73 * sin(3.0 * t)) + 4.0 * t + mid * 1.71;
+    var turn: f32 = along * (4.0 + 0.73 * sin(3.0 * t)) + 4.0 * t + 0.24f * 1.71;
     var s: vec2f = rot(spine, turn);
-    var mouth: f32 = 0.318 + 0.084 * bass + 0.097 * sin(3.2 * along - 5.0 * t);
+    var mouth: f32 = 0.318 + 0.084 * 0.18f + 0.097 * sin(3.2 * along - 5.0 * t);
     var tube: f32 = length(vec3f(abs(s.x) - mouth, s.y, q.x - along)) - 0.079;
     var beat: f32 = ridge(cos(5.0 * q.x - 6.0 * t));
     var core: f32 = length(vec3f(cell(q.x * 3.4) / 3.4, spine)) - 0.084 - 0.039 * beat;
@@ -251,7 +248,7 @@ fn terminal(sky: vec3f, uv: vec2f, t: f32) -> vec3f {
         var turn: f32 = clamp(floor((uv.y - 0.149) / 0.148), 0.0, 5.0);
         var yc: f32 = 0.223 + turn * 0.148;
         var charge: f32 = ridge(cos(turn * 1.14 - 5.0 * t));
-        var r: f32 = 0.135 + 0.026 * cos(turn * 1.14 - 5.0 * t) + 0.031 * bass;
+        var r: f32 = 0.135 + 0.026 * cos(turn * 1.14 - 5.0 * t) + 0.031 * 0.18f;
         var side: f32 = sqrt(max(0.0, r * r - x * x));
         var slope: f32 = (yc - 0.58) * 0.49;
         var delta: f32 = uv.y - yc - 0.077 * uv.x * sin(3.0 * t + turn);
@@ -392,7 +389,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(-0.13) * (0.09 + 0.32 * corona) * bell(2.0 * (gridUV.y - 0.8));
         col += (pigment(-0.11) + vec3f(0.26)) * corona * (2.16 * bell(177.0 * lightning) + 0.77 * bell(14.0 * lightning));
         var slack: f32 = 1.31 * 1.31 - gridUV.x * gridUV.x;
-        var wire: f32 = gridUV.y - 1.238 + slack * (0.288 + 0.032 * sin(3.0 * t) + 0.044 * mid);
+        var wire: f32 = gridUV.y - 1.238 + slack * (0.288 + 0.032 * sin(3.0 * t) + 0.044 * 0.24f);
         var ropeY: f32 = wire + 0.052 * (1.0 - step(-0.026,wire));
         var rope: f32 = abs(ropeY);
         var spec: f32 = sqrt(max(0.0,1.0 - rope * rope * 7311.0));
@@ -422,11 +419,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         var specular: f32 = ridge(max(dot(v, key), 0.0));
         var cut: f32 = cell(1.91 * hit.y - 5.0 * t / TAU);
-        var line: f32 = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        var line: f32 = bell(cut / (0.019 + 0.048 * 0.16f + 3.4 * pixel));
         var shade: f32 = smoothstep(-0.97, 0.64, pos.z);
         var tint: f32 = 0.104 * hit.y + 0.058 * s + 0.101 * sin(3.0 * t);
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16f) * line);
         col += vec3f(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         var fresnel: f32 = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -460,7 +457,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / 1.07, windowUV.y), 3.11 + 0.144 * sin(4.0 * t), 4.35) * vec2f(1.07, 1.0); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

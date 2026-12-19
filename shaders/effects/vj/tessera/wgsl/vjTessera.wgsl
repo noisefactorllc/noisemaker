@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -95,21 +92,21 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 8; i++) {
         var k: f32 = f32(i);
-        q = abs(rot(q, 0.39 * sin(2.0 * t + k) + 0.25 * mid)) * 1.89 - vec2f(1.23 + 0.21 * sin(t - k), 0.75 + 0.145 * cos(3.0 * t - k) + 0.18 * bass);
-        var d: f32 = box(q, vec2f(0.92 - bass * 0.24, 0.36 - bass * 0.083)) - 0.13;
+        q = abs(rot(q, 0.39 * sin(2.0 * t + k) + 0.25 * 0.24f)) * 1.89 - vec2f(1.23 + 0.21 * sin(t - k), 0.75 + 0.145 * cos(3.0 * t - k) + 0.18 * 0.18f);
+        var d: f32 = box(q, vec2f(0.92 - 0.18f * 0.24, 0.36 - 0.18f * 0.083)) - 0.13;
         var s: f32 = q.x - q.y + t;
         var tint: f32 = k * 0.157 + 0.12 * cos(s);
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.53 + 1.15 * spark + 0.37 * treble) * neon(d, 0.02 + 0.015 * treble, tint);
+        col += weight * (0.53 + 1.15 * spark + 0.37 * 0.16f) * neon(d, 0.02 + 0.015 * 0.16f, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * pigment(tint + 0.14 * sin(q.y)) * (0.038 + 0.64 * ridge(cos(4.0 * q.x + 2.0 * q.y - 3.0 * t))) * (1.0 - smoothstep(-0.04, 0.0, d));
         var lip: f32 = bell(49.0 * (d + 0.09));
         var glint: f32 = ridge(cos(2.0 * q.x + q.y * 4.0 + 2.0 * t - k));
         col += weight * (0.16 + 0.94 * glint) * (pigment(tint + 0.35) + vec3f(0.11)) * lip;
         col += weight * pigment(tint - 0.085) * bell(76.0 * (d + 0.142)) * (0.24 + 1.6 * spark);
-        var shadow: f32 = box(q + vec2f(0.064, -0.073), vec2f(0.92 - bass * 0.24, 0.36 - bass * 0.083)) - 0.17;
+        var shadow: f32 = box(q + vec2f(0.064, -0.073), vec2f(0.92 - 0.18f * 0.24, 0.36 - 0.18f * 0.083)) - 0.17;
         weight *= 0.83 * (0.1 + 0.9 * smoothstep(-0.097, 0.077, shadow));
     }
     col *= 0.74 + 0.26 * pulse(4.0 * p.x + 3.0 * p.y - t);

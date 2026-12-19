@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/riftLens",
-  "sourceHash": "b501990cd219efcd8517ee8bbae612e196075d1b0e4a903dd5c08129503f7451",
-  "caseHash": "5607bf73b7f9b255ffd4724cd01ba4c7a001d70cdbb6d6f9a9a8cfefda9f8c3c",
+  "sourceHash": "c75d320004ada69f4b1db09e5b7f1194c0d8ee653973e250709b3cda30dcdb4b",
+  "caseHash": "49a69f3116b6f659077deadd369bdfc67896583e49d5e47540ae858b498c15a2",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3921
+      "uniqueColors": 3923
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3921
+      "uniqueColors": 3923
     }
   },
   "execution": {

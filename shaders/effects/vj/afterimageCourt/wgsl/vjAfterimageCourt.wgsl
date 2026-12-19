@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -88,12 +85,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var wall: f32 = max(panels.x, panels.y * 0.92);
     var gleam: f32 = bell(6.0 * (along - 0.59 * sin(2.0 * t)));
     col += pigment(0.362) * (0.024 + 0.23 * bell(22.0 * (wall - 0.424))) * (0.4 + gleam);
-    col += pigment(-0.031) * smoothstep(0.59, 0.99, lampId) * (1.0 - smoothstep(0.17, 0.37, wall)) * (0.52 + mid + gleam);
+    col += pigment(-0.031) * smoothstep(0.59, 0.99, lampId) * (1.0 - smoothstep(0.17, 0.37, wall)) * (0.52 + 0.24f + gleam);
     for (var i: i32 = 0; i < 7; i++) {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.133, z) * (1.0 - smoothstep(0.792, 1.0, z));
         var hinge: f32 = cos(0.5 * TAU * (7.0 * z + advance));
-        var turn: f32 = 0.44 * sin(2.0 * t + 4.0 * z) + (0.63 + 0.6 * mid) * z;
+        var turn: f32 = 0.44 * sin(2.0 * t + 4.0 * z) + (0.63 + 0.6 * 0.24f) * z;
         var stair: vec2f = vec2f(0.33 * sin(3.0 * t - 8.0 * z), 0.19 * cos(2.0 * t + 7.0 * z));
         var view: vec2f = rot(eye,turn);
         var tilt: vec2f = vec2f(0.36 * sin(1.03 + t + z * 5.4),0.17 * cos(2.0 * t - z * 4.8));
@@ -101,7 +98,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var q: vec2f = view * exp(4.52 * z - 1.51) / denom - stair;
         var rear: vec2f = q + (view + tilt) * 0.246 / denom;
         var rise: f32 = 0.5 + 0.5 * sin(3.0 * t - 12.0 * z);
-        var size: vec2f = vec2f(1.02 + 0.118 * hinge, 0.618 + 0.095 * rise + 0.096 * bass);
+        var size: vec2f = vec2f(1.02 + 0.118 * hinge, 0.618 + 0.095 * rise + 0.096 * 0.18f);
         var d: f32 = box(q, size) - 0.021;
         var lit: f32 = 3.4 * q.x + 3.0 * q.y - 3.0 * t;
         var tint: f32 = 0.254 + 0.19 * hinge;
@@ -127,9 +124,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var clasp: f32 = box(joint, vec2f(0.098, 0.068)) - 0.018;
         frame *= smoothstep(-0.022, 0.0, clasp);
         frame += enamel(clasp, 0.023, 0.54, lit) * 0.71;
-        frame += neon(box(joint, vec2f(0.044, 0.012)), 0.007, 0.163) * (0.52 + 0.75 * treble);
+        frame += neon(box(joint, vec2f(0.044, 0.012)), 0.007, 0.163) * (0.52 + 0.75 * 0.16f);
         var tread: f32 = box(vec2f(cell(q.x * 6.0) / 6.0, abs(q.y) - size.y - 0.124), vec2f(0.036, 0.014 + 0.044 * rise));
-        frame += neon(tread, 0.008, 0.141) * (1.0 - smoothstep(0.74, 0.91, abs(q.x))) * (0.35 + treble);
+        frame += neon(tread, 0.008, 0.141) * (1.0 - smoothstep(0.74, 0.91, abs(q.x))) * (0.35 + 0.16f);
         var sleeve: vec2f = abs(q) - size;
         var ledge: f32 = max(abs(sleeve.x - 0.112) - 0.044, abs(q.y) - 0.46);
         var louver: f32 = cos(49.0 * q.y - 3.0 * t * hinge);
@@ -154,7 +151,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var profile: f32 = (max(abs(speck.x), abs(speck.y))) / (radiusDust + blur);
             var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
             var twinkle: f32 = smoothstep(0.62, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-            col += (pigment(0.165) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+            col += (pigment(0.165) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16f) * (1.0 - smoothstep(0.46, 0.76, z));
         }
     }
 

@@ -14,9 +14,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D inputTex;
@@ -68,7 +65,7 @@ void main() {
     // Mirror at the source edges before shading in straight color.
     float r = max(0.003, length(p));
     float u = log(r) * 0.671 - 2.0 * t / TAU;
-    float a = angleOf(p) + u * TAU + (mid + 0.3) * sin(2.46 * log(r) + t);
+    float a = angleOf(p) + u * TAU + (0.24 + 0.3) * sin(2.46 * log(r) + t);
     float incline = 0.517 + 0.247 * cos(2.0 * t);
     vec2 axis = vec2(cos(t), sin(t));
     float height = dot(p, axis);
@@ -81,7 +78,7 @@ void main() {
     float crossSection = strand / (0.271 * cos(roll));
     float normalZ = sqrt(max(0.0, 1.0 - crossSection * crossSection));
     float offset = normalZ * (0.23 * sin(roll) + 0.156 * crossSection);
-    vec2 q = vec2(cos(a + offset), sin(a + offset)) * (0.96 + bass * 0.53) * (0.57 + 0.43 * cos(TAU * u));
+    vec2 q = vec2(cos(a + offset), sin(a + offset)) * (0.96 + 0.18 * 0.53) * (0.57 + 0.43 * cos(TAU * u));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -92,10 +89,10 @@ void main() {
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
-    float eye = r - 0.17 - 0.061 * sin(3.0 * t) - 0.048 * bass;
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16);
+    float eye = r - 0.17 - 0.061 * sin(3.0 * t) - 0.048 * 0.18;
     col *= 0.71 + 0.29 * cos(3.0 * log(r) + t);
-    col += neon(abs(boundary), 0.017 + 0.019 * treble, 0.21 * sin(a)) * (0.5 + luma);
+    col += neon(abs(boundary), 0.017 + 0.019 * 0.16, 0.21 * sin(a)) * (0.5 + luma);
     col *= smoothstep(0.0, 0.124, eye);
     col += 0.61 * neon(eye, 0.009, 0.18);
 

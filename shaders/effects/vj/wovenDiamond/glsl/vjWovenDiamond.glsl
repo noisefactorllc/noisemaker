@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -104,14 +101,14 @@ void main() {
     for (int i = 0; i < 7; i++) {
         float k = float(i);
         q = abs(fract(q * 0.82 + vec2(0.5)) * 2.0 - vec2(1.0)) - vec2(0.5);
-        q = rot(q, 0.47 * sin(2.0 * t + mid) + 0.28 * mid);
-        float d = abs(q.x) + abs(q.y) - 0.31 - 0.19 * bass;
+        q = rot(q, 0.47 * sin(2.0 * t + 0.24) + 0.28 * 0.24);
+        float d = abs(q.x) + abs(q.y) - 0.31 - 0.19 * 0.18;
         float s = q.y - q.x;
         float tint = k * 0.047 + 0.052 * cos(s);
         float spark = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16) * neon(d, 0.012 + 0.011 * 0.16, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * 0.36 * enamel(d, 0.042, tint, s - t);
         weight *= 0.54;

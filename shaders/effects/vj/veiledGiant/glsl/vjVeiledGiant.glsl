@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -174,7 +171,7 @@ void main() {
     vec3 col = vec3(0.0);
     vec2 moon = p - vec2(-0.228 + 0.354 * sin(t), 0.17 + 0.119 * cos(2.0 * t));
     float r = length(moon);
-    float radius = 0.613 + 0.066 * bass;
+    float radius = 0.613 + 0.066 * 0.18;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     vec2 skyWindow = p;
     if (rigChanged()) { skyWindow = rigLayerUV(p, 3.0, 52.0); }
@@ -184,7 +181,7 @@ void main() {
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -200,7 +197,7 @@ void main() {
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
 
-    vec2 q = rot(moon, 0.219 + 0.19 * mid + 0.115 * sin(2.0 * t));
+    vec2 q = rot(moon, 0.219 + 0.19 * 0.24 + 0.115 * sin(2.0 * t));
     float disc = 1.0 - smoothstep(-0.005, 0.0, r - radius);
     col *= 1.0 - disc;
     float limb = sqrt(max(0.0, 1.0 - r * r / (radius * radius)));
@@ -221,10 +218,10 @@ void main() {
     col += neon(r - radius, 0.0062, 0.132) * (0.39 + lit);
     col += sunlit * disc * lit * ((0.26 + stormField) * vortices + 0.82 * bell((vortexR - 0.171) * 24.0));
     col += coldSky * disc * (0.18 + 0.41 * lit) * bell(15.47 * (vortices - 0.694));
-    vec2 ellipse = q * vec2(1.0, 4.1 - mid + 0.91 * sin(2.0 * t));
+    vec2 ellipse = q * vec2(1.0, 4.1 - 0.24 + 0.91 * sin(2.0 * t));
     float orbit = length(ellipse) - 1.228;
     float path = angleOf(ellipse);
-    float debris = 0.14 + 0.67 * pulse(71.0 * path - 19.0 * t + 4.0 * mid) + 0.42 * pulse(37.0 * path - 11.0 * t);
+    float debris = 0.14 + 0.67 * pulse(71.0 * path - 19.0 * t + 4.0 * 0.24) + 0.42 * pulse(37.0 * path - 11.0 * t);
     float cover = 1.0 - disc * smoothstep(-0.04, 0.04, q.y);
     float umbra = bell(21.0 * (q.y + 0.116 + 0.18 * limb));
     col *= 1.0 - 0.71 * disc * umbra;
@@ -248,7 +245,7 @@ void main() {
         vec3 axis = vec3(cos(spin),0.0,sin(spin));
         vec3 flank = vec3(-sin(spin)*sin(arc),cos(arc),cos(spin)*sin(arc));
         vec3 extent = mix(vec3(0.122),vec3(0.033,0.042+0.011*wobble,0.043),step(0.51,j));
-        vec3 place = vec3(1.471*cos(arc),1.471*sin(arc)/(4.1-mid+0.91*sin(2.0*t))+0.042*wobble,3.0+0.54*sin(arc));
+        vec3 place = vec3(1.471*cos(arc),1.471*sin(arc)/(4.1-0.24+0.91*sin(2.0*t))+0.042*wobble,3.0+0.54*sin(arc));
         vec4 rock = ovalHit(sight,place - skyEye,axis,flank,extent);
         if (rock.w<nearestStone && (place.z<3.0 || r>radius)) {
             nearestStone = rock.w;

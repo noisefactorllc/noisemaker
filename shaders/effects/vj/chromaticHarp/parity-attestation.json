@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/chromaticHarp",
-  "sourceHash": "eb98c6121ce06ec4cc3f27b544bd4c4132f130a748e2c51907e28d4f483ad95a",
-  "caseHash": "d73b06e1cde6b87e2306bb161d2d24818bd78f4e24192aaacb784019eebda3c5",
+  "sourceHash": "0bb048e0446b7e184d4860d730012a98bc83b74b58037bc0f7eb23f14782fad1",
+  "caseHash": "d54fb4d0176a76f443c102afd943e3f59ec2f6a96024a48aff98d48b8ecaf133",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4088
+      "uniqueColors": 4085
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4088
+      "uniqueColors": 4085
     }
   },
   "execution": {

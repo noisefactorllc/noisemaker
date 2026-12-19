@@ -11,9 +11,6 @@ fn nmP3Linear(c: vec3f) -> vec3f {
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -77,8 +74,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var projection: f32 = max(0.34, 1.0 + 0.31 * turn.y * sin(tilt));
     var disk: vec2f = vec2f(turn.x, turn.y / cos(tilt)) / projection;
     var r: f32 = length(disk);
-    var ring: f32 = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * bass;
-    var rotateUV: vec2f = rot(disk, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + mid);
+    var ring: f32 = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * 0.18f;
+    var rotateUV: vec2f = rot(disk, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + 0.24f);
     var blade: f32 = cell(angleOf(rotateUV) * 9.0 / TAU);
     var curl: f32 = blade * 1.82;
     var bevel: f32 = sqrt(max(0.0, 1.0 - curl * curl));
@@ -95,14 +92,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tint: f32 = 0.169 * luma + 0.067 * sin(t);
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16f);
     var cover: f32 = smoothstep(0.021, 0.053, boundary);
     col *= 1.0 - cover * (0.39 + blade * 0.69);
-    col += cover * neon(abs(blade) - 0.487, 0.019, 0.41) * (0.27 + 0.62 * treble);
-    col += neon(boundary, 0.014, 0.084) * (0.81 + treble);
+    col += cover * neon(abs(blade) - 0.487, 0.019, 0.41) * (0.27 + 0.62 * 0.16f);
+    col += neon(boundary, 0.014, 0.084) * (0.81 + 0.16f);
 
     var catchLight: f32 = bell(29.0 * (blade + 0.21 * cos(6.0 * r - 3.0 * t)));
-    col += pigment(0.5 * blade + 0.08) * cover * (0.14 + treble) * catchLight;
+    col += pigment(0.5 * blade + 0.08) * cover * (0.14 + 0.16f) * catchLight;
     col += pigment(0.53) * bell((boundary - 0.124) * 38.0) * (0.52 + luma);
 
     var n: vec3f = normalize(vec3f(rot(vec2f(curl, 0.19 * sin(4.7 * r)),angleOf(disk)), bevel));

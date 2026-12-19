@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -178,12 +175,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
     var windowUV: vec2f = p;
 
-    var lens: vec2f = p - vec2f((0.69 + 0.18 * mid) * cos(t), 0.26 * sin(2.0 * t));
+    var lens: vec2f = p - vec2f((0.69 + 0.18 * 0.24f) * cos(t), 0.26 * sin(2.0 * t));
     var q: vec2f = rot(lens, t + 0.21 * sin(2.0 * t)) * (0.78 + 0.13 * cos(3.0 * t));
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 9; i++) {
         var k: f32 = f32(i);
-        q = abs(q) / max(0.16, dot(q, q)) - vec2f(0.94 + 0.21 * bass, 0.79 + 0.19 * mid);
+        q = abs(q) / max(0.16, dot(q, q)) - vec2f(0.94 + 0.21 * 0.18f, 0.79 + 0.19 * 0.24f);
         q = rot(q, 0.29 * sin(2.0 * t + k));
         var d: f32 = length(q) - 0.43;
         var s: f32 = q.y * 2.0 + t;
@@ -191,7 +188,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16f) * neon(d, 0.012 + 0.011 * 0.16f, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * 0.84 * enamel(d, 0.073, tint + 0.07, s + t);
         weight *= 0.68 * (0.47 + 0.53 * smoothstep(0.0, 0.13, abs(d)));
@@ -213,8 +210,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var incline: f32 = 0.63 * sin(2.0 * t + 0.47 * radial);
         var limb: vec2f = rot(vec2f(radial * sin(orbit), 0.42 * cos(k * 1.31 + 2.0 * t)),incline);
         var centre: vec3f = vec3f(radial * cos(orbit), limb.x, 2.839 + limb.y);
-        var size: f32 = 0.134 + 0.166 * (0.5 + 0.5 * cos(k * 3.91 + 2.0 * t)) + 0.063 * bass;
-        if (i == 0) { size = 0.384 + 0.124 * bass; }
+        var size: f32 = 0.134 + 0.166 * (0.5 + 0.5 * cos(k * 3.91 + 2.0 * t)) + 0.063 * 0.18f;
+        if (i == 0) { size = 0.384 + 0.124 * 0.18f; }
         if (rigChanged()) { centre -= rayEye; }
         var along: f32 = dot(centre,ray);
         if (rigChanged() && along <= 0.0) { continue; }
@@ -255,7 +252,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.831, 4.35); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

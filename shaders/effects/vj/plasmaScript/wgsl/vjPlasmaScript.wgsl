@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -94,7 +91,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Sweep a pressure-sensitive nib across the plate, selecting the upper stroke at crossings.
-    var yaw: f32 = 0.22 * sin(2.0 * t) + 0.15 * mid;
+    var yaw: f32 = 0.22 * sin(2.0 * t) + 0.15 * 0.24f;
     var eye: vec2f = rot(p, yaw) - vec2f(0.13 * cos(2.0 * t), 0.112 * sin(3.0 * t));
     var q: vec2f = eye + 0.074 * vec2f(sin(4.22 * eye.y + 2.0 * t), cos(2.97 * eye.x - 2.0 * t));
     var wave: f32 = 3.8 * q.y + 1.39 * cos(q.x * 3.8 + 2.0 * t) + 0.47 * sin(5.1 * q.y + 3.0 * t);
@@ -143,7 +140,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var spot: vec3f = mix(prev, next, f);
             var d: f32 = length(q - spot.xy);
             var arc: f32 = TAU * (f32(i) - 1.0 + f) / 80.0;
-            var pressure: f32 = 0.014 + 0.046 * pulse(4.0 * arc - 3.0 * t) + 0.013 * bass;
+            var pressure: f32 = 0.014 + 0.046 * pulse(4.0 * arc - 3.0 * t) + 0.013 * 0.18f;
             if (rigChanged()) { pressure /= rigFov(); }
             var score: f32 = d - pressure - 0.027 * spot.z;
             var closer: f32 = 1.0 - step(best, score);
@@ -172,7 +169,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     curve = knotB + u * (firstTerm + u * (quadratic + u * cubic));
     ink = length(q - curve);
     along = TAU * (f32(idx) + u) / 80.0;
-    width = 0.014 + 0.046 * pulse(4.0 * along - 3.0 * t) + 0.013 * bass;
+    width = 0.014 + 0.046 * pulse(4.0 * along - 3.0 * t) + 0.013 * 0.18f;
     var pen: f32 = ridge(cos(along - 3.0 * t));
     var light: f32 = 7.0 * along - 5.0 * t;
     var head: f32 = ridge(cos(light));
@@ -187,7 +184,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += body * mask * (0.78 + 0.41 * lift);
     col += enamel(flank, 0.006, tint, light) * 0.39;
     col += vec3f(0.72, 0.63, 0.74) * bell(7.1 * (ink / width - 0.64)) * (0.27 + 0.34 * head);
-    col += neon(ink, 0.005 + 0.003 * treble, 0.506) * (0.38 + 0.57 * pen + 0.28 * head);
+    col += neon(ink, 0.005 + 0.003 * 0.16f, 0.506) * (0.38 + 0.57 * pen + 0.28 * head);
     col += neon(flank - 0.039, 0.003, -0.138) * (0.11 + 0.41 * head);
     col += (pigment(0.481) + vec3f(0.43)) * pen * pen * bell(ink * 17.0);
 

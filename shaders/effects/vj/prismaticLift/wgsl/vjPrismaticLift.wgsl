@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -80,14 +77,14 @@ fn pigment(tint: f32) -> vec3f {
 // Surface distance, inlay coordinate and material mask.
 fn field(atPoint: vec3f, t: f32) -> vec3f {
     var z: f32 = atPoint.z;
-    var railPlane: vec2f = rot(atPoint.xy, z * (TAU / 18.0) + 0.29 * mid * sin(z * TAU / 9.0));
+    var railPlane: vec2f = rot(atPoint.xy, z * (TAU / 18.0) + 0.29 * 0.24f * sin(z * TAU / 9.0));
     var s: vec2f = fold(railPlane, 9.0);
     var r: f32 = length(railPlane);
     var dz: f32 = abs(cell(z));
     var rail: f32 = box(s - vec2f(0.96, 0.0), vec2f(0.069, 0.035)) - 0.018;
     var cap: vec2f = abs(s - vec2f(0.94, 0.0));
     var crystal: f32 = max(cap.x, 0.52 * cap.x + 0.87 * cap.y);
-    var clasp: f32 = max(crystal + 0.36 * dz - 0.17 - 0.07 * bass, dz - 0.27);
+    var clasp: f32 = max(crystal + 0.36 * dz - 0.17 - 0.07 * 0.18f, dz - 0.27);
     var truss: f32 = max(abs(r - 1.16) - 0.16, dz - 0.034);
     var cable: f32 = length(s - vec2f(1.377, 0.312)) - 0.026;
     var gantry: f32 = max(abs(r - 1.445) - 0.121, abs(dz - 0.461) - 0.024);
@@ -112,7 +109,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Lean into the turn, with the car moving through a complete twist of the shaft.
     var swing: vec2f = vec2f(cos(2.0 * t), sin(2.0 * t));
     var origin: vec3f = vec3f(0.34 * swing, (18.0 * t + 1.15 * sin(3.0 * t)) / TAU);
-    var view: vec2f = rot(p, 0.34 * sin(2.0 * t) + 0.16 * mid) - 0.24 * swing;
+    var view: vec2f = rot(p, 0.34 * sin(2.0 * t) + 0.16 * 0.24f) - 0.24 * swing;
     var rd: vec3f = normalize(vec3f(view, 1.16));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.0);
@@ -156,7 +153,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var mark: f32 = hit.y;
         var material: f32 = hit.z;
         var tint: f32 = 0.174 * cos(3.0 * angleOf(pos.xy) + TAU * pos.z / 6.0);
-        var span: f32 = 0.004 + 0.006 * treble;
+        var span: f32 = 0.004 + 0.006 * 0.16f;
         var width: f32 = span + pixel * 0.74 / max(0.3, facing);
         var trace: f32 = bell(mark / width) * span / width;
         var sleeve: f32 = 1.0 - abs(1.0 - material);
@@ -203,7 +200,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(-0.204) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(-0.204) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

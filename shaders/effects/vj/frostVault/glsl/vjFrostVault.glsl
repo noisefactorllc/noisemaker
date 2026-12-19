@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -70,7 +67,7 @@ vec3 field(vec3 atPoint, float t) {
     float z = atPoint.z + 0.48 * bank;
     float x = atPoint.x + 0.36 * bank + 0.12 * sin(TAU * z / 8.0);
     vec2 grid = abs(vec2(cell(1.39 * x), cell(z)));
-    float depth = 0.758 + 0.164 * cos(3.41 * x + TAU * z / 4.0) - 0.238 * bass;
+    float depth = 0.758 + 0.164 * cos(3.41 * x + TAU * z / 4.0) - 0.238 * 0.18;
     float facet = max(grid.x, grid.y) + 0.48 * min(grid.x, grid.y);
     float cone = 1.54 * facet + depth - abs(atPoint.y);
     // Shorter split points between the large crystals break up the silhouettes.
@@ -94,7 +91,7 @@ void main() {
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
 
-    vec2 sway = vec2((0.46 + 0.18 * mid) * sin(2.0 * t), 0.18 * sin(3.0 * t));
+    vec2 sway = vec2((0.46 + 0.18 * 0.24) * sin(2.0 * t), 0.18 * sin(3.0 * t));
     vec3 origin = vec3(sway, (16.0 * t + 2.01 * sin(2.0 * t)) / TAU);
     float bank = 0.22 * cos(2.0 * t);
     vec2 view = p * cos(bank) + vec2(-p.y, p.x) * sin(bank) - 0.42 * sway;
@@ -148,7 +145,7 @@ void main() {
         surface += pigment(0.05 + 0.21 * cut) * (0.29 + rim + 0.31 * sheen);
         surface += vec3(0.31, 0.64, 0.69) * (0.41 * sheen + 0.96 * specular + 0.4 * fault);
         surface *= 0.26 + 0.77 * material;
-        surface += (vec3(0.58) + quartz) * (0.58 + 1.7 * treble) * fault * glint;
+        surface += (vec3(0.58) + quartz) * (0.58 + 1.7 * 0.16) * fault * glint;
         surface += (vec3(0.4) + pigment(-0.139)) * (1.0 - material) * ridge(aurora) * (0.34 + rim);
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
@@ -182,7 +179,7 @@ void main() {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    vec3 dustTint = (pigment(-0.069) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    vec3 dustTint = (pigment(-0.069) + vec3(0.42)) * (0.68 + 1.46 * 0.16);
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         if (rigChanged() && rd.z < 0.001) { break; }

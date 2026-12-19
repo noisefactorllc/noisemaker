@@ -48,7 +48,7 @@ for (const id of selection.length ? selection : ids) {
     assert.equal(def.version, 2)
     assert(!funcs.has(def.func), id)
     funcs.add(def.func)
-    assert.deepEqual(Object.keys(def.globals), ['zoom', 'phase', 'bass', 'mid', 'treble', 'hue', 'glow', 'backdrop'])
+    assert.deepEqual(Object.keys(def.globals), ['zoom', 'phase', 'hue', 'glow', 'backdrop'])
     const controls = structuredClone(def.globals)
     delete controls.hue.default
     layout ??= controls
@@ -117,7 +117,14 @@ async function render(page, backend, job) {
             const { checkCollectionCamera } = await import('/shaders/tests/helpers/collection-camera.js')
             await checkCollectionCamera(renderer, data, builtInFrame, draw)
             restoreBuiltin()
-            const restore = await captureProgram(data.definition.defaultProgram)
+            // Silence must reproduce a plain call with the same upstream source.
+            const defaultProgram = data.definition.defaultProgram
+            const call = defaultProgram.slice(defaultProgram.indexOf(data.definition.func + '('), defaultProgram.indexOf('.write('))
+            const restorePlain = await captureProgram(defaultProgram.replace(call, data.definition.func + '()'))
+            audio.setBands(0, 0, 0)
+            const initial = await draw(0.31)
+            restorePlain()
+            const restore = await captureProgram(defaultProgram)
             const frames = []
             const samples = [[0, 0, 0, 0], [0.31, 0, 0, 0], [0.31, 1, 0, 0], [0.31, 0, 1, 0],
                 [0.31, 0, 0, 1], [0.31, 0.64, 0.46, 0.72], [1, 0, 0, 0]]
@@ -127,6 +134,9 @@ async function render(page, backend, job) {
             }
             if (builtInFrame.some((v, i) => v !== frames[5][i])) {
                 throw new Error('Portable and built-in frames differ for ' + builtin.effectId)
+            }
+            if (initial.some((v, i) => v !== frames[1][i])) {
+                throw new Error('Silent automation must match the defaults for ' + builtin.effectId)
             }
             const delta = (a, b) => a.reduce((sum, value, i) => sum + Math.abs(value - b[i]), 0) / (width * height * 3)
             const change = frames.slice(0, 5).map(f => delta(f, frames[1]))
@@ -241,15 +251,15 @@ async function render(page, backend, job) {
                 const key = backend === 'webgpu' ? 'wgsl' : 'glsl'
                 const vector = key === 'glsl' ? 'vec3' : 'vec3f'
                 const hidden = vector + '(8.0) * (1.0 - step(0.000001, sampleColor.a))'
-                const fixture = stage[key].replace('clamp(col,', 'clamp(' + hidden + ',')
+                const fixture = stage[key].replaceAll('clamp(col,', 'clamp(' + hidden + ',')
                 if (fixture === stage[key]) throw new Error('Missing radiance output')
                 // The probe alone uses the high band to control the coverage
                 // of the synthetic light independently of the polygon.
-                stage[key] = fixture.replace(', sampleColor.a);', ', max(sampleColor.a, 0.00025 * treble));')
+                stage[key] = fixture.replaceAll(', sampleColor.a);', ', max(sampleColor.a, 0.00025 * hue));')
                 if (stage[key] === fixture) throw new Error('Missing filter coverage')
                 const func = data.definition.func + 'Coverage'
                 await renderer.registerPortableEffect({ ...data.definition, func, shaders: probe })
-                const restoreProbe = await captureProgram(square.replace(data.definition.func, func))
+                const restoreProbe = await captureProgram(square.replace(call, func + '(hue: audio(band: high))'))
                 const mask = await draw(0)
                 let visible = 0
                 for (let i = 0; i < mask.length; i += 4) {
@@ -275,7 +285,7 @@ async function render(page, backend, job) {
                 const pair = key === 'glsl' ? 'vec2' : 'vec2f'
                 const border = 'min(' + coord + ', resolution - ' + coord + ')'
                 const edge = vector + '(4.0 * (' + pair + '(1.0) - step(' + pair + '(1.0), ' + border + ')), 0.0)'
-                const fixture = stage[key].replace('clamp(col,', 'clamp(' + edge + ',')
+                const fixture = stage[key].replaceAll('clamp(col,', 'clamp(' + edge + ',')
                 if (fixture === stage[key]) throw new Error('Missing bloom fixture output')
                 stage[key] = fixture
                 const func = data.definition.func + 'EdgeLight'
@@ -373,7 +383,7 @@ try {
                     }
                 }
             }
-            console.log(job.id, 'motion/bass/mid/treble', gl.change.filter((_, i) => i !== 1).map(n => n.toFixed(3)).join(' '), 'RGB MAE', Math.max(...errors).toFixed(4),
+            console.log(job.id, 'motion/low/mid/high', gl.change.filter((_, i) => i !== 1).map(n => n.toFixed(3)).join(' '), 'RGB MAE', Math.max(...errors).toFixed(4),
                 'wrap', Math.max(gl.wrap, gpu.wrap).toFixed(4), 'worst tile', Math.max(gl.localWrap, gpu.localWrap).toFixed(4))
             for (const result of [gl, gpu]) {
                 assert.equal(result.seam, 0, 'loop endpoints')

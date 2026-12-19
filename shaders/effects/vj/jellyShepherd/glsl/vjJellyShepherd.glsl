@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -176,7 +173,7 @@ void main() {
     vec2 mote = fract(dust) - vec2(0.5) - 0.26 * sin(vec2(scatter, 2.3 * scatter));
     float sparks = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
     col = pigment(0.847) * (0.125 + 0.14 * shaft) * bell(1.6 * (waterUV.y - 0.76));
-    col += pigment(0.054) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * treble) * sparks);
+    col += pigment(0.054) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * 0.16) * sparks);
 
     // Sun shafts spread from a moving lens on the surface of the water.
     vec2 driftUV = waterUV + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
@@ -199,7 +196,7 @@ void main() {
     float tilt = 0.471 * cos(t) + 0.17 * sin(3.0 * t);
     vec2 centre = vec2(0.489 * sin(t) - 0.106 * cos(3.0 * t), 0.091 + 0.113 * sin(stroke));
     vec2 lens = rot(p - centre, -0.29 * cos(t));
-    float span = 0.537 + 0.171 * surge + 0.113 * bass;
+    float span = 0.537 + 0.171 * surge + 0.113 * 0.18;
     float crest = 0.574 - 0.236 * surge;
     vec3 radii = vec3(span, crest, span);
     vec3 rayBell = vec3(0.0, sin(tilt), cos(tilt));
@@ -218,8 +215,8 @@ void main() {
         float lengthArm = 0.831 + 0.241 * sin(3.0 * a - 2.0 * t);
         float reach = height / lengthArm;
         float wave = 8.0 * height - 5.0 * t + a;
-        float roll = a + (0.71 + 0.41 * mid) * height * sin(wave);
-        float drift = height * (0.224 * cos(4.1 * height - 2.0 * t) + 0.189 * mid);
+        float roll = a + (0.71 + 0.41 * 0.24) * height * sin(wave);
+        float drift = height * (0.224 * cos(4.1 * height - 2.0 * t) + 0.189 * 0.24);
         float x = drift + span * (1.0 - 0.611 * reach) * cos(roll);
         float z = span * sin(roll) - height * sin(tilt);
         float radial = lens.x - x;
@@ -228,7 +225,7 @@ void main() {
         float gate = smoothstep(-0.082, 0.0, height) * (1.0 - smoothstep(0.69, 1.0, reach));
         float pulseArm = ridge(cos(wave * 2.0 + a));
         vec3 fiber = pigment(0.231 + 0.18 * sin(a)) * (0.281 + 1.041 * roundZ + 0.379 * z);
-        fiber += vec3(0.74 + treble) * pulseArm * roundZ;
+        fiber += vec3(0.74 + 0.16) * pulseArm * roundZ;
         if (z > closest && roundZ * gate > 0.12) {
             closest = z;
             tentacles *= 0.41;

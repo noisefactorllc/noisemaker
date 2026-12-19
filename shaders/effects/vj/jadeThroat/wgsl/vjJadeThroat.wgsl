@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -70,16 +67,16 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var q: vec2f = atPoint.xy - offset;
     var a: f32 = angleOf(q);
     var r: f32 = length(q);
-    var curl: f32 = 7.0 * a + z / 3.0 + (0.74 + 0.88 * mid) * sin(z / 6.0 + t);
+    var curl: f32 = 7.0 * a + z / 3.0 + (0.74 + 0.88 * 0.24f) * sin(z / 6.0 + t);
     var ridgeWave: f32 = cos(curl);
     var pulseWave: f32 = cos(z + 0.72 * ridgeWave);
     var constrict: f32 = 0.09 * cos(z / 2.0 - 2.0 * t);
-    var lumen: f32 = 0.95 - 0.145 * bass + 0.127 * ridgeWave + 0.062 * pulseWave + constrict;
+    var lumen: f32 = 0.95 - 0.145 * 0.18f + 0.127 * ridgeWave + 0.062 * pulseWave + constrict;
     var d: f32 = (lumen - r) * 0.41;
     // Seed chambers form in the furrows between the turning flutes.
     var pocket: vec2f = vec2f(cell(curl / TAU - 0.5) * 0.68, cell(atPoint.z + 0.034 * ridgeWave));
-    var chamber: f32 = length(vec3f(pocket, r - 0.731 + 0.108 * bass)) - 0.107;
-    var halo: f32 = length(vec2f(length(pocket) - 0.153, r - 0.746 + 0.106 * bass)) - 0.021;
+    var chamber: f32 = length(vec3f(pocket, r - 0.731 + 0.108 * 0.18f)) - 0.107;
+    var halo: f32 = length(vec2f(length(pocket) - 0.153, r - 0.746 + 0.106 * 0.18f)) - 0.021;
     d = min(d, min(chamber, halo) * 0.61);
     var mark: f32 = 0.53 * ridgeWave + 0.146 * sin(z - curl) + 0.19 * pulseWave;
     return vec3f(d, mark, 0.5 + 0.5 * ridgeWave);
@@ -135,7 +132,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(6.7 * (reflection.y - 0.51));
         var mark: f32 = hit.y;
         var material: f32 = hit.z;
-        var width: f32 = 0.023 + 0.019 * treble;
+        var width: f32 = 0.023 + 0.019 * 0.16f;
         var span: f32 = width + 1.16 * pixel / max(facing, 0.24);
         var seam: f32 = bell(cell(mark * 1.82 + 0.21) / span) * width / span;
         var grain: f32 = ridge(cos(mark * 61.0 + 3.0 * sin(18.0 * mark)));
@@ -163,7 +160,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var axial: f32 = TAU * pos.z;
         var stalk: vec2f = pos.xy - vec2f(0.244 * cos(axial / 6.0), 0.194 * sin(axial / 6.0));
         var angle: f32 = angleOf(stalk);
-        var trace: f32 = 7.0 * angle + axial / 3.0 + (0.74 + 0.88 * mid) * sin(axial / 6.0 + t);
+        var trace: f32 = 7.0 * angle + axial / 3.0 + (0.74 + 0.88 * 0.24f) * sin(axial / 6.0 + t);
         var chamber: vec2f = vec2f(cell(trace / TAU - 0.5) * 0.68, cell(pos.z + 0.034 * cos(trace)));
         var radius: f32 = length(chamber);
         var seamLight: f32 = bell(83.0 * (radius - 0.151));
@@ -178,7 +175,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(-0.134) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(-0.134) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

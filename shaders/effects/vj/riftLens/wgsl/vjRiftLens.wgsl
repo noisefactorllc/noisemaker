@@ -11,9 +11,6 @@ fn nmP3Linear(c: vec3f) -> vec3f {
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -68,9 +65,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var center: vec2f = vec2f(0.92 * cos(t), 0.39 * sin(2.0 * t));
     var v: vec2f = p - center;
     var r: f32 = length(v);
-    var radius: f32 = 0.62 + 0.21 * cos(3.0 * t) + 0.31 * bass;
+    var radius: f32 = 0.62 + 0.21 * cos(3.0 * t) + 0.31 * 0.18f;
     var mask: f32 = 1.0 - smoothstep(radius - 0.146, radius, r);
-    var q: vec2f = center + rot(v, mask * (1.4 + 1.12 * sin(2.0 * t) + 1.57 * mid)) * (1.0 + 0.7 * mask * cos(5.0 * r + 2.0 * t));
+    var q: vec2f = center + rot(v, mask * (1.4 + 1.12 * sin(2.0 * t) + 1.57 * 0.24f)) * (1.0 + 0.7 * mask * cos(5.0 * r + 2.0 * t));
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -81,9 +78,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tint: f32 = 0.169 * luma + 0.067 * sin(t);
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16f);
     col += pigment(0.237) * 0.14 * mask;
-    col += neon(boundary, 0.011 + 0.007 * treble, 0.052) + neon(boundary + 0.057, 0.006, 0.24);
+    col += neon(boundary, 0.011 + 0.007 * 0.16f, 0.052) + neon(boundary + 0.057, 0.006, 0.24);
     var glint: f32 = angleOf(v) - t;
     col += vec3f(1.11 * ridge(cos(glint)) * bell((boundary + 0.086) * 39.0));
 

@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -53,14 +50,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var vein: f32 = 0.04 * sin(7.2 * eye.x + 2.0 * t) + 0.017 * cos(16.0 * eye.x - 3.0 * t);
     var y: f32 = eye.y - vein;
     var side: f32 = 2.0 * smoothstep(-0.04, 0.04, y) - 1.0;
-    var fault: f32 = abs(y) - 0.102 - 0.139 * bass - 0.046 * cos(5.1 * eye.x - 3.0 * t);
+    var fault: f32 = abs(y) - 0.102 - 0.139 * 0.18f - 0.046 * cos(5.1 * eye.x - 3.0 * t);
     col = pigment(0.636) * (0.026 + 0.072 * bell(8.0 * y));
     col += pigment(0.065) * 0.35 * bell(32.0 * (fault + 0.043));
     for (var i: i32 = 0; i < 4; i++) {
         var k: f32 = f32(i);
         var z: f32 = 0.33333 * k;
         var drift: f32 = 2.0 * t + 1.318 * k;
-        var x: f32 = p.x + side * (0.21 + 0.31 * z) * sin(drift) + 0.122 * mid;
+        var x: f32 = p.x + side * (0.21 + 0.31 * z) * sin(drift) + 0.122 * 0.24f;
         var bank: f32 = fault - 0.49 * z - 0.124 * z * cos(3.9 * x + drift);
         var crackle: f32 = sin(8.8 * x + drift) * cos(17.4 * x - 2.0 * t);
         bank += 0.053 * crackle + 0.013 * sin(49.0 * x + 3.0 * drift);
@@ -81,13 +78,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         stone *= 0.36 + 0.64 * bevel;
         stone += pigment(0.137) * bell(11.0 * (bevel - 0.81)) * (0.41 + flare) * cap;
         col = mix(col, stone, cap * (0.83 + 0.14 * z));
-        col += neon(bank, 0.005 + 0.003 * treble, 0.149) * (0.22 + 0.47 * flare + 0.38 * fleck);
+        col += neon(bank, 0.005 + 0.003 * 0.16f, 0.149) * (0.22 + 0.47 * flare + 0.38 * fleck);
     }
 
     // Unproject each membrane onto its own banked spar. The rear pair lags the forewings.
     var center: vec2f = vec2f(0.29 * cos(t),0.061 + 0.18 * sin(2.0 * t));
     var local: vec2f = (p - center) * (0.94 + 0.19 * sin(t - 0.48));
-    var roll: f32 = 0.391 * cos(2.0 * t) + 0.21 * mid;
+    var roll: f32 = 0.391 * cos(2.0 * t) + 0.21 * 0.24f;
     var bug: vec2f = local * cos(roll) + vec2f(-local.y, local.x) * sin(roll);
     var bank: f32 = 0.38 * cos(t + 0.1);
     var pitch: f32 = 0.47 * sin(t - 0.66);
@@ -98,7 +95,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var wing: i32 = 0; wing < 2; wing++) {
         var pairIndex: f32 = f32(wing);
         var beat: f32 = 4.0 * t - 0.83 * pairIndex;
-        var hinge: f32 = bank * wingSide + 0.26 + (0.49 + 0.13 * bass) * sin(beat);
+        var hinge: f32 = bank * wingSide + 0.26 + (0.49 + 0.13 * 0.18f) * sin(beat);
         var along: f32 = shaft / max(0.23,cos(hinge) + 0.38 * shaft * sin(hinge));
         var elevation: f32 = along * sin(hinge);
         var sag: f32 = 0.053 * along * along * sin(beat + 2.0 * along);
@@ -120,7 +117,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var film: f32 = pulse(24.0 * tissue + 9.3 * elevation - 3.9 * normal.z - beat);
         var lead: f32 = bell(14.0 * (outline + 0.114));
         var resin: vec3f = pigment(0.079 + 0.16 * film) * (0.12 + 0.19 * arch + 0.53 * film + 0.38 * lead);
-        resin += (pigment(0.157) + vec3f(0.3)) * (1.84 + treble) * shine * shine;
+        resin += (pigment(0.157) + vec3f(0.3)) * (1.84 + 0.16f) * shine * shine;
         var shadow: f32 = bell(18.0 * (outline - 0.32 - elevation));
         col *= 1.0 - 0.34 * shadow;
         col = mix(col,(0.41 * col + resin) * (1.0 - 0.58 * lattice),membrane);

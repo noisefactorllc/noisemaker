@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/machinePsalm",
-  "sourceHash": "a821019d96170756c8b7a6324bd38a12e86e6495c01ea31394d82b8be796ca52",
-  "caseHash": "ba3a7fd75b2741526d096ef21c727d549850a98cc812ef2e82c33d983e1f3ce3",
+  "sourceHash": "7a6850da6d5ef66619aa00e1cc331a2a6c7ad7f2bf9e4a33b70fc15ef9827b6f",
+  "caseHash": "c629436dec78bc80de521cad1c1c93eb9cd5d52bf975c4f47c0efb5c6678f167",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4041
+      "uniqueColors": 4027
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4041
+      "uniqueColors": 4027
     }
   },
   "execution": {

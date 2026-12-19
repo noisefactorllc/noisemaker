@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -56,14 +53,14 @@ void main() {
     float vein = 0.04 * sin(7.2 * eye.x + 2.0 * t) + 0.017 * cos(16.0 * eye.x - 3.0 * t);
     float y = eye.y - vein;
     float side = 2.0 * smoothstep(-0.04, 0.04, y) - 1.0;
-    float fault = abs(y) - 0.102 - 0.139 * bass - 0.046 * cos(5.1 * eye.x - 3.0 * t);
+    float fault = abs(y) - 0.102 - 0.139 * 0.18 - 0.046 * cos(5.1 * eye.x - 3.0 * t);
     col = pigment(0.636) * (0.026 + 0.072 * bell(8.0 * y));
     col += pigment(0.065) * 0.35 * bell(32.0 * (fault + 0.043));
     for (int i = 0; i < 4; i++) {
         float k = float(i);
         float z = 0.33333 * k;
         float drift = 2.0 * t + 1.318 * k;
-        float x = p.x + side * (0.21 + 0.31 * z) * sin(drift) + 0.122 * mid;
+        float x = p.x + side * (0.21 + 0.31 * z) * sin(drift) + 0.122 * 0.24;
         float bank = fault - 0.49 * z - 0.124 * z * cos(3.9 * x + drift);
         float crackle = sin(8.8 * x + drift) * cos(17.4 * x - 2.0 * t);
         bank += 0.053 * crackle + 0.013 * sin(49.0 * x + 3.0 * drift);
@@ -84,13 +81,13 @@ void main() {
         stone *= 0.36 + 0.64 * bevel;
         stone += pigment(0.137) * bell(11.0 * (bevel - 0.81)) * (0.41 + flare) * cap;
         col = mix(col, stone, cap * (0.83 + 0.14 * z));
-        col += neon(bank, 0.005 + 0.003 * treble, 0.149) * (0.22 + 0.47 * flare + 0.38 * fleck);
+        col += neon(bank, 0.005 + 0.003 * 0.16, 0.149) * (0.22 + 0.47 * flare + 0.38 * fleck);
     }
 
     // Unproject each membrane onto its own banked spar. The rear pair lags the forewings.
     vec2 center = vec2(0.29 * cos(t),0.061 + 0.18 * sin(2.0 * t));
     vec2 local = (p - center) * (0.94 + 0.19 * sin(t - 0.48));
-    float roll = 0.391 * cos(2.0 * t) + 0.21 * mid;
+    float roll = 0.391 * cos(2.0 * t) + 0.21 * 0.24;
     vec2 bug = local * cos(roll) + vec2(-local.y, local.x) * sin(roll);
     float bank = 0.38 * cos(t + 0.1);
     float pitch = 0.47 * sin(t - 0.66);
@@ -101,7 +98,7 @@ void main() {
     for (int wing = 0; wing < 2; wing++) {
         float pairIndex = float(wing);
         float beat = 4.0 * t - 0.83 * pairIndex;
-        float hinge = bank * wingSide + 0.26 + (0.49 + 0.13 * bass) * sin(beat);
+        float hinge = bank * wingSide + 0.26 + (0.49 + 0.13 * 0.18) * sin(beat);
         float along = shaft / max(0.23,cos(hinge) + 0.38 * shaft * sin(hinge));
         float elevation = along * sin(hinge);
         float sag = 0.053 * along * along * sin(beat + 2.0 * along);
@@ -123,7 +120,7 @@ void main() {
         float film = pulse(24.0 * tissue + 9.3 * elevation - 3.9 * normal.z - beat);
         float lead = bell(14.0 * (outline + 0.114));
         vec3 resin = pigment(0.079 + 0.16 * film) * (0.12 + 0.19 * arch + 0.53 * film + 0.38 * lead);
-        resin += (pigment(0.157) + vec3(0.3)) * (1.84 + treble) * shine * shine;
+        resin += (pigment(0.157) + vec3(0.3)) * (1.84 + 0.16) * shine * shine;
         float shadow = bell(18.0 * (outline - 0.32 - elevation));
         col *= 1.0 - 0.34 * shadow;
         col = mix(col,(0.41 * col + resin) * (1.0 - 0.58 * lattice),membrane);

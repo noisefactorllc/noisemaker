@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -104,7 +101,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.14, z) * (1.0 - smoothstep(0.78, 1.0, z));
         var bend: f32 = 2.0 * t + 6.0 * z;
-        var offset: vec2f = vec2f((0.45 + 0.42 * mid) * sin(bend), 0.327 * cos(3.0 * t - 4.0 * z));
+        var offset: vec2f = vec2f((0.45 + 0.42 * 0.24f) * sin(bend), 0.327 * cos(3.0 * t - 4.0 * z));
         var roll: vec2f = rot(eye,0.21*sin(bend)+0.36*z);
         var tilt: f32 = 0.43*cos(t+5.0*z);
         var heading: vec2f = rot(vec2f(roll.y,2.7),tilt);
@@ -120,7 +117,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var signal: f32 = 0.28 + 0.72 * ridge(cos(12.0 * z - 5.0 * t + 1.72 * plane.x + 0.62 * plane.y));
         var run: f32 = 5.0 * plane.x - 3.1 * plane.y + 8.1 * z - 3.0 * t;
         var pulseLight: f32 = ridge(cos(run));
-        var track: f32 = 0.047+0.024*bass;
+        var track: f32 = 0.047+0.024*0.18f;
         var tube: f32 = d/track;
         var cortexZ: f32 = sqrt(max(0.0,1.0-tube*tube));
         var cable: vec3f = pigment(-0.384)*(0.21+cortexZ*0.94+0.67*signal);
@@ -134,7 +131,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var hub: f32 = length(branch);
         var juncture: vec2f = plane-branch;
         var firing: f32 = 0.38+0.62*ridge(cos(6.0*z-3.0*t+1.9*juncture.x+1.13*juncture.y));
-        var neuron: f32 = 0.123+0.042*bass+0.046*firing;
+        var neuron: f32 = 0.123+0.042*0.18f+0.046*firing;
         var cellUV: vec2f = branch/neuron;
         var membrane: f32 = sqrt(max(0.0,1.0-dot(cellUV,cellUV)));
         var n: vec3f = vec3f(cellUV,membrane);
@@ -147,7 +144,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var skin: f32 = smoothstep(0.0,0.31,membrane);
         var node: vec3f = pigment(0.057+0.11*membrane)*(0.24+1.31*max(0.0,dot(n,key)));
         node += pigment(-0.171)*(0.42*net+0.67*shine+0.44*(1.0-membrane));
-        node += vec3f(1.16*glint*glint)+(pigment(0.031)+vec3f(0.38))*core*(1.41+2.63*firing+treble);
+        node += vec3f(1.16*glint*glint)+(pigment(0.031)+vec3f(0.38))*core*(1.41+2.63*firing+0.16f);
         node = node*skin+pigment(0.085)*bell(24.0*(hub-neuron))*(0.31+firing);
         cable *= 1.0-skin;
         var cover: f32 = max(skin,smoothstep(0.0,0.37,cortexZ));
@@ -166,7 +163,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var profile: f32 = (length(speck)) / (radiusDust + blur);
             var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
             var twinkle: f32 = smoothstep(0.56, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-            col += (pigment(-0.02) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+            col += (pigment(-0.02) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16f) * (1.0 - smoothstep(0.46, 0.76, z));
         }
     }
     col += pigment(-0.426) * 0.42 * bell(length(eye) * 9.0);

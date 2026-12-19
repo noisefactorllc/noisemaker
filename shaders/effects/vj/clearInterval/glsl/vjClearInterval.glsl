@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -126,19 +123,19 @@ void main() {
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16));
 
-    float h = -p.y - 0.15 + 0.057 * bass;
+    float h = -p.y - 0.15 + 0.057 * 0.18;
     float z = 1.0 / (0.224 + max(0.0, h));
     float x = moon.x - 0.183 * sin(5.7 * p.y - 3.0 * t) - 0.042 * sin(p.y * 11.0 - 5.0 * t);
-    float width = 0.077 + 0.087 * mid + 0.46 * p.y * p.y;
+    float width = 0.077 + 0.087 * 0.24 + 0.46 * p.y * p.y;
     float passage = 8.0 * p.y - 5.0 * t;
-    col += pigment(0.117 * p.y) * bell(x / width) * (0.71 + 0.92 * bass);
+    col += pigment(0.117 * p.y) * bell(x / width) * (0.71 + 0.92 * 0.18);
     col += vec3(1.92 * bell(4.8 * x / width) * (0.57 + 0.78 * pulse(passage)));
     for (int i = 0; i < 4; i++) {
         float k = float(i);
         float ribbon = x + width * (1.0 + 0.36 * k) * sin(4.0 * p.y - 2.0 * t + 1.57 * k);
-        col += neon(ribbon, 0.003 + 0.004 * treble, 0.108 * k) * (0.19 + 0.51 * pulse(passage + k));
+        col += neon(ribbon, 0.003 + 0.004 * 0.16, 0.108 * k) * (0.19 + 0.51 * pulse(passage + k));
     }
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -202,12 +199,12 @@ void main() {
             col = mix(col,rock,(1.0 - 0.56 * fade) * (1.0 - smoothstep(-0.006,0.005,best)));
         }
     }
-    float wave = (0.012 + 0.023 * treble) * sin(17.0 * p.x * z + 7.0 * z + 3.0 * t) + 0.043 * sin(5.1 * p.x * z + 10.0 * z + 7.0 * t);
+    float wave = (0.012 + 0.023 * 0.16) * sin(17.0 * p.x * z + 7.0 * z + 3.0 * t) + 0.043 * sin(5.1 * p.x * z + 10.0 * z + 7.0 * t);
     float ripple = cell((z + wave) * 3.1 + 6.0 * t / TAU);
     float mask = bell((x + wave) * (2.1 + 0.66 * z));
-    vec3 sea = (0.096 + mask * 0.637) * neon(ripple, 0.029 + 0.059 * treble, 0.16 + 0.052 * z);
+    vec3 sea = (0.096 + mask * 0.637) * neon(ripple, 0.029 + 0.059 * 0.16, 0.16 + 0.052 * z);
     sea += pigment(0.043) * mask * 0.63 * bell(h * 2.0);
-    float split = h + 0.118 + 0.174 * mid + 0.061 * sin(4.0 * t + p.x * 2.1);
+    float split = h + 0.118 + 0.174 * 0.24 + 0.061 * sin(4.0 * t + p.x * 2.1);
     col += pigment(-0.07) * 0.97 * bell(split * 28.0) * bell(1.61 * p.x);
     col += vec3(0.86 * bell(19.0 * h) * bell(x * 2.8));
     sea += pigment(0.035) * 0.91 * bell((x + 1.4 * wave) * 14.0) * bell(h * 1.8);
@@ -228,7 +225,7 @@ void main() {
     float swell = cos(31.3 * ring + 3.73 * surface + spray * 3.41 - 6.0 * t);
     float breaking = bell(9.17 * (spray + 0.19 * swell - 0.641));
     vec3 foamLight = mix(coldSky, sunlit, mask);
-    col += nearWater * foamLight * (0.059 + 0.67 * mask + 0.23 * treble) * breaking * (0.36 + 0.61 * surface);
+    col += nearWater * foamLight * (0.059 + 0.67 * mask + 0.23 * 0.16) * breaking * (0.36 + 0.61 * surface);
     col += nearWater * sunlit * ridge(swell) * (0.03 + 0.61 * mask) * bell(1.58 * (ring - 0.76));
 
     vec2 fireflies = p * 4.7 + vec2(0.41 * sin(2.0 * t + p.y), 0.33 * cos(t + p.x));
@@ -236,7 +233,7 @@ void main() {
     vec2 gnat = fract(fireflies) - vec2(0.5) + 0.21 * vec2(cos(11.4 * flash + t), sin(23.14 * flash + 2.0 * t));
     float radial = length(gnat);
     float firelight = bell(radial * 21.2) * (1.0 - smoothstep(0.17, 0.29, radial));
-    col += sunlit * (1.17 + 0.81 * treble) * ridge(cos(4.0 * t + 19.4 * flash)) * firelight;
+    col += sunlit * (1.17 + 0.81 * 0.16) * ridge(cos(4.0 * t + 19.4 * flash)) * firelight;
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

@@ -10,5 +10,5 @@
   "effects": [
     "vj/lacunaChoir"
   ],
-  "dsl": "search vj\n\nlacunaChoir(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)"
+  "dsl": "search vj\n\nlacunaChoir(\n    zoom: audio(band: low, min: 0.30232558, max: 0.36744186),\n    phase: audio(band: mid, min: 0, max: 0.025),\n    glow: audio(band: high, min: 0.65, max: 1)\n).write(o0)\nrender(o0)"
 }

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -81,9 +78,9 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, t + mid * 0.83), point.z);
+    vec3 q = vec3(rot(point.xy, t + 0.24 * 0.83), point.z);
     q = vec3(q.x, rot(q.yz, 0.69 * cos(2.0 * t) + 0.38));
-    vec3 swirl = vec3(rot(q.xy, 3.0 * t + 1.42 * mid), q.z);
+    vec3 swirl = vec3(rot(q.xy, 3.0 * t + 1.42 * 0.24), q.z);
     swirl = vec3(swirl.x, rot(swirl.yz, t + 0.25));
     vec3 iris = vec3(rot(q.xy, -2.0 * t), q.z);
     iris = vec3(iris.x, rot(iris.yz, 4.0 * t));
@@ -91,7 +88,7 @@ vec2 field(vec3 point, float t) {
     float a = length(vec2(length(q.xy) - 0.84, q.z)) - 0.076;
     float b = length(vec2(length(swirl.yz) - 0.595 - swell, swirl.x)) - 0.08;
     float c = length(vec2(length(iris.zx) - 0.319 + swell, iris.y)) - 0.064;
-    float d = min(min(a, b), c) - 0.037 * bass;
+    float d = min(min(a, b), c) - 0.037 * 0.18;
     float stripe = q.x + q.y - q.z;
     return vec2(d, stripe);
 }
@@ -149,7 +146,7 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 
 float stormWake(vec2 q, float t) {
     float swell = sin(2.1*q.y+0.78*sin(2.0*q.x-2.0*t)+3.0*t);
-    return (0.082+0.048*bass)*swell+0.047*cos(3.4*q.x+3.71*q.y-4.0*t)+0.018*sin(8.7*q.x-7.1*q.y-6.0*t);
+    return (0.082+0.048*0.18)*swell+0.047*cos(3.4*q.x+3.71*q.y-4.0*t)+0.018*sin(8.7*q.x-7.1*q.y-6.0*t);
 }
 
 void main() {
@@ -267,11 +264,11 @@ void main() {
         float sheen = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(2.7 * hit.y - 5.0 * t / TAU);
-        float line = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        float line = bell(cut / (0.019 + 0.048 * 0.16 + 3.4 * pixel));
         float shade = smoothstep(-0.97, 0.64, pos.z);
         float tint = 0.05 * s - 0.42 * (1.0 - smoothstep(0.36, 0.75, radius));
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16) * line);
         col += vec3(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         float fresnel = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -284,7 +281,7 @@ void main() {
         col += 1.380 * (0.47 + 1.9 * fresnel) * (skylight + pigment(tint + 0.125) * (2.81 * stripFlash + 0.25 * sheen));
         float copper = 1.0 - smoothstep(0.36, 0.75, radius);
         float scroll = ridge(cos(32.0 * hit.y + 7.0 * t));
-        col += pigment(0.64) * (0.31 + 0.88 * scroll) * copper * (1.0 + treble);
+        col += pigment(0.64) * (0.31 + 0.88 * scroll) * copper * (1.0 + 0.16);
         col += vec3(0.65 * bell(21.0 * (s - 0.36)) * (0.55 + diffuse));
         // Slotted bands mark the moving tangent planes.
         float notch = cell(7.18 * hit.y + 0.12 * v.y);
@@ -306,7 +303,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.38, windowUV.y), 2.96 + 0.25 * sin(3.0 * t), 4.35) * vec2(1.38, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

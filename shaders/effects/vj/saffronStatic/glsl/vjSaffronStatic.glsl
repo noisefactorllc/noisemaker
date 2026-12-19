@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -143,7 +140,7 @@ void main() {
     vec3 key = normalize(vec3(-0.61,0.61,-0.36+0.27*cos(t)));
     vec3 axis = vec3(cos(t),0.0,sin(t));
     vec3 flank = vec3(-sin(t)*sin(2.0*t),cos(2.0*t),cos(t)*sin(2.0*t));
-    vec3 extent = vec3(0.396,0.32+0.046*bass,0.36);
+    vec3 extent = vec3(0.396,0.32+0.046*0.18,0.36);
     vec3 sunPos = vec3(sunCenter, 3.0);
     if (rigChanged()) { sunPos -= rayEye; }
     vec4 gem = ovalHit(rd,sunPos,axis,flank,extent);
@@ -153,7 +150,7 @@ void main() {
         float seam = bell(17.0*sin(15.0*gem.y+2.3*sin(6.0*gem.z+2.0*t)));
         float spark = ridge(cos(15.0*gem.x+7.0*gem.z));
         col = glazeSurface(gold*(0.62+0.52*spark),normal,rd,key,seam);
-        col += (gold+vec3(0.41))*seam*(1.61+treble);
+        col += (gold+vec3(0.41))*seam*(1.61+0.16);
     }
     for (int i = 0; i < 5; i++) {
         float k = float(i);
@@ -161,10 +158,10 @@ void main() {
         float z = k * 0.25;
         float clock = 2.0 * t + 1.53 * k;
         vec2 planeUV = eye*(1.12-0.26*z)/(1.0+0.33*sin(clock)*eye.x/sqrt(1.0+eye.x*eye.x));
-        vec2 q = rot(planeUV,0.21*sin(clock)+0.17*mid*side);
+        vec2 q = rot(planeUV,0.21*sin(clock)+0.17*0.24*side);
         float x = q.x * (1.13 - 0.39 * z) + 0.33 * cos(clock - 0.4 * q.y);
         float pinch = bell(1.91 * (x - 0.61 * cos(2.0 * t - z)));
-        float width = 0.338 - 0.14 * pinch + 0.133 * bass + 0.058 * sin(4.2 * x + clock);
+        float width = 0.338 - 0.14 * pinch + 0.133 * 0.18 + 0.058 * sin(4.2 * x + clock);
         float arc = (0.138 + 0.29 * z) * sin(2.37 * x + clock) + 0.078 * cos(5.0 * x - 3.0 * t);
         float parting = 0.43 * bell(1.34 * (x - sunCenter.x));
         float y = (q.y - arc + side * (0.408 + 0.49 * z + parting)) / width;
@@ -181,7 +178,7 @@ void main() {
         vec3 silk = pigment(-0.089 + 0.101 * foldLight + 0.039 * z) * (0.25 + 1.08 * trough);
         silk *= 0.39 + 0.22 * yarn + 0.51 * foldLight;
         silk += (pigment(0.056) + vec3(0.38, 0.27, 0.16)) * sheen * (0.24 + 0.91 * shuttle);
-        silk += vec3(0.72, 0.82, 0.91) * edge * (0.32 + (0.81 + treble) * stitch);
+        silk += vec3(0.72, 0.82, 0.91) * edge * (0.32 + (0.81 + 0.16) * stitch);
         float motif = abs(cell(2.6 * x)) + abs(abs(y) - 0.62) * 0.69;
         float embroidery = bell((motif - 0.227) * 57.0) + 0.48 * bell((motif - 0.143) * 43.0);
         silk += gold * embroidery * (0.29 + 0.41 * foldLight);

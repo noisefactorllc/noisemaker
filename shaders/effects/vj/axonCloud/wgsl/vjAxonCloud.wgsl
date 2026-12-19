@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -56,7 +53,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Separate paired ganglia from the fine fibres behind them.
-    var eye: vec2f = rot(p, 0.156 * sin(2.0 * t) + 0.114 * mid);
+    var eye: vec2f = rot(p, 0.156 * sin(2.0 * t) + 0.114 * 0.24f);
     var cloud: f32 = sin(3.7 * eye.x + t) + cos(4.0 * eye.y - 2.0 * t) + 0.56 * sin(6.6 * eye.y + 3.2 * eye.x);
     col = pigment(0.145) * (0.072 + 0.126 * pulse(cloud * 2.0 + t));
     col += pigment(-0.054) * (0.18 + 0.082 * sin(cloud)) * bell(1.63 * length(eye));
@@ -77,15 +74,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var z: f32 = 0.5 * k;
         var bend: f32 = 2.0 * t + 2.3 * k;
         var shift: vec2f = vec2f(0.123 * cos(bend), 0.143 * sin(bend));
-        var q: vec2f = rot(eye - shift, 0.44 * sin(bend) + 0.16 * mid) * (1.53 - 0.59 * z);
-        var span: f32 = 0.61 + 0.162 * sin(3.0 * t + k) + 0.17 * bass;
+        var q: vec2f = rot(eye - shift, 0.44 * sin(bend) + 0.16 * 0.24f) * (1.53 - 0.59 * z);
+        var span: f32 = 0.61 + 0.162 * sin(3.0 * t + k) + 0.17 * 0.18f;
         var x: f32 = length(vec2f(q.x, 0.012)) - span;
         var arch: f32 = 0.22 * sin(2.57 * q.x + bend) + 0.142 * cos(4.62 * q.x - 3.0 * t + k);
         var y: f32 = q.y - arch;
         var node: f32 = length(vec2f(x, y));
         var voltage: f32 = ridge(cos(5.8 * q.x - 6.0 * t - 1.47 * k));
         var axis: f32 = y + 0.058 * sin(12.0 * x + 3.0 * t);
-        var tip: f32 = 0.33 + 0.156 * bass;
+        var tip: f32 = 0.33 + 0.156 * 0.18f;
         var fork: f32 = length(vec2f(axis, 0.017)) - tip * x - 0.066 * sin(7.6 * x - bend);
         var dendrite: f32 = length(vec2f(fork, 0.013)) - max(0.0, 0.279 * (x - 0.126));
         var twig: f32 = abs(dendrite) - 0.111 * abs(x - 0.29) * (1.0 + 0.52 * cos(12.0 * y + 2.0 * t));
@@ -94,9 +91,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var extension: f32 = smoothstep(-0.04, 0.35, x);
         var light: vec3f = pigment(0.161 - 0.24 * z) * (0.16 + 0.62 * voltage) * bell(9.3 * branch);
         light += neon(branch, thickness, 0.088 - 0.144 * z) * (0.43 + 0.46 * voltage);
-        light += neon(twig, 0.0036, 0.266) * (0.23 + 0.77 * treble) * extension;
+        light += neon(twig, 0.0036, 0.266) * (0.23 + 0.77 * 0.16f) * extension;
         var sheath: f32 = bell(cell(6.3 * x + 0.47 * axis - 3.0 * t / TAU) * 13.0);
-        light += pigment(0.047) * sheath * bell(97.0 * (branch - 0.026)) * (0.47 + 0.71 * treble);
+        light += pigment(0.047) * sheath * bell(97.0 * (branch - 0.026)) * (0.47 + 0.71 * 0.16f);
         var charge: f32 = ridge(cos(19.2 * x - 7.0 * t + 1.25 * k));
         light += (vec3f(0.46) + pigment(-0.394)) * charge * bell(33.0 * branch) * 1.63;
         var pulseRadius: f32 = 0.104 + 0.037 * voltage;

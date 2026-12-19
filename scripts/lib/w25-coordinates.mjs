@@ -708,8 +708,6 @@ export function remapKaleido(srcImage) {
 
 // The catalog renders at time zero with the authored defaults. Map just
 // the source coordinates, independently of glow, lighting and color.
-const VJ_BASS = 0.18
-const VJ_MID = 0.24
 
 function vjMapping(project) {
     const reflect = value => 1 - Math.abs(posMod(value, 2) - 1)
@@ -738,15 +736,15 @@ function endlessPrint(x, y) {
     const roll = 0.981 * Math.sin(3 * sweep + 0.27 * Math.sin(5 * sweep))
     const section = (coil - Math.round(coil)) / (0.271 * Math.cos(roll))
     const offset = Math.sqrt(Math.max(0, 1 - section ** 2)) * (0.23 * Math.sin(roll) + 0.156 * section)
-    const angle = Math.atan2(y, x) + winding + (VJ_MID + 0.3) * Math.sin(2.46 * logR) + offset
-    const radius = (0.96 + VJ_BASS * 0.53) * (0.57 + 0.43 * Math.cos(winding))
+    const angle = Math.atan2(y, x) + winding + (0.24 + 0.3) * Math.sin(2.46 * logR) + offset
+    const radius = (0.96 + 0.18 * 0.53) * (0.57 + 0.43 * Math.cos(winding))
     return turn(radius, 0, angle)
 }
 
 function irisRelay(x, y) {
     const r = Math.hypot(x, y)
-    const ring = 0.46 + 0.31 * VJ_BASS
-    const angle = Math.atan2(y, x) + 0.31 + 0.36 * Math.sin(r * 2.1) + VJ_MID
+    const ring = 0.46 + 0.31 * 0.18
+    const angle = Math.atan2(y, x) + 0.31 + 0.36 * Math.sin(r * 2.1) + 0.24
     const sector = angle * 9 / TAU
     const blade = Math.abs(sector - Math.round(sector))
     const bevel = Math.sqrt(Math.max(0, 1 - (blade * 1.82) ** 2))
@@ -761,23 +759,23 @@ function prismSwarm(x, y) {
     const gy = y * 1.1547 * 2.56
     const side = fract(gx) + fract(gy) >= 1 ? 1 : -1
     const wave = side * Math.sin(Math.floor(gx) * 1.37 + Math.floor(gy) * 2.71)
-    const [dx, dy] = turn(fract(gx) - 0.5, fract(gy) - 0.5, side * VJ_MID * 1.4)
-    const shift = 0.23 + 0.42 * VJ_BASS
+    const [dx, dy] = turn(fract(gx) - 0.5, fract(gy) - 0.5, side * 0.24 * 1.4)
+    const shift = 0.23 + 0.42 * 0.18
     return [x + shift * dx + 0.18 * wave, y + shift * dy + 0.117 * wave]
 }
 
 function spectralAccordion(x, y) {
     const phase = 2.22 * x + 0.39 * Math.sin(2.3 * y)
     const fold = Math.abs(phase - Math.round(phase)) - 0.25
-    return [x + fold * (0.34 + 0.41 * VJ_BASS), y + (0.15 + VJ_MID * 0.29) * Math.sin(3.1 * x + 1.54 * y)]
+    return [x + fold * (0.34 + 0.41 * 0.18), y + (0.15 + 0.24 * 0.29) * Math.sin(3.1 * x + 1.54 * y)]
 }
 
 function timeMosaic(x, y) {
     const gx = (x + 0.24 * Math.sin(y)) * 1.89
     const gy = (y + 0.14) * 1.89
-    const roll = (0.73 * VJ_MID + 1.06) * Math.cos(Math.floor(gx) + 0.86 * Math.floor(gy))
+    const roll = (0.73 * 0.24 + 1.06) * Math.cos(Math.floor(gx) + 0.86 * Math.floor(gy))
     const [dx, dy] = turn(fract(gx) - 0.5, fract(gy) - 0.5, roll)
-    const size = 0.44 + 0.17 * VJ_BASS
+    const size = 0.44 + 0.17 * 0.18
     return [(Math.floor(gx) + 0.5) / 1.89 + dx * size, (Math.floor(gy) + 0.5) / 1.89 + dy * size]
 }
 

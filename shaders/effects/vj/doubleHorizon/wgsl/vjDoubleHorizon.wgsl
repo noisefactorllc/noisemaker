@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -322,7 +319,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tangent: vec2f = vec2f(1.0, 0.0);
     // Projection scales sin(a) by a positive bounded factor. Invert its
     // envelope on each monotone quarter, including the halo and both endpoints.
-    var maxHeight: f32 = 0.426 + 0.082 * sin(4.0 * t) + 0.211 * bass;
+    var maxHeight: f32 = 0.426 + 0.082 * sin(4.0 * t) + 0.211 * 0.18f;
     var depthLimit: f32 = length(vec2f(maxHeight, 0.467)) / 3.3;
     for (var side: i32 = 0; side < 2; side++) {
         var x: f32 = (1.0 - 2.0 * f32(side)) * p.x;
@@ -352,7 +349,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                     var offset: vec2f = p - samplePos.xy;
                     var d: f32 = length(offset);
                     var f: f32 = (f32(i - 1) + along) / 76.0;
-                    var width: f32 = 1.39 * (0.042 + 0.015 * bass) * (1.0 + 0.33 * samplePos.z);
+                    var width: f32 = 1.39 * (0.042 + 0.015 * 0.18f) * (1.0 + 0.33 * samplePos.z);
                     if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                     var gap: f32 = d - width;
                     var falloff: f32 = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -386,9 +383,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var grain: f32 = bell(12.0 * (local.y + 0.24 * sin(TAU * flow * 9.0 + 4.0 * t)));
         var edge: f32 = bell((radial - 0.9) / max(aa, 0.086));
         var tube: vec3f = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-        tube += pigment(tint + 0.162) * (0.47 + 1.4 * treble) * pulseLight;
+        tube += pigment(tint + 0.162) * (0.47 + 1.4 * 0.16f) * pulseLight;
         tube += vec3f(1.38 * specular * specular + 0.74 * pulseLight * front);
-        tube += pigment(0.477) * grain * (1.11 + 1.35 * treble);
+        tube += pigment(0.477) * grain * (1.11 + 1.35 * 0.16f);
         tube += vec3f(0.76 * grain * pulseLight);
         var bank: f32 = dot(local, vec2f(-tangent.y, tangent.x)) / max(length(tangent), 0.0001);
         var polish: f32 = max(0.058, 0.74 * pixel / span);
@@ -419,7 +416,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / 0.85, windowUV.y), 3.3, 4.35) * vec2f(0.85, 1.0); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

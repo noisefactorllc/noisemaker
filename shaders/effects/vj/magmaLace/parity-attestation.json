@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/magmaLace",
-  "sourceHash": "c070a941ccd1b87d1d2589b83aa9e4b0c329720b541bcd6673e9bc1a933d99cb",
-  "caseHash": "571ac33b874b8ea9b81046d9e03657373d80674fee8246f547ad301f2181cc09",
+  "sourceHash": "c9509cca0f53c5bed738321ea63068be731d3f4e61f85ab769c59ed4b74af49d",
+  "caseHash": "82ba7f2d50e2da169f6440b5580c6837af3a13eaacb0b6c3adfa67a533c3610a",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3412
+      "uniqueColors": 3381
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3412
+      "uniqueColors": 3381
     }
   },
   "execution": {

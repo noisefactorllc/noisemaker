@@ -1,7 +1,5 @@
 @group(0) @binding(0) var<uniform> time: f32;
 @group(0) @binding(1) var<uniform> phase: f32;
-@group(0) @binding(2) var<uniform> bass: f32;
-@group(0) @binding(3) var<uniform> mid: f32;
 @group(0) @binding(4) var<uniform> viewMatrix: mat4x4f;
 @group(0) @binding(5) var<uniform> viewTanHalfFov: f32;
 
@@ -33,9 +31,9 @@ fn rot(v: vec2f, a: f32) -> vec2f {
 
 fn pathPoint(a: f32, t: f32) -> vec3f {
     var twist: f32 = 3.0 * a + 4.0 * t;
-    var lobe: f32 = 0.222 + 0.086 * sin(3.0 * t) + 0.082 * bass;
+    var lobe: f32 = 0.222 + 0.086 * sin(3.0 * t) + 0.082 * 0.18f;
     var r: f32 = 0.579 + lobe * cos(twist);
-    var q: vec3f = vec3f(rot(vec2f(r, 0.0), 2.0 * a + 0.95 * mid + t), (0.32 + 0.139 * cos(4.0 * t)) * sin(twist));
+    var q: vec3f = vec3f(rot(vec2f(r, 0.0), 2.0 * a + 0.95 * 0.24f + t), (0.32 + 0.139 * cos(4.0 * t)) * sin(twist));
     q = vec3f(q.x, rot(q.yz, 0.28 + 0.72 * sin(2.0 * t)));
     if (rigChanged()) {
         var projected: vec3f = rigProject(q, 3.3);

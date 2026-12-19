@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -242,20 +239,20 @@ void main() {
     float weight = 1.0;
     for (int i = 0; i < 8; i++) {
         float k = float(i);
-        q = fold(q, 3.0) * 1.91 - vec2(0.94 + 0.12 * bass, 0.0);
-        q = rot(q, 0.21 * mid + 0.31 * sin(2.0 * t - 0.45 * k));
+        q = fold(q, 3.0) * 1.91 - vec2(0.94 + 0.12 * 0.18, 0.0);
+        q = rot(q, 0.21 * 0.24 + 0.31 * sin(2.0 * t - 0.45 * k));
         float d = fold(q, 3.0).x - 0.47;
         float s = q.x - 0.88 * q.y;
         float tint = k * 0.118 + 0.107 * cos(s);
         float spark = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.69 + spark + 0.37 * treble) * neon(d, 0.017 + 0.012 * treble, tint);
+        col += weight * (0.69 + spark + 0.37 * 0.16) * neon(d, 0.017 + 0.012 * 0.16, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * neon(length(q), 0.035, tint + 0.23);
         weight *= 0.792 * (0.46 + 0.54 * smoothstep(0.009, 0.062, abs(d)));
     }
-    float throat = gate.x - 0.194 + 0.098 * sin(3.0 * t) - 0.045 * bass;
+    float throat = gate.x - 0.194 + 0.098 * sin(3.0 * t) - 0.045 * 0.18;
     col *= smoothstep(0.0, 0.066, throat) * (1.0 - smoothstep(1.22, 1.52, length(gate)));
     col += enamel(throat, 0.046, 0.09, 4.0 * gate.y + t);
 
@@ -275,7 +272,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.2, windowUV.y), 1.0, 4.35) * vec2(-1.2, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -73,7 +70,7 @@ vec3 field(vec3 atPoint, float t) {
     vec2 gallery = vec2(abs(atPoint.x) - 2.37, cell(atPoint.z - 0.5));
     vec2 fluteOrigin = mix(v, gallery, step(dot(gallery, gallery), dot(v, v)));
     float height = abs(atPoint.y);
-    float crown = height - 0.86 - 0.14 * bass;
+    float crown = height - 0.86 - 0.14 * 0.18;
     float radius = min(length(v), length(gallery));
     float shaft = radius - 0.167 - 0.035 * height * height;
     float drum = max(radius - 0.286, abs(crown) - 0.064);
@@ -96,7 +93,7 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Glide off-axis so the rows occlude one another on alternating sides.
-    vec2 sway = vec2((0.34 + mid * 0.1) * sin(2.0 * t), 0.41 * cos(3.0 * t) - 0.13);
+    vec2 sway = vec2((0.34 + 0.24 * 0.1) * sin(2.0 * t), 0.41 * cos(3.0 * t) - 0.13);
     vec3 origin = vec3(sway, (22.0 * t + 2.2 * sin(2.0 * t)) / TAU);
     float roll = 0.22 * cos(2.0 * t);
     vec2 view = p * cos(roll) + vec2(-p.y, p.x) * sin(roll) - 0.42 * sway;
@@ -144,11 +141,11 @@ void main() {
         float material = hit.z;
         float flute = cos(TAU * mark);
         float sharp = ridge(flute) * (1.0 - smoothstep(0.009, 0.043, pixel));
-        float cuff = abs(abs(pos.y) - 0.86 - 0.14 * bass);
+        float cuff = abs(abs(pos.y) - 0.86 - 0.14 * 0.18);
         float gold = bell(41.0 * cuff) + 0.46 * bell(64.0 * (cuff - 0.097));
         float lamp = 0.53 + 0.47 * sin(0.5 * TAU * pos.z - 1.6 * pos.y);
         vec3 sapphire = pigment(0.114) * (0.29 + diffuse + 0.66 * specular);
-        sapphire += pigment(-0.035) * ((0.1 + 1.15 * lamp) * (rim + sheen) + (0.27 + treble) * sharp);
+        sapphire += pigment(-0.035) * ((0.1 + 1.15 * lamp) * (rim + sheen) + (0.27 + 0.16) * sharp);
         sapphire *= 0.82 + 0.22 * flute + 0.23 * specular;
         sapphire += (pigment(-0.4) + vec3(0.19)) * (1.34 + diffuse) * gold;
         float seams = bell(45.0 * cell(pos.z)) + 0.6 * bell(35.0 * cell(1.6 * pos.x));
@@ -168,7 +165,7 @@ void main() {
         float reach = (1.02 - abs(pos.x)) / max(0.082, abs(reflection.x));
         vec2 reflected = pos.yz + reflection.yz * reach;
         float reflectedPillar = 1.0 - smoothstep(0.139, 0.217, abs(cell(reflected.y)));
-        float reflectedGold = bell(13.0 * (abs(reflected.x) - 0.86 - 0.14 * bass));
+        float reflectedGold = bell(13.0 * (abs(reflected.x) - 0.86 - 0.14 * 0.18));
         float reflectedLight = 0.56 + 0.44 * cos(TAU * reflected.y * 5.0);
         vec3 imageLight = pigment(0.053) * (0.26 + reflectedLight) + pigment(-0.406) * reflectedGold;
         surface *= 1.0 - 0.32 * smoothstep(1.63, 2.18, abs(pos.x));
@@ -187,13 +184,13 @@ void main() {
         float galleryShadow = smoothstep(0.67, 1.4, abs(pos.x));
         surface *= 0.89 - 0.22 * galleryShadow;
         surface += pigment(-0.389) * (0.36 * stars + 0.69 * grout) * dome;
-        surface += (pigment(-0.41) + vec3(0.65)) * rib * (0.63 + 1.86 * chase + mid);
+        surface += (pigment(-0.41) + vec3(0.65)) * rib * (0.63 + 1.86 * chase + 0.24);
         surface += (pigment(-0.391) + vec3(0.38)) * (1.0 - material) * bell(8.7 * (length(vault) - 0.29)) * dome * (0.38 + 0.48 * lamp);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    vec3 dustTint = (pigment(-0.41) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    vec3 dustTint = (pigment(-0.41) + vec3(0.42)) * (0.68 + 1.46 * 0.16);
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         if (rigChanged() && rd.z < 0.001) { break; }

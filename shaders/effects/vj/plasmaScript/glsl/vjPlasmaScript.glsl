@@ -6,9 +6,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
@@ -97,7 +94,7 @@ void main() {
     vec3 col = vec3(0.0);
 
     // Sweep a pressure-sensitive nib across the plate, selecting the upper stroke at crossings.
-    float yaw = 0.22 * sin(2.0 * t) + 0.15 * mid;
+    float yaw = 0.22 * sin(2.0 * t) + 0.15 * 0.24;
     vec2 eye = rot(p, yaw) - vec2(0.13 * cos(2.0 * t), 0.112 * sin(3.0 * t));
     vec2 q = eye + 0.074 * vec2(sin(4.22 * eye.y + 2.0 * t), cos(2.97 * eye.x - 2.0 * t));
     float wave = 3.8 * q.y + 1.39 * cos(q.x * 3.8 + 2.0 * t) + 0.47 * sin(5.1 * q.y + 3.0 * t);
@@ -146,7 +143,7 @@ void main() {
             vec3 spot = mix(prev, next, f);
             float d = length(q - spot.xy);
             float arc = TAU * (float(i) - 1.0 + f) / 80.0;
-            float pressure = 0.014 + 0.046 * pulse(4.0 * arc - 3.0 * t) + 0.013 * bass;
+            float pressure = 0.014 + 0.046 * pulse(4.0 * arc - 3.0 * t) + 0.013 * 0.18;
             if (rigChanged()) { pressure /= rigFov(); }
             float score = d - pressure - 0.027 * spot.z;
             float closer = 1.0 - step(best, score);
@@ -175,7 +172,7 @@ void main() {
     curve = knotB + u * (firstTerm + u * (quadratic + u * cubic));
     ink = length(q - curve);
     along = TAU * (float(idx) + u) / 80.0;
-    width = 0.014 + 0.046 * pulse(4.0 * along - 3.0 * t) + 0.013 * bass;
+    width = 0.014 + 0.046 * pulse(4.0 * along - 3.0 * t) + 0.013 * 0.18;
     float pen = ridge(cos(along - 3.0 * t));
     float light = 7.0 * along - 5.0 * t;
     float head = ridge(cos(light));
@@ -190,7 +187,7 @@ void main() {
     col += body * mask * (0.78 + 0.41 * lift);
     col += enamel(flank, 0.006, tint, light) * 0.39;
     col += vec3(0.72, 0.63, 0.74) * bell(7.1 * (ink / width - 0.64)) * (0.27 + 0.34 * head);
-    col += neon(ink, 0.005 + 0.003 * treble, 0.506) * (0.38 + 0.57 * pen + 0.28 * head);
+    col += neon(ink, 0.005 + 0.003 * 0.16, 0.506) * (0.38 + 0.57 * pen + 0.28 * head);
     col += neon(flank - 0.039, 0.003, -0.138) * (0.11 + 0.41 * head);
     col += (pigment(0.481) + vec3(0.43)) * pen * pen * bell(ink * 17.0);
 

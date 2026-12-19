@@ -23,7 +23,7 @@ try {
     browser = await launchShaderTestBrowser()
     const gl = await createAgreementPage(browser, baseUrl, 'webgl2')
     const gpu = await createAgreementPage(browser, baseUrl, 'webgpu')
-    for (const args of ['', 'zoom: 2.5', 'mid: 1']) {
+    for (const args of ['', 'zoom: 2.5', 'phase: 0.25']) {
         const dsl = `search vj\nmigration 10\n\nmachinePsalm(${args}).write(o0)\nrender(o0)`
         const ref = await gl.render(dsl, 'vj/machinePsalm')
         const cand = await gpu.render(dsl, 'vj/machinePsalm')

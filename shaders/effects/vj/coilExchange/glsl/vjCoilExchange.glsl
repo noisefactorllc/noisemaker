@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -86,9 +83,9 @@ vec2 field(vec3 point, float t) {
     float arch = 0.14 * sin(2.6 * q.x + 3.0 * t);
     vec2 spine = q.yz - vec2(0.068 * cos(3.0 * t + q.x), arch);
     float along = clamp(q.x, -1.19, 1.19);
-    float turn = along * (4.0 + 0.73 * sin(3.0 * t)) + 4.0 * t + mid * 1.71;
+    float turn = along * (4.0 + 0.73 * sin(3.0 * t)) + 4.0 * t + 0.24 * 1.71;
     vec2 s = rot(spine, turn);
-    float mouth = 0.318 + 0.084 * bass + 0.097 * sin(3.2 * along - 5.0 * t);
+    float mouth = 0.318 + 0.084 * 0.18 + 0.097 * sin(3.2 * along - 5.0 * t);
     float tube = length(vec3(abs(s.x) - mouth, s.y, q.x - along)) - 0.079;
     float beat = ridge(cos(5.0 * q.x - 6.0 * t));
     float core = length(vec3(cell(q.x * 3.4) / 3.4, spine)) - 0.084 - 0.039 * beat;
@@ -255,7 +252,7 @@ vec3 terminal(vec3 sky, vec2 uv, float t) {
         float turn = clamp(floor((uv.y - 0.149) / 0.148), 0.0, 5.0);
         float yc = 0.223 + turn * 0.148;
         float charge = ridge(cos(turn * 1.14 - 5.0 * t));
-        float r = 0.135 + 0.026 * cos(turn * 1.14 - 5.0 * t) + 0.031 * bass;
+        float r = 0.135 + 0.026 * cos(turn * 1.14 - 5.0 * t) + 0.031 * 0.18;
         float side = sqrt(max(0.0, r * r - x * x));
         float slope = (yc - 0.58) * 0.49;
         float delta = uv.y - yc - 0.077 * uv.x * sin(3.0 * t + turn);
@@ -395,7 +392,7 @@ void main() {
         col += pigment(-0.13) * (0.09 + 0.32 * corona) * bell(2.0 * (gridUV.y - 0.8));
         col += (pigment(-0.11) + vec3(0.26)) * corona * (2.16 * bell(177.0 * lightning) + 0.77 * bell(14.0 * lightning));
         float slack = 1.31 * 1.31 - gridUV.x * gridUV.x;
-        float wire = gridUV.y - 1.238 + slack * (0.288 + 0.032 * sin(3.0 * t) + 0.044 * mid);
+        float wire = gridUV.y - 1.238 + slack * (0.288 + 0.032 * sin(3.0 * t) + 0.044 * 0.24);
         float ropeY = wire + 0.052 * (1.0 - step(-0.026,wire));
         float rope = abs(ropeY);
         float spec = sqrt(max(0.0,1.0 - rope * rope * 7311.0));
@@ -425,11 +422,11 @@ void main() {
         float sheen = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(1.91 * hit.y - 5.0 * t / TAU);
-        float line = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        float line = bell(cut / (0.019 + 0.048 * 0.16 + 3.4 * pixel));
         float shade = smoothstep(-0.97, 0.64, pos.z);
         float tint = 0.104 * hit.y + 0.058 * s + 0.101 * sin(3.0 * t);
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16) * line);
         col += vec3(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         float fresnel = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -463,7 +460,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.07, windowUV.y), 3.11 + 0.144 * sin(4.0 * t), 4.35) * vec2(1.07, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -93,12 +90,12 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, mid * 0.34 - 0.6 * cos(t)), point.z);
+    vec3 q = vec3(rot(point.xy, 0.24 * 0.34 - 0.6 * cos(t)), point.z);
     // Use the untwisted radius for the shaft and the inlay.
     float shaftRadius = length(q.yz);
     q = vec3(q.x, rot(q.yz, t + 0.44 * sin(3.0 * q.x - 2.0 * t)));
     vec2 v = fold(q.yz);
-    float lift = 0.56 + 0.17 * bass + 0.19 * cos(q.x * 4.0 - 3.0 * t);
+    float lift = 0.56 + 0.17 * 0.18 + 0.19 * cos(q.x * 4.0 - 3.0 * t);
     float beam = box(v - vec2(lift, 0.0), vec2(0.11, 0.135));
     float d = max(max(beam, abs(q.x) - 1.09), 0.049 - abs(cell(q.x * 2.0)) * 0.5) - 0.032;
     d = min(d * 0.58, max(shaftRadius - 0.157, abs(q.x) - 1.16));
@@ -261,7 +258,7 @@ vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float siz
         float flank = smoothstep(0.0, 0.026, reach - depthIn) * step(0.0, -u * slope);
         cover = max(cover, flank * (1.0 - smoothstep(-0.0027, 0.0027, hitY - h)));
         scene = mix(scene, stone + sky * (0.32 - 0.134 * row), cover);
-        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + treble);
+        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + 0.16);
     }
     return scene;
 }
@@ -404,12 +401,12 @@ void main() {
         float sheen = bell(5.5 * (s - 0.44)) + 0.49 * bell(7.0 * (v.y + 0.36));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(hit.y * 2.0 - 4.0 * t / TAU);
-        float line = bell(cut / (0.038 + 0.048 * treble + pixel * 3.0));
+        float line = bell(cut / (0.038 + 0.048 * 0.16 + pixel * 3.0));
         float shade = smoothstep(-1.18, 0.66, pos.z);
         col = pigment(0.19 * hit.y + 0.061 * s) * (0.27 + 0.83 * diffuse + 1.85 * sheen);
-        col += pigment(0.39 + 0.1 * s) * (1.7 * rim * rim + (1.06 + treble) * line);
+        col += pigment(0.39 + 0.1 * s) * (1.7 * rim * rim + (1.06 + 0.16) * line);
         col += vec3(1.16 * specular * specular + 0.33 * sheen * sheen + 0.31 * line * line);
-        col += pigment(0.2) * (0.32 + 0.73 * treble) * ridge(cos(11.0 * hit.y - 3.0 * t));
+        col += pigment(0.2) * (0.32 + 0.73 * 0.16) * ridge(cos(11.0 * hit.y - 3.0 * t));
         col *= (0.2 + 0.88 * shade) * (0.32 + 0.9 * contact) * (0.8 + 0.56 * glow);
         float seamLight = cos(24.0 * pos.x + 11.0 * pos.z - t * 4.0);
         col += pigment(0.48) * (0.15 + 1.31 * rim) * ridge(seamLight) * smoothstep(0.02, 0.62, -v.y);
@@ -424,7 +421,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.14, windowUV.y), 2.86, 4.35) * vec2(-1.14, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

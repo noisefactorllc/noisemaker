@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -96,7 +93,7 @@ vec3 field(vec3 atPoint, float t) {
     vec3 s = sin(v);
     vec3 c = cos(v);
     float pores = dot(s, c.yzx);
-    float cavity = (abs(pores) - 0.32 - 0.194 * bass) * 0.087;
+    float cavity = (abs(pores) - 0.32 - 0.194 * 0.18) * 0.087;
     float bevel = max(0.078 - abs(lip - cavity), 0.0);
     float reef = max(lip, cavity) + 3.2 * bevel * bevel;
     d = min(d, reef);
@@ -112,7 +109,7 @@ void main() {
     float run = (12.0 * t + 1.26 * sin(2.0 * t)) / TAU;
     vec2 swim = vec2(0.75 * sin(2.0 * t), 0.17 * sin(run * TAU / 6.0) + 0.08 * cos(3.0 * t));
     vec3 origin = vec3(swim, run);
-    vec2 view = rot(p, 0.32 * cos(2.0 * t) - 0.19 + 0.35 * mid) - 0.28 * swim;
+    vec2 view = rot(p, 0.32 * cos(2.0 * t) - 0.19 + 0.35 * 0.24) - 0.28 * swim;
     vec3 rd = normalize(vec3(view, 1.21));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 2.0);
@@ -157,7 +154,7 @@ void main() {
         float mark = hit.y;
         float material = hit.z;
         float bank = smoothstep(-0.28, 0.28, pos.y);
-        float span = 0.018 + 0.018 * treble;
+        float span = 0.018 + 0.018 * 0.16;
         float width = span + 1.5 * pixel / max(facing, 0.28);
         float line = bell(cell(mark * 2.24) / width) * span / width;
         float cellLight = 0.5 + 0.5 * sin(TAU * pos.z / 3.0 - 2.0 * t + 4.0 * mark);
@@ -168,7 +165,7 @@ void main() {
         vec3 surface = coral * (0.16 + 0.82 * diffuse + 0.54 * rim + 0.36 * cellLight);
         surface *= 1.13 - 0.52 * material;
         surface += mineral * (0.19 + 0.71 * sheen + rim + 1.6 * line) * (0.23 + cellLight);
-        surface += (mineral + vec3(0.82)) * bubbles * (0.46 + 2.27 * treble);
+        surface += (mineral + vec3(0.82)) * bubbles * (0.46 + 2.27 * 0.16);
         surface += vec3(0.68 * specular) + pigment(0.12) * 0.19 * rim;
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
@@ -199,7 +196,7 @@ void main() {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    vec3 dustTint = (pigment(-0.06) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    vec3 dustTint = (pigment(-0.06) + vec3(0.42)) * (0.68 + 1.46 * 0.16);
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         if (rigChanged() && rd.z < 0.001) { break; }

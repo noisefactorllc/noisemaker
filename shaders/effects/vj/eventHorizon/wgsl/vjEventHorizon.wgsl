@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -81,10 +78,10 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, t + 0.31 * sin(2.0 * t) + mid * 0.48), point.z);
+    var q: vec3f = vec3f(rot(point.xy, t + 0.31 * sin(2.0 * t) + 0.24f * 0.48), point.z);
     q = vec3f(q.x, rot(q.yz, 1.04 * cos(2.0 * t) + 0.42));
     q.z -= 0.108 * cos(3.0 * angleOf(q.xy) - 4.0 * t);
-    var tube: f32 = length(vec2f(length(q.xy) - 0.78, q.z * 1.8)) - 0.13 - bass * 0.12;
+    var tube: f32 = length(vec2f(length(q.xy) - 0.78, q.z * 1.8)) - 0.13 - 0.18f * 0.12;
     var cut: f32 = 0.11 + 0.065 * sin(3.0 * t) - abs(q.x + q.y * 0.4);
     var d: f32 = min(max(tube * 0.48, cut), length(point) - 0.417);
     var stripe: f32 = 2.0 * q.z + length(q.xy) + 3.0 * angleOf(q.xy) / TAU;
@@ -240,7 +237,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var dust: f32 = vaporAt(3.1 * sky + vec2f(2.0 * sin(t), 2.0 * cos(t))) * filaments;
     var disk: f32 = bell((ring - 0.96) * 2.8) * smoothstep(0.28, 0.66, ring);
     col += pigment(0.57 - 0.13 * clouds) * (0.07 + 0.64 * clouds + 0.42 * filaments) * disk;
-    col += pigment(0.04) * (0.16 * filaments + dust * (0.78 + 2.0 * treble)) * disk;
+    col += pigment(0.04) * (0.16 * filaments + dust * (0.78 + 2.0 * 0.16f)) * disk;
     var cloudWindow: vec2f = windowUV;
     if (rigChanged()) { cloudWindow = rigLayerUV(windowUV, 2.96, 54.0); }
     var starWindow: vec2f = windowUV;
@@ -284,10 +281,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(5.5 * (s - 0.44)) + 0.49 * bell(7.0 * (v.y + 0.36));
         var specular: f32 = ridge(max(dot(v, key), 0.0));
         var cut: f32 = cell(hit.y * 2.0 - t / TAU);
-        var line: f32 = bell(cut / (0.038 + 0.048 * treble + pixel * 3.0));
+        var line: f32 = bell(cut / (0.038 + 0.048 * 0.16f + pixel * 3.0));
         var shade: f32 = smoothstep(-1.18, 0.66, pos.z);
         col = pigment(0.031 * sin(TAU * hit.y) + 0.061 * s) * (0.27 + 0.83 * diffuse + 1.85 * sheen);
-        col += pigment(0.51 + 0.1 * s) * (1.7 * rim * rim + (1.06 + treble) * line);
+        col += pigment(0.51 + 0.1 * s) * (1.7 * rim * rim + (1.06 + 0.16f) * line);
         col += vec3f(1.16 * specular * specular + 0.33 * sheen * sheen + 0.31 * line * line);
         if (radius < 0.45) { col = pigment(0.17) * (3.6 * rim * rim * rim + 0.01 * sheen) + vec3f(0.47 * ridge(v.y) * diffuse); }
         col *= (0.2 + 0.88 * shade) * (0.32 + 0.9 * contact) * (0.8 + 0.56 * glow);
@@ -306,7 +303,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.96, 4.35); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

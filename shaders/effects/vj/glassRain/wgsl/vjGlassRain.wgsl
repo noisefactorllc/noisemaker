@@ -11,9 +11,6 @@ fn nmP3Linear(c: vec3f) -> vec3f {
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -66,8 +63,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var release: f32 = pulse(surge + 1.71 * sin(3.7 * id));
     var size: f32 = pulse(id * 7.45 + 1.38 * sin(2.0 * t));
     var bead: vec2f = vec2f(fract(pane) - 0.5, cell(run));
-    var r0: f32 = 0.119 + 0.079 * size + 0.069 * bass;
-    var stretch: f32 = 0.87 + 0.327 * release + 0.181 * mid;
+    var r0: f32 = 0.119 + 0.079 * size + 0.069 * 0.18f;
+    var stretch: f32 = 0.87 + 0.327 * release + 0.181 * 0.24f;
     var taper: f32 = 1.0 + 0.333 * smoothstep(0.0, r0, bead.y);
     var lens: vec2f = vec2f(bead.x * stretch * taper, bead.y / stretch);
     var trailY: f32 = 0.138 + 0.227 * release;
@@ -78,7 +75,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     drop = mix(drop, length(trail), neck) - 0.082 * neck * (1.0 - neck);
     lens = mix(lens, trail, neck);
     if (length(spray) < drop) { lens = spray; drop = length(spray); }
-    var q: vec2f = p - lens * (0.38 + 0.29 * mid) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
+    var q: vec2f = p - lens * (0.38 + 0.29 * 0.24f) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -89,9 +86,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tint: f32 = 0.169 * luma + 0.067 * sin(t);
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16f);
     var spot: f32 = length(lens + r0 * vec2f(0.41 + 0.13 * sin(t), -0.53));
-    col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.14 + 0.29 * treble);
+    col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.14 + 0.29 * 0.16f);
     col += vec3f(1.73 * bell(spot / 0.042)) * (1.0 - smoothstep(-0.03, 0.0, boundary));
 
     // A film of water runs ahead of the suspended drops.

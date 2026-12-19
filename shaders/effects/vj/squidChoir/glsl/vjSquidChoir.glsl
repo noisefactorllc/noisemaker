@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -183,7 +180,7 @@ void main() {
     vec2 mote = fract(dust) - vec2(0.5) - 0.26 * sin(vec2(scatter, 2.3 * scatter));
     float sparks = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
     col = pigment(0.935) * (0.14 + 0.14 * shaft) * bell(1.6 * (waterUV.y - 0.76));
-    col += pigment(0.138) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * treble) * sparks);
+    col += pigment(0.138) * (0.16 * bell(1.57 * length(waterUV)) + (0.34 + 0.37 * 0.16) * sparks);
 
     // Sun shafts spread from a moving lens on the surface of the water.
     vec2 driftUV = waterUV + vec2(0.21 * sin(t), -0.073 * cos(2.0 * t));
@@ -234,7 +231,7 @@ void main() {
                 float openTop = max(0.0,dot(axis,coral.xyz));
                 vec3 skin = pigment(0.852+0.04*seed)*(0.275+0.171*ridgeLine);
                 col = glazeSurface(skin,coral.xyz,rd,key,seed)*(1.0-0.83*openTop);
-                col += sunlight*bell(17.0*(openTop-0.56))*(0.62+treble);
+                col += sunlight*bell(17.0*(openTop-0.56))*(0.62+0.16);
                 col *= 0.29+0.33*seed;
             }
         }
@@ -266,7 +263,7 @@ void main() {
             vec3 finAxis = normalize(cross(axis,vec3(sin(spin)*0.67,0.0,1.0)));
             vec3 muzzle = cross(axis,finAxis);
             float tint = 0.094+0.092*cos(id);
-            vec3 radii = vec3(0.303+0.062*kick,0.177-0.039*kick+0.036*bass,0.161);
+            vec3 radii = vec3(0.303+0.062*kick,0.177-0.039*kick+0.036*0.18,0.161);
             vec4 mantle = ovalHit(rd,pos,axis,finAxis,radii);
             float fog = 1.0-0.63*layer;
             if (mantle.w<nearest) {
@@ -288,8 +285,8 @@ void main() {
                 float strand = bell(48.0*(fold-0.013))*bell(5.1*lateral);
                 float twinkle = pulse(9.0*meridian-beat);
                 float pearls = bell(4.8*sin(28.0*lateral))*bell(33.0*(fold+0.053));
-                vec3 gleam = (sunlight+vec3(0.21))*(strand+0.49*pearls)*(0.56+0.71*twinkle+0.27*treble);
-                vec3 coat = glazeSurface(skin,facet,rd,key,patches)+sunlight*fleck*(0.73+treble);
+                vec3 gleam = (sunlight+vec3(0.21))*(strand+0.49*pearls)*(0.56+0.71*twinkle+0.27*0.16);
+                vec3 coat = glazeSurface(skin,facet,rd,key,patches)+sunlight*fleck*(0.73+0.16);
                 col = fog*(coat*(1.0-0.83*inset)+gleam*inset);
             }
             for (int k = 0; k < 2; k++) {
@@ -297,7 +294,7 @@ void main() {
                 vec3 sail = normalize(axis+side*(0.34+0.34*kick)*finAxis);
                 vec3 edge = cross(muzzle,sail);
                 vec3 gill = pos+side*0.162*finAxis+0.124*axis;
-                vec3 size = vec3(0.183,0.054+0.036*bass,0.044);
+                vec3 size = vec3(0.183,0.054+0.036*0.18,0.044);
                 vec4 wing = ovalHit(rd,gill,sail,edge,size);
                 if (wing.w<nearest) {
                     nearest = wing.w;
@@ -322,7 +319,7 @@ void main() {
                         float f = float(m+1)*0.2;
                         vec3 start = end;
                         end = pos-axis*(0.18+0.615*f)+radial*(0.092+0.079*f*sin(4.1*f-beat+strand));
-                        end += finAxis*(0.097+0.055*mid)*f*sin(4.93*f-beat+0.81*sin(strand)+1.31*layer);
+                        end += finAxis*(0.097+0.055*0.24)*f*sin(4.93*f-beat+0.81*sin(strand)+1.31*layer);
                         vec4 arm = spineHit(rd,start,end,0.021-0.012*f);
                         if (arm.w<nearest) {
                             nearest = arm.w;
@@ -330,7 +327,7 @@ void main() {
                             float lengthwise = f - 0.2 * (1.0 - clamp(distanceAlong, 0.0, 1.0));
                             float glint = ridge(cos(lengthwise * 5.3 - beat + strand));
                             vec3 armSkin = pigment(tint + 0.036 * float(k)) * (0.33 + 0.33 * glint);
-                            col = fog * (glazeSurface(armSkin, arm.xyz, rd, key, glint) + sunlight * glint * (0.38 + treble));
+                            col = fog * (glazeSurface(armSkin, arm.xyz, rd, key, glint) + sunlight * glint * (0.38 + 0.16));
                             col *= smoothstep(-0.037, 0.31, lengthwise);
                         }
                     }

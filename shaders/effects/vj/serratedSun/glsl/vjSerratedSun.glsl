@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -168,7 +165,7 @@ void main() {
     vec2 eye = p - vec2(0.21 * cos(2.0 * t), 0.11 * sin(3.0 * t));
     float r = length(eye);
     float a = angleOf(eye);
-    float eclipse = 0.117 + 0.025 * cos(3.0 * t) + 0.022 * bass;
+    float eclipse = 0.117 + 0.025 * cos(3.0 * t) + 0.022 * 0.18;
     float corona = 0.58 + 0.42 * cos(17.0 * a + 2.0 * t + 1.2 * sin(7.0 * a - t));
     col = pigment(-0.094) * (0.092 + (0.84 + corona) * bell(4.7 * r));
     vec3 gearEye = vec3(0.0);
@@ -182,7 +179,7 @@ void main() {
         float gate = smoothstep(0.0, 0.126, z) * (1.0 - smoothstep(0.78, 1.0, z));
         float side = cos(0.5 * TAU * (7.0 * z + advance));
         float swing = 0.28 * sin(3.0 * t + 6.0 * z);
-        float turn = side*(t+0.24*mid+0.24*z)+0.23*swing;
+        float turn = side*(t+0.24*0.24+0.24*z)+0.23*swing;
         vec2 roll = rot(eye,turn);
         float distanceZ = 2.61*exp(3.62*z-1.41);
         vec3 rd = normalize(vec3(roll,2.61));
@@ -203,7 +200,7 @@ void main() {
         vec3 axis = vec3(cos(rake)*cos(tilt),sin(rake)*cos(tilt),sin(tilt));
         vec3 flank = vec3(-sin(rake),cos(rake),0.0);
         vec3 anchor = center+vec3(0.736*cos(az),0.736*sin(az),0.0);
-        vec3 size = vec3(0.29+0.084*bass,0.097+0.021*mid,0.086);
+        vec3 size = vec3(0.29+0.084*0.18,0.097+0.021*0.24,0.086);
         vec4 tooth = ovalHit(sight,anchor,axis,flank,size);
         // A sweeping tip can overhang the neighboring sector.
         float adjacent = az+side*(TAU/12.0);
@@ -231,7 +228,7 @@ void main() {
             vec3 tint = pigment(-0.096+0.12*tooth.x)*(0.61+0.31*groove);
             vec3 blade = glazeSurface(tint,n,sight,normalize(vec3(-0.44,0.66,-0.56)),groove);
             blade += pigment(-0.39)*slot*(0.46+1.68*glint);
-            blade += (vec3(0.81)+pigment(0.081))*bell(13.0*(tooth.x+0.82))*(1.41+treble);
+            blade += (vec3(0.81)+pigment(0.081))*bell(13.0*(tooth.x+0.82))*(1.41+0.16);
             col = mix(col,(1.2-z)*blade,gate);
         }
         // Keep the same glint on each passing layer when the stack recycles.
@@ -246,18 +243,18 @@ void main() {
         float profile = (length(speck * vec2(1.0, 0.57))) / (radiusDust + blur);
         float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
         float twinkle = smoothstep(0.47, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(0.014) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        col += (pigment(0.014) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16) * (1.0 - smoothstep(0.46, 0.76, z));
     }
     col += pigment(-0.031) * (0.51 + 0.81 * corona) * bell((r - eclipse) * 18.0);
     float depthSun = sqrt(max(0.0,1.0-r*r/(eclipse*eclipse)));
     vec3 eclipseSurface = pigment(-0.18)*(0.068+0.26*ridge(cos(36.0*depthSun+11.0*eye.y-2.0*t)));
     col = mix(eclipseSurface,col,smoothstep(eclipse-0.009,eclipse+0.006,r));
-    col += neon(r - eclipse, 0.004 + 0.003 * treble, 0.028) * corona;
+    col += neon(r - eclipse, 0.004 + 0.003 * 0.16, 0.028) * corona;
 
     vec2 solar = vec2(cos(a), sin(a));
     float plumes = vaporAt(solar * (3.6 + r * 1.46) + vec2(sin(t), cos(t)));
     float arcs = bell(86.0 * (r - eclipse - 0.108 * plumes));
-    col += (pigment(-0.06) + vec3(0.42)) * arcs * plumes * (1.2 + bass);
+    col += (pigment(-0.06) + vec3(0.42)) * arcs * plumes * (1.2 + 0.18);
     col *= 0.59 + plumes;
 
     // Carry linear light and coverage separately until the final resolve.

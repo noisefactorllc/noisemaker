@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -101,14 +98,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var i: i32 = 0; i < 7; i++) {
         var k: f32 = f32(i);
         q = abs(fract(q * 0.82 + vec2f(0.5)) * 2.0 - vec2f(1.0)) - vec2f(0.5);
-        q = rot(q, 0.47 * sin(2.0 * t + mid) + 0.28 * mid);
-        var d: f32 = abs(q.x) + abs(q.y) - 0.31 - 0.19 * bass;
+        q = rot(q, 0.47 * sin(2.0 * t + 0.24f) + 0.28 * 0.24f);
+        var d: f32 = abs(q.x) + abs(q.y) - 0.31 - 0.19 * 0.18f;
         var s: f32 = q.y - q.x;
         var tint: f32 = k * 0.047 + 0.052 * cos(s);
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16f) * neon(d, 0.012 + 0.011 * 0.16f, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * 0.36 * enamel(d, 0.042, tint, s - t);
         weight *= 0.54;

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/saffronStatic",
-  "sourceHash": "c454aebfe74131c4d1029b7f664d84d8e5504a0288b2ca5f570519342ff4befc",
-  "caseHash": "4c40769db63ce0ec8d2e1b0409a2a492fdadde739908bcd2ee221d5f2bbe743d",
+  "sourceHash": "c7b482b77292d1a654888ed220f9bf9703025101a5a645cd0d3460591f542e21",
+  "caseHash": "63b844387bad839a9e9f04e833279127017e97db15896aaf142a98eb57a94a43",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3810
+      "uniqueColors": 3826
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3810
+      "uniqueColors": 3826
     }
   },
   "execution": {

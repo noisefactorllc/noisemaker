@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -93,7 +90,7 @@ fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
         var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
         var q: vec2f = fract(grid) - off;
         var sparkle: f32 = crest(cos(41.0 * seed - t));
-        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + 0.16f) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -124,7 +121,7 @@ fn finishCrown(pos: vec3f, ray: vec3f, index: i32, t: f32) -> vec3f {
     var p: vec3f = vec3f(0.0);
     if (index % 2 == 1) {
         var bud: vec4f = textureLoad(branchTex, vec2i(address + 2, 0), 0);
-        radii = vec3f(0.033 + 0.021 * treble + 0.023 * bud.w);
+        radii = vec3f(0.033 + 0.021 * 0.16f + 0.023 * bud.w);
         p = pos - bud.xyz;
     } else {
         var origin: vec4f = textureLoad(branchTex, vec2i(address, 0), 0);
@@ -153,7 +150,7 @@ fn finishCrown(pos: vec3f, ray: vec3f, index: i32, t: f32) -> vec3f {
     var lamp: f32 = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     var sparks: f32 = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     var metal: vec3f = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16f) * groove + 0.87 * lamp);
     metal += vec3f(0.91, 0.88, 1.0) * (0.276 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     return metal;
 }
@@ -190,7 +187,7 @@ fn traceCrown(ro: vec3f, rd: vec3f, sky: vec3f, limit: f32, t: f32) -> vec4f {
             var visible: f32 = clamp(11.0 * min(depth, limit - depth), 0.0, 1.0) * clamp(10.0 * bud.y + 0.6, 0.0, 1.0);
             visible *= 1.0 - smoothstep(0.048, 0.15, gap2);
             halo += pigment(0.063 + 0.061 * k) * (bud.w * visible / (1.0 + 2304.0 * gap2));
-            var radius: f32 = 0.033 + 0.021 * treble + 0.023 * bud.w;
+            var radius: f32 = 0.033 + 0.021 * 0.16f + 0.023 * bud.w;
             var disc: f32 = radius * radius - gap2;
             if (disc > 0.0) {
                 var d: f32 = depth - sqrt(disc);
@@ -211,7 +208,7 @@ fn traceCrown(ro: vec3f, rd: vec3f, sky: vec3f, limit: f32, t: f32) -> vec4f {
         }
     }
     if (index >= 0) { col = finishCrown(ro + nearest * rd, rd, index, t); }
-    return vec4f(col + halo * (1.07 + treble) * (1.51 + glow), nearest);
+    return vec4f(col + halo * (1.07 + 0.16f) * (1.51 + glow), nearest);
 }
 
 
@@ -247,7 +244,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var reflected: vec4f = traceCrown(mirror, bounce, sky, 99.0, t);
         var light: f32 = crest(cos(24.0 * r + 0.81 * chop - 6.0 * t));
         var water: vec3f = pigment(0.296) * (0.069 + 0.09 * swell + 0.057 * chop);
-        water += pigment(0.131) * (0.47 + treble) * light * bell(1.38 * r);
+        water += pigment(0.131) * (0.47 + 0.16f) * light * bell(1.38 * r);
         water += pigment(0.073) * (0.021 + 0.13 * crest(chop)) * bell(2.1 * wave.x);
         var shore: f32 = 1.0 - smoothstep(-0.12, 1.82, wave.y);
         // The direct ray missed the wood. Its glow lies in front of the water.

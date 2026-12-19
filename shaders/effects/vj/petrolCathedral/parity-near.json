@@ -1,0 +1,59 @@
+{
+    "schemaVersion": 1,
+    "effect": "vj/petrolCathedral",
+    "decision": "Preserve the authored rendering. Accept only the recorded WebGL2 and WebGPU byte pairs for this case.",
+    "cause": "The two backend captures differ by one code value at the listed RGB samples. The alpha channel is identical.",
+    "cases": [
+        {
+            "case": {
+                "schemaVersion": 1,
+                "surface": "o0",
+                "resolution": [
+                    64,
+                    64
+                ],
+                "epsilon": 0,
+                "requireColorVariation": true,
+                "effects": [
+                    "vj/petrolCathedral"
+                ],
+                "dsl": "search vj\n\npetrolCathedral(\n    zoom: audio(band: low, min: 0.30232558, max: 0.36744186),\n    phase: audio(band: mid, min: 0, max: 0.009),\n    glow: audio(band: high, min: 0.65, max: 1)\n).write(o0)\nrender(o0)"
+            },
+            "channels": [
+                {
+                    "x": 1,
+                    "y": 16,
+                    "channel": 1,
+                    "webgl2": 15,
+                    "webgpu": 16,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 35,
+                    "y": 24,
+                    "channel": 1,
+                    "webgl2": 64,
+                    "webgpu": 63,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 13,
+                    "y": 27,
+                    "channel": 0,
+                    "webgl2": 93,
+                    "webgpu": 94,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 20,
+                    "y": 34,
+                    "channel": 0,
+                    "webgl2": 91,
+                    "webgpu": 90,
+                    "maxDiff": 1
+                }
+            ]
+        }
+    ],
+    "review": "Side-by-side comparison of the captured frames showed no visible difference in composition, orientation or color."
+}

@@ -14,9 +14,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D inputTex;
@@ -67,7 +64,7 @@ void main() {
     vec2 pane = fract(grid) - vec2(0.5);
     float side = 2.0 * step(0.0, pane.x + pane.y) - 1.0;
     float wave = sin(dot(floor(grid), vec2(1.37, 2.71)) - 3.0 * t);
-    vec2 q = p + (0.23 + 0.42 * bass) * rot(pane, t + side * mid * 1.4);
+    vec2 q = p + (0.23 + 0.42 * 0.18) * rot(pane, t + side * 0.24 * 1.4);
     q += side * vec2(0.18, 0.117) * wave;
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
@@ -79,10 +76,10 @@ void main() {
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.079 + 0.16 * treble);
+    col += pigment(tint) * ink * (0.079 + 0.16 * 0.16);
     col *= 0.84 + 0.21 * side + 0.14 * wave;
     col += pigment(0.12 * side) * 0.126 * ridge(cos(8.0 * pane.x - t)) * pulse(wave * 3.0);
-    col += neon(boundary, 0.009 + 0.009 * treble, 0.175 * side + 0.15 * wave) * (0.172 + 0.82 * luma);
+    col += neon(boundary, 0.009 + 0.009 * 0.16, 0.175 * side + 0.15 * wave) * (0.172 + 0.82 * luma);
 
     // A second virtual facet is visible through the bevel.
     vec2 faceUV = sourceUV + vec2(wave, -side) * ratio * 0.083;
@@ -99,7 +96,7 @@ void main() {
     float rim = bell(134.0 * (facet - chamfer));
     float catchLight = bell(47.0 * (plane - diagonal)) * bell(6.1 * (plane - 0.041));
     col *= 0.29 + 0.71 * smoothstep(0.0, chamfer, facet);
-    col += (pigment(0.23 * side - 0.12 * wave) + vec3(0.27)) * (rim + 2.5 * catchLight) * (0.064 + rake * (1.62 + treble));
+    col += (pigment(0.23 * side - 0.12 * wave) + vec3(0.27)) * (rim + 2.5 * catchLight) * (0.064 + rake * (1.62 + 0.16));
 
     // Carry linear light and coverage separately until the final resolve.
     if (nmExtendedColor) { fragColor = vec4(clamp(col, vec3(-128.0), vec3(128.0)), sampleColor.a); return; }

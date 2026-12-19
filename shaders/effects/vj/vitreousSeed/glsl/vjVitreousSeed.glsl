@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -87,19 +84,19 @@ void main() {
     lens = vec2(lens.x, lens.y * (1.05 + 0.13 * cos(2.0 * t)));
     float r = length(lens);
     float iris = angleOf(lens);
-    float bud = 0.081 + 0.015 * sin(4.0 * t) + 0.021 * bass;
+    float bud = 0.081 + 0.015 * sin(4.0 * t) + 0.021 * 0.18;
     col = pigment(-0.25) * (0.18 + 0.33 * ridge(cos(16.0 * iris - 6.0 * r + 4.0 * t))) * bell(1.7 * r);
     float advance = (9.0 * t + 0.79 * sin(3.0 * t)) / TAU;
     for (int i = 0; i < 8; i++) {
         float z = (7.0 - float(i) + fract(-advance)) / 8.0;
         float gate = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.83, 1.0, z));
         float opening = pulse(8.0 * z + 3.0 * t);
-        float curl = 2.5 * z - t + 0.27 * sin(3.0 * t + 6.0 * z) + 0.31 * mid;
+        float curl = 2.5 * z - t + 0.27 * sin(3.0 * t + 6.0 * z) + 0.31 * 0.24;
         vec2 u = rot(lens, curl) * exp(3.81 * z - 1.28);
-        float twist = (0.56 * opening - 0.26 + 0.29 * mid) * length(u);
+        float twist = (0.56 * opening - 0.26 + 0.29 * 0.24) * length(u);
         vec2 q = fold(rot(u, twist), 9.0);
         float x = (q.x - 0.83) * 2.24;
-        float span = (0.224 + 0.064 * opening + 0.06 * bass) * max(0.33, 1.0 - 0.35 * x);
+        float span = (0.224 + 0.064 * opening + 0.06 * 0.18) * max(0.33, 1.0 - 0.35 * x);
         float y = q.y / span;
         float b = x * x + y * y;
         float mask = 1.0 - smoothstep(0.93, 1.07, b);
@@ -112,7 +109,7 @@ void main() {
         glass += pigment(-0.34 + 0.075 * x) * (0.15 + 1.26 * flash + 0.37 * veins);
         glass += vec3(1.36 * flash * light) + vec3(0.35 * flash * flash);
         glass += neon(y, 0.029, 0.22) * (0.39 + 0.65 * light);
-        glass += neon(b - 0.54, 0.017 + 0.025 * treble, -0.28) * (0.34 + light);
+        glass += neon(b - 0.54, 0.017 + 0.025 * 0.16, -0.28) * (0.34 + light);
         // A second specular image appears under the glass as the petal tilts.
         float inner = dome + 0.37 * x - 0.18 * y - 0.63 + 0.18 * sin(2.0 * t + 7.0 * z);
         vec3 split = vec3(inner) + vec3(-0.036, 0.0, 0.054) * dome;
@@ -130,7 +127,7 @@ void main() {
         glass *= smoothstep(0.41, 0.99, cavity) * (0.13 + 0.87 * smoothstep(-0.037, 0.024, rib));
         glass += pigment(0.31) * bell(57.0 * rib) * (0.19 + 1.5 * light);
         glass += pigment(-0.056) * (1.46 * bell(16.0 * (cavity - 0.75)) + 0.36 * bell(67.0 * (septum - 0.128)));
-        glass += (pigment(-0.11) + vec3(0.62)) * (1.4 + treble) * bell(6.0 * cavity);
+        glass += (pigment(-0.11) + vec3(0.62)) * (1.4 + 0.16) * bell(6.0 * cavity);
         col += gate * (mask * glass + 0.28 * neon(b - 1.0, 0.033, tint + 0.12));
         // Keep the same glint on each passing layer when the stack recycles.
         float layerNo = floor(fract((8.0 * z + advance + 0.25) / 9.0) * 9.0);
@@ -144,7 +141,7 @@ void main() {
         float profile = (abs(speck.x) + abs(speck.y)) / (radiusDust + blur);
         float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
         float twinkle = smoothstep(0.45, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(0.216) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        col += (pigment(0.216) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16) * (1.0 - smoothstep(0.46, 0.76, z));
     }
     float seed = r / bud;
     col *= smoothstep(0.95, 1.12, seed);
@@ -154,7 +151,7 @@ void main() {
 
     vec2 fleck = lens * 38.0 + vec2(2.0 * sin(t), 2.0 * cos(t));
     float silkDust = seedAt(floor(fleck));
-    col += (pigment(0.165) + vec3(0.41)) * silkDust * silkDust * bell(11.0 * length(fract(fleck) - vec2(0.5))) * (0.23 + treble);
+    col += (pigment(0.165) + vec3(0.41)) * silkDust * silkDust * bell(11.0 * length(fract(fleck) - vec2(0.5))) * (0.23 + 0.16);
 
     // Carry linear light and coverage separately until the final resolve.
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -91,7 +88,7 @@ fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
         var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
         var q: vec2f = fract(grid) - off;
         var sparkle: f32 = crest(cos(41.0 * seed - t));
-        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + 0.16f) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -102,13 +99,13 @@ fn vault(pos: vec3f, t: f32) -> vec2f {
     if (clearance > 0.41) { return vec2f(clearance, clearance + 0.19); }
     var k: f32 = floor(pos.z / 1.411 + 0.5);
     var z: f32 = pos.z - k * 1.411;
-    var q: vec2f = rot(pos.xy, 0.09 * k + 0.64 * sin(0.37 * k - t + mid));
+    var q: vec2f = rot(pos.xy, 0.09 * k + 0.64 * sin(0.37 * k - t + 0.24f));
     var a: f32 = atan2(q.y, q.x + 0.00001);
     var radius: f32 = length(q);
     // Project onto the nearest triangle face. The clearance test excludes the origin.
     var profile: f32 = 0.987 * radius / max(q.x, 0.866025404 * abs(q.y) - 0.5 * q.x);
     var contour: f32 = radius - profile;
-    var race: f32 = abs(contour) - 0.132 - 0.064 * bass;
+    var race: f32 = abs(contour) - 0.132 - 0.064 * 0.18f;
     var hoop: f32 = min(max(race, abs(z) - 0.156), length(vec2f(race, abs(z) - 0.151)) - 0.036);
     var lip: f32 = length(vec2f(contour + 0.294, z + 0.133)) - 0.042;
     var joint: f32 = TAU * cell(a * 9.0 / TAU) / 9.0;
@@ -164,7 +161,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var stamp: f32 = 1.0 - smoothstep(0.003, 0.021, s.y);
         var coat: vec3f = 0.32 * drift(refl, t, tint);
         coat += pigment(tint) * (0.19 + etch * 0.48 + 0.16 * n.y + 0.29 * rim);
-        coat += pigment(tint + 0.39) * (0.69 + fire + treble) * stamp;
+        coat += pigment(tint + 0.39) * (0.69 + fire + 0.16f) * stamp;
         coat += vec3f(crest(rim) * 0.36 + crest(cos(5.0 * refl.x + 3.0 * refl.z - t)) * 0.59);
         col = mix(col, coat, exp(-0.056 * z));
     }

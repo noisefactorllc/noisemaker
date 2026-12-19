@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/deepSignal",
-  "sourceHash": "f8b5a6469e63e4563803dd295ef60a4e2290fe263349e47ead7c7742e22d5e6c",
-  "caseHash": "ffacfbd3eff8069e6833a3ee18a2c2e831ecbfe41da143b1013212f694b96b70",
+  "sourceHash": "edd603e7e4ec06d2be534b244c34a571a25b958ff28e7d075aef1ffbe33e1472",
+  "caseHash": "09efb445d4d792a1efdd99e5cd034717dbfb0064ac6c5b0d07510c947d33fa32",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4043
+      "uniqueColors": 4049
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4043
+      "uniqueColors": 4049
     }
   },
   "execution": {

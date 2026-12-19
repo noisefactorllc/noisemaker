@@ -6,9 +6,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
@@ -148,7 +145,7 @@ void main() {
     vec2 windowUV = p;
 
     vec2 drift = vec2(0.291 * cos(2.0 * t), 0.041 * sin(3.0 * t));
-    p = (p - drift) * (1.049 + 0.084 * bass + 0.024 * cos(3.0 * t));
+    p = (p - drift) * (1.049 + 0.084 * 0.18 + 0.024 * cos(3.0 * t));
     vec2 whirl = p + 0.5 * drift;
     float r = length(whirl);
     vec2 curl = rot(whirl, 2.41 * r - 2.0 * t);
@@ -205,7 +202,7 @@ void main() {
                 vec2 offset = p - samplePos.xy;
                 float d = length(offset);
                 float f = (float(i - 1) + along) / 84.0;
-                float width = 1.55 * (0.06 + 0.018 * bass) * (1.0 + 0.42 * samplePos.z);
+                float width = 1.55 * (0.06 + 0.018 * 0.18) * (1.0 + 0.42 * samplePos.z);
                 if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                 float gap = d - width;
                 float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -236,7 +233,7 @@ void main() {
         float grain = ridge(cos(TAU * flow * 21.0 - 3.0 * t + 2.0 * front));
         float edge = bell((radial - 0.9) / max(aa, 0.086));
         vec3 tube = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-        tube += pigment(tint + 0.176) * (0.47 + 1.4 * treble) * pulseLight;
+        tube += pigment(tint + 0.176) * (0.47 + 1.4 * 0.16) * pulseLight;
         tube += vec3(1.38 * specular * specular + 0.74 * pulseLight * front);
         tube += pigment(0.57) * (0.34 + 1.76 * grain) * (0.32 + front);
         tube += vec3(0.87 * grain * pulseLight);

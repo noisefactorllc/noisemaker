@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -115,11 +112,11 @@ fn bedAt(q: vec2f) -> f32 {
     var river: f32 = q.x - 0.89 * sin(1.32 * q.y);
     var crest: f32 = 0.5 + 0.5 * cos(1.79 * q.x + 0.94 * q.y + 1.6 * sin(1.31 * q.y));
     var rocks: f32 = 0.65 * grit(q * 1.26) + 0.35 * grit(q * 3.78);
-    return (0.172 + 0.47 * crest + 0.61 * rocks) * smoothstep(0.16 + 0.52 * bass, 1.51 + 0.61 * bass, abs(river));
+    return (0.172 + 0.47 * crest + 0.61 * rocks) * smoothstep(0.16 + 0.52 * 0.18f, 1.51 + 0.61 * 0.18f, abs(river));
 }
 
 fn terrain(sky: vec3f, p: vec2f, t: f32, lamp: vec3f, flash: f32) -> vec3f {
-    var ro: vec3f = vec3f(1.06 * sin(t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * bass, 1.39 * cos(t));
+    var ro: vec3f = vec3f(1.06 * sin(t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * 0.18f, 1.39 * cos(t));
     var ray: vec3f = normalize(vec3f(p.x, p.y - 0.138, 1.38));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 3.3);
@@ -156,12 +153,12 @@ fn terrain(sky: vec3f, p: vec2f, t: f32, lamp: vec3f, flash: f32) -> vec3f {
     var grain: f32 = grit(hit.xz * 19.7 + hit.yy * 3.9);
     var fissure: f32 = bell(17.0 * cell(8.1 * hit.y + 0.18 * grain + 0.31 * sin(3.1 * hit.x)));
     var river: f32 = hit.x - 0.89 * sin(1.32 * hit.z);
-    var width: f32 = 0.119 + 0.51 * bass;
-    var run: f32 = bell(0.762 * river / width) + (0.286 + 0.61 * bass) * bell(94.0 * (abs(river) - width));
+    var width: f32 = 0.119 + 0.51 * 0.18f;
+    var run: f32 = bell(0.762 * river / width) + (0.286 + 0.61 * 0.18f) * bell(94.0 * (abs(river) - width));
     var current: f32 = ridge(cos(13.0 * river + 5.97 * hit.z - 7.0 * t));
     var rock: vec3f = pigment(0.073) * (0.032 + key * (0.118 + grain * 0.367));
     rock += pigment(0.361) * (0.12 + 0.51 * rim) * (fissure + hot * shade);
-    rock += (vec3f(0.63, 0.29, 0.14) + pigment(0.561)) * run * (0.61 + 0.948 * bass + 1.92 * current + treble);
+    rock += (vec3f(0.63, 0.29, 0.14) + pigment(0.561)) * run * (0.61 + 0.948 * 0.18f + 1.92 * current + 0.16f);
     var fog: f32 = 1.0 - exp(-0.093 * d);
     var mist: vec3f = 0.31 * sky + pigment(0.12) * (0.147 + 0.193 * flash);
     return mix(mix(rock, mist, fog), sky, smoothstep(8.1, 16.5, d));
@@ -172,9 +169,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * position.xy - resolution) / (resolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     var col: vec3f = vec3f(0.0);
-    var moon: vec2f = p - vec2f(0.686 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t) + 0.257 * bass);
+    var moon: vec2f = p - vec2f(0.686 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t) + 0.257 * 0.18f);
     var r: f32 = length(moon);
-    var radius: f32 = 0.36 + 0.317 * bass;
+    var radius: f32 = 0.36 + 0.317 * 0.18f;
     var a: f32 = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     var skyWindow: vec2f = p;
@@ -185,7 +182,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
     var flicker: f32 = 19.0 * fract((seed.x + seed.y) * seed.y);
     var star: f32 = length(fract(stars) - vec2f(0.5) - 0.36 * sin(vec2f(flicker, 3.1 * flicker)));
-    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16f));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -197,12 +194,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var lightReach: f32 = bell(length(moon) * 1.34);
     var thinAir: f32 = bell(2.29 * (windPos.y - 0.186));
     var coldSky: vec3f = mix(pigment(0.121), vec3f(0.96, 0.94, 0.93), 0.096);
-    var sunlit: vec3f = mix(pigment(0.417 + 0.127 * bass), vec3f(1.0, 0.94, 0.84), 0.13);
+    var sunlit: vec3f = mix(pigment(0.417 + 0.127 * 0.18f), vec3f(1.0, 0.94, 0.84), 0.13);
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
 
-    var spoke: f32 = cell(a * 21.0 / TAU + 0.42 * mid + 4.0 * t / TAU + 0.075 * sin(3.0 * t + 3.0 * a));
-    var edge: f32 = abs(spoke) - 0.154 * treble;
+    var spoke: f32 = cell(a * 21.0 / TAU + 0.42 * 0.24f + 4.0 * t / TAU + 0.075 * sin(3.0 * t + 3.0 * a));
+    var edge: f32 = abs(spoke) - 0.154 * 0.16f;
     var fan: f32 = bell(edge * 11.0) * (0.27 + 0.96 * pulse(5.0 * a - 4.0 * t)) * (0.39 + 1.54 * pulse(2.0 * a + t));
     var haze: f32 = 0.149 * cos(5.3 * p.x - 11.0 * p.y + 2.0 * t) + 0.091 * sin(7.5 * p.x + 19.0 * p.y + 5.0 * t);
     col += pigment(0.248 - 0.168 * r + 0.061 * sin(4.0 * a)) * (fan * (0.61 + wisps) + 0.314 + haze) * bell(r * 1.21);

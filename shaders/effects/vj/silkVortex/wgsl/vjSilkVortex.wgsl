@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -125,7 +122,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // The vortices pull the upper and lower faces of the weave in opposite directions.
     var pole: vec2f = vec2f(0.634 * cos(t), 0.464 * sin(t));
-    var warp: f32 = 3.78 + 1.24 * bass + 0.49 * cos(3.0 * t);
+    var warp: f32 = 3.78 + 1.24 * 0.18f + 0.49 * cos(3.0 * t);
     var eye: vec2f = rot(p, 0.14 * cos(2.0 * t));
     col = pigment(-0.209) * (0.043 + 0.28 * bell(3.9 * length(p + pole)));
     col += pigment(0.113) * 0.262 * bell(3.6 * length(p - pole));
@@ -134,11 +131,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var depth: f32 = 0.33333 * k;
         var clock: f32 = 2.0 * t + k * 1.52;
         var drag: f32 = warp * (0.69 + 0.31 * depth);
-        var q: vec2f = rot(eye, 0.12 * sin(clock) + 0.18 * mid) * (1.28 - 0.29 * depth);
+        var q: vec2f = rot(eye, 0.12 * sin(clock) + 0.18 * 0.24f) * (1.28 - 0.29 * depth);
         q = rot(q - pole, drag * bell(2.42 * length(q - pole))) + pole;
         q = rot(q + pole, -drag * bell(2.19 * length(q + pole))) - pole;
         var ripple: f32 = sin(3.85 * q.x + clock) + 0.23 * sin(8.32 * q.x - 3.0 * t);
-        var width: f32 = 0.277 + 0.117 * cos(3.8 * q.x - clock) + 0.039 * bass;
+        var width: f32 = 0.277 + 0.117 * cos(3.8 * q.x - clock) + 0.039 * 0.18f;
         var along: f32 = (q.y + 0.198 * ripple + 0.33 * cos(clock)) / width;
         var d: f32 = abs(along) - 1.0;
         var turn: f32 = 2.9 * along + 1.64 * sin(4.72 * q.x - clock);
@@ -154,7 +151,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var cover: f32 = 1.0 - smoothstep(-0.021, 0.023, d);
         col *= 0.47 + 0.53 * smoothstep(0.0, 0.36, d);
         col = mix(col, fabric * (0.6 + 0.41 * depth), cover);
-        col += neon(d, 0.018, 0.161) * (0.19 + 0.31 * treble + 0.25 * sheen);
+        col += neon(d, 0.018, 0.161) * (0.19 + 0.31 * 0.16f + 0.25 * sheen);
         col += neon(d - 0.143 - 0.041 * ripple, 0.007, -0.338) * (0.16 + 0.41 * sheen);
     }
 
@@ -174,11 +171,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         if (rigChanged()) { pos -= rayEye; }
         var axis: vec3f = side*normalize(vec3f(-0.65*sin(t),0.51*cos(t),-0.46*sin(t)));
         var base: vec3f = normalize(cross(vec3f(0.0,0.0,1.0),axis));
-        var roll: f32 = 0.61*sin(3.0*t+side)+0.24*mid;
+        var roll: f32 = 0.61*sin(3.0*t+side)+0.24*0.24f;
         var across: vec3f = base*cos(roll)+cross(axis,base)*sin(roll);
         var dorsal: vec3f = -cross(axis,across);
         var tint: f32 = 0.092+0.128*side;
-        var radii: vec3f = vec3f(0.347,0.145+0.016*bass,0.161);
+        var radii: vec3f = vec3f(0.347,0.145+0.016*0.18f,0.161);
         var body: vec4f = ovalHit(rd,pos,axis,across,radii);
         if (body.w<nearest) {
             nearest = body.w;
@@ -188,7 +185,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var cloud: f32 = sin(7.31*body.x+sin(a*3.0))+0.37*sin(19.0*body.x+2.0*a);
             var skin: vec3f = mix(pigment(tint),vec3f(0.96,0.74,0.57),smoothstep(-0.18,0.25,cloud));
             col = glazeSurface(skin*(0.44+0.23*scales),n,rd,key,scales);
-            col += pigment(0.176)*bell(a*12.0)*(0.31+treble);
+            col += pigment(0.176)*bell(a*12.0)*(0.31+0.16f);
         }
         for (var k: i32 = 0; k < 2; k++) {
             var signFin: f32 = f32(k)*2.0-1.0;

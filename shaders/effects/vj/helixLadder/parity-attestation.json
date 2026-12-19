@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/helixLadder",
-  "sourceHash": "70e45d993bdc3d0a0400076736544bfa31b7c64fff91430e4872fee333bffe89",
-  "caseHash": "c62ac6c0a5f89ee1a791b77ed0a7e0c46b1612a67edfb649c195c0e17601dd90",
+  "sourceHash": "ec8a3820637ce94d9ac182d65fa4d690dd8036ad699f0317728bfbc62300f73c",
+  "caseHash": "fb06944573bbf9afb4d81a0cfb82df6cf67289e86b963359dd50740620bcaf04",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4037
+      "uniqueColors": 4029
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4037
+      "uniqueColors": 4029
     }
   },
   "execution": {

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -193,12 +190,12 @@ void main() {
             float f = float(k+1)/16.0;
             float a = 12.1*f-4.0*t;
             float spread = smoothstep(0.53,0.94,f);
-            float lateral = mix(0.347*sin(a),0.61+(0.206+mid*0.156)*sin(cycle+2.7*f),spread);
+            float lateral = mix(0.347*sin(a),0.61+(0.206+0.24*0.156)*sin(cycle+2.7*f),spread);
             float deep = mix(0.46*cos(a),0.59*cos(2.0*t+0.91*f),spread);
             last = neck;
             neck = vec3(side*lateral+0.16*sin(6.0*f+t),-1.42+1.86*f+0.097*f*sin(cycle),3.23+side*deep);
             if (rigChanged()) { neck -= rayEye; }
-            float girth = 0.059+f*0.068+0.024*bass;
+            float girth = 0.059+f*0.068+0.024*0.18;
             vec4 h = spineHit(rd,last,neck,girth);
             if (h.w<nearT) {
                 nearT = h.w;
@@ -208,13 +205,13 @@ void main() {
                 float scales = bell(13.0*(abs(cell(tileY))+0.54*abs(cell(6.0*longitude/TAU))-0.411));
                 float charge = ridge(cos(hit.y*12.1-5.0*t+side));
                 vec3 jade = pigment(tint+0.051*sin(longitude))*0.46+bronze*scales*0.79;
-                col = glazeSurface(jade,h.xyz,rd,key,charge)*0.69+indigo*charge*(0.24+treble);
+                col = glazeSurface(jade,h.xyz,rd,key,charge)*0.69+indigo*charge*(0.24+0.16);
             }
         }
         vec3 rise = normalize(vec3(0.31*cos(cycle),1.0,-0.31));
         vec3 widthAxis = normalize(cross(rise,vec3(0.53*sin(cycle)+0.42*side,0.0,1.0)));
         vec3 face = cross(rise,widthAxis);
-        vec3 radii = vec3(0.357,0.263+0.064*bass+0.038*cos(4.0*t),0.136);
+        vec3 radii = vec3(0.357,0.263+0.064*0.18+0.038*cos(4.0*t),0.136);
         vec4 hood = ovalHit(rd,neck,rise,widthAxis,radii);
         if (hood.w<nearT) {
             nearT = hood.w;
@@ -223,7 +220,7 @@ void main() {
             float lace = bell(22.0*(abs(hood.y)+0.39*abs(hood.x)-0.74));
             vec3 skin = pigment(tint)*(0.33+0.25*ribs)+bronze*(0.21+0.87*lace);
             col = glazeSurface(skin,n,rd,key,ribs);
-            col += indigo*bell(91.0*(abs(hood.y)-0.676))*treble;
+            col += indigo*bell(91.0*(abs(hood.y)-0.676))*0.16;
         }
         vec3 skull = neck+rise*0.119+face*0.166;
         vec3 size = vec3(0.198,0.161,0.212);
@@ -244,10 +241,10 @@ void main() {
             col = glazeSurface(scales,facet,rd,key,gem)*(1.0-0.86*hollow);
             float incision = bell(44.0*(furrow+0.011))*bell(6.4*lateral);
             float iridescence = 0.26+0.51*ridge(cos(7.0*lateral-2.0*t+side));
-            col += (pigment(tint+0.038)+vec3(0.17))*incision*hollow*(0.67+iridescence+0.42*treble);
+            col += (pigment(tint+0.038)+vec3(0.17))*incision*hollow*(0.67+iridescence+0.42*0.16);
             float jaw = head.x + 0.39 - 0.17 * head.z + 0.19 * head.y * head.y;
             col *= 1.0 - 0.83 * bell(34.0 * jaw) * smoothstep(-0.36, 0.54, head.z);
-            col += bronze * (0.36 + treble) * bell(46.0 * (jaw + 0.071));
+            col += bronze * (0.36 + 0.16) * bell(46.0 * (jaw + 0.071));
             col += bronze * bell(42.0 * (bevel - 0.112)) * hollow * (0.29 + 0.38 * gem);
         }
     }

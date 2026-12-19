@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -75,11 +72,11 @@ vec3 pigment(float tint) {
 // Surface distance, inlay coordinate and material mask.
 vec3 field(vec3 atPoint, float t, float pixel) {
     float z = atPoint.z;
-    vec2 point = rot(atPoint.xy, (0.24 + 0.24 * mid) * sin(TAU * z / 8.0));
+    vec2 point = rot(atPoint.xy, (0.24 + 0.24 * 0.24) * sin(TAU * z / 8.0));
     vec2 a = abs(point);
     float bank = smoothstep(-0.12, 0.12, a.x - a.y);
     float cycle = cos(TAU * z / 4.0 + 3.0 * t) * (2.0 * bank - 1.0);
-    float wall = 1.15 - max(a.x, a.y) - 0.134 * bass;
+    float wall = 1.15 - max(a.x, a.y) - 0.134 * 0.18;
     float u = min(a.x, a.y);
     // Test each scale only if its maximum extension can beat the current clearance.
     float extension = 0.342 + 0.124 * cycle;
@@ -122,13 +119,13 @@ void main() {
 
     vec2 lurch = vec2(0.18 * cos(2.0 * t), 0.23 * sin(3.0 * t + 0.4));
     vec3 origin = vec3(lurch, (16.0 * t + 1.22 * sin(4.0 * t)) / TAU);
-    vec2 view = rot(p, 0.38 * sin(2.0 * t) + 0.29 * mid) - 0.78 * lurch;
+    vec2 view = rot(p, 0.38 * sin(2.0 * t) + 0.29 * 0.24) - 0.78 * lurch;
     vec3 rd = normalize(vec3(view, 1.28));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 2.0);
         rd = rigDirection(normalize(vec3(rd.xy * rigFov(), rd.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
     }
-    // The tallest cap at full bass still clears this central cylinder.
+    // The tallest cap clears this central cylinder.
     float travel = max(0.143, (0.517 - length(lurch)) / max(0.08, length(rd.xy)));
     float haze = 0.0;
     float pixel = 0.0;
@@ -166,7 +163,7 @@ void main() {
         float mark = hit.y;
         float material = hit.z;
         float lane = smoothstep(-0.05, 0.05, abs(pos.x) - abs(pos.y));
-        float width = 0.007 + treble * 0.005;
+        float width = 0.007 + 0.16 * 0.005;
         float edge = width + pixel * 1.4;
         float border = bell((mark + 0.044) / edge) * width / edge;
         float port = bell((mark + 0.149) / edge) * width / edge;
@@ -192,7 +189,7 @@ void main() {
         float paint = 1.0 - smoothstep(0.009, 0.027, bevelWidth);
         surface *= 1.0 - (0.43 - 0.34 * recess) * paint * (1.0 - material);
         surface += lamp * (0.32 + 1.42 * chase) * slot * paint;
-        vec2 local = abs(rot(pos.xy, (0.24 + 0.24 * mid) * sin(TAU * pos.z / 8.0)));
+        vec2 local = abs(rot(pos.xy, (0.24 + 0.24 * 0.24) * sin(TAU * pos.z / 8.0)));
         float guide = length(local - vec2(0.667));
         float runner = 1.0 - smoothstep(0.079, 0.117, guide);
         float slider = bell(29.0 * cell(pos.z - 0.312));
@@ -209,7 +206,7 @@ void main() {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    vec3 dustTint = (pigment(0.171) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    vec3 dustTint = (pigment(0.171) + vec3(0.42)) * (0.68 + 1.46 * 0.16);
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         if (rigChanged() && rd.z < 0.001) { break; }

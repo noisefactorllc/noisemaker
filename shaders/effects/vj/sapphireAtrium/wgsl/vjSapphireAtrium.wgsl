@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -69,7 +66,7 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var gallery: vec2f = vec2f(abs(atPoint.x) - 2.37, cell(atPoint.z - 0.5));
     var fluteOrigin: vec2f = mix(v, gallery, step(dot(gallery, gallery), dot(v, v)));
     var height: f32 = abs(atPoint.y);
-    var crown: f32 = height - 0.86 - 0.14 * bass;
+    var crown: f32 = height - 0.86 - 0.14 * 0.18f;
     var radius: f32 = min(length(v), length(gallery));
     var shaft: f32 = radius - 0.167 - 0.035 * height * height;
     var drum: f32 = max(radius - 0.286, abs(crown) - 0.064);
@@ -93,7 +90,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
 
     // Glide off-axis so the rows occlude one another on alternating sides.
-    var sway: vec2f = vec2f((0.34 + mid * 0.1) * sin(2.0 * t), 0.41 * cos(3.0 * t) - 0.13);
+    var sway: vec2f = vec2f((0.34 + 0.24f * 0.1) * sin(2.0 * t), 0.41 * cos(3.0 * t) - 0.13);
     var origin: vec3f = vec3f(sway, (22.0 * t + 2.2 * sin(2.0 * t)) / TAU);
     var roll: f32 = 0.22 * cos(2.0 * t);
     var view: vec2f = p * cos(roll) + vec2f(-p.y, p.x) * sin(roll) - 0.42 * sway;
@@ -141,11 +138,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var material: f32 = hit.z;
         var flute: f32 = cos(TAU * mark);
         var sharp: f32 = ridge(flute) * (1.0 - smoothstep(0.009, 0.043, pixel));
-        var cuff: f32 = abs(abs(pos.y) - 0.86 - 0.14 * bass);
+        var cuff: f32 = abs(abs(pos.y) - 0.86 - 0.14 * 0.18f);
         var gold: f32 = bell(41.0 * cuff) + 0.46 * bell(64.0 * (cuff - 0.097));
         var lamp: f32 = 0.53 + 0.47 * sin(0.5 * TAU * pos.z - 1.6 * pos.y);
         var sapphire: vec3f = pigment(0.114) * (0.29 + diffuse + 0.66 * specular);
-        sapphire += pigment(-0.035) * ((0.1 + 1.15 * lamp) * (rim + sheen) + (0.27 + treble) * sharp);
+        sapphire += pigment(-0.035) * ((0.1 + 1.15 * lamp) * (rim + sheen) + (0.27 + 0.16f) * sharp);
         sapphire *= 0.82 + 0.22 * flute + 0.23 * specular;
         sapphire += (pigment(-0.4) + vec3f(0.19)) * (1.34 + diffuse) * gold;
         var seams: f32 = bell(45.0 * cell(pos.z)) + 0.6 * bell(35.0 * cell(1.6 * pos.x));
@@ -165,7 +162,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var reach: f32 = (1.02 - abs(pos.x)) / max(0.082, abs(reflection.x));
         var reflected: vec2f = pos.yz + reflection.yz * reach;
         var reflectedPillar: f32 = 1.0 - smoothstep(0.139, 0.217, abs(cell(reflected.y)));
-        var reflectedGold: f32 = bell(13.0 * (abs(reflected.x) - 0.86 - 0.14 * bass));
+        var reflectedGold: f32 = bell(13.0 * (abs(reflected.x) - 0.86 - 0.14 * 0.18f));
         var reflectedLight: f32 = 0.56 + 0.44 * cos(TAU * reflected.y * 5.0);
         var imageLight: vec3f = pigment(0.053) * (0.26 + reflectedLight) + pigment(-0.406) * reflectedGold;
         surface *= 1.0 - 0.32 * smoothstep(1.63, 2.18, abs(pos.x));
@@ -184,13 +181,13 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var galleryShadow: f32 = smoothstep(0.67, 1.4, abs(pos.x));
         surface *= 0.89 - 0.22 * galleryShadow;
         surface += pigment(-0.389) * (0.36 * stars + 0.69 * grout) * dome;
-        surface += (pigment(-0.41) + vec3f(0.65)) * rib * (0.63 + 1.86 * chase + mid);
+        surface += (pigment(-0.41) + vec3f(0.65)) * rib * (0.63 + 1.86 * chase + 0.24f);
         surface += (pigment(-0.391) + vec3f(0.38)) * (1.0 - material) * bell(8.7 * (length(vault) - 0.29)) * dome * (0.38 + 0.48 * lamp);
         col += coverage * (0.41 + 0.73 * contact) * (0.92 + 0.51 * glow) * fog * surface;
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(-0.41) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(-0.41) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

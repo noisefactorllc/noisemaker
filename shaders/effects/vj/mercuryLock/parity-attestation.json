@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/mercuryLock",
-  "sourceHash": "828b7b63dbd9bea8d7916c8266292f86b05bc6aacb7f73d0880c72b3225004ad",
-  "caseHash": "8f545de0d6967200a439b7d5bc1c09362c7e3a84852aff1728996a60f5da8bd0",
+  "sourceHash": "d20a8540713e663cdf1a8bd59198ae82b6f25c98c8ac1b0dedd910e4f6d7d0c4",
+  "caseHash": "584a8353b6a292a8267eee46b816aabba0064bf65879043b864bc1ec15e49812",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3896
+      "uniqueColors": 3859
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3896
+      "uniqueColors": 3859
     }
   },
   "execution": {

@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -199,7 +196,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var windowUV: vec2f = p;
 
     var drift: vec2f = vec2f(0.39 * sin(2.0 * t), 0.031 * cos(3.0 * t));
-    p = (p - drift) * (1.043 + 0.1 * bass);
+    p = (p - drift) * (1.043 + 0.1 * 0.18f);
     var vault: vec2f = rot(p + 0.57 * drift, -0.44 * cos(2.0 * t));
     var shaft: f32 = abs(vault.x + 0.158 * sin(4.23 * vault.y - 3.0 * t));
     var ladder: f32 = ridge(cos(19.0 * vault.y - 8.0 * t + 3.36 * shaft));
@@ -249,7 +246,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                     var offset: vec2f = p - samplePos.xy;
                     var d: f32 = length(offset);
                     var f: f32 = (f32(i - 1) + along) / 47.0;
-                    var width: f32 = 1.33 * (0.044 + 0.014 * bass) * (1.0 + 0.393 * samplePos.z);
+                    var width: f32 = 1.33 * (0.044 + 0.014 * 0.18f) * (1.0 + 0.393 * samplePos.z);
                     if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                     var gap: f32 = d - width;
                     var falloff: f32 = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -282,7 +279,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var grain: f32 = ridge(cos(TAU * flow * 18.0 + 2.11 * local.x));
         var edge: f32 = bell((radial - 0.9) / max(aa, 0.086));
         var tube: vec3f = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-        tube += pigment(tint + 0.22) * (0.47 + 1.4 * treble) * pulseLight;
+        tube += pigment(tint + 0.22) * (0.47 + 1.4 * 0.16f) * pulseLight;
         tube += vec3f(1.38 * specular * specular + 0.74 * pulseLight * front);
         tube += pigment(0.093) * (0.68 + 1.27 * pulseLight) * grain;
         tube += vec3f(0.57 * grain * front);

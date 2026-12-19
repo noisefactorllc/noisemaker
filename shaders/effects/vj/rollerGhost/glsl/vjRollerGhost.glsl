@@ -14,9 +14,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D inputTex;
@@ -86,8 +83,8 @@ void main() {
     float lane = floor(bar);
     float roll = bell(5.7 * cell(bar + 0.5));
     vec2 q = p;
-    q.x += (0.23 + bass * 0.43) * sin(TAU * lane * 0.3 + 3.2 * t) * roll;
-    q.y += mid * 0.12 * sin(p.x * 6.0 - t) * roll;
+    q.x += (0.23 + 0.18 * 0.43) * sin(TAU * lane * 0.3 + 3.2 * t) * roll;
+    q.y += 0.24 * 0.12 * sin(p.x * 6.0 - t) * roll;
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -98,14 +95,14 @@ void main() {
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.085 + 0.127 * treble);
+    col += pigment(tint) * ink * (0.085 + 0.127 * 0.16);
     vec2 faintUV = vec2(0.5) + (p - vec2(0.25 + 0.15 * sin(2.0 * t), 0.081 * cos(3.0 * t))) * ratio * 0.5;
     vec4 ghost = texture(inputTex, vec2(1.0) - abs(fract(faintUV * 0.5) * 2.0 - vec2(1.0)));
     // An empty reflection contributes no pigment or attenuation.
     float ghostWeight = min(1.0, ghost.a / max(sampleColor.a, 0.000001));
     vec3 reflection = pigment(0.32 + 0.19 * sin(t)) * ghost.rgb / max(ghost.a, 0.000001);
     col = mix(col, reflection * 1.42, 0.56 * roll * ghostWeight);
-    col += (0.21 + 0.36 * treble) * neon(boundary, 0.021, 0.17);
+    col += (0.21 + 0.36 * 0.16) * neon(boundary, 0.021, 0.17);
 
     float scan = 0.5 + 0.5 * cos(34.0 * TAU * bar);
     col += pigment(0.58) * (0.17 + 0.36 * scan) * roll * bell(11.0 * (boundary - 0.098));
@@ -115,7 +112,7 @@ void main() {
     float skip = smoothstep(0.31, 0.72, dust);
     float shift = bell(39.0 * tape) * skip;
     col *= 1.0 - ghostWeight * shift * 0.64;
-    col += reflection * shift * (0.49 + treble) * ghostWeight;
+    col += reflection * shift * (0.49 + 0.16) * ghostWeight;
     col += pigment(0.14) * (0.13 + 0.87 * scan) * bell(89.0 * (tape - 0.029)) * skip * ghostWeight;
 
     // Carry linear light and coverage separately until the final resolve.

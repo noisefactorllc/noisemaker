@@ -14,9 +14,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D inputTex;
@@ -78,8 +75,8 @@ void main() {
     float projection = max(0.34, 1.0 + 0.31 * turn.y * sin(tilt));
     vec2 disk = vec2(turn.x, turn.y / cos(tilt)) / projection;
     float r = length(disk);
-    float ring = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * bass;
-    vec2 rotateUV = rot(disk, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + mid);
+    float ring = 0.46 + 0.27 * sin(2.0 * t) + 0.31 * 0.18;
+    vec2 rotateUV = rot(disk, t / 3.0 + 0.36 * sin(2.0 * t + r * 2.1) + 0.24);
     float blade = cell(angleOf(rotateUV) * 9.0 / TAU);
     float curl = blade * 1.82;
     float bevel = sqrt(max(0.0, 1.0 - curl * curl));
@@ -96,14 +93,14 @@ void main() {
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16);
     float cover = smoothstep(0.021, 0.053, boundary);
     col *= 1.0 - cover * (0.39 + blade * 0.69);
-    col += cover * neon(abs(blade) - 0.487, 0.019, 0.41) * (0.27 + 0.62 * treble);
-    col += neon(boundary, 0.014, 0.084) * (0.81 + treble);
+    col += cover * neon(abs(blade) - 0.487, 0.019, 0.41) * (0.27 + 0.62 * 0.16);
+    col += neon(boundary, 0.014, 0.084) * (0.81 + 0.16);
 
     float catchLight = bell(29.0 * (blade + 0.21 * cos(6.0 * r - 3.0 * t)));
-    col += pigment(0.5 * blade + 0.08) * cover * (0.14 + treble) * catchLight;
+    col += pigment(0.5 * blade + 0.08) * cover * (0.14 + 0.16) * catchLight;
     col += pigment(0.53) * bell((boundary - 0.124) * 38.0) * (0.52 + luma);
 
     vec3 n = normalize(vec3(rot(vec2(curl, 0.19 * sin(4.7 * r)),angleOf(disk)), bevel));

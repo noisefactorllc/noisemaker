@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -71,11 +68,11 @@ fn pigment(tint: f32) -> vec3f {
 // Surface distance, inlay coordinate and material mask.
 fn field(atPoint: vec3f, t: f32, pixel: f32) -> vec3f {
     var z: f32 = atPoint.z;
-    var point: vec2f = rot(atPoint.xy, (0.24 + 0.24 * mid) * sin(TAU * z / 8.0));
+    var point: vec2f = rot(atPoint.xy, (0.24 + 0.24 * 0.24f) * sin(TAU * z / 8.0));
     var a: vec2f = abs(point);
     var bank: f32 = smoothstep(-0.12, 0.12, a.x - a.y);
     var cycle: f32 = cos(TAU * z / 4.0 + 3.0 * t) * (2.0 * bank - 1.0);
-    var wall: f32 = 1.15 - max(a.x, a.y) - 0.134 * bass;
+    var wall: f32 = 1.15 - max(a.x, a.y) - 0.134 * 0.18f;
     var u: f32 = min(a.x, a.y);
     // Test each scale only if its maximum extension can beat the current clearance.
     var extension: f32 = 0.342 + 0.124 * cycle;
@@ -120,14 +117,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var lurch: vec2f = vec2f(0.18 * cos(2.0 * t), 0.23 * sin(3.0 * t + 0.4));
     var origin: vec3f = vec3f(lurch, (16.0 * t + 1.22 * sin(4.0 * t)) / TAU);
     // Interpolate the camera offset to stabilize the first hit on grazing rays.
-    let rotated = rot(p, 0.38 * sin(2.0 * t) + 0.29 * mid);
+    let rotated = rot(p, 0.38 * sin(2.0 * t) + 0.29 * 0.24f);
     let view = mix(rotated, rotated - lurch, 0.78);
     var rd: vec3f = normalize(vec3f(view, 1.28));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.0);
         rd = rigDirection(normalize(vec3f(rd.xy * rigFov(), rd.z)), vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0));
     }
-    // The tallest cap at full bass still clears this central cylinder.
+    // The tallest cap clears this central cylinder.
     var travel: f32 = max(0.143, (0.517 - length(lurch)) / max(0.08, length(rd.xy)));
     var haze: f32 = 0.0;
     var pixel: f32 = 0.0;
@@ -165,7 +162,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var mark: f32 = hit.y;
         var material: f32 = hit.z;
         var lane: f32 = smoothstep(-0.05, 0.05, abs(pos.x) - abs(pos.y));
-        var width: f32 = 0.007 + treble * 0.005;
+        var width: f32 = 0.007 + 0.16f * 0.005;
         var edge: f32 = width + pixel * 1.4;
         var border: f32 = bell((mark + 0.044) / edge) * width / edge;
         var port: f32 = bell((mark + 0.149) / edge) * width / edge;
@@ -191,7 +188,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var paint: f32 = 1.0 - smoothstep(0.009, 0.027, bevelWidth);
         surface *= 1.0 - (0.43 - 0.34 * recess) * paint * (1.0 - material);
         surface += lamp * (0.32 + 1.42 * chase) * slot * paint;
-        var local: vec2f = abs(rot(pos.xy, (0.24 + 0.24 * mid) * sin(TAU * pos.z / 8.0)));
+        var local: vec2f = abs(rot(pos.xy, (0.24 + 0.24 * 0.24f) * sin(TAU * pos.z / 8.0)));
         var guide: f32 = length(local - vec2f(0.667));
         var runner: f32 = 1.0 - smoothstep(0.079, 0.117, guide);
         var slider: f32 = bell(29.0 * cell(pos.z - 0.312));
@@ -208,7 +205,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(0.171) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(0.171) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

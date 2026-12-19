@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -181,7 +178,7 @@ fn gimbal(base: vec3f, p: vec2f, t: f32, tilt: f32, radius: f32, tint: f32, coun
     }
     var depth: f32 = -o.z/min(-0.16,r.z);
     var hit: vec3f = o+r*depth;
-    var width: f32 = 0.082+0.021*bass;
+    var width: f32 = 0.082+0.021*0.18f;
     for (var i: i32 = 0; i < 3; i++) {
         var axis: vec2f = hit.xy/max(length(hit.xy),0.00001);
         depth = dot(vec3f(axis*radius,0.0)-o,r);
@@ -231,7 +228,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += pigment(0.093) * (0.141 + 0.35 * bell(4.94 * weft)) * gate;
     col += pigment(-0.119) * (0.71 + 0.34 * glow) * bell(17.0 * globe);
     for (var j: i32 = 0; j < 5; j++) {
-        var h: f32 = (f32(j) - 2.0) * (0.229 + 0.065 * bass + 0.055 * sin(4.0 * t));
+        var h: f32 = (f32(j) - 2.0) * (0.229 + 0.065 * 0.18f + 0.055 * sin(4.0 * t));
         var latitudeArc: vec2f = vec2f(p.x, (p.y - h) * (3.43 + 1.09 * sin(3.0 * t)));
         var stitch: f32 = length(latitudeArc) - sqrt(0.673 - h * h);
         col += neon(stitch, 0.011, 0.17 + 0.36 * h) * (0.11 + 0.49 * smoothstep(0.0, 0.2, -latitudeArc.y));
@@ -277,7 +274,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 var offset: vec2f = p - samplePos.xy;
                 var d: f32 = length(offset);
                 var f: f32 = (f32(i - 1) + along) / 108.0;
-                var width: f32 = 1.25 * (0.036 + 0.014 * bass) * (1.0 + 0.36 * samplePos.z);
+                var width: f32 = 1.25 * (0.036 + 0.014 * 0.18f) * (1.0 + 0.36 * samplePos.z);
                 if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                 var gap: f32 = d - width;
                 var falloff: f32 = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -308,7 +305,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var grain: f32 = ridge(cos(TAU * flow * 27.0 + 4.0 * t - front));
         var edge: f32 = bell((radial - 0.9) / max(aa, 0.086));
         var tube: vec3f = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-        tube += pigment(tint + 0.19) * (0.47 + 1.4 * treble) * pulseLight;
+        tube += pigment(tint + 0.19) * (0.47 + 1.4 * 0.16f) * pulseLight;
         tube += vec3f(1.38 * specular * specular + 0.74 * pulseLight * front);
         tube += pigment(0.546) * (0.42 + 1.87 * grain) * (0.27 + front);
         tube += vec3f(0.49 * pulseLight * grain);
@@ -333,7 +330,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // The lower meridian passes in front of the globe.
     var meridian: vec2f = rot(vista-drift,0.19*cos(t));
-    var rail: vec3f = gimbal(col,meridian,2.0*t,0.86+0.14*mid,1.02,-0.227,24.0);
+    var rail: vec3f = gimbal(col,meridian,2.0*t,0.86+0.14*0.24f,1.02,-0.227,24.0);
     col = mix(col,rail,smoothstep(-0.054,0.084,-meridian.y));
     // Defocus increases as the nearest motes sweep across the focal plane.
     var nearWindow: vec2f = windowUV;
@@ -341,7 +338,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 3.3, 4.35); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;

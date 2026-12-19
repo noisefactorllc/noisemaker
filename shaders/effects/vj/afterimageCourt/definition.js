@@ -5,10 +5,9 @@ export default new Effect({
     "name": "Afterimage Court",
     "func": "afterimageCourt",
     "namespace": "vj",
-    "description": "A staircase of luminous frames twists into the distance. Bass raises each opening and mids turn the deeper frames further.",
+    "description": "A staircase of luminous frames twists into the distance.",
     "starter": true,
     "tags": [
-        "audio",
         "geometric"
     ],
     "globals": {
@@ -36,45 +35,6 @@ export default new Effect({
                 "label": "loop phase",
                 "control": "slider",
                 "category": "view"
-            }
-        },
-        "bass": {
-            "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.18,
-            "uniform": "bass",
-            "ui": {
-                "label": "bass pressure",
-                "control": "slider",
-                "category": "audio"
-            }
-        },
-        "mid": {
-            "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.24,
-            "uniform": "mid",
-            "ui": {
-                "label": "midrange motion",
-                "control": "slider",
-                "category": "audio"
-            }
-        },
-        "treble": {
-            "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.16,
-            "uniform": "treble",
-            "ui": {
-                "label": "treble detail",
-                "control": "slider",
-                "category": "audio"
             }
         },
         "hue": {
@@ -179,7 +139,7 @@ export default new Effect({
             "blend": false
         }
     ],
-    "defaultProgram": "search vj\n\nafterimageCourt(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)",
+    "defaultProgram": "search vj\n\nafterimageCourt(\n    zoom: audio(band: low, min: 0.30232558, max: 0.36744186),\n    phase: audio(band: mid, min: 0, max: 0.025),\n    glow: audio(band: high, min: 0.65, max: 1)\n).write(o0)\nrender(o0)",
     "loopLevel": "exact",
     "tiling": "none",
     "tilingReason": "The bloom and diffraction passes gather light from the entire frame."

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -147,7 +144,7 @@ void main() {
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -165,7 +162,7 @@ void main() {
 
     // Fly toward the moving vanishing point.
     float street = 0.172 * cos(2.0 * t);
-    float h = -p.y - 0.16 + 0.061 * bass;
+    float h = -p.y - 0.16 + 0.061 * 0.18;
     float z = 1.0 / (0.078 + max(0.0, h));
     float side = p.x - street;
     col += pigment(0.209) * (0.49 + 0.3 * sin(5.0 * p.x + 2.0 * t)) * bell(4.31 * h);
@@ -217,7 +214,7 @@ void main() {
         float id = 16.0*fract((j+floor(traverse))/16.0);
         float u = 0.5+0.5*sin(2.13*id+0.94*bankSide);
         float v = 0.5+0.5*cos(5.71*id+0.42*bankSide);
-        float height = (1.81+3.66*u+0.61*mid);
+        float height = (1.81+3.66*u+0.61*0.24);
         vec3 dims = vec3(0.53+0.72*v,height*0.5,0.41+0.07*u);
         vec3 block = vec3(1.62+0.63*v+dims.x,height*0.5-0.97,j+0.51);
         vec4 building = plankHit(origin-block,rd,dims);
@@ -236,7 +233,7 @@ void main() {
         vec2 panes = uv*vec2(8.0,12.0);
         vec2 bars = abs(fract(panes)-vec2(0.5));
         float brick = max(bars.x,bars.y);
-        float lit = smoothstep(0.31-0.32*treble,0.72,grit(floor(panes)+vec2(5.71*seedHit)));
+        float lit = smoothstep(0.31-0.32*0.16,0.72,grit(floor(panes)+vec2(5.71*seedHit)));
         float lines = 1.0-smoothstep(0.24,0.47,brick);
         float bevel = bell(44.0*(abs(localHit.y)-0.96))+bell(72.0*(abs(localHit.x)-abs(localHit.z)));
         float signLight = bell(15.0*(face.x+face.z+0.17))*pulse(8.0*pos.y-5.0*t);

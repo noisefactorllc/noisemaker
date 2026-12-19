@@ -11,9 +11,6 @@ fn nmP3Linear(c: vec3f) -> vec3f {
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -85,8 +82,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var lane: f32 = floor(bar);
     var roll: f32 = bell(5.7 * cell(bar + 0.5));
     var q: vec2f = p;
-    q.x += (0.23 + bass * 0.43) * sin(TAU * lane * 0.3 + 3.2 * t) * roll;
-    q.y += mid * 0.12 * sin(p.x * 6.0 - t) * roll;
+    q.x += (0.23 + 0.18f * 0.43) * sin(TAU * lane * 0.3 + 3.2 * t) * roll;
+    q.y += 0.24f * 0.12 * sin(p.x * 6.0 - t) * roll;
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -97,14 +94,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tint: f32 = 0.169 * luma + 0.067 * sin(t);
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.085 + 0.127 * treble);
+    col += pigment(tint) * ink * (0.085 + 0.127 * 0.16f);
     var faintUV: vec2f = vec2f(0.5) + (p - vec2f(0.25 + 0.15 * sin(2.0 * t), 0.081 * cos(3.0 * t))) * ratio * 0.5;
     var ghost: vec4f = textureSample(inputTex, inputSampler, vec2f(1.0) - abs(fract(faintUV * 0.5) * 2.0 - vec2f(1.0)));
     // An empty reflection contributes no pigment or attenuation.
     var ghostWeight: f32 = min(1.0, ghost.a / max(sampleColor.a, 0.000001));
     var reflection: vec3f = pigment(0.32 + 0.19 * sin(t)) * ghost.rgb / max(ghost.a, 0.000001);
     col = mix(col, reflection * 1.42, 0.56 * roll * ghostWeight);
-    col += (0.21 + 0.36 * treble) * neon(boundary, 0.021, 0.17);
+    col += (0.21 + 0.36 * 0.16f) * neon(boundary, 0.021, 0.17);
 
     var scan: f32 = 0.5 + 0.5 * cos(34.0 * TAU * bar);
     col += pigment(0.58) * (0.17 + 0.36 * scan) * roll * bell(11.0 * (boundary - 0.098));
@@ -114,7 +111,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var skip: f32 = smoothstep(0.31, 0.72, dust);
     var shift: f32 = bell(39.0 * tape) * skip;
     col *= 1.0 - ghostWeight * shift * 0.64;
-    col += reflection * shift * (0.49 + treble) * ghostWeight;
+    col += reflection * shift * (0.49 + 0.16f) * ghostWeight;
     col += pigment(0.14) * (0.13 + 0.87 * scan) * bell(89.0 * (tape - 0.029)) * skip * ghostWeight;
 
     // Carry linear light and coverage separately until the final resolve.

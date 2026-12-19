@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/tessera",
-  "sourceHash": "622da7487d1378fdcf32f68ecb07d0e639578ad94d64b6415004c1a57329ac15",
-  "caseHash": "f6651ae26bac92b57ff86f606d692f17deb891313afa2447b045f400e8df11c7",
+  "sourceHash": "cf500aa51eec61a6fcc3c0ad3d018f27f3df329d1e7e6ca752c06daf666e218f",
+  "caseHash": "988232f8fd437ff79ecdbb5b4ea950c421e78330bee4ff8fa933ab9b307555b3",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3900
+      "uniqueColors": 3921
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3900
+      "uniqueColors": 3921
     }
   },
   "execution": {

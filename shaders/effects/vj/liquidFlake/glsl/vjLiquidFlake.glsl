@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -180,7 +177,7 @@ vec3 nebula(vec2 uv, float t, float tint, vec2 starUV) {
 
 // Use the same advancing melt front for clipping and the bead of liquid light.
 float meltFront(vec3 pos, vec2 q, float t) {
-    float edge = 1.39 - 1.53 * smoothstep(0.0, 1.0, bass);
+    float edge = 1.39 - 1.53 * smoothstep(0.0, 1.0, 0.18);
     float front = length(pos) - edge + 0.049 * sin(23.0 * q.x + 9.0 * pos.z - 3.0 * t);
     return front + 0.034 * cos(17.0 * q.y + 4.0 * t);
 }
@@ -189,13 +186,13 @@ vec2 sculpture(vec3 pos, float t) {
     vec2 q = fold(rot(pos.xy, t + 0.269 * sin(2.0 * t)), 6.0);
     float lift = 0.151 * sin(2.0 * t + 6.7 * q.x);
     float stem = max(abs(q.x - 0.519) - 0.521, max(q.y, abs(pos.z - lift)) - 0.059);
-    float reach = 0.31 + 0.137 * sin(3.0 * t) + 0.091 * bass;
+    float reach = 0.31 + 0.137 * sin(3.0 * t) + 0.091 * 0.18;
     float arm = segment(q, vec2(0.351,0.0),vec2(0.612,0.796 * reach));
     float branch = segment(q, vec2(0.622,0.0),vec2(0.881,reach));
     float twig = segment(q, vec2(0.479,0.131),vec2(0.649,0.102));
     float skirt = min(arm, min(branch,twig));
-    float frost = max(skirt - 0.041 - 0.019 * mid, abs(pos.z - 0.47 * lift + 0.37 * q.y) - 0.062);
-    float seed = length(vec3(q.x - 0.891 - 0.118 * cos(3.0 * t) - 0.124 * bass, q.y, pos.z - lift)) - 0.113 - 0.054 * bass;
+    float frost = max(skirt - 0.041 - 0.019 * 0.24, abs(pos.z - 0.47 * lift + 0.37 * q.y) - 0.062);
+    float seed = length(vec3(q.x - 0.891 - 0.118 * cos(3.0 * t) - 0.124 * 0.18, q.y, pos.z - lift)) - 0.113 - 0.054 * 0.18;
     float core = max(q.x, abs(pos.z)) - 0.161;
     float frame = min(core, min(stem,frost));
     float front = meltFront(pos, q, t);
@@ -215,7 +212,7 @@ void main() {
     float weight = 1.0;
     for (int i = 0; i < 8; i++) {
         float k = float(i);
-        q = abs(q) / max(0.2 + 0.09 * bass, dot(q, q)) - vec2(1.22, 0.54 + 0.19 * mid);
+        q = abs(q) / max(0.2 + 0.09 * 0.18, dot(q, q)) - vec2(1.22, 0.54 + 0.19 * 0.24);
         q = rot(q, 0.18 * cos(2.0 * t + k));
         float d = length(abs(q) - vec2(0.32)) - 0.26;
         float s = q.y + 0.5 * q.x;
@@ -223,14 +220,14 @@ void main() {
         float spark = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16) * neon(d, 0.012 + 0.011 * 0.16, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * pigment(tint) * bell(9.0 * d) * 0.12;
         weight *= 0.74;
     }
-    float reveal = smoothstep(0.19, 0.97, bass);
+    float reveal = smoothstep(0.19, 0.97, 0.18);
     float mask = bell(1.371 * length(p)) * (1.0 - reveal);
-    col *= (1.0 + 0.66 * bass) * (1.0 - (0.29 + 0.39 * treble) * mask);
+    col *= (1.0 + 0.66 * 0.18) * (1.0 - (0.29 + 0.39 * 0.16) * mask);
     float yaw = 0.867 * sin(t);
     float pitch = 0.68 * cos(2.0 * t);
     vec3 eye = vec3(0.0, 0.0, 3.27);
@@ -261,7 +258,7 @@ void main() {
         aura += bell(21.1 * result.x) * stride;
         depth += stride;
     }
-    col += pigment(0.139) * (0.48 + glow) * aura * (1.0 - bass);
+    col += pigment(0.139) * (0.48 + glow) * aura * (1.0 - 0.18);
     if (depth < farDepth && result.x < 1.43 * w) {
         vec3 hit = eye + ray * depth;
         vec2 e = vec2(1.0, -1.0) * max(0.0018, w);
@@ -283,10 +280,10 @@ void main() {
         vec3 ice = pigment(0.201 + q.x * 0.24) * (0.23 + 0.56 * diffuse + grain * 0.431);
         vec3 polished = ice + vec3(specular) + pigment(0.011) * (0.17 + 1.28 * rim);
         polished += col * 0.213;
-        vec3 internal = pigment(0.281) * (0.21 + 0.62 * treble + flash) * (0.29 + 0.866 * grain);
+        vec3 internal = pigment(0.281) * (0.21 + 0.62 * 0.16 + flash) * (0.29 + 0.866 * grain);
         internal += pigment(0.071) * result.y * (0.173 + flash + 0.336 * rim);
         float meniscus = bell(53.0 * meltFront(hit, q, t));
-        internal += (pigment(0.927) + vec3(0.19)) * meniscus * (0.71 + 0.73 * treble + flash);
+        internal += (pigment(0.927) + vec3(0.19)) * meniscus * (0.71 + 0.73 * 0.16 + flash);
         col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
     }
 
@@ -303,7 +300,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(windowUV, 2.84, 4.35); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.86;

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -61,17 +58,17 @@ void main() {
     float roll = 0.19 * cos(2.0 * t);
     vec2 eye = p * cos(roll) + vec2(-p.y, p.x) * sin(roll) - vec2(0.26 * sin(2.0 * t), 0.104 * cos(3.0 * t));
     float impulse = ridge(cos(4.0 * eye.x - 4.0 * t));
-    float carrier = eye.y - (0.016 + 0.059 * impulse + 0.018 * bass) * sin(21.0 * eye.x - 5.0 * t);
+    float carrier = eye.y - (0.016 + 0.059 * impulse + 0.018 * 0.18) * sin(21.0 * eye.x - 5.0 * t);
     col = pigment(0.126) * (0.013 + 0.34 * bell(6.0 * carrier));
     vec2 mast = eye - vec2(0.37 * sin(2.0 * t), 0.0);
-    float radius = (0.163 + 0.052 * bass) * (1.0 + 0.218 * sin(t + 0.29));
+    float radius = (0.163 + 0.052 * 0.18) * (1.0 + 0.218 * sin(t + 0.29));
     float orb = length(mast) - radius;
     vec2 lens = mast / radius;
     float sag = sqrt(max(0.0,1.0 - dot(lens,lens)));
     vec3 normal = vec3(lens,sag);
     vec3 reflected = 2.0 * normal * sag - vec3(0.0,0.0,1.0);
     vec2 refracted = eye - mast * (0.53 + 1.82 * sag);
-    float bent = refracted.y - (0.016 + 0.059 * impulse + 0.018 * bass) * sin(21.0 * refracted.x - 5.0 * t);
+    float bent = refracted.y - (0.016 + 0.059 * impulse + 0.018 * 0.18) * sin(21.0 * refracted.x - 5.0 * t);
     float caustic = bell(11.0 * (reflected.y - 0.22 * sin(6.0 * reflected.x - t * 3.0)));
     float glint = ridge(dot(reflected,vec3(-0.57,0.804,0.161)));
     col += (pigment(-0.096) + vec3(0.39)) * bell(5.86 * orb) * (0.72 + impulse);
@@ -91,7 +88,7 @@ void main() {
         float x = q.x * (1.0 - 2.0 * bank);
         float pulseWave = ridge(cos(3.7 * x - 4.0 * t + 10.7 * z));
         float wave = 0.14 * sin(3.21 * x + rollPhase) + 0.041 * sin(9.4 * x - 2.0 * t + 7.0 * z);
-        float gap = 0.57 + 0.19 * mid + wave - (0.088 + 0.115 * bass) * pulseWave;
+        float gap = 0.57 + 0.19 * 0.24 + wave - (0.088 + 0.115 * 0.18) * pulseWave;
         float d = abs(q.y) - gap;
         float tide = 0.11 + 0.063 * sin(9.0 * x + 3.0 * t - 5.0 * z);
         float light = 4.8 * x + rollPhase;
@@ -100,10 +97,10 @@ void main() {
         float bar = max(abs(bars) - 0.009, abs(d - tide) - tide);
         float spike = length(vec2(bars, d - 2.0 * tide));
         vec3 trace = pigment(tint) * (0.29 + 0.53 * pulseWave) * bell(5.6 * (d - 0.126));
-        trace += enamel(d, 0.026 + 0.019 * bass, tint, light) * 0.68;
+        trace += enamel(d, 0.026 + 0.019 * 0.18, tint, light) * 0.68;
         trace += neon(bar, 0.005, tint + 0.093) * (0.15 + 0.47 * pulseWave);
-        trace += neon(spike, 0.01 + 0.009 * treble, -0.45) * (0.34 + 0.95 * pulseWave);
-        trace += neon(d + 0.089 + 0.047 * sin(19.0 * x - 3.0 * t), 0.005, tint) * (0.32 + 0.47 * treble);
+        trace += neon(spike, 0.01 + 0.009 * 0.16, -0.45) * (0.34 + 0.95 * pulseWave);
+        trace += neon(d + 0.089 + 0.047 * sin(19.0 * x - 3.0 * t), 0.005, tint) * (0.32 + 0.47 * 0.16);
         float dotTrack = length(vec2(bars, d + 0.167 + 0.032 * sin(x * 12.0 - 3.0 * t)));
         trace += neon(dotTrack, 0.007, tint + 0.09) * (0.19 + 0.66 * pulseWave);
         float mesh = ridge(cos(61.0 * q.x)) * ridge(cos(74.0 * d));
@@ -133,7 +130,7 @@ void main() {
             float profile = (length(speck)) / (radiusDust + blur);
             float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
             float twinkle = smoothstep(0.43, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-            col += (pigment(-0.125) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+            col += (pigment(-0.125) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16) * (1.0 - smoothstep(0.46, 0.76, z));
         }
     }
 

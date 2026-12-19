@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -92,7 +89,7 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var s: vec3f = sin(v);
     var c: vec3f = cos(v);
     var pores: f32 = dot(s, c.yzx);
-    var cavity: f32 = (abs(pores) - 0.32 - 0.194 * bass) * 0.087;
+    var cavity: f32 = (abs(pores) - 0.32 - 0.194 * 0.18f) * 0.087;
     var bevel: f32 = max(0.078 - abs(lip - cavity), 0.0);
     var reef: f32 = max(lip, cavity) + 3.2 * bevel * bevel;
     d = min(d, reef);
@@ -109,7 +106,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var run: f32 = (12.0 * t + 1.26 * sin(2.0 * t)) / TAU;
     var swim: vec2f = vec2f(0.75 * sin(2.0 * t), 0.17 * sin(run * TAU / 6.0) + 0.08 * cos(3.0 * t));
     var origin: vec3f = vec3f(swim, run);
-    var view: vec2f = rot(p, 0.32 * cos(2.0 * t) - 0.19 + 0.35 * mid) - 0.28 * swim;
+    var view: vec2f = rot(p, 0.32 * cos(2.0 * t) - 0.19 + 0.35 * 0.24f) - 0.28 * swim;
     var rd: vec3f = normalize(vec3f(view, 1.21));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.0);
@@ -154,7 +151,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var mark: f32 = hit.y;
         var material: f32 = hit.z;
         var bank: f32 = smoothstep(-0.28, 0.28, pos.y);
-        var span: f32 = 0.018 + 0.018 * treble;
+        var span: f32 = 0.018 + 0.018 * 0.16f;
         var width: f32 = span + 1.5 * pixel / max(facing, 0.28);
         var line: f32 = bell(cell(mark * 2.24) / width) * span / width;
         var cellLight: f32 = 0.5 + 0.5 * sin(TAU * pos.z / 3.0 - 2.0 * t + 4.0 * mark);
@@ -165,7 +162,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var surface: vec3f = coral * (0.16 + 0.82 * diffuse + 0.54 * rim + 0.36 * cellLight);
         surface *= 1.13 - 0.52 * material;
         surface += mineral * (0.19 + 0.71 * sheen + rim + 1.6 * line) * (0.23 + cellLight);
-        surface += (mineral + vec3f(0.82)) * bubbles * (0.46 + 2.27 * treble);
+        surface += (mineral + vec3f(0.82)) * bubbles * (0.46 + 2.27 * 0.16f);
         surface += vec3f(0.68 * specular) + pigment(0.12) * 0.19 * rim;
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
@@ -196,7 +193,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(-0.06) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(-0.06) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

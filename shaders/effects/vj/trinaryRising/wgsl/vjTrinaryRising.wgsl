@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -171,7 +168,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var col: vec3f = vec3f(0.0);
     var moon: vec2f = p - vec2f(0.19 * sin(t), 0.387 + 0.059 * cos(3.0 * t));
     var r: f32 = length(moon);
-    var radius: f32 = 0.31 + 0.066 * bass;
+    var radius: f32 = 0.31 + 0.066 * 0.18f;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     var skyWindow: vec2f = p;
     if (rigChanged()) { skyWindow = rigLayerUV(p, 3.0, 52.0); }
@@ -181,7 +178,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
     var flicker: f32 = 19.0 * fract((seed.x + seed.y) * seed.y);
     var star: f32 = length(fract(stars) - vec2f(0.5) - 0.36 * sin(vec2f(flicker, 3.1 * flicker)));
-    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16f));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -203,7 +200,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var turn: f32 = 2.0 * t + 0.61 + 3.14159 * s;
         var mainBody: f32 = smoothstep(1.0, 2.0, s);
         var depth: f32 = 0.87 + 0.192 * cos(turn);
-        var orbit: vec2f = vec2f((1.096 + 0.244 * mid) * sin(turn), 0.241 * cos(turn) + 0.124 * sin(turn));
+        var orbit: vec2f = vec2f((1.096 + 0.244 * 0.24f) * sin(turn), 0.241 * cos(turn) + 0.124 * sin(turn));
         var q: vec2f = moon - orbit * (1.0 - mainBody);
         var size: f32 = radius * mix(0.613 * depth, 1.118 + 0.11 * sin(3.0 * t), mainBody);
         var d: f32 = length(q) - size;
@@ -226,11 +223,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += pigment(tint) * 0.52 * bell(11.0 * d);
         col += vec3f(1.28 * ridge(cos(2.0 * rim)) * bell(76.0 * d));
     }
-    var h: f32 = -p.y - 0.172 + 0.07 * bass;
+    var h: f32 = -p.y - 0.172 + 0.07 * 0.18f;
     var z: f32 = 1.0 / (0.086 + max(0.0, h));
     var x: f32 = p.x * z + 0.66 * cos(1.32 * z + 4.0 * t);
     var grid: f32 = min(abs(cell(x * 0.88)), abs(cell(1.18 * z + 8.0 * t / TAU)));
-    var floorLight: vec3f = neon(grid, 0.017 + 0.014 * treble, 0.12 + 0.02 * z);
+    var floorLight: vec3f = neon(grid, 0.017 + 0.014 * 0.16f, 0.12 + 0.02 * z);
     floorLight += neon(abs(x) - 1.64, 0.029, 0.25);
     floorLight += pigment(-0.164) * ridge(cos(2.44 * z + 7.0 * t)) * bell(2.71 * x);
     var distant: f32 = 1.0 - smoothstep(0.21, 0.64, fwidth(z));
@@ -302,8 +299,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var u: f32 = 0.5+0.5*sin(4.31*j+2.4*bankSide);
         var v: f32 = 0.5+0.5*cos(j*1.86+u*1.98);
         var az: f32 = j*0.71+0.21*cos(t);
-        var lean: f32 = 0.15+0.13*cos(4.0*t+j)+0.13*mid;
-        var sizeY: f32 = 0.521+0.847*v+0.25*mid;
+        var lean: f32 = 0.15+0.13*cos(4.0*t+j)+0.13*0.24f;
+        var sizeY: f32 = 0.521+0.847*v+0.25*0.24f;
         var halfSize: vec3f = vec3f(0.078+0.089*u,sizeY,0.171);
         var anchor: vec3f = vec3f(2.18-0.47*u+0.033*j,-1.11+sizeY*0.84,1.32+0.316*j);
         var base: vec3f = bankOrigin-anchor;
@@ -333,7 +330,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var laser: f32 = bell(7.0*sin(6.31*world.y+2.37*world.z-6.0*t));
         var block: vec3f = pigment(0.29*tintHit)*(0.17+0.54*nDotL+0.32*rock);
         block += sunlit*(0.36*nDotL+1.83*laser+0.71*chip)+coldSky*(1.92*rimGlow+0.31);
-        block += vec3f(0.47+treble)*bell(19.0*(localHit.y-0.941));
+        block += vec3f(0.47+0.16f)*bell(19.0*(localHit.y-0.941));
         col = mix(block*shade,0.56*sunlit+0.32*coldSky,0.67*smoothstep(2.1,7.41,nearest));
     }
 

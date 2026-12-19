@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -65,7 +62,7 @@ fn pigment(tint: f32) -> vec3f {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 fn field(point: vec3f, t: f32) -> vec2f {
-    var q: vec3f = vec3f(rot(point.xy, 0.41 * sin(4.0 * t) + 0.6 * mid + 0.19), point.z);
+    var q: vec3f = vec3f(rot(point.xy, 0.41 * sin(4.0 * t) + 0.6 * 0.24f + 0.19), point.z);
     q = vec3f(q.x, rot(q.yz, 2.0 * t + 0.48));
     q = vec3f(rot(q.xz, 0.61 * sin(3.0 * t)), q.y);
     var a: vec3f = abs(q);
@@ -74,7 +71,7 @@ fn field(point: vec3f, t: f32) -> vec2f {
     for (var j: i32 = 0; j < 2; j++) {
         var v: vec3f = abs(fract(q * (s / 1.33) + vec3f(0.5)) - vec3f(0.5));
         var crossCut: f32 = min(max(v.x, v.y), min(max(v.y, v.z), max(v.z, v.x)));
-        var aperture: f32 = 0.203 + 0.059 * bass + 0.088 * sin(4.0 * t + 2.36 * f32(j));
+        var aperture: f32 = 0.203 + 0.059 * 0.18f + 0.088 * sin(4.0 * t + 2.36 * f32(j));
         d = max(d, (aperture - crossCut) * 1.33 / s);
         s *= 3.0;
     }
@@ -142,7 +139,7 @@ fn district(sky: vec3f, view: vec2f, t: f32, tint: f32, columns: f32, size: f32)
         var flank: f32 = smoothstep(0.0, 0.026, reach - depthIn) * step(0.0, -u * slope);
         cover = max(cover, flank * (1.0 - smoothstep(-0.0027, 0.0027, hitY - h)));
         scene = mix(scene, stone + sky * (0.32 - 0.134 * row), cover);
-        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + treble);
+        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + 0.16f);
     }
     return scene;
 }
@@ -224,7 +221,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var radius: f32 = length(pos);
     var coverage: f32 = 1.0 - smoothstep(0.34, 1.55, gapPixels);
     // Perspective light boxes sweep past the aperture.
-    var room: vec2f = rot(p + drift * 0.58, 0.25 * sin(3.0 * t) + 0.2 * mid);
+    var room: vec2f = rot(p + drift * 0.58, 0.25 * sin(3.0 * t) + 0.2 * 0.24f);
     var walls: vec2f = abs(room) * vec2f(0.72, 1.0);
     var edge: f32 = max(walls.x, walls.y);
     var lane: f32 = min(walls.x, walls.y) / max(edge, 0.1);
@@ -265,11 +262,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         var specular: f32 = ridge(max(dot(v, key), 0.0));
         var cut: f32 = cell(2.13 * hit.y - 3.0 * t / TAU);
-        var line: f32 = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        var line: f32 = bell(cut / (0.019 + 0.048 * 0.16f + 3.4 * pixel));
         var shade: f32 = smoothstep(-0.97, 0.64, pos.z);
         var tint: f32 = 0.097 * s + 0.072 * sin(3.0 * t) + 0.16 * abs(n.y);
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16f) * line);
         col += vec3f(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         var fresnel: f32 = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -282,10 +279,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         col += 0.930 * (0.47 + 1.9 * fresnel) * (skylight + pigment(tint + 0.125) * (2.81 * stripFlash + 0.25 * sheen));
         var tile: f32 = cell(5.0 * hit.y);
         var scan: f32 = bell(22.0 * tile) * (0.31 + 1.41 * ridge(cos(9.0 * pos.z + 6.0 * t)));
-        col += pigment(0.31) * scan * (0.84 + treble);
+        col += pigment(0.31) * scan * (0.84 + 0.16f);
         col *= 0.38 + 0.62 * smoothstep(0.49, 0.86, radius);
         // Angle-cut tiled cladding has inset luminous sockets.
-        var panel: vec3f = vec3f(rot(pos.xy, 0.41 * sin(4.0 * t) + 0.6 * mid + 0.19), pos.z);
+        var panel: vec3f = vec3f(rot(pos.xy, 0.41 * sin(4.0 * t) + 0.6 * 0.24f + 0.19), pos.z);
         panel = vec3f(panel.x, rot(panel.yz, 2.0 * t + 0.48));
         panel = vec3f(rot(panel.xz, 0.61 * sin(3.0 * t)), panel.y);
         var grid: vec3f = abs(fract(panel * 6.767 + vec3f(0.5)) - vec3f(0.5));

@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -137,19 +134,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     p = rot(p, 0.34 * sin(t));
 
-    var q: vec2f = vec2f(abs(p.x) - 0.76 - 0.23 * cos(2.0 * t) - 0.15 * bass, p.y - 0.26 * sin(2.0 * t)) * 1.22;
+    var q: vec2f = vec2f(abs(p.x) - 0.76 - 0.23 * cos(2.0 * t) - 0.15 * 0.18f, p.y - 0.26 * sin(2.0 * t)) * 1.22;
     var colony: vec2f = q;
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 9; i++) {
         var k: f32 = f32(i);
-        q = abs(rot(q, t + 0.94 + mid * 0.7)) * 1.43 - vec2f(0.65 + 0.095 * bass + 0.116 * sin(3.0 * t - k), 0.31);
+        q = abs(rot(q, t + 0.94 + 0.24f * 0.7)) * 1.43 - vec2f(0.65 + 0.095 * 0.18f + 0.116 * sin(3.0 * t - k), 0.31);
         var d: f32 = length(q) - 0.22 - 0.09 * cos(3.0 * angleOf(q) + t);
         var s: f32 = q.x + t + q.y;
         var tint: f32 = k * 0.127 + 0.078 * cos(s);
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.023 + 0.015 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16f) * neon(d, 0.023 + 0.015 * 0.16f, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * (1.0 - smoothstep(-0.04, 0.0, d)) * pigment(tint) * (0.26 + 0.66 * spark);
         var coat: f32 = bell(66.0 * (d - 0.035));
@@ -157,14 +154,14 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         weight *= 0.72 * (0.16 + 0.84 * smoothstep(-0.015, 0.14, d));
     }
     col *= (1.0 - smoothstep(0.78, 1.15, length(colony))) * smoothstep(0.0, 0.12, abs(p.x));
-    var kernel: f32 = 0.149 + 0.034 * cos(3.0 * t) + 0.053 * bass;
+    var kernel: f32 = 0.149 + 0.034 * cos(3.0 * t) + 0.053 * 0.18f;
     col = mix(pearlLight(colony / kernel, 0.41, t), col, smoothstep(-0.023, 0.021, length(colony) - kernel));
     col += 0.83 * neon(length(colony) - kernel, 0.012, 0.08);
 
     var halo: f32 = length(colony);
-    var envelope: f32 = halo - 0.77 - 0.078 * cos(5.0 * angleOf(colony) - 2.0 * t) - 0.07 * bass;
+    var envelope: f32 = halo - 0.77 - 0.078 * cos(5.0 * angleOf(colony) - 2.0 * t) - 0.07 * 0.18f;
     var bubble: f32 = length(vec2f(envelope, 0.25 * cell(23.0 * angleOf(colony) / TAU + 2.0 * t / TAU)));
-    col += pigment(0.3) * (0.4 + 1.25 * treble) * (0.46 * bell(88.0 * envelope) + bell(135.0 * (bubble - 0.031)));
+    col += pigment(0.3) * (0.4 + 1.25 * 0.16f) * (0.46 * bell(88.0 * envelope) + bell(135.0 * (bubble - 0.031)));
     var seeds: f32 = 7.0 * angleOf(colony) + 2.0 * t - 2.3 * halo;
     col += pigment(0.38) * (0.17 + 0.99 * ridge(cos(seeds))) * bell(7.0 * (halo - 0.24));
     col += pigment(0.12) * 0.38 * bell(9.0 * (halo - 1.0)) * ridge(cos(3.0 * seeds));
@@ -174,7 +171,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
 

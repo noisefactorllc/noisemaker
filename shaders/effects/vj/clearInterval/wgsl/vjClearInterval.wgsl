@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -123,19 +120,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     seed += vec2f(dot(seed, seed.yx + vec2f(19.19)));
     var flicker: f32 = 19.0 * fract((seed.x + seed.y) * seed.y);
     var star: f32 = length(fract(stars) - vec2f(0.5) - 0.36 * sin(vec2f(flicker, 3.1 * flicker)));
-    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3f(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16f));
 
-    var h: f32 = -p.y - 0.15 + 0.057 * bass;
+    var h: f32 = -p.y - 0.15 + 0.057 * 0.18f;
     var z: f32 = 1.0 / (0.224 + max(0.0, h));
     var x: f32 = moon.x - 0.183 * sin(5.7 * p.y - 3.0 * t) - 0.042 * sin(p.y * 11.0 - 5.0 * t);
-    var width: f32 = 0.077 + 0.087 * mid + 0.46 * p.y * p.y;
+    var width: f32 = 0.077 + 0.087 * 0.24f + 0.46 * p.y * p.y;
     var passage: f32 = 8.0 * p.y - 5.0 * t;
-    col += pigment(0.117 * p.y) * bell(x / width) * (0.71 + 0.92 * bass);
+    col += pigment(0.117 * p.y) * bell(x / width) * (0.71 + 0.92 * 0.18f);
     col += vec3f(1.92 * bell(4.8 * x / width) * (0.57 + 0.78 * pulse(passage)));
     for (var i: i32 = 0; i < 4; i++) {
         var k: f32 = f32(i);
         var ribbon: f32 = x + width * (1.0 + 0.36 * k) * sin(4.0 * p.y - 2.0 * t + 1.57 * k);
-        col += neon(ribbon, 0.003 + 0.004 * treble, 0.108 * k) * (0.19 + 0.51 * pulse(passage + k));
+        col += neon(ribbon, 0.003 + 0.004 * 0.16f, 0.108 * k) * (0.19 + 0.51 * pulse(passage + k));
     }
     // Wind shears the high cirrus across a slower band of luminous haze.
     var windPos: vec2f = p + vec2f(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -199,12 +196,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             col = mix(col,rock,(1.0 - 0.56 * fade) * (1.0 - smoothstep(-0.006,0.005,best)));
         }
     }
-    var wave: f32 = (0.012 + 0.023 * treble) * sin(17.0 * p.x * z + 7.0 * z + 3.0 * t) + 0.043 * sin(5.1 * p.x * z + 10.0 * z + 7.0 * t);
+    var wave: f32 = (0.012 + 0.023 * 0.16f) * sin(17.0 * p.x * z + 7.0 * z + 3.0 * t) + 0.043 * sin(5.1 * p.x * z + 10.0 * z + 7.0 * t);
     var ripple: f32 = cell((z + wave) * 3.1 + 6.0 * t / TAU);
     var mask: f32 = bell((x + wave) * (2.1 + 0.66 * z));
-    var sea: vec3f = (0.096 + mask * 0.637) * neon(ripple, 0.029 + 0.059 * treble, 0.16 + 0.052 * z);
+    var sea: vec3f = (0.096 + mask * 0.637) * neon(ripple, 0.029 + 0.059 * 0.16f, 0.16 + 0.052 * z);
     sea += pigment(0.043) * mask * 0.63 * bell(h * 2.0);
-    var split: f32 = h + 0.118 + 0.174 * mid + 0.061 * sin(4.0 * t + p.x * 2.1);
+    var split: f32 = h + 0.118 + 0.174 * 0.24f + 0.061 * sin(4.0 * t + p.x * 2.1);
     col += pigment(-0.07) * 0.97 * bell(split * 28.0) * bell(1.61 * p.x);
     col += vec3f(0.86 * bell(19.0 * h) * bell(x * 2.8));
     sea += pigment(0.035) * 0.91 * bell((x + 1.4 * wave) * 14.0) * bell(h * 1.8);
@@ -225,7 +222,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var swell: f32 = cos(31.3 * ring + 3.73 * surface + spray * 3.41 - 6.0 * t);
     var breaking: f32 = bell(9.17 * (spray + 0.19 * swell - 0.641));
     var foamLight: vec3f = mix(coldSky, sunlit, mask);
-    col += nearWater * foamLight * (0.059 + 0.67 * mask + 0.23 * treble) * breaking * (0.36 + 0.61 * surface);
+    col += nearWater * foamLight * (0.059 + 0.67 * mask + 0.23 * 0.16f) * breaking * (0.36 + 0.61 * surface);
     col += nearWater * sunlit * ridge(swell) * (0.03 + 0.61 * mask) * bell(1.58 * (ring - 0.76));
 
     var fireflies: vec2f = p * 4.7 + vec2f(0.41 * sin(2.0 * t + p.y), 0.33 * cos(t + p.x));
@@ -233,7 +230,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var gnat: vec2f = fract(fireflies) - vec2f(0.5) + 0.21 * vec2f(cos(11.4 * flash + t), sin(23.14 * flash + 2.0 * t));
     var radial: f32 = length(gnat);
     var firelight: f32 = bell(radial * 21.2) * (1.0 - smoothstep(0.17, 0.29, radial));
-    col += sunlit * (1.17 + 0.81 * treble) * ridge(cos(4.0 * t + 19.4 * flash)) * firelight;
+    col += sunlit * (1.17 + 0.81 * 0.16f) * ridge(cos(4.0 * t + 19.4 * flash)) * firelight;
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

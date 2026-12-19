@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -69,7 +66,7 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 0.41 * sin(4.0 * t) + 0.6 * mid + 0.19), point.z);
+    vec3 q = vec3(rot(point.xy, 0.41 * sin(4.0 * t) + 0.6 * 0.24 + 0.19), point.z);
     q = vec3(q.x, rot(q.yz, 2.0 * t + 0.48));
     q = vec3(rot(q.xz, 0.61 * sin(3.0 * t)), q.y);
     vec3 a = abs(q);
@@ -78,7 +75,7 @@ vec2 field(vec3 point, float t) {
     for (int j = 0; j < 2; j++) {
         vec3 v = abs(fract(q * (s / 1.33) + vec3(0.5)) - vec3(0.5));
         float crossCut = min(max(v.x, v.y), min(max(v.y, v.z), max(v.z, v.x)));
-        float aperture = 0.203 + 0.059 * bass + 0.088 * sin(4.0 * t + 2.36 * float(j));
+        float aperture = 0.203 + 0.059 * 0.18 + 0.088 * sin(4.0 * t + 2.36 * float(j));
         d = max(d, (aperture - crossCut) * 1.33 / s);
         s *= 3.0;
     }
@@ -146,7 +143,7 @@ vec3 district(vec3 sky, vec2 view, float t, float tint, float columns, float siz
         float flank = smoothstep(0.0, 0.026, reach - depthIn) * step(0.0, -u * slope);
         cover = max(cover, flank * (1.0 - smoothstep(-0.0027, 0.0027, hitY - h)));
         scene = mix(scene, stone + sky * (0.32 - 0.134 * row), cover);
-        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + treble);
+        scene += pigment(tint + 0.11) * bell(113.0 * (hitY - h)) * cover * (0.57 + 0.16);
     }
     return scene;
 }
@@ -227,7 +224,7 @@ void main() {
     float radius = length(pos);
     float coverage = 1.0 - smoothstep(0.34, 1.55, gapPixels);
     // Perspective light boxes sweep past the aperture.
-    vec2 room = rot(p + drift * 0.58, 0.25 * sin(3.0 * t) + 0.2 * mid);
+    vec2 room = rot(p + drift * 0.58, 0.25 * sin(3.0 * t) + 0.2 * 0.24);
     vec2 walls = abs(room) * vec2(0.72, 1.0);
     float edge = max(walls.x, walls.y);
     float lane = min(walls.x, walls.y) / max(edge, 0.1);
@@ -268,11 +265,11 @@ void main() {
         float sheen = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(2.13 * hit.y - 3.0 * t / TAU);
-        float line = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        float line = bell(cut / (0.019 + 0.048 * 0.16 + 3.4 * pixel));
         float shade = smoothstep(-0.97, 0.64, pos.z);
         float tint = 0.097 * s + 0.072 * sin(3.0 * t) + 0.16 * abs(n.y);
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16) * line);
         col += vec3(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         float fresnel = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -285,10 +282,10 @@ void main() {
         col += 0.930 * (0.47 + 1.9 * fresnel) * (skylight + pigment(tint + 0.125) * (2.81 * stripFlash + 0.25 * sheen));
         float tile = cell(5.0 * hit.y);
         float scan = bell(22.0 * tile) * (0.31 + 1.41 * ridge(cos(9.0 * pos.z + 6.0 * t)));
-        col += pigment(0.31) * scan * (0.84 + treble);
+        col += pigment(0.31) * scan * (0.84 + 0.16);
         col *= 0.38 + 0.62 * smoothstep(0.49, 0.86, radius);
         // Angle-cut tiled cladding has inset luminous sockets.
-        vec3 panel = vec3(rot(pos.xy, 0.41 * sin(4.0 * t) + 0.6 * mid + 0.19), pos.z);
+        vec3 panel = vec3(rot(pos.xy, 0.41 * sin(4.0 * t) + 0.6 * 0.24 + 0.19), pos.z);
         panel = vec3(panel.x, rot(panel.yz, 2.0 * t + 0.48));
         panel = vec3(rot(panel.xz, 0.61 * sin(3.0 * t)), panel.y);
         vec3 grid = abs(fract(panel * 6.767 + vec3(0.5)) - vec3(0.5));

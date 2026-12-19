@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -140,7 +137,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var key: vec3f = normalize(vec3f(-0.61,0.61,-0.36+0.27*cos(t)));
     var axis: vec3f = vec3f(cos(t),0.0,sin(t));
     var flank: vec3f = vec3f(-sin(t)*sin(2.0*t),cos(2.0*t),cos(t)*sin(2.0*t));
-    var extent: vec3f = vec3f(0.396,0.32+0.046*bass,0.36);
+    var extent: vec3f = vec3f(0.396,0.32+0.046*0.18f,0.36);
     var sunPos: vec3f = vec3f(sunCenter, 3.0);
     if (rigChanged()) { sunPos -= rayEye; }
     var gem: vec4f = ovalHit(rd,sunPos,axis,flank,extent);
@@ -150,7 +147,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var seam: f32 = bell(17.0*sin(15.0*gem.y+2.3*sin(6.0*gem.z+2.0*t)));
         var spark: f32 = ridge(cos(15.0*gem.x+7.0*gem.z));
         col = glazeSurface(gold*(0.62+0.52*spark),normal,rd,key,seam);
-        col += (gold+vec3f(0.41))*seam*(1.61+treble);
+        col += (gold+vec3f(0.41))*seam*(1.61+0.16f);
     }
     for (var i: i32 = 0; i < 5; i++) {
         var k: f32 = f32(i);
@@ -158,10 +155,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var z: f32 = k * 0.25;
         var clock: f32 = 2.0 * t + 1.53 * k;
         var planeUV: vec2f = eye*(1.12-0.26*z)/(1.0+0.33*sin(clock)*eye.x/sqrt(1.0+eye.x*eye.x));
-        var q: vec2f = rot(planeUV,0.21*sin(clock)+0.17*mid*side);
+        var q: vec2f = rot(planeUV,0.21*sin(clock)+0.17*0.24f*side);
         var x: f32 = q.x * (1.13 - 0.39 * z) + 0.33 * cos(clock - 0.4 * q.y);
         var pinch: f32 = bell(1.91 * (x - 0.61 * cos(2.0 * t - z)));
-        var width: f32 = 0.338 - 0.14 * pinch + 0.133 * bass + 0.058 * sin(4.2 * x + clock);
+        var width: f32 = 0.338 - 0.14 * pinch + 0.133 * 0.18f + 0.058 * sin(4.2 * x + clock);
         var arc: f32 = (0.138 + 0.29 * z) * sin(2.37 * x + clock) + 0.078 * cos(5.0 * x - 3.0 * t);
         var parting: f32 = 0.43 * bell(1.34 * (x - sunCenter.x));
         var y: f32 = (q.y - arc + side * (0.408 + 0.49 * z + parting)) / width;
@@ -178,7 +175,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var silk: vec3f = pigment(-0.089 + 0.101 * foldLight + 0.039 * z) * (0.25 + 1.08 * trough);
         silk *= 0.39 + 0.22 * yarn + 0.51 * foldLight;
         silk += (pigment(0.056) + vec3f(0.38, 0.27, 0.16)) * sheen * (0.24 + 0.91 * shuttle);
-        silk += vec3f(0.72, 0.82, 0.91) * edge * (0.32 + (0.81 + treble) * stitch);
+        silk += vec3f(0.72, 0.82, 0.91) * edge * (0.32 + (0.81 + 0.16f) * stitch);
         var motif: f32 = abs(cell(2.6 * x)) + abs(abs(y) - 0.62) * 0.69;
         var embroidery: f32 = bell((motif - 0.227) * 57.0) + 0.48 * bell((motif - 0.143) * 43.0);
         silk += gold * embroidery * (0.29 + 0.41 * foldLight);

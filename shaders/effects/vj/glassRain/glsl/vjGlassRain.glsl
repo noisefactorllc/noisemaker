@@ -14,9 +14,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D inputTex;
@@ -67,8 +64,8 @@ void main() {
     float release = pulse(surge + 1.71 * sin(3.7 * id));
     float size = pulse(id * 7.45 + 1.38 * sin(2.0 * t));
     vec2 bead = vec2(fract(pane) - 0.5, cell(run));
-    float r0 = 0.119 + 0.079 * size + 0.069 * bass;
-    float stretch = 0.87 + 0.327 * release + 0.181 * mid;
+    float r0 = 0.119 + 0.079 * size + 0.069 * 0.18;
+    float stretch = 0.87 + 0.327 * release + 0.181 * 0.24;
     float taper = 1.0 + 0.333 * smoothstep(0.0, r0, bead.y);
     vec2 lens = vec2(bead.x * stretch * taper, bead.y / stretch);
     float trailY = 0.138 + 0.227 * release;
@@ -79,7 +76,7 @@ void main() {
     drop = mix(drop, length(trail), neck) - 0.082 * neck * (1.0 - neck);
     lens = mix(lens, trail, neck);
     if (length(spray) < drop) { lens = spray; drop = length(spray); }
-    vec2 q = p - lens * (0.38 + 0.29 * mid) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
+    vec2 q = p - lens * (0.38 + 0.29 * 0.24) * (1.0 - smoothstep(r0 - 0.065, r0, drop));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -90,9 +87,9 @@ void main() {
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16);
     float spot = length(lens + r0 * vec2(0.41 + 0.13 * sin(t), -0.53));
-    col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.14 + 0.29 * treble);
+    col += neon(boundary, 0.016, 0.031 + 0.34 * size) * (0.14 + 0.29 * 0.16);
     col += vec3(1.73 * bell(spot / 0.042)) * (1.0 - smoothstep(-0.03, 0.0, boundary));
 
     // A film of water runs ahead of the suspended drops.

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -73,7 +70,7 @@ vec3 field(vec3 atPoint, float t) {
     float x = atPoint.x;
     float swell = z + 1.71 * smoothstep(-0.22, 0.22, atPoint.y);
     float s = sin(3.2 * x + swell) * cos(2.8 * x - t);
-    float wave = 0.101 * sin(5.0 * x - swell) + (0.086 + 0.142 * bass) * s;
+    float wave = 0.101 * sin(5.0 * x - swell) + (0.086 + 0.142 * 0.18) * s;
     float drift = 0.081 * cos(z / 4.0 + 1.57 * x);
     float detail = sin(11.0 * x + 2.0 * z) * cos(7.7 * x - z);
     float d = (0.635 - abs(atPoint.y - drift) + wave + 0.017 * detail) * 0.331;
@@ -96,7 +93,7 @@ void main() {
     float run = (12.0 * t + 1.26 * sin(3.0 * t)) / TAU;
     vec2 coast = vec2(0.71 * sin(t), 0.078 * cos(3.0 * t) + 0.079 * sin(2.0 * t));
     vec3 origin = vec3(coast, run);
-    vec2 view = rot(p, 0.29 * cos(2.0 * t) + 0.29 * mid) + vec2(0.17 * cos(t), 0.076 * sin(2.0 * t));
+    vec2 view = rot(p, 0.29 * cos(2.0 * t) + 0.29 * 0.24) + vec2(0.17 * cos(t), 0.076 * sin(2.0 * t));
     vec3 rd = normalize(vec3(view, 1.37));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 2.0);
@@ -146,7 +143,7 @@ void main() {
         float horizon = bell(9.0 * reflection.y);
         float skyLamp = bell(5.0 * (reflection.x - sun * reflection.z));
         float frost = ridge(cos(23.0 * mark + sin(16.0 * pos.y)));
-        float width = 0.008 + 0.011 * treble;
+        float width = 0.008 + 0.011 * 0.16;
         float span = width + pixel * 1.6 / max(0.16, facing);
         float crack = bell(cell(2.25 * mark - 0.13) / span) * width / span;
         float salt = 0.23 + 0.77 * material;
@@ -154,7 +151,7 @@ void main() {
         surface += pigment(-0.034) * (0.11 * frost + 1.48 * crack + 0.41 * sheen) * salt;
         surface += (pigment(0.43) + vec3(0.43)) * (0.26 + 2.72 * skyLamp) * horizon;
         surface += (pigment(0.017) + vec3(0.39)) * (0.19 * rim + 0.89 * specular * specular);
-        surface += vec3(0.37, 0.71, 0.9) * (0.16 + 0.84 * frost) * salt * (0.26 + 0.64 * treble);
+        surface += vec3(0.37, 0.71, 0.9) * (0.16 + 0.84 * frost) * salt * (0.26 + 0.64 * 0.16);
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
         float bevelWidth = pixel / max(0.22, facing);
@@ -190,7 +187,7 @@ void main() {
     col += (pigment(0.505) + vec3(0.18)) * bell(86.0 * view.y) * bell(1.8 * (view.x - sun)) * (0.16 + 0.45 * glow);
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    vec3 dustTint = (pigment(0.047) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    vec3 dustTint = (pigment(0.047) + vec3(0.42)) * (0.68 + 1.46 * 0.16);
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         if (rigChanged() && rd.z < 0.001) { break; }

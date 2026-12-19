@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -81,11 +78,11 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, 2.0 * t + 0.73 * mid), point.z);
+    vec3 q = vec3(rot(point.xy, 2.0 * t + 0.73 * 0.24), point.z);
     q = vec3(q.x, rot(q.yz, 0.84 * cos(3.0 * t) + 0.28));
     vec3 w = q * (5.05 + 0.81 * sin(4.0 * t)) + vec3(t, -2.0 * t, 2.0 * t);
     float pore = dot(sin(w), cos(w.yzx));
-    float d = max(length(q) - 0.89, (abs(pore) - 0.39 + 0.19 * bass + 0.086 * sin(5.0 * t)) / 11.6) - 0.012;
+    float d = max(length(q) - 0.89, (abs(pore) - 0.39 + 0.19 * 0.18 + 0.086 * sin(5.0 * t)) / 11.6) - 0.012;
     float stripe = q.y + 0.33 * q.x + 0.19 * sin(w.z + w.y);
     return vec2(d, stripe);
 }
@@ -195,7 +192,7 @@ vec3 fissures(vec3 sky, vec2 uv, float t, float tint) {
                 float inclusions = bell(14.0 * cell(3.91 * pos.z + 3.471 * pos.x + 1.937 * pos.y));
                 vec3 base = pigment(tint + 0.17 * n.y + 0.19 * seed);
                 vec3 crystal = base * (0.087 + 0.28 * inclusions + 0.51 * amber);
-                crystal += (vec3(0.28) + pigment(tint + 0.32)) * (0.27 + 1.37 * amber + treble) * seam;
+                crystal += (vec3(0.28) + pigment(tint + 0.32)) * (0.27 + 1.37 * amber + 0.16) * seam;
                 result = mix(crystal, sky, min(0.74, 0.149 * layer + 0.07));
             }
         }
@@ -296,11 +293,11 @@ void main() {
         float sheen = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(hit.y * 1.8 - 4.0 * t / TAU);
-        float line = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        float line = bell(cut / (0.019 + 0.048 * 0.16 + 3.4 * pixel));
         float shade = smoothstep(-0.97, 0.64, pos.z);
         float tint = 0.084 * s + 0.071 * pos.y + 0.043 * sin(3.0 * t);
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16) * line);
         col += vec3(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         float fresnel = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -313,7 +310,7 @@ void main() {
         col += 1.050 * (0.47 + 1.9 * fresnel) * (skylight + pigment(tint + 0.125) * (2.81 * stripFlash + 0.25 * sheen));
         float lip = smoothstep(0.872, 0.897, radius);
         float fire = ridge(cos(17.0 * hit.y + 4.0 * t));
-        col += pigment(0.46) * (0.63 + 1.88 * treble + 2.25 * fire) * lip * (0.29 + rim);
+        col += pigment(0.46) * (0.63 + 1.88 * 0.16 + 2.25 * fire) * lip * (0.29 + rim);
         col += pigment(0.425) * (1.0 - contact) * (0.35 + 2.17 * fire);
         // A second membrane glows through the chromed skin.
         vec3 bent = refract(ray, n, 0.695);
@@ -337,7 +334,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.38, windowUV.y), 3.15 + 0.33 * sin(3.0 * t + 0.7), 4.35) * vec2(1.38, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;

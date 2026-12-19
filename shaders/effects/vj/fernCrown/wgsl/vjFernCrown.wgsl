@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -150,15 +147,15 @@ fn pinlights(uv: vec2f, scale: f32, t: f32, tint: f32, defocus: f32) -> vec3f {
 fn sculpture(pos: vec3f, t: f32) -> vec2f {
     var local: vec2f = rot(pos.xy, -t + 0.371 * pos.z);
     var q: vec2f = fold(local, 9.0);
-    var petal: f32 = 0.416 * sin(2.0 * t) + 0.331 * bass;
+    var petal: f32 = 0.416 * sin(2.0 * t) + 0.331 * 0.18f;
     var arch: vec2f = rot(vec2f(q.x - 0.537, pos.z - 0.081), petal);
     var lift: f32 = 0.619 * arch.x * arch.x;
     var leaf: vec3f = vec3f(arch.x, 2.94 * q.y, 5.72 * (arch.y - lift));
-    var front: f32 = 0.171 * (length(leaf) - 0.462 - 0.041 * mid);
+    var front: f32 = 0.171 * (length(leaf) - 0.462 - 0.041 * 0.24f);
     var rear: vec2f = fold(rot(local, 0.331 + 0.134 * cos(t)), 9.0);
     var bend: vec2f = rot(vec2f(rear.x - 0.684, pos.z + 0.173), -0.31 + 0.239 * cos(2.0 * t));
     var wing: f32 = 0.193 * (length(vec3f(bend.x, rear.y * 3.24, bend.y * 4.81)) - 0.519);
-    var core: f32 = length(pos) - 0.211 - 0.059 * bass;
+    var core: f32 = length(pos) - 0.211 - 0.059 * 0.18f;
     var tip: f32 = length(vec3f(q.x - 0.919, q.y, pos.z - 0.32 - 0.16 * cos(3.0 * t))) - 0.059;
     var bloom: f32 = min(front, wing);
     var tier: f32 = step(wing, front);
@@ -241,7 +238,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var wave: f32 = ridge(cos(14.7 * r - 5.0 * t + 1.39 * hit.z));
         var polished: vec3f = pigment(gold) * (0.261 + diffuse) * (0.544 + ribs * 0.573);
         polished += (pigment(gold + 0.121) + vec3f(0.31)) * (specular + 0.671 * rim * rim);
-        var internal: vec3f = pigment(0.281 - 0.21 * tip) * (0.173 + wave + 0.43 * treble) * (spine + 0.82 * ribs);
+        var internal: vec3f = pigment(0.281 - 0.21 * tip) * (0.173 + wave + 0.43 * 0.16f) * (spine + 0.82 * ribs);
         if (result.y > 1.5) {
             var weave: f32 = bell(5.71 * sin(42.0 * hit.z + 8.0 * angleOf(hit.xy) - 3.0 * t));
             polished = pigment(0.119) * (0.417 + diffuse) + vec3f(specular);
@@ -256,7 +253,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / 1.41, windowUV.y), 2.81, 4.35) * vec2f(1.41, 1.0); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

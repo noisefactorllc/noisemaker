@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -80,7 +77,7 @@ vec3 field(vec3 atPoint, float t) {
     float sector = fract(0.25 * (layer.y + layer.z));
     float swing = mix(cos(3.0 * t), sin(3.0 * t), step(0.25, fract(sector * 2.0)));
     swing *= 1.0 - 2.0 * step(0.5, sector);
-    float radius = 0.121 + 0.068 * bass + 0.024 * swing;
+    float radius = 0.121 + 0.068 * 0.18 + 0.024 * swing;
     float offset = local.x - 0.181 * swing;
     vec3 sq = local * local;
     float yz = sq.y + sq.z;
@@ -110,7 +107,7 @@ void main() {
 
     vec2 bob = vec2(0.186 * cos(3.0 * t), 0.21 * sin(2.0 * t));
     vec3 origin = vec3(bob, (16.0 * t + 0.91 * sin(4.0 * t)) / TAU);
-    float turn = 0.43 * sin(2.0 * t) + 0.56 * mid + t;
+    float turn = 0.43 * sin(2.0 * t) + 0.56 * 0.24 + t;
     vec2 view = rot(p, turn) + vec2(0.19 * cos(t), 0.14 * sin(3.0 * t));
     vec3 rd = normalize(vec3(view, 1.24));
     if (rigChanged()) {
@@ -162,11 +159,11 @@ void main() {
         float trim = bell(14.0 * (reflection.y - 0.24 + 0.33 * reflection.x));
         float tracer = ridge(cos(TAU * (pos.x + pos.y + pos.z) - 4.0 * t));
         vec3 metal = pigment(0.19) * (0.31 + 0.54 * diffuse + specular);
-        metal += (pigment(-0.33) + vec3(0.4)) * (0.47 + treble) * tracer;
+        metal += (pigment(-0.33) + vec3(0.4)) * (0.47 + 0.16) * tracer;
         vec3 jewel = pigment(tint) * (0.44 + 1.35 * diffuse + 0.57 * sheen);
         jewel += pigment(tint - 0.13) * (rim * 1.25 + 0.68 * trim);
         jewel += vec3(0.78 * trim + 1.7 * specular * specular);
-        jewel += (pigment(0.25) + vec3(0.46)) * (0.54 + treble) * seam;
+        jewel += (pigment(0.25) + vec3(0.46)) * (0.54 + 0.16) * seam;
         vec3 surface = mix(metal, jewel, material);
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
@@ -195,7 +192,7 @@ void main() {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    vec3 dustTint = (pigment(0.26) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    vec3 dustTint = (pigment(0.26) + vec3(0.42)) * (0.68 + 1.46 * 0.16);
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         if (rigChanged() && rd.z < 0.001) { break; }

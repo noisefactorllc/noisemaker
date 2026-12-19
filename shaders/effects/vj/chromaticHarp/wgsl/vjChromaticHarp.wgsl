@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -226,7 +223,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var tip: vec2f = textureLoad(pathTex, vec2i(22 + j, 1), 0).xy;
         var rise: f32 = clamp((p.y - root.y) / max(0.01, tip.y - root.y), 0.0, 1.0);
         var pluck: f32 = ridge(cos(pick - 4.0 * t));
-        var wave: f32 = (0.013 + 0.07 * pluck + mid * 0.044) * sin(0.5 * TAU * rise) * sin(12.0 * t + pick * 3.0);
+        var wave: f32 = (0.013 + 0.07 * pluck + 0.24f * 0.044) * sin(0.5 * TAU * rise) * sin(12.0 * t + pick * 3.0);
         var stringDist: f32 = segment(p + vec2f(wave, 0.0), root, tip);
         var note: f32 = ridge(cos(0.5 * TAU * rise - 7.0 * t + pick));
         col += (0.27 + 1.3 * pluck + 0.72 * note) * neon(stringDist, 0.009, 0.092 * pick);
@@ -268,7 +265,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
                 var offset: vec2f = p - samplePos.xy;
                 var d: f32 = length(offset);
                 var f: f32 = (f32(i - 1) + along) / 21.0;
-                var width: f32 = 1.58 * (0.033 + 0.015 * bass) * (1.0 + 0.29 * samplePos.z);
+                var width: f32 = 1.58 * (0.033 + 0.015 * 0.18f) * (1.0 + 0.29 * samplePos.z);
                 if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                 var gap: f32 = d - width;
                 var falloff: f32 = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -301,7 +298,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var grain: f32 = ridge(cos(TAU * flow * 17.0));
     var edge: f32 = bell((radial - 0.9) / max(aa, 0.086));
     var tube: vec3f = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-    tube += pigment(tint + 0.19) * (0.47 + 1.4 * treble) * pulseLight;
+    tube += pigment(tint + 0.19) * (0.47 + 1.4 * 0.16f) * pulseLight;
     tube += vec3f(1.38 * specular * specular + 0.74 * pulseLight * front);
     tube += pigment(0.69) * grain * (0.29 + pulseLight);
     tube += vec3f(0.68 * grain * front);
@@ -314,7 +311,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     tube += pigment(tint + 0.147) * (0.77 * lip + 0.37 * edge);
     var pin: f32 = bell(sin(TAU * flow * 8.5) / (0.13 + polish));
     var peg: f32 = bell((abs(bank) - 0.67) / polish) * pin;
-    tube += pigment(0.64) * (0.53 + 1.19 * treble) * pin;
+    tube += pigment(0.64) * (0.53 + 1.19 * 0.16f) * pin;
     tube += vec3f(1.39 * peg);
     tube *= 0.24 + 0.61 * pin;
     tube += pigment(-0.33) * (1.82 * peg + 0.72 * lip);
@@ -332,7 +329,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var rings: f32 = ridge(cos(41.0 * (vista.y + shaft * frontArc * 0.241))) * foot;
     var flute: f32 = ridge(cos(39.0 * radiusX + 3.4 * frontArc));
     var post: vec3f = pigment(-0.18) * (0.052 + 0.23 * frontArc + flute * 0.116 + 0.76 * rings);
-    post += pigment(0.193) * (0.231 + treble) * ridge(0.76 * frontArc - 0.65 * radiusX);
+    post += pigment(0.193) * (0.231 + 0.16f) * ridge(0.76 * frontArc - 0.65 * radiusX);
     col = mix(col, post, 1.0 - smoothstep(-0.007, 0.007, abs(pierX) - shaft));
 
     // Defocus increases as the nearest motes sweep across the focal plane.
@@ -341,7 +338,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var farWindow: vec2f = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2f(windowUV.x / -0.81, windowUV.y), 3.3, 4.35) * vec2f(-0.81, 1.0); }
     var flowUV: vec2f = nearWindow + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2f(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -95,7 +92,7 @@ vec3 drift(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = crest(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -106,13 +103,13 @@ vec2 vault(vec3 pos, float t) {
     if (clearance > 0.41) { return vec2(clearance, clearance + 0.19); }
     float k = floor(pos.z / 1.411 + 0.5);
     float z = pos.z - k * 1.411;
-    vec2 q = rot(pos.xy, 0.09 * k + 0.64 * sin(0.37 * k - t + mid));
+    vec2 q = rot(pos.xy, 0.09 * k + 0.64 * sin(0.37 * k - t + 0.24));
     float a = atan(q.y, q.x + 0.00001);
     float radius = length(q);
     // Project onto the nearest triangle face. The clearance test excludes the origin.
     float profile = 0.987 * radius / max(q.x, 0.866025404 * abs(q.y) - 0.5 * q.x);
     float contour = radius - profile;
-    float race = abs(contour) - 0.132 - 0.064 * bass;
+    float race = abs(contour) - 0.132 - 0.064 * 0.18;
     float hoop = min(max(race, abs(z) - 0.156), length(vec2(race, abs(z) - 0.151)) - 0.036);
     float lip = length(vec2(contour + 0.294, z + 0.133)) - 0.042;
     float joint = TAU * cell(a * 9.0 / TAU) / 9.0;
@@ -167,7 +164,7 @@ void main() {
         float stamp = 1.0 - smoothstep(0.003, 0.021, s.y);
         vec3 coat = 0.32 * drift(refl, t, tint);
         coat += pigment(tint) * (0.19 + etch * 0.48 + 0.16 * n.y + 0.29 * rim);
-        coat += pigment(tint + 0.39) * (0.69 + fire + treble) * stamp;
+        coat += pigment(tint + 0.39) * (0.69 + fire + 0.16) * stamp;
         coat += vec3(crest(rim) * 0.36 + crest(cos(5.0 * refl.x + 3.0 * refl.z - t)) * 0.59);
         col = mix(col, coat, exp(-0.056 * z));
     }

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/clearInterval",
-  "sourceHash": "9c33fb8d2e96d75570a2b1723bedad4dc8fd79660ef6b3a85821ac3fe2e2e21b",
-  "caseHash": "f3c8bff7e9bc8f64f4e1b840c5fdfc7deb60a5dfbc3c1b01f4a604b878d34c5d",
+  "sourceHash": "eb057aeee7f19bf00228f9265b49f54f529bfe6f2722bb84acffa5a06f731799",
+  "caseHash": "05ed8508a5c977af92bf840ffd4239b03c0b9cc866d8a5ef0caa4500ce25acac",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4033
+      "uniqueColors": 4050
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4033
+      "uniqueColors": 4050
     }
   },
   "execution": {

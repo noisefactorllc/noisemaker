@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/orbitScript",
-  "sourceHash": "369733b6b30508b227f8f5a9f91fa39822714472f13fbe4e8f6850ebefea9e89",
-  "caseHash": "9f8b65ba7637e6abd2abc2ec25dee2c0549f9cb2c42b9ae4926effd7cd1478e4",
+  "sourceHash": "908d810d7ef0c02f3cff74c9042b987cddd61aac256d97903de23425141af43e",
+  "caseHash": "af6f0983a4eb9a77e985de94e6c2c1b8cca756620463160da2a679c06535facf",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3968
+      "uniqueColors": 3992
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3968
+      "uniqueColors": 3992
     }
   },
   "execution": {

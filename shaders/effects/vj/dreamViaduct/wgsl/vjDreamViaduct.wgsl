@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -71,14 +68,14 @@ fn pigment(tint: f32) -> vec3f {
 // Surface distance, inlay coordinate and material mask.
 fn field(atPoint: vec3f, t: f32) -> vec3f {
     var z: f32 = TAU * atPoint.z / 16.0;
-    var turn: f32 = z + 0.43 * sin(3.0 * z - 2.0 * t) + 0.36 * mid;
+    var turn: f32 = z + 0.43 * sin(3.0 * z - 2.0 * t) + 0.36 * 0.24f;
     var shift: vec2f = vec2f(0.21 * cos(2.0 * z), 0.126 * sin(z));
     var v: vec2f = abs(rot(atPoint.xy - shift, turn));
     var hole: f32 = -box(v, vec2f(0.784, 0.462)) + 0.117;
     var arcade: f32 = -box(v - vec2f(1.294, 0.0), vec2f(0.087, 0.493)) + 0.077;
     var skylight: f32 = -box(v - vec2f(0.42, 0.922), vec2f(0.245, 0.087)) + 0.063;
     var opening: f32 = max(hole, max(arcade, skylight));
-    var plane: f32 = abs(cell(atPoint.z)) - 0.072 - 0.044 * bass;
+    var plane: f32 = abs(cell(atPoint.z)) - 0.072 - 0.044 * 0.18f;
     var plate: f32 = max(opening, plane);
     var d: f32 = min(plate, 1.75 - max(v.x, v.y)) - 0.021;
     // The floating panels ride on continuous shafts with cast circular bearing plates.
@@ -141,7 +138,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var sheen: f32 = bell(6.7 * (reflection.y - 0.51));
         var mark: f32 = hit.y;
         var material: f32 = hit.z;
-        var width: f32 = 0.009 + 0.008 * treble;
+        var width: f32 = 0.009 + 0.008 * 0.16f;
         var span: f32 = width + pixel / max(facing, 0.28);
         var trim: f32 = bell((material + 0.06) / span) * width / span;
         var echo: f32 = bell((material + 0.125) / span) * width / span;
@@ -154,7 +151,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         surface += pigment(-0.45) * (0.17 * bars + 1.4 * brush) * (0.35 + rim);
         surface += (pigment(0.176) + vec3f(0.38)) * (0.68 * bevel + 1.29 * trim + 0.37 * echo) * (0.51 + 0.84 * stripe);
         surface += vec3f(0.72 * specular + bevel * 0.56 * sheen);
-        surface += pigment(-0.434) * (0.78 + 1.63 * treble) * bevel * bars;
+        surface += pigment(-0.434) * (0.78 + 1.63 * 0.16f) * bevel * bars;
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
         var bevelWidth: f32 = pixel / max(0.22, facing);
@@ -173,7 +170,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         surface += (pigment(0.16) + vec3f(0.59)) * slot * lamp * panelGate;
         var phaseZ: f32 = TAU * pos.z / 16.0;
         var axisXY: vec2f = pos.xy - vec2f(0.21 * cos(2.0 * phaseZ), 0.126 * sin(phaseZ));
-        var plane: vec2f = abs(rot(axisXY, phaseZ + 0.43 * sin(3.0 * phaseZ - 2.0 * t) + 0.36 * mid));
+        var plane: vec2f = abs(rot(axisXY, phaseZ + 0.43 * sin(3.0 * phaseZ - 2.0 * t) + 0.36 * 0.24f));
         var hub: f32 = length(plane - vec2f(0.99, 0.709));
         var nut: f32 = 1.0 - smoothstep(0.145, 0.171, hub);
         var bearing: f32 = bell(97.0 * (hub - 0.116));
@@ -188,7 +185,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(0.163) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(0.163) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

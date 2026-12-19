@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/hornedSentinel",
-  "sourceHash": "65dcf128e9e9181a800c7badae33708ae9b1301d9dd05cc29ed9f5039a3a1d70",
-  "caseHash": "4b77f7efe0c469962ffd9c669c99c1c7eae6a04dea50531df91be470c32c6cad",
+  "sourceHash": "1a722de07272aa02ea29edcfc17ebd39b98d6b32ea078dee9f11d6b1964c175c",
+  "caseHash": "a52c52e20ea3057dd3772be8ff2c6490844dae3c095eb4bef4d9d3781a23c163",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3876
+      "uniqueColors": 3905
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3876
+      "uniqueColors": 3905
     }
   },
   "execution": {

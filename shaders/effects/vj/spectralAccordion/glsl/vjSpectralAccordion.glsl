@@ -14,9 +14,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D inputTex;
@@ -60,7 +57,7 @@ void main() {
     // Mirror at the source edges before shading in straight color.
     float foldX = cell(2.22 * p.x + 0.39 * sin(2.3 * p.y + 2.0 * t) - 3.0 * t / TAU);
     float tilt = sin(3.1 * p.x + 1.54 * p.y + 3.0 * t);
-    vec2 q = p + vec2((abs(foldX) - 0.25) * (0.34 + 0.41 * bass), (0.15 + mid * 0.29) * tilt);
+    vec2 q = p + vec2((abs(foldX) - 0.25) * (0.34 + 0.41 * 0.18), (0.15 + 0.24 * 0.29) * tilt);
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -71,9 +68,9 @@ void main() {
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.06 + 0.21 * treble);
+    col += pigment(tint) * ink * (0.06 + 0.21 * 0.16);
     col *= 0.76 + 0.254 * sin(TAU * foldX) + 0.264 * cos(TAU * foldX);
-    col += neon(boundary, 0.017 + 0.021 * treble, 0.29 + 0.19 * tilt) * (0.14 + 0.81 * luma);
+    col += neon(boundary, 0.017 + 0.021 * 0.16, 0.29 + 0.19 * tilt) * (0.14 + 0.81 * luma);
     col += pigment(-0.019) * 0.31 * bell(11.0 * (foldX - 0.09));
 
     float sheen = bell(14.0 * (foldX + 0.26 * tilt));

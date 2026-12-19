@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/deltaGate",
-  "sourceHash": "7a6d81b0e6f2fd100b47299ac3c98ba8e7f17bba4f115f2f557ae74e7b1534f1",
-  "caseHash": "7cc239691b15395436adddc5b96ecaba421d22bf423a38c28e2619b8eddfc63d",
+  "sourceHash": "4fe6d80b3529cbaba7c1c430f01c3e9b8e45e92968c7e9eccc710ce184b83fbe",
+  "caseHash": "de47a2cc4e17ef9232fdf3e24ba319e4606870aace0e02c7f284580d5d9a6a61",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3665
+      "uniqueColors": 3709
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3665
+      "uniqueColors": 3709
     }
   },
   "execution": {

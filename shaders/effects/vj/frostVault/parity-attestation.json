@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/frostVault",
-  "sourceHash": "d6d2aacd452caf45024ade496e762429da8fde2ce17a560aa1e0131eb14c658b",
-  "caseHash": "af0df9e2a8df13edd9ad1cbd3e6ae43dc6e427fa7da8cb67d48d4f25339f9c57",
+  "sourceHash": "1b98ac06684d582bed8925355c09af39da892f621f653d27b921c4b80939254e",
+  "caseHash": "2e4344935777e1f43f62308f137c9aeb68313e6b003b485ee9e41f671af4997f",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4036
+      "uniqueColors": 4058
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4036
+      "uniqueColors": 4058
     }
   },
   "execution": {

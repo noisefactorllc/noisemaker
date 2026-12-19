@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -59,7 +56,7 @@ void main() {
     float pitch = 0.32 + 0.17 * cos(2.0 * t);
     vec2 eye = vec2(0.37 * sin(t),0.29 * cos(2.0 * t));
     vec2 water = p;
-    float wave = 0.141 + 0.064 * mid;
+    float wave = 0.141 + 0.064 * 0.24;
     for (int i = 0; i < 5; i++) {
         float f = float(i) + 1.0;
         float clock = 2.0 * t + 0.623 * f;
@@ -74,7 +71,7 @@ void main() {
     vec2 q = eye + sight * depth * (1.16 + 0.14 * cos(2.0 * t)) / vec2(cos(yaw),cos(pitch));
     float cliff = sin(3.46 * q.x + 0.76 * sin(4.0 * q.y)) + 0.83 * cos(5.4 * q.y + 1.48 * cos(2.99 * q.x));
     float reef = 0.29 * cos(9.0 * q.x + 7.0 * q.y) + 0.11 * sin(24.0 * q.y - 4.1 * q.x);
-    float coast = cliff + reef + 0.294 * bass - 0.36;
+    float coast = cliff + reef + 0.294 * 0.18 - 0.36;
     float foam = pulse(4.66 * coast + 4.0 * t);
     float sand = smoothstep(-0.03, 0.006, coast);
     float shelf = smoothstep(-0.69, 0.08, coast);
@@ -138,7 +135,7 @@ void main() {
     float shaft = ridge(cos(6.7 * p.x + 1.6 * p.y + 0.51 * sin(p.y + 2.0 * t)));
     col += pigment(0.111) * (0.083 + 0.23 * shaft) * (1.0 - 0.66 * sand);
     col += neon(coast, 0.022, -0.182) * (0.16 + 0.33 * foam);
-    col += vec3(0.44, 0.76, 0.82) * (0.26 + 0.41 * treble + 0.32 * shaft) * glint;
+    col += vec3(0.44, 0.76, 0.82) * (0.26 + 0.41 * 0.16 + 0.32 * shaft) * glint;
     col += pigment(0.136) * bell(12.0 * cell(coast * 0.77 + t / TAU)) * 0.267 * (1.0 - sand);
 
     // Flecks in the foreground drift at a different speed from the surface.

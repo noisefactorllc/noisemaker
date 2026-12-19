@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -100,8 +97,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var i: i32 = 0; i < 7; i++) {
         var z: f32 = (6.0 - f32(i) + fract(-advance)) / 7.0;
         var gate: f32 = smoothstep(0.0, 0.129, z) * (1.0 - smoothstep(0.79, 1.0, z));
-        var hinge: f32 = 1.0 + 0.089 * sin(3.0 * t - 7.0 * z) + 0.125 * bass;
-        var ray: vec2f = rot(eye, (0.107 + 0.221 * mid) * sin(2.0 * t + 5.7 * z));
+        var hinge: f32 = 1.0 + 0.089 * sin(3.0 * t - 7.0 * z) + 0.125 * 0.18f;
+        var ray: vec2f = rot(eye, (0.107 + 0.221 * 0.24f) * sin(2.0 * t + 5.7 * z));
         var pitch: vec2f = vec2f(0.24 * sin(t + z * 4.1),0.13 * cos(2.0 * t - z * 4.7));
         var denom: f32 = max(0.54,1.0 + dot(pitch,ray));
         var plane: vec2f = ray * exp(4.45 * z - 1.51) / denom;
@@ -125,7 +122,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var marble: vec3f = pigment(-0.387) * (0.11 + 0.37 * facing + 0.28 * shade) * (1.0 - 0.69 * depth) * (1.0 - 0.8 * grout);
         marble += pigment(0.078) * (0.49 + shade) * trim;
         frame += side * marble + pigment(0.078) * bell(13.0 * arch) * (0.31 + 1.1 * shade);
-        frame += neon(arch, 0.004 + 0.006 * treble, 0.16) * (0.41 + shade);
+        frame += neon(arch, 0.004 + 0.006 * 0.16f, 0.16) * (0.41 + shade);
         var stud: f32 = length(vec2f(arch, cell((q.y + 0.79 * q.x) * 9.0) * 0.131));
         frame += neon(stud, 0.011, -0.421) * shade;
         var rosette: vec2f = q - vec2f(0.71, -spring - 0.122);
@@ -138,7 +135,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         jewel += vec3f(2.48 * ridge(dot(gemN,vec3f(-0.464,0.577,0.67))));
         frame = mix(frame,jewel,glass);
         frame += neon(rose - 0.15, 0.006, -0.477) + neon(rose - 0.079 - 0.043 * spoke, 0.005, -0.113);
-        frame += (pigment(-0.447) + vec3f(0.45)) * bell(rose * 36.0) * (1.49 + treble);
+        frame += (pigment(-0.447) + vec3f(0.45)) * bell(rose * 36.0) * (1.49 + 0.16f);
         // Inset lancets in the spandrels and divide the glass with crossing lead.
         var pane: vec2f = vec2f(abs(q.x - 0.842), q.y - 0.227);
         var lancet: f32 = max(length(vec2f(pane.x + 0.086, max(0.0, pane.y))) - 0.193, -pane.y - 0.193);
@@ -177,7 +174,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var profile: f32 = (length(speck)) / (radiusDust + blur);
             var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
             var twinkle: f32 = smoothstep(0.55, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-            col += (pigment(-0.46) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+            col += (pigment(-0.46) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16f) * (1.0 - smoothstep(0.46, 0.76, z));
         }
     }
     col += pigment(-0.049) * bell(3.5 * eye.x) * bell(3.8 * eye.y) * 0.15;
@@ -192,7 +189,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var gilding: f32 = bell(42.0 * (max(edging.x, edging.y) - 0.42));
     var beam: f32 = bell(6.9 * tiles.x) * (0.29 + 0.29 * cos(14.0 * marble - 3.0 * t));
     var glassFloor: vec3f = pigment(-0.45) * (0.039 + 0.56 * reflection + 0.48 * gilding * blurFloor);
-    glassFloor += pigment(0.083) * (beam + 0.26 * marble + (0.09 + 0.2 * treble) * gilding * blurFloor);
+    glassFloor += pigment(0.083) * (beam + 0.26 * marble + (0.09 + 0.2 * 0.16f) * gilding * blurFloor);
     var pavement: f32 = smoothstep(0.065, 0.28, -eye.y) * (1.0 - smoothstep(0.49, 0.82, abs(tiles.x)));
     col = mix(col, glassFloor * (0.52 + marble), 0.75 * pavement);
     var incense: f32 = vaporAt(eye * vec2f(2.0, 1.4) + vec2f(sin(t), 0.41 * cos(2.0 * t)));

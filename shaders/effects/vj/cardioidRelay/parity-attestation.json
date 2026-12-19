@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/cardioidRelay",
-  "sourceHash": "ee35a900998e4d7dcfa2d90c3149378e7b892dc381394f16f2f5ea607ed7a411",
-  "caseHash": "f5735f8bf7fcf912b6d6aa441578864cf3c62ba951fbda1f18471a7814be9dc9",
+  "sourceHash": "90045b9c5c3f5a9fa0d21eaf686a1e70fea421d84791a590d13f038e1e36c56f",
+  "caseHash": "b17ee14a4eb60514b46f963a152ccfe7e263e0250eac54034f01288950c32ebc",
   "resolution": [
     64,
     64
@@ -29,9 +29,31 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 0,
-    "meanDiff": 0,
-    "mismatchCount": 0,
-    "mismatchPercent": 0
+    "maxDiff": 1,
+    "meanDiff": 0.0001220703125,
+    "mismatchCount": 2,
+    "mismatchPercent": 0.01220703125
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "a6c25540e789d9d44542032c84a23d72305811e3bc9015853ac9f61155106deb",
+    "differences": [
+      {
+        "x": 0,
+        "y": 34,
+        "channel": 2,
+        "webgl2": 71,
+        "webgpu": 70,
+        "difference": 1
+      },
+      {
+        "x": 4,
+        "y": 35,
+        "channel": 0,
+        "webgl2": 203,
+        "webgpu": 204,
+        "difference": 1
+      }
+    ]
   }
 }

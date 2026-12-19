@@ -6,9 +6,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D branchTex;
@@ -97,7 +94,7 @@ vec3 drift(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = crest(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -128,7 +125,7 @@ vec3 finishCrown(vec3 pos, vec3 ray, int index, float t) {
     vec3 p = vec3(0.0);
     if (index % 2 == 1) {
         vec4 bud = texelFetch(branchTex, ivec2(address + 2, 0), 0);
-        radii = vec3(0.033 + 0.021 * treble + 0.023 * bud.w);
+        radii = vec3(0.033 + 0.021 * 0.16 + 0.023 * bud.w);
         p = pos - bud.xyz;
     } else {
         vec4 origin = texelFetch(branchTex, ivec2(address, 0), 0);
@@ -157,7 +154,7 @@ vec3 finishCrown(vec3 pos, vec3 ray, int index, float t) {
     float lamp = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     float sparks = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     vec3 metal = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16) * groove + 0.87 * lamp);
     metal += vec3(0.91, 0.88, 1.0) * (0.276 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     return metal;
 }
@@ -194,7 +191,7 @@ vec4 traceCrown(vec3 ro, vec3 rd, vec3 sky, float limit, float t) {
             float visible = clamp(11.0 * min(depth, limit - depth), 0.0, 1.0) * clamp(10.0 * bud.y + 0.6, 0.0, 1.0);
             visible *= 1.0 - smoothstep(0.048, 0.15, gap2);
             halo += pigment(0.063 + 0.061 * k) * (bud.w * visible / (1.0 + 2304.0 * gap2));
-            float radius = 0.033 + 0.021 * treble + 0.023 * bud.w;
+            float radius = 0.033 + 0.021 * 0.16 + 0.023 * bud.w;
             float disc = radius * radius - gap2;
             if (disc > 0.0) {
                 float d = depth - sqrt(disc);
@@ -215,7 +212,7 @@ vec4 traceCrown(vec3 ro, vec3 rd, vec3 sky, float limit, float t) {
         }
     }
     if (index >= 0) { col = finishCrown(ro + nearest * rd, rd, index, t); }
-    return vec4(col + halo * (1.07 + treble) * (1.51 + glow), nearest);
+    return vec4(col + halo * (1.07 + 0.16) * (1.51 + glow), nearest);
 }
 
 
@@ -250,7 +247,7 @@ void main() {
         vec4 reflected = traceCrown(mirror, bounce, sky, 99.0, t);
         float light = crest(cos(24.0 * r + 0.81 * chop - 6.0 * t));
         vec3 water = pigment(0.296) * (0.069 + 0.09 * swell + 0.057 * chop);
-        water += pigment(0.131) * (0.47 + treble) * light * bell(1.38 * r);
+        water += pigment(0.131) * (0.47 + 0.16) * light * bell(1.38 * r);
         water += pigment(0.073) * (0.021 + 0.13 * crest(chop)) * bell(2.1 * wave.x);
         float shore = 1.0 - smoothstep(-0.12, 1.82, wave.y);
         // The direct ray missed the wood. Its glow lies in front of the water.

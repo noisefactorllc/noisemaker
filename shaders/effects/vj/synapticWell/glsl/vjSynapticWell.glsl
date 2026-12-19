@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -107,7 +104,7 @@ void main() {
         float z = (6.0 - float(i) + fract(-advance)) / 7.0;
         float gate = smoothstep(0.0, 0.14, z) * (1.0 - smoothstep(0.78, 1.0, z));
         float bend = 2.0 * t + 6.0 * z;
-        vec2 offset = vec2((0.45 + 0.42 * mid) * sin(bend), 0.327 * cos(3.0 * t - 4.0 * z));
+        vec2 offset = vec2((0.45 + 0.42 * 0.24) * sin(bend), 0.327 * cos(3.0 * t - 4.0 * z));
         vec2 roll = rot(eye,0.21*sin(bend)+0.36*z);
         float tilt = 0.43*cos(t+5.0*z);
         vec2 heading = rot(vec2(roll.y,2.7),tilt);
@@ -123,7 +120,7 @@ void main() {
         float signal = 0.28 + 0.72 * ridge(cos(12.0 * z - 5.0 * t + 1.72 * plane.x + 0.62 * plane.y));
         float run = 5.0 * plane.x - 3.1 * plane.y + 8.1 * z - 3.0 * t;
         float pulseLight = ridge(cos(run));
-        float track = 0.047+0.024*bass;
+        float track = 0.047+0.024*0.18;
         float tube = d/track;
         float cortexZ = sqrt(max(0.0,1.0-tube*tube));
         vec3 cable = pigment(-0.384)*(0.21+cortexZ*0.94+0.67*signal);
@@ -137,7 +134,7 @@ void main() {
         float hub = length(branch);
         vec2 juncture = plane-branch;
         float firing = 0.38+0.62*ridge(cos(6.0*z-3.0*t+1.9*juncture.x+1.13*juncture.y));
-        float neuron = 0.123+0.042*bass+0.046*firing;
+        float neuron = 0.123+0.042*0.18+0.046*firing;
         vec2 cellUV = branch/neuron;
         float membrane = sqrt(max(0.0,1.0-dot(cellUV,cellUV)));
         vec3 n = vec3(cellUV,membrane);
@@ -150,7 +147,7 @@ void main() {
         float skin = smoothstep(0.0,0.31,membrane);
         vec3 node = pigment(0.057+0.11*membrane)*(0.24+1.31*max(0.0,dot(n,key)));
         node += pigment(-0.171)*(0.42*net+0.67*shine+0.44*(1.0-membrane));
-        node += vec3(1.16*glint*glint)+(pigment(0.031)+vec3(0.38))*core*(1.41+2.63*firing+treble);
+        node += vec3(1.16*glint*glint)+(pigment(0.031)+vec3(0.38))*core*(1.41+2.63*firing+0.16);
         node = node*skin+pigment(0.085)*bell(24.0*(hub-neuron))*(0.31+firing);
         cable *= 1.0-skin;
         float cover = max(skin,smoothstep(0.0,0.37,cortexZ));
@@ -169,7 +166,7 @@ void main() {
             float profile = (length(speck)) / (radiusDust + blur);
             float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
             float twinkle = smoothstep(0.56, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-            col += (pigment(-0.02) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+            col += (pigment(-0.02) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16) * (1.0 - smoothstep(0.46, 0.76, z));
         }
     }
     col += pigment(-0.426) * 0.42 * bell(length(eye) * 9.0);

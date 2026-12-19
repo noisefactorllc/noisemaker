@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -93,15 +90,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var curl: f32 = 0.46 * sin(2.0 * t - 6.0 * z) + 0.64 * z;
         var breath: f32 = 0.5 + 0.5 * cos(3.0 * t + 10.0 * z);
         var drift: vec2f = vec2f(0.207 * cos(2.0 * t + 5.8 * z), 0.104 * sin(3.0 * t + 7.0 * z));
-        var view: vec2f = rot(eye, curl + 0.29 * mid);
+        var view: vec2f = rot(eye, curl + 0.29 * 0.24f);
         var incline: vec2f = vec2f(0.227 * cos(t - 6.0 * z),0.169 * sin(t + 9.0 * z));
         var denom: f32 = max(0.46,1.0 + dot(incline,view));
         var q: vec2f = view * exp(4.37 * z - 1.49) / denom + drift;
         var rise: f32 = q.y + 0.14 * sin(3.2 * q.x + 3.0 * t - 6.0 * z);
-        var opening: f32 = 0.43 + 0.29 * breath + 0.106 * bass;
+        var opening: f32 = 0.43 + 0.29 * breath + 0.106 * 0.18f;
         var r: f32 = length(vec2f(q.x * 0.88, rise / opening));
         var d: f32 = r - 0.97 + 0.092 * cos(4.0 * q.x - 2.0 * t + z * 5.2);
-        var weave: f32 = 34.0 * q.x + 5.2 * sin(4.1 * q.y + 6.0 * z - 2.0 * t) + 3.8 * mid;
+        var weave: f32 = 34.0 * q.x + 5.2 * sin(4.1 * q.y + 6.0 * z - 2.0 * t) + 3.8 * 0.24f;
         var warp: f32 = cos(weave + 4.6 * d);
         var weft: f32 = cos(weave - 7.2 * d + 2.0 * t);
         var skin: f32 = d - 0.027 * warp;
@@ -118,10 +115,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var shell: vec3f = pigment(tint) * membrane * (0.12 + silk * 0.62 + 0.71 * glint) * (0.54 + 0.56 * thickness);
         shell += (vec3f(0.35) + pigment(tint + 0.134)) * spec * spec * (1.39 + 1.46 * silk) * thickness;
         shell += pigment(-0.179) * (0.31 + 0.66 * ridge(weft)) * membrane;
-        shell += enamel(skin, 0.023 + 0.011 * bass, 0.163, light) * (0.39 + 0.41 * silk);
+        shell += enamel(skin, 0.023 + 0.011 * 0.18f, 0.163, light) * (0.39 + 0.41 * silk);
         shell += neon(d + 0.118 + 0.055 * weft, 0.007, 0.31) * (0.15 + 0.83 * glint);
         var pearl: f32 = length(vec2f(skin - 0.113, 0.154 * sin(weave * 0.5)));
-        shell += neon(pearl, 0.012 + 0.009 * treble, 0.389) * (0.31 + glint);
+        shell += neon(pearl, 0.012 + 0.009 * 0.16f, 0.389) * (0.31 + glint);
         shell += vec3f(0.66 * membrane * silk * glint);
         var thread: f32 = skin - 0.172 - 0.027 * cos(weave - 3.0 * t);
         shell += neon(thread, 0.004, -0.227) * silk * 0.44;
@@ -141,7 +138,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var grove: f32 = 1.0 - smoothstep(-0.022, 0.021, foldDepth);
         shell *= 1.0 - grove * 0.94;
         shell += (pigment(0.19) + vec3f(0.16)) * (0.17 + 1.76 * glint + 0.39 * silk) * ridgeLight;
-        shell += pigment(-0.091) * (0.58 + 1.28 * breath + 0.64 * treble) * bell(119.0 * tendril);
+        shell += pigment(-0.091) * (0.58 + 1.28 * breath + 0.64 * 0.16f) * bell(119.0 * tendril);
         shell += pigment(0.46) * bell(41.0 * (sac - 0.45)) * (1.22 + 0.91 * glint);
         col *= 1.0 - gate * max(grove, (0.82 + 0.15 * silk) * membrane);
         col += gate * (1.07 - 0.944 * z) * shell;
@@ -158,7 +155,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var profile: f32 = (length(speck * vec2f(1.32, 0.58))) / (radiusDust + blur);
             var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
             var twinkle: f32 = smoothstep(0.53, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-            col += (pigment(0.354) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+            col += (pigment(0.354) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16f) * (1.0 - smoothstep(0.46, 0.76, z));
         }
     }
 

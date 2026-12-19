@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -87,7 +84,7 @@ vec3 drift(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = crest(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -103,7 +100,7 @@ float terrain(vec2 v, float t) {
         s *= 0.499;
     }
     float bank = smoothstep(0.12, 3.49, abs(v.x - 0.86 * sin(v.y * 0.61 + 0.43 * sin(t))));
-    return 0.11 * h + (2.84 + 0.48 * bass) * h * h * bank - 0.17;
+    return 0.11 * h + (2.84 + 0.48 * 0.18) * h * h * bank - 0.17;
 }
 
 void main() {
@@ -124,18 +121,18 @@ void main() {
             float k = 1.38 + 0.4 * float(j);
             vec3 pos = ro + rd * k;
             if (pos.y <= 1.46) { continue; }
-            float path = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * mid);
+            float path = pos.z + 1.3 * sin(1.83 * pos.x - t) + 0.57 * sin(pos.x * 3.31 + t * 2.0) - (2.3 + 1.61 * 0.24);
             float height = pos.y - 2.41 - 0.71 * sin(0.8 * pos.x + t);
             float streak = 0.53 + 0.376 * cos(16.0 * pos.x + 0.67 * pos.y - 3.0 * t);
             float veil = bell(2.27 * path) * smoothstep(-0.24, 0.113, height) * exp(-max(height, 0.0) * 0.67);
-            col += (pigment(0.071 + height * 0.113) + vec3(0.047)) * veil * (0.51 + streak * (0.531 + treble));
+            col += (pigment(0.071 + height * 0.113) + vec3(0.047)) * veil * (0.51 + streak * (0.531 + 0.16));
         }
     }
     float z = 0.12;
     float err = 1.0;
     float previous = z;
     // Bound the crest by the sum of the terrain amplitudes and its square.
-    float ceiling = 0.11 * 1.007 + (2.84 + 0.48 * bass) * 1.015 - 0.17;
+    float ceiling = 0.11 * 1.007 + (2.84 + 0.48 * 0.18) * 1.015 - 0.17;
     for (int i = 0; i < 69; i++) {
         vec3 pos = ro + z * rd;
         if (z > 32.0 || pos.y > ceiling) { break; }
@@ -162,7 +159,7 @@ void main() {
         float ice = crest(sin(q.x * 7.0 + 6.0 * q.y + 7.18 * grit));
         vec3 surface = pigment(0.28 + 0.051 * grit) * (0.19 + 0.47 * light + 0.213 * snow);
         surface += vec3(0.58, 0.81, 0.97) * snow * (0.183 + 0.63 * light);
-        surface += pigment(0.111 + 0.119 * r.y) * (0.93 * spark + 0.29 * ice * (0.36 + treble)) * (1.0 - snow);
+        surface += pigment(0.111 + 0.119 * r.y) * (0.93 * spark + 0.29 * ice * (0.36 + 0.16)) * (1.0 - snow);
         col = mix(col, surface, exp(-0.053 * z));
     }
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

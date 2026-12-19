@@ -11,9 +11,6 @@ fn nmP3Linear(c: vec3f) -> vec3f {
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -59,7 +56,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Mirror at the source edges before shading in straight color.
     var foldX: f32 = cell(2.22 * p.x + 0.39 * sin(2.3 * p.y + 2.0 * t) - 3.0 * t / TAU);
     var tilt: f32 = sin(3.1 * p.x + 1.54 * p.y + 3.0 * t);
-    var q: vec2f = p + vec2f((abs(foldX) - 0.25) * (0.34 + 0.41 * bass), (0.15 + mid * 0.29) * tilt);
+    var q: vec2f = p + vec2f((abs(foldX) - 0.25) * (0.34 + 0.41 * 0.18f), (0.15 + 0.24f * 0.29) * tilt);
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -70,9 +67,9 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tint: f32 = 0.169 * luma + 0.067 * sin(t);
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.06 + 0.21 * treble);
+    col += pigment(tint) * ink * (0.06 + 0.21 * 0.16f);
     col *= 0.76 + 0.254 * sin(TAU * foldX) + 0.264 * cos(TAU * foldX);
-    col += neon(boundary, 0.017 + 0.021 * treble, 0.29 + 0.19 * tilt) * (0.14 + 0.81 * luma);
+    col += neon(boundary, 0.017 + 0.021 * 0.16f, 0.29 + 0.19 * tilt) * (0.14 + 0.81 * luma);
     col += pigment(-0.019) * 0.31 * bell(11.0 * (foldX - 0.09));
 
     var sheen: f32 = bell(14.0 * (foldX + 0.26 * tilt));

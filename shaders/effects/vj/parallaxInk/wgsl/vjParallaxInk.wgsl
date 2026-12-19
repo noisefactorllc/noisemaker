@@ -11,9 +11,6 @@ fn nmP3Linear(c: vec3f) -> vec3f {
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -57,8 +54,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tone: f32 = dot(inkColor(original), vec3f(0.2126, 0.7152, 0.0722));
     var offset: f32 = tone - 0.5;
     var plate: f32 = smoothstep(0.12, 0.18, offset) + smoothstep(-0.16, -0.1, offset) - 1.0;
-    var drift: vec2f = vec2f(cos(2.0 * t + mid * 1.1), sin(2.0 * t + mid * 1.1));
-    var q: vec2f = p + drift * (0.22 + 0.26 * bass) * (0.68 * plate + 0.32 * offset);
+    var drift: vec2f = vec2f(cos(2.0 * t + 0.24f * 1.1), sin(2.0 * t + 0.24f * 1.1));
+    var q: vec2f = p + drift * (0.22 + 0.26 * 0.18f) * (0.68 * plate + 0.32 * offset);
     var ratio: vec2f = vec2f(resolution.y / resolution.x, 1.0);
     var sourceUV: vec2f = vec2f(0.5) + q * ratio * 0.5;
     var uv: vec2f = vec2f(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2f(1.0));
@@ -69,12 +66,12 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tint: f32 = 0.169 * luma + 0.067 * sin(t);
     var ink: f32 = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16f);
     var layer: f32 = smoothstep(0.25, 0.332, luma) + smoothstep(0.637, 0.724, luma);
     var shadow: f32 = max(0.0, dot(vec2f(dpdx(tone), abs(dpdy(tone))) * (resolution.y / 270.0), drift));
     col = col * 0.57 + pigment(-0.21 + 0.318 * layer) * (0.083 + 0.49 * layer);
     col *= bell(13.0 * shadow);
-    col += (0.21 + 0.59 * treble) * neon(boundary, 0.014, 0.284);
+    col += (0.21 + 0.59 * 0.16f) * neon(boundary, 0.014, 0.284);
 
     // The registration shadow moves with the light and stays within source alpha.
     var delayUV: vec2f = vec2f(0.5) + (q - 0.074 * drift) * ratio * 0.5;
@@ -91,7 +88,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var darkInk: f32 = 1.0 - smoothstep(0.17, 0.59, luma);
     var registration: f32 = max(0.0, tone - delay) * support;
     col *= 1.0 - darkInk * (0.24 + 0.56 * halftone);
-    col += pigment(0.085) * registration * (0.14 + 1.19 * halftone) * (0.29 + 0.67 * treble);
+    col += pigment(0.085) * registration * (0.14 + 1.19 * halftone) * (0.29 + 0.67 * 0.16f);
     col += pigment(0.19) * bell(56.0 * (boundary - 0.039)) * (0.066 + 0.27 * lines * lines);
 
     // Carry linear light and coverage separately until the final resolve.

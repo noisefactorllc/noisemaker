@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/doubleHorizon",
-  "sourceHash": "fbd95a51cb4b654bac10bb0b7917503bf8197956edeae54852089fad61083d4d",
-  "caseHash": "c08d28683a61861183c8f963dae9b1633df46eef9ca95292a0a64212eb8227a0",
+  "sourceHash": "379c90f3f3fee0c1d4c81ae4e3f83c7e6f2ae601a8cf76bf138c9c257d80f890",
+  "caseHash": "7c420abb9e44078743a27c7e13442b6916e5a295a40da75310834b2e17ae331a",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3940
+      "uniqueColors": 3959
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3940
+      "uniqueColors": 3959
     }
   },
   "execution": {

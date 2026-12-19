@@ -14,9 +14,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D inputTex;
@@ -69,9 +66,9 @@ void main() {
     vec2 center = vec2(0.92 * cos(t), 0.39 * sin(2.0 * t));
     vec2 v = p - center;
     float r = length(v);
-    float radius = 0.62 + 0.21 * cos(3.0 * t) + 0.31 * bass;
+    float radius = 0.62 + 0.21 * cos(3.0 * t) + 0.31 * 0.18;
     float mask = 1.0 - smoothstep(radius - 0.146, radius, r);
-    vec2 q = center + rot(v, mask * (1.4 + 1.12 * sin(2.0 * t) + 1.57 * mid)) * (1.0 + 0.7 * mask * cos(5.0 * r + 2.0 * t));
+    vec2 q = center + rot(v, mask * (1.4 + 1.12 * sin(2.0 * t) + 1.57 * 0.24)) * (1.0 + 0.7 * mask * cos(5.0 * r + 2.0 * t));
     vec2 ratio = vec2(resolution.y / resolution.x, 1.0);
     vec2 sourceUV = vec2(0.5) + q * ratio * 0.5;
     vec2 uv = vec2(1.0) - abs(fract(sourceUV * 0.5) * 2.0 - vec2(1.0));
@@ -82,9 +79,9 @@ void main() {
     float tint = 0.169 * luma + 0.067 * sin(t);
     float ink = bell(12.0 * boundary);
     col = base * (1.08 + 0.36 * luma);
-    col += pigment(tint) * ink * (0.11 + 0.43 * treble);
+    col += pigment(tint) * ink * (0.11 + 0.43 * 0.16);
     col += pigment(0.237) * 0.14 * mask;
-    col += neon(boundary, 0.011 + 0.007 * treble, 0.052) + neon(boundary + 0.057, 0.006, 0.24);
+    col += neon(boundary, 0.011 + 0.007 * 0.16, 0.052) + neon(boundary + 0.057, 0.006, 0.24);
     float glint = angleOf(v) - t;
     col += vec3(1.11 * ridge(cos(glint)) * bell((boundary + 0.086) * 39.0));
 

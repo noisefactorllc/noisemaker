@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/afterimageCourt",
-  "sourceHash": "a96ed78d613041349b2642904f6e5fc57d9ad96dd683f7f6dfbd4a654f4e8000",
-  "caseHash": "c60b22a10ed7b60835c0d712089d22755fa920fb7c3fe14507e9afeec08f0c8c",
+  "sourceHash": "395b4d785317bae6e5794512f514bd5aede4ff5e6f113f19314a06d38b4040b4",
+  "caseHash": "d3fb4b7407d919fcfa659f55fd4932d2098749d5687fd80a86bfc0eb54e2a417",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3871
+      "uniqueColors": 3876
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3871
+      "uniqueColors": 3876
     }
   },
   "execution": {

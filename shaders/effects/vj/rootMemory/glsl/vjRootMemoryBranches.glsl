@@ -3,8 +3,6 @@ precision highp float;
 
 uniform float time;
 uniform float phase;
-uniform float bass;
-uniform float mid;
 out vec4 fragColor;
 
 const float TAU = 6.28318530718;
@@ -34,7 +32,7 @@ void main() {
         if (address <= 1) { break; }
         root += axis * size;
         float side = 2.0 * float(address % 2) - 1.0;
-        vec3 branch = vec3(rot(axis.xy, side * (0.784 + 0.163 * bass + 0.181 * sin(t + k))), axis.z);
+        vec3 branch = vec3(rot(axis.xy, side * (0.784 + 0.163 * 0.18 + 0.181 * sin(t + k))), axis.z);
         vec2 az = rot(branch.xz, 0.97 + 0.29 * cos(t + k + side));
         axis = vec3(az.x, branch.y, az.y);
         size = (0.689 + 0.073 * sin(2.0 * t - 1.31 * k + side)) * exp(-0.267 * k);
@@ -42,7 +40,7 @@ void main() {
         k += 1.0;
     }
     vec3 pos = root + axis * size * 0.5;
-    float yaw = t + 0.36 * mid;
+    float yaw = t + 0.36 * 0.24;
     vec3 a = turn(axis, yaw, 0.0);
     vec3 centre = turn(pos, yaw, 0.0);
     vec3 end = centre + a * size * 0.5;

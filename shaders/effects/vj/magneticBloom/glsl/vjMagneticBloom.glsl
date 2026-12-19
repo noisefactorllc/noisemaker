@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -90,13 +87,13 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, t + 0.61 * mid), point.z);
+    vec3 q = vec3(rot(point.xy, t + 0.61 * 0.24), point.z);
     q = vec3(q.x, rot(q.yz, 0.29 + 0.52 * sin(3.0 * t)));
     float bud = 0.5 + 0.5 * cos(4.0 * t);
     vec2 v = fold(rot(q.xy, (0.25 + 0.51 * bud) * length(q.xy)), 8.0);
     float lift = 0.28 * bud + 0.15 * sin(4.1 * v.x + 3.0 * t);
     vec3 a = vec3((v.x - 0.476 + 0.077 * bud) * (0.31 + 0.14 * bud), v.y, q.z - lift * v.x);
-    float petal = (length(a) - 0.137 - 0.022 * bass) * 0.52;
+    float petal = (length(a) - 0.137 - 0.022 * 0.18) * 0.52;
     float pearl = length(q - vec3(0.0, 0.0, 0.146 + 0.088 * sin(4.0 * t))) - 0.189;
     float d = min(pearl, petal);
     float stripe = 1.27 * v.x + q.z + 0.4 * v.y;
@@ -161,7 +158,7 @@ vec3 pollenCloud(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = ridge(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -284,11 +281,11 @@ void main() {
         float sheen = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(1.86 * hit.y - 4.0 * t / TAU);
-        float line = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        float line = bell(cut / (0.019 + 0.048 * 0.16 + 3.4 * pixel));
         float shade = smoothstep(-0.97, 0.64, pos.z);
         float tint = 0.064 * s - 0.16 * radius + 0.17 * sin(3.6 * radius - 4.0 * t);
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16) * line);
         col += vec3(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         float fresnel = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -301,10 +298,10 @@ void main() {
         col += 0.880 * (0.47 + 1.9 * fresnel) * (skylight + pigment(tint + 0.125) * (2.81 * stripFlash + 0.25 * sheen));
         float pollen = ridge(cos(24.0 * hit.y - 6.0 * t));
         float heart = 1.0 - smoothstep(0.27, 0.45, radius);
-        col += pigment(0.276) * (0.23 + 1.42 * treble) * (0.34 * pollen + 1.83 * heart);
+        col += pigment(0.276) * (0.23 + 1.42 * 0.16) * (0.34 * pollen + 1.83 * heart);
         col += vec3(0.61 * pollen * sheen + 0.79 * heart * diffuse);
         // Fine side veins converge on a raised central rib.
-        vec3 petalPos = vec3(rot(pos.xy, t + 0.61 * mid), pos.z);
+        vec3 petalPos = vec3(rot(pos.xy, t + 0.61 * 0.24), pos.z);
         petalPos = vec3(petalPos.x, rot(petalPos.yz, 0.29 + 0.52 * sin(3.0 * t)));
         vec2 leaf = fold(rot(petalPos.xy, (0.25 + 0.255 * (1.0 + cos(4.0 * t))) * length(petalPos.xy)), 8.0);
         float vein = cell(10.0 * leaf.x - 6.5 * leaf.y - 8.0 * leaf.y * leaf.y);
@@ -326,7 +323,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -1.2, windowUV.y), 3.35 + 0.32 * cos(4.0 * t), 4.35) * vec2(-1.2, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

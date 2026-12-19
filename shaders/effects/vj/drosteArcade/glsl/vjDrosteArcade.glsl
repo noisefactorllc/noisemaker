@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -102,12 +99,12 @@ void main() {
     float weight = 1.0;
     for (int i = 0; i < 12; i++) {
         float k = float(i);
-        plane = rot(plane - vec2(0.171 + bass * 0.081, 0.0), 0.4 + 0.14 * mid + 0.29 * cos(2.0 * t)) * 1.22;
+        plane = rot(plane - vec2(0.171 + 0.18 * 0.081, 0.0), 0.4 + 0.14 * 0.24 + 0.29 * cos(2.0 * t)) * 1.22;
         vec2 tilt = vec2(0.29 * sin(2.0 * t + 1.13 * k),0.22 * cos(t + 1.61 * k));
         float denom = max(0.52, 1.0 + dot(plane,tilt) * 0.56);
         vec2 q = plane / denom;
         vec2 rear = q + (plane * 0.51 + tilt) * 0.278 / denom;
-        vec2 extent = vec2(1.07 + 0.16 * bass, 0.67);
+        vec2 extent = vec2(1.07 + 0.16 * 0.18, 0.67);
         float rim = box(q,extent) - 0.08;
         float deep = box(rear,extent) - 0.08;
         float reveal = max(min(rim,deep),-max(rim,deep)) - 0.056;
@@ -117,7 +114,7 @@ void main() {
         float spark = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.008 + 0.007 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16) * neon(d, 0.008 + 0.007 * 0.16, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
         col += weight * enamel(d, 0.031, tint + 0.1, 3.0 * t + q.y) * 0.89;
         float side = mix(q.x,q.y,step(abs(q.y) - extent.y,abs(q.x) - extent.x));

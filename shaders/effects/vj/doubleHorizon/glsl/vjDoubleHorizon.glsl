@@ -6,9 +6,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 uniform sampler2D pathTex;
@@ -325,7 +322,7 @@ void main() {
     vec2 tangent = vec2(1.0, 0.0);
     // Projection scales sin(a) by a positive bounded factor. Invert its
     // envelope on each monotone quarter, including the halo and both endpoints.
-    float maxHeight = 0.426 + 0.082 * sin(4.0 * t) + 0.211 * bass;
+    float maxHeight = 0.426 + 0.082 * sin(4.0 * t) + 0.211 * 0.18;
     float depthLimit = length(vec2(maxHeight, 0.467)) / 3.3;
     for (int side = 0; side < 2; side++) {
         float x = (1.0 - 2.0 * float(side)) * p.x;
@@ -355,7 +352,7 @@ void main() {
                     vec2 offset = p - samplePos.xy;
                     float d = length(offset);
                     float f = (float(i - 1) + along) / 76.0;
-                    float width = 1.39 * (0.042 + 0.015 * bass) * (1.0 + 0.33 * samplePos.z);
+                    float width = 1.39 * (0.042 + 0.015 * 0.18) * (1.0 + 0.33 * samplePos.z);
                     if (rigChanged()) { width = max(0.0001, width / rigFov()); }
                     float gap = d - width;
                     float falloff = 1.0 / (1.0 + 75.0 * dot(offset, offset));
@@ -389,9 +386,9 @@ void main() {
         float grain = bell(12.0 * (local.y + 0.24 * sin(TAU * flow * 9.0 + 4.0 * t)));
         float edge = bell((radial - 0.9) / max(aa, 0.086));
         vec3 tube = pigment(tint) * (0.31 + 0.73 * front + 1.07 * specular);
-        tube += pigment(tint + 0.162) * (0.47 + 1.4 * treble) * pulseLight;
+        tube += pigment(tint + 0.162) * (0.47 + 1.4 * 0.16) * pulseLight;
         tube += vec3(1.38 * specular * specular + 0.74 * pulseLight * front);
-        tube += pigment(0.477) * grain * (1.11 + 1.35 * treble);
+        tube += pigment(0.477) * grain * (1.11 + 1.35 * 0.16);
         tube += vec3(0.76 * grain * pulseLight);
         float bank = dot(local, vec2(-tangent.y, tangent.x)) / max(length(tangent), 0.0001);
         float polish = max(0.058, 0.74 * pixel / span);
@@ -422,7 +419,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 0.85, windowUV.y), 3.3, 4.35) * vec2(0.85, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

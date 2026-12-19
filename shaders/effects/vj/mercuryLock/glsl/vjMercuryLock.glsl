@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -108,11 +105,11 @@ void main() {
         float z = (6.0 - float(i) + fract(-advance)) / 7.0;
         float gate = smoothstep(0.0, 0.135, z) * (1.0 - smoothstep(0.8, 1.0, z));
         float side = cos(0.5 * TAU * (7.0 * z + advance));
-        float turn = t + 4.2 * z + (0.27 + 0.16 * mid) * sin(3.0 * t + 6.0 * z);
+        float turn = t + 4.2 * z + (0.27 + 0.16 * 0.24) * sin(3.0 * t + 6.0 * z);
         vec2 plane = rot(eye, turn + 0.37 * side) * exp(4.47 * z - 1.61);
         vec2 q = plane + vec2(0.095 * sin(2.0 * t + 7.0 * z), 0.087 * side);
         float hinge = 0.5 + 0.5 * sin(4.0 * t + 9.0 * z + side);
-        float gap = 0.157 + 0.114 * hinge + 0.115 * bass;
+        float gap = 0.157 + 0.114 * hinge + 0.115 * 0.18;
         vec2 dial = q - vec2(0.0, 0.194);
         float r = length(dial);
         float a = angleOf(dial);
@@ -129,7 +126,7 @@ void main() {
         float teeth = cell(32.0 * (a + 0.57 * sin(2.0 * t + side)) / TAU) * 0.138;
         float tick = box(vec2(roundCap - 0.167, teeth), vec2(0.043, 0.01));
         float chase = ridge(cos(3.0 * a - 5.0 * t * side));
-        body += neon(tick, 0.009, -0.388) * smoothstep(-0.45, -0.276, q.y) * (0.46 + chase + treble);
+        body += neon(tick, 0.009, -0.388) * smoothstep(-0.45, -0.276, q.y) * (0.46 + chase + 0.16);
         vec2 bolt = vec2(abs(q.x) - gap - 0.158, q.y + 0.788 + 0.143 * hinge);
         float pin = box(bolt, vec2(0.057, 0.132)) - 0.017;
         body += enamel(pin, 0.021, -0.385, glint);
@@ -167,7 +164,7 @@ void main() {
             float profile = (length(speck)) / (radiusDust + blur);
             float coverDust = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
             float twinkle = smoothstep(0.67, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-            col += (pigment(-0.05) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+            col += (pigment(-0.05) + vec3(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16) * (1.0 - smoothstep(0.46, 0.76, z));
         }
     }
 

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -91,7 +88,7 @@ vec3 drift(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = crest(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -110,7 +107,7 @@ void main() {
         rayEye = rigOrigin(rayEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.03);
         ray = rigDirection(normalize(vec3(ray.xy * rigFov(), ray.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
     }
-    float yaw = 0.67 * sin(t) + 0.241 * cos(3.0 * t + mid);
+    float yaw = 0.67 * sin(t) + 0.241 * cos(3.0 * t + 0.24);
     vec3 o = turn(rayEye, yaw, 0.32 + 0.321 * sin(2.0 * t));
     vec3 d = turn(ray, yaw, 0.32 + 0.321 * sin(2.0 * t));
     vec3 col = drift(ray * vec3(1.8, 0.68, 1.17), t, 0.067) * 0.238;
@@ -121,7 +118,7 @@ void main() {
     // Accumulate iridescence through the curved bell and the spiral of tentacles.
     float tr = 1.0;
     vec3 light = vec3(0.0);
-    float wave = 0.59 + 0.13 * sin(3.0 * t) + 0.27 * bass;
+    float wave = 0.59 + 0.13 * sin(3.0 * t) + 0.27 * 0.18;
     // The bell and curling arms have compact support. Skip empty space
     // before evaluating either set of angular harmonics.
     float radialLimit = wave + 0.62;
@@ -141,8 +138,8 @@ void main() {
         first = max(first, int(clamp(floor((min(low, high) - 1.43) / 0.048), 0.0, 72.0)));
         last = min(last, max(low, high));
     }
-    vec3 tissue = pigment(0.841) * (0.23 + 0.39 * mid);
-    vec3 heartLight = pigment(0.204) * (0.96 + bass);
+    vec3 tissue = pigment(0.841) * (0.23 + 0.39 * 0.24);
+    vec3 heartLight = pigment(0.204) * (0.96 + 0.18);
     for (int i = first; i < 72; i++) {
         float z = 1.43 + 0.048 * float(i);
         if (z > last) { break; }
@@ -170,7 +167,7 @@ void main() {
             float rim = bell(4.6 * dot(d, normal) / max(length(normal), 0.01));
             float edge = bell(44.0 * cap) * bell(16.0 * q.y) * smoothstep(-0.29, -0.12, q.y);
             shell = skin * (0.041 + 0.16 * threads + 0.126 * rim) + 0.18 * edge;
-            vec3 nacre = ink * (0.53 + 0.93 * rim) + vec3(0.18, 0.57, 0.93) * (threads + edge) * (1.43 + treble);
+            vec3 nacre = ink * (0.53 + 0.93 * rim) + vec3(0.18, 0.57, 0.93) * (threads + edge) * (1.43 + 0.16);
             radiance += shell * nacre;
         }
         if (q.y < 0.0) {
@@ -182,7 +179,7 @@ void main() {
             float silk = bell(581.0 * (arm * arm + vein * vein));
             tails = 0.37 * silk * (1.0 - smoothstep(-0.16, 0.0, y)) * smoothstep(-1.87, -1.24, y);
             float pulse = crest(cos(11.0 * y + 3.0 * t + 2.0 * az)) * smoothstep(0.03, 0.24, length(trail));
-            radiance += tails * (ink * (0.87 + 0.98 * pulse) + vec3((0.29 + treble) * pulse));
+            radiance += tails * (ink * (0.87 + 0.98 * pulse) + vec3((0.29 + 0.16) * pulse));
         }
         float density = (shell + tails + heart) * support;
         light += tr * support * radiance;

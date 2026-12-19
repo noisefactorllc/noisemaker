@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -70,12 +67,12 @@ fn pigment(tint: f32) -> vec3f {
 // Surface distance, inlay coordinate and material mask.
 fn field(atPoint: vec3f, t: f32) -> vec3f {
     var bend: f32 = atPoint.z * TAU / 8.0;
-    var center: vec2f = vec2f((0.29 + 0.19 * mid) * sin(bend), 0.15 * sin(2.0 * bend));
+    var center: vec2f = vec2f((0.29 + 0.19 * 0.24f) * sin(bend), 0.15 * sin(2.0 * bend));
     var local: vec2f = rot(atPoint.xy - center, 0.51 * cos(bend));
     var v: vec3f = abs(vec3f(local, cell(atPoint.z)));
     var socket: f32 = length(v.xy - vec2f(1.02, 0.48));
     var ribRadius: f32 = length(vec2f(v.x * 0.72, v.y + 0.14 * v.x * v.x));
-    var rib: f32 = length(vec2f(ribRadius - 0.935, v.z)) - 0.094 - bass * 0.059;
+    var rib: f32 = length(vec2f(ribRadius - 0.935, v.z)) - 0.094 - 0.18f * 0.059;
     var bone: f32 = socket - 0.112 - 0.086 * bell(6.3 * v.z);
     var spine: f32 = length(vec2f(v.x, v.y - 1.02)) - 0.127;
     var joint: f32 = length(vec3f(v.x * 0.75, v.y - 0.972, v.z)) - 0.219;
@@ -152,7 +149,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var ivory: vec3f = mix(pigment(0.007), vec3f(1.0, 0.77, 0.56), 0.61);
         var surface: vec3f = ivory * rough * (0.15 + diffuse + 0.41 * sheen) * (0.33 + 0.68 * material);
         surface += pigment(-0.119) * (0.16 + rim + 1.17 * vessel * marrow);
-        surface += (pigment(0.015) + vec3f(0.33)) * (0.36 + treble) * vessel * marrow * material;
+        surface += (pigment(0.015) + vec3f(0.33)) * (0.36 + 0.16f) * vessel * marrow * material;
         surface += vec3f(0.79 * specular + 0.86 * specular * specular) * rough;
         surface += pigment(0.46) * 0.51 * rim * (1.0 - material);
 
@@ -169,7 +166,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         surface *= 1.0 - (0.17 * pore + 0.28 * crack) * textureAmt;
         surface += pigment(-0.081) * vessel * (0.27 + 1.4 * crack) * (1.0 - material);
         var axis: f32 = pos.z * TAU / 8.0;
-        var spineXY: vec2f = pos.xy - vec2f((0.29 + 0.19 * mid) * sin(axis), 0.15 * sin(2.0 * axis));
+        var spineXY: vec2f = pos.xy - vec2f((0.29 + 0.19 * 0.24f) * sin(axis), 0.15 * sin(2.0 * axis));
         var cage: f32 = smoothstep(1.24, 1.49, length(spineXY));
         var facet: f32 = angleOf(spineXY);
         var stria: f32 = sin(29.0 * facet + 6.7 * mark + 1.73 * cos(13.0 * facet));
@@ -183,7 +180,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(-0.044) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(-0.044) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

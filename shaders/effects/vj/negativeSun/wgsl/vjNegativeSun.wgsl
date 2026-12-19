@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -131,24 +128,24 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 9; i++) {
         var k: f32 = f32(i);
-        q = rot(q / max(0.19, dot(q, q)), t + 0.64 * mid);
-        q.x = abs(q.x) - 0.77 - 0.25 * bass;
+        q = rot(q / max(0.19, dot(q, q)), t + 0.64 * 0.24f);
+        q.x = abs(q.x) - 0.77 - 0.25 * 0.18f;
         var d: f32 = max(abs(q.x) - 0.29, abs(q.y) - 0.51);
         var s: f32 = q.x + q.y + 0.5 * k;
         var tint: f32 = k * 0.107 + 0.052 * cos(s);
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.012 + 0.011 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16f) * neon(d, 0.012 + 0.011 * 0.16f, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.095 + 0.31 * spark);
-        col += treble * weight * 0.47 * neon(d - 0.07, 0.011, tint + 0.1);
+        col += 0.16f * weight * 0.47 * neon(d - 0.07, 0.011, tint + 0.1);
         weight *= 0.77;
     }
-    var sun: f32 = length(p) - 0.56 - 0.13 * cos(2.0 * t) - 0.08 * bass;
+    var sun: f32 = length(p) - 0.56 - 0.13 * cos(2.0 * t) - 0.08 * 0.18f;
     var coast: f32 = sun + 0.024 * sin(17.0 * angleOf(p) + t);
     col *= 0.04 + 0.96 * smoothstep(-0.04, 0.021, sun);
     col += pigment(0.47) * 0.08 * (1.0 - smoothstep(-0.09, 0.0, sun));
-    col += enamel(sun, 0.043, 0.45, 4.0 * p.y + t) + (0.2 + treble) * neon(coast + 0.083, 0.009, 0.26);
+    col += enamel(sun, 0.043, 0.45, 4.0 * p.y + t) + (0.2 + 0.16f) * neon(coast + 0.083, 0.009, 0.26);
 
     var arc: f32 = angleOf(p) + 1.2 * length(p);
     var flare: f32 = ridge(cos(13.0 * arc - 6.0 * t + sin(8.0 * arc + 2.0 * t)));
@@ -159,7 +156,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     // Defocus increases as the nearest motes sweep across the focal plane.
     var flowUV: vec2f = windowUV + vec2f(0.57 * sin(t), 0.26 * cos(t));
-    var motes: f32 = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
+    var motes: f32 = 0.46 + 0.64 * 0.16f + 0.53 * smoothstep(0.25, 0.91, abs(windowUV.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(flowUV, -0.61), 10.0, t, -0.09, 0.012);
 
@@ -171,7 +168,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var rim: f32 = 1.0 - n.z;
     var sunrise: f32 = ridge(dot(n, normalize(vec3f(cos(t), 0.52, -0.19))));
     var obsidian: vec3f = pigment(0.572 + density * 0.22) * (0.013 + 0.193 * density * rim + 0.06 * n.y);
-    obsidian += pigment(0.337) * (0.11 + treble + 1.27 * density) * (ridge(rim) + sunrise);
+    obsidian += pigment(0.337) * (0.11 + 0.16f + 1.27 * density) * (ridge(rim) + sunrise);
     col = mix(col, obsidian, 1.0 - smoothstep(-0.031, -0.008, sun));
 
     // Intersect the tilted sheet on opposite sides of the eclipse.
@@ -186,7 +183,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var lane: f32 = radial - 1.49 * radius;
     var heat: f32 = ridge(cos(azimuth + 1.1 * sin(t)));
     var ring: vec3f = (pigment(0.12 + 0.14 * filament + 0.22 * dust) + vec3f(0.12 + 0.28 * heat)) * plume;
-    ring *= (0.46 + 1.37 * heat + bass) * (bell(3.2 * lane) + 1.9 * bell(33.0 * lane));
+    ring *= (0.46 + 1.37 * heat + 0.18f) * (bell(3.2 * lane) + 1.9 * bell(33.0 * lane));
     ring *= smoothstep(0.03, 0.18, radial - radius);
     col += ring * smoothstep(-0.01, 0.01, orbit.y);
     col *= 0.007 + 0.993 * smoothstep(-0.082, 0.001, sun);

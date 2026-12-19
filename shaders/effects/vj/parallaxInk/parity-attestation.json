@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/parallaxInk",
-  "sourceHash": "269b41853932e6a45895338f9bfe6ec4113d78eb302864ba3cab62acd28bc98e",
-  "caseHash": "79b01c8d3724609cc6fa772653ff81041fe6788ba71ec3e3405bdc6a28d58f39",
+  "sourceHash": "fa96931dcae56027e4ee21cf4e193e3533891832e91d9b9dfe778bd3bca301d6",
+  "caseHash": "4b6e76f9cbd4f2415ff2f10d3e161544f5f4f85628e5cd9c12aab635d48de524",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4007
+      "uniqueColors": 4004
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 4007
+      "uniqueColors": 4004
     }
   },
   "execution": {

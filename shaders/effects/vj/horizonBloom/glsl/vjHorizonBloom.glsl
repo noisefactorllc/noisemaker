@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -119,11 +116,11 @@ float bedAt(vec2 q) {
     float river = q.x - 0.89 * sin(1.32 * q.y);
     float crest = 0.5 + 0.5 * cos(1.79 * q.x + 0.94 * q.y + 1.6 * sin(1.31 * q.y));
     float rocks = 0.65 * grit(q * 1.26) + 0.35 * grit(q * 3.78);
-    return (0.172 + 0.47 * crest + 0.61 * rocks) * smoothstep(0.16 + 0.52 * bass, 1.51 + 0.61 * bass, abs(river));
+    return (0.172 + 0.47 * crest + 0.61 * rocks) * smoothstep(0.16 + 0.52 * 0.18, 1.51 + 0.61 * 0.18, abs(river));
 }
 
 vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
-    vec3 ro = vec3(1.06 * sin(t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * bass, 1.39 * cos(t));
+    vec3 ro = vec3(1.06 * sin(t), 1.276 + 0.13 * cos(2.0 * t) + 0.19 * 0.18, 1.39 * cos(t));
     vec3 ray = normalize(vec3(p.x, p.y - 0.138, 1.38));
     if (rigChanged()) {
         ro = rigOrigin(ro, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.3);
@@ -160,12 +157,12 @@ vec3 terrain(vec3 sky, vec2 p, float t, vec3 lamp, float flash) {
     float grain = grit(hit.xz * 19.7 + hit.yy * 3.9);
     float fissure = bell(17.0 * cell(8.1 * hit.y + 0.18 * grain + 0.31 * sin(3.1 * hit.x)));
     float river = hit.x - 0.89 * sin(1.32 * hit.z);
-    float width = 0.119 + 0.51 * bass;
-    float run = bell(0.762 * river / width) + (0.286 + 0.61 * bass) * bell(94.0 * (abs(river) - width));
+    float width = 0.119 + 0.51 * 0.18;
+    float run = bell(0.762 * river / width) + (0.286 + 0.61 * 0.18) * bell(94.0 * (abs(river) - width));
     float current = ridge(cos(13.0 * river + 5.97 * hit.z - 7.0 * t));
     vec3 rock = pigment(0.073) * (0.032 + key * (0.118 + grain * 0.367));
     rock += pigment(0.361) * (0.12 + 0.51 * rim) * (fissure + hot * shade);
-    rock += (vec3(0.63, 0.29, 0.14) + pigment(0.561)) * run * (0.61 + 0.948 * bass + 1.92 * current + treble);
+    rock += (vec3(0.63, 0.29, 0.14) + pigment(0.561)) * run * (0.61 + 0.948 * 0.18 + 1.92 * current + 0.16);
     float fog = 1.0 - exp(-0.093 * d);
     vec3 mist = 0.31 * sky + pigment(0.12) * (0.147 + 0.193 * flash);
     return mix(mix(rock, mist, fog), sky, smoothstep(8.1, 16.5, d));
@@ -175,9 +172,9 @@ void main() {
     vec2 p = (2.0 * gl_FragCoord.xy - resolution) / (resolution.y * zoom);
     float t = TAU * fract(time + phase);
     vec3 col = vec3(0.0);
-    vec2 moon = p - vec2(0.686 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t) + 0.257 * bass);
+    vec2 moon = p - vec2(0.686 * sin(2.0 * t), 0.056 + 0.147 * cos(3.0 * t) + 0.257 * 0.18);
     float r = length(moon);
-    float radius = 0.36 + 0.317 * bass;
+    float radius = 0.36 + 0.317 * 0.18;
     float a = angleOf(moon);
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     vec2 skyWindow = p;
@@ -188,7 +185,7 @@ void main() {
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16));
 
     // Wind shears the high cirrus across a slower band of luminous haze.
     vec2 windPos = p + vec2(0.38 * sin(t), 0.052 * cos(2.0 * t));
@@ -200,12 +197,12 @@ void main() {
     float lightReach = bell(length(moon) * 1.34);
     float thinAir = bell(2.29 * (windPos.y - 0.186));
     vec3 coldSky = mix(pigment(0.121), vec3(0.96, 0.94, 0.93), 0.096);
-    vec3 sunlit = mix(pigment(0.417 + 0.127 * bass), vec3(1.0, 0.94, 0.84), 0.13);
+    vec3 sunlit = mix(pigment(0.417 + 0.127 * 0.18), vec3(1.0, 0.94, 0.84), 0.13);
     col += coldSky * (0.061 + 0.41 * billows + 0.151 * wisps) * (0.19 + thinAir);
     col += sunlit * (0.13 + 0.831 * threadLight + 0.319 * wisps) * (0.37 + 1.38 * lightReach) * thinAir;
 
-    float spoke = cell(a * 21.0 / TAU + 0.42 * mid + 4.0 * t / TAU + 0.075 * sin(3.0 * t + 3.0 * a));
-    float edge = abs(spoke) - 0.154 * treble;
+    float spoke = cell(a * 21.0 / TAU + 0.42 * 0.24 + 4.0 * t / TAU + 0.075 * sin(3.0 * t + 3.0 * a));
+    float edge = abs(spoke) - 0.154 * 0.16;
     float fan = bell(edge * 11.0) * (0.27 + 0.96 * pulse(5.0 * a - 4.0 * t)) * (0.39 + 1.54 * pulse(2.0 * a + t));
     float haze = 0.149 * cos(5.3 * p.x - 11.0 * p.y + 2.0 * t) + 0.091 * sin(7.5 * p.x + 19.0 * p.y + 5.0 * t);
     col += pigment(0.248 - 0.168 * r + 0.061 * sin(4.0 * a)) * (fan * (0.61 + wisps) + 0.314 + haze) * bell(r * 1.21);

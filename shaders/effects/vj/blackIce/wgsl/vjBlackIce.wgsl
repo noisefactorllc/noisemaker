@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -69,7 +66,7 @@ fn field(atPoint: vec3f, t: f32) -> vec3f {
     var x: f32 = atPoint.x;
     var swell: f32 = z + 1.71 * smoothstep(-0.22, 0.22, atPoint.y);
     var s: f32 = sin(3.2 * x + swell) * cos(2.8 * x - t);
-    var wave: f32 = 0.101 * sin(5.0 * x - swell) + (0.086 + 0.142 * bass) * s;
+    var wave: f32 = 0.101 * sin(5.0 * x - swell) + (0.086 + 0.142 * 0.18f) * s;
     var drift: f32 = 0.081 * cos(z / 4.0 + 1.57 * x);
     var detail: f32 = sin(11.0 * x + 2.0 * z) * cos(7.7 * x - z);
     var d: f32 = (0.635 - abs(atPoint.y - drift) + wave + 0.017 * detail) * 0.331;
@@ -93,7 +90,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var run: f32 = (12.0 * t + 1.26 * sin(3.0 * t)) / TAU;
     var coast: vec2f = vec2f(0.71 * sin(t), 0.078 * cos(3.0 * t) + 0.079 * sin(2.0 * t));
     var origin: vec3f = vec3f(coast, run);
-    var view: vec2f = rot(p, 0.29 * cos(2.0 * t) + 0.29 * mid) + vec2f(0.17 * cos(t), 0.076 * sin(2.0 * t));
+    var view: vec2f = rot(p, 0.29 * cos(2.0 * t) + 0.29 * 0.24f) + vec2f(0.17 * cos(t), 0.076 * sin(2.0 * t));
     var rd: vec3f = normalize(vec3f(view, 1.37));
     if (rigChanged()) {
         origin = rigOrigin(origin, vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), 2.0);
@@ -143,7 +140,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var horizon: f32 = bell(9.0 * reflection.y);
         var skyLamp: f32 = bell(5.0 * (reflection.x - sun * reflection.z));
         var frost: f32 = ridge(cos(23.0 * mark + sin(16.0 * pos.y)));
-        var width: f32 = 0.008 + 0.011 * treble;
+        var width: f32 = 0.008 + 0.011 * 0.16f;
         var span: f32 = width + pixel * 1.6 / max(0.16, facing);
         var crack: f32 = bell(cell(2.25 * mark - 0.13) / span) * width / span;
         var salt: f32 = 0.23 + 0.77 * material;
@@ -151,7 +148,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         surface += pigment(-0.034) * (0.11 * frost + 1.48 * crack + 0.41 * sheen) * salt;
         surface += (pigment(0.43) + vec3f(0.43)) * (0.26 + 2.72 * skyLamp) * horizon;
         surface += (pigment(0.017) + vec3f(0.39)) * (0.19 * rim + 0.89 * specular * specular);
-        surface += vec3f(0.37, 0.71, 0.9) * (0.16 + 0.84 * frost) * salt * (0.26 + 0.64 * treble);
+        surface += vec3f(0.37, 0.71, 0.9) * (0.16 + 0.84 * frost) * salt * (0.26 + 0.64 * 0.16f);
 
         // The reflected strip narrows across the polished face and broadens at grazing incidence.
         var bevelWidth: f32 = pixel / max(0.22, facing);
@@ -187,7 +184,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     col += (pigment(0.505) + vec3f(0.18)) * bell(86.0 * view.y) * bell(1.8 * (view.x - sun)) * (0.16 + 0.45 * glow);
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    var dustTint: vec3f = (pigment(0.047) + vec3f(0.42)) * (0.68 + 1.46 * treble);
+    var dustTint: vec3f = (pigment(0.047) + vec3f(0.42)) * (0.68 + 1.46 * 0.16f);
     for (var j: i32 = 0; j < 5; j++) {
         var planeZ: f32 = floor(origin.z) + 1.0 + f32(j);
         if (rigChanged() && rd.z < 0.001) { break; }

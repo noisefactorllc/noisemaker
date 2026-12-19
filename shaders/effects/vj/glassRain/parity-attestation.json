@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/glassRain",
-  "sourceHash": "9befde4bf747e21a099f582d1bd60b1515a6620dd49f308eb416518f3f6be933",
-  "caseHash": "428d92ca014a14329c2243d08583c50c00b6de971b38b9cf526c4d513e2c76e7",
+  "sourceHash": "c27bfd0c3dab0632418311608ed70ff96bd98e1f8672315dd7a6751c1761339e",
+  "caseHash": "22bc1dc40f3bde3c22b5b376cb6c2c50ddaa651820429204f464ca7ef7c25bff",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3983
+      "uniqueColors": 4015
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3983
+      "uniqueColors": 4015
     }
   },
   "execution": {

@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -84,19 +81,19 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     lens = vec2f(lens.x, lens.y * (1.05 + 0.13 * cos(2.0 * t)));
     var r: f32 = length(lens);
     var iris: f32 = angleOf(lens);
-    var bud: f32 = 0.081 + 0.015 * sin(4.0 * t) + 0.021 * bass;
+    var bud: f32 = 0.081 + 0.015 * sin(4.0 * t) + 0.021 * 0.18f;
     col = pigment(-0.25) * (0.18 + 0.33 * ridge(cos(16.0 * iris - 6.0 * r + 4.0 * t))) * bell(1.7 * r);
     var advance: f32 = (9.0 * t + 0.79 * sin(3.0 * t)) / TAU;
     for (var i: i32 = 0; i < 8; i++) {
         var z: f32 = (7.0 - f32(i) + fract(-advance)) / 8.0;
         var gate: f32 = smoothstep(0.0, 0.13, z) * (1.0 - smoothstep(0.83, 1.0, z));
         var opening: f32 = pulse(8.0 * z + 3.0 * t);
-        var curl: f32 = 2.5 * z - t + 0.27 * sin(3.0 * t + 6.0 * z) + 0.31 * mid;
+        var curl: f32 = 2.5 * z - t + 0.27 * sin(3.0 * t + 6.0 * z) + 0.31 * 0.24f;
         var u: vec2f = rot(lens, curl) * exp(3.81 * z - 1.28);
-        var twist: f32 = (0.56 * opening - 0.26 + 0.29 * mid) * length(u);
+        var twist: f32 = (0.56 * opening - 0.26 + 0.29 * 0.24f) * length(u);
         var q: vec2f = fold(rot(u, twist), 9.0);
         var x: f32 = (q.x - 0.83) * 2.24;
-        var span: f32 = (0.224 + 0.064 * opening + 0.06 * bass) * max(0.33, 1.0 - 0.35 * x);
+        var span: f32 = (0.224 + 0.064 * opening + 0.06 * 0.18f) * max(0.33, 1.0 - 0.35 * x);
         var y: f32 = q.y / span;
         var b: f32 = x * x + y * y;
         var mask: f32 = 1.0 - smoothstep(0.93, 1.07, b);
@@ -109,7 +106,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         glass += pigment(-0.34 + 0.075 * x) * (0.15 + 1.26 * flash + 0.37 * veins);
         glass += vec3f(1.36 * flash * light) + vec3f(0.35 * flash * flash);
         glass += neon(y, 0.029, 0.22) * (0.39 + 0.65 * light);
-        glass += neon(b - 0.54, 0.017 + 0.025 * treble, -0.28) * (0.34 + light);
+        glass += neon(b - 0.54, 0.017 + 0.025 * 0.16f, -0.28) * (0.34 + light);
         // A second specular image appears under the glass as the petal tilts.
         var inner: f32 = dome + 0.37 * x - 0.18 * y - 0.63 + 0.18 * sin(2.0 * t + 7.0 * z);
         var split: vec3f = vec3f(inner) + vec3f(-0.036, 0.0, 0.054) * dome;
@@ -127,7 +124,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         glass *= smoothstep(0.41, 0.99, cavity) * (0.13 + 0.87 * smoothstep(-0.037, 0.024, rib));
         glass += pigment(0.31) * bell(57.0 * rib) * (0.19 + 1.5 * light);
         glass += pigment(-0.056) * (1.46 * bell(16.0 * (cavity - 0.75)) + 0.36 * bell(67.0 * (septum - 0.128)));
-        glass += (pigment(-0.11) + vec3f(0.62)) * (1.4 + treble) * bell(6.0 * cavity);
+        glass += (pigment(-0.11) + vec3f(0.62)) * (1.4 + 0.16f) * bell(6.0 * cavity);
         col += gate * (mask * glass + 0.28 * neon(b - 1.0, 0.033, tint + 0.12));
         // Keep the same glint on each passing layer when the stack recycles.
         var layerNo: f32 = floor(fract((8.0 * z + advance + 0.25) / 9.0) * 9.0);
@@ -141,7 +138,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var profile: f32 = (abs(speck.x) + abs(speck.y)) / (radiusDust + blur);
         var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
         var twinkle: f32 = smoothstep(0.45, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(0.216) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        col += (pigment(0.216) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16f) * (1.0 - smoothstep(0.46, 0.76, z));
     }
     var seed: f32 = r / bud;
     col *= smoothstep(0.95, 1.12, seed);
@@ -151,7 +148,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     var fleck: vec2f = lens * 38.0 + vec2f(2.0 * sin(t), 2.0 * cos(t));
     var silkDust: f32 = seedAt(floor(fleck));
-    col += (pigment(0.165) + vec3f(0.41)) * silkDust * silkDust * bell(11.0 * length(fract(fleck) - vec2f(0.5))) * (0.23 + treble);
+    col += (pigment(0.165) + vec3f(0.41)) * silkDust * silkDust * bell(11.0 * length(fract(fleck) - vec2f(0.5))) * (0.23 + 0.16f);
 
     // Carry linear light and coverage separately until the final resolve.
     return vec4f(clamp(col, vec3f(0.0), vec3f(128.0)), 1.0);

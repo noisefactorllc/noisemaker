@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -74,12 +71,12 @@ vec3 pigment(float tint) {
 // Surface distance, inlay coordinate and material mask.
 vec3 field(vec3 atPoint, float t) {
     float bend = atPoint.z * TAU / 8.0;
-    vec2 center = vec2((0.29 + 0.19 * mid) * sin(bend), 0.15 * sin(2.0 * bend));
+    vec2 center = vec2((0.29 + 0.19 * 0.24) * sin(bend), 0.15 * sin(2.0 * bend));
     vec2 local = rot(atPoint.xy - center, 0.51 * cos(bend));
     vec3 v = abs(vec3(local, cell(atPoint.z)));
     float socket = length(v.xy - vec2(1.02, 0.48));
     float ribRadius = length(vec2(v.x * 0.72, v.y + 0.14 * v.x * v.x));
-    float rib = length(vec2(ribRadius - 0.935, v.z)) - 0.094 - bass * 0.059;
+    float rib = length(vec2(ribRadius - 0.935, v.z)) - 0.094 - 0.18 * 0.059;
     float bone = socket - 0.112 - 0.086 * bell(6.3 * v.z);
     float spine = length(vec2(v.x, v.y - 1.02)) - 0.127;
     float joint = length(vec3(v.x * 0.75, v.y - 0.972, v.z)) - 0.219;
@@ -155,7 +152,7 @@ void main() {
         vec3 ivory = mix(pigment(0.007), vec3(1.0, 0.77, 0.56), 0.61);
         vec3 surface = ivory * rough * (0.15 + diffuse + 0.41 * sheen) * (0.33 + 0.68 * material);
         surface += pigment(-0.119) * (0.16 + rim + 1.17 * vessel * marrow);
-        surface += (pigment(0.015) + vec3(0.33)) * (0.36 + treble) * vessel * marrow * material;
+        surface += (pigment(0.015) + vec3(0.33)) * (0.36 + 0.16) * vessel * marrow * material;
         surface += vec3(0.79 * specular + 0.86 * specular * specular) * rough;
         surface += pigment(0.46) * 0.51 * rim * (1.0 - material);
 
@@ -172,7 +169,7 @@ void main() {
         surface *= 1.0 - (0.17 * pore + 0.28 * crack) * textureAmt;
         surface += pigment(-0.081) * vessel * (0.27 + 1.4 * crack) * (1.0 - material);
         float axis = pos.z * TAU / 8.0;
-        vec2 spineXY = pos.xy - vec2((0.29 + 0.19 * mid) * sin(axis), 0.15 * sin(2.0 * axis));
+        vec2 spineXY = pos.xy - vec2((0.29 + 0.19 * 0.24) * sin(axis), 0.15 * sin(2.0 * axis));
         float cage = smoothstep(1.24, 1.49, length(spineXY));
         float facet = angleOf(spineXY);
         float stria = sin(29.0 * facet + 6.7 * mark + 1.73 * cos(13.0 * facet));
@@ -186,7 +183,7 @@ void main() {
     }
 
     // Stable world-space motes cross the focal plane and vanish behind the first hit.
-    vec3 dustTint = (pigment(-0.044) + vec3(0.42)) * (0.68 + 1.46 * treble);
+    vec3 dustTint = (pigment(-0.044) + vec3(0.42)) * (0.68 + 1.46 * 0.16);
     for (int j = 0; j < 5; j++) {
         float planeZ = floor(origin.z) + 1.0 + float(j);
         if (rigChanged() && rd.z < 0.001) { break; }

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -164,7 +161,7 @@ void main() {
     vec3 col = vec3(0.0);
     vec2 moon = p - vec2(0.471 * sin(t), 0.29 + 0.162 * cos(2.0 * t));
     float r = length(moon);
-    float radius = 0.41 + 0.066 * bass;
+    float radius = 0.41 + 0.066 * 0.18;
     col = pigment(0.08) * (0.14 * bell(4.0 * r) + 0.21 * bell(3.0 * (p.y + 0.22)));
     vec2 skyWindow = p;
     if (rigChanged()) { skyWindow = rigLayerUV(p, 3.0, 52.0); }
@@ -174,9 +171,9 @@ void main() {
     seed += vec2(dot(seed, seed.yx + vec2(19.19)));
     float flicker = 19.0 * fract((seed.x + seed.y) * seed.y);
     float star = length(fract(stars) - vec2(0.5) - 0.36 * sin(vec2(flicker, 3.1 * flicker)));
-    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * treble));
+    col += vec3(bell(star * 23.0) * ridge(sin(13.0 * flicker - 3.0 * t)) * (0.27 + 0.72 * 0.16));
 
-    float tide = p.y + 0.17 - 0.06 * bass;
+    float tide = p.y + 0.17 - 0.06 * 0.18;
     float cirrus = sin(9.0 * tide + 2.0 * p.x + t) + 0.47 * sin(13.0 * p.x + 8.0 * tide - 3.0 * t);
     col += pigment(0.129) * (0.64 + 0.28 * cirrus) * bell(4.1 * (r - radius));
     vec3 sight = normalize(vec3(moon,3.0));
@@ -185,14 +182,14 @@ void main() {
         skyEye = rigOrigin(skyEye, vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), 3.0);
         sight = rigDirection(normalize(vec3(sight.xy * rigFov(), sight.z)), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
     }
-    float pitch = 0.31*sin(2.0*t)+0.19*mid;
+    float pitch = 0.31*sin(2.0*t)+0.19*0.24;
     vec3 axis = vec3(cos(t),0.0,sin(t));
     vec3 flank = vec3(-sin(t)*sin(pitch),cos(pitch),cos(t)*sin(pitch));
     vec4 starHit = ovalHit(sight,vec3(0.0,0.0,3.0) - skyEye,axis,flank,vec3(radius));
     if (starHit.w<90.0) {
         vec3 n = ovalNormal(starHit.xyz,axis,flank,vec3(radius));
         float layer = abs(cell(3.44*starHit.y-4.0*t/TAU+0.092*starHit.z));
-        float fuse = 1.0-smoothstep(0.31-0.11*mid,0.412,layer);
+        float fuse = 1.0-smoothstep(0.31-0.11*0.24,0.412,layer);
         vec3 tint = pigment(0.17*starHit.y+0.081);
         col = glazeSurface(tint,n,sight,normalize(vec3(0.64,0.47,-0.39)),starHit.x)*fuse;
         col += tint*(0.18+0.78*fuse)+vec3(0.94,0.52,0.11)*bell(19.0*(layer-0.31));
@@ -213,13 +210,13 @@ void main() {
     float h = -tide;
     float z = 1.0 / (0.21 + max(0.0, h));
     float seaX = p.x * z;
-    float wave = (0.014 + 0.014 * treble) * sin(16.0 * seaX + 6.0 * z + 4.0 * t) + 0.041 * sin(5.0 * seaX + z - 4.0 * t);
+    float wave = (0.014 + 0.014 * 0.16) * sin(16.0 * seaX + 6.0 * z + 4.0 * t) + 0.041 * sin(5.0 * seaX + z - 4.0 * t);
     wave += 0.031 * sin(18.0 * z + 7.0 * t + 0.81 * sin(13.0 * seaX + 2.0 * t));
     float ripple = cell((z + wave) * 3.77 + 8.0 * t / TAU);
     float mask = bell((moon.x + wave) * (2.1 + 0.51 * z));
-    vec3 sea = (0.047 + mask * 0.89) * neon(ripple, 0.048 + 0.017 * treble, 0.054 * sin(z + t));
+    vec3 sea = (0.047 + mask * 0.89) * neon(ripple, 0.048 + 0.017 * 0.16, 0.054 * sin(z + t));
     sea += pigment(-0.23) * (0.09 + 0.28 * pulse(12.0 * z + 7.0 * t)) * bell(h * 2.0);
-    float imageY = h * 1.16 + wave - 0.46 + 0.06 * bass - 0.162 * cos(2.0 * t);
+    float imageY = h * 1.16 + wave - 0.46 + 0.06 * 0.18 - 0.162 * cos(2.0 * t);
     float reflected = length(vec2(moon.x + 3.1 * wave, imageY)) - radius;
     float stripe = cell(8.5 * imageY - 4.0 * t / TAU);
     sea += (0.26 + 1.18 * pulse(TAU * stripe)) * pigment(0.34 * imageY + 0.064) * (1.0 - smoothstep(-0.096, 0.12, reflected));
@@ -285,7 +282,7 @@ void main() {
         float flake = smoothstep(0.34,0.67,rock+0.42*normalHit.y);
         vec3 block = coldSky*(0.32+0.63*rock+0.87*nDotL);
         block += sunlit*(0.12+1.87*rimGlow+1.46*flake*nDotL)+vec3(0.51)*chip;
-        block += pigment(0.571)*(0.28+treble)*bell(11.0*(world.y+0.58));
+        block += pigment(0.571)*(0.28+0.16)*bell(11.0*(world.y+0.58));
         col = mix(block*shade,0.56*sunlit+0.32*coldSky,0.67*smoothstep(2.1,7.41,nearest));
     }
 

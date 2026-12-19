@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -83,7 +80,7 @@ float terrain(vec2 v, float t) {
         s *= 0.499;
     }
     float bank = smoothstep(0.12, 3.49, abs(v.x - 0.86 * sin(v.y * 0.61 + 0.43 * sin(t))));
-    return 0.49 * h + (2.37 + 0.36 * bass) * bank * h * h - 0.46;
+    return 0.49 * h + (2.37 + 0.36 * 0.18) * bank * h * h - 0.46;
 }
 
 void main() {
@@ -104,7 +101,7 @@ void main() {
     float err = 1.0;
     float previous = z;
     // Bound the crest by the sum of the terrain amplitudes and its square.
-    float ceiling = 0.49 * 1.007 + (2.37 + 0.36 * bass) * 1.015 - 0.46;
+    float ceiling = 0.49 * 1.007 + (2.37 + 0.36 * 0.18) * 1.015 - 0.46;
     for (int i = 0; i < 69; i++) {
         vec3 pos = ro + z * rd;
         if (z > 32.0 || pos.y > ceiling) { break; }
@@ -127,14 +124,14 @@ void main() {
         float light = max(0.0, dot(n, sun));
         float spark = crest(dot(r, sun));
         float grit = cascade(pos * 4.6, t);
-        vec2 flow = q * vec2(2.37, 1.72) + vec2(sin(t), cos(t)) * (0.58 + mid);
+        vec2 flow = q * vec2(2.37, 1.72) + vec2(sin(t), cos(t)) * (0.58 + 0.24);
         flow += 0.37 * sin(flow.yx * 2.32 + t + grit * 0.38);
         float gap = abs(sin(flow.x) * cos(flow.y) + 0.318 * sin(3.69 * flow.y + t));
-        float crack = bell((11.7 - 5.3 * bass) * gap);
+        float crack = bell((11.7 - 5.3 * 0.18) * gap);
         float heat = (0.113 + 2.22 * crack) * exp(-max(pos.y + 0.18, 0.0) * 2.76);
         vec3 surface = pigment(0.679 + 0.06 * grit) * (0.049 + 0.113 * light + 0.15 * spark);
         surface += pigment(0.048 + 0.034 * grit) * (heat + light * 0.38 + 0.18 * spark);
-        surface += vec3(1.0, 0.61, 0.13) * heat * heat * (0.41 + 0.51 * treble);
+        surface += vec3(1.0, 0.61, 0.13) * heat * heat * (0.41 + 0.51 * 0.16);
         col = mix(col, surface, exp(-0.039 * z));
     }
     fragColor = vec4(clamp(col, vec3(0.0), vec3(128.0)), 1.0);

@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -165,7 +162,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var eye: vec2f = p - vec2f(0.21 * cos(2.0 * t), 0.11 * sin(3.0 * t));
     var r: f32 = length(eye);
     var a: f32 = angleOf(eye);
-    var eclipse: f32 = 0.117 + 0.025 * cos(3.0 * t) + 0.022 * bass;
+    var eclipse: f32 = 0.117 + 0.025 * cos(3.0 * t) + 0.022 * 0.18f;
     var corona: f32 = 0.58 + 0.42 * cos(17.0 * a + 2.0 * t + 1.2 * sin(7.0 * a - t));
     col = pigment(-0.094) * (0.092 + (0.84 + corona) * bell(4.7 * r));
     var gearEye: vec3f = vec3f(0.0);
@@ -179,7 +176,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var gate: f32 = smoothstep(0.0, 0.126, z) * (1.0 - smoothstep(0.78, 1.0, z));
         var side: f32 = cos(0.5 * TAU * (7.0 * z + advance));
         var swing: f32 = 0.28 * sin(3.0 * t + 6.0 * z);
-        var turn: f32 = side*(t+0.24*mid+0.24*z)+0.23*swing;
+        var turn: f32 = side*(t+0.24*0.24f+0.24*z)+0.23*swing;
         var roll: vec2f = rot(eye,turn);
         var distanceZ: f32 = 2.61*exp(3.62*z-1.41);
         var rd: vec3f = normalize(vec3f(roll,2.61));
@@ -200,7 +197,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var axis: vec3f = vec3f(cos(rake)*cos(tilt),sin(rake)*cos(tilt),sin(tilt));
         var flank: vec3f = vec3f(-sin(rake),cos(rake),0.0);
         var anchor: vec3f = center+vec3f(0.736*cos(az),0.736*sin(az),0.0);
-        var size: vec3f = vec3f(0.29+0.084*bass,0.097+0.021*mid,0.086);
+        var size: vec3f = vec3f(0.29+0.084*0.18f,0.097+0.021*0.24f,0.086);
         var tooth: vec4f = ovalHit(sight,anchor,axis,flank,size);
         // A sweeping tip can overhang the neighboring sector.
         var adjacent: f32 = az+side*(TAU/12.0);
@@ -228,7 +225,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
             var tint: vec3f = pigment(-0.096+0.12*tooth.x)*(0.61+0.31*groove);
             var blade: vec3f = glazeSurface(tint,n,sight,normalize(vec3f(-0.44,0.66,-0.56)),groove);
             blade += pigment(-0.39)*slot*(0.46+1.68*glint);
-            blade += (vec3f(0.81)+pigment(0.081))*bell(13.0*(tooth.x+0.82))*(1.41+treble);
+            blade += (vec3f(0.81)+pigment(0.081))*bell(13.0*(tooth.x+0.82))*(1.41+0.16f);
             col = mix(col,(1.2-z)*blade,gate);
         }
         // Keep the same glint on each passing layer when the stack recycles.
@@ -243,18 +240,18 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var profile: f32 = (length(speck * vec2f(1.0, 0.57))) / (radiusDust + blur);
         var coverDust: f32 = (1.0 - smoothstep(0.43, 1.25, profile)) * radiusDust / (radiusDust + blur);
         var twinkle: f32 = smoothstep(0.47, 0.969, flicker.z) * (0.32 + 0.68 * ridge(cos(3.0 * t + 8.0 * flicker.x)));
-        col += (pigment(0.014) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + treble) * (1.0 - smoothstep(0.46, 0.76, z));
+        col += (pigment(0.014) + vec3f(0.39)) * gate * coverDust * twinkle * (0.65 + 0.16f) * (1.0 - smoothstep(0.46, 0.76, z));
     }
     col += pigment(-0.031) * (0.51 + 0.81 * corona) * bell((r - eclipse) * 18.0);
     var depthSun: f32 = sqrt(max(0.0,1.0-r*r/(eclipse*eclipse)));
     var eclipseSurface: vec3f = pigment(-0.18)*(0.068+0.26*ridge(cos(36.0*depthSun+11.0*eye.y-2.0*t)));
     col = mix(eclipseSurface,col,smoothstep(eclipse-0.009,eclipse+0.006,r));
-    col += neon(r - eclipse, 0.004 + 0.003 * treble, 0.028) * corona;
+    col += neon(r - eclipse, 0.004 + 0.003 * 0.16f, 0.028) * corona;
 
     var solar: vec2f = vec2f(cos(a), sin(a));
     var plumes: f32 = vaporAt(solar * (3.6 + r * 1.46) + vec2f(sin(t), cos(t)));
     var arcs: f32 = bell(86.0 * (r - eclipse - 0.108 * plumes));
-    col += (pigment(-0.06) + vec3f(0.42)) * arcs * plumes * (1.2 + bass);
+    col += (pigment(-0.06) + vec3f(0.42)) * arcs * plumes * (1.2 + 0.18f);
     col *= 0.59 + plumes;
 
     // Carry linear light and coverage separately until the final resolve.

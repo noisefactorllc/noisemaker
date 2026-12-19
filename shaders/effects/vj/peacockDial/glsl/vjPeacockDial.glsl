@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -95,7 +92,7 @@ vec3 drift(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = crest(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -140,7 +137,7 @@ vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 acros
     float lamp = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     float sparks = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     vec3 metal = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16) * groove + 0.87 * lamp);
     metal += vec3(0.91, 0.88, 1.0) * (0.846 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     if (marking > 0.0) {
         vec2 eye = vec2(1.63 * (uv.x - 0.38), uv.y);
@@ -149,7 +146,7 @@ vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 acros
         float spokes = bell(12.0 * cell(11.0 * (uv.x + 0.34 * abs(uv.y)) + braid * 0.12));
         vec3 corona = pigment(tint + 0.31 + 0.17 * ring) * (0.41 + radials + 0.49 * groove);
         corona += pigment(tint - 0.16) * (bell(28.0 * (ring - 0.36)) + bell(48.0 * (ring - 0.55))) * 1.51;
-        metal += pigment(tint + 0.08) * spokes * (0.31 + 0.49 * treble);
+        metal += pigment(tint + 0.08) * spokes * (0.31 + 0.49 * 0.16);
         metal = mix(metal, corona * smoothstep(0.09, 0.21, ring) + vec3(0.92 * lamp), (1.0 - smoothstep(0.45, 0.64, ring)) * marking);
     }
     return vec4(metal, depth);
@@ -177,15 +174,15 @@ void main() {
     for (int i = 0; i < 36; i++) {
         float row = floor(float(i) / 12.0);
         float k = float(i) - row * 12.0 - 5.5;
-        float fan = 0.219 + 0.091 * bass + 0.057 * sin(t + 0.53 * row);
+        float fan = 0.219 + 0.091 * 0.18 + 0.057 * sin(t + 0.53 * row);
         float a = k * fan + 0.051 * sin(k - 2.0 * t) + 0.109 * row;
-        float roll = 0.383 * cos(a + 2.0 * t) - 0.314 * row + 0.21 * mid;
+        float roll = 0.383 * cos(a + 2.0 * t) - 0.314 * row + 0.21 * 0.24;
         vec3 axis = vec3(sin(a) * cos(roll), cos(a) * cos(roll), sin(roll));
         vec3 across = vec3(cos(a), -sin(a), 0.0);
         float scale = 1.0 - 0.254 * row;
         vec3 root = vec3(0.0, 0.0, 0.139 - 0.19 * row);
         vec3 centre = root + axis * scale * (1.31 + 0.19 * sin(k * 0.54 + 2.0 * t));
-        vec3 r = scale * vec3(0.786, 0.229 + 0.039 * treble, 0.102);
+        vec3 r = scale * vec3(0.786, 0.229 + 0.039 * 0.16, 0.102);
         hit = jewel(hit, o, d, centre, axis, across, r, 0.402 + k * 0.021 + 0.08 * row, t + k, 1.0);
     }
     hit = bead(hit, o, d, vec3(0.0, 0.0, -0.45), vec3(0.389), 0.54, t);

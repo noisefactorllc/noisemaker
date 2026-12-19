@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/foldingGem",
-  "sourceHash": "6f083a4c650d85828fc3d73f69e361d5f282db129df3eb199feb80d0530112fb",
-  "caseHash": "4ad1a1ccff4fbcbc0848f148e71faaf51fdd72c3110f259d40b16859c45c66e6",
+  "sourceHash": "231b0ca647602ee27950fc35443a88c29b4c5884ddea8f2bce3b4aec5becf512",
+  "caseHash": "e0be45b02ca00e0e73af21e262432f158aaf74bd8cd20325b68b85c256ed1bcd",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3961
+      "uniqueColors": 3981
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3961
+      "uniqueColors": 3981
     }
   },
   "execution": {

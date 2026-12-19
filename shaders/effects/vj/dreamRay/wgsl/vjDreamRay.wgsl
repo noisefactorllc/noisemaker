@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -99,7 +96,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var mote: vec2f = fract(dust) - vec2f(0.5) - 0.26 * sin(vec2f(scatter, 2.3 * scatter));
     var sparks: f32 = (1.0 - smoothstep(0.08, 0.237, length(mote))) * bell(length(mote) * (17.0 + 10.0 * sin(scatter))) * ridge(cos(4.0 * scatter - 2.0 * t));
     col = pigment(0.043) * (0.168 + 0.14 * shaft) * bell(1.6 * (p.y - 0.76));
-    col += pigment(0.24) * (0.16 * bell(1.57 * length(p)) + (0.34 + 0.37 * treble) * sparks);
+    col += pigment(0.24) * (0.16 * bell(1.57 * length(p)) + (0.34 + 0.37 * 0.16f) * sparks);
 
     // Sun shafts spread from a moving lens on the surface of the water.
     var driftUV: vec2f = p + vec2f(0.21 * sin(t), -0.073 * cos(2.0 * t));
@@ -161,8 +158,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var uv: vec2f = view * (0.98 + 0.11 * cos(t + 0.41)) / max(0.51,1.0 + 0.43 * view.x * sin(bankAngle));
     var q: vec2f = vec2f(abs(uv.x) / cos(bankAngle), uv.y);
     var x: f32 = q.x / (0.934 + 0.091 * sin(stroke - 0.8));
-    var fin: f32 = stroke - 2.81 * x - 0.41 * mid;
-    var flight: f32 = (0.31 + 0.057 * mid) * x * sin(fin);
+    var fin: f32 = stroke - 2.81 * x - 0.41 * 0.24f;
+    var flight: f32 = (0.31 + 0.057 * 0.24f) * x * sin(fin);
     var bend: f32 = 0.364 * x * cos(fin);
     var pitch: f32 = 0.41 * cos(stroke) + 0.29 * x * sin(fin);
     var dy: f32 = q.y - flight - 0.198 * cos(3.1 * x) + 0.198 - 0.257 * bend;
@@ -173,7 +170,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var tailMask: f32 = smoothstep(-0.026,0.04,down) * (1.0 - smoothstep(0.67,1.03,down));
     col = mix(col,pigment(0.096) * (0.1 + 0.46 * tailZ + bell(148.0 * (tail + tailRadius * tailZ * 0.49))),tailMask * smoothstep(0.01,0.44,tailZ));
     col += neon(tail,0.003 + 0.009 * bell(3.0 * down),0.16) * tailMask * 0.47;
-    var chord: f32 = max(0.021,0.353 - 0.222 * x + 0.058 * bass + 0.023 * cos(8.0 * x));
+    var chord: f32 = max(0.021,0.353 - 0.222 * x + 0.058 * 0.18f + 0.023 * cos(8.0 * x));
     var halfWidth: f32 = max(0.016,chord * cos(pitch));
     var edgeV: f32 = clamp(dy / halfWidth,-1.0,1.0);
     var shell: f32 = max(abs(dy) - halfWidth, x - 1.469 + 0.86 * abs(dy));
@@ -181,7 +178,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var camber: f32 = sqrt(max(0.0,1.0 - edgeV * edgeV));
     var thickness: f32 = 0.37 + 0.47 * bell(3.9 * x);
     var rollSlope: f32 = 0.364 * (cos(fin) + 2.81 * x * sin(fin));
-    var wingSlope: f32 = (0.31 + 0.057 * mid) * (sin(fin) - 2.81 * x * cos(fin)) - 0.614 * sin(3.1 * x);
+    var wingSlope: f32 = (0.31 + 0.057 * 0.24f) * (sin(fin) - 2.81 * x * cos(fin)) - 0.614 * sin(3.1 * x);
     var slopeY: f32 = -thickness * edgeV + sin(pitch) * camber;
     var slopeX: f32 = rollSlope * camber - wingSlope * slopeY - 0.36 * thickness * x * camber;
     var wingSide: f32 = uv.x / sqrt(uv.x * uv.x + 0.004);
@@ -195,7 +192,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var gill: f32 = cell(10.3 * dy + 1.88 * x);
     var shine: f32 = ridge(cos(6.0 * x - stroke + 2.8 * dy));
     var skin: vec3f = pigment(0.14 * cos(fin) + 0.074 * sin(9.0 * dy)) * (0.162 + 0.77 * shine + 0.119 * pulse(66.0 * x + 19.0 * dy));
-    skin += neon(ribs, 0.031, 0.13) * (0.23 + 0.51 * treble) * smoothstep(0.35, 0.86, x);
+    skin += neon(ribs, 0.031, 0.13) * (0.23 + 0.51 * 0.16f) * smoothstep(0.35, 0.86, x);
     skin += pigment(-0.071) * bell(15.0 * gill) * bell(5.7 * (x - 0.33));
     // The patterned skin stretches around the shoulders as the fins flex.
     var hideUV: vec2f = vec2f(x,0.79 * atan2(edgeV,camber + 0.0001) + 0.12 * sin(pitch));
@@ -242,7 +239,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var vein: f32 = bell(14.7 * cell(11.3 * fanHeight - 0.63 * abs(blade)));
         var fanCover: f32 = (1.0 - smoothstep(0.84,1.12,abs(blade))) * (1.0 - smoothstep(0.91,1.0,fanHeight));
         var fanColor: vec3f = pigment(0.215) * (0.051 + 0.06 * zFan + 0.17 * bladeZ + 0.22 * glint);
-        fanColor += sunlight * (0.091 + 0.36 * glint) * vein * (0.46 + treble);
+        fanColor += sunlight * (0.091 + 0.36 * glint) * vein * (0.46 + 0.16f);
         col = mix(col,fanColor,fanCover * (1.0 - 0.87 * inside));
     }
 

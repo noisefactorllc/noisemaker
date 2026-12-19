@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -154,15 +151,15 @@ vec3 pinlights(vec2 uv, float scale, float t, float tint, float defocus) {
 vec2 sculpture(vec3 pos, float t) {
     vec2 local = rot(pos.xy, -t + 0.371 * pos.z);
     vec2 q = fold(local, 9.0);
-    float petal = 0.416 * sin(2.0 * t) + 0.331 * bass;
+    float petal = 0.416 * sin(2.0 * t) + 0.331 * 0.18;
     vec2 arch = rot(vec2(q.x - 0.537, pos.z - 0.081), petal);
     float lift = 0.619 * arch.x * arch.x;
     vec3 leaf = vec3(arch.x, 2.94 * q.y, 5.72 * (arch.y - lift));
-    float front = 0.171 * (length(leaf) - 0.462 - 0.041 * mid);
+    float front = 0.171 * (length(leaf) - 0.462 - 0.041 * 0.24);
     vec2 rear = fold(rot(local, 0.331 + 0.134 * cos(t)), 9.0);
     vec2 bend = rot(vec2(rear.x - 0.684, pos.z + 0.173), -0.31 + 0.239 * cos(2.0 * t));
     float wing = 0.193 * (length(vec3(bend.x, rear.y * 3.24, bend.y * 4.81)) - 0.519);
-    float core = length(pos) - 0.211 - 0.059 * bass;
+    float core = length(pos) - 0.211 - 0.059 * 0.18;
     float tip = length(vec3(q.x - 0.919, q.y, pos.z - 0.32 - 0.16 * cos(3.0 * t))) - 0.059;
     float bloom = min(front, wing);
     float tier = step(wing, front);
@@ -244,7 +241,7 @@ void main() {
         float wave = ridge(cos(14.7 * r - 5.0 * t + 1.39 * hit.z));
         vec3 polished = pigment(gold) * (0.261 + diffuse) * (0.544 + ribs * 0.573);
         polished += (pigment(gold + 0.121) + vec3(0.31)) * (specular + 0.671 * rim * rim);
-        vec3 internal = pigment(0.281 - 0.21 * tip) * (0.173 + wave + 0.43 * treble) * (spine + 0.82 * ribs);
+        vec3 internal = pigment(0.281 - 0.21 * tip) * (0.173 + wave + 0.43 * 0.16) * (spine + 0.82 * ribs);
         if (result.y > 1.5) {
             float weave = bell(5.71 * sin(42.0 * hit.z + 8.0 * angleOf(hit.xy) - 3.0 * t));
             polished = pigment(0.119) * (0.417 + diffuse) + vec3(specular);
@@ -259,7 +256,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / 1.41, windowUV.y), 2.81, 4.35) * vec2(1.41, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
 

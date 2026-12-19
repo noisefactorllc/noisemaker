@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 
@@ -126,15 +123,15 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var depth: f32 = exp(4.3 * z - 1.7) / max(projection, 0.28);
         var hit: vec2f = p * depth;
         var q: vec2f = hit + axis * dot(hit, axis) * (1.0 / cos(bank) - 1.0);
-        q = rot(q, 0.89 * sin(2.0 * t - u) + 0.34 * mid * sin(2.0 * u));
+        q = rot(q, 0.89 * sin(2.0 * t - u) + 0.34 * 0.24f * sin(2.0 * u));
         gate *= smoothstep(0.28, 0.53, projection);
         q.y *= 1.42;
         var d: f32 = length(vec2f(q.x * q.x - q.y * q.y - 0.56 - 0.22 * sin(u + 3.0 * t), 2.0 * q.x * q.y)) - 0.648 - 0.052 * cos(u + t);
         d /= max(0.64, 2.0 * length(q));
         var light: f32 = 4.0 * q.x + 3.0 * q.y + 2.0 * u - 4.0 * t;
-        var glass: vec3f = enamel(d, 0.041 + 0.039 * bass, 0.52 * z + 0.083 * sin(light), light);
+        var glass: vec3f = enamel(d, 0.041 + 0.039 * 0.18f, 0.52 * z + 0.083 * sin(light), light);
         var chase: f32 = ridge(cos(light - 2.0 * t));
-        glass += (0.12 + 0.57 * chase) * neon(abs(d) - 0.082, 0.006 + 0.008 * treble, -0.03 - 0.13 * z);
+        glass += (0.12 + 0.57 * chase) * neon(abs(d) - 0.082, 0.006 + 0.008 * 0.16f, -0.03 - 0.13 * z);
         var returnPath: f32 = d + 0.098 + 0.024 * sin(5.0 * q.x - light);
         glass += (0.2 + 1.4 * ridge(cos(12.0 * q.x - 8.0 * t + q.y * 5.0))) * neon(returnPath, 0.011, 0.26 + 0.14 * smoothstep(-0.19, 0.19, q.y));
         glass += pigment(0.22 + 0.12 * sin(q.x)) * 0.65 * bell(d * 13.0);
@@ -149,7 +146,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         glass += (pigment(0.23) + vec3f(0.23)) * bell(73.0 * (belt - 0.047)) * (0.19 + chase) * teeth;
         glass += pigment(0.273) * bell(89.0 * stanchion) * (0.45 + 0.96 * chase);
         glass += pigment(-0.057) * bell(86.0 * flange) * (0.52 + teeth);
-        var tube: f32 = clamp(d / (0.119 + 0.029 * bass), -1.0, 1.0);
+        var tube: f32 = clamp(d / (0.119 + 0.029 * 0.18f), -1.0, 1.0);
         var side: f32 = sqrt(max(0.0, 1.0 - tube * tube));
         var n: vec3f = normalize(vec3f(normalize(q + vec2f(0.000001)) * tube, side));
         var lamp: vec3f = normalize(vec3f(rot(vec2f(0.38,0.86), t + bank), 0.43));

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -95,7 +92,7 @@ vec3 drift(vec3 d, float t, float tint) {
         vec2 off = 0.5 + 0.33 * sin(vec2(131.0, 248.0) * seed);
         vec2 q = fract(grid) - off;
         float sparkle = crest(cos(41.0 * seed - t));
-        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3(0.35) + pigment(tint + seed)) * (0.34 + 0.16) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -144,7 +141,7 @@ vec4 jewel(vec4 under, vec3 origin, vec3 ray, vec3 centre, vec3 axis, vec3 acros
     float lamp = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     float sparks = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     vec3 metal = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16) * groove + 0.87 * lamp);
     metal += vec3(0.91, 0.88, 1.0) * (1.206 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     return vec4(metal, depth);
 }
@@ -181,7 +178,7 @@ void main() {
             float fan = 0.636 * cos(a) + 0.084 * sin(2.0 * t + a);
             vec3 axis = vec3(sin(a) * cos(fan), cos(a) * cos(fan), sin(fan));
             vec3 side = vec3(cos(a), -sin(a), 0.0);
-            float size = 1.092 - 0.00217 * k * k + 0.077 * bass;
+            float size = 1.092 - 0.00217 * k * k + 0.077 * 0.18;
             vec3 centre = axis * size + vec3(0.0, 0.0, 0.33 * cos(2.0 * a));
             hit = jewel(hit, o, d, centre, axis, side, vec3(size, 0.128, 0.106), 0.895 + 0.112 * cos(4.0 * a - t), t);
         }
@@ -197,16 +194,16 @@ void main() {
             hit = jewel(hit, o, d, 0.63 * axis, axis, side, vec3(0.68, 0.124, 0.087), 0.781 + 0.12 * cos(7.0 * a + t), t);
         }
     }
-    vec3 centre = vec3(0.46 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * mid);
-    vec4 pearl = bead(hit, o, d, centre, vec3(0.447 + 0.1 * bass), 0.918, t);
+    vec3 centre = vec3(0.46 * sin(2.0 * t), 0.821 + 0.119 * cos(3.0 * t), -0.287 - 0.21 * 0.24);
+    vec4 pearl = bead(hit, o, d, centre, vec3(0.447 + 0.1 * 0.18), 0.918, t);
     vec3 col = hit.rgb;
     if (hit.w < 99.0) {
         vec3 offset = centre - (o + d * hit.w);
         float distanceSquared = dot(offset, offset);
-        float radius = 0.447 + 0.1 * bass;
+        float radius = 0.447 + 0.1 * 0.18;
         float contact = clamp(radius * radius / max(0.001, distanceSquared), 0.0, 1.0);
         col *= 1.0 - 0.81 * contact;
-        col += pigment(0.138) * (0.17 + 0.34 * treble) * contact * (1.0 - contact);
+        col += pigment(0.138) * (0.17 + 0.34 * 0.16) * contact * (1.0 - contact);
     }
     if (pearl.w < hit.w) {
         vec3 n = normalize(o + d * pearl.w - centre);

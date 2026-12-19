@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/dreamViaduct",
-  "sourceHash": "e9028757589dc10df891b46b9011e20003d1b620a8dcd0ef6b56f80ba2e742bc",
-  "caseHash": "78ae1109069fe665053960cca28b2e2d63d8c08b7a6a668bcff52207baa9c652",
+  "sourceHash": "28d681b5ed079f160c3c10c0cde2a619c90c31f511bf497d87de90f00a85a61d",
+  "caseHash": "008a88c20572edba93a57e8e73dc7e6af2b951b918d82329085929fc09409bcc",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3970
+      "uniqueColors": 3983
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3970
+      "uniqueColors": 3983
     }
   },
   "execution": {

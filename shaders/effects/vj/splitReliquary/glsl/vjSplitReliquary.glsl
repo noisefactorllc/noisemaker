@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -81,9 +78,9 @@ vec3 pigment(float tint) {
 
 // Return the conservative step and the surface coordinate used by the moving inlay.
 vec2 field(vec3 point, float t) {
-    vec3 q = vec3(rot(point.xy, t + 0.49 * sin(4.0 * t) + mid), point.z);
+    vec3 q = vec3(rot(point.xy, t + 0.49 * sin(4.0 * t) + 0.24), point.z);
     q = vec3(q.x, rot(q.yz, 2.0 * t + 0.47));
-    float lift = 0.105 * (1.0 + sin(4.0 * t)) + 0.09 * bass;
+    float lift = 0.105 * (1.0 + sin(4.0 * t)) + 0.09 * 0.18;
     vec3 a = abs(q) - vec3(lift);
     float shell = (a.x + a.y + a.z - 0.95) * 0.57735;
     float slot = 0.071 - min(min(a.x, a.y), a.z);
@@ -176,7 +173,7 @@ vec3 glassMotes(vec2 view, float t, float tint) {
             float fresnel = (1.0-front)*(1.0-front);
             vec3 glass = pigment(tint+0.17*r+0.29*bent.y)*(0.12+1.78*fresnel+1.43*caustic);
             glass += vec3(3.14*glint*glint+0.37*caustic);
-            result += glass*edge*(0.24+1.63*ridge(cos(orbit))+0.33*treble)*q*q;
+            result += glass*edge*(0.24+1.63*ridge(cos(orbit))+0.33*0.16)*q*q;
         }
     }
     return result;
@@ -278,7 +275,7 @@ void main() {
     vec3 stone = pigment(0.162)*(0.109+0.19*granite+0.63*groove);
     stone *= 0.36+0.72*lamp+0.23*block;
     stone += pigment(0.229)*(sill*(0.13+0.72*lamp)+trim*(0.86+block));
-    stone += (pigment(-0.071)+vec3(0.14))*(0.19+0.52*treble)*block*(1.0-face);
+    stone += (pigment(-0.071)+vec3(0.14))*(0.19+0.52*0.16)*block*(1.0-face);
     stone += pigment(0.097)*(0.38+0.93*lamp)*bell(71.0*(recess-0.238));
     float entryLight = bell(2.39*length(p));
     vec3 ash = pigment(0.17+0.051*cos(2.0*wallAngle))*(0.31+1.67*entryLight);
@@ -303,11 +300,11 @@ void main() {
         float sheen = bell(8.0 * (s - 0.38 - 0.41 * sin(3.0 * t))) + 0.56 * bell(12.0 * (v.y + 0.48));
         float specular = ridge(max(dot(v, key), 0.0));
         float cut = cell(3.9 * hit.y - 3.0 * t / TAU);
-        float line = bell(cut / (0.019 + 0.048 * treble + 3.4 * pixel));
+        float line = bell(cut / (0.019 + 0.048 * 0.16 + 3.4 * pixel));
         float shade = smoothstep(-0.97, 0.64, pos.z);
         float tint = -0.094 + 0.087 * s - 0.074 * pos.x;
         col = pigment(tint) * (0.19 + 0.78 * diffuse + 1.74 * sheen);
-        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * treble) * line);
+        col += pigment(tint + 0.25 + 0.06 * s) * (1.91 * rim * rim + (1.58 + 1.39 * 0.16) * line);
         col += vec3(1.86 * specular * specular + 0.48 * sheen * sheen + 0.26 * line * line);
         // Split the reflected light at grazing angles. Keep the recesses dark.
         float fresnel = 0.05 + 0.95 * rim * rim * rim * rim;
@@ -323,9 +320,9 @@ void main() {
         col += pigment(0.217) * (0.43 + glow) * (2.9 * fire + 0.73 * sheen);
         col += pigment(0.165) * 0.92 * bell(58.0 * (abs(cut) - 0.158));
         // A recessed triangular channel carries short banks of pilot lights.
-        vec3 plate = vec3(rot(pos.xy, t + 0.49 * sin(4.0 * t) + mid), pos.z);
+        vec3 plate = vec3(rot(pos.xy, t + 0.49 * sin(4.0 * t) + 0.24), pos.z);
         plate = abs(vec3(plate.x, rot(plate.yz, 2.0 * t + 0.47)));
-        float margin = min(plate.x, min(plate.y, plate.z)) - 0.105 * (1.0 + sin(4.0 * t)) - 0.09 * bass;
+        float margin = min(plate.x, min(plate.y, plate.z)) - 0.105 * (1.0 + sin(4.0 * t)) - 0.09 * 0.18;
         float trench = bell((margin - 0.128) / (0.014 + pixel));
         float recess = 1.0 - smoothstep(0.009, 0.019, abs(margin - 0.18));
         float studs = bell(cell(17.0 * hit.y) / (0.123 + 12.0 * pixel));
@@ -354,7 +351,7 @@ void main() {
     vec2 farWindow = windowUV;
     if (rigChanged()) { farWindow = rigLayerUV(vec2(windowUV.x / -0.81, windowUV.y), 2.65 - 0.26 * sin(4.0 * t), 4.35) * vec2(-0.81, 1.0); }
     vec2 flowUV = nearWindow + vec2(0.57 * sin(t), 0.26 * cos(t));
-    float motes = 0.46 + 0.64 * treble + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
+    float motes = 0.46 + 0.64 * 0.16 + 0.53 * smoothstep(0.25, 0.91, abs(nearWindow.y));
     col += motes * pinlights(flowUV, 3.8, t, 0.18, 0.041);
     col += (0.32 + 0.43 * glow) * pinlights(rot(farWindow + vec2(0.57 * sin(t), 0.26 * cos(t)), -0.61), 10.0, t, -0.09, 0.012);
     col *= 0.66;

@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -140,13 +137,13 @@ fn gallery(uv: vec2f, t: f32, tint: f32, corners: f32) -> vec3f {
 
 fn sculpture(pos: vec3f, t: f32) -> vec2f {
     var q: vec2f = fold(rot(pos.xy, t + 0.147 * sin(3.0 * t)), 6.0);
-    var warp: f32 = 0.139 * cos(2.0 * t) + 0.11 * bass;
+    var warp: f32 = 0.139 * cos(2.0 * t) + 0.11 * 0.18f;
     var crown: f32 = q.x + abs(pos.z) * (0.431 + warp) - 0.691;
     crown = max(crown, abs(pos.z) - 0.559);
     var core: f32 = max(q.x - 0.262, abs(pos.z) - 0.776);
     var cellUV: vec2f = q - vec2f(0.493, 0.0);
     var well: f32 = max(cellUV.y, dot(abs(cellUV), vec2f(0.8660254,0.5)));
-    var frame: f32 = max(crown, 0.144 + 0.051 * mid - well);
+    var frame: f32 = max(crown, 0.144 + 0.051 * 0.24f - well);
     var rail: f32 = length(vec2f(q.x - 0.73 - 0.13 * sin(2.0 * t), pos.z)) - 0.061;
     return vec2f(min(core, min(frame,rail)),min(q.x, well));
 }
@@ -169,8 +166,8 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var weight: f32 = 1.0;
     for (var i: i32 = 0; i < 7; i++) {
         var k: f32 = f32(i);
-        q = (1.7 + 0.18 * sin(2.0 * t - k)) * fold(q, 6.0) - vec2f(1.0 + 0.13 * bass, 0.26);
-        q = rot(q, 0.3 + 0.16 * mid + 0.42 * sin(2.0 * t - 0.5 * k));
+        q = (1.7 + 0.18 * sin(2.0 * t - k)) * fold(q, 6.0) - vec2f(1.0 + 0.13 * 0.18f, 0.26);
+        q = rot(q, 0.3 + 0.16 * 0.24f + 0.42 * sin(2.0 * t - 0.5 * k));
         var v: vec2f = abs(q);
         var d: f32 = max(v.y, dot(v, vec2f(0.8660254, 0.5))) - 0.41;
         var s: f32 = angleOf(q);
@@ -178,7 +175,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var spark: f32 = ridge(cos(5.0 * s - t + k));
         // Stop fine recursive detail at the pixel footprint.
         weight *= 1.0 - smoothstep(0.12, 0.66, length(fwidth(q)));
-        col += weight * (0.38 + spark + 0.37 * treble) * neon(d, 0.026 + 0.021 * treble, tint);
+        col += weight * (0.38 + spark + 0.37 * 0.16f) * neon(d, 0.026 + 0.021 * 0.16f, tint);
         col += weight * pigment(tint + 0.11) * bell(8.0 * d) * (0.16 + 0.63 * spark);
         col += weight * pigment(tint) * (1.0 - smoothstep(-0.025, 0.0, d)) * (0.09 + 0.22 * pulse(4.0 * q.x - t));
         var bezel: f32 = bell(47.0 * (d + 0.061));
@@ -249,7 +246,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var caustic: f32 = ridge(cos(6.0 * a - 4.0 * t + 11.1 * hit.z));
         var polished: vec3f = mix(0.526 * col,glass,0.39) + specular * (pigment(tone + 0.24) + vec3f(0.33));
         polished += pigment(0.291) * rim * 0.74;
-        var internal: vec3f = pigment(0.113 + 0.12 * hit.z) * (0.17 + caustic + treble) * (0.13 + ridgeLight + 0.31 * line);
+        var internal: vec3f = pigment(0.113 + 0.12 * hit.z) * (0.17 + caustic + 0.16f) * (0.13 + ridgeLight + 0.31 * line);
         internal += pigment(0.391) * bell(81.0 * (result.y - 0.171)) * (0.23 + 0.77 * caustic);
         col = mix(col, polished * (0.31 + 0.69 * ao) + internal, 1.0 - smoothstep(0.53, 1.43, result.x / w));
     }

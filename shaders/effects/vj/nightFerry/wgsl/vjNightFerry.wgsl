@@ -2,9 +2,6 @@
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
 @group(0) @binding(3) var<uniform> phase: f32;
-@group(0) @binding(4) var<uniform> bass: f32;
-@group(0) @binding(5) var<uniform> mid: f32;
-@group(0) @binding(6) var<uniform> treble: f32;
 @group(0) @binding(7) var<uniform> hue: f32;
 @group(0) @binding(8) var<uniform> glow: f32;
 @group(0) @binding(9) var<uniform> viewMatrix: mat4x4f;
@@ -87,7 +84,7 @@ fn drift(d: vec3f, t: f32, tint: f32) -> vec3f {
         var off: vec2f = 0.5 + 0.33 * sin(vec2f(131.0, 248.0) * seed);
         var q: vec2f = fract(grid) - off;
         var sparkle: f32 = crest(cos(41.0 * seed - t));
-        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + treble) * sparkle * bell(28.0 * length(q));
+        light += (vec3f(0.35) + pigment(tint + seed)) * (0.34 + 0.16f) * sparkle * bell(28.0 * length(q));
     }
     return light;
 }
@@ -127,7 +124,7 @@ fn jewel(under: vec4f, origin: vec3f, ray: vec3f, centre: vec3f, axis: vec3f, ac
     var lamp: f32 = crest(1.0 - abs(r.y + 0.27 * sin(5.0 * r.x + t) - 0.2));
     var sparks: f32 = crest(1.0 - abs(0.61 * r.x + 0.82 * r.z + 0.37)) * crest(abs(r.y));
     var metal: vec3f = pigment(tint + 0.092 * braid + 0.241 * view) * (0.181 + 0.27 * lint + 0.52 * diffuse);
-    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + treble) * groove + 0.87 * lamp);
+    metal += pigment(tint + 0.29) * (0.32 * view + (0.48 + 0.16f) * groove + 0.87 * lamp);
     metal += vec3f(0.91, 0.88, 1.0) * (0.558 * lamp * lamp + 2.4 * sparks + 0.57 * crest(view));
     return vec4f(metal, depth);
 }
@@ -135,7 +132,7 @@ fn jewel(under: vec4f, origin: vec3f, ray: vec3f, centre: vec3f, axis: vec3f, ac
 fn wave(q: vec2f, t: f32) -> f32 {
     var a: f32 = sin(2.6 * q.x + 4.8 * q.y - 3.0 * t + sin(2.36 * q.x + t));
     var b: f32 = cos(1.4 * q.y - 1.3 * q.x + t + 0.4 * sin(4.1 * q.y + t));
-    return (0.13 + 0.11 * bass) * b + 0.062 * a + 0.019 * sin(16.0 * q.y + 4.3 * q.x - 6.0 * t + a);
+    return (0.13 + 0.11 * 0.18f) * b + 0.062 * a + 0.019 * sin(16.0 * q.y + 4.3 * q.x - 6.0 * t + a);
 }
 
 fn glint(d: vec3f, t: f32) -> vec3f {
@@ -176,7 +173,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         bounceRay = reflect(rd, normalize(mix(vec3f(0.0, 1.0, 0.0), n, 0.23)));
         var refl: vec3f = reflect(rd, n);
         var deep: vec3f = glint(refl, t) + 0.36 * drift(refl, t, 0.156);
-        deep += pigment(0.488) * crest(cos(17.4 * q.x + 4.31 * q.y + 5.83 * n.z - t)) * (0.31 + treble);
+        deep += pigment(0.488) * crest(cos(17.4 * q.x + 4.31 * q.y + 5.83 * n.z - t)) * (0.31 + 0.16f);
         col = mix(col, deep, smoothstep(0.0, 0.13, -rd.y));
         limit = a;
     }
@@ -184,7 +181,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var hit: vec4f = vec4f(col, limit);
     var reflection: vec4f = vec4f(col, 100.0);
     // A ray that clears the highest crest before reaching the nearest
-    // segment cannot see the braid, even at maximum bass.
+    // segment cannot see the braid.
     var nearZ: f32 = 2.71 - 3.99 - 0.36 - ro.z;
     var direct: bool = (!rigChanged() || rd.z > 0.001) && ro.y + (rd.y / rd.z) * nearZ < 2.33 && limit * rd.z > nearZ;
     var bounced: bool = limit < 13.0 && bounceRay.y > 0.0;
@@ -192,11 +189,11 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         if (!direct && !bounced) { break; }
         var k: f32 = f32(i);
         var a: f32 = k * TAU / 40.0 + t;
-        var b: f32 = 3.0 * a + t + 0.53 * mid;
+        var b: f32 = 3.0 * a + t + 0.53 * 0.24f;
         var centre: vec3f = vec3f(3.22 * sin(a), 1.17 + 0.79 * cos(b), 2.71 + 3.99 * cos(a));
         var axis: vec3f = normalize(vec3f(3.22 * cos(a), -2.37 * sin(b), -3.99 * sin(a)));
         var side: vec3f = normalize(cross(axis, vec3f(0.0, 1.0, 0.0)));
-        var r: f32 = 0.174 + 0.071 * sin(2.0 * b) + 0.086 * bass;
+        var r: f32 = 0.174 + 0.071 * sin(2.0 * b) + 0.086 * 0.18f;
         var radii: vec3f = vec3f(0.36, r, 1.13 * r);
         var tint: f32 = 0.142 + 0.147 * cos(b);
         if (direct) { hit = jewel(hit, ro, rd, centre, axis, side, radii, tint, t); }

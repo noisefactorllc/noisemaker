@@ -5,10 +5,9 @@ export default new Effect({
     "name": "Endless Print",
     "func": "endlessPrint",
     "namespace": "vj",
-    "description": "A recursive spiral winds a feed into the center. Bass stretches the image and mids tighten the pitch.",
+    "description": "A recursive spiral winds a feed into the center.",
     "starter": false,
     "tags": [
-        "audio",
         "distort"
     ],
     "globals": {
@@ -36,45 +35,6 @@ export default new Effect({
                 "label": "loop phase",
                 "control": "slider",
                 "category": "view"
-            }
-        },
-        "bass": {
-            "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.18,
-            "uniform": "bass",
-            "ui": {
-                "label": "bass pressure",
-                "control": "slider",
-                "category": "audio"
-            }
-        },
-        "mid": {
-            "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.24,
-            "uniform": "mid",
-            "ui": {
-                "label": "midrange motion",
-                "control": "slider",
-                "category": "audio"
-            }
-        },
-        "treble": {
-            "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.16,
-            "uniform": "treble",
-            "ui": {
-                "label": "treble detail",
-                "control": "slider",
-                "category": "audio"
             }
         },
         "hue": {
@@ -181,7 +141,7 @@ export default new Effect({
             "blend": false
         }
     ],
-    "defaultProgram": "search vj, synth\n\nnoise(scaleX: 94, scaleY: 95, octaves: 4, ridges: true, speed: 0, seed: 43, colorMode: oklab, hueRotation: 113)\n    .endlessPrint(\n    bass: audio(band: audioBand.low, min: 0, max: 1),\n    mid: audio(band: audioBand.mid, min: 0, max: 1),\n    treble: audio(band: audioBand.high, min: 0, max: 1)\n).write(o0)\nrender(o0)",
+    "defaultProgram": "search vj, synth\n\nnoise(scaleX: 94, scaleY: 95, octaves: 4, ridges: true, speed: 0, seed: 43, colorMode: oklab, hueRotation: 113)\n    .endlessPrint(\n    zoom: audio(band: low, min: 0.30232558, max: 0.33953488),\n    phase: audio(band: mid, min: 0, max: 0.015),\n    glow: audio(band: high, min: 0.65, max: 1)\n).write(o0)\nrender(o0)",
     "loopLevel": "exact",
     "tiling": "none",
     "tilingReason": "The bloom and diffraction passes gather light from the entire frame."

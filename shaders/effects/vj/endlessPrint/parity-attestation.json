@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/endlessPrint",
-  "sourceHash": "8f26e11ef1c712c03ca23a0bddccebfddbc04cccab103ec3db14b81677d7d1ac",
-  "caseHash": "cc2e26143e0ef50c1106d42450cbc955cf59d78963f6eaacb7e0c7494e2819f5",
+  "sourceHash": "3a477dc3e688f68ca47a3bcbc649d7d43f21ef44b53679ca25d373827e7e3017",
+  "caseHash": "a62c7d28ec4d55d511120889f9acb76b255fdea8b5eba81c4b98d0742e367e9d",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3967
+      "uniqueColors": 3961
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3967
+      "uniqueColors": 3961
     }
   },
   "execution": {

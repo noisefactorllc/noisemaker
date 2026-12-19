@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "effect": "vj/gordianCurrent",
-  "sourceHash": "70271989aaba08e059b58410a5d3dcb3c5567d803fbf11f6a49d5a5ea142a441",
-  "caseHash": "2e1bede00926fe717a32d3426d73abf5c214e9473e26411ae9096b0ac8700eee",
+  "sourceHash": "8180e0b662bdf43b44d5987645abd84aaa42016102267f5076190368c69075a9",
+  "caseHash": "bfc6fb0b34b8e010ef8ee2206d8e2e55165b6e6635e83d5b5a601c744d574459",
   "resolution": [
     64,
     64
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3975
+      "uniqueColors": 3947
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3975
+      "uniqueColors": 3947
     }
   },
   "execution": {

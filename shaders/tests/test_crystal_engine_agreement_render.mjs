@@ -27,11 +27,11 @@ try {
         return reference.frame
     }
     const control = await check('')
-    // At half bass a grazing ray passes almost equally close to successive samples.
-    const grazing = await check('bass: 0.5')
-    assert.ok(compareFrames(control, grazing).differingPixels > 0, 'Bass must move the reference beams')
-    await check('bass: 0.499')
-    await check('bass: 0.501')
+    // Sample adjacent camera scales to catch discontinuities along beam edges.
+    const grazing = await check('zoom: 1.5')
+    assert.ok(compareFrames(control, grazing).differingPixels > 0, 'Zoom must move the reference beams')
+    await check('zoom: 1.499')
+    await check('zoom: 1.501')
 } finally {
     try { await browser?.close() } finally { await releaseServer() }
 }

@@ -5,9 +5,6 @@ uniform vec2 resolution;
 uniform float time;
 uniform float zoom;
 uniform float phase;
-uniform float bass;
-uniform float mid;
-uniform float treble;
 uniform float hue;
 uniform float glow;
 out vec4 fragColor;
@@ -128,7 +125,7 @@ void main() {
 
     // The vortices pull the upper and lower faces of the weave in opposite directions.
     vec2 pole = vec2(0.634 * cos(t), 0.464 * sin(t));
-    float warp = 3.78 + 1.24 * bass + 0.49 * cos(3.0 * t);
+    float warp = 3.78 + 1.24 * 0.18 + 0.49 * cos(3.0 * t);
     vec2 eye = rot(p, 0.14 * cos(2.0 * t));
     col = pigment(-0.209) * (0.043 + 0.28 * bell(3.9 * length(p + pole)));
     col += pigment(0.113) * 0.262 * bell(3.6 * length(p - pole));
@@ -137,11 +134,11 @@ void main() {
         float depth = 0.33333 * k;
         float clock = 2.0 * t + k * 1.52;
         float drag = warp * (0.69 + 0.31 * depth);
-        vec2 q = rot(eye, 0.12 * sin(clock) + 0.18 * mid) * (1.28 - 0.29 * depth);
+        vec2 q = rot(eye, 0.12 * sin(clock) + 0.18 * 0.24) * (1.28 - 0.29 * depth);
         q = rot(q - pole, drag * bell(2.42 * length(q - pole))) + pole;
         q = rot(q + pole, -drag * bell(2.19 * length(q + pole))) - pole;
         float ripple = sin(3.85 * q.x + clock) + 0.23 * sin(8.32 * q.x - 3.0 * t);
-        float width = 0.277 + 0.117 * cos(3.8 * q.x - clock) + 0.039 * bass;
+        float width = 0.277 + 0.117 * cos(3.8 * q.x - clock) + 0.039 * 0.18;
         float along = (q.y + 0.198 * ripple + 0.33 * cos(clock)) / width;
         float d = abs(along) - 1.0;
         float turn = 2.9 * along + 1.64 * sin(4.72 * q.x - clock);
@@ -157,7 +154,7 @@ void main() {
         float cover = 1.0 - smoothstep(-0.021, 0.023, d);
         col *= 0.47 + 0.53 * smoothstep(0.0, 0.36, d);
         col = mix(col, fabric * (0.6 + 0.41 * depth), cover);
-        col += neon(d, 0.018, 0.161) * (0.19 + 0.31 * treble + 0.25 * sheen);
+        col += neon(d, 0.018, 0.161) * (0.19 + 0.31 * 0.16 + 0.25 * sheen);
         col += neon(d - 0.143 - 0.041 * ripple, 0.007, -0.338) * (0.16 + 0.41 * sheen);
     }
 
@@ -177,11 +174,11 @@ void main() {
         if (rigChanged()) { pos -= rayEye; }
         vec3 axis = side*normalize(vec3(-0.65*sin(t),0.51*cos(t),-0.46*sin(t)));
         vec3 base = normalize(cross(vec3(0.0,0.0,1.0),axis));
-        float roll = 0.61*sin(3.0*t+side)+0.24*mid;
+        float roll = 0.61*sin(3.0*t+side)+0.24*0.24;
         vec3 across = base*cos(roll)+cross(axis,base)*sin(roll);
         vec3 dorsal = -cross(axis,across);
         float tint = 0.092+0.128*side;
-        vec3 radii = vec3(0.347,0.145+0.016*bass,0.161);
+        vec3 radii = vec3(0.347,0.145+0.016*0.18,0.161);
         vec4 body = ovalHit(rd,pos,axis,across,radii);
         if (body.w<nearest) {
             nearest = body.w;
@@ -191,7 +188,7 @@ void main() {
             float cloud = sin(7.31*body.x+sin(a*3.0))+0.37*sin(19.0*body.x+2.0*a);
             vec3 skin = mix(pigment(tint),vec3(0.96,0.74,0.57),smoothstep(-0.18,0.25,cloud));
             col = glazeSurface(skin*(0.44+0.23*scales),n,rd,key,scales);
-            col += pigment(0.176)*bell(a*12.0)*(0.31+treble);
+            col += pigment(0.176)*bell(a*12.0)*(0.31+0.16);
         }
         for (int k = 0; k < 2; k++) {
             float signFin = float(k)*2.0-1.0;
