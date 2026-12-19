@@ -6,7 +6,7 @@
 import { unparse } from '../src/lang/unparser.js';
 import assert from 'node:assert/strict';
 import { compile } from '../src/lang/index.js';
-import { registerOp } from '../src/lang/ops.js';
+import { ops, registerOp } from '../src/lang/ops.js';
 import { registerStarterOps } from '../src/lang/validator.js';
 import solid from '../effects/synth/solid/definition.js';
 import tint from '../effects/filter/tint/definition.js';
@@ -777,6 +777,44 @@ test('vec2() and vec4() with the wrong number of components give a diagnostic', 
         const { value, codes } = vectorArg(source, op, key);
         assert.deepEqual(codes, ['S002'], source);
         assert.deepEqual(value, fallback, source);
+    }
+});
+
+test('vec2 parameters reject scalars, booleans, automation, strings, non-finite numbers, malformed calls, and undefined identifiers while cloning defaults', () => {
+    const defDefault = ops['synth.media'].args.find(a => a.name === 'imageSize').default;
+
+    const omittedFirst = vectorArg('media()', 'synth.media', 'imageSize');
+    const omittedSecond = vectorArg('media()', 'synth.media', 'imageSize');
+    assert.deepEqual(omittedFirst.codes, [], 'omitted vec2 compiles cleanly');
+    assert.deepEqual(omittedFirst.value, [1024, 1024], 'omitted vec2 uses default components');
+    assert.notEqual(omittedFirst.value, defDefault, 'omitted vec2 must not alias def.default');
+    assert.notEqual(omittedFirst.value, omittedSecond.value, 'separate compiles must not share default array');
+    omittedFirst.value[0] = 123;
+    assert.deepEqual(defDefault, [1024, 1024], 'mutating compiled vec2 default must not mutate op spec');
+
+    for (const [source, expectedCodes, messageMatch] of [
+        ['media(imageSize: 5)', ['S002'], null],
+        ['media(imageSize: true)', ['S002'], null],
+        ['media(imageSize: osc())', ['S002'], null],
+        ['media(imageSize: midi(channel: 1))', ['S002'], null],
+        ['media(imageSize: audio(band: audioBand.low))', ['S002'], null],
+        ['media(imageSize: vec2(512, 256, bogus: 1))', ['S002'], null],
+        [`media(imageSize: vec2(${'9'.repeat(310)}, 256))`, ['S002'], /finite number/],
+        ['media(imageSize: vec2("x", 256))', ['S002'], null],
+        ['media(imageSize: "bad")', ['S001'], /vec2 parameter/],
+        ['media(imageSize: missingVar)', ['S003'], null]
+    ]) {
+        const { value, codes, compiled } = vectorArg(source, 'synth.media', 'imageSize');
+        assert.deepEqual(codes, expectedCodes, source);
+        assert.notEqual(value, defDefault, `${source} fallback must not alias def.default`);
+        if (source === 'media(imageSize: vec2("x", 256))') {
+            assert.deepEqual(value, [0, 256], source);
+        } else {
+            assert.deepEqual(value, [1024, 1024], source);
+        }
+        if (messageMatch) {
+            assert.match(compiled.diagnostics[0].message, messageMatch, source);
+        }
     }
 });
 

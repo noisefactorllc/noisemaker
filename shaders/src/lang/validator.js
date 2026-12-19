@@ -1450,9 +1450,8 @@ export function validate(ast) {
                             }
                         }
                         args[argKey] = surf
-                    } else if (node && node.type === 'Call' && node.args?.length === (node.name === 'vec2' ? 2 : node.name === 'vec3' ? 3 : 4) && (
-                        (def.type === 'vec2' && node.name === 'vec2') ||
-                        (def.type === 'color' && !node.kwargs && (node.name === 'vec3' || node.name === 'vec4')))) {
+                    } else if (node && node.type === 'Call' && node.args?.length === (node.name === 'vec3' ? 3 : 4) &&
+                        def.type === 'color' && !node.kwargs && (node.name === 'vec3' || node.name === 'vec4')) {
                         // Color constructors preserve the supplied components,
                         // independently of the parameter's default length.
                         // Invalid constructor arity takes the branches below.
@@ -1487,6 +1486,41 @@ export function validate(ast) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}()`)
                             }
                             value = def.default
+                        }
+                        args[argKey] = value
+                    } else if (def.type === 'vec2') {
+                        if (node && node.type === 'String') {
+                            pushDiag('S001', node, `String literal not allowed for vec2 parameter '${def.name}'`)
+                            args[argKey] = Array.isArray(def.default) ? def.default.slice() : [0, 0]
+                            continue
+                        }
+                        let value
+                        if (node && node.type === 'Call' && node.name === 'vec2' && !node.kwargs && node.args && node.args.length === 2) {
+                            let hasNonFinite = false
+                            value = []
+                            for (const arg of node.args) {
+                                if (arg.type === 'Number') {
+                                    if (!Number.isFinite(arg.value)) {
+                                        pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
+                                        hasNonFinite = true
+                                    } else {
+                                        value.push(arg.value)
+                                    }
+                                } else {
+                                    pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
+                                    value.push(0)
+                                }
+                            }
+                            if (hasNonFinite) {
+                                value = Array.isArray(def.default) ? def.default.slice() : [0, 0]
+                            }
+                        } else {
+                            if (node && node.type === 'Ident' && !stateValues.has(node.name)) {
+                                pushDiag('S003', node)
+                            } else if (node && node.type) {
+                                pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}()`)
+                            }
+                            value = Array.isArray(def.default) ? def.default.slice() : [0, 0]
                         }
                         args[argKey] = value
                     } else if (def.type === 'vec3') {
