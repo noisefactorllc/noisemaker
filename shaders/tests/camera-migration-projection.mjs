@@ -360,7 +360,21 @@ export function legacyLightInView(v) {
 
 // ---------------------------------------------------- the program camera
 
-const normalize = a => { const l = Math.hypot(...a); return a.map(c => c / l) }
+const normalize = a => {
+    if (!Array.isArray(a) || a.length === 0) {
+        throw new TypeError('normalize requires a non-empty numeric vector')
+    }
+    for (let i = 0; i < a.length; i++) {
+        if (typeof a[i] !== 'number' || !Number.isFinite(a[i])) {
+            throw new RangeError(`normalize requires finite vector components (index ${i})`)
+        }
+    }
+    const l = Math.hypot(...a)
+    if (!Number.isFinite(l) || l === 0) {
+        throw new RangeError('normalize requires a non-zero finite vector')
+    }
+    return a.map(c => c / l)
+}
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
 function transformPoint(m, p) {
@@ -457,6 +471,9 @@ export const nearOutput = (px, out) => {
     if (!Array.isArray(px) || px.length < 2 || typeof px[0] !== 'number' || typeof px[1] !== 'number') {
         throw new TypeError('nearOutput requires a numeric [x, y] point array')
     }
+    if (!Number.isFinite(px[0]) || !Number.isFinite(px[1])) {
+        throw new RangeError('nearOutput requires finite [x, y] pixel coordinates')
+    }
     if (!out || typeof out !== 'object' || Array.isArray(out)) {
         throw new TypeError('nearOutput requires an output dimensions object')
     }
@@ -527,13 +544,14 @@ export function proveProgram(name, src) {
                     const at = `${where}, ${out.width}x${out.height}, point ${p}`
                     assert.equal(b === null, a === null, `${at}: culled in one and not the other`)
                     if (!a || !nearOutput(a.pixel, out)) continue
+                    assert.ok(b.pixel.every(Number.isFinite), `${at}: non-finite projected pixel ${b.pixel}`)
                     const error = Math.hypot(a.pixel[0] - b.pixel[0], a.pixel[1] - b.pixel[1])
-                    assert.ok(error <= TOLERANCE_PX, `${at}: ${a.pixel} against ${b.pixel}, ${error.toFixed(4)} px`)
+                    assert.ok(Number.isFinite(error) && error <= TOLERANCE_PX, `${at}: ${a.pixel} against ${b.pixel}, ${error.toFixed(4)} px`)
                     if (a.terms) {
                         for (const term of ['sizeFade', 'brightnessFade', 'blur']) {
-                            assert.ok(Math.abs(a.terms[term] - b.terms[term]) < 1e-4, `${at}: ${term} ${a.terms[term]} against ${b.terms[term]}`)
+                            assert.ok(Number.isFinite(a.terms[term]) && Number.isFinite(b.terms[term]) && Math.abs(a.terms[term] - b.terms[term]) < 1e-4, `${at}: ${term} ${a.terms[term]} against ${b.terms[term]}`)
                         }
-                        assert.ok(Math.abs(a.terms.scale / b.terms.scale - 1) < 1e-5, `${at}: point scale ${a.terms.scale} against ${b.terms.scale}`)
+                        assert.ok(Number.isFinite(a.terms.scale) && Number.isFinite(b.terms.scale) && b.terms.scale !== 0 && Math.abs(a.terms.scale / b.terms.scale - 1) < 1e-5, `${at}: point scale ${a.terms.scale} against ${b.terms.scale}`)
                     }
                     checked++
                 }
