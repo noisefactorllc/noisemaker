@@ -1,0 +1,65 @@
+{
+  "case": "shaders/tests/fixtures/portable/render-cases.json#flows/frothTangle",
+  "resolution": [
+    64,
+    64
+  ],
+  "baselines": {
+    "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)": {
+      "webgl2": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 2135,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "0b5f8a7f43a28a0b29383c44de6146da54666797abf15c900ce8024f50318eb9"
+      },
+      "webgpu": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 2135,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "0b5f8a7f43a28a0b29383c44de6146da54666797abf15c900ce8024f50318eb9"
+      }
+    },
+    "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)": {
+      "webgl2": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 2135,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "4c19f14b431ce6c525df3be161f337ba1abaee672ebc20e9e30181d156cced80"
+      },
+      "webgpu": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 2135,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "e0af6c8e5fab4d0175bf677c69bf38ca5c554c07f3809acb3d1580040fe4447d"
+      }
+    }
+  }
+}

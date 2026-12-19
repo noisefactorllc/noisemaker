@@ -179,7 +179,7 @@ describe('typed enum arguments', () => {
                 assert.ok(!written.includes(path), written)
                 assert.match(written, new RegExp(`\\b${bare}\\b`))
                 assert.equal(value(written), expected)
-                const migrated = migrate(source.replace('\n', `\nmigration ${MIGRATION_REVISION - 1}\n`)).source
+                const migrated = migrate(source.replace('\n', `\nmigration 9\n`)).source
                 assert.ok(migrated.includes(makeCall(bare)), migrated)
                 assert.equal(value(migrated), expected)
                 assert.equal(migrate(migrated).changed, false)
@@ -188,7 +188,7 @@ describe('typed enum arguments', () => {
     }
 
     test('a qualified render choice uses the namespace without turning render() into a value', () => {
-        const source = `search synth3d, render\nmigration ${MIGRATION_REVISION - 1}\nnoise3d().renderLit3d(shape: render.renderLit3d.shape.sphere).write(o0)\nrender(o0)`
+        const source = `search synth3d, render\nmigration 9\nnoise3d().renderLit3d(shape: render.renderLit3d.shape.sphere).write(o0)\nrender(o0)`
         const compiled = checked(source)
         for (const text of [migrate(source).source, unparse(compiled)]) {
             assert.match(text, /shape: sphere\b/)

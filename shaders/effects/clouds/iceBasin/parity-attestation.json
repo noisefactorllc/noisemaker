@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "clouds/iceBasin",
+  "sourceHash": "f60902a5f060bb239720d4dce2b2935ea1e3c269c9585fa0957867acea40d138",
+  "caseHash": "0aa94a9097495e213f221230a58077f8c7f4f65b1125ace50bd645fe28bf8e05",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3170
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3170
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

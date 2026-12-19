@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "abstract/porcelainBreath",
+  "sourceHash": "3ca817d246fc3ffafb2735957d74c8c829bec39d50ae22cadebb00bf408e7ad9",
+  "caseHash": "32ebcb0324ee127d4f6322174cf29557fb11b10d07cad99de52976d2a331c7c0",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2790
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2790
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/templeOfIce",
+  "sourceHash": "96ec9f83d6259f40d5b56aa48e86b71d7e44d41139927a0aa5a452d71dfd2b70",
+  "caseHash": "5a01b76ba06255a752e3dc833686febdb71c102bc81887ac130bc2a979a3db9b",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3144
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3144
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

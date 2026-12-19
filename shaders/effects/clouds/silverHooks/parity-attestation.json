@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "clouds/silverHooks",
+  "sourceHash": "cf30c6e20c303e7f2cebd7be0344380174ca90b3496f0363a6d86fac3cc579ae",
+  "caseHash": "3b812c7a727258b6946c3b15e16ec239daeeb00c73b396fc48d81dfd6fee2a34",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1779
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1779
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/theGardenBelow",
+  "sourceHash": "be4c8d5e0a19cf58ec96e98e990b4f224f1ebc3c33902c4ad6eb88e6b23775fa",
+  "caseHash": "b9058d742dced12111471fb1d47175cfe16551f8fc50201c271fa4e4d9f00bac",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3344
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3344
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

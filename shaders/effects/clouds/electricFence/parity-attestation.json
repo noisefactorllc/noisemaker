@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "clouds/electricFence",
+  "sourceHash": "361fb373c2f0344a2716d9e41d869f9c0012d0f330b490ce98162718b52c0fbe",
+  "caseHash": "d99d246e00adb9eab16bde6374f18c2b7b3d5968f63b6c08f8f145e50500bfe9",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3338
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3338
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

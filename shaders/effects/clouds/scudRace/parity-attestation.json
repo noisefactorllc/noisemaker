@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "clouds/scudRace",
+  "sourceHash": "d39d35d18576e258e78056b64820387ece669e7ce25b444e407ba191492aa0a9",
+  "caseHash": "fb4f883e828e669620d7cbe8ff9a4be6e9062165224cc7513e4fcd946304ca73",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2358
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2358
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

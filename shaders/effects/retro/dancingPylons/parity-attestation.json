@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/dancingPylons",
+  "sourceHash": "4f88ec21c37fd411df365d5c27b6d2c3dcdc9bb5b712cc5d6e9bc1193199b421",
+  "caseHash": "ae0e54115bc377a07e9bf3396389b4ffba9b06c70cacd50e80d8cdd1556ad865",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2768
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2768
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

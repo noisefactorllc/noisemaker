@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/tyrianOverfall",
+  "sourceHash": "db0d7fcacf8bb14a3fd0461ba8e8ed865d73e2fedf4ef779a51ad5cc656b4d46",
+  "caseHash": "13c871b8ab527615500b7565f9eaeaa384dc73b57dce34bfd5bdaef0250748e5",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4087,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3676
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4087,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3676
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

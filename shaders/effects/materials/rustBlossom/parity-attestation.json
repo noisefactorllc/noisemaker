@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/rustBlossom",
+  "sourceHash": "430fdff5e18eba4cfade6bb496fab583e96b5fbe3df8ece9480bb50f5409771c",
+  "caseHash": "971c54dcc16cc07fe0bd30511319307647024685252a9a0a471b2fec0aa056df",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3119
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3118
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "5f9053c01a1d84496e2e4b8a3e463eacfaf05d591a48ed4972dc8c951756b1da",
+    "differences": [
+      {
+        "x": 35,
+        "y": 15,
+        "channel": 0,
+        "webgl2": 149,
+        "webgpu": 148,
+        "difference": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/magneticRain",
+  "sourceHash": "e15f12f150eaff08538145b197e60cf9985ca919006b4890044a08b147631b50",
+  "caseHash": "c22295a18803fd48994270486256f46b1cb4128f63b055f3d7dbf4ef8770456c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2559
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2559
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

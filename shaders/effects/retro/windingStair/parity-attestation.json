@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/windingStair",
+  "sourceHash": "3ab7a75edb08b057dac71088c394eb32d263f48548b6b6b3f5b45be2e6cad557",
+  "caseHash": "aed8c9704dd21e93967ed018f937c59278baa059a4467dcd36324c682a775cde",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1996
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1996
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

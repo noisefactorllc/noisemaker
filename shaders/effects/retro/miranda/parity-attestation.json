@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/miranda",
+  "sourceHash": "26967c3b95d6e3be5ead1032850d0e6f1b70aa9aa1bccdf949f028999318e38a",
+  "caseHash": "52a3fed5fecd49e9b2cb27e0422fd0fa52936e629dc6d38f195e0e4d8b8b8aaa",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3203
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3203
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

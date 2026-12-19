@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/koiCollar",
+  "sourceHash": "43dae0ac0b3128af5d1bbd38e32020781dd30f3ca2795700edecf75e7fd3621f",
+  "caseHash": "0a9473e4b7022be634fd525cfa45f166a46fd7fd3cecf13d4aa12bf30228acbc",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3431
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3431
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

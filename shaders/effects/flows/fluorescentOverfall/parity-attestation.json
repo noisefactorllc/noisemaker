@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/fluorescentOverfall",
+  "sourceHash": "5c8f8c9613130811c3e4add8e4e4e4a8347bb0f933f3f2f0a879cecc9faacfb6",
+  "caseHash": "580012d3609c6d12a7a8ba2d9add1bb53c9f81385d209c5f2b62cc4886ee2362",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4082,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3568
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4082,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3568
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

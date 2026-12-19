@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/theGreatDivide",
+  "sourceHash": "7dd0b406914ea9cb51f7593d6bc7851ee261fef39c4251d34efde4ceadf5606f",
+  "caseHash": "da9fa1d4e02e82911ddb8ee4cd8c4040aa821b17f0d643903d35c65683a91640",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2434
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2434
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

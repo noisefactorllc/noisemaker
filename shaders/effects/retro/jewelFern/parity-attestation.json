@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/jewelFern",
+  "sourceHash": "a06a5a664d5ab5e703e1c00a6e82e8cc3bf71204d624ca50a72c91f92d77a87c",
+  "caseHash": "133a4f569c71f851776f4137182f23feb735010a93c5d37517e9c2e7a2d0b988",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3592
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3592
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

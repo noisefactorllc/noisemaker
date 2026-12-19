@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/lotusSeal",
+  "sourceHash": "8dba5723c4d0ec4ee4e54be872a823dd9fa5ff803d7c6655aea96ff71112ee75",
+  "caseHash": "87824a96b969488c05b12e5a81066b5a7611e45ecee114f4815a05e0a8c7bbe3",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2590
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2590
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

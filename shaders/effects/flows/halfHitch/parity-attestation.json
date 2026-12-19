@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/halfHitch",
+  "sourceHash": "1c80c1bf1467f48deb679b89da1058e797ffd16ab55889d1d53e10ee1b41f195",
+  "caseHash": "534244b426cadd40ff9f482c160bfae1552aa7be0f7f903eeacb425bb4fe5483",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4084,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3496
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4084,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3496
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 8,
+    "webgpuTargetPasses": 8
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

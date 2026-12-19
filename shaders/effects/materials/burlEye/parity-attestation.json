@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/burlEye",
+  "sourceHash": "35e54ad79d467c5765ffaf1f35171f295197af3865e7a2c7b196e03fcce8e57b",
+  "caseHash": "4412183c2bb2105a76bc55dd3ae877dca37ee62e1c65c6435e5277f8a984b7c5",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3415
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3415
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/eclipseGarden",
+  "sourceHash": "4acd826e94c520affdeb8dcf4ddd260882320ecf6260fb45fb83b003adc27a10",
+  "caseHash": "74079248a8d5cadef3228683c1efdfc6f32e3b479b595733a2d4a9e88e20c45d",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2409
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2409
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

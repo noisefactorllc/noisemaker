@@ -843,7 +843,7 @@ export function rewriteEffects(baseline, { ids, commit, reason, onMain, present,
             }
         }
         next.metadata = meta
-        const change = has && !reference.has(id) ? 'added' : !has && reference.has(id) ? 'removed' : 'changed'
+        const change = !has ? 'removed' : !reference.has(id) ? 'added' : 'changed'
         const entry = { effectId: id, change, commit, ...(sources[id] ? { source: sources[id] } : {}), ...(onMain ? {} : { reason: reason.trim() }) }
         next.explainedDifferences = [
             ...next.explainedDifferences.filter(old => !(old.effectId === id && old.commit === commit)),

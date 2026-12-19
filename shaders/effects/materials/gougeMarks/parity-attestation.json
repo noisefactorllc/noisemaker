@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/gougeMarks",
+  "sourceHash": "3e52d9ff546c8c689a7ac4096e476d4e9afcf039242c8fbd8998914e99f3a8d9",
+  "caseHash": "550c20c50e0a9808d5f24222ce23168ed282d0e89b787fe77b713045db316cb8",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3347
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3347
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

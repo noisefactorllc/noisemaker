@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/plasmaSquall",
+  "sourceHash": "92cd1abc797925703bac7dc98e80320d8fc199b3ea4c194d9d89fe6d4eef1c1a",
+  "caseHash": "2ce822b23e956dd40fe79b0a54bae513b390bd171b398ca534d8cea18a27b49c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4081,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3212
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4081,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3212
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

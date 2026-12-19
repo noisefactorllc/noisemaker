@@ -385,6 +385,24 @@ test('a difference from the published list passes only when explainedDifferences
     assert.ok(compareCatalog(notOnMain, mutated, withoutMergeBase).some(problem => problem.includes(`names ${UNKNOWN_COMMIT}`)))
 })
 
+test('removing an effect added after the reference retains its addition and records its removal', () => {
+    const id = 'synth/example'
+    const original = { referenceEffectIds: [], effectIds: [], exportKinds: [], metadata: {}, explainedDifferences: [] }
+    const added = rewriteEffects(original, {
+        ids: [id], commit: MAIN_COMMIT, onMain: true, present: new Set([id]),
+        exportKinds: new Map([[id, 'instance']]), metadata: { [id]: {} },
+    })
+    const removed = rewriteEffects(added, {
+        ids: [id], commit: LINE_COMMIT, onMain: false, reason: 'Renamed effect', present: new Set(),
+        exportKinds: new Map(), metadata: {},
+    })
+    assert.deepEqual(removed.effectIds, [])
+    assert.deepEqual(removed.explainedDifferences, [
+        { effectId: id, change: 'added', commit: MAIN_COMMIT },
+        { effectId: id, change: 'removed', commit: LINE_COMMIT, reason: 'Renamed effect' },
+    ])
+})
+
 test('an explainedDifferences entry has no source, or the source "runtime"', () => {
     const entry = baseline.explainedDifferences.find(old => old.source === 'runtime')
     assert.ok(entry, 'the baseline records a definition runtime change')
@@ -535,9 +553,12 @@ test('the test reference is the baseline\'s source, exported with git archive an
             .split('\n').map(line => line.match(/^shaders\/effects\/([^/]+\/[^/]+)\/definition\.js$/)?.[1]).filter(Boolean).sort()
         const exported = ids.filter(id => fs.existsSync(path.join(dir, 'shaders/effects', id, 'definition.js')))
         assert.deepEqual(exported, ids)
-        const added = new Set(baseline.explainedDifferences.filter(entry => entry.change === 'added').map(entry => entry.effectId))
-        const removed = new Set(baseline.explainedDifferences.filter(entry => entry.change === 'removed').map(entry => entry.effectId))
-        assert.deepEqual([...new Set([...ids.filter(id => !removed.has(id)), ...added])].sort(), baseline.effectIds)
+        const expected = new Set(ids)
+        for (const { effectId, change } of baseline.explainedDifferences) {
+            if (change === 'added') expected.add(effectId)
+            if (change === 'removed') expected.delete(effectId)
+        }
+        assert.deepEqual([...expected].sort(), baseline.effectIds)
         assert.throws(() => exportReferenceSource(REPO_ROOT, baseline.sourceSha, dir), /already exists/)
     } finally {
         fs.rmSync(path.dirname(dir), { recursive: true, force: true })

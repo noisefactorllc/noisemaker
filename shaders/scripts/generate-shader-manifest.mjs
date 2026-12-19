@@ -163,11 +163,6 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
             const definition = await readCatalogMetadata(effectDir, { exportShapes: shapes, allowLegacyCatalog: allowLegacyCatalog ? true : undefined });
             const safeDef = definition && typeof definition === 'object' ? definition : {};
 
-            // Collection titles can differ from their Portable function identifiers.
-            if (['abstract', 'clouds', 'flows', 'fractals', 'materials', 'retro'].includes(namespace)) {
-                const name = text(safeDef.name);
-                if (name) effectManifest.name = name;
-            }
             const description = text(safeDef.description);
             if (description) effectManifest.description = description;
 

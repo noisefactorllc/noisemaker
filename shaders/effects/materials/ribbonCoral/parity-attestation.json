@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/ribbonCoral",
+  "sourceHash": "4db717d3c4a280153ea7ac8863c165e75f9b47ea8c276a61b677a8968d5010d5",
+  "caseHash": "a8438b12ea2a17b2d134d63afb7d72265d61004382e0605f8defbfec4c1ace94",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3834
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3834
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

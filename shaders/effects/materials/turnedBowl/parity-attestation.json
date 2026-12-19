@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/turnedBowl",
+  "sourceHash": "294e73fc1bb9d6b6be832d3c8ed4bedb993a630e6a1a9692546b26224fb12c17",
+  "caseHash": "44d3854e334739dcc05829b40143e2f623951ef046f56759f3de4fb5b538d277",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3772
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3772
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

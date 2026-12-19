@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/boundGrip",
+  "sourceHash": "05e093f16860fb680147241a46d5787cfe92f21cb4846b9d44e93baa2cf581d6",
+  "caseHash": "f53d0a0b790ff48fbc6aeeb81d2df6423a949a18fd16bc543459f90c861d6b8e",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3308
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3308
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

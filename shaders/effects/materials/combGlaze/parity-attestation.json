@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/combGlaze",
+  "sourceHash": "2e63a3f661fff82c1c1072d7c8068c7df59ecd34ba1b298c9278b24ca5547d85",
+  "caseHash": "2fb01a1c8d0a37bfa09e16fc1557277140264085cd09089a35b624cf1c493624",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3614
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3614
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

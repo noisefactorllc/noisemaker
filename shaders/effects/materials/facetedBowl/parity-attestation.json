@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/facetedBowl",
+  "sourceHash": "cda9392422238c8c57eeb765785fd1f11ce36b3df2255d1927afbb72365806b8",
+  "caseHash": "41234cbfd497f716faa3e0b8ea6d58602a043bbd9e83a65149e027d8a4aa0f0b",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3123
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3123
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

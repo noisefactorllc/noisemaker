@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/saltFlats",
+  "sourceHash": "99db62eb58cb608206ffbbdf3bc15bb404e209e7b3c6fa6e17d702d7609133d7",
+  "caseHash": "b0288872df41e86c680d69a46069d85cb368d92ae7fc290f570e754f2bd09027",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4086,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3504
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4086,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3504
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 8,
+    "webgpuTargetPasses": 8
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

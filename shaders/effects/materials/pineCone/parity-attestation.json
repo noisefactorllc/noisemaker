@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/pineCone",
+  "sourceHash": "a3c058335184299e7112b62a9721b22b56de60e880273861caefd4db69ce38ae",
+  "caseHash": "d9719741c7a0e17e8eea4c9feaf046ca478b8d71226dd577bdcb8af2f78d18e5",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3322
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3323
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "baa6def31d88b174ff686c2217ecb5a8ab99c0bb8fc9ce6f55c6d65833463d0a",
+    "differences": [
+      {
+        "x": 62,
+        "y": 21,
+        "channel": 2,
+        "webgl2": 122,
+        "webgpu": 121,
+        "difference": 1
+      }
+    ]
+  }
+}

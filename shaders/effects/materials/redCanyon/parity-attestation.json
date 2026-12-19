@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/redCanyon",
+  "sourceHash": "5d7bcb72d36dd319435eac76ffc143ba0c4b249e21a45c3896ac0df3b27cbe9b",
+  "caseHash": "a7a6c29c202bbf176a1980b745fd618de325cc87d0153d5c94e307bbb7f2ea2a",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3401
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3401
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

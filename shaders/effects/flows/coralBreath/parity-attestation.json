@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/coralBreath",
+  "sourceHash": "7bd866697bdd21e4b5dec5f05113ae88d23bc04cfabaf08e41be007150ae140e",
+  "caseHash": "25671b977607c1719c45f8ef7da659e5f1055be7a08874e57ff287fbc9517dae",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4080,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3173
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4080,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3173
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 8,
+    "webgpuTargetPasses": 8
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

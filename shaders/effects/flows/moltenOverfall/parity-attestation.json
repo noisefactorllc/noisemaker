@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/moltenOverfall",
+  "sourceHash": "6451d7bb312a1219b159d958d705d23680d246cfa45f1672591738bcfa1be2ab",
+  "caseHash": "4f442c7fb38bf38857ac3869e164d367dd06138eac6606d1b9f5e0067ea06d69",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4085,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3598
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4085,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3598
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

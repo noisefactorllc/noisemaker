@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/blocksOfEden",
+  "sourceHash": "5150dee94d307bca51a3c3cec71f4fbec01e02f52e64b3892bd8dcc2110b7c23",
+  "caseHash": "56e5ff5ee54be26fefae4a32513373ca50c9fb1c05e5f5468a14cac3bb73e974",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2954
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2954
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

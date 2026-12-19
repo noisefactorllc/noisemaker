@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/apertureInk",
+  "sourceHash": "18cf4c30406ad1b712f22344d031f4ba9c7c5f6a77c3a2256e2d233a72705cf4",
+  "caseHash": "0094eb177f7e21c3507477c25d3179b42de91beba5db1fbe4f61b41005c27302",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4088,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3478
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4088,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3478
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 8,
+    "webgpuTargetPasses": 8
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

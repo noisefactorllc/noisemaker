@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/filamentGyre",
+  "sourceHash": "47d1a73796c5097b285456ecb54d514b58b45e8459eb7eb8725956fec0ef21e9",
+  "caseHash": "bb7d215406fdfcb8bf2e46425fbd614425d7d6b2fecdacedf8399b76dc699e8f",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4086,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3454
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4086,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3454
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

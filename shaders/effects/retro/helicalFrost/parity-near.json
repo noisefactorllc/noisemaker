@@ -1,0 +1,51 @@
+{
+    "schemaVersion": 1,
+    "effect": "retro/helicalFrost",
+    "decision": "Preserve the authored rendering. Accept only the recorded WebGL2 and WebGPU byte pairs for this case.",
+    "cause": "The two backend captures differ by one code value at the listed RGB samples. The alpha channel is identical.",
+    "cases": [
+        {
+            "case": {
+                "schemaVersion": 1,
+                "surface": "o0",
+                "resolution": [
+                    64,
+                    64
+                ],
+                "epsilon": 0,
+                "requireColorVariation": true,
+                "effects": [
+                    "retro/helicalFrost"
+                ],
+                "dsl": "search retro\n\nhelicalFrost().write(o0)\nrender(o0)"
+            },
+            "channels": [
+                {
+                    "x": 21,
+                    "y": 42,
+                    "channel": 2,
+                    "webgl2": 162,
+                    "webgpu": 163,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 24,
+                    "y": 51,
+                    "channel": 1,
+                    "webgl2": 84,
+                    "webgpu": 83,
+                    "maxDiff": 1
+                },
+                {
+                    "x": 20,
+                    "y": 55,
+                    "channel": 0,
+                    "webgl2": 117,
+                    "webgpu": 116,
+                    "maxDiff": 1
+                }
+            ]
+        }
+    ],
+    "review": "Side-by-side comparison of the captured frames showed no visible difference in composition, orientation or color."
+}

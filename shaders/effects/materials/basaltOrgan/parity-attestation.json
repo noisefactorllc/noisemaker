@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/basaltOrgan",
+  "sourceHash": "4dcc7a06cc1912b6d8c2f93d3bd84868bc72a0c95a4c94e2ba922d1f078f2e18",
+  "caseHash": "6b8d5fc37ca8699c755973c06096512bc9856ffeb37e972ed056fe068f3b0a3d",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1919
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1919
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

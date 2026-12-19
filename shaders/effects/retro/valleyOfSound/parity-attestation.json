@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/valleyOfSound",
+  "sourceHash": "930a2a7d040d21ee171b9b4bc2681aa1e740e9bceb80ec987e56636c56b75b97",
+  "caseHash": "31f7baa69f9b3451c4dbf69da05fb5848df8cdd8d4577174edd84e6cc5613676",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2719
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2719
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/intoTheChoir",
+  "sourceHash": "1763a9510d684a9ccea2d772ddd69ceede0f63dde76d38a7e8282bcf262ffb02",
+  "caseHash": "6065ba07c153832c5395c082b844d99c981f7e61c929a41a29f53045051acb5b",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1910
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 1910
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

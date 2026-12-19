@@ -627,21 +627,21 @@ test('shaders 1 also always inherits pointsEmit stateSize across downstream part
 })
 
 test('flows share particle attributes with both renderers and keep local surfaces private', async () => {
-    await load('flows', 'flFilamentBreaker')
-    await load('flows', 'fluidSimApertureInk')
+    await load('flows', 'filamentBreaker')
+    await load('flows', 'apertureInk')
     for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
         const graph = compileGraph([
             'search synth, render, flows',
             'noise(seed: 1).write(o1)',
             'noise(seed: 2).write(o2)',
             'noise(seed: 3).pointsEmit(stateSize: x64, diffuseTex: read(o1))',
-            '  .flFilamentBreaker(diffuseTex: read(o2)).fluidSimApertureInk(forceTex: read(o2))',
+            '  .filamentBreaker(diffuseTex: read(o2)).apertureInk(forceTex: read(o2))',
             `  .${renderer}().write(o0)`,
             'render(o0)',
         ].join('\n'))
         const emit = graph.passes.find(p => p.effectFunc === 'pointsEmit' && p.outputs.outXYZ)
         const advect = graph.passes.filter(p => p.program.endsWith('_advect'))
-        assert.deepEqual(advect.map(p => p.effectFunc), ['flFilamentBreaker', 'fluidSimApertureInk'])
+        assert.deepEqual(advect.map(p => p.effectFunc), ['filamentBreaker', 'apertureInk'])
         const [first, second] = advect
         assert.equal(first.inputs.diffuseTex, 'global_o2')
         assert.equal(second.inputs.diffuseTex, 'global_o1')

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/thresholdEngine",
+  "sourceHash": "6d59d7772c4e9a1ec0749ef1bdfb204dafee77e87b12fb1afe8588510a6f7e33",
+  "caseHash": "fa5c6194480f04450b1ab54e68a8a2aaca440399256697e31e25c3e6103bcb8a",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3001
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3001
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/climbToDay",
+  "sourceHash": "cc55b1aa77cc9970bf44049d1e677099982c8d3f8d863c69d07e9b99aea3d11f",
+  "caseHash": "992a900916dd81a4e7f857694f3bd5a96d3caa0c9efefd1b06f3f42fb210fea3",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2318
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2318
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/flyingSaucers",
+  "sourceHash": "3db38365f6944b0b55460f71c4dca9cfbc06732ae887069647295bca2cdc2c32",
+  "caseHash": "4c20668bb56324eb27b092256d9d90125969ee14f04f72345e20aecde0ed8b50",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2702
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2702
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

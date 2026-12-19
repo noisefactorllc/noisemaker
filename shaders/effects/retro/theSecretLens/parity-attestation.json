@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/theSecretLens",
+  "sourceHash": "1ae964626a02e7b3ab6ba6bc5a245b7e5e477d51e1ff22206c93a2f6e3804772",
+  "caseHash": "375d09cedc5c64060e05034bc709162fc9c73460f0f0b1a9018b6e86814eb19d",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2943
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2943
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "69ed331547290689f31f9cd57bf4aed9953b8378d79ffd8ab8c44d649e1b599f",
+    "differences": [
+      {
+        "x": 26,
+        "y": 62,
+        "channel": 2,
+        "webgl2": 96,
+        "webgpu": 97,
+        "difference": 1
+      }
+    ]
+  }
+}

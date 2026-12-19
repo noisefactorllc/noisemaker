@@ -25,13 +25,14 @@ test('artwork exports retain the Portable identity, passes and complete example 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'artwork-export-'))
     try {
         for (const id of [
-            'abstract/abAfterglowCaress', 'clouds/highCirrus', 'fractals/dolmenReach',
+            'abstract/amberRoom', 'clouds/highCirrus', 'fractals/dolmenReach',
             'materials/hammeredCopper', 'retro/phaseGarden',
-            'flows/flFilamentBreaker', 'flows/fluidSimApertureInk',
+            'flows/filamentBreaker', 'flows/apertureInk',
         ]) {
             const dir = path.join(effects, id)
             const source = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
-            assert.equal(manifest[id].name, source.name)
+            assert.equal(Object.hasOwn(manifest[id], 'name'), false)
+            assert.equal(source.namespace + '/' + source.func, id)
             assert.equal(manifest[id].starter, source.namespace !== 'flows')
             const file = path.join(tmp, source.func + '.zip')
             packagePortable(dir, file)

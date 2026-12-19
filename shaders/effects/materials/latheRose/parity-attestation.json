@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/latheRose",
+  "sourceHash": "7f07c74bb8ff5c413e9cde46fa624109395a9ffa81d82a45a4cd0635e040c219",
+  "caseHash": "d42e9c82f25390c66eac53d98905aac10425b16e501c0af24128e77a935c0d5f",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3680
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3680
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

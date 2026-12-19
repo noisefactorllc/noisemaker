@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/monumentOfRain",
+  "sourceHash": "5ad67b01bbef5da4c0e86ed64f489c7fc1e7327e49d3f2fc912445c4feab1a1d",
+  "caseHash": "61417711782f3df0d03b0abe192fe7c6e93cea86ded72432b5e3106b94300908",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3630
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3630
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "eff923c00d5f4f8c46bc66582cea28662291789255f1767e854fe3d459bd66c2",
+    "differences": [
+      {
+        "x": 41,
+        "y": 62,
+        "channel": 0,
+        "webgl2": 126,
+        "webgpu": 127,
+        "difference": 1
+      }
+    ]
+  }
+}

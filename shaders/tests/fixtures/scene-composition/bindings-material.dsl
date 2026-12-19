@@ -1,5 +1,5 @@
 search synth
-migration 10
+migration 11
 
 gradient().write(o1)
 

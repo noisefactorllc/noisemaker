@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/opalBreccia",
+  "sourceHash": "80795ad09a96e37fa914b6cf810ab326dcc30611fd58c9e1d42eb8a8cffecb74",
+  "caseHash": "ffa1ece2bd69d19e569f1fa70cacf63dc253c407cf1968b4638e2a99a3198130",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4040
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4040
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

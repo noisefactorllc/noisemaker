@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "fractals/theRedRift",
+  "sourceHash": "ff202bcbf38088bc4c8a7162dc22ea3560e4df3244db16e94064db05ed0f36cd",
+  "caseHash": "fdba1489ad1702dc1a0a807d6f35151241aa09ed016ca2848f18690996b18957",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3846
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3846
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "c8c2e96858b808b74a73589e60ba66288d932ee7574547cec8fea02d4645c057",
+    "differences": [
+      {
+        "x": 62,
+        "y": 43,
+        "channel": 1,
+        "webgl2": 36,
+        "webgpu": 37,
+        "difference": 1
+      }
+    ]
+  }
+}

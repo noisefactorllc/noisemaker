@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "effect": "flows/frothOrbit",
+  "sourceHash": "e795b656c36b8960b6a26f53dff8b37f9dbe7faa52905113ae61b5eacecd5848",
+  "caseHash": "1b14c5bcf3d99542c5eb036c3f5e1650c69e9bad8dc29b97d1b9197380331ae9",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4083,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3439
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4083,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3439
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  },
+  "control": {
+    "differs": {
+      "webgl2": true,
+      "webgpu": true
+    },
+    "targetPasses": {
+      "webgl2": 0,
+      "webgpu": 0
+    }
+  }
+}

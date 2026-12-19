@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/underTheCauseway",
+  "sourceHash": "ce71376b4951138a8b04f68187b0a724bbbe6a65f5cd67e0a0a5577f90f9b125",
+  "caseHash": "a2ad292118daad49212377f1f06dfc5fc7f8903462ab49d02846d39965790300",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2169
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2169
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

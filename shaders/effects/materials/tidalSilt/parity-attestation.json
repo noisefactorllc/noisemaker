@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/tidalSilt",
+  "sourceHash": "04bf14a09a2327c25c8569177e6dbf1bcbcaeea3d4a2d4335bfb2a732302ea08",
+  "caseHash": "8dd1ce84d881e82726c60d8913b0fde99a04f53088380a2bc10be6fe7c07d419",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3608
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3608
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

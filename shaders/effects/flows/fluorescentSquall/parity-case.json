@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "surface": "o0",
+  "resolution": [
+    64,
+    64
+  ],
+  "epsilon": 0,
+  "requireColorVariation": true,
+  "effects": [
+    "synth/noise",
+    "render/pointsEmit",
+    "flows/fluorescentSquall",
+    "render/pointsRender"
+  ],
+  "dsl": "search synth, points, render, flows\n\nnoise(seed: 1).pointsEmit(stateSize: x64).fluorescentSquall().pointsRender().write(o0)\nrender(o0)",
+  "control": "search synth, points, render, flows\n\nnoise(seed: 1).pointsEmit(stateSize: x64).pointsRender().write(o0)\nrender(o0)"
+}

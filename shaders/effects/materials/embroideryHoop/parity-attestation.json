@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/embroideryHoop",
+  "sourceHash": "d1cf58f8510a0d4b343c2e3c90b41811f2c0418be00d55af3f31c7386fa06763",
+  "caseHash": "ba625b1fcec0f072a5144edd083b6288907ddbada5963f85dc9bb14926f11b8d",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2875
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2875
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

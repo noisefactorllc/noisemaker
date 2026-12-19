@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/porcelainReed",
+  "sourceHash": "02a64507f0bd45e3fd8d4449919138b8416b9388236a6d812c9d59bac22c524a",
+  "caseHash": "d087426d9b0dc21f52a230a21605c1bdae625df7c9f0d016643ec613665b74a9",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2732
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2732
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

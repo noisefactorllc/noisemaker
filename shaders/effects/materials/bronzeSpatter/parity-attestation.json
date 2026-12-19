@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/bronzeSpatter",
+  "sourceHash": "60b59f23770097b29edb34e80c436820f1ea6bbdb24261eda3338d4f2c29f14b",
+  "caseHash": "a06b58e243a0a86b9ec0256243b7e34f6d8a7b8c26f056d9b8fd92d319e8415b",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3643
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3643
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

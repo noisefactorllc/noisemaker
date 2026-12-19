@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/discsAtDusk",
+  "sourceHash": "444875337e843fbfa7960f0c02b0686f3f7f28394f22842ff810c25ea72f1568",
+  "caseHash": "767b3d90775923a19aa1d6dd4897420efdf39fa4a7e5e6ac2ffb75bf386f3641",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3319
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3319
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

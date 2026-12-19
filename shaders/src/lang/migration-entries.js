@@ -110,7 +110,10 @@ export const MIGRATION_ENTRIES = Object.freeze([
     Object.freeze({ revision: 9, kind: 'splitParam', fromOp: 'classicNoisedeck.cellNoise', fromParam: 'cyclePalette', toOp: 'filter.palette', toParam: 'rotation' }),
     Object.freeze({ revision: 9, kind: 'splitParam', fromOp: 'classicNoisedeck.cellNoise', fromParam: 'rotatePalette', toOp: 'filter.palette', toParam: 'offset' }),
     Object.freeze({ revision: 9, kind: 'splitParam', fromOp: 'classicNoisedeck.cellNoise', fromParam: 'repeatPalette', toOp: 'filter.palette', toParam: 'repeat' }),
-    Object.freeze({ revision: 10, kind: 'rule', name: 'bareEnumMembers' })
+    Object.freeze({ revision: 10, kind: 'rule', name: 'bareEnumMembers' }),
+    Object.freeze({ revision: 11, kind: 'rule', name: 'moveEffects' }),
+    Object.freeze({ revision: 11, kind: 'renameEffect', from: 'tiles.hexagonalCrystals', to: 'tiles.facetedHexagons' }),
+    Object.freeze({ revision: 11, kind: 'renameEffect', from: 'tiles.sphereStrings', to: 'tiles.staggeredSpheres' })
 ])
 
 /** The current migration revision: the highest revision among the entries. */

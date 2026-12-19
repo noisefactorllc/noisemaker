@@ -1,5 +1,5 @@
 search synth, synth3d
-migration 10
+migration 11
 
 noise3d().write3d(vol0, geo0)
 gradient().write(o2)

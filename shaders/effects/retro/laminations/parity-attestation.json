@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/laminations",
+  "sourceHash": "4f56fad7e00c24cc7dbd17a30c73cb06f49e59796262c39fe09d95bf58caabd3",
+  "caseHash": "91e65cfe488cf961924b418692579f5ade083c541254c8c74a1e682534775310",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3354
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3354
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

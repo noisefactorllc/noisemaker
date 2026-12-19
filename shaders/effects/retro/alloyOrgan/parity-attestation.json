@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/alloyOrgan",
+  "sourceHash": "d7feb9c60c5f9517bd15e57bca969367a41467a509bf07cb3aec49df3e39dee5",
+  "caseHash": "63958715c8816bf7debaf4bee69f115c3a6bc7dc612c506fda8e97e89b13e796",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2467
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2467
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

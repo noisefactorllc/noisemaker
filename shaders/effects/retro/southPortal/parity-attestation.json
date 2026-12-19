@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/southPortal",
+  "sourceHash": "1c748e54d6c4706e41f956c281d01eba5ff289f93eb02b8ad04a8c64aa07c359",
+  "caseHash": "406e9add6a10b51394b0fbaca729e5fa3b5aa2eb983c0e0b8593612d193efe28",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2448
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2448
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

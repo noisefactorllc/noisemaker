@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/karstWindow",
+  "sourceHash": "e603396f2a18057fd9fcc809f088f6da58ebddf8281955ff7c0a0284b6b7ac06",
+  "caseHash": "e24fcdb0abb65b2712608498cf69dbf31813fb08f0a43e81748c66afedf6df74",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2490
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2490
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

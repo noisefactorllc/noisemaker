@@ -1,5 +1,5 @@
 search synth
-migration 10
+migration 11
 
 scene(
   ambient: 0.05,

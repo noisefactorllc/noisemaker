@@ -169,7 +169,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 10)
+    assert.equal(MIGRATION_REVISION, 11)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -606,6 +606,33 @@ test('rename and merge entries keep the old name, and draws are keyed by the fir
     assert.equal(drawKeyEffectName('filter.refract'), 'classicNoisedeck.refract')
     assert.equal(drawKeyEffectName('mixer.coalesce'), 'classicNoisedeck.coalesce')
     assert.equal(drawKeyEffectName('mixer.composite'), 'classicNoisedeck.composite')
+})
+
+test('revision 11 moves published tile names and preserves their draw origins', () => {
+    for (const [from, to] of [['hexagonalCrystals', 'facetedHexagons'], ['sphereStrings', 'staggeredSpheres']]) {
+        for (const head of [from + '(zoom: 1)', 'from(tiles, ' + from + '(zoom: 1))']) {
+            const source = 'search vj, synth, tiles\nmigration 10\n' + head + '.write(o0)\nrender(o0)'
+            const out = migrate(source)
+            assert.equal(out.source, source.replace('migration 10', 'migration ' + MIGRATION_REVISION)
+                .replace(head, 'from(tiles, ' + to + '(zoom: 1))'))
+            assert.deepEqual(out.report.map(e => [e.kind, e.from, e.to]), [['renameEffect', 'tiles.' + from, 'tiles.' + to]])
+            assert.equal(drawKeyEffectName('tiles.' + to), 'tiles.' + from)
+            assert.equal(migrate(out.source).changed, false)
+            assert.doesNotThrow(() => parse(lex(out.source)))
+        }
+    }
+})
+
+test('revision 11 leaves a shadowed tile call and local or custom definitions alone', () => {
+    for (const body of [
+        'search user, tiles\nsphereStrings().write(o0)',
+        'search tiles\nfrom(user, sphereStrings()).write(o0)',
+        'search tiles\nlet sphereStrings = staggeredSpheres()\nsphereStrings().write(o0)',
+        'search synth\nhexagonalCrystals().write(o0)'
+    ]) {
+        const src = body + '\nrender(o0)'
+        assert.equal(migrate(src).source, writeMigrationDirective(src), src)
+    }
 })
 
 // ------------------------------------------------ Revision 2: moved effects

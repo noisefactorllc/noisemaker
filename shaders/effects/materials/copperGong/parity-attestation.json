@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/copperGong",
+  "sourceHash": "0494195a7723753f78b98e92ab84c933ae30d8298597b98d19b7fe417ee1e4ea",
+  "caseHash": "74c538c9a2e321f29e2d1645921d9d405041b47686339f993f494ace1621c453",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3871
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3871
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

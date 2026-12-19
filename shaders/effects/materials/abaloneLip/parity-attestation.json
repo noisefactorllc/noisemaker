@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/abaloneLip",
+  "sourceHash": "a5e2ca1607b4924a38126a1f6b184be56e0067ac0a171f427d869127b52a347e",
+  "caseHash": "7a9cdee85b8eda1b56568732184e41173ef05599e2361e58fdf7994f02178855",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4072
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 4072
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

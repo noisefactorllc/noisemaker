@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/skyRisers",
+  "sourceHash": "48be6263615c5aea983fbdd0f29a6e0c2cd3e8115c17e4e72a4c3589a0cf7cc3",
+  "caseHash": "a054925cf8cb89b92687cdf6f6af8ffada50b4d450229a877260f0f10ba20b30",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2564
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2564
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/potterWheel",
+  "sourceHash": "2b830b1d5e71aa214b3c80ad1cc5989df9b6c9ce92930356493a6b30f3dc2fbc",
+  "caseHash": "f75bc28089bdfc8aca8fea0488dfe55054e13e453432a48f9511cbd33c5d9b9c",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3178
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3178
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

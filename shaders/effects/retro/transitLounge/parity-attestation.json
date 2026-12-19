@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/transitLounge",
+  "sourceHash": "6c93c7b2be0c202101af46f9ff3b0334fefed2bed70fcc9a27812e07c105fcdc",
+  "caseHash": "8b3710f7a8a2ac550aa3bff81476f70e596484767268213061f92c4b42174aac",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2287
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2287
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

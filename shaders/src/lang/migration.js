@@ -1257,6 +1257,12 @@ const BUILTIN_PRE_MOVE_NAMESPACES = new Set([
     'synth', 'filter', 'mixer', 'render', 'points', 'synth3d', 'filter3d', 'classicNoisedeck'
 ])
 
+// Keep earlier migrations' search order frozen at their own catalog.
+function migrationBuiltin(ns, revision) {
+    return BUILTIN_PRE_MOVE_NAMESPACES.has(ns) ||
+        (revision >= 11 && (ns === 'tiles' || ns === 'vj'))
+}
+
 // Collect part names referenced by a `use(...)` target (direct Ident or pick(...)).
 function collectUseTargetNames(target, out) {
     if (!target || typeof target !== 'object') return
@@ -1549,9 +1555,9 @@ function migrateMoveEffects(text, { entries = MIGRATION_ENTRIES, revision } = {}
         }
         if (!matched) return
 
-        const hasCustomBeforeFrom = searchOrder.slice(0, fromIdx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+        const hasCustomBeforeFrom = searchOrder.slice(0, fromIdx).some(ns => !migrationBuiltin(ns, revision))
         const toIdx = searchOrder.indexOf(matched.toNs)
-        const hasCustomBeforeTo = toIdx !== -1 && searchOrder.slice(0, toIdx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+        const hasCustomBeforeTo = toIdx !== -1 && searchOrder.slice(0, toIdx).some(ns => !migrationBuiltin(ns, revision))
 
         if (!hasCustomBeforeFrom) {
             if (toIdx !== -1 && !hasCustomBeforeTo && matched.fromLeaf === matched.toLeaf) {

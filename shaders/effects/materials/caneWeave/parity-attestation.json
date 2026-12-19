@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/caneWeave",
+  "sourceHash": "ca13cb22d5c50938bc9be70a83a86d3459a3e5b0a59ad3ad9508b7dec5c3936e",
+  "caseHash": "08015b596515df9a12ef5c749ac2ee45efa855a497c19f49b4c64f65532cd78a",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3678
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3678
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

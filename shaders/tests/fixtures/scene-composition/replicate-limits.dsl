@@ -1,5 +1,5 @@
 search synth
-migration 10
+migration 11
 
 scene(
   ambient: 0, ssao: 0, reflections: 0, background: [0, 0, 0],

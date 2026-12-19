@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/foldedSuede",
+  "sourceHash": "cfc73a4f62067262c1887013250e531588ea4eeec9d499956bc22e45ea25742d",
+  "caseHash": "b1fb005a309fcce9617f5016e1fa649edd18e075f82e3a8237d5bd7d9521fc84",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2846
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 2846
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "f5a2cf6e17af21143fd8aa706d1f4b4d6f085fdc7a9188f9ba792b693da4f5ab",
+    "differences": [
+      {
+        "x": 28,
+        "y": 8,
+        "channel": 1,
+        "webgl2": 94,
+        "webgpu": 93,
+        "difference": 1
+      }
+    ]
+  }
+}

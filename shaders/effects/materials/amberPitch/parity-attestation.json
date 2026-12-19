@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/amberPitch",
+  "sourceHash": "a2c5bf5307d00fe52af98fa3910d5c14d54e0d48856210a71618c15e45079085",
+  "caseHash": "3c1fa6234c954d67a76fc5ae024a7828f30e201655639c766d1614aeb7a8e372",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3030
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3030
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "retro/neptuneSpine",
+  "sourceHash": "cc423c838cb607654dd857affa0b4dd443523847fbfec0fa739c6df5d6b10006",
+  "caseHash": "b64b24a07b13b3adfbcc00df052b05604095852293c35e70537dc87080baa8d7",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3335
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3335
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

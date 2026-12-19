@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/silkCockade",
+  "sourceHash": "5e950567d0b5a8c1e1972f1f2e197fac0fd8eacbfab56dd7c22cd4201e3ed997",
+  "caseHash": "81dd1e690c17c8545dbc3f48abab10f1f08f3a607760b8197cb900e8087a0300",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3771
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3771
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}

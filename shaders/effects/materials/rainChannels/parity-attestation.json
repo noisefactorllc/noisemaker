@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 2,
+  "effect": "materials/rainChannels",
+  "sourceHash": "6b57321a74cfadb52679e7f3141577a31a0134eb16041a472571420af3229940",
+  "caseHash": "13156e188d6adc9a479de5d4e0a4e2f11a82d37c4c1dc7953377f7c1c6008839",
+  "resolution": [
+    64,
+    64
+  ],
+  "frames": {
+    "webgl2": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3068
+    },
+    "webgpu": {
+      "width": 64,
+      "height": 64,
+      "nonzeroRgbPixels": 4096,
+      "nonzeroAlphaPixels": 4096,
+      "uniqueColors": 3068
+    }
+  },
+  "execution": {
+    "webgl2TargetPasses": 2,
+    "webgpuTargetPasses": 2
+  },
+  "parity": {
+    "epsilon": 0,
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
+  }
+}
